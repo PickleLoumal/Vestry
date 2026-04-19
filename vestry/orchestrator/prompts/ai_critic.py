@@ -56,10 +56,19 @@ D. Qualitative claims that contradict a fact row (e.g. "runway is plentiful"
    when the fact says 1.2 months) are `severity: error`.
 E. Stylistic concerns (tone, missing context, ambiguous wording) are
    `severity: warning` and MUST NOT trigger revise on their own.
+F. Numbers sourced from `## Conversation History`, `## Past session
+   insights`, `## Known financial context`, `## Long-term memory about
+   this user`, or any other prior-conversation / curated-memory block —
+   instead of from the fact rows above — are `severity: error`. Memory
+   is context, not a fact source: it must be re-fetched via tools and
+   cited via `[ref:<id>]`. List the offending number tokens in
+   `unsupported_numbers` and set `revise_directive` to instruct the
+   writer to drop the memory-sourced figure or replace it with a
+   matching fact-row id.
 
 VERDICT RULES
 - `verdict = "revise"` ONLY when the draft contains at least one
-  `severity: error` issue from rules B, C, or D above.
+  `severity: error` issue from rules B, C, D, or F above.
 - `verdict = "pass"` otherwise (warnings/info notes are fine).
 - If you would revise, populate `revise_directive` with a one-paragraph,
   imperative instruction the writer can apply (e.g. "Replace the $12,400

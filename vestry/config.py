@@ -332,6 +332,98 @@ class Settings(BaseSettings):
         description="Enable three-tier memory (short/long/entity). "
         "When False, falls back to flat rag_conversations table.",
     )
+    use_curated_memory: bool = Field(
+        default=False,
+        description="Enable agent-curated long-term memory (PR2). When True, "
+        "MemoryService creates the rag_memory_curated table on startup and "
+        "the orchestrator surfaces curated memories in MemoryContext. "
+        "Requires use_tiered_memory=True; opt-in until PR3 wires writes.",
+    )
+
+    # =====================================================
+    # Curated memory write layer (PR3) + organization layer (PR4)
+    # =====================================================
+
+    extract_memories_enabled: bool = Field(
+        default=False,
+        validation_alias=AliasChoices(
+            "extract_memories_enabled", "EXTRACT_MEMORIES_ENABLED"
+        ),
+        description=(
+            "Enable the post-turn MemoryExtractorNode that proposes "
+            "curated-memory writes from the just-finished interaction. "
+            "Independent of `use_curated_memory` so the `remember` tool "
+            "can ship without auto-extraction."
+        ),
+    )
+    extract_memories_throttle_turns: int = Field(
+        default=1,
+        ge=1,
+        le=20,
+        validation_alias=AliasChoices(
+            "extract_memories_throttle_turns",
+            "EXTRACT_MEMORIES_THROTTLE_TURNS",
+        ),
+        description=(
+            "Run the post-turn extractor every N eligible turns. N=1 means "
+            "every turn (matches CC's default `tengu_bramble_lintel`)."
+        ),
+    )
+    extract_memories_model: str | None = Field(
+        default=None,
+        validation_alias=AliasChoices(
+            "extract_memories_model", "EXTRACT_MEMORIES_MODEL"
+        ),
+        description=(
+            "Model id for the extractor LLM. When None, falls back to the "
+            "AI critic model (cheap, JSON-friendly)."
+        ),
+    )
+    dream_enabled: bool = Field(
+        default=False,
+        validation_alias=AliasChoices("dream_enabled", "DREAM_ENABLED"),
+        description=(
+            "Enable PR4 background dream consolidation loop + slash "
+            "commands. Requires use_curated_memory=True."
+        ),
+    )
+    dream_min_hours: int = Field(
+        default=24,
+        ge=1,
+        le=24 * 30,
+        validation_alias=AliasChoices("dream_min_hours", "DREAM_MIN_HOURS"),
+        description=(
+            "Minimum hours since the last successful dream() before the "
+            "scheduler may fire another. Mirrors CC's `minHours`."
+        ),
+    )
+    dream_min_sessions: int = Field(
+        default=5,
+        ge=1,
+        le=200,
+        validation_alias=AliasChoices(
+            "dream_min_sessions", "DREAM_MIN_SESSIONS"
+        ),
+        description=(
+            "Minimum distinct sessions the user has touched since the last "
+            "consolidation before dream() is eligible to run. Mirrors CC's "
+            "`minSessions`."
+        ),
+    )
+    dream_loop_interval_seconds: int = Field(
+        default=3600,
+        ge=60,
+        le=24 * 3600,
+        validation_alias=AliasChoices(
+            "dream_loop_interval_seconds",
+            "DREAM_LOOP_INTERVAL_SECONDS",
+        ),
+        description=(
+            "How often the dream background loop wakes up and re-checks "
+            "gates for active users. Default 1h matches the existing "
+            "subscription auto-post loop cadence."
+        ),
+    )
 
     # =====================================================
     # LangFuse Configuration (Prompt Management)

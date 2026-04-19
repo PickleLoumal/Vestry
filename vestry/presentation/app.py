@@ -149,6 +149,24 @@ def create_app() -> FastAPI:
     # =====================================================
     # Startup/Shutdown Events
     # =====================================================
+    # Per-process set tracking fire-and-forget background tasks the chat
+    # service spawns (post-turn memory extraction, dream consolidation,
+    # ...). Holding strong refs prevents Python's GC from cancelling them
+    # while they are still running. ``shutdown_event`` drains the set
+    # with a bounded timeout so we don't strand a transaction.
+    app.state.background_tasks: set[asyncio.Task] = set()  # type: ignore[attr-defined]
+    # Wire the per-process set into the chat service so its post-stream
+    # extractor task references survive until the loop drains them.
+    try:
+        from vestry.presentation.dependencies.providers import (
+            get_langgraph_chat_service,
+        )
+
+        chat_service = get_langgraph_chat_service()
+        chat_service._background_tasks = app.state.background_tasks
+    except Exception as exc:  # noqa: BLE001 - non-fatal wiring
+        logger.warning("background_tasks_wiring_failed", error=str(exc))
+
     @app.on_event("startup")
     async def startup_event():
         """Pre-warm PostgreSQL ledger connection on startup."""
@@ -159,6 +177,30 @@ def create_app() -> FastAPI:
             app.state.subscription_auto_post_task = asyncio.create_task(
                 _subscription_auto_post_loop()
             )
+            if settings.use_curated_memory and settings.dream_enabled:
+                from vestry.presentation.dependencies.providers import (
+                    get_curated_memory_service,
+                    get_langgraph_provider_registry,
+                    get_memory_service,
+                )
+                from vestry.runtime.dream_loop import build_dream_loop
+
+                memory = get_memory_service()
+                curated = get_curated_memory_service()
+                if memory is not None and curated is not None:
+                    app.state.dream_loop_task = asyncio.create_task(
+                        build_dream_loop(
+                            memory=memory,
+                            curated=curated,
+                            provider_registry=get_langgraph_provider_registry(),
+                            settings=settings,
+                        )()
+                    )
+                else:
+                    logger.info(
+                        "dream_loop_skipped",
+                        reason="curated_memory_unavailable",
+                    )
             logger.info("startup_prewarm_complete", ledger_db_ok=db_ok)
         except Exception as e:
             logger.warning("startup_prewarm_failed", error=str(e))
@@ -173,6 +215,31 @@ def create_app() -> FastAPI:
                 task.cancel()
                 with contextlib.suppress(asyncio.CancelledError):
                     await task
+
+            dream_task = getattr(app.state, "dream_loop_task", None)
+            if dream_task is not None:
+                dream_task.cancel()
+                with contextlib.suppress(asyncio.CancelledError):
+                    await dream_task
+
+            # Drain in-flight chat-service background tasks (post-turn
+            # memory extraction etc.) with a hard 30s ceiling so a stuck
+            # task can't block process exit indefinitely.
+            background = getattr(app.state, "background_tasks", None)
+            if background:
+                pending = [t for t in list(background) if not t.done()]
+                if pending:
+                    try:
+                        await asyncio.wait_for(
+                            asyncio.gather(*pending, return_exceptions=True),
+                            timeout=30.0,
+                        )
+                    except asyncio.TimeoutError:
+                        logger.warning(
+                            "background_tasks_drain_timeout",
+                            pending=len(pending),
+                        )
+
             await close_ledger_engine()
             logger.info("shutdown_cleanup_complete")
         except Exception as e:

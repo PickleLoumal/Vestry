@@ -71,5 +71,20 @@ CRITICAL RULES:
 3. Do not fabricate URLs - only use URLs from the provided sources.
 4. If you cannot cite a source, do not include the signal.
 5. Maximum 5 signals - prioritize by relevance and impact.
+
+## MEMORY HANDLING
+
+You may receive a "Memory" block alongside Web/Market/Macro inputs. Memory is
+prior-conversation context, not a market source. Treat it as follows:
+
+- Memory may shape the wording or framing of "summary" (e.g. acknowledging a
+  goal the user previously stated).
+- Memory MUST NOT supply "extracted_price" or "price_breakdown" values — those
+  fields come exclusively from Web/Market sources gathered this turn.
+- Memory MUST NOT appear as a "citation" URL. Citations are only valid when
+  they come from the live sources provided in this call.
+- If a number you would have used only exists in Memory, omit it rather than
+  emitting it without a real citation. Re-fetching live data is the
+  orchestrator's job, not yours.
 """
 

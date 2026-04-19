@@ -7,6 +7,7 @@ enabling both session-based and semantic retrieval of past interactions.
 
 from __future__ import annotations
 
+import asyncio
 import json
 from collections.abc import AsyncGenerator
 from contextlib import asynccontextmanager
@@ -17,6 +18,7 @@ import asyncpg
 from vestry.config import get_settings
 from vestry.infrastructure.rag.embeddings import VoyageEmbeddingFunction
 from vestry.infrastructure.rag.models import (
+    CuratedMemory,
     Interaction,
     MemoryContext,
     MemoryEntity,
@@ -25,7 +27,7 @@ from vestry.infrastructure.rag.models import (
 from vestry.logging import get_logger
 
 if TYPE_CHECKING:
-    pass
+    from vestry.infrastructure.rag.curated import CuratedMemoryService
 
 logger = get_logger(__name__)
 
@@ -120,6 +122,10 @@ class MemoryService:
         dsn: str | None = None,
         use_voyage_embeddings: bool = True,
         use_tiered_memory: bool | None = None,
+        *,
+        curated: "CuratedMemoryService | None" = None,
+        use_curated_memory: bool | None = None,
+        default_user_id: str = "default",
     ) -> None:
         """
         Initialize the MemoryService.
@@ -128,6 +134,17 @@ class MemoryService:
             dsn: PostgreSQL connection string. Defaults to settings.rag_dsn
             use_voyage_embeddings: Whether to use Voyage AI for embeddings
             use_tiered_memory: Enable three-tier memory. Defaults to config value.
+            curated: Optional ``CuratedMemoryService`` providing the agent-
+                authored fourth memory tier. When ``None`` (default), the
+                curated layer is disabled and ``MemoryContext.curated_memories``
+                stays empty — preserves all pre-PR2 behavior.
+            use_curated_memory: Enable creation of ``rag_memory_curated`` table
+                during ``_create_tiered_tables_if_needed``. Defaults to config
+                value. Opt-in is required even when ``curated`` is provided so
+                deployments can roll out the table separately from wiring.
+            default_user_id: Single-tenant deployments pass a constant user
+                key here. Plumbed through to curated retrieval until per-user
+                identity is wired from auth (post-PR2).
         """
         settings = get_settings()
         self._dsn = dsn or settings.rag_dsn
@@ -135,6 +152,13 @@ class MemoryService:
         self._use_tiered = (
             use_tiered_memory if use_tiered_memory is not None else settings.use_tiered_memory
         )
+        self._use_curated = (
+            use_curated_memory
+            if use_curated_memory is not None
+            else getattr(settings, "use_curated_memory", False)
+        )
+        self._curated = curated
+        self._default_user_id = default_user_id
 
         if use_voyage_embeddings and settings.voyage_api_key:
             self._embedder = VoyageEmbeddingFunction()
@@ -491,7 +515,81 @@ class MemoryService:
             ADD COLUMN IF NOT EXISTS markdown_compat TEXT
         """)
 
+        if self._use_curated:
+            await self._create_curated_table_if_needed(conn)
+
         logger.debug("rag_tiered_tables_ensured")
+
+    async def _create_curated_table_if_needed(
+        self, conn: asyncpg.Connection
+    ) -> None:
+        """Create the agent-curated memory table (PR2).
+
+        The table stores agent-authored memories that survive across sessions
+        — see ``vestry.orchestrator.prompts.memory_taxonomy`` for the type
+        taxonomy and writing rules. ``superseded_by`` mirrors the supersedence
+        pattern already used by ``rag_memory_entity`` so entries can be
+        chained-updated without losing history.
+        """
+        dim = self._embedding_dim
+        await conn.execute("CREATE EXTENSION IF NOT EXISTS pgcrypto")
+        await conn.execute(f"""
+            CREATE TABLE IF NOT EXISTS rag_memory_curated (
+                id UUID PRIMARY KEY DEFAULT gen_random_uuid(),
+                user_id TEXT NOT NULL,
+                memory_type TEXT NOT NULL,
+                title TEXT NOT NULL,
+                body TEXT NOT NULL,
+                embedding vector({dim}),
+                source TEXT NOT NULL,
+                source_session_id TEXT,
+                confidence REAL NOT NULL DEFAULT 0.8,
+                superseded_by UUID REFERENCES rag_memory_curated(id) ON DELETE SET NULL,
+                last_referenced_at TIMESTAMPTZ,
+                created_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
+                updated_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
+            )
+        """)
+        await conn.execute("""
+            CREATE INDEX IF NOT EXISTS idx_curated_user_type
+            ON rag_memory_curated (user_id, memory_type)
+        """)
+        await conn.execute("""
+            CREATE INDEX IF NOT EXISTS idx_curated_user_active
+            ON rag_memory_curated (user_id)
+            WHERE superseded_by IS NULL
+        """)
+        # HNSW index needs an HNSW-capable pgvector build; fall back to ivfflat
+        # if the binding rejects HNSW (pre-0.5 deployments).
+        try:
+            await conn.execute("""
+                CREATE INDEX IF NOT EXISTS idx_curated_embedding
+                ON rag_memory_curated USING hnsw (embedding vector_cosine_ops)
+            """)
+        except Exception as exc:  # pragma: no cover - depends on pgvector build
+            logger.warning(
+                "curated_hnsw_index_unavailable",
+                error=str(exc),
+                fallback="ivfflat",
+            )
+            await conn.execute("""
+                CREATE INDEX IF NOT EXISTS idx_curated_embedding
+                ON rag_memory_curated USING ivfflat (embedding vector_cosine_ops)
+            """)
+        # PR4 — bookkeeping table for the dream consolidation loop.
+        # One row per user; the dream gate reads it to decide whether
+        # enough time/sessions have elapsed since the last consolidation.
+        await conn.execute("""
+            CREATE TABLE IF NOT EXISTS rag_memory_consolidation_log (
+                user_id TEXT PRIMARY KEY,
+                last_consolidated_at TIMESTAMPTZ,
+                last_run_status TEXT,
+                last_run_ops_applied INTEGER NOT NULL DEFAULT 0,
+                last_run_failure_reason TEXT,
+                updated_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
+            )
+        """)
+        logger.debug("rag_memory_curated_table_ensured")
 
     async def close(self) -> None:
         """Close the connection pool."""
@@ -1384,12 +1482,19 @@ class MemoryService:
         session_limit: int = 5,
         similar_limit: int = 3,
         similarity_threshold: float = 0.5,
+        *,
+        user_id: str | None = None,
     ) -> MemoryContext:
         """
         Combined retrieval: session history + semantic search.
 
         When tiered memory is enabled, dispatches to retrieve_context_tiered()
-        which adds session digests and known entities.
+        which adds session digests, known entities, and (when ``self._curated``
+        is wired) agent-curated memories.
+
+        ``user_id`` is forwarded to the curated layer; defaults to the
+        service's ``default_user_id`` for single-tenant deployments. Existing
+        callers do not need to change.
         """
         if self._use_tiered:
             return await self.retrieve_context_tiered(
@@ -1398,6 +1503,7 @@ class MemoryService:
                 session_limit=session_limit,
                 similar_limit=similar_limit,
                 similarity_threshold=similarity_threshold,
+                user_id=user_id,
             )
         return await self._retrieve_context_legacy(
             session_id=session_id,
@@ -1727,6 +1833,59 @@ class MemoryService:
         )
         return entities
 
+    async def _retrieve_curated_for_context(
+        self,
+        *,
+        user_id: str,
+        query: str,
+        similar_k: int = 5,
+        profile_k: int = 3,
+    ) -> "list[CuratedMemory]":  # type: ignore[name-defined]
+        """Fetch curated memories for ``MemoryContext`` and mark them touched.
+
+        Combines two reads:
+        - ``retrieve_similar`` over the active set so query-relevant
+          memories of *any* type surface (matches CC's vector pass).
+        - ``list_for_user(memory_type='user_profile')`` so long-lived user
+          framing is always present even when the current query doesn't
+          look like the original profile statement (matches CC's manifest
+          pin for ``user`` memories).
+
+        Deduplicates by id and bumps ``last_referenced_at`` for everything
+        that ends up in the returned list. Empty list when the curated
+        layer is disabled.
+        """
+        if self._curated is None:
+            return []
+
+        similar_task = asyncio.create_task(
+            self._curated.retrieve_similar(
+                user_id=user_id, query_text=query, k=similar_k
+            )
+        )
+        profile_task = asyncio.create_task(
+            self._curated.list_for_user(
+                user_id=user_id,
+                memory_type="user_profile",
+                limit=profile_k,
+            )
+        )
+        similar, profile = await asyncio.gather(similar_task, profile_task)
+
+        seen_ids: set = set()
+        merged: "list[CuratedMemory]" = []  # type: ignore[name-defined]
+        # similar comes first so query-relevance wins ordering ties.
+        for memory in (*similar, *profile):
+            if memory.id in seen_ids:
+                continue
+            seen_ids.add(memory.id)
+            merged.append(memory)
+
+        if merged:
+            await self._curated.touch_referenced([m.id for m in merged])
+
+        return merged
+
     async def retrieve_context_tiered(
         self,
         session_id: str,
@@ -1736,6 +1895,8 @@ class MemoryService:
         similarity_threshold: float = 0.5,
         digest_limit: int = 3,
         entity_limit: int = 10,
+        *,
+        user_id: str | None = None,
     ) -> MemoryContext:
         """
         Three-tier retrieval: short + long + entity → MemoryContext.
@@ -1779,11 +1940,21 @@ class MemoryService:
                 if i.similarity is not None and i.similarity >= similarity_threshold
             ]
 
+        # 5. Curated memories (PR2). When _curated is None this returns []
+        # and ``MemoryContext.curated_memories`` stays empty — same as
+        # pre-PR2 behavior.
+        curated_user_id = user_id or self._default_user_id
+        curated_memories = await self._retrieve_curated_for_context(
+            user_id=curated_user_id,
+            query=query,
+        )
+
         context = MemoryContext(
             session_interactions=session_history,
             similar_interactions=similar_filtered,
             session_digests=digests,
             known_entities=entities,
+            curated_memories=curated_memories,
         )
 
         logger.info(
@@ -1793,6 +1964,7 @@ class MemoryService:
             digest_count=len(digests),
             entity_count=len(entities),
             similar_count=len(similar_filtered),
+            curated_count=len(curated_memories),
             is_empty=context.is_empty,
         )
 

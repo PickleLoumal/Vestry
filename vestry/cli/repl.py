@@ -103,10 +103,13 @@ from vestry.ledger.repositories.transaction import LedgerTransactionRepository
 # ── Constants ──────────────────────────────────────────────────────────
 
 _COMMANDS: list[tuple[str, str, str]] = [
-    ("/book",  "/book <desc> [amount]",     "Quick-add transaction"),
-    ("/query", "/query [today|week|month]", "Query transactions"),
-    ("/help",  "/help",                     "Show help"),
-    ("/exit",  "/exit",                     "Quit"),
+    ("/book",   "/book <desc> [amount]",     "Quick-add transaction"),
+    ("/query",  "/query [today|week|month]", "Query transactions"),
+    ("/memory", "/memory [type]",            "List curated memories"),
+    ("/forget", "/forget <id> [--force]",    "Delete a curated memory"),
+    ("/dream",  "/dream [--force]",          "Run memory consolidation"),
+    ("/help",   "/help",                     "Show help"),
+    ("/exit",   "/exit",                     "Quit"),
 ]
 
 _STYLE = Style.from_dict({
@@ -513,9 +516,69 @@ async def _dispatch(line: str, ledger_id: str | None, history: FileHistory) -> s
         if not rest:
             return "\n  [yellow]Usage: /book lunch 50[/]\n"
         return await _cmd_book(rest, ledger_id, history)
+    if cmd in ("/memory", "/forget", "/dream"):
+        return await _cmd_memory_dispatch(cmd, rest)
     if not raw.startswith("/"):
         return await _cmd_book(raw, ledger_id, history)
     return f"\n  [red]Unknown command: {cmd}[/]\n"
+
+
+async def _cmd_memory_dispatch(cmd: str, args: str) -> str:
+    """Dispatch ``/memory`` / ``/forget`` / ``/dream`` from the REPL.
+
+    Lazy-imports the curated-memory wiring so single-tenant operators
+    who never enable the feature don't pay the extra cold-start cost.
+    Returns a Rich-formatted line ready for ``console.print``.
+    """
+    from vestry.cli.slash_memory import (
+        cmd_dream,
+        cmd_forget,
+        cmd_memory,
+    )
+    from vestry.config import settings as _settings
+    from vestry.presentation.dependencies.providers import (
+        get_curated_memory_service,
+        get_langgraph_provider_registry,
+        get_memory_service,
+    )
+
+    if not _settings.use_curated_memory:
+        return "\n  [red]Curated memory is disabled (use_curated_memory=False)[/]\n"
+
+    curated = get_curated_memory_service()
+    if curated is None:
+        return "\n  [red]Curated memory service is unavailable[/]\n"
+
+    memory_service = get_memory_service()
+    user_id = getattr(memory_service, "_default_user_id", "default")
+
+    if cmd == "/memory":
+        result = await cmd_memory(
+            user_id=user_id, curated=curated, args=args
+        )
+    elif cmd == "/forget":
+        result = await cmd_forget(
+            user_id=user_id, curated=curated, args=args
+        )
+    else:
+        if not _settings.dream_enabled:
+            return "\n  [red]/dream is disabled (dream_enabled=False)[/]\n"
+        result = await cmd_dream(
+            user_id=user_id,
+            curated=curated,
+            memory_service=memory_service,
+            provider_registry=get_langgraph_provider_registry(),
+            settings=_settings,
+            args=args,
+        )
+
+    colour = {
+        "ok": "green",
+        "noop": "dim",
+        "warn": "yellow",
+        "error": "red",
+    }.get(result.status, "dim")
+    return f"\n  [{colour}]{result.message}[/]\n"
 
 
 # ── One-shot input app (input + slash panel, no gap) ────────────────────

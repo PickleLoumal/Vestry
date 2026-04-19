@@ -6,8 +6,9 @@ from __future__ import annotations
 
 from datetime import datetime, timezone
 from typing import Any
+from uuid import UUID
 
-from pydantic import BaseModel, Field
+from pydantic import BaseModel, Field, computed_field
 
 
 class KnowledgeEntry(BaseModel):
@@ -236,6 +237,49 @@ class MemoryEntity(BaseModel):
     model_config = {"frozen": False}
 
 
+class CuratedMemory(BaseModel):
+    """Agent-curated memory row from ``rag_memory_curated``.
+
+    Mirrors the fourth memory tier introduced in PR2. Unlike
+    ``MemoryEntity`` (numeric facts) and ``SessionDigest`` (compressed
+    sessions), curated memories are *narrative* — short title + markdown
+    body — and intentionally written by the agent rather than extracted
+    by deterministic pipeline code.
+    """
+
+    id: UUID = Field(description="Server-generated UUID primary key")
+    user_id: str = Field(description="Owning user; single-tenant deployments use 'default'")
+    memory_type: str = Field(
+        description="One of MEMORY_TYPES: user_profile|feedback|financial_state|playbook"
+    )
+    title: str = Field(description="One-line summary used for LLM-driven manifest selection")
+    body: str = Field(description="Full markdown body the agent wrote")
+    source: str = Field(description="agent_inline|agent_extract|user_edit|consolidation")
+    source_session_id: str | None = Field(
+        default=None,
+        description="Session that triggered the write; null after consolidation",
+    )
+    confidence: float = Field(default=0.8, ge=0.0, le=1.0)
+    superseded_by: UUID | None = Field(
+        default=None,
+        description="Points to the newer revision when this row has been replaced",
+    )
+    last_referenced_at: datetime | None = Field(
+        default=None,
+        description="Last time the retrieval layer surfaced this row",
+    )
+    created_at: datetime = Field(default_factory=lambda: datetime.now(timezone.utc))
+    updated_at: datetime = Field(default_factory=lambda: datetime.now(timezone.utc))
+
+    @computed_field  # type: ignore[prop-decorator]
+    @property
+    def is_active(self) -> bool:
+        """Active rows are the leaves of the supersedence chain."""
+        return self.superseded_by is None
+
+    model_config = {"frozen": False}
+
+
 class MemoryContext(BaseModel):
     """
     Context retrieved from memory for the current query.
@@ -266,6 +310,14 @@ class MemoryContext(BaseModel):
         default_factory=list,
         description="Structured entities from pipeline results (tiered memory)",
     )
+    curated_memories: list[CuratedMemory] = Field(
+        default_factory=list,
+        description=(
+            "Agent-curated long-term memories (PR2 fourth tier). Surfaced "
+            "before session interactions in to_prompt_context so they "
+            "frame the current turn."
+        ),
+    )
 
     @property
     def is_empty(self) -> bool:
@@ -275,6 +327,7 @@ class MemoryContext(BaseModel):
             and not self.similar_interactions
             and not self.session_digests
             and not self.known_entities
+            and not self.curated_memories
         )
 
     @property
@@ -288,6 +341,7 @@ class MemoryContext(BaseModel):
         max_similar: int = 2,
         max_digests: int = 3,
         max_entities: int = 10,
+        max_curated: int = 8,
     ) -> str:
         """
         Format memory context for LLM prompt injection.
@@ -297,6 +351,7 @@ class MemoryContext(BaseModel):
             max_similar: Maximum similar interactions to include
             max_digests: Maximum session digests to include
             max_entities: Maximum known entities to include
+            max_curated: Maximum curated memories to include
 
         Returns:
             Formatted string for prompt injection
@@ -306,7 +361,33 @@ class MemoryContext(BaseModel):
 
         lines: list[str] = []
 
+        if self.curated_memories:
+            lines.append("## Long-term memory about this user:")
+            # Group by memory_type so the LLM sees the same shape it was
+            # taught about in MEMORY_TAXONOMY_SECTION (one bucket per type).
+            by_type: dict[str, list[CuratedMemory]] = {}
+            for memory in self.curated_memories[:max_curated]:
+                by_type.setdefault(memory.memory_type, []).append(memory)
+            # Stable type ordering: pin user_profile first (long-lived),
+            # feedback next (interaction style), then financial_state
+            # (situational), then playbook (procedural), then anything
+            # unknown last.
+            type_order = (
+                "user_profile",
+                "feedback",
+                "financial_state",
+                "playbook",
+            )
+            ordered_types = [t for t in type_order if t in by_type] + [
+                t for t in by_type if t not in type_order
+            ]
+            for memory_type in ordered_types:
+                for memory in by_type[memory_type]:
+                    lines.append(f"- [{memory_type}] {memory.title}")
+
         if self.session_interactions:
+            if lines:
+                lines.append("")
             lines.append("## Recent in this session:")
             for interaction in self.session_interactions[:max_session]:
                 summary = interaction.response_summary

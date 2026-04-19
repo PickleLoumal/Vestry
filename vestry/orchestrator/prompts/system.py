@@ -4,9 +4,16 @@ Unified system prompt for the Responses-native analysis agent.
 
 from __future__ import annotations
 
+from vestry.orchestrator.prompts.memory_taxonomy import MEMORY_HYGIENE_SECTION
 from vestry.prompts.date_header import get_date_header
 
 TOOL_CALLING_SCHEMA = ""
+
+# Sentinel returned by ``MemoryContext.to_prompt_context`` when no curated /
+# tiered / session memory is available. We treat it as "empty" so the
+# hygiene section is not injected on cold starts (avoids spending tokens on
+# rules that can't apply yet).
+_EMPTY_MEMORY_SENTINEL = "No conversation history available."
 ANALYSIS_DEPTH_GUIDANCE = ""
 
 UNIFIED_AGENT_SYSTEM_PROMPT = """You are Vestry Strategist, the user's virtual CFO.
@@ -59,6 +66,8 @@ MEMORY_CONTEXT_SECTION = """## Conversation History
 {memory_context}
 """
 
+MEMORY_HYGIENE_PROMPT_SECTION = MEMORY_HYGIENE_SECTION
+
 SUCCESS_CASE_SECTION = """## Historical Successful Tool Patterns
 
 {success_case_section}
@@ -91,6 +100,11 @@ def build_unified_system_prompt(
         sections.append(CFO_KNOWLEDGE_SECTION.format(cfo_knowledge=cfo_knowledge))
     if memory_context:
         sections.append(MEMORY_CONTEXT_SECTION.format(memory_context=memory_context))
+        # Only inject the hygiene block when there is real memory content to
+        # discipline — the sentinel string means the retrieval layer found
+        # nothing, so the rules have nothing to bind to.
+        if memory_context.strip() != _EMPTY_MEMORY_SENTINEL:
+            sections.append(MEMORY_HYGIENE_PROMPT_SECTION)
     if success_case_section:
         sections.append(
             SUCCESS_CASE_SECTION.format(success_case_section=success_case_section),

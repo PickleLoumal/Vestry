@@ -67,6 +67,12 @@ from vestry.orchestrator.ask_user_question import (
     ASK_USER_QUESTION_TOOL_NAME,
     ask_user_question_handler,
 )
+from vestry.orchestrator.tools_remember import (
+    REMEMBER_TOOL_NAME,
+    REMEMBER_TOOL_SCHEMA,
+    make_remember_handler,
+    render_remember_tool_description,
+)
 from vestry.orchestrator.tool_contract import (
     NativeToolAdapter,
     ToolDef,
@@ -93,6 +99,7 @@ from vestry.runtime.skills.skill_tool import skill_tool_handler
 if TYPE_CHECKING:
     from vestry.agents.quant import QuantAgent
     from vestry.agents.scout import ScoutAgent
+    from vestry.infrastructure.rag.curated import CuratedMemoryService
 
 ToolHandler = Callable[..., Awaitable[dict[str, Any]]]
 FactExtractor = Callable[[dict[str, Any]], list[dict[str, Any]]]
@@ -1350,6 +1357,63 @@ def _ask_user_question_tool_def(
     )
 
 
+def _remember_tool_def(
+    *,
+    handler: ToolHandler,
+) -> ToolDef:
+    """Build the ``remember`` ToolDef — kept inline so the description and
+    semantics live next to the other custom-tool builders.
+
+    The tool is ``always_load=True`` so the LLM can decide to curate a
+    memory in any turn (it does not depend on prior context retrieval),
+    and ``is_read_only=False`` because each call writes a new row into
+    ``rag_memory_curated``.
+    """
+    description = render_remember_tool_description()
+
+    def _activity_description(_context: dict[str, Any]) -> str:
+        return "Saving a long-term memory"
+
+    def _result_summary(context: dict[str, Any]) -> str:
+        output = context.get("output")
+        if isinstance(output, dict):
+            if output.get("ok") and isinstance(output.get("message"), str):
+                return output["message"]
+            if not output.get("ok") and isinstance(output.get("message"), str):
+                return f"Memory not saved — {output['message']}"
+        return "Saved a long-term memory"
+
+    return ToolDef(
+        name=REMEMBER_TOOL_NAME,
+        input_schema=dict(REMEMBER_TOOL_SCHEMA),
+        handler=handler,
+        description_builder=description,
+        semantics=ToolSemanticsSpec(
+            is_read_only=lambda _request: False,
+            is_concurrent_safe=lambda _ctx: True,
+            requires_user_interaction=False,
+            should_defer=False,
+            always_load=True,
+        ),
+        permissions=ToolPermissionSpec(),
+        results=ToolResultSpec(
+            max_result_chars=2_000,
+            persist_above_chars=None,
+            never_persist=False,
+        ),
+        display=ToolDisplaySpec(
+            user_facing_name="Remember",
+            group="memory",
+            search_hint=description[:240],
+            result_kind="text",
+            activity_description=_activity_description,
+            tool_use_summary=_activity_description,
+            result_summary=_result_summary,
+        ),
+        facts=_fact_spec_for_tool(REMEMBER_TOOL_NAME),
+    )
+
+
 def _proposal_tool_def(
     tool_schema: dict[str, Any],
     *,
@@ -1526,6 +1590,7 @@ def create_tool_registry(
     proposal_service: Any | None = None,
     *,
     include_runtime_skill_tool: bool = True,
+    curated: "CuratedMemoryService | None" = None,
 ) -> ToolRegistry:
     resolved_proposal_service = proposal_service or create_default_proposal_service()
 
@@ -1777,11 +1842,20 @@ def create_tool_registry(
         )
     )
 
-    deferred_tool_defs = apply_deferred_tool_semantics(tool_defs)
-    base_registry = ToolRegistry(tool_defs=deferred_tool_defs)
+    if curated is not None:
+        # Resolve flag late so test fixtures can construct the registry
+        # with curated injected even when the global ``settings``
+        # singleton has the flag off.
+        from vestry.config import get_settings
+
+        if get_settings().use_curated_memory:
+            remember_handler = make_remember_handler(curated)
+            custom_tool_handlers[REMEMBER_TOOL_NAME] = remember_handler
+            tool_defs.append(_remember_tool_def(handler=remember_handler))
+    base_registry = ToolRegistry(tool_defs=tool_defs)
     tool_search_handler = build_tool_search_handler(base_registry)
     return ToolRegistry(
-        tool_defs=(*deferred_tool_defs, _tool_search_def(handler=tool_search_handler))
+        tool_defs=(*tool_defs, _tool_search_def(handler=tool_search_handler))
     )
 
 

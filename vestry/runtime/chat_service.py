@@ -1,12 +1,13 @@
 from __future__ import annotations
 
+import asyncio
 import json
 import re
 import uuid
 from collections.abc import AsyncGenerator, Callable, Iterable, Mapping
 from dataclasses import replace
 from datetime import datetime, timezone
-from typing import Any
+from typing import TYPE_CHECKING, Any
 
 from vestry.agents.ledger import proposal_runtime_context
 from vestry.application.services.facts import FactCollector
@@ -66,10 +67,22 @@ from vestry.runtime import (
     ToolResultEvent,
     VerificationEvent,
 )
+from vestry.orchestrator.runtime_context import set_runtime_identity
 from vestry.runtime.graph_service import GraphRuntimeService
 from vestry.runtime.skills.context import skill_invocation_scope
 
+if TYPE_CHECKING:
+    from vestry.orchestrator.langgraph.memory_extractor import (
+        MemoryExtractorNodeService,
+    )
+
 logger = get_logger(__name__)
+
+# Tool name the agent calls to curate a memory inline (PR3). Kept as a
+# string constant here so this module does not pull in tools_remember
+# (which would create an import cycle at startup since tools.py also
+# imports it). Must match ``REMEMBER_TOOL_NAME`` over there.
+_REMEMBER_TOOL_NAME = "remember"
 
 _FACT_TOKEN_RE = re.compile(r"\{\{FACT:([^}]+)\}\}")
 _FACT_SOURCE_VALUES = {"quant", "calc", "scout"}
@@ -770,6 +783,8 @@ class LangGraphChatService:
             | Callable[..., ResolvedProvider]
             | None
         ) = None,
+        memory_extractor: "MemoryExtractorNodeService | None" = None,
+        background_tasks: set[asyncio.Task[Any]] | None = None,
     ) -> None:
         self._runtime_service = runtime_service
         self._memory_service = memory_service
@@ -777,6 +792,13 @@ class LangGraphChatService:
         self._tool_result_store = tool_result_store
         self._tool_registry_factory = tool_registry_factory
         self._provider_resolver = provider_resolver
+        self._memory_extractor = memory_extractor
+        # Caller-provided set so app shutdown can drain in-flight tasks
+        # before exiting. ``None`` means "we'll keep our own private set"
+        # which keeps unit tests + scripts working without extra wiring.
+        self._background_tasks: set[asyncio.Task[Any]] = (
+            background_tasks if background_tasks is not None else set()
+        )
 
     async def stream(
         self,
@@ -825,7 +847,8 @@ class LangGraphChatService:
         emitted_events: list[RuntimeStreamEvent] = []
         final_result: GraphRunResult | None = None
 
-        with skill_invocation_scope(actor=actor, memory_service=self._memory_service):
+        with set_runtime_identity(user_id=actor, session_id=session_id), \
+                skill_invocation_scope(actor=actor, memory_service=self._memory_service):
             try:
                 async for update in self._runtime_service.stream(request):
                     for event in update.events:
@@ -889,6 +912,142 @@ class LangGraphChatService:
                 final_result,
                 events=tuple(emitted_events) if emitted_events else final_result.events,
             )
+
+            self._maybe_schedule_memory_extraction(
+                user_id=actor,
+                session_id=session_id,
+                query=query,
+                events=tuple(emitted_events) if emitted_events else final_result.events,
+            )
+
+    # ------------------------------------------------------------------
+    # Post-stream memory extraction (PR3)
+    # ------------------------------------------------------------------
+
+    def _maybe_schedule_memory_extraction(
+        self,
+        *,
+        user_id: str,
+        session_id: str,
+        query: str,
+        events: Iterable[RuntimeStreamEvent],
+    ) -> None:
+        """Schedule a post-turn ``MemoryExtractorNodeService.run`` task.
+
+        Fire-and-forget: the user has already received their reply and
+        the interaction has been persisted. A failing extractor must
+        never re-raise into the chat-service caller.
+
+        The extractor is invoked with ``skip_reason="agent_already_remembered"``
+        when the agent called the ``remember`` tool this turn, so the
+        two write paths cannot double-curate the same insight.
+        """
+        extractor = self._memory_extractor
+        if extractor is None:
+            return
+        if not user_id:
+            return
+
+        events_seq = tuple(events)
+        remember_called = self._remember_called_in_events(events_seq)
+        skip_reason = "agent_already_remembered" if remember_called else None
+        messages = self._collect_turn_messages(events_seq, query=query)
+
+        try:
+            loop = asyncio.get_running_loop()
+        except RuntimeError:
+            # No event loop — would only happen in synchronous test
+            # harnesses calling stream() outside asyncio. Silently skip.
+            logger.warning("memory_extractor_not_scheduled_no_loop")
+            return
+
+        task = loop.create_task(
+            self._safe_extractor_run(
+                extractor=extractor,
+                user_id=user_id,
+                session_id=session_id,
+                messages=messages,
+                skip_reason=skip_reason,
+            ),
+            name=f"memory-extract-{session_id}",
+        )
+        self._background_tasks.add(task)
+        task.add_done_callback(self._background_tasks.discard)
+
+    async def _safe_extractor_run(
+        self,
+        *,
+        extractor: "MemoryExtractorNodeService",
+        user_id: str,
+        session_id: str,
+        messages: list[dict[str, Any]],
+        skip_reason: str | None,
+    ) -> None:
+        try:
+            result = await extractor.run(
+                user_id=user_id,
+                session_id=session_id,
+                messages_since_cursor=messages,
+                skip_reason=skip_reason,
+            )
+            logger.info(
+                "memory_extractor_completed",
+                user_id=user_id,
+                session_id=session_id,
+                status=result.status,
+                reason=result.reason,
+                ops_applied=result.ops_applied,
+                ops_proposed=result.ops_proposed,
+            )
+        except Exception as exc:  # noqa: BLE001 - background task isolation
+            logger.warning(
+                "memory_extractor_task_failed",
+                user_id=user_id,
+                session_id=session_id,
+                error=str(exc),
+            )
+
+    @staticmethod
+    def _remember_called_in_events(events: Iterable[RuntimeStreamEvent]) -> bool:
+        for event in events:
+            if (
+                isinstance(event, (ToolCallEvent, ToolResultEvent))
+                and event.tool_name == _REMEMBER_TOOL_NAME
+            ):
+                return True
+        return False
+
+    @staticmethod
+    def _collect_turn_messages(
+        events: Iterable[RuntimeStreamEvent],
+        *,
+        query: str,
+    ) -> list[dict[str, Any]]:
+        """Build the post-turn transcript fed to the memory extractor.
+
+        Format: a list of ``{"role": "user"|"assistant", "content": str}``
+        dicts. Tool calls are collapsed to a single ``[tool: name]`` line
+        so the extractor sees what happened without paging through raw
+        JSON. The user's original query is always the first entry.
+        """
+        messages: list[dict[str, Any]] = [{"role": "user", "content": query}]
+        assistant_chunks: list[str] = []
+        for event in events:
+            if isinstance(event, AnswerDeltaEvent):
+                payload = event.delta
+                # AnswerDeltaEvent.delta is a string fragment of the
+                # final reply — concatenate everything for the extractor.
+                if isinstance(payload, str):
+                    assistant_chunks.append(payload)
+            elif isinstance(event, ToolCallEvent):
+                tool_name = getattr(event, "tool_name", "")
+                if tool_name:
+                    assistant_chunks.append(f"\n[tool: {tool_name}]")
+        if assistant_chunks:
+            messages.append(
+                {"role": "assistant", "content": "".join(assistant_chunks).strip()}
+            )
+        return messages
 
     async def _restore_tool_runtime_state(
         self,

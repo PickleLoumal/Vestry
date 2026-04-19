@@ -34,9 +34,13 @@ from vestry.orchestrator.tool_pool import (
 
 if TYPE_CHECKING:
     from vestry.infrastructure.rag import MemoryService, RagStore
+    from vestry.infrastructure.rag.curated import CuratedMemoryService
     from vestry.infrastructure.rag.digest import SessionDigestService
     from vestry.infrastructure.rag.entity_extractor import EntityExtractor
     from vestry.infrastructure.rag.knowledge_store import KnowledgeStore
+    from vestry.orchestrator.langgraph.memory_extractor import (
+        MemoryExtractorNodeService,
+    )
     from vestry.orchestrator.langgraph.retrieval import LangGraphRetrievalService
     from vestry.orchestrator.tools import ResponseToolRegistry
     from vestry.runtime.chat_service import LangGraphChatService
@@ -122,15 +126,109 @@ def get_memory_service() -> MemoryService | None:
 
     Returns None if memory service cannot be initialized (e.g., missing API key).
     The service initializes its connection pool lazily on first use.
+
+    When ``settings.use_curated_memory`` and ``settings.use_tiered_memory``
+    are both true, also constructs a ``CuratedMemoryService`` (PR2) and
+    attaches it to the returned ``MemoryService``. The curated service
+    borrows the memory service's pool so we keep one asyncpg pool per
+    process.
     """
     try:
+        from vestry.config import get_settings
         from vestry.infrastructure.rag import MemoryService
 
+        settings = get_settings()
         service = MemoryService()
+        if settings.use_curated_memory and settings.use_tiered_memory:
+            curated = _build_curated_for(service)
+            if curated is not None:
+                # Late-attach instead of constructor injection: keeps the
+                # MemoryService -> CuratedMemoryService edge optional and
+                # avoids leaking provider semantics into the service init.
+                service._curated = curated
+                service._use_curated = True
+                logger.info("curated_memory_service_attached")
         logger.info("memory_service_created")
         return service
     except Exception as e:
         logger.warning("memory_service_init_failed", error=str(e))
+        return None
+
+
+def _build_curated_for(memory: MemoryService) -> CuratedMemoryService | None:
+    """Construct a ``CuratedMemoryService`` bound to ``memory``.
+
+    Isolated so failures here do not knock out the whole memory service —
+    a missing curated layer just means ``MemoryContext.curated_memories``
+    stays empty.
+    """
+    try:
+        from vestry.infrastructure.rag.curated import CuratedMemoryService
+
+        return CuratedMemoryService(memory_service=memory)
+    except Exception as exc:
+        logger.warning("curated_memory_service_init_failed", error=str(exc))
+        return None
+
+
+@lru_cache(maxsize=1)
+def get_curated_memory_service() -> CuratedMemoryService | None:
+    """Provider for the curated memory service.
+
+    Returns ``None`` unless both ``use_curated_memory`` and
+    ``use_tiered_memory`` are enabled, *and* the memory service was
+    successfully constructed. Mirrors the pattern used by
+    ``get_entity_extractor`` / ``get_digest_service``.
+    """
+    from vestry.config import get_settings
+
+    settings = get_settings()
+    if not (settings.use_curated_memory and settings.use_tiered_memory):
+        return None
+
+    memory = get_memory_service()
+    if memory is None:
+        return None
+    # ``get_memory_service`` already attaches a curated instance when the
+    # flags are on; surface the attached instance so callers don't end up
+    # with two copies pointing at the same pool.
+    return getattr(memory, "_curated", None)
+
+
+@lru_cache(maxsize=1)
+def get_memory_extractor() -> MemoryExtractorNodeService | None:
+    """Provider for the post-turn ``MemoryExtractorNodeService`` (PR3).
+
+    Returns ``None`` when curated memory is off, when the extractor
+    feature flag is off, or when the curated service or xAI client
+    couldn't initialize. The chat service tolerates a ``None`` and
+    silently skips post-turn extraction in that case.
+    """
+    from vestry.config import get_settings
+
+    settings = get_settings()
+    if not settings.use_curated_memory or not settings.extract_memories_enabled:
+        return None
+
+    curated = get_curated_memory_service()
+    if curated is None:
+        return None
+
+    try:
+        from vestry.orchestrator.langgraph.memory_extractor import (
+            MemoryExtractorNodeService,
+        )
+
+        provider_registry = get_langgraph_provider_registry()
+        extractor = MemoryExtractorNodeService(
+            curated=curated,
+            provider_registry=provider_registry,
+            settings=settings,
+        )
+        logger.info("memory_extractor_created", model=extractor.model)
+        return extractor
+    except Exception as exc:  # noqa: BLE001 - provider boundary
+        logger.warning("memory_extractor_init_failed", error=str(exc))
         return None
 
 
@@ -259,10 +357,12 @@ def _get_tool_definition_registry():
     quant = get_quant_agent()
     scout = get_scout_agent()
     proposal = get_proposal_service()
+    curated = get_curated_memory_service()
     return create_tool_registry(
         quant_agent=quant,
         scout_agent=scout,
         proposal_service=proposal,
+        curated=curated,
     )
 
 
@@ -402,6 +502,7 @@ def get_langgraph_chat_service() -> LangGraphChatService:
             provider=provider,
             provider_model=provider_model,
         ),
+        memory_extractor=get_memory_extractor(),
     )
 
 
