@@ -59,6 +59,35 @@ from vestry.runtime import (
 _RAW_REF_MARKER_RE = re.compile(r"\s*\[ref:[A-Za-z0-9_:-]+\]")
 
 
+def _format_fact_rows_for_revise(facts: Any) -> str:
+    """Render collected fact rows as a compact table for synthesis revise input.
+
+    Used when re-entering synthesis with `tool_choice="none"`: the LLM loses
+    access to live tool results, so we serialize the prior pass's `FactRow`s
+    inline as a system-message block. Format mirrors AiCriticNodeService so
+    both nodes view facts identically.
+    """
+    rows = list(facts or ())
+    if not rows:
+        return ""
+    lines: list[str] = []
+    for fact in rows:
+        fact_id = getattr(fact, "id", "?")
+        label = getattr(fact, "label", "(unlabeled)")
+        display_value = getattr(fact, "display_value", "")
+        unit = getattr(fact, "unit", None)
+        currency = getattr(fact, "currency", None)
+        unit_part = ""
+        if currency:
+            unit_part = f" {currency}"
+        elif unit:
+            unit_part = f" {unit}"
+        lines.append(
+            f"- [ref:{fact_id}] {label}: {display_value}{unit_part}"
+        )
+    return "\n".join(lines)
+
+
 def _finalize_answer_text(answer_text: str, *, known_fact_ids: set[str]) -> str:
     second_pass = CitationNormalizer(known_fact_ids)
     normalized = second_pass.feed(answer_text) + second_pass.flush()
@@ -68,10 +97,14 @@ def _finalize_answer_text(answer_text: str, *, known_fact_ids: set[str]) -> str:
     return sanitized
 
 from .graph import GraphNodeServices
+from .providers.base import ProviderRegistry
 from .retrieval import LangGraphRetrievalService, RetrievalRequest, RetrievalState
 from .types import (
+    CriticDirective,
     GraphNodeContext,
     GraphNodeResult,
+    GraphNodeService,
+    ProviderName,
     ToolCallRecord,
     ToolResultRecord,
     VerificationRecord,
@@ -361,6 +394,9 @@ class SynthesisNodeService:
         run_id = context.request.run_id
         phase_node = "synthesis"
 
+        is_revise = context.revise_count > 0
+        critic_feedback = (context.critic_feedback or "").strip() if is_revise else ""
+
         retrieved_context = _format_selected_context(context)
         bookkeeping_schema: list[str] | None = None
         if self._bookkeeping_schema_provider is not None:
@@ -369,6 +405,7 @@ class SynthesisNodeService:
             context,
             retrieved_context,
             account_schema=bookkeeping_schema,
+            critic_feedback=critic_feedback or None,
         )
 
         fact_collector = FactCollector(id_prefix="q", pad_width=3)
@@ -402,17 +439,78 @@ class SynthesisNodeService:
             tool_runtime_state=tool_runtime_state,
         )
 
+        loop_input: list[dict[str, Any]] = [
+            {"role": "system", "content": system_prompt},
+        ]
+
+        # Inject prior session conversation as real user/assistant message
+        # pairs so the LLM sees a true multi-turn dialog, not a flat blob of
+        # RAG-style memory text inside the system prompt.
+        if not is_revise:
+            session_turns: list[tuple[str, str, str]] = []
+            retrieval_state_for_history = _retrieval_state_from_context(context)
+            if retrieval_state_for_history is not None:
+                for _hist_item in retrieval_state_for_history.selected_context.items:
+                    if _hist_item.source != "memory":
+                        continue
+                    if _hist_item.item_kind != "session_interaction":
+                        continue
+                    _user_q = (_hist_item.title or "").strip()
+                    _assistant_a = (_hist_item.content or "").strip()
+                    if not _user_q or not _assistant_a:
+                        continue
+                    _meta = _hist_item.metadata or {}
+                    _canonical = _meta.get("canonical") if isinstance(_meta, dict) else None
+                    _created_iso = ""
+                    if isinstance(_canonical, dict):
+                        _raw_created = _canonical.get("created_at")
+                        if isinstance(_raw_created, str):
+                            _created_iso = _raw_created
+                    session_turns.append((_created_iso, _user_q, _assistant_a))
+            session_turns.sort(key=lambda t: t[0])
+            for _ts_iso, _u_q, _a_a in session_turns:
+                loop_input.append({"role": "user", "content": _u_q})
+                loop_input.append({"role": "assistant", "content": _a_a})
+
+        loop_input.append({"role": "user", "content": context.request.query})
+
+        if is_revise:
+            # Re-entry must AUDIT the prior draft using the same fact rows the
+            # original synthesis collected. Inject those facts + the prior
+            # draft directly into the input so the LLM can revise minimally
+            # rather than hallucinate a brand-new answer from scratch.
+            prior_facts_block = _format_fact_rows_for_revise(
+                context.collected_facts
+            )
+            prior_draft_text = ""
+            if context.final_answer is not None and context.final_answer.text:
+                prior_draft_text = context.final_answer.text.strip()
+            elif context.pending_answer_chunks:
+                prior_draft_text = "".join(context.pending_answer_chunks).strip()
+            revise_context_block = (
+                "## PRIOR FACT ROWS (the ONLY source of truth for numbers)\n"
+                "Cite numbers exclusively via `[ref:<id>]` where <id> is one of "
+                "the IDs below. NEVER write a literal currency amount, ratio, "
+                "month count, or other ledger-derived number without an "
+                "accompanying `[ref:<id>]`.\n\n"
+                f"{prior_facts_block or '(no fact rows available)'}\n\n"
+                "## YOUR PREVIOUS DRAFT (revise THIS — do NOT regenerate from scratch)\n"
+                f"{prior_draft_text or '(empty draft)'}\n"
+            )
+            loop_input.append({"role": "system", "content": revise_context_block})
+
         loop_kwargs: dict[str, Any] = {
             "model": context.provider.model,
-            "input": [
-                {"role": "system", "content": system_prompt},
-                {"role": "user", "content": context.request.query},
-            ],
+            "input": loop_input,
             "tools": self._tool_registry.tools,
             "temperature": self._temperature,
             "max_output_tokens": self._max_output_tokens,
             "parallel_tool_calls": self._parallel_tool_calls,
         }
+        if is_revise:
+            # Force pure rewrite — do NOT call any tools; reuse already-collected facts.
+            loop_kwargs["tool_choice"] = "none"
+            loop_kwargs["parallel_tool_calls"] = False
         if context.provider.capabilities.supports_reasoning_encryption:
             loop_kwargs["include"] = ["reasoning.encrypted_content"]
         metadata = {
@@ -430,7 +528,19 @@ class SynthesisNodeService:
         collected_evidence: list[EvidenceRecord] = []
         collected_provenance: list[ProvenanceRecord] = []
         known_fact_ids: set[str] = set()
-        normalizer = CitationNormalizer(())
+        # On revise, no tools fire so RuntimeToolEnd never registers fact IDs.
+        # Seed the normalizer + known_fact_ids with the prior synthesis pass's
+        # collected_facts so `[ref:qXXX]` markers in the revised draft are
+        # preserved instead of being stripped by `_RAW_REF_MARKER_RE`.
+        if is_revise:
+            seed_ids = {
+                str(getattr(fact, "id", "")).strip()
+                for fact in context.collected_facts
+                if getattr(fact, "id", None)
+            }
+            seed_ids.discard("")
+            known_fact_ids.update(seed_ids)
+        normalizer = CitationNormalizer(known_fact_ids)
         usage: TokenUsage | None = None
         sequence = context.events[-1].sequence + 1 if context.events else 0
 
@@ -442,16 +552,9 @@ class SynthesisNodeService:
                     normalized = normalizer.feed(event.text)
                     if not normalized:
                         continue
+                    # Buffer only — finalize will burst-emit AnswerDeltaEvent
+                    # after Guardian + AI critic verification clears.
                     answer_chunks.append(normalized)
-                    delta_event = AnswerDeltaEvent(
-                        run_id=run_id,
-                        sequence=sequence,
-                        node=phase_node,
-                        format="markdown",
-                        delta=normalized,
-                    )
-                    writer(delta_event)
-                    sequence += 1
                     continue
 
                 if isinstance(event, LoopReasoningDelta):
@@ -689,19 +792,14 @@ class SynthesisNodeService:
 
         normalized_tail = normalizer.flush()
         if normalized_tail:
+            # Buffer only — finalize will burst-emit AnswerDeltaEvent
+            # after Guardian + AI critic verification clears.
             answer_chunks.append(normalized_tail)
-            writer(AnswerDeltaEvent(
-                run_id=run_id,
-                sequence=sequence,
-                node=phase_node,
-                format="markdown",
-                delta=normalized_tail,
-            ))
-            sequence += 1
 
         answer_text = "".join(answer_chunks).strip()
         if answer_text == "":
             raise ValueError("Synthesis completed without emitting answer text")
+
         answer_text = _finalize_answer_text(
             answer_text,
             known_fact_ids=known_fact_ids,
@@ -712,17 +810,27 @@ class SynthesisNodeService:
             if tool_runtime_state.has_persisted_state
             else {}
         )
+        # Suppress "writer is unused" lint — writer is reserved for future
+        # synthesis-side telemetry events even though answer text now buffers.
+        _ = writer
         return GraphNodeResult(
-            message="Synthesized final answer with agentic tool loop.",
+            message=(
+                "Re-synthesized answer using critic feedback."
+                if is_revise
+                else "Synthesized final answer with agentic tool loop."
+            ),
             state_updates=state_updates,
-            answer_chunks=tuple(answer_chunks),
-            collected_facts=tuple(fact_collector.get_facts()),
+            answer_chunks=(),
+            pending_answer_chunks=tuple(answer_chunks),
+            collected_facts=(
+                () if is_revise else tuple(fact_collector.get_facts())
+            ),
             final_answer=AnswerPayload(format="markdown", text=answer_text),
             usage=usage,
-            tool_calls=tuple(tool_calls),
-            tool_results=tuple(tool_results),
-            evidence=tuple(collected_evidence),
-            provenance=tuple(collected_provenance),
+            tool_calls=() if is_revise else tuple(tool_calls),
+            tool_results=() if is_revise else tuple(tool_results),
+            evidence=() if is_revise else tuple(collected_evidence),
+            provenance=() if is_revise else tuple(collected_provenance),
         )
 
     async def _build_system_prompt(
@@ -731,6 +839,7 @@ class SynthesisNodeService:
         _retrieved_context: str,
         *,
         account_schema: list[str] | None = None,
+        critic_feedback: str | None = None,
     ) -> str:
         retrieval_state = _retrieval_state_from_context(context)
         memory_text: str | None = None
@@ -772,13 +881,29 @@ class SynthesisNodeService:
         )
         skill_block = build_skill_runtime_section(catalog_markdown=catalog_md)
 
-        return self._system_prompt_builder(
+        base_prompt = self._system_prompt_builder(
             memory_context=memory_text,
             cfo_knowledge=cfo_text,
             success_case_section=success_text,
             account_schema=account_schema,
             skill_runtime_section=skill_block,
         )
+
+        if critic_feedback:
+            revise_block = (
+                "\n\n## REVISION REQUIRED — AI critic feedback\n"
+                "Your previous attempt did NOT pass verification. Rewrite the answer "
+                "using ONLY the fact rows already collected during the prior tool calls. "
+                "Do NOT invoke any tools again. Replace any unsupported numbers with "
+                "qualitative description or `[ref:<id>]` citations to known facts.\n\n"
+                "Critic feedback:\n"
+                f"{critic_feedback.strip()}\n"
+            )
+            final_prompt = base_prompt + revise_block
+        else:
+            final_prompt = base_prompt
+
+        return final_prompt
 
 class VerificationNodeService:
     def __init__(self, *, guardian_agent: Any) -> None:
@@ -860,6 +985,380 @@ class VerificationNodeService:
         )
 
 
+# Canonical name for the deterministic Guardian verification node. The original
+# class name `VerificationNodeService` is kept as an alias for backward
+# compatibility with existing tests and external imports.
+GuardianVerificationNodeService = VerificationNodeService
+
+
+class AiCriticNodeService:
+    """LLM self-review node that audits the draft answer against fact rows.
+
+    Runs strictly on xAI's `grok-4-1-fast-reasoning` (or whatever
+    `critic_model` is configured) regardless of the synthesis-side provider so
+    the audit voice stays consistent. Emits a structured verdict that the
+    LangGraph router uses to decide whether to revise.
+    """
+
+    def __init__(
+        self,
+        *,
+        provider_registry: ProviderRegistry,
+        critic_model: str = "grok-4-1-fast-reasoning",
+        max_revisions: int = 1,
+        temperature: float = 0.0,
+        max_output_tokens: int = 1024,
+    ) -> None:
+        self._provider_registry = provider_registry
+        self._critic_model = critic_model
+        self._max_revisions = max(0, int(max_revisions))
+        self._temperature = float(temperature)
+        self._max_output_tokens = int(max_output_tokens)
+
+    @property
+    def max_revisions(self) -> int:
+        return self._max_revisions
+
+    async def __call__(self, context: GraphNodeContext) -> GraphNodeResult:
+        from vestry.orchestrator.prompts.ai_critic import (
+            AI_CRITIC_JSON_SCHEMA,
+            AI_CRITIC_SYSTEM_PROMPT,
+            build_ai_critic_user_prompt,
+        )
+
+        answer_text = self._answer_text_from_context(context)
+        facts = tuple(context.collected_facts)
+        guardian_issues = self._collect_guardian_issues(context)
+
+        if not answer_text:
+            directive = CriticDirective(
+                should_revise=False,
+                feedback="No draft answer available; nothing to audit.",
+            )
+            return GraphNodeResult(
+                message="AI critic skipped: empty draft answer.",
+                verification=VerificationRecord(
+                    verifier="ai_critic",
+                    status="failed",
+                    summary="AI critic could not run because the draft answer was empty.",
+                    issues=(
+                        VerificationIssue(
+                            severity="error",
+                            message="Draft answer was empty when AI critic ran.",
+                        ),
+                    ),
+                ),
+                critic_directive=directive.to_state(),
+                revise_count=context.revise_count,
+            )
+
+        if context.revise_count >= self._max_revisions:
+            # Hard cap reached: accept whatever we have, but mark as flagged.
+            directive = CriticDirective(
+                should_revise=False,
+                feedback=(
+                    "Revision budget exhausted; accepting current answer "
+                    "(quality may remain flagged)."
+                ),
+            )
+            return GraphNodeResult(
+                message="AI critic skipped: revision budget exhausted.",
+                verification=VerificationRecord(
+                    verifier="ai_critic",
+                    status="flagged",
+                    summary=(
+                        f"AI critic skipped after {context.revise_count} "
+                        f"revision(s); max_revisions={self._max_revisions}."
+                    ),
+                    issues=(
+                        VerificationIssue(
+                            severity="warning",
+                            message=(
+                                "Maximum revision count reached; further revise "
+                                "loops would exceed the configured budget."
+                            ),
+                        ),
+                    ),
+                ),
+                critic_directive=directive.to_state(),
+                revise_count=context.revise_count,
+            )
+
+        try:
+            verdict = await self._invoke_critic_llm(
+                query=context.request.query,
+                draft_answer=answer_text,
+                facts=facts,
+                guardian_issues=guardian_issues,
+                system_prompt=AI_CRITIC_SYSTEM_PROMPT,
+                schema=AI_CRITIC_JSON_SCHEMA,
+                user_prompt_builder=build_ai_critic_user_prompt,
+            )
+        except Exception as exc:
+            # LLM failure → flagged-pass fallback (do NOT block finalize).
+            directive = CriticDirective(
+                should_revise=False,
+                feedback=f"AI critic error: {exc.__class__.__name__}",
+            )
+            return GraphNodeResult(
+                message="AI critic failed; passing through with warning.",
+                verification=VerificationRecord(
+                    verifier="ai_critic",
+                    status="flagged",
+                    summary=(
+                        "AI critic LLM call failed; allowing the answer to "
+                        "proceed with a warning."
+                    ),
+                    issues=(
+                        VerificationIssue(
+                            severity="warning",
+                            message=(
+                                f"AI critic LLM call raised "
+                                f"{exc.__class__.__name__}: {str(exc)[:200]}"
+                            ),
+                        ),
+                    ),
+                ),
+                critic_directive=directive.to_state(),
+                revise_count=context.revise_count,
+            )
+
+        should_revise = bool(verdict.get("verdict") == "revise")
+        revise_directive_text = verdict.get("revise_directive") or ""
+        unsupported_numbers = tuple(
+            str(item)
+            for item in (verdict.get("unsupported_numbers") or [])
+            if isinstance(item, (str, int, float))
+        )
+
+        raw_issues = verdict.get("issues") or []
+        issues = tuple(
+            VerificationIssue(
+                severity=str(issue.get("severity") or "info"),
+                message=str(issue.get("message") or "(no message)"),
+            )
+            for issue in raw_issues
+            if isinstance(issue, dict)
+        )
+
+        if should_revise and context.revise_count + 1 > self._max_revisions:
+            # Critic wants revise but budget would be exceeded by routing →
+            # downgrade to "flagged" pass. Routing will still go to finalize
+            # because state revise_count is below max_revisions, but next node
+            # decides not to actually revise.
+            directive = CriticDirective(
+                should_revise=False,
+                feedback=(
+                    revise_directive_text
+                    or "Revision needed but budget would be exceeded; passing as flagged."
+                ),
+                unsupported_numbers=unsupported_numbers,
+            )
+            return GraphNodeResult(
+                message="AI critic wanted revise but budget exhausted.",
+                verification=VerificationRecord(
+                    verifier="ai_critic",
+                    status="flagged",
+                    summary=(
+                        "AI critic flagged the answer but the revision budget "
+                        "is exhausted; passing through."
+                    ),
+                    issues=issues
+                    + (
+                        VerificationIssue(
+                            severity="warning",
+                            message="Revision skipped: max_revisions reached.",
+                        ),
+                    ),
+                ),
+                critic_directive=directive.to_state(),
+                revise_count=context.revise_count,
+            )
+
+        if should_revise:
+            feedback_text = revise_directive_text.strip() or self._compose_feedback(
+                issues, unsupported_numbers
+            )
+            directive = CriticDirective(
+                should_revise=True,
+                feedback=feedback_text,
+                unsupported_numbers=unsupported_numbers,
+            )
+            return GraphNodeResult(
+                message="AI critic requested revision.",
+                verification=VerificationRecord(
+                    verifier="ai_critic",
+                    status="flagged",
+                    summary=(
+                        f"AI critic flagged {len(issues)} issue(s); requesting "
+                        f"revision (attempt {context.revise_count + 1})."
+                    ),
+                    issues=issues,
+                ),
+                critic_directive=directive.to_state(),
+                revise_count=context.revise_count + 1,
+                critic_feedback=feedback_text,
+            )
+
+        directive = CriticDirective(
+            should_revise=False,
+            feedback="",
+            unsupported_numbers=unsupported_numbers,
+        )
+        return GraphNodeResult(
+            message="AI critic passed the answer.",
+            verification=VerificationRecord(
+                verifier="ai_critic",
+                status="passed" if not issues else "flagged",
+                summary=(
+                    "AI critic passed the answer."
+                    if not issues
+                    else f"AI critic passed with {len(issues)} non-blocking issue(s)."
+                ),
+                issues=issues,
+            ),
+            critic_directive=directive.to_state(),
+            revise_count=context.revise_count,
+        )
+
+    @staticmethod
+    def _answer_text_from_context(context: GraphNodeContext) -> str:
+        if context.final_answer is not None and context.final_answer.text:
+            return context.final_answer.text.strip()
+        if context.pending_answer_chunks:
+            return "".join(context.pending_answer_chunks).strip()
+        if context.answer_chunks:
+            return "".join(context.answer_chunks).strip()
+        return ""
+
+    @staticmethod
+    def _collect_guardian_issues(context: GraphNodeContext) -> str:
+        from vestry.runtime import VerificationEvent as _VerificationEvent
+
+        latest_guardian: Any = None
+        for event in reversed(context.events):
+            if isinstance(event, _VerificationEvent) and event.verifier == "guardian":
+                latest_guardian = event
+                break
+        if latest_guardian is None:
+            return ""
+        lines: list[str] = [f"- status: {latest_guardian.status}"]
+        if latest_guardian.summary:
+            lines.append(f"- summary: {latest_guardian.summary}")
+        for issue in latest_guardian.issues or ():
+            severity = getattr(issue, "severity", "info")
+            message = getattr(issue, "message", "")
+            lines.append(f"- [{severity}] {message}")
+        return "\n".join(lines)
+
+    @staticmethod
+    def _format_facts_block(facts: tuple) -> str:
+        if not facts:
+            return ""
+        lines: list[str] = []
+        for fact in facts:
+            fact_id = getattr(fact, "id", "?")
+            label = getattr(fact, "label", "(unlabeled)")
+            numeric_value = getattr(fact, "numeric_value", None)
+            unit = getattr(fact, "unit", None)
+            display_value = getattr(fact, "display_value", "")
+            source = getattr(fact, "source", "")
+            numeric_part = (
+                f"numeric_value={numeric_value!r}" if numeric_value is not None else "numeric_value=null"
+            )
+            unit_part = f" unit={unit!r}" if unit else ""
+            lines.append(
+                f"- id={fact_id} | label={label} | {numeric_part}{unit_part} "
+                f"| display={display_value!r} | source={source!r}"
+            )
+        return "\n".join(lines)
+
+    @staticmethod
+    def _compose_feedback(
+        issues: tuple,
+        unsupported_numbers: tuple[str, ...],
+    ) -> str:
+        parts: list[str] = []
+        if issues:
+            parts.append(
+                "; ".join(
+                    f"[{getattr(issue, 'severity', 'info')}] {getattr(issue, 'message', '')}"
+                    for issue in issues
+                )
+            )
+        if unsupported_numbers:
+            parts.append(
+                f"Unsupported numbers: {', '.join(unsupported_numbers)}"
+            )
+        return " | ".join(parts) or "Revision required by AI critic."
+
+    async def _invoke_critic_llm(
+        self,
+        *,
+        query: str,
+        draft_answer: str,
+        facts: tuple,
+        guardian_issues: str,
+        system_prompt: str,
+        schema: dict[str, Any],
+        user_prompt_builder: Callable[..., str],
+    ) -> dict[str, Any]:
+        import json
+
+        resolved = self._provider_registry.resolve(provider=ProviderName.XAI)
+        client = resolved.client
+        if not getattr(client, "enabled", False):
+            raise RuntimeError("xAI provider is disabled; AI critic cannot run")
+
+        facts_block = self._format_facts_block(facts)
+        user_prompt = user_prompt_builder(
+            query=query,
+            draft_answer=draft_answer,
+            facts_block=facts_block,
+            guardian_issues_block=guardian_issues,
+        )
+
+        response = await client.create(
+            model=self._critic_model,
+            input=[
+                {"role": "system", "content": system_prompt},
+                {"role": "user", "content": user_prompt},
+            ],
+            stream=False,
+            temperature=self._temperature,
+            max_output_tokens=self._max_output_tokens,
+            text={"format": {"type": "json_schema", **schema}},
+        )
+
+        text = self._extract_response_text(response)
+        if not text:
+            raise ValueError("AI critic LLM returned empty content")
+        try:
+            parsed = json.loads(text)
+        except json.JSONDecodeError as exc:
+            raise ValueError(
+                f"AI critic LLM returned non-JSON content: {text[:200]}"
+            ) from exc
+        if not isinstance(parsed, dict):
+            raise ValueError("AI critic LLM JSON was not an object")
+        return parsed
+
+    @staticmethod
+    def _extract_response_text(response: Any) -> str:
+        from vestry.infrastructure.clients.xai_responses import extract_response_text
+
+        # Reuse the shared extractor for consistency with the synthesis path.
+        text = extract_response_text(response)
+        if text:
+            return text
+        # Fallback for plain dict responses without proper output framing.
+        if isinstance(response, dict):
+            output_text = response.get("output_text")
+            if isinstance(output_text, str):
+                return output_text
+        return ""
+
+
 def build_production_node_services(
     *,
     retrieval_service: LangGraphRetrievalService,
@@ -871,6 +1370,7 @@ def build_production_node_services(
     tool_permission_store: InMemoryToolPermissionStore | None = None,
     tool_result_store: FileToolResultStore | None = None,
     parallel_tool_calls: bool | None = None,
+    ai_critic_service: GraphNodeService | None = None,
 ) -> GraphNodeServices:
     return GraphNodeServices(
         planning=PlanningNodeService(),
@@ -886,11 +1386,14 @@ def build_production_node_services(
             parallel_tool_calls=parallel_tool_calls,
         ),
         verification=VerificationNodeService(guardian_agent=guardian_agent),
+        ai_critic=ai_critic_service,
     )
 
 
 __all__ = [
+    "AiCriticNodeService",
     "AvailableSourceRetrievalQueryRewriter",
+    "GuardianVerificationNodeService",
     "PlanningNodeService",
     "SynthesisNodeService",
     "ToolExecutionNodeService",

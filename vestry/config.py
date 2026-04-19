@@ -178,6 +178,54 @@ class Settings(BaseSettings):
     )
 
     # =====================================================
+    # AI Critic (LangGraph self-review) Configuration
+    # =====================================================
+
+    ai_critic_enabled: bool = Field(
+        default=True,
+        validation_alias=AliasChoices("ai_critic_enabled", "AI_CRITIC_ENABLED"),
+        description=(
+            "Enable the LangGraph AI critic node that reviews drafted answers "
+            "before they are emitted to the user."
+        ),
+    )
+    ai_critic_model: str = Field(
+        default="grok-4-1-fast-reasoning",
+        validation_alias=AliasChoices("ai_critic_model", "AI_CRITIC_MODEL"),
+        description="xAI model used by the AI critic node for structured review.",
+    )
+    ai_critic_max_revisions: int = Field(
+        default=1,
+        ge=0,
+        le=3,
+        validation_alias=AliasChoices(
+            "ai_critic_max_revisions", "AI_CRITIC_MAX_REVISIONS"
+        ),
+        description=(
+            "Maximum number of revision loops the AI critic may trigger before "
+            "the answer is finalized regardless of remaining issues."
+        ),
+    )
+    ai_critic_temperature: float = Field(
+        default=0.0,
+        ge=0.0,
+        le=2.0,
+        validation_alias=AliasChoices(
+            "ai_critic_temperature", "AI_CRITIC_TEMPERATURE"
+        ),
+        description="Sampling temperature for the AI critic LLM.",
+    )
+    ai_critic_max_output_tokens: int = Field(
+        default=1024,
+        ge=128,
+        le=8192,
+        validation_alias=AliasChoices(
+            "ai_critic_max_output_tokens", "AI_CRITIC_MAX_OUTPUT_TOKENS"
+        ),
+        description="Maximum output tokens for the AI critic structured response.",
+    )
+
+    # =====================================================
     # Ledger PostgreSQL Configuration
     # =====================================================
 

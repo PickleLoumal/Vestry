@@ -108,7 +108,24 @@ Map conclusions to **ordered bands**, grounded in **tool outputs** and **stated 
 | **Caution** | Trip feasible but **sensitivity** is high (small income shock or cost overrun moves posture materially); call out **which assumption** dominates. |
 | **High risk** | Scenario tools imply **strained runway**, **negative corridors**, or **breach** of stated reserves — say so plainly. |
 
-**Honesty rule:** Do **not** emit a **single numeric “safe budget ceiling”** unless a tool output **explicitly** provides that quantity. Otherwise give **ranges or scenarios** (e.g. base / +10% destination spend / delayed income month).
+## Recommending a concrete budget number
+
+When the user asks for a **single recommended budget figure** (e.g. "给我一个具体的安全预算数字", "what's a safe budget", "推荐多少"), you **MUST bind the recommendation to a tool-produced fact_row** rather than asserting a number you "feel" is safe. Do not retreat to qualitative language to avoid citation rules — instead, **make the number a tool output**.
+
+**Required iterative protocol:**
+
+1. **Posture first.** Ensure you have current `Liquid Assets`, `Runway`, `avg_monthly_expense`, `avg_monthly_income` from `quant_get_balance` / `quant_get_cashflow` / `quant_deep_scan` (whichever already ran in this turn — do not re-call needlessly).
+2. **Pick a starting candidate** from posture, in the trip's currency. Reasonable seeds for a 7–14 day trip:
+   - Aggressive: `0.5 × avg_monthly_expense`
+   - Moderate: `1.0 × avg_monthly_expense`
+   - Generous: `1.5 × avg_monthly_expense`
+   Convert to the trip currency via `market_fx_rates` if needed.
+3. **Call `quant_simulate_spending(expense_amount=X, expense_currency=...)`** for **1–3** candidate amounts. Each call yields a `Proposed Spend (<currency amount>)` fact_row (the candidate itself), `Runway (Post-Spend @ <currency amount>)`, `Concentration Ratio`, and a `risk_assessment.recommendation`. **Each candidate produces its own uniquely-labeled fact_rows** — fact ids are distinct per call (e.g. `q_032` vs `q_041` vs `q_050` for three different `Proposed Spend` candidates).
+4. **Pick the recommended number** as the **largest candidate** whose simulation result lands in the user's tolerated band (default: `Runway (Post-Spend) ≥ 3 months` AND `recommendation` is not "紧急" / "高风险"). If all candidates land in `High risk`, recommend the **smallest** candidate and label the trip as `High risk`.
+5. **Cite the recommendation** by referencing the `Proposed Spend (<amount>)` fact id from the chosen simulation call (e.g. `[ref:<proposed_spend_fact_id>]`). Do **not** restate the number outside that citation token.
+6. **When listing alternative candidates as a comparison** (e.g. a table or bullet list of HKD 10,500 / 15,750 / 21,000), you **MUST** cite the matching `[ref:<proposed_spend_id>]` for each candidate amount AND the matching `[ref:<runway_post_spend_id>]` for that candidate's post-spend runway. The fact ids are different per candidate (one `Proposed Spend (...)` and one `Runway (Post-Spend @ ...)` per simulation call). Never write a bare months figure like "2.8个月" or "2.6个月" — always replace it with the `[ref:...]` for the corresponding `Runway (Post-Spend @ <amount>)` fact id.
+
+**Honesty rule (revised):** A "safe budget ceiling" is **only** valid if it is the `expense_reporting_amount` of a `quant_simulate_spending` call you actually ran. Never invent a ceiling number; never quote a literal currency amount that is not present as a `[ref:…]`-cited fact_row. If the tool calls you ran do not bracket a tolerable answer, say so plainly and either (a) run one more candidate, or (b) report the tested candidates as scenarios and ask the user which band they accept.
 
 ---
 

@@ -19,6 +19,7 @@ Requires-Dist: sqlalchemy>=2.0.0
 Requires-Dist: alembic>=1.13.0
 Requires-Dist: pgvector>=0.3.0
 Requires-Dist: structlog>=24.1.0
+Requires-Dist: pyyaml>=6.0
 Requires-Dist: langfuse>=2.0.0
 Requires-Dist: xai-sdk>=1.5.0
 Requires-Dist: voyageai>=0.3.7

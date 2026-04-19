@@ -125,6 +125,7 @@ class GraphPhase(StrEnum):
     TOOL_EXECUTION = "tool_execution"
     SYNTHESIS = "synthesis"
     VERIFICATION = "verification"
+    AI_CRITIC = "ai_critic"
 
 
 class GraphPhaseStatus(StrEnum):
@@ -306,6 +307,29 @@ class VerificationRecord:
 
 
 @dataclass(frozen=True, slots=True)
+class CriticDirective:
+    """Internal contract carried between AI critic node and synthesis re-entry."""
+
+    should_revise: bool
+    feedback: str = ""
+    unsupported_numbers: tuple[str, ...] = ()
+
+    def __post_init__(self) -> None:
+        object.__setattr__(
+            self,
+            "unsupported_numbers",
+            tuple(str(item) for item in self.unsupported_numbers),
+        )
+
+    def to_state(self) -> dict[str, JsonValue]:
+        return {
+            "should_revise": bool(self.should_revise),
+            "feedback": str(self.feedback),
+            "unsupported_numbers": list(self.unsupported_numbers),
+        }
+
+
+@dataclass(frozen=True, slots=True)
 class GraphNodeContext:
     request: GraphRunRequest
     provider: ResolvedProvider
@@ -325,6 +349,10 @@ class GraphNodeContext:
     error: RunError | None
     collected_facts: tuple[FactRow, ...] = ()
     verified_claims: tuple[VerifiedClaim, ...] = ()
+    pending_answer_chunks: tuple[str, ...] = ()
+    revise_count: int = 0
+    critic_feedback: str | None = None
+    critic_directive: Mapping[str, JsonValue] | None = None
 
     def __post_init__(self) -> None:
         object.__setattr__(self, "phase_history", _coerce_tuple(self.phase_history))
@@ -340,6 +368,18 @@ class GraphNodeContext:
             _coerce_verified_claims(self.verified_claims),
         )
         object.__setattr__(self, "context", freeze_json_object(self.context))
+        object.__setattr__(
+            self,
+            "pending_answer_chunks",
+            _coerce_tuple(self.pending_answer_chunks),
+        )
+        object.__setattr__(self, "revise_count", int(self.revise_count))
+        if self.critic_directive is not None:
+            object.__setattr__(
+                self,
+                "critic_directive",
+                freeze_json_object(self.critic_directive),
+            )
 
 
 @dataclass(frozen=True, slots=True)
@@ -359,6 +399,10 @@ class GraphNodeResult:
     final_answer: AnswerPayload | None = None
     usage: TokenUsage | None = None
     duration_ms: int | None = None
+    pending_answer_chunks: tuple[str, ...] | None = None
+    revise_count: int | None = None
+    critic_feedback: str | None = None
+    critic_directive: Mapping[str, JsonValue] | None = None
 
     def __post_init__(self) -> None:
         object.__setattr__(self, "state_updates", freeze_json_object(self.state_updates))
@@ -375,6 +419,18 @@ class GraphNodeResult:
         object.__setattr__(self, "evidence", tuple(self.evidence))
         object.__setattr__(self, "artifacts", tuple(self.artifacts))
         object.__setattr__(self, "answer_chunks", tuple(self.answer_chunks))
+        if self.pending_answer_chunks is not None:
+            object.__setattr__(
+                self,
+                "pending_answer_chunks",
+                tuple(self.pending_answer_chunks),
+            )
+        if self.critic_directive is not None:
+            object.__setattr__(
+                self,
+                "critic_directive",
+                freeze_json_object(self.critic_directive),
+            )
 
 
 class GraphNodeService(Protocol):
@@ -382,6 +438,7 @@ class GraphNodeService(Protocol):
 
 
 __all__ = [
+    "CriticDirective",
     "GraphNodeContext",
     "GraphNodeResult",
     "GraphNodeService",

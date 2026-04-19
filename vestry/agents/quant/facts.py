@@ -75,6 +75,23 @@ def _meta_payload(payload: dict[str, Any]) -> dict[str, Any]:
     return nested_meta if isinstance(nested_meta, dict) else {}
 
 
+def _section_payload(
+    payload: dict[str, Any], key: str
+) -> dict[str, Any] | None:
+    """Return ``payload[key]`` or ``payload['report'][key]`` when the tool wraps
+    its model dump under ``"report"`` (e.g. ``quant_simulate_spending_impl``).
+    """
+    direct = payload.get(key)
+    if isinstance(direct, dict):
+        return direct
+    report = _nested_report(payload)
+    if isinstance(report, dict):
+        nested = report.get(key)
+        if isinstance(nested, dict):
+            return nested
+    return None
+
+
 def _coerce_int(value: Any) -> int | None:
     if value is None or value == "":
         return None
@@ -510,7 +527,7 @@ def extract_quant_facts(payload: dict[str, Any]) -> list[dict[str, Any]]:
             base_currency_hint=base_currency_hint,
         )
 
-    sim = payload.get("simulation")
+    sim = _section_payload(payload, "simulation")
     if isinstance(sim, dict):
         lap = _coerce_float(sim.get("liquid_assets_pre"))
         if lap is not None:
@@ -549,7 +566,62 @@ def extract_quant_facts(payload: dict[str, Any]) -> list[dict[str, Any]]:
                     }
                 )
 
-    risk = payload.get("risk_assessment")
+        proposed_amount = _coerce_float(sim.get("expense_reporting_amount"))
+        reporting_currency = sim.get("reporting_currency") or "HKD"
+        if isinstance(reporting_currency, str):
+            reporting_currency = reporting_currency.strip().upper() or "HKD"
+        else:
+            reporting_currency = "HKD"
+        candidate_tag: str | None = None
+        if proposed_amount is not None and proposed_amount > 0:
+            candidate_tag = f"{reporting_currency} {proposed_amount:,.0f}"
+            rows.append(
+                {
+                    "source": "calc",
+                    "kind": "simulation",
+                    "label": f"Proposed Spend ({candidate_tag})",
+                    "numeric_value": proposed_amount,
+                    "display_value": f"{reporting_currency} {proposed_amount:,.0f}",
+                    "unit": "currency",
+                    "currency": reporting_currency,
+                    "fact_scope": "derived",
+                    "field_path": "simulation.expense_reporting_amount",
+                    "raw_fields": ["expense_reporting_amount"],
+                    "api_endpoint": "quant_simulate_spending",
+                    "calculation_method": (
+                        "Candidate spend amount evaluated by quant_simulate_spending; "
+                        "use this id to cite the recommended budget figure."
+                    ),
+                }
+            )
+
+        rpost = sim.get("runway_post_months")
+        if rpost != "Inf" and rpost is not None and rpost != "":
+            months_post = _coerce_float(rpost)
+            if months_post is not None and not any(
+                str(r.get("label", "")).startswith("Runway (Post-Spend") for r in rows
+            ):
+                if candidate_tag:
+                    runway_post_label = f"Runway (Post-Spend @ {candidate_tag})"
+                else:
+                    runway_post_label = "Runway (Post-Spend)"
+                rows.append(
+                    {
+                        "source": "calc",
+                        "kind": "simulation",
+                        "label": runway_post_label,
+                        "numeric_value": months_post,
+                        "display_value": _display_months_cn(months_post),
+                        "unit": "months",
+                        "fact_scope": "derived",
+                        "field_path": "simulation.runway_post_months",
+                        "calculation_method": (
+                            "Runway after subtracting the candidate spend amount."
+                        ),
+                    }
+                )
+
+    risk = _section_payload(payload, "risk_assessment")
     if isinstance(risk, dict):
         oc = _coerce_float(risk.get("opportunity_cost_10yr"))
         if oc is not None:

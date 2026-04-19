@@ -48,6 +48,7 @@ class GraphNodeServices:
     tool_execution: GraphNodeService
     synthesis: GraphNodeService
     verification: GraphNodeService
+    ai_critic: GraphNodeService | None = None
 
 
 class LangGraphApp:
@@ -66,6 +67,8 @@ class LangGraphApp:
     def compile(self) -> Any:
         if self._compiled is not None:
             return self._compiled
+
+        ai_critic_enabled = self._node_services.ai_critic is not None
 
         graph = StateGraph(RuntimeGraphState)
         graph.add_node(GraphPhase.BOOTSTRAP.value, self._bootstrap_node)
@@ -89,6 +92,11 @@ class LangGraphApp:
             GraphPhase.VERIFICATION.value,
             self._verification_node,
         )
+        if ai_critic_enabled:
+            graph.add_node(
+                GraphPhase.AI_CRITIC.value,
+                self._ai_critic_node,
+            )
         graph.add_node("finalize", self._finalize_node)
         graph.add_node("finalize_failure", self._finalize_failed_node)
 
@@ -113,10 +121,21 @@ class LangGraphApp:
             GraphPhase.SYNTHESIS.value,
             self._route_after_phase(GraphPhase.VERIFICATION.value),
         )
-        graph.add_conditional_edges(
-            GraphPhase.VERIFICATION.value,
-            self._route_after_phase("finalize"),
-        )
+
+        if ai_critic_enabled:
+            graph.add_conditional_edges(
+                GraphPhase.VERIFICATION.value,
+                self._route_after_phase(GraphPhase.AI_CRITIC.value),
+            )
+            graph.add_conditional_edges(
+                GraphPhase.AI_CRITIC.value,
+                self._route_after_critic(),
+            )
+        else:
+            graph.add_conditional_edges(
+                GraphPhase.VERIFICATION.value,
+                self._route_after_phase("finalize"),
+            )
         graph.add_edge("finalize", END)
         graph.add_edge("finalize_failure", END)
 
@@ -243,13 +262,31 @@ class LangGraphApp:
             service=self._node_services.verification,
         )
 
+    async def _ai_critic_node(self, state: RuntimeGraphState) -> dict[str, Any]:
+        ai_critic_service = self._node_services.ai_critic
+        if ai_critic_service is None:
+            # Defensive: route should not have placed us here.
+            return {
+                "status": GraphRunStatus.RUNNING,
+                "current_phase": GraphPhase.AI_CRITIC,
+                "phase_history": [GraphPhase.AI_CRITIC],
+                "events": [],
+                "sequence": state["sequence"],
+            }
+        return await self._execute_phase(
+            state,
+            phase=GraphPhase.AI_CRITIC,
+            service=ai_critic_service,
+        )
+
     async def _finalize_node(self, state: RuntimeGraphState) -> dict[str, Any]:
         request = state["request"]
         sequence = state["sequence"]
         try:
+            pending_chunks = list(state.get("pending_answer_chunks") or ())
             answer = state["final_answer"]
             if answer is None:
-                answer_text = "".join(state["answer_chunks"])
+                answer_text = "".join(pending_chunks) or "".join(state["answer_chunks"])
                 if answer_text.strip():
                     answer = AnswerPayload(format="markdown", text=answer_text)
                 else:
@@ -283,19 +320,37 @@ class LangGraphApp:
                     int((time.perf_counter() - state["started_at_monotonic"]) * 1000),
                 ),
             )
+
+            events: list[Any] = []
+            if pending_chunks:
+                answer_format = answer.format if answer is not None else "markdown"
+                for chunk in pending_chunks:
+                    events.append(
+                        AnswerDeltaEvent(
+                            run_id=request.run_id,
+                            sequence=sequence,
+                            node=GraphPhase.SYNTHESIS.value,
+                            format=answer_format,
+                            delta=chunk,
+                        )
+                    )
+                    sequence += 1
+
             completed_event = RunCompletedEvent(
                 run_id=request.run_id,
                 sequence=sequence,
                 output=output,
             )
+            events.append(completed_event)
 
             return {
                 "status": GraphRunStatus.COMPLETED,
                 "current_phase": None,
-                "events": [completed_event],
+                "events": events,
                 "sequence": sequence + 1,
                 "final_answer": answer,
                 "output": output,
+                "pending_answer_chunks": [],
             }
         except Exception as exc:
             finalize_error = RunError(
@@ -529,7 +584,7 @@ class LangGraphApp:
                 key=lambda claim: claim.fact_id,
             )
 
-            return {
+            phase_state: dict[str, Any] = {
                 "status": GraphRunStatus.RUNNING,
                 "current_phase": phase,
                 "phase_history": [phase],
@@ -546,6 +601,15 @@ class LangGraphApp:
                 "usage": result.usage if result.usage is not None else state["usage"],
                 "duration_ms": state["duration_ms"],
             }
+            if result.pending_answer_chunks is not None:
+                phase_state["pending_answer_chunks"] = list(result.pending_answer_chunks)
+            if result.revise_count is not None:
+                phase_state["revise_count"] = int(result.revise_count)
+            if result.critic_feedback is not None:
+                phase_state["critic_feedback"] = result.critic_feedback
+            if result.critic_directive is not None:
+                phase_state["critic_directive"] = thaw_json_object(result.critic_directive)
+            return phase_state
         except Exception as exc:
             phase_error = self._build_phase_error(phase, exc)
             events.append(
@@ -588,6 +652,26 @@ class LangGraphApp:
             if state["status"] == GraphRunStatus.FAILED:
                 return "finalize_failure"
             return next_node
+
+        return _route
+
+    def _route_after_critic(self):
+        ai_critic_service = self._node_services.ai_critic
+        max_revisions = (
+            getattr(ai_critic_service, "max_revisions", 0)
+            if ai_critic_service is not None
+            else 0
+        )
+
+        def _route(state: RuntimeGraphState) -> str:
+            if state["status"] == GraphRunStatus.FAILED:
+                return "finalize_failure"
+            directive = state.get("critic_directive") or {}
+            should_revise = bool(directive.get("should_revise"))
+            revise_count = int(state.get("revise_count", 0) or 0)
+            if should_revise and revise_count <= max_revisions:
+                return GraphPhase.SYNTHESIS.value
+            return "finalize"
 
         return _route
 

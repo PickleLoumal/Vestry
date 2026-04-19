@@ -50,6 +50,10 @@ class RuntimeGraphState(TypedDict):
     duration_ms: int | None
     output: RunOutput | None
     error: RunError | None
+    pending_answer_chunks: list[str]
+    revise_count: int
+    critic_feedback: str | None
+    critic_directive: dict[str, JsonValue] | None
 
 
 def build_initial_state(
@@ -77,6 +81,10 @@ def build_initial_state(
         duration_ms=None,
         output=None,
         error=None,
+        pending_answer_chunks=[],
+        revise_count=0,
+        critic_feedback=None,
+        critic_directive=None,
     )
 
 
@@ -104,6 +112,10 @@ def build_node_context(
         usage=state["usage"],
         output=state["output"],
         error=state["error"],
+        pending_answer_chunks=tuple(state.get("pending_answer_chunks", []) or []),
+        revise_count=int(state.get("revise_count", 0) or 0),
+        critic_feedback=state.get("critic_feedback"),
+        critic_directive=state.get("critic_directive"),
     )
 
 

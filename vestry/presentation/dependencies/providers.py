@@ -345,7 +345,10 @@ def get_graph_runtime_service() -> GraphRuntimeService:
     """
     Get the LangGraph runtime service for the new chat path.
     """
-    from vestry.orchestrator.langgraph.nodes import build_production_node_services
+    from vestry.orchestrator.langgraph.nodes import (
+        AiCriticNodeService,
+        build_production_node_services,
+    )
     from vestry.orchestrator.prompts.system import build_unified_system_prompt
     from vestry.runtime.graph_service import GraphRuntimeService
 
@@ -355,6 +358,16 @@ def get_graph_runtime_service() -> GraphRuntimeService:
     )
     guardian_agent = get_guardian_agent()
     from vestry.config import settings
+
+    ai_critic_service: AiCriticNodeService | None = None
+    if settings.ai_critic_enabled:
+        ai_critic_service = AiCriticNodeService(
+            provider_registry=get_langgraph_provider_registry(),
+            critic_model=settings.ai_critic_model,
+            max_revisions=settings.ai_critic_max_revisions,
+            temperature=settings.ai_critic_temperature,
+            max_output_tokens=settings.ai_critic_max_output_tokens,
+        )
 
     return GraphRuntimeService(
         node_services=build_production_node_services(
@@ -367,6 +380,7 @@ def get_graph_runtime_service() -> GraphRuntimeService:
             tool_permission_store=get_tool_permission_store(),
             tool_result_store=get_tool_result_store(),
             parallel_tool_calls=settings.parallel_tool_calls,
+            ai_critic_service=ai_critic_service,
         )
     )
 
