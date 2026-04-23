@@ -134,6 +134,27 @@ class GeminiResponsesClient:
                 }
             elif key == "items" and isinstance(value, dict):
                 out[key] = GeminiResponsesClient._sanitize_schema(value)
+            elif key == "enum" and isinstance(value, list):
+                # Gemini's Schema.enum is `repeated string` and is only valid on
+                # string-typed fields. Non-string enums (e.g. integer enums like
+                # [3, 6, 12, 24]) are rejected with a 400 even when `type` is
+                # "integer". Drop the enum in that case and rely on the field's
+                # `description` plus runtime validation.
+                if all(isinstance(v, str) for v in value):
+                    out[key] = value
+                # else: silently drop — caller must enforce allowed values.
+            elif key == "type" and isinstance(value, list):
+                # JSON Schema allows `"type": ["string", "null"]` for nullable
+                # fields, but Gemini's Schema proto has a single-valued `type`
+                # and rejects arrays with "Proto field is not repeating, cannot
+                # start list". Translate to the Gemini-native form: pick the
+                # first non-"null" type and set `nullable: true` if "null" was
+                # present.
+                non_null = [v for v in value if v != "null"]
+                if non_null:
+                    out["type"] = non_null[0]
+                if "null" in value:
+                    out["nullable"] = True
             else:
                 out[key] = value
         return out

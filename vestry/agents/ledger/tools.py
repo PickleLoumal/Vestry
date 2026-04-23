@@ -1146,7 +1146,13 @@ def create_ledger_proposal_tools(
                         "type": "string",
                         "enum": ["weekly", "monthly", "quarterly", "yearly"],
                     },
-                    "installments_total": {"type": "integer", "enum": [3, 6, 12, 24]},
+                    "installments_total": {
+                        "type": "integer",
+                        "description": (
+                            "Installment tenor in months. Must be one of the bank "
+                            "preset values: 3, 6, 12, 24."
+                        ),
+                    },
                     "installment_amount": {"type": "number"},
                     "start_date": {"type": "string"},
                     "next_due_date": {"type": "string"},

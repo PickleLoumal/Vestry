@@ -20,6 +20,21 @@ import { useChatScroll } from './useChatScroll'
 const DEFAULT_MODEL = 'reasoning'
 const ALLOWED_MODELS = ['fast', 'reasoning', 'gemini', 'gemini-thinking']
 
+function coerceProposalGroupVersion(raw: unknown): number | null {
+  if (!raw || typeof raw !== 'object' || Array.isArray(raw) || !('version' in raw)) {
+    return null
+  }
+  const v = (raw as { version: unknown }).version
+  if (typeof v === 'number' && Number.isFinite(v)) {
+    return v
+  }
+  if (typeof v === 'string') {
+    const n = Number(v)
+    return Number.isFinite(n) ? n : null
+  }
+  return null
+}
+
 function chatLocationWantsFreshSession(search: string) {
   const q = new URLSearchParams(search)
   return q.get('new') === '1' || q.get('new') === 'true'
@@ -217,80 +232,140 @@ export function useChatPageController() {
 
   const applyProposalGroupFromApi = useCallback(
     (messageId: number, raw: unknown) => {
-      const [next] = normalizeStoredProposalGroups(
-        raw && typeof raw === 'object' && !Array.isArray(raw) ? [raw] : []
-      )
+      const wrapped = raw && typeof raw === 'object' && !Array.isArray(raw) ? [raw] : []
+      const normalized = normalizeStoredProposalGroups(wrapped)
+      const next = normalized[0]
       if (next) {
         dispatchChatHistory(chatPageActions.upsertProposalGroup(messageId, next))
       }
     },
-    []
+    [dispatchChatHistory]
+  )
+
+  /** When the server returns 409 with only `detail` (no `proposal_group`), refresh from GET. */
+  const tryRefreshProposalGroupFromServer = useCallback(
+    async (messageId: number, groupId: string) => {
+      try {
+        const response = await customFetch<{ proposal_group: Record<string, unknown> }>(
+          `/agents/proposal-groups/${encodeURIComponent(groupId)}`,
+          { method: 'GET' }
+        )
+        applyProposalGroupFromApi(messageId, response.proposal_group)
+        return true
+      } catch {
+        return false
+      }
+    },
+    [applyProposalGroupFromApi]
   )
 
   const handleApproveProposalGroup = useCallback(
     async (messageId: number, groupId: string, version: number) => {
-      try {
-        const response = await customFetch<{ proposal_group: Record<string, unknown> }>(
-          `/agents/proposal-groups/${encodeURIComponent(groupId)}/approve-all`,
-          {
-            method: 'POST',
-            body: { expected_version: version },
+      let attemptVersion = version
+      for (let attempt = 0; attempt < 2; attempt++) {
+        try {
+          const response = await customFetch<{ proposal_group: Record<string, unknown> }>(
+            `/agents/proposal-groups/${encodeURIComponent(groupId)}/approve-all`,
+            {
+              method: 'POST',
+              body: { expected_version: attemptVersion },
+            }
+          )
+          applyProposalGroupFromApi(messageId, response.proposal_group)
+          void invalidateLedgerDerivedQueries(queryClient)
+          toast.success('Approved', { description: 'The proposal has been posted to the ledger.' })
+          return
+        } catch (error) {
+          if (
+            error instanceof ApiError &&
+            error.status === 409 &&
+            error.body &&
+            typeof error.body === 'object'
+          ) {
+            const body = error.body as { proposal_group?: Record<string, unknown>; detail?: unknown }
+            const pg = body.proposal_group
+            if (pg) {
+              applyProposalGroupFromApi(messageId, pg)
+              const nextV = coerceProposalGroupVersion(pg)
+              if (attempt === 0 && nextV !== null && nextV !== attemptVersion) {
+                attemptVersion = nextV
+                continue
+              }
+              toast.info('Proposal synced', {
+                description: 'Your view was updated to match the latest version on the server.',
+              })
+              return
+            }
+            const refreshed = await tryRefreshProposalGroupFromServer(messageId, groupId)
+            if (refreshed) {
+              toast.info('Proposal status updated', {
+                description:
+                  'The server could not complete that action. The card now shows the latest status.',
+              })
+              return
+            }
           }
-        )
-        applyProposalGroupFromApi(messageId, response.proposal_group)
-        void invalidateLedgerDerivedQueries(queryClient)
-        toast.success('Approved', { description: 'The proposal has been posted to the ledger.' })
-      } catch (error) {
-        if (error instanceof ApiError && error.status === 409 && error.body && typeof error.body === 'object') {
-          const body = error.body as { proposal_group?: unknown }
-          if (body.proposal_group) {
-            applyProposalGroupFromApi(messageId, body.proposal_group)
-            toast.info('Proposal synced', {
-              description: 'Your view was updated to match the latest version on the server.',
-            })
-            return
-          }
+          console.error('Failed to approve proposal group:', error)
+          toast.error(error instanceof Error ? error.message : 'Could not approve. Please try again.')
+          return
         }
-        console.error('Failed to approve proposal group:', error)
-        toast.error(error instanceof Error ? error.message : 'Could not approve. Please try again.')
       }
     },
-    [applyProposalGroupFromApi, queryClient]
+    [applyProposalGroupFromApi, queryClient, tryRefreshProposalGroupFromServer]
   )
 
   const handleRejectProposalGroup = useCallback(
     async (messageId: number, groupId: string, version: number) => {
-      try {
-        const response = await customFetch<{ proposal_group: Record<string, unknown> }>(
-          `/agents/proposal-groups/${encodeURIComponent(groupId)}/reject-all`,
-          {
-            method: 'POST',
-            body: { expected_version: version },
+      let attemptVersion = version
+      for (let attempt = 0; attempt < 2; attempt++) {
+        try {
+          const response = await customFetch<{ proposal_group: Record<string, unknown> }>(
+            `/agents/proposal-groups/${encodeURIComponent(groupId)}/reject-all`,
+            {
+              method: 'POST',
+              body: { expected_version: attemptVersion },
+            }
+          )
+          applyProposalGroupFromApi(messageId, response.proposal_group)
+          toast.info('Rejected', { description: 'Nothing was posted to the ledger.' })
+          return
+        } catch (error) {
+          if (
+            error instanceof ApiError &&
+            error.status === 409 &&
+            error.body &&
+            typeof error.body === 'object'
+          ) {
+            const body = error.body as { proposal_group?: Record<string, unknown> }
+            const pg = body.proposal_group
+            if (pg) {
+              applyProposalGroupFromApi(messageId, pg)
+              const nextV = coerceProposalGroupVersion(pg)
+              if (attempt === 0 && nextV !== null && nextV !== attemptVersion) {
+                attemptVersion = nextV
+                continue
+              }
+              toast.info('Proposal synced', {
+                description: 'Your view was updated to match the latest version on the server.',
+              })
+              return
+            }
+            const refreshed = await tryRefreshProposalGroupFromServer(messageId, groupId)
+            if (refreshed) {
+              toast.info('Proposal status updated', {
+                description:
+                  'The server could not complete that action. The card now shows the latest status.',
+              })
+              return
+            }
           }
-        )
-        applyProposalGroupFromApi(messageId, response.proposal_group)
-        toast.info('Rejected', { description: 'Nothing was posted to the ledger.' })
-      } catch (error) {
-        if (
-          error instanceof ApiError &&
-          error.status === 409 &&
-          error.body &&
-          typeof error.body === 'object'
-        ) {
-          const body = error.body as { proposal_group?: unknown }
-          if (body.proposal_group) {
-            applyProposalGroupFromApi(messageId, body.proposal_group)
-            toast.info('Proposal synced', {
-              description: 'Your view was updated to match the latest version on the server.',
-            })
-            return
-          }
+          console.error('Failed to reject proposal group:', error)
+          toast.error(error instanceof Error ? error.message : 'Could not reject. Please try again.')
+          return
         }
-        console.error('Failed to reject proposal group:', error)
-        toast.error(error instanceof Error ? error.message : 'Could not reject. Please try again.')
       }
     },
-    [applyProposalGroupFromApi]
+    [applyProposalGroupFromApi, tryRefreshProposalGroupFromServer]
   )
 
   const handleEditProposalGroupItem = useCallback(
@@ -301,27 +376,56 @@ export function useChatPageController() {
       version: number,
       patch: Record<string, unknown>
     ) => {
-      try {
-        const response = await customFetch<{ proposal_group: Record<string, unknown> }>(
-          `/agents/proposal-groups/${encodeURIComponent(groupId)}/items/${encodeURIComponent(itemId)}`,
-          {
-            method: 'PATCH',
-            body: { expected_version: version, patch },
+      let attemptVersion = version
+      for (let attempt = 0; attempt < 2; attempt++) {
+        try {
+          const response = await customFetch<{ proposal_group: Record<string, unknown> }>(
+            `/agents/proposal-groups/${encodeURIComponent(groupId)}/items/${encodeURIComponent(itemId)}`,
+            {
+              method: 'PATCH',
+              body: { expected_version: attemptVersion, patch },
+            }
+          )
+          applyProposalGroupFromApi(messageId, response.proposal_group)
+          return
+        } catch (error) {
+          if (
+            error instanceof ApiError &&
+            error.status === 409 &&
+            error.body &&
+            typeof error.body === 'object'
+          ) {
+            const body = error.body as { proposal_group?: Record<string, unknown>; detail?: unknown }
+            const pg = body.proposal_group
+            if (pg) {
+              applyProposalGroupFromApi(messageId, pg)
+              const nextV = coerceProposalGroupVersion(pg)
+              if (attempt === 0 && nextV !== null && nextV !== attemptVersion) {
+                attemptVersion = nextV
+                continue
+              }
+              toast.info('Proposal synced', {
+                description: 'Your view was updated to match the latest version on the server.',
+              })
+              return
+            }
+            const refreshed = await tryRefreshProposalGroupFromServer(messageId, groupId)
+            if (refreshed) {
+              toast.info('Proposal status updated', {
+                description: String(
+                  (body as { detail?: unknown }).detail ??
+                    'This proposal may no longer be editable on the server.'
+                ),
+              })
+              return
+            }
           }
-        )
-        applyProposalGroupFromApi(messageId, response.proposal_group)
-      } catch (error) {
-        if (error instanceof ApiError && error.status === 409 && error.body && typeof error.body === 'object') {
-          const body = error.body as { proposal_group?: unknown; detail?: unknown }
-          if (body.proposal_group) {
-            applyProposalGroupFromApi(messageId, body.proposal_group)
-            return
-          }
+          console.error('Failed to edit proposal group item:', error)
+          return
         }
-        console.error('Failed to edit proposal group item:', error)
       }
     },
-    [applyProposalGroupFromApi]
+    [applyProposalGroupFromApi, tryRefreshProposalGroupFromServer]
   )
 
   const isEmptySession =
