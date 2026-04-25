@@ -89,6 +89,26 @@
   }
 }
 
+@keyframes bloombergTicker {
+  0% {
+    transform: translateX(0);
+  }
+  100% {
+    transform: translateX(-50%);
+  }
+}
+
+.bb-terminal-root {
+  font-family: Arial, "Helvetica Neue", Helvetica, sans-serif;
+  font-feature-settings: "tnum", "lnum";
+  letter-spacing: -0.01em;
+}
+
+.bb-terminal-root .bb-mono {
+  font-family: ui-monospace, "SF Mono", SFMono-Regular, Menlo, Monaco, Consolas, monospace;
+  letter-spacing: 0;
+}
+
 body {
   background-color: #eae0d5;
   color: #261c19;

@@ -1,5 +1,6 @@
 export { LandingPage } from './landing'
 export { QuantPage } from './quant'
+export { BloombergQuantPage } from './quant/bloomberg'
 export { TransactionsPage } from './TransactionsPage'
 export { SavingsPage } from './SavingsPage'
 export { default as ChatPage } from './ChatPage'
