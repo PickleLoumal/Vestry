@@ -182,7 +182,7 @@ class Settings(BaseSettings):
     # =====================================================
 
     ai_critic_enabled: bool = Field(
-        default=True,
+        default=False,
         validation_alias=AliasChoices("ai_critic_enabled", "AI_CRITIC_ENABLED"),
         description=(
             "Enable the LangGraph AI critic node that reviews drafted answers "

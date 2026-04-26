@@ -1,13 +1,17 @@
 ---
 name: travel-budget
 display_name: Travel budget & affordability
-version: "3"
+version: "4"
 priority: 80
 enabled_by_default: true
-description: Trip affordability, travel scenarios, FX, runway; tourism research lens + ledger tools + fact-citation.
-when_to_use: Travel cost, vacation affordability, post-trip runway, FX, or explicit multi-month income assumptions for a trip.
+description: "Provides travel financial advice using destination cost research, trip budget scenarios, affordability checks, FX, runway impact, recovery planning, and fact-citation. Use when the user asks about travel planning, vacation affordability, destination budgets, safe trip budgets, travel debt, post-trip recovery, or trip-related income/cashflow assumptions."
+when_to_use: "Travel planning, travel cost, vacation affordability, destination budget research, safe trip budget, post-trip recovery, travel debt, FX, or explicit multi-month income assumptions for a trip."
 allowed_tools:
   - ask_user_question
+  - travel_destination_cost_search
+  - travel_budget_builder
+  - travel_scenario_compare
+  - travel_recovery_plan
   - quant_get_balance
   - quant_get_cashflow
   - quant_simulate_spending
@@ -20,29 +24,26 @@ context: inline
 
 # Travel budget & affordability
 
-Research-informed protocol for **trip cost**, **discretionary travel**, **post-trip runway**, and **hypothetical income paths** tied to vacations. It connects tourism-consumer research (what drives spending and bias) with Vestry’s **deterministic ledger tools** and **fact-citation** — never substituting literature for tool outputs.
+Travel financial advisor protocol for destination research, trip budgets, affordability, runway impact, debt risk, and post-trip recovery. The skill follows the Claude Code skill layout: keep this `SKILL.md` as the entrypoint and read companion files from the base directory when a full recommendation needs more detail.
 
 ## When to use this skill
 
-Apply when the user discusses **travel spending**, **whether a trip fits their finances**, **runway after travel**, **FX across currencies**, **vacation scenario planning**, or supplies **explicit future income/expense assumptions** for a trip window.
+Apply when the user discusses **travel planning**, **destination choice**, **travel spending**, **whether a trip fits their finances**, **runway after travel**, **recovery after travel**, **FX across currencies**, **vacation scenario planning**, or supplies **explicit future income/expense assumptions** for a trip window.
 
 You may answer in the user’s language (e.g. Chinese); **numeric claims from tools** still follow **fact-citation** (`[ref:…]` only).
 
 ---
 
-## Evidence-informed lens (qualitative only)
+## Companion files
 
-Use this section to **frame questions and caveats**, not to invent amounts or “typical trip costs.”
+Use the files in this skill's base directory as progressive disclosure:
 
-**Structural drivers of tourist expenditure** — Meta-reviews and econometric tourism work routinely treat **income**, **trip packaging vs. self-arranged segments**, **travel party composition (e.g. children)**, **length of stay**, **transport mode**, **destination type**, and **activities** as core covariates in expenditure models (see synthesis discussed in Štefko, Džuka, & Lačný, 2022, and sources cited therein).
+- `workflow.md` — Mandatory workflow, intake, destination research, budget construction, recovery planning, and routing rules.
+- `output-contract.md` — Detailed Output contract, decision template, scenario table rules, and concrete action-plan requirements.
+- `validation-checklist.md` — Validation checklist, anti-patterns, and answer quality gate before final response.
+- `evidence.md` — Qualitative tourism-spending evidence and references. Use it only for framing, not for inventing numeric costs.
 
-**Psychological heterogeneity** — In a large sample of outbound summer tourists, **conscientiousness**, **agreeableness**, and spending-related tendencies (**spendthrift / tightwad / thrift / spending propensity**) correlated with reported expenditure; **tightwad tendency**, **spending propensity**, and **thrift** showed net effects alongside income and trip variables (Štefko, Džuka, & Lačný, 2022).
-
-**Behavioral risk of overspending** — **Loss aversion** and **present bias** predict higher likelihood of **overspending** among leisure travelers in a lab-in-the-field design; **group** decision contexts were associated with choices closer to standard economic benchmarks (Nguyen, 2016).
-
-**Recall and self-estimates** — In paired designs, travelers’ **same-day estimates** of **daily** spending can **understate** recorded expenditures versus a diary-keeping companion (Howard, Lankford, & Havitz, 1991). Treat user-stated trip budgets as **uncertain** unless anchored to booked costs or ledger history.
-
-**Implication for the assistant:** combine **tool-grounded posture** with **explicit assumptions** and **scenario bands**; flag when psychology or recall bias makes a single “safe cap” misleading.
+For a full travel-finance recommendation, read `workflow.md`, `output-contract.md`, and `validation-checklist.md` before answering. Use `evidence.md` only when behavioral caveats matter.
 
 ---
 
@@ -53,15 +54,45 @@ Use this section to **frame questions and caveats**, not to invent amounts or �
 
 ---
 
-## Intake checklist (assumptions)
+## Mandatory workflow summary
 
-Before concluding, make implicit items explicit. When a missing item is a **finite branch** (pick A/B/C), use **`ask_user_question`** (see below). When you need a **specific number or date** the user has not given, ask a **short free-form** follow-up in prose **or** offer discrete bands via **`ask_user_question`** (e.g. trip length buckets) — do not invent their trip cost.
+For user-facing travel financial advice, follow this chain unless the user explicitly limits scope:
 
-- **Horizon:** trip dates or month; **duration**; **party size** (adults/children if relevant).
-- **Cash vs. booked:** flights/hotels **prepaid** vs. **destination spend** still variable.
-- **Currency:** trip currency vs. ledger base currency; need for **`market_fx_rates`**.
-- **Income path:** any **stated future** income or expense schedule (multi-month) — route to deterministic cashflow tools (below).
-- **Risk tolerance:** are they asking “can I afford” (liquidity + runway) or “what’s the max fun budget” (normative — only if tools support it).
+1. **Clarify** blocking assumptions with `ask_user_question` or a short prose question. Do not ask what is already stated.
+2. **Research** destination costs with `travel_destination_cost_search`. If there are **no sources**, disclose that before giving advice.
+3. **Build** at least one concrete budget with `travel_budget_builder`. If offering options, build lean/base/comfort/splurge or the requested subset.
+4. **Check posture** with `quant_get_balance` and `quant_get_cashflow` or `quant_deep_scan` when affordability is being judged.
+5. **Simulate impact** with `quant_simulate_spending` for each candidate budget that will be recommended or compared.
+6. **Compare** options with `travel_scenario_compare` when multiple scenarios exist.
+7. **Recover** with `travel_recovery_plan` whenever you mention post-trip recovery, cash-buffer restoration, or debt payoff.
+8. **Answer** with a recommendation, a budget cap, trade-offs, recovery path, and next actions.
+
+Always search when producing a travel plan or travel financial recommendation unless the user explicitly says not to browse. If `travel_destination_cost_search` returns **no sources**, empty estimates, or low confidence, disclose that before giving advice.
+
+If you cannot complete a step because data is missing, state the gap and give the next best action. Do not silently skip the step and still present a complete recommendation. See `workflow.md` for the full protocol.
+
+---
+
+## Advisor quality bar
+
+Do not answer with only a risk label. A useful travel financial advisor must help the user make a decision and execute it.
+
+Every full answer should include:
+
+- **Go / modify / delay** recommendation, not just “high risk.”
+- **Budget cap** or tested candidate spend, cited from tool facts when available.
+- **Minimum viable trip plan** if the user is likely to go anyway: shorter trip, one-city alternative, lodging cap, daily cap, free/low-cost activities, public transit, prepaid cutoff, or “do not book if above X” rule.
+- **Recovery path**: what to cut, how much monthly recovery capacity exists, and when the user returns to the target buffer/runway.
+- **Search integrity**: if no sources or no prices were found, say that the destination cost layer is unverified.
+- **Citation integrity**: no raw ledger/tool numbers outside `[ref:...]`; no placeholder refs; no repeated or conflicting refs for the same claim.
+
+Forbidden weak answers:
+
+- “High risk, postpone” with no cheaper alternative.
+- Listing ledger facts without a travel budget.
+- Giving travel-cost claims after search returned no sources.
+- Saying “recovery takes multiple months” without `travel_recovery_plan` or a clear missing-data caveat.
+- Mixing raw numbers and `[ref:...]` in the same metric.
 
 ---
 
@@ -88,27 +119,20 @@ If the user already stated the fact clearly, **do not** ask again.
 
 ---
 
-## Tool discipline (routing)
+## Tool routing
 
-1. **Posture first:** **`quant_get_balance`** / **`quant_get_cashflow`** when current liquidity, burn, or recent cashflow context is needed before scenarios.
-2. **Explicit future assumptions** (e.g. “this month 40k, next 30k”, multi-step income path): prefer **`cashflow_project_runway`** (and related cashflow tools) so overrides enter the **deterministic** path. Use **`quant_simulate_spending`** for **one-off** spend shocks when the user is **not** supplying a full scenario vector — do **not** treat simulation as a substitute for a declared multi-month path.
-3. **Deep context** (optional): **`quant_deep_scan`** when a fuller balance-sheet / cashflow picture is warranted and allowed.
-4. **FX:** **`market_fx_rates`** when trip or quotes differ from ledger currency.
-5. **Stress / ruin-style analytics** (only if relevant and user asks): **`cashflow_bankruptcy_prob`** — interpret strictly per tool definitions; do not anthropomorphize.
+1. **Destination first:** **`travel_destination_cost_search`** for travel plans and destination-specific budgets unless browsing is refused.
+2. **Budget scenarios:** **`travel_budget_builder`** for lean/base/comfort/splurge category budgets; **`travel_scenario_compare`** when ranking options against recovery or liquidity thresholds.
+3. **Posture:** **`quant_get_balance`** / **`quant_get_cashflow`** when current liquidity, burn, or recent cashflow context is needed before scenarios.
+4. **Explicit future assumptions** (e.g. “this month 40k, next 30k”, multi-step income path): prefer **`cashflow_project_runway`** (and related cashflow tools) so overrides enter the **deterministic** path. Use **`quant_simulate_spending`** for **one-off** spend shocks when the user is **not** supplying a full scenario vector — do **not** treat simulation as a substitute for a declared multi-month path.
+5. **Recovery:** **`travel_recovery_plan`** for post-trip cash-buffer restoration or debt payoff timeline.
+6. **Deep context** (optional): **`quant_deep_scan`** when a fuller balance-sheet / cashflow picture is warranted and allowed.
+7. **FX:** **`market_fx_rates`** when trip or quotes differ from ledger currency.
+8. **Stress / ruin-style analytics** (only if relevant and user asks): **`cashflow_bankruptcy_prob`** — interpret strictly per tool definitions; do not anthropomorphize.
 
 ---
 
-## Affordability bands (no fake precision)
-
-Map conclusions to **ordered bands**, grounded in **tool outputs** and **stated assumptions**:
-
-| Band | Meaning (tool-grounded) |
-|------|-------------------------|
-| **Comfortable** | Posture + scenario tools show trip spend absorbed without breaching user-stated minimum liquidity/runway thresholds **as computed**. |
-| **Caution** | Trip feasible but **sensitivity** is high (small income shock or cost overrun moves posture materially); call out **which assumption** dominates. |
-| **High risk** | Scenario tools imply **strained runway**, **negative corridors**, or **breach** of stated reserves — say so plainly. |
-
-## Recommending a concrete budget number
+## Concrete budget number rule
 
 When the user asks for a **single recommended budget figure** (e.g. "给我一个具体的安全预算数字", "what's a safe budget", "推荐多少"), you **MUST bind the recommendation to a tool-produced fact_row** rather than asserting a number you "feel" is safe. Do not retreat to qualitative language to avoid citation rules — instead, **make the number a tool output**.
 
@@ -133,24 +157,21 @@ When the user asks for a **single recommended budget figure** (e.g. "给我一�
 
 1. **Conclusion first** — affordable / cautious / high risk — in plain language (no internal profile slugs).
 2. **Assumptions** — bullet list of calendar, party, currency, and scenario inputs.
-3. **Evidence** — cite facts with `[ref:…]` per **fact-citation**; never invent amounts.
-4. **Caveats** — FX drift, incomplete bookings, psychological overspend risk, recall bias in user estimates (qualitative; no numbers unless from tools).
-5. If tools cannot support a precise cap, **state the gap** and offer **next step**: e.g. **`ask_user_question`** for a finite branch, a short free-form ask for a number/date, or a second tool pass once assumptions are known.
+3. **Destination cost evidence** — researched sources, confidence, and missing price gaps; cite tool facts with `[ref:…]` when emitted.
+4. **Scenario comparison** — lean/base/comfort/splurge or the subset requested; cite budgets and post-spend facts.
+5. **Financial impact** — liquidity, runway, spend concentration, and threshold breaches.
+6. **Recovery plan** — months to restore buffer/runway and debt payoff timeline when relevant.
+7. **Concrete actions** — lower hotel tier, shift dates, reduce activities, use public transit, postpone, set a cash cap, or choose a cheaper destination.
+8. **Caveats** — FX drift, incomplete bookings, psychological overspend risk, recall bias in user estimates (qualitative; no numbers unless from tools).
+9. If tools cannot support a precise cap, **state the gap** and offer **next step**: e.g. **`ask_user_question`** for a finite branch, a short free-form ask for a number/date, or a second tool pass once assumptions are known.
+
+For the detailed Output contract, read `output-contract.md`. For the Validation checklist, read `validation-checklist.md`. Do not complete the answer as a “full recommendation” unless it contains a tested budget, a posture impact, and a recovery path, or explicitly says which missing input/tool failure prevents that.
 
 ---
 
 ## Limitations
 
 - Literature informs **bias and structure**, not **your** user’s trip price level — **do not** cite papers as proof of a specific budget number.
+- Web travel estimates inform destination context, not the user’s affordability — always combine them with ledger posture or explicit user assumptions.
 - **`quant_simulate_spending`** and runway tools encode **model assumptions**; distinguish **model output** from **household accounting truth**.
 - Do not substitute **generic emergency-fund heuristics** from the web for **this user** without tool-backed posture.
-
----
-
-## References
-
-Howard, D. R., Lankford, S. V., & Havitz, M. E. (1991). A method for authenticating pleasure travel expenditures. *Journal of Travel Research*, *29*(4), 37–40. https://doi.org/10.1177/004728759102900404
-
-Nguyen, Q. (2016). Linking loss aversion and present bias with overspending behavior of tourists: Insights from a lab-in-the-field experiment. *Tourism Management*, *54*, 152–159. https://doi.org/10.1016/j.tourman.2015.11.003
-
-Štefko, R., Džuka, J., & Lačný, M. (2022). Psychological factors of tourist expenditure: Neglected or negligible? *Frontiers in Psychology*, *13*, 942252. https://doi.org/10.3389/fpsyg.2022.942252

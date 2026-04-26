@@ -906,7 +906,11 @@ class SynthesisNodeService:
         return final_prompt
 
 class VerificationNodeService:
-    def __init__(self, *, guardian_agent: Any) -> None:
+    def __init__(
+        self,
+        *,
+        guardian_agent: Any,
+    ) -> None:
         self._guardian_agent = guardian_agent
 
     async def __call__(self, context: GraphNodeContext) -> GraphNodeResult:

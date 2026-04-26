@@ -7,6 +7,7 @@ from __future__ import annotations
 from types import SimpleNamespace
 from unittest.mock import ANY, patch
 
+from vestry.config import Settings
 from vestry.orchestrator.tool_pool import (
     RequestScopedToolPool,
     build_langgraph_tool_pool_request,
@@ -38,6 +39,10 @@ def test_get_guardian_agent_builds_stateless_deterministic_guardian():
         mock_guardian_cls.assert_called_once_with()
     finally:
         _clear_provider_caches()
+
+
+def test_ai_critic_is_disabled_by_default_for_chat_runtime():
+    assert Settings.model_fields["ai_critic_enabled"].default is False
 
 
 def test_get_graph_runtime_service_builds_langgraph_runtime_from_production_nodes():

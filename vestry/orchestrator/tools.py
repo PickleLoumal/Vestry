@@ -63,15 +63,16 @@ from vestry.agents.quant.tools import (
 )
 from vestry.agents.scout.facts import extract_scout_facts
 from vestry.agents.scout.tools import scout_market_snapshot_impl
+from vestry.agents.travel.facts import extract_travel_facts
+from vestry.agents.travel.tools import (
+    travel_budget_builder_impl,
+    travel_destination_cost_search_impl,
+    travel_recovery_plan_impl,
+    travel_scenario_compare_impl,
+)
 from vestry.orchestrator.ask_user_question import (
     ASK_USER_QUESTION_TOOL_NAME,
     ask_user_question_handler,
-)
-from vestry.orchestrator.tools_remember import (
-    REMEMBER_TOOL_NAME,
-    REMEMBER_TOOL_SCHEMA,
-    make_remember_handler,
-    render_remember_tool_description,
 )
 from vestry.orchestrator.tool_contract import (
     NativeToolAdapter,
@@ -90,8 +91,13 @@ from vestry.orchestrator.tool_pool import (
     assemble_tool_pool,
 )
 from vestry.orchestrator.tool_search import (
-    apply_deferred_tool_semantics,
     build_tool_search_handler,
+)
+from vestry.orchestrator.tools_remember import (
+    REMEMBER_TOOL_NAME,
+    REMEMBER_TOOL_SCHEMA,
+    make_remember_handler,
+    render_remember_tool_description,
 )
 from vestry.runtime.skills.constants import SKILL_TOOL_NAME
 from vestry.runtime.skills.skill_tool import skill_tool_handler
@@ -254,6 +260,38 @@ TOOL_FACT_CONFIGS: dict[str, ToolFactConfig] = {
         extractors=(extract_burn_stats_facts,),
         summary="Burn rate statistics",
         fact_source_override="quant",
+    ),
+    "travel_destination_cost_search": ToolFactConfig(
+        extractors=(extract_travel_facts,),
+        summary="Researching destination costs",
+        fact_source_override="scout",
+    ),
+    "travel_budget_builder": ToolFactConfig(
+        extractors=(extract_travel_facts,),
+        summary="Building travel budget",
+        fact_source_override="calc",
+    ),
+    "travel_scenario_compare": ToolFactConfig(
+        extractors=(extract_travel_facts,),
+        summary="Comparing travel scenarios",
+        fact_source_override="calc",
+    ),
+    "travel_recovery_plan": ToolFactConfig(
+        extractors=(extract_travel_facts,),
+        summary="Calculating travel recovery plan",
+        fact_source_override="calc",
+    ),
+    "tool_result_fetch": ToolFactConfig(
+        extractors=(extract_no_facts,),
+        summary="Fetch persisted tool result",
+    ),
+    "tool_search": ToolFactConfig(
+        extractors=(extract_no_facts,),
+        summary="Tool search",
+    ),
+    ASK_USER_QUESTION_TOOL_NAME: ToolFactConfig(
+        extractors=(extract_no_facts,),
+        summary="Ask user question",
     ),
     SKILL_TOOL_NAME: ToolFactConfig(
         extractors=(extract_no_facts,),
@@ -1191,6 +1229,207 @@ _SCORING_TOOLS: list[dict[str, Any]] = [
     ),
 ]
 
+_TRAVEL_TOOLS: list[dict[str, Any]] = [
+    _function_tool(
+        name="travel_destination_cost_search",
+        description=(
+            "Research destination travel costs before giving travel financial advice. "
+            "Use for food, lodging, local transport, attractions, seasonality, and "
+            "flight-pricing context; returns source URLs and confidence."
+        ),
+        parameters={
+            "type": "object",
+            "properties": {
+                "destination": {"type": "string"},
+                "origin": {"type": "string", "default": ""},
+                "duration_days": {"type": "integer"},
+                "style": {
+                    "type": "string",
+                    "default": "base",
+                    "enum": ["lean", "base", "comfort", "splurge"],
+                },
+                "lodging_style": {"type": "string", "default": "normal hotel"},
+                "currency": {"type": "string", "default": "HKD"},
+                "include_flights": {"type": "boolean", "default": True},
+            },
+            "required": ["destination"],
+            "additionalProperties": False,
+        },
+    ),
+    _function_tool(
+        name="travel_budget_builder",
+        description=(
+            "Build category-level travel budget scenarios from researched or user-provided "
+            "cost assumptions. Includes fixed transport, lodging, daily variable spend, "
+            "activities, hidden costs, contingency, and remaining-to-pay."
+        ),
+        parameters={
+            "type": "object",
+            "properties": {
+                "currency": {"type": "string", "default": "HKD"},
+                "scenarios": {
+                    "type": "array",
+                    "items": {
+                        "type": "object",
+                        "properties": {
+                            "scenario_name": {"type": "string"},
+                            "currency": {"type": "string"},
+                            "fixed_transport": {
+                                "type": "number",
+                                "default": 0,
+                                "minimum": 0,
+                            },
+                            "nightly_lodging": {
+                                "type": "number",
+                                "default": 0,
+                                "minimum": 0,
+                            },
+                            "nights": {"type": "integer", "default": 0, "minimum": 0},
+                            "rooms": {"type": "integer", "default": 1, "minimum": 1},
+                            "lodging_taxes_and_fees": {
+                                "type": "number",
+                                "default": 0,
+                                "minimum": 0,
+                            },
+                            "daily_food_per_person": {
+                                "type": "number",
+                                "default": 0,
+                                "minimum": 0,
+                            },
+                            "daily_local_transport_per_person": {
+                                "type": "number",
+                                "default": 0,
+                                "minimum": 0,
+                            },
+                            "duration_days": {
+                                "type": "integer",
+                                "default": 0,
+                                "minimum": 0,
+                            },
+                            "party_size": {
+                                "type": "integer",
+                                "default": 1,
+                                "minimum": 1,
+                            },
+                            "payer_share": {
+                                "type": "number",
+                                "default": 1,
+                                "minimum": 0,
+                                "maximum": 1,
+                            },
+                            "activities": {
+                                "type": "number",
+                                "default": 0,
+                                "minimum": 0,
+                            },
+                            "pre_trip_costs": {
+                                "type": "number",
+                                "default": 0,
+                                "minimum": 0,
+                            },
+                            "hidden_costs": {
+                                "type": "number",
+                                "default": 0,
+                                "minimum": 0,
+                            },
+                            "contingency_pct": {
+                                "type": "number",
+                                "default": 0,
+                                "minimum": 0,
+                            },
+                            "prepaid_amount": {
+                                "type": "number",
+                                "default": 0,
+                                "minimum": 0,
+                            },
+                        },
+                        "required": ["scenario_name", "currency"],
+                        "additionalProperties": False,
+                    },
+                },
+            },
+            "required": ["scenarios"],
+            "additionalProperties": False,
+        },
+    ),
+    _function_tool(
+        name="travel_scenario_compare",
+        description=(
+            "Compare lean/base/comfort/splurge trip scenarios against recovery and "
+            "liquidity thresholds, then recommend the largest scenario inside thresholds."
+        ),
+        parameters={
+            "type": "object",
+            "properties": {
+                "scenarios": {
+                    "type": "array",
+                    "items": {
+                        "type": "object",
+                        "properties": {
+                            "name": {"type": "string"},
+                            "trip_total": {"type": "number", "minimum": 0},
+                            "recovery_months": {"type": "integer", "minimum": 0},
+                        },
+                        "required": ["name", "trip_total"],
+                        "additionalProperties": False,
+                    },
+                },
+                "max_recovery_months": {"type": "integer", "minimum": 0},
+                "max_spend_to_liquid_assets_ratio": {
+                    "type": "number",
+                    "minimum": 0,
+                },
+                "liquid_assets": {"type": "number", "minimum": 0},
+            },
+            "required": ["scenarios"],
+            "additionalProperties": False,
+        },
+    ),
+    _function_tool(
+        name="travel_recovery_plan",
+        description=(
+            "Calculate post-trip cash buffer recovery months and optional travel debt "
+            "payoff months from income, expenses, minimum debt payments, APR, and "
+            "available recovery capacity."
+        ),
+        parameters={
+            "type": "object",
+            "properties": {
+                "currency": {"type": "string", "default": "HKD"},
+                "trip_spend": {"type": "number", "minimum": 0},
+                "post_trip_liquid_assets": {"type": "number", "minimum": 0},
+                "target_cash_buffer": {"type": "number", "minimum": 0},
+                "monthly_income": {"type": "number", "minimum": 0},
+                "monthly_expense": {"type": "number", "minimum": 0},
+                "minimum_debt_payments": {
+                    "type": "number",
+                    "default": 0,
+                    "minimum": 0,
+                },
+                "travel_debt_principal": {
+                    "type": "number",
+                    "default": 0,
+                    "minimum": 0,
+                },
+                "travel_debt_apr": {
+                    "type": "number",
+                    "description": "Annual percentage rate as decimal or percent (0.24 or 24 for 24%).",
+                    "minimum": 0,
+                },
+                "extra_debt_payment_capacity": {"type": "number", "minimum": 0},
+            },
+            "required": [
+                "trip_spend",
+                "post_trip_liquid_assets",
+                "target_cash_buffer",
+                "monthly_income",
+                "monthly_expense",
+            ],
+            "additionalProperties": False,
+        },
+    ),
+]
+
 
 # ---------------------------------------------------------------------------
 # create_all_tools
@@ -1585,12 +1824,12 @@ def _native_tool_defs() -> tuple[ToolDef, ...]:
 
 
 def create_tool_registry(
-    quant_agent: "QuantAgent",
-    scout_agent: "ScoutAgent",
+    quant_agent: QuantAgent,
+    scout_agent: ScoutAgent,
     proposal_service: Any | None = None,
     *,
     include_runtime_skill_tool: bool = True,
-    curated: "CuratedMemoryService | None" = None,
+    curated: CuratedMemoryService | None = None,
 ) -> ToolRegistry:
     resolved_proposal_service = proposal_service or create_default_proposal_service()
 
@@ -1628,7 +1867,7 @@ def create_tool_registry(
             result = {"result": result}
         return _attach_facts("quant_analyze_drawdown", result)
 
-    async def quant_get_accounts(arguments: dict[str, Any]) -> dict[str, Any]:
+    async def quant_get_accounts(_arguments: dict[str, Any]) -> dict[str, Any]:
         result = await quant_get_accounts_impl(agent=quant_agent)
         return _attach_facts("quant_get_accounts", result)
 
@@ -1708,7 +1947,7 @@ def create_tool_registry(
         result = await market_fx_rates_impl(agent=quant_agent, **arguments)
         return _attach_facts("market_fx_rates", result)
 
-    async def market_macro_indicators(arguments: dict[str, Any]) -> dict[str, Any]:
+    async def market_macro_indicators(_arguments: dict[str, Any]) -> dict[str, Any]:
         result = await market_macro_indicators_impl(agent=quant_agent)
         if not isinstance(result, dict):
             result = {"result": result}
@@ -1733,6 +1972,29 @@ def create_tool_registry(
         if not isinstance(result, dict):
             result = {"result": result}
         return _attach_facts("scoring_burn_stats", result)
+
+    # -- Travel handlers ------------------------------------------------------
+
+    async def travel_destination_cost_search(
+        arguments: dict[str, Any],
+    ) -> dict[str, Any]:
+        result = await travel_destination_cost_search_impl(
+            scout_agent=scout_agent,
+            **arguments,
+        )
+        return _attach_facts("travel_destination_cost_search", result)
+
+    async def travel_budget_builder(arguments: dict[str, Any]) -> dict[str, Any]:
+        result = await travel_budget_builder_impl(**arguments)
+        return _attach_facts("travel_budget_builder", result)
+
+    async def travel_scenario_compare(arguments: dict[str, Any]) -> dict[str, Any]:
+        result = await travel_scenario_compare_impl(**arguments)
+        return _attach_facts("travel_scenario_compare", result)
+
+    async def travel_recovery_plan(arguments: dict[str, Any]) -> dict[str, Any]:
+        result = await travel_recovery_plan_impl(**arguments)
+        return _attach_facts("travel_recovery_plan", result)
 
     # -- Assemble registry ----------------------------------------------------
 
@@ -1766,6 +2028,10 @@ def create_tool_registry(
         "market_historical_returns": market_historical_returns,
         "scoring_anomaly_detection": scoring_anomaly_detection,
         "scoring_burn_stats": scoring_burn_stats,
+        "travel_destination_cost_search": travel_destination_cost_search,
+        "travel_budget_builder": travel_budget_builder,
+        "travel_scenario_compare": travel_scenario_compare,
+        "travel_recovery_plan": travel_recovery_plan,
         ASK_USER_QUESTION_TOOL_NAME: ask_user_question_handler,
         **proposal_handlers,
     }
@@ -1777,6 +2043,7 @@ def create_tool_registry(
         ("valuation", _VALUATION_TOOLS),
         ("market", _MARKET_TOOLS),
         ("scoring", _SCORING_TOOLS),
+        ("travel", _TRAVEL_TOOLS),
     )
 
     tool_defs: list[ToolDef] = [*_native_tool_defs(), _tool_result_fetch_def()]
@@ -1860,8 +2127,8 @@ def create_tool_registry(
 
 
 def create_request_tool_pool(
-    quant_agent: "QuantAgent",
-    scout_agent: "ScoutAgent",
+    quant_agent: QuantAgent,
+    scout_agent: ScoutAgent,
     proposal_service: Any | None = None,
     request_ctx: ToolPoolRequest | None = None,
     *,
@@ -1877,8 +2144,8 @@ def create_request_tool_pool(
 
 
 def create_all_tools(
-    quant_agent: "QuantAgent",
-    scout_agent: "ScoutAgent",
+    quant_agent: QuantAgent,
+    scout_agent: ScoutAgent,
     proposal_service: Any | None = None,
     request_ctx: ToolPoolRequest | None = None,
     *,

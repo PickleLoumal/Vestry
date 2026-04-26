@@ -63,6 +63,9 @@ async def skill_tool_handler(arguments: dict[str, Any]) -> dict[str, Any]:
             "error": True,
             "summary": f"Skill `{skill_id}` has no readable content.",
         }
+    skill_dir = registry.skill_dir(skill_id)
+    if skill_dir is not None:
+        body = f"Base directory for this skill: {skill_dir}\n\n{body}"
 
     record = {
         "skill_id": skill_id,
@@ -112,5 +115,6 @@ async def skill_tool_handler(arguments: dict[str, Any]) -> dict[str, Any]:
         "active_skill_id": skill_id,
         "display_name": manifest.display_name,
         "allowed_tools": list(manifest.allowed_tools),
+        "skill_root": str(skill_dir) if skill_dir is not None else None,
         "protocol_markdown": body,
     }

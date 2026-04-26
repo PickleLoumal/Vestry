@@ -2,6 +2,8 @@
 
 from __future__ import annotations
 
+from pathlib import Path
+
 import pytest
 
 from vestry.orchestrator.tool_runtime_context import (
@@ -12,7 +14,10 @@ from vestry.orchestrator.tool_runtime_state import ToolRuntimeState
 from vestry.runtime.skills.catalog_formatter import format_skill_catalog_markdown
 from vestry.runtime.skills.context import skill_invocation_scope
 from vestry.runtime.skills.models import SkillManifest, UserSkillPreferences
-from vestry.runtime.skills.preferences import load_user_skill_preferences, save_user_skill_preferences
+from vestry.runtime.skills.preferences import (
+    load_user_skill_preferences,
+    save_user_skill_preferences,
+)
 from vestry.runtime.skills.registry import SkillRegistry
 from vestry.runtime.skills.skill_tool import skill_tool_handler
 
@@ -60,7 +65,30 @@ async def test_skill_tool_loads_travel_budget() -> None:
         reset_active_tool_runtime_state(token)
     assert result.get("error") is not True
     assert "protocol_markdown" in result
+    assert result["protocol_markdown"].startswith("Base directory for this skill:")
     assert "travel" in result["protocol_markdown"].lower()
+    assert "travel_destination_cost_search" in result["protocol_markdown"]
+    assert "travel_recovery_plan" in result["protocol_markdown"]
+    assert "Always search" in result["protocol_markdown"]
+    assert "Mandatory workflow" in result["protocol_markdown"]
+    assert "no sources" in result["protocol_markdown"]
+    assert "Do not answer with only a risk label" in result["protocol_markdown"]
+    assert "travel_budget_builder" in result["protocol_markdown"]
+    assert "travel_scenario_compare" in result["protocol_markdown"]
+    assert "Output contract" in result["protocol_markdown"]
+    assert "Validation checklist" in result["protocol_markdown"]
+    assert "Do not complete the answer" in result["protocol_markdown"]
+    assert "workflow.md" in result["protocol_markdown"]
+    assert "output-contract.md" in result["protocol_markdown"]
+    assert "validation-checklist.md" in result["protocol_markdown"]
+    assert isinstance(result.get("skill_root"), str)
+    skill_root = Path(result["skill_root"])
+    assert (skill_root / "workflow.md").is_file()
+    assert (skill_root / "output-contract.md").is_file()
+    assert (skill_root / "validation-checklist.md").is_file()
+    assert "A travel financial plan is incomplete until" not in result[
+        "protocol_markdown"
+    ]
     assert len(state.invoked_skills) == 1
     assert state.invoked_skills[0].get("skill_id") == "travel-budget"
 
@@ -92,7 +120,11 @@ async def test_save_load_user_skill_preferences_fake_memory() -> None:
             _ = actor
             return self._store
 
-        async def upsert_user_skill_preferences(self, actor: str, payload: dict) -> None:
+        async def upsert_user_skill_preferences(
+            self,
+            actor: str,
+            payload: dict,
+        ) -> None:
             _ = actor
             self._store = dict(payload)
 

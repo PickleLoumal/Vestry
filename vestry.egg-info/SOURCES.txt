@@ -101,6 +101,8 @@ tests/test_transaction_journal_router.py
 tests/test_transaction_tag_contract.py
 tests/test_transaction_tag_view_api.py
 tests/test_transaction_write_service.py
+tests/test_travel_advisor_calcs.py
+tests/test_travel_advisor_tools.py
 tests/test_verification_node_service.py
 tests/test_xai_agent.py
 vestry/__init__.py
@@ -149,6 +151,10 @@ vestry/agents/scout/memory.py
 vestry/agents/scout/models.py
 vestry/agents/scout/sources.py
 vestry/agents/scout/tools.py
+vestry/agents/travel/__init__.py
+vestry/agents/travel/calcs.py
+vestry/agents/travel/facts.py
+vestry/agents/travel/tools.py
 vestry/application/__init__.py
 vestry/application/admin/__init__.py
 vestry/application/admin/diag.py

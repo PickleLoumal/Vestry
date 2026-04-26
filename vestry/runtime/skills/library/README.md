@@ -6,7 +6,8 @@ the canonical id and **must** match the `name` field in `SKILL.md` frontmatter.
 ```
 library/
   travel-budget/
-    SKILL.md     # ← all metadata + protocol live here
+    SKILL.md     # ← metadata + entrypoint protocol
+    workflow.md  # ← optional companion reference files
   fact-citation/
     SKILL.md
   chain-of-thought/
@@ -43,7 +44,7 @@ hooks:
 
 # Travel budget & affordability
 
-…protocol body in markdown…
+…entrypoint protocol in markdown…
 ```
 
 ## Frontmatter fields
@@ -63,6 +64,21 @@ hooks:
 | `context`            |          | enum           | `"inline"` | **Reserved.** `"inline"` runs the skill in the parent context. `"fork"` is parsed but **not yet enforced** — it currently degrades to inline with a warning. |
 | `agent`              |          | string \| null | `null`     | **Reserved.** Optional sub-agent id to delegate the skill body to. Currently parsed only; loader logs a warning and runs inline. |
 | `hooks`              |          | mapping        | `{}`       | **Reserved.** `{event: relative_script_path}` — paths are stored on the manifest for a future hook engine; **scripts are not executed yet**. |
+
+## Companion files
+
+Runtime skill directories may include companion markdown, examples, references,
+or scripts next to `SKILL.md`. The Skill tool follows Claude Code's disk-skill
+contract by prefixing loaded prompt content with:
+
+```text
+Base directory for this skill: <absolute skill directory>
+```
+
+`SKILL.md` should remain the concise entrypoint and explicitly tell the model
+which companion files to read when deeper guidance is needed. Companion files
+are not automatically inlined into `protocol_markdown`; this keeps the primary
+skill prompt small and supports progressive disclosure.
 
 ## Validation rules
 
