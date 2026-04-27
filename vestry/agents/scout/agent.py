@@ -1,15 +1,16 @@
 """
-ScoutAgent (v2.2 - x.ai Native): The Disciplined Falcon.
+ScoutAgent (v2.3 - Provider Native): The Disciplined Falcon.
 
 Implements directive-based execution with strict cost controls.
 - Strict Early Return: No API calls if not needed
 - Ticker Trust: Uses provided tickers directly
 - Planning logic moved to Orchestrator
-- x.ai Agent Tools integration for all search operations
+- Provider-native search integration
 
 Search Provider:
-- x.ai Agent Tools (primary - requires XAI_API_KEY)
-- DuckDuckGo (free fallback when x.ai unavailable)
+- Gemini Google Search grounding when LLM_PROVIDER=gemini
+- x.ai Agent Tools when LLM_PROVIDER=xai
+- DuckDuckGo free fallback when provider-native search is unavailable
 """
 
 from __future__ import annotations
@@ -39,7 +40,12 @@ from .models import (
     SearchResult,
     Signal,
 )
-from .sources import AsyncMarketDataClient, DuckDuckGoSearchClient, XAISearchClient
+from .sources import (
+    AsyncMarketDataClient,
+    DuckDuckGoSearchClient,
+    GeminiSearchClient,
+    XAISearchClient,
+)
 
 if TYPE_CHECKING:
     from typing import Literal
@@ -67,13 +73,13 @@ class SearchClientProtocol(Protocol):
 
 class ScoutAgent:
     """
-    Scout Agent (v2.2): Directive-driven intelligence gathering.
+    Scout Agent (v2.3): Directive-driven intelligence gathering.
 
     Key changes from v2.1:
-    - x.ai Agent Tools is the primary search provider
+    - Search follows the active LLM provider
     - Dependency injection for search client
     - Support for X/Twitter search via x_search() tool
-    - DuckDuckGo as free fallback when x.ai unavailable
+    - DuckDuckGo as free fallback when provider search is unavailable
     """
 
     def __init__(
@@ -96,6 +102,7 @@ class ScoutAgent:
 
         # Initialize search clients based on settings or use injected client
         self._search_client = search_client
+        self._gemini_client: GeminiSearchClient | None = None
         self._xai_client: XAISearchClient | None = None
         self._ddg_client: DuckDuckGoSearchClient | None = None
 
@@ -106,28 +113,53 @@ class ScoutAgent:
 
         Returns appropriate search client based on configuration:
         1. Injected client (if provided via DI)
-        2. x.ai client (if xai_api_key configured)
+        2. Provider-native client for LLM_PROVIDER
         3. DuckDuckGo client (free fallback)
         """
         if self._search_client is not None:
             return self._search_client
 
-        # Check if x.ai is configured
-        if settings.xai_api_key:
+        if settings.llm_provider == "gemini" and settings.gemini_api_key:
+            if self._gemini_client is None:
+                self._gemini_client = GeminiSearchClient()
+                logger.info("ScoutAgent: Using Gemini Google Search grounding")
+            return self._gemini_client
+
+        if (
+            settings.llm_provider == "xai"
+            and settings.xai_search_enabled
+            and settings.xai_api_key
+        ):
             if self._xai_client is None:
                 self._xai_client = XAISearchClient()
                 logger.info("ScoutAgent: Using x.ai Agent Tools for search")
             return self._xai_client
 
-        # Fall back to DuckDuckGo (free)
         if self._ddg_client is None:
             self._ddg_client = DuckDuckGoSearchClient()
-            logger.info("ScoutAgent: Using DuckDuckGo for search (no XAI_API_KEY)")
+            logger.info(
+                "ScoutAgent: Using DuckDuckGo for search",
+                llm_provider=settings.llm_provider,
+            )
         return self._ddg_client
+
+    def _search_provider_name(self, client: SearchClientProtocol) -> str:
+        provider_name = getattr(client, "provider_name", None)
+        if isinstance(provider_name, str) and provider_name.strip():
+            return provider_name
+        if client is self._gemini_client:
+            return "Gemini Google Search"
+        if client is self._xai_client:
+            return "x.ai"
+        if client is self._ddg_client:
+            return "DuckDuckGo"
+        return "Injected search"
 
     async def close(self):
         """Clean up resources."""
         # Close search clients
+        if self._gemini_client:
+            await self._gemini_client.close()
         if self._xai_client:
             await self._xai_client.close()
         if self._ddg_client:
@@ -191,7 +223,11 @@ class ScoutAgent:
 
             # Check for agentic mode - delegate to execute_agentic
             use_agentic_mode = getattr(directives, "use_agentic_mode", False)
-            if use_agentic_mode and settings.xai_api_key:
+            if (
+                use_agentic_mode
+                and settings.llm_provider == "xai"
+                and settings.xai_api_key
+            ):
                 logger.info(
                     "scout_execute_delegate_to_agentic",
                     reason="use_agentic_mode=True",
@@ -466,11 +502,12 @@ class ScoutAgent:
         Web search with timing and fallback to DuckDuckGo.
 
         Fallback priority:
-        1. x.ai Agent Tools (if configured)
+        1. Active LLM provider's native search (if configured)
         2. DuckDuckGo (free fallback)
         """
         start = time.time()
-        provider_name = "x.ai" if settings.xai_api_key else "DuckDuckGo"
+        primary_client = self.web_search
+        provider_name = self._search_provider_name(primary_client)
         logger.debug("scout_search_start", provider=provider_name, topic_preview=topic[:50])
         
         if on_event:
@@ -482,11 +519,15 @@ class ScoutAgent:
             )
 
         try:
-            result = await self.web_search.search([topic], depth="basic")
+            result = await primary_client.search([topic], depth="basic")
 
-            # If x.ai returns empty, try DuckDuckGo fallback
-            if not result and settings.xai_api_key:
-                logger.debug("scout_search_xai_empty", attempting_fallback="duckduckgo")
+            # If the provider-native search returns empty, try DuckDuckGo fallback.
+            if not result and primary_client is not self._ddg_client:
+                logger.debug(
+                    "scout_search_provider_empty",
+                    provider=provider_name,
+                    attempting_fallback="duckduckgo",
+                )
                 if on_event:
                     on_event("scout", "Trying DuckDuckGo fallback", "tools", None)
                 if self._ddg_client is None:

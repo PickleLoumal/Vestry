@@ -50,6 +50,7 @@ export function useChatPageController() {
     const stored = getStorageItem(MODEL_STORAGE_KEY)
     return stored && ALLOWED_MODELS.includes(stored) ? stored : DEFAULT_MODEL
   })
+  const [webSearchEnabled, setWebSearchEnabled] = useState(false)
 
   const initialSessionId = useMemo(() => getStorageItem(SESSION_STORAGE_KEY), [])
   const [sessionId, setSessionId] = useState<string>(() => initialSessionId ?? crypto.randomUUID())
@@ -107,6 +108,7 @@ export function useChatPageController() {
       setInput,
       sessionId,
       modelPreference,
+      webSearchEnabled,
       getNextMessageId,
       dispatchChatHistory,
       onRequestStarted: handleRequestStarted,
@@ -439,6 +441,8 @@ export function useChatPageController() {
     setInput,
     modelPreference,
     setModelPreference,
+    webSearchEnabled,
+    setWebSearchEnabled,
     sessionId,
     sessionRefreshTrigger,
     chatHistory,

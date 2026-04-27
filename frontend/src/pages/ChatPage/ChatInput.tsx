@@ -1,6 +1,7 @@
 import {
   ArrowUp,
   ChevronDown,
+  Globe2,
   Infinity as InfinityIcon,
   Paperclip,
   ReceiptText,
@@ -31,6 +32,8 @@ const GrokIcon = ({ size = 16 }: { size?: number }) => (
     viewBox="0.36 0.5 33.33 32"
     fill="currentColor"
     xmlns="http://www.w3.org/2000/svg"
+    aria-hidden="true"
+    focusable="false"
   >
     <path d="M13.2371 21.0407L24.3186 12.8506C24.8619 12.4491 25.6384 12.6057 25.8973 13.2294C27.2597 16.5185 26.651 20.4712 23.9403 23.1851C21.2297 25.8989 17.4581 26.4941 14.0108 25.1386L10.2449 26.8843C15.6463 30.5806 22.2053 29.6665 26.304 25.5601C29.5551 22.3051 30.562 17.8683 29.6205 13.8673L29.629 13.8758C28.2637 7.99809 29.9647 5.64871 33.449 0.844576C33.5314 0.730667 33.6139 0.616757 33.6964 0.5L29.1113 5.09055V5.07631L13.2343 21.0436" />
     <path d="M10.9503 23.0313C7.07343 19.3235 7.74185 13.5853 11.0498 10.2763C13.4959 7.82722 17.5036 6.82767 21.0021 8.2971L24.7595 6.55998C24.0826 6.07017 23.215 5.54334 22.2195 5.17313C17.7198 3.31926 12.3326 4.24192 8.67479 7.90126C5.15635 11.4239 4.0499 16.8403 5.94992 21.4622C7.36924 24.9165 5.04257 27.3598 2.69884 29.826C1.86829 30.7002 1.0349 31.5745 0.36364 32.5L10.9474 23.0341" />
@@ -130,6 +133,8 @@ interface ChatInputProps {
   onStopGeneration?: () => void
   model: string
   onModelChange: (model: string) => void
+  webSearchEnabled?: boolean
+  onWebSearchEnabledChange?: (enabled: boolean) => void
   dropUp?: boolean
 }
 
@@ -141,6 +146,8 @@ export const ChatInput = ({
   onStopGeneration,
   model,
   onModelChange,
+  webSearchEnabled = false,
+  onWebSearchEnabledChange,
   dropUp = false,
 }: ChatInputProps) => {
   const textareaRef = useRef<HTMLTextAreaElement>(null)
@@ -236,6 +243,7 @@ export const ChatInput = ({
               onChange={(e) => setInput(e.target.value)}
               onKeyDown={onKeyDown}
               disabled={isProcessing}
+              // biome-ignore lint/a11y/noAutofocus: The chat composer should be ready for immediate typing.
               autoFocus
               spellCheck={false}
             />
@@ -317,6 +325,31 @@ export const ChatInput = ({
                 )}
               </div>
 
+              <button
+                type="button"
+                aria-label={webSearchEnabled ? 'Disable web search' : 'Enable web search'}
+                aria-pressed={webSearchEnabled}
+                disabled={isProcessing}
+                onClick={() => onWebSearchEnabledChange?.(!webSearchEnabled)}
+                className={cn(
+                  'group flex items-center gap-1.5 rounded-md px-2 py-1.5 text-[13px] font-normal transition-colors select-none',
+                  webSearchEnabled
+                    ? 'bg-zinc-900 text-white hover:bg-zinc-800'
+                    : 'text-zinc-500 hover:bg-zinc-200/50 hover:text-zinc-800',
+                  isProcessing && 'cursor-not-allowed opacity-50'
+                )}
+              >
+                <Globe2
+                  size={14}
+                  strokeWidth={2}
+                  className={cn(
+                    'shrink-0 transition-opacity',
+                    webSearchEnabled ? 'opacity-90' : 'opacity-50 group-hover:opacity-100'
+                  )}
+                />
+                Web
+              </button>
+
               {/* Model selector */}
               <div className="relative" ref={modelMenuRef}>
                 <button
@@ -386,6 +419,8 @@ export const ChatInput = ({
                                 height={16}
                                 viewBox="0 0 16 16"
                                 className="text-zinc-900 shrink-0"
+                                aria-hidden="true"
+                                focusable="false"
                               >
                                 <path
                                   d="M3.5 8.5l3 3 6-6.5"
@@ -459,6 +494,7 @@ export const ChatInput = ({
                 </button>
               ) : (
                 <button
+                  type="button"
                   onClick={handleSendClick}
                   disabled={!input.trim() || isProcessing}
                   className={cn(

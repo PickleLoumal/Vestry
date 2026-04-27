@@ -2320,6 +2320,12 @@ export interface components {
              */
             provider_model?: string | null;
             /**
+             * Enable Web Search
+             * @description Whether this request explicitly enables the provider-native web search tool. Defaults to false so browsing is user-controlled.
+             * @default false
+             */
+            enable_web_search: boolean;
+            /**
              * Current Route
              * @description Frontend route the user is on when this request was issued (e.g. `/budgets/2026-04`). Used by the runtime skill catalog to filter skills whose `paths` frontmatter does not match. Optional for backward compatibility.
              */

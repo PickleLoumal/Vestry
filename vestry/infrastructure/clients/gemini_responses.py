@@ -24,6 +24,7 @@ from vestry.infrastructure.clients.responses_types import (
     ResponseCompleted,
     ResponseReasoningDelta,
     ResponseReasoningUpdate,
+    ResponseSource,
     ResponseStreamEvent,
     ResponseTextDelta,
     ResponseToolCall,
@@ -45,10 +46,52 @@ def _coerce_gemini_usage(usage_meta: dict[str, Any] | None) -> dict[str, int]:
     }
 
 
+def _add_source(
+    source_map: dict[str, ResponseSource],
+    *,
+    url: str | None,
+    title: str | None = None,
+    source_type: str = "web",
+) -> None:
+    if not isinstance(url, str) or not url.strip():
+        return
+    normalized_url = url.strip()
+    if normalized_url in source_map:
+        return
+    source_map[normalized_url] = ResponseSource(
+        url=normalized_url,
+        title=title.strip() if isinstance(title, str) and title.strip() else None,
+        source_type=source_type,
+    )
+
+
+def _collect_grounding_sources(
+    grounding_metadata: dict[str, Any] | None,
+    source_map: dict[str, ResponseSource],
+) -> None:
+    if not isinstance(grounding_metadata, dict):
+        return
+    chunks = grounding_metadata.get("groundingChunks")
+    if not isinstance(chunks, list):
+        return
+    for chunk in chunks:
+        if not isinstance(chunk, dict):
+            continue
+        web = chunk.get("web")
+        if not isinstance(web, dict):
+            continue
+        _add_source(
+            source_map,
+            url=web.get("uri") or web.get("url"),
+            title=web.get("title"),
+            source_type="web",
+        )
+
+
 class _ConversationState:
     """Tracks multi-turn conversation context for Gemini's stateless API."""
 
-    __slots__ = ("system_instruction", "contents", "pending_function_calls")
+    __slots__ = ("contents", "pending_function_calls", "system_instruction")
 
     def __init__(
         self,
@@ -159,14 +202,21 @@ class GeminiResponsesClient:
                 out[key] = value
         return out
 
-    @staticmethod
     def _tools_to_gemini(
+        self,
         tools: list[dict[str, Any]] | None,
     ) -> list[dict[str, Any]] | None:
         if not tools:
             return None
         declarations: list[dict[str, Any]] = []
+        gemini_tools: list[dict[str, Any]] = []
         for tool in tools:
+            if tool.get("type") == "web_search":
+                search_tool_name = (
+                    "googleSearch" if self._use_vertex else "google_search"
+                )
+                gemini_tools.append({search_tool_name: {}})
+                continue
             if tool.get("type") == "function":
                 decl: dict[str, Any] = {
                     "name": tool["name"],
@@ -176,28 +226,32 @@ class GeminiResponsesClient:
                 if params:
                     decl["parameters"] = GeminiResponsesClient._sanitize_schema(params)
                 declarations.append(decl)
-        return [{"functionDeclarations": declarations}] if declarations else None
+        if declarations:
+            gemini_tools.append({"functionDeclarations": declarations})
+        return gemini_tools or None
 
     def _tool_outputs_to_gemini(
         self,
         outputs: list[dict[str, Any]],
         state: _ConversationState,
     ) -> list[dict[str, Any]]:
-        call_id_to_name = {
-            fc["call_id"]: fc["name"] for fc in state.pending_function_calls
-        }
+        call_id_to_call = {fc["call_id"]: fc for fc in state.pending_function_calls}
         parts: list[dict[str, Any]] = []
         for output in outputs:
             call_id = output.get("call_id", "")
             raw = output.get("output", "")
-            name = call_id_to_name.get(call_id, "unknown")
+            pending_call = call_id_to_call.get(call_id, {})
+            name = pending_call.get("name", "unknown")
             try:
                 resp_data = json.loads(raw) if isinstance(raw, str) else raw
             except json.JSONDecodeError:
                 resp_data = {"result": raw}
             if not isinstance(resp_data, dict):
                 resp_data = {"result": resp_data}
-            parts.append({"functionResponse": {"name": name, "response": resp_data}})
+            function_response = {"name": name, "response": resp_data}
+            if gemini_id := pending_call.get("gemini_id"):
+                function_response["id"] = gemini_id
+            parts.append({"functionResponse": function_response})
         return parts
 
     @staticmethod
@@ -206,7 +260,11 @@ class GeminiResponsesClient:
         parallel_tool_calls: bool | None,
         max_tool_calls: int | None,
     ) -> int | None:
-        resolved_limit = max_tool_calls if isinstance(max_tool_calls, int) and max_tool_calls > 0 else None
+        resolved_limit = (
+            max_tool_calls
+            if isinstance(max_tool_calls, int) and max_tool_calls > 0
+            else None
+        )
         if parallel_tool_calls is False:
             return 1 if resolved_limit is None else min(resolved_limit, 1)
         return resolved_limit
@@ -236,9 +294,12 @@ class GeminiResponsesClient:
         extra_body: dict[str, Any] | None = None,
     ) -> Any | AsyncGenerator[ResponseStreamEvent, None]:
         self._require_enabled()
+        _ = (include, reasoning, text, tool_choice, metadata, extra_body)
         raw_tools = list(tools) if tools is not None else None
         if not stream:
-            raise NotImplementedError("Non-streaming Gemini create not supported in orchestrator path")
+            raise NotImplementedError(
+                "Non-streaming Gemini create not supported in orchestrator path"
+            )
         return self._stream_sse(
             model=model,
             input=input,
@@ -264,6 +325,7 @@ class GeminiResponsesClient:
         parallel_tool_calls: bool | None,
         max_tool_calls: int | None,
     ) -> AsyncGenerator[ResponseStreamEvent, None]:
+        _ = instructions
         state = self._conversations.get(previous_response_id or "")
 
         if state is not None:
@@ -282,6 +344,21 @@ class GeminiResponsesClient:
             body["systemInstruction"] = system_instruction
         if gemini_tools:
             body["tools"] = gemini_tools
+            has_google_search = any(
+                "google_search" in tool or "googleSearch" in tool
+                for tool in gemini_tools
+            )
+            has_function_declarations = any(
+                "functionDeclarations" in tool for tool in gemini_tools
+            )
+            if (
+                has_google_search
+                and has_function_declarations
+                and not self._use_vertex
+            ):
+                body["toolConfig"] = {
+                    "includeServerSideToolInvocations": True,
+                }
 
         gen_config: dict[str, Any] = {
             "thinkingConfig": {
@@ -322,8 +399,13 @@ class GeminiResponsesClient:
             parallel_tool_calls=parallel_tool_calls,
             max_tool_calls=max_tool_calls,
         )
-        usage: dict[str, int] = {"input_tokens": 0, "output_tokens": 0, "reasoning_tokens": 0}
+        usage: dict[str, int] = {
+            "input_tokens": 0,
+            "output_tokens": 0,
+            "reasoning_tokens": 0,
+        }
         thinking_started = False
+        source_map: dict[str, ResponseSource] = {}
 
         async with client.stream(
             "POST",
@@ -336,7 +418,8 @@ class GeminiResponsesClient:
                 async for chunk in resp.aiter_bytes():
                     error_body += chunk
                 raise RuntimeError(
-                    f"Gemini API error {resp.status_code}: {error_body.decode(errors='replace')[:500]}"
+                    f"Gemini API error {resp.status_code}: "
+                    f"{error_body.decode(errors='replace')[:500]}"
                 )
 
             buffer = ""
@@ -354,7 +437,9 @@ class GeminiResponsesClient:
                                 if "error" in err:
                                     code = err["error"].get("code", "?")
                                     msg = err["error"].get("message", "Unknown error")
-                                    raise RuntimeError(f"Gemini mid-stream error {code}: {msg}")
+                                    raise RuntimeError(
+                                        f"Gemini mid-stream error {code}: {msg}"
+                                    )
                             except json.JSONDecodeError:
                                 pass
                         continue
@@ -364,7 +449,10 @@ class GeminiResponsesClient:
                     try:
                         data = json.loads(payload)
                     except json.JSONDecodeError:
-                        logger.warning("gemini_invalid_sse_chunk", preview=payload[:200])
+                        logger.warning(
+                            "gemini_invalid_sse_chunk",
+                            preview=payload[:200],
+                        )
                         continue
 
                     for event in self._process_chunk(
@@ -373,6 +461,7 @@ class GeminiResponsesClient:
                         function_calls,
                         usage,
                         thinking_started,
+                        source_map,
                         max_function_calls=max_function_calls,
                     ):
                         if isinstance(event, ResponseReasoningUpdate):
@@ -394,7 +483,7 @@ class GeminiResponsesClient:
         yield ResponseCompleted(
             response_id=response_id,
             usage=usage,
-            sources=[],
+            sources=list(source_map.values()),
         )
 
     @staticmethod
@@ -404,6 +493,7 @@ class GeminiResponsesClient:
         function_calls: list[dict[str, str]],
         usage: dict[str, int],
         thinking_started: bool,
+        source_map: dict[str, ResponseSource],
         *,
         max_function_calls: int | None,
     ) -> list[ResponseStreamEvent]:
@@ -414,6 +504,7 @@ class GeminiResponsesClient:
             usage.update(_coerce_gemini_usage(usage_meta))
 
         for candidate in data.get("candidates", []):
+            _collect_grounding_sources(candidate.get("groundingMetadata"), source_map)
             content = candidate.get("content") or {}
             for part in content.get("parts", []):
                 if part.get("thought"):
@@ -432,23 +523,42 @@ class GeminiResponsesClient:
 
                 elif "functionCall" in part:
                     fc = part["functionCall"]
-                    if max_function_calls is not None and len(function_calls) >= max_function_calls:
+                    if (
+                        max_function_calls is not None
+                        and len(function_calls) >= max_function_calls
+                    ):
                         logger.info(
                             "gemini_tool_call_suppressed",
                             tool_name=fc.get("name", ""),
                             max_function_calls=max_function_calls,
                         )
                         continue
-                    call_id = f"call_{uuid.uuid4().hex[:12]}"
+                    gemini_call_id = fc.get("id")
+                    call_id = (
+                        gemini_call_id
+                        if isinstance(gemini_call_id, str) and gemini_call_id.strip()
+                        else f"call_{uuid.uuid4().hex[:12]}"
+                    )
                     name = fc.get("name", "")
                     args = json.dumps(fc.get("args", {}), ensure_ascii=False)
-                    function_calls.append({"call_id": call_id, "name": name})
+                    pending_call = {"call_id": call_id, "name": name}
+                    if isinstance(gemini_call_id, str) and gemini_call_id.strip():
+                        pending_call["gemini_id"] = gemini_call_id.strip()
+                    function_calls.append(pending_call)
                     model_parts.append(part)
                     results.append(
-                        ResponseToolCall(call_id=call_id, tool_name=name, arguments=args)
+                        ResponseToolCall(
+                            call_id=call_id,
+                            tool_name=name,
+                            arguments=args,
+                        )
                     )
 
-                elif "thoughtSignature" in part:
+                elif (
+                    "toolCall" in part
+                    or "toolResponse" in part
+                    or "thoughtSignature" in part
+                ):
                     model_parts.append(part)
 
         return results

@@ -904,6 +904,7 @@ def test_agents_analyze_sse_route_streams_runtime_events_from_chat_service() -> 
             actor: str,
             current_route: str | None = None,
             active_ledger_id: str | None = None,
+            enable_web_search: bool = False,
         ):
             self.calls.append(
                 {
@@ -914,6 +915,7 @@ def test_agents_analyze_sse_route_streams_runtime_events_from_chat_service() -> 
                     "actor": actor,
                     "current_route": current_route,
                     "active_ledger_id": active_ledger_id,
+                    "enable_web_search": enable_web_search,
                 }
             )
             yield RunStartedEvent(
@@ -976,6 +978,7 @@ def test_agents_analyze_sse_route_streams_runtime_events_from_chat_service() -> 
             "actor": "dev-token",
             "current_route": None,
             "active_ledger_id": None,
+            "enable_web_search": False,
         }
     ]
 
@@ -995,6 +998,7 @@ def test_agents_analyze_sse_forwards_current_route_and_active_ledger_id() -> Non
             actor: str,
             current_route: str | None = None,
             active_ledger_id: str | None = None,
+            enable_web_search: bool = False,
         ):
             self.calls.append(
                 {
@@ -1005,6 +1009,7 @@ def test_agents_analyze_sse_forwards_current_route_and_active_ledger_id() -> Non
                     "actor": actor,
                     "current_route": current_route,
                     "active_ledger_id": active_ledger_id,
+                    "enable_web_search": enable_web_search,
                 }
             )
             yield RunStartedEvent(
@@ -1043,6 +1048,76 @@ def test_agents_analyze_sse_forwards_current_route_and_active_ledger_id() -> Non
             "actor": "dev-token",
             "current_route": "/budgets/2026-04",
             "active_ledger_id": "demo",
+            "enable_web_search": False,
+        }
+    ]
+
+
+def test_agents_analyze_sse_forwards_manual_web_search_toggle() -> None:
+    class _FakeChatService:
+        def __init__(self) -> None:
+            self.calls: list[dict[str, object]] = []
+
+        async def stream(
+            self,
+            *,
+            query: str,
+            session_id: str,
+            provider: str | None,
+            provider_model: str | None,
+            actor: str,
+            current_route: str | None = None,
+            active_ledger_id: str | None = None,
+            enable_web_search: bool = False,
+        ):
+            self.calls.append(
+                {
+                    "query": query,
+                    "session_id": session_id,
+                    "provider": provider,
+                    "provider_model": provider_model,
+                    "actor": actor,
+                    "current_route": current_route,
+                    "active_ledger_id": active_ledger_id,
+                    "enable_web_search": enable_web_search,
+                }
+            )
+            yield RunStartedEvent(
+                run_id="run_route_web",
+                sequence=0,
+                graph="vestry_langgraph",
+                input=query,
+                thread_id=session_id,
+            )
+
+    chat_service = _FakeChatService()
+    app = _agents_app()
+    app.dependency_overrides[get_langgraph_chat_service] = lambda: chat_service
+    client = TestClient(app)
+
+    response = client.post(
+        "/agents/analyze/sse",
+        json={
+            "query": "Search current Tokyo hotel prices",
+            "session_id": "sess-web-toggle",
+            "provider": "gemini",
+            "provider_model": "gemini-3-flash-preview",
+            "enable_web_search": True,
+        },
+        headers={"Authorization": "Bearer dev-token"},
+    )
+
+    assert response.status_code == 200
+    assert chat_service.calls == [
+        {
+            "query": "Search current Tokyo hotel prices",
+            "session_id": "sess-web-toggle",
+            "provider": "gemini",
+            "provider_model": "gemini-3-flash-preview",
+            "actor": "dev-token",
+            "current_route": None,
+            "active_ledger_id": None,
+            "enable_web_search": True,
         }
     ]
 
@@ -1086,6 +1161,7 @@ async def test_langgraph_chat_service_threads_route_and_ledger_into_request_meta
             actor="dev-token",
             current_route="/budgets/2026-04",
             active_ledger_id="demo",
+            enable_web_search=True,
         )
     ]
 
@@ -1095,6 +1171,7 @@ async def test_langgraph_chat_service_threads_route_and_ledger_into_request_meta
     assert metadata["active_ledger_id"] == "demo"
     assert metadata["session_id"] == "sess-ctx-1"
     assert metadata["actor"] == "dev-token"
+    assert metadata["native_web_search_enabled"] is True
 
 
 @pytest.mark.asyncio
@@ -2537,6 +2614,7 @@ def test_agents_analyze_sse_route_streams_run_failed_terminal_events() -> None:
             actor: str,
             current_route: str | None = None,
             active_ledger_id: str | None = None,
+            enable_web_search: bool = False,
         ):
             yield RunStartedEvent(
                 run_id="run_route_fail_1",
@@ -2625,6 +2703,7 @@ def test_agents_analyze_sse_defaults_to_supported_xai_provider_when_missing(
             actor: str,
             current_route: str | None = None,
             active_ledger_id: str | None = None,
+            enable_web_search: bool = False,
         ):
             self.calls.append(
                 {
@@ -2635,6 +2714,7 @@ def test_agents_analyze_sse_defaults_to_supported_xai_provider_when_missing(
                     "actor": actor,
                     "current_route": current_route,
                     "active_ledger_id": active_ledger_id,
+                    "enable_web_search": enable_web_search,
                 }
             )
             yield RunStartedEvent(
@@ -2672,6 +2752,7 @@ def test_agents_analyze_sse_defaults_to_supported_xai_provider_when_missing(
             "actor": "dev-token",
             "current_route": None,
             "active_ledger_id": None,
+            "enable_web_search": False,
         }
     ]
 
@@ -2691,6 +2772,7 @@ def test_agents_analyze_sse_treats_null_provider_as_xai_and_keeps_model_override
             actor: str,
             current_route: str | None = None,
             active_ledger_id: str | None = None,
+            enable_web_search: bool = False,
         ):
             self.calls.append(
                 {
@@ -2701,6 +2783,7 @@ def test_agents_analyze_sse_treats_null_provider_as_xai_and_keeps_model_override
                     "actor": actor,
                     "current_route": current_route,
                     "active_ledger_id": active_ledger_id,
+                    "enable_web_search": enable_web_search,
                 }
             )
             yield RunStartedEvent(
@@ -2737,6 +2820,7 @@ def test_agents_analyze_sse_treats_null_provider_as_xai_and_keeps_model_override
             "actor": "dev-token",
             "current_route": None,
             "active_ledger_id": None,
+            "enable_web_search": False,
         }
     ]
 

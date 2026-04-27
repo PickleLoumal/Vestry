@@ -24,11 +24,14 @@ def build_runtime_tool_handlers(
             try:
                 output = await _handler(arguments)
             except Exception as exc:
+                summary = (
+                    f"Tool '{_name}' failed: {exc.__class__.__name__}: {exc}"
+                )
                 return {
                     "error": True,
                     "error_type": exc.__class__.__name__,
                     "error_message": str(exc),
-                    "summary": f"Tool '{_name}' failed: {exc.__class__.__name__}: {exc}",
+                    "summary": summary,
                 }
 
             if not isinstance(output, dict):

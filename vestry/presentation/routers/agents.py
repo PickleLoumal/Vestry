@@ -150,6 +150,7 @@ async def analyze_sse(
                     actor=actor,
                     current_route=body.current_route,
                     active_ledger_id=body.active_ledger_id,
+                    enable_web_search=body.enable_web_search,
                 ):
                     yield _runtime_event_to_sse(event)
         except Exception as exc:

@@ -113,6 +113,7 @@ export function RuntimeInspectorPage() {
           session_id: sessionId.trim() || crypto.randomUUID(),
           provider,
           provider_model: providerModel,
+          enable_web_search: false,
         },
         signal: controller.signal,
         throwOnValidationError: true,

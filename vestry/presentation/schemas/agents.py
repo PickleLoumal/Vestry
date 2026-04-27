@@ -55,6 +55,14 @@ class ChatStreamRequest(BaseModel):
         description="Optional provider-native model override. When omitted, the backend resolves the default model for the selected provider.",
     )
 
+    enable_web_search: bool = Field(
+        default=False,
+        description=(
+            "Whether this request explicitly enables the provider-native web "
+            "search tool. Defaults to false so browsing is user-controlled."
+        ),
+    )
+
     current_route: str | None = Field(
         default=None,
         description=(

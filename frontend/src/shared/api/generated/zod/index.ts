@@ -5116,6 +5116,7 @@ export const analyzeSseAgentsAnalyzeSsePostHeader = zod.object({
 
 export const analyzeSseAgentsAnalyzeSsePostBodyQueryMax = 4000
 
+export const analyzeSseAgentsAnalyzeSsePostBodyEnableWebSearchDefault = false
 export const analyzeSseAgentsAnalyzeSsePostBodyCurrentRouteMaxOne = 512
 
 export const analyzeSseAgentsAnalyzeSsePostBodyActiveLedgerIdMaxOne = 128
@@ -5140,6 +5141,12 @@ export const analyzeSseAgentsAnalyzeSsePostBody = zod
       .optional()
       .describe(
         'Optional provider-native model override. When omitted, the backend resolves the default model for the selected provider.'
+      ),
+    enable_web_search: zod
+      .boolean()
+      .optional()
+      .describe(
+        'Whether this request explicitly enables the provider-native web search tool. Defaults to false so browsing is user-controlled.'
       ),
     current_route: zod
       .union([zod.string().max(analyzeSseAgentsAnalyzeSsePostBodyCurrentRouteMaxOne), zod.null()])

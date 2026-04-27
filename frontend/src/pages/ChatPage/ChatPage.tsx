@@ -40,6 +40,8 @@ export default function ChatPage() {
     setInput,
     modelPreference,
     setModelPreference,
+    webSearchEnabled,
+    setWebSearchEnabled,
     sessionId,
     sessionRefreshTrigger,
     chatHistory,
@@ -188,6 +190,8 @@ export default function ChatPage() {
                       onStopGeneration={abortActiveStream}
                       model={modelPreference}
                       onModelChange={setModelPreference}
+                      webSearchEnabled={webSearchEnabled}
+                      onWebSearchEnabledChange={setWebSearchEnabled}
                       dropUp
                     />
                   </div>
@@ -295,6 +299,8 @@ export default function ChatPage() {
                       onStopGeneration={abortActiveStream}
                       model={modelPreference}
                       onModelChange={setModelPreference}
+                      webSearchEnabled={webSearchEnabled}
+                      onWebSearchEnabledChange={setWebSearchEnabled}
                       dropUp
                     />
                   </div>

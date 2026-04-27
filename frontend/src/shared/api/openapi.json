@@ -6616,11 +6616,9 @@
           },
           "default_user_id": {
             "type": "string",
-            "minLength": 1,
-            "maxLength": 64,
             "title": "Default User Id",
-            "default": "default",
-            "description": "Canonical user_id this single-tenant deployment owns. MemoryManagerPage pre-selects this in the user combobox so operators don't have to guess the magic string."
+            "description": "Canonical user_id this single-tenant deployment owns. MemoryManagerPage pre-selects this in the user combobox so operators don't have to guess the magic string.",
+            "default": "default"
           }
         },
         "type": "object",
@@ -7459,6 +7457,12 @@
             ],
             "title": "Provider Model",
             "description": "Optional provider-native model override. When omitted, the backend resolves the default model for the selected provider."
+          },
+          "enable_web_search": {
+            "type": "boolean",
+            "title": "Enable Web Search",
+            "description": "Whether this request explicitly enables the provider-native web search tool. Defaults to false so browsing is user-controlled.",
+            "default": false
           },
           "current_route": {
             "anyOf": [

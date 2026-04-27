@@ -26,6 +26,8 @@ export interface ChatStreamRequest {
   provider?: ChatStreamRequestProvider
   /** Optional provider-native model override. When omitted, the backend resolves the default model for the selected provider. */
   provider_model?: ChatStreamRequestProviderModel
+  /** Whether this request explicitly enables the provider-native web search tool. Defaults to false so browsing is user-controlled. */
+  enable_web_search?: boolean
   /** Frontend route the user is on when this request was issued (e.g. `/budgets/2026-04`). Used by the runtime skill catalog to filter skills whose `paths` frontmatter does not match. Optional for backward compatibility. */
   current_route?: ChatStreamRequestCurrentRoute
   /** Identifier of the ledger the user is currently viewing. Used by the runtime skill catalog to gate skills whose `paths` frontmatter declares `ledger:<id>`. Optional. */

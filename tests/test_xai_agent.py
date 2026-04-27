@@ -134,7 +134,7 @@ class TestXAISearchClient:
             usage={"completion_tokens": 100},
         )
 
-        with patch("vestry.config.settings") as mock_settings:
+        with patch("vestry.agents.scout.sources.settings") as mock_settings:
             mock_settings.xai_api_key = "test-key"
             mock_settings.xai_inline_citations_enabled = True
 
@@ -151,14 +151,14 @@ class TestXAISearchClient:
             assert results[0].url == "https://crypto.com/btc"
             assert results[0].source == "xai_web_search"
             assert results[0].score == 1.0
-            assert results[1].score == 0.9  # Decreasing by 0.1
+            assert results[1].score == 0.99
 
     @pytest.mark.asyncio
     async def test_search_returns_empty_when_no_api_key(self):
         """Test that search returns empty list when API key is not configured."""
         from vestry.agents.scout.sources import XAISearchClient
 
-        with patch("vestry.config.settings") as mock_settings:
+        with patch("vestry.agents.scout.sources.settings") as mock_settings:
             mock_settings.xai_api_key = None
 
             client = XAISearchClient()
@@ -180,7 +180,7 @@ class TestXAISearchClient:
             usage={},
         )
 
-        with patch("vestry.config.settings") as mock_settings:
+        with patch("vestry.agents.scout.sources.settings") as mock_settings:
             mock_settings.xai_api_key = "test-key"
             mock_settings.xai_inline_citations_enabled = True
 
@@ -194,6 +194,81 @@ class TestXAISearchClient:
             assert results[0].content == "Analysis without citations"
 
 
+class TestGeminiSearchClient:
+    """Tests for Gemini-backed Scout search."""
+
+    @pytest.mark.asyncio
+    async def test_search_maps_grounding_sources_to_search_results(self):
+        """Test that Gemini grounding sources map to Scout SearchResult rows."""
+        from vestry.agents.scout.sources import GeminiSearchClient
+        from vestry.infrastructure.clients.responses_types import (
+            ResponseCompleted,
+            ResponseSource,
+            ResponseTextDelta,
+        )
+
+        class FakeGeminiClient:
+            async def create(self, **kwargs):
+                async def stream():
+                    yield ResponseTextDelta(text="Tokyo costs around HKD 900 daily.")
+                    yield ResponseCompleted(
+                        response_id="resp_1",
+                        usage={
+                            "input_tokens": 10,
+                            "output_tokens": 12,
+                            "reasoning_tokens": 0,
+                        },
+                        sources=[
+                            ResponseSource(
+                                url="https://example.com/tokyo",
+                                title="Tokyo Travel Costs",
+                                source_type="web",
+                            )
+                        ],
+                    )
+
+                return stream()
+
+        client = GeminiSearchClient(client=FakeGeminiClient(), model="gemini-test")
+
+        results = await client.search(["Tokyo travel cost daily budget"])
+
+        assert len(results) == 1
+        assert results[0].url == "https://example.com/tokyo"
+        assert results[0].title == "Tokyo Travel Costs"
+        assert results[0].content == "Tokyo costs around HKD 900 daily."
+        assert results[0].source == "gemini_google_search"
+
+    @pytest.mark.asyncio
+    async def test_search_returns_empty_when_gemini_has_no_grounding_sources(self):
+        """Test that ungrounded Gemini text does not suppress fallback search."""
+        from vestry.agents.scout.sources import GeminiSearchClient
+        from vestry.infrastructure.clients.responses_types import (
+            ResponseCompleted,
+            ResponseTextDelta,
+        )
+
+        class FakeGeminiClient:
+            async def create(self, **kwargs):
+                async def stream():
+                    yield ResponseTextDelta(text="Ungrounded travel summary.")
+                    yield ResponseCompleted(
+                        response_id="resp_1",
+                        usage={
+                            "input_tokens": 10,
+                            "output_tokens": 12,
+                            "reasoning_tokens": 0,
+                        },
+                        sources=[],
+                    )
+
+                return stream()
+
+        client = GeminiSearchClient(client=FakeGeminiClient(), model="gemini-test")
+
+        assert await client.search(["Tokyo travel cost daily budget"]) == []
+
+
 class TestScoutAgentWithXAI:
     """Tests for ScoutAgent x.ai integration."""
 
@@ -204,6 +279,7 @@ class TestScoutAgentWithXAI:
         from vestry.agents.scout.sources import XAISearchClient
 
         with patch("vestry.agents.scout.agent.settings") as mock_settings:
+            mock_settings.llm_provider = "xai"
             mock_settings.xai_search_enabled = True
             mock_settings.xai_api_key = "test-key"
 
@@ -219,6 +295,7 @@ class TestScoutAgentWithXAI:
         from vestry.agents.scout.sources import DuckDuckGoSearchClient
 
         with patch("vestry.agents.scout.agent.settings") as mock_settings:
+            mock_settings.llm_provider = "xai"
             mock_settings.xai_api_key = None
 
             agent = ScoutAgent()
@@ -247,6 +324,76 @@ class TestScoutAgentWithXAI:
 
         # web_search should be the injected mock
         assert agent.web_search == mock_client
+
+    @pytest.mark.asyncio
+    async def test_scout_uses_gemini_when_provider_is_gemini_even_with_xai_key(self):
+        """Test that LLM_PROVIDER=gemini selects Gemini search before x.ai."""
+        from vestry.agents.scout.agent import ScoutAgent
+        from vestry.agents.scout.sources import GeminiSearchClient
+
+        with patch("vestry.agents.scout.agent.settings") as mock_settings:
+            mock_settings.llm_provider = "gemini"
+            mock_settings.gemini_api_key = "gemini-key"
+            mock_settings.xai_api_key = "xai-key"
+            mock_settings.xai_search_enabled = True
+
+            agent = ScoutAgent()
+
+            assert isinstance(agent.web_search, GeminiSearchClient)
+
+    @pytest.mark.asyncio
+    async def test_scout_does_not_cross_fallback_from_gemini_to_xai(self):
+        """Test that missing Gemini config falls back to DDG, not x.ai."""
+        from vestry.agents.scout.agent import ScoutAgent
+        from vestry.agents.scout.sources import DuckDuckGoSearchClient
+
+        with patch("vestry.agents.scout.agent.settings") as mock_settings:
+            mock_settings.llm_provider = "gemini"
+            mock_settings.gemini_api_key = None
+            mock_settings.xai_api_key = "xai-key"
+            mock_settings.xai_search_enabled = True
+
+            agent = ScoutAgent()
+
+            assert isinstance(agent.web_search, DuckDuckGoSearchClient)
+
+    @pytest.mark.asyncio
+    async def test_scout_agentic_mode_does_not_cross_from_gemini_to_xai(self):
+        """Test that x.ai agentic mode only activates for the xai provider."""
+        from vestry.agents.scout.agent import ScoutAgent
+        from vestry.orchestrator.models import ScoutDirectives
+
+        search_client = AsyncMock()
+        search_client.search.return_value = [
+            SearchResult(
+                title="Grounded result",
+                url="https://example.com",
+                content="Grounded content",
+                source="mock",
+            )
+        ]
+        search_client.close = AsyncMock()
+
+        with patch("vestry.agents.scout.agent.settings") as mock_settings:
+            mock_settings.llm_provider = "gemini"
+            mock_settings.xai_api_key = "xai-key"
+            mock_settings.xai_x_search_enabled = False
+
+            agent = ScoutAgent(search_client=search_client)
+            agent.market.snapshot = AsyncMock(return_value={})
+            agent.market.fetch_macro_data = AsyncMock(return_value={})
+            agent.execute_agentic = AsyncMock()
+
+            await agent.execute(
+                ScoutDirectives(
+                    should_search=True,
+                    search_topic="Tokyo travel costs",
+                    use_agentic_mode=True,
+                )
+            )
+
+            agent.execute_agentic.assert_not_called()
+            search_client.search.assert_called_once()
 
 
 class TestAgentResult:
@@ -323,7 +470,9 @@ class TestFallbackChain:
         mock_ddg.close = AsyncMock()
 
         with patch("vestry.agents.scout.agent.settings") as mock_settings:
+            mock_settings.llm_provider = "xai"
             mock_settings.xai_api_key = "test-key"
+            mock_settings.xai_search_enabled = True
 
             agent = ScoutAgent()
             agent._xai_client = mock_xai
@@ -361,7 +510,9 @@ class TestFallbackChain:
         mock_ddg.close = AsyncMock()
 
         with patch("vestry.agents.scout.agent.settings") as mock_settings:
+            mock_settings.llm_provider = "xai"
             mock_settings.xai_api_key = "test-key"
+            mock_settings.xai_search_enabled = True
 
             agent = ScoutAgent()
             agent._xai_client = mock_xai

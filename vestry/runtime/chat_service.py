@@ -811,11 +811,13 @@ class LangGraphChatService:
         actor: str,
         current_route: str | None = None,
         active_ledger_id: str | None = None,
+        enable_web_search: bool = False,
     ) -> AsyncGenerator[RuntimeStreamEvent, None]:
         request_metadata: dict[str, object] = {
             "session_id": session_id,
             "actor": actor,
             "surface": "agents.analyze.sse",
+            "native_web_search_enabled": enable_web_search,
         }
         normalized_route = current_route.strip() if isinstance(current_route, str) else None
         if normalized_route:

@@ -306,7 +306,7 @@ const buildRunCompleted = (
   ...overrides,
 })
 
-const useHarness = () => {
+const useHarness = ({ webSearchEnabled = false }: { webSearchEnabled?: boolean } = {}) => {
   const [input, setInput] = useState('')
   const [chatHistory, setChatHistory] = useState<ChatMessage[]>([])
   const actionsRef = useRef<ChatPageAction[]>([])
@@ -324,6 +324,7 @@ const useHarness = () => {
     setInput,
     sessionId: 'session-1',
     modelPreference: 'reasoning',
+    webSearchEnabled,
     getNextMessageId: () => nextMessageIdRef.current++,
     dispatchChatHistory,
     onRequestStarted: () => {
@@ -455,6 +456,7 @@ describe('useAgentAnalyzeStream', () => {
       session_id: 'session-1',
       provider: 'xai',
       provider_model: 'grok-4.20-reasoning',
+      enable_web_search: false,
     })
     expect(streamCalls[0].body).not.toHaveProperty('model')
     expect(streamCalls[0].throwOnValidationError).toBe(true)
@@ -656,6 +658,17 @@ describe('useAgentAnalyzeStream', () => {
     expect(result.current.actions[markCompleteIndex]).toMatchObject({
       type: 'mark_sse_complete',
       messageId: loadingMessageId,
+    })
+  })
+
+  it('includes manual web search opt-in in the analyze request body', async () => {
+    const { result } = renderHook(() => useHarness({ webSearchEnabled: true }))
+
+    await startRequest(result, 'find current hotel prices')
+
+    expect(streamCalls[0].body).toMatchObject({
+      query: 'find current hotel prices',
+      enable_web_search: true,
     })
   })
 

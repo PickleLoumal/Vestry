@@ -9,20 +9,19 @@ from typing import Any
 from langgraph.config import get_stream_writer
 
 from vestry.application.services.facts import FactCollector
+from vestry.infrastructure.rag.memory import MemoryService
 from vestry.orchestrator.citation_normalizer import CitationNormalizer
 from vestry.orchestrator.responses_loop import (
     ResponsesAgentLoop,
     RuntimeCompleted,
     RuntimeReasoning,
+    RuntimeReasoningDelta as LoopReasoningDelta,
     RuntimeSource,
     RuntimeTextDelta,
     RuntimeToolEnd,
     RuntimeToolPermissionRequest,
     RuntimeToolPermissionResolved,
     RuntimeToolStart,
-)
-from vestry.orchestrator.responses_loop import (
-    RuntimeReasoningDelta as LoopReasoningDelta,
 )
 from vestry.orchestrator.tool_display import (
     build_tool_call_display,
@@ -31,19 +30,16 @@ from vestry.orchestrator.tool_display import (
     build_tool_result_display,
 )
 from vestry.orchestrator.tool_policy import InMemoryToolPermissionStore
+from vestry.orchestrator.tool_pool import (
+    ToolPoolRequest,
+    ToolRegistry,
+    assemble_tool_pool,
+)
 from vestry.orchestrator.tool_result_store import FileToolResultStore
-from vestry.infrastructure.rag.memory import MemoryService
 from vestry.orchestrator.tool_runtime_handlers import build_runtime_tool_handlers
 from vestry.orchestrator.tool_runtime_state import ToolRuntimeState
 from vestry.orchestrator.tools import ResponseToolRegistry
-from vestry.runtime.skills.catalog_formatter import (
-    format_skill_catalog_markdown,
-    skill_runtime_section as build_skill_runtime_section,
-)
-from vestry.runtime.skills.preferences import load_user_skill_preferences
-from vestry.runtime.skills.registry import get_skill_registry
 from vestry.runtime import (
-    AnswerDeltaEvent,
     AnswerPayload,
     EvidenceRecord,
     ProvenanceRecord,
@@ -56,7 +52,60 @@ from vestry.runtime import (
     ToolResultEvent,
     VerificationIssue,
 )
+from vestry.runtime.skills.catalog_formatter import (
+    format_skill_catalog_markdown,
+    skill_runtime_section as build_skill_runtime_section,
+)
+from vestry.runtime.skills.preferences import load_user_skill_preferences
+from vestry.runtime.skills.registry import get_skill_registry
 _RAW_REF_MARKER_RE = re.compile(r"\s*\[ref:[A-Za-z0-9_:-]+\]")
+_MODEL_NATIVE_OPEN_WORLD_TOOL_NAMES = frozenset(
+    {
+        "web_search",
+        "x_search",
+    }
+)
+_SCOUT_BACKED_SEARCH_TOOL_NAMES = frozenset({"travel_destination_cost_search"})
+
+
+def _request_scoped_tool_registry(
+    registry: ResponseToolRegistry,
+    *,
+    request_metadata: Mapping[str, Any],
+) -> ResponseToolRegistry:
+    if not registry.tool_defs:
+        return registry
+
+    base_ctx = registry.request_ctx or ToolPoolRequest()
+    disabled_tool_names = {
+        *base_ctx.disabled_tool_names,
+        *_SCOUT_BACKED_SEARCH_TOOL_NAMES,
+    }
+    if request_metadata.get("native_web_search_enabled") is True:
+        disabled_tool_names.difference_update(_MODEL_NATIVE_OPEN_WORLD_TOOL_NAMES)
+    else:
+        disabled_tool_names.update(_MODEL_NATIVE_OPEN_WORLD_TOOL_NAMES)
+
+    request_ctx = ToolPoolRequest(
+        provider=base_ctx.provider,
+        model=base_ctx.model,
+        route=base_ctx.route,
+        mode=base_ctx.mode,
+        enabled_tool_names=base_ctx.enabled_tool_names,
+        disabled_tool_names=frozenset(disabled_tool_names),
+        discovered_tool_names=base_ctx.discovered_tool_names,
+        allow_native_tools=base_ctx.allow_native_tools,
+    )
+    tool_pool = assemble_tool_pool(
+        ToolRegistry(tool_defs=registry.tool_defs),
+        request_ctx,
+    )
+    return ResponseToolRegistry(
+        tools=list(tool_pool.rendered_tools),
+        custom_tool_handlers=tool_pool.custom_tool_handlers,
+        tool_defs=registry.tool_defs,
+        request_ctx=tool_pool.request,
+    )
 
 
 def _format_fact_rows_for_revise(facts: Any) -> str:
@@ -408,14 +457,18 @@ class SynthesisNodeService:
             critic_feedback=critic_feedback or None,
         )
 
+        request_metadata = thaw_json_object(context.request.metadata)
+        tool_registry = _request_scoped_tool_registry(
+            self._tool_registry,
+            request_metadata=request_metadata,
+        )
         fact_collector = FactCollector(id_prefix="q", pad_width=3)
         runtime_handlers = build_runtime_tool_handlers(
-            custom_tool_handlers=self._tool_registry.custom_tool_handlers,
+            custom_tool_handlers=tool_registry.custom_tool_handlers,
             fact_collector=fact_collector,
         )
         raw_tool_runtime_state = thaw_json_object(context.context).get("tool_runtime_state")
         if not isinstance(raw_tool_runtime_state, dict):
-            request_metadata = thaw_json_object(context.request.metadata)
             metadata_tool_runtime_state = request_metadata.get("tool_runtime_state")
             raw_tool_runtime_state = (
                 metadata_tool_runtime_state
@@ -427,12 +480,12 @@ class SynthesisNodeService:
         )
         loaded_tool_names = [
             str(tool.get("name"))
-            for tool in self._tool_registry.tools
+            for tool in tool_registry.tools
             if isinstance(tool, dict) and isinstance(tool.get("name"), str)
         ]
         loop = ResponsesAgentLoop(
             client=context.provider.client,
-            tool_registry=self._tool_registry,
+            tool_registry=tool_registry,
             custom_tool_handlers=runtime_handlers,
             tool_permission_store=self._tool_permission_store,
             tool_result_store=self._tool_result_store,
@@ -502,7 +555,7 @@ class SynthesisNodeService:
         loop_kwargs: dict[str, Any] = {
             "model": context.provider.model,
             "input": loop_input,
-            "tools": self._tool_registry.tools,
+            "tools": tool_registry.tools,
             "temperature": self._temperature,
             "max_output_tokens": self._max_output_tokens,
             "parallel_tool_calls": self._parallel_tool_calls,
@@ -584,7 +637,7 @@ class SynthesisNodeService:
                     continue
 
                 if isinstance(event, RuntimeToolStart):
-                    tool_def = _resolve_tool_def(self._tool_registry, event.tool_name)
+                    tool_def = _resolve_tool_def(tool_registry, event.tool_name)
                     call_event = ToolCallEvent(
                         run_id=run_id,
                         sequence=sequence,
@@ -607,7 +660,7 @@ class SynthesisNodeService:
                     continue
 
                 if isinstance(event, RuntimeToolPermissionRequest):
-                    tool_def = _resolve_tool_def(self._tool_registry, event.tool_name)
+                    tool_def = _resolve_tool_def(tool_registry, event.tool_name)
                     writer(
                         ToolPermissionRequestEvent(
                             run_id=run_id,
@@ -630,7 +683,7 @@ class SynthesisNodeService:
                     continue
 
                 if isinstance(event, RuntimeToolPermissionResolved):
-                    tool_def = _resolve_tool_def(self._tool_registry, event.tool_name)
+                    tool_def = _resolve_tool_def(tool_registry, event.tool_name)
                     writer(
                         ToolPermissionResolvedEvent(
                             run_id=run_id,
@@ -653,7 +706,7 @@ class SynthesisNodeService:
                     continue
 
                 if isinstance(event, RuntimeToolEnd):
-                    tool_def = _resolve_tool_def(self._tool_registry, event.tool_name)
+                    tool_def = _resolve_tool_def(tool_registry, event.tool_name)
                     result_status = _tool_result_status(event.output)
                     facts = event.facts or []
                     fresh_ids = {

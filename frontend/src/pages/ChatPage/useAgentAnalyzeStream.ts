@@ -53,6 +53,7 @@ interface UseAgentAnalyzeStreamOptions {
   setInput: Dispatch<SetStateAction<string>>
   sessionId: string
   modelPreference: string
+  webSearchEnabled: boolean
   getNextMessageId: () => number
   dispatchChatHistory: Dispatch<ChatPageAction>
   onRequestStarted?: () => void
@@ -149,6 +150,7 @@ export function useAgentAnalyzeStream({
   setInput,
   sessionId,
   modelPreference,
+  webSearchEnabled,
   getNextMessageId,
   dispatchChatHistory,
   onRequestStarted,
@@ -539,6 +541,7 @@ export function useAgentAnalyzeStream({
         session_id: sessionId,
         provider: selectedModel.provider,
         provider_model: selectedModel.providerModel,
+        enable_web_search: webSearchEnabled,
       },
       requestId,
       controller,
@@ -555,6 +558,7 @@ export function useAgentAnalyzeStream({
     runStrategistStream,
     sessionId,
     setInput,
+    webSearchEnabled,
   ])
 
   const handleToolPermissionDecision = useCallback(

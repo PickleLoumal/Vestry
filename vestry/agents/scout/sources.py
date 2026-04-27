@@ -3,8 +3,9 @@ Data source clients for Scout.
 Implements Resiliency (Retries) and Async IO.
 
 Search Providers:
-- XAISearchClient: x.ai Agent Tools (primary)
-- DuckDuckGo: Free fallback (via XAISearchClient when x.ai unavailable)
+- GeminiSearchClient: Gemini Google Search grounding
+- XAISearchClient: x.ai Agent Tools
+- DuckDuckGo: Free fallback
 """
 
 from __future__ import annotations
@@ -14,6 +15,10 @@ from collections.abc import Sequence
 from typing import Any, Literal
 
 from vestry.config import settings
+from vestry.infrastructure.clients.responses_types import (
+    ResponseCompleted,
+    ResponseTextDelta,
+)
 from vestry.logging import get_logger
 
 # Fallback search
@@ -268,6 +273,122 @@ class XAISearchClient:
         if self._agent:
             await self._agent.close()
             self._agent = None
+
+
+class GeminiSearchClient:
+    """
+    Gemini Search client implementing Scout's search interface.
+
+    Uses Gemini's native Google Search grounding and maps returned grounding
+    sources into Scout SearchResult rows.
+    """
+
+    provider_name = "Gemini Google Search"
+
+    def __init__(
+        self,
+        *,
+        client: Any | None = None,
+        model: str | None = None,
+    ) -> None:
+        self._client = client
+        self._model = model or settings.gemini_model
+
+    @property
+    def client(self) -> Any:
+        if self._client is None:
+            from vestry.infrastructure.clients.gemini_responses import (
+                GeminiResponsesClient,
+            )
+
+            self._client = GeminiResponsesClient()
+        return self._client
+
+    async def search(
+        self,
+        queries: list[str],
+        depth: Literal["basic", "advanced"] = "basic",
+    ) -> list[SearchResult]:
+        if self._client is None and not settings.gemini_api_key:
+            logger.warning(
+                "gemini_search_no_key",
+                msg="GEMINI_API_KEY not configured, returning empty results",
+            )
+            return []
+
+        combined_query = (
+            f"Research the following topics with current web sources: {'; '.join(queries)}"
+            if len(queries) > 1
+            else queries[0]
+        )
+        max_output_tokens = 1024 if depth == "basic" else 2048
+
+        logger.info(
+            "gemini_search_start",
+            query_count=len(queries),
+            depth=depth,
+            model=self._model,
+        )
+
+        try:
+            stream = await self.client.create(
+                model=self._model,
+                input=[
+                    {
+                        "role": "user",
+                        "content": (
+                            "Use Google Search grounding to answer with a concise "
+                            f"research summary and cite current sources.\n\n{combined_query}"
+                        ),
+                    }
+                ],
+                tools=[{"type": "web_search"}],
+                stream=True,
+                temperature=0.2,
+                max_output_tokens=max_output_tokens,
+            )
+
+            content_parts: list[str] = []
+            completed: ResponseCompleted | None = None
+            async for event in stream:
+                if isinstance(event, ResponseTextDelta):
+                    content_parts.append(event.text)
+                elif isinstance(event, ResponseCompleted):
+                    completed = event
+
+            content = "".join(content_parts).strip()
+            sources = completed.sources if completed is not None else []
+            search_results: list[SearchResult] = []
+            for index, source in enumerate(sources[:MAX_CITATIONS_TO_PROCESS]):
+                search_results.append(
+                    SearchResult(
+                        title=source.title or f"Google Search Source {index + 1}",
+                        url=source.url,
+                        content=content,
+                        score=1.0 - (index * 0.01),
+                        source="gemini_google_search",
+                    )
+                )
+
+            logger.info(
+                "gemini_search_complete",
+                results_count=len(search_results),
+                sources_count=len(sources),
+            )
+            return search_results
+        except Exception as e:
+            logger.error(
+                "gemini_search_error",
+                error=str(e),
+                query=combined_query[:100],
+            )
+            return []
+
+    async def close(self) -> None:
+        close = getattr(self._client, "close", None)
+        if close is not None:
+            await close()
+        self._client = None
 
 
 class DuckDuckGoSearchClient:

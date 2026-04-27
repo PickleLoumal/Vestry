@@ -35,6 +35,18 @@ def test_assemble_tool_pool_filters_by_enabled_names_and_keeps_handlers() -> Non
                 description_builder="Search the web.",
             ),
             ToolDef(
+                name="x_search",
+                input_schema={},
+                handler=NativeToolAdapter(name="x_search"),
+                description_builder="Search X.",
+            ),
+            ToolDef(
+                name="travel_destination_cost_search",
+                input_schema={"type": "object", "properties": {}},
+                handler=_expenses_handler,
+                description_builder="Research destination costs.",
+            ),
+            ToolDef(
                 name="quant_get_balance",
                 input_schema={"type": "object", "properties": {}},
                 handler=_balance_handler,
@@ -141,6 +153,71 @@ def test_create_all_tools_preserves_legacy_registry_shape() -> None:
     assert balance_tool["parameters"]["type"] == "object"
     assert isinstance(balance_tool["description"], str)
     assert "quant_get_balance" in registry.custom_tool_handlers
+
+
+def test_request_scoped_tool_registry_disables_web_search_unless_enabled() -> None:
+    from vestry.orchestrator.langgraph.nodes import _request_scoped_tool_registry
+    from vestry.orchestrator.tools import ResponseToolRegistry
+
+    registry = ResponseToolRegistry(
+        tools=[],
+        custom_tool_handlers={"quant_get_balance": _balance_handler},
+        tool_defs=(
+            ToolDef(
+                name="web_search",
+                input_schema={},
+                handler=NativeToolAdapter(name="web_search"),
+                description_builder="Search the web.",
+            ),
+            ToolDef(
+                name="x_search",
+                input_schema={},
+                handler=NativeToolAdapter(name="x_search"),
+                description_builder="Search X.",
+            ),
+            ToolDef(
+                name="travel_destination_cost_search",
+                input_schema={"type": "object", "properties": {}},
+                handler=_expenses_handler,
+                description_builder="Research destination costs.",
+            ),
+            ToolDef(
+                name="quant_get_balance",
+                input_schema={"type": "object", "properties": {}},
+                handler=_balance_handler,
+                description_builder="Get balance.",
+            ),
+        ),
+        request_ctx=build_langgraph_tool_pool_request(
+            provider="gemini",
+            model="gemini-test",
+        ),
+    )
+
+    disabled = _request_scoped_tool_registry(
+        registry,
+        request_metadata={"native_web_search_enabled": False},
+    )
+    enabled = _request_scoped_tool_registry(
+        registry,
+        request_metadata={"native_web_search_enabled": True},
+    )
+
+    assert disabled.tools == [
+        {
+            "type": "function",
+            "name": "quant_get_balance",
+            "description": "Get balance.",
+            "parameters": {"type": "object", "properties": {}},
+            "strict": False,
+        }
+    ]
+    assert enabled.tools[0] == {"type": "web_search"}
+    assert enabled.tools[1] == {"type": "x_search"}
+    assert enabled.tools[2]["name"] == "quant_get_balance"
+    assert "travel_destination_cost_search" not in {
+        tool.get("name") for tool in enabled.tools
+    }
 
 
 def test_create_all_tools_includes_tool_search_and_hides_deferred_tool_candidates() -> None:
