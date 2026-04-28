@@ -18,13 +18,13 @@ import {
   factRowsFromRuntimeEvidence,
   factRowsFromRuntimeRecords,
   isAbortError,
+  proposalGroupFromToolOutput,
   reasoningDeltaToTimelineEvent,
   reasoningTokensFromEvent,
   runtimeEventToThinkingTimeline,
   sourceRowsFromRuntimeProvenance,
   toolPermissionFromRuntimeRequest,
   toolPermissionFromRuntimeResolved,
-  proposalGroupFromToolOutput,
   upsertFactRows,
   upsertProposalGroups,
   upsertSourceRows,
@@ -145,6 +145,70 @@ const resolvedToolPermissionState = (
 
 const isProposalTool = (toolName: string): boolean => toolName.startsWith('propose_')
 
+const mergeVerifiedClaims = (
+  existingClaims: VerifiedClaim[],
+  claims: VerifiedClaim[] | null | undefined
+): VerifiedClaim[] => {
+  if (!Array.isArray(claims) || claims.length === 0) {
+    return existingClaims
+  }
+
+  let nextClaims = existingClaims
+  for (const claim of claims) {
+    const nextIndex = nextClaims.findIndex((existing) => existing.fact_id === claim.fact_id)
+    if (nextIndex < 0) {
+      nextClaims = [...nextClaims, claim]
+      continue
+    }
+    nextClaims = nextClaims.map((existing, index) => (index === nextIndex ? claim : existing))
+  }
+  return nextClaims
+}
+
+const createUserActionPauseControls = ({
+  isCurrentRequest,
+  flushThinkingSteps,
+  dispatchChatHistory,
+  loadingMessageId,
+  setIsProcessing,
+}: {
+  isCurrentRequest: () => boolean
+  flushThinkingSteps: () => void
+  dispatchChatHistory: Dispatch<ChatPageAction>
+  loadingMessageId: number
+  setIsProcessing: Dispatch<SetStateAction<boolean>>
+}) => {
+  let timer: ReturnType<typeof setTimeout> | null = null
+
+  const clear = () => {
+    if (timer === null) {
+      return
+    }
+    clearTimeout(timer)
+    timer = null
+  }
+
+  const pause = () => {
+    if (!isCurrentRequest()) {
+      return
+    }
+    flushThinkingSteps()
+    dispatchChatHistory(chatPageActions.markSseComplete(loadingMessageId))
+    setIsProcessing(false)
+  }
+
+  return {
+    clear,
+    schedule: () => {
+      clear()
+      timer = setTimeout(() => {
+        timer = null
+        pause()
+      }, 0)
+    },
+  }
+}
+
 export function useAgentAnalyzeStream({
   input,
   setInput,
@@ -219,6 +283,13 @@ export function useAgentAnalyzeStream({
         updateThinkingSteps,
         THROTTLE_INTERVAL_MS
       )
+      const userActionPause = createUserActionPauseControls({
+        isCurrentRequest,
+        flushThinkingSteps,
+        dispatchChatHistory,
+        loadingMessageId,
+        setIsProcessing,
+      })
 
       let hasCommittedParts = false
       let terminalEventReceived = false
@@ -263,22 +334,7 @@ export function useAgentAnalyzeStream({
       }
 
       const upsertVerifiedClaims = (claims: VerifiedClaim[] | null | undefined) => {
-        if (!Array.isArray(claims) || claims.length === 0) {
-          return
-        }
-
-        for (const claim of claims) {
-          const nextIndex = collectedVerifiedClaims.findIndex(
-            (existing) => existing.fact_id === claim.fact_id
-          )
-          if (nextIndex < 0) {
-            collectedVerifiedClaims = [...collectedVerifiedClaims, claim]
-            continue
-          }
-          collectedVerifiedClaims = collectedVerifiedClaims.map((existing, index) =>
-            index === nextIndex ? claim : existing
-          )
-        }
+        collectedVerifiedClaims = mergeVerifiedClaims(collectedVerifiedClaims, claims)
       }
 
       const addRuntimeEvent = (event: RuntimeStreamEvent) => {
@@ -366,9 +422,11 @@ export function useAgentAnalyzeStream({
                 toolPermissionFromRuntimeRequest(payload)
               )
             )
+            userActionPause.schedule()
           },
           onToolPermissionResolved: (payload) => {
             addRuntimeEvent(payload)
+            userActionPause.clear()
             if (isProposalTool(payload.tool_name)) {
               return
             }
@@ -382,10 +440,7 @@ export function useAgentAnalyzeStream({
           onToolResult: (payload) => {
             const proposalGroup = proposalGroupFromToolOutput(payload.tool_name, payload.output)
             if (proposalGroup) {
-              collectedProposalGroups = upsertProposalGroups(
-                collectedProposalGroups,
-                proposalGroup
-              )
+              collectedProposalGroups = upsertProposalGroups(collectedProposalGroups, proposalGroup)
               dispatchChatHistory(
                 chatPageActions.upsertProposalGroup(loadingMessageId, proposalGroup)
               )
@@ -419,7 +474,9 @@ export function useAgentAnalyzeStream({
             })
             addThinkingStep(timelineEvent)
             turnHasReasoningDelta = true
-            dispatchChatHistory(chatPageActions.appendReasoningText(loadingMessageId, payload.delta))
+            dispatchChatHistory(
+              chatPageActions.appendReasoningText(loadingMessageId, payload.delta)
+            )
           },
           onReasoning: (payload) => {
             if (!isCurrentRequest()) {
@@ -490,6 +547,7 @@ export function useAgentAnalyzeStream({
         dispatchChatHistory(chatPageActions.commitAssistantError(loadingMessageId, errorMessage))
         return 'error'
       } finally {
+        userActionPause.clear()
         flushThinkingSteps()
         dispatchChatHistory(chatPageActions.markSseComplete(loadingMessageId))
 

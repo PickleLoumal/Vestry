@@ -7,8 +7,9 @@ Ledgers only classify transactions, not accounts.
 
 from __future__ import annotations
 
+import calendar
 from collections import defaultdict
-from datetime import date
+from datetime import date, timedelta
 from decimal import Decimal
 from typing import Any
 
@@ -16,7 +17,12 @@ from sqlalchemy import func, or_, select
 from sqlalchemy.orm import selectinload
 
 from vestry.ledger.db import session_scope
-from vestry.ledger.models import AccountModel, CreditCardProfileModel, TransactionModel
+from vestry.ledger.models import (
+    AccountModel,
+    CreditCardProfileModel,
+    JournalEntryModel,
+    TransactionModel,
+)
 from vestry.ledger.repositories.base import LedgerRepositoryBase
 from vestry.ledger.repositories.fx import LedgerFxService
 from vestry.ledger.services.account_balance import compute_account_balances
@@ -34,6 +40,90 @@ _MINIMUM_PAYMENT_RULES = frozenset(
     {"issuer_default", "fixed_amount", "percentage_of_balance"}
 )
 _UNSET = object()
+
+
+def _month_with_delta(year: int, month: int, delta: int) -> tuple[int, int]:
+    zero_based = year * 12 + (month - 1) + delta
+    target_year, target_month = divmod(zero_based, 12)
+    return target_year, target_month + 1
+
+
+def _day_in_month(year: int, month: int, preferred_day: int) -> date:
+    last_day = calendar.monthrange(year, month)[1]
+    return date(year, month, min(preferred_day, last_day))
+
+
+def current_credit_card_statement_window(
+    statement_day: int | None,
+    as_of: date | None = None,
+) -> tuple[date, date] | None:
+    if statement_day is None or statement_day < 1 or statement_day > 31:
+        return None
+
+    today = as_of or date.today()
+    this_month_statement = _day_in_month(today.year, today.month, statement_day)
+    if today <= this_month_statement:
+        next_statement = this_month_statement
+    else:
+        next_year, next_month = _month_with_delta(today.year, today.month, 1)
+        next_statement = _day_in_month(next_year, next_month, statement_day)
+
+    previous_year, previous_month = _month_with_delta(
+        next_statement.year,
+        next_statement.month,
+        -1,
+    )
+    previous_statement = _day_in_month(previous_year, previous_month, statement_day)
+    return previous_statement, next_statement
+
+
+def compute_credit_card_statement_summary(
+    *,
+    statement_day: int | None,
+    as_of: date,
+    flows: list[dict[str, Any]],
+    account_id: Any,
+) -> dict[str, Any] | None:
+    window = current_credit_card_statement_window(statement_day, as_of)
+    if window is None:
+        return None
+
+    start_date, next_statement_date = window
+    account_id_str = str(account_id)
+    inflow = Decimal("0")
+    outflow = Decimal("0")
+
+    for flow in flows:
+        if flow.get("entry_kind") == "reconciliation":
+            continue
+        flow_date = flow.get("date")
+        if flow_date is None or flow_date < start_date or flow_date > as_of:
+            continue
+
+        amount = Decimal(str(flow.get("amount") or 0))
+        source_account_id = flow.get("source_account_id")
+        destination_account_id = flow.get("destination_account_id")
+        tx_type = str(flow.get("type") or "").lower()
+
+        if tx_type == "income":
+            if str(source_account_id) == account_id_str:
+                inflow += amount
+            continue
+        if tx_type == "expense":
+            if str(source_account_id) == account_id_str:
+                outflow += amount
+            continue
+        if str(destination_account_id) == account_id_str:
+            inflow += amount
+        if str(source_account_id) == account_id_str:
+            outflow += amount
+
+    amount = max(outflow - inflow, Decimal("0")).quantize(Decimal("0.01"))
+    return {
+        "next_statement_amount": float(amount),
+        "next_statement_cycle_start": start_date.isoformat(),
+        "next_statement_cycle_end": next_statement_date.isoformat(),
+    }
 
 
 def _normalize_card_network(value: str | None) -> str:
@@ -182,7 +272,14 @@ class LedgerAccountRepository(LedgerRepositoryBase):
             balance = (await self._balance_for_accounts_batch(session, [account]))[
                 account.id
             ]
-            return self._to_account_dict(account, float(balance))
+            statement_summaries = await self._statement_summary_for_accounts_batch(
+                session, [account]
+            )
+            return self._to_account_dict(
+                account,
+                float(balance),
+                statement_summary=statement_summaries.get(account.id),
+            )
 
     async def get_account_by_id(self, account_id: str) -> dict[str, Any] | None:
         async with session_scope() as session:
@@ -202,12 +299,16 @@ class LedgerAccountRepository(LedgerRepositoryBase):
             installment_exposures = await self._installment_exposure_for_accounts_batch(
                 session, [account]
             )
+            statement_summaries = await self._statement_summary_for_accounts_batch(
+                session, [account]
+            )
             return self._to_account_dict(
                 account,
                 float(balance),
                 installment_outstanding_amount=float(
                     installment_exposures.get(account.id, Decimal("0"))
                 ),
+                statement_summary=statement_summaries.get(account.id),
             )
 
     async def update_account(
@@ -283,12 +384,16 @@ class LedgerAccountRepository(LedgerRepositoryBase):
             installment_exposures = await self._installment_exposure_for_accounts_batch(
                 session, [account]
             )
+            statement_summaries = await self._statement_summary_for_accounts_batch(
+                session, [account]
+            )
             return self._to_account_dict(
                 account,
                 float(balance),
                 installment_outstanding_amount=float(
                     installment_exposures.get(account.id, Decimal("0"))
                 ),
+                statement_summary=statement_summaries.get(account.id),
             )
 
     async def list_accounts(
@@ -312,6 +417,9 @@ class LedgerAccountRepository(LedgerRepositoryBase):
             installment_exposures = await self._installment_exposure_for_accounts_batch(
                 session, list(rows)
             )
+            statement_summaries = await self._statement_summary_for_accounts_batch(
+                session, list(rows)
+            )
             out: list[dict[str, Any]] = []
             for account in rows:
                 bal = balances.get(account.id, Decimal("0"))
@@ -322,6 +430,7 @@ class LedgerAccountRepository(LedgerRepositoryBase):
                         installment_outstanding_amount=float(
                             installment_exposures.get(account.id, Decimal("0"))
                         ),
+                        statement_summary=statement_summaries.get(account.id),
                     )
                 )
             return out
@@ -432,12 +541,94 @@ class LedgerAccountRepository(LedgerRepositoryBase):
 
         return exposures_by_account
 
+    async def _statement_summary_for_accounts_batch(
+        self,
+        session,
+        accounts: list[AccountModel],
+    ) -> dict[Any, dict[str, Any] | None]:
+        today = date.today()
+        credit_accounts = [
+            account
+            for account in accounts
+            if account.subtype == "credit_card"
+            and account.credit_card_profile is not None
+            and account.credit_card_profile.statement_day is not None
+        ]
+        summaries: dict[Any, dict[str, Any] | None] = {account.id: None for account in accounts}
+        if not credit_accounts:
+            return summaries
+
+        account_ids = {account.id for account in credit_accounts}
+        windows = {
+            account.id: current_credit_card_statement_window(
+                account.credit_card_profile.statement_day,
+                today,
+            )
+            for account in credit_accounts
+        }
+        valid_windows = [window for window in windows.values() if window is not None]
+        if not valid_windows:
+            return summaries
+
+        min_start = min(window[0] for window in valid_windows)
+        rows = (
+            await session.execute(
+                select(
+                    TransactionModel.date,
+                    TransactionModel.type,
+                    TransactionModel.amount,
+                    TransactionModel.account_id,
+                    TransactionModel.counter_account_id,
+                    JournalEntryModel.entry_kind,
+                )
+                .outerjoin(
+                    JournalEntryModel,
+                    JournalEntryModel.id == TransactionModel.journal_entry_id,
+                )
+                .where(
+                    TransactionModel.date >= min_start,
+                    TransactionModel.date <= today,
+                    or_(
+                        TransactionModel.account_id.in_(account_ids),
+                        TransactionModel.counter_account_id.in_(account_ids),
+                    ),
+                )
+            )
+        ).all()
+
+        flows_by_account: dict[Any, list[dict[str, Any]]] = {
+            account.id: [] for account in credit_accounts
+        }
+        for row in rows:
+            flow = {
+                "date": row.date,
+                "type": row.type,
+                "amount": row.amount,
+                "source_account_id": row.account_id,
+                "destination_account_id": row.counter_account_id,
+                "entry_kind": row.entry_kind,
+            }
+            if row.account_id in flows_by_account:
+                flows_by_account[row.account_id].append(flow)
+            if row.counter_account_id in flows_by_account:
+                flows_by_account[row.counter_account_id].append(flow)
+
+        for account in credit_accounts:
+            summaries[account.id] = compute_credit_card_statement_summary(
+                statement_day=account.credit_card_profile.statement_day,
+                as_of=today,
+                flows=flows_by_account.get(account.id, []),
+                account_id=account.id,
+            )
+        return summaries
+
     def _to_account_dict(
         self,
         account: AccountModel,
         current_balance: float,
         *,
         installment_outstanding_amount: float = 0.0,
+        statement_summary: dict[str, Any] | None = None,
     ) -> dict[str, Any]:
         effective_current_balance = current_balance
         if account.subtype == "credit_card":
@@ -454,6 +645,7 @@ class LedgerAccountRepository(LedgerRepositoryBase):
             subtype=account.subtype,
             current_balance=effective_current_balance,
             installment_outstanding_amount=installment_outstanding_amount,
+            statement_summary=statement_summary,
         )
         return {
             "id": self._uuid_str(account.id),
@@ -476,6 +668,7 @@ class LedgerAccountRepository(LedgerRepositoryBase):
         subtype: str | None,
         current_balance: float,
         installment_outstanding_amount: float = 0.0,
+        statement_summary: dict[str, Any] | None = None,
     ) -> dict[str, Any] | None:
         if subtype != "credit_card" and profile is None:
             return None
@@ -518,4 +711,19 @@ class LedgerAccountRepository(LedgerRepositoryBase):
             "total_exposure_amount": total_exposure_amount,
             "available_credit": available_credit,
             "utilization_pct": utilization_pct,
+            "next_statement_amount": (
+                statement_summary.get("next_statement_amount")
+                if statement_summary is not None
+                else None
+            ),
+            "next_statement_cycle_start": (
+                statement_summary.get("next_statement_cycle_start")
+                if statement_summary is not None
+                else None
+            ),
+            "next_statement_cycle_end": (
+                statement_summary.get("next_statement_cycle_end")
+                if statement_summary is not None
+                else None
+            ),
         }

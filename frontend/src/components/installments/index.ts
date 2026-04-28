@@ -3,7 +3,8 @@ export { InstallmentConfirmationSheet } from './InstallmentConfirmationSheet'
 export { InstallmentBrandMark } from './InstallmentBrandMark'
 export { InstallmentStatRail } from './InstallmentStatRail'
 export { InstallmentInsights } from './InstallmentInsights'
-export { InstallmentsTable } from './InstallmentsTable'
+export { InstallmentCards } from './InstallmentCards'
+export { InstallmentEditDialog } from './InstallmentEditDialog'
 export {
   installmentKeys,
   type InstallmentSettlePreviewData,
@@ -12,6 +13,7 @@ export {
   usePreviewInstallmentSettle,
   useRunInstallmentAutoPost,
   useSettleInstallment,
+  useUpdateInstallment,
 } from './api'
 export {
   FREQUENCY_LABEL,

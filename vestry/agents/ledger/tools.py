@@ -20,6 +20,7 @@ from vestry.application.services.installment_policy import validate_installment_
 from vestry.application.services.installments import (
     InstallmentSettlementCommand,
     InstallmentSettlementService,
+    advance_due_date,
 )
 from vestry.application.services.proposal_models import grouped_tool_result
 from vestry.application.services.proposals import (
@@ -37,6 +38,10 @@ from vestry.ledger.repositories.piggy_bank import LedgerPiggyBankRepository
 from vestry.ledger.repositories.proposal_store import PostgresProposalStore
 from vestry.ledger.repositories.subscription import LedgerSubscriptionRepository
 from vestry.ledger.repositories.transaction import LedgerTransactionRepository
+from vestry.ledger.tag_query import (
+    extract_business_tag_from_stored,
+    normalize_transaction_tags_for_write,
+)
 
 ProposalToolHandler = Callable[..., Awaitable[dict[str, Any]]]
 
@@ -242,6 +247,19 @@ def _format_tags_line(tags: object) -> str:
         return ""
     parts = [str(x).strip() for x in tags if str(x).strip()]
     return ", ".join(parts)
+
+
+def _normalize_required_installment_tags(raw_tags: object) -> list[str]:
+    if isinstance(raw_tags, str):
+        raw = [part.strip() for part in raw_tags.split(",") if part.strip()]
+    elif isinstance(raw_tags, list):
+        raw = [str(part).strip() for part in raw_tags if str(part).strip()]
+    else:
+        raw = []
+    tags = normalize_transaction_tags_for_write(raw)
+    if extract_business_tag_from_stored(tags) is None:
+        raise ValueError("installment tags must include one budget tag")
+    return tags
 
 
 def _build_transaction_display_details(
@@ -489,6 +507,7 @@ PROPOSAL_EDITABLE_FIELDS: dict[str, tuple[str, ...]] = {
         "next_due_date",
         "account_id",
         "category_id",
+        "tags",
         "original_amount",
         "fee_total",
         "fee_per_period",
@@ -593,6 +612,11 @@ async def _installment_revision_content(
     previous_revision,
 ) -> ProposalRevisionContent:
     summary = str(payload.get("name") or previous_revision.summary or "Installment").strip()
+    repo = LedgerTransactionRepository()
+    accounts = await repo.get_all_accounts()
+    categories = await repo.get_categories()
+    account_id = str(payload.get("account_id") or "")
+    category_id = str(payload.get("category_id") or "")
     return ProposalRevisionContent(
         summary=summary or "Installment",
         details={
@@ -601,8 +625,11 @@ async def _installment_revision_content(
             "frequency": str(payload.get("frequency") or "monthly"),
             "start_date": str(payload.get("start_date") or ""),
             "next_due_date": str(payload.get("next_due_date") or ""),
-            "account_id": str(payload.get("account_id") or ""),
-            "category_id": str(payload.get("category_id") or ""),
+            "account_id": account_id,
+            "account_display": _account_display_name(account_id, accounts),
+            "category_id": category_id,
+            "category_display": _category_display_name(category_id, categories),
+            "tags_display": _format_tags_line(payload.get("tags")),
         },
         impact_snapshot={"total_amount": payload.get("total_amount")},
     )
@@ -614,6 +641,11 @@ async def _installment_settlement_revision_content(
 ) -> ProposalRevisionContent:
     summary = str(payload.get("name") or previous_revision.summary or "Installment conversion").strip()
     conversion_context = payload.get("conversion_context") or {}
+    repo = LedgerTransactionRepository()
+    accounts = await repo.get_all_accounts()
+    categories = await repo.get_categories()
+    account_id = str(payload.get("account_id") or "")
+    category_id = str(payload.get("category_id") or "")
     return ProposalRevisionContent(
         summary=summary or "Installment conversion",
         details={
@@ -623,8 +655,10 @@ async def _installment_settlement_revision_content(
             "settle_date": str(payload.get("settle_date") or ""),
             "first_due_date": str(payload.get("first_due_date") or ""),
             "first_payment_date": str(payload.get("first_payment_date") or ""),
-            "account_id": str(payload.get("account_id") or ""),
-            "category_id": str(payload.get("category_id") or ""),
+            "account_id": account_id,
+            "account_display": _account_display_name(account_id, accounts),
+            "category_id": category_id,
+            "category_display": _category_display_name(category_id, categories),
             "conversion_context": dict(conversion_context) if isinstance(conversion_context, dict) else {},
         },
         impact_snapshot={"total_amount": payload.get("total_amount")},
@@ -691,14 +725,26 @@ async def _normalize_subscription_payload(payload: dict[str, Any]) -> dict[str, 
 async def _normalize_installment_payload(payload: dict[str, Any]) -> dict[str, Any]:
     if float(payload.get("total_amount", 0)) <= 0:
         raise ValueError("total_amount must be positive")
+    if not str(payload.get("currency") or "").strip():
+        raise ValueError("currency is required")
+    if not str(payload.get("frequency") or "").strip():
+        raise ValueError("frequency is required")
     validate_installment_tenor(int(payload["installments_total"]))
     await _assert_account_exists(str(payload.get("account_id") or ""))
-    if payload.get("category_id"):
-        await _assert_category_exists(str(payload["category_id"]))
+    if not str(payload.get("category_id") or "").strip():
+        raise ValueError("category_id is required")
+    await _assert_category_exists(str(payload["category_id"]))
     date.fromisoformat(str(payload["start_date"]))
-    if payload.get("next_due_date"):
-        date.fromisoformat(str(payload["next_due_date"]))
-    return dict(payload)
+    normalized = dict(payload)
+    normalized["tags"] = _normalize_required_installment_tags(payload.get("tags"))
+    if not normalized.get("next_due_date"):
+        normalized["next_due_date"] = advance_due_date(
+            date.fromisoformat(str(normalized["start_date"])),
+            str(normalized.get("frequency") or "monthly"),
+        ).isoformat()
+    else:
+        date.fromisoformat(str(normalized["next_due_date"]))
+    return normalized
 
 
 async def _normalize_settle_installment_payload(payload: dict[str, Any]) -> dict[str, Any]:
@@ -836,6 +882,7 @@ def create_default_proposal_service() -> ProposalService:
                 if payload.get("source_transaction_id") is not None
                 else None
             ),
+            tags=list(payload.get("tags") or []),
             auto_post=bool(payload.get("auto_post", False)),
             exclude_from_budget=bool(payload.get("exclude_from_budget", False)),
             exclude_from_ei=bool(payload.get("exclude_from_ei", False)),
@@ -1128,13 +1175,17 @@ def create_ledger_proposal_tools(
                 "Prepare an installment plan proposal (installment / 分期 / 分期付款; users may typo "
                 "this as installation in finance chat) that requires explicit user approval before "
                 "execution. Support both manual plan creation and statement-level conversion. "
-                "Manual setup needs `name`, `total_amount`, `installments_total`, "
-                "`installment_amount`, `start_date`, and `account_id`. Statement conversion should "
+                "Manual setup needs `name`, `total_amount`, `currency`, `frequency`, "
+                "`installments_total`, `installment_amount`, `start_date`, `account_id`, "
+                "`category_id`, and `tags`. Do not default currency/frequency/category/tags; ask first. "
+                "`next_due_date` is derived from start_date + frequency; do not ask the user for it. "
+                "Statement conversion should "
                 "carry `conversion_context` plus `settle_date` and `first_due_date`; "
                 "`first_payment_date` is optional. Use bank-style preset tenors only: 3 / 6 / 12 / "
-                "24. When details are missing, use `ask_user_question` only for finite choices "
-                "such as account/category/frequency, and ask plain-text follow-up questions for "
-                "free-form numeric or date fields."
+                "24. When details are missing, use ask_user_question for every missing installment "
+                "intake field, including name, computed amount/date options, and finite account/category/"
+                "tag choices. For name, offer sensible title suggestions and rely on the UI custom input "
+                "for free-form names. Never ask installment intake fields in a plain-text reply."
             ),
             parameters={
                 "type": "object",
@@ -1161,6 +1212,7 @@ def create_ledger_proposal_tools(
                     "first_payment_date": {"type": "string"},
                     "account_id": {"type": "string"},
                     "category_id": {"type": "string"},
+                    "tags": {"type": "array", "items": {"type": "string"}},
                     "original_amount": {"type": "number"},
                     "fee_total": {"type": "number"},
                     "fee_per_period": {"type": "number"},
@@ -1182,10 +1234,14 @@ def create_ledger_proposal_tools(
                 "required": [
                     "name",
                     "total_amount",
+                    "currency",
+                    "frequency",
                     "installments_total",
                     "installment_amount",
                     "start_date",
                     "account_id",
+                    "category_id",
+                    "tags",
                 ],
                 "additionalProperties": False,
             },
@@ -1485,8 +1541,23 @@ def create_ledger_proposal_tools(
                 "conversion_context": dict(resolved_arguments.get("conversion_context") or {}),
             }
         else:
-            date.fromisoformat(str(resolved_arguments["start_date"]))
-            if resolved_arguments.get("next_due_date"):
+            if not str(resolved_arguments.get("currency") or "").strip():
+                raise ValueError("currency is required")
+            if not str(resolved_arguments.get("frequency") or "").strip():
+                raise ValueError("frequency is required")
+            if not str(resolved_arguments.get("category_id") or "").strip():
+                raise ValueError("category_id is required")
+            await _assert_category_exists(str(resolved_arguments["category_id"]))
+            resolved_arguments["tags"] = _normalize_required_installment_tags(
+                resolved_arguments.get("tags")
+            )
+            start_date = date.fromisoformat(str(resolved_arguments["start_date"]))
+            if not resolved_arguments.get("next_due_date"):
+                resolved_arguments["next_due_date"] = advance_due_date(
+                    start_date,
+                    str(resolved_arguments.get("frequency") or "monthly"),
+                ).isoformat()
+            else:
                 date.fromisoformat(str(resolved_arguments["next_due_date"]))
             action_type = "create_installment"
             kind = "create_installment"
@@ -1509,6 +1580,7 @@ def create_ledger_proposal_tools(
                     str(resolved_arguments.get("category_id") or ""),
                     _categories,
                 ),
+                "tags_display": _format_tags_line(resolved_arguments.get("tags")),
             }
         return await _grouped_single_item_result(
             context=context,

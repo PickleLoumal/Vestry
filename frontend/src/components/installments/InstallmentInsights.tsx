@@ -338,8 +338,7 @@ export function InstallmentInsights({
   baseCurrency = 'HKD',
 }: InstallmentInsightsProps) {
   return (
-    <section aria-label="Installment insights" className="grid items-start gap-4 lg:grid-cols-2">
-      <CadenceMixPanel installments={installments} baseCurrency={baseCurrency} />
+    <section aria-label="Installment insights" className="grid items-start gap-4">
       <PayoffSchedulePanel installments={installments} baseCurrency={baseCurrency} />
     </section>
   )

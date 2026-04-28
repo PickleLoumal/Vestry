@@ -17,6 +17,8 @@ import {
 import { Button } from '@/components/ui/Button'
 import { Card, CardContent, CardFooter, CardHeader, CardTitle } from '@/components/ui/Card'
 import { Badge, badgeVariants } from '@/components/ui/badge'
+import { Checkbox } from '@/components/ui/checkbox'
+import { Label } from '@/components/ui/label'
 import {
   Select,
   SelectContent,
@@ -111,6 +113,7 @@ const TRANSACTION_FIELDS: readonly ProposalFieldConfig[] = [
 ]
 
 const INSTALLMENT_DISPLAY_FIELDS: readonly ProposalFieldConfig[] = [
+  { key: 'installments_total', label: 'Installments', kind: 'number' },
   { key: 'start_date', label: 'Start Date', kind: 'date' },
   { key: 'settle_date', label: 'Settle Date', kind: 'date' },
   { key: 'first_due_date', label: 'First Due Date', kind: 'date' },
@@ -118,6 +121,7 @@ const INSTALLMENT_DISPLAY_FIELDS: readonly ProposalFieldConfig[] = [
   { key: 'next_due_date', label: 'Next Due Date', kind: 'date' },
   { key: 'account_id', label: 'Account', kind: 'text' },
   { key: 'category_id', label: 'Category', kind: 'text' },
+  { key: 'tags', label: 'Tags', kind: 'tags' },
   { key: 'fee_total', label: 'Fee Total', kind: 'number' },
   { key: 'fee_per_period', label: 'Fee Per Period', kind: 'number' },
   { key: 'auto_post', label: 'Auto Post', kind: 'boolean' },
@@ -167,9 +171,9 @@ const EDITABLE_FIELDS_BY_ACTION: Record<string, readonly ProposalFieldConfig[]> 
     { key: 'installments_total', label: 'Installments', kind: 'number' },
     { key: 'installment_amount', label: 'Installment Amount', kind: 'number' },
     { key: 'start_date', label: 'Start Date', kind: 'date' },
-    { key: 'next_due_date', label: 'Next Due Date', kind: 'date' },
     { key: 'account_id', label: 'Account', kind: 'text' },
     { key: 'category_id', label: 'Category', kind: 'text' },
+    { key: 'tags', label: 'Tags', kind: 'tags' },
     { key: 'original_amount', label: 'Original Amount', kind: 'number' },
     { key: 'fee_total', label: 'Fee Total', kind: 'number' },
     { key: 'fee_per_period', label: 'Fee Per Period', kind: 'number' },
@@ -526,12 +530,75 @@ const normalizedTagValues = (value: unknown): string[] => {
   return []
 }
 
+const ALLOWED_INSTALLMENT_FREQUENCIES = new Set(['weekly', 'monthly', 'yearly'])
+
+function normalizeInstallmentFrequency(frequency: string): 'weekly' | 'monthly' | 'yearly' {
+  const n = frequency.trim().toLowerCase()
+  if (ALLOWED_INSTALLMENT_FREQUENCIES.has(n)) return n as 'weekly' | 'monthly' | 'yearly'
+  return 'monthly'
+}
+
+function parseLocalDateOnly(iso: string): Date | null {
+  const m = /^(\d{4})-(\d{2})-(\d{2})/.exec(iso.trim())
+  if (!m) return null
+  const y = Number(m[1])
+  const mo = Number(m[2])
+  const d = Number(m[3])
+  if (!Number.isFinite(y) || !Number.isFinite(mo) || !Number.isFinite(d)) return null
+  const dt = new Date(y, mo - 1, d)
+  if (dt.getFullYear() !== y || dt.getMonth() !== mo - 1 || dt.getDate() !== d) return null
+  return dt
+}
+
+function addMonthsLocal(d: Date, months: number): Date {
+  const year = d.getFullYear()
+  const month = d.getMonth()
+  const day = d.getDate()
+  const totalMonths = month + months
+  const newYear = year + Math.floor(totalMonths / 12)
+  const newMonth = ((totalMonths % 12) + 12) % 12
+  const dim = new Date(newYear, newMonth + 1, 0).getDate()
+  return new Date(newYear, newMonth, Math.min(day, dim))
+}
+
+/** Mirrors `vestry.application.services.installments.advance_due_date` for proposal preview. */
+function advanceInstallmentDueDate(current: Date, frequency: string): Date {
+  const norm = normalizeInstallmentFrequency(frequency)
+  if (norm === 'weekly') {
+    const n = new Date(current)
+    n.setDate(n.getDate() + 7)
+    return n
+  }
+  if (norm === 'yearly') {
+    return addMonthsLocal(current, 12)
+  }
+  return addMonthsLocal(current, 1)
+}
+
+function finalInstallmentDueDate(
+  startDateIso: string | null,
+  frequency: string,
+  installmentsTotal: number | null
+): Date | null {
+  if (!startDateIso || !installmentsTotal || installmentsTotal < 1) return null
+  const first = parseLocalDateOnly(startDateIso)
+  if (!first) return null
+  let due = first
+  for (let i = 1; i < installmentsTotal; i++) {
+    due = advanceInstallmentDueDate(due, frequency)
+  }
+  return due
+}
+
 const itemRequiresBudgetTag = (item: ProposalItemView, tagOptions: string[]): boolean => {
-  if (item.action_type !== 'create_transaction' || item.status !== 'pending') {
+  if (
+    (item.action_type !== 'create_transaction' && item.action_type !== 'create_installment') ||
+    item.status !== 'pending'
+  ) {
     return false
   }
   const type = String(item.current_revision.payload.type ?? '').trim().toLowerCase()
-  if (type === 'transfer') {
+  if (item.action_type === 'create_transaction' && type === 'transfer') {
     return false
   }
   return !normalizedTagValues(item.current_revision.payload.tags).some((tag) =>
@@ -550,11 +617,14 @@ const renderInstallmentCard = (
   cancelEdit: () => void,
   saveEdit: (item: ProposalItemView) => Promise<void>,
   savingEdit: boolean,
-  canEdit: boolean
+  canEdit: boolean,
+  ledger: ProposalLedgerDraftCtx,
+  missingRequiredTag: boolean,
+  policyTogglePending: { itemId: string; key: string } | null,
+  onTogglePolicyField?: (fieldKey: string) => void | Promise<void>
 ) => {
   const payload = item.current_revision.payload as Record<string, unknown>
-  const details = item.current_revision.details as Record<string, unknown>
-  const rows = isEditing ? buildDisplayRows(item) : buildInstallmentDisplayRows(item)
+  const rows = isEditing ? buildDisplayRows(item) : buildInstallmentDisplayRows(item, ledger)
 
   const name = typeof payload.name === 'string' ? payload.name : itemPrimarySummary(item)
   const totalAmount = typeof payload.total_amount === 'number' ? payload.total_amount : null
@@ -562,43 +632,41 @@ const renderInstallmentCard = (
   const installmentsTotal = typeof payload.installments_total === 'number' ? payload.installments_total : null
   const frequency = typeof payload.frequency === 'string' ? payload.frequency : 'monthly'
   const installmentAmount = typeof payload.installment_amount === 'number' ? payload.installment_amount : null
+  const feePerPeriod = typeof payload.fee_per_period === 'number' ? payload.fee_per_period : null
+  const startDate = typeof payload.start_date === 'string' ? payload.start_date : null
   const conversionContext = payload.conversion_context as Record<string, unknown> | undefined
+  const lastPeriodDue = finalInstallmentDueDate(startDate, frequency, installmentsTotal)
 
   const policyFields = [
     { key: 'auto_post', label: 'Auto Post', tooltip: 'Future due charges post automatically' },
     { key: 'exclude_from_budget', label: 'Exclude from Budget', tooltip: 'Future installment charges excluded from budget analytics' },
     { key: 'exclude_from_ei', label: 'Exclude from EI', tooltip: 'Future installment charges excluded from EI analytics' },
   ]
+  const policyKeys = policyFields.map(pf => pf.key)
 
   return (
     <div className="flex flex-col gap-6 pt-2">
       {/* Hero Section */}
       <div className="flex flex-col gap-4">
         <div className="flex items-start justify-between gap-4">
-          <div className="flex flex-col gap-1">
-            <h3 className="text-base font-medium leading-snug text-foreground">{name}</h3>
-            <div className="flex flex-wrap items-center gap-2">
-              {installmentsTotal && (
-                <Badge variant="secondary" className="rounded-full bg-zinc-100 text-zinc-700 px-2 py-0 text-[11px] font-normal">
-                  {installmentsTotal} periods
-                </Badge>
-              )}
-              {frequency && (
-                <Badge variant="secondary" className="rounded-full bg-zinc-100 text-zinc-700 px-2 py-0 text-[11px] font-normal capitalize">
-                  {frequency}
-                </Badge>
-              )}
-              {installmentAmount && (
-                <Badge variant="secondary" className="rounded-full bg-zinc-100 text-zinc-700 px-2 py-0 text-[11px] font-normal">
-                  {formatCellValue('amount', installmentAmount)} / period
-                </Badge>
-              )}
-            </div>
+          <div className="flex flex-col gap-1.5">
+            <h3 className="text-xl font-semibold tracking-tight text-zinc-900">{name}</h3>
+            {isEditing && (
+              <div className="flex flex-wrap items-center gap-2 mt-1">
+                {installmentsTotal && (
+                  <Badge variant="secondary" className="rounded-md bg-zinc-100 text-zinc-600 px-2 py-0.5 text-xs font-normal">
+                    {installmentsTotal} periods
+                  </Badge>
+                )}
+                {frequency && (
+                  <Badge variant="secondary" className="rounded-md bg-zinc-100 text-zinc-600 px-2 py-0.5 text-xs font-normal capitalize">
+                    {frequency}
+                  </Badge>
+                )}
+              </div>
+            )}
           </div>
-          <div className="flex flex-col items-end gap-1">
-            <span className="tabular-nums text-base font-medium text-foreground">
-              {totalAmount ? formatCellValue('amount', totalAmount) : '—'} {currency}
-            </span>
+          <div className="flex flex-col items-end gap-2">
             {item.status === 'pending' && canEdit && editableFields.length > 0 && !isEditing ? (
               <Button
                 type="button"
@@ -615,76 +683,225 @@ const renderInstallmentCard = (
         </div>
       </div>
 
-      {/* Policy Pills */}
-      <div className="flex flex-wrap gap-2 mb-6">
-        {policyFields.map(pf => {
-          const isEditableRow = isEditing && editableFields.some(f => f.key === pf.key)
-          const val = isEditableRow ? draftValues[pf.key] : payload[pf.key]
-          const checked = Boolean(val)
-
-          return (
-            <label
-              key={pf.key}
-              title={pf.tooltip}
-              className={cn(
-                "inline-flex items-center gap-2 rounded-full border px-2.5 py-1 text-xs font-medium transition-colors",
-                checked
-                  ? "border-zinc-200 bg-white text-zinc-900 shadow-sm"
-                  : "border-transparent bg-zinc-100 text-zinc-500",
-                isEditableRow ? "cursor-pointer hover:bg-zinc-50" : "cursor-default"
-              )}
-            >
-              <input
-                type="checkbox"
-                className={cn(
-                  "size-3.5 rounded-sm border-zinc-300 text-zinc-900 focus:ring-zinc-900 cursor-inherit",
-                  !isEditableRow && "opacity-70"
-                )}
-                checked={checked}
-                disabled={!isEditableRow}
-                onChange={(e) => {
-                  if (isEditableRow) {
-                    setDraftValues((current) => ({ ...current, [pf.key]: e.target.checked }))
-                  }
-                }}
-              />
-              {pf.label}
-            </label>
-          )
-        })}
-      </div>
-
-      {/* Details List (HSBC Style) */}
-      <div className={cn("flex flex-col", isEditing && "rounded-xl border border-zinc-200 bg-zinc-50/50 p-4")}>
+      {/* Detail fields — read mode, directly under title (label left, value right) */}
+      {!isEditing && (
         <div className="flex flex-col divide-y divide-zinc-100">
-          {rows.map((row) => {
-            const isEditableRow = isEditing && editableFields.some((field) => field.key === row.key)
-            const draftValue = draftValues[row.key]
-            
-            // Hide fields already in hero or pills
-            if (!isEditing && ['name', 'total_amount', 'currency', 'installments_total', 'frequency', 'installment_amount', 'auto_post', 'exclude_from_budget', 'exclude_from_ei'].includes(row.key)) {
-              return null
-            }
-            // Even in editing, hide policy pills from the list because they are rendered above
-            if (isEditing && ['auto_post', 'exclude_from_budget', 'exclude_from_ei'].includes(row.key)) {
-              return null
-            }
+          {rows
+            .filter(
+              (r) =>
+                ![
+                  'name',
+                  'total_amount',
+                  'currency',
+                  'installments_total',
+                  'frequency',
+                  'installment_amount',
+                  'start_date',
+                ].includes(r.key) && !policyKeys.includes(r.key)
+            )
+            .map((row) => {
+              const displayValue = row.value
+              if (displayValue === '—' || !displayValue) return null
 
-            let displayValue = row.value
-            if (!isEditing) {
-              if (row.key === 'account_id' && typeof details.account_display === 'string' && details.account_display) {
-                displayValue = details.account_display
-              } else if (row.key === 'category_id' && typeof details.category_display === 'string' && details.category_display) {
-                displayValue = details.category_display
-              }
-            }
+              return (
+                <div key={row.key} className="flex flex-row items-baseline gap-4 py-3">
+                  <span className="w-40 shrink-0 text-[13px] font-medium text-zinc-500 sm:w-44">
+                    {row.label}
+                  </span>
+                  <span
+                    className={cn(
+                      'min-w-0 flex-1 text-right text-sm text-zinc-900',
+                      (row.key === 'amount' ||
+                        row.key.endsWith('_amount') ||
+                        row.key.endsWith('_total') ||
+                        row.key.endsWith('_date')) &&
+                        'tabular-nums font-medium'
+                    )}
+                  >
+                    {displayValue}
+                  </span>
+                </div>
+              )
+            })}
+        </div>
+      )}
 
+      {/* Policy options — read mode: clickable toggles when editable; edit mode: Checkbox row in form grid */}
+      {!isEditing ? (
+        <div className="flex flex-wrap gap-2">
+          {policyFields.map((pf) => {
+            const on = Boolean(payload[pf.key])
+            const fieldEditable = editableFields.some((f) => f.key === pf.key)
+            const interactive =
+              Boolean(onTogglePolicyField) &&
+              canEdit &&
+              item.status === 'pending' &&
+              fieldEditable
+            const thisItemPolicyBusy =
+              policyTogglePending !== null && policyTogglePending.itemId === item.item_id
+            const busy = thisItemPolicyBusy || savingEdit
+            const badgeClass = cn(
+              badgeVariants({ variant: on ? 'partial' : 'muted', size: 'sm' }),
+              'px-3 py-1',
+              on && 'border-transparent bg-zinc-900 text-white hover:bg-zinc-900/90',
+              interactive && !busy && 'cursor-pointer',
+              interactive && !busy && !on && 'hover:opacity-90',
+              busy && 'pointer-events-none'
+            )
+            if (interactive && onTogglePolicyField) {
+              return (
+                <button
+                  key={pf.key}
+                  type="button"
+                  className={cn(
+                    badgeClass,
+                    // badgeVariants 自带 focus:ring-2；点击后按钮仍获焦会留下粗环，这里去掉
+                    'border-0 bg-clip-padding outline-none focus:ring-0 focus:ring-offset-0 focus-visible:ring-0 focus-visible:ring-offset-0'
+                  )}
+                  title={pf.tooltip}
+                  aria-pressed={on}
+                  disabled={busy}
+                  onClick={() => {
+                    void onTogglePolicyField(pf.key)
+                  }}
+                >
+                  {pf.label}
+                </button>
+              )
+            }
             return (
-              <div key={row.key} className={cn("flex items-center justify-between gap-4 py-3", isEditing && "py-2 border-none")}>
-                <span className="text-sm text-zinc-500 shrink-0">{row.label}</span>
-                <div className={cn("text-sm text-zinc-900 flex-1 text-right", (row.key === 'amount' || row.key.endsWith('_amount') || row.key.endsWith('_total')) && 'tabular-nums font-medium')}>
-                  {isEditableRow
-                    ? renderDraftInput(
+              <Badge
+                key={pf.key}
+                variant={on ? 'partial' : 'muted'}
+                size="sm"
+                title={pf.tooltip}
+                className={cn('px-3 py-1', on && 'border-transparent bg-zinc-900 text-white')}
+              >
+                {pf.label}
+              </Badge>
+            )
+          })}
+        </div>
+      ) : null}
+
+      {/* Lifecycle Visualization (Read Mode) */}
+      {!isEditing && (
+        <div className="flex flex-col gap-8 py-4">
+          <h4 className="text-[13px] font-medium text-zinc-900">Installment schedule</h4>
+
+          <div className="relative flex flex-col gap-8">
+            {/* Period #1 */}
+            <div className="relative z-10 flex items-stretch gap-4">
+              <div className="relative flex w-5 shrink-0 flex-col items-center">
+                <div className="h-[6px] shrink-0" />
+                <div className="relative z-10 flex size-[10px] shrink-0 items-center justify-center rounded-full bg-background ring-4 ring-white border border-zinc-900" />
+                {installmentsTotal && installmentsTotal >= 2 ? (
+                  <div className="absolute top-[16px] -bottom-[38px] flex w-px flex-col">
+                    <div className="min-h-0 flex-[4] bg-zinc-900" />
+                    <div className="min-h-0 flex-[1] border-l border-dashed border-zinc-300" />
+                  </div>
+                ) : null}
+              </div>
+              <div className="min-w-0 flex-1 flex flex-col gap-1 pb-1">
+                <span className="text-[13px] font-medium text-zinc-900">Period #1</span>
+                <span className="text-[15px] font-medium tabular-nums text-zinc-900">
+                  {installmentAmount ? formatCellValue('amount', installmentAmount) : '—'} {currency}
+                </span>
+                {feePerPeriod && feePerPeriod > 0 ? (
+                  <span className="text-[11px] text-zinc-500 mt-0.5">
+                    Includes {formatCellValue('amount', feePerPeriod)} {currency} fee
+                  </span>
+                ) : null}
+                <span className="text-xs text-zinc-500 mt-0.5">
+                  {startDate ? new Date(startDate).toLocaleDateString(undefined, { dateStyle: 'medium' }) : '—'}
+                </span>
+              </div>
+            </div>
+
+              {/* Period #2 to N-1 (if > 2) */}
+              {installmentsTotal && installmentsTotal > 2 ? (
+                <div className="relative z-10 flex items-stretch gap-4">
+                  <div className="relative flex w-5 shrink-0 flex-col items-center">
+                    <div className="h-[6px] shrink-0" />
+                    <div className="relative z-10 flex size-[10px] shrink-0 items-center justify-center rounded-full bg-background ring-4 ring-white border border-zinc-900" />
+                    <div className="absolute top-[16px] -bottom-[38px] flex w-px flex-col">
+                      <div className="min-h-0 flex-1 border-l border-dashed border-zinc-300" />
+                    </div>
+                  </div>
+                  <div className="min-w-0 flex-1 flex flex-col gap-1 pb-1">
+                    <span className="text-[13px] font-medium text-zinc-900">Period #2 to #{installmentsTotal - 1}</span>
+                    <span className="text-[15px] font-medium tabular-nums text-zinc-900">
+                      {installmentAmount ? formatCellValue('amount', installmentAmount) : '—'} {currency}
+                    </span>
+                    {feePerPeriod && feePerPeriod > 0 ? (
+                      <span className="text-[11px] text-zinc-500 mt-0.5">
+                        Includes {formatCellValue('amount', feePerPeriod)} {currency} fee
+                      </span>
+                    ) : null}
+                    <span className="text-xs text-zinc-500 mt-0.5">Regular {frequency ? frequency.replace('ly', '') : 'monthly'} payments</span>
+                  </div>
+                </div>
+              ) : null}
+
+              {/* Period #N */}
+              {installmentsTotal && installmentsTotal >= 2 ? (
+                <div className="relative z-10 flex items-start gap-4">
+                  <div className="relative flex w-5 shrink-0 flex-col items-center">
+                    <div className="h-[6px] shrink-0" />
+                    <div
+                      className={cn(
+                        'relative z-10 flex size-[10px] shrink-0 items-center justify-center rounded-full ring-4 ring-white',
+                        installmentsTotal === 2
+                          ? 'bg-background border border-zinc-900'
+                          : 'bg-background border border-dashed border-zinc-300'
+                      )}
+                    />
+                  </div>
+                  <div className="min-w-0 flex-1 flex flex-col gap-1">
+                    <span className="text-[13px] font-medium text-zinc-900">Period #{installmentsTotal}</span>
+                    <span className="text-[11px] text-zinc-500 mb-0.5">
+                      {lastPeriodDue
+                        ? lastPeriodDue.toLocaleDateString(undefined, { dateStyle: 'medium' })
+                        : '—'}
+                    </span>
+                    <span className="text-[15px] font-medium tabular-nums text-zinc-900">
+                      {installmentAmount ? formatCellValue('amount', installmentAmount) : '—'} {currency}
+                    </span>
+                    {feePerPeriod && feePerPeriod > 0 ? (
+                      <span className="text-[11px] text-zinc-500 mt-0.5">
+                        Includes {formatCellValue('amount', feePerPeriod)} {currency} fee
+                      </span>
+                    ) : null}
+                    <span className="text-xs text-zinc-500 mt-0.5">Pending</span>
+                  </div>
+                </div>
+              ) : null}
+          </div>
+
+          <div className="flex justify-between items-center border-t border-zinc-100 pt-4">
+            <span className="text-[13px] font-medium text-zinc-900">Total amount</span>
+            <span className="text-base font-semibold tabular-nums text-zinc-900">
+              {totalAmount ? formatCellValue('amount', totalAmount) : '—'} {currency}
+            </span>
+          </div>
+        </div>
+      )}
+
+      {/* Form Grid (Edit Mode) */}
+      {isEditing && (
+        <div className="flex flex-col gap-6 pt-6 border-t border-zinc-100 mt-2">
+          <div className="grid grid-cols-1 sm:grid-cols-2 gap-x-8 gap-y-6">
+            {rows
+              .filter((row) => !policyKeys.includes(row.key))
+              .map((row) => {
+                const isEditableRow = editableFields.some((f) => f.key === row.key)
+                const draftValue = draftValues[row.key]
+
+                return (
+                  <div key={row.key} className="flex flex-col gap-2">
+                    <label className="text-[13px] font-medium text-zinc-700">{row.label}</label>
+                    {isEditableRow ? (
+                      renderInstallmentDraftControl(
                         row,
                         draftValue ?? initialDraftValueForField(item, row),
                         (next) =>
@@ -692,50 +909,115 @@ const renderInstallmentCard = (
                             ...current,
                             [row.key]: next,
                           })),
-                        savingEdit
+                        savingEdit,
+                        ledger
                       )
-                    : displayValue}
-                </div>
+                    ) : (
+                      <div className="flex h-10 w-full items-center rounded-md border border-zinc-200 bg-zinc-50 px-3 text-sm text-zinc-500 shadow-sm">
+                        {row.value}
+                      </div>
+                    )}
+                  </div>
+                )
+              })}
+
+            <div
+              className="flex flex-col gap-3 sm:col-span-2"
+              role="group"
+              aria-label="Posting and analytics options"
+            >
+              <span className="text-[13px] font-medium text-foreground">Posting and analytics</span>
+              <div className="flex flex-wrap gap-2">
+                {policyFields.map((pf) => {
+                  const row = rows.find((r) => r.key === pf.key)
+                  if (!row) {
+                    return null
+                  }
+                  const isEditableRow = editableFields.some((f) => f.key === pf.key)
+                  const draftValue = draftValues[row.key]
+                  const checked = Boolean(
+                    isEditableRow
+                      ? (draftValue ?? initialDraftValueForField(item, row))
+                      : payload[row.key]
+                  )
+                  const id = `installment-policy-edit-${item.item_id}-${pf.key}`
+                  return (
+                    <div
+                      key={pf.key}
+                      title={pf.tooltip}
+                      className={cn(
+                        'inline-flex items-center gap-2.5 rounded-full border px-3.5 py-2 transition-colors',
+                        checked
+                          ? 'border-border bg-background text-foreground shadow-sm'
+                          : 'border-transparent bg-muted/60 text-muted-foreground',
+                        isEditableRow && !savingEdit && 'hover:border-border'
+                      )}
+                    >
+                      <Checkbox
+                        id={id}
+                        checked={checked}
+                        disabled={!isEditableRow || savingEdit}
+                        onCheckedChange={(state) => {
+                          if (isEditableRow) {
+                            setDraftValues((current) => ({ ...current, [pf.key]: state === true }))
+                          }
+                        }}
+                      />
+                      <Label
+                        htmlFor={id}
+                        className={cn(
+                          'cursor-default text-xs font-medium text-inherit',
+                          isEditableRow && !savingEdit && 'cursor-pointer'
+                        )}
+                      >
+                        {pf.label}
+                      </Label>
+                    </div>
+                  )
+                })}
               </div>
-            )
-          })}
-        </div>
-        
-        {isEditing && (
-          <div className="flex flex-wrap justify-end gap-2 pt-4 mt-2 border-t border-zinc-200">
-            <Button
-              type="button"
-              variant="outline"
-              size="sm"
-              disabled={savingEdit}
-              onClick={cancelEdit}
-              className="rounded-full"
-            >
-              Cancel
-            </Button>
-            <Button
-              type="button"
-              size="sm"
-              disabled={savingEdit}
-              aria-busy={savingEdit}
-              onClick={() => {
-                void saveEdit(item)
-              }}
-              className="rounded-full"
-            >
-              {savingEdit ? 'Saving…' : 'Save'}
-            </Button>
+            </div>
           </div>
-        )}
-      </div>
+          
+          <div className="flex flex-wrap items-center justify-between gap-4 pt-6 mt-2 border-t border-zinc-100">
+            <div className="text-[13px] font-medium text-rose-500">
+              {missingRequiredTag ? 'Please select a tag before saving.' : ''}
+            </div>
+            <div className="flex flex-wrap items-center justify-end gap-1.5">
+              <Button
+                type="button"
+                variant="ghost"
+                size="sm"
+                className="h-7 gap-1.5 px-1.5 text-[12px] font-normal text-zinc-500 hover:text-zinc-800"
+                disabled={savingEdit}
+                onClick={cancelEdit}
+              >
+                Cancel
+              </Button>
+              <Button
+                type="button"
+                variant="default"
+                size="sm"
+                className="h-7 gap-1 rounded-md px-2.5 text-[12px] font-medium"
+                disabled={savingEdit || missingRequiredTag}
+                aria-busy={savingEdit}
+                onClick={() => void saveEdit(item)}
+              >
+                {savingEdit ? 'Saving…' : 'Save changes'}
+              </Button>
+            </div>
+          </div>
+        </div>
+      )}
 
       {/* Conversion Context */}
       {!isEditing && conversionContext && (
-        <div className="border-t border-border/60 pt-4">
-          <p className="text-[11px] text-zinc-500">
+        <div className="border-t border-zinc-100 pt-5 mt-2">
+          <p className="text-xs text-zinc-500 flex items-center gap-2">
+            <span className="size-1.5 rounded-full bg-zinc-300" />
             Converted from statement
-            {typeof conversionContext.statement_note === 'string' ? ` (${conversionContext.statement_note})` : ''}
-            {typeof conversionContext.statement_amount === 'number' ? ` · ${formatCellValue('amount', conversionContext.statement_amount)}` : ''}
+            {typeof conversionContext.statement_note === 'string' ? <span className="text-zinc-700 font-medium">{conversionContext.statement_note}</span> : ''}
+            {typeof conversionContext.statement_amount === 'number' ? <span className="tabular-nums bg-zinc-100 px-1.5 py-0.5 rounded text-zinc-600">{formatCellValue('amount', conversionContext.statement_amount)}</span> : ''}
           </p>
         </div>
       )}
@@ -805,20 +1087,34 @@ const buildDisplayRows = (item: ProposalItemView): ProposalFieldRow[] => {
   }))
 }
 
-const buildInstallmentDisplayRows = (item: ProposalItemView): ProposalFieldRow[] => {
+const buildInstallmentDisplayRows = (
+  item: ProposalItemView,
+  ledger?: ProposalLedgerDraftCtx
+): ProposalFieldRow[] => {
   const payload = item.current_revision.payload as Record<string, unknown>
   const details = item.current_revision.details as Record<string, unknown>
+  const accountOptions = [
+    ...(ledger?.accountsData?.source_accounts ?? []),
+    ...(ledger?.accountsData?.destination_accounts ?? []),
+  ]
 
   return INSTALLMENT_DISPLAY_FIELDS.map((field) => {
     let value: unknown = payload[field.key]
     if (field.key === 'account_id') {
       value =
         (typeof details.account_display === 'string' && details.account_display.trim()) ||
+        accountOptions.find((account) => account.id === payload.account_id)?.name ||
         payload.account_id
     } else if (field.key === 'category_id') {
       value =
         (typeof details.category_display === 'string' && details.category_display.trim()) ||
+        ledger?.categoryOptions.find((category) => category.id === payload.category_id)?.full_path ||
+        ledger?.categoryOptions.find((category) => category.id === payload.category_id)?.name ||
         payload.category_id
+    } else if (field.key === 'tags') {
+      value =
+        (typeof details.tags_display === 'string' && details.tags_display.trim()) ||
+        (Array.isArray(payload.tags) ? payload.tags.join(', ') : payload.tags)
     } else if (field.kind === 'boolean') {
       value = Boolean(value) ? 'Yes' : 'No'
     }
@@ -1046,6 +1342,71 @@ function renderCreateTransactionDraftControl(
   return renderDraftInput(field, value, onChange, disabled)
 }
 
+function renderInstallmentDraftControl(
+  field: ProposalFieldConfig,
+  value: DraftValue,
+  onChange: (next: DraftValue) => void,
+  disabled: boolean,
+  ledger: ProposalLedgerDraftCtx
+) {
+  if (field.kind === 'select') {
+    const opts = (field.options ?? []).map((opt) => ({ value: opt, label: opt }))
+    return (
+      <ProposalDraftSelect
+        value={String(value ?? '')}
+        onChange={(v) => onChange(v)}
+        disabled={disabled}
+        options={opts}
+      />
+    )
+  }
+
+  if (field.key === 'account_id') {
+    return (
+      <ProposalDraftSelect
+        value={String(value ?? '')}
+        onChange={onChange}
+        disabled={disabled}
+        options={(ledger.accountsData?.source_accounts ?? []).map((a) => ({
+          value: a.id,
+          label: `${a.name} (${a.currency_code})`,
+        }))}
+      />
+    )
+  }
+
+  if (field.key === 'category_id') {
+    return (
+      <ProposalDraftSelect
+        value={String(value ?? '')}
+        onChange={onChange}
+        disabled={disabled}
+        options={ledger.categoryOptions.map((c) => ({
+          value: c.id,
+          label: c.full_path ?? c.name,
+        }))}
+      />
+    )
+  }
+
+  if (field.key === 'tags') {
+    const raw = String(value ?? '').trim()
+    const primary = raw.split(',').map((s) => s.trim()).filter(Boolean)[0] ?? ''
+    return (
+      <ProposalDraftSelect
+        value={primary}
+        onChange={onChange}
+        disabled={disabled}
+        placeholder="Select tag"
+        emptyLabel="Select tag"
+        options={ledger.tagOptions.map((t) => ({ value: t, label: t }))}
+      />
+    )
+  }
+
+  return renderDraftInput(field, value, onChange, disabled)
+}
+
 const PermissionRequestCard = ({ permission, onDecision }: PermissionCardProps) => {
   const argumentEntries = displayArgumentEntries(permission)
   const [pendingAction, setPendingAction] = useState<'approve' | 'reject' | null>(null)
@@ -1210,6 +1571,10 @@ const ProposalGroupCard = ({
   const [draftValues, setDraftValues] = useState<Record<string, DraftValue>>({})
   const [initialDraftValues, setInitialDraftValues] = useState<Record<string, DraftValue>>({})
   const [savingEdit, setSavingEdit] = useState(false)
+  const [installmentPolicyTogglePending, setInstallmentPolicyTogglePending] = useState<{
+    itemId: string
+    key: string
+  } | null>(null)
 
   const items = useMemo(
     () => [...proposalGroup.items].sort((a, b) => a.display_order - b.display_order),
@@ -1243,8 +1608,39 @@ const ProposalGroupCard = ({
     setInitialDraftValues({})
   }
 
+  const toggleInstallmentPolicyField = async (item: ProposalItemView, fieldKey: string) => {
+    if (
+      !onEditProposalGroupItem ||
+      savingEdit ||
+      installmentPolicyTogglePending !== null ||
+      pendingAction !== null
+    ) {
+      return
+    }
+    if (!canEdit || item.status !== 'pending') {
+      return
+    }
+    if (!editableFieldsForItem(item).some((f) => f.key === fieldKey)) {
+      return
+    }
+    const payload = item.current_revision.payload as Record<string, unknown>
+    const next = !Boolean(payload[fieldKey])
+    setInstallmentPolicyTogglePending({ itemId: item.item_id, key: fieldKey })
+    try {
+      await onEditProposalGroupItem(
+        messageId,
+        proposalGroup.group_id,
+        item.item_id,
+        proposalGroup.version,
+        { [fieldKey]: next }
+      )
+    } finally {
+      setInstallmentPolicyTogglePending(null)
+    }
+  }
+
   const saveEdit = async (item: ProposalItemView) => {
-    if (!onEditProposalGroupItem || savingEdit) {
+    if (!onEditProposalGroupItem || savingEdit || installmentPolicyTogglePending !== null) {
       return
     }
     if (item.item_id === editingItemId && editingItemMissingRequiredTag) {
@@ -1272,7 +1668,7 @@ const ProposalGroupCard = ({
   }
 
   const handleGroupDecision = async (approved: boolean) => {
-    if (!canAct || pendingAction !== null || savingEdit) {
+    if (!canAct || pendingAction !== null || savingEdit || installmentPolicyTogglePending !== null) {
       return
     }
     if (approved && hasMissingRequiredTags) {
@@ -1382,9 +1778,12 @@ const ProposalGroupCard = ({
 
   const ledgerEditActive =
     Boolean(editingItemId) && editingItem?.action_type === 'create_transaction'
+  const installmentLedgerEditActive =
+    Boolean(editingItemId) && editingItem?.action_type === 'create_installment'
+  const ledgerLookupActive = ledgerEditActive || installmentLedgerEditActive || isInstallmentGroup
 
   const draftTxnType = useMemo((): TransactionType => {
-    if (!ledgerEditActive || !editingItem) {
+    if (installmentLedgerEditActive || !ledgerEditActive || !editingItem) {
       return 'expense'
     }
     const fromDraft = String(draftValues.type ?? '').trim().toLowerCase()
@@ -1397,11 +1796,11 @@ const ProposalGroupCard = ({
       return fromPayload
     }
     return 'expense'
-  }, [ledgerEditActive, editingItem, draftValues.type])
+  }, [installmentLedgerEditActive, ledgerEditActive, editingItem, draftValues.type])
 
-  const { data: accountsData } = useAccountsForType(draftTxnType, { enabled: ledgerEditActive })
+  const { data: accountsData } = useAccountsForType(draftTxnType, { enabled: ledgerLookupActive })
   const { data: categoriesRes } = useListCategoriesCategoriesGet({
-    query: { enabled: ledgerEditActive },
+    query: { enabled: ledgerLookupActive },
   })
   const { data: businessTagsData } = useTransactionBusinessTags()
 
@@ -1417,14 +1816,14 @@ const ProposalGroupCard = ({
   }, [categoriesRes])
 
   const categoryOptions = useMemo(() => {
-    if (!ledgerEditActive) {
+    if (!ledgerLookupActive) {
       return []
     }
     const { categoryById } = buildCategoryTree(categories, draftTxnType)
     return Array.from(categoryById.values()).sort((a, b) =>
       (a.full_path ?? a.name).localeCompare(b.full_path ?? b.name, 'zh-Hans')
     )
-  }, [ledgerEditActive, categories, draftTxnType])
+  }, [ledgerLookupActive, categories, draftTxnType])
 
   const tagOptions = useMemo(
     () => resolveBusinessTagOptions(businessTagsData),
@@ -1436,7 +1835,10 @@ const ProposalGroupCard = ({
   )
   const hasMissingRequiredTags = missingRequiredTagItems.length > 0
   const editingItemMissingRequiredTag = useMemo(() => {
-    if (!ledgerEditActive || !editingItem || draftTxnType === 'transfer') {
+    if (!ledgerLookupActive || !editingItem) {
+      return false
+    }
+    if (ledgerEditActive && draftTxnType === 'transfer') {
       return false
     }
     return !normalizedTagValues(draftValues.tags ?? initialDraftValues.tags ?? '').some((tag) =>
@@ -1448,6 +1850,7 @@ const ProposalGroupCard = ({
     editingItem,
     initialDraftValues.tags,
     ledgerEditActive,
+    ledgerLookupActive,
     tagOptions,
   ])
 
@@ -1463,15 +1866,16 @@ const ProposalGroupCard = ({
 
   // Drop account IDs that are invalid for the loaded `/accounts/for-type?transaction_type=` payload.
   useEffect(() => {
-    if (!ledgerEditActive || !accountsData) {
+    if (!ledgerLookupActive || !accountsData) {
       return
     }
     setDraftValues((current) => {
       let changed = false
       const next = { ...current }
-      const src = String(next.source_account_id ?? '').trim()
+      const accountKey = installmentLedgerEditActive ? 'account_id' : 'source_account_id'
+      const src = String(next[accountKey] ?? '').trim()
       if (src !== '' && !accountsData.source_accounts.some((a) => a.id === src)) {
-        next.source_account_id = ''
+        next[accountKey] = ''
         changed = true
       }
       if (draftTxnType === 'transfer') {
@@ -1483,12 +1887,12 @@ const ProposalGroupCard = ({
       }
       return changed ? next : current
     })
-  }, [ledgerEditActive, draftTxnType, accountsData])
+  }, [ledgerLookupActive, installmentLedgerEditActive, draftTxnType, accountsData])
 
   // When the category tree changes (e.g. income ↔ expense), clear orphan category_id so the
   // select is not stuck on the synthetic "Current value" row.
   useEffect(() => {
-    if (!ledgerEditActive) {
+    if (!ledgerLookupActive) {
       return
     }
     if (categoryOptions.length === 0) {
@@ -1501,7 +1905,7 @@ const ProposalGroupCard = ({
       }
       return { ...current, category_id: '' }
     })
-  }, [ledgerEditActive, categoryOptions])
+  }, [ledgerLookupActive, categoryOptions])
 
   return (
     <Card className="overflow-hidden rounded-lg border-border bg-card shadow-none">
@@ -1536,7 +1940,7 @@ const ProposalGroupCard = ({
           )}
           {hasMissingRequiredTags ? (
             <span className="text-[10px] text-zinc-500">
-              Select a tag for each transaction before approving.
+              Select a tag for each proposal before approving.
             </span>
           ) : null}
         </div>
@@ -1559,7 +1963,15 @@ const ProposalGroupCard = ({
                     cancelEdit,
                     saveEdit,
                     savingEdit,
-                    canEdit
+                    canEdit,
+                    proposalLedgerDraftCtx,
+                    editingItemId === item.item_id && editingItemMissingRequiredTag,
+                    installmentPolicyTogglePending,
+                    canEdit && onEditProposalGroupItem
+                      ? (fieldKey) => {
+                          void toggleInstallmentPolicyField(item, fieldKey)
+                        }
+                      : undefined
                   )}
                 </Fragment>
               ))}
@@ -1778,11 +2190,12 @@ const ProposalGroupCard = ({
                                 Select a tag before saving this transaction.
                               </p>
                             ) : null}
-                            <div className="flex flex-wrap justify-end gap-2 pt-2">
+                            <div className="flex flex-wrap justify-end gap-1.5 pt-2">
                               <Button
                                 type="button"
-                                variant="outline"
+                                variant="ghost"
                                 size="sm"
+                                className="h-7 gap-1.5 px-1.5 text-[12px] font-normal text-zinc-500 hover:text-zinc-800"
                                 disabled={savingEdit}
                                 onClick={cancelEdit}
                               >
@@ -1790,7 +2203,9 @@ const ProposalGroupCard = ({
                               </Button>
                               <Button
                                 type="button"
+                                variant="default"
                                 size="sm"
+                                className="h-7 gap-1 rounded-md px-2.5 text-[12px] font-medium"
                                 disabled={savingEdit || editingItemMissingRequiredTag}
                                 aria-busy={savingEdit}
                                 onClick={() => {
@@ -1882,7 +2297,13 @@ const ProposalGroupCard = ({
             variant="ghost"
             size="sm"
             className="h-7 gap-1.5 px-1.5 text-[12px] font-normal text-zinc-500 hover:text-zinc-800"
-            disabled={!canAct || pendingAction !== null || savingEdit || !onRejectProposalGroup}
+            disabled={
+              !canAct ||
+              pendingAction !== null ||
+              savingEdit ||
+              !onRejectProposalGroup
+            }
+            aria-disabled={installmentPolicyTogglePending !== null}
             aria-busy={pendingAction === 'reject'}
             onClick={() => {
               void handleGroupDecision(false)
@@ -1901,6 +2322,7 @@ const ProposalGroupCard = ({
               hasMissingRequiredTags ||
               !onApproveProposalGroup
             }
+            aria-disabled={installmentPolicyTogglePending !== null}
             aria-busy={pendingAction === 'approve'}
             onClick={() => {
               void handleGroupDecision(true)

@@ -864,6 +864,43 @@ describe('useAgentAnalyzeStream', () => {
     expect(result.current.chatHistory[1]?.toolPermissions?.[0]?.status).toBe('allowed')
   })
 
+  it('stops the thinking timer while waiting for ask_user_question input', async () => {
+    const { result } = renderHook(() => useHarness())
+
+    await startRequest(result, 'which account for this spend?')
+
+    act(() => {
+      streamCalls[0].onToolPermissionRequest?.({
+        event: 'tool_permission_request',
+        run_id: 'run-1',
+        sequence: 1,
+        node: 'tool_execution',
+        call_id: 'call-clarify-1',
+        tool_name: 'ask_user_question',
+        arguments: {
+          questions: [
+            {
+              header: 'Account',
+              question: 'Which account?',
+              multiSelect: false,
+              options: [{ label: 'Checking', description: '' }],
+            },
+          ],
+        },
+        reason: 'User must choose.',
+        matched_rule: 'requires-user-interaction',
+      })
+    })
+
+    await waitFor(() => {
+      expect(result.current.chatHistory[1]).toMatchObject({
+        isLoading: false,
+        sseComplete: true,
+      })
+      expect(result.current.isProcessing).toBe(false)
+    })
+  })
+
   it('aborts the active request, ignores stale callbacks, and still marks the stream complete', async () => {
     const { result } = renderHook(() => useHarness())
 

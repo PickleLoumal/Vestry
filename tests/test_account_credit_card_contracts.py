@@ -1,13 +1,17 @@
 from __future__ import annotations
 
 import uuid
+from datetime import date
 from decimal import Decimal
 
 import pytest
 from pydantic import ValidationError
 
 from vestry.ledger.models import AccountModel, CreditCardProfileModel
-from vestry.ledger.repositories.account import LedgerAccountRepository
+from vestry.ledger.repositories.account import (
+    LedgerAccountRepository,
+    compute_credit_card_statement_summary,
+)
 from vestry.presentation.schemas.accounts import AccountCreateRequest
 
 
@@ -189,3 +193,50 @@ def test_account_repo_counts_remaining_installments_in_credit_exposure() -> None
     assert payload["credit_card"]["total_exposure_amount"] == pytest.approx(6046.69)
     assert payload["credit_card"]["available_credit"] == pytest.approx(3953.31)
     assert payload["credit_card"]["utilization_pct"] == pytest.approx(60.4669)
+
+
+def test_credit_card_statement_summary_uses_open_cycle_and_ignores_reconciliation() -> None:
+    summary = compute_credit_card_statement_summary(
+        statement_day=16,
+        as_of=date(2026, 4, 28),
+        flows=[
+            {
+                "date": date(2026, 4, 16),
+                "type": "expense",
+                "amount": Decimal("1249.57"),
+                "source_account_id": "card",
+                "destination_account_id": None,
+                "entry_kind": "expense",
+            },
+            {
+                "date": date(2026, 4, 22),
+                "type": "transfer",
+                "amount": Decimal("374.30"),
+                "source_account_id": "reconciliation",
+                "destination_account_id": "card",
+                "entry_kind": "reconciliation",
+            },
+            {
+                "date": date(2026, 4, 22),
+                "type": "expense",
+                "amount": Decimal("475.00"),
+                "source_account_id": "card",
+                "destination_account_id": None,
+                "entry_kind": "subscription_charge",
+            },
+            {
+                "date": date(2026, 4, 27),
+                "type": "expense",
+                "amount": Decimal("237.50"),
+                "source_account_id": "card",
+                "destination_account_id": None,
+                "entry_kind": "expense",
+            },
+        ],
+        account_id="card",
+    )
+
+    assert summary is not None
+    assert summary["next_statement_cycle_start"] == "2026-04-16"
+    assert summary["next_statement_cycle_end"] == "2026-05-16"
+    assert summary["next_statement_amount"] == pytest.approx(1962.07)

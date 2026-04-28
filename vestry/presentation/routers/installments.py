@@ -104,6 +104,7 @@ async def create_installment(request: InstallmentCreateRequest) -> InstallmentRe
         next_due_date=request.next_due_date,
         account_id=request.account_id,
         category_id=request.category_id,
+        tags=request.tags,
         source_transaction_id=request.source_transaction_id,
         auto_post=request.auto_post,
         exclude_from_budget=request.exclude_from_budget,

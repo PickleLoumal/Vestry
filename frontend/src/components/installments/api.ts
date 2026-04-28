@@ -5,9 +5,11 @@ import { customFetch } from '@/shared/api/fetcher'
 import type {
   InstallmentAutoPostResponse,
   InstallmentListResponse,
+  InstallmentResponse,
   InstallmentSettlePreviewResponse,
   InstallmentSettleRequest,
   InstallmentSettleResponse,
+  InstallmentUpdateRequest,
 } from '@/shared/api/generated/model'
 
 export type InstallmentConversionContextInput = {
@@ -78,6 +80,28 @@ export function useSettleInstallment() {
       customFetch<InstallmentSettleResult>('/installments/settle', {
         method: 'POST',
         body: request,
+      }),
+    onSuccess: () => {
+      queryClient.invalidateQueries({ queryKey: installmentKeys.all })
+      void invalidateLedgerDerivedQueries(queryClient)
+    },
+  })
+}
+
+export function useUpdateInstallment() {
+  const queryClient = useQueryClient()
+
+  return useMutation({
+    mutationFn: ({
+      installmentId,
+      data,
+    }: {
+      installmentId: string
+      data: InstallmentUpdateRequest
+    }) =>
+      customFetch<InstallmentResponse>(`/installments/${installmentId}`, {
+        method: 'PATCH',
+        body: data,
       }),
     onSuccess: () => {
       queryClient.invalidateQueries({ queryKey: installmentKeys.all })

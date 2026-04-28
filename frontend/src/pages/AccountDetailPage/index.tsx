@@ -7,18 +7,12 @@ import { useNavigate, useParams } from 'react-router-dom'
 import emvChipUrl from '@/assets/cards/emv-chip.png'
 import mastercardSymbolUrl from '@/assets/cards/mastercard-symbol.svg'
 import visaLogoUrl from '@/assets/cards/visa-logo.svg'
-import {
-  ACCOUNT_ACTIVITY_API_DAYS,
-  type AccountActivityPeriod,
-  AccountActivityStatCard,
-} from '@/components/accounts/AccountActivityStatCard'
 import { AccountsWorkspaceHeader } from '@/components/accounts/AccountsWorkspaceHeader'
 import { resolveCardNetwork } from '@/components/accounts/CreditCardVisual'
 import { MonthlyDayPickerField } from '@/components/accounts/MonthlyDayPickerField'
 import { AccountTransactionEditForm } from '@/components/transactions/AccountTransactionEditForm'
 import {
   invalidateLedgerDerivedQueries,
-  useQuantDeepscan,
   useTransactionsList,
 } from '@/components/transactions/api'
 import { resolveCategoryIcon } from '@/components/transactions/categoryResolve'
@@ -115,6 +109,9 @@ type CreditCardDetailMetrics = {
   utilization_pct?: number | null
   installment_outstanding_amount?: number | null
   total_exposure_amount?: number | null
+  next_statement_amount?: number | null
+  next_statement_cycle_start?: string | null
+  next_statement_cycle_end?: string | null
 }
 
 function parseOptionalNumber(value: string): number | undefined {
@@ -406,7 +403,6 @@ export function AccountDetailPage() {
   >('issuer_default')
   const [metadataMinimumPaymentFixedAmount, setMetadataMinimumPaymentFixedAmount] = useState('')
   const [transactionToEdit, setTransactionToEdit] = useState<TransactionResponse | null>(null)
-  const [accountActivityPeriod, setAccountActivityPeriod] = useState<AccountActivityPeriod>('1m')
 
   const { data: accountsRes } = useListAccountsAccountsGet()
   const updateAccount = useUpdateAccountAccountsAccountIdPut()
@@ -415,17 +411,6 @@ export function AccountDetailPage() {
 
   const account = useMemo(() => accounts.find((a) => a.id === id), [accounts, id])
   const accountId = account?.id ?? null
-
-  const {
-    data: quantAccountScan,
-    isLoading: accountActivityLoading,
-    error: accountActivityError,
-  } = useQuantDeepscan({
-    cashFlowMonths: 3,
-    accountId,
-    accountActivityDays: ACCOUNT_ACTIVITY_API_DAYS[accountActivityPeriod],
-    enabled: Boolean(accountId),
-  })
 
   const [page, setPage] = useState(1)
   const pageSize = 50
@@ -519,7 +504,6 @@ export function AccountDetailPage() {
   const isCreditCard = account.subtype === 'credit_card'
   const creditCard = account.credit_card as CreditCardDetailMetrics | null | undefined
   const { inflow, outflow } = accountFlowTotals
-  const installmentOutstanding = Math.max(creditCard?.installment_outstanding_amount ?? 0, 0)
   const headlineBalance = account.current_balance
 
   const formattedBalanceParts = new Intl.NumberFormat('en-US', {
@@ -778,65 +762,74 @@ export function AccountDetailPage() {
                 </div>
               </div>
             </div>
-            {isCreditCard ? (
-              <div className="mt-8 grid grid-cols-2 gap-3 xl:grid-cols-4">
-                <div className="rounded-2xl border border-zinc-200/70 bg-white/70 px-4 py-3">
-                  <div className="text-[11px] font-medium uppercase tracking-[0.12em] text-zinc-500">
-                    Credit limit
-                  </div>
-                  <div className="mt-2 text-sm font-semibold text-zinc-900">
-                    {typeof creditCard?.credit_limit === 'number'
-                      ? formatMoney(creditCard.credit_limit, account.currency_code)
-                      : '—'}
-                  </div>
-                </div>
-                <div className="rounded-2xl border border-zinc-200/70 bg-white/70 px-4 py-3">
-                  <div className="text-[11px] font-medium uppercase tracking-[0.12em] text-zinc-500">
-                    Available
-                  </div>
-                  <div className="mt-2 text-sm font-semibold text-zinc-900">
-                    {typeof creditCard?.available_credit === 'number'
-                      ? formatMoney(creditCard.available_credit, account.currency_code)
-                      : '—'}
-                  </div>
-                </div>
-                <div className="rounded-2xl border border-zinc-200/70 bg-white/70 px-4 py-3">
-                  <div className="text-[11px] font-medium uppercase tracking-[0.12em] text-zinc-500">
-                    Utilization
-                  </div>
-                  <div className="mt-2 text-sm font-semibold text-zinc-900">
-                    {typeof creditCard?.utilization_pct === 'number'
-                      ? `${creditCard.utilization_pct.toFixed(1)}%`
-                      : '—'}
-                  </div>
-                </div>
-                <div className="rounded-2xl border border-zinc-200/70 bg-white/70 px-4 py-3">
-                  <div className="text-[11px] font-medium uppercase tracking-[0.12em] text-zinc-500">
-                    Grace / Autopay
-                  </div>
-                  <div className="mt-2 text-sm font-semibold text-zinc-900">
-                    {creditCard?.grace_period_days != null
-                      ? `${creditCard.grace_period_days}d`
-                      : '—'}
-                    {creditCard?.autopay_mode
-                      ? ` · ${creditCard.autopay_mode.replaceAll('_', ' ')}`
-                      : ''}
-                  </div>
-                </div>
-              </div>
-            ) : null}
           </div>
 
-          {/* Right: activity chart */}
+          {/* Right: credit profile */}
           <div className="flex flex-1 flex-col justify-center min-w-0">
-            <AccountActivityStatCard
-              accountCurrencyCode={account.currency_code}
-              activity={quantAccountScan?.metrics?.account_activity}
-              isLoading={accountActivityLoading}
-              error={accountActivityError}
-              period={accountActivityPeriod}
-              onPeriodChange={setAccountActivityPeriod}
-            />
+            {isCreditCard ? (
+              <section aria-label="Credit card profile" className="flex flex-col gap-5">
+                <div className="flex items-baseline justify-between gap-4">
+                  <h2 className="text-[15px] font-semibold tracking-tight text-zinc-900">
+                    Credit profile
+                  </h2>
+                  <span className="text-xs text-zinc-500">
+                    {creditCard?.next_statement_cycle_start && creditCard?.next_statement_cycle_end
+                      ? `Cycle ${creditCard.next_statement_cycle_start} – ${creditCard.next_statement_cycle_end}`
+                      : 'Statement cycle unavailable'}
+                  </span>
+                </div>
+
+                <dl className="flex flex-col divide-y divide-zinc-200/70">
+                  <div className="flex items-baseline justify-between gap-6 py-3">
+                    <dt className="text-sm text-zinc-500">Next bill amount</dt>
+                    <dd className="text-right text-2xl font-semibold tracking-tight text-zinc-900 tabular-nums">
+                      {typeof creditCard?.next_statement_amount === 'number'
+                        ? formatMoney(creditCard.next_statement_amount, account.currency_code)
+                        : '—'}
+                    </dd>
+                  </div>
+
+                  <div className="flex items-baseline justify-between gap-6 py-3">
+                    <dt className="text-sm text-zinc-500">Credit limit</dt>
+                    <dd className="text-right text-sm font-semibold text-zinc-900 tabular-nums">
+                      {typeof creditCard?.credit_limit === 'number'
+                        ? formatMoney(creditCard.credit_limit, account.currency_code)
+                        : '—'}
+                    </dd>
+                  </div>
+
+                  <div className="flex items-baseline justify-between gap-6 py-3">
+                    <dt className="text-sm text-zinc-500">Available credit</dt>
+                    <dd className="text-right text-sm font-semibold text-zinc-900 tabular-nums">
+                      {typeof creditCard?.available_credit === 'number'
+                        ? formatMoney(creditCard.available_credit, account.currency_code)
+                        : '—'}
+                    </dd>
+                  </div>
+
+                  <div className="flex items-baseline justify-between gap-6 py-3">
+                    <dt className="text-sm text-zinc-500">Utilization</dt>
+                    <dd className="text-right text-sm font-semibold text-zinc-900 tabular-nums">
+                      {typeof creditCard?.utilization_pct === 'number'
+                        ? `${creditCard.utilization_pct.toFixed(1)}%`
+                        : '—'}
+                    </dd>
+                  </div>
+
+                  <div className="flex items-baseline justify-between gap-6 py-3">
+                    <dt className="text-sm text-zinc-500">Grace / autopay</dt>
+                    <dd className="text-right text-sm font-semibold text-zinc-900">
+                      {creditCard?.grace_period_days != null
+                        ? `${creditCard.grace_period_days}d`
+                        : '—'}
+                      {creditCard?.autopay_mode
+                        ? ` · ${creditCard.autopay_mode.replaceAll('_', ' ')}`
+                        : ''}
+                    </dd>
+                  </div>
+                </dl>
+              </section>
+            ) : null}
           </div>
         </div>
 

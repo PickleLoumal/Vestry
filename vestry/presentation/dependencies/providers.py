@@ -484,7 +484,8 @@ def get_graph_runtime_service() -> GraphRuntimeService:
             tool_result_store=get_tool_result_store(),
             parallel_tool_calls=settings.parallel_tool_calls,
             ai_critic_service=ai_critic_service,
-        )
+        ),
+        provider_registry=get_langgraph_provider_registry(),
     )
 
 

@@ -2,13 +2,14 @@ import { AccountsWorkspaceHeader } from '@/components/accounts/AccountsWorkspace
 import {
   FREQUENCY_LABEL,
   FREQUENCY_ORDER,
+  InstallmentCards,
   InstallmentConfirmationSheet,
+  InstallmentEditDialog,
   InstallmentInsights,
   InstallmentSettleForm,
   type InstallmentSettlePreviewData,
   type InstallmentSettleRequestInput,
   InstallmentStatRail,
-  InstallmentsTable,
   classifyDue,
   daysUntil,
   formatMoney,
@@ -18,6 +19,7 @@ import {
   usePreviewInstallmentSettle,
   useRunInstallmentAutoPost,
   useSettleInstallment,
+  useUpdateInstallment,
 } from '@/components/installments'
 import { Button } from '@/components/ui/Button'
 import { Card, CardContent } from '@/components/ui/Card'
@@ -31,6 +33,7 @@ import type {
   AccountResponse,
   CategoryResponse,
   InstallmentResponse,
+  InstallmentUpdateRequest,
 } from '@/shared/api/generated/model'
 import { AnimatePresence, motion, useReducedMotion } from 'framer-motion'
 import { Loader2, Plus, Zap } from 'lucide-react'
@@ -135,6 +138,7 @@ export function InstallmentsPage() {
   const [filter, setFilter] = useState<FilterMode>('active')
   const [draftRequest, setDraftRequest] = useState<InstallmentSettleRequestInput | null>(null)
   const [previewData, setPreviewData] = useState<InstallmentSettlePreviewData | null>(null)
+  const [editingInstallment, setEditingInstallment] = useState<InstallmentResponse | null>(null)
   const [actionError, setActionError] = useState<string | null>(null)
   const [successMessage, setSuccessMessage] = useState<string | null>(null)
   const [, startTransition] = useTransition()
@@ -144,6 +148,7 @@ export function InstallmentsPage() {
   const { data: categoriesRes } = useListCategoriesCategoriesGet()
   const previewInstallment = usePreviewInstallmentSettle()
   const settleInstallment = useSettleInstallment()
+  const updateInstallment = useUpdateInstallment()
   const runAutoPost = useRunInstallmentAutoPost()
 
   const accounts = useMemo(() => extractArray<AccountResponse>(accountsRes), [accountsRes])
@@ -244,6 +249,21 @@ export function InstallmentsPage() {
       )
     } catch {
       setActionError('Auto-post failed. Please try again.')
+    }
+  }
+
+  const handleUpdateInstallment = async (data: InstallmentUpdateRequest) => {
+    if (!editingInstallment) return
+    try {
+      setActionError(null)
+      const updated = await updateInstallment.mutateAsync({
+        installmentId: editingInstallment.id,
+        data,
+      })
+      setEditingInstallment(null)
+      setSuccessMessage(`Installment updated for ${updated.name}.`)
+    } catch {
+      setActionError('Failed to update installment. Please try again.')
     }
   }
 
@@ -358,170 +378,160 @@ export function InstallmentsPage() {
 
           <Separator className="bg-zinc-200/70" decorative />
 
-          {/* ───────────── Insights (cadence mix · payoff schedule) ───────────── */}
+          {/* ───────────── Insights (payoff schedule) ───────────── */}
           {!isLoading && !isEmpty && (
             <InstallmentInsights installments={installments} baseCurrency="HKD" />
           )}
 
-          {/* ───────────── Standing plans (gray shell + white inner) ───────────── */}
-          <Card className="border-zinc-200/50 bg-[#F3F4F3] px-1.5 pb-1.5 pt-0 text-left shadow-none">
-            <div className="flex min-w-0 flex-col">
-              <div className="flex h-[29px] w-full shrink-0 items-center justify-between px-1">
-                <span className="text-xs font-normal text-muted-foreground">Standing plans</span>
-                <span className="text-[11px] tabular-nums text-muted-foreground">
-                  {totalShown} of {installments.length} shown
-                </span>
+          {/* ───────────── Standing plans (Cards list) ───────────── */}
+          <div className="flex flex-col gap-6">
+            <div className="flex flex-wrap items-center justify-between gap-4">
+              <div
+                role="tablist"
+                aria-label="Filter installments"
+                className="inline-flex w-fit items-center gap-1 rounded-lg border border-zinc-200/70 bg-zinc-50/60 p-1"
+              >
+                {FILTERS.map((option) => {
+                  const isActive = filter === option.value
+                  return (
+                    <button
+                      key={option.value}
+                      role="tab"
+                      type="button"
+                      aria-selected={isActive}
+                      onClick={() => startTransition(() => setFilter(option.value))}
+                      className={cn(
+                        'relative h-8 rounded-md px-4 text-sm font-medium tracking-tight transition-colors',
+                        'focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring',
+                        isActive ? 'text-foreground' : 'text-muted-foreground hover:text-foreground'
+                      )}
+                    >
+                      {isActive && (
+                        <motion.span
+                          layoutId="installments-filter-pill"
+                          className="absolute inset-0 rounded-md bg-white shadow-sm ring-1 ring-zinc-200/70"
+                          transition={
+                            reduceMotion
+                              ? { duration: 0 }
+                              : { type: 'spring', stiffness: 320, damping: 28 }
+                          }
+                        />
+                      )}
+                      <span className="relative">{option.label}</span>
+                    </button>
+                  )
+                })}
               </div>
-              <Card className="min-w-0 overflow-hidden border-zinc-200/80 bg-white shadow-sm">
-                <CardContent className="flex flex-col gap-5 p-4 lg:p-5">
-                  {/* Filter strip */}
-                  <div
-                    role="tablist"
-                    aria-label="Filter installments"
-                    className="inline-flex w-fit items-center gap-1 rounded-lg border border-zinc-200/70 bg-zinc-50/60 p-1"
-                  >
-                    {FILTERS.map((option) => {
-                      const isActive = filter === option.value
-                      return (
-                        <button
-                          key={option.value}
-                          role="tab"
-                          type="button"
-                          aria-selected={isActive}
-                          onClick={() => startTransition(() => setFilter(option.value))}
-                          className={cn(
-                            'relative h-7 rounded-md px-3 text-xs font-medium tracking-tight transition-colors',
-                            'focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring',
-                            isActive
-                              ? 'text-foreground'
-                              : 'text-muted-foreground hover:text-foreground'
-                          )}
-                        >
-                          {isActive && (
-                            <motion.span
-                              layoutId="installments-filter-pill"
-                              className="absolute inset-0 rounded-md bg-white shadow-sm ring-1 ring-zinc-200/70"
-                              transition={
-                                reduceMotion
-                                  ? { duration: 0 }
-                                  : { type: 'spring', stiffness: 320, damping: 28 }
-                              }
-                            />
-                          )}
-                          <span className="relative">{option.label}</span>
-                        </button>
-                      )
-                    })}
-                  </div>
-
-                  {/* Body */}
-                  <AnimatePresence mode="wait">
-                    {isLoading ? (
-                      <motion.div
-                        key="loading"
-                        initial={reduceMotion ? undefined : { opacity: 0 }}
-                        animate={reduceMotion ? undefined : { opacity: 1 }}
-                        exit={reduceMotion ? undefined : { opacity: 0 }}
-                        className="flex flex-col gap-1"
-                      >
-                        {[1, 2, 3, 4, 5, 6].map((index) => (
-                          <div
-                            key={index}
-                            className="flex items-center gap-3 border-b border-zinc-100 px-2 py-2.5"
-                          >
-                            <Skeleton className="h-7 w-7 rounded-md bg-zinc-100" />
-                            <Skeleton className="h-3 w-2/5 bg-zinc-100" />
-                            <Skeleton className="ml-auto h-3 w-16 bg-zinc-100" />
-                          </div>
-                        ))}
-                      </motion.div>
-                    ) : isEmpty ? (
-                      <motion.div
-                        key="empty"
-                        initial={reduceMotion ? undefined : { opacity: 0, y: 18 }}
-                        animate={reduceMotion ? undefined : { opacity: 1, y: 0 }}
-                        exit={reduceMotion ? undefined : { opacity: 0, y: -8 }}
-                        className="flex flex-col items-center gap-5 py-20 text-center"
-                      >
-                        <div className="flex h-12 w-12 items-center justify-center rounded-xl bg-zinc-50 ring-1 ring-zinc-200/70">
-                          <Plus className="size-5 text-muted-foreground" />
-                        </div>
-                        <div className="flex max-w-md flex-col gap-1.5">
-                          <p className="text-base font-medium text-foreground">
-                            No installments yet
-                          </p>
-                          <p className="text-sm text-muted-foreground">
-                            Settle your first card installment to preview the confirmation sheet and
-                            create the setup in one flow.
-                          </p>
-                        </div>
-                        <Button
-                          type="button"
-                          size="sm"
-                          onClick={openCreate}
-                          className="h-8 px-2.5 text-[13px] shadow-none"
-                        >
-                          <Plus data-icon="inline-start" className="size-3.5" />
-                          Settle installment
-                        </Button>
-                      </motion.div>
-                    ) : groups.length === 0 ? (
-                      <motion.div
-                        key="filter-empty"
-                        initial={reduceMotion ? undefined : { opacity: 0 }}
-                        animate={reduceMotion ? undefined : { opacity: 1 }}
-                        exit={reduceMotion ? undefined : { opacity: 0 }}
-                        className="flex flex-col items-center gap-2 py-16 text-center"
-                      >
-                        <p className="text-sm font-medium text-foreground">
-                          Nothing matches this filter
-                        </p>
-                        <p className="max-w-md text-xs text-muted-foreground">
-                          Try a different filter or settle a new installment that fits.
-                        </p>
-                      </motion.div>
-                    ) : (
-                      <motion.div
-                        key="list"
-                        layout
-                        initial={reduceMotion ? undefined : { opacity: 0, y: 12 }}
-                        animate={reduceMotion ? undefined : { opacity: 1, y: 0 }}
-                        exit={reduceMotion ? undefined : { opacity: 0, y: -8 }}
-                        transition={reduceMotion ? { duration: 0 } : { duration: 0.28 }}
-                        className="flex flex-col gap-7"
-                      >
-                        {groups.map((group) => (
-                          <section key={group.frequency} aria-label={`${group.label} installments`}>
-                            <header className="mb-1 flex items-baseline justify-between gap-4 border-b border-zinc-200/70 pb-1.5">
-                              <div className="flex items-baseline gap-3">
-                                <h2 className="text-xs font-normal text-muted-foreground">
-                                  {group.label}
-                                </h2>
-                                <span className="text-[11px] tabular-nums text-muted-foreground/70">
-                                  {group.items.length} {group.items.length === 1 ? 'plan' : 'plans'}
-                                </span>
-                              </div>
-                              {!group.isClosed && group.monthlySubtotal > 0 && (
-                                <p className="text-[11px] tabular-nums text-muted-foreground">
-                                  {formatMoney(group.monthlySubtotal, 'HKD')}
-                                  <span className="ml-1 text-muted-foreground/70">/mo equiv.</span>
-                                </p>
-                              )}
-                            </header>
-
-                            <InstallmentsTable
-                              installments={group.items}
-                              accountNameById={accountNameById}
-                            />
-                          </section>
-                        ))}
-                      </motion.div>
-                    )}
-                  </AnimatePresence>
-                </CardContent>
-              </Card>
+              <span className="text-sm tabular-nums text-muted-foreground">
+                {totalShown} of {installments.length} shown
+              </span>
             </div>
-          </Card>
+
+            <AnimatePresence mode="wait">
+              {isLoading ? (
+                <motion.div
+                  key="loading"
+                  initial={reduceMotion ? undefined : { opacity: 0 }}
+                  animate={reduceMotion ? undefined : { opacity: 1 }}
+                  exit={reduceMotion ? undefined : { opacity: 0 }}
+                  className="grid grid-cols-1 gap-4 lg:grid-cols-2 xl:grid-cols-3"
+                >
+                  {[1, 2, 3, 4, 5, 6].map((index) => (
+                    <Card key={index} className="flex flex-col gap-4 p-6 shadow-none">
+                      <Skeleton className="h-5 w-32 rounded-md bg-zinc-100" />
+                      <div className="flex items-center gap-3">
+                        <Skeleton className="h-12 w-12 rounded-md bg-zinc-100" />
+                        <div className="flex flex-col gap-2">
+                          <Skeleton className="h-4 w-24 bg-zinc-100" />
+                          <Skeleton className="h-3 w-16 bg-zinc-100" />
+                        </div>
+                      </div>
+                    </Card>
+                  ))}
+                </motion.div>
+              ) : isEmpty ? (
+                <motion.div
+                  key="empty"
+                  initial={reduceMotion ? undefined : { opacity: 0, y: 18 }}
+                  animate={reduceMotion ? undefined : { opacity: 1, y: 0 }}
+                  exit={reduceMotion ? undefined : { opacity: 0, y: -8 }}
+                  className="flex flex-col items-center gap-5 py-20 text-center"
+                >
+                  <div className="flex h-12 w-12 items-center justify-center rounded-xl bg-zinc-50 ring-1 ring-zinc-200/70">
+                    <Plus className="size-5 text-muted-foreground" />
+                  </div>
+                  <div className="flex max-w-md flex-col gap-1.5">
+                    <p className="text-base font-medium text-foreground">No installments yet</p>
+                    <p className="text-sm text-muted-foreground">
+                      Settle your first card installment to preview the confirmation sheet and
+                      create the setup in one flow.
+                    </p>
+                  </div>
+                  <Button
+                    type="button"
+                    size="sm"
+                    onClick={openCreate}
+                    className="h-8 px-2.5 text-[13px] shadow-none"
+                  >
+                    <Plus data-icon="inline-start" className="size-3.5" />
+                    Settle installment
+                  </Button>
+                </motion.div>
+              ) : groups.length === 0 ? (
+                <motion.div
+                  key="filter-empty"
+                  initial={reduceMotion ? undefined : { opacity: 0 }}
+                  animate={reduceMotion ? undefined : { opacity: 1 }}
+                  exit={reduceMotion ? undefined : { opacity: 0 }}
+                  className="flex flex-col items-center gap-2 py-16 text-center"
+                >
+                  <p className="text-sm font-medium text-foreground">Nothing matches this filter</p>
+                  <p className="max-w-md text-xs text-muted-foreground">
+                    Try a different filter or settle a new installment that fits.
+                  </p>
+                </motion.div>
+              ) : (
+                <motion.div
+                  key="list"
+                  layout
+                  initial={reduceMotion ? undefined : { opacity: 0, y: 12 }}
+                  animate={reduceMotion ? undefined : { opacity: 1, y: 0 }}
+                  exit={reduceMotion ? undefined : { opacity: 0, y: -8 }}
+                  transition={reduceMotion ? { duration: 0 } : { duration: 0.28 }}
+                  className="flex flex-col gap-10"
+                >
+                  {groups.map((group) => (
+                    <section key={group.frequency} aria-label={`${group.label} installments`}>
+                      <header className="mb-4 flex items-baseline justify-between gap-4 border-b border-zinc-200/70 pb-2">
+                        <div className="flex items-baseline gap-3">
+                          <h2 className="text-sm font-medium text-zinc-900">{group.label}</h2>
+                          <span className="text-xs text-muted-foreground/70">
+                            {group.items.length} {group.items.length === 1 ? 'plan' : 'plans'}
+                          </span>
+                        </div>
+                        {!group.isClosed && group.monthlySubtotal > 0 && (
+                          <p className="text-xs text-muted-foreground">
+                            {formatMoney(group.monthlySubtotal, 'HKD')}
+                            <span className="ml-1 text-muted-foreground/70">/mo equiv.</span>
+                          </p>
+                        )}
+                      </header>
+
+                      <InstallmentCards
+                        installments={group.items}
+                        accountNameById={accountNameById}
+                        onEdit={(installment) => {
+                          setActionError(null)
+                          setSuccessMessage(null)
+                          setEditingInstallment(installment)
+                        }}
+                      />
+                    </section>
+                  ))}
+                </motion.div>
+              )}
+            </AnimatePresence>
+          </div>
         </main>
       </div>
 
@@ -556,6 +566,18 @@ export function InstallmentsPage() {
             setIsSheetOpen(true)
           }
         }}
+      />
+
+      <InstallmentEditDialog
+        open={editingInstallment !== null}
+        installment={editingInstallment}
+        isSubmitting={updateInstallment.isPending}
+        onOpenChange={(open) => {
+          if (!open) {
+            setEditingInstallment(null)
+          }
+        }}
+        onSubmit={handleUpdateInstallment}
       />
     </div>
   )

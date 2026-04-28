@@ -57,6 +57,18 @@ class CreditCardProfileResponse(CreditCardProfileInput):
         None,
         description="Credit utilization percentage including installment commitments",
     )
+    next_statement_amount: float | None = Field(
+        None,
+        description="Backend-calculated open-cycle statement amount as of today",
+    )
+    next_statement_cycle_start: str | None = Field(
+        None,
+        description="Inclusive start date for the open statement cycle",
+    )
+    next_statement_cycle_end: str | None = Field(
+        None,
+        description="Statement closing date for the open cycle",
+    )
 
 
 class AccountUpdateRequest(BaseModel):

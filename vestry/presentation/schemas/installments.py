@@ -64,6 +64,7 @@ class InstallmentCreateRequest(BaseModel):
     next_due_date: date | None = None
     account_id: str
     category_id: str | None = None
+    tags: list[str] = Field(default_factory=list)
     source_transaction_id: str | None = Field(default=None, description="Original transaction that triggered conversion")
     auto_post: bool = Field(default=False, description="Auto-post expense on due date")
     exclude_from_budget: bool = Field(default=False)
@@ -98,6 +99,7 @@ class InstallmentUpdateRequest(BaseModel):
     next_due_date: date | None = None
     account_id: str | None = None
     category_id: str | None = None
+    tags: list[str] | None = None
     source_transaction_id: str | None = None
     status: InstallmentStatus | None = None
     auto_post: bool | None = None
@@ -143,6 +145,7 @@ class InstallmentResponse(BaseModel):
     next_due_date: str | None = None
     account_id: str
     category_id: str | None = None
+    tags: list[str] = Field(default_factory=list)
     source_transaction_id: str | None = None
     status: str = "active"
     auto_post: bool = False

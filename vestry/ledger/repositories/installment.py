@@ -25,6 +25,10 @@ from vestry.ledger.db import session_scope
 from vestry.ledger.models import AccountModel, CategoryModel, InstallmentModel
 from vestry.ledger.repositories.base import LedgerRepositoryBase
 from vestry.ledger.repositories.fx import LedgerFxService
+from vestry.ledger.tag_query import (
+    normalize_tags_for_api,
+    normalize_transaction_tags_for_write,
+)
 
 
 class LedgerInstallmentRepository(LedgerRepositoryBase):
@@ -80,6 +84,7 @@ class LedgerInstallmentRepository(LedgerRepositoryBase):
         fee_total: Decimal | None = None,
         fee_per_period: Decimal | None = None,
         source_transaction_id: str | None = None,
+        tags: list[str] | None = None,
         auto_post: bool = False,
         exclude_from_budget: bool = False,
         exclude_from_ei: bool = False,
@@ -111,6 +116,7 @@ class LedgerInstallmentRepository(LedgerRepositoryBase):
                 account_id=self._coerce_uuid(account_id),
                 category_id=self._coerce_uuid(category_id),
                 source_transaction_id=self._coerce_uuid(source_transaction_id),
+                tags=normalize_transaction_tags_for_write(tags or []),
                 status="active",
                 auto_post=auto_post,
                 exclude_from_budget=exclude_from_budget,
@@ -162,6 +168,9 @@ class LedgerInstallmentRepository(LedgerRepositoryBase):
                     setattr(row, key, value)
                 elif key in allowed_uuid:
                     setattr(row, key, self._coerce_uuid(value))
+                elif key == "tags":
+                    raw_tags = value if isinstance(value, list) else []
+                    setattr(row, key, normalize_transaction_tags_for_write(raw_tags))
 
             if "fee_total" in changes or "fee_per_period" in changes or "installments_total" in changes:
                 derived_fee_total, derived_fee_per_period = derive_fee_inputs(
@@ -239,7 +248,7 @@ class LedgerInstallmentRepository(LedgerRepositoryBase):
                 or None,
                 fx_fee_currency=account.currency if row.fee_total else None,
                 fx_rate_source="fx_rates" if executed_fx_rate is not None else None,
-                tags=[],
+                tags=normalize_tags_for_api(row.tags),
                 exclude_from_budget=row.exclude_from_budget,
                 exclude_from_ei=row.exclude_from_ei,
             )
@@ -343,7 +352,7 @@ class LedgerInstallmentRepository(LedgerRepositoryBase):
                     or None,
                     fx_fee_currency=account.currency if row.fee_total else None,
                     fx_rate_source="fx_rates" if executed_fx_rate is not None else None,
-                    tags=[],
+                    tags=normalize_tags_for_api(row.tags),
                     exclude_from_budget=row.exclude_from_budget,
                     exclude_from_ei=row.exclude_from_ei,
                 )
@@ -405,6 +414,7 @@ class LedgerInstallmentRepository(LedgerRepositoryBase):
             "account_id": self._uuid_str(row.account_id),
             "category_id": self._uuid_str(row.category_id),
             "source_transaction_id": self._uuid_str(row.source_transaction_id),
+            "tags": normalize_tags_for_api(row.tags),
             "status": row.status,
             "auto_post": row.auto_post,
             "exclude_from_budget": row.exclude_from_budget,

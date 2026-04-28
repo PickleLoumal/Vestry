@@ -152,6 +152,16 @@ def test_create_all_tools_preserves_legacy_registry_shape() -> None:
     assert balance_tool["strict"] is False
     assert balance_tool["parameters"]["type"] == "object"
     assert isinstance(balance_tool["description"], str)
+    installment_tool = next(tool for tool in function_tools if tool["name"] == "propose_installment")
+    assert "ask_user_question for every missing installment" in installment_tool["description"]
+    assert "including name" in installment_tool["description"]
+    assert "Never ask installment intake fields in a plain-text reply" in installment_tool["description"]
+    assert "Do not default currency/frequency/category/tags" in installment_tool["description"]
+    assert "currency" in installment_tool["parameters"]["required"]
+    assert "frequency" in installment_tool["parameters"]["required"]
+    assert "category_id" in installment_tool["parameters"]["required"]
+    assert "tags" in installment_tool["parameters"]["required"]
+    assert "next_due_date" not in installment_tool["parameters"]["required"]
     assert "quant_get_balance" in registry.custom_tool_handlers
 
 

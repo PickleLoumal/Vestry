@@ -173,11 +173,13 @@ async def test_propose_installment_creates_single_item_group(monkeypatch: pytest
             "name": "MacBook installment",
             "total_amount": 12000,
             "currency": "HKD",
+            "frequency": "monthly",
             "installments_total": 12,
             "installment_amount": 1000,
             "start_date": "2026-04-15",
             "account_id": account_id,
             "category_id": category_id,
+            "tags": ["固定"],
         },
         session_id="sess-1",
         actor="dev-token",
@@ -189,8 +191,11 @@ async def test_propose_installment_creates_single_item_group(monkeypatch: pytest
     assert pg["group_id"].startswith("grp_")
     assert len(pg["items"]) == 1
     assert pg["items"][0]["action_type"] == "create_installment"
-    assert pg["items"][0]["current_revision"]["payload"]["installments_total"] == 12
-    assert pg["items"][0]["current_revision"]["payload"]["account_id"] == account_id
+    payload = pg["items"][0]["current_revision"]["payload"]
+    assert payload["installments_total"] == 12
+    assert payload["account_id"] == account_id
+    assert payload["next_due_date"] == "2026-05-15"
+    assert payload["tags"] == ["固定支出"]
 
 
 @pytest.mark.asyncio
@@ -281,6 +286,13 @@ async def test_propose_installment_resolves_account_and_category_labels(
     proposal_service = ProposalService(
         store=InMemoryProposalStore(),
         executors={},
+        revision_builders={
+            "create_installment": ledger_tools._installment_revision_content,
+        },
+        payload_normalizers={
+            "create_installment": ledger_tools._normalize_installment_payload,
+        },
+        editable_fields=ledger_tools.PROPOSAL_EDITABLE_FIELDS,
     )
 
     async def _noop(*_args, **_kwargs) -> None:
@@ -300,22 +312,42 @@ async def test_propose_installment_resolves_account_and_category_labels(
             "name": "索尼相机分期",
             "total_amount": 3068.06,
             "currency": "HKD",
+            "frequency": "monthly",
             "installments_total": 12,
             "installment_amount": 255.67,
             "start_date": "2026-04-08",
             "account_id": "花呗",
             "category_id": "购物 / 学习",
+            "tags": ["固定"],
         },
         session_id="sess-1",
         actor="dev-token",
     )
 
-    payload = result["proposal_group"]["items"][0]["current_revision"]["payload"]
-    details = result["proposal_group"]["items"][0]["current_revision"]["details"]
+    pg = result["proposal_group"]
+    item = pg["items"][0]
+    payload = item["current_revision"]["payload"]
+    details = item["current_revision"]["details"]
     assert payload["account_id"] == account_id
     assert payload["category_id"] == category_id
+    assert payload["next_due_date"] == "2026-05-08"
+    assert payload["tags"] == ["固定支出"]
     assert details["account_display"] == "花呗"
     assert details["category_display"] == "购物 / 学习"
+    assert details["tags_display"] == "固定支出"
+
+    updated = await proposal_service.edit_item(
+        pg["group_id"],
+        item["item_id"],
+        patch={"auto_post": True},
+        expected_version=pg["version"],
+    )
+    updated_item = updated.items[0]
+    updated_revision = updated.require_revision(updated_item.current_revision_id)
+    assert updated_revision.payload["auto_post"] is True
+    assert updated_revision.details["account_display"] == "花呗"
+    assert updated_revision.details["category_display"] == "购物 / 学习"
+    assert updated_revision.details["tags_display"] == "固定支出"
 
 
 @pytest.mark.asyncio

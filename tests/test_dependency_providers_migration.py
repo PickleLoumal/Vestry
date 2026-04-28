@@ -54,6 +54,7 @@ def test_get_graph_runtime_service_builds_langgraph_runtime_from_production_node
         tool_pool_request = SimpleNamespace(name="langgraph-tool-pool-request")
         node_services = SimpleNamespace(name="production-node-services")
         runtime_service = SimpleNamespace(name="graph-runtime-service")
+        provider_registry = SimpleNamespace(name="provider-registry")
 
         with (
             patch.object(
@@ -76,6 +77,11 @@ def test_get_graph_runtime_service_builds_langgraph_runtime_from_production_node
                 "_get_tool_registry",
                 return_value=tool_registry,
             ) as mock_get_tool_registry,
+            patch.object(
+                providers,
+                "get_langgraph_provider_registry",
+                return_value=provider_registry,
+            ),
             patch(
                 "vestry.orchestrator.langgraph.nodes.build_production_node_services",
                 return_value=node_services,
@@ -94,7 +100,10 @@ def test_get_graph_runtime_service_builds_langgraph_runtime_from_production_node
         assert build_kwargs["tool_registry"] is tool_registry
         assert callable(build_kwargs["system_prompt_builder"])
         mock_get_tool_registry.assert_called_once_with(request_ctx=tool_pool_request)
-        mock_runtime_cls.assert_called_once_with(node_services=node_services)
+        mock_runtime_cls.assert_called_once_with(
+            node_services=node_services,
+            provider_registry=provider_registry,
+        )
     finally:
         _clear_provider_caches()
 

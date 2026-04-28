@@ -714,6 +714,7 @@ class InstallmentModel(Base):
         ForeignKey("transactions.id", ondelete="SET NULL"),
         nullable=True,
     )
+    tags: Mapped[list[str]] = mapped_column(JSONB, nullable=False, default=list)
     status: Mapped[str] = mapped_column(String(16), nullable=False, default="active")
     auto_post: Mapped[bool] = mapped_column(Boolean, nullable=False, default=False)
     exclude_from_budget: Mapped[bool] = mapped_column(

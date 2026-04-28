@@ -187,14 +187,23 @@ def test_unified_prompt_instructs_professional_installment_intake() -> None:
     assert "3 / 6 / 12 / 24" in UNIFIED_AGENT_SYSTEM_PROMPT
     assert "manual plan creation" in UNIFIED_AGENT_SYSTEM_PROMPT
     assert "conversion_context" in UNIFIED_AGENT_SYSTEM_PROMPT
-    assert "Use **`ask_user_question` only for finite choices**" in UNIFIED_AGENT_SYSTEM_PROMPT
-    assert "plain-text follow-up" in UNIFIED_AGENT_SYSTEM_PROMPT
+    assert "Use **`ask_user_question` for every missing installment intake field**" in UNIFIED_AGENT_SYSTEM_PROMPT
+    assert "and **`name`**" in UNIFIED_AGENT_SYSTEM_PROMPT
+    assert "For `name`, offer 2-4 sensible title suggestions" in UNIFIED_AGENT_SYSTEM_PROMPT
+    assert "Never ask any missing installment field in a plain-text chat reply" in UNIFIED_AGENT_SYSTEM_PROMPT
+    assert "including a supposedly free-form `name`" in UNIFIED_AGENT_SYSTEM_PROMPT
     assert "multiple rounds of **`ask_user_question`**" in UNIFIED_AGENT_SYSTEM_PROMPT
     assert "carry forward every previously confirmed installment field" in UNIFIED_AGENT_SYSTEM_PROMPT
     assert "Do not ask the user to reconfirm account/category/frequency" in UNIFIED_AGENT_SYSTEM_PROMPT
     assert "total_amount" in UNIFIED_AGENT_SYSTEM_PROMPT
+    assert "currency" in UNIFIED_AGENT_SYSTEM_PROMPT
+    assert "frequency" in UNIFIED_AGENT_SYSTEM_PROMPT
     assert "installments_total" in UNIFIED_AGENT_SYSTEM_PROMPT
     assert "installment_amount" in UNIFIED_AGENT_SYSTEM_PROMPT
+    assert "category_id" in UNIFIED_AGENT_SYSTEM_PROMPT
+    assert "tags" in UNIFIED_AGENT_SYSTEM_PROMPT
+    assert "Do not ask the user for `next_due_date`" in UNIFIED_AGENT_SYSTEM_PROMPT
+    assert "Never default `currency`, `frequency`, `start_date`, `category_id`, or `tags`" in UNIFIED_AGENT_SYSTEM_PROMPT
 
 
 def test_unified_prompt_forbids_fake_installment_recording_claims() -> None:

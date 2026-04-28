@@ -185,7 +185,7 @@ export const ChatInput = ({
   }, [showModelMenu, showModeMenu])
 
   const onKeyDown = (e: React.KeyboardEvent) => {
-    if (e.key === 'Enter' && !e.shiftKey) {
+    if (e.key === 'Enter' && (e.metaKey || e.ctrlKey) && !e.nativeEvent.isComposing) {
       e.preventDefault()
       if (input.trim() && !isProcessing) handleSend()
     }
