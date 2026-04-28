@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+import json
 import re
 import uuid
 from collections.abc import Awaitable, Callable, Mapping
@@ -478,11 +479,6 @@ class SynthesisNodeService:
         tool_runtime_state = ToolRuntimeState.from_dict(
             raw_tool_runtime_state if isinstance(raw_tool_runtime_state, dict) else None
         )
-        loaded_tool_names = [
-            str(tool.get("name"))
-            for tool in tool_registry.tools
-            if isinstance(tool, dict) and isinstance(tool.get("name"), str)
-        ]
         loop = ResponsesAgentLoop(
             client=context.provider.client,
             tool_registry=tool_registry,

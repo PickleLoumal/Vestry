@@ -14,6 +14,7 @@ from vestry.application.services.facts import FactCollector
 from vestry.infrastructure.rag import Interaction, MemoryService
 from vestry.logging import get_logger
 from vestry.orchestrator.ask_user_question import merge_user_answers_into_arguments
+from vestry.orchestrator.citation_normalizer import CitationNormalizer
 from vestry.orchestrator.langgraph.types import (
     GraphRunRequest,
     GraphRunResult,
@@ -286,6 +287,179 @@ def _fact_scope_from_mapping(
 ) -> str | None:
     value = _string_from_mapping(mapping, key)
     return value if value in _FACT_SCOPE_VALUES else None
+
+
+def _fact_source(value: object) -> str | None:
+    normalized = _normalized_string(value)
+    return normalized if normalized in _FACT_SOURCE_VALUES else None
+
+
+def _fact_kind(value: object) -> str | None:
+    normalized = _normalized_string(value)
+    return normalized if normalized in _FACT_KIND_VALUES else None
+
+
+def _fact_scope(value: object) -> str | None:
+    normalized = _normalized_string(value)
+    return normalized if normalized in _FACT_SCOPE_VALUES else None
+
+
+def _evidence_kind_from_fact_kind(fact_kind: str | None) -> str:
+    if fact_kind in {"ratio", "cashflow", "simulation", "derived"}:
+        return "calculation"
+    return "metric"
+
+
+def _provenance_source_kind_for_fact(
+    *,
+    fact_source: str | None,
+    fact_kind: str | None,
+    tool_name: str | None,
+) -> str:
+    if fact_source == "quant":
+        return "ledger"
+    if fact_source == "calc":
+        return "derived"
+    if fact_source == "scout":
+        if fact_kind == "price" or (tool_name or "").startswith("market_"):
+            return "market"
+        return "web"
+    if fact_kind == "price" or (tool_name or "").startswith("market_"):
+        return "market"
+    return "tool"
+
+
+def _fallback_fact_uri(
+    *,
+    source_kind: str,
+    tool_name: str | None,
+    record_id: str,
+) -> str:
+    tool_segment = (tool_name or "fact").strip() or "fact"
+    return f"{source_kind}://{tool_segment}/{record_id}"
+
+
+def _build_fact_provenance(
+    *,
+    record_id: str,
+    label: str,
+    summary_text: str,
+    fact_source: str | None,
+    fact_kind: str | None,
+    tool_name: str | None,
+    url: str | None,
+    field_path: str | None,
+    api_endpoint: str | None,
+) -> ProvenanceRecord:
+    source_kind = _provenance_source_kind_for_fact(
+        fact_source=fact_source,
+        fact_kind=fact_kind,
+        tool_name=tool_name,
+    )
+    locator_uri = (
+        url
+        or (api_endpoint if api_endpoint and "://" in api_endpoint else None)
+        or _fallback_fact_uri(
+            source_kind=source_kind,
+            tool_name=tool_name,
+            record_id=record_id,
+        )
+    )
+    return ProvenanceRecord(
+        provenance_id=f"fact:{record_id}",
+        source_kind=source_kind,
+        title=label or tool_name or record_id,
+        snippet=summary_text or None,
+        locator={
+            "uri": locator_uri,
+            "path": field_path,
+            "record_key": record_id,
+        },
+        metadata={
+            key: value
+            for key, value in {
+                "tool_name": tool_name,
+                "api_endpoint": api_endpoint,
+                "source": fact_source,
+                "fact_kind": fact_kind,
+            }.items()
+            if value is not None
+        },
+    )
+
+
+def _evidence_from_runtime_facts(
+    facts: Iterable[dict[str, Any]],
+    *,
+    fallback_tool_name: str,
+) -> tuple[list[EvidenceRecord], list[ProvenanceRecord]]:
+    evidence_records: list[EvidenceRecord] = []
+    provenance_records: list[ProvenanceRecord] = []
+
+    for fact in facts:
+        if not isinstance(fact, dict):
+            continue
+        record_id = fact.get("id") or str(uuid.uuid4())[:8]
+        label = str(fact.get("label", fact.get("tool_name", fallback_tool_name)))
+        display_value = fact.get("display_value", "")
+        summary_text = _normalized_string(fact.get("summary")) or str(display_value)
+        numeric_value = fact.get("numeric_value")
+        value: Any = numeric_value if numeric_value is not None else display_value
+        tool_name = _normalized_string(fact.get("tool_name")) or fallback_tool_name
+        url = _normalized_string(fact.get("url"))
+        field_path = _normalized_string(fact.get("field_path"))
+        api_endpoint = _normalized_string(fact.get("api_endpoint"))
+        fact_source = _fact_source(fact.get("source"))
+        fact_kind = _fact_kind(fact.get("kind"))
+        fact_scope = _fact_scope(fact.get("fact_scope"))
+        provenance = _build_fact_provenance(
+            record_id=str(record_id),
+            label=label,
+            summary_text=summary_text,
+            fact_source=fact_source,
+            fact_kind=fact_kind,
+            tool_name=tool_name,
+            url=url,
+            field_path=field_path,
+            api_endpoint=api_endpoint,
+        )
+        provenance_records.append(provenance)
+        evidence_records.append(
+            EvidenceRecord(
+                record_id=str(record_id),
+                kind=_evidence_kind_from_fact_kind(fact_kind),
+                label=label,
+                summary=summary_text or label,
+                value=value,
+                confidence=fact.get("confidence"),
+                provenance_ids=(provenance.provenance_id,),
+                metadata={
+                    k: v
+                    for k, v in {
+                        "tool_name": tool_name,
+                        "display_value": str(display_value) if display_value else None,
+                        "unit": fact.get("unit"),
+                        "currency": fact.get("currency"),
+                        "query_timestamp": _normalized_string(fact.get("query_timestamp")),
+                        "api_endpoint": api_endpoint,
+                        "field_path": field_path,
+                        "raw_fields": _string_list_from_mapping(fact, "raw_fields"),
+                        "url": url,
+                        "calculation_method": _normalized_string(
+                            fact.get("calculation_method")
+                        ),
+                        "source": fact_source,
+                        "fact_kind": fact_kind,
+                        "fact_scope": fact_scope,
+                        "group": fact.get("group"),
+                        "display_order": fact.get("display_order"),
+                    }.items()
+                    if v is not None
+                },
+            )
+        )
+
+    return evidence_records, provenance_records
 
 
 def _first_primitive_entry(
@@ -1265,6 +1439,10 @@ class LangGraphChatService:
                     sequence += 1
 
                 streamed_text_chunks: list[str] = []
+                known_fact_ids: set[str] = set()
+                normalizer = CitationNormalizer(known_fact_ids)
+                collected_evidence: list[EvidenceRecord] = []
+                collected_provenance: list[ProvenanceRecord] = []
                 completed = False
 
                 async for event in loop.run(
@@ -1320,6 +1498,21 @@ class LangGraphChatService:
                         sequence += 1
                         continue
                     if isinstance(event, RuntimeToolEnd):
+                        event_facts = event.facts or []
+                        fresh_ids = {
+                            str(fact.get("id"))
+                            for fact in event_facts
+                            if isinstance(fact, dict) and fact.get("id")
+                        }
+                        if fresh_ids:
+                            known_fact_ids.update(fresh_ids)
+                            normalizer.register_known_ids(fresh_ids)
+                        evidence_records, provenance_records = _evidence_from_runtime_facts(
+                            event_facts,
+                            fallback_tool_name=event.tool_name,
+                        )
+                        collected_evidence.extend(evidence_records)
+                        collected_provenance.extend(provenance_records)
                         result_event = ToolResultEvent(
                             run_id=run_id,
                             sequence=sequence,
@@ -1328,8 +1521,8 @@ class LangGraphChatService:
                             status="success",
                             summary=event.summary,
                             output=event.output,
-                            provenance=(),
-                            evidence=(),
+                            provenance=tuple(provenance_records),
+                            evidence=tuple(evidence_records),
                             artifacts=(),
                             duration_ms=event.duration_ms,
                         )
@@ -1338,24 +1531,41 @@ class LangGraphChatService:
                         sequence += 1
                         continue
                     if isinstance(event, RuntimeTextDelta):
-                        streamed_text_chunks.append(event.text)
+                        normalized_text = normalizer.feed(event.text)
+                        if not normalized_text:
+                            continue
+                        streamed_text_chunks.append(normalized_text)
                         delta_event = AnswerDeltaEvent(
                             run_id=run_id,
                             sequence=sequence,
-                            delta=event.text,
+                            delta=normalized_text,
                         )
                         emitted_events.append(delta_event)
                         yield delta_event
                         sequence += 1
                         continue
                     if isinstance(event, RuntimeCompleted):
+                        normalized_tail = normalizer.flush()
+                        if normalized_tail:
+                            streamed_text_chunks.append(normalized_tail)
+                            tail_delta_event = AnswerDeltaEvent(
+                                run_id=run_id,
+                                sequence=sequence,
+                                delta=normalized_tail,
+                            )
+                            emitted_events.append(tail_delta_event)
+                            yield tail_delta_event
+                            sequence += 1
                         answer_text = "".join(streamed_text_chunks).strip() or "Permission resolution completed."
                         completed_event = RunCompletedEvent(
                             run_id=run_id,
                             sequence=sequence,
                             output=RunOutput(
                                 answer=AnswerPayload(format="markdown", text=answer_text),
-                                evidence=EvidencePayload(),
+                                evidence=EvidencePayload(
+                                    records=tuple(collected_evidence),
+                                    provenance=tuple(collected_provenance),
+                                ),
                                 usage=event.usage,
                                 duration_ms=0,
                             ),

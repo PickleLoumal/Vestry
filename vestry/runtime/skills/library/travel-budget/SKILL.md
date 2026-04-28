@@ -58,6 +58,7 @@ For a full travel-finance recommendation, read `workflow.md`, `output-contract.m
 
 For user-facing travel financial advice, follow this chain unless the user explicitly limits scope:
 
+0. **Intake gate (hard stop):** after loading `fact-citation` and `travel-budget`, inspect the user's request before any ledger, market, FX, search, budget, scenario, or recovery tool. If party size, prepaid status, travel style/scenario preference, currency handling, or trip-cost scope is missing and can be answered with finite choices, the **first non-`Skill` tool call must be `ask_user_question`**. Do not call `quant_get_balance`, `quant_get_cashflow`, `market_fx_rates`, `web_search`, `travel_budget_builder`, `travel_scenario_compare`, or `travel_recovery_plan` until that clarification returns. If all blocking assumptions are already stated, proceed directly.
 1. **Clarify** blocking assumptions with `ask_user_question` or a short prose question. Do not ask what is already stated.
 2. **Research** destination costs with native model `web_search`. If there are **no sources**, disclose that before giving advice.
 3. **Build** at least one concrete budget with `travel_budget_builder`. If offering options, build lean/base/comfort/splurge or the requested subset.
@@ -100,6 +101,7 @@ Forbidden weak answers:
 
 You **may** call **`ask_user_question`** under this skill when a blocking ambiguity has a **small, finite** answer set. Align with the global tool contract:
 
+- **Order is mandatory:** if clarification is needed, call `ask_user_question` immediately after the required `Skill` calls and before all other domain tools. A later clarification after quant/market/search tools is invalid because facts will attach to the wrong turn.
 - **One question = one decision** — never combine “duration + currency” or “prepaid vs variable + party size” in a single `question` string; use separate entries in `questions` (max **4** per call) or a second tool turn.
 - Each item needs **`header`** (short chip), **`question`** (ends with `?`; unique string; used as answer key), and **`options`**: **2–4** objects with **`label`** + **`description`**. Do **not** add an “Other” option; the UI exposes custom input.
 - **`multiSelect`**: only when several answers are genuinely valid (e.g. multiple trip cost components to stress-test). Default **false**.

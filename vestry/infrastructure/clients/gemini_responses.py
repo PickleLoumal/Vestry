@@ -34,6 +34,7 @@ from vestry.logging import get_logger
 logger = get_logger(__name__)
 
 _GOOGLE_AI_BASE = "https://generativelanguage.googleapis.com/v1beta"
+_NATIVE_GEMINI_SEARCH_TOOL_NAMES = frozenset({"google_search", "googleSearch"})
 
 
 def _coerce_gemini_usage(usage_meta: dict[str, Any] | None) -> dict[str, int]:
@@ -523,6 +524,10 @@ class GeminiResponsesClient:
 
                 elif "functionCall" in part:
                     fc = part["functionCall"]
+                    name = fc.get("name", "")
+                    if name in _NATIVE_GEMINI_SEARCH_TOOL_NAMES:
+                        model_parts.append(part)
+                        continue
                     if (
                         max_function_calls is not None
                         and len(function_calls) >= max_function_calls
@@ -539,7 +544,6 @@ class GeminiResponsesClient:
                         if isinstance(gemini_call_id, str) and gemini_call_id.strip()
                         else f"call_{uuid.uuid4().hex[:12]}"
                     )
-                    name = fc.get("name", "")
                     args = json.dumps(fc.get("args", {}), ensure_ascii=False)
                     pending_call = {"call_id": call_id, "name": name}
                     if isinstance(gemini_call_id, str) and gemini_call_id.strip():
