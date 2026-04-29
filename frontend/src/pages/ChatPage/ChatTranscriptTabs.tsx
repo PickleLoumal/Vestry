@@ -1,12 +1,12 @@
 import { cn } from '@/lib/utils'
-import { Globe, LayoutList, MessageSquareText } from 'lucide-react'
+import { Landmark, Quote, Scale } from 'lucide-react'
 
 export type ChatTranscriptView = 'answer' | 'facts' | 'sources'
 
-const TABS: { id: ChatTranscriptView; label: string; icon: typeof MessageSquareText }[] = [
-  { id: 'answer', label: 'Answer', icon: MessageSquareText },
-  { id: 'facts', label: 'Facts', icon: LayoutList },
-  { id: 'sources', label: 'Sources', icon: Globe },
+const TABS: { id: ChatTranscriptView; label: string; icon: typeof Quote }[] = [
+  { id: 'answer', label: 'Answer', icon: Quote },
+  { id: 'facts', label: 'Facts', icon: Scale },
+  { id: 'sources', label: 'Sources', icon: Landmark },
 ]
 
 interface ChatTranscriptTabsProps {

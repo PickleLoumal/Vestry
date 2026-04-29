@@ -1,7 +1,6 @@
 import {
   ArrowUp,
   ChevronDown,
-  Globe2,
   Infinity as InfinityIcon,
   Mic,
   Plus,
@@ -10,6 +9,7 @@ import {
 import { type ReactNode, useEffect, useRef, useState } from 'react'
 
 import geminiIconUrl from '@/assets/icons/gemini.svg'
+import { WebSearchGlobeIcon } from '@/components/icons/web-search-globe'
 import { cn } from '@/lib/utils'
 
 // ── Brand icons ──
@@ -269,21 +269,26 @@ export const ChatInput = ({
                 disabled={isProcessing}
                 onClick={() => onWebSearchEnabledChange?.(!webSearchEnabled)}
                 className={cn(
-                  'group flex items-center justify-center size-8 rounded-full transition-colors select-none',
+                  'group flex items-center rounded-full transition-colors select-none overflow-hidden',
                   webSearchEnabled
-                    ? 'bg-zinc-900 text-white hover:bg-zinc-800'
-                    : 'text-zinc-400 hover:bg-zinc-100 hover:text-zinc-600',
+                    ? 'h-8 bg-emerald-50 pr-3.5 text-emerald-900 hover:bg-emerald-100'
+                    : 'size-8 text-zinc-400 hover:bg-zinc-100 hover:text-zinc-600',
                   isProcessing && 'cursor-not-allowed opacity-50'
                 )}
               >
-                <Globe2
-                  size={16}
-                  strokeWidth={1.5}
-                  className={cn(
-                    'shrink-0 transition-opacity',
-                    webSearchEnabled ? 'opacity-90' : 'opacity-70 group-hover:opacity-100'
-                  )}
-                />
+                <div className="flex size-8 shrink-0 items-center justify-center">
+                  <WebSearchGlobeIcon
+                    className={cn(
+                      'shrink-0 transition-opacity',
+                      webSearchEnabled ? 'opacity-100' : 'opacity-70 group-hover:opacity-100'
+                    )}
+                  />
+                </div>
+                {webSearchEnabled ? (
+                  <span className="whitespace-nowrap text-[13px] font-normal tracking-[-0.01em]">
+                    Search
+                  </span>
+                ) : null}
               </button>
             </div>
 
