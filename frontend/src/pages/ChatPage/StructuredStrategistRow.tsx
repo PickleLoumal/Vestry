@@ -4,9 +4,14 @@ import {
   ReferenceList,
   StructuredDocumentRenderer,
 } from '@/components/widgets'
+import {
+  ThumbDownFilledWithSlit,
+  ThumbUpFilledWithSlit,
+} from '@/components/icons/feedback-thumbs-filled'
+import { IconSwapPair } from '@/components/ui/icon-swap'
 import { Popover, PopoverContent, PopoverTrigger } from '@/components/ui/popover'
-import { Copy, Globe, MoreHorizontal, ThumbsDown, ThumbsUp } from 'lucide-react'
-import { useCallback, useMemo } from 'react'
+import { Check, Copy, Globe, MoreHorizontal, ThumbsDown, ThumbsUp } from 'lucide-react'
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { toast } from 'sonner'
 import { AskQuestionCard, ASK_USER_QUESTION_TOOL_NAME } from './AskQuestionCard'
 import { ThinkingBlock } from './ThinkingBlock'
@@ -271,7 +276,7 @@ const SourcesGroup = ({ sourceUrls }: { sourceUrls: string[] }) => {
   }
 
   return (
-    <div className="flex items-center gap-2 border-l border-zinc-200 pl-3 ml-2">
+    <div className="flex items-center gap-1 border-l border-zinc-200 pl-2 ml-1">
       <div className="flex items-center -space-x-1" aria-hidden>
         {[0, 1, 2].map((index) => (
           <Globe
@@ -352,9 +357,29 @@ const MessageFooterToolbar = ({
     return msg.content.trim()
   }, [msg.content, msg.facts, msg.parts])
 
+  const [copyIconState, setCopyIconState] = useState<'a' | 'b'>('a')
+  const copyRevertTimeoutRef = useRef<ReturnType<typeof setTimeout> | null>(null)
+
+  useEffect(() => {
+    return () => {
+      if (copyRevertTimeoutRef.current !== null) {
+        clearTimeout(copyRevertTimeoutRef.current)
+      }
+    }
+  }, [])
+
   const handleCopyResponse = useCallback(async () => {
+    if (copyRevertTimeoutRef.current !== null) {
+      clearTimeout(copyRevertTimeoutRef.current)
+      copyRevertTimeoutRef.current = null
+    }
     try {
       await navigator.clipboard.writeText(textToCopy)
+      setCopyIconState('b')
+      copyRevertTimeoutRef.current = setTimeout(() => {
+        setCopyIconState('a')
+        copyRevertTimeoutRef.current = null
+      }, 2000)
       toast.success('Copied', { description: 'Response text is on the clipboard.' })
     } catch {
       toast.error('Could not copy', { description: 'Clipboard permission may be blocked.' })
@@ -376,7 +401,7 @@ const MessageFooterToolbar = ({
   const feedback = msg.feedback ?? null
   const iconButtonClass = (active: boolean): string =>
     [
-      'inline-flex h-8 w-8 shrink-0 items-center justify-center rounded-md transition-colors',
+      'inline-flex h-6 w-6 shrink-0 items-center justify-center rounded p-0 transition-colors',
       'disabled:cursor-not-allowed disabled:opacity-50',
       active ? 'text-zinc-900' : 'text-zinc-400 hover:bg-zinc-100 hover:text-zinc-700',
     ].join(' ')
@@ -384,17 +409,21 @@ const MessageFooterToolbar = ({
   const inactiveIcon = iconButtonClass(false)
 
   return (
-    <div className="mt-6 flex max-w-5xl flex-wrap items-center gap-0.5">
+    <div className="mt-4 flex max-w-5xl flex-wrap items-center gap-0">
       <button
         type="button"
-        aria-label="Copy response"
+        aria-label={copyIconState === 'b' ? 'Copied' : 'Copy response'}
         className={inactiveIcon}
         disabled={textToCopy.length === 0}
         onClick={() => {
           void handleCopyResponse()
         }}
       >
-        <Copy className="h-4 w-4" strokeWidth={1.5} aria-hidden />
+        <IconSwapPair
+          state={copyIconState}
+          iconA={<Copy className="h-3.5 w-3.5" strokeWidth={1.5} aria-hidden />}
+          iconB={<Check className="h-3.5 w-3.5" strokeWidth={1.5} aria-hidden />}
+        />
       </button>
 
       {showFeedback ? (
@@ -403,36 +432,46 @@ const MessageFooterToolbar = ({
             type="button"
             aria-label="like response"
             aria-pressed={feedback === 'up'}
-            disabled={msg.feedbackPending}
             className={iconButtonClass(feedback === 'up')}
             onClick={() => {
-              void onFeedback?.(msg.id, feedback === 'up' ? null : 'up')
+              const nextFeedback = feedback === 'up' ? null : 'up'
+              void onFeedback?.(msg.id, nextFeedback)
             }}
           >
-            <ThumbsUp className="h-4 w-4" strokeWidth={1.5} aria-hidden />
+            {feedback === 'up' ? (
+              <ThumbUpFilledWithSlit className="h-3.5 w-3.5 shrink-0" />
+            ) : (
+              <ThumbsUp className="h-3.5 w-3.5 shrink-0 stroke-current" fill="none" strokeWidth={1.5} aria-hidden />
+            )}
           </button>
           <button
             type="button"
             aria-label="dislike response"
             aria-pressed={feedback === 'down'}
-            disabled={msg.feedbackPending}
             className={iconButtonClass(feedback === 'down')}
             onClick={() => {
-              void onFeedback?.(msg.id, feedback === 'down' ? null : 'down')
+              const nextFeedback = feedback === 'down' ? null : 'down'
+              void onFeedback?.(msg.id, nextFeedback)
             }}
           >
-            <ThumbsDown className="h-4 w-4" strokeWidth={1.5} aria-hidden />
+            {feedback === 'down' ? (
+              <ThumbDownFilledWithSlit className="h-3.5 w-3.5 shrink-0" />
+            ) : (
+              <ThumbsDown
+                className="h-3.5 w-3.5 shrink-0 stroke-current"
+                fill="none"
+                strokeWidth={1.5}
+                aria-hidden
+              />
+            )}
           </button>
-          {msg.feedbackPending ? (
-            <span className="px-1 text-[11px] text-zinc-400">saving</span>
-          ) : null}
         </>
       ) : null}
 
       <Popover>
         <PopoverTrigger asChild>
           <button type="button" aria-label="More options" className={inactiveIcon}>
-            <MoreHorizontal className="h-4 w-4" strokeWidth={1.5} aria-hidden />
+            <MoreHorizontal className="h-3.5 w-3.5" strokeWidth={1.5} aria-hidden />
           </button>
         </PopoverTrigger>
         <PopoverContent align="start" sideOffset={6} className="w-auto p-2">

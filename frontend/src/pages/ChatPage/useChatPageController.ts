@@ -159,7 +159,7 @@ export function useChatPageController() {
       }
 
       const previousFeedback = message.feedback ?? null
-      dispatchChatHistory(chatPageActions.setMessageFeedback(messageId, feedback, true))
+      dispatchChatHistory(chatPageActions.setMessageFeedback(messageId, feedback, false))
 
       try {
         const response = await customFetch<InteractionFeedbackResponse>(
@@ -178,6 +178,14 @@ export function useChatPageController() {
             false
           )
         )
+        const vote = response.feedback_vote
+        if (vote === 1) {
+          toast.success('Thanks', { description: 'We saved your helpful vote.' })
+        } else if (vote === -1) {
+          toast.success('Thanks', { description: 'We saved your feedback.' })
+        } else {
+          toast.success('Feedback cleared', { description: 'Your vote was removed.' })
+        }
       } catch (error) {
         dispatchChatHistory(chatPageActions.setMessageFeedback(messageId, previousFeedback, false))
         console.error('Failed to save message feedback:', error)

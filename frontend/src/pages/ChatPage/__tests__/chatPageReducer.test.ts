@@ -295,7 +295,7 @@ describe('chatPageReducer', () => {
     })
   })
 
-  it('sets optimistic feedback state on a strategist message', async () => {
+  it('sets feedback state on a strategist message', async () => {
     const { chatPageReducer, chatPageActions } = await loadReducerModule()
     const strategistMessage = buildLoadingMessage({
       isLoading: false,
@@ -303,22 +303,12 @@ describe('chatPageReducer', () => {
       feedback: null,
     })
 
-    const pending = chatPageReducer(
+    const next = chatPageReducer(
       [strategistMessage],
-      chatPageActions.setMessageFeedback(strategistMessage.id, 'up', true)
-    )
-
-    expect(pending[0]).toMatchObject({
-      feedback: 'up',
-      feedbackPending: true,
-    })
-
-    const settled = chatPageReducer(
-      pending,
       chatPageActions.setMessageFeedback(strategistMessage.id, 'up', false)
     )
 
-    expect(settled[0]).toMatchObject({
+    expect(next[0]).toMatchObject({
       feedback: 'up',
       feedbackPending: false,
     })

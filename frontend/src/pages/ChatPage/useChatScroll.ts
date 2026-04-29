@@ -1,4 +1,4 @@
-import { type RefObject, useCallback, useEffect, useLayoutEffect, useRef } from 'react'
+import { type RefObject, useCallback, useEffect, useLayoutEffect, useMemo, useRef } from 'react'
 
 interface UseChatScrollOptions {
   chatHistory: readonly unknown[]
@@ -23,6 +23,39 @@ const FOLLOW_RETRY_FRAMES = 8
 const RESUME_SCROLL_THRESHOLD_PX = 10
 const USER_SCROLL_INTENT_WINDOW_MS = 900
 
+const arrayLength = (value: unknown): number => (Array.isArray(value) ? value.length : 0)
+
+const objectKeyCount = (value: unknown): number =>
+  value && typeof value === 'object' && !Array.isArray(value) ? Object.keys(value).length : 0
+
+const stringValue = (value: unknown): string => (typeof value === 'string' ? value : '')
+
+const messageLayoutSignature = (message: unknown): string => {
+  if (!message || typeof message !== 'object' || Array.isArray(message)) {
+    return String(message)
+  }
+
+  const m = message as Record<string, unknown>
+  return [
+    m.id,
+    m.role,
+    m.isLoading === true ? 'loading' : 'idle',
+    m.sseComplete === false ? 'streaming' : 'complete',
+    stringValue(m.content),
+    stringValue(m.reasoningText),
+    arrayLength(m.thinkingSteps),
+    arrayLength(m.parts),
+    arrayLength(m.facts),
+    arrayLength(m.sourceUrls),
+    arrayLength(m.sources),
+    arrayLength(m.references),
+    arrayLength(m.verifiedClaims),
+    arrayLength(m.proposalGroups),
+    arrayLength(m.toolPermissions),
+    objectKeyCount(m.formulas),
+  ].join(':')
+}
+
 export function useChatScroll({
   chatHistory,
   isProcessing,
@@ -37,6 +70,10 @@ export function useChatScroll({
   const lastProgrammaticScroll = useRef(0)
   const pendingFollowRaf = useRef<number | null>(null)
   const lastUserScrollIntent = useRef(0)
+  const transcriptLayoutSignature = useMemo(
+    () => chatHistory.map(messageLayoutSignature).join('|'),
+    [chatHistory]
+  )
 
   const requestScrollToActiveMessage = useCallback(() => {
     scrollAfterSend.current = true
@@ -96,11 +133,42 @@ export function useChatScroll({
     return true
   }, [])
 
+  const shouldPinActiveTurn = useCallback((): boolean => {
+    const container = scrollContainerRef.current
+    const activeMessage = activeMessageRef.current
+    if (!container || !activeMessage) {
+      return false
+    }
+    if (scrollAfterSend.current) {
+      return true
+    }
+
+    const containerTop = container.getBoundingClientRect().top
+    const activeTop = activeMessage.getBoundingClientRect().top
+    const activeIsAboveViewport = activeTop < containerTop - RESUME_SCROLL_THRESHOLD_PX
+    return !activeIsAboveViewport
+  }, [])
+
+  const isActiveTurnStillPinned = useCallback((): boolean => {
+    const container = scrollContainerRef.current
+    const activeMessage = activeMessageRef.current
+    if (!container || !activeMessage) {
+      return false
+    }
+
+    const containerTop = container.getBoundingClientRect().top
+    const activeTop = activeMessage.getBoundingClientRect().top
+    const distanceFromPinnedOffset = Math.abs(
+      activeTop - containerTop - ACTIVE_TURN_TOP_OFFSET_PX
+    )
+    return distanceFromPinnedOffset <= ACTIVE_TURN_TOP_OFFSET_PX
+  }, [])
+
   const scheduleFollow = useCallback(
     (behavior: ScrollBehavior, remainingFrames = FOLLOW_RETRY_FRAMES) => {
       clearPendingFollow()
 
-      const didScroll = activeMessageRef.current
+      const didScroll = shouldPinActiveTurn()
         ? scrollActiveTurnIntoView(behavior)
         : scrollContainerToBottom(behavior)
       if (didScroll) {
@@ -118,7 +186,7 @@ export function useChatScroll({
         scheduleFollow(behavior, remainingFrames - 1)
       })
     },
-    [clearPendingFollow, scrollActiveTurnIntoView, scrollContainerToBottom]
+    [clearPendingFollow, scrollActiveTurnIntoView, scrollContainerToBottom, shouldPinActiveTurn]
   )
 
   const handleScroll = useCallback(() => {
@@ -147,13 +215,18 @@ export function useChatScroll({
     }
 
     if (shouldAutoFollow.current) {
+      if (isActiveTurnStillPinned()) {
+        scheduleFollow('auto', FOLLOW_RETRY_FRAMES)
+        return
+      }
+
       shouldAutoFollow.current = false
       scrollAfterSend.current = false
       // Do not clear tail spacer here: collapsing it changes scrollHeight/maxScroll and causes
       // resumeBottom ↔ pause oscillation when auto-follow toggles.
       return
     }
-  }, [scheduleFollow])
+  }, [isActiveTurnStillPinned, scheduleFollow])
 
   const scrollTranscriptToBottom = useCallback(() => {
     shouldAutoFollow.current = true
@@ -163,7 +236,7 @@ export function useChatScroll({
     }, 100)
   }, [scrollContainerToBottom])
 
-  /** Follow transcript updates while auto-follow is on — driven only by conversation/stream state. */
+  /** Follow transcript updates while auto-follow is on — ignore metadata-only changes like feedback votes. */
   useLayoutEffect(() => {
     isProcessingRef.current = isProcessing
     const shouldFollow = scrollAfterSend.current || shouldAutoFollow.current
@@ -173,7 +246,7 @@ export function useChatScroll({
     }
 
     scheduleFollow('auto', FOLLOW_RETRY_FRAMES)
-  }, [chatHistory, isProcessing, scheduleFollow])
+  }, [transcriptLayoutSignature, isProcessing, scheduleFollow, chatHistory.length])
 
   useEffect(() => () => clearPendingFollow(), [clearPendingFollow])
 

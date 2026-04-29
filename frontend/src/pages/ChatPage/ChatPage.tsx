@@ -1,4 +1,5 @@
 import type { AppLayoutChatOutletContext } from '@/components/layout/appLayoutChatOutletContext'
+import { ReferenceList } from '@/components/widgets'
 import GradualBlur from '@/components/ui/GradualBlur'
 import { format } from 'date-fns'
 import { AnimatePresence, motion } from 'framer-motion'
@@ -9,7 +10,11 @@ import { ChatInput } from './ChatInput'
 import { AskQuestionCard } from './AskQuestionCard'
 import { pickRandomSuggestedTasks } from './suggestedTasks'
 import { StructuredStrategistRow } from './StructuredStrategistRow'
+import { ChatSourcesBrowsePanel, type ChatSourceBrowseEntry } from './ChatSourcesBrowsePanel'
+import { ChatTranscriptTabs, type ChatTranscriptView } from './ChatTranscriptTabs'
 import { TranscriptRow } from './TranscriptRow'
+import { cn } from '@/lib/utils'
+import { deriveSourceUrlsFromFacts } from './chatStreamUtils'
 import { useChatPageController } from './useChatPageController'
 import { ChatPageSummary } from './ChatPageSummary'
 
@@ -30,6 +35,7 @@ function getGreeting() {
 export default function ChatPage() {
   const { setChatSessionApi } = useOutletContext<AppLayoutChatOutletContext>()
   const [suggestedTasks, setSuggestedTasks] = useState(() => pickRandomSuggestedTasks())
+  const [transcriptView, setTranscriptView] = useState<ChatTranscriptView>('answer')
 
   const showNextSuggestedGroup = useCallback(() => {
     setSuggestedTasks(pickRandomSuggestedTasks())
@@ -83,6 +89,71 @@ export default function ChatPage() {
     }
     return last?.role === 'user' ? lastIdx : null
   }, [chatHistory])
+
+  /** Last strategist row in transcript — Facts / Sources tabs scope to this message only. */
+  const latestStrategistMessage = useMemo(() => {
+    for (let i = chatHistory.length - 1; i >= 0; i--) {
+      const m = chatHistory[i]
+      if (m.role === 'strategist') {
+        return m
+      }
+    }
+    return null
+  }, [chatHistory])
+
+  /** User prompt for the same turn as the latest strategist message (preceding user row). */
+  const promptBeforeLatestStrategist = useMemo(() => {
+    const strat = latestStrategistMessage
+    if (!strat) {
+      return ''
+    }
+    const idx = chatHistory.findIndex((m) => m.id === strat.id)
+    if (idx <= 0) {
+      return ''
+    }
+    for (let i = idx - 1; i >= 0; i--) {
+      const m = chatHistory[i]
+      if (m.role === 'user') {
+        return m.content.trim()
+      }
+    }
+    return ''
+  }, [chatHistory, latestStrategistMessage])
+
+  const latestStrategistSourceEntries = useMemo((): ChatSourceBrowseEntry[] => {
+    const m = latestStrategistMessage
+    if (!m) {
+      return []
+    }
+    const map = new Map<string, ChatSourceBrowseEntry>()
+    for (const s of m.sources ?? []) {
+      let domain = s.url
+      try {
+        domain = new URL(s.url).hostname.replace(/^www\./, '')
+      } catch {
+        /* keep raw */
+      }
+      map.set(s.url, { url: s.url, title: s.title ?? null, domain })
+    }
+    const urls = deriveSourceUrlsFromFacts(m.facts, m.sourceUrls, m.sources)
+    for (const url of urls) {
+      if (map.has(url)) {
+        continue
+      }
+      let domain = url
+      try {
+        domain = new URL(url).hostname.replace(/^www\./, '')
+      } catch {
+        /* keep raw */
+      }
+      map.set(url, { url, title: null, domain })
+    }
+    return [...map.values()]
+  }, [latestStrategistMessage])
+
+  useEffect(() => {
+    setTranscriptView('answer')
+  }, [sessionId])
 
   const pendingAskQuestions = chatHistory
     .filter((msg) => msg.role === 'strategist')
@@ -182,7 +253,7 @@ export default function ChatPage() {
               </div>
 
               {/* FLOATING INPUT: isolate + high z so gradient never paints over the question card */}
-              <div className="pointer-events-none absolute bottom-0 left-0 right-0 z-[50] isolate flex flex-col items-center px-8 md:px-16 pb-10 pt-20">
+              <div className="pointer-events-none absolute bottom-0 left-0 right-0 z-[50] isolate flex flex-col items-center px-8 md:px-16 pb-4 pt-20">
                 <div
                   className="pointer-events-none absolute inset-0 z-0 bg-gradient-to-t from-white via-white/95 to-transparent"
                   aria-hidden
@@ -231,77 +302,138 @@ export default function ChatPage() {
               </div>
             </div>
           ) : (
-            /* ACTIVE SESSION: Normal chat layout */
+            /* ACTIVE SESSION: transcript tabs squeeze the scroll region from the top */
             <>
-              {/* Top GradualBlur overlay */}
-              <GradualBlur
-                position="top"
-                height="4rem"
-                exponential={true}
-                strength={0}
-                divCount={4}
-                opacity={0.8}
-                zIndex={10}
-                className="pointer-events-none"
-              />
+              <div className="flex min-h-0 min-w-0 flex-1 flex-col overflow-hidden">
+                <div className="shrink-0">
+                  <ChatTranscriptTabs value={transcriptView} onChange={setTranscriptView} />
+                </div>
 
-              {/* Scrollable transcript area */}
-              <div
-                ref={scrollContainerRef}
-                onScroll={handleScroll}
-                onWheel={guardedTranscriptScrollIntent}
-                onTouchMove={guardedTranscriptScrollIntent}
-                onPointerDown={guardedTranscriptScrollIntent}
-                data-chat-scroll-container
-                className="absolute inset-0 overflow-y-auto scrollbar-hide"
-              >
-                <div className="max-w-6xl mx-auto px-8 md:px-16 pt-12 pb-48">
-                  {/* Messages - top to bottom */}
-                  <div className="space-y-16 md:space-y-24">
-                    <AnimatePresence initial={false}>
-                      {chatHistory.map((msg, index) => (
-                        <motion.div
-                          key={msg.id}
-                          initial={{ opacity: 0, y: 20 }}
-                          animate={{ opacity: 1, y: 0 }}
-                          transition={{
-                            duration: 0.5,
-                            ease: [0.23, 1, 0.32, 1],
-                            delay: index === chatHistory.length - 1 ? 0 : 0.1,
-                          }}
-                        >
-                          <div ref={index === latestTurnAnchorIndex ? activeMessageRef : undefined}>
-                            {msg.role === 'strategist' ? (
-                              <StructuredStrategistRow
-                                msg={msg}
-                                onFactSelect={handleFactSelect}
-                                onApproveProposalGroup={handleApproveProposalGroup}
-                                onRejectProposalGroup={handleRejectProposalGroup}
-                                onEditProposalGroupItem={handleEditProposalGroupItem}
-                                onFeedback={handleMessageFeedback}
-                                onToolPermissionDecision={handleToolPermissionDecision}
-                                onAskUserQuestionSubmit={handleAskUserQuestionSubmit}
-                              />
-                            ) : (
-                              <TranscriptRow msg={msg} />
-                            )}
-                          </div>
-                        </motion.div>
-                      ))}
-                    </AnimatePresence>
+                <div className="relative min-h-0 flex-1 min-w-0">
+                  {/* Top GradualBlur overlays the scroll parent only */}
+                  <GradualBlur
+                    position="top"
+                    height="4rem"
+                    exponential={true}
+                    strength={0}
+                    divCount={4}
+                    opacity={0.8}
+                    zIndex={10}
+                    className="pointer-events-none"
+                  />
+
+                  {/* Three stacked scroll panes — each keeps its own scrollTop when switching tabs */}
+                  <div
+                    ref={scrollContainerRef}
+                    onScroll={handleScroll}
+                    onWheel={guardedTranscriptScrollIntent}
+                    onTouchMove={guardedTranscriptScrollIntent}
+                    onPointerDown={guardedTranscriptScrollIntent}
+                    data-chat-scroll-container
+                    className={cn(
+                      'absolute inset-0 overflow-y-auto scrollbar-hide',
+                      transcriptView === 'answer' ? 'z-[1]' : 'pointer-events-none invisible z-0'
+                    )}
+                  >
+                    <div className="mx-auto max-w-6xl px-8 pt-12 pb-48 md:px-16">
+                      <div className="space-y-16 md:space-y-24">
+                        <AnimatePresence initial={false}>
+                          {chatHistory.map((msg, index) => (
+                            <motion.div
+                              key={msg.id}
+                              initial={{ opacity: 0 }}
+                              animate={{ opacity: 1 }}
+                              transition={{
+                                duration: 0.5,
+                                ease: [0.23, 1, 0.32, 1],
+                                delay: index === chatHistory.length - 1 ? 0 : 0.1,
+                              }}
+                            >
+                              <div ref={index === latestTurnAnchorIndex ? activeMessageRef : undefined}>
+                                {msg.role === 'strategist' ? (
+                                  <StructuredStrategistRow
+                                    msg={msg}
+                                    onFactSelect={handleFactSelect}
+                                    onApproveProposalGroup={handleApproveProposalGroup}
+                                    onRejectProposalGroup={handleRejectProposalGroup}
+                                    onEditProposalGroupItem={handleEditProposalGroupItem}
+                                    onFeedback={handleMessageFeedback}
+                                    onToolPermissionDecision={handleToolPermissionDecision}
+                                    onAskUserQuestionSubmit={handleAskUserQuestionSubmit}
+                                  />
+                                ) : (
+                                  <TranscriptRow msg={msg} />
+                                )}
+                              </div>
+                            </motion.div>
+                          ))}
+                        </AnimatePresence>
+                      </div>
+                      <div ref={messagesEndRef} />
+                      <div ref={tailSpacerRef} aria-hidden />
+                      <div data-chat-collapse-reserve aria-hidden />
+                    </div>
                   </div>
-                  <div ref={messagesEndRef} />
-                  <div ref={tailSpacerRef} aria-hidden />
-                  <div data-chat-collapse-reserve aria-hidden />
+
+                  <div
+                    className={cn(
+                      'absolute inset-0 overflow-y-auto scrollbar-hide',
+                      transcriptView === 'facts' ? 'z-[1]' : 'pointer-events-none invisible z-0'
+                    )}
+                  >
+                    <div className="mx-auto max-w-6xl px-8 pt-12 pb-12 md:px-16">
+                      <div className="max-w-5xl">
+                        {latestStrategistMessage ? (
+                          latestStrategistMessage.facts?.length ||
+                          latestStrategistMessage.references?.length ? (
+                            <ReferenceList
+                              layout="page"
+                              defaultOpen
+                              scopeId={`transcript-tab-${latestStrategistMessage.id}`}
+                              facts={latestStrategistMessage.facts ?? []}
+                              verifiedClaims={latestStrategistMessage.verifiedClaims ?? []}
+                              references={latestStrategistMessage.references ?? []}
+                              selectedFactId={latestStrategistMessage.selectedFactId ?? null}
+                            />
+                          ) : (
+                            <p className="text-[13px] leading-normal text-zinc-500">
+                              No facts or references for:{' '}
+                              <span className="font-medium text-zinc-800">
+                                {promptBeforeLatestStrategist || '—'}
+                              </span>
+                            </p>
+                          )
+                        ) : (
+                          <p className="text-[13px] leading-normal text-zinc-500">No assistant reply yet.</p>
+                        )}
+                      </div>
+                    </div>
+                  </div>
+
+                  <div
+                    className={cn(
+                      'absolute inset-0 overflow-y-auto scrollbar-hide',
+                      transcriptView === 'sources' ? 'z-[1]' : 'pointer-events-none invisible z-0'
+                    )}
+                  >
+                    <div className="mx-auto max-w-6xl px-8 pt-12 pb-12 md:px-16">
+                      <ChatSourcesBrowsePanel
+                        entries={latestStrategistSourceEntries}
+                        turnUserPrompt={promptBeforeLatestStrategist}
+                      />
+                    </div>
+                  </div>
                 </div>
               </div>
 
-              {/* FLOATING INPUT: isolate + high z so gradient never paints over the question card */}
-              <div className="pointer-events-none absolute bottom-0 left-0 right-0 z-[50] isolate flex flex-col items-center px-8 md:px-16 pb-10 pt-20">
-                <div
-                  className="pointer-events-none absolute inset-0 z-0 bg-gradient-to-t from-white via-white/95 to-transparent"
-                  aria-hidden
-                />
+              {(transcriptView === 'answer' || pendingAskQuestions.length > 0) && (
+              <div className="pointer-events-none absolute bottom-0 left-0 right-0 z-[50] isolate flex flex-col items-center px-8 md:px-16 pb-4 pt-20">
+                {transcriptView === 'answer' ? (
+                  <div
+                    className="pointer-events-none absolute inset-0 z-0 bg-gradient-to-t from-white via-white/95 to-transparent"
+                    aria-hidden
+                  />
+                ) : null}
                 <div className="pointer-events-none relative z-[1] flex w-full max-w-3xl flex-col">
                   {pendingAskQuestions.map(({ messageId, permission, toolPermissions }) => (
                     <div
@@ -328,22 +460,25 @@ export default function ChatPage() {
                       />
                     </div>
                   ))}
-                  <div className="pointer-events-auto relative z-[1] w-full">
-                    <ChatInput
-                      input={input}
-                      setInput={setInput}
-                      isProcessing={isProcessing}
-                      handleSend={handleSend}
-                      onStopGeneration={abortActiveStream}
-                      model={modelPreference}
-                      onModelChange={setModelPreference}
-                      webSearchEnabled={webSearchEnabled}
-                      onWebSearchEnabledChange={setWebSearchEnabled}
-                      dropUp
-                    />
-                  </div>
+                  {transcriptView === 'answer' ? (
+                    <div className="pointer-events-auto relative z-[1] w-full">
+                      <ChatInput
+                        input={input}
+                        setInput={setInput}
+                        isProcessing={isProcessing}
+                        handleSend={handleSend}
+                        onStopGeneration={abortActiveStream}
+                        model={modelPreference}
+                        onModelChange={setModelPreference}
+                        webSearchEnabled={webSearchEnabled}
+                        onWebSearchEnabledChange={setWebSearchEnabled}
+                        dropUp
+                      />
+                    </div>
+                  ) : null}
                 </div>
               </div>
+              )}
             </>
           )}
         </main>

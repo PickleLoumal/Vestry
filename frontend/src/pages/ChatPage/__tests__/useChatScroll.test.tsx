@@ -336,7 +336,7 @@ describe('useChatScroll (ChatGPT-style active turn lock)', () => {
     nowSpy.mockRestore()
   })
 
-  it('resumes the active turn lock when the user scrolls back to the bottom', () => {
+  it('resumes bottom follow instead of active-turn pinning when the anchor is above the viewport', () => {
     const scrollTo = vi.fn((options: ScrollToOptions) => {
       if (typeof options.top === 'number') {
         ;(container as { scrollTop: number }).scrollTop = options.top
@@ -417,8 +417,8 @@ describe('useChatScroll (ChatGPT-style active turn lock)', () => {
       result.current.handleScroll()
     })
 
-    expect(scrollTo).toHaveBeenLastCalledWith({ top: 352, behavior: 'auto' })
-    expect(container.scrollTop).toBe(352)
+    expect(scrollTo).toHaveBeenLastCalledWith({ top: 1300, behavior: 'auto' })
+    expect(container.scrollTop).toBe(1300)
 
     setScrollMetrics(container, {
       scrollHeight: 1300,
@@ -430,7 +430,62 @@ describe('useChatScroll (ChatGPT-style active turn lock)', () => {
       isProcessing: true,
     })
 
-    expect(scrollTo).toHaveBeenLastCalledWith({ top: 352, behavior: 'auto' })
+    expect(scrollTo).toHaveBeenLastCalledWith({ top: 1300, behavior: 'auto' })
+
+    nowSpy.mockRestore()
+  })
+
+  it('does not release the active-turn pin for small bottom jitter while the anchor is still pinned', () => {
+    const scrollTo = vi.fn((options: ScrollToOptions) => {
+      if (typeof options.top === 'number') {
+        ;(container as { scrollTop: number }).scrollTop = options.top
+      }
+    })
+    const container = document.createElement('div')
+    ;(container as HTMLDivElement & { scrollTo: typeof scrollTo }).scrollTo = scrollTo
+    setScrollMetrics(container, {
+      scrollHeight: 12661,
+      scrollTop: 11455.5,
+      clientHeight: 1177,
+    })
+    const activeMessage = document.createElement('div')
+    const tailSpacer = document.createElement('div')
+    mockAnchorContentGeometry(container, activeMessage, 11503.5, 0)
+    const nowSpy = vi.spyOn(Date, 'now').mockReturnValue(1_000)
+
+    const { result, rerender } = renderHook(
+      ({ chatHistory, isProcessing }) => useChatScroll({ chatHistory, isProcessing }),
+      {
+        initialProps: {
+          chatHistory: [{ id: 1 }, { id: 2 }],
+          isProcessing: true,
+        },
+      }
+    )
+
+    assignRef(result.current.scrollContainerRef, container)
+    assignRef(result.current.activeMessageRef, activeMessage)
+    assignRef(result.current.tailSpacerRef, tailSpacer)
+
+    nowSpy.mockReturnValue(1_200)
+    act(() => {
+      result.current.handleUserScrollIntent()
+      result.current.handleScroll()
+    })
+
+    expect(scrollTo).toHaveBeenLastCalledWith({ top: 11455.5, behavior: 'auto' })
+
+    setScrollMetrics(container, {
+      scrollHeight: 12720,
+      scrollTop: container.scrollTop,
+      clientHeight: 1177,
+    })
+    rerender({
+      chatHistory: [{ id: 1 }, { id: 2 }, { id: 3 }],
+      isProcessing: true,
+    })
+
+    expect(scrollTo).toHaveBeenLastCalledWith({ top: 11455.5, behavior: 'auto' })
 
     nowSpy.mockRestore()
   })
@@ -842,5 +897,59 @@ describe('useChatScroll (ChatGPT-style active turn lock)', () => {
     expect(scrollTo).toHaveBeenCalledWith({ top: 0, behavior: 'auto' })
 
     vi.useRealTimers()
+  })
+
+  it('does not re-pin the active turn for feedback-only message updates', () => {
+    const scrollTo = vi.fn((options: ScrollToOptions) => {
+      if (typeof options.top === 'number') {
+        ;(container as { scrollTop: number }).scrollTop = options.top
+      }
+    })
+    const container = document.createElement('div')
+    ;(container as HTMLDivElement & { scrollTo: typeof scrollTo }).scrollTo = scrollTo
+    setScrollMetrics(container, {
+      scrollHeight: 8059,
+      scrollTop: 6835.5,
+      clientHeight: 1224,
+    })
+    const activeMessage = document.createElement('div')
+    mockAnchorContentGeometry(container, activeMessage, 6882.375, 0)
+
+    const { result, rerender } = renderHook(
+      ({ chatHistory, isProcessing }) => useChatScroll({ chatHistory, isProcessing }),
+      {
+        initialProps: {
+          chatHistory: [
+            { id: 1, role: 'user', content: 'Question' },
+            { id: 2, role: 'strategist', content: 'Answer', feedback: null },
+          ],
+          isProcessing: false,
+        },
+      }
+    )
+
+    assignRef(result.current.scrollContainerRef, container)
+    assignRef(result.current.activeMessageRef, activeMessage)
+    result.current.requestScrollToActiveMessage()
+
+    rerender({
+      chatHistory: [
+        { id: 1, role: 'user', content: 'Question' },
+        { id: 2, role: 'strategist', content: 'Answer.', feedback: null },
+      ],
+      isProcessing: false,
+    })
+
+    expect(scrollTo).toHaveBeenCalledTimes(1)
+
+    rerender({
+      chatHistory: [
+        { id: 1, role: 'user', content: 'Question' },
+        { id: 2, role: 'strategist', content: 'Answer.', feedback: 'up' },
+      ],
+      isProcessing: false,
+    })
+
+    expect(scrollTo).toHaveBeenCalledTimes(1)
   })
 })

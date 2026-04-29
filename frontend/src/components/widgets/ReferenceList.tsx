@@ -11,6 +11,8 @@ interface ReferenceListProps {
   scopeId?: string
   /** When false, list body is expanded on mount (e.g. tests). Default: collapsed. */
   defaultOpen?: boolean
+  /** `page`: transcript tab shell — no top rule, list always visible, no collapsible toggle. */
+  layout?: 'default' | 'page'
 }
 
 /** Source type styles - grayscale only for evidence surfaces */
@@ -74,9 +76,17 @@ export const ReferenceList = ({
   selectedFactId = null,
   scopeId,
   defaultOpen = false,
+  layout = 'default',
 }: ReferenceListProps) => {
   const claimLookup = new Map(verifiedClaims.map((c) => [c.fact_id, c]))
-  const [isOpen, setIsOpen] = useState(defaultOpen)
+  const [isOpen, setIsOpen] = useState(defaultOpen || layout === 'page')
+  const isPageLayout = layout === 'page'
+  const showToggle = !isPageLayout
+  const listOpen = isPageLayout || isOpen
+
+  const shellClass = cn(
+    isPageLayout ? 'mt-0 border-0 pt-0' : 'mt-8 border-t border-zinc-100 pt-6'
+  )
 
   useEffect(() => {
     if (selectedFactId) {
@@ -93,7 +103,7 @@ export const ReferenceList = ({
       behavior: 'smooth',
       block: 'nearest',
     })
-  }, [scopeId, selectedFactId, isOpen])
+  }, [scopeId, selectedFactId, listOpen])
 
   if (!facts.length && !references.length) {
     return null
@@ -123,9 +133,9 @@ export const ReferenceList = ({
 
   if (facts.length) {
     return (
-      <div className="mt-8 pt-6 border-t border-zinc-100" data-testid="evidence-panel">
-        {toggleButton('evidence', facts.length)}
-        {isOpen && (
+      <div className={shellClass} data-testid="evidence-panel">
+        {showToggle ? toggleButton('evidence', facts.length) : null}
+        {listOpen && (
           <div className="mt-4 space-y-3">
             {facts.map((fact) => {
               const isSelected = selectedFactId === fact.id
@@ -205,9 +215,9 @@ export const ReferenceList = ({
   }
 
   return (
-    <div className="mt-8 pt-6 border-t border-zinc-100" data-testid="evidence-panel">
-      {toggleButton('references', references.length)}
-      {isOpen && (
+    <div className={shellClass} data-testid="evidence-panel">
+      {showToggle ? toggleButton('references', references.length) : null}
+      {listOpen && (
         <div className="mt-4 space-y-2">
           {references.map((ref) => (
             <div

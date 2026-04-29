@@ -3,9 +3,9 @@ import {
   ChevronDown,
   Globe2,
   Infinity as InfinityIcon,
-  Paperclip,
+  Mic,
+  Plus,
   ReceiptText,
-  Square,
 } from 'lucide-react'
 import { type ReactNode, useEffect, useRef, useState } from 'react'
 
@@ -217,16 +217,15 @@ export const ChatInput = ({
     <div className="w-full pointer-events-none flex flex-col items-center">
       <div className="w-full max-w-3xl pointer-events-auto relative">
         <div
-          className={`
-          relative flex flex-col p-1.5
-          bg-zinc-100/80
-          rounded-[10px]
+          className="
+          relative flex flex-col
+          bg-white
+          rounded-[20px]
           border border-zinc-200/50
           transition-all duration-200
-          ${isProcessing ? 'opacity-70' : ''}
-        `}
+        "
         >
-          <div className="bg-white rounded-[10px] shadow-sm border border-zinc-200/50 pt-[6px] pb-[2px] pl-4 pr-2">
+          <div className="px-4 pb-0 pt-2">
             <textarea
               ref={textareaRef}
               rows={1}
@@ -235,10 +234,10 @@ export const ChatInput = ({
                 text-[15px] text-zinc-900 placeholder:text-zinc-400
                 resize-none outline-none 
                 font-sans font-normal tracking-[-0.01em] leading-[1.5]
-                max-h-[200px] py-1.5 pr-2
+                max-h-[200px] py-1 pl-1.5 pr-0
                 disabled:opacity-50 disabled:cursor-not-allowed
               "
-              placeholder="Ask anything..."
+              placeholder="Ask a follow-up"
               value={input}
               onChange={(e) => setInput(e.target.value)}
               onKeyDown={onKeyDown}
@@ -249,82 +248,20 @@ export const ChatInput = ({
             />
           </div>
 
-          {/* Bottom row: pl-0 lines up with white card edge; Mode uses pl-4 to match textarea inset */}
-          <div className="flex items-center justify-between pl-0 pr-2 pt-1.5 pb-0.5">
-            {/* Left: Mode switcher (same chrome as former Skills control) & Model selector */}
-            <div className="flex items-center gap-1">
-              <div className="relative" ref={modeMenuRef}>
-                <button
-                  type="button"
-                  onClick={() => setShowModeMenu((prev) => !prev)}
-                  className="group flex items-center gap-1.5 py-1.5 pl-4 pr-2 rounded-md text-zinc-600 hover:bg-zinc-200/50 transition-colors font-normal text-[13px]"
-                  aria-label={`Mode: ${activeModeDef.label}`}
-                  aria-haspopup="menu"
-                  aria-expanded={showModeMenu}
-                >
-                  <ModeIcon
-                    size={14}
-                    strokeWidth={2}
-                    className="shrink-0 text-zinc-600 opacity-50 transition-opacity group-hover:opacity-100"
-                  />
-                  {activeModeDef.label}
-                  <ChevronDown
-                    size={12}
-                    strokeWidth={2}
-                    className={cn(
-                      'ml-0.5 shrink-0 text-zinc-600 opacity-50 transition-opacity transition-transform duration-150 group-hover:opacity-100',
-                      showModeMenu && 'rotate-180'
-                    )}
-                  />
-                </button>
-
-                {showModeMenu && (
-                  <div
-                    className={cn(
-                      'absolute left-0 w-40 min-w-0 z-50 rounded-xl bg-white p-1',
-                      'shadow-[0_12px_40px_-12px_rgba(24,24,27,0.14),0_4px_14px_-6px_rgba(24,24,27,0.07)]',
-                      dropUp ? 'bottom-full mb-2' : 'top-full mt-2'
-                    )}
-                    role="menu"
-                  >
-                    {MODES.map((m) => {
-                      const Icon = m.icon
-                      const isActive = activeMode === m.id
-                      return (
-                        <button
-                          key={m.id ?? 'chat'}
-                          type="button"
-                          role="menuitemradio"
-                          aria-checked={isActive}
-                          onClick={() => selectMode(m.id)}
-                          className={cn(
-                            'group flex w-full items-center gap-2.5 rounded-lg px-2.5 py-2 text-left text-[13px]',
-                            'transition-[background-color,box-shadow] duration-150 ease-out',
-                            isActive
-                              ? 'text-zinc-900 bg-zinc-100/90'
-                              : [
-                                  'text-zinc-600',
-                                  'hover:bg-zinc-50/95',
-                                  'hover:shadow-[0_2px_8px_-2px_rgba(24,24,27,0.08),0_1px_2px_-1px_rgba(24,24,27,0.04)]',
-                                ]
-                          )}
-                        >
-                          <span
-                            className={cn(
-                              'text-zinc-400 transition-colors duration-150',
-                              !isActive && 'group-hover:text-zinc-500'
-                            )}
-                          >
-                            <Icon size={16} strokeWidth={2} />
-                          </span>
-                          {m.label}
-                        </button>
-                      )
-                    })}
-                  </div>
-                )}
-              </div>
-
+          <div className="flex items-center justify-between px-4 pb-2 pt-0">
+            {/* Left: Plus + Web search */}
+            <div className="flex items-center gap-0.5">
+              <button
+                type="button"
+                className="group flex items-center justify-center size-8 rounded-full text-zinc-400 hover:text-zinc-600 hover:bg-zinc-100 transition-colors"
+                aria-label="Add files"
+              >
+                <Plus
+                  size={20}
+                  strokeWidth={1.5}
+                  className="transition-opacity"
+                />
+              </button>
               <button
                 type="button"
                 aria-label={webSearchEnabled ? 'Disable web search' : 'Enable web search'}
@@ -332,24 +269,26 @@ export const ChatInput = ({
                 disabled={isProcessing}
                 onClick={() => onWebSearchEnabledChange?.(!webSearchEnabled)}
                 className={cn(
-                  'group flex items-center gap-1.5 rounded-md px-2 py-1.5 text-[13px] font-normal transition-colors select-none',
+                  'group flex items-center justify-center size-8 rounded-full transition-colors select-none',
                   webSearchEnabled
                     ? 'bg-zinc-900 text-white hover:bg-zinc-800'
-                    : 'text-zinc-500 hover:bg-zinc-200/50 hover:text-zinc-800',
+                    : 'text-zinc-400 hover:bg-zinc-100 hover:text-zinc-600',
                   isProcessing && 'cursor-not-allowed opacity-50'
                 )}
               >
                 <Globe2
-                  size={14}
-                  strokeWidth={2}
+                  size={16}
+                  strokeWidth={1.5}
                   className={cn(
                     'shrink-0 transition-opacity',
-                    webSearchEnabled ? 'opacity-90' : 'opacity-50 group-hover:opacity-100'
+                    webSearchEnabled ? 'opacity-90' : 'opacity-70 group-hover:opacity-100'
                   )}
                 />
-                Web
               </button>
+            </div>
 
+            {/* Right: Model + Mic + Send */}
+            <div className="flex items-center gap-1.5">
               {/* Model selector */}
               <div className="relative" ref={modelMenuRef}>
                 <button
@@ -357,9 +296,9 @@ export const ChatInput = ({
                   onClick={() => setShowModelMenu((prev) => !prev)}
                   className="
                     group flex items-center gap-1.5 px-2 py-1.5
-                    rounded-md hover:bg-zinc-200/50
+                    rounded-md hover:bg-zinc-100
                     transition-colors select-none
-                    text-zinc-500 font-normal text-[13px]
+                    text-zinc-500 font-normal text-[14px]
                   "
                   aria-label="Select model"
                 >
@@ -367,11 +306,11 @@ export const ChatInput = ({
                     {currentProvider.label}
                   </span>
                   {thinking && (
-                    <span className="text-[13px] font-normal text-zinc-400">Thinking</span>
+                    <span className="text-[14px] font-normal text-zinc-400">Thinking</span>
                   )}
                   <ChevronDown
-                    size={12}
-                    strokeWidth={2}
+                    size={14}
+                    strokeWidth={1.5}
                     className={cn(
                       'ml-0.5 shrink-0 text-zinc-600 opacity-50 transition-opacity transition-transform duration-150 group-hover:opacity-100',
                       showModelMenu && 'rotate-180'
@@ -382,7 +321,7 @@ export const ChatInput = ({
                 {showModelMenu && (
                   <div
                     className={cn(
-                      'absolute left-0 w-52 min-w-0 z-50 rounded-xl bg-white p-1 pt-1.5',
+                      'absolute right-0 w-52 min-w-0 z-50 rounded-xl bg-white p-1 pt-1.5',
                       'shadow-[0_12px_40px_-12px_rgba(24,24,27,0.14),0_4px_14px_-6px_rgba(24,24,27,0.07)]',
                       dropUp ? 'bottom-full mb-2' : 'top-full mt-2'
                     )}
@@ -465,20 +404,17 @@ export const ChatInput = ({
                   </div>
                 )}
               </div>
-            </div>
 
-            {/* Right: mic + send */}
-            <div className="flex items-center gap-1.5">
-              {/* Add files / Paperclip */}
+              {/* Mic */}
               <button
                 type="button"
-                className="group flex items-center justify-center size-7 rounded-full text-zinc-600 hover:text-zinc-800 hover:bg-zinc-200/50 transition-colors"
-                aria-label="Add files"
+                className="group flex items-center justify-center size-7 rounded-full text-zinc-400 hover:text-zinc-600 hover:bg-zinc-100 transition-colors"
+                aria-label="Voice input"
               >
-                <Paperclip
-                  size={14}
-                  strokeWidth={2}
-                  className="opacity-50 transition-opacity group-hover:opacity-100"
+                <Mic
+                  size={16}
+                  strokeWidth={1.5}
+                  className="transition-opacity"
                 />
               </button>
 
@@ -487,10 +423,13 @@ export const ChatInput = ({
                 <button
                   type="button"
                   onClick={() => onStopGeneration()}
-                  className="group flex items-center justify-center size-7 rounded-full border transition-colors duration-150 ml-1 border-zinc-300 bg-white text-zinc-900 hover:bg-zinc-50"
+                  className="group flex items-center justify-center size-7 rounded-full transition-colors duration-150 ml-1 bg-zinc-900 text-white hover:bg-zinc-800"
                   aria-label="Stop generation"
                 >
-                  <Square size={12} strokeWidth={2.5} className="opacity-80 group-hover:opacity-100" />
+                  <span
+                    className="block size-2.5 shrink-0 rounded-[2px] bg-white"
+                    aria-hidden
+                  />
                 </button>
               ) : (
                 <button
@@ -498,21 +437,21 @@ export const ChatInput = ({
                   onClick={handleSendClick}
                   disabled={!input.trim() || isProcessing}
                   className={cn(
-                    'group flex items-center justify-center size-7 rounded-full border transition-colors duration-150 ml-1',
+                    'group flex items-center justify-center size-7 rounded-full transition-colors duration-150 ml-1',
                     input.trim() && !isProcessing
-                      ? 'border-zinc-300 bg-white text-zinc-900 hover:bg-zinc-50'
-                      : 'border-zinc-200/50 bg-white/50 text-zinc-400 cursor-not-allowed'
+                      ? 'bg-zinc-900 text-white hover:bg-zinc-800'
+                      : 'bg-zinc-400 text-white cursor-not-allowed'
                   )}
                   aria-label="Send message"
                 >
                   <ArrowUp
-                    size={14}
-                    strokeWidth={2}
+                    size={18}
+                    strokeWidth={1.5}
                     className={cn(
                       'transition-opacity',
                       input.trim() && !isProcessing
-                        ? 'opacity-50 group-hover:opacity-100'
-                        : 'opacity-50'
+                        ? 'opacity-90 group-hover:opacity-100'
+                        : 'opacity-100'
                     )}
                   />
                 </button>

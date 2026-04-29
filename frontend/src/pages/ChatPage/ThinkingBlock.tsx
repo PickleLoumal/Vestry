@@ -2,7 +2,7 @@ import { ChevronRightIcon } from '@/components/ui/Icons'
 import { Shimmer } from '@/components/ai-elements/shimmer'
 import type { LogChunk } from '@/shared/api/streaming'
 import { AnimatePresence, motion, useReducedMotion } from 'framer-motion'
-import { memo, useEffect, useId, useMemo, useRef, useState } from 'react'
+import { memo, useEffect, useId, useLayoutEffect, useMemo, useRef, useState } from 'react'
 import type { ReactNode } from 'react'
 import type { ReasoningDeltaEvent, ThinkingTimelineEvent } from './types'
 
@@ -68,10 +68,6 @@ const preserveToggleAnchorDuringCollapse = (
     const delta = button.getBoundingClientRect().top - beforeTop
     if (Math.abs(delta) > 0.5) {
       scroller.scrollTop += delta
-    }
-
-    if (!isCollapsing && readPixelHeight(reserve) > 0) {
-      reserve.style.height = '0px'
     }
   })
 }
@@ -1775,13 +1771,41 @@ const ThinkingBlockComponent = ({
   const [elapsed, setElapsed] = useState(0)
   const panelId = useId()
   const shouldReduceMotion = useReducedMotion()
+  const rootRef = useRef<HTMLDivElement | null>(null)
   const previewScrollRef = useRef<HTMLDivElement | null>(null)
   const shouldStickPreviewToBottomRef = useRef(true)
+  const latestReserveRef = useRef<HTMLElement | null>(null)
+  const handlePreviewAnimationComplete = () => {
+    const panel = document.getElementById(panelId) as HTMLElement | null
+    const scroller = panel?.closest('[data-chat-scroll-container]') as HTMLElement | null
+    const reserve = scroller?.querySelector('[data-chat-collapse-reserve]') as HTMLElement | null
+    const button = panel?.previousElementSibling as HTMLElement | null
+    const beforeTop = button?.getBoundingClientRect().top ?? null
+    if (isExpanded && reserve && readPixelHeight(reserve) > 0) {
+      reserve.style.height = '0px'
+      if (button && scroller && beforeTop != null) {
+        const delta = button.getBoundingClientRect().top - beforeTop
+        if (Math.abs(delta) > 0.5) {
+          scroller.scrollTop += delta
+        }
+      }
+    }
+  }
   useEffect(() => {
     if (isComplete) {
       setIsExpanded(false)
     }
   }, [isComplete])
+  useEffect(
+    () => () => {
+      const reserve = latestReserveRef.current
+      const reserveHeightBefore = readPixelHeight(reserve)
+      if (reserve && reserveHeightBefore > 0) {
+        reserve.style.height = '0px'
+      }
+    },
+    []
+  )
   useEffect(() => {
     if (!isComplete) {
       return
@@ -1944,6 +1968,13 @@ const ThinkingBlockComponent = ({
     maximumFractionDigits: 1,
   })
 
+  useLayoutEffect(() => {
+    const root = rootRef.current
+    const scroller = root?.closest('[data-chat-scroll-container]') as HTMLElement | null
+    const reserve = scroller?.querySelector('[data-chat-collapse-reserve]') as HTMLElement | null
+    latestReserveRef.current = reserve
+  })
+
   useEffect(() => {
     if (!isExpanded) {
       return
@@ -2013,13 +2044,14 @@ const ThinkingBlockComponent = ({
   const previewWindow = isExpanded ? (
     <motion.div
       id={panelId}
-      initial={shouldReduceMotion ? false : { opacity: 0, maxHeight: 0 }}
+      initial={!isComplete || shouldReduceMotion ? false : { opacity: 0, maxHeight: 0 }}
       animate={{ opacity: 1, maxHeight: THINKING_PREVIEW_PANEL_MAX_HEIGHT_PX }}
       transition={
         shouldReduceMotion
           ? { duration: 0 }
           : { duration: COLLAPSE_TRANSITION_SEC, ease: [...THINKING_TIMELINE_EASE] }
       }
+      onAnimationComplete={handlePreviewAnimationComplete}
       className="relative mt-3 overflow-hidden"
     >
       <div
@@ -2040,7 +2072,7 @@ const ThinkingBlockComponent = ({
 
   if (!hasContent && !isComplete) {
     return (
-      <div className="my-4" data-thinking-panel>
+      <div ref={rootRef} className="my-4" data-thinking-panel>
         <Shimmer as="span" className="text-sm">
           Thinking
         </Shimmer>
@@ -2049,7 +2081,7 @@ const ThinkingBlockComponent = ({
   }
 
   return (
-    <div className="my-4" data-thinking-panel>
+    <div ref={rootRef} className="my-4" data-thinking-panel>
       {isComplete ? (
         <>
           <button

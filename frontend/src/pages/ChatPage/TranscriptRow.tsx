@@ -1,18 +1,89 @@
+import { IconSwapPair } from '@/components/ui/icon-swap'
+import { Check, Copy } from 'lucide-react'
+import { useCallback, useEffect, useRef, useState } from 'react'
+import { toast } from 'sonner'
 import type { ChatMessage } from './types'
 
 interface TranscriptRowProps {
   msg: ChatMessage
 }
 
+const userMessageToolbarButtonClass =
+  'inline-flex h-6 w-6 shrink-0 items-center justify-center rounded p-0 transition-colors disabled:cursor-not-allowed disabled:opacity-50 text-zinc-400 hover:bg-zinc-100 hover:text-zinc-700'
+
+function UserMessageCopyButton({ content }: { content: string }) {
+  const [copyIconState, setCopyIconState] = useState<'a' | 'b'>('a')
+  const copyRevertTimeoutRef = useRef<ReturnType<typeof setTimeout> | null>(null)
+
+  useEffect(() => {
+    return () => {
+      if (copyRevertTimeoutRef.current !== null) {
+        clearTimeout(copyRevertTimeoutRef.current)
+      }
+    }
+  }, [])
+
+  const handleCopy = useCallback(async () => {
+    if (copyRevertTimeoutRef.current !== null) {
+      clearTimeout(copyRevertTimeoutRef.current)
+      copyRevertTimeoutRef.current = null
+    }
+    try {
+      await navigator.clipboard.writeText(content)
+      setCopyIconState('b')
+      copyRevertTimeoutRef.current = setTimeout(() => {
+        setCopyIconState('a')
+        copyRevertTimeoutRef.current = null
+      }, 2000)
+      toast.success('Copied', { description: 'Message is on the clipboard.' })
+    } catch {
+      toast.error('Could not copy', { description: 'Clipboard permission may be blocked.' })
+    }
+  }, [content])
+
+  return (
+    <button
+      type="button"
+      aria-label={copyIconState === 'b' ? 'Copied' : 'Copy message'}
+      className={userMessageToolbarButtonClass}
+      disabled={content.length === 0}
+      onClick={() => {
+        void handleCopy()
+      }}
+    >
+      <IconSwapPair
+        state={copyIconState}
+        iconA={<Copy className="h-3.5 w-3.5" strokeWidth={1.5} aria-hidden />}
+        iconB={<Check className="h-3.5 w-3.5" strokeWidth={1.5} aria-hidden />}
+      />
+    </button>
+  )
+}
+
 export const TranscriptRow = ({ msg }: TranscriptRowProps) => {
   const isUser = msg.role === 'user'
 
-  // User message - Block stays right; text is left-aligned inside the block
+  // User message — bubble on the right; copy to the left, vertically centered with bubble; hover / focus-within.
   if (isUser) {
     return (
-      <div className="py-1 flex justify-end">
-        <div className="text-[16px] font-normal leading-relaxed text-zinc-900 whitespace-pre-wrap max-w-4xl text-left">
-          {msg.content}
+      <div className="flex justify-end py-1">
+        <div className="group flex flex-row items-center gap-1">
+          <div
+            className={[
+              'shrink-0',
+              'opacity-0 transition-opacity duration-150',
+              'pointer-events-none',
+              'group-hover:pointer-events-auto group-hover:opacity-100',
+              'group-focus-within:pointer-events-auto group-focus-within:opacity-100',
+            ].join(' ')}
+          >
+            <UserMessageCopyButton content={msg.content} />
+          </div>
+          <div className="w-fit max-w-4xl rounded-2xl bg-zinc-50 px-4 py-3">
+            <div className="text-left text-[16px] font-normal leading-relaxed whitespace-pre-wrap text-zinc-900">
+              {msg.content}
+            </div>
+          </div>
         </div>
       </div>
     )
