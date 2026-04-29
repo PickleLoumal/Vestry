@@ -643,6 +643,94 @@ type InterleavedSegment = { kind: 'reasoning'; text: string } | { kind: 'tool'; 
 /** Verb shown when a tool finishes; wire format stays `Completed <tool>` for logs/API. */
 const TOOL_FINISHED_VERB = 'Executed'
 
+/** Success verb for the runtime `Skill` tool only (loads a protocol by id). */
+const RUNTIME_SKILL_SUCCESS_VERB = 'Learned'
+
+/** Canonical Responses tool name for runtime skills (matches backend `SKILL_TOOL_NAME`). */
+const SKILL_TOOL_INTERNAL_NAME = 'Skill'
+
+/** Strip leading `{verb} ` from API labels so the verb column is not duplicated in the detail tail. */
+function stripStructuredVerbPrefix(label: string, verb: string): string {
+  const escaped = verb.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')
+  return label.replace(new RegExp(`^${escaped}\\s+`, 'i'), '').trim()
+}
+
+/** Backend success labels often use `Completed …` while the header verb column says Executed — strip both. */
+function stripFinishedCompletionPrefixes(label: string): string {
+  let s = label.trim()
+  let prev = ''
+  while (s !== prev) {
+    prev = s
+    s = stripStructuredVerbPrefix(s, TOOL_FINISHED_VERB)
+    s = stripStructuredVerbPrefix(s, 'Completed')
+  }
+  return s.trim()
+}
+
+/** Align `quant_deep_scan` with display name `Quant Deep Scan` for redundancy checks. */
+function looseToolIdentityKey(s: string): string {
+  return s
+    .toLowerCase()
+    .replace(/[^a-z0-9]+/g, '_')
+    .replace(/^_+|_+$/g, '')
+    .replace(/_+/g, '_')
+}
+
+/**
+ * Default `ToolFactConfig.summary` strings (vestry/orchestrator/tools.py) — shown as `display.label`
+ * on success; hide as a third column when the middle column already names the tool.
+ */
+const TOOL_DEFAULT_SUMMARY_LABELS = new Set(
+  [
+    'Analyzing financials',
+    'Checking balance',
+    'Expense breakdown',
+    'Income breakdown',
+    'Cash flow analysis',
+    'Spending simulation',
+    'Drawdown analysis',
+    'Account schema',
+    'Formula evaluation',
+    'Live market snapshot',
+    'FX rates',
+    'Macro indicators',
+    'Historical return data',
+    'Runway projection',
+    'Life event simulation',
+    'Bankruptcy Monte Carlo',
+    'Portfolio risk metrics',
+    'Allocation optimization',
+    'Stress test',
+    'Portfolio drawdown analysis',
+    'Debt quality score',
+    'Prepay vs invest comparison',
+    'Anomaly detection',
+    'Burn rate statistics',
+    'Researching destination costs',
+    'Building travel budget',
+    'Comparing travel scenarios',
+    'Calculating travel recovery plan',
+    'Fetch persisted tool result',
+    'Tool search',
+    'Ask user question',
+    'Learning skill',
+  ].map((x) => x.toLowerCase())
+)
+
+function structuredLabelRemainder(
+  label: string,
+  verb: string,
+  state: ToolDisplayMetadata['state']
+): string {
+  if (
+    state === 'success' &&
+    (verb === TOOL_FINISHED_VERB || verb === RUNTIME_SKILL_SUCCESS_VERB)
+  ) {
+    return stripFinishedCompletionPrefixes(label)
+  }
+  return stripStructuredVerbPrefix(label, verb)
+}
+
 const renderStepAction = (action: string) => {
   const patterns: [RegExp, (m: RegExpMatchArray) => React.ReactNode][] = [
     [
@@ -1106,11 +1194,11 @@ const renderAlignedToolHeaderAction = (action: string, chevron: ReactNode | null
 
 const renderStructuredToolHeaderAction = (
   display: ToolDisplayMetadata,
-  chevron: ReactNode | null
+  chevron: ReactNode | null,
+  internalToolName: string | null = null
 ) => {
   const label = display.label?.trim() || null
   const name = display.user_facing_name
-  const detail = label && label !== name ? label : null
 
   if (display.transparent_wrapper && label) {
     return (
@@ -1125,7 +1213,9 @@ const renderStructuredToolHeaderAction = (
     display.state === 'running'
       ? 'Calling'
       : display.state === 'success'
-        ? TOOL_FINISHED_VERB
+        ? internalToolName === SKILL_TOOL_INTERNAL_NAME
+          ? RUNTIME_SKILL_SUCCESS_VERB
+          : TOOL_FINISHED_VERB
         : display.state === 'error'
           ? 'Failed'
           : display.state === 'pending' || display.state === 'ask'
@@ -1140,6 +1230,20 @@ const renderStructuredToolHeaderAction = (
 
   if (!verb) {
     return null
+  }
+
+  let detail: string | null = null
+  if (internalToolName === SKILL_TOOL_INTERNAL_NAME && display.state === 'success') {
+    detail = null
+  } else if (label && verb) {
+    const remainder = structuredLabelRemainder(label, verb, display.state)
+    const sameAsName =
+      remainder === name || looseToolIdentityKey(remainder) === looseToolIdentityKey(name)
+    const genericDefaultSummary =
+      display.state === 'success' && TOOL_DEFAULT_SUMMARY_LABELS.has(remainder.toLowerCase())
+    if (remainder && !sameAsName && !genericDefaultSummary) {
+      detail = remainder
+    }
   }
 
   return (
@@ -1165,6 +1269,7 @@ const ToolStepRow = ({ step }: { step: LogChunk }) => {
 
   const metadata = (step.metadata ?? {}) as MetadataValue
   const metadataKeys = Object.keys(metadata).sort()
+  const toolInternalName = toStringValue(metadata.tool)
   const display = toToolDisplayMetadata(metadata.display)
   const toolDisplay = extractToolDisplayData(toStringValue(metadata.tool), metadata)
   const provider = toStringValue(metadata.provider)
@@ -1267,9 +1372,11 @@ const ToolStepRow = ({ step }: { step: LogChunk }) => {
     </motion.span>
   )
   const structuredHeader = display
-    ? renderStructuredToolHeaderAction(display, chevronControl)
+    ? renderStructuredToolHeaderAction(display, chevronControl, toolInternalName)
     : null
-  const structuredStaticHeader = display ? renderStructuredToolHeaderAction(display, null) : null
+  const structuredStaticHeader = display
+    ? renderStructuredToolHeaderAction(display, null, toolInternalName)
+    : null
 
   const metadataPanel = (
     <div className="mt-3 space-y-3">
@@ -1638,10 +1745,41 @@ const ThinkingBlockComponent = ({
       if (seg.kind === 'tool') {
         const meta = (seg.step.metadata ?? {}) as Record<string, unknown>
         const display = toToolDisplayMetadata(meta.display)
+        const toolInternal = toStringValue(meta.tool)
         const displayLabel = display?.label?.trim() || null
         const summary =
           typeof meta.summary === 'string' && meta.summary.trim() ? meta.summary.trim() : null
-        result = displayLabel ?? summary ?? seg.step.action
+        let headline = displayLabel ?? summary ?? seg.step.action
+        if (
+          toolInternal === SKILL_TOOL_INTERNAL_NAME &&
+          display?.state === 'success' &&
+          display.user_facing_name
+        ) {
+          headline = display.user_facing_name
+        } else if (
+          display?.state === 'running' &&
+          displayLabel &&
+          headline === displayLabel
+        ) {
+          const rest = stripStructuredVerbPrefix(displayLabel, 'Calling')
+          if (rest.length > 0) {
+            headline = rest
+          }
+        } else if (
+          display &&
+          display.state === 'success' &&
+          displayLabel &&
+          headline === displayLabel
+        ) {
+          const stripped = stripFinishedCompletionPrefixes(displayLabel)
+          const generic = TOOL_DEFAULT_SUMMARY_LABELS.has(stripped.toLowerCase())
+          const slugSame =
+            looseToolIdentityKey(stripped) === looseToolIdentityKey(display.user_facing_name)
+          if (generic || slugSame || stripped === display.user_facing_name) {
+            headline = display.user_facing_name
+          }
+        }
+        result = headline
         break
       }
       if (seg.kind === 'reasoning') {

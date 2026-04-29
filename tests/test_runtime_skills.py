@@ -50,6 +50,7 @@ async def test_skill_tool_loads_fact_citation() -> None:
     finally:
         reset_active_tool_runtime_state(token)
     assert result.get("error") is not True
+    assert result.get("summary") == "Learning fact citation skill"
     assert "protocol_markdown" in result
     assert "[ref:" in result["protocol_markdown"]
 
@@ -64,10 +65,11 @@ async def test_skill_tool_loads_travel_budget() -> None:
     finally:
         reset_active_tool_runtime_state(token)
     assert result.get("error") is not True
+    assert result.get("summary") == "Learning travel budget skill"
     assert "protocol_markdown" in result
     assert result["protocol_markdown"].startswith("Base directory for this skill:")
     assert "travel" in result["protocol_markdown"].lower()
-    assert "travel_destination_cost_search" in result["protocol_markdown"]
+    assert "web_search" in result["protocol_markdown"]
     assert "travel_recovery_plan" in result["protocol_markdown"]
     assert "Always search" in result["protocol_markdown"]
     assert "Mandatory workflow" in result["protocol_markdown"]

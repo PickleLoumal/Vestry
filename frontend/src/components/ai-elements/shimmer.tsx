@@ -2,9 +2,90 @@
 
 import { cn } from "@/lib/utils";
 import type { CSSProperties, ElementType } from "react";
-import { memo, useEffect, useMemo, useRef } from "react";
+import { flushSync } from "react-dom";
+import {
+  memo,
+  useEffect,
+  useLayoutEffect,
+  useMemo,
+  useRef,
+  useState,
+} from "react";
 
 const MAX_SPREAD_PX = 72;
+
+const TEXT_SWAP_STYLE_ID = "vestry-text-swap-transitions";
+
+const TEXT_SWAP_STYLES = `
+:root {
+  --text-swap-dur: 200ms;
+  --text-swap-translate-y: 8px;
+  --text-swap-blur: 2px;
+  --text-swap-ease: ease-out;
+}
+
+.t-text-swap {
+  display: inline-block;
+  transform: translateY(0);
+  filter: blur(0);
+  opacity: 1;
+  transition:
+    transform var(--text-swap-dur) var(--text-swap-ease),
+    filter var(--text-swap-dur) var(--text-swap-ease),
+    opacity var(--text-swap-dur) var(--text-swap-ease);
+  will-change: transform, filter, opacity;
+}
+.t-text-swap.is-exit {
+  transform: translateY(calc(var(--text-swap-translate-y) * -1));
+  filter: blur(var(--text-swap-blur));
+  opacity: 0;
+}
+.t-text-swap.is-enter-start {
+  transform: translateY(var(--text-swap-translate-y));
+  filter: blur(var(--text-swap-blur));
+  opacity: 0;
+  transition: none;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .t-text-swap { transition: none !important; }
+}
+`;
+
+function ensureTextSwapStyles() {
+  if (typeof document === "undefined" || document.getElementById(TEXT_SWAP_STYLE_ID)) {
+    return;
+  }
+  const style = document.createElement("style");
+  style.id = TEXT_SWAP_STYLE_ID;
+  style.textContent = TEXT_SWAP_STYLES;
+  document.head.appendChild(style);
+}
+
+function readSwapDurationMs(fallback: number) {
+  if (typeof document === "undefined") return fallback;
+  const raw = getComputedStyle(document.documentElement)
+    .getPropertyValue("--text-swap-dur")
+    .trim();
+  const n = parseFloat(raw);
+  return Number.isFinite(n) ? n : fallback;
+}
+
+function usePrefersReducedMotion() {
+  const [reduced, setReduced] = useState(
+    () =>
+      typeof window !== "undefined" &&
+      window.matchMedia("(prefers-reduced-motion: reduce)").matches
+  );
+  useEffect(() => {
+    const mq = window.matchMedia("(prefers-reduced-motion: reduce)");
+    setReduced(mq.matches);
+    const onChange = () => setReduced(mq.matches);
+    mq.addEventListener("change", onChange);
+    return () => mq.removeEventListener("change", onChange);
+  }, []);
+  return reduced;
+}
 
 export function computeShimmerSpread(
   text: string,
@@ -20,6 +101,8 @@ export interface TextShimmerProps {
   className?: string;
   duration?: number;
   spread?: number;
+  /** When true (default), cross-fade / slide the label when `children` text changes. */
+  textSwapOnChange?: boolean;
 }
 
 const ShimmerComponent = ({
@@ -28,13 +111,23 @@ const ShimmerComponent = ({
   className,
   duration = 2,
   spread = 2,
+  textSwapOnChange = true,
 }: TextShimmerProps) => {
   const nodeRef = useRef<HTMLElement | null>(null);
   const animationRef = useRef<Animation | null>(null);
+  const pendingTextRef = useRef(children);
+  const [visibleText, setVisibleText] = useState(children);
+  const prefersReducedMotion = usePrefersReducedMotion();
+
+  pendingTextRef.current = children;
+
+  useEffect(() => {
+    ensureTextSwapStyles();
+  }, []);
 
   const dynamicSpread = useMemo(
-    () => computeShimmerSpread(children ?? "", spread),
-    [children, spread]
+    () => computeShimmerSpread(visibleText ?? "", spread),
+    [visibleText, spread]
   );
 
   useEffect(() => {
@@ -58,13 +151,50 @@ const ShimmerComponent = ({
     };
   }, [duration, dynamicSpread]);
 
+  useLayoutEffect(() => {
+    if (!textSwapOnChange || prefersReducedMotion) {
+      setVisibleText(pendingTextRef.current);
+      return;
+    }
+    if (pendingTextRef.current === visibleText) {
+      return;
+    }
+
+    const el = nodeRef.current;
+    if (!el) {
+      setVisibleText(pendingTextRef.current);
+      return;
+    }
+
+    let cancelled = false;
+    const dur = readSwapDurationMs(200);
+
+    el.classList.add("is-exit");
+    const tid = window.setTimeout(() => {
+      if (cancelled) return;
+      flushSync(() => {
+        setVisibleText(pendingTextRef.current);
+      });
+      el.classList.remove("is-exit");
+      el.classList.add("is-enter-start");
+      void el.offsetWidth;
+      el.classList.remove("is-enter-start");
+    }, dur);
+
+    return () => {
+      cancelled = true;
+      window.clearTimeout(tid);
+      el.classList.remove("is-exit", "is-enter-start");
+    };
+  }, [children, prefersReducedMotion, textSwapOnChange, visibleText]);
+
   const ComponentTag = Component as ElementType;
 
   return (
     <ComponentTag
       ref={nodeRef as never}
       className={cn(
-        "relative inline-block bg-[length:250%_100%,auto] bg-clip-text text-transparent",
+        "t-text-swap relative inline-block bg-[length:250%_100%,auto] bg-clip-text text-transparent",
         "[--bg:linear-gradient(90deg,#0000_calc(50%-var(--spread)),var(--color-background),#0000_calc(50%+var(--spread)))] [background-repeat:no-repeat,padding-box]",
         className
       )}
@@ -77,7 +207,7 @@ const ShimmerComponent = ({
         } as CSSProperties
       }
     >
-      {children}
+      {visibleText}
     </ComponentTag>
   );
 };

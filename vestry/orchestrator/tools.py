@@ -295,7 +295,7 @@ TOOL_FACT_CONFIGS: dict[str, ToolFactConfig] = {
     ),
     SKILL_TOOL_NAME: ToolFactConfig(
         extractors=(extract_no_facts,),
-        summary="Loaded runtime skill",
+        summary="Learning skill",
     ),
 }
 

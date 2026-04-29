@@ -15,12 +15,17 @@ from vestry.runtime.skills.registry import get_skill_registry
 logger = get_logger(__name__)
 
 
+def _skill_label_for_user(skill_id: str) -> str:
+    """Plain skill name for user-visible UI copy (no code fences or backticks)."""
+    return skill_id.replace("-", " ").strip()
+
+
 async def skill_tool_handler(arguments: dict[str, Any]) -> dict[str, Any]:
     raw_name = arguments.get("skill")
     if not isinstance(raw_name, str) or not raw_name.strip():
         return {
             "error": True,
-            "summary": "Skill tool requires non-empty `skill` id.",
+            "summary": "Skill tool requires a non-empty skill id.",
         }
     requested_id = raw_name.strip()
     args = arguments.get("args")
@@ -31,7 +36,7 @@ async def skill_tool_handler(arguments: dict[str, Any]) -> dict[str, Any]:
     if manifest is None:
         return {
             "error": True,
-            "summary": f"Unknown skill `{requested_id}`.",
+            "summary": f"Unknown skill {_skill_label_for_user(requested_id)}.",
         }
     skill_id = manifest.id
     if skill_id != requested_id:
@@ -54,14 +59,14 @@ async def skill_tool_handler(arguments: dict[str, Any]) -> dict[str, Any]:
         )
         return {
             "error": True,
-            "summary": f"Skill `{skill_id}` is disabled for this account.",
+            "summary": f"Skill {_skill_label_for_user(skill_id)} is disabled for this account.",
         }
 
     body = registry.load_body(skill_id)
     if body is None or not body.strip():
         return {
             "error": True,
-            "summary": f"Skill `{skill_id}` has no readable content.",
+            "summary": f"Skill {_skill_label_for_user(skill_id)} has no readable content.",
         }
     skill_dir = registry.skill_dir(skill_id)
     if skill_dir is not None:
@@ -105,7 +110,7 @@ async def skill_tool_handler(arguments: dict[str, Any]) -> dict[str, Any]:
             agent=manifest.agent,
         )
 
-    summary = f"Loaded skill `{skill_id}`"
+    summary = f"Learning {_skill_label_for_user(skill_id)} skill"
     if summary_extras:
         summary = summary + " " + " ".join(summary_extras)
 

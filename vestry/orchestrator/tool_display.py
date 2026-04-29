@@ -4,6 +4,7 @@ from collections.abc import Mapping
 from typing import Any
 
 from vestry.orchestrator.tool_contract import ToolDef
+from vestry.runtime.skills.constants import SKILL_TOOL_NAME
 
 
 def _normalized_string(value: Any) -> str | None:
@@ -96,6 +97,10 @@ def build_tool_call_display(
     arguments: dict[str, Any],
 ) -> dict[str, Any]:
     display_name = _display_name(tool_def, tool_name)
+    if tool_name == SKILL_TOOL_NAME and isinstance(arguments.get("skill"), str):
+        sid = arguments["skill"].strip()
+        if sid:
+            display_name = sid.replace("-", " ").strip()
     context = {
         "tool_name": tool_name,
         "user_facing_name": display_name,
@@ -111,13 +116,33 @@ def build_tool_call_display(
         if tool_def is not None
         else None
     ) or f"Calling {display_name}"
-    return _base_payload(
+    payload = _base_payload(
         tool_def,
         tool_name=tool_name,
         state="running",
         label=label,
         tag=_display_tag(tool_def, context),
     )
+    if tool_name == SKILL_TOOL_NAME and isinstance(arguments.get("skill"), str):
+        sid = arguments["skill"].strip()
+        if sid:
+            payload["user_facing_name"] = sid.replace("-", " ").strip()
+    return payload
+
+
+def _runtime_skill_friendly_title(output: Any) -> str | None:
+    """User-facing title for a successful `Skill` tool row (manifest display_name or skill id)."""
+    if not isinstance(output, Mapping) or output.get("error") is True:
+        return None
+    title = _normalized_string(output.get("display_name"))
+    if title is not None:
+        return title
+    skill_id = output.get("skill_id")
+    if isinstance(skill_id, str):
+        sid = skill_id.strip()
+        if sid:
+            return sid.replace("-", " ").strip()
+    return None
 
 
 def build_tool_result_display(
@@ -144,8 +169,16 @@ def build_tool_result_display(
             else tool_def.display.result_summary
         )
     label = _resolve_formatter(formatter, context) or _normalized_string(summary)
-    if label is None:
+
+    skill_friendly: str | None = None
+    if tool_name == SKILL_TOOL_NAME and status == "success" and isinstance(output, Mapping):
+        skill_friendly = _runtime_skill_friendly_title(output)
+
+    if skill_friendly is not None:
+        label = None
+    elif label is None:
         label = f"{'Failed' if status == 'error' else 'Completed'} {display_name}"
+
     payload = _base_payload(
         tool_def,
         tool_name=tool_name,
@@ -153,6 +186,8 @@ def build_tool_result_display(
         label=label,
         tag=_display_tag(tool_def, context),
     )
+    if skill_friendly is not None:
+        payload["user_facing_name"] = skill_friendly
     artifact_ref = _artifact_ref_payload(output)
     if artifact_ref is not None:
         payload["artifact_ref"] = artifact_ref

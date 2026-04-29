@@ -2,9 +2,11 @@ from __future__ import annotations
 
 from vestry.orchestrator.tool_contract import ToolDef, ToolDisplaySpec
 from vestry.orchestrator.tool_display import (
+    build_tool_call_display,
     build_tool_permission_request_display,
     build_tool_result_display,
 )
+from vestry.runtime.skills.constants import SKILL_TOOL_NAME
 
 
 def _tool_def(*, display: ToolDisplaySpec) -> ToolDef:
@@ -43,6 +45,44 @@ def test_build_tool_result_display_omits_invalid_artifact_reference_kind() -> No
         "summary": "Cached deep scan",
         "fetch_tool_name": "tool_result_fetch",
     }
+
+
+def test_build_tool_call_display_skill_uses_skill_id_in_row_title() -> None:
+    display = build_tool_call_display(
+        _tool_def(
+            display=ToolDisplaySpec(
+                user_facing_name="Skill",
+                group="skills",
+                result_kind="document",
+            )
+        ),
+        tool_name=SKILL_TOOL_NAME,
+        arguments={"skill": "fact-citation"},
+    )
+    assert display["user_facing_name"] == "fact citation"
+    assert display["label"] == "Calling fact citation"
+
+
+def test_build_tool_result_display_skill_success_uses_manifest_title_and_omits_label() -> None:
+    display = build_tool_result_display(
+        _tool_def(
+            display=ToolDisplaySpec(
+                user_facing_name="Skill",
+                group="skills",
+                result_kind="document",
+            )
+        ),
+        tool_name=SKILL_TOOL_NAME,
+        summary="Learning fact citation skill",
+        output={
+            "skill_id": "fact-citation",
+            "display_name": "Fact citation & ref markers",
+            "protocol_markdown": "# x",
+        },
+        status="success",
+    )
+    assert display["user_facing_name"] == "Fact citation & ref markers"
+    assert "label" not in display
 
 
 def test_build_tool_permission_request_display_does_not_use_rejection_copy() -> None:

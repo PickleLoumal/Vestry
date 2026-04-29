@@ -165,7 +165,7 @@ class SkillHookEngine:
             return PreToolDecision(allow=True)
 
         reason = (
-            f"`{tool_name}` is not in the active skill whitelist "
+            f"{tool_name} is not in the active skill whitelist "
             f"({', '.join(sorted(contributing))})."
         )
         logger.info(
