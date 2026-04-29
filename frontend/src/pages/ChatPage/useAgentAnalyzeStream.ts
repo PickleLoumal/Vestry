@@ -385,6 +385,7 @@ export function useAgentAnalyzeStream({
             verifiedClaims: collectedVerifiedClaims,
             formulas: {},
             formulaFactIds: {},
+            interactionId: payload.run_id,
             timestamp: getTimeCode(),
             ref: `REC-${Math.floor(Math.random() * 900) + 100}`,
           })

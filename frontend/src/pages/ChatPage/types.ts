@@ -78,12 +78,14 @@ export type ToolPermissionState = {
 }
 
 export type ToolPermissionRuntimeEvent = ToolPermissionRequestEvent | ToolPermissionResolvedEvent
+export type MessageFeedback = 'up' | 'down'
 
 export interface ChatMessage {
   id: number
   role: 'user' | 'strategist' | 'system'
   content: string
   timestamp: string
+  interactionId?: string
   ref?: string
   response?: ChatResponse
   isLoading?: boolean
@@ -120,6 +122,9 @@ export interface ChatMessage {
   formulaFactIds?: FormulaFactIds
   /** Currently selected fact in the evidence panel */
   selectedFactId?: string | null
+  /** User feedback for RAG success-case learning. */
+  feedback?: MessageFeedback | null
+  feedbackPending?: boolean
   /** Data source references for citation provenance tracking */
   references?: DataReference[]
 }

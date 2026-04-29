@@ -27,6 +27,8 @@ import type {
   GetSessionHistoryAgentsSessionsSessionIdHistoryGetParams,
   GetSessionsAgentsSessionsGetParams,
   HTTPValidationError,
+  InteractionFeedbackRequest,
+  InteractionFeedbackResponse,
   PatchSessionAgentsSessionsSessionIdPatch200,
   ProposalApproveAllRequest,
   ProposalDecisionRequest,
@@ -1760,6 +1762,160 @@ export function useGetSessionHistoryAgentsSessionsSessionIdHistoryGet<
   return query
 }
 
+/**
+ * Persist thumbs feedback and sync user-validated success-case learning.
+ * @summary Set Interaction Feedback
+ */
+export type setInteractionFeedbackAgentsSessionsSessionIdInteractionsInteractionIdFeedbackPutResponse200 =
+  {
+    data: InteractionFeedbackResponse
+    status: 200
+  }
+
+export type setInteractionFeedbackAgentsSessionsSessionIdInteractionsInteractionIdFeedbackPutResponse422 =
+  {
+    data: HTTPValidationError
+    status: 422
+  }
+
+export type setInteractionFeedbackAgentsSessionsSessionIdInteractionsInteractionIdFeedbackPutResponseSuccess =
+  setInteractionFeedbackAgentsSessionsSessionIdInteractionsInteractionIdFeedbackPutResponse200 & {
+    headers: Headers
+  }
+export type setInteractionFeedbackAgentsSessionsSessionIdInteractionsInteractionIdFeedbackPutResponseError =
+  setInteractionFeedbackAgentsSessionsSessionIdInteractionsInteractionIdFeedbackPutResponse422 & {
+    headers: Headers
+  }
+
+export type setInteractionFeedbackAgentsSessionsSessionIdInteractionsInteractionIdFeedbackPutResponse =
+  | setInteractionFeedbackAgentsSessionsSessionIdInteractionsInteractionIdFeedbackPutResponseSuccess
+  | setInteractionFeedbackAgentsSessionsSessionIdInteractionsInteractionIdFeedbackPutResponseError
+
+export const getSetInteractionFeedbackAgentsSessionsSessionIdInteractionsInteractionIdFeedbackPutUrl =
+  (sessionId: string, interactionId: string) => {
+    return `/agents/sessions/${sessionId}/interactions/${interactionId}/feedback`
+  }
+
+export const setInteractionFeedbackAgentsSessionsSessionIdInteractionsInteractionIdFeedbackPut =
+  async (
+    sessionId: string,
+    interactionId: string,
+    interactionFeedbackRequest: InteractionFeedbackRequest,
+    options?: RequestInit
+  ): Promise<setInteractionFeedbackAgentsSessionsSessionIdInteractionsInteractionIdFeedbackPutResponse> => {
+    return customFetch<setInteractionFeedbackAgentsSessionsSessionIdInteractionsInteractionIdFeedbackPutResponse>(
+      getSetInteractionFeedbackAgentsSessionsSessionIdInteractionsInteractionIdFeedbackPutUrl(
+        sessionId,
+        interactionId
+      ),
+      {
+        ...options,
+        method: 'PUT',
+        headers: { 'Content-Type': 'application/json', ...options?.headers },
+        body: JSON.stringify(interactionFeedbackRequest),
+      }
+    )
+  }
+
+export const getSetInteractionFeedbackAgentsSessionsSessionIdInteractionsInteractionIdFeedbackPutMutationOptions =
+  <TError = HTTPValidationError, TContext = unknown>(options?: {
+    mutation?: UseMutationOptions<
+      Awaited<
+        ReturnType<
+          typeof setInteractionFeedbackAgentsSessionsSessionIdInteractionsInteractionIdFeedbackPut
+        >
+      >,
+      TError,
+      { sessionId: string; interactionId: string; data: InteractionFeedbackRequest },
+      TContext
+    >
+  }): UseMutationOptions<
+    Awaited<
+      ReturnType<
+        typeof setInteractionFeedbackAgentsSessionsSessionIdInteractionsInteractionIdFeedbackPut
+      >
+    >,
+    TError,
+    { sessionId: string; interactionId: string; data: InteractionFeedbackRequest },
+    TContext
+  > => {
+    const mutationKey = [
+      'setInteractionFeedbackAgentsSessionsSessionIdInteractionsInteractionIdFeedbackPut',
+    ]
+    const { mutation: mutationOptions } = options
+      ? options.mutation && 'mutationKey' in options.mutation && options.mutation.mutationKey
+        ? options
+        : { ...options, mutation: { ...options.mutation, mutationKey } }
+      : { mutation: { mutationKey } }
+
+    const mutationFn: MutationFunction<
+      Awaited<
+        ReturnType<
+          typeof setInteractionFeedbackAgentsSessionsSessionIdInteractionsInteractionIdFeedbackPut
+        >
+      >,
+      { sessionId: string; interactionId: string; data: InteractionFeedbackRequest }
+    > = (props) => {
+      const { sessionId, interactionId, data } = props ?? {}
+
+      return setInteractionFeedbackAgentsSessionsSessionIdInteractionsInteractionIdFeedbackPut(
+        sessionId,
+        interactionId,
+        data
+      )
+    }
+
+    return { mutationFn, ...mutationOptions }
+  }
+
+export type SetInteractionFeedbackAgentsSessionsSessionIdInteractionsInteractionIdFeedbackPutMutationResult =
+  NonNullable<
+    Awaited<
+      ReturnType<
+        typeof setInteractionFeedbackAgentsSessionsSessionIdInteractionsInteractionIdFeedbackPut
+      >
+    >
+  >
+export type SetInteractionFeedbackAgentsSessionsSessionIdInteractionsInteractionIdFeedbackPutMutationBody =
+  InteractionFeedbackRequest
+export type SetInteractionFeedbackAgentsSessionsSessionIdInteractionsInteractionIdFeedbackPutMutationError =
+  HTTPValidationError
+
+/**
+ * @summary Set Interaction Feedback
+ */
+export const useSetInteractionFeedbackAgentsSessionsSessionIdInteractionsInteractionIdFeedbackPut =
+  <TError = HTTPValidationError, TContext = unknown>(
+    options?: {
+      mutation?: UseMutationOptions<
+        Awaited<
+          ReturnType<
+            typeof setInteractionFeedbackAgentsSessionsSessionIdInteractionsInteractionIdFeedbackPut
+          >
+        >,
+        TError,
+        { sessionId: string; interactionId: string; data: InteractionFeedbackRequest },
+        TContext
+      >
+    },
+    queryClient?: QueryClient
+  ): UseMutationResult<
+    Awaited<
+      ReturnType<
+        typeof setInteractionFeedbackAgentsSessionsSessionIdInteractionsInteractionIdFeedbackPut
+      >
+    >,
+    TError,
+    { sessionId: string; interactionId: string; data: InteractionFeedbackRequest },
+    TContext
+  > => {
+    const mutationOptions =
+      getSetInteractionFeedbackAgentsSessionsSessionIdInteractionsInteractionIdFeedbackPutMutationOptions(
+        options
+      )
+
+    return useMutation(mutationOptions, queryClient)
+  }
 /**
  * List built-in skills with effective enablement for this actor (no filesystem paths).
  * @summary Get Skills Catalog

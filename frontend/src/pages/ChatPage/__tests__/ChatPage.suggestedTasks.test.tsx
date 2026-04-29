@@ -87,7 +87,7 @@ vi.mock('../useChatPageController', async () => {
         handleToolPermissionDecision: vi.fn(),
         handleAskUserQuestionSubmit: vi.fn(),
         messagesEndRef: { current: null },
-        activeMessageRef: { current: null },
+        tailSpacerRef: { current: null },
         scrollContainerRef: { current: null },
       }
     },

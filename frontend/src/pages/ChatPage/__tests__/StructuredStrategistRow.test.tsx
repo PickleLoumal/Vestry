@@ -295,7 +295,7 @@ describe('StructuredStrategistRow', () => {
       'delete_transaction:pending'
     )
     expect(screen.getByTestId('proposal-group-group-1')).toHaveTextContent('group:pending')
-    expect(screen.getByText('1 source')).toBeInTheDocument()
+    expect(screen.getByText('Sources')).toBeInTheDocument()
     expect(screen.getByTitle('example.com')).toHaveAttribute(
       'href',
       'https://example.com/runway-report'
@@ -338,6 +338,31 @@ describe('StructuredStrategistRow', () => {
     expect(screen.getByTestId('structured-document-renderer')).toBeInTheDocument()
     expect(screen.queryByTestId('reference-list')).not.toBeInTheDocument()
     expect(screen.queryByTestId('formula-accordion')).not.toBeInTheDocument()
+  })
+
+  it('renders feedback controls for persisted assistant turns', async () => {
+    const { StructuredStrategistRow } = await import('../StructuredStrategistRow')
+    const onFeedback = vi.fn()
+
+    render(
+      <StructuredStrategistRow
+        msg={buildMessage({ interactionId: 'run-1', feedback: 'up' })}
+        onFactSelect={vi.fn()}
+        onToolPermissionDecision={vi.fn()}
+        onFeedback={onFeedback}
+      />
+    )
+
+    expect(screen.getByRole('button', { name: 'like response' })).toHaveAttribute(
+      'aria-pressed',
+      'true'
+    )
+
+    fireEvent.click(screen.getByRole('button', { name: 'dislike response' }))
+    expect(onFeedback).toHaveBeenCalledWith(42, 'down')
+
+    fireEvent.click(screen.getByRole('button', { name: 'like response' }))
+    expect(onFeedback).toHaveBeenCalledWith(42, null)
   })
 
   it('renders fallback markdown content when no valid parts are available', async () => {

@@ -23,6 +23,59 @@ type IndicatorValueItem = {
   group?: string | null
 }
 
+const readPixelHeight = (element: HTMLElement | null): number => {
+  const raw = element?.style.height ?? ''
+  const value = Number.parseFloat(raw)
+  return Number.isFinite(value) ? value : 0
+}
+
+const blockReleaseHeight = (element: HTMLElement | null): number => {
+  if (!element) {
+    return 0
+  }
+  const rect = element.getBoundingClientRect()
+  const style = window.getComputedStyle(element)
+  const marginTop = Number.parseFloat(style.marginTop) || 0
+  const marginBottom = Number.parseFloat(style.marginBottom) || 0
+  return rect.height + marginTop + marginBottom
+}
+
+const preserveToggleAnchorDuringCollapse = (
+  button: HTMLElement,
+  panelId: string,
+  isCollapsing: boolean
+) => {
+  const thinkingPanel = button.closest('[data-thinking-panel]')
+  const scroller = thinkingPanel?.closest('[data-chat-scroll-container]') as HTMLElement | null
+  const reserve = scroller?.querySelector('[data-chat-collapse-reserve]') as HTMLElement | null
+  if (!scroller || !reserve) {
+    return
+  }
+
+  const beforeTop = button.getBoundingClientRect().top
+  const expandedPanel = document.getElementById(panelId) as HTMLElement | null
+  const releasedHeight = blockReleaseHeight(expandedPanel)
+
+  if (isCollapsing && releasedHeight > 0) {
+    const maxScroll = scroller.scrollHeight - scroller.clientHeight
+    const clampRisk = Math.max(0, scroller.scrollTop + releasedHeight - maxScroll)
+    if (clampRisk > 0.5) {
+      reserve.style.height = `${Math.ceil(readPixelHeight(reserve) + clampRisk)}px`
+    }
+  }
+
+  requestAnimationFrame(() => {
+    const delta = button.getBoundingClientRect().top - beforeTop
+    if (Math.abs(delta) > 0.5) {
+      scroller.scrollTop += delta
+    }
+
+    if (!isCollapsing && readPixelHeight(reserve) > 0) {
+      reserve.style.height = '0px'
+    }
+  })
+}
+
 type ToolDisplayArtifactRef = {
   reference_id: string
   summary?: string | null
@@ -617,6 +670,13 @@ const META_LABEL_COL_CLASS = 'w-14 shrink-0'
 /** Fade in/out for timeline rows — matches expand/collapse easing in this file */
 const THINKING_TIMELINE_EASE = [0.23, 1, 0.32, 1] as const
 const THINKING_TIMELINE_FADE_SEC = 0.2
+
+/** Bounded height for motion (avoid `height: 'auto'` — repeated layout thrash when collapsing). */
+const TOOL_METADATA_PANEL_MAX_HEIGHT_PX = 560
+/** Preview: scroll region max-h-[140px] + spacing + gradient — upper bound for collapse animation */
+const THINKING_PREVIEW_PANEL_MAX_HEIGHT_PX = 280
+
+const COLLAPSE_TRANSITION_SEC = 0.18
 
 /** Stable key per log line so Calling → Completed runs exit + enter (淡出浮现). */
 const toolTimelineKey = (step: LogChunk, index: number): string => {
@@ -1548,11 +1608,17 @@ const ToolStepRow = ({ step }: { step: LogChunk }) => {
         {isExpanded && (
           <motion.div
             id={panelId}
-            initial={shouldReduceMotion ? false : { opacity: 0, height: 0 }}
-            animate={{ opacity: 1, height: 'auto' }}
-            exit={shouldReduceMotion ? { opacity: 0 } : { opacity: 0, height: 0 }}
+            initial={
+              shouldReduceMotion ? false : { opacity: 0, maxHeight: 0 }
+            }
+            animate={{ opacity: 1, maxHeight: TOOL_METADATA_PANEL_MAX_HEIGHT_PX }}
+            exit={
+              shouldReduceMotion ? { opacity: 0 } : { opacity: 0, maxHeight: 0 }
+            }
             transition={
-              shouldReduceMotion ? { duration: 0 } : { duration: 0.2, ease: [0.23, 1, 0.32, 1] }
+              shouldReduceMotion
+                ? { duration: 0 }
+                : { duration: COLLAPSE_TRANSITION_SEC, ease: [...THINKING_TIMELINE_EASE] }
             }
             className="overflow-hidden"
           >
@@ -1568,6 +1634,53 @@ const isReasoningDelta = (e: ThinkingTimelineEvent): e is ReasoningDeltaEvent =>
   'type' in e && e.type === 'reasoning_delta'
 
 const isLogChunk = (e: ThinkingTimelineEvent): e is LogChunk => 'type' in e && e.type === 'log'
+
+/**
+ * Thinking timelines usually end with tool `log` chunks, so `steps.at(-1)` often has no `elapsed_ms`.
+ * Completed UI must not use `Date.now() - startTime` (unbounded while the page is open).
+ *
+ * `normalizeThinkingTimeline` defaults missing `elapsed_ms` on reasoning_delta to **0**, so treat `<= 0`
+ * as "unknown" here — otherwise we lock the label to `0s` and skip log / duration / timestamp fallbacks.
+ */
+const maxReasoningElapsedMs = (steps: ThinkingTimelineEvent[]): number | undefined => {
+  let max: number | undefined
+  for (const e of steps) {
+    if (!isReasoningDelta(e)) continue
+    const v = e.elapsed_ms
+    if (typeof v !== 'number' || !Number.isFinite(v) || v <= 0) continue
+    if (max === undefined || v > max) max = v
+  }
+  return max
+}
+
+const maxPositiveStepElapsedMs = (steps: ThinkingTimelineEvent[]): number | undefined => {
+  let max: number | undefined
+  for (const e of steps) {
+    if (!('elapsed_ms' in e)) continue
+    const v = (e as { elapsed_ms?: unknown }).elapsed_ms
+    if (typeof v !== 'number' || !Number.isFinite(v) || v <= 0) continue
+    if (max === undefined || v > max) max = v
+  }
+  return max
+}
+
+/** Frozen wall duration from timeline timestamps (last event − thinking start), when both look like epoch ms. */
+const thinkingDurationMsFromTimestamps = (
+  steps: ThinkingTimelineEvent[],
+  thinkingStartMs: number
+): number | undefined => {
+  if (!Number.isFinite(thinkingStartMs) || thinkingStartMs < 1_000_000_000_000) return undefined
+  let maxTs: number | undefined
+  for (const s of steps) {
+    if (!('timestamp' in s) || typeof s.timestamp !== 'number' || !Number.isFinite(s.timestamp)) continue
+    if (s.timestamp < 1_000_000_000_000) continue
+    if (maxTs === undefined || s.timestamp > maxTs) maxTs = s.timestamp
+  }
+  if (maxTs === undefined || maxTs < thinkingStartMs) return undefined
+  const span = maxTs - thinkingStartMs
+  if (span <= 0 || span > 86_400_000) return undefined
+  return span
+}
 
 /** RAG "Retrieved … context" rows — hidden from the timeline (older sessions may still have them). */
 const RETRIEVED_CONTEXT_ACTION_RE = /^Retrieved [\w_]+ context$/
@@ -1644,6 +1757,8 @@ interface ThinkingBlockProps {
   startTime: number
   isComplete: boolean
   reasoningText?: string
+  /** End-to-end run duration when deltas omit elapsed (common for history). */
+  completedDurationMs?: number | null
 }
 
 const THINKING_PREVIEW_HEIGHT_CLASS = 'max-h-[140px]'
@@ -1654,6 +1769,7 @@ const ThinkingBlockComponent = ({
   startTime,
   isComplete,
   reasoningText,
+  completedDurationMs,
 }: ThinkingBlockProps) => {
   const [isExpanded, setIsExpanded] = useState(() => !isComplete)
   const [elapsed, setElapsed] = useState(0)
@@ -1670,14 +1786,37 @@ const ThinkingBlockComponent = ({
     if (!isComplete) {
       return
     }
+    const maxDelta = maxReasoningElapsedMs(steps)
     const lastStep = steps[steps.length - 1]
-    const lastElapsed = lastStep && 'elapsed_ms' in lastStep ? lastStep.elapsed_ms : undefined
-    if (lastElapsed) {
-      setElapsed(lastElapsed)
-    } else {
-      setElapsed(Date.now() - startTime)
+    const lastStepElapsed =
+      lastStep &&
+      'elapsed_ms' in lastStep &&
+      typeof (lastStep as { elapsed_ms?: unknown }).elapsed_ms === 'number' &&
+      Number.isFinite((lastStep as { elapsed_ms: number }).elapsed_ms) &&
+      (lastStep as { elapsed_ms: number }).elapsed_ms > 0
+        ? (lastStep as { elapsed_ms: number }).elapsed_ms
+        : undefined
+    const maxAnyElapsed = maxPositiveStepElapsedMs(steps)
+    const fromTimestamps = thinkingDurationMsFromTimestamps(steps, startTime)
+
+    let resolved = 0
+    if (typeof maxDelta === 'number') {
+      resolved = maxDelta
+    } else if (typeof lastStepElapsed === 'number') {
+      resolved = lastStepElapsed
+    } else if (typeof maxAnyElapsed === 'number') {
+      resolved = maxAnyElapsed
+    } else if (
+      typeof completedDurationMs === 'number' &&
+      Number.isFinite(completedDurationMs) &&
+      completedDurationMs > 0
+    ) {
+      resolved = completedDurationMs
+    } else if (typeof fromTimestamps === 'number') {
+      resolved = fromTimestamps
     }
-  }, [isComplete, startTime, steps])
+    setElapsed(resolved)
+  }, [isComplete, steps, completedDurationMs, startTime])
 
   const interleaved = useMemo(() => {
     const logSteps = steps.filter(isLogChunk)
@@ -1871,40 +2010,37 @@ const ThinkingBlockComponent = ({
     </div>
   )
 
-  const previewWindow = (
-    <AnimatePresence initial={false}>
-      {isExpanded && (
-        <motion.div
-          id={panelId}
-          initial={shouldReduceMotion ? false : { opacity: 0, height: 0 }}
-          animate={{ opacity: 1, height: 'auto' }}
-          exit={shouldReduceMotion ? { opacity: 0 } : { opacity: 0, height: 0 }}
-          transition={
-            shouldReduceMotion ? { duration: 0 } : { duration: 0.2, ease: [0.23, 1, 0.32, 1] }
-          }
-          className="relative mt-3 overflow-hidden"
-        >
-          <div
-            ref={previewScrollRef}
-            role="region"
-            aria-label="Thinking timeline"
-            onScroll={handlePreviewScroll}
-            className={`${THINKING_PREVIEW_HEIGHT_CLASS} overflow-y-auto scrollbar-hide pr-1`}
-          >
-            {timeline}
-          </div>
-          <div
-            aria-hidden="true"
-            className="pointer-events-none absolute inset-x-0 top-0 h-12 bg-gradient-to-b from-white/94 via-white/72 to-transparent"
-          />
-        </motion.div>
-      )}
-    </AnimatePresence>
-  )
+  const previewWindow = isExpanded ? (
+    <motion.div
+      id={panelId}
+      initial={shouldReduceMotion ? false : { opacity: 0, maxHeight: 0 }}
+      animate={{ opacity: 1, maxHeight: THINKING_PREVIEW_PANEL_MAX_HEIGHT_PX }}
+      transition={
+        shouldReduceMotion
+          ? { duration: 0 }
+          : { duration: COLLAPSE_TRANSITION_SEC, ease: [...THINKING_TIMELINE_EASE] }
+      }
+      className="relative mt-3 overflow-hidden"
+    >
+      <div
+        ref={previewScrollRef}
+        role="region"
+        aria-label="Thinking timeline"
+        onScroll={handlePreviewScroll}
+        className={`${THINKING_PREVIEW_HEIGHT_CLASS} overflow-y-auto overscroll-y-contain scrollbar-hide pr-1`}
+      >
+        {timeline}
+      </div>
+      <div
+        aria-hidden="true"
+        className="pointer-events-none absolute inset-x-0 top-0 h-12 bg-gradient-to-b from-white/94 via-white/72 to-transparent"
+      />
+    </motion.div>
+  ) : null
 
   if (!hasContent && !isComplete) {
     return (
-      <div className="my-4">
+      <div className="my-4" data-thinking-panel>
         <Shimmer as="span" className="text-sm">
           Thinking
         </Shimmer>
@@ -1913,12 +2049,19 @@ const ThinkingBlockComponent = ({
   }
 
   return (
-    <div className="my-4">
+    <div className="my-4" data-thinking-panel>
       {isComplete ? (
         <>
           <button
             type="button"
-            onClick={() => setIsExpanded(!isExpanded)}
+            onClick={(event) => {
+              const node = previewScrollRef.current
+              if (isExpanded && node) {
+                node.scrollTop = 0
+              }
+              preserveToggleAnchorDuringCollapse(event.currentTarget, panelId, isExpanded)
+              setIsExpanded(!isExpanded)
+            }}
             aria-expanded={isExpanded}
             aria-controls={panelId}
             className="group flex items-center gap-2 text-left transition-colors focus-visible:outline-none cursor-pointer"
@@ -1941,7 +2084,14 @@ const ThinkingBlockComponent = ({
         <>
           <button
             type="button"
-            onClick={() => setIsExpanded((v) => !v)}
+            onClick={(event) => {
+              const node = previewScrollRef.current
+              if (isExpanded && node) {
+                node.scrollTop = 0
+              }
+              preserveToggleAnchorDuringCollapse(event.currentTarget, panelId, isExpanded)
+              setIsExpanded((v) => !v)
+            }}
             aria-expanded={isExpanded}
             aria-controls={panelId}
             className="group flex items-center gap-2 text-left transition-colors focus-visible:outline-none cursor-pointer"
@@ -1986,7 +2136,8 @@ const areThinkingBlockPropsEqual = (prev: ThinkingBlockProps, next: ThinkingBloc
   prev.steps === next.steps &&
   prev.startTime === next.startTime &&
   prev.isComplete === next.isComplete &&
-  prev.reasoningText === next.reasoningText
+  prev.reasoningText === next.reasoningText &&
+  prev.completedDurationMs === next.completedDurationMs
 
 export const ThinkingBlock = memo(ThinkingBlockComponent, areThinkingBlockPropsEqual)
 ThinkingBlock.displayName = 'ThinkingBlock'

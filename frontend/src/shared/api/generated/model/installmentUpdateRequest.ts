@@ -17,6 +17,7 @@ import type { InstallmentUpdateRequestFeePerPeriod } from './installmentUpdateRe
 import type { InstallmentUpdateRequestNextDueDate } from './installmentUpdateRequestNextDueDate'
 import type { InstallmentUpdateRequestAccountId } from './installmentUpdateRequestAccountId'
 import type { InstallmentUpdateRequestCategoryId } from './installmentUpdateRequestCategoryId'
+import type { InstallmentUpdateRequestTags } from './installmentUpdateRequestTags'
 import type { InstallmentUpdateRequestSourceTransactionId } from './installmentUpdateRequestSourceTransactionId'
 import type { InstallmentUpdateRequestStatus } from './installmentUpdateRequestStatus'
 import type { InstallmentUpdateRequestAutoPost } from './installmentUpdateRequestAutoPost'
@@ -40,6 +41,7 @@ export interface InstallmentUpdateRequest {
   next_due_date?: InstallmentUpdateRequestNextDueDate
   account_id?: InstallmentUpdateRequestAccountId
   category_id?: InstallmentUpdateRequestCategoryId
+  tags?: InstallmentUpdateRequestTags
   source_transaction_id?: InstallmentUpdateRequestSourceTransactionId
   status?: InstallmentUpdateRequestStatus
   auto_post?: InstallmentUpdateRequestAutoPost

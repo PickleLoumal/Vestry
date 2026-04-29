@@ -133,6 +133,12 @@ class Interaction(BaseModel):
         default=True,
         description="Whether the interaction completed successfully",
     )
+    feedback_vote: int | None = Field(
+        default=None,
+        description=(
+            "User feedback for this assistant turn: 1=thumbs up, -1=thumbs down."
+        ),
+    )
     similarity: float | None = Field(
         default=None,
         description="Similarity score when retrieved via semantic search (0-1)",

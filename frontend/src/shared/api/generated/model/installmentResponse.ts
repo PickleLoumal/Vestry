@@ -33,6 +33,7 @@ export interface InstallmentResponse {
   next_due_date?: InstallmentResponseNextDueDate
   account_id: string
   category_id?: InstallmentResponseCategoryId
+  tags?: string[]
   source_transaction_id?: InstallmentResponseSourceTransactionId
   status?: string
   auto_post?: boolean

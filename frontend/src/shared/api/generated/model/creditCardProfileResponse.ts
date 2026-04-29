@@ -17,6 +17,9 @@ import type { CreditCardProfileResponseInstallmentOutstandingAmount } from './cr
 import type { CreditCardProfileResponseTotalExposureAmount } from './creditCardProfileResponseTotalExposureAmount'
 import type { CreditCardProfileResponseAvailableCredit } from './creditCardProfileResponseAvailableCredit'
 import type { CreditCardProfileResponseUtilizationPct } from './creditCardProfileResponseUtilizationPct'
+import type { CreditCardProfileResponseNextStatementAmount } from './creditCardProfileResponseNextStatementAmount'
+import type { CreditCardProfileResponseNextStatementCycleStart } from './creditCardProfileResponseNextStatementCycleStart'
+import type { CreditCardProfileResponseNextStatementCycleEnd } from './creditCardProfileResponseNextStatementCycleEnd'
 
 export interface CreditCardProfileResponse {
   issuer?: CreditCardProfileResponseIssuer
@@ -35,4 +38,10 @@ export interface CreditCardProfileResponse {
   available_credit?: CreditCardProfileResponseAvailableCredit
   /** Credit utilization percentage including installment commitments */
   utilization_pct?: CreditCardProfileResponseUtilizationPct
+  /** Backend-calculated open-cycle statement amount as of today */
+  next_statement_amount?: CreditCardProfileResponseNextStatementAmount
+  /** Inclusive start date for the open statement cycle */
+  next_statement_cycle_start?: CreditCardProfileResponseNextStatementCycleStart
+  /** Statement closing date for the open cycle */
+  next_statement_cycle_end?: CreditCardProfileResponseNextStatementCycleEnd
 }

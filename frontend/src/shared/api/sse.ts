@@ -313,6 +313,7 @@ export const VerificationEventSchema = RuntimeEventBaseSchema.extend({
 export const ReasoningDeltaEventSchema = RuntimeEventBaseSchema.extend({
   event: z.literal('reasoning_delta'),
   delta: z.string(),
+  elapsed_ms: z.number().int().min(0).optional(),
 })
 
 export const ReasoningEventSchema = RuntimeEventBaseSchema.extend({

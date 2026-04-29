@@ -632,6 +632,8 @@ describe('remaining extracted stream helpers', () => {
         thinkingSteps?: Record<string, unknown>[]
         thinkingStartTime?: number
         reasoningText?: string
+        interactionId?: string
+        feedback?: 'up' | 'down' | null
       }[]
     }
 
@@ -667,6 +669,7 @@ describe('remaining extracted stream helpers', () => {
           ],
           facts,
           formula_fact_ids: { runway_math: ['fact-1'] },
+          feedback_vote: 1,
         },
       ],
       100
@@ -687,6 +690,8 @@ describe('remaining extracted stream helpers', () => {
       formulas: { runway_math: '120-21' },
       reasoningText: 'Stored reasoning',
       thinkingStartTime: 123,
+      interactionId: 'hist-1',
+      feedback: 'up',
     })
     expect(messages[1].thinkingSteps).toMatchObject([{ type: 'log', action: 'Calling quant_scan' }])
     expect(messages[1]).not.toHaveProperty('approvals')

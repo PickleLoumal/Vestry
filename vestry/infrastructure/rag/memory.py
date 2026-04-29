@@ -31,6 +31,22 @@ if TYPE_CHECKING:
 
 logger = get_logger(__name__)
 
+INTERACTION_FEEDBACK_UPVOTE_BOOST = 0.08
+INTERACTION_FEEDBACK_DOWNVOTE_PENALTY = 0.20
+
+
+def apply_interaction_feedback_score(
+    similarity: float,
+    feedback_vote: int | None,
+) -> float:
+    """Apply bounded user-feedback weighting to a raw retrieval similarity score."""
+    delta = 0.0
+    if feedback_vote == 1:
+        delta = INTERACTION_FEEDBACK_UPVOTE_BOOST
+    elif feedback_vote == -1:
+        delta = -INTERACTION_FEEDBACK_DOWNVOTE_PENALTY
+    return round(max(0.0, min(1.0, float(similarity) + delta)), 6)
+
 
 def _is_chat_turn_kind(kind: str | None) -> bool:
     return kind in {None, "", "chat_turn"}
@@ -326,6 +342,22 @@ class MemoryService:
                 payload JSONB NOT NULL DEFAULT '{}'::jsonb,
                 updated_at TIMESTAMPTZ DEFAULT NOW()
             )
+        """)
+
+        await conn.execute("""
+            CREATE TABLE IF NOT EXISTS rag_interaction_feedback (
+                interaction_id TEXT PRIMARY KEY REFERENCES rag_conversations(id)
+                    ON DELETE CASCADE,
+                session_id TEXT NOT NULL,
+                actor TEXT NOT NULL,
+                vote SMALLINT NOT NULL CHECK (vote IN (-1, 1)),
+                created_at TIMESTAMPTZ DEFAULT NOW(),
+                updated_at TIMESTAMPTZ DEFAULT NOW()
+            )
+        """)
+        await conn.execute("""
+            CREATE INDEX IF NOT EXISTS idx_interaction_feedback_session
+            ON rag_interaction_feedback (session_id)
         """)
 
         logger.debug("rag_conversations_table_ensured")
@@ -861,6 +893,7 @@ class MemoryService:
             stream_version=row.get("stream_version"),
             markdown_compat=row.get("markdown_compat"),
             success=row["success"],
+            feedback_vote=row.get("feedback_vote"),
             created_at=row["created_at"],
             similarity=similarity,
         )
@@ -882,6 +915,74 @@ class MemoryService:
         if self._use_tiered:
             await self.store_interaction_tiered(interaction)
         await self._store_to_conversations(interaction)
+
+    async def set_interaction_feedback(
+        self,
+        *,
+        session_id: str,
+        interaction_id: str,
+        actor: str,
+        vote: int | None,
+    ) -> Interaction:
+        """Persist the current thumbs feedback for one assistant interaction."""
+        if vote not in {-1, 1, None}:
+            raise ValueError("feedback vote must be 1, -1, or None")
+
+        async with self._connection() as conn:
+            async with conn.transaction():
+                exists = await conn.fetchval(
+                    """
+                    SELECT 1
+                    FROM rag_conversations
+                    WHERE id = $1 AND session_id = $2
+                    """,
+                    interaction_id,
+                    session_id,
+                )
+                if exists is None:
+                    raise KeyError(interaction_id)
+
+                if vote is None:
+                    await conn.execute(
+                        """
+                        DELETE FROM rag_interaction_feedback
+                        WHERE interaction_id = $1 AND session_id = $2
+                        """,
+                        interaction_id,
+                        session_id,
+                    )
+                else:
+                    await conn.execute(
+                        """
+                        INSERT INTO rag_interaction_feedback
+                            (interaction_id, session_id, actor, vote, updated_at)
+                        VALUES ($1, $2, $3, $4, NOW())
+                        ON CONFLICT (interaction_id) DO UPDATE SET
+                            session_id = EXCLUDED.session_id,
+                            actor = EXCLUDED.actor,
+                            vote = EXCLUDED.vote,
+                            updated_at = NOW()
+                        """,
+                        interaction_id,
+                        session_id,
+                        actor,
+                        vote,
+                    )
+
+                row = await conn.fetchrow(
+                    """
+                    SELECT c.*, f.vote AS feedback_vote
+                    FROM rag_conversations AS c
+                    LEFT JOIN rag_interaction_feedback AS f
+                        ON f.interaction_id = c.id
+                    WHERE c.id = $1 AND c.session_id = $2
+                    """,
+                    interaction_id,
+                    session_id,
+                )
+                if row is None:
+                    raise KeyError(interaction_id)
+                return self._interaction_from_rag_conversation_row(row)
 
     async def _store_to_conversations(self, interaction: Interaction) -> None:
         """Legacy write path: store to rag_conversations."""
@@ -1348,16 +1449,12 @@ class MemoryService:
         async with self._connection() as conn:
             rows = await conn.fetch(
                 """
-                SELECT id, session_id, query, response_summary, tools_used,
-                       output_schema, markdown, source_urls, thinking_steps,
-                       thinking_start_ms, reasoning_text, interaction_kind, interaction_metadata,
-                       approvals, tool_permissions,
-                       "references", formulas,
-                       parts, document, facts, verified_claims, formula_fact_ids,
-                       stream_version, markdown_compat, success, created_at
-                FROM rag_conversations
-                WHERE session_id = $1
-                ORDER BY created_at DESC
+                SELECT c.*, f.vote AS feedback_vote
+                FROM rag_conversations AS c
+                LEFT JOIN rag_interaction_feedback AS f
+                    ON f.interaction_id = c.id
+                WHERE c.session_id = $1
+                ORDER BY c.created_at DESC
                 LIMIT $2
                 """,
                 session_id,
@@ -1416,17 +1513,25 @@ class MemoryService:
             if exclude_session_id:
                 rows = await conn.fetch(
                     """
-                    SELECT id, session_id, query, response_summary, tools_used,
-                           output_schema, markdown, source_urls, thinking_steps,
-                           thinking_start_ms, interaction_kind, interaction_metadata, approvals,
-                           tool_permissions, "references", formulas, parts, document, facts,
-                           verified_claims, formula_fact_ids,
-                           stream_version, markdown_compat, success, created_at,
-                           1 - (embedding <=> $1::vector) AS similarity
-                    FROM rag_conversations
-                    WHERE session_id != $3
-                      AND COALESCE(interaction_kind, 'chat_turn') = 'chat_turn'
-                    ORDER BY embedding <=> $1::vector
+                    SELECT c.*, f.vote AS feedback_vote,
+                           GREATEST(
+                               0.0,
+                               LEAST(
+                                   1.0,
+                                   (1 - (c.embedding <=> $1::vector))
+                                   + CASE f.vote
+                                       WHEN 1 THEN 0.08
+                                       WHEN -1 THEN -0.20
+                                       ELSE 0.0
+                                     END
+                               )
+                           ) AS similarity
+                    FROM rag_conversations AS c
+                    LEFT JOIN rag_interaction_feedback AS f
+                        ON f.interaction_id = c.id
+                    WHERE c.session_id != $3
+                      AND COALESCE(c.interaction_kind, 'chat_turn') = 'chat_turn'
+                    ORDER BY similarity DESC, c.embedding <=> $1::vector
                     LIMIT $2
                     """,
                     emb_str,
@@ -1436,16 +1541,24 @@ class MemoryService:
             else:
                 rows = await conn.fetch(
                     """
-                    SELECT id, session_id, query, response_summary, tools_used,
-                           output_schema, markdown, source_urls, thinking_steps,
-                           thinking_start_ms, interaction_kind, interaction_metadata, approvals,
-                           tool_permissions, "references", formulas, parts, document, facts,
-                           verified_claims, formula_fact_ids,
-                           stream_version, markdown_compat, success, created_at,
-                           1 - (embedding <=> $1::vector) AS similarity
-                    FROM rag_conversations
-                    WHERE COALESCE(interaction_kind, 'chat_turn') = 'chat_turn'
-                    ORDER BY embedding <=> $1::vector
+                    SELECT c.*, f.vote AS feedback_vote,
+                           GREATEST(
+                               0.0,
+                               LEAST(
+                                   1.0,
+                                   (1 - (c.embedding <=> $1::vector))
+                                   + CASE f.vote
+                                       WHEN 1 THEN 0.08
+                                       WHEN -1 THEN -0.20
+                                       ELSE 0.0
+                                     END
+                               )
+                           ) AS similarity
+                    FROM rag_conversations AS c
+                    LEFT JOIN rag_interaction_feedback AS f
+                        ON f.interaction_id = c.id
+                    WHERE COALESCE(c.interaction_kind, 'chat_turn') = 'chat_turn'
+                    ORDER BY similarity DESC, c.embedding <=> $1::vector
                     LIMIT $2
                     """,
                     emb_str,

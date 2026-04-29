@@ -16,9 +16,22 @@ import {
 } from './chatStreamUtils'
 import { useAgentAnalyzeStream } from './useAgentAnalyzeStream'
 import { useChatScroll } from './useChatScroll'
+import type { MessageFeedback } from './types'
 
 const DEFAULT_MODEL = 'reasoning'
 const ALLOWED_MODELS = ['fast', 'reasoning', 'gemini', 'gemini-thinking']
+
+type InteractionFeedbackResponse = {
+  interaction_id: string
+  session_id: string
+  feedback_vote: 1 | -1 | null
+}
+
+const feedbackToVote = (feedback: MessageFeedback | null): 1 | -1 | null =>
+  feedback === 'up' ? 1 : feedback === 'down' ? -1 : null
+
+const voteToFeedback = (vote: 1 | -1 | null | undefined): MessageFeedback | null =>
+  vote === 1 ? 'up' : vote === -1 ? 'down' : null
 
 function coerceProposalGroupVersion(raw: unknown): number | null {
   if (!raw || typeof raw !== 'object' || Array.isArray(raw) || !('version' in raw)) {
@@ -39,6 +52,8 @@ function chatLocationWantsFreshSession(search: string) {
   const q = new URLSearchParams(search)
   return q.get('new') === '1' || q.get('new') === 'true'
 }
+
+const INITIAL_REQUEST_STARTED_HANDLER = () => {}
 
 export function useChatPageController() {
   const queryClient = useQueryClient()
@@ -84,7 +99,7 @@ export function useChatPageController() {
   }, [sessionId])
 
   const [sessionRefreshTrigger, setSessionRefreshTrigger] = useState(0)
-  const requestStartedHandlerRef = useRef<() => void>(() => {})
+  const requestStartedHandlerRef = useRef(INITIAL_REQUEST_STARTED_HANDLER)
   const [chatHistory, dispatchChatHistory] = useReducer(chatPageReducer, [])
 
   const handleCurrentRequestSettled = useCallback(() => {
@@ -118,10 +133,11 @@ export function useChatPageController() {
   const {
     activeMessageRef,
     messagesEndRef,
+    tailSpacerRef,
     scrollContainerRef,
     handleScroll,
+    handleUserScrollIntent,
     requestScrollToActiveMessage,
-    scrollTranscriptToTop,
   } = useChatScroll({
     chatHistory,
     isProcessing,
@@ -134,6 +150,42 @@ export function useChatPageController() {
   const handleFactSelect = useCallback((messageId: number, factId: string) => {
     dispatchChatHistory(chatPageActions.selectFact(messageId, factId))
   }, [])
+
+  const handleMessageFeedback = useCallback(
+    async (messageId: number, feedback: MessageFeedback | null) => {
+      const message = chatHistory.find((candidate) => candidate.id === messageId)
+      if (!message?.interactionId) {
+        return
+      }
+
+      const previousFeedback = message.feedback ?? null
+      dispatchChatHistory(chatPageActions.setMessageFeedback(messageId, feedback, true))
+
+      try {
+        const response = await customFetch<InteractionFeedbackResponse>(
+          `/agents/sessions/${encodeURIComponent(sessionId)}/interactions/${encodeURIComponent(
+            message.interactionId
+          )}/feedback`,
+          {
+            method: 'PUT',
+            body: { vote: feedbackToVote(feedback) },
+          }
+        )
+        dispatchChatHistory(
+          chatPageActions.setMessageFeedback(
+            messageId,
+            voteToFeedback(response.feedback_vote),
+            false
+          )
+        )
+      } catch (error) {
+        dispatchChatHistory(chatPageActions.setMessageFeedback(messageId, previousFeedback, false))
+        console.error('Failed to save message feedback:', error)
+        toast.error('Could not save feedback. Please try again.')
+      }
+    },
+    [chatHistory, sessionId]
+  )
 
   const loadSessionHistory = useCallback(
     async (id: string) => {
@@ -157,10 +209,13 @@ export function useChatPageController() {
 
         const startingMessageId = nextMessageIdRef.current
         const restoredHistory = buildChatHistoryFromHistory(history, startingMessageId)
-        nextMessageIdRef.current = startingMessageId + restoredHistory.length
+        const maxRestoredId = restoredHistory.length
+          ? Math.max(...restoredHistory.map((m) => m.id))
+          : startingMessageId - 1
+        nextMessageIdRef.current = maxRestoredId + 1
 
         dispatchChatHistory(chatPageActions.replaceHistory(restoredHistory))
-        scrollTranscriptToTop()
+        requestScrollToActiveMessage()
       } catch (error) {
         if (isStaleRequest()) {
           return
@@ -170,7 +225,7 @@ export function useChatPageController() {
         dispatchChatHistory(chatPageActions.clearConversation())
       }
     },
-    [scrollTranscriptToTop]
+    [requestScrollToActiveMessage]
   )
 
   useEffect(() => {
@@ -451,6 +506,7 @@ export function useChatPageController() {
     abortActiveStream,
     handleSend,
     handleScroll,
+    handleUserScrollIntent,
     handleSessionSelect,
     handleNewSession,
     handleSessionDeleted,
@@ -458,10 +514,12 @@ export function useChatPageController() {
     handleApproveProposalGroup,
     handleRejectProposalGroup,
     handleEditProposalGroupItem,
+    handleMessageFeedback,
     handleToolPermissionDecision,
     handleAskUserQuestionSubmit,
     activeMessageRef,
     messagesEndRef,
+    tailSpacerRef,
     scrollContainerRef,
   }
 }

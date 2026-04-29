@@ -29,6 +29,7 @@ export type ChatHistoryState = ChatMessage[]
 
 export interface CommitAssistantDonePayload {
   messageId: number
+  interactionId: string
   parts: AnalysisPart[]
   facts: FactRow[]
   verifiedClaims: VerifiedClaim[]
@@ -55,6 +56,12 @@ export type ChatPageAction =
   | { type: 'upsert_source'; messageId: number; source: SourceRow }
   | { type: 'upsert_proposal_group'; messageId: number; group: ProposalGroupView }
   | { type: 'upsert_tool_permission'; messageId: number; permission: ToolPermissionState }
+  | {
+      type: 'set_message_feedback'
+      messageId: number
+      feedback: ChatMessage['feedback']
+      pending: boolean
+    }
   | { type: 'append_text_part'; messageId: number; text: string }
   | { type: 'append_ref_part'; messageId: number; factId: string }
   | { type: 'commit_assistant_done'; payload: CommitAssistantDonePayload }
@@ -124,6 +131,7 @@ const commitAssistantDone = (
     reasoningText: persistedReasoningText,
     selectedFactId: nextSelectedFactId,
     timestamp: payload.timestamp,
+    interactionId: payload.interactionId,
     ref: payload.ref,
   }
 }
@@ -182,6 +190,16 @@ export const chatPageActions = {
     type: 'upsert_tool_permission',
     messageId,
     permission,
+  }),
+  setMessageFeedback: (
+    messageId: number,
+    feedback: ChatMessage['feedback'],
+    pending = false
+  ): ChatPageAction => ({
+    type: 'set_message_feedback',
+    messageId,
+    feedback,
+    pending,
   }),
   appendTextPart: (messageId: number, text: string): ChatPageAction => ({
     type: 'append_text_part',
@@ -266,6 +284,13 @@ export const chatPageReducer = (
       return updateMessageById(state, action.messageId, (message) => ({
         ...message,
         toolPermissions: upsertToolPermissions(message.toolPermissions, action.permission),
+      }))
+
+    case 'set_message_feedback':
+      return updateMessageById(state, action.messageId, (message) => ({
+        ...message,
+        feedback: action.feedback ?? null,
+        feedbackPending: action.pending,
       }))
 
     case 'append_text_part':

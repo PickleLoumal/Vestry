@@ -288,6 +288,64 @@ class RagStore:
             document_count=len(documents),
         )
 
+    async def upsert_validated_success_case(self, interaction: Any) -> None:
+        """Materialize a thumbs-up assistant turn as a user-validated success case."""
+        answer = (
+            getattr(interaction, "markdown", None)
+            or getattr(interaction, "response_summary", "")
+            or ""
+        ).strip()
+        tools_used = list(getattr(interaction, "tools_used", []) or [])
+        document = "\n".join(
+            [
+                f"Query: {interaction.query}",
+                f"Tools: {', '.join(tools_used) if tools_used else 'none'}",
+                "Validated by user feedback: thumbs_up",
+                f"Answer: {answer or interaction.response_summary}",
+            ]
+        )
+        await self.upsert(
+            collection_name=DEFAULT_COLLECTIONS.success_cases,
+            documents=[document],
+            metadatas=[
+                {
+                    "source_interaction_id": interaction.interaction_id,
+                    "session_id": interaction.session_id,
+                    "feedback_vote": 1,
+                    "validated": True,
+                    "tools_used": tools_used,
+                    "query_preview": interaction.query[:100],
+                    "created_from": "user_feedback",
+                }
+            ],
+            ids=[f"case:feedback:{interaction.interaction_id}"],
+        )
+
+    async def mark_success_case_validation(
+        self,
+        *,
+        interaction_id: str,
+        validated: bool,
+    ) -> None:
+        """Mark a derived feedback success-case document valid or invalid."""
+        async with self._connection() as conn:
+            await conn.execute(
+                """
+                UPDATE rag_documents
+                SET metadata = jsonb_set(
+                        COALESCE(metadata, '{}'::jsonb),
+                        '{validated}',
+                        to_jsonb($2::boolean),
+                        true
+                    ),
+                    updated_at = NOW()
+                WHERE id = $1 AND collection = $3
+                """,
+                f"case:feedback:{interaction_id}",
+                validated,
+                DEFAULT_COLLECTIONS.success_cases,
+            )
+
     async def query(
         self,
         collection_name: str,
@@ -327,7 +385,12 @@ class RagStore:
                         metadata,
                         1 - (embedding <=> $1::vector) AS similarity
                     FROM rag_documents
-                    WHERE collection = $2 AND metadata @> $4::jsonb
+                    WHERE collection = $2
+                      AND metadata @> $4::jsonb
+                      AND NOT (
+                          $2 = 'success_cases'
+                          AND metadata @> '{"validated": false}'::jsonb
+                      )
                     ORDER BY embedding <=> $1::vector
                     LIMIT $3
                 """, emb_str, collection_name, n_results, filter_json)
@@ -341,6 +404,10 @@ class RagStore:
                         1 - (embedding <=> $1::vector) AS similarity
                     FROM rag_documents
                     WHERE collection = $2
+                      AND NOT (
+                          $2 = 'success_cases'
+                          AND metadata @> '{"validated": false}'::jsonb
+                      )
                     ORDER BY embedding <=> $1::vector
                     LIMIT $3
                 """, emb_str, collection_name, n_results)

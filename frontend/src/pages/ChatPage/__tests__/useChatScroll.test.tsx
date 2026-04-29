@@ -30,8 +30,39 @@ const setScrollMetrics = (
   })
 }
 
-describe('useChatScroll', () => {
-  it('smooth-scrolls the active assistant row near the top on the next transcript update after a user send', () => {
+const mockAnchorContentGeometry = (
+  container: HTMLDivElement,
+  activeMessage: HTMLDivElement,
+  anchorContentTop: number,
+  _ignoredLegacyScrollTop?: number
+) => {
+  vi.spyOn(container, 'getBoundingClientRect').mockReturnValue({
+    top: 0,
+    left: 0,
+    bottom: 600,
+    right: 100,
+    width: 100,
+    height: 600,
+    x: 0,
+    y: 0,
+  } as DOMRect)
+  vi.spyOn(activeMessage, 'getBoundingClientRect').mockImplementation(() => {
+    const top = anchorContentTop - container.scrollTop
+    return {
+      top,
+      left: 0,
+      bottom: top + 40,
+      right: 100,
+      width: 100,
+      height: 40,
+      x: 0,
+      y: top,
+    } as DOMRect
+  })
+}
+
+describe('useChatScroll (ChatGPT-style active turn lock)', () => {
+  it('pins the active user turn near the top on the next transcript update after a user send', () => {
     const scrollTo = vi.fn()
     const container = document.createElement('div')
     ;(container as HTMLDivElement & { scrollTo: typeof scrollTo }).scrollTo = scrollTo
@@ -40,18 +71,15 @@ describe('useChatScroll', () => {
       scrollTop: 0,
       clientHeight: 600,
     })
-
     const activeMessage = document.createElement('div')
-    Object.defineProperty(activeMessage, 'offsetTop', {
-      configurable: true,
-      value: 420,
-    })
+    const tailSpacer = document.createElement('div')
+    mockAnchorContentGeometry(container, activeMessage, 420, 0)
 
     const { result, rerender } = renderHook(
       ({ chatHistory, isProcessing }) => useChatScroll({ chatHistory, isProcessing }),
       {
         initialProps: {
-          chatHistory: [],
+          chatHistory: [] as { id: number }[],
           isProcessing: false,
         },
       }
@@ -59,6 +87,7 @@ describe('useChatScroll', () => {
 
     assignRef(result.current.scrollContainerRef, container)
     assignRef(result.current.activeMessageRef, activeMessage)
+    assignRef(result.current.tailSpacerRef, tailSpacer)
     result.current.requestScrollToActiveMessage()
 
     rerender({
@@ -67,17 +96,81 @@ describe('useChatScroll', () => {
     })
 
     expect(scrollTo).toHaveBeenCalledTimes(1)
-    expect(scrollTo).toHaveBeenCalledWith({ top: 372, behavior: 'smooth' })
+    expect(scrollTo).toHaveBeenCalledWith({ top: 372, behavior: 'auto' })
+    expect(tailSpacer.style.height).toBe('0px')
 
     rerender({
       chatHistory: [{ id: 1 }, { id: 2 }],
       isProcessing: false,
     })
 
-    expect(scrollTo).toHaveBeenCalledTimes(1)
+    expect(scrollTo).toHaveBeenLastCalledWith({ top: 372, behavior: 'auto' })
   })
 
-  it('retries the active-row scroll when the anchor ref is attached a frame later', () => {
+  it('adds only the minimal tail spacer needed to make the active turn the max scroll point', () => {
+    const scrollTo = vi.fn((options: ScrollToOptions) => {
+      if (typeof options.top === 'number') {
+        ;(container as { scrollTop: number }).scrollTop = options.top
+      }
+    })
+    const container = document.createElement('div')
+    ;(container as HTMLDivElement & { scrollTo: typeof scrollTo }).scrollTo = scrollTo
+    setScrollMetrics(container, {
+      scrollHeight: 600,
+      scrollTop: 0,
+      clientHeight: 600,
+    })
+    const activeMessage = document.createElement('div')
+    const tailSpacer = document.createElement('div')
+    vi.spyOn(container, 'getBoundingClientRect').mockReturnValue({
+      top: 0,
+      left: 0,
+      bottom: 600,
+      right: 100,
+      width: 100,
+      height: 600,
+      x: 0,
+      y: 0,
+    } as DOMRect)
+    vi.spyOn(activeMessage, 'getBoundingClientRect').mockImplementation(
+      () =>
+        ({
+          top: 348 - container.scrollTop,
+          left: 0,
+          bottom: 348 - container.scrollTop + 40,
+          right: 100,
+          width: 100,
+          height: 40,
+          x: 0,
+          y: 348 - container.scrollTop,
+        }) as DOMRect
+    )
+
+    const { result, rerender } = renderHook(
+      ({ chatHistory, isProcessing }) => useChatScroll({ chatHistory, isProcessing }),
+      {
+        initialProps: {
+          chatHistory: [] as { id: number }[],
+          isProcessing: false,
+        },
+      }
+    )
+
+    assignRef(result.current.scrollContainerRef, container)
+    assignRef(result.current.activeMessageRef, activeMessage)
+    assignRef(result.current.tailSpacerRef, tailSpacer)
+    result.current.requestScrollToActiveMessage()
+
+    rerender({
+      chatHistory: [{ id: 1 }],
+      isProcessing: true,
+    })
+
+    expect(scrollTo).toHaveBeenCalledWith({ top: 300, behavior: 'auto' })
+    expect(tailSpacer.style.height).toBe('300px')
+  })
+
+  it('retries the active-turn scroll when the anchor ref attaches on the next frame', () => {
     const scrollTo = vi.fn()
     const container = document.createElement('div')
     ;(container as HTMLDivElement & { scrollTo: typeof scrollTo }).scrollTo = scrollTo
@@ -86,12 +179,9 @@ describe('useChatScroll', () => {
       scrollTop: 0,
       clientHeight: 600,
     })
-
     const activeMessage = document.createElement('div')
-    Object.defineProperty(activeMessage, 'offsetTop', {
-      configurable: true,
-      value: 300,
-    })
+    const tailSpacer = document.createElement('div')
+    mockAnchorContentGeometry(container, activeMessage, 300, 0)
 
     const rafCallbacks: FrameRequestCallback[] = []
     const rafSpy = vi
@@ -108,13 +198,12 @@ describe('useChatScroll', () => {
       ({ chatHistory, isProcessing }) => useChatScroll({ chatHistory, isProcessing }),
       {
         initialProps: {
-          chatHistory: [],
+          chatHistory: [] as { id: number }[],
           isProcessing: false,
         },
       }
     )
 
-    assignRef(result.current.scrollContainerRef, container)
     result.current.requestScrollToActiveMessage()
 
     rerender({
@@ -125,26 +214,37 @@ describe('useChatScroll', () => {
     expect(scrollTo).not.toHaveBeenCalled()
     expect(rafCallbacks.length).toBeGreaterThan(0)
 
+    assignRef(result.current.scrollContainerRef, container)
     assignRef(result.current.activeMessageRef, activeMessage)
+    assignRef(result.current.tailSpacerRef, tailSpacer)
     act(() => {
       const callback = rafCallbacks.shift()
       callback?.(16)
     })
 
     expect(scrollTo).toHaveBeenCalledTimes(1)
-    expect(scrollTo).toHaveBeenCalledWith({ top: 252, behavior: 'smooth' })
+    expect(scrollTo).toHaveBeenCalledWith({ top: 252, behavior: 'auto' })
 
     rafSpy.mockRestore()
     cancelSpy.mockRestore()
   })
 
-  it('instant-scrolls the container while streaming if the user is near the bottom', () => {
+  it('keeps the active user turn locked while streaming', () => {
+    const scrollTo = vi.fn((options: ScrollToOptions) => {
+      if (typeof options.top === 'number') {
+        ;(container as { scrollTop: number }).scrollTop = options.top
+      }
+    })
     const container = document.createElement('div')
+    ;(container as HTMLDivElement & { scrollTo: typeof scrollTo }).scrollTo = scrollTo
     setScrollMetrics(container, {
       scrollHeight: 1200,
       scrollTop: 900,
       clientHeight: 200,
     })
+    const activeMessage = document.createElement('div')
+    const tailSpacer = document.createElement('div')
+    mockAnchorContentGeometry(container, activeMessage, 400, 900)
 
     const { result, rerender } = renderHook(
       ({ chatHistory, isProcessing }) => useChatScroll({ chatHistory, isProcessing }),
@@ -157,29 +257,510 @@ describe('useChatScroll', () => {
     )
 
     assignRef(result.current.scrollContainerRef, container)
-    result.current.handleScroll()
+    assignRef(result.current.activeMessageRef, activeMessage)
+    assignRef(result.current.tailSpacerRef, tailSpacer)
+    result.current.requestScrollToActiveMessage()
 
     rerender({
       chatHistory: [{ id: 1 }, { id: 2 }],
       isProcessing: true,
     })
 
-    expect(container.scrollTop).toBe(1200)
+    expect(scrollTo).toHaveBeenCalledWith({ top: 352, behavior: 'auto' })
+    expect(container.scrollTop).toBe(352)
   })
 
-  it('stops auto-scrolling once the user scrolls away after the programmatic-scroll guard window', () => {
+  it('releases the active turn lock when the user scrolls away during streaming', () => {
+    const scrollTo = vi.fn((options: ScrollToOptions) => {
+      if (typeof options.top === 'number') {
+        ;(container as { scrollTop: number }).scrollTop = options.top
+      }
+    })
     const container = document.createElement('div')
+    ;(container as HTMLDivElement & { scrollTo: typeof scrollTo }).scrollTo = scrollTo
+    setScrollMetrics(container, {
+      scrollHeight: 1200,
+      scrollTop: 900,
+      clientHeight: 200,
+    })
+    const activeMessage = document.createElement('div')
+    const tailSpacer = document.createElement('div')
+    mockAnchorContentGeometry(container, activeMessage, 400, 900)
+    const nowSpy = vi.spyOn(Date, 'now').mockReturnValue(1_000)
+
+    const { result, rerender } = renderHook(
+      ({ chatHistory, isProcessing }) => useChatScroll({ chatHistory, isProcessing }),
+      {
+        initialProps: {
+          chatHistory: [{ id: 1 }],
+          isProcessing: false,
+        },
+      }
+    )
+
+    assignRef(result.current.scrollContainerRef, container)
+    assignRef(result.current.activeMessageRef, activeMessage)
+    assignRef(result.current.tailSpacerRef, tailSpacer)
+    result.current.requestScrollToActiveMessage()
+
+    rerender({
+      chatHistory: [{ id: 1 }, { id: 2 }],
+      isProcessing: true,
+    })
+    expect(container.scrollTop).toBe(352)
+
+    nowSpy.mockReturnValue(1_200)
+    act(() => {
+      result.current.handleUserScrollIntent()
+    })
+    container.scrollTop = 120
+    act(() => {
+      result.current.handleScroll()
+    })
+
+    setScrollMetrics(container, {
+      scrollHeight: 1300,
+      scrollTop: container.scrollTop,
+      clientHeight: 200,
+    })
+
+    rerender({
+      chatHistory: [{ id: 1 }, { id: 2 }, { id: 3 }],
+      isProcessing: true,
+    })
+
+    expect(scrollTo).toHaveBeenCalledTimes(1)
+    expect(container.scrollTop).toBe(120)
+    expect(tailSpacer.style.height).toBe('0px')
+
+    nowSpy.mockRestore()
+  })
+
+  it('resumes the active turn lock when the user scrolls back to the bottom', () => {
+    const scrollTo = vi.fn((options: ScrollToOptions) => {
+      if (typeof options.top === 'number') {
+        ;(container as { scrollTop: number }).scrollTop = options.top
+      }
+    })
+    const container = document.createElement('div')
+    ;(container as HTMLDivElement & { scrollTo: typeof scrollTo }).scrollTo = scrollTo
+    setScrollMetrics(container, {
+      scrollHeight: 1200,
+      scrollTop: 900,
+      clientHeight: 200,
+    })
+    const activeMessage = document.createElement('div')
+    const tailSpacer = document.createElement('div')
+    vi.spyOn(container, 'getBoundingClientRect').mockReturnValue({
+      top: 0,
+      left: 0,
+      bottom: 200,
+      right: 100,
+      width: 100,
+      height: 200,
+      x: 0,
+      y: 0,
+    } as DOMRect)
+    vi.spyOn(activeMessage, 'getBoundingClientRect').mockImplementation(
+      () =>
+        ({
+          top: 400 - container.scrollTop,
+          left: 0,
+          bottom: 400 - container.scrollTop + 40,
+          right: 100,
+          width: 100,
+          height: 40,
+          x: 0,
+          y: 400 - container.scrollTop,
+        }) as DOMRect
+    )
+    const nowSpy = vi.spyOn(Date, 'now').mockReturnValue(1_000)
+
+    const { result, rerender } = renderHook(
+      ({ chatHistory, isProcessing }) => useChatScroll({ chatHistory, isProcessing }),
+      {
+        initialProps: {
+          chatHistory: [{ id: 1 }],
+          isProcessing: false,
+        },
+      }
+    )
+
+    assignRef(result.current.scrollContainerRef, container)
+    assignRef(result.current.activeMessageRef, activeMessage)
+    assignRef(result.current.tailSpacerRef, tailSpacer)
+    result.current.requestScrollToActiveMessage()
+
+    rerender({
+      chatHistory: [{ id: 1 }, { id: 2 }],
+      isProcessing: true,
+    })
+    expect(container.scrollTop).toBe(352)
+
+    nowSpy.mockReturnValue(1_200)
+    act(() => {
+      result.current.handleUserScrollIntent()
+    })
+    container.scrollTop = 120
+    act(() => {
+      result.current.handleScroll()
+    })
+
+    setScrollMetrics(container, {
+      scrollHeight: 1300,
+      scrollTop: 1100,
+      clientHeight: 200,
+    })
+    nowSpy.mockReturnValue(1_500)
+    act(() => {
+      result.current.handleUserScrollIntent()
+      result.current.handleScroll()
+    })
+
+    expect(scrollTo).toHaveBeenLastCalledWith({ top: 352, behavior: 'auto' })
+    expect(container.scrollTop).toBe(352)
+
+    setScrollMetrics(container, {
+      scrollHeight: 1300,
+      scrollTop: container.scrollTop,
+      clientHeight: 200,
+    })
+    rerender({
+      chatHistory: [{ id: 1 }, { id: 2 }, { id: 3 }],
+      isProcessing: true,
+    })
+
+    expect(scrollTo).toHaveBeenLastCalledWith({ top: 352, behavior: 'auto' })
+
+    nowSpy.mockRestore()
+  })
+
+  it('keeps auto-follow enabled when layout shifts clamp scroll without user intent', () => {
+    const scrollTo = vi.fn((options: ScrollToOptions) => {
+      if (typeof options.top === 'number') {
+        ;(container as { scrollTop: number }).scrollTop = options.top
+      }
+    })
+    const container = document.createElement('div')
+    ;(container as HTMLDivElement & { scrollTo: typeof scrollTo }).scrollTo = scrollTo
+    setScrollMetrics(container, {
+      scrollHeight: 5484,
+      scrollTop: 4280,
+      clientHeight: 1224,
+    })
+    const activeMessage = document.createElement('div')
+    const tailSpacer = document.createElement('div')
+    vi.spyOn(container, 'getBoundingClientRect').mockReturnValue({
+      top: 0,
+      left: 0,
+      bottom: 1224,
+      right: 100,
+      width: 100,
+      height: 1224,
+      x: 0,
+      y: 0,
+    } as DOMRect)
+    vi.spyOn(activeMessage, 'getBoundingClientRect').mockImplementation(
+      () =>
+        ({
+          top: 4328 - container.scrollTop,
+          left: 0,
+          bottom: 4328 - container.scrollTop + 40,
+          right: 100,
+          width: 100,
+          height: 40,
+          x: 0,
+          y: 4328 - container.scrollTop,
+        }) as DOMRect
+    )
+    const nowSpy = vi.spyOn(Date, 'now').mockReturnValue(1_000)
+
+    const { result, rerender } = renderHook(
+      ({ chatHistory, isProcessing }) => useChatScroll({ chatHistory, isProcessing }),
+      {
+        initialProps: {
+          chatHistory: [{ id: 1 }],
+          isProcessing: false,
+        },
+      }
+    )
+
+    assignRef(result.current.scrollContainerRef, container)
+    assignRef(result.current.activeMessageRef, activeMessage)
+    assignRef(result.current.tailSpacerRef, tailSpacer)
+    result.current.requestScrollToActiveMessage()
+
+    rerender({
+      chatHistory: [{ id: 1 }, { id: 2 }],
+      isProcessing: true,
+    })
+    expect(container.scrollTop).toBe(4280)
+
+    nowSpy.mockReturnValue(1_300)
+    setScrollMetrics(container, {
+      scrollHeight: 4695,
+      scrollTop: 3471,
+      clientHeight: 1224,
+    })
+    act(() => {
+      result.current.handleScroll()
+    })
+
+    setScrollMetrics(container, {
+      scrollHeight: 5484,
+      scrollTop: container.scrollTop,
+      clientHeight: 1224,
+    })
+    rerender({
+      chatHistory: [{ id: 1 }, { id: 2 }, { id: 3 }],
+      isProcessing: true,
+    })
+
+    expect(scrollTo).toHaveBeenLastCalledWith({ top: 4280, behavior: 'auto' })
+    expect(container.scrollTop).toBe(4280)
+
+    nowSpy.mockRestore()
+  })
+
+  it('does not pause auto-follow when a resumed scroll is clamped at the bottom', () => {
+    const scrollTo = vi.fn((options: ScrollToOptions) => {
+      if (typeof options.top === 'number') {
+        ;(container as { scrollTop: number }).scrollTop = options.top
+      }
+    })
+    const container = document.createElement('div')
+    ;(container as HTMLDivElement & { scrollTo: typeof scrollTo }).scrollTo = scrollTo
+    setScrollMetrics(container, {
+      scrollHeight: 7193,
+      scrollTop: 5968,
+      clientHeight: 1224,
+    })
+    const activeMessage = document.createElement('div')
+    const tailSpacer = document.createElement('div')
+    vi.spyOn(container, 'getBoundingClientRect').mockReturnValue({
+      top: 0,
+      left: 0,
+      bottom: 1224,
+      right: 100,
+      width: 100,
+      height: 1224,
+      x: 0,
+      y: 0,
+    } as DOMRect)
+    vi.spyOn(activeMessage, 'getBoundingClientRect').mockImplementation(
+      () =>
+        ({
+          top: 6016 - container.scrollTop,
+          left: 0,
+          bottom: 6016 - container.scrollTop + 40,
+          right: 100,
+          width: 100,
+          height: 40,
+          x: 0,
+          y: 6016 - container.scrollTop,
+        }) as DOMRect
+    )
+    const nowSpy = vi.spyOn(Date, 'now').mockReturnValue(1_000)
+
+    const { result, rerender } = renderHook(
+      ({ chatHistory, isProcessing }) => useChatScroll({ chatHistory, isProcessing }),
+      {
+        initialProps: {
+          chatHistory: [{ id: 1 }],
+          isProcessing: false,
+        },
+      }
+    )
+
+    assignRef(result.current.scrollContainerRef, container)
+    assignRef(result.current.activeMessageRef, activeMessage)
+    assignRef(result.current.tailSpacerRef, tailSpacer)
+    result.current.requestScrollToActiveMessage()
+
+    rerender({
+      chatHistory: [{ id: 1 }, { id: 2 }],
+      isProcessing: true,
+    })
+    expect(container.scrollTop).toBe(5968)
+
+    nowSpy.mockReturnValue(1_300)
+    act(() => {
+      result.current.handleUserScrollIntent()
+    })
+    setScrollMetrics(container, {
+      scrollHeight: 6550,
+      scrollTop: 5326,
+      clientHeight: 1224,
+    })
+    act(() => {
+      result.current.handleScroll()
+    })
+
+    setScrollMetrics(container, {
+      scrollHeight: 7193,
+      scrollTop: container.scrollTop,
+      clientHeight: 1224,
+    })
+    rerender({
+      chatHistory: [{ id: 1 }, { id: 2 }, { id: 3 }],
+      isProcessing: true,
+    })
+
+    expect(scrollTo).toHaveBeenLastCalledWith({ top: 5968, behavior: 'auto' })
+    expect(container.scrollTop).toBe(5968)
+
+    nowSpy.mockRestore()
+  })
+
+  it('realigns the active user turn after streaming completion updates the transcript', () => {
+    const scrollTo = vi.fn((options: ScrollToOptions) => {
+      if (typeof options.top === 'number') {
+        ;(container as { scrollTop: number }).scrollTop = options.top
+      }
+    })
+    const container = document.createElement('div')
+    ;(container as HTMLDivElement & { scrollTo: typeof scrollTo }).scrollTo = scrollTo
+    setScrollMetrics(container, {
+      scrollHeight: 600,
+      scrollTop: 0,
+      clientHeight: 600,
+    })
+    const activeMessage = document.createElement('div')
+    const tailSpacer = document.createElement('div')
+    let anchorContentTop = 348
+    vi.spyOn(container, 'getBoundingClientRect').mockReturnValue({
+      top: 0,
+      left: 0,
+      bottom: 600,
+      right: 100,
+      width: 100,
+      height: 600,
+      x: 0,
+      y: 0,
+    } as DOMRect)
+    vi.spyOn(activeMessage, 'getBoundingClientRect').mockImplementation(
+      () =>
+        ({
+          top: anchorContentTop - container.scrollTop,
+          left: 0,
+          bottom: anchorContentTop - container.scrollTop + 40,
+          right: 100,
+          width: 100,
+          height: 40,
+          x: 0,
+          y: anchorContentTop - container.scrollTop,
+        }) as DOMRect
+    )
+    const rafCallbacks: FrameRequestCallback[] = []
+    const rafSpy = vi
+      .spyOn(window, 'requestAnimationFrame')
+      .mockImplementation((callback: FrameRequestCallback) => {
+        rafCallbacks.push(callback)
+        return rafCallbacks.length
+      })
+    const cancelSpy = vi
+      .spyOn(window, 'cancelAnimationFrame')
+      .mockImplementation(() => {})
+
+    const { result, rerender } = renderHook(
+      ({ chatHistory, isProcessing }) => useChatScroll({ chatHistory, isProcessing }),
+      {
+        initialProps: {
+          chatHistory: [] as { id: number }[],
+          isProcessing: false,
+        },
+      }
+    )
+
+    assignRef(result.current.scrollContainerRef, container)
+    assignRef(result.current.activeMessageRef, activeMessage)
+    assignRef(result.current.tailSpacerRef, tailSpacer)
+    result.current.requestScrollToActiveMessage()
+
+    rerender({
+      chatHistory: [{ id: 1 }],
+      isProcessing: true,
+    })
+    expect(container.scrollTop).toBe(300)
+
+    anchorContentTop = 328
+    rerender({
+      chatHistory: [{ id: 1 }, { id: 2 }],
+      isProcessing: false,
+    })
+
+    expect(scrollTo).toHaveBeenLastCalledWith({ top: 280, behavior: 'auto' })
+    expect(container.scrollTop).toBe(280)
+
+    rafSpy.mockRestore()
+    cancelSpy.mockRestore()
+  })
+
+  it('continues auto-following the active user turn after streaming ends', () => {
+    const scrollTo = vi.fn((options: ScrollToOptions) => {
+      if (typeof options.top === 'number') {
+        ;(container as { scrollTop: number }).scrollTop = options.top
+      }
+    })
+    const container = document.createElement('div')
+    ;(container as HTMLDivElement & { scrollTo: typeof scrollTo }).scrollTo = scrollTo
+    setScrollMetrics(container, {
+      scrollHeight: 600,
+      scrollTop: 0,
+      clientHeight: 600,
+    })
+    const activeMessage = document.createElement('div')
+    const tailSpacer = document.createElement('div')
+    mockAnchorContentGeometry(container, activeMessage, 348, 0)
+
+    const { result, rerender } = renderHook(
+      ({ chatHistory, isProcessing }) => useChatScroll({ chatHistory, isProcessing }),
+      {
+        initialProps: {
+          chatHistory: [] as { id: number }[],
+          isProcessing: false,
+        },
+      }
+    )
+
+    assignRef(result.current.scrollContainerRef, container)
+    assignRef(result.current.activeMessageRef, activeMessage)
+    assignRef(result.current.tailSpacerRef, tailSpacer)
+    result.current.requestScrollToActiveMessage()
+
+    rerender({
+      chatHistory: [{ id: 1 }],
+      isProcessing: true,
+    })
+    expect(tailSpacer.style.height).toBe('300px')
+
+    rerender({
+      chatHistory: [{ id: 1 }, { id: 2 }],
+      isProcessing: false,
+    })
+    expect(scrollTo).toHaveBeenLastCalledWith({ top: 300, behavior: 'auto' })
+
+    act(() => {
+      result.current.handleScroll()
+    })
+    expect(scrollTo).toHaveBeenLastCalledWith({ top: 300, behavior: 'auto' })
+  })
+
+  it('stops auto-following once the user scrolls away after the programmatic-scroll guard window', () => {
+    const scrollTo = vi.fn((options: ScrollToOptions) => {
+      if (typeof options.top === 'number') {
+        ;(container as { scrollTop: number }).scrollTop = options.top
+      }
+    })
+    const container = document.createElement('div')
+    ;(container as HTMLDivElement & { scrollTo: typeof scrollTo }).scrollTo = scrollTo
     setScrollMetrics(container, {
       scrollHeight: 1200,
       scrollTop: 900,
       clientHeight: 200,
     })
 
-    const nowSpy = vi
-      .spyOn(Date, 'now')
-      .mockReturnValueOnce(1_000)
-      .mockReturnValueOnce(1_050)
-      .mockReturnValueOnce(1_200)
+    const nowSpy = vi.spyOn(Date, 'now').mockReturnValue(1_000)
 
     const { result, rerender } = renderHook(
       ({ chatHistory, isProcessing }) => useChatScroll({ chatHistory, isProcessing }),
@@ -201,6 +782,10 @@ describe('useChatScroll', () => {
 
     expect(container.scrollTop).toBe(1200)
 
+    nowSpy.mockReturnValue(1_300)
+    act(() => {
+      result.current.handleUserScrollIntent()
+    })
     container.scrollTop = 0
     act(() => {
       result.current.handleScroll()
@@ -226,7 +811,7 @@ describe('useChatScroll', () => {
     nowSpy.mockRestore()
   })
 
-  it('smooth-scrolls the transcript to the top after restoring history', () => {
+  it('scrolls the transcript to the bottom after restoring history', () => {
     vi.useFakeTimers()
 
     const scrollTo = vi.fn()
@@ -243,18 +828,18 @@ describe('useChatScroll', () => {
     assignRef(result.current.scrollContainerRef, container)
 
     act(() => {
-      result.current.scrollTranscriptToTop()
+      result.current.scrollTranscriptToBottom()
       vi.advanceTimersByTime(99)
     })
 
-    expect(scrollTo).not.toHaveBeenCalled()
+    expect(scrollTo).toHaveBeenCalledTimes(1)
 
     act(() => {
       vi.advanceTimersByTime(1)
     })
 
-    expect(scrollTo).toHaveBeenCalledTimes(1)
-    expect(scrollTo).toHaveBeenCalledWith({ top: 0, behavior: 'smooth' })
+    expect(scrollTo).toHaveBeenCalledTimes(2)
+    expect(scrollTo).toHaveBeenCalledWith({ top: 0, behavior: 'auto' })
 
     vi.useRealTimers()
   })

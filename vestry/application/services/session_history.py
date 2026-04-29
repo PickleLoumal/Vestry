@@ -61,6 +61,7 @@ def _interaction_to_history_row(interaction: Interaction) -> dict[str, Any]:
         "stream_version": interaction.stream_version,
         "markdown_compat": interaction.markdown_compat,
         "success": interaction.success,
+        "feedback_vote": interaction.feedback_vote,
         "created_at": interaction.created_at.isoformat(),
     }
 

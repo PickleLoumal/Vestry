@@ -3,9 +3,17 @@ from __future__ import annotations
 from fastapi import FastAPI
 from fastapi.testclient import TestClient
 
-from vestry.presentation.dependencies.providers import get_langgraph_chat_service
-from vestry.presentation.dependencies.providers import get_proposal_service
+from vestry.presentation.dependencies.providers import (
+    get_langgraph_chat_service,
+    get_proposal_service,
+)
 from vestry.presentation.routers import agents
+from vestry.runtime import (
+    AnswerDeltaEvent,
+    RunCompletedEvent,
+    RunOutput,
+    ToolPermissionResolvedEvent,
+)
 
 
 def _agents_app() -> FastAPI:
@@ -93,8 +101,6 @@ def test_agents_approve_route_rejects_proposal_via_service() -> None:
 
 
 def test_agents_tool_permission_resolve_route_streams_runtime_events() -> None:
-    from vestry.runtime import AnswerDeltaEvent, RunCompletedEvent, RunOutput, ToolPermissionResolvedEvent
-
     class _ChatService:
         def __init__(self) -> None:
             self.calls: list[dict[str, object]] = []
@@ -106,7 +112,9 @@ def test_agents_tool_permission_resolve_route_streams_runtime_events() -> None:
             call_id: str,
             approved: bool,
             actor: str,
+            answers: dict[str, str] | None = None,
         ):
+            del answers
             self.calls.append(
                 {
                     "session_id": session_id,

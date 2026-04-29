@@ -164,6 +164,30 @@ class ToolPermissionDecisionRequest(BaseModel):
     )
 
 
+class InteractionFeedbackRequest(BaseModel):
+    """Request body for per-assistant-turn thumbs feedback."""
+
+    model_config = ConfigDict(strict=True, extra="forbid")
+
+    vote: Literal[1, -1] | None = Field(
+        default=None,
+        description=(
+            "Current feedback vote for the assistant turn: "
+            "1=up, -1=down, null=clear."
+        ),
+    )
+
+
+class InteractionFeedbackResponse(BaseModel):
+    """Persisted feedback state for one interaction."""
+
+    model_config = ConfigDict(strict=True)
+
+    interaction_id: str
+    session_id: str
+    feedback_vote: Literal[1, -1] | None
+
+
 class ProposalResponse(BaseModel):
     """API-safe projection of a proposal record."""
 
@@ -341,3 +365,5 @@ class SessionDeleteResponse(BaseModel):
 
 # Rebuild models to ensure all forward references are resolved
 ChatStreamRequest.model_rebuild()
+InteractionFeedbackRequest.model_rebuild()
+InteractionFeedbackResponse.model_rebuild()

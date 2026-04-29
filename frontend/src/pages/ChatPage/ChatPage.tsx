@@ -3,7 +3,7 @@ import GradualBlur from '@/components/ui/GradualBlur'
 import { format } from 'date-fns'
 import { AnimatePresence, motion } from 'framer-motion'
 import { List, RotateCw } from 'lucide-react'
-import { useCallback, useEffect, useState } from 'react'
+import { useCallback, useEffect, useMemo, useState, type UIEvent } from 'react'
 import { useOutletContext } from 'react-router-dom'
 import { ChatInput } from './ChatInput'
 import { AskQuestionCard } from './AskQuestionCard'
@@ -50,6 +50,7 @@ export default function ChatPage() {
     abortActiveStream,
     handleSend,
     handleScroll,
+    handleUserScrollIntent,
     handleSessionSelect,
     handleNewSession,
     handleSessionDeleted,
@@ -57,12 +58,31 @@ export default function ChatPage() {
     handleApproveProposalGroup,
     handleRejectProposalGroup,
     handleEditProposalGroupItem,
+    handleMessageFeedback,
     handleToolPermissionDecision,
     handleAskUserQuestionSubmit,
     activeMessageRef,
     messagesEndRef,
+    tailSpacerRef,
     scrollContainerRef,
   } = useChatPageController()
+
+  const latestTurnAnchorIndex = useMemo(() => {
+    if (chatHistory.length === 0) {
+      return null
+    }
+    const lastIdx = chatHistory.length - 1
+    const last = chatHistory[lastIdx]
+    if (last?.role === 'strategist') {
+      for (let i = lastIdx - 1; i >= 0; i--) {
+        if (chatHistory[i]?.role === 'user') {
+          return i
+        }
+      }
+      return null
+    }
+    return last?.role === 'user' ? lastIdx : null
+  }, [chatHistory])
 
   const pendingAskQuestions = chatHistory
     .filter((msg) => msg.role === 'strategist')
@@ -71,6 +91,18 @@ export default function ChatPage() {
         .filter((p) => p.toolName === 'ask_user_question' && p.status === 'pending')
         .map((p) => ({ messageId: msg.id, permission: p, toolPermissions: msg.toolPermissions || [] }))
     )
+
+  /** Ignore wheel/touch/pointer inside Thinking panel — bubbling was marking transcript intent and triggering resume pin after Thought collapse (second tiny scroll jump). */
+  const guardedTranscriptScrollIntent = useCallback(
+    (event: UIEvent) => {
+      const t = event.target
+      if (t instanceof Element && t.closest('[data-thinking-panel]')) {
+        return
+      }
+      handleUserScrollIntent()
+    },
+    [handleUserScrollIntent]
+  )
 
   useEffect(() => {
     setChatSessionApi({
@@ -217,6 +249,10 @@ export default function ChatPage() {
               <div
                 ref={scrollContainerRef}
                 onScroll={handleScroll}
+                onWheel={guardedTranscriptScrollIntent}
+                onTouchMove={guardedTranscriptScrollIntent}
+                onPointerDown={guardedTranscriptScrollIntent}
+                data-chat-scroll-container
                 className="absolute inset-0 overflow-y-auto scrollbar-hide"
               >
                 <div className="max-w-6xl mx-auto px-8 md:px-16 pt-12 pb-48">
@@ -234,7 +270,7 @@ export default function ChatPage() {
                             delay: index === chatHistory.length - 1 ? 0 : 0.1,
                           }}
                         >
-                          <div ref={msg.role === 'strategist' && msg.isLoading ? activeMessageRef : undefined}>
+                          <div ref={index === latestTurnAnchorIndex ? activeMessageRef : undefined}>
                             {msg.role === 'strategist' ? (
                               <StructuredStrategistRow
                                 msg={msg}
@@ -242,6 +278,7 @@ export default function ChatPage() {
                                 onApproveProposalGroup={handleApproveProposalGroup}
                                 onRejectProposalGroup={handleRejectProposalGroup}
                                 onEditProposalGroupItem={handleEditProposalGroupItem}
+                                onFeedback={handleMessageFeedback}
                                 onToolPermissionDecision={handleToolPermissionDecision}
                                 onAskUserQuestionSubmit={handleAskUserQuestionSubmit}
                               />
@@ -253,8 +290,9 @@ export default function ChatPage() {
                       ))}
                     </AnimatePresence>
                   </div>
-
                   <div ref={messagesEndRef} />
+                  <div ref={tailSpacerRef} aria-hidden />
+                  <div data-chat-collapse-reserve aria-hidden />
                 </div>
               </div>
 

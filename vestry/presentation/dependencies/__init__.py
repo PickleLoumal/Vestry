@@ -63,6 +63,7 @@ from vestry.presentation.dependencies.providers import (
     get_memory_service,
     get_proposal_service,
     get_quant_agent,
+    get_rag_store,
     get_scout_agent,
     get_session_history_service,
 )
@@ -80,6 +81,7 @@ __all__ = [
     "get_memory_service",
     "get_proposal_service",
     "get_quant_agent",
+    "get_rag_store",
     "get_scout_agent",
     "get_session_history_service",
     # Type aliases

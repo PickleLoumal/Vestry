@@ -12,7 +12,7 @@ const controllerMocks = vi.hoisted(() => ({
   abortActiveStream: vi.fn(),
   handleScroll: vi.fn(),
   requestScrollToActiveMessage: vi.fn(),
-  scrollTranscriptToTop: vi.fn(),
+  scrollTranscriptToBottom: vi.fn(),
 }))
 
 const streamHookCalls: Array<Record<string, unknown>> = []
@@ -42,11 +42,11 @@ vi.mock('../useChatScroll', () => ({
 
     return {
       messagesEndRef: { current: null },
-      activeMessageRef: { current: null },
+      tailSpacerRef: { current: null },
       scrollContainerRef: { current: null },
       handleScroll: controllerMocks.handleScroll,
       requestScrollToActiveMessage: controllerMocks.requestScrollToActiveMessage,
-      scrollTranscriptToTop: controllerMocks.scrollTranscriptToTop,
+      scrollTranscriptToBottom: controllerMocks.scrollTranscriptToBottom,
     }
   },
 }))
@@ -152,7 +152,7 @@ describe('useChatPageController', () => {
     controllerMocks.abortActiveStream.mockReset()
     controllerMocks.handleScroll.mockReset()
     controllerMocks.requestScrollToActiveMessage.mockReset()
-    controllerMocks.scrollTranscriptToTop.mockReset()
+    controllerMocks.scrollTranscriptToBottom.mockReset()
     vi.spyOn(console, 'log').mockImplementation(() => {})
     vi.spyOn(console, 'warn').mockImplementation(() => {})
     vi.spyOn(console, 'error').mockImplementation(() => {})
@@ -229,7 +229,7 @@ describe('useChatPageController', () => {
       'stored question',
       'Stored answer USD 100',
     ])
-    expect(controllerMocks.scrollTranscriptToTop).toHaveBeenCalledTimes(1)
+    expect(controllerMocks.requestScrollToActiveMessage).toHaveBeenCalledTimes(1)
     expect(streamHookCalls.at(-1)).toMatchObject({
       sessionId: 'stored-session',
       modelPreference: 'gemini-thinking',
@@ -243,7 +243,7 @@ describe('useChatPageController', () => {
       latestCall?.onRequestStarted?.()
     })
 
-    expect(controllerMocks.requestScrollToActiveMessage).toHaveBeenCalledTimes(1)
+    expect(controllerMocks.requestScrollToActiveMessage).toHaveBeenCalledTimes(2)
   })
 
   it('starts a new session by aborting the current stream and clearing restored history', async () => {

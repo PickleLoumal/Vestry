@@ -1603,6 +1603,18 @@ export const getAccountAccountsAccountIdGetResponse = zod
             .union([zod.number(), zod.null()])
             .optional()
             .describe('Credit utilization percentage including installment commitments'),
+          next_statement_amount: zod
+            .union([zod.number(), zod.null()])
+            .optional()
+            .describe('Backend-calculated open-cycle statement amount as of today'),
+          next_statement_cycle_start: zod
+            .union([zod.string(), zod.null()])
+            .optional()
+            .describe('Inclusive start date for the open statement cycle'),
+          next_statement_cycle_end: zod
+            .union([zod.string(), zod.null()])
+            .optional()
+            .describe('Statement closing date for the open cycle'),
         }),
         zod.null(),
       ])
@@ -1886,6 +1898,18 @@ export const updateAccountAccountsAccountIdPutResponse = zod
                     .union([zod.number(), zod.null()])
                     .optional()
                     .describe('Credit utilization percentage including installment commitments'),
+                  next_statement_amount: zod
+                    .union([zod.number(), zod.null()])
+                    .optional()
+                    .describe('Backend-calculated open-cycle statement amount as of today'),
+                  next_statement_cycle_start: zod
+                    .union([zod.string(), zod.null()])
+                    .optional()
+                    .describe('Inclusive start date for the open statement cycle'),
+                  next_statement_cycle_end: zod
+                    .union([zod.string(), zod.null()])
+                    .optional()
+                    .describe('Statement closing date for the open cycle'),
                 }),
                 zod.null(),
               ])
@@ -2201,6 +2225,18 @@ export const createAccountAccountsPostResponse = zod
                     .union([zod.number(), zod.null()])
                     .optional()
                     .describe('Credit utilization percentage including installment commitments'),
+                  next_statement_amount: zod
+                    .union([zod.number(), zod.null()])
+                    .optional()
+                    .describe('Backend-calculated open-cycle statement amount as of today'),
+                  next_statement_cycle_start: zod
+                    .union([zod.string(), zod.null()])
+                    .optional()
+                    .describe('Inclusive start date for the open statement cycle'),
+                  next_statement_cycle_end: zod
+                    .union([zod.string(), zod.null()])
+                    .optional()
+                    .describe('Statement closing date for the open cycle'),
                 }),
                 zod.null(),
               ])
@@ -3755,6 +3791,7 @@ export const listInstallmentsInstallmentsGetResponse = zod
           next_due_date: zod.union([zod.string(), zod.null()]).optional(),
           account_id: zod.string(),
           category_id: zod.union([zod.string(), zod.null()]).optional(),
+          tags: zod.array(zod.string()).optional(),
           source_transaction_id: zod.union([zod.string(), zod.null()]).optional(),
           status: zod
             .string()
@@ -3829,6 +3866,7 @@ export const createInstallmentInstallmentsPostBody = zod
     next_due_date: zod.union([zod.string().date(), zod.null()]).optional(),
     account_id: zod.string(),
     category_id: zod.union([zod.string(), zod.null()]).optional(),
+    tags: zod.array(zod.string()).optional(),
     source_transaction_id: zod
       .union([zod.string(), zod.null()])
       .optional()
@@ -3867,6 +3905,7 @@ export const createInstallmentInstallmentsPostResponse = zod
     next_due_date: zod.union([zod.string(), zod.null()]).optional(),
     account_id: zod.string(),
     category_id: zod.union([zod.string(), zod.null()]).optional(),
+    tags: zod.array(zod.string()).optional(),
     source_transaction_id: zod.union([zod.string(), zod.null()]).optional(),
     status: zod.string().default(createInstallmentInstallmentsPostResponseStatusDefault),
     auto_post: zod.boolean().optional(),
@@ -4119,6 +4158,7 @@ export const settleInstallmentInstallmentsSettlePostResponse = zod
         next_due_date: zod.union([zod.string(), zod.null()]).optional(),
         account_id: zod.string(),
         category_id: zod.union([zod.string(), zod.null()]).optional(),
+        tags: zod.array(zod.string()).optional(),
         source_transaction_id: zod.union([zod.string(), zod.null()]).optional(),
         status: zod
           .string()
@@ -4211,6 +4251,7 @@ export const updateInstallmentInstallmentsInstallmentIdPatchBody = zod
     next_due_date: zod.union([zod.string().date(), zod.null()]).optional(),
     account_id: zod.union([zod.string(), zod.null()]).optional(),
     category_id: zod.union([zod.string(), zod.null()]).optional(),
+    tags: zod.union([zod.array(zod.string()), zod.null()]).optional(),
     source_transaction_id: zod.union([zod.string(), zod.null()]).optional(),
     status: zod.union([zod.enum(['active', 'completed', 'cancelled']), zod.null()]).optional(),
     auto_post: zod.union([zod.boolean(), zod.null()]).optional(),
@@ -4247,6 +4288,7 @@ export const updateInstallmentInstallmentsInstallmentIdPatchResponse = zod
     next_due_date: zod.union([zod.string(), zod.null()]).optional(),
     account_id: zod.string(),
     category_id: zod.union([zod.string(), zod.null()]).optional(),
+    tags: zod.array(zod.string()).optional(),
     source_transaction_id: zod.union([zod.string(), zod.null()]).optional(),
     status: zod
       .string()
@@ -4332,6 +4374,7 @@ export const payInstallmentInstallmentsInstallmentIdPayPostResponse = zod
             next_due_date: zod.union([zod.string(), zod.null()]).optional(),
             account_id: zod.string(),
             category_id: zod.union([zod.string(), zod.null()]).optional(),
+            tags: zod.array(zod.string()).optional(),
             source_transaction_id: zod.union([zod.string(), zod.null()]).optional(),
             status: zod
               .string()
@@ -5458,6 +5501,40 @@ export const getSessionHistoryAgentsSessionsSessionIdHistoryGetResponseItem = zo
 export const getSessionHistoryAgentsSessionsSessionIdHistoryGetResponse = zod.array(
   getSessionHistoryAgentsSessionsSessionIdHistoryGetResponseItem
 )
+
+/**
+ * Persist thumbs feedback and sync user-validated success-case learning.
+ * @summary Set Interaction Feedback
+ */
+export const setInteractionFeedbackAgentsSessionsSessionIdInteractionsInteractionIdFeedbackPutParams =
+  zod.object({
+    session_id: zod.string(),
+    interaction_id: zod.string(),
+  })
+
+export const setInteractionFeedbackAgentsSessionsSessionIdInteractionsInteractionIdFeedbackPutHeader =
+  zod.object({
+    authorization: zod.string().describe('Bearer token for authentication'),
+  })
+
+export const setInteractionFeedbackAgentsSessionsSessionIdInteractionsInteractionIdFeedbackPutBody =
+  zod
+    .object({
+      vote: zod
+        .union([zod.union([zod.literal(1), zod.literal(-1)]), zod.null()])
+        .optional()
+        .describe('Current feedback vote for the assistant turn: 1=up, -1=down, null=clear.'),
+    })
+    .describe('Request body for per-assistant-turn thumbs feedback.')
+
+export const setInteractionFeedbackAgentsSessionsSessionIdInteractionsInteractionIdFeedbackPutResponse =
+  zod
+    .object({
+      interaction_id: zod.string(),
+      session_id: zod.string(),
+      feedback_vote: zod.union([zod.union([zod.literal(1), zod.literal(-1)]), zod.null()]),
+    })
+    .describe('Persisted feedback state for one interaction.')
 
 /**
  * List built-in skills with effective enablement for this actor (no filesystem paths).

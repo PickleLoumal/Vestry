@@ -61,6 +61,7 @@ export interface SessionHistoryItem {
   facts?: FactRow[] | null
   verified_claims?: VerifiedClaim[] | null
   formula_fact_ids?: ChatMessage['formulaFactIds'] | null
+  feedback_vote?: 1 | -1 | null
   proposal_groups?: unknown
 }
 
@@ -931,12 +932,17 @@ export const runtimeEventToThinkingTimeline = (
 export const reasoningDeltaToTimelineEvent = (
   event: ReasoningDeltaEvent,
   context: { timestamp?: number; elapsedMs?: number } = {}
-): InternalReasoningDeltaEvent => ({
-  type: 'reasoning_delta',
-  text: event.delta,
-  timestamp: context.timestamp ?? 0,
-  elapsed_ms: context.elapsedMs ?? 0,
-})
+): InternalReasoningDeltaEvent => {
+  const wire = (event as { elapsed_ms?: number | null }).elapsed_ms
+  const fromServer =
+    typeof wire === 'number' && Number.isFinite(wire) && wire >= 0 ? wire : undefined
+  return {
+    type: 'reasoning_delta',
+    text: event.delta,
+    timestamp: context.timestamp ?? 0,
+    elapsed_ms: fromServer !== undefined ? fromServer : (context.elapsedMs ?? 0),
+  }
+}
 
 /**
  * Returns the reasoning token count from a wire `reasoning` event, or 0 if absent/undefined.
@@ -1670,6 +1676,7 @@ export const buildChatHistoryFromHistory = (
     const facts = succeeded && Array.isArray(item.facts) ? item.facts : []
     const verifiedClaims = succeeded ? normalizeStoredVerifiedClaims(item.verified_claims) : []
     const formulaFactIds = succeeded ? (item.formula_fact_ids ?? {}) : {}
+    const feedback = item.feedback_vote === 1 ? 'up' : item.feedback_vote === -1 ? 'down' : null
     const markdown = isNonEmptyString(item.markdown) ? item.markdown : null
     const parts = succeeded
       ? hasAnalysisParts(storedParts)
@@ -1687,6 +1694,7 @@ export const buildChatHistoryFromHistory = (
       id: msgId + 1,
       role: succeeded ? 'strategist' : 'system',
       content,
+      interactionId: item.id,
       sourceUrls,
       sources,
       proposalGroups,
@@ -1699,6 +1707,8 @@ export const buildChatHistoryFromHistory = (
       verifiedClaims,
       formulaFactIds,
       selectedFactId: null,
+      feedback,
+      feedbackPending: false,
       references,
       timestamp,
       ref: `HIST-${item.id.slice(0, 4).toUpperCase()}`,

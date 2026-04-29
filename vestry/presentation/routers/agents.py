@@ -17,9 +17,9 @@ from fastapi import APIRouter, Depends, HTTPException
 from fastapi.responses import JSONResponse, StreamingResponse
 
 from vestry.agents.ledger import proposal_runtime_context
+from vestry.application.services.analysis import AnalysisService
 from vestry.application.services.proposal_models import document_to_proposal_group_api
 from vestry.application.services.proposals import ProposalVersionConflictError
-from vestry.application.services.analysis import AnalysisService
 from vestry.config import settings
 from vestry.infrastructure.rag.memory import MemoryService
 from vestry.logging import get_logger
@@ -28,10 +28,13 @@ from vestry.presentation.dependencies import (
     get_langgraph_chat_service,
     get_memory_service,
     get_proposal_service,
+    get_rag_store,
     verify_bearer_token,
 )
 from vestry.presentation.schemas.agents import (
     ChatStreamRequest,
+    InteractionFeedbackRequest,
+    InteractionFeedbackResponse,
     ProposalApproveAllRequest,
     ProposalDecisionRequest,
     ProposalDecisionResponse,
@@ -55,7 +58,10 @@ from vestry.presentation.schemas.skills import (
 from vestry.runtime import RunError, RunFailedEvent, RuntimeStreamEvent
 from vestry.runtime.chat_service import LangGraphChatService
 from vestry.runtime.skills.models import UserSkillPreferences
-from vestry.runtime.skills.preferences import load_user_skill_preferences, save_user_skill_preferences
+from vestry.runtime.skills.preferences import (
+    load_user_skill_preferences,
+    save_user_skill_preferences,
+)
 from vestry.runtime.skills.registry import get_skill_registry
 
 logger = get_logger(__name__)
@@ -492,6 +498,57 @@ async def get_session_history(
         List of interactions (query + response_summary) ordered by time.
     """
     return await service.get_session_history(session_id=session_id, limit=limit)
+
+
+@router.put(
+    "/sessions/{session_id}/interactions/{interaction_id}/feedback",
+    dependencies=[Depends(verify_bearer_token)],
+    response_model=InteractionFeedbackResponse,
+)
+async def set_interaction_feedback(
+    session_id: str,
+    interaction_id: str,
+    body: InteractionFeedbackRequest,
+    actor: Annotated[str, Depends(verify_bearer_token)],
+    memory_service: Annotated[MemoryService | None, Depends(get_memory_service)],
+    rag_store: Annotated[object | None, Depends(get_rag_store)],
+) -> InteractionFeedbackResponse:
+    """Persist thumbs feedback and sync user-validated success-case learning."""
+    if memory_service is None:
+        raise HTTPException(status_code=503, detail="Memory service unavailable")
+
+    try:
+        interaction = await memory_service.set_interaction_feedback(
+            session_id=session_id,
+            interaction_id=interaction_id,
+            actor=actor,
+            vote=body.vote,
+        )
+    except KeyError as exc:
+        raise HTTPException(status_code=404, detail="Interaction not found") from exc
+
+    if rag_store is not None:
+        try:
+            if body.vote == 1 and hasattr(rag_store, "upsert_validated_success_case"):
+                await rag_store.upsert_validated_success_case(interaction)
+            elif hasattr(rag_store, "mark_success_case_validation"):
+                await rag_store.mark_success_case_validation(
+                    interaction_id=interaction_id,
+                    validated=False,
+                )
+        except Exception as exc:
+            logger.warning(
+                "interaction_feedback_success_case_sync_failed",
+                interaction_id=interaction_id,
+                vote=body.vote,
+                error=str(exc),
+            )
+
+    return InteractionFeedbackResponse(
+        interaction_id=interaction.interaction_id,
+        session_id=interaction.session_id,
+        feedback_vote=interaction.feedback_vote,
+    )
 
 
 # =============================================================================

@@ -269,6 +269,7 @@ def _normalize_session_history_item(item: dict[str, Any]) -> dict[str, Any]:
         "proposal_groups": proposal_groups,
         "tool_permissions": item.get("tool_permissions") or [],
         "success": success is not False,
+        "feedback_vote": item.get("feedback_vote"),
         "created_at": item.get("created_at"),
     }
 

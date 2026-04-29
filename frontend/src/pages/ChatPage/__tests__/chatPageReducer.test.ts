@@ -16,10 +16,16 @@ type ReducerModule = {
     upsertFact: (messageId: number, fact: FactRow) => unknown
     upsertSource: (messageId: number, source: SourceRow) => unknown
     upsertToolPermission: (messageId: number, permission: ToolPermissionState) => unknown
+    setMessageFeedback: (
+      messageId: number,
+      feedback: 'up' | 'down' | null,
+      pending?: boolean
+    ) => unknown
     appendTextPart: (messageId: number, text: string) => unknown
     appendRefPart: (messageId: number, factId: string) => unknown
     commitAssistantDone: (payload: {
       messageId: number
+      interactionId: string
       parts: AnalysisPart[]
       facts: FactRow[]
       sources: SourceRow[]
@@ -235,6 +241,7 @@ describe('chatPageReducer', () => {
         durationMs: 1500,
         formulas: { runway_formula: '100-20' },
         formulaFactIds: { runway_formula: [fact.id] },
+        interactionId: 'run-1',
         timestamp: '10:00:02',
         ref: 'REC-321',
       })
@@ -254,6 +261,7 @@ describe('chatPageReducer', () => {
       selectedFactId: fact.id,
       timestamp: '10:00:02',
       ref: 'REC-321',
+      interactionId: 'run-1',
     })
     expect(state[0]).not.toHaveProperty('approvals')
   })
@@ -274,6 +282,7 @@ describe('chatPageReducer', () => {
         durationMs: 900,
         formulas: {},
         formulaFactIds: {},
+        interactionId: 'run-2',
         timestamp: '10:00:03',
         ref: 'REC-222',
       })
@@ -283,6 +292,35 @@ describe('chatPageReducer', () => {
       content: 'USD 200',
       reasoningText: 'Used 99 reasoning tokens.',
       selectedFactId: null,
+    })
+  })
+
+  it('sets optimistic feedback state on a strategist message', async () => {
+    const { chatPageReducer, chatPageActions } = await loadReducerModule()
+    const strategistMessage = buildLoadingMessage({
+      isLoading: false,
+      interactionId: 'run-1',
+      feedback: null,
+    })
+
+    const pending = chatPageReducer(
+      [strategistMessage],
+      chatPageActions.setMessageFeedback(strategistMessage.id, 'up', true)
+    )
+
+    expect(pending[0]).toMatchObject({
+      feedback: 'up',
+      feedbackPending: true,
+    })
+
+    const settled = chatPageReducer(
+      pending,
+      chatPageActions.setMessageFeedback(strategistMessage.id, 'up', false)
+    )
+
+    expect(settled[0]).toMatchObject({
+      feedback: 'up',
+      feedbackPending: false,
     })
   })
 

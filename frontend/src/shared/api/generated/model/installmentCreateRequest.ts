@@ -51,6 +51,7 @@ export interface InstallmentCreateRequest {
   next_due_date?: InstallmentCreateRequestNextDueDate
   account_id: string
   category_id?: InstallmentCreateRequestCategoryId
+  tags?: string[]
   /** Original transaction that triggered conversion */
   source_transaction_id?: InstallmentCreateRequestSourceTransactionId
   /** Auto-post expense on due date */

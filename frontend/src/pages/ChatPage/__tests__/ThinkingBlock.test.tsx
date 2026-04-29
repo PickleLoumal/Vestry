@@ -78,6 +78,29 @@ describe('ThinkingBlock', () => {
     expect(screen.queryByRole('region', { name: 'Thinking timeline' })).not.toBeInTheDocument()
   })
 
+  it('does not lock to 0s when reasoning_delta elapsed_ms is persisted as 0 (missing on wire)', async () => {
+    const user = userEvent.setup()
+    render(
+      <ThinkingBlock
+        steps={[
+          { type: 'reasoning_delta', text: 'Thinking…', timestamp: 1, elapsed_ms: 0 },
+          {
+            type: 'log',
+            agent: 'orchestrator',
+            action: 'Analysis complete',
+            timestamp: 2,
+            elapsed_ms: 2500,
+            metadata: {},
+          },
+        ]}
+        startTime={0}
+        isComplete
+      />
+    )
+
+    await user.click(screen.getByRole('button', { name: /Thought for 2\.5s/ }))
+  })
+
   it('keeps inline ref markers visible in reasoning text', () => {
     render(
       <ThinkingBlock

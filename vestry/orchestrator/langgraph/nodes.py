@@ -2,6 +2,7 @@ from __future__ import annotations
 
 import json
 import re
+import time
 import uuid
 from collections.abc import Awaitable, Callable, Mapping
 from contextlib import suppress
@@ -592,6 +593,7 @@ class SynthesisNodeService:
         normalizer = CitationNormalizer(known_fact_ids)
         usage: TokenUsage | None = None
         sequence = context.events[-1].sequence + 1 if context.events else 0
+        reasoning_window_start_perf: float | None = None
 
         gen = loop.run(**loop_kwargs)
         loop_error: Exception | None = None
@@ -607,16 +609,23 @@ class SynthesisNodeService:
                     continue
 
                 if isinstance(event, LoopReasoningDelta):
+                    if reasoning_window_start_perf is None:
+                        reasoning_window_start_perf = time.perf_counter()
+                    elapsed_ms = int(
+                        (time.perf_counter() - reasoning_window_start_perf) * 1000
+                    )
                     writer(ReasoningDeltaEvent(
                         run_id=run_id,
                         sequence=sequence,
                         node=phase_node,
                         delta=event.text,
+                        elapsed_ms=elapsed_ms,
                     ))
                     sequence += 1
                     continue
 
                 if isinstance(event, RuntimeReasoning):
+                    reasoning_window_start_perf = None
                     # Suppress bootstrap turns where the provider emits a
                     # zero-token reasoning sentinel before actual generation
                     # begins; these carry no content and would create empty
@@ -633,6 +642,7 @@ class SynthesisNodeService:
                     continue
 
                 if isinstance(event, RuntimeToolStart):
+                    reasoning_window_start_perf = None
                     tool_def = _resolve_tool_def(tool_registry, event.tool_name)
                     call_event = ToolCallEvent(
                         run_id=run_id,

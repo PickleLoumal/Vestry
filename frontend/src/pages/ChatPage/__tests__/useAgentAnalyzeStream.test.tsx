@@ -593,6 +593,7 @@ describe('useAgentAnalyzeStream', () => {
       role: 'strategist',
       isLoading: false,
       sseComplete: true,
+      interactionId: 'run-1',
       content: '## Runway\n\nHealthy.',
       toolPermissions: [
         {

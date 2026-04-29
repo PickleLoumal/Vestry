@@ -613,6 +613,11 @@ class ReasoningDeltaEvent(RuntimeEventBase):
 
     event: Literal["reasoning_delta"] = "reasoning_delta"
     delta: PreservedText
+    elapsed_ms: int | None = Field(
+        default=None,
+        ge=0,
+        description="Monotonic wall-ish ms since the current reasoning burst began (for history UI).",
+    )
 
 
 class ReasoningEvent(RuntimeEventBase):
