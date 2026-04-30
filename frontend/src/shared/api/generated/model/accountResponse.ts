@@ -10,6 +10,7 @@ import type { AccountResponseAccountRole } from './accountResponseAccountRole'
 import type { AccountResponseNotes } from './accountResponseNotes'
 import type { AccountResponseCardNetwork } from './accountResponseCardNetwork'
 import type { AccountResponseCreditCard } from './accountResponseCreditCard'
+import type { AccountResponseLastActivityDate } from './accountResponseLastActivityDate'
 
 /**
  * Response schema for account data.
@@ -37,4 +38,6 @@ export interface AccountResponse {
   card_network: AccountResponseCardNetwork
   /** Credit-card specific profile metadata and derived indicators */
   credit_card?: AccountResponseCreditCard
+  /** Most recent ledger transaction date where this account is the primary or counterparty account. */
+  last_activity_date?: AccountResponseLastActivityDate
 }

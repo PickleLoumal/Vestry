@@ -6,6 +6,7 @@ Request/Response models for ledger account operations.
 
 from __future__ import annotations
 
+from datetime import date
 from typing import Literal
 
 from pydantic import BaseModel, ConfigDict, Field, model_validator
@@ -172,6 +173,13 @@ class AccountResponse(BaseModel):
     credit_card: CreditCardProfileResponse | None = Field(
         None,
         description="Credit-card specific profile metadata and derived indicators",
+    )
+    last_activity_date: date | None = Field(
+        None,
+        description=(
+            "Most recent ledger transaction date where this account is the primary or "
+            "counterparty account."
+        ),
     )
 
 

@@ -80,17 +80,19 @@ def _legacy_document_to_parts(document: Any) -> list[dict[str, Any]] | None:
 
 
 def _canonical_parts(item: dict[str, Any]) -> list[dict[str, Any]]:
+    # Treat empty normalized lists like "missing parts" — DB rows may persist `parts: []`,
+    # which must not suppress markdown / legacy document replay.
     parts = _normalize_parts_list(item.get("parts"))
-    if parts is not None:
+    if parts:
         return parts
 
     document = item.get("document")
     document_parts = _normalize_parts_list(document)
-    if document_parts is not None:
+    if document_parts:
         return document_parts
 
     legacy_parts = _legacy_document_to_parts(document)
-    if legacy_parts is not None:
+    if legacy_parts:
         return legacy_parts
 
     text = item.get("markdown_compat") or item.get("markdown") or item.get("response_summary")
@@ -251,6 +253,8 @@ def _normalize_session_history_item(item: dict[str, Any]) -> dict[str, Any]:
         "id": item.get("id"),
         "query": item.get("query"),
         "response_summary": item.get("response_summary"),
+        "markdown": item.get("markdown"),
+        "markdown_compat": item.get("markdown_compat"),
         "tools_used": item.get("tools_used") or [],
         "output_schema": item.get("output_schema"),
         "source_urls": item.get("source_urls") or [],
@@ -262,8 +266,8 @@ def _normalize_session_history_item(item: dict[str, Any]) -> dict[str, Any]:
         "parts": _canonical_parts(item),
         "facts": facts,
         "verified_claims": _normalize_history_verified_claims(item.get("verified_claims")),
-         "formula_fact_ids": formula_fact_ids if formula_fact_ids is not None else {},
-         "interaction_kind": item.get("interaction_kind") or "chat_turn",
+        "formula_fact_ids": formula_fact_ids if formula_fact_ids is not None else {},
+        "interaction_kind": item.get("interaction_kind") or "chat_turn",
         "interaction_metadata": item.get("interaction_metadata"),
         "approvals": item.get("approvals") or [],
         "proposal_groups": proposal_groups,

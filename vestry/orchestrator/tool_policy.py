@@ -21,6 +21,7 @@ class PendingToolPermission:
     provider_model: str | None
     prepared_outputs: tuple[dict[str, Any], ...] = ()
     collected_facts: tuple[dict[str, Any], ...] = ()
+    original_query: str | None = None
 
     def __post_init__(self) -> None:
         object.__setattr__(self, "arguments", dict(self.arguments))
@@ -34,6 +35,12 @@ class PendingToolPermission:
             "collected_facts",
             tuple(dict(fact) for fact in self.collected_facts),
         )
+        if isinstance(self.original_query, str):
+            object.__setattr__(
+                self,
+                "original_query",
+                self.original_query.strip() or None,
+            )
 
 
 class InMemoryToolPermissionStore:
@@ -52,7 +59,9 @@ class InMemoryToolPermissionStore:
         actor: str,
     ) -> PendingToolPermission:
         pending = self._items.get((session_id, call_id))
-        if pending is None or pending.actor != actor:
+        if pending is None:
+            raise KeyError(f"Pending tool permission {call_id!r} was not found")
+        if pending.actor != actor:
             raise KeyError(f"Pending tool permission {call_id!r} was not found")
         return pending
 

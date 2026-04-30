@@ -52,6 +52,7 @@ def _account_response_from_dict(account_data: dict[str, Any]) -> AccountResponse
         notes=account_data.get("notes"),
         card_network=account_data.get("card_network") or "generic",
         credit_card=account_data.get("credit_card"),
+        last_activity_date=account_data.get("last_activity_date"),
     )
 
 
@@ -130,6 +131,31 @@ async def get_account_reconciliation(
     return ReconciliationRecordResponse.model_validate(row)
 
 
+@router.get(
+    "/{account_id}/preview",
+    dependencies=[Depends(verify_bearer_token)],
+    response_model=AccountPreviewResponse,
+)
+async def get_account_preview(
+    account_id: str = Path(..., description="Ledger account ID"),
+) -> AccountPreviewResponse:
+    """Fetch the compact account preview used by chat mention hover cards."""
+    try:
+        repo = _get_repo()
+        preview = await repo.get_account_preview(account_id)
+        if preview is None:
+            raise HTTPException(
+                status_code=404, detail=f"Account {account_id} not found"
+            )
+        return AccountPreviewResponse.model_validate(preview)
+    except HTTPException:
+        raise
+    except ValueError as exc:
+        raise HTTPException(status_code=400, detail=str(exc)) from exc
+    except Exception as exc:
+        raise HTTPException(status_code=502, detail=str(exc)) from exc
+
+
 @router.get("/{account_id}", dependencies=[Depends(verify_bearer_token)])
 async def get_account(
     account_id: str = Path(..., description="Ledger account ID"),
@@ -153,31 +179,6 @@ async def get_account(
             )
 
         return _account_response_from_dict(account_data)
-    except HTTPException:
-        raise
-    except ValueError as exc:
-        raise HTTPException(status_code=400, detail=str(exc)) from exc
-    except Exception as exc:
-        raise HTTPException(status_code=502, detail=str(exc)) from exc
-
-
-@router.get(
-    "/{account_id}/preview",
-    dependencies=[Depends(verify_bearer_token)],
-    response_model=AccountPreviewResponse,
-)
-async def get_account_preview(
-    account_id: str = Path(..., description="Ledger account ID"),
-) -> AccountPreviewResponse:
-    """Fetch the compact account preview used by chat mention hover cards."""
-    try:
-        repo = _get_repo()
-        preview = await repo.get_account_preview(account_id)
-        if preview is None:
-            raise HTTPException(
-                status_code=404, detail=f"Account {account_id} not found"
-            )
-        return AccountPreviewResponse.model_validate(preview)
     except HTTPException:
         raise
     except ValueError as exc:

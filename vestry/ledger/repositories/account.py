@@ -13,7 +13,7 @@ from datetime import date, timedelta
 from decimal import Decimal
 from typing import Any
 
-from sqlalchemy import func, or_, select
+from sqlalchemy import func, or_, select, union_all
 from sqlalchemy.orm import selectinload
 
 from vestry.ledger.db import session_scope
@@ -334,6 +334,9 @@ class LedgerAccountRepository(LedgerRepositoryBase):
             statement_summaries = await self._statement_summary_for_accounts_batch(
                 session, [account]
             )
+            activity_by_id = await self._last_activity_date_by_account_ids(
+                session, [account.id]
+            )
             return self._to_account_dict(
                 account,
                 float(balance),
@@ -341,6 +344,7 @@ class LedgerAccountRepository(LedgerRepositoryBase):
                     installment_exposures.get(account.id, Decimal("0"))
                 ),
                 statement_summary=statement_summaries.get(account.id),
+                last_activity_date=activity_by_id.get(account.id),
             )
 
     async def get_account_preview(self, account_id: str) -> dict[str, Any] | None:
@@ -364,6 +368,9 @@ class LedgerAccountRepository(LedgerRepositoryBase):
             statement_summaries = await self._statement_summary_for_accounts_batch(
                 session, [account]
             )
+            activity_by_id = await self._last_activity_date_by_account_ids(
+                session, [account.id]
+            )
             account_payload = self._to_account_dict(
                 account,
                 float(balance),
@@ -371,6 +378,7 @@ class LedgerAccountRepository(LedgerRepositoryBase):
                     installment_exposures.get(account.id, Decimal("0"))
                 ),
                 statement_summary=statement_summaries.get(account.id),
+                last_activity_date=activity_by_id.get(account.id),
             )
 
             tx_stmt = (
@@ -479,6 +487,9 @@ class LedgerAccountRepository(LedgerRepositoryBase):
             statement_summaries = await self._statement_summary_for_accounts_batch(
                 session, [account]
             )
+            activity_by_id = await self._last_activity_date_by_account_ids(
+                session, [account.id]
+            )
             return self._to_account_dict(
                 account,
                 float(balance),
@@ -486,7 +497,38 @@ class LedgerAccountRepository(LedgerRepositoryBase):
                     installment_exposures.get(account.id, Decimal("0"))
                 ),
                 statement_summary=statement_summaries.get(account.id),
+                last_activity_date=activity_by_id.get(account.id),
             )
+
+    async def _last_activity_date_by_account_ids(
+        self,
+        session,
+        account_ids: list,
+    ) -> dict:
+        """Latest transaction posting date per account (primary or counter account)."""
+        if not account_ids:
+            return {}
+        touches_primary = select(
+            TransactionModel.account_id.label("aid"),
+            TransactionModel.date.label("activity_date"),
+        ).where(TransactionModel.account_id.in_(account_ids))
+        touches_counter = select(
+            TransactionModel.counter_account_id.label("aid"),
+            TransactionModel.date.label("activity_date"),
+        ).where(
+            TransactionModel.counter_account_id.isnot(None),
+            TransactionModel.counter_account_id.in_(account_ids),
+        )
+        union_sq = union_all(touches_primary, touches_counter).subquery()
+        stmt = select(
+            union_sq.c.aid,
+            func.max(union_sq.c.activity_date),
+        ).group_by(union_sq.c.aid)
+        out: dict = {}
+        for aid, max_date in (await session.execute(stmt)).all():
+            if aid is not None and max_date is not None:
+                out[aid] = max_date
+        return out
 
     async def list_accounts(
         self, account_type: str | None = None
@@ -512,6 +554,9 @@ class LedgerAccountRepository(LedgerRepositoryBase):
             statement_summaries = await self._statement_summary_for_accounts_batch(
                 session, list(rows)
             )
+            activity_by_id = await self._last_activity_date_by_account_ids(
+                session, [a.id for a in rows]
+            )
             out: list[dict[str, Any]] = []
             for account in rows:
                 bal = balances.get(account.id, Decimal("0"))
@@ -523,6 +568,7 @@ class LedgerAccountRepository(LedgerRepositoryBase):
                             installment_exposures.get(account.id, Decimal("0"))
                         ),
                         statement_summary=statement_summaries.get(account.id),
+                        last_activity_date=activity_by_id.get(account.id),
                     )
                 )
             return out
@@ -721,6 +767,7 @@ class LedgerAccountRepository(LedgerRepositoryBase):
         *,
         installment_outstanding_amount: float = 0.0,
         statement_summary: dict[str, Any] | None = None,
+        last_activity_date: date | None = None,
     ) -> dict[str, Any]:
         effective_current_balance = current_balance
         if account.subtype == "credit_card":
@@ -751,6 +798,7 @@ class LedgerAccountRepository(LedgerRepositoryBase):
             "notes": account.notes,
             "card_network": account.card_network or "generic",
             "credit_card": credit_card,
+            "last_activity_date": last_activity_date,
         }
 
     def _to_preview_transaction_dict(self, tx: TransactionModel) -> dict[str, Any]:

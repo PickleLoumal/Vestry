@@ -33,10 +33,7 @@ from vestry.orchestrator.responses_loop import (
     RuntimeToolPermissionResolved,
     RuntimeToolStart,
 )
-from vestry.orchestrator.tool_policy import (
-    InMemoryToolPermissionStore,
-    PermissionDecision,
-)
+from vestry.orchestrator.tool_policy import InMemoryToolPermissionStore, PermissionDecision
 from vestry.orchestrator.tool_pool import (
     ToolPoolRequest,
     build_langgraph_tool_pool_request,
@@ -1066,14 +1063,6 @@ class LangGraphChatService:
             metadata=request_metadata,
         )
 
-        restored_discovered_tool_names: list[str] = []
-        if isinstance(restored_tool_runtime_state, dict):
-            raw_discovered = restored_tool_runtime_state.get("discovered_tool_names")
-            if isinstance(raw_discovered, list):
-                restored_discovered_tool_names = [
-                    str(name) for name in raw_discovered[:12] if isinstance(name, str)
-                ]
-
         emitted_events: list[RuntimeStreamEvent] = []
         final_result: GraphRunResult | None = None
 
@@ -1519,12 +1508,14 @@ class LangGraphChatService:
                         ],
                     },
                 }
+                original_query = (
+                    pending.original_query
+                    or f"Continue the existing run after the user resolved "
+                    f"{pending.tool_name}."
+                )
                 graph_request = GraphRunRequest(
                     run_id=run_id,
-                    query=(
-                        f"Continue the existing run after the user resolved "
-                        f"{pending.tool_name}."
-                    ),
+                    query=original_query,
                     provider=_normalize_provider(pending.provider),
                     provider_model=pending.provider_model,
                     thread_id=session_id,
@@ -1569,19 +1560,19 @@ class LangGraphChatService:
                         call_id=call_id,
                         actor=actor,
                     )
-                    await self._persist_tool_permission_interaction(
-                        interaction_id=run_id,
-                        session_id=session_id,
-                        call_id=pending.call_id,
-                        tool_name=pending.tool_name,
-                        approved=approved,
-                        reason=reason,
-                        matched_rule="user-decision",
-                        markdown=self._markdown_from_result(graph_result),
-                        events=tuple(emitted_events),
-                        tool_runtime_state=tool_runtime_state,
+                    events_tuple = tuple(emitted_events)
+                    await self._persist_interaction(
+                        graph_request,
+                        graph_result,
+                        events=events_tuple,
                     )
-                return
+                    self._maybe_schedule_memory_extraction(
+                        user_id=actor,
+                        session_id=session_id,
+                        query=original_query,
+                        events=events_tuple,
+                    )
+                    return
 
                 streamed_text_chunks: list[str] = []
                 known_fact_ids: set[str] = set()

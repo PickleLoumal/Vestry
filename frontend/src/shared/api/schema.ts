@@ -1878,6 +1878,11 @@ export interface components {
             card_network: "generic" | "visa" | "mastercard";
             /** @description Credit-card specific profile metadata and derived indicators */
             credit_card?: components["schemas"]["CreditCardProfileResponse"] | null;
+            /**
+             * Last Activity Date
+             * @description Most recent ledger transaction date where this account is the primary or counterparty account.
+             */
+            last_activity_date?: string | null;
         };
         /**
          * AccountUpdateRequest

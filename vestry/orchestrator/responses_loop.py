@@ -547,6 +547,9 @@ class ResponsesAgentLoop:
                 session_id = metadata.get("session_id") if metadata is not None else None
                 actor = metadata.get("actor") if metadata is not None else None
                 provider = metadata.get("provider") if metadata is not None else None
+                original_query = (
+                    metadata.get("original_query") if metadata is not None else None
+                )
 
                 if (
                     self._tool_permission_store is not None
@@ -571,6 +574,11 @@ class ResponsesAgentLoop:
                                 provider_model=model,
                                 prepared_outputs=prepared_outputs,
                                 collected_facts=tuple(accumulated_facts),
+                                original_query=(
+                                    original_query
+                                    if isinstance(original_query, str)
+                                    else None
+                                ),
                             )
                         )
                 yield RuntimeTextDelta(

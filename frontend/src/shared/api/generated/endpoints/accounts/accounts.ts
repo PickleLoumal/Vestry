@@ -651,6 +651,188 @@ export function useGetAccountReconciliationAccountsAccountIdReconciliationsRecon
 }
 
 /**
+ * Fetch the compact account preview used by chat mention hover cards.
+ * @summary Get Account Preview
+ */
+export type getAccountPreviewAccountsAccountIdPreviewGetResponse200 = {
+  data: AccountPreviewResponse
+  status: 200
+}
+
+export type getAccountPreviewAccountsAccountIdPreviewGetResponse422 = {
+  data: HTTPValidationError
+  status: 422
+}
+
+export type getAccountPreviewAccountsAccountIdPreviewGetResponseSuccess =
+  getAccountPreviewAccountsAccountIdPreviewGetResponse200 & {
+    headers: Headers
+  }
+export type getAccountPreviewAccountsAccountIdPreviewGetResponseError =
+  getAccountPreviewAccountsAccountIdPreviewGetResponse422 & {
+    headers: Headers
+  }
+
+export type getAccountPreviewAccountsAccountIdPreviewGetResponse =
+  | getAccountPreviewAccountsAccountIdPreviewGetResponseSuccess
+  | getAccountPreviewAccountsAccountIdPreviewGetResponseError
+
+export const getGetAccountPreviewAccountsAccountIdPreviewGetUrl = (accountId: string) => {
+  return `/accounts/${accountId}/preview`
+}
+
+export const getAccountPreviewAccountsAccountIdPreviewGet = async (
+  accountId: string,
+  options?: RequestInit
+): Promise<getAccountPreviewAccountsAccountIdPreviewGetResponse> => {
+  return customFetch<getAccountPreviewAccountsAccountIdPreviewGetResponse>(
+    getGetAccountPreviewAccountsAccountIdPreviewGetUrl(accountId),
+    {
+      ...options,
+      method: 'GET',
+    }
+  )
+}
+
+export const getGetAccountPreviewAccountsAccountIdPreviewGetQueryKey = (accountId?: string) => {
+  return [`/accounts/${accountId}/preview`] as const
+}
+
+export const getGetAccountPreviewAccountsAccountIdPreviewGetQueryOptions = <
+  TData = Awaited<ReturnType<typeof getAccountPreviewAccountsAccountIdPreviewGet>>,
+  TError = HTTPValidationError,
+>(
+  accountId: string,
+  options?: {
+    query?: Partial<
+      UseQueryOptions<
+        Awaited<ReturnType<typeof getAccountPreviewAccountsAccountIdPreviewGet>>,
+        TError,
+        TData
+      >
+    >
+  }
+) => {
+  const { query: queryOptions } = options ?? {}
+
+  const queryKey =
+    queryOptions?.queryKey ?? getGetAccountPreviewAccountsAccountIdPreviewGetQueryKey(accountId)
+
+  const queryFn: QueryFunction<
+    Awaited<ReturnType<typeof getAccountPreviewAccountsAccountIdPreviewGet>>
+  > = ({ signal }) => getAccountPreviewAccountsAccountIdPreviewGet(accountId, signal)
+
+  return { queryKey, queryFn, enabled: !!accountId, ...queryOptions } as UseQueryOptions<
+    Awaited<ReturnType<typeof getAccountPreviewAccountsAccountIdPreviewGet>>,
+    TError,
+    TData
+  > & { queryKey: DataTag<QueryKey, TData> }
+}
+
+export type GetAccountPreviewAccountsAccountIdPreviewGetQueryResult = NonNullable<
+  Awaited<ReturnType<typeof getAccountPreviewAccountsAccountIdPreviewGet>>
+>
+export type GetAccountPreviewAccountsAccountIdPreviewGetQueryError = HTTPValidationError
+
+export function useGetAccountPreviewAccountsAccountIdPreviewGet<
+  TData = Awaited<ReturnType<typeof getAccountPreviewAccountsAccountIdPreviewGet>>,
+  TError = HTTPValidationError,
+>(
+  accountId: string,
+  options: {
+    query: Partial<
+      UseQueryOptions<
+        Awaited<ReturnType<typeof getAccountPreviewAccountsAccountIdPreviewGet>>,
+        TError,
+        TData
+      >
+    > &
+      Pick<
+        DefinedInitialDataOptions<
+          Awaited<ReturnType<typeof getAccountPreviewAccountsAccountIdPreviewGet>>,
+          TError,
+          Awaited<ReturnType<typeof getAccountPreviewAccountsAccountIdPreviewGet>>
+        >,
+        'initialData'
+      >
+  },
+  queryClient?: QueryClient
+): DefinedUseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData> }
+export function useGetAccountPreviewAccountsAccountIdPreviewGet<
+  TData = Awaited<ReturnType<typeof getAccountPreviewAccountsAccountIdPreviewGet>>,
+  TError = HTTPValidationError,
+>(
+  accountId: string,
+  options?: {
+    query?: Partial<
+      UseQueryOptions<
+        Awaited<ReturnType<typeof getAccountPreviewAccountsAccountIdPreviewGet>>,
+        TError,
+        TData
+      >
+    > &
+      Pick<
+        UndefinedInitialDataOptions<
+          Awaited<ReturnType<typeof getAccountPreviewAccountsAccountIdPreviewGet>>,
+          TError,
+          Awaited<ReturnType<typeof getAccountPreviewAccountsAccountIdPreviewGet>>
+        >,
+        'initialData'
+      >
+  },
+  queryClient?: QueryClient
+): UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData> }
+export function useGetAccountPreviewAccountsAccountIdPreviewGet<
+  TData = Awaited<ReturnType<typeof getAccountPreviewAccountsAccountIdPreviewGet>>,
+  TError = HTTPValidationError,
+>(
+  accountId: string,
+  options?: {
+    query?: Partial<
+      UseQueryOptions<
+        Awaited<ReturnType<typeof getAccountPreviewAccountsAccountIdPreviewGet>>,
+        TError,
+        TData
+      >
+    >
+  },
+  queryClient?: QueryClient
+): UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData> }
+/**
+ * @summary Get Account Preview
+ */
+
+export function useGetAccountPreviewAccountsAccountIdPreviewGet<
+  TData = Awaited<ReturnType<typeof getAccountPreviewAccountsAccountIdPreviewGet>>,
+  TError = HTTPValidationError,
+>(
+  accountId: string,
+  options?: {
+    query?: Partial<
+      UseQueryOptions<
+        Awaited<ReturnType<typeof getAccountPreviewAccountsAccountIdPreviewGet>>,
+        TError,
+        TData
+      >
+    >
+  },
+  queryClient?: QueryClient
+): UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData> } {
+  const queryOptions = getGetAccountPreviewAccountsAccountIdPreviewGetQueryOptions(
+    accountId,
+    options
+  )
+
+  const query = useQuery(queryOptions, queryClient) as UseQueryResult<TData, TError> & {
+    queryKey: DataTag<QueryKey, TData>
+  }
+
+  query.queryKey = queryOptions.queryKey
+
+  return query
+}
+
+/**
  * Fetch a single account by ID.
 
 Args:
@@ -1046,188 +1228,6 @@ export const useDeleteAccountAccountsAccountIdDelete = <
 
   return useMutation(mutationOptions, queryClient)
 }
-/**
- * Fetch the compact account preview used by chat mention hover cards.
- * @summary Get Account Preview
- */
-export type getAccountPreviewAccountsAccountIdPreviewGetResponse200 = {
-  data: AccountPreviewResponse
-  status: 200
-}
-
-export type getAccountPreviewAccountsAccountIdPreviewGetResponse422 = {
-  data: HTTPValidationError
-  status: 422
-}
-
-export type getAccountPreviewAccountsAccountIdPreviewGetResponseSuccess =
-  getAccountPreviewAccountsAccountIdPreviewGetResponse200 & {
-    headers: Headers
-  }
-export type getAccountPreviewAccountsAccountIdPreviewGetResponseError =
-  getAccountPreviewAccountsAccountIdPreviewGetResponse422 & {
-    headers: Headers
-  }
-
-export type getAccountPreviewAccountsAccountIdPreviewGetResponse =
-  | getAccountPreviewAccountsAccountIdPreviewGetResponseSuccess
-  | getAccountPreviewAccountsAccountIdPreviewGetResponseError
-
-export const getGetAccountPreviewAccountsAccountIdPreviewGetUrl = (accountId: string) => {
-  return `/accounts/${accountId}/preview`
-}
-
-export const getAccountPreviewAccountsAccountIdPreviewGet = async (
-  accountId: string,
-  options?: RequestInit
-): Promise<getAccountPreviewAccountsAccountIdPreviewGetResponse> => {
-  return customFetch<getAccountPreviewAccountsAccountIdPreviewGetResponse>(
-    getGetAccountPreviewAccountsAccountIdPreviewGetUrl(accountId),
-    {
-      ...options,
-      method: 'GET',
-    }
-  )
-}
-
-export const getGetAccountPreviewAccountsAccountIdPreviewGetQueryKey = (accountId?: string) => {
-  return [`/accounts/${accountId}/preview`] as const
-}
-
-export const getGetAccountPreviewAccountsAccountIdPreviewGetQueryOptions = <
-  TData = Awaited<ReturnType<typeof getAccountPreviewAccountsAccountIdPreviewGet>>,
-  TError = HTTPValidationError,
->(
-  accountId: string,
-  options?: {
-    query?: Partial<
-      UseQueryOptions<
-        Awaited<ReturnType<typeof getAccountPreviewAccountsAccountIdPreviewGet>>,
-        TError,
-        TData
-      >
-    >
-  }
-) => {
-  const { query: queryOptions } = options ?? {}
-
-  const queryKey =
-    queryOptions?.queryKey ?? getGetAccountPreviewAccountsAccountIdPreviewGetQueryKey(accountId)
-
-  const queryFn: QueryFunction<
-    Awaited<ReturnType<typeof getAccountPreviewAccountsAccountIdPreviewGet>>
-  > = ({ signal }) => getAccountPreviewAccountsAccountIdPreviewGet(accountId, signal)
-
-  return { queryKey, queryFn, enabled: !!accountId, ...queryOptions } as UseQueryOptions<
-    Awaited<ReturnType<typeof getAccountPreviewAccountsAccountIdPreviewGet>>,
-    TError,
-    TData
-  > & { queryKey: DataTag<QueryKey, TData> }
-}
-
-export type GetAccountPreviewAccountsAccountIdPreviewGetQueryResult = NonNullable<
-  Awaited<ReturnType<typeof getAccountPreviewAccountsAccountIdPreviewGet>>
->
-export type GetAccountPreviewAccountsAccountIdPreviewGetQueryError = HTTPValidationError
-
-export function useGetAccountPreviewAccountsAccountIdPreviewGet<
-  TData = Awaited<ReturnType<typeof getAccountPreviewAccountsAccountIdPreviewGet>>,
-  TError = HTTPValidationError,
->(
-  accountId: string,
-  options: {
-    query: Partial<
-      UseQueryOptions<
-        Awaited<ReturnType<typeof getAccountPreviewAccountsAccountIdPreviewGet>>,
-        TError,
-        TData
-      >
-    > &
-      Pick<
-        DefinedInitialDataOptions<
-          Awaited<ReturnType<typeof getAccountPreviewAccountsAccountIdPreviewGet>>,
-          TError,
-          Awaited<ReturnType<typeof getAccountPreviewAccountsAccountIdPreviewGet>>
-        >,
-        'initialData'
-      >
-  },
-  queryClient?: QueryClient
-): DefinedUseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData> }
-export function useGetAccountPreviewAccountsAccountIdPreviewGet<
-  TData = Awaited<ReturnType<typeof getAccountPreviewAccountsAccountIdPreviewGet>>,
-  TError = HTTPValidationError,
->(
-  accountId: string,
-  options?: {
-    query?: Partial<
-      UseQueryOptions<
-        Awaited<ReturnType<typeof getAccountPreviewAccountsAccountIdPreviewGet>>,
-        TError,
-        TData
-      >
-    > &
-      Pick<
-        UndefinedInitialDataOptions<
-          Awaited<ReturnType<typeof getAccountPreviewAccountsAccountIdPreviewGet>>,
-          TError,
-          Awaited<ReturnType<typeof getAccountPreviewAccountsAccountIdPreviewGet>>
-        >,
-        'initialData'
-      >
-  },
-  queryClient?: QueryClient
-): UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData> }
-export function useGetAccountPreviewAccountsAccountIdPreviewGet<
-  TData = Awaited<ReturnType<typeof getAccountPreviewAccountsAccountIdPreviewGet>>,
-  TError = HTTPValidationError,
->(
-  accountId: string,
-  options?: {
-    query?: Partial<
-      UseQueryOptions<
-        Awaited<ReturnType<typeof getAccountPreviewAccountsAccountIdPreviewGet>>,
-        TError,
-        TData
-      >
-    >
-  },
-  queryClient?: QueryClient
-): UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData> }
-/**
- * @summary Get Account Preview
- */
-
-export function useGetAccountPreviewAccountsAccountIdPreviewGet<
-  TData = Awaited<ReturnType<typeof getAccountPreviewAccountsAccountIdPreviewGet>>,
-  TError = HTTPValidationError,
->(
-  accountId: string,
-  options?: {
-    query?: Partial<
-      UseQueryOptions<
-        Awaited<ReturnType<typeof getAccountPreviewAccountsAccountIdPreviewGet>>,
-        TError,
-        TData
-      >
-    >
-  },
-  queryClient?: QueryClient
-): UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData> } {
-  const queryOptions = getGetAccountPreviewAccountsAccountIdPreviewGetQueryOptions(
-    accountId,
-    options
-  )
-
-  const query = useQuery(queryOptions, queryClient) as UseQueryResult<TData, TError> & {
-    queryKey: DataTag<QueryKey, TData>
-  }
-
-  query.queryKey = queryOptions.queryKey
-
-  return query
-}
-
 /**
  * List all accounts, optionally filtered by type.
 

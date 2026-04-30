@@ -1363,6 +1363,125 @@ async def test_langgraph_chat_service_omits_route_metadata_when_blank() -> None:
 
 
 @pytest.mark.asyncio
+async def test_langgraph_chat_service_resolve_tool_permission_persists_resumed_graph_as_chat_turn() -> None:
+    from vestry.orchestrator.tool_policy import (
+        InMemoryToolPermissionStore,
+        PendingToolPermission,
+    )
+    from vestry.orchestrator.tool_pool import build_langgraph_tool_pool_request
+    from vestry.orchestrator.tools import ResponseToolRegistry
+
+    original_query = "Can I afford London and Rome for 10 days?"
+    permission_store = InMemoryToolPermissionStore()
+    permission_store.put(
+        PendingToolPermission(
+            session_id="sess-resume-chat-1",
+            actor="dev-token",
+            call_id="call_question_1",
+            tool_name="ask_user_question",
+            arguments={"question": "Confirm trip length"},
+            previous_response_id="resp_pending_question",
+            provider="xai",
+            provider_model="grok-test",
+            prepared_outputs=(
+                {
+                    "type": "function_call_output",
+                    "call_id": "call_question_1",
+                    "output": json.dumps({"answer": "10 days"}),
+                },
+            ),
+            original_query=original_query,
+        )
+    )
+    fact = FactRow(
+        id="q_001",
+        label="Liquid assets",
+        source="quant",
+        kind="metric",
+        display_value="HKD 100,000",
+        numeric_value=100000,
+        unit="HKD",
+        query_timestamp="2026-04-30T00:00:00+00:00",
+        fact_scope="user_financial",
+    )
+    runtime = _FakeRuntimeService(
+        lambda request: [
+            GraphStreamUpdate(
+                events=(
+                    RunCompletedEvent(
+                        run_id=request.run_id,
+                        sequence=1,
+                        output=RunOutput(
+                            answer=AnswerPayload(
+                                format="markdown",
+                                text="You have {{FACT:q_001}} available.",
+                            ),
+                            duration_ms=120,
+                        ),
+                    ),
+                ),
+                result=_completed_result(
+                    request,
+                    answer_text="You have {{FACT:q_001}} available.",
+                    collected_facts=(fact,),
+                ),
+            )
+        ]
+    )
+    memory = SimpleNamespace(store_interaction=AsyncMock())
+    service = LangGraphChatService(
+        runtime_service=runtime,
+        memory_service=memory,
+        tool_permission_store=permission_store,
+        tool_registry_factory=lambda _request_ctx: ResponseToolRegistry(
+            tools=[],
+            custom_tool_handlers={},
+            request_ctx=build_langgraph_tool_pool_request(
+                provider="xai",
+                model="grok-test",
+            ),
+        ),
+        provider_resolver=lambda *, provider, provider_model: ResolvedProvider(
+            name=ProviderName.XAI,
+            model=provider_model or "grok-test",
+            client=_DummyClient(),
+            capabilities=ProviderCapabilities(
+                supports_request_metadata=True,
+                supports_reasoning_encryption=True,
+                supports_non_streaming=True,
+                supports_tool_resumption=True,
+            ),
+        ),
+    )
+
+    events = [
+        event
+        async for event in service.resolve_tool_permission_stream(
+            session_id="sess-resume-chat-1",
+            call_id="call_question_1",
+            approved=True,
+            actor="dev-token",
+        )
+    ]
+
+    assert [event.event for event in events] == [
+        "tool_permission_resolved",
+        "run_completed",
+    ]
+    assert runtime.requests[0].query == original_query
+    memory.store_interaction.assert_awaited_once()
+    stored = memory.store_interaction.await_args.args[0]
+    assert stored.interaction_kind == "chat_turn"
+    assert stored.query == original_query
+    assert stored.facts == [fact.model_dump(mode="json")]
+    assert stored.parts == [
+        {"type": "text", "text": "You have "},
+        {"type": "ref", "fact_id": "q_001"},
+        {"type": "text", "text": " available."},
+    ]
+
+
+@pytest.mark.asyncio
 async def test_langgraph_chat_service_resolves_pending_tool_permission_via_previous_response_id() -> None:
     from vestry.infrastructure.clients.responses_types import ResponseCompleted, ResponseTextDelta
     from vestry.orchestrator.tool_contract import ToolDef, ToolSemanticsSpec

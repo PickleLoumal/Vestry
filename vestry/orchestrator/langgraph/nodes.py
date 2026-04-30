@@ -752,6 +752,7 @@ class SynthesisNodeService:
         }
         metadata.setdefault("surface", "chat")
         metadata["provider"] = context.provider.name.value
+        metadata.setdefault("original_query", context.request.query)
         loop_kwargs["metadata"] = metadata
 
         answer_chunks: list[str] = []

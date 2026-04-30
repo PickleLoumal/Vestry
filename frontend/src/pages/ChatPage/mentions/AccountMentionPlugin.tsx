@@ -27,6 +27,17 @@ type TriggerState = {
 }
 
 const MENTION_MENU_WIDTH_PX = 320
+const MENTION_LIST_LIMIT = 5
+
+/** ISO date `YYYY-MM-DD`; missing activity sorts last. */
+function compareLastActivityDesc(a: AccountResponse, b: AccountResponse): number {
+  const da = a.last_activity_date
+  const db = b.last_activity_date
+  if (da && db) return db.localeCompare(da)
+  if (da && !db) return -1
+  if (!da && db) return 1
+  return 0
+}
 const PREVIEW_PANEL_WIDTH_PX = 336 /** w-[21rem] */
 const PREVIEW_PANEL_GAP_PX = 8
 const PREVIEW_PANEL_HEIGHT_EST_PX = 260
@@ -64,11 +75,13 @@ export function AccountMentionPlugin({
     return accounts
       .filter((account) => account.name.toLowerCase().includes(needle))
       .sort((a, b) => {
+        const byActivity = compareLastActivityDesc(a, b)
+        if (byActivity !== 0) return byActivity
         const rank = (account: AccountResponse) =>
           account.type === 'asset' || account.type === 'liability' ? 0 : 1
         return rank(a) - rank(b) || a.name.localeCompare(b.name)
       })
-      .slice(0, 8)
+      .slice(0, MENTION_LIST_LIMIT)
   }, [accounts, trigger?.query])
 
   const [hoverAccountId, setHoverAccountId] = useState<string | null>(null)

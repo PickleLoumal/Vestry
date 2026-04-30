@@ -40,6 +40,26 @@ def test_session_history_item_exposes_feedback_vote() -> None:
     assert item["feedback_vote"] == 1
 
 
+def test_session_history_restores_answer_from_markdown_when_parts_empty() -> None:
+    """Persisted interactions may carry `parts: []`; replay must merge markdown fallback."""
+    item = _normalize_session_history_item(
+        {
+            "id": "run-empty-parts",
+            "query": "What about runway?",
+            "parts": [],
+            "markdown": "Runway estimate is **about 14 months** with {{FACT:q_001}} citations.",
+            "facts": [{"id": "q_001", "label": "Runway Mo", "kind": "metric", "fact_scope": "user_financial"}],
+            "created_at": "2026-04-29T11:00:00+00:00",
+        }
+    )
+
+    assert item["parts"]
+    assert item["parts"][0].get("type") == "text"
+    assert "14 months" in (item["parts"][0].get("text") or "")
+    assert item.get("markdown")
+    assert "14 months" in str(item["markdown"])
+
+
 def test_agents_feedback_route_records_vote_and_writes_validated_success_case() -> None:
     class _MemoryService:
         def __init__(self) -> None:

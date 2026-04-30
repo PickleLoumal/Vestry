@@ -680,7 +680,13 @@ export function useAgentAnalyzeStream({
         thinkingStartTime,
       })
       if (outcome === 'error') {
-        dispatchChatHistory(chatPageActions.upsertToolPermission(messageId, merged))
+        dispatchChatHistory(
+          chatPageActions.upsertToolPermission(messageId, {
+            ...permission,
+            decision: 'ask',
+            status: 'pending',
+          })
+        )
       }
     },
     [

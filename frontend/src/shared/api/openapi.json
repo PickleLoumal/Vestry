@@ -6475,6 +6475,19 @@
               }
             ],
             "description": "Credit-card specific profile metadata and derived indicators"
+          },
+          "last_activity_date": {
+            "anyOf": [
+              {
+                "type": "string",
+                "format": "date"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Last Activity Date",
+            "description": "Most recent ledger transaction date where this account is the primary or counterparty account."
           }
         },
         "type": "object",
