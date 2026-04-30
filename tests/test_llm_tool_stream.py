@@ -3,6 +3,7 @@ from __future__ import annotations
 import json
 from collections.abc import AsyncGenerator
 from types import SimpleNamespace
+from unittest.mock import MagicMock, patch
 
 import pytest
 
@@ -292,6 +293,290 @@ async def test_xai_responses_client_stream_normalizes_events_and_sources(
     assert fake_http.stream_calls[0]["body"]["stream"] is True
     assert fake_http.stream_calls[0]["body"]["include"] == ["reasoning.encrypted_content"]
     assert fake_http.stream_calls[0]["body"]["previous_response_id"] == "resp_prev"
+
+
+@pytest.mark.asyncio
+async def test_xai_sdk_responses_client_stream_normalizes_sdk_chunks(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    from vestry.infrastructure.clients.responses_types import (
+        ResponseCompleted,
+        ResponseSource,
+        ResponseTextDelta,
+        ResponseToolCall,
+    )
+    from vestry.infrastructure.clients.xai_sdk_responses import XAISDKResponsesClient
+
+    final_response = SimpleNamespace(
+        id="sdk_resp_1",
+        citations=(
+            SimpleNamespace(
+                url="https://example.com/source",
+                title="Source Title",
+            )
+        ),
+        usage=SimpleNamespace(
+            prompt_tokens=11,
+            completion_tokens=17,
+            reasoning_tokens=5,
+            cached_prompt_text_tokens=2,
+        ),
+    )
+    first_chunk = SimpleNamespace(
+        content="SDK text ",
+        tool_calls=[],
+        inline_citations=[],
+    )
+    tool_chunk = SimpleNamespace(
+        content="",
+        tool_calls=[
+            SimpleNamespace(
+                id="call_1",
+                function=SimpleNamespace(
+                    name="summarize_finance",
+                    arguments='{"query":"runway"}',
+                ),
+            )
+        ],
+        inline_citations=[],
+    )
+    final_chunk = SimpleNamespace(
+        content="done.",
+        tool_calls=[],
+        inline_citations=[],
+        citations=("https://example.com/chunk-source",),
+    )
+
+    fake_chat = MagicMock()
+    fake_chat.stream.return_value = [
+        (final_response, first_chunk),
+        (final_response, tool_chunk),
+        (final_response, final_chunk),
+    ]
+
+    fake_client = MagicMock()
+    fake_client.chat.create.return_value = fake_chat
+
+    with patch.dict(
+        "sys.modules",
+        {
+            "xai_sdk.chat": MagicMock(
+                system=lambda text: ("system", text),
+                tool=lambda name, description, parameters: (
+                    "tool",
+                    name,
+                    description,
+                    parameters,
+                ),
+                user=lambda text: ("user", text),
+            ),
+            "xai_sdk.tools": MagicMock(
+                web_search=lambda: "sdk_web_search",
+                x_search=lambda: "sdk_x_search",
+                code_execution=lambda: "sdk_code_execution",
+                get_tool_call_type=lambda _tool_call: "client_side_tool",
+            ),
+        },
+    ):
+        monkeypatch.setattr(settings, "xai_api_key", "xai-test-key")
+        monkeypatch.setattr(settings, "grok_api_key", "grok-test-key")
+        client = XAISDKResponsesClient(sdk_client=fake_client)
+
+        events = [
+            event
+            async for event in await client.create(
+                model="grok-4.20-reasoning",
+                input=[
+                    {"role": "system", "content": "You are a finance analyst."},
+                    {"role": "user", "content": "Research current rates."},
+                ],
+                tools=[
+                    {"type": "web_search"},
+                    {
+                        "type": "function",
+                        "name": "summarize_finance",
+                        "description": "Summarize finance facts.",
+                        "parameters": {"type": "object", "properties": {}},
+                    },
+                ],
+                include=["inline_citations"],
+                stream=True,
+                max_tool_calls=3,
+            )
+        ]
+
+    assert events == [
+        ResponseTextDelta(text="SDK text "),
+        ResponseToolCall(
+            call_id="call_1",
+            tool_name="summarize_finance",
+            arguments='{"query":"runway"}',
+        ),
+        ResponseTextDelta(text="done."),
+        ResponseCompleted(
+            response_id="sdk_resp_1",
+            usage={
+                "input_tokens": 11,
+                "output_tokens": 17,
+                "reasoning_tokens": 5,
+            },
+            sources=[
+                ResponseSource(
+                    url="https://example.com/chunk-source",
+                    title=None,
+                    source_type="web",
+                ),
+                ResponseSource(
+                    url="https://example.com/source",
+                    title="Source Title",
+                    source_type="web",
+                )
+            ],
+        ),
+    ]
+    fake_client.chat.create.assert_called_once_with(
+        model="grok-4.20-reasoning",
+        messages=[("system", "You are a finance analyst.")],
+        tools=[
+            "sdk_web_search",
+            (
+                "tool",
+                "summarize_finance",
+                "Summarize finance facts.",
+                {"type": "object", "properties": {}},
+            ),
+        ],
+        include=["inline_citations"],
+        max_turns=3,
+    )
+    fake_chat.append.assert_any_call(("user", "Research current rates."))
+    fake_chat.append.assert_any_call(final_response)
+
+
+@pytest.mark.asyncio
+async def test_xai_sdk_responses_client_skips_server_side_tool_calls_and_maps_sdk_options(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    from vestry.infrastructure.clients.responses_types import ResponseCompleted
+    from vestry.infrastructure.clients.responses_types import ResponseToolCall
+    from vestry.infrastructure.clients.xai_sdk_responses import XAISDKResponsesClient
+
+    final_response = SimpleNamespace(
+        id="sdk_resp_2",
+        citations=[],
+        usage=SimpleNamespace(
+            prompt_tokens=1,
+            completion_tokens=2,
+            reasoning_tokens=3,
+        ),
+    )
+    tool_chunk = SimpleNamespace(
+        content="",
+        tool_calls=[
+            SimpleNamespace(
+                id="server_call",
+                call_type="server_side_tool",
+                function=SimpleNamespace(
+                    name="web_search",
+                    arguments='{"query":"rates"}',
+                ),
+            ),
+            SimpleNamespace(
+                id="client_call",
+                call_type="client_side_tool",
+                function=SimpleNamespace(
+                    name="quant_deep_scan",
+                    arguments='{"window":"12m"}',
+                ),
+            ),
+        ],
+        inline_citations=[],
+    )
+
+    fake_chat = MagicMock()
+    fake_chat.stream.return_value = [(final_response, tool_chunk)]
+    fake_client = MagicMock()
+    fake_client.chat.create.return_value = fake_chat
+
+    with patch.dict(
+        "sys.modules",
+        {
+            "xai_sdk.chat": MagicMock(
+                assistant=lambda text: ("assistant", text),
+                system=lambda text: ("system", text),
+                tool=lambda name, description, parameters: (
+                    "tool",
+                    name,
+                    description,
+                    parameters,
+                ),
+                user=lambda text: ("user", text),
+            ),
+            "xai_sdk.tools": MagicMock(
+                web_search=lambda: "sdk_web_search",
+                x_search=lambda: "sdk_x_search",
+                code_execution=lambda: "sdk_code_execution",
+                get_tool_call_type=lambda tool_call: tool_call.call_type,
+            ),
+        },
+    ):
+        monkeypatch.setattr(settings, "xai_api_key", "xai-test-key")
+        client = XAISDKResponsesClient(sdk_client=fake_client)
+
+        events = [
+            event
+            async for event in await client.create(
+                model="grok-4.20-reasoning",
+                input=[
+                    {"role": "assistant", "content": "Earlier answer."},
+                    {"role": "user", "content": "Continue."},
+                ],
+                tools=[
+                    {"type": "web_search"},
+                    {
+                        "type": "function",
+                        "name": "quant_deep_scan",
+                        "description": "Run a quant scan.",
+                        "parameters": {"type": "object", "properties": {}},
+                    },
+                ],
+                include=["reasoning.encrypted_content", "inline_citations"],
+                stream=True,
+            )
+        ]
+
+    assert events == [
+        ResponseToolCall(
+            call_id="client_call",
+            tool_name="quant_deep_scan",
+            arguments='{"window":"12m"}',
+        ),
+        ResponseCompleted(
+            response_id="sdk_resp_2",
+            usage={
+                "input_tokens": 1,
+                "output_tokens": 2,
+                "reasoning_tokens": 3,
+            },
+            sources=[],
+        ),
+    ]
+    fake_client.chat.create.assert_called_once_with(
+        model="grok-4.20-reasoning",
+        tools=[
+            "sdk_web_search",
+            (
+                "tool",
+                "quant_deep_scan",
+                "Run a quant scan.",
+                {"type": "object", "properties": {}},
+            ),
+        ],
+        include=["inline_citations"],
+        use_encrypted_content=True,
+    )
+    fake_chat.append.assert_any_call(("assistant", "Earlier answer."))
+    fake_chat.append.assert_any_call(("user", "Continue."))
 
 
 @pytest.mark.asyncio

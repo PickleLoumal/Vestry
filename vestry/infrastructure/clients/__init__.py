@@ -44,14 +44,18 @@ from vestry.infrastructure.clients.xai_agent import (
     XAISearchResult,
     XAIToolCall,
 )
+from vestry.infrastructure.clients.xai_responses import XAIResponsesClient
+from vestry.infrastructure.clients.xai_sdk_responses import XAISDKResponsesClient
 
 __all__ = [
+    "AgentProgress",
+    "AgentResult",
     "AsyncLLMClient",
     "MarketDataClient",
     # x.ai Agent Tools
     "XAIAgentClient",
+    "XAIResponsesClient",
+    "XAISDKResponsesClient",
     "XAISearchResult",
     "XAIToolCall",
-    "AgentProgress",
-    "AgentResult",
 ]
