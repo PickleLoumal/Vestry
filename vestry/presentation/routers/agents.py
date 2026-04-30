@@ -32,6 +32,8 @@ from vestry.presentation.dependencies import (
     verify_bearer_token,
 )
 from vestry.presentation.schemas.agents import (
+    ChatBranchEditRequest,
+    ChatBranchRegenerateRequest,
     ChatStreamRequest,
     InteractionFeedbackRequest,
     InteractionFeedbackResponse,
@@ -157,6 +159,7 @@ async def analyze_sse(
                     current_route=body.current_route,
                     active_ledger_id=body.active_ledger_id,
                     enable_web_search=body.enable_web_search,
+                    expected_active_tip_interaction_id=body.expected_active_tip_interaction_id,
                     mentions=[
                         mention.model_dump(mode="json", exclude_none=True)
                         for mention in body.mentions
@@ -172,6 +175,134 @@ async def analyze_sse(
                     error=RunError(
                         code="ROUTER_STREAM_FAILED",
                         message=str(exc).strip() or "LangGraph chat stream failed",
+                        retryable=True,
+                    ),
+                )
+            )
+
+    return StreamingResponse(
+        generate(),
+        media_type="text/event-stream",
+        headers={
+            "Cache-Control": "no-cache, no-store, must-revalidate",
+            "X-Accel-Buffering": "no",
+            "Connection": "keep-alive",
+        },
+    )
+
+
+@router.post(
+    "/sessions/{session_id}/interactions/{interaction_id}/edit/sse",
+    dependencies=[Depends(verify_bearer_token)],
+    response_class=StreamingResponse,
+)
+async def edit_interaction_sse(
+    session_id: str,
+    interaction_id: str,
+    chat_service: Annotated[LangGraphChatService, Depends(get_langgraph_chat_service)],
+    body: ChatBranchEditRequest,
+    actor: Annotated[str, Depends(verify_bearer_token)],
+) -> StreamingResponse:
+    resolved_selection = _resolve_provider_selection(body.provider, body.provider_model)
+    logger.info(
+        "edit_sse_request_received",
+        provider=resolved_selection.provider,
+        provider_model=resolved_selection.provider_model,
+        session_id=session_id,
+        interaction_id=interaction_id,
+        query_preview=body.query[:50],
+    )
+
+    async def generate():
+        try:
+            with proposal_runtime_context(session_id=session_id, actor=actor):
+                async for event in chat_service.stream_edit(
+                    session_id=session_id,
+                    interaction_id=interaction_id,
+                    query=body.query,
+                    provider=resolved_selection.provider,
+                    provider_model=resolved_selection.provider_model,
+                    actor=actor,
+                    current_route=body.current_route,
+                    active_ledger_id=body.active_ledger_id,
+                    enable_web_search=body.enable_web_search,
+                    expected_active_tip_interaction_id=body.expected_active_tip_interaction_id,
+                    mentions=[
+                        mention.model_dump(mode="json", exclude_none=True)
+                        for mention in body.mentions
+                    ],
+                ):
+                    yield _runtime_event_to_sse(event)
+        except Exception as exc:
+            logger.exception("langgraph_edit_sse_route_failed", error=str(exc))
+            yield _runtime_event_to_sse(
+                RunFailedEvent(
+                    run_id=str(uuid.uuid4()),
+                    sequence=0,
+                    error=RunError(
+                        code="ROUTER_STREAM_FAILED",
+                        message=str(exc).strip() or "LangGraph edit stream failed",
+                        retryable=True,
+                    ),
+                )
+            )
+
+    return StreamingResponse(
+        generate(),
+        media_type="text/event-stream",
+        headers={
+            "Cache-Control": "no-cache, no-store, must-revalidate",
+            "X-Accel-Buffering": "no",
+            "Connection": "keep-alive",
+        },
+    )
+
+
+@router.post(
+    "/sessions/{session_id}/interactions/{interaction_id}/regenerate/sse",
+    dependencies=[Depends(verify_bearer_token)],
+    response_class=StreamingResponse,
+)
+async def regenerate_interaction_sse(
+    session_id: str,
+    interaction_id: str,
+    chat_service: Annotated[LangGraphChatService, Depends(get_langgraph_chat_service)],
+    body: ChatBranchRegenerateRequest,
+    actor: Annotated[str, Depends(verify_bearer_token)],
+) -> StreamingResponse:
+    resolved_selection = _resolve_provider_selection(body.provider, body.provider_model)
+    logger.info(
+        "regenerate_sse_request_received",
+        provider=resolved_selection.provider,
+        provider_model=resolved_selection.provider_model,
+        session_id=session_id,
+        interaction_id=interaction_id,
+    )
+
+    async def generate():
+        try:
+            with proposal_runtime_context(session_id=session_id, actor=actor):
+                async for event in chat_service.stream_regenerate(
+                    session_id=session_id,
+                    interaction_id=interaction_id,
+                    provider=resolved_selection.provider,
+                    provider_model=resolved_selection.provider_model,
+                    actor=actor,
+                    current_route=body.current_route,
+                    active_ledger_id=body.active_ledger_id,
+                    enable_web_search=body.enable_web_search,
+                    expected_active_tip_interaction_id=body.expected_active_tip_interaction_id,
+                ):
+                    yield _runtime_event_to_sse(event)
+        except Exception as exc:
+            logger.exception("langgraph_regenerate_sse_route_failed", error=str(exc))
+            yield _runtime_event_to_sse(
+                RunFailedEvent(
+                    run_id=str(uuid.uuid4()),
+                    sequence=0,
+                    error=RunError(
+                        code="ROUTER_STREAM_FAILED",
+                        message=str(exc).strip() or "LangGraph regenerate stream failed",
                         retryable=True,
                     ),
                 )

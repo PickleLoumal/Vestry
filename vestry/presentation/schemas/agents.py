@@ -125,6 +125,12 @@ class ChatStreamRequest(BaseModel):
         max_length=128,
     )
 
+    expected_active_tip_interaction_id: str | None = Field(
+        default=None,
+        description="Client-visible active tip when the request started.",
+        max_length=128,
+    )
+
     mentions: list[ChatMention] = Field(
         default_factory=list,
         description="Structured entity mentions selected in the chat composer.",
@@ -132,6 +138,56 @@ class ChatStreamRequest(BaseModel):
     )
 
     @field_validator("provider_model", mode="before")
+    @classmethod
+    def _normalize_provider_model(cls, value: object) -> object:
+        if isinstance(value, str) and value.strip() == "":
+            return None
+        return value
+
+    @field_validator("current_route", "active_ledger_id", "expected_active_tip_interaction_id", mode="before")
+    @classmethod
+    def _normalize_optional_route_field(cls, value: object) -> object:
+        if isinstance(value, str) and value.strip() == "":
+            return None
+        return value
+
+
+class ChatBranchEditRequest(ChatStreamRequest):
+    """Request schema for editing a previous user turn and branching from it."""
+
+    session_id: str | None = Field(
+        default=None,
+        description="Ignored; the session id is carried in the route path.",
+        exclude=True,
+    )
+
+
+class ChatBranchRegenerateRequest(BaseModel):
+    """Request schema for regenerating a previous assistant turn."""
+
+    model_config = ConfigDict(strict=True, extra="forbid", str_strip_whitespace=True)
+
+    provider: Literal["xai", "gemini"] | None = Field(
+        default=None,
+        description="LLM provider for the LangGraph runtime (xAI or Gemini).",
+    )
+    provider_model: str | None = Field(
+        default=None,
+        description="Optional provider-native model override.",
+    )
+    enable_web_search: bool = Field(
+        default=False,
+        description="Whether this request explicitly enables provider-native web search.",
+    )
+    current_route: str | None = Field(default=None, max_length=512)
+    active_ledger_id: str | None = Field(default=None, max_length=128)
+    expected_active_tip_interaction_id: str | None = Field(
+        default=None,
+        description="Client-visible active tip when the branch action started.",
+        max_length=128,
+    )
+
+    @field_validator("provider_model", "expected_active_tip_interaction_id", mode="before")
     @classmethod
     def _normalize_provider_model(cls, value: object) -> object:
         if isinstance(value, str) and value.strip() == "":

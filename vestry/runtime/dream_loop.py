@@ -18,6 +18,7 @@ import asyncio
 from typing import Awaitable, Callable
 
 from vestry.config import Settings
+from vestry.infrastructure.debug_agent_ndjson import append_debug_session_log
 from vestry.infrastructure.rag.curated import CuratedMemoryService
 from vestry.infrastructure.rag.dream import DreamRunner
 from vestry.infrastructure.rag.memory import MemoryService
@@ -88,6 +89,15 @@ def build_dream_loop(
 
                 try:
                     users = await lister(memory)
+                    # region agent log
+                    append_debug_session_log(
+                        location="dream_loop:_loop:users_listed",
+                        message="dream_auto_loop_users_listed",
+                        data={"user_count": len(users)},
+                        hypothesis_id="F",
+                        run_id="dream-auto-loop",
+                    )
+                    # endregion
                 except Exception as exc:  # noqa: BLE001 - keep loop alive
                     logger.warning(
                         "dream_loop_user_list_failed", error=str(exc)
@@ -97,6 +107,23 @@ def build_dream_loop(
                 for user_id in users:
                     try:
                         gate = await runner.gate_check(user_id=user_id)
+                        # region agent log
+                        append_debug_session_log(
+                            location="dream_loop:_loop:gate_checked",
+                            message="dream_auto_loop_gate_checked",
+                            data={
+                                "user_id": user_id,
+                                "gate_status": gate.status,
+                                "sessions_since_last": gate.sessions_since_last,
+                                "inventory_size": gate.inventory_size,
+                                "profile_candidate_count": (
+                                    gate.profile_candidate_count
+                                ),
+                            },
+                            hypothesis_id="G",
+                            run_id="dream-auto-loop",
+                        )
+                        # endregion
                         if gate.status != "ok":
                             logger.debug(
                                 "dream_loop_skip_user",

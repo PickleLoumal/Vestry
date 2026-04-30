@@ -1,13 +1,19 @@
 from __future__ import annotations
 
-from collections.abc import Mapping, Sequence
-from datetime import date, datetime
 import hashlib
 import json
 import re
+from collections.abc import Mapping, Sequence
+from datetime import date, datetime
 from typing import Any, Literal
 
-from vestry.infrastructure.rag.models import Interaction, KnowledgeEntry, MemoryEntity, SessionDigest
+from vestry.infrastructure.rag.models import (
+    CuratedMemory,
+    Interaction,
+    KnowledgeEntry,
+    MemoryEntity,
+    SessionDigest,
+)
 from vestry.runtime import ProvenanceLocator, ProvenanceRecord
 from vestry.runtime.contracts import ProvenanceSourceKind, RetrievalSourceKind
 
@@ -342,6 +348,42 @@ def interaction_to_retrieved_item(
     )
 
 
+def curated_memory_to_retrieved_item(memory: CuratedMemory) -> RetrievedItem:
+    """Promote curated long-term rows into retrieval items for LangGraph synthesis.
+
+    Mirrors how session digests are surfaced as ``source="memory"`` chunks.
+    Including the markdown body ensures read-only prompts (\"what is my birthday?\")
+    can be answered without invoking the ``remember`` write tool.
+    """
+    mem_id = str(memory.id)
+    header = f"[{memory.memory_type}] {memory.title}".strip()
+    content = f"## {header}\n\n{memory.body}".strip()
+    return _build_retrieved_item(
+        item_id=mem_id,
+        source="memory",
+        item_kind="curated_memory",
+        title=header,
+        snippet=memory.body[:280] + ("..." if len(memory.body) > 280 else ""),
+        content=content,
+        score=memory.confidence,
+        provenance_id=f"memory:curated_memory:{mem_id}",
+        source_kind="memory",
+        locator_uri=f"memory://curated/{mem_id}",
+        locator_path="body",
+        metadata=build_authoritative_metadata(
+            canonical={
+                "retrieval_source": "memory",
+                "item_kind": "curated_memory",
+                "memory_type": memory.memory_type,
+                "user_id": memory.user_id,
+                "source": memory.source,
+                "confidence": memory.confidence,
+                "updated_at": _isoformat(memory.updated_at),
+            }
+        ),
+    )
+
+
 def session_digest_to_retrieved_item(digest: SessionDigest) -> RetrievedItem:
     content_lines = [digest.summary]
     for insight in digest.key_insights:
@@ -560,9 +602,10 @@ def build_provenance_map(items: Sequence[RetrievedItem]) -> ProvenanceMap:
 
 
 __all__ = [
-    "build_provenance_map",
     "build_authoritative_metadata",
+    "build_provenance_map",
     "clamp_score",
+    "curated_memory_to_retrieved_item",
     "interaction_to_retrieved_item",
     "knowledge_entry_to_retrieved_item",
     "memory_entity_to_retrieved_item",

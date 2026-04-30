@@ -307,10 +307,16 @@ const buildRunCompleted = (
   ...overrides,
 })
 
-const useHarness = ({ webSearchEnabled = false }: { webSearchEnabled?: boolean } = {}) => {
+const useHarness = ({
+  webSearchEnabled = false,
+  initialHistory = [],
+}: {
+  webSearchEnabled?: boolean
+  initialHistory?: ChatMessage[]
+} = {}) => {
   const [input, setInput] = useState('')
   const [mentions, setMentions] = useState<ChatMention[]>([])
-  const [chatHistory, setChatHistory] = useState<ChatMessage[]>([])
+  const [chatHistory, setChatHistory] = useState<ChatMessage[]>(initialHistory)
   const actionsRef = useRef<ChatPageAction[]>([])
   const nextMessageIdRef = useRef(1)
   const [refreshCount, setRefreshCount] = useState(0)
@@ -329,6 +335,7 @@ const useHarness = ({ webSearchEnabled = false }: { webSearchEnabled?: boolean }
     sessionId: 'session-1',
     modelPreference: 'reasoning',
     webSearchEnabled,
+    chatHistory,
     getNextMessageId: () => nextMessageIdRef.current++,
     dispatchChatHistory,
     onRequestStarted: () => {
@@ -372,6 +379,57 @@ const startRequest = async (
   })
 }
 
+const branchedHistory = (): ChatMessage[] => [
+  {
+    id: 1,
+    role: 'user',
+    content: 'original question',
+    timestamp: '10:00:00',
+    interactionId: 'turn-1',
+  },
+  {
+    id: 2,
+    role: 'strategist',
+    content: 'original answer',
+    timestamp: '10:00:01',
+    interactionId: 'turn-1',
+    parts: [{ type: 'text', text: 'original answer' }],
+    facts: [],
+    sources: [],
+    proposalGroups: [],
+    toolPermissions: [],
+    usage: null,
+    durationMs: null,
+    verifiedClaims: [],
+    formulaFactIds: {},
+    selectedFactId: null,
+  },
+  {
+    id: 3,
+    role: 'user',
+    content: 'follow up',
+    timestamp: '10:00:02',
+    interactionId: 'turn-2',
+  },
+  {
+    id: 4,
+    role: 'strategist',
+    content: 'follow-up answer',
+    timestamp: '10:00:03',
+    interactionId: 'turn-2',
+    parts: [{ type: 'text', text: 'follow-up answer' }],
+    facts: [],
+    sources: [],
+    proposalGroups: [],
+    toolPermissions: [],
+    usage: null,
+    durationMs: null,
+    verifiedClaims: [],
+    formulaFactIds: {},
+    selectedFactId: null,
+  },
+]
+
 describe('useAgentAnalyzeStream', () => {
   beforeEach(() => {
     streamCalls.length = 0
@@ -387,7 +445,10 @@ describe('useAgentAnalyzeStream', () => {
     vi.spyOn(globalThis.crypto, 'randomUUID').mockImplementation(
       (() => {
         let count = 0
-        return () => `request-${++count}`
+        return () =>
+          `00000000-0000-4000-8000-${String(++count).padStart(12, '0')}` as ReturnType<
+            Crypto['randomUUID']
+          >
       })()
     )
 
@@ -675,6 +736,72 @@ describe('useAgentAnalyzeStream', () => {
       query: 'find current hotel prices',
       enable_web_search: true,
     })
+  })
+
+  it('edits a prior user turn through the branch edit SSE endpoint', async () => {
+    const initialHistory = branchedHistory()
+    const firstMessage = initialHistory[0]!
+    initialHistory[0] = {
+      ...firstMessage,
+      content: '@HSBC original question',
+      mentions: [
+        {
+          type: 'account',
+          id: 'acct-1',
+          label_snapshot: 'HSBC',
+        },
+      ],
+    }
+    const { result } = renderHook(() => useHarness({ initialHistory }))
+
+    act(() => {
+      void result.current.handleEditMessage(1, 'edited question')
+    })
+
+    await waitFor(() => {
+      expect(streamCalls).toHaveLength(1)
+    })
+
+    expect(streamCalls[0].endpoint).toBe('/agents/sessions/session-1/interactions/turn-1/edit/sse')
+    expect(streamCalls[0].body).toMatchObject({
+      query: 'edited question',
+      provider: 'xai',
+      provider_model: 'grok-4.20-reasoning',
+      enable_web_search: false,
+      mentions: [],
+      expected_active_tip_interaction_id: 'turn-2',
+    })
+    expect(result.current.chatHistory.map((message) => message.content)).toEqual([
+      'edited question',
+      '',
+    ])
+  })
+
+  it('regenerates a prior assistant turn through the branch regenerate SSE endpoint', async () => {
+    const { result } = renderHook(() => useHarness({ initialHistory: branchedHistory() }))
+
+    act(() => {
+      void result.current.handleRegenerate(2)
+    })
+
+    await waitFor(() => {
+      expect(streamCalls).toHaveLength(1)
+    })
+
+    expect(streamCalls[0].endpoint).toBe(
+      '/agents/sessions/session-1/interactions/turn-1/regenerate/sse'
+    )
+    expect(streamCalls[0].body).toMatchObject({
+      provider: 'xai',
+      provider_model: 'grok-4.20-reasoning',
+      enable_web_search: false,
+      expected_active_tip_interaction_id: 'turn-2',
+    })
+    expect(streamCalls[0].body).not.toHaveProperty('query')
+    expect(result.current.chatHistory.map((message) => message.content)).toEqual([
+      'original question',
+      '',
+    ])
   })
 
   it('submits tool-permission decisions through a continuation SSE stream', async () => {

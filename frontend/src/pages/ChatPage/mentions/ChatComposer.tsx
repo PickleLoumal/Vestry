@@ -29,10 +29,17 @@ import { AccountMentionPlugin } from './AccountMentionPlugin'
 import { serializeCurrentEditor } from './serialization'
 import type { ChatMention } from './types'
 
-function Placeholder() {
+const COMPOSER_PLACEHOLDER_BY_VARIANT = {
+  welcome: 'Ask anything about your money, @ for accounts',
+  followUp: 'Ask a follow-up',
+} as const
+
+export type ChatComposerPlaceholderVariant = keyof typeof COMPOSER_PLACEHOLDER_BY_VARIANT
+
+function Placeholder({ variant }: { variant: ChatComposerPlaceholderVariant }) {
   return (
     <div className="pointer-events-none absolute left-1.5 top-1 text-[15px] leading-[1.5] text-zinc-400">
-      Ask a follow-up
+      {COMPOSER_PLACEHOLDER_BY_VARIANT[variant]}
     </div>
   )
 }
@@ -134,6 +141,17 @@ function EditableStatePlugin({ disabled }: { disabled: boolean }) {
   return null
 }
 
+function FocusRequestPlugin({ focusKey }: { focusKey: number }) {
+  const [editor] = useLexicalComposerContext()
+  useEffect(() => {
+    if (focusKey <= 0) {
+      return
+    }
+    editor.focus()
+  }, [editor, focusKey])
+  return null
+}
+
 function ExternalTextSyncPlugin({ input, mentions }: { input: string; mentions: ChatMention[] }) {
   const [editor] = useLexicalComposerContext()
   useEffect(() => {
@@ -178,16 +196,20 @@ export function ChatComposer({
   input,
   mentions = [],
   dropUp = false,
+  placeholderVariant = 'followUp',
   disabled,
   canSend,
+  focusKey = 0,
   onPayloadChange,
   onSend,
 }: {
   input: string
   mentions: ChatMention[]
   dropUp?: boolean
+  placeholderVariant?: ChatComposerPlaceholderVariant
   disabled: boolean
   canSend: boolean
+  focusKey?: number
   onPayloadChange: (payload: { query: string; mentions: ChatMention[] }) => void
   onSend: () => void
 }) {
@@ -216,13 +238,14 @@ export function ChatComposer({
               spellCheck={false}
             />
           }
-          placeholder={<Placeholder />}
+          placeholder={<Placeholder variant={placeholderVariant} />}
           ErrorBoundary={LexicalErrorBoundary}
         />
         <HistoryPlugin />
         <AutoFocusPlugin />
         <ChangeBridge onChange={onPayloadChange} />
         <ExternalTextSyncPlugin input={input} mentions={mentions} />
+        <FocusRequestPlugin focusKey={focusKey} />
         <EditableStatePlugin disabled={disabled} />
         <SendCommandPlugin disabled={disabled} canSend={canSend} onSend={onSend} />
         <AccountMentionPlugin disabled={disabled} dropUp={dropUp} />

@@ -1,9 +1,9 @@
 import { invalidateLedgerDerivedQueries } from '@/components/transactions/api'
 import { ApiError, customFetch } from '@/shared/api'
 import { useQueryClient } from '@tanstack/react-query'
-import { toast } from 'sonner'
 import { useCallback, useEffect, useMemo, useReducer, useRef, useState } from 'react'
 import { useLocation, useNavigate } from 'react-router-dom'
+import { toast } from 'sonner'
 import { chatPageActions, chatPageReducer } from './chatPageReducer'
 import {
   MODEL_STORAGE_KEY,
@@ -14,10 +14,10 @@ import {
   normalizeStoredProposalGroups,
   setStorageItem,
 } from './chatStreamUtils'
+import type { ChatMention } from './mentions/types'
+import type { MessageFeedback } from './types'
 import { useAgentAnalyzeStream } from './useAgentAnalyzeStream'
 import { useChatScroll } from './useChatScroll'
-import type { MessageFeedback } from './types'
-import type { ChatMention } from './mentions/types'
 
 const DEFAULT_MODEL = 'reasoning'
 const ALLOWED_MODELS = ['fast', 'reasoning', 'gemini', 'gemini-thinking']
@@ -61,12 +61,19 @@ function draftStorageKey(sessionId: string) {
 
 const INITIAL_REQUEST_STARTED_HANDLER = () => {}
 
+type EditingMessageDraft = {
+  messageId: number
+  originalContent: string
+}
+
 export function useChatPageController() {
   const queryClient = useQueryClient()
   const location = useLocation()
   const navigate = useNavigate()
   const [input, setInput] = useState('')
   const [mentions, setMentions] = useState<ChatMention[]>([])
+  const [editingMessageDraft, setEditingMessageDraft] = useState<EditingMessageDraft | null>(null)
+  const [composerFocusKey, setComposerFocusKey] = useState(0)
   const setComposerMentions = useCallback((nextMentions: ChatMention[]) => {
     setMentions(nextMentions)
   }, [])
@@ -83,6 +90,7 @@ export function useChatPageController() {
   const activeSessionIdRef = useRef(sessionId)
   const historyLoadVersionRef = useRef(0)
   const nextMessageIdRef = useRef(1)
+  const loadSessionHistoryRef = useRef<((id: string) => Promise<void>) | null>(null)
 
   const setActiveSession = useCallback((id: string) => {
     activeSessionIdRef.current = id
@@ -142,26 +150,81 @@ export function useChatPageController() {
     requestStartedHandlerRef.current()
   }, [invalidateHistoryLoads])
 
+  const handleBranchRequestSettled = useCallback(() => {
+    // Branch streams already update the live transcript with the new run_id.
+    // Reloading history here remounts the whole transcript, causing answer flicker and scroll loss.
+    setSessionRefreshTrigger((prev) => prev + 1)
+  }, [])
+
   const {
     abortActiveStream,
-    handleSend,
+    handleSend: runSend,
+    handleEditMessage: runEditMessage,
+    handleRegenerate,
     handleToolPermissionDecision,
     handleAskUserQuestionSubmit,
     isProcessing,
-  } =
-    useAgentAnalyzeStream({
-      input,
-      setInput,
-      mentions,
-      setMentions: setComposerMentions,
-      sessionId,
-      modelPreference,
-      webSearchEnabled,
-      getNextMessageId,
-      dispatchChatHistory,
-      onRequestStarted: handleRequestStarted,
-      onCurrentRequestSettled: handleCurrentRequestSettled,
-    })
+  } = useAgentAnalyzeStream({
+    input,
+    setInput,
+    mentions,
+    setMentions: setComposerMentions,
+    sessionId,
+    modelPreference,
+    webSearchEnabled,
+    chatHistory,
+    getNextMessageId,
+    dispatchChatHistory,
+    onRequestStarted: handleRequestStarted,
+    onCurrentRequestSettled: handleCurrentRequestSettled,
+    onBranchRequestSettled: handleBranchRequestSettled,
+  })
+
+  const handleEditMessage = useCallback(
+    (messageId: number) => {
+      const message = chatHistory.find(
+        (candidate) => candidate.id === messageId && candidate.role === 'user'
+      )
+      if (!message?.interactionId) {
+        return
+      }
+      setInput(message.content)
+      setComposerMentions(message.mentions ?? [])
+      setEditingMessageDraft({
+        messageId,
+        originalContent: message.content,
+      })
+      setComposerFocusKey((prev) => prev + 1)
+    },
+    [chatHistory, setComposerMentions]
+  )
+
+  const handleCancelMessageEdit = useCallback(() => {
+    setEditingMessageDraft(null)
+    setInput('')
+    setComposerMentions([])
+  }, [setComposerMentions])
+
+  const handleSend = useCallback(
+    async (payload?: { query: string; mentions: ChatMention[] }) => {
+      const query = payload?.query ?? input
+      if (!editingMessageDraft) {
+        await runSend(payload)
+        return
+      }
+      if (!query.trim()) {
+        return
+      }
+      if (query.trim() === editingMessageDraft.originalContent.trim()) {
+        handleCancelMessageEdit()
+        return
+      }
+      const targetMessageId = editingMessageDraft.messageId
+      setEditingMessageDraft(null)
+      await runEditMessage(targetMessageId, query)
+    },
+    [chatHistory, editingMessageDraft, handleCancelMessageEdit, input, runEditMessage, runSend]
+  )
 
   const {
     activeMessageRef,
@@ -270,6 +333,10 @@ export function useChatPageController() {
   )
 
   useEffect(() => {
+    loadSessionHistoryRef.current = loadSessionHistory
+  }, [loadSessionHistory])
+
+  useEffect(() => {
     if (chatLocationWantsFreshSession(location.search)) {
       return
     }
@@ -302,6 +369,7 @@ export function useChatPageController() {
     dispatchChatHistory(chatPageActions.clearConversation())
     setInput('')
     setComposerMentions([])
+    setEditingMessageDraft(null)
   }, [abortActiveStream, invalidateHistoryLoads, setActiveSession])
 
   useEffect(() => {
@@ -326,6 +394,7 @@ export function useChatPageController() {
       dispatchChatHistory(chatPageActions.clearConversation())
       setInput('')
       setComposerMentions([])
+      setEditingMessageDraft(null)
       setSessionRefreshTrigger((prev) => prev + 1)
     },
     [sessionId, abortActiveStream, invalidateHistoryLoads, setActiveSession]
@@ -383,7 +452,10 @@ export function useChatPageController() {
             error.body &&
             typeof error.body === 'object'
           ) {
-            const body = error.body as { proposal_group?: Record<string, unknown>; detail?: unknown }
+            const body = error.body as {
+              proposal_group?: Record<string, unknown>
+              detail?: unknown
+            }
             const pg = body.proposal_group
             if (pg) {
               applyProposalGroupFromApi(messageId, pg)
@@ -407,7 +479,9 @@ export function useChatPageController() {
             }
           }
           console.error('Failed to approve proposal group:', error)
-          toast.error(error instanceof Error ? error.message : 'Could not approve. Please try again.')
+          toast.error(
+            error instanceof Error ? error.message : 'Could not approve. Please try again.'
+          )
           return
         }
       }
@@ -461,7 +535,9 @@ export function useChatPageController() {
             }
           }
           console.error('Failed to reject proposal group:', error)
-          toast.error(error instanceof Error ? error.message : 'Could not reject. Please try again.')
+          toast.error(
+            error instanceof Error ? error.message : 'Could not reject. Please try again.'
+          )
           return
         }
       }
@@ -496,7 +572,10 @@ export function useChatPageController() {
             error.body &&
             typeof error.body === 'object'
           ) {
-            const body = error.body as { proposal_group?: Record<string, unknown>; detail?: unknown }
+            const body = error.body as {
+              proposal_group?: Record<string, unknown>
+              detail?: unknown
+            }
             const pg = body.proposal_group
             if (pg) {
               applyProposalGroupFromApi(messageId, pg)
@@ -538,8 +617,10 @@ export function useChatPageController() {
   return {
     input,
     setInput,
-      mentions,
-      setMentions: setComposerMentions,
+    mentions,
+    setMentions: setComposerMentions,
+    isEditingMessage: editingMessageDraft !== null,
+    composerFocusKey,
     modelPreference,
     setModelPreference,
     webSearchEnabled,
@@ -551,6 +632,9 @@ export function useChatPageController() {
     isEmptySession,
     abortActiveStream,
     handleSend,
+    handleEditMessage,
+    handleCancelMessageEdit,
+    handleRegenerate,
     handleScroll,
     handleUserScrollIntent,
     handleSessionSelect,

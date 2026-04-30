@@ -5350,6 +5350,8 @@ export const analyzeSseAgentsAnalyzeSsePostBodyCurrentRouteMaxOne = 512
 
 export const analyzeSseAgentsAnalyzeSsePostBodyActiveLedgerIdMaxOne = 128
 
+export const analyzeSseAgentsAnalyzeSsePostBodyExpectedActiveTipInteractionIdMaxOne = 128
+
 export const analyzeSseAgentsAnalyzeSsePostBodyMentionsItemIdMax = 128
 
 export const analyzeSseAgentsAnalyzeSsePostBodyMentionsItemLabelSnapshotMax = 255
@@ -5402,6 +5404,13 @@ export const analyzeSseAgentsAnalyzeSsePostBody = zod
       .describe(
         'Identifier of the ledger the user is currently viewing. Used by the runtime skill catalog to gate skills whose `paths` frontmatter declares `ledger:<id>`. Optional.'
       ),
+    expected_active_tip_interaction_id: zod
+      .union([
+        zod.string().max(analyzeSseAgentsAnalyzeSsePostBodyExpectedActiveTipInteractionIdMaxOne),
+        zod.null(),
+      ])
+      .optional()
+      .describe('Client-visible active tip when the request started.'),
     mentions: zod
       .array(
         zod
@@ -5449,6 +5458,244 @@ export const analyzeSseAgentsAnalyzeSsePostBody = zod
       .describe('Structured entity mentions selected in the chat composer.'),
   })
   .describe('Request schema for SDUI chat streaming.')
+
+/**
+ * @summary Edit Interaction Sse
+ */
+export const editInteractionSseAgentsSessionsSessionIdInteractionsInteractionIdEditSsePostParams =
+  zod.object({
+    session_id: zod.string(),
+    interaction_id: zod.string(),
+  })
+
+export const editInteractionSseAgentsSessionsSessionIdInteractionsInteractionIdEditSsePostHeader =
+  zod.object({
+    authorization: zod.string().describe('Bearer token for authentication'),
+  })
+
+export const editInteractionSseAgentsSessionsSessionIdInteractionsInteractionIdEditSsePostBodyQueryMax = 4000
+
+export const editInteractionSseAgentsSessionsSessionIdInteractionsInteractionIdEditSsePostBodyEnableWebSearchDefault = false
+export const editInteractionSseAgentsSessionsSessionIdInteractionsInteractionIdEditSsePostBodyCurrentRouteMaxOne = 512
+
+export const editInteractionSseAgentsSessionsSessionIdInteractionsInteractionIdEditSsePostBodyActiveLedgerIdMaxOne = 128
+
+export const editInteractionSseAgentsSessionsSessionIdInteractionsInteractionIdEditSsePostBodyExpectedActiveTipInteractionIdMaxOne = 128
+
+export const editInteractionSseAgentsSessionsSessionIdInteractionsInteractionIdEditSsePostBodyMentionsItemIdMax = 128
+
+export const editInteractionSseAgentsSessionsSessionIdInteractionsInteractionIdEditSsePostBodyMentionsItemLabelSnapshotMax = 255
+
+export const editInteractionSseAgentsSessionsSessionIdInteractionsInteractionIdEditSsePostBodyMentionsItemAccountTypeMaxOne = 32
+
+export const editInteractionSseAgentsSessionsSessionIdInteractionsInteractionIdEditSsePostBodyMentionsItemSubtypeMaxOne = 32
+
+export const editInteractionSseAgentsSessionsSessionIdInteractionsInteractionIdEditSsePostBodyMentionsItemCurrencyCodeMinOne = 3
+export const editInteractionSseAgentsSessionsSessionIdInteractionsInteractionIdEditSsePostBodyMentionsItemCurrencyCodeMaxOne = 3
+
+export const editInteractionSseAgentsSessionsSessionIdInteractionsInteractionIdEditSsePostBodyMentionsMax = 20
+
+export const editInteractionSseAgentsSessionsSessionIdInteractionsInteractionIdEditSsePostBody = zod
+  .object({
+    query: zod
+      .string()
+      .min(1)
+      .max(
+        editInteractionSseAgentsSessionsSessionIdInteractionsInteractionIdEditSsePostBodyQueryMax
+      )
+      .describe("User's question or command"),
+    session_id: zod
+      .union([zod.string(), zod.null()])
+      .optional()
+      .describe('Ignored; the session id is carried in the route path.'),
+    provider: zod
+      .union([zod.enum(['xai', 'gemini']), zod.null()])
+      .optional()
+      .describe('LLM provider for the LangGraph runtime (xAI or Gemini).'),
+    provider_model: zod
+      .union([zod.string(), zod.null()])
+      .optional()
+      .describe(
+        'Optional provider-native model override. When omitted, the backend resolves the default model for the selected provider.'
+      ),
+    enable_web_search: zod
+      .boolean()
+      .optional()
+      .describe(
+        'Whether this request explicitly enables the provider-native web search tool. Defaults to false so browsing is user-controlled.'
+      ),
+    current_route: zod
+      .union([
+        zod
+          .string()
+          .max(
+            editInteractionSseAgentsSessionsSessionIdInteractionsInteractionIdEditSsePostBodyCurrentRouteMaxOne
+          ),
+        zod.null(),
+      ])
+      .optional()
+      .describe(
+        'Frontend route the user is on when this request was issued (e.g. `/budgets/2026-04`). Used by the runtime skill catalog to filter skills whose `paths` frontmatter does not match. Optional for backward compatibility.'
+      ),
+    active_ledger_id: zod
+      .union([
+        zod
+          .string()
+          .max(
+            editInteractionSseAgentsSessionsSessionIdInteractionsInteractionIdEditSsePostBodyActiveLedgerIdMaxOne
+          ),
+        zod.null(),
+      ])
+      .optional()
+      .describe(
+        'Identifier of the ledger the user is currently viewing. Used by the runtime skill catalog to gate skills whose `paths` frontmatter declares `ledger:<id>`. Optional.'
+      ),
+    expected_active_tip_interaction_id: zod
+      .union([
+        zod
+          .string()
+          .max(
+            editInteractionSseAgentsSessionsSessionIdInteractionsInteractionIdEditSsePostBodyExpectedActiveTipInteractionIdMaxOne
+          ),
+        zod.null(),
+      ])
+      .optional()
+      .describe('Client-visible active tip when the request started.'),
+    mentions: zod
+      .array(
+        zod
+          .object({
+            type: zod.literal('account').describe('Mentioned entity type.'),
+            id: zod
+              .string()
+              .min(1)
+              .max(
+                editInteractionSseAgentsSessionsSessionIdInteractionsInteractionIdEditSsePostBodyMentionsItemIdMax
+              )
+              .describe('Stable entity identifier.'),
+            label_snapshot: zod
+              .string()
+              .min(1)
+              .max(
+                editInteractionSseAgentsSessionsSessionIdInteractionsInteractionIdEditSsePostBodyMentionsItemLabelSnapshotMax
+              )
+              .describe('Human label shown when the mention was inserted.'),
+            account_type: zod
+              .union([
+                zod
+                  .string()
+                  .max(
+                    editInteractionSseAgentsSessionsSessionIdInteractionsInteractionIdEditSsePostBodyMentionsItemAccountTypeMaxOne
+                  ),
+                zod.null(),
+              ])
+              .optional()
+              .describe('Snapshot of the ledger account type, when the mention is an account.'),
+            subtype: zod
+              .union([
+                zod
+                  .string()
+                  .max(
+                    editInteractionSseAgentsSessionsSessionIdInteractionsInteractionIdEditSsePostBodyMentionsItemSubtypeMaxOne
+                  ),
+                zod.null(),
+              ])
+              .optional()
+              .describe('Snapshot of the account subtype, when available.'),
+            currency_code: zod
+              .union([
+                zod
+                  .string()
+                  .min(
+                    editInteractionSseAgentsSessionsSessionIdInteractionsInteractionIdEditSsePostBodyMentionsItemCurrencyCodeMinOne
+                  )
+                  .max(
+                    editInteractionSseAgentsSessionsSessionIdInteractionsInteractionIdEditSsePostBodyMentionsItemCurrencyCodeMaxOne
+                  ),
+                zod.null(),
+              ])
+              .optional()
+              .describe('Snapshot of the account currency, when available.'),
+          })
+          .describe('Structured entity mention carried alongside the user-visible query.')
+      )
+      .max(
+        editInteractionSseAgentsSessionsSessionIdInteractionsInteractionIdEditSsePostBodyMentionsMax
+      )
+      .optional()
+      .describe('Structured entity mentions selected in the chat composer.'),
+  })
+  .describe('Request schema for editing a previous user turn and branching from it.')
+
+/**
+ * @summary Regenerate Interaction Sse
+ */
+export const regenerateInteractionSseAgentsSessionsSessionIdInteractionsInteractionIdRegenerateSsePostParams =
+  zod.object({
+    session_id: zod.string(),
+    interaction_id: zod.string(),
+  })
+
+export const regenerateInteractionSseAgentsSessionsSessionIdInteractionsInteractionIdRegenerateSsePostHeader =
+  zod.object({
+    authorization: zod.string().describe('Bearer token for authentication'),
+  })
+
+export const regenerateInteractionSseAgentsSessionsSessionIdInteractionsInteractionIdRegenerateSsePostBodyEnableWebSearchDefault = false
+export const regenerateInteractionSseAgentsSessionsSessionIdInteractionsInteractionIdRegenerateSsePostBodyCurrentRouteMaxOne = 512
+
+export const regenerateInteractionSseAgentsSessionsSessionIdInteractionsInteractionIdRegenerateSsePostBodyActiveLedgerIdMaxOne = 128
+
+export const regenerateInteractionSseAgentsSessionsSessionIdInteractionsInteractionIdRegenerateSsePostBodyExpectedActiveTipInteractionIdMaxOne = 128
+
+export const regenerateInteractionSseAgentsSessionsSessionIdInteractionsInteractionIdRegenerateSsePostBody =
+  zod
+    .object({
+      provider: zod
+        .union([zod.enum(['xai', 'gemini']), zod.null()])
+        .optional()
+        .describe('LLM provider for the LangGraph runtime (xAI or Gemini).'),
+      provider_model: zod
+        .union([zod.string(), zod.null()])
+        .optional()
+        .describe('Optional provider-native model override.'),
+      enable_web_search: zod
+        .boolean()
+        .optional()
+        .describe('Whether this request explicitly enables provider-native web search.'),
+      current_route: zod
+        .union([
+          zod
+            .string()
+            .max(
+              regenerateInteractionSseAgentsSessionsSessionIdInteractionsInteractionIdRegenerateSsePostBodyCurrentRouteMaxOne
+            ),
+          zod.null(),
+        ])
+        .optional(),
+      active_ledger_id: zod
+        .union([
+          zod
+            .string()
+            .max(
+              regenerateInteractionSseAgentsSessionsSessionIdInteractionsInteractionIdRegenerateSsePostBodyActiveLedgerIdMaxOne
+            ),
+          zod.null(),
+        ])
+        .optional(),
+      expected_active_tip_interaction_id: zod
+        .union([
+          zod
+            .string()
+            .max(
+              regenerateInteractionSseAgentsSessionsSessionIdInteractionsInteractionIdRegenerateSsePostBodyExpectedActiveTipInteractionIdMaxOne
+            ),
+          zod.null(),
+        ])
+        .optional()
+        .describe('Client-visible active tip when the branch action started.'),
+    })
+    .describe('Request schema for regenerating a previous assistant turn.')
 
 /**
  * @summary Resolve Tool Permission Sse

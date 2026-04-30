@@ -27,6 +27,7 @@ from fastapi.testclient import TestClient
 
 from vestry.infrastructure.rag.dream import DreamResult
 from vestry.infrastructure.rag.models import CuratedMemory
+from vestry.infrastructure.rag.profile_signals import ProfileClaimCandidate, ProfileSignal
 from vestry.presentation.routers import admin
 
 
@@ -187,6 +188,58 @@ def test_curated_list_returns_serialized_rows(monkeypatch) -> None:
     kwargs = curated.list_for_user.await_args.kwargs
     assert kwargs["user_id"] == "u-1"
     assert kwargs["memory_type"] == "user_profile"
+
+
+def test_profile_signals_audit_route_returns_signals_and_candidates(monkeypatch) -> None:
+    evidence_id = uuid4()
+    signal = ProfileSignal(
+        id=evidence_id,
+        user_id="u-1",
+        signal_key="meal:breakfast:mcdonalds",
+        signal_type="preference",
+        source_kind="transaction",
+        source_id="tx-1",
+        observed_at=datetime(2026, 4, 30, tzinfo=timezone.utc),
+        label="早餐麦当劳",
+        metadata={"merchant": "mcdonalds"},
+        confidence=0.82,
+        consolidated_at=None,
+        created_at=datetime(2026, 4, 30, tzinfo=timezone.utc),
+    )
+    candidate = ProfileClaimCandidate(
+        signal_key="meal:breakfast:mcdonalds",
+        signal_type="preference",
+        label="早餐麦当劳",
+        wording="早餐场景多次出现麦当劳。",
+        evidence_ids=(str(evidence_id),),
+        evidence_count=3,
+        source_scope="mixed",
+        confidence=0.84,
+        metadata={"source_counts": {"transaction": 2, "session": 1}},
+    )
+    service = MagicMock()
+    service.list_unconsolidated_signals = AsyncMock(return_value=[signal])
+    service.list_candidates_for_dream = AsyncMock(return_value=[candidate])
+    monkeypatch.setattr(
+        admin,
+        "ProfileSignalService",
+        lambda *, memory_service: service,
+        raising=False,
+    )
+    _patch_providers(monkeypatch, curated=MagicMock(), memory=MagicMock(_default_user_id="u-1"))
+
+    client = TestClient(_admin_app())
+    response = client.get(
+        "/admin/memory/profile-signals?user_id=u-1",
+        headers={"Authorization": "Bearer test-admin-token"},
+    )
+
+    assert response.status_code == 200
+    body = response.json()
+    assert body["user_id"] == "u-1"
+    assert body["signals"][0]["signal_key"] == "meal:breakfast:mcdonalds"
+    assert body["candidates"][0]["evidence_count"] == 3
+    service.list_unconsolidated_signals.assert_awaited_once_with(user_id="u-1", limit=200)
 
 
 def test_curated_list_503_when_service_unavailable(monkeypatch) -> None:

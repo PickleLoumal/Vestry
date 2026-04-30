@@ -1,5 +1,5 @@
 import { IconSwapPair } from '@/components/ui/icon-swap'
-import { Check, Copy } from 'lucide-react'
+import { Check, Copy, Pencil } from 'lucide-react'
 import { type ReactNode, useCallback, useEffect, useRef, useState } from 'react'
 import { toast } from 'sonner'
 import { AccountMentionPill } from './mentions/AccountMentionPill'
@@ -7,6 +7,7 @@ import type { ChatMessage } from './types'
 
 interface TranscriptRowProps {
   msg: ChatMessage
+  onEditMessage?: (messageId: number) => void
 }
 
 const userMessageToolbarButtonClass =
@@ -85,7 +86,7 @@ function UserMessageContent({ msg }: { msg: ChatMessage }) {
   return <>{parts}</>
 }
 
-export const TranscriptRow = ({ msg }: TranscriptRowProps) => {
+export const TranscriptRow = ({ msg, onEditMessage }: TranscriptRowProps) => {
   const isUser = msg.role === 'user'
 
   // User message — bubble on the right; copy below bubble, aligned to bottom-right; hover / focus-within.
@@ -107,7 +108,19 @@ export const TranscriptRow = ({ msg }: TranscriptRowProps) => {
               'group-focus-within:pointer-events-auto group-focus-within:opacity-100',
             ].join(' ')}
           >
-            <UserMessageCopyButton content={msg.content} />
+            <div className="flex items-center gap-0">
+              {msg.interactionId && onEditMessage ? (
+                <button
+                  type="button"
+                  aria-label="Edit message"
+                  className={userMessageToolbarButtonClass}
+                  onClick={() => onEditMessage(msg.id)}
+                >
+                  <Pencil className="h-3.5 w-3.5" strokeWidth={1.5} aria-hidden />
+                </button>
+              ) : null}
+              <UserMessageCopyButton content={msg.content} />
+            </div>
           </div>
         </div>
       </div>

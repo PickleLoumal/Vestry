@@ -8,6 +8,11 @@ from vestry.orchestrator.prompts.memory_dream import (
     DREAM_SYSTEM_PROMPT,
     build_dream_user_prompt,
 )
+from vestry.orchestrator.prompts.memory_profile_dream import (
+    PROFILE_DREAM_SCHEMA,
+    PROFILE_DREAM_SYSTEM_PROMPT,
+    build_profile_dream_user_prompt,
+)
 from vestry.orchestrator.prompts.memory_taxonomy import (
     MEMORY_FRESHNESS_TEMPLATE,
     MEMORY_HYGIENE_SECTION,
@@ -46,4 +51,7 @@ __all__ = [
     "DREAM_GUARDRAILS_SECTION",
     "DREAM_SYSTEM_PROMPT",
     "build_dream_user_prompt",
+    "PROFILE_DREAM_SCHEMA",
+    "PROFILE_DREAM_SYSTEM_PROMPT",
+    "build_profile_dream_user_prompt",
 ]

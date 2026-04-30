@@ -29,47 +29,48 @@ const readPixelHeight = (element: HTMLElement | null): number => {
   return Number.isFinite(value) ? value : 0
 }
 
-const blockReleaseHeight = (element: HTMLElement | null): number => {
-  if (!element) {
-    return 0
-  }
-  const rect = element.getBoundingClientRect()
-  const style = window.getComputedStyle(element)
-  const marginTop = Number.parseFloat(style.marginTop) || 0
-  const marginBottom = Number.parseFloat(style.marginBottom) || 0
-  return rect.height + marginTop + marginBottom
+type ThinkingToggleMetrics = {
+  scroller: HTMLElement
+  reserve: HTMLElement | null
+  tailSpacer: HTMLElement | null
+  beforeScrollTop: number
+  beforeScrollHeight: number
+  beforeTailSpacerHeight: number
 }
 
-const preserveToggleAnchorDuringCollapse = (
-  button: HTMLElement,
-  panelId: string,
-  isCollapsing: boolean
-) => {
+const captureThinkingToggleMetrics = (button: HTMLElement): ThinkingToggleMetrics | null => {
   const thinkingPanel = button.closest('[data-thinking-panel]')
   const scroller = thinkingPanel?.closest('[data-chat-scroll-container]') as HTMLElement | null
   const reserve = scroller?.querySelector('[data-chat-collapse-reserve]') as HTMLElement | null
-  if (!scroller || !reserve) {
+  const tailSpacer = scroller?.querySelector('[data-chat-tail-spacer]') as HTMLElement | null
+  if (!scroller) {
+    return null
+  }
+
+  return {
+    scroller,
+    reserve,
+    tailSpacer,
+    beforeScrollTop: scroller.scrollTop,
+    beforeScrollHeight: scroller.scrollHeight,
+    beforeTailSpacerHeight: readPixelHeight(tailSpacer),
+  }
+}
+
+const adjustThinkingToggleSpacer = (metrics: ThinkingToggleMetrics | null) => {
+  if (!metrics) {
     return
   }
-
-  const beforeTop = button.getBoundingClientRect().top
-  const expandedPanel = document.getElementById(panelId) as HTMLElement | null
-  const releasedHeight = blockReleaseHeight(expandedPanel)
-
-  if (isCollapsing && releasedHeight > 0) {
-    const maxScroll = scroller.scrollHeight - scroller.clientHeight
-    const clampRisk = Math.max(0, scroller.scrollTop + releasedHeight - maxScroll)
-    if (clampRisk > 0.5) {
-      reserve.style.height = `${Math.ceil(readPixelHeight(reserve) + clampRisk)}px`
-    }
+  const { scroller, reserve, tailSpacer, beforeScrollTop, beforeScrollHeight, beforeTailSpacerHeight } =
+    metrics
+  const heightDelta = scroller.scrollHeight - beforeScrollHeight
+  if (reserve) {
+    reserve.style.height = '0px'
   }
-
-  requestAnimationFrame(() => {
-    const delta = button.getBoundingClientRect().top - beforeTop
-    if (Math.abs(delta) > 0.5) {
-      scroller.scrollTop += delta
-    }
-  })
+  if (tailSpacer) {
+    tailSpacer.style.height = `${Math.max(0, beforeTailSpacerHeight - heightDelta)}px`
+  }
+  scroller.scrollTop = beforeScrollTop
 }
 
 type ToolDisplayArtifactRef = {
@@ -1775,27 +1776,20 @@ const ThinkingBlockComponent = ({
   const previewScrollRef = useRef<HTMLDivElement | null>(null)
   const shouldStickPreviewToBottomRef = useRef(true)
   const latestReserveRef = useRef<HTMLElement | null>(null)
-  const handlePreviewAnimationComplete = () => {
-    const panel = document.getElementById(panelId) as HTMLElement | null
-    const scroller = panel?.closest('[data-chat-scroll-container]') as HTMLElement | null
-    const reserve = scroller?.querySelector('[data-chat-collapse-reserve]') as HTMLElement | null
-    const button = panel?.previousElementSibling as HTMLElement | null
-    const beforeTop = button?.getBoundingClientRect().top ?? null
-    if (isExpanded && reserve && readPixelHeight(reserve) > 0) {
-      reserve.style.height = '0px'
-      if (button && scroller && beforeTop != null) {
-        const delta = button.getBoundingClientRect().top - beforeTop
-        if (Math.abs(delta) > 0.5) {
-          scroller.scrollTop += delta
-        }
-      }
-    }
-  }
-  useEffect(() => {
+  const pendingToggleMetricsRef = useRef<ThinkingToggleMetrics | null>(null)
+  useLayoutEffect(() => {
     if (isComplete) {
       setIsExpanded(false)
     }
   }, [isComplete])
+  useLayoutEffect(() => {
+    const metrics = pendingToggleMetricsRef.current
+    if (!metrics) {
+      return
+    }
+    pendingToggleMetricsRef.current = null
+    adjustThinkingToggleSpacer(metrics)
+  }, [isExpanded])
   useEffect(
     () => () => {
       const reserve = latestReserveRef.current
@@ -2042,17 +2036,10 @@ const ThinkingBlockComponent = ({
   )
 
   const previewWindow = isExpanded ? (
-    <motion.div
+    <div
       id={panelId}
-      initial={!isComplete || shouldReduceMotion ? false : { opacity: 0, maxHeight: 0 }}
-      animate={{ opacity: 1, maxHeight: THINKING_PREVIEW_PANEL_MAX_HEIGHT_PX }}
-      transition={
-        shouldReduceMotion
-          ? { duration: 0 }
-          : { duration: COLLAPSE_TRANSITION_SEC, ease: [...THINKING_TIMELINE_EASE] }
-      }
-      onAnimationComplete={handlePreviewAnimationComplete}
       className="relative mt-3 overflow-hidden"
+      style={{ maxHeight: THINKING_PREVIEW_PANEL_MAX_HEIGHT_PX }}
     >
       <div
         ref={previewScrollRef}
@@ -2067,7 +2054,7 @@ const ThinkingBlockComponent = ({
         aria-hidden="true"
         className="pointer-events-none absolute inset-x-0 top-0 h-12 bg-gradient-to-b from-white/94 via-white/72 to-transparent"
       />
-    </motion.div>
+    </div>
   ) : null
 
   if (!hasContent && !isComplete) {
@@ -2091,8 +2078,8 @@ const ThinkingBlockComponent = ({
               if (isExpanded && node) {
                 node.scrollTop = 0
               }
-              preserveToggleAnchorDuringCollapse(event.currentTarget, panelId, isExpanded)
-              setIsExpanded(!isExpanded)
+              pendingToggleMetricsRef.current = captureThinkingToggleMetrics(event.currentTarget)
+              setIsExpanded((value) => !value)
             }}
             aria-expanded={isExpanded}
             aria-controls={panelId}
@@ -2121,7 +2108,7 @@ const ThinkingBlockComponent = ({
               if (isExpanded && node) {
                 node.scrollTop = 0
               }
-              preserveToggleAnchorDuringCollapse(event.currentTarget, panelId, isExpanded)
+              pendingToggleMetricsRef.current = captureThinkingToggleMetrics(event.currentTarget)
               setIsExpanded((v) => !v)
             }}
             aria-expanded={isExpanded}

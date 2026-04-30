@@ -1,10 +1,13 @@
-import { ArrowUp, ChevronDown, Mic, Plus } from 'lucide-react'
+import { ArrowUp, ChevronDown, Mic, Plus, X } from 'lucide-react'
 import { type ReactNode, useEffect, useRef, useState } from 'react'
 
 import geminiIconUrl from '@/assets/icons/gemini.svg'
 import { WebSearchGlobeIcon } from '@/components/icons/web-search-globe'
 import { cn } from '@/lib/utils'
-import { ChatComposer } from './mentions/ChatComposer'
+import {
+  ChatComposer,
+  type ChatComposerPlaceholderVariant,
+} from './mentions/ChatComposer'
 import type { ChatMention } from './mentions/types'
 
 // ── Brand icons ──
@@ -113,11 +116,16 @@ interface ChatInputProps {
   handleSend: (payload?: { query: string; mentions: ChatMention[] }) => void
   /** When set, shows a stop control while `isProcessing` to abort the active SSE stream. */
   onStopGeneration?: () => void
+  isEditingMessage?: boolean
+  onCancelEdit?: () => void
+  focusKey?: number
   model: string
   onModelChange: (model: string) => void
   webSearchEnabled?: boolean
   onWebSearchEnabledChange?: (enabled: boolean) => void
   dropUp?: boolean
+  /** `welcome` — empty session (money + @). `followUp` — ongoing transcript. */
+  composerPlaceholderVariant?: ChatComposerPlaceholderVariant
 }
 
 export const ChatInput = ({
@@ -128,11 +136,15 @@ export const ChatInput = ({
   isProcessing,
   handleSend,
   onStopGeneration,
+  isEditingMessage = false,
+  onCancelEdit,
+  focusKey = 0,
   model,
   onModelChange,
   webSearchEnabled = false,
   onWebSearchEnabledChange,
   dropUp = false,
+  composerPlaceholderVariant = 'followUp',
 }: ChatInputProps) => {
   const [showModelMenu, setShowModelMenu] = useState(false)
   const modelMenuRef = useRef<HTMLDivElement>(null)
@@ -140,6 +152,10 @@ export const ChatInput = ({
     query: input,
     mentions,
   })
+
+  useEffect(() => {
+    payloadRef.current = { query: input, mentions }
+  }, [input, mentions])
 
   // Close menus on outside click
   useEffect(() => {
@@ -185,12 +201,27 @@ export const ChatInput = ({
         "
         >
           <div className="px-4 pb-0 pt-2">
+            {isEditingMessage ? (
+              <div className="mb-1 flex items-center justify-between gap-3 rounded-lg bg-zinc-50 px-2.5 py-1.5 text-[12px] leading-normal text-zinc-500">
+                <span>Editing previous message</span>
+                <button
+                  type="button"
+                  className="inline-flex size-5 items-center justify-center rounded text-zinc-400 transition-colors hover:bg-zinc-100 hover:text-zinc-700"
+                  aria-label="Cancel message edit"
+                  onClick={onCancelEdit}
+                >
+                  <X className="size-3.5" strokeWidth={1.5} aria-hidden />
+                </button>
+              </div>
+            ) : null}
             <ChatComposer
               input={input}
               mentions={mentions}
               dropUp={dropUp}
+              placeholderVariant={composerPlaceholderVariant}
               disabled={isProcessing}
               canSend={input.trim().length > 0}
+              focusKey={focusKey}
               onPayloadChange={(payload) => {
                 payloadRef.current = payload
                 updateMentions(payload.mentions)

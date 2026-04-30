@@ -906,6 +906,8 @@ def test_agents_analyze_sse_route_streams_runtime_events_from_chat_service() -> 
             current_route: str | None = None,
             active_ledger_id: str | None = None,
             enable_web_search: bool = False,
+            expected_active_tip_interaction_id: str | None = None,
+            mentions: list[dict[str, object]] | None = None,
         ):
             self.calls.append(
                 {
@@ -917,6 +919,8 @@ def test_agents_analyze_sse_route_streams_runtime_events_from_chat_service() -> 
                     "current_route": current_route,
                     "active_ledger_id": active_ledger_id,
                     "enable_web_search": enable_web_search,
+                    "expected_active_tip_interaction_id": expected_active_tip_interaction_id,
+                    "mentions": mentions,
                 }
             )
             yield RunStartedEvent(
@@ -980,6 +984,8 @@ def test_agents_analyze_sse_route_streams_runtime_events_from_chat_service() -> 
             "current_route": None,
             "active_ledger_id": None,
             "enable_web_search": False,
+            "expected_active_tip_interaction_id": None,
+            "mentions": [],
         }
     ]
 
@@ -1000,6 +1006,8 @@ def test_agents_analyze_sse_forwards_current_route_and_active_ledger_id() -> Non
             current_route: str | None = None,
             active_ledger_id: str | None = None,
             enable_web_search: bool = False,
+            expected_active_tip_interaction_id: str | None = None,
+            mentions: list[dict[str, object]] | None = None,
         ):
             self.calls.append(
                 {
@@ -1011,6 +1019,8 @@ def test_agents_analyze_sse_forwards_current_route_and_active_ledger_id() -> Non
                     "current_route": current_route,
                     "active_ledger_id": active_ledger_id,
                     "enable_web_search": enable_web_search,
+                    "expected_active_tip_interaction_id": expected_active_tip_interaction_id,
+                    "mentions": mentions,
                 }
             )
             yield RunStartedEvent(
@@ -1050,6 +1060,8 @@ def test_agents_analyze_sse_forwards_current_route_and_active_ledger_id() -> Non
             "current_route": "/budgets/2026-04",
             "active_ledger_id": "demo",
             "enable_web_search": False,
+            "expected_active_tip_interaction_id": None,
+            "mentions": [],
         }
     ]
 
@@ -1070,6 +1082,7 @@ def test_agents_analyze_sse_forwards_chat_mentions() -> None:
             current_route: str | None = None,
             active_ledger_id: str | None = None,
             enable_web_search: bool = False,
+            expected_active_tip_interaction_id: str | None = None,
             mentions: list[dict[str, object]] | None = None,
         ):
             self.calls.append(
@@ -1082,6 +1095,7 @@ def test_agents_analyze_sse_forwards_chat_mentions() -> None:
                     "current_route": current_route,
                     "active_ledger_id": active_ledger_id,
                     "enable_web_search": enable_web_search,
+                    "expected_active_tip_interaction_id": expected_active_tip_interaction_id,
                     "mentions": mentions,
                 }
             )
@@ -1128,6 +1142,7 @@ def test_agents_analyze_sse_forwards_chat_mentions() -> None:
             "current_route": None,
             "active_ledger_id": None,
             "enable_web_search": False,
+            "expected_active_tip_interaction_id": None,
             "mentions": [mention],
         }
     ]
@@ -1149,6 +1164,8 @@ def test_agents_analyze_sse_forwards_manual_web_search_toggle() -> None:
             current_route: str | None = None,
             active_ledger_id: str | None = None,
             enable_web_search: bool = False,
+            expected_active_tip_interaction_id: str | None = None,
+            mentions: list[dict[str, object]] | None = None,
         ):
             self.calls.append(
                 {
@@ -1160,6 +1177,8 @@ def test_agents_analyze_sse_forwards_manual_web_search_toggle() -> None:
                     "current_route": current_route,
                     "active_ledger_id": active_ledger_id,
                     "enable_web_search": enable_web_search,
+                    "expected_active_tip_interaction_id": expected_active_tip_interaction_id,
+                    "mentions": mentions,
                 }
             )
             yield RunStartedEvent(
@@ -1198,6 +1217,85 @@ def test_agents_analyze_sse_forwards_manual_web_search_toggle() -> None:
             "current_route": None,
             "active_ledger_id": None,
             "enable_web_search": True,
+            "expected_active_tip_interaction_id": None,
+            "mentions": [],
+        }
+    ]
+
+
+def test_agents_edit_sse_forwards_expected_active_tip() -> None:
+    class _FakeChatService:
+        def __init__(self) -> None:
+            self.calls: list[dict[str, object]] = []
+
+        async def stream_edit(
+            self,
+            *,
+            session_id: str,
+            interaction_id: str,
+            query: str,
+            provider: str | None,
+            provider_model: str | None,
+            actor: str,
+            current_route: str | None = None,
+            active_ledger_id: str | None = None,
+            enable_web_search: bool = False,
+            mentions: list[dict[str, object]] | None = None,
+            expected_active_tip_interaction_id: str | None = None,
+        ):
+            self.calls.append(
+                {
+                    "session_id": session_id,
+                    "interaction_id": interaction_id,
+                    "query": query,
+                    "provider": provider,
+                    "provider_model": provider_model,
+                    "actor": actor,
+                    "current_route": current_route,
+                    "active_ledger_id": active_ledger_id,
+                    "enable_web_search": enable_web_search,
+                    "mentions": mentions,
+                    "expected_active_tip_interaction_id": expected_active_tip_interaction_id,
+                }
+            )
+            yield RunStartedEvent(
+                run_id="run_edit_route",
+                sequence=0,
+                graph="vestry_langgraph",
+                input=query,
+                thread_id=session_id,
+            )
+
+    chat_service = _FakeChatService()
+    app = _agents_app()
+    app.dependency_overrides[get_langgraph_chat_service] = lambda: chat_service
+    client = TestClient(app)
+
+    response = client.post(
+        "/agents/sessions/session-1/interactions/turn-1/edit/sse",
+        json={
+            "query": "Edited question",
+            "provider": "xai",
+            "provider_model": "grok-4-mini",
+            "expected_active_tip_interaction_id": "turn-2",
+        },
+        headers={"Authorization": "Bearer dev-token"},
+    )
+
+    assert response.status_code == 200
+    assert chat_service.calls == [
+        {
+            "session_id": "session-1",
+            "interaction_id": "turn-1",
+            "query": "Edited question",
+            "provider": "xai",
+            "provider_model": "grok-4-mini",
+            "actor": "dev-token",
+            "current_route": None,
+            "active_ledger_id": None,
+            "enable_web_search": False,
+            "mentions": [],
+            "expected_active_tip_interaction_id": "turn-2",
         }
     ]
 
@@ -2875,6 +2973,8 @@ def test_agents_analyze_sse_route_streams_run_failed_terminal_events() -> None:
             current_route: str | None = None,
             active_ledger_id: str | None = None,
             enable_web_search: bool = False,
+            expected_active_tip_interaction_id: str | None = None,
+            mentions: list[dict[str, object]] | None = None,
         ):
             yield RunStartedEvent(
                 run_id="run_route_fail_1",
@@ -2964,6 +3064,8 @@ def test_agents_analyze_sse_defaults_to_supported_xai_provider_when_missing(
             current_route: str | None = None,
             active_ledger_id: str | None = None,
             enable_web_search: bool = False,
+            expected_active_tip_interaction_id: str | None = None,
+            mentions: list[dict[str, object]] | None = None,
         ):
             self.calls.append(
                 {
@@ -2975,6 +3077,8 @@ def test_agents_analyze_sse_defaults_to_supported_xai_provider_when_missing(
                     "current_route": current_route,
                     "active_ledger_id": active_ledger_id,
                     "enable_web_search": enable_web_search,
+                    "expected_active_tip_interaction_id": expected_active_tip_interaction_id,
+                    "mentions": mentions,
                 }
             )
             yield RunStartedEvent(
@@ -3013,6 +3117,8 @@ def test_agents_analyze_sse_defaults_to_supported_xai_provider_when_missing(
             "current_route": None,
             "active_ledger_id": None,
             "enable_web_search": False,
+            "expected_active_tip_interaction_id": None,
+            "mentions": [],
         }
     ]
 
@@ -3033,6 +3139,8 @@ def test_agents_analyze_sse_treats_null_provider_as_xai_and_keeps_model_override
             current_route: str | None = None,
             active_ledger_id: str | None = None,
             enable_web_search: bool = False,
+            expected_active_tip_interaction_id: str | None = None,
+            mentions: list[dict[str, object]] | None = None,
         ):
             self.calls.append(
                 {
@@ -3044,6 +3152,8 @@ def test_agents_analyze_sse_treats_null_provider_as_xai_and_keeps_model_override
                     "current_route": current_route,
                     "active_ledger_id": active_ledger_id,
                     "enable_web_search": enable_web_search,
+                    "expected_active_tip_interaction_id": expected_active_tip_interaction_id,
+                    "mentions": mentions,
                 }
             )
             yield RunStartedEvent(
@@ -3081,6 +3191,8 @@ def test_agents_analyze_sse_treats_null_provider_as_xai_and_keeps_model_override
             "current_route": None,
             "active_ledger_id": None,
             "enable_web_search": False,
+            "expected_active_tip_interaction_id": None,
+            "mentions": [],
         }
     ]
 

@@ -166,7 +166,7 @@ export function MemoryManagerPage() {
             <RefreshCw className={`mr-1.5 h-3.5 w-3.5 ${list.isFetching ? 'animate-spin' : ''}`} />
             Refresh
           </Button>
-          <DreamRunButton userId={userId} />
+          <DreamRunButton userId={userId} force />
         </div>
       </div>
 

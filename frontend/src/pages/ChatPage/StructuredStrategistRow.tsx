@@ -10,7 +10,7 @@ import {
 } from '@/components/icons/feedback-thumbs-filled'
 import { IconSwapPair } from '@/components/ui/icon-swap'
 import { Popover, PopoverContent, PopoverTrigger } from '@/components/ui/popover'
-import { Check, Copy, Globe, MoreHorizontal, ThumbsDown, ThumbsUp } from 'lucide-react'
+import { Check, Copy, Globe, MoreHorizontal, RotateCcw, ThumbsDown, ThumbsUp } from 'lucide-react'
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { toast } from 'sonner'
 import { AskQuestionCard, ASK_USER_QUESTION_TOOL_NAME } from './AskQuestionCard'
@@ -78,6 +78,7 @@ export interface StructuredStrategistRowProps {
     answers: Record<string, string>
   ) => Promise<void> | void
   onFeedback?: (messageId: number, feedback: MessageFeedback | null) => Promise<void> | void
+  onRegenerate?: (messageId: number) => Promise<void> | void
 }
 
 const getDomain = (url: string): string => {
@@ -331,14 +332,17 @@ const MessageFooterToolbar = ({
   sourceUrls,
   msg,
   onFeedback,
+  onRegenerate,
 }: {
   sourceUrls: string[]
   msg: ChatMessage
   onFeedback?: StructuredStrategistRowProps['onFeedback']
+  onRegenerate?: StructuredStrategistRowProps['onRegenerate']
 }) => {
   const showToolbar = !msg.isLoading && msg.sseComplete !== false
   const showFeedback =
     showToolbar && !!msg.interactionId && !!onFeedback
+  const showRegenerate = showToolbar && !!msg.interactionId && !!onRegenerate
   const hasSources = sourceUrls.length > 0
 
   if (!showToolbar) {
@@ -468,6 +472,19 @@ const MessageFooterToolbar = ({
         </>
       ) : null}
 
+      {showRegenerate ? (
+        <button
+          type="button"
+          aria-label="Regenerate response"
+          className={inactiveIcon}
+          onClick={() => {
+            void onRegenerate?.(msg.id)
+          }}
+        >
+          <RotateCcw className="h-3.5 w-3.5 shrink-0" strokeWidth={1.5} aria-hidden />
+        </button>
+      ) : null}
+
       <Popover>
         <PopoverTrigger asChild>
           <button type="button" aria-label="More options" className={inactiveIcon}>
@@ -505,6 +522,7 @@ export const StructuredStrategistRow = ({
   onToolPermissionDecision,
   onAskUserQuestionSubmit,
   onFeedback,
+  onRegenerate,
 }: StructuredStrategistRowProps) => {
   const thinkingSteps = msg.thinkingSteps ?? []
   const parts = msg.parts ?? EMPTY_PARTS
@@ -576,7 +594,12 @@ export const StructuredStrategistRow = ({
         />
       )}
 
-      <MessageFooterToolbar sourceUrls={sourceUrls} msg={msg} onFeedback={onFeedback} />
+      <MessageFooterToolbar
+        sourceUrls={sourceUrls}
+        msg={msg}
+        onFeedback={onFeedback}
+        onRegenerate={onRegenerate}
+      />
     </div>
   )
 }

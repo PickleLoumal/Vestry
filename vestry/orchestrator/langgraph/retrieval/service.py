@@ -1,8 +1,8 @@
 from __future__ import annotations
 
 import asyncio
-from collections.abc import Callable, Mapping, Sequence
 import time
+from collections.abc import Callable, Mapping, Sequence
 from typing import Any, Protocol
 
 from vestry.infrastructure.rag.collections import DEFAULT_COLLECTIONS
@@ -17,6 +17,7 @@ from vestry.runtime import RetrievalItem
 
 from .provenance import (
     build_provenance_map,
+    curated_memory_to_retrieved_item,
     interaction_to_retrieved_item,
     knowledge_entry_to_retrieved_item,
     memory_entity_to_retrieved_item,
@@ -287,6 +288,8 @@ class LangGraphRetrievalService:
             similarity_threshold=request.memory.similarity_threshold,
         )
         items: list[RetrievedItem] = []
+        for row in memory_context.curated_memories:
+            items.append(curated_memory_to_retrieved_item(row))
         items.extend(
             interaction_to_retrieved_item(
                 interaction,
@@ -475,8 +478,8 @@ class LangGraphRetrievalService:
 
 
 __all__ = [
-    "LangGraphRetrievalService",
     "InterleavingRetrievalReranker",
+    "LangGraphRetrievalService",
     "NoOpRetrievalQueryRewriter",
     "NoOpRetrievalReranker",
     "RetrievalQueryRewriter",

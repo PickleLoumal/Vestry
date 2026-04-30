@@ -1,5 +1,7 @@
 from __future__ import annotations
 
+from datetime import date
+
 import pytest
 
 from vestry.orchestrator.langgraph.nodes import _request_scoped_tool_registry
@@ -30,6 +32,32 @@ async def test_request_scoped_registry_defaults_account_snapshot_to_mentioned_ac
 
 
 @pytest.mark.asyncio
+async def test_request_scoped_registry_overrides_invalid_account_display_name() -> None:
+    calls: list[dict[str, object]] = []
+    mentioned_account_id = "b86ccb5d-33a7-465f-b083-1ef53f016ab0"
+
+    async def handler(arguments: dict[str, object]) -> dict[str, object]:
+        calls.append(arguments)
+        return {"ok": True, "account_id": arguments.get("account_id")}
+
+    registry = ResponseToolRegistry(
+        tools=[],
+        custom_tool_handlers={"quant_account_snapshot": handler},
+    )
+
+    scoped = _request_scoped_tool_registry(
+        registry,
+        request_metadata={"mentioned_account_ids": [mentioned_account_id]},
+    )
+    result = await scoped.custom_tool_handlers["quant_account_snapshot"](
+        {"account_id": "汇财金卡(7486)"}
+    )
+
+    assert result == {"ok": True, "account_id": mentioned_account_id}
+    assert calls == [{"account_id": mentioned_account_id}]
+
+
+@pytest.mark.asyncio
 async def test_quant_account_snapshot_returns_single_account_payload(monkeypatch) -> None:
     from vestry.agents.quant import tools as quant_tools
 
@@ -49,6 +77,7 @@ async def test_quant_account_snapshot_returns_single_account_payload(monkeypatch
                     "notes": None,
                     "card_network": "generic",
                     "credit_card": None,
+                    "last_activity_date": date(2026, 4, 30),
                 },
                 "recent_transactions": [
                     {
@@ -71,5 +100,6 @@ async def test_quant_account_snapshot_returns_single_account_payload(monkeypatch
 
     assert result["account"]["id"] == "acc-1"
     assert result["account"]["current_balance"] == 64970.67
+    assert result["account"]["last_activity_date"] == "2026-04-30"
     assert result["recent_transactions"][0]["description"] == "Salary"
     assert result["summary"] == "Account snapshot for HSBC One: HKD 64,970.67"

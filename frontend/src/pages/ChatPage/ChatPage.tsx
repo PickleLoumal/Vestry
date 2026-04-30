@@ -1,22 +1,22 @@
 import type { AppLayoutChatOutletContext } from '@/components/layout/appLayoutChatOutletContext'
-import { ReferenceList } from '@/components/widgets'
 import GradualBlur from '@/components/ui/GradualBlur'
+import { ReferenceList } from '@/components/widgets'
+import { cn } from '@/lib/utils'
 import { format } from 'date-fns'
 import { AnimatePresence, motion } from 'framer-motion'
 import { List, RotateCw } from 'lucide-react'
-import { useCallback, useEffect, useMemo, useState, type UIEvent } from 'react'
+import { type UIEvent, useCallback, useEffect, useMemo, useState } from 'react'
 import { useOutletContext } from 'react-router-dom'
-import { ChatInput } from './ChatInput'
 import { AskQuestionCard } from './AskQuestionCard'
-import { pickRandomSuggestedTasks } from './suggestedTasks'
-import { StructuredStrategistRow } from './StructuredStrategistRow'
-import { ChatSourcesBrowsePanel, type ChatSourceBrowseEntry } from './ChatSourcesBrowsePanel'
-import { ChatTranscriptTabs, type ChatTranscriptView } from './ChatTranscriptTabs'
-import { TranscriptRow } from './TranscriptRow'
-import { cn } from '@/lib/utils'
-import { deriveSourceUrlsFromFacts } from './chatStreamUtils'
-import { useChatPageController } from './useChatPageController'
+import { ChatInput } from './ChatInput'
 import { ChatPageSummary } from './ChatPageSummary'
+import { type ChatSourceBrowseEntry, ChatSourcesBrowsePanel } from './ChatSourcesBrowsePanel'
+import { ChatTranscriptTabs, type ChatTranscriptView } from './ChatTranscriptTabs'
+import { StructuredStrategistRow } from './StructuredStrategistRow'
+import { TranscriptRow } from './TranscriptRow'
+import { deriveSourceUrlsFromFacts } from './chatStreamUtils'
+import { pickRandomSuggestedTasks } from './suggestedTasks'
+import { useChatPageController } from './useChatPageController'
 
 function getGreeting() {
   const hour = new Date().getHours()
@@ -40,7 +40,7 @@ export default function ChatPage() {
   const showNextSuggestedGroup = useCallback(() => {
     setSuggestedTasks(pickRandomSuggestedTasks())
   }, [])
-    // summaryText handled by ChatPageSummary component
+  // summaryText handled by ChatPageSummary component
   const {
     input,
     setInput,
@@ -55,8 +55,13 @@ export default function ChatPage() {
     chatHistory,
     isProcessing,
     isEmptySession,
+    isEditingMessage,
+    composerFocusKey,
     abortActiveStream,
     handleSend,
+    handleEditMessage,
+    handleCancelMessageEdit,
+    handleRegenerate,
     handleScroll,
     handleUserScrollIntent,
     handleSessionSelect,
@@ -91,6 +96,13 @@ export default function ChatPage() {
     }
     return last?.role === 'user' ? lastIdx : null
   }, [chatHistory])
+
+  const handleActiveMessageRef = useCallback(
+    (node: HTMLDivElement | null) => {
+      ;(activeMessageRef as { current: HTMLDivElement | null }).current = node
+    },
+    [activeMessageRef]
+  )
 
   /** Last strategist row in transcript — Facts / Sources tabs scope to this message only. */
   const latestStrategistMessage = useMemo(() => {
@@ -162,7 +174,11 @@ export default function ChatPage() {
     .flatMap((msg) =>
       (msg.toolPermissions || [])
         .filter((p) => p.toolName === 'ask_user_question' && p.status === 'pending')
-        .map((p) => ({ messageId: msg.id, permission: p, toolPermissions: msg.toolPermissions || [] }))
+        .map((p) => ({
+          messageId: msg.id,
+          permission: p,
+          toolPermissions: msg.toolPermissions || [],
+        }))
     )
 
   /** Ignore wheel/touch/pointer inside Thinking panel — bubbling was marking transcript intent and triggering resume pin after Thought collapse (second tiny scroll jump). */
@@ -213,20 +229,22 @@ export default function ChatPage() {
                     <p className="text-[13px] text-zinc-400 font-medium mb-3">
                       {format(new Date(), 'EEEE, MMMM d')}
                     </p>
-                    <h1 
-                      className="text-[40px] md:text-[48px] text-zinc-900 tracking-tight leading-[1.1] mb-10" 
+                    <h1
+                      className="text-[40px] md:text-[48px] text-zinc-900 tracking-tight leading-[1.1] mb-10"
                       style={{ fontFamily: 'Georgia, "Times New Roman", serif' }}
                     >
                       <span className="text-[#8BA382]">{getGreeting()}</span>, Jiajun
                     </h1>
-                <ChatPageSummary />
+                    <ChatPageSummary />
 
                     {/* Suggested Queries Card */}
                     <div className="rounded-lg border text-card-foreground border-zinc-200/50 bg-[#F3F4F3] px-1.5 pb-1.5 pt-0 text-left shadow-none">
                       <div className="flex items-center justify-between gap-2 px-2.5 py-2.5">
                         <div className="flex min-w-0 items-center gap-2">
                           <List className="size-4 shrink-0 text-zinc-500" />
-                          <span className="text-[13px] font-medium text-zinc-500">Try asking something like…</span>
+                          <span className="text-[13px] font-medium text-zinc-500">
+                            Try asking something like…
+                          </span>
                         </div>
                         <button
                           type="button"
@@ -273,14 +291,16 @@ export default function ChatPage() {
                         onSubmit={async (answers) => {
                           if (!handleAskUserQuestionSubmit) return
                           const latest =
-                            toolPermissions.find((candidate) => candidate.callId === permission.callId) ??
-                            permission
+                            toolPermissions.find(
+                              (candidate) => candidate.callId === permission.callId
+                            ) ?? permission
                           await handleAskUserQuestionSubmit(messageId, latest, answers)
                         }}
                         onCancel={async () => {
                           const latest =
-                            toolPermissions.find((candidate) => candidate.callId === permission.callId) ??
-                            permission
+                            toolPermissions.find(
+                              (candidate) => candidate.callId === permission.callId
+                            ) ?? permission
                           await handleToolPermissionDecision(messageId, latest, false)
                         }}
                       />
@@ -290,13 +310,19 @@ export default function ChatPage() {
                     <ChatInput
                       input={input}
                       setInput={setInput}
+                      mentions={mentions}
+                      setMentions={setMentions}
                       isProcessing={isProcessing}
                       handleSend={handleSend}
                       onStopGeneration={abortActiveStream}
+                      isEditingMessage={isEditingMessage}
+                      onCancelEdit={handleCancelMessageEdit}
+                      focusKey={composerFocusKey}
                       model={modelPreference}
                       onModelChange={setModelPreference}
                       webSearchEnabled={webSearchEnabled}
                       onWebSearchEnabledChange={setWebSearchEnabled}
+                      composerPlaceholderVariant="welcome"
                       dropUp
                     />
                   </div>
@@ -351,7 +377,9 @@ export default function ChatPage() {
                                 delay: index === chatHistory.length - 1 ? 0 : 0.1,
                               }}
                             >
-                              <div ref={index === latestTurnAnchorIndex ? activeMessageRef : undefined}>
+                              <div
+                                ref={index === latestTurnAnchorIndex ? handleActiveMessageRef : undefined}
+                              >
                                 {msg.role === 'strategist' ? (
                                   <StructuredStrategistRow
                                     msg={msg}
@@ -362,9 +390,10 @@ export default function ChatPage() {
                                     onFeedback={handleMessageFeedback}
                                     onToolPermissionDecision={handleToolPermissionDecision}
                                     onAskUserQuestionSubmit={handleAskUserQuestionSubmit}
+                                    onRegenerate={handleRegenerate}
                                   />
                                 ) : (
-                                  <TranscriptRow msg={msg} />
+                                  <TranscriptRow msg={msg} onEditMessage={handleEditMessage} />
                                 )}
                               </div>
                             </motion.div>
@@ -372,7 +401,7 @@ export default function ChatPage() {
                         </AnimatePresence>
                       </div>
                       <div ref={messagesEndRef} />
-                      <div ref={tailSpacerRef} aria-hidden />
+                      <div ref={tailSpacerRef} data-chat-tail-spacer aria-hidden />
                       <div data-chat-collapse-reserve aria-hidden />
                     </div>
                   </div>
@@ -406,7 +435,9 @@ export default function ChatPage() {
                             </p>
                           )
                         ) : (
-                          <p className="text-[13px] leading-normal text-zinc-500">No assistant reply yet.</p>
+                          <p className="text-[13px] leading-normal text-zinc-500">
+                            No assistant reply yet.
+                          </p>
                         )}
                       </div>
                     </div>
@@ -429,59 +460,64 @@ export default function ChatPage() {
               </div>
 
               {(transcriptView === 'answer' || pendingAskQuestions.length > 0) && (
-              <div className="pointer-events-none absolute bottom-0 left-0 right-0 z-[50] isolate flex flex-col items-center px-8 md:px-16 pb-4 pt-20">
-                {transcriptView === 'answer' ? (
-                  <div
-                    className="pointer-events-none absolute inset-0 z-0 bg-gradient-to-t from-white via-white/95 to-transparent"
-                    aria-hidden
-                  />
-                ) : null}
-                <div className="pointer-events-none relative z-[1] flex w-full max-w-3xl flex-col">
-                  {pendingAskQuestions.map(({ messageId, permission, toolPermissions }) => (
-                    <div
-                      key={permission.callId}
-                      className="pointer-events-auto relative z-[2] mx-auto w-full max-w-[min(45rem,96%)] shrink-0"
-                    >
-                      <AskQuestionCard
-                        permission={permission}
-                        disabled={!handleAskUserQuestionSubmit}
-                        className="w-full"
-                        onSubmit={async (answers) => {
-                          if (!handleAskUserQuestionSubmit) return
-                          const latest =
-                            toolPermissions.find((candidate) => candidate.callId === permission.callId) ??
-                            permission
-                          await handleAskUserQuestionSubmit(messageId, latest, answers)
-                        }}
-                        onCancel={async () => {
-                          const latest =
-                            toolPermissions.find((candidate) => candidate.callId === permission.callId) ??
-                            permission
-                          await handleToolPermissionDecision(messageId, latest, false)
-                        }}
-                      />
-                    </div>
-                  ))}
+                <div className="pointer-events-none absolute bottom-0 left-0 right-0 z-[50] isolate flex flex-col items-center px-8 md:px-16 pb-4 pt-20">
                   {transcriptView === 'answer' ? (
-                    <div className="pointer-events-auto relative z-[1] w-full">
-                      <ChatInput
-                        input={input}
-                        setInput={setInput}
-                        mentions={mentions}
-                        setMentions={setMentions}
-                        isProcessing={isProcessing}
-                        handleSend={handleSend}
-                        onStopGeneration={abortActiveStream}
-                        model={modelPreference}
-                        onModelChange={setModelPreference}
-                        webSearchEnabled={webSearchEnabled}
-                        onWebSearchEnabledChange={setWebSearchEnabled}
-                        dropUp
-                      />
-                    </div>
+                    <div
+                      className="pointer-events-none absolute inset-0 z-0 bg-gradient-to-t from-white via-white/95 to-transparent"
+                      aria-hidden
+                    />
                   ) : null}
+                  <div className="pointer-events-none relative z-[1] flex w-full max-w-3xl flex-col">
+                    {pendingAskQuestions.map(({ messageId, permission, toolPermissions }) => (
+                      <div
+                        key={permission.callId}
+                        className="pointer-events-auto relative z-[2] mx-auto w-full max-w-[min(45rem,96%)] shrink-0"
+                      >
+                        <AskQuestionCard
+                          permission={permission}
+                          disabled={!handleAskUserQuestionSubmit}
+                          className="w-full"
+                          onSubmit={async (answers) => {
+                            if (!handleAskUserQuestionSubmit) return
+                            const latest =
+                              toolPermissions.find(
+                                (candidate) => candidate.callId === permission.callId
+                              ) ?? permission
+                            await handleAskUserQuestionSubmit(messageId, latest, answers)
+                          }}
+                          onCancel={async () => {
+                            const latest =
+                              toolPermissions.find(
+                                (candidate) => candidate.callId === permission.callId
+                              ) ?? permission
+                            await handleToolPermissionDecision(messageId, latest, false)
+                          }}
+                        />
+                      </div>
+                    ))}
+                    {transcriptView === 'answer' ? (
+                      <div className="pointer-events-auto relative z-[1] w-full">
+                        <ChatInput
+                          input={input}
+                          setInput={setInput}
+                          mentions={mentions}
+                          setMentions={setMentions}
+                          isProcessing={isProcessing}
+                          handleSend={handleSend}
+                          onStopGeneration={abortActiveStream}
+                          isEditingMessage={isEditingMessage}
+                          onCancelEdit={handleCancelMessageEdit}
+                          focusKey={composerFocusKey}
+                          model={modelPreference}
+                          onModelChange={setModelPreference}
+                          webSearchEnabled={webSearchEnabled}
+                          onWebSearchEnabledChange={setWebSearchEnabled}
+                          dropUp
+                        />
+                      </div>
+                    ) : null}
+                  </div>
                 </div>
-              </div>
               )}
             </>
           )}

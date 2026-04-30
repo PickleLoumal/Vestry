@@ -249,6 +249,38 @@ const numberFromUnknownRecord = (
   return typeof value === 'number' ? value : null
 }
 
+const positiveNumberFromUnknown = (value: unknown): number | null =>
+  typeof value === 'number' && Number.isFinite(value) && value > 0 ? value : null
+
+const durationMsFromRunCompletedHistory = (thinkingSteps: unknown): number | null => {
+  if (!Array.isArray(thinkingSteps)) {
+    return null
+  }
+
+  for (let index = thinkingSteps.length - 1; index >= 0; index -= 1) {
+    const raw = thinkingSteps[index]
+    if (!raw || typeof raw !== 'object' || Array.isArray(raw)) {
+      continue
+    }
+    const record = raw as Record<string, unknown>
+    if (record.event !== 'run_completed') {
+      continue
+    }
+    const output = record.output
+    if (!output || typeof output !== 'object' || Array.isArray(output)) {
+      continue
+    }
+    const durationMs = positiveNumberFromUnknown(
+      (output as Record<string, unknown>).duration_ms
+    )
+    if (durationMs !== null) {
+      return durationMs
+    }
+  }
+
+  return null
+}
+
 const stringArrayFromUnknownRecord = (
   record: Record<string, unknown> | null | undefined,
   key: string
@@ -1685,10 +1717,18 @@ export const buildChatHistoryFromHistory = (
     const succeeded = item.success !== false
     const thinkingSteps = normalizeThinkingTimeline(item.thinking_steps)
     const hasThinkingSteps = thinkingSteps.length > 0
+    const firstStepTimestamp =
+      typeof thinkingSteps[0]?.timestamp === 'number' && thinkingSteps[0].timestamp > 0
+        ? thinkingSteps[0].timestamp
+        : null
     const thinkingStartTime =
       typeof item.thinking_start_ms === 'number'
         ? item.thinking_start_ms
-        : (thinkingSteps[0]?.timestamp ?? new Date(item.created_at).getTime())
+        : (firstStepTimestamp ?? new Date(item.created_at).getTime())
+    const restoredDurationMs =
+      typeof item.duration_ms === 'number'
+        ? item.duration_ms
+        : durationMsFromRunCompletedHistory(item.thinking_steps)
 
     const sourceUrls = succeeded && Array.isArray(item.source_urls) ? item.source_urls : []
     const sources = succeeded && Array.isArray(item.sources) ? item.sources : []
@@ -1724,7 +1764,7 @@ export const buildChatHistoryFromHistory = (
       proposalGroups,
       toolPermissions,
       usage: succeeded ? (item.usage ?? null) : null,
-      durationMs: succeeded ? (item.duration_ms ?? null) : null,
+      durationMs: succeeded ? restoredDurationMs : null,
       formulas,
       parts,
       facts,
@@ -1767,6 +1807,7 @@ export const buildChatHistoryFromHistory = (
       role: 'user',
       content: historyUserContent(item),
       mentions: historyMentions(item),
+      interactionId: item.id,
       timestamp,
     })
     messages.push(strategistMessage)

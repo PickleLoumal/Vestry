@@ -126,7 +126,14 @@ describe('factRowsFromRuntimeEvidence', () => {
           provenance_id: 'prov-1',
           source_kind: 'web',
           title: 'Runway report',
-          locator: { uri: 'https://example.com/runway-report', path: 'body' },
+          snippet: null,
+          locator: {
+            uri: 'https://example.com/runway-report',
+            path: 'body',
+            record_key: null,
+            start_char: null,
+            end_char: null,
+          },
           metadata: {},
         },
       ],
@@ -178,7 +185,14 @@ describe('factRowsFromRuntimeEvidence', () => {
           provenance_id: 'prov-market-fx-1',
           source_kind: 'market',
           title: 'FX USD_HKD',
-          locator: { uri: 'https://example.com/fx/usd-hkd', path: 'rates.USD_HKD' },
+          snippet: null,
+          locator: {
+            uri: 'https://example.com/fx/usd-hkd',
+            path: 'rates.USD_HKD',
+            record_key: null,
+            start_char: null,
+            end_char: null,
+          },
           metadata: {},
         },
       ],
@@ -202,14 +216,28 @@ describe('factRowsFromRuntimeEvidence', () => {
         provenance_id: 'prov-memory',
         source_kind: 'memory',
         title: 'Previous session analysis',
-        locator: { uri: 'memory://sessions/abc/interactions/def' },
+        snippet: null,
+        locator: {
+          uri: 'memory://sessions/abc/interactions/def',
+          path: null,
+          record_key: null,
+          start_char: null,
+          end_char: null,
+        },
         metadata: {},
       },
       {
         provenance_id: 'prov-web',
         source_kind: 'web',
         title: 'Runway report',
-        locator: { uri: 'https://example.com/runway-report' },
+        snippet: null,
+        locator: {
+          uri: 'https://example.com/runway-report',
+          path: null,
+          record_key: null,
+          start_char: null,
+          end_char: null,
+        },
         metadata: {},
       },
     ])
@@ -592,6 +620,18 @@ describe('remaining extracted stream helpers', () => {
       arguments: { amount: 88.2 },
       reason: 'Approval required.',
       matched_rule: 'requires-user-interaction',
+      display: {
+        user_facing_name: 'Transaction proposal',
+        group: 'Ledger',
+        collapse_kind: 'default',
+        result_kind: 'approval',
+        transparent_wrapper: false,
+        render_grouped: false,
+        state: 'ask',
+        label: null,
+        tag: null,
+        artifact_ref: null,
+      },
     })
     const resolved = toolPermissionFromRuntimeResolved({
       event: 'tool_permission_resolved',
@@ -603,6 +643,18 @@ describe('remaining extracted stream helpers', () => {
       decision: 'deny',
       reason: 'Policy denied the request.',
       matched_rule: 'deny-ledger-write',
+      display: {
+        user_facing_name: 'Transaction proposal',
+        group: 'Ledger',
+        collapse_kind: 'default',
+        result_kind: 'approval',
+        transparent_wrapper: false,
+        render_grouped: false,
+        state: 'deny',
+        label: null,
+        tag: null,
+        artifact_ref: null,
+      },
     })
 
     expect(upsertToolPermissions(undefined, pending)).toEqual([pending])
@@ -680,6 +732,7 @@ describe('remaining extracted stream helpers', () => {
       id: 100,
       role: 'user',
       content: 'What is my runway?',
+      interactionId: 'hist-1',
     })
     expect(messages[1]).toMatchObject({
       id: 101,
@@ -1197,6 +1250,7 @@ describe('remaining extracted stream helpers', () => {
     expect(messages[1]).toMatchObject({
       role: 'strategist',
       content: '## Runway\n\nHealthy.',
+      durationMs: 1200,
       facts,
       thinkingSteps: expect.arrayContaining([
         expect.objectContaining({ type: 'log', action: 'Starting analysis pipeline' }),

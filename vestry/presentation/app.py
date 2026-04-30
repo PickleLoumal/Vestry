@@ -180,6 +180,22 @@ def create_app() -> FastAPI:
                 _subscription_auto_post_loop()
             )
             if settings.use_curated_memory and settings.dream_enabled:
+                # region agent log
+                from vestry.infrastructure.debug_agent_ndjson import (
+                    append_debug_session_log,
+                )
+
+                append_debug_session_log(
+                    location="app:startup_event:dream_loop_gate",
+                    message="dream_auto_loop_startup_gate_passed",
+                    data={
+                        "use_curated_memory": settings.use_curated_memory,
+                        "dream_enabled": settings.dream_enabled,
+                    },
+                    hypothesis_id="F",
+                    run_id="dream-auto-loop",
+                )
+                # endregion
                 from vestry.presentation.dependencies.providers import (
                     get_curated_memory_service,
                     get_langgraph_provider_registry,
@@ -190,6 +206,18 @@ def create_app() -> FastAPI:
                 memory = get_memory_service()
                 curated = get_curated_memory_service()
                 if memory is not None and curated is not None:
+                    # region agent log
+                    append_debug_session_log(
+                        location="app:startup_event:dream_loop_created",
+                        message="dream_auto_loop_task_created",
+                        data={
+                            "has_memory_service": memory is not None,
+                            "has_curated_service": curated is not None,
+                        },
+                        hypothesis_id="F",
+                        run_id="dream-auto-loop",
+                    )
+                    # endregion
                     app.state.dream_loop_task = asyncio.create_task(
                         build_dream_loop(
                             memory=memory,
@@ -203,6 +231,18 @@ def create_app() -> FastAPI:
                         "dream_loop_skipped",
                         reason="curated_memory_unavailable",
                     )
+                    # region agent log
+                    append_debug_session_log(
+                        location="app:startup_event:dream_loop_unavailable",
+                        message="dream_auto_loop_task_not_created",
+                        data={
+                            "has_memory_service": memory is not None,
+                            "has_curated_service": curated is not None,
+                        },
+                        hypothesis_id="F",
+                        run_id="dream-auto-loop",
+                    )
+                    # endregion
             logger.info("startup_prewarm_complete", ledger_db_ok=db_ok)
         except Exception as e:
             logger.warning("startup_prewarm_failed", error=str(e))

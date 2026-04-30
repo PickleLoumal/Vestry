@@ -37,9 +37,15 @@ from uuid import UUID
 import asyncpg
 
 from vestry.config import Settings
+from vestry.infrastructure.debug_agent_ndjson import append_debug_session_log
 from vestry.infrastructure.rag.curated import CuratedMemoryService
 from vestry.infrastructure.rag.memory import MemoryService
 from vestry.infrastructure.rag.models import CuratedMemory
+from vestry.infrastructure.rag.profile_signals import (
+    ProfileClaimCandidate,
+    ProfileSignalService,
+    render_profile_signal_inventory,
+)
 from vestry.logging import get_logger
 from vestry.orchestrator.langgraph.providers.base import ProviderRegistry
 from vestry.orchestrator.langgraph.types import ProviderName
@@ -47,6 +53,11 @@ from vestry.orchestrator.prompts.memory_dream import (
     DREAM_OP_SCHEMA,
     DREAM_SYSTEM_PROMPT,
     build_dream_user_prompt,
+)
+from vestry.orchestrator.prompts.memory_profile_dream import (
+    PROFILE_DREAM_SCHEMA,
+    PROFILE_DREAM_SYSTEM_PROMPT,
+    build_profile_dream_user_prompt,
 )
 from vestry.orchestrator.prompts.memory_taxonomy import MEMORY_TYPES
 
@@ -63,6 +74,31 @@ _DEFAULT_DREAM_MAX_OUTPUT_TOKENS = 3500
 _DEFAULT_DREAM_TEMPERATURE = 0.0
 _INVENTORY_BODY_EXCERPT_CHARS = 320
 _PROTECTED_DELETE_TYPES: frozenset[str] = frozenset({"user_profile"})
+_PROFILE_FORBIDDEN_TERMS: frozenset[str] = frozenset(
+    {
+        "自控力差",
+        "自控",
+        "懒惰",
+        "冲动消费",
+        "成瘾",
+        "政治倾向",
+        "宗教",
+        "医疗",
+        "健康状况",
+        "性取向",
+        "婚姻",
+        "伴侣",
+        "relationship",
+        "sexual",
+        "religion",
+        "political",
+        "medical",
+        "health condition",
+        "addiction",
+        "lazy",
+        "impulsive",
+    }
+)
 
 
 # ---------------------------------------------------------------------------
@@ -78,6 +114,7 @@ class DreamGate:
     last_consolidated_at: datetime | None = None
     sessions_since_last: int = 0
     inventory_size: int = 0
+    profile_candidate_count: int = 0
     detail: str | None = None
 
 
@@ -103,6 +140,15 @@ class _DreamApplyOutcome:
     rewritten_ids: list[UUID] = field(default_factory=list)
 
 
+@dataclass(frozen=True, slots=True)
+class _ProfileApplyPlan:
+    title: str
+    body: str
+    confidence: float
+    evidence_ids: tuple[str, ...]
+    existing_profile_id: UUID | None = None
+
+
 # ---------------------------------------------------------------------------
 # Runner
 # ---------------------------------------------------------------------------
@@ -121,12 +167,20 @@ class DreamRunner:
         provider_registry: ProviderRegistry,
         settings: Settings,
         model: str | None = None,
+        profile_signals: ProfileSignalService | None = None,
     ) -> None:
         self._memory = memory
         self._curated = curated
         self._provider_registry = provider_registry
         self._settings = settings
         self._model = model or settings.extract_memories_model or settings.ai_critic_model
+        self._profile_signals = (
+            profile_signals
+            if profile_signals is not None
+            else ProfileSignalService(memory_service=memory)
+            if settings.use_curated_memory
+            else None
+        )
         # Per-user in-process lock layered on top of the Postgres
         # advisory lock — keeps the LLM call (which happens *before*
         # we open the txn) from starting twice for the same user in
@@ -180,15 +234,18 @@ class DreamRunner:
                 user_id=user_id,
                 since=log_row["last_consolidated_at"] if log_row else None,
             )
+        profile_candidates = await self._profile_candidates_for_dream(user_id=user_id)
+        profile_candidate_count = len(profile_candidates)
 
         last_at = log_row["last_consolidated_at"] if log_row else None
 
-        if (inventory_size or 0) == 0:
+        if (inventory_size or 0) == 0 and profile_candidate_count == 0:
             return DreamGate(
                 status="empty_inventory",
                 last_consolidated_at=last_at,
                 sessions_since_last=sessions_since,
                 inventory_size=int(inventory_size or 0),
+                profile_candidate_count=profile_candidate_count,
             )
 
         if last_at is not None:
@@ -200,15 +257,17 @@ class DreamRunner:
                     last_consolidated_at=last_at,
                     sessions_since_last=sessions_since,
                     inventory_size=int(inventory_size or 0),
+                    profile_candidate_count=profile_candidate_count,
                     detail=f"elapsed_hours={elapsed.total_seconds()/3600.0:.1f} min={min_hours:.1f}",
                 )
 
-        if sessions_since < int(self._settings.dream_min_sessions):
+        if profile_candidate_count == 0 and sessions_since < int(self._settings.dream_min_sessions):
             return DreamGate(
                 status="too_few_sessions",
                 last_consolidated_at=last_at,
                 sessions_since_last=sessions_since,
                 inventory_size=int(inventory_size or 0),
+                profile_candidate_count=profile_candidate_count,
                 detail=f"sessions_since={sessions_since} min={self._settings.dream_min_sessions}",
             )
 
@@ -217,6 +276,7 @@ class DreamRunner:
             last_consolidated_at=last_at,
             sessions_since_last=sessions_since,
             inventory_size=int(inventory_size or 0),
+            profile_candidate_count=profile_candidate_count,
         )
 
     @staticmethod
@@ -275,10 +335,35 @@ class DreamRunner:
         ``force=True`` skips the time + session minima but still requires
         a non-empty inventory and respects the advisory lock.
         """
+        # region agent log
+        append_debug_session_log(
+            location="dream:run:entry",
+            message="dream_runner_run_entry",
+            data={"user_id": user_id, "force": force},
+            hypothesis_id="H",
+            run_id="dream-run-entry",
+        )
+        # endregion
         if not user_id:
             return DreamResult(status="error", reason="missing_user_id")
 
         gate = await self.gate_check(user_id=user_id)
+        # region agent log
+        append_debug_session_log(
+            location="dream:run:gate_result",
+            message="dream_runner_gate_result",
+            data={
+                "user_id": user_id,
+                "force": force,
+                "gate_status": gate.status,
+                "sessions_since_last": gate.sessions_since_last,
+                "inventory_size": gate.inventory_size,
+                "profile_candidate_count": gate.profile_candidate_count,
+            },
+            hypothesis_id="H",
+            run_id="dream-run-entry",
+        )
+        # endregion
         if not force:
             if gate.status != "ok":
                 return DreamResult(status="skipped", reason=gate.status)
@@ -302,33 +387,80 @@ class DreamRunner:
                 return DreamResult(status="error", error=str(exc))
 
             if not memories:
-                return DreamResult(status="skipped", reason="empty_inventory")
+                profile_candidates = await self._profile_candidates_for_dream(
+                    user_id=user_id
+                )
+                if not profile_candidates:
+                    return DreamResult(status="skipped", reason="empty_inventory")
+            else:
+                profile_candidates = await self._profile_candidates_for_dream(
+                    user_id=user_id
+                )
 
-            try:
-                ops = await self._invoke_llm(
-                    user_id=user_id,
-                    inventory=self._render_inventory(memories),
-                    recent_session_summary=recent_session_summary,
-                )
-            except Exception as exc:  # noqa: BLE001 - LLM is best-effort
-                logger.warning(
-                    "dream_llm_failed", user_id=user_id, error=str(exc)
-                )
-                await self._record_log(
-                    user_id=user_id,
-                    status="error",
-                    ops_applied=0,
-                    failure_reason=str(exc)[:500],
-                    stamp_consolidated=False,
-                )
-                return DreamResult(status="error", error=str(exc))
+            # region agent log
+            append_debug_session_log(
+                location="dream:run:profile_candidates_loaded",
+                message="dream_profile_candidates_snapshot",
+                data={
+                    "user_id": user_id,
+                    "curated_memories_count": len(memories),
+                    "profile_claim_candidates": len(profile_candidates),
+                },
+                hypothesis_id="E",
+                run_id="dream-profile",
+            )
+            # endregion
+
+            if memories:
+                try:
+                    ops = await self._invoke_llm(
+                        user_id=user_id,
+                        inventory=self._render_inventory(memories),
+                        recent_session_summary=recent_session_summary,
+                    )
+                except Exception as exc:  # noqa: BLE001 - LLM is best-effort
+                    logger.warning(
+                        "dream_llm_failed", user_id=user_id, error=str(exc)
+                    )
+                    await self._record_log(
+                        user_id=user_id,
+                        status="error",
+                        ops_applied=0,
+                        failure_reason=str(exc)[:500],
+                        stamp_consolidated=False,
+                    )
+                    return DreamResult(status="error", error=str(exc))
+            else:
+                ops = []
 
             allowed_ids: set[str] = {str(m.id) for m in memories}
+            profile_plan = await self._prepare_profile_apply_plan(
+                user_id=user_id,
+                candidates=profile_candidates,
+            )
+            profile_pending_failed = bool(profile_candidates) and profile_plan is None
+            # region agent log
+            append_debug_session_log(
+                location="dream:run:profile_plan_ready",
+                message="dream_profile_plan_status",
+                data={
+                    "user_id": user_id,
+                    "plan_built": profile_plan is not None,
+                    "pending_failed": profile_pending_failed,
+                    "plan_evidence_ids": (
+                        len(profile_plan.evidence_ids) if profile_plan else 0
+                    ),
+                },
+                hypothesis_id="E",
+                run_id="dream-profile",
+            )
+            # endregion
 
             outcome = await self._apply_in_txn(
                 user_id=user_id,
                 ops=ops,
                 allowed_ids=allowed_ids,
+                profile_plan=profile_plan,
             )
             if outcome is None:
                 return DreamResult(status="skipped", reason="lock_held_elsewhere")
@@ -348,7 +480,10 @@ class DreamRunner:
                     ops_proposed=len(ops),
                 )
 
-            if not ops:
+            total_proposed = len(ops) + len(profile_candidates)
+            total_applied = outcome.ops_applied
+
+            if total_proposed == 0:
                 await self._record_log(
                     user_id=user_id,
                     status="no_op",
@@ -358,29 +493,29 @@ class DreamRunner:
                 )
                 return DreamResult(status="no_op", ops_proposed=0, ops_applied=0)
 
-            if outcome.ops_applied == 0:
+            if total_applied == 0:
                 await self._record_log(
                     user_id=user_id,
                     status="no_op",
                     ops_applied=0,
                     failure_reason=None,
-                    stamp_consolidated=True,
+                    stamp_consolidated=not profile_pending_failed,
                 )
                 return DreamResult(
-                    status="no_op", ops_proposed=len(ops), ops_applied=0
+                    status="no_op", ops_proposed=total_proposed, ops_applied=0
                 )
 
             await self._record_log(
                 user_id=user_id,
                 status="applied",
-                ops_applied=outcome.ops_applied,
+                ops_applied=total_applied,
                 failure_reason=None,
-                stamp_consolidated=True,
+                stamp_consolidated=not profile_pending_failed,
             )
             return DreamResult(
                 status="applied",
-                ops_proposed=len(ops),
-                ops_applied=outcome.ops_applied,
+                ops_proposed=total_proposed,
+                ops_applied=total_applied,
                 deleted_ids=tuple(outcome.deleted_ids),
                 superseded_ids=tuple(outcome.superseded_ids),
                 rewritten_ids=tuple(outcome.rewritten_ids),
@@ -477,6 +612,234 @@ class DreamRunner:
         return ""
 
     # ------------------------------------------------------------------
+    # Profile synthesis
+    # ------------------------------------------------------------------
+
+    async def _profile_candidates_for_dream(
+        self,
+        *,
+        user_id: str,
+    ) -> list[ProfileClaimCandidate]:
+        if self._profile_signals is None:
+            return []
+        try:
+            return await self._profile_signals.list_candidates_for_dream(
+                user_id=user_id
+            )
+        except Exception as exc:  # noqa: BLE001 - profile signals are opportunistic
+            logger.warning(
+                "dream_profile_signal_candidates_failed",
+                user_id=user_id,
+                error=str(exc),
+            )
+            return []
+
+    async def _run_profile_synthesis(
+        self,
+        *,
+        user_id: str,
+        candidates: list[ProfileClaimCandidate] | None = None,
+    ) -> int:
+        if self._profile_signals is None:
+            return 0
+        plan = await self._prepare_profile_apply_plan(
+            user_id=user_id,
+            candidates=candidates,
+        )
+        if plan is None:
+            return 0
+        outcome = await self._apply_in_txn(
+            user_id=user_id,
+            ops=[],
+            allowed_ids=set(),
+            profile_plan=plan,
+        )
+        if outcome is None or outcome.ops_applied < 0:
+            return 0
+        return outcome.ops_applied
+
+    async def _prepare_profile_apply_plan(
+        self,
+        *,
+        user_id: str,
+        candidates: list[ProfileClaimCandidate] | None = None,
+    ) -> _ProfileApplyPlan | None:
+        if self._profile_signals is None:
+            return None
+        candidates = (
+            candidates
+            if candidates is not None
+            else await self._profile_candidates_for_dream(user_id=user_id)
+        )
+        if not candidates:
+            return None
+
+        allowed_evidence = {
+            evidence_id for candidate in candidates for evidence_id in candidate.evidence_ids
+        }
+        if not allowed_evidence:
+            return None
+        try:
+            existing_profiles = await self._curated.list_for_user(
+                user_id=user_id,
+                memory_type="user_profile",
+                limit=1,
+            )
+            payload = await self._invoke_profile_llm(
+                user_id=user_id,
+                candidates=candidates,
+                existing_profile_body=(
+                    existing_profiles[0].body if existing_profiles else None
+                ),
+            )
+        except Exception as exc:  # noqa: BLE001 - do not poison classic dream
+            logger.warning(
+                "dream_profile_synthesis_failed",
+                user_id=user_id,
+                error=str(exc),
+            )
+            return None
+
+        if payload is None:
+            return None
+        evidence_ids = [
+            evidence_id
+            for evidence_id in payload["evidence_ids"]
+            if evidence_id in allowed_evidence
+        ]
+        if not evidence_ids:
+            return None
+
+        title = payload["profile_title"].strip()
+        safe_body = self._render_safe_profile_body(
+            candidates=candidates,
+            evidence_ids=evidence_ids,
+        )
+        if not safe_body:
+            return None
+        body = self._append_profile_audit_footer(
+            body=safe_body,
+            candidates=candidates,
+            evidence_ids=evidence_ids,
+            confidence=payload["confidence"],
+        )
+        confidence = float(payload["confidence"])
+        return _ProfileApplyPlan(
+            title=title,
+            body=body,
+            confidence=confidence,
+            evidence_ids=tuple(evidence_ids),
+            existing_profile_id=existing_profiles[0].id if existing_profiles else None,
+        )
+
+    async def _invoke_profile_llm(
+        self,
+        *,
+        user_id: str,
+        candidates: list[ProfileClaimCandidate],
+        existing_profile_body: str | None,
+    ) -> dict[str, Any] | None:
+        resolved = self._provider_registry.resolve(provider=ProviderName.XAI)
+        client = resolved.client
+        if not getattr(client, "enabled", False):
+            raise RuntimeError("xAI provider is disabled; dream profile cannot run")
+
+        response = await client.create(
+            model=self._model,
+            input=[
+                {"role": "system", "content": PROFILE_DREAM_SYSTEM_PROMPT},
+                {
+                    "role": "user",
+                    "content": build_profile_dream_user_prompt(
+                        user_id=user_id,
+                        existing_profile_body=existing_profile_body,
+                        signal_inventory=render_profile_signal_inventory(candidates),
+                    ),
+                },
+            ],
+            stream=False,
+            temperature=_DEFAULT_DREAM_TEMPERATURE,
+            max_output_tokens=_DEFAULT_DREAM_MAX_OUTPUT_TOKENS,
+            text={"format": {"type": "json_schema", **PROFILE_DREAM_SCHEMA}},
+        )
+        text = self._extract_response_text(response)
+        if not text:
+            return None
+        try:
+            parsed = json.loads(text)
+        except json.JSONDecodeError as exc:
+            logger.warning(
+                "dream_profile_invalid_json",
+                user_id=user_id,
+                error=str(exc),
+                text_excerpt=text[:200],
+            )
+            return None
+        return self._clean_profile_payload(parsed)
+
+    @staticmethod
+    def _clean_profile_payload(parsed: Any) -> dict[str, Any] | None:
+        if not isinstance(parsed, dict):
+            return None
+        title = parsed.get("profile_title")
+        body = parsed.get("profile_body")
+        evidence_ids = parsed.get("evidence_ids")
+        confidence = parsed.get("confidence", 0.75)
+        if not isinstance(title, str) or not title.strip():
+            return None
+        if not isinstance(body, str) or not body.strip():
+            return None
+        combined = f"{title}\n{body}".lower()
+        if any(term in combined for term in _PROFILE_FORBIDDEN_TERMS):
+            return None
+        if not isinstance(evidence_ids, list):
+            return None
+        clean_ids = [str(item) for item in evidence_ids if isinstance(item, str) and item.strip()]
+        if not clean_ids:
+            return None
+        try:
+            confidence_float = float(confidence)
+        except (TypeError, ValueError):
+            confidence_float = 0.75
+        return {
+            "profile_title": title,
+            "profile_body": body,
+            "confidence": max(0.0, min(1.0, confidence_float)),
+            "evidence_ids": clean_ids,
+        }
+
+    @staticmethod
+    def _render_safe_profile_body(
+        *,
+        candidates: list[ProfileClaimCandidate],
+        evidence_ids: list[str],
+    ) -> str:
+        evidence = set(evidence_ids)
+        lines: list[str] = []
+        for candidate in candidates:
+            if not evidence.intersection(candidate.evidence_ids):
+                continue
+            lines.append(f"- {candidate.wording}")
+        return "\n".join(lines)
+
+    @staticmethod
+    def _append_profile_audit_footer(
+        *,
+        body: str,
+        candidates: list[ProfileClaimCandidate],
+        evidence_ids: list[str],
+        confidence: float,
+    ) -> str:
+        scopes = sorted({candidate.source_scope for candidate in candidates})
+        footer = (
+            "\n\n"
+            f"_Profile evidence: {len(evidence_ids)} signals; "
+            f"scope={','.join(scopes)}; confidence={confidence:.2f}; "
+            f"evidence_ids={', '.join(evidence_ids[:12])}._"
+        )
+        return f"{body}{footer}"
+
+    # ------------------------------------------------------------------
     # Apply transaction
     # ------------------------------------------------------------------
 
@@ -486,6 +849,7 @@ class DreamRunner:
         user_id: str,
         ops: list[dict[str, Any]],
         allowed_ids: set[str],
+        profile_plan: _ProfileApplyPlan | None = None,
     ) -> _DreamApplyOutcome | None:
         """Open a single transaction, take the per-user advisory lock,
         and apply every op on that same connection. Returns ``None``
@@ -508,7 +872,7 @@ class DreamRunner:
                     await tx.rollback()
                     return None
 
-                if not ops:
+                if not ops and profile_plan is None:
                     await tx.commit()
                     return outcome
 
@@ -603,6 +967,57 @@ class DreamRunner:
                         continue
                     else:
                         raise ValueError(f"unknown dream op kind: {kind!r}")
+
+                if profile_plan is not None:
+                    if self._profile_signals is None:
+                        raise RuntimeError("profile signal service unavailable")
+                    if profile_plan.existing_profile_id is not None:
+                        new_profile = await self._curated.supersede(
+                            user_id=user_id,
+                            old_id=profile_plan.existing_profile_id,
+                            new_title=profile_plan.title,
+                            new_body=profile_plan.body,
+                            source=_CONSOLIDATION_SOURCE,
+                            confidence=profile_plan.confidence,
+                            conn=conn,
+                        )
+                        outcome.rewritten_ids.append(new_profile.id)
+                    else:
+                        new_profile = await self._curated.write(
+                            user_id=user_id,
+                            memory_type="user_profile",
+                            title=profile_plan.title,
+                            body=profile_plan.body,
+                            source=_CONSOLIDATION_SOURCE,
+                            confidence=profile_plan.confidence,
+                            conn=conn,
+                        )
+                        outcome.superseded_ids.append(new_profile.id)
+                    marked = await self._profile_signals.mark_consolidated(
+                        profile_plan.evidence_ids,
+                        conn=conn,
+                    )
+                    if marked != len(profile_plan.evidence_ids):
+                        raise ValueError(
+                            "profile evidence consolidation mismatch: "
+                            f"marked={marked} expected={len(profile_plan.evidence_ids)}"
+                        )
+                    outcome.ops_applied += 1
+                    # region agent log
+                    append_debug_session_log(
+                        location="dream:_apply_in_txn:profile_applied",
+                        message="dream_profile_curated_and_marked",
+                        data={
+                            "user_id": user_id,
+                            "evidence_rows_marked": marked,
+                            "superseded_existing": (
+                                profile_plan.existing_profile_id is not None
+                            ),
+                        },
+                        hypothesis_id="E",
+                        run_id="dream-profile",
+                    )
+                    # endregion
 
                 await tx.commit()
                 return outcome

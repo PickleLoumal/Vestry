@@ -38,6 +38,9 @@ class SessionHistoryBackend(Protocol):
 def _interaction_to_history_row(interaction: Interaction) -> dict[str, Any]:
     return {
         "id": interaction.interaction_id,
+        "parent_interaction_id": interaction.parent_interaction_id,
+        "branch_id": interaction.branch_id,
+        "branch_origin_id": interaction.branch_origin_id,
         "query": interaction.query,
         "response_summary": interaction.response_summary,
         "tools_used": interaction.tools_used,
@@ -89,7 +92,12 @@ class MemorySessionHistoryBackend:
             return []
 
         try:
-            interactions = await self._memory.retrieve_session_history(
+            history_fn = getattr(
+                self._memory,
+                "get_active_session_history",
+                self._memory.retrieve_session_history,
+            )
+            interactions = await history_fn(
                 session_id=session_id,
                 limit=limit,
             )

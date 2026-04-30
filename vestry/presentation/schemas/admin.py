@@ -5,6 +5,7 @@ Schemas for admin API endpoints.
 from __future__ import annotations
 
 from datetime import datetime
+from typing import Any
 from uuid import UUID
 
 from pydantic import BaseModel, ConfigDict, Field
@@ -224,4 +225,49 @@ class SupersedeChainResponse(BaseModel):
     model_config = ConfigDict(strict=False)
 
     chain: list[CuratedMemoryItem]
+
+
+class ProfileSignalAuditItem(BaseModel):
+    """Auditable signal row that can feed Dream user_profile synthesis."""
+
+    model_config = ConfigDict(strict=False)
+
+    id: UUID | None = None
+    user_id: str
+    signal_key: str
+    signal_type: str
+    source_kind: str
+    source_id: str
+    observed_at: datetime
+    label: str
+    metadata: dict[str, Any] = Field(default_factory=dict)
+    confidence: float
+    consolidated_at: datetime | None = None
+    created_at: datetime | None = None
+
+
+class ProfileClaimCandidateItem(BaseModel):
+    """Thresholded evidence bundle Dream may write into user_profile."""
+
+    model_config = ConfigDict(strict=False)
+
+    signal_key: str
+    signal_type: str
+    label: str
+    wording: str
+    evidence_ids: list[str]
+    evidence_count: int
+    source_scope: str
+    confidence: float
+    metadata: dict[str, Any] = Field(default_factory=dict)
+
+
+class ProfileSignalsAuditResponse(BaseModel):
+    """Response for ``GET /admin/memory/profile-signals``."""
+
+    model_config = ConfigDict(strict=False)
+
+    user_id: str
+    signals: list[ProfileSignalAuditItem]
+    candidates: list[ProfileClaimCandidateItem]
 

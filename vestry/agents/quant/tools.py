@@ -9,6 +9,8 @@ This module exposes:
 from __future__ import annotations
 
 import dataclasses
+from datetime import date, datetime
+from decimal import Decimal
 from typing import TYPE_CHECKING, Any
 
 from langchain_core.tools import BaseTool, tool
@@ -81,18 +83,26 @@ def _normalize_output(value: Any) -> Any:
     if isinstance(value, BaseModel):
         return _model_dump_json_safe(value)
     if dataclasses.is_dataclass(value):
-        return dataclasses.asdict(value)
+        return _normalize_output(dataclasses.asdict(value))
     try:
         import pandas as pd
 
         if isinstance(value, pd.DataFrame):
-            return value.to_dict(orient="list")
+            return _normalize_output(value.to_dict(orient="list"))
     except Exception:
         pass
-    if isinstance(value, (dict, list, str, int, float, bool)) or value is None:
+    if isinstance(value, dict):
+        return {str(key): _normalize_output(item) for key, item in value.items()}
+    if isinstance(value, (list, tuple, set)):
+        return [_normalize_output(item) for item in value]
+    if isinstance(value, datetime | date):
+        return value.isoformat()
+    if isinstance(value, Decimal):
+        return float(value)
+    if isinstance(value, (str, int, float, bool)) or value is None:
         return value
     if hasattr(value, "__dict__"):
-        return value.__dict__
+        return _normalize_output(value.__dict__)
     return value
 
 
@@ -515,11 +525,12 @@ async def quant_account_snapshot_impl(
     currency = str(account.get("currency_code") or "HKD")
     balance = float(account.get("current_balance") or 0.0)
     name = str(account.get("name") or normalized_account_id)
-    return {
+    recent_transactions = preview.get("recent_transactions", [])
+    return _normalize_output({
         "account": account,
-        "recent_transactions": preview.get("recent_transactions", []),
+        "recent_transactions": recent_transactions,
         "summary": f"Account snapshot for {name}: {currency} {balance:,.2f}",
-    }
+    })
 
 
 async def cashflow_project_runway_impl(

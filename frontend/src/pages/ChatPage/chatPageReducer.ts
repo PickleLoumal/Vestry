@@ -49,6 +49,7 @@ export type ChatPageAction =
   | { type: 'append_user_message'; message: ChatMessage }
   | { type: 'append_loading_message'; message: ChatMessage }
   | { type: 'remove_loading_message'; messageId: number }
+  | { type: 'set_message_interaction_id'; messageId: number; interactionId: string }
   | { type: 'select_fact'; messageId: number; factId: string }
   | { type: 'append_thinking_chunks'; messageId: number; chunks: ThinkingTimelineEvent[] }
   | { type: 'append_reasoning_text'; messageId: number; text: string }
@@ -156,6 +157,11 @@ export const chatPageActions = {
     type: 'remove_loading_message',
     messageId,
   }),
+  setMessageInteractionId: (messageId: number, interactionId: string): ChatPageAction => ({
+    type: 'set_message_interaction_id',
+    messageId,
+    interactionId,
+  }),
   selectFact: (messageId: number, factId: string): ChatPageAction => ({
     type: 'select_fact',
     messageId,
@@ -243,6 +249,12 @@ export const chatPageReducer = (
 
     case 'remove_loading_message':
       return removeLoadingMessage(state, action.messageId)
+
+    case 'set_message_interaction_id':
+      return updateMessageById(state, action.messageId, (message) => ({
+        ...message,
+        interactionId: action.interactionId,
+      }))
 
     case 'select_fact':
       return updateMessageById(state, action.messageId, (message) => ({

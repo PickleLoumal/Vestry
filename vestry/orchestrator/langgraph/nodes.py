@@ -118,6 +118,11 @@ def _account_scope_handlers(
             next_args = dict(arguments)
             if not str(next_args.get("account_id") or "").strip():
                 next_args["account_id"] = default_account_id
+            else:
+                with suppress(ValueError, TypeError, AttributeError):
+                    uuid.UUID(str(next_args.get("account_id")))
+                    return await _handler(next_args)
+                next_args["account_id"] = default_account_id
             return await _handler(next_args)
 
         scoped[tool_name] = _wrapped

@@ -15,7 +15,7 @@
 
 import { AdminAuthProvider } from '@/contexts/AdminAuthContext'
 import { MemoryManagerPage } from '@/pages/MemoryManagerPage'
-import { screen, waitFor } from '@testing-library/react'
+import { fireEvent, screen, waitFor } from '@testing-library/react'
 import { afterEach, beforeEach, describe, expect, it } from 'vitest'
 import { jsonResponse, makeFetchRouter, renderWithClient } from './testUtils'
 
@@ -106,5 +106,60 @@ describe('MemoryManagerPage', () => {
     const dream = await screen.findByTestId('dream-run-button')
     // No user selected → disabled regardless of the flag.
     await waitFor(() => expect(dream).toBeDisabled())
+  })
+
+  it('runs manual Dream with force=true from the memory page button', async () => {
+    let dreamUrl = ''
+    globalThis.fetch = makeFetchRouter([
+      {
+        match: (url) => url.endsWith('/admin/auth/me'),
+        handler: () =>
+          jsonResponse(200, {
+            ...ME_PAYLOAD,
+            default_user_id: 'alice',
+          }),
+      },
+      {
+        match: (url) => url.includes('/admin/memory/users'),
+        handler: () =>
+          jsonResponse(200, {
+            users: [{ user_id: 'alice', count: 1, last_consolidated_at: null }],
+          }),
+      },
+      {
+        match: (url) =>
+          url.includes('/admin/memory/curated') && url.includes('user_id=alice'),
+        handler: () => jsonResponse(200, SAMPLE_LIST),
+      },
+      {
+        match: (url, init) =>
+          url.includes('/admin/memory/dream') && init?.method === 'POST',
+        handler: (url) => {
+          dreamUrl = url
+          return jsonResponse(200, {
+            user_id: 'alice',
+            status: 'no_op',
+            reason: null,
+            ops_proposed: 0,
+            ops_applied: 0,
+          })
+        },
+      },
+    ])
+
+    renderWithClient(
+      <AdminAuthProvider>
+        <MemoryManagerPage />
+      </AdminAuthProvider>
+    )
+
+    const dream = await screen.findByTestId('dream-run-button')
+    await waitFor(() => expect(dream).toBeEnabled())
+    fireEvent.click(dream)
+
+    await waitFor(() => {
+      expect(dreamUrl).toContain('user_id=alice')
+      expect(dreamUrl).toContain('force=true')
+    })
   })
 })

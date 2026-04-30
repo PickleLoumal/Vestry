@@ -28,6 +28,7 @@ from vestry.application.admin.reset_ledger import reset_from_cookie_csv
 from vestry.config import settings as _settings
 from vestry.infrastructure.rag.dream import DreamRunner
 from vestry.infrastructure.rag.models import CuratedMemory
+from vestry.infrastructure.rag.profile_signals import ProfileSignalService
 from vestry.ledger.reconcile import reconcile_opening_balances
 from vestry.logging import get_logger
 from vestry.presentation.dependencies.auth import (
@@ -47,6 +48,9 @@ from vestry.presentation.schemas.admin import (
     EditCuratedRequest,
     EditCuratedResponse,
     ImportCookieResponse,
+    ProfileClaimCandidateItem,
+    ProfileSignalAuditItem,
+    ProfileSignalsAuditResponse,
     ReconcileOpeningResponse,
     ResetLedgerResponse,
     SupersedeChainResponse,
@@ -206,6 +210,37 @@ def _curated_to_item(memory: CuratedMemory) -> CuratedMemoryItem:
     )
 
 
+def _profile_signal_to_item(signal) -> ProfileSignalAuditItem:
+    return ProfileSignalAuditItem(
+        id=signal.id,
+        user_id=signal.user_id,
+        signal_key=signal.signal_key,
+        signal_type=signal.signal_type,
+        source_kind=signal.source_kind,
+        source_id=signal.source_id,
+        observed_at=signal.observed_at,
+        label=signal.label,
+        metadata=signal.metadata,
+        confidence=signal.confidence,
+        consolidated_at=signal.consolidated_at,
+        created_at=signal.created_at,
+    )
+
+
+def _profile_candidate_to_item(candidate) -> ProfileClaimCandidateItem:
+    return ProfileClaimCandidateItem(
+        signal_key=candidate.signal_key,
+        signal_type=candidate.signal_type,
+        label=candidate.label,
+        wording=candidate.wording,
+        evidence_ids=list(candidate.evidence_ids),
+        evidence_count=candidate.evidence_count,
+        source_scope=candidate.source_scope,
+        confidence=candidate.confidence,
+        metadata=candidate.metadata,
+    )
+
+
 def _require_services():
     """Resolve curated + memory services or raise 503.
 
@@ -258,6 +293,31 @@ async def admin_list_curated_memory(
         memory_type=memory_type,
         count=len(memories),
         memories=[_curated_to_item(m) for m in memories],
+    )
+
+
+@router.get(
+    "/memory/profile-signals",
+    response_model=ProfileSignalsAuditResponse,
+)
+async def admin_list_profile_signals(
+    user_id: str | None = Query(default=None),
+    limit: int = Query(default=200, ge=1, le=1000),
+) -> ProfileSignalsAuditResponse:
+    """Return pending profile evidence and thresholded Dream candidates."""
+    _require_curated_enabled()
+    _curated, memory = _require_services()
+    resolved_user = _resolve_user_id(user_id)
+    service = ProfileSignalService(memory_service=memory)
+    signals = await service.list_unconsolidated_signals(
+        user_id=resolved_user,
+        limit=limit,
+    )
+    candidates = await service.list_candidates_for_dream(user_id=resolved_user)
+    return ProfileSignalsAuditResponse(
+        user_id=resolved_user,
+        signals=[_profile_signal_to_item(signal) for signal in signals],
+        candidates=[_profile_candidate_to_item(candidate) for candidate in candidates],
     )
 
 

@@ -89,14 +89,13 @@ export const ProposalRevisionPayloadSchema = z.object({
   created_at: z.string().optional(),
 })
 
-const _strOr = (fallback: string) => (v: unknown) =>
-  v == null || v === '' ? fallback : v
+const StrOr = (fallback: string) => (v: unknown) => (v == null || v === '' ? fallback : v)
 
 export const ProposalItemPayloadSchema = z.object({
   item_id: z.string().min(1),
   display_order: z.coerce.number(),
-  action_type: z.preprocess(_strOr('create_transaction'), z.string()),
-  status: z.preprocess(_strOr('pending'), z.string()),
+  action_type: z.preprocess(StrOr('create_transaction'), z.string()),
+  status: z.preprocess(StrOr('pending'), z.string()),
   execution_result: z.record(z.unknown()).nullable().optional(),
   legacy_proposal_id: z.string().nullable().optional(),
   current_revision: ProposalRevisionPayloadSchema,
@@ -104,10 +103,10 @@ export const ProposalItemPayloadSchema = z.object({
 
 export const ProposalGroupPayloadSchema = z.object({
   group_id: z.string().min(1),
-  kind: z.preprocess(_strOr('transaction_batch'), z.string()),
-  status: z.preprocess(_strOr('pending'), z.string()),
-  title: z.preprocess(_strOr(''), z.string()),
-  summary: z.preprocess(_strOr(''), z.string()),
+  kind: z.preprocess(StrOr('transaction_batch'), z.string()),
+  status: z.preprocess(StrOr('pending'), z.string()),
+  title: z.preprocess(StrOr(''), z.string()),
+  summary: z.preprocess(StrOr(''), z.string()),
   version: z.coerce.number().default(1),
   created_at: z.string().optional(),
   approved_at: z.string().nullable().optional(),

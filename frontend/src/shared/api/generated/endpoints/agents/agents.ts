@@ -22,6 +22,8 @@ import type {
 } from '@tanstack/react-query'
 
 import type {
+  ChatBranchEditRequest,
+  ChatBranchRegenerateRequest,
   ChatStreamRequest,
   GetSessionHistoryAgentsSessionsSessionIdHistoryGet200Item,
   GetSessionHistoryAgentsSessionsSessionIdHistoryGetParams,
@@ -160,6 +162,313 @@ export const useAnalyzeSseAgentsAnalyzeSsePost = <TError = HTTPValidationError, 
 
   return useMutation(mutationOptions, queryClient)
 }
+/**
+ * @summary Edit Interaction Sse
+ */
+export type editInteractionSseAgentsSessionsSessionIdInteractionsInteractionIdEditSsePostResponse200 =
+  {
+    data: void
+    status: 200
+  }
+
+export type editInteractionSseAgentsSessionsSessionIdInteractionsInteractionIdEditSsePostResponse422 =
+  {
+    data: HTTPValidationError
+    status: 422
+  }
+
+export type editInteractionSseAgentsSessionsSessionIdInteractionsInteractionIdEditSsePostResponseSuccess =
+  editInteractionSseAgentsSessionsSessionIdInteractionsInteractionIdEditSsePostResponse200 & {
+    headers: Headers
+  }
+export type editInteractionSseAgentsSessionsSessionIdInteractionsInteractionIdEditSsePostResponseError =
+  editInteractionSseAgentsSessionsSessionIdInteractionsInteractionIdEditSsePostResponse422 & {
+    headers: Headers
+  }
+
+export type editInteractionSseAgentsSessionsSessionIdInteractionsInteractionIdEditSsePostResponse =
+  | editInteractionSseAgentsSessionsSessionIdInteractionsInteractionIdEditSsePostResponseSuccess
+  | editInteractionSseAgentsSessionsSessionIdInteractionsInteractionIdEditSsePostResponseError
+
+export const getEditInteractionSseAgentsSessionsSessionIdInteractionsInteractionIdEditSsePostUrl = (
+  sessionId: string,
+  interactionId: string
+) => {
+  return `/agents/sessions/${sessionId}/interactions/${interactionId}/edit/sse`
+}
+
+export const editInteractionSseAgentsSessionsSessionIdInteractionsInteractionIdEditSsePost = async (
+  sessionId: string,
+  interactionId: string,
+  chatBranchEditRequest: ChatBranchEditRequest,
+  options?: RequestInit
+): Promise<editInteractionSseAgentsSessionsSessionIdInteractionsInteractionIdEditSsePostResponse> => {
+  return customFetch<editInteractionSseAgentsSessionsSessionIdInteractionsInteractionIdEditSsePostResponse>(
+    getEditInteractionSseAgentsSessionsSessionIdInteractionsInteractionIdEditSsePostUrl(
+      sessionId,
+      interactionId
+    ),
+    {
+      ...options,
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json', ...options?.headers },
+      body: JSON.stringify(chatBranchEditRequest),
+    }
+  )
+}
+
+export const getEditInteractionSseAgentsSessionsSessionIdInteractionsInteractionIdEditSsePostMutationOptions =
+  <TError = HTTPValidationError, TContext = unknown>(options?: {
+    mutation?: UseMutationOptions<
+      Awaited<
+        ReturnType<
+          typeof editInteractionSseAgentsSessionsSessionIdInteractionsInteractionIdEditSsePost
+        >
+      >,
+      TError,
+      { sessionId: string; interactionId: string; data: ChatBranchEditRequest },
+      TContext
+    >
+  }): UseMutationOptions<
+    Awaited<
+      ReturnType<
+        typeof editInteractionSseAgentsSessionsSessionIdInteractionsInteractionIdEditSsePost
+      >
+    >,
+    TError,
+    { sessionId: string; interactionId: string; data: ChatBranchEditRequest },
+    TContext
+  > => {
+    const mutationKey = [
+      'editInteractionSseAgentsSessionsSessionIdInteractionsInteractionIdEditSsePost',
+    ]
+    const { mutation: mutationOptions } = options
+      ? options.mutation && 'mutationKey' in options.mutation && options.mutation.mutationKey
+        ? options
+        : { ...options, mutation: { ...options.mutation, mutationKey } }
+      : { mutation: { mutationKey } }
+
+    const mutationFn: MutationFunction<
+      Awaited<
+        ReturnType<
+          typeof editInteractionSseAgentsSessionsSessionIdInteractionsInteractionIdEditSsePost
+        >
+      >,
+      { sessionId: string; interactionId: string; data: ChatBranchEditRequest }
+    > = (props) => {
+      const { sessionId, interactionId, data } = props ?? {}
+
+      return editInteractionSseAgentsSessionsSessionIdInteractionsInteractionIdEditSsePost(
+        sessionId,
+        interactionId,
+        data
+      )
+    }
+
+    return { mutationFn, ...mutationOptions }
+  }
+
+export type EditInteractionSseAgentsSessionsSessionIdInteractionsInteractionIdEditSsePostMutationResult =
+  NonNullable<
+    Awaited<
+      ReturnType<
+        typeof editInteractionSseAgentsSessionsSessionIdInteractionsInteractionIdEditSsePost
+      >
+    >
+  >
+export type EditInteractionSseAgentsSessionsSessionIdInteractionsInteractionIdEditSsePostMutationBody =
+  ChatBranchEditRequest
+export type EditInteractionSseAgentsSessionsSessionIdInteractionsInteractionIdEditSsePostMutationError =
+  HTTPValidationError
+
+/**
+ * @summary Edit Interaction Sse
+ */
+export const useEditInteractionSseAgentsSessionsSessionIdInteractionsInteractionIdEditSsePost = <
+  TError = HTTPValidationError,
+  TContext = unknown,
+>(
+  options?: {
+    mutation?: UseMutationOptions<
+      Awaited<
+        ReturnType<
+          typeof editInteractionSseAgentsSessionsSessionIdInteractionsInteractionIdEditSsePost
+        >
+      >,
+      TError,
+      { sessionId: string; interactionId: string; data: ChatBranchEditRequest },
+      TContext
+    >
+  },
+  queryClient?: QueryClient
+): UseMutationResult<
+  Awaited<
+    ReturnType<typeof editInteractionSseAgentsSessionsSessionIdInteractionsInteractionIdEditSsePost>
+  >,
+  TError,
+  { sessionId: string; interactionId: string; data: ChatBranchEditRequest },
+  TContext
+> => {
+  const mutationOptions =
+    getEditInteractionSseAgentsSessionsSessionIdInteractionsInteractionIdEditSsePostMutationOptions(
+      options
+    )
+
+  return useMutation(mutationOptions, queryClient)
+}
+/**
+ * @summary Regenerate Interaction Sse
+ */
+export type regenerateInteractionSseAgentsSessionsSessionIdInteractionsInteractionIdRegenerateSsePostResponse200 =
+  {
+    data: void
+    status: 200
+  }
+
+export type regenerateInteractionSseAgentsSessionsSessionIdInteractionsInteractionIdRegenerateSsePostResponse422 =
+  {
+    data: HTTPValidationError
+    status: 422
+  }
+
+export type regenerateInteractionSseAgentsSessionsSessionIdInteractionsInteractionIdRegenerateSsePostResponseSuccess =
+  regenerateInteractionSseAgentsSessionsSessionIdInteractionsInteractionIdRegenerateSsePostResponse200 & {
+    headers: Headers
+  }
+export type regenerateInteractionSseAgentsSessionsSessionIdInteractionsInteractionIdRegenerateSsePostResponseError =
+  regenerateInteractionSseAgentsSessionsSessionIdInteractionsInteractionIdRegenerateSsePostResponse422 & {
+    headers: Headers
+  }
+
+export type regenerateInteractionSseAgentsSessionsSessionIdInteractionsInteractionIdRegenerateSsePostResponse =
+  | regenerateInteractionSseAgentsSessionsSessionIdInteractionsInteractionIdRegenerateSsePostResponseSuccess
+  | regenerateInteractionSseAgentsSessionsSessionIdInteractionsInteractionIdRegenerateSsePostResponseError
+
+export const getRegenerateInteractionSseAgentsSessionsSessionIdInteractionsInteractionIdRegenerateSsePostUrl =
+  (sessionId: string, interactionId: string) => {
+    return `/agents/sessions/${sessionId}/interactions/${interactionId}/regenerate/sse`
+  }
+
+export const regenerateInteractionSseAgentsSessionsSessionIdInteractionsInteractionIdRegenerateSsePost =
+  async (
+    sessionId: string,
+    interactionId: string,
+    chatBranchRegenerateRequest: ChatBranchRegenerateRequest,
+    options?: RequestInit
+  ): Promise<regenerateInteractionSseAgentsSessionsSessionIdInteractionsInteractionIdRegenerateSsePostResponse> => {
+    return customFetch<regenerateInteractionSseAgentsSessionsSessionIdInteractionsInteractionIdRegenerateSsePostResponse>(
+      getRegenerateInteractionSseAgentsSessionsSessionIdInteractionsInteractionIdRegenerateSsePostUrl(
+        sessionId,
+        interactionId
+      ),
+      {
+        ...options,
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json', ...options?.headers },
+        body: JSON.stringify(chatBranchRegenerateRequest),
+      }
+    )
+  }
+
+export const getRegenerateInteractionSseAgentsSessionsSessionIdInteractionsInteractionIdRegenerateSsePostMutationOptions =
+  <TError = HTTPValidationError, TContext = unknown>(options?: {
+    mutation?: UseMutationOptions<
+      Awaited<
+        ReturnType<
+          typeof regenerateInteractionSseAgentsSessionsSessionIdInteractionsInteractionIdRegenerateSsePost
+        >
+      >,
+      TError,
+      { sessionId: string; interactionId: string; data: ChatBranchRegenerateRequest },
+      TContext
+    >
+  }): UseMutationOptions<
+    Awaited<
+      ReturnType<
+        typeof regenerateInteractionSseAgentsSessionsSessionIdInteractionsInteractionIdRegenerateSsePost
+      >
+    >,
+    TError,
+    { sessionId: string; interactionId: string; data: ChatBranchRegenerateRequest },
+    TContext
+  > => {
+    const mutationKey = [
+      'regenerateInteractionSseAgentsSessionsSessionIdInteractionsInteractionIdRegenerateSsePost',
+    ]
+    const { mutation: mutationOptions } = options
+      ? options.mutation && 'mutationKey' in options.mutation && options.mutation.mutationKey
+        ? options
+        : { ...options, mutation: { ...options.mutation, mutationKey } }
+      : { mutation: { mutationKey } }
+
+    const mutationFn: MutationFunction<
+      Awaited<
+        ReturnType<
+          typeof regenerateInteractionSseAgentsSessionsSessionIdInteractionsInteractionIdRegenerateSsePost
+        >
+      >,
+      { sessionId: string; interactionId: string; data: ChatBranchRegenerateRequest }
+    > = (props) => {
+      const { sessionId, interactionId, data } = props ?? {}
+
+      return regenerateInteractionSseAgentsSessionsSessionIdInteractionsInteractionIdRegenerateSsePost(
+        sessionId,
+        interactionId,
+        data
+      )
+    }
+
+    return { mutationFn, ...mutationOptions }
+  }
+
+export type RegenerateInteractionSseAgentsSessionsSessionIdInteractionsInteractionIdRegenerateSsePostMutationResult =
+  NonNullable<
+    Awaited<
+      ReturnType<
+        typeof regenerateInteractionSseAgentsSessionsSessionIdInteractionsInteractionIdRegenerateSsePost
+      >
+    >
+  >
+export type RegenerateInteractionSseAgentsSessionsSessionIdInteractionsInteractionIdRegenerateSsePostMutationBody =
+  ChatBranchRegenerateRequest
+export type RegenerateInteractionSseAgentsSessionsSessionIdInteractionsInteractionIdRegenerateSsePostMutationError =
+  HTTPValidationError
+
+/**
+ * @summary Regenerate Interaction Sse
+ */
+export const useRegenerateInteractionSseAgentsSessionsSessionIdInteractionsInteractionIdRegenerateSsePost =
+  <TError = HTTPValidationError, TContext = unknown>(
+    options?: {
+      mutation?: UseMutationOptions<
+        Awaited<
+          ReturnType<
+            typeof regenerateInteractionSseAgentsSessionsSessionIdInteractionsInteractionIdRegenerateSsePost
+          >
+        >,
+        TError,
+        { sessionId: string; interactionId: string; data: ChatBranchRegenerateRequest },
+        TContext
+      >
+    },
+    queryClient?: QueryClient
+  ): UseMutationResult<
+    Awaited<
+      ReturnType<
+        typeof regenerateInteractionSseAgentsSessionsSessionIdInteractionsInteractionIdRegenerateSsePost
+      >
+    >,
+    TError,
+    { sessionId: string; interactionId: string; data: ChatBranchRegenerateRequest },
+    TContext
+  > => {
+    const mutationOptions =
+      getRegenerateInteractionSseAgentsSessionsSessionIdInteractionsInteractionIdRegenerateSsePostMutationOptions(
+        options
+      )
+
+    return useMutation(mutationOptions, queryClient)
+  }
 /**
  * @summary Resolve Tool Permission Sse
  */

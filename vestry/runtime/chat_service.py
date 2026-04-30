@@ -1030,13 +1030,28 @@ class LangGraphChatService:
         active_ledger_id: str | None = None,
         enable_web_search: bool = False,
         mentions: list[dict[str, Any]] | None = None,
+        expected_active_tip_interaction_id: str | None = None,
+        _surface: str = "agents.analyze.sse",
+        _parent_interaction_id: str | None = None,
+        _branch_id: str | None = None,
+        _branch_origin_id: str | None = None,
     ) -> AsyncGenerator[RuntimeStreamEvent, None]:
+        await self._assert_expected_active_tip(
+            session_id=session_id,
+            expected_active_tip_interaction_id=expected_active_tip_interaction_id,
+        )
         request_metadata: dict[str, object] = {
             "session_id": session_id,
             "actor": actor,
-            "surface": "agents.analyze.sse",
+            "surface": _surface,
             "native_web_search_enabled": enable_web_search,
         }
+        if _branch_id:
+            request_metadata["branch_id"] = _branch_id
+        if _parent_interaction_id:
+            request_metadata["parent_interaction_id"] = _parent_interaction_id
+        if _branch_origin_id:
+            request_metadata["branch_origin_id"] = _branch_origin_id
         sanitized_mentions = _sanitize_chat_mentions(mentions)
         mentioned_account_ids = _mentioned_account_ids(sanitized_mentions)
         if sanitized_mentions:
@@ -1146,6 +1161,9 @@ class LangGraphChatService:
                     request,
                     final_result,
                     events=stream_events,
+                    parent_interaction_id=_parent_interaction_id,
+                    branch_id=_branch_id,
+                    branch_origin_id=_branch_origin_id,
                 )
 
                 self._maybe_schedule_memory_extraction(
@@ -1154,6 +1172,124 @@ class LangGraphChatService:
                     query=query,
                     events=stream_events,
                 )
+
+    async def stream_edit(
+        self,
+        *,
+        session_id: str,
+        interaction_id: str,
+        query: str,
+        provider: str | None,
+        provider_model: str | None,
+        actor: str,
+        current_route: str | None = None,
+        active_ledger_id: str | None = None,
+        enable_web_search: bool = False,
+        mentions: list[dict[str, Any]] | None = None,
+        expected_active_tip_interaction_id: str | None = None,
+    ) -> AsyncGenerator[RuntimeStreamEvent, None]:
+        target = await self._get_branch_target(
+            session_id=session_id,
+            interaction_id=interaction_id,
+        )
+        await self._assert_expected_active_tip(
+            session_id=session_id,
+            expected_active_tip_interaction_id=expected_active_tip_interaction_id,
+        )
+        async for event in self.stream(
+            query=query,
+            session_id=session_id,
+            provider=provider,
+            provider_model=provider_model,
+            actor=actor,
+            current_route=current_route,
+            active_ledger_id=active_ledger_id,
+            enable_web_search=enable_web_search,
+            mentions=mentions,
+            expected_active_tip_interaction_id=None,
+            _surface="agents.edit.sse",
+            _parent_interaction_id=target.parent_interaction_id,
+            _branch_id=f"branch-{uuid.uuid4()}",
+            _branch_origin_id=target.interaction_id,
+        ):
+            yield event
+
+    async def stream_regenerate(
+        self,
+        *,
+        session_id: str,
+        interaction_id: str,
+        provider: str | None,
+        provider_model: str | None,
+        actor: str,
+        current_route: str | None = None,
+        active_ledger_id: str | None = None,
+        enable_web_search: bool = False,
+        expected_active_tip_interaction_id: str | None = None,
+    ) -> AsyncGenerator[RuntimeStreamEvent, None]:
+        target = await self._get_branch_target(
+            session_id=session_id,
+            interaction_id=interaction_id,
+        )
+        await self._assert_expected_active_tip(
+            session_id=session_id,
+            expected_active_tip_interaction_id=expected_active_tip_interaction_id,
+        )
+        async for event in self.stream(
+            query=target.query,
+            session_id=session_id,
+            provider=provider,
+            provider_model=provider_model,
+            actor=actor,
+            current_route=current_route,
+            active_ledger_id=active_ledger_id,
+            enable_web_search=enable_web_search,
+            mentions=None,
+            expected_active_tip_interaction_id=None,
+            _surface="agents.regenerate.sse",
+            _parent_interaction_id=target.parent_interaction_id,
+            _branch_id=f"branch-{uuid.uuid4()}",
+            _branch_origin_id=target.interaction_id,
+        ):
+            yield event
+
+    async def _get_branch_target(
+        self,
+        *,
+        session_id: str,
+        interaction_id: str,
+    ) -> Interaction:
+        if self._memory_service is None:
+            raise KeyError(interaction_id)
+        get_interaction = getattr(self._memory_service, "get_interaction", None)
+        if not callable(get_interaction):
+            raise KeyError(interaction_id)
+        target = await get_interaction(
+            session_id=session_id,
+            interaction_id=interaction_id,
+        )
+        if target.interaction_kind not in {None, "", "chat_turn"}:
+            raise ValueError("Only chat turns can be branched")
+        return target
+
+    async def _assert_expected_active_tip(
+        self,
+        *,
+        session_id: str,
+        expected_active_tip_interaction_id: str | None,
+    ) -> None:
+        if not expected_active_tip_interaction_id or self._memory_service is None:
+            return
+        get_active_tip = getattr(
+            self._memory_service,
+            "get_active_tip_interaction_id",
+            None,
+        )
+        if not callable(get_active_tip):
+            return
+        active_tip = await get_active_tip(session_id)
+        if active_tip and active_tip != expected_active_tip_interaction_id:
+            raise ValueError("Session changed before the branch could start")
 
     # ------------------------------------------------------------------
     # Post-stream memory extraction (PR3)
@@ -1738,6 +1874,9 @@ class LangGraphChatService:
         result: GraphRunResult,
         *,
         events: tuple[RuntimeStreamEvent, ...],
+        parent_interaction_id: str | None = None,
+        branch_id: str | None = None,
+        branch_origin_id: str | None = None,
     ) -> None:
         if self._memory_service is None:
             return
@@ -1779,6 +1918,9 @@ class LangGraphChatService:
         interaction = Interaction(
             interaction_id=request.run_id,
             session_id=request.thread_id or request.run_id,
+            parent_interaction_id=parent_interaction_id,
+            branch_id=branch_id,
+            branch_origin_id=branch_origin_id,
             query=request.query,
             response_summary=_summarize_markdown(response_markdown or markdown),
             tools_used=self._collect_tool_names(events),

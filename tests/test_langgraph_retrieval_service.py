@@ -3,28 +3,31 @@ from __future__ import annotations
 import asyncio
 import json
 import re
+import uuid
 from collections.abc import Mapping
 
 import pytest
 
 from vestry.infrastructure.rag.models import (
+    CuratedMemory,
     Interaction,
     KnowledgeEntry,
     MemoryContext,
     MemoryEntity,
 )
+from vestry.orchestrator.langgraph.retrieval import (
+    EnabledRetrievalSources,
+    LangGraphRetrievalService,
+    NoOpRetrievalReranker,
+    ProvenanceMap,
+    ProvenanceMappingEntry,
+    RetrievalQuery,
+    RetrievalRequest,
+)
 from vestry.orchestrator.langgraph.retrieval.provenance import (
     knowledge_entry_to_retrieved_item,
     rag_document_to_retrieved_item,
     to_selected_context_item,
-)
-from vestry.orchestrator.langgraph.retrieval import (
-    EnabledRetrievalSources,
-    LangGraphRetrievalService,
-    ProvenanceMap,
-    ProvenanceMappingEntry,
-    RetrievalRequest,
-    RetrievalQuery,
 )
 from vestry.orchestrator.langgraph.types import (
     GraphNodeContext,
@@ -414,6 +417,48 @@ async def test_langgraph_retrieval_service_fans_out_across_enabled_sources() -> 
         "domain_knowledge",
         "memory",
     ]
+
+
+@pytest.mark.asyncio
+async def test_langgraph_retrieval_memory_source_includes_curated_memories() -> None:
+    mem_id = uuid.uuid4()
+    curated = CuratedMemory(
+        id=mem_id,
+        user_id="default",
+        memory_type="user_profile",
+        title="用户 himself",
+        body="Born in 2003; uses Chinese in chat.",
+        source="user_edit",
+        confidence=0.99,
+    )
+    base_mc = _build_memory_context()
+    mc = MemoryContext(
+        curated_memories=[curated],
+        session_interactions=base_mc.session_interactions,
+        similar_interactions=[],
+        session_digests=[],
+        known_entities=base_mc.known_entities,
+    )
+    service = LangGraphRetrievalService(
+        memory_service=FakeMemoryService(mc),
+        reranker=NoOpRetrievalReranker(),
+    )
+    request = RetrievalRequest(
+        query=RetrievalQuery(text="生日是哪天", session_id="s1"),
+        enabled_sources=EnabledRetrievalSources(
+            memory=True, knowledge=False, success_cases=False, domain_knowledge=False
+        ),
+        max_selected_items=20,
+    )
+    result = await service.retrieve(request)
+    memory_bundle = next(s for s in result.source_results if s.source == "memory")
+    kinds = [item.item_kind for item in memory_bundle.items]
+    assert "curated_memory" in kinds
+    curated_item = next(
+        i for i in memory_bundle.items if i.item_kind == "curated_memory"
+    )
+    assert "2003" in (curated_item.content or "")
+    assert curated_item.score == 0.99
 
 
 @pytest.mark.asyncio

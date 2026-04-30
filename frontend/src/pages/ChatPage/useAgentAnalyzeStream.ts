@@ -57,16 +57,20 @@ interface UseAgentAnalyzeStreamOptions {
   sessionId: string
   modelPreference: string
   webSearchEnabled: boolean
+  chatHistory: ChatMessage[]
   getNextMessageId: () => number
   dispatchChatHistory: Dispatch<ChatPageAction>
   onRequestStarted?: () => void
   onCurrentRequestSettled?: () => void
+  onBranchRequestSettled?: () => void
 }
 
 interface UseAgentAnalyzeStreamResult {
   isProcessing: boolean
   abortActiveStream: (options?: AbortActiveStreamOptions) => void
   handleSend: (payload?: { query: string; mentions: ChatMention[] }) => Promise<void>
+  handleEditMessage: (messageId: number, newContent: string) => Promise<void>
+  handleRegenerate: (messageId: number) => Promise<void>
   handleToolPermissionDecision: (
     messageId: number,
     permission: ToolPermissionState,
@@ -153,6 +157,19 @@ const resolvedToolPermissionState = (
 
 const isProposalTool = (toolName: string): boolean => toolName.startsWith('propose_')
 
+const activeTipInteractionId = (messages: ChatMessage[]): string | null => {
+  for (let index = messages.length - 1; index >= 0; index -= 1) {
+    const interactionId = messages[index]?.interactionId
+    if (interactionId) {
+      return interactionId
+    }
+  }
+  return null
+}
+
+const mentionsStillPresent = (query: string, mentions: ChatMention[] | undefined): ChatMention[] =>
+  (mentions ?? []).filter((mention) => query.includes(`@${mention.label_snapshot}`))
+
 const mergeVerifiedClaims = (
   existingClaims: VerifiedClaim[],
   claims: VerifiedClaim[] | null | undefined
@@ -225,10 +242,12 @@ export function useAgentAnalyzeStream({
   sessionId,
   modelPreference,
   webSearchEnabled,
+  chatHistory,
   getNextMessageId,
   dispatchChatHistory,
   onRequestStarted,
   onCurrentRequestSettled,
+  onBranchRequestSettled,
 }: UseAgentAnalyzeStreamOptions): UseAgentAnalyzeStreamResult {
   const [isProcessing, setIsProcessing] = useState(false)
   const activeStreamRef = useRef<ActiveStreamRequest | null>(null)
@@ -271,6 +290,7 @@ export function useAgentAnalyzeStream({
       controller,
       loadingMessageId,
       thinkingStartTime,
+      userMessageId,
     }: {
       endpoint: string
       body: Record<string, unknown>
@@ -278,6 +298,7 @@ export function useAgentAnalyzeStream({
       controller: AbortController
       loadingMessageId: number
       thinkingStartTime: number
+      userMessageId?: number
     }): Promise<'success' | 'error' | 'aborted'> => {
       const isCurrentRequest = () => activeStreamRef.current?.requestId === requestId
 
@@ -409,6 +430,11 @@ export function useAgentAnalyzeStream({
           signal: controller.signal,
           onRunStarted: (payload) => {
             addRuntimeEvent(payload)
+            if (userMessageId !== undefined) {
+              dispatchChatHistory(
+                chatPageActions.setMessageInteractionId(userMessageId, payload.run_id)
+              )
+            }
           },
           onPhase: (payload) => {
             addRuntimeEvent(payload)
@@ -549,7 +575,7 @@ export function useAgentAnalyzeStream({
         }
 
         if (!isCurrentRequest()) {
-          return
+          return 'aborted'
         }
 
         console.error('Analysis failed', error)
@@ -574,68 +600,218 @@ export function useAgentAnalyzeStream({
     [dispatchChatHistory, onCurrentRequestSettled]
   )
 
-  const handleSend = useCallback(async (payload?: { query: string; mentions: ChatMention[] }) => {
-    const query = payload?.query ?? input
-    const queryMentions = payload?.mentions ?? mentions
-    if (!query.trim()) {
-      return
-    }
+  const handleSend = useCallback(
+    async (payload?: { query: string; mentions: ChatMention[] }) => {
+      const query = payload?.query ?? input
+      const queryMentions = payload?.mentions ?? mentions
+      if (!query.trim()) {
+        return
+      }
 
-    abortActiveStream({ clearProcessing: false, removeLoadingMessage: true })
+      abortActiveStream({ clearProcessing: false, removeLoadingMessage: true })
 
-    const requestId = crypto.randomUUID()
-    const controller = new AbortController()
-    const userMessageId = getNextMessageId()
-    const loadingMessageId = getNextMessageId()
-    activeStreamRef.current = {
-      requestId,
-      controller,
-      loadingMessageId,
-    }
+      const requestId = crypto.randomUUID()
+      const controller = new AbortController()
+      const userMessageId = getNextMessageId()
+      const loadingMessageId = getNextMessageId()
+      activeStreamRef.current = {
+        requestId,
+        controller,
+        loadingMessageId,
+      }
 
-    dispatchChatHistory(
-      chatPageActions.appendUserMessage(buildUserMessage(userMessageId, query, queryMentions))
-    )
-    setInput('')
-    setMentions([])
-    setIsProcessing(true)
+      dispatchChatHistory(
+        chatPageActions.appendUserMessage(buildUserMessage(userMessageId, query, queryMentions))
+      )
+      setInput('')
+      setMentions([])
+      setIsProcessing(true)
 
-    const thinkingStartTime = Date.now()
-    dispatchChatHistory(
-      chatPageActions.appendLoadingMessage(buildLoadingMessage(loadingMessageId, thinkingStartTime))
-    )
-    onRequestStarted?.()
+      const thinkingStartTime = Date.now()
+      dispatchChatHistory(
+        chatPageActions.appendLoadingMessage(
+          buildLoadingMessage(loadingMessageId, thinkingStartTime)
+        )
+      )
+      onRequestStarted?.()
 
-    const selectedModel = getModelById(modelPreference)
-    await runStrategistStream({
-      endpoint: '/agents/analyze/sse',
-      body: {
-        query,
-        session_id: sessionId,
-        provider: selectedModel.provider,
-        provider_model: selectedModel.providerModel,
-        enable_web_search: webSearchEnabled,
-        mentions: queryMentions,
-      },
-      requestId,
-      controller,
-      loadingMessageId,
-      thinkingStartTime,
-    })
-  }, [
-    abortActiveStream,
-    dispatchChatHistory,
-    getNextMessageId,
-    input,
-    mentions,
-    modelPreference,
-    onRequestStarted,
-    runStrategistStream,
-    sessionId,
-    setInput,
-    setMentions,
-    webSearchEnabled,
-  ])
+      const selectedModel = getModelById(modelPreference)
+      await runStrategistStream({
+        endpoint: '/agents/analyze/sse',
+        body: {
+          query,
+          session_id: sessionId,
+          provider: selectedModel.provider,
+          provider_model: selectedModel.providerModel,
+          enable_web_search: webSearchEnabled,
+          mentions: queryMentions,
+        },
+        requestId,
+        controller,
+        loadingMessageId,
+        thinkingStartTime,
+        userMessageId,
+      })
+    },
+    [
+      abortActiveStream,
+      chatHistory,
+      dispatchChatHistory,
+      getNextMessageId,
+      input,
+      mentions,
+      modelPreference,
+      onRequestStarted,
+      runStrategistStream,
+      sessionId,
+      setInput,
+      setMentions,
+      webSearchEnabled,
+    ]
+  )
+
+  const startBranchStream = useCallback(
+    async ({
+      endpoint,
+      body,
+      visibleMessages,
+      userMessageId,
+      loadingMessageId: explicitLoadingMessageId,
+    }: {
+      endpoint: string
+      body: Record<string, unknown>
+      visibleMessages: ChatMessage[]
+      userMessageId: number
+      loadingMessageId?: number
+    }) => {
+      abortActiveStream({ clearProcessing: false, removeLoadingMessage: true })
+
+      const requestId = crypto.randomUUID()
+      const controller = new AbortController()
+      const loadingMessageId = explicitLoadingMessageId ?? getNextMessageId()
+      activeStreamRef.current = {
+        requestId,
+        controller,
+        loadingMessageId,
+      }
+
+      const thinkingStartTime = Date.now()
+      dispatchChatHistory(
+        chatPageActions.replaceHistory([
+          ...visibleMessages,
+          buildLoadingMessage(loadingMessageId, thinkingStartTime),
+        ])
+      )
+      setIsProcessing(true)
+      onRequestStarted?.()
+
+      const outcome = await runStrategistStream({
+        endpoint,
+        body,
+        requestId,
+        controller,
+        loadingMessageId,
+        thinkingStartTime,
+        userMessageId,
+      })
+      if (outcome === 'success') {
+        onBranchRequestSettled?.()
+      }
+    },
+    [
+      abortActiveStream,
+      dispatchChatHistory,
+      getNextMessageId,
+      onBranchRequestSettled,
+      onRequestStarted,
+      runStrategistStream,
+    ]
+  )
+
+  const handleEditMessage = useCallback(
+    async (messageId: number, newContent: string) => {
+      const targetIndex = chatHistory.findIndex(
+        (message) => message.id === messageId && message.role === 'user'
+      )
+      const target = targetIndex >= 0 ? chatHistory[targetIndex] : undefined
+      const query = newContent.trim()
+      if (!target?.interactionId || !query) {
+        return
+      }
+
+      const selectedModel = getModelById(modelPreference)
+      const expectedActiveTipInteractionId = activeTipInteractionId(chatHistory)
+      const editedUserMessage: ChatMessage = {
+        ...target,
+        content: query,
+        mentions: mentionsStillPresent(query, target.mentions),
+      }
+      setInput('')
+      setMentions([])
+      await startBranchStream({
+        endpoint: `/agents/sessions/${encodeURIComponent(sessionId)}/interactions/${encodeURIComponent(
+          target.interactionId
+        )}/edit/sse`,
+        body: {
+          query,
+          provider: selectedModel.provider,
+          provider_model: selectedModel.providerModel,
+          enable_web_search: webSearchEnabled,
+          mentions: editedUserMessage.mentions ?? [],
+          expected_active_tip_interaction_id: expectedActiveTipInteractionId,
+        },
+        visibleMessages: [...chatHistory.slice(0, targetIndex), editedUserMessage],
+        userMessageId: editedUserMessage.id,
+      })
+    },
+    [
+      chatHistory,
+      modelPreference,
+      sessionId,
+      setInput,
+      setMentions,
+      startBranchStream,
+      webSearchEnabled,
+    ]
+  )
+
+  const handleRegenerate = useCallback(
+    async (messageId: number) => {
+      const targetIndex = chatHistory.findIndex(
+        (message) => message.id === messageId && message.role === 'strategist'
+      )
+      const target = targetIndex >= 0 ? chatHistory[targetIndex] : undefined
+      if (!target?.interactionId) {
+        return
+      }
+      let userIndex = targetIndex - 1
+      while (userIndex >= 0 && chatHistory[userIndex]?.role !== 'user') {
+        userIndex -= 1
+      }
+      const userMessage = userIndex >= 0 ? chatHistory[userIndex] : undefined
+      if (!userMessage) {
+        return
+      }
+
+      const selectedModel = getModelById(modelPreference)
+      const expectedActiveTipInteractionId = activeTipInteractionId(chatHistory)
+      await startBranchStream({
+        endpoint: `/agents/sessions/${encodeURIComponent(sessionId)}/interactions/${encodeURIComponent(
+          target.interactionId
+        )}/regenerate/sse`,
+        body: {
+          provider: selectedModel.provider,
+          provider_model: selectedModel.providerModel,
+          enable_web_search: webSearchEnabled,
+          expected_active_tip_interaction_id: expectedActiveTipInteractionId,
+        },
+        visibleMessages: chatHistory.slice(0, targetIndex),
+        userMessageId: userMessage.id,
+        loadingMessageId: target.id,
+      })
+    },
+    [chatHistory, modelPreference, sessionId, startBranchStream, webSearchEnabled]
+  )
 
   const handleToolPermissionDecision = useCallback(
     async (messageId: number, permission: ToolPermissionState, approved: boolean) => {
@@ -758,6 +934,8 @@ export function useAgentAnalyzeStream({
     isProcessing,
     abortActiveStream,
     handleSend,
+    handleEditMessage,
+    handleRegenerate,
     handleToolPermissionDecision,
     handleAskUserQuestionSubmit,
   }

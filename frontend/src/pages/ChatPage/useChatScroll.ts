@@ -69,6 +69,7 @@ export function useChatScroll({
   const isProcessingRef = useRef(isProcessing)
   const lastProgrammaticScroll = useRef(0)
   const pendingFollowRaf = useRef<number | null>(null)
+  const pendingStabilizeRaf = useRef<number | null>(null)
   const lastUserScrollIntent = useRef(0)
   const transcriptLayoutSignature = useMemo(
     () => chatHistory.map(messageLayoutSignature).join('|'),
@@ -88,6 +89,10 @@ export function useChatScroll({
     if (pendingFollowRaf.current !== null) {
       cancelAnimationFrame(pendingFollowRaf.current)
       pendingFollowRaf.current = null
+    }
+    if (pendingStabilizeRaf.current !== null) {
+      cancelAnimationFrame(pendingStabilizeRaf.current)
+      pendingStabilizeRaf.current = null
     }
   }, [])
 
@@ -133,6 +138,16 @@ export function useChatScroll({
     return true
   }, [])
 
+  const scheduleStabilizedActiveFollow = useCallback(() => {
+    if (pendingStabilizeRaf.current !== null) {
+      cancelAnimationFrame(pendingStabilizeRaf.current)
+    }
+    pendingStabilizeRaf.current = requestAnimationFrame(() => {
+      pendingStabilizeRaf.current = null
+      scrollActiveTurnIntoView('auto')
+    })
+  }, [scrollActiveTurnIntoView])
+
   const shouldPinActiveTurn = useCallback((): boolean => {
     const container = scrollContainerRef.current
     const activeMessage = activeMessageRef.current
@@ -158,9 +173,7 @@ export function useChatScroll({
 
     const containerTop = container.getBoundingClientRect().top
     const activeTop = activeMessage.getBoundingClientRect().top
-    const distanceFromPinnedOffset = Math.abs(
-      activeTop - containerTop - ACTIVE_TURN_TOP_OFFSET_PX
-    )
+    const distanceFromPinnedOffset = Math.abs(activeTop - containerTop - ACTIVE_TURN_TOP_OFFSET_PX)
     return distanceFromPinnedOffset <= ACTIVE_TURN_TOP_OFFSET_PX
   }, [])
 
@@ -168,11 +181,16 @@ export function useChatScroll({
     (behavior: ScrollBehavior, remainingFrames = FOLLOW_RETRY_FRAMES) => {
       clearPendingFollow()
 
-      const didScroll = shouldPinActiveTurn()
+      const requestedActiveTurnPin = scrollAfterSend.current
+      const willPinActiveTurn = shouldPinActiveTurn()
+      const didScroll = willPinActiveTurn
         ? scrollActiveTurnIntoView(behavior)
         : scrollContainerToBottom(behavior)
       if (didScroll) {
         scrollAfterSend.current = false
+        if (willPinActiveTurn && requestedActiveTurnPin) {
+          scheduleStabilizedActiveFollow()
+        }
         return
       }
 
@@ -186,7 +204,13 @@ export function useChatScroll({
         scheduleFollow(behavior, remainingFrames - 1)
       })
     },
-    [clearPendingFollow, scrollActiveTurnIntoView, scrollContainerToBottom, shouldPinActiveTurn]
+    [
+      clearPendingFollow,
+      scheduleStabilizedActiveFollow,
+      scrollActiveTurnIntoView,
+      scrollContainerToBottom,
+      shouldPinActiveTurn,
+    ]
   )
 
   const handleScroll = useCallback(() => {
@@ -201,7 +225,8 @@ export function useChatScroll({
 
     const maxScroll = container.scrollHeight - container.clientHeight
     const distanceFromBottom = maxScroll - container.scrollTop
-    const hasRecentUserIntent = Date.now() - lastUserScrollIntent.current < USER_SCROLL_INTENT_WINDOW_MS
+    const hasRecentUserIntent =
+      Date.now() - lastUserScrollIntent.current < USER_SCROLL_INTENT_WINDOW_MS
     const isAtResumePoint = distanceFromBottom <= RESUME_SCROLL_THRESHOLD_PX
 
     if (!hasRecentUserIntent) {
@@ -238,6 +263,9 @@ export function useChatScroll({
 
   /** Follow transcript updates while auto-follow is on — ignore metadata-only changes like feedback votes. */
   useLayoutEffect(() => {
+    // These values intentionally drive the effect even though the follow decision reads refs.
+    void transcriptLayoutSignature
+    void chatHistory.length
     isProcessingRef.current = isProcessing
     const shouldFollow = scrollAfterSend.current || shouldAutoFollow.current
 

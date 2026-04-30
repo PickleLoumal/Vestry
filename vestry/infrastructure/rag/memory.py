@@ -9,6 +9,7 @@ from __future__ import annotations
 
 import asyncio
 import json
+import uuid
 from collections.abc import AsyncGenerator
 from contextlib import asynccontextmanager
 from typing import TYPE_CHECKING, Any
@@ -174,6 +175,7 @@ class MemoryService:
             else getattr(settings, "use_curated_memory", False)
         )
         self._curated = curated
+        self._profile_signals = None
         self._default_user_id = default_user_id
 
         if use_voyage_embeddings and settings.voyage_api_key:
@@ -206,6 +208,9 @@ class MemoryService:
             CREATE TABLE IF NOT EXISTS rag_conversations (
                 id TEXT PRIMARY KEY,
                 session_id TEXT NOT NULL,
+                parent_interaction_id TEXT,
+                branch_id TEXT,
+                branch_origin_id TEXT,
                 query TEXT NOT NULL,
                 response_summary TEXT NOT NULL,
                 tools_used TEXT[] DEFAULT '{{}}',
@@ -311,6 +316,18 @@ class MemoryService:
             ALTER TABLE rag_conversations
             ADD COLUMN IF NOT EXISTS reasoning_text TEXT
         """)
+        await conn.execute("""
+            ALTER TABLE rag_conversations
+            ADD COLUMN IF NOT EXISTS parent_interaction_id TEXT
+        """)
+        await conn.execute("""
+            ALTER TABLE rag_conversations
+            ADD COLUMN IF NOT EXISTS branch_id TEXT
+        """)
+        await conn.execute("""
+            ALTER TABLE rag_conversations
+            ADD COLUMN IF NOT EXISTS branch_origin_id TEXT
+        """)
 
         # Create indexes
         await conn.execute("""
@@ -332,8 +349,18 @@ class MemoryService:
             CREATE TABLE IF NOT EXISTS rag_session_meta (
                 session_id TEXT PRIMARY KEY,
                 title TEXT NOT NULL,
+                active_branch_id TEXT,
+                active_tip_interaction_id TEXT,
                 updated_at TIMESTAMPTZ DEFAULT NOW()
             )
+        """)
+        await conn.execute("""
+            ALTER TABLE rag_session_meta
+            ADD COLUMN IF NOT EXISTS active_branch_id TEXT
+        """)
+        await conn.execute("""
+            ALTER TABLE rag_session_meta
+            ADD COLUMN IF NOT EXISTS active_tip_interaction_id TEXT
         """)
 
         await conn.execute("""
@@ -621,6 +648,36 @@ class MemoryService:
                 updated_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
             )
         """)
+        # Evidence table for Dream's spending/lifestyle profile synthesis.
+        # Transaction and session hooks write deterministic observations here;
+        # Dream later batches them into auditable user_profile memories.
+        await conn.execute("""
+            CREATE TABLE IF NOT EXISTS rag_profile_signals (
+                id UUID PRIMARY KEY DEFAULT gen_random_uuid(),
+                user_id TEXT NOT NULL,
+                signal_key TEXT NOT NULL,
+                signal_type TEXT NOT NULL,
+                source_kind TEXT NOT NULL,
+                source_id TEXT NOT NULL,
+                observed_at TIMESTAMPTZ NOT NULL,
+                label TEXT NOT NULL,
+                metadata JSONB NOT NULL DEFAULT '{}'::jsonb,
+                confidence REAL NOT NULL DEFAULT 0.7,
+                consolidated_at TIMESTAMPTZ,
+                created_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
+                CHECK (source_kind IN ('transaction', 'session')),
+                CHECK (confidence >= 0.0 AND confidence <= 1.0)
+            )
+        """)
+        await conn.execute("""
+            CREATE UNIQUE INDEX IF NOT EXISTS idx_profile_signals_unique_evidence
+            ON rag_profile_signals (user_id, signal_key, source_kind, source_id)
+        """)
+        await conn.execute("""
+            CREATE INDEX IF NOT EXISTS idx_profile_signals_pending
+            ON rag_profile_signals (user_id, consolidated_at, observed_at DESC)
+            WHERE consolidated_at IS NULL
+        """)
         logger.debug("rag_memory_curated_table_ensured")
 
     async def close(self) -> None:
@@ -844,6 +901,46 @@ class MemoryService:
             json_lib.dumps(canonical_parts),
         )
 
+    async def _ensure_legacy_branch_links(
+        self,
+        conn: asyncpg.Connection,
+        *,
+        session_id: str,
+    ) -> str | None:
+        """Seed branch links for pre-branching rows in a session."""
+        legacy_branch_id = f"branch-legacy-{session_id}"
+        await conn.execute(
+            """
+            WITH ordered AS (
+                SELECT
+                    id,
+                    LAG(id) OVER (ORDER BY created_at ASC, id ASC) AS parent_id
+                FROM rag_conversations
+                WHERE session_id = $1
+            )
+            UPDATE rag_conversations AS c
+            SET
+                parent_interaction_id = COALESCE(c.parent_interaction_id, ordered.parent_id),
+                branch_id = COALESCE(c.branch_id, $2)
+            FROM ordered
+            WHERE c.session_id = $1
+              AND c.id = ordered.id
+              AND (c.branch_id IS NULL OR c.parent_interaction_id IS NULL)
+            """,
+            session_id,
+            legacy_branch_id,
+        )
+        return await conn.fetchval(
+            """
+            SELECT id
+            FROM rag_conversations
+            WHERE session_id = $1
+            ORDER BY created_at DESC, id DESC
+            LIMIT 1
+            """,
+            session_id,
+        )
+
     def _interaction_from_rag_conversation_row(
         self,
         row: Any,
@@ -866,6 +963,9 @@ class MemoryService:
         return Interaction(
             interaction_id=row["id"],
             session_id=row["session_id"],
+            parent_interaction_id=row.get("parent_interaction_id"),
+            branch_id=row.get("branch_id"),
+            branch_origin_id=row.get("branch_origin_id"),
             query=row["query"],
             response_summary=row["response_summary"],
             tools_used=row["tools_used"] or [],
@@ -915,6 +1015,41 @@ class MemoryService:
         if self._use_tiered:
             await self.store_interaction_tiered(interaction)
         await self._store_to_conversations(interaction)
+        await self._record_session_profile_signals_best_effort(interaction)
+
+    async def _record_session_profile_signals_best_effort(
+        self,
+        interaction: Interaction,
+        *,
+        user_id: str | None = None,
+    ) -> None:
+        recorder = self._resolve_profile_signal_service()
+        if recorder is None:
+            return
+        try:
+            await recorder.record_session_signal(
+                user_id=user_id or self._default_user_id,
+                session_id=interaction.session_id,
+                interaction_id=interaction.interaction_id,
+                query=interaction.query,
+                created_at=interaction.created_at,
+            )
+        except Exception as exc:  # noqa: BLE001 - memory persistence must remain primary
+            logger.warning(
+                "session_profile_signal_record_failed",
+                session_id=interaction.session_id,
+                interaction_id=interaction.interaction_id,
+                error=str(exc),
+            )
+
+    def _resolve_profile_signal_service(self):
+        if not self._use_curated:
+            return None
+        if self._profile_signals is None:
+            from vestry.infrastructure.rag.profile_signals import ProfileSignalService
+
+            self._profile_signals = ProfileSignalService(memory_service=self)
+        return self._profile_signals
 
     async def set_interaction_feedback(
         self,
@@ -1044,70 +1179,131 @@ class MemoryService:
         )
 
         async with self._connection() as conn:
-            await conn.execute(
-                """
-                INSERT INTO rag_conversations
-                (id, session_id, query, response_summary, tools_used, output_schema,
-                 markdown, source_urls, thinking_steps, thinking_start_ms,
-                 reasoning_text, interaction_kind, interaction_metadata,
-                 approvals, tool_permissions, "references", formulas, parts, document, facts,
-                 verified_claims, formula_fact_ids, stream_version, markdown_compat, embedding,
-                 success, created_at)
-                VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9::jsonb, $10, $11,
-                        $12, $13::jsonb, $14::jsonb, $15::jsonb, $16::jsonb, $17::jsonb,
-                        $18::jsonb, NULL, $19::jsonb, $20::jsonb, $21::jsonb, $22, $23,
-                        $24::vector, $25, $26)
-                ON CONFLICT (id) DO UPDATE SET
-                    response_summary = EXCLUDED.response_summary,
-                    tools_used = EXCLUDED.tools_used,
-                    output_schema = EXCLUDED.output_schema,
-                    markdown = EXCLUDED.markdown,
-                    source_urls = EXCLUDED.source_urls,
-                    thinking_steps = EXCLUDED.thinking_steps,
-                    thinking_start_ms = EXCLUDED.thinking_start_ms,
-                    reasoning_text = EXCLUDED.reasoning_text,
-                    interaction_kind = EXCLUDED.interaction_kind,
-                    interaction_metadata = EXCLUDED.interaction_metadata,
-                    approvals = EXCLUDED.approvals,
-                    tool_permissions = EXCLUDED.tool_permissions,
-                    "references" = EXCLUDED."references",
-                    formulas = EXCLUDED.formulas,
-                    parts = EXCLUDED.parts,
-                    document = EXCLUDED.document,
-                    facts = EXCLUDED.facts,
-                    verified_claims = EXCLUDED.verified_claims,
-                    formula_fact_ids = EXCLUDED.formula_fact_ids,
-                    stream_version = EXCLUDED.stream_version,
-                    markdown_compat = EXCLUDED.markdown_compat,
-                    success = EXCLUDED.success
-                """,
-                interaction.interaction_id,
-                interaction.session_id,
-                interaction.query,
-                interaction.response_summary,
-                interaction.tools_used,
-                interaction.output_schema,
-                interaction.markdown,
-                interaction.source_urls,
-                thinking_steps_json,
-                interaction.thinking_start_ms,
-                interaction.reasoning_text,
-                interaction.interaction_kind,
-                interaction_metadata_json,
-                approvals_json,
-                tool_permissions_json,
-                references_json,
-                formulas_json,
-                parts_json,
-                facts_json,
-                verified_claims_json,
-                formula_fact_ids_json,
-                interaction.stream_version,
-                None,
-                emb_str,
-                interaction.success,
-                interaction.created_at,
-            )
+            async with conn.transaction():
+                meta = await conn.fetchrow(
+                    """
+                    SELECT active_branch_id, active_tip_interaction_id
+                    FROM rag_session_meta
+                    WHERE session_id = $1
+                    """,
+                    interaction.session_id,
+                )
+                active_branch_id = meta["active_branch_id"] if meta else None
+                active_tip_interaction_id = meta["active_tip_interaction_id"] if meta else None
+                if active_tip_interaction_id is None:
+                    active_tip_interaction_id = await self._ensure_legacy_branch_links(
+                        conn,
+                        session_id=interaction.session_id,
+                    )
+                    active_branch_id = await conn.fetchval(
+                        """
+                        SELECT branch_id
+                        FROM rag_conversations
+                        WHERE session_id = $1 AND id = $2
+                        """,
+                        interaction.session_id,
+                        active_tip_interaction_id,
+                    )
+                has_explicit_branch = interaction.branch_id is not None
+                branch_id = interaction.branch_id or active_branch_id or f"branch-{uuid.uuid4()}"
+                parent_interaction_id = (
+                    interaction.parent_interaction_id
+                    if interaction.parent_interaction_id is not None or has_explicit_branch
+                    else active_tip_interaction_id
+                )
+                interaction = interaction.model_copy(
+                    update={
+                        "parent_interaction_id": parent_interaction_id,
+                        "branch_id": branch_id,
+                    }
+                )
+                await conn.execute(
+                    """
+                    INSERT INTO rag_conversations
+                    (id, session_id, parent_interaction_id, branch_id, branch_origin_id,
+                     query, response_summary, tools_used, output_schema,
+                     markdown, source_urls, thinking_steps, thinking_start_ms,
+                     reasoning_text, interaction_kind, interaction_metadata,
+                     approvals, tool_permissions, "references", formulas, parts, document, facts,
+                     verified_claims, formula_fact_ids, stream_version, markdown_compat, embedding,
+                     success, created_at)
+                    VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12::jsonb,
+                            $13, $14, $15, $16::jsonb, $17::jsonb, $18::jsonb, $19::jsonb,
+                            $20::jsonb, $21::jsonb, NULL, $22::jsonb, $23::jsonb, $24::jsonb,
+                            $25, $26, $27::vector, $28, $29)
+                    ON CONFLICT (id) DO UPDATE SET
+                        parent_interaction_id = EXCLUDED.parent_interaction_id,
+                        branch_id = EXCLUDED.branch_id,
+                        branch_origin_id = EXCLUDED.branch_origin_id,
+                        response_summary = EXCLUDED.response_summary,
+                        tools_used = EXCLUDED.tools_used,
+                        output_schema = EXCLUDED.output_schema,
+                        markdown = EXCLUDED.markdown,
+                        source_urls = EXCLUDED.source_urls,
+                        thinking_steps = EXCLUDED.thinking_steps,
+                        thinking_start_ms = EXCLUDED.thinking_start_ms,
+                        reasoning_text = EXCLUDED.reasoning_text,
+                        interaction_kind = EXCLUDED.interaction_kind,
+                        interaction_metadata = EXCLUDED.interaction_metadata,
+                        approvals = EXCLUDED.approvals,
+                        tool_permissions = EXCLUDED.tool_permissions,
+                        "references" = EXCLUDED."references",
+                        formulas = EXCLUDED.formulas,
+                        parts = EXCLUDED.parts,
+                        document = EXCLUDED.document,
+                        facts = EXCLUDED.facts,
+                        verified_claims = EXCLUDED.verified_claims,
+                        formula_fact_ids = EXCLUDED.formula_fact_ids,
+                        stream_version = EXCLUDED.stream_version,
+                        markdown_compat = EXCLUDED.markdown_compat,
+                        success = EXCLUDED.success
+                    """,
+                    interaction.interaction_id,
+                    interaction.session_id,
+                    interaction.parent_interaction_id,
+                    interaction.branch_id,
+                    interaction.branch_origin_id,
+                    interaction.query,
+                    interaction.response_summary,
+                    interaction.tools_used,
+                    interaction.output_schema,
+                    interaction.markdown,
+                    interaction.source_urls,
+                    thinking_steps_json,
+                    interaction.thinking_start_ms,
+                    interaction.reasoning_text,
+                    interaction.interaction_kind,
+                    interaction_metadata_json,
+                    approvals_json,
+                    tool_permissions_json,
+                    references_json,
+                    formulas_json,
+                    parts_json,
+                    facts_json,
+                    verified_claims_json,
+                    formula_fact_ids_json,
+                    interaction.stream_version,
+                    None,
+                    emb_str,
+                    interaction.success,
+                    interaction.created_at,
+                )
+                await conn.execute(
+                    """
+                    INSERT INTO rag_session_meta (
+                        session_id, title, active_branch_id,
+                        active_tip_interaction_id, updated_at
+                    )
+                    VALUES ($1, '', $2, $3, NOW())
+                    ON CONFLICT (session_id) DO UPDATE SET
+                        active_branch_id = EXCLUDED.active_branch_id,
+                        active_tip_interaction_id = EXCLUDED.active_tip_interaction_id,
+                        updated_at = NOW()
+                    """,
+                    interaction.session_id,
+                    interaction.branch_id,
+                    interaction.interaction_id,
+                )
 
         logger.info(
             "interaction_stored",
@@ -1481,6 +1677,106 @@ class MemoryService:
 
         return interactions
 
+    async def get_active_session_history(
+        self,
+        session_id: str,
+        limit: int = 10,
+    ) -> list[Interaction]:
+        """Return interactions on the active branch chain, newest first."""
+        async with self._connection() as conn:
+            active_tip = await conn.fetchval(
+                """
+                SELECT active_tip_interaction_id
+                FROM rag_session_meta
+                WHERE session_id = $1
+                """,
+                session_id,
+            )
+            if not active_tip:
+                return await self.retrieve_session_history(session_id=session_id, limit=limit)
+
+            rows = await conn.fetch(
+                """
+                WITH RECURSIVE active_chain AS (
+                    SELECT c.*, 0 AS depth
+                    FROM rag_conversations AS c
+                    WHERE c.session_id = $1 AND c.id = $2
+                    UNION ALL
+                    SELECT parent.*, active_chain.depth + 1 AS depth
+                    FROM rag_conversations AS parent
+                    JOIN active_chain
+                        ON parent.id = active_chain.parent_interaction_id
+                       AND parent.session_id = $1
+                )
+                SELECT c.*, f.vote AS feedback_vote
+                FROM active_chain AS c
+                LEFT JOIN rag_interaction_feedback AS f
+                    ON f.interaction_id = c.id
+                ORDER BY c.depth ASC
+                LIMIT $3
+                """,
+                session_id,
+                active_tip,
+                limit,
+            )
+
+            interactions = []
+            for row in rows:
+                interaction = self._interaction_from_rag_conversation_row(row)
+                await self._maybe_backfill_parts(
+                    conn,
+                    table_name="rag_conversations",
+                    interaction_id=interaction.interaction_id,
+                    existing_parts=row.get("parts"),
+                    canonical_parts=interaction.parts or [],
+                )
+                interactions.append(interaction)
+
+        logger.debug(
+            "active_session_history_retrieved",
+            session_id=session_id,
+            count=len(interactions),
+        )
+        return interactions
+
+    async def get_interaction(self, *, session_id: str, interaction_id: str) -> Interaction:
+        """Fetch one interaction in a session for branch validation."""
+        async with self._connection() as conn:
+            row = await conn.fetchrow(
+                """
+                SELECT c.*, f.vote AS feedback_vote
+                FROM rag_conversations AS c
+                LEFT JOIN rag_interaction_feedback AS f
+                    ON f.interaction_id = c.id
+                WHERE c.session_id = $1 AND c.id = $2
+                """,
+                session_id,
+                interaction_id,
+            )
+            if row is None:
+                raise KeyError(interaction_id)
+            interaction = self._interaction_from_rag_conversation_row(row)
+            await self._maybe_backfill_parts(
+                conn,
+                table_name="rag_conversations",
+                interaction_id=interaction.interaction_id,
+                existing_parts=row.get("parts"),
+                canonical_parts=interaction.parts or [],
+            )
+            return interaction
+
+    async def get_active_tip_interaction_id(self, session_id: str) -> str | None:
+        """Return the current active tip for optimistic branch validation."""
+        async with self._connection() as conn:
+            return await conn.fetchval(
+                """
+                SELECT active_tip_interaction_id
+                FROM rag_session_meta
+                WHERE session_id = $1
+                """,
+                session_id,
+            )
+
     async def retrieve_similar(
         self,
         query: str,
@@ -1634,8 +1930,8 @@ class MemoryService:
         similar_limit: int = 3,
         similarity_threshold: float = 0.5,
     ) -> MemoryContext:
-        """Original flat retrieval from rag_conversations."""
-        session_history = await self.retrieve_session_history(
+        """Retrieve current-session context from the active branch chain."""
+        session_history = await self.get_active_session_history(
             session_id,
             limit=session_limit,
         )
@@ -2027,14 +2323,15 @@ class MemoryService:
         3. Entity: relevant financial entities from rag_memory_entity
         4. Similar: legacy cross-session similarity (rag_conversations fallback)
         """
-        # 1. Current session from short-term store
-        session_history = await self.retrieve_session_from_short(
+        # 1. Current session from the active branch chain. The short-term table
+        # does not own branch visibility, so it must not feed hidden paths back
+        # into the model after edit/regenerate.
+        session_history = await self.get_active_session_history(
             session_id,
             limit=session_limit,
-            include_non_chat_turns=True,
         )
         session_history = _filter_session_context_interactions(session_history)
-        # Fallback to rag_conversations if short-term is empty
+        # Fallback to flat conversations only when no active chain exists.
         if not session_history:
             session_history = await self.retrieve_session_history(
                 session_id, limit=session_limit
