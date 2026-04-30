@@ -17,9 +17,11 @@ import {
 import { useAgentAnalyzeStream } from './useAgentAnalyzeStream'
 import { useChatScroll } from './useChatScroll'
 import type { MessageFeedback } from './types'
+import type { ChatMention } from './mentions/types'
 
 const DEFAULT_MODEL = 'reasoning'
 const ALLOWED_MODELS = ['fast', 'reasoning', 'gemini', 'gemini-thinking']
+const CHAT_DRAFT_PREFIX = 'vestry_chat_draft:'
 
 type InteractionFeedbackResponse = {
   interaction_id: string
@@ -53,6 +55,10 @@ function chatLocationWantsFreshSession(search: string) {
   return q.get('new') === '1' || q.get('new') === 'true'
 }
 
+function draftStorageKey(sessionId: string) {
+  return `${CHAT_DRAFT_PREFIX}${sessionId}`
+}
+
 const INITIAL_REQUEST_STARTED_HANDLER = () => {}
 
 export function useChatPageController() {
@@ -60,6 +66,10 @@ export function useChatPageController() {
   const location = useLocation()
   const navigate = useNavigate()
   const [input, setInput] = useState('')
+  const [mentions, setMentions] = useState<ChatMention[]>([])
+  const setComposerMentions = useCallback((nextMentions: ChatMention[]) => {
+    setMentions(nextMentions)
+  }, [])
 
   const [modelPreference, setModelPreference] = useState<string>(() => {
     const stored = getStorageItem(MODEL_STORAGE_KEY)
@@ -98,6 +108,27 @@ export function useChatPageController() {
     activeSessionIdRef.current = sessionId
   }, [sessionId])
 
+  useEffect(() => {
+    const raw = getStorageItem(draftStorageKey(sessionId))
+    if (!raw) {
+      setInput('')
+      setMentions([])
+      return
+    }
+    try {
+      const parsed = JSON.parse(raw) as { input?: unknown; mentions?: unknown }
+      setInput(typeof parsed.input === 'string' ? parsed.input : '')
+      setMentions(Array.isArray(parsed.mentions) ? (parsed.mentions as ChatMention[]) : [])
+    } catch {
+      setInput('')
+      setMentions([])
+    }
+  }, [sessionId])
+
+  useEffect(() => {
+    setStorageItem(draftStorageKey(sessionId), JSON.stringify({ input, mentions }))
+  }, [input, mentions, sessionId])
+
   const [sessionRefreshTrigger, setSessionRefreshTrigger] = useState(0)
   const requestStartedHandlerRef = useRef(INITIAL_REQUEST_STARTED_HANDLER)
   const [chatHistory, dispatchChatHistory] = useReducer(chatPageReducer, [])
@@ -121,6 +152,8 @@ export function useChatPageController() {
     useAgentAnalyzeStream({
       input,
       setInput,
+      mentions,
+      setMentions: setComposerMentions,
       sessionId,
       modelPreference,
       webSearchEnabled,
@@ -268,6 +301,7 @@ export function useChatPageController() {
     setActiveSession(newId)
     dispatchChatHistory(chatPageActions.clearConversation())
     setInput('')
+    setComposerMentions([])
   }, [abortActiveStream, invalidateHistoryLoads, setActiveSession])
 
   useEffect(() => {
@@ -290,6 +324,8 @@ export function useChatPageController() {
       const newId = crypto.randomUUID()
       setActiveSession(newId)
       dispatchChatHistory(chatPageActions.clearConversation())
+      setInput('')
+      setComposerMentions([])
       setSessionRefreshTrigger((prev) => prev + 1)
     },
     [sessionId, abortActiveStream, invalidateHistoryLoads, setActiveSession]
@@ -502,6 +538,8 @@ export function useChatPageController() {
   return {
     input,
     setInput,
+      mentions,
+      setMentions: setComposerMentions,
     modelPreference,
     setModelPreference,
     webSearchEnabled,

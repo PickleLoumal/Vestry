@@ -11,10 +11,8 @@ from typing import Any
 
 from vestry.agents.quant.engines.scoring import (
     ScoringEngine,
-    calculate_profile_confidence,
     liquidity_score_sigmoid,
     liquidity_tier_from_score,
-    normalize_net_worth,
 )
 from vestry.config import settings
 from vestry.ledger.repositories.analytics import LedgerAnalyticsRepository
@@ -64,143 +62,6 @@ def _generate_diagnosis_tags(
         tags.append("True_Negative_Worth")
 
     return tags
-
-
-def _determine_financial_profile(
-    *,
-    net_worth: float,
-    operational_net_worth: float,
-    liquidity_coverage_months: float,
-    debt_quality_score: float,
-    liquid_assets: float,
-    total_assets: float,
-) -> dict[str, str | float | bool | list[str]]:
-    """
-    Determine profile for legacy compatibility.
-    """
-    liquidity_score = liquidity_score_sigmoid(liquidity_coverage_months)
-    debt_health_score = debt_quality_score / 100.0
-    net_worth_score = normalize_net_worth(net_worth)
-
-    if (
-        net_worth < 0
-        and operational_net_worth > 0
-        and liquidity_coverage_months > 6
-        and debt_quality_score > 70
-    ):
-        confidence = calculate_profile_confidence(
-            {
-                "liquidity": liquidity_score,
-                "debt_health": debt_health_score,
-                "operational": 1.0,
-            }
-        )
-        return {
-            "profile_type": "high_income_asset_builder",
-            "confidence": round(confidence, 2),
-            "key_characteristics": [
-                "Negative net worth primarily from mortgage",
-                f"Strong operational net worth: {operational_net_worth:,.0f}",
-                f"Liquidity coverage: {liquidity_coverage_months:.1f} months",
-            ],
-            "optimization_focus": [
-                "Investment acceleration",
-                "Tax-advantaged accounts",
-                "Mortgage vs investment arbitrage",
-            ],
-            "special_routing": True,
-            "routing_reason": "positive_operational_with_structured_debt",
-        }
-
-    if net_worth > 0 and liquidity_coverage_months > 6:
-        confidence = calculate_profile_confidence(
-            {
-                "liquidity": liquidity_score,
-                "net_worth": net_worth_score,
-            }
-        )
-        return {
-            "profile_type": "wealth_accumulator",
-            "confidence": round(confidence, 2),
-            "key_characteristics": [
-                f"Positive net worth: {net_worth:,.0f}",
-                f"Healthy liquidity: {liquidity_coverage_months:.1f} months",
-            ],
-            "optimization_focus": [
-                "Asset allocation optimization",
-                "Tax efficiency",
-                "Long-term growth",
-            ],
-            "special_routing": False,
-            "routing_reason": "standard_wealth_management",
-        }
-
-    if liquidity_coverage_months < 6:
-        confidence = calculate_profile_confidence(
-            {
-                "liquidity_deficit": 1.0 - liquidity_score,
-            }
-        )
-        return {
-            "profile_type": "cash_flow_optimizer",
-            "confidence": round(confidence, 2),
-            "key_characteristics": [
-                f"Limited liquidity: {liquidity_coverage_months:.1f} months",
-                "Needs emergency fund building",
-            ],
-            "optimization_focus": [
-                "Emergency fund building",
-                "Expense reduction",
-                "Income diversification",
-            ],
-            "special_routing": True,
-            "routing_reason": "liquidity_improvement_needed",
-        }
-
-    if debt_quality_score < 70 and net_worth < 0:
-        confidence = calculate_profile_confidence(
-            {
-                "debt_concern": 1.0 - debt_health_score,
-            }
-        )
-        return {
-            "profile_type": "debt_manager",
-            "confidence": round(confidence, 2),
-            "key_characteristics": [
-                f"Debt quality concerns: {debt_quality_score:.0f}%",
-                "High proportion of consumer debt",
-            ],
-            "optimization_focus": [
-                "Debt consolidation",
-                "High-interest debt payoff",
-                "Credit improvement",
-            ],
-            "special_routing": True,
-            "routing_reason": "debt_restructuring_needed",
-        }
-
-    confidence = calculate_profile_confidence(
-        {
-            "liquidity": liquidity_score,
-            "debt_health": debt_health_score,
-            "net_worth": max(0.3, net_worth_score),
-        }
-    )
-    _ = liquid_assets / total_assets if total_assets > 0 else 0.0
-    return {
-        "profile_type": "balanced_financials",
-        "confidence": round(confidence, 2),
-        "key_characteristics": [
-            f"Net worth: {net_worth:,.0f}",
-            f"Liquidity: {liquidity_coverage_months:.1f} months",
-        ],
-        "optimization_focus": [
-            "Continue current trajectory",
-            "Optimize where possible",
-        ],
-        "special_routing": False,
-        "routing_reason": "standard_analysis",
-    }
 
 
 async def detect_primary_currency(

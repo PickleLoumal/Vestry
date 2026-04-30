@@ -537,12 +537,6 @@ class LedgerAnalyticsRepository(LedgerRepositoryBase):
                 mortgage_debt=float(mortgage_debt),
                 total_liabilities=float(total_liabilities),
             )
-            financial_profile = self._determine_profile(
-                net_worth=float(net_worth),
-                operational_net_worth=float(operational_net_worth),
-                liquidity_coverage_months=liquidity_coverage_months,
-                debt_quality_score=debt_quality_score,
-            )
 
             financial_structure = {
                 "operational_net_worth": float(operational_net_worth),
@@ -553,7 +547,6 @@ class LedgerAnalyticsRepository(LedgerRepositoryBase):
                 "installment_commitments": float(installment_commitments),
                 "liquid_assets": float(liquid_assets),
                 "diagnosis_tags": diagnosis_tags,
-                "financial_profile": financial_profile,
             }
 
             return {
@@ -1789,75 +1782,3 @@ class LedgerAnalyticsRepository(LedgerRepositoryBase):
         else:
             tags.append("Negative_Net_Worth")
         return tags
-
-    def _determine_profile(
-        self,
-        *,
-        net_worth: float,
-        operational_net_worth: float,
-        liquidity_coverage_months: float,
-        debt_quality_score: float,
-    ) -> dict[str, Any]:
-        if (
-            net_worth < 0
-            and operational_net_worth > 0
-            and liquidity_coverage_months >= 6
-        ):
-            return {
-                "profile_type": "high_income_asset_builder",
-                "confidence": 0.82,
-                "key_characteristics": [
-                    "Operational net worth is positive",
-                    "Liabilities dominate reported net worth",
-                ],
-                "optimization_focus": [
-                    "Balance debt reduction and compounding investments",
-                    "Improve liquidity resilience",
-                ],
-                "special_routing": True,
-                "routing_reason": "positive_operational_with_structured_debt",
-            }
-        if net_worth >= 0 and liquidity_coverage_months >= 6:
-            return {
-                "profile_type": "wealth_accumulator",
-                "confidence": 0.78,
-                "key_characteristics": [
-                    "Positive net worth",
-                    "Healthy liquidity coverage",
-                ],
-                "optimization_focus": [
-                    "Long-term allocation discipline",
-                    "Risk-adjusted return optimization",
-                ],
-                "special_routing": False,
-                "routing_reason": "standard_wealth_management",
-            }
-        if debt_quality_score < 60:
-            return {
-                "profile_type": "debt_manager",
-                "confidence": 0.74,
-                "key_characteristics": [
-                    "Lower debt quality score",
-                    "Potential consumer debt pressure",
-                ],
-                "optimization_focus": [
-                    "Debt restructuring",
-                    "Interest burden reduction",
-                ],
-                "special_routing": True,
-                "routing_reason": "debt_restructuring_needed",
-            }
-        return {
-            "profile_type": "cash_flow_optimizer",
-            "confidence": 0.7,
-            "key_characteristics": [
-                "Liquidity runway can be improved",
-                "Cash flow consistency is a priority",
-            ],
-            "optimization_focus": [
-                "Increase savings velocity",
-                "Reduce discretionary burn variance",
-            ],
-            "special_routing": True,
-            "routing_reason": "liquidity_improvement_needed",
-        }

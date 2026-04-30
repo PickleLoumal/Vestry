@@ -1,0 +1,41 @@
+import type { AccountResponse } from '@/shared/api'
+
+export type ChatMentionType = 'account'
+
+export interface ChatMention {
+  type: ChatMentionType
+  id: string
+  label_snapshot: string
+  account_type?: string | null
+  subtype?: string | null
+  currency_code?: string | null
+}
+
+export interface AccountPreviewTransaction {
+  id: string
+  transaction_type: string
+  amount: number
+  currency: string
+  transaction_date: string
+  description: string
+  source_account_id?: string | null
+  source_account?: string
+  destination_account_id?: string | null
+  destination_account?: string
+}
+
+export interface AccountPreviewResponse {
+  account: AccountResponse
+  recent_transactions: AccountPreviewTransaction[]
+}
+
+export function mentionFromAccount(account: AccountResponse): ChatMention {
+  return {
+    type: 'account',
+    id: account.id,
+    label_snapshot: account.name,
+    account_type: account.type,
+    subtype: account.subtype ?? null,
+    currency_code: account.currency_code,
+  }
+}

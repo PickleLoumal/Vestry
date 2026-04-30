@@ -20,6 +20,7 @@ class PendingToolPermission:
     provider: str
     provider_model: str | None
     prepared_outputs: tuple[dict[str, Any], ...] = ()
+    collected_facts: tuple[dict[str, Any], ...] = ()
 
     def __post_init__(self) -> None:
         object.__setattr__(self, "arguments", dict(self.arguments))
@@ -27,6 +28,11 @@ class PendingToolPermission:
             self,
             "prepared_outputs",
             tuple(dict(output) for output in self.prepared_outputs),
+        )
+        object.__setattr__(
+            self,
+            "collected_facts",
+            tuple(dict(fact) for fact in self.collected_facts),
         )
 
 

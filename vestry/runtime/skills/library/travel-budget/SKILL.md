@@ -8,7 +8,6 @@ description: "Provides travel financial advice using destination cost research, 
 when_to_use: "Travel planning, travel cost, vacation affordability, destination budget research, safe trip budget, post-trip recovery, travel debt, FX, or explicit multi-month income assumptions for a trip."
 allowed_tools:
   - ask_user_question
-  - web_search
   - travel_budget_builder
   - travel_scenario_compare
   - travel_recovery_plan
@@ -58,9 +57,9 @@ For a full travel-finance recommendation, read `workflow.md`, `output-contract.m
 
 For user-facing travel financial advice, follow this chain unless the user explicitly limits scope:
 
-0. **Intake gate (hard stop):** after loading `fact-citation` and `travel-budget`, inspect the user's request before any ledger, market, FX, search, budget, scenario, or recovery tool. If party size, prepaid status, travel style/scenario preference, currency handling, or trip-cost scope is missing and can be answered with finite choices, the **first non-`Skill` tool call must be `ask_user_question`**. Do not call `quant_get_balance`, `quant_get_cashflow`, `market_fx_rates`, `web_search`, `travel_budget_builder`, `travel_scenario_compare`, or `travel_recovery_plan` until that clarification returns. If all blocking assumptions are already stated, proceed directly.
+0. **Intake gate (hard stop):** after loading `fact-citation` and `travel-budget`, inspect the user's request before any ledger, market, FX, provider-native browsing, budget, scenario, or recovery tool. If party size, prepaid status, travel style/scenario preference, currency handling, or trip-cost scope is missing and can be answered with finite choices, the **first non-`Skill` tool call must be `ask_user_question`**. Do not call `quant_get_balance`, `quant_get_cashflow`, `market_fx_rates`, `travel_budget_builder`, `travel_scenario_compare`, or `travel_recovery_plan`, and do not rely on provider-native browsing, until that clarification returns. If all blocking assumptions are already stated, proceed directly.
 1. **Clarify** blocking assumptions with `ask_user_question` or a short prose question. Do not ask what is already stated.
-2. **Research** destination costs with native model `web_search`. If there are **no sources**, disclose that before giving advice.
+2. **Research** destination costs with provider-native browsing when browsing is enabled for the current run. Do **not** call a `web_search` function/tool; native browsing is a provider capability, not a Vestry tool. If there are **no sources**, disclose that before giving advice.
 3. **Build** at least one concrete budget with `travel_budget_builder`. If offering options, build lean/base/comfort/splurge or the requested subset.
 4. **Check posture** with `quant_get_balance` and `quant_get_cashflow` or `quant_deep_scan` when affordability is being judged.
 5. **Simulate impact** with `quant_simulate_spending` for each candidate budget that will be recommended or compared.
@@ -68,7 +67,7 @@ For user-facing travel financial advice, follow this chain unless the user expli
 7. **Recover** with `travel_recovery_plan` whenever you mention post-trip recovery, cash-buffer restoration, or debt payoff.
 8. **Answer** with a recommendation, a budget cap, trade-offs, recovery path, and next actions.
 
-Always search when producing a travel plan or travel financial recommendation unless the user explicitly says not to browse. Use the model-native `web_search` tool for this research; do **not** call Scout-backed search tools. If native web search is unavailable, blocked, or returns no usable sources, disclose that the destination cost layer is unverified before giving advice.
+Always search when producing a travel plan or travel financial recommendation unless the user explicitly says not to browse. Use provider-native browsing for this research when it is enabled; do **not** call a `web_search` function/tool and do **not** call Scout-backed search tools. If native browsing is unavailable, blocked, or returns no usable sources, disclose that the destination cost layer is unverified before giving advice.
 
 If you cannot complete a step because data is missing, state the gap and give the next best action. Do not silently skip the step and still present a complete recommendation. See `workflow.md` for the full protocol.
 
@@ -123,7 +122,7 @@ If the user already stated the fact clearly, **do not** ask again.
 
 ## Tool routing
 
-1. **Destination first:** native model **`web_search`** for travel plans and destination-specific budgets unless browsing is refused.
+1. **Destination first:** provider-native browsing for travel plans and destination-specific budgets unless browsing is refused. Native browsing is not a callable Vestry function tool; never emit a `web_search` tool call.
 2. **Budget scenarios:** **`travel_budget_builder`** for lean/base/comfort/splurge category budgets; **`travel_scenario_compare`** when ranking options against recovery or liquidity thresholds.
 3. **Posture:** **`quant_get_balance`** / **`quant_get_cashflow`** when current liquidity, burn, or recent cashflow context is needed before scenarios.
 4. **Explicit future assumptions** (e.g. “this month 40k, next 30k”, multi-step income path): prefer **`cashflow_project_runway`** (and related cashflow tools) so overrides enter the **deterministic** path. Use **`quant_simulate_spending`** for **one-off** spend shocks when the user is **not** supplying a full scenario vector — do **not** treat simulation as a substitute for a declared multi-month path.

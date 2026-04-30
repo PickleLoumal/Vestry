@@ -85,6 +85,7 @@ logger = get_logger(__name__)
 # (which would create an import cycle at startup since tools.py also
 # imports it). Must match ``REMEMBER_TOOL_NAME`` over there.
 _REMEMBER_TOOL_NAME = "remember"
+_TOOL_PERMISSION_WAIT_MESSAGE = "Please review and approve the pending request before we continue."
 
 _FACT_TOKEN_RE = re.compile(r"\{\{FACT:([^}]+)\}\}")
 _FACT_SOURCE_VALUES = {"quant", "calc", "scout"}
@@ -96,6 +97,51 @@ def _normalize_provider(provider: str | None) -> ProviderName:
     if provider == ProviderName.GEMINI.value:
         return ProviderName.GEMINI
     return ProviderName.XAI
+
+
+def _sanitize_chat_mentions(
+    mentions: Iterable[Mapping[str, Any]] | None,
+) -> list[dict[str, Any]]:
+    """Keep only well-formed structured mentions safe for runtime metadata."""
+    out: list[dict[str, Any]] = []
+    if mentions is None:
+        return out
+    for raw in mentions:
+        if not isinstance(raw, Mapping):
+            continue
+        if raw.get("type") != "account":
+            continue
+        mention_id = raw.get("id")
+        label_snapshot = raw.get("label_snapshot")
+        if not isinstance(mention_id, str) or not mention_id.strip():
+            continue
+        if not isinstance(label_snapshot, str) or not label_snapshot.strip():
+            continue
+        mention: dict[str, Any] = {
+            "type": "account",
+            "id": mention_id.strip(),
+            "label_snapshot": label_snapshot.strip(),
+        }
+        for key in ("account_type", "subtype", "currency_code"):
+            value = raw.get(key)
+            if isinstance(value, str) and value.strip():
+                mention[key] = value.strip()
+        out.append(mention)
+    return out
+
+
+def _mentioned_account_ids(mentions: Iterable[Mapping[str, Any]]) -> list[str]:
+    seen: set[str] = set()
+    ids: list[str] = []
+    for mention in mentions:
+        if mention.get("type") != "account":
+            continue
+        account_id = mention.get("id")
+        if not isinstance(account_id, str) or account_id in seen:
+            continue
+        seen.add(account_id)
+        ids.append(account_id)
+    return ids
 
 
 def _tool_runtime_state_from_history(
@@ -986,6 +1032,7 @@ class LangGraphChatService:
         current_route: str | None = None,
         active_ledger_id: str | None = None,
         enable_web_search: bool = False,
+        mentions: list[dict[str, Any]] | None = None,
     ) -> AsyncGenerator[RuntimeStreamEvent, None]:
         request_metadata: dict[str, object] = {
             "session_id": session_id,
@@ -993,6 +1040,12 @@ class LangGraphChatService:
             "surface": "agents.analyze.sse",
             "native_web_search_enabled": enable_web_search,
         }
+        sanitized_mentions = _sanitize_chat_mentions(mentions)
+        mentioned_account_ids = _mentioned_account_ids(sanitized_mentions)
+        if sanitized_mentions:
+            request_metadata["mentions"] = sanitized_mentions
+        if mentioned_account_ids:
+            request_metadata["mentioned_account_ids"] = mentioned_account_ids
         normalized_route = current_route.strip() if isinstance(current_route, str) else None
         if normalized_route:
             request_metadata["current_route"] = normalized_route
@@ -1089,18 +1142,29 @@ class LangGraphChatService:
                     error=failure_event.error,
                 )
 
-            await self._persist_interaction(
-                request,
-                final_result,
-                events=tuple(emitted_events) if emitted_events else final_result.events,
-            )
+            stream_events = tuple(emitted_events) if emitted_events else final_result.events
 
-            self._maybe_schedule_memory_extraction(
-                user_id=actor,
-                session_id=session_id,
-                query=query,
-                events=tuple(emitted_events) if emitted_events else final_result.events,
+            is_permission_wait_turn = (
+                final_result.output is not None
+                and final_result.output.answer.text.strip() == _TOOL_PERMISSION_WAIT_MESSAGE
+                and any(
+                    isinstance(event, ToolPermissionRequestEvent)
+                    for event in stream_events
+                )
             )
+            if not is_permission_wait_turn:
+                await self._persist_interaction(
+                    request,
+                    final_result,
+                    events=stream_events,
+                )
+
+                self._maybe_schedule_memory_extraction(
+                    user_id=actor,
+                    session_id=session_id,
+                    query=query,
+                    events=stream_events,
+                )
 
     # ------------------------------------------------------------------
     # Post-stream memory extraction (PR3)
@@ -1438,6 +1502,87 @@ class LangGraphChatService:
                     yield inline_result_event
                     sequence += 1
 
+                resume_metadata: dict[str, Any] = {
+                    "session_id": session_id,
+                    "actor": actor,
+                    "surface": "agents.tool-permissions.resolve.sse",
+                    "provider": pending.provider,
+                    "tool_runtime_state": tool_runtime_state.to_dict(),
+                    "tool_permission_resume": {
+                        "call_id": pending.call_id,
+                        "tool_name": pending.tool_name,
+                        "approved": approved,
+                        "previous_response_id": pending.previous_response_id,
+                        "prepared_outputs": loop_input,
+                        "collected_facts_before_permission": [
+                            dict(fact) for fact in pending.collected_facts
+                        ],
+                    },
+                }
+                graph_request = GraphRunRequest(
+                    run_id=run_id,
+                    query=(
+                        f"Continue the existing run after the user resolved "
+                        f"{pending.tool_name}."
+                    ),
+                    provider=_normalize_provider(pending.provider),
+                    provider_model=pending.provider_model,
+                    thread_id=session_id,
+                    metadata=resume_metadata,
+                )
+                graph_result: GraphRunResult | None = None
+                try:
+                    async for update in self._runtime_service.stream(graph_request):
+                        for event in update.events:
+                            emitted_events.append(event)
+                            yield event
+                        if update.result is not None:
+                            graph_result = update.result
+                except Exception as exc:
+                    logger.exception("tool_permission_graph_resume_failed", error=str(exc))
+                    failure_event = RunFailedEvent(
+                        run_id=run_id,
+                        sequence=_next_sequence(emitted_events),
+                        error=RunError(
+                            code="TOOL_PERMISSION_GRAPH_RESUME_FAILED",
+                            message=str(exc).strip()
+                            or "Tool permission graph resume failed",
+                            retryable=False,
+                        ),
+                    )
+                    emitted_events.append(failure_event)
+                    yield failure_event
+                    graph_result = GraphRunResult(
+                        request=graph_request,
+                        provider=None,
+                        status=GraphRunStatus.FAILED,
+                        phase_history=(),
+                        events=tuple(emitted_events),
+                        context={},
+                        output=None,
+                        error=failure_event.error,
+                    )
+
+                if graph_result is not None:
+                    self._tool_permission_store.pop(
+                        session_id=session_id,
+                        call_id=call_id,
+                        actor=actor,
+                    )
+                    await self._persist_tool_permission_interaction(
+                        interaction_id=run_id,
+                        session_id=session_id,
+                        call_id=pending.call_id,
+                        tool_name=pending.tool_name,
+                        approved=approved,
+                        reason=reason,
+                        matched_rule="user-decision",
+                        markdown=self._markdown_from_result(graph_result),
+                        events=tuple(emitted_events),
+                        tool_runtime_state=tool_runtime_state,
+                    )
+                return
+
                 streamed_text_chunks: list[str] = []
                 known_fact_ids: set[str] = set()
                 normalizer = CitationNormalizer(known_fact_ids)
@@ -1628,6 +1773,13 @@ class LangGraphChatService:
         interaction_metadata: dict[str, Any] = {}
         if isinstance(raw_tool_runtime_state, dict) and raw_tool_runtime_state:
             interaction_metadata["tool_runtime_state"] = raw_tool_runtime_state
+        request_metadata = getattr(request, "metadata", None)
+        if isinstance(request_metadata, Mapping):
+            raw_mentions = request_metadata.get("mentions")
+            if isinstance(raw_mentions, (list, tuple)):
+                mentions = _sanitize_chat_mentions(raw_mentions)
+                if mentions:
+                    interaction_metadata["mentions"] = mentions
         proposal_groups = _proposal_groups_from_events(events)
         if proposal_groups:
             interaction_metadata["proposal_groups"] = proposal_groups

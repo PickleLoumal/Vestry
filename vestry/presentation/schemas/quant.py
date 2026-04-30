@@ -24,41 +24,8 @@ class AssetClass(BaseModel):
     )
 
 
-class FinancialProfile(BaseModel):
-    """Dynamic financial profile determined from multi-dimensional analysis."""
-
-    model_config = ConfigDict(strict=True)
-
-    profile_type: str = Field(
-        ...,
-        description="Dynamic profile classification (e.g., high_income_asset_builder, wealth_accumulator, cash_flow_optimizer)",
-    )
-    confidence: float = Field(
-        ...,
-        ge=0,
-        le=1,
-        description="Confidence score for profile classification (0-1)",
-    )
-    key_characteristics: list[str] = Field(
-        default_factory=list,
-        description="Key characteristics that define this profile",
-    )
-    optimization_focus: list[str] = Field(
-        default_factory=list,
-        description="Recommended optimization areas for this profile",
-    )
-    special_routing: bool = Field(
-        default=False,
-        description="Whether this profile requires special analysis routing",
-    )
-    routing_reason: str = Field(
-        default="standard_analysis",
-        description="Reason for routing decision",
-    )
-
-
 class FinancialStructure(BaseModel):
-    """Financial structure analysis for dynamic profile detection."""
+    """Financial structure analysis from ledger-derived metrics."""
 
     model_config = ConfigDict(strict=True)
 
@@ -89,10 +56,6 @@ class FinancialStructure(BaseModel):
         default_factory=list,
         description="Descriptive financial tags (e.g., High_Liquidity, Mortgage_Dominant, Healthy_Leverage)",
     )
-    financial_profile: FinancialProfile | None = Field(
-        default=None,
-        description="Dynamic financial profile based on multi-dimensional analysis",
-    )
 
 
 class NetWorth(BaseModel):
@@ -109,7 +72,7 @@ class NetWorth(BaseModel):
     )
     financial_structure: FinancialStructure | None = Field(
         default=None,
-        description="Financial structure analysis with dynamic profile detection",
+        description="Financial structure metrics derived from the ledger",
     )
 
 

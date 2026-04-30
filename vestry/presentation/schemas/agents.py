@@ -16,6 +16,37 @@ from typing import Any, Literal
 from pydantic import BaseModel, ConfigDict, Field, field_validator
 
 
+class ChatMention(BaseModel):
+    """Structured entity mention carried alongside the user-visible query."""
+
+    model_config = ConfigDict(strict=True, extra="forbid", str_strip_whitespace=True)
+
+    type: Literal["account"] = Field(..., description="Mentioned entity type.")
+    id: str = Field(..., description="Stable entity identifier.", min_length=1, max_length=128)
+    label_snapshot: str = Field(
+        ...,
+        description="Human label shown when the mention was inserted.",
+        min_length=1,
+        max_length=255,
+    )
+    account_type: str | None = Field(
+        default=None,
+        description="Snapshot of the ledger account type, when the mention is an account.",
+        max_length=32,
+    )
+    subtype: str | None = Field(
+        default=None,
+        description="Snapshot of the account subtype, when available.",
+        max_length=32,
+    )
+    currency_code: str | None = Field(
+        default=None,
+        description="Snapshot of the account currency, when available.",
+        min_length=3,
+        max_length=3,
+    )
+
+
 class ChatStreamRequest(BaseModel):
     """Request schema for SDUI chat streaming."""
 
@@ -29,6 +60,16 @@ class ChatStreamRequest(BaseModel):
                 "session_id": "550e8400-e29b-41d4-a716-446655440000",
                 "provider": "xai",
                 "provider_model": "grok-4",
+                "mentions": [
+                    {
+                        "type": "account",
+                        "id": "11111111-1111-4111-8111-111111111111",
+                        "label_snapshot": "HSBC One",
+                        "account_type": "asset",
+                        "subtype": "checking",
+                        "currency_code": "HKD",
+                    }
+                ],
             }
         },
     )
@@ -82,6 +123,12 @@ class ChatStreamRequest(BaseModel):
             "frontmatter declares `ledger:<id>`. Optional."
         ),
         max_length=128,
+    )
+
+    mentions: list[ChatMention] = Field(
+        default_factory=list,
+        description="Structured entity mentions selected in the chat composer.",
+        max_length=20,
     )
 
     @field_validator("provider_model", mode="before")

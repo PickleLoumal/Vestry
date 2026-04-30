@@ -16,6 +16,7 @@ import type {
   UsageSummary,
   VerifiedClaim,
 } from '@/shared/api/streaming'
+import type { ChatMention } from './mentions/types'
 
 // Re-export for convenience
 export type { MarketQuote, MarketDataResponse } from '@/shared/api/generated/model'
@@ -84,6 +85,7 @@ export interface ChatMessage {
   id: number
   role: 'user' | 'strategist' | 'system'
   content: string
+  mentions?: ChatMention[]
   timestamp: string
   interactionId?: string
   ref?: string

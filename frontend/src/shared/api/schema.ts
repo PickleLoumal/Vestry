@@ -644,6 +644,26 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/accounts/{account_id}/preview": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Get Account Preview
+         * @description Fetch the compact account preview used by chat mention hover cards.
+         */
+        get: operations["get_account_preview_accounts__account_id__preview_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/accounts/": {
         parameters: {
             query?: never;
@@ -1457,6 +1477,26 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/agents/sessions/{session_id}/interactions/{interaction_id}/feedback": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        /**
+         * Set Interaction Feedback
+         * @description Persist thumbs feedback and sync user-validated success-case learning.
+         */
+        put: operations["set_interaction_feedback_agents_sessions__session_id__interactions__interaction_id__feedback_put"];
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/agents/skills/catalog": {
         parameters: {
             query?: never;
@@ -1738,6 +1778,47 @@ export interface components {
             currency_code: string;
             /** Current Balance */
             current_balance: number;
+        };
+        /**
+         * AccountPreviewResponse
+         * @description Hover preview payload for a strongly-bound account mention.
+         */
+        AccountPreviewResponse: {
+            account: components["schemas"]["AccountResponse"];
+            /** Recent Transactions */
+            recent_transactions?: components["schemas"]["AccountPreviewTransaction"][];
+        };
+        /**
+         * AccountPreviewTransaction
+         * @description Small transaction row used in account mention hover previews.
+         */
+        AccountPreviewTransaction: {
+            /** Id */
+            id: string;
+            /** Transaction Type */
+            transaction_type: string;
+            /** Amount */
+            amount: number;
+            /** Currency */
+            currency: string;
+            /** Transaction Date */
+            transaction_date: string;
+            /** Description */
+            description: string;
+            /** Source Account Id */
+            source_account_id?: string | null;
+            /**
+             * Source Account
+             * @default
+             */
+            source_account: string;
+            /** Destination Account Id */
+            destination_account_id?: string | null;
+            /**
+             * Destination Account
+             * @default
+             */
+            destination_account: string;
         };
         /**
          * AccountResponse
@@ -2289,9 +2370,56 @@ export interface components {
             icon_key?: string | null;
         };
         /**
+         * ChatMention
+         * @description Structured entity mention carried alongside the user-visible query.
+         */
+        ChatMention: {
+            /**
+             * Type
+             * @description Mentioned entity type.
+             * @constant
+             */
+            type: "account";
+            /**
+             * Id
+             * @description Stable entity identifier.
+             */
+            id: string;
+            /**
+             * Label Snapshot
+             * @description Human label shown when the mention was inserted.
+             */
+            label_snapshot: string;
+            /**
+             * Account Type
+             * @description Snapshot of the ledger account type, when the mention is an account.
+             */
+            account_type?: string | null;
+            /**
+             * Subtype
+             * @description Snapshot of the account subtype, when available.
+             */
+            subtype?: string | null;
+            /**
+             * Currency Code
+             * @description Snapshot of the account currency, when available.
+             */
+            currency_code?: string | null;
+        };
+        /**
          * ChatStreamRequest
          * @description Request schema for SDUI chat streaming.
          * @example {
+         *       "mentions": [
+         *         {
+         *           "account_type": "asset",
+         *           "currency_code": "HKD",
+         *           "id": "11111111-1111-4111-8111-111111111111",
+         *           "label_snapshot": "HSBC One",
+         *           "subtype": "checking",
+         *           "type": "account"
+         *         }
+         *       ],
          *       "provider": "xai",
          *       "provider_model": "grok-4",
          *       "query": "How is my portfolio doing compared to inflation?",
@@ -2335,6 +2463,11 @@ export interface components {
              * @description Identifier of the ledger the user is currently viewing. Used by the runtime skill catalog to gate skills whose `paths` frontmatter declares `ledger:<id>`. Optional.
              */
             active_ledger_id?: string | null;
+            /**
+             * Mentions
+             * @description Structured entity mentions selected in the chat composer.
+             */
+            mentions?: components["schemas"]["ChatMention"][];
         };
         /**
          * CreateCuratedRequest
@@ -2428,6 +2561,21 @@ export interface components {
              * @description Credit utilization percentage including installment commitments
              */
             utilization_pct?: number | null;
+            /**
+             * Next Statement Amount
+             * @description Backend-calculated open-cycle statement amount as of today
+             */
+            next_statement_amount?: number | null;
+            /**
+             * Next Statement Cycle Start
+             * @description Inclusive start date for the open statement cycle
+             */
+            next_statement_cycle_start?: string | null;
+            /**
+             * Next Statement Cycle End
+             * @description Statement closing date for the open cycle
+             */
+            next_statement_cycle_end?: string | null;
         };
         /**
          * CuratedMemoryItem
@@ -2704,38 +2852,8 @@ export interface components {
             prior_window_total_expense: number;
         };
         /**
-         * FinancialProfile
-         * @description Dynamic financial profile determined from multi-dimensional analysis.
-         */
-        FinancialProfile: {
-            /** Profile Type */
-            profile_type: string;
-            /** Confidence */
-            confidence: number;
-            /**
-             * Key Characteristics
-             * @default []
-             */
-            key_characteristics: string[];
-            /**
-             * Optimization Focus
-             * @default []
-             */
-            optimization_focus: string[];
-            /**
-             * Special Routing
-             * @default false
-             */
-            special_routing: boolean;
-            /**
-             * Routing Reason
-             * @default standard_analysis
-             */
-            routing_reason: string;
-        };
-        /**
          * FinancialStructure
-         * @description Financial structure analysis for dynamic profile detection.
+         * @description Financial structure analysis from ledger-derived metrics.
          */
         FinancialStructure: {
             /** Operational Net Worth */
@@ -2752,7 +2870,6 @@ export interface components {
             liquid_assets: number;
             /** Diagnosis Tags */
             diagnosis_tags: string[];
-            financial_profile?: components["schemas"]["FinancialProfile"] | null;
         };
         /** HTTPValidationError */
         HTTPValidationError: {
@@ -3090,6 +3207,8 @@ export interface components {
             account_id: string;
             /** Category Id */
             category_id?: string | null;
+            /** Tags */
+            tags?: string[];
             /**
              * Source Transaction Id
              * @description Original transaction that triggered conversion
@@ -3200,6 +3319,8 @@ export interface components {
             account_id: string;
             /** Category Id */
             category_id?: string | null;
+            /** Tags */
+            tags?: string[];
             /** Source Transaction Id */
             source_transaction_id?: string | null;
             /**
@@ -3520,6 +3641,8 @@ export interface components {
             account_id?: string | null;
             /** Category Id */
             category_id?: string | null;
+            /** Tags */
+            tags?: string[] | null;
             /** Source Transaction Id */
             source_transaction_id?: string | null;
             /** Status */
@@ -3532,6 +3655,29 @@ export interface components {
             exclude_from_ei?: boolean | null;
             /** Notes */
             notes?: string | null;
+        };
+        /**
+         * InteractionFeedbackRequest
+         * @description Request body for per-assistant-turn thumbs feedback.
+         */
+        InteractionFeedbackRequest: {
+            /**
+             * Vote
+             * @description Current feedback vote for the assistant turn: 1=up, -1=down, null=clear.
+             */
+            vote?: (1 | -1) | null;
+        };
+        /**
+         * InteractionFeedbackResponse
+         * @description Persisted feedback state for one interaction.
+         */
+        InteractionFeedbackResponse: {
+            /** Interaction Id */
+            interaction_id: string;
+            /** Session Id */
+            session_id: string;
+            /** Feedback Vote */
+            feedback_vote: (1 | -1) | null;
         };
         /**
          * LedgerCreateRequest
@@ -5531,6 +5677,12 @@ export interface components {
             node: string | null;
             /** Delta */
             delta: string;
+            /**
+             * Elapsed Ms
+             * @description Monotonic wall-ish ms since the current reasoning burst began (for history UI).
+             * @default null
+             */
+            elapsed_ms: number | null;
         };
         /**
          * ReasoningEvent
@@ -7242,6 +7394,41 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["AccountDeleteResponse"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    get_account_preview_accounts__account_id__preview_get: {
+        parameters: {
+            query?: never;
+            header: {
+                /** @description Bearer token for authentication */
+                authorization: string;
+            };
+            path: {
+                /** @description Ledger account ID */
+                account_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["AccountPreviewResponse"];
                 };
             };
             /** @description Validation Error */
@@ -9230,6 +9417,45 @@ export interface operations {
                     "application/json": {
                         [key: string]: unknown;
                     }[];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    set_interaction_feedback_agents_sessions__session_id__interactions__interaction_id__feedback_put: {
+        parameters: {
+            query?: never;
+            header: {
+                /** @description Bearer token for authentication */
+                authorization: string;
+            };
+            path: {
+                session_id: string;
+                interaction_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["InteractionFeedbackRequest"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["InteractionFeedbackResponse"];
                 };
             };
             /** @description Validation Error */

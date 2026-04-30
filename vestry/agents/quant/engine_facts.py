@@ -104,6 +104,33 @@ def extract_balance_facts(payload: dict[str, Any]) -> list[dict[str, Any]]:
     return rows
 
 
+def extract_account_snapshot_facts(payload: dict[str, Any]) -> list[dict[str, Any]]:
+    account = payload.get("account")
+    if not isinstance(account, dict):
+        return []
+
+    balance = _coerce_float(account.get("current_balance"))
+    if balance is None:
+        return []
+
+    currency = str(account.get("currency_code") or "HKD")
+    name = str(account.get("name") or "Account")
+    return [
+        {
+            "source": "quant",
+            "kind": "metric",
+            "label": f"{name} balance",
+            "numeric_value": balance,
+            "display_value": _fmt_currency(balance, currency),
+            "unit": "currency",
+            "currency": currency,
+            "fact_scope": "user_financial",
+            "field_path": "account.current_balance",
+            "api_endpoint": "ledger_sql/get_account_snapshot",
+        }
+    ]
+
+
 # ---------------------------------------------------------------------------
 # Market data (used by market_snapshot — source is "scout")
 # ---------------------------------------------------------------------------

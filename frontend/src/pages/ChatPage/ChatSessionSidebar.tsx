@@ -293,9 +293,16 @@ export function ChatSessionSidebar({
             />
           </div>
         ) : (
-          <button
-            type="button"
+          <div
+            role="button"
+            tabIndex={0}
             onClick={() => onSessionSelect(session.id)}
+            onKeyDown={(e) => {
+              if (e.key === 'Enter' || e.key === ' ') {
+                e.preventDefault()
+                onSessionSelect(session.id)
+              }
+            }}
             className="relative z-10 min-w-0 flex-1 select-none px-6 py-3 text-left transition-all duration-200"
           >
             <div className="flex w-full items-baseline justify-between gap-3">
@@ -359,7 +366,7 @@ export function ChatSessionSidebar({
                 <Trash2 className="w-3 h-3" strokeWidth={1.5} />
               </Button>
             </div>
-          </button>
+          </div>
         )}
       </div>
     )

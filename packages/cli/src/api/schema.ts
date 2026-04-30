@@ -27,6 +27,69 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/admin/auth/login": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Admin Login
+         * @description Exchange the admin bearer token for a signed session cookie.
+         *
+         *     Rate-limited per IP to ``5 attempts / minute`` so a leaked log file
+         *     or curious LAN actor can't brute-force the token.
+         */
+        post: operations["admin_login_admin_auth_login_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/admin/auth/logout": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Admin Logout
+         * @description Clear the session cookie. Always 204 — logging out is idempotent.
+         */
+        post: operations["admin_logout_admin_auth_logout_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/admin/auth/me": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Admin Me
+         * @description Report auth state + admin-relevant feature flags to the SPA.
+         */
+        get: operations["admin_me_admin_auth_me_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/admin/accounts/reconcile-opening": {
         parameters: {
             query?: never;
@@ -89,6 +152,139 @@ export interface paths {
         get: operations["admin_diag_month_admin_diag_month_get"];
         put?: never;
         post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/admin/memory/curated": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Admin List Curated Memory
+         * @description List active curated memories, optionally filtered by ``user_id``
+         *     and ``memory_type``. Operator-only — surfaces every confidence /
+         *     source / superseded_by field for audit so we deliberately do not
+         *     expose this through the user-facing API.
+         */
+        get: operations["admin_list_curated_memory_admin_memory_curated_get"];
+        put?: never;
+        /**
+         * Admin Create Curated Memory
+         * @description Manually create a curated memory.
+         *
+         *     ``financial_state`` is rejected unless ``force=true`` — financial
+         *     numbers should normally come from tools (see AI critic Rule F).
+         *     Operators occasionally need to seed one by hand; the force path
+         *     audit-logs the override.
+         */
+        post: operations["admin_create_curated_memory_admin_memory_curated_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/admin/memory/curated/{memory_id}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        post?: never;
+        /**
+         * Admin Delete Curated Memory
+         * @description Hard-delete a curated memory. Refuses ``user_profile`` rows
+         *     unless ``force=true`` — same guardrail as the dream runner and the
+         *     ``/forget`` slash command.
+         */
+        delete: operations["admin_delete_curated_memory_admin_memory_curated__memory_id__delete"];
+        options?: never;
+        head?: never;
+        /**
+         * Admin Edit Curated Memory
+         * @description Edit a curated memory by *superseding* it.
+         *
+         *     Inserts a new row and points ``old.superseded_by`` at it — never an
+         *     in-place UPDATE. Same audit semantics as agent edits.
+         */
+        patch: operations["admin_edit_curated_memory_admin_memory_curated__memory_id__patch"];
+        trace?: never;
+    };
+    "/admin/memory/users": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Admin List Curated Users
+         * @description List every user_id that has at least one active curated memory.
+         *
+         *     Joined with ``rag_memory_consolidation_log.last_consolidated_at`` so
+         *     the UI can hint when a user is overdue for a dream run. Implemented
+         *     inline against ``memory._connection()`` to avoid spinning up a new
+         *     service surface for a single query.
+         */
+        get: operations["admin_list_curated_users_admin_memory_users_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/admin/memory/curated/{memory_id}/history": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Admin Curated Memory History
+         * @description Return the full supersede chain containing ``memory_id``.
+         *
+         *     Walks backward from ``memory_id`` (older versions) and forward via
+         *     ``superseded_by`` (newer versions), returning rows in chronological
+         *     order (oldest first).
+         */
+        get: operations["admin_curated_memory_history_admin_memory_curated__memory_id__history_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/admin/memory/dream": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Admin Run Dream
+         * @description Trigger a consolidation pass on demand. Respects the per-user
+         *     advisory lock so a manual run racing the background loop never
+         *     double-applies. ``force`` bypasses the time / session minima but
+         *     still refuses to delete ``user_profile`` rows.
+         */
+        post: operations["admin_run_dream_admin_memory_dream_post"];
         delete?: never;
         options?: never;
         head?: never;
@@ -448,6 +644,26 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/accounts/{account_id}/preview": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Get Account Preview
+         * @description Fetch the compact account preview used by chat mention hover cards.
+         */
+        get: operations["get_account_preview_accounts__account_id__preview_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/accounts/": {
         parameters: {
             query?: never;
@@ -664,10 +880,8 @@ export interface paths {
         put?: never;
         /**
          * Add Money To Piggy Bank
-         * @description Add money to a piggy bank.
-         *
-         *     This is a virtual operation - it doesn't create a real transaction,
-         *     just increases the earmarked amount within the linked account.
+         * @description Deposit into a goal: posts a ledger transfer from ``from_account_id`` to
+         *     ``to_account_id``. The destination must be one of the goal's linked accounts.
          */
         post: operations["add_money_to_piggy_bank_piggy_banks__piggy_bank_id__add_post"];
         delete?: never;
@@ -687,10 +901,8 @@ export interface paths {
         put?: never;
         /**
          * Remove Money From Piggy Bank
-         * @description Remove money from a piggy bank.
-         *
-         *     This is a virtual operation - it doesn't create a real transaction,
-         *     just decreases the earmarked amount.
+         * @description Withdraw from a goal: posts a transfer from a linked account
+         *     (``from_account_id``) to ``to_account_id``, and reduces the goal virtual balance.
          */
         post: operations["remove_money_from_piggy_bank_piggy_banks__piggy_bank_id__remove_post"];
         delete?: never;
@@ -1087,6 +1299,74 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/agents/proposal-groups/{group_id}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Get Proposal Group */
+        get: operations["get_proposal_group_agents_proposal_groups__group_id__get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/agents/proposal-groups/{group_id}/approve-all": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Approve All Proposal Group */
+        post: operations["approve_all_proposal_group_agents_proposal_groups__group_id__approve_all_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/agents/proposal-groups/{group_id}/reject-all": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Reject All Proposal Group */
+        post: operations["reject_all_proposal_group_agents_proposal_groups__group_id__reject_all_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/agents/proposal-groups/{group_id}/items/{item_id}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        /** Edit Proposal Group Item */
+        patch: operations["edit_proposal_group_item_agents_proposal_groups__group_id__items__item_id__patch"];
+        trace?: never;
+    };
     "/agents/provider": {
         parameters: {
             query?: never;
@@ -1190,6 +1470,64 @@ export interface paths {
          */
         get: operations["get_session_history_agents_sessions__session_id__history_get"];
         put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/agents/sessions/{session_id}/interactions/{interaction_id}/feedback": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        /**
+         * Set Interaction Feedback
+         * @description Persist thumbs feedback and sync user-validated success-case learning.
+         */
+        put: operations["set_interaction_feedback_agents_sessions__session_id__interactions__interaction_id__feedback_put"];
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/agents/skills/catalog": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Get Skills Catalog
+         * @description List built-in skills with effective enablement for this actor (no filesystem paths).
+         */
+        get: operations["get_skills_catalog_agents_skills_catalog_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/agents/skills/preferences": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Get Skills Preferences */
+        get: operations["get_skills_preferences_agents_skills_preferences_get"];
+        /** Put Skills Preferences */
+        put: operations["put_skills_preferences_agents_skills_preferences_put"];
         post?: never;
         delete?: never;
         options?: never;
@@ -1442,6 +1780,47 @@ export interface components {
             current_balance: number;
         };
         /**
+         * AccountPreviewResponse
+         * @description Hover preview payload for a strongly-bound account mention.
+         */
+        AccountPreviewResponse: {
+            account: components["schemas"]["AccountResponse"];
+            /** Recent Transactions */
+            recent_transactions?: components["schemas"]["AccountPreviewTransaction"][];
+        };
+        /**
+         * AccountPreviewTransaction
+         * @description Small transaction row used in account mention hover previews.
+         */
+        AccountPreviewTransaction: {
+            /** Id */
+            id: string;
+            /** Transaction Type */
+            transaction_type: string;
+            /** Amount */
+            amount: number;
+            /** Currency */
+            currency: string;
+            /** Transaction Date */
+            transaction_date: string;
+            /** Description */
+            description: string;
+            /** Source Account Id */
+            source_account_id?: string | null;
+            /**
+             * Source Account
+             * @default
+             */
+            source_account: string;
+            /** Destination Account Id */
+            destination_account_id?: string | null;
+            /**
+             * Destination Account
+             * @default
+             */
+            destination_account: string;
+        };
+        /**
          * AccountResponse
          * @description Response schema for account data.
          */
@@ -1609,6 +1988,31 @@ export interface components {
             value: number;
             /** Allocation */
             allocation: number;
+        };
+        /**
+         * AuthMeResponse
+         * @description Response for ``GET /admin/auth/me``.
+         *
+         *     Carries enough flag state for the SPA to gate its UI without
+         *     needing a separate ``/admin/flags`` endpoint.
+         */
+        AuthMeResponse: {
+            /** Authenticated */
+            authenticated: boolean;
+            /** Via */
+            via?: string | null;
+            /** Expires In Seconds */
+            expires_in_seconds?: number | null;
+            /** Curated Enabled */
+            curated_enabled: boolean;
+            /** Dream Enabled */
+            dream_enabled: boolean;
+            /**
+             * Default User Id
+             * @description Canonical user_id this single-tenant deployment owns. MemoryManagerPage pre-selects this in the user combobox so operators don't have to guess the magic string.
+             * @default default
+             */
+            default_user_id: string;
         };
         /** Body_admin_import_cookie_admin_import_cookie_post */
         Body_admin_import_cookie_admin_import_cookie_post: {
@@ -1897,6 +2301,8 @@ export interface components {
             parent_id?: string | null;
             /** Notes */
             notes?: string | null;
+            /** Icon Key */
+            icon_key?: string | null;
         };
         /**
          * CategoryDeleteResponse
@@ -1944,6 +2350,8 @@ export interface components {
             is_budgetable: boolean;
             /** Notes */
             notes?: string | null;
+            /** Icon Key */
+            icon_key?: string | null;
         };
         /**
          * CategoryUpdateRequest
@@ -1958,11 +2366,60 @@ export interface components {
             parent_id?: string | null;
             /** Notes */
             notes?: string | null;
+            /** Icon Key */
+            icon_key?: string | null;
+        };
+        /**
+         * ChatMention
+         * @description Structured entity mention carried alongside the user-visible query.
+         */
+        ChatMention: {
+            /**
+             * Type
+             * @description Mentioned entity type.
+             * @constant
+             */
+            type: "account";
+            /**
+             * Id
+             * @description Stable entity identifier.
+             */
+            id: string;
+            /**
+             * Label Snapshot
+             * @description Human label shown when the mention was inserted.
+             */
+            label_snapshot: string;
+            /**
+             * Account Type
+             * @description Snapshot of the ledger account type, when the mention is an account.
+             */
+            account_type?: string | null;
+            /**
+             * Subtype
+             * @description Snapshot of the account subtype, when available.
+             */
+            subtype?: string | null;
+            /**
+             * Currency Code
+             * @description Snapshot of the account currency, when available.
+             */
+            currency_code?: string | null;
         };
         /**
          * ChatStreamRequest
          * @description Request schema for SDUI chat streaming.
          * @example {
+         *       "mentions": [
+         *         {
+         *           "account_type": "asset",
+         *           "currency_code": "HKD",
+         *           "id": "11111111-1111-4111-8111-111111111111",
+         *           "label_snapshot": "HSBC One",
+         *           "subtype": "checking",
+         *           "type": "account"
+         *         }
+         *       ],
          *       "provider": "xai",
          *       "provider_model": "grok-4",
          *       "query": "How is my portfolio doing compared to inflation?",
@@ -1990,6 +2447,62 @@ export interface components {
              * @description Optional provider-native model override. When omitted, the backend resolves the default model for the selected provider.
              */
             provider_model?: string | null;
+            /**
+             * Enable Web Search
+             * @description Whether this request explicitly enables the provider-native web search tool. Defaults to false so browsing is user-controlled.
+             * @default false
+             */
+            enable_web_search: boolean;
+            /**
+             * Current Route
+             * @description Frontend route the user is on when this request was issued (e.g. `/budgets/2026-04`). Used by the runtime skill catalog to filter skills whose `paths` frontmatter does not match. Optional for backward compatibility.
+             */
+            current_route?: string | null;
+            /**
+             * Active Ledger Id
+             * @description Identifier of the ledger the user is currently viewing. Used by the runtime skill catalog to gate skills whose `paths` frontmatter declares `ledger:<id>`. Optional.
+             */
+            active_ledger_id?: string | null;
+            /**
+             * Mentions
+             * @description Structured entity mentions selected in the chat composer.
+             */
+            mentions?: components["schemas"]["ChatMention"][];
+        };
+        /**
+         * CreateCuratedRequest
+         * @description Body for ``POST /admin/memory/curated``.
+         */
+        CreateCuratedRequest: {
+            /**
+             * Memory Type
+             * @description One of MEMORY_TYPES.
+             */
+            memory_type: string;
+            /** Title */
+            title: string;
+            /** Body */
+            body: string;
+            /**
+             * Confidence
+             * @default 0.7
+             */
+            confidence: number;
+            /** Source Session Id */
+            source_session_id?: string | null;
+            /**
+             * Force
+             * @description Override safety guards. Required to create a `financial_state` row from the UI — financial numbers should normally come from tools, not from operators.
+             * @default false
+             */
+            force: boolean;
+        };
+        /**
+         * CreateCuratedResponse
+         * @description Response for ``POST /admin/memory/curated``.
+         */
+        CreateCuratedResponse: {
+            memory: components["schemas"]["CuratedMemoryItem"];
         };
         /** CreditCardProfileInput */
         CreditCardProfileInput: {
@@ -2048,6 +2561,98 @@ export interface components {
              * @description Credit utilization percentage including installment commitments
              */
             utilization_pct?: number | null;
+            /**
+             * Next Statement Amount
+             * @description Backend-calculated open-cycle statement amount as of today
+             */
+            next_statement_amount?: number | null;
+            /**
+             * Next Statement Cycle Start
+             * @description Inclusive start date for the open statement cycle
+             */
+            next_statement_cycle_start?: string | null;
+            /**
+             * Next Statement Cycle End
+             * @description Statement closing date for the open cycle
+             */
+            next_statement_cycle_end?: string | null;
+        };
+        /**
+         * CuratedMemoryItem
+         * @description A single curated-memory row exposed via the admin API.
+         *
+         *     Matches the dict shape historically returned by
+         *     ``admin_list_curated_memory`` so the existing operator tooling and
+         *     the new orval-generated frontend can share one type.
+         */
+        CuratedMemoryItem: {
+            /**
+             * Id
+             * Format: uuid
+             */
+            id: string;
+            /** User Id */
+            user_id: string;
+            /** Memory Type */
+            memory_type: string;
+            /** Title */
+            title: string;
+            /** Body */
+            body: string;
+            /** Source */
+            source: string;
+            /** Source Session Id */
+            source_session_id?: string | null;
+            /** Confidence */
+            confidence: number;
+            /** Superseded By */
+            superseded_by?: string | null;
+            /** Last Referenced At */
+            last_referenced_at?: string | null;
+            /**
+             * Created At
+             * Format: date-time
+             */
+            created_at: string;
+            /**
+             * Updated At
+             * Format: date-time
+             */
+            updated_at: string;
+        };
+        /**
+         * CuratedMemoryListResponse
+         * @description Envelope returned by ``GET /admin/memory/curated``.
+         */
+        CuratedMemoryListResponse: {
+            /** User Id */
+            user_id: string;
+            /** Memory Type */
+            memory_type?: string | null;
+            /** Count */
+            count: number;
+            /** Memories */
+            memories: components["schemas"]["CuratedMemoryItem"][];
+        };
+        /**
+         * CuratedMemoryUsersResponse
+         * @description Response for ``GET /admin/memory/users``.
+         */
+        CuratedMemoryUsersResponse: {
+            /** Users */
+            users: components["schemas"]["CuratedUserSummary"][];
+        };
+        /**
+         * CuratedUserSummary
+         * @description Per-user roll-up surfaced in the user combobox.
+         */
+        CuratedUserSummary: {
+            /** User Id */
+            user_id: string;
+            /** Count */
+            count: number;
+            /** Last Consolidated At */
+            last_consolidated_at?: string | null;
         };
         /**
          * DiagMonthResponse
@@ -2082,38 +2687,173 @@ export interface components {
             };
         };
         /**
-         * FinancialProfile
-         * @description Dynamic financial profile determined from multi-dimensional analysis.
+         * EditCuratedRequest
+         * @description Body for ``PATCH /admin/memory/curated/{memory_id}``.
+         *
+         *     Edits never UPDATE in place — they call ``curated.supersede`` which
+         *     inserts a new row and points the old row's ``superseded_by`` at it,
+         *     preserving the audit chain.
          */
-        FinancialProfile: {
-            /** Profile Type */
-            profile_type: string;
+        EditCuratedRequest: {
+            /** New Title */
+            new_title: string;
+            /** New Body */
+            new_body: string;
             /** Confidence */
-            confidence: number;
+            confidence?: number | null;
+        };
+        /**
+         * EditCuratedResponse
+         * @description Response for ``PATCH /admin/memory/curated/{memory_id}``.
+         */
+        EditCuratedResponse: {
             /**
-             * Key Characteristics
-             * @default []
+             * Old Id
+             * Format: uuid
              */
-            key_characteristics: string[];
+            old_id: string;
+            new: components["schemas"]["CuratedMemoryItem"];
+        };
+        /**
+         * ExpenseChartAverages
+         * @description Pre-computed mean expense for each overview chart tab (from Quant cash-flow / daily rollup).
+         */
+        ExpenseChartAverages: {
             /**
-             * Optimization Focus
-             * @default []
+             * One Month Daily
+             * @description Mean of the 30 daily expense points (1M tab)
+             * @default 0
              */
-            optimization_focus: string[];
+            one_month_daily: number;
             /**
-             * Special Routing
-             * @default false
+             * Three Month
+             * @description Mean monthly expense over the last 3 cash-flow months
+             * @default 0
              */
-            special_routing: boolean;
+            three_month: number;
             /**
-             * Routing Reason
-             * @default standard_analysis
+             * Six Month
+             * @description Mean monthly expense over the last 6 cash-flow months
+             * @default 0
              */
-            routing_reason: string;
+            six_month: number;
+            /**
+             * One Year
+             * @description Mean monthly expense over the last 12 cash-flow months
+             * @default 0
+             */
+            one_year: number;
+            /**
+             * All Months
+             * @description Mean monthly expense across all months in the cash-flow series
+             * @default 0
+             */
+            all_months: number;
+        };
+        /**
+         * ExpenseMtdMonthComparison
+         * @description Current calendar month-to-date expense vs same day-range in the previous month.
+         */
+        ExpenseMtdMonthComparison: {
+            /**
+             * Current Mtd Expense
+             * @description Sum of expenses from month-start through today (base currency)
+             * @default 0
+             */
+            current_mtd_expense: number;
+            /**
+             * Prior Mtd Expense
+             * @description Sum of expenses from prior month 1st through the matching calendar day (clamped to that month's length)
+             * @default 0
+             */
+            prior_mtd_expense: number;
+        };
+        /**
+         * ExpenseOverviewDayCategory
+         * @description Per-category expense for a single day (overview breakdown).
+         */
+        ExpenseOverviewDayCategory: {
+            /**
+             * Category Path
+             * @description Ledger category path; used client-side for icon / label
+             */
+            category_path: string;
+            /**
+             * Amount
+             * @description Amount in base currency that day
+             */
+            amount: number;
+            /**
+             * Category Id
+             * @description Ledger category UUID when known; aligns breakdown with transaction rows
+             */
+            category_id?: string | null;
+            /**
+             * Icon Key
+             * @description Persisted Lucide icon name from Category row; matches transaction list
+             */
+            icon_key?: string | null;
+        };
+        /**
+         * ExpenseOverviewDayPoint
+         * @description One day in the rolling 30-day expense overview (ledger base currency).
+         */
+        ExpenseOverviewDayPoint: {
+            /**
+             * Date
+             * @description ISO date YYYY-MM-DD
+             */
+            date: string;
+            /**
+             * Expense
+             * @description Expense on this calendar day
+             */
+            expense: number;
+            /**
+             * Prior Period Expense
+             * @description Expense on the day 30 calendar days earlier (prior rolling window)
+             */
+            prior_period_expense: number;
+            /**
+             * By Category
+             * @description Breakdown by category for this day, largest amounts first
+             */
+            by_category?: components["schemas"]["ExpenseOverviewDayCategory"][];
+            /**
+             * Prior By Category
+             * @description Category breakdown for the comparison calendar day (30 days earlier)
+             */
+            prior_by_category?: components["schemas"]["ExpenseOverviewDayCategory"][];
+        };
+        /**
+         * ExpenseOverviewOneMonth
+         * @description Daily expense series for the overview 1M tab; computed in LedgerAnalyticsRepository.
+         */
+        ExpenseOverviewOneMonth: {
+            /** Days */
+            days?: components["schemas"]["ExpenseOverviewDayPoint"][];
+            /**
+             * Daily Average Expense
+             * @description Mean daily expense across the 30-day window
+             * @default 0
+             */
+            daily_average_expense: number;
+            /**
+             * Current Window Total Expense
+             * @description Sum of daily expenses in the current 30-day window
+             * @default 0
+             */
+            current_window_total_expense: number;
+            /**
+             * Prior Window Total Expense
+             * @description Sum of daily expenses in the immediately preceding 30-day window
+             * @default 0
+             */
+            prior_window_total_expense: number;
         };
         /**
          * FinancialStructure
-         * @description Financial structure analysis for dynamic profile detection.
+         * @description Financial structure analysis from ledger-derived metrics.
          */
         FinancialStructure: {
             /** Operational Net Worth */
@@ -2130,7 +2870,6 @@ export interface components {
             liquid_assets: number;
             /** Diagnosis Tags */
             diagnosis_tags: string[];
-            financial_profile?: components["schemas"]["FinancialProfile"] | null;
         };
         /** HTTPValidationError */
         HTTPValidationError: {
@@ -2286,6 +3025,81 @@ export interface components {
             error?: string | null;
         };
         /**
+         * IncomeMtdMonthComparison
+         * @description Current calendar month-to-date income vs same day-range in the previous month.
+         */
+        IncomeMtdMonthComparison: {
+            /**
+             * Current Mtd Income
+             * @description Sum of income from month-start through today (base currency)
+             * @default 0
+             */
+            current_mtd_income: number;
+            /**
+             * Prior Mtd Income
+             * @description Sum of income from prior month 1st through the matching calendar day (clamped to that month's length)
+             * @default 0
+             */
+            prior_mtd_income: number;
+        };
+        /**
+         * IncomeOverviewDayPoint
+         * @description One day in the rolling 30-day income overview (ledger base currency).
+         */
+        IncomeOverviewDayPoint: {
+            /**
+             * Date
+             * @description ISO date YYYY-MM-DD
+             */
+            date: string;
+            /**
+             * Income
+             * @description Income on this calendar day
+             */
+            income: number;
+            /**
+             * Prior Period Income
+             * @description Income on the day 30 calendar days earlier (prior rolling window)
+             */
+            prior_period_income: number;
+            /**
+             * By Category
+             * @description Breakdown by category for this day, largest amounts first
+             */
+            by_category?: components["schemas"]["ExpenseOverviewDayCategory"][];
+            /**
+             * Prior By Category
+             * @description Category breakdown for the comparison calendar day (30 days earlier)
+             */
+            prior_by_category?: components["schemas"]["ExpenseOverviewDayCategory"][];
+        };
+        /**
+         * IncomeOverviewOneMonth
+         * @description Daily income series for the overview 1M tab (mirror of expense overview).
+         */
+        IncomeOverviewOneMonth: {
+            /** Days */
+            days?: components["schemas"]["IncomeOverviewDayPoint"][];
+            /**
+             * Daily Average Income
+             * @description Mean daily income across the 30-day window
+             * @default 0
+             */
+            daily_average_income: number;
+            /**
+             * Current Window Total Income
+             * @description Sum of daily income in the current 30-day window
+             * @default 0
+             */
+            current_window_total_income: number;
+            /**
+             * Prior Window Total Income
+             * @description Sum of daily income in the immediately preceding 30-day window
+             * @default 0
+             */
+            prior_window_total_income: number;
+        };
+        /**
          * InstallmentAutoPostItem
          * @description Single posted installment event.
          */
@@ -2393,6 +3207,8 @@ export interface components {
             account_id: string;
             /** Category Id */
             category_id?: string | null;
+            /** Tags */
+            tags?: string[];
             /**
              * Source Transaction Id
              * @description Original transaction that triggered conversion
@@ -2503,6 +3319,8 @@ export interface components {
             account_id: string;
             /** Category Id */
             category_id?: string | null;
+            /** Tags */
+            tags?: string[];
             /** Source Transaction Id */
             source_transaction_id?: string | null;
             /**
@@ -2580,6 +3398,7 @@ export interface components {
             category_id?: string | null;
             /** Source Transaction Id */
             source_transaction_id?: string | null;
+            conversion_context?: components["schemas"]["InstallmentStatementConversionContextRequest"] | null;
             /**
              * Auto Post
              * @default false
@@ -2661,6 +3480,7 @@ export interface components {
             category_id?: string | null;
             /** Source Transaction Id */
             source_transaction_id?: string | null;
+            conversion_context?: components["schemas"]["InstallmentStatementConversionContextRequest"] | null;
             /**
              * Auto Post
              * @default false
@@ -2687,6 +3507,8 @@ export interface components {
             installment: components["schemas"]["InstallmentResponse"];
             /** Record First Payment */
             record_first_payment: boolean;
+            /** Adjustment Transaction Id */
+            adjustment_transaction_id?: string | null;
             /** First Payment Transaction Id */
             first_payment_transaction_id?: string | null;
             confirmation: components["schemas"]["InstallmentConfirmationSnapshotResponse"];
@@ -2711,6 +3533,16 @@ export interface components {
             /** Installment Amount */
             installment_amount: number;
             /**
+             * Fee Total
+             * @default 0
+             */
+            fee_total: number;
+            /**
+             * Fee Per Period
+             * @default 0
+             */
+            fee_per_period: number;
+            /**
              * Frequency
              * @enum {string}
              */
@@ -2725,6 +3557,10 @@ export interface components {
             record_first_payment: boolean;
             /** Next Due Date */
             next_due_date?: string | null;
+            /** Conversion Context */
+            conversion_context?: {
+                [key: string]: unknown;
+            } | null;
             /**
              * Auto Post
              * @default false
@@ -2742,6 +3578,20 @@ export interface components {
             exclude_from_ei: boolean;
             /** Notes */
             notes?: string | null;
+        };
+        /**
+         * InstallmentStatementConversionContextRequest
+         * @description Optional metadata describing a statement-level conversion.
+         */
+        InstallmentStatementConversionContextRequest: {
+            /** Statement Amount */
+            statement_amount?: number | null;
+            /** Statement Period Start */
+            statement_period_start?: string | null;
+            /** Statement Period End */
+            statement_period_end?: string | null;
+            /** Statement Note */
+            statement_note?: string | null;
         };
         /**
          * InstallmentTimelineItem
@@ -2791,6 +3641,8 @@ export interface components {
             account_id?: string | null;
             /** Category Id */
             category_id?: string | null;
+            /** Tags */
+            tags?: string[] | null;
             /** Source Transaction Id */
             source_transaction_id?: string | null;
             /** Status */
@@ -2803,6 +3655,29 @@ export interface components {
             exclude_from_ei?: boolean | null;
             /** Notes */
             notes?: string | null;
+        };
+        /**
+         * InteractionFeedbackRequest
+         * @description Request body for per-assistant-turn thumbs feedback.
+         */
+        InteractionFeedbackRequest: {
+            /**
+             * Vote
+             * @description Current feedback vote for the assistant turn: 1=up, -1=down, null=clear.
+             */
+            vote?: (1 | -1) | null;
+        };
+        /**
+         * InteractionFeedbackResponse
+         * @description Persisted feedback state for one interaction.
+         */
+        InteractionFeedbackResponse: {
+            /** Interaction Id */
+            interaction_id: string;
+            /** Session Id */
+            session_id: string;
+            /** Feedback Vote */
+            feedback_vote: (1 | -1) | null;
         };
         /**
          * LedgerCreateRequest
@@ -2860,6 +3735,17 @@ export interface components {
             name?: string | null;
             /** Base Currency */
             base_currency?: string | null;
+        };
+        /**
+         * LoginRequest
+         * @description Body for ``POST /admin/auth/login``.
+         */
+        LoginRequest: {
+            /**
+             * Token
+             * @description The admin bearer token.
+             */
+            token: string;
         };
         /**
          * MarketDataResponse
@@ -2952,10 +3838,15 @@ export interface components {
              */
             name: string;
             /**
-             * Account Id
-             * @description ID of the linked asset account
+             * Account Ids
+             * @description One or more asset account IDs (must share the same currency). Each account may be linked to at most one savings goal.
              */
-            account_id: string;
+            account_ids?: string[] | null;
+            /**
+             * Account Id
+             * @description Legacy single account id; merged with account_ids when both are sent
+             */
+            account_id?: string | null;
             /**
              * Target Amount
              * @description Target amount to save (optional)
@@ -2991,6 +3882,13 @@ export interface components {
              * @description Group name for organizing piggy banks
              */
             object_group_title?: string | null;
+            /**
+             * Include Ledger Balance By Account Id
+             * @description Optional map account_id -> count that account's ledger balance toward progress. When omitted: single linked account defaults to True, multiple default to False.
+             */
+            include_ledger_balance_by_account_id?: {
+                [key: string]: boolean;
+            } | null;
         };
         /**
          * PiggyBankCreateResponse
@@ -3047,6 +3945,21 @@ export interface components {
             total: number;
         };
         /**
+         * PiggyBankLinkedAccountResponse
+         * @description One funding account linked to a savings goal.
+         */
+        PiggyBankLinkedAccountResponse: {
+            /** Id */
+            id: string;
+            /** Name */
+            name: string;
+            /**
+             * Include Ledger Balance
+             * @default false
+             */
+            include_ledger_balance: boolean;
+        };
+        /**
          * PiggyBankListResponse
          * @description Response schema for piggy bank list.
          */
@@ -3058,7 +3971,7 @@ export interface components {
         };
         /**
          * PiggyBankMoneyRequest
-         * @description Request schema for adding/removing money from a piggy bank.
+         * @description Body for goal deposit/withdraw: always books a ledger transfer.
          */
         PiggyBankMoneyRequest: {
             /**
@@ -3066,6 +3979,16 @@ export interface components {
              * @description Amount to add/remove (positive)
              */
             amount: number | string;
+            /**
+             * From Account Id
+             * @description Transfer source asset account id
+             */
+            from_account_id: string;
+            /**
+             * To Account Id
+             * @description Transfer destination asset account id
+             */
+            to_account_id: string;
         };
         /**
          * PiggyBankResponse
@@ -3080,6 +4003,8 @@ export interface components {
             account_id: string;
             /** Account Name */
             account_name: string;
+            /** Linked Accounts */
+            linked_accounts?: components["schemas"]["PiggyBankLinkedAccountResponse"][];
             /** Currency Code */
             currency_code: string;
             /** Target Currency */
@@ -3141,6 +4066,26 @@ export interface components {
             active?: boolean | null;
             /** Object Group Title */
             object_group_title?: string | null;
+            /**
+             * Account Ids
+             * @description When set, replaces all linked funding accounts (same currency)
+             */
+            account_ids?: string[] | null;
+            /**
+             * Include Ledger Balance By Account Id
+             * @description When account_ids is set, per-account balance inclusion for the new set; when only this field is set, updates flags on existing links.
+             */
+            include_ledger_balance_by_account_id?: {
+                [key: string]: boolean;
+            } | null;
+        };
+        /**
+         * ProposalApproveAllRequest
+         * @description Request body for batch-approving all pending rows in a proposal group.
+         */
+        ProposalApproveAllRequest: {
+            /** Expected Version */
+            expected_version: number;
         };
         /**
          * ProposalDecisionRequest
@@ -3158,6 +4103,28 @@ export interface components {
          */
         ProposalDecisionResponse: {
             proposal: components["schemas"]["ProposalResponse"];
+        };
+        /**
+         * ProposalEditItemRequest
+         * @description Row edit request: patches bookkeeping fields into a new revision.
+         */
+        ProposalEditItemRequest: {
+            /** Expected Version */
+            expected_version: number;
+            /** Patch */
+            patch?: {
+                [key: string]: unknown;
+            };
+        };
+        /**
+         * ProposalGroupResponse
+         * @description API projection of grouped proposal state.
+         */
+        ProposalGroupResponse: {
+            /** Proposal Group */
+            proposal_group: {
+                [key: string]: unknown;
+            };
         };
         /**
          * ProposalResponse
@@ -3281,6 +4248,11 @@ export interface components {
              * @default 30
              */
             account_activity_days: number;
+            /**
+             * Tag
+             * @description Optional business tag filter (matches stored transaction tags / aliases); omit for all activity.
+             */
+            tag?: string | null;
         };
         /**
          * QuantMetrics
@@ -3322,6 +4294,11 @@ export interface components {
             /** Monthly Snapshots */
             monthly_snapshots?: components["schemas"]["MonthlySnapshot"][] | null;
             account_activity?: components["schemas"]["AccountActivitySeries"] | null;
+            expense_overview_1m?: components["schemas"]["ExpenseOverviewOneMonth"] | null;
+            income_overview_1m?: components["schemas"]["IncomeOverviewOneMonth"] | null;
+            expense_chart_averages?: components["schemas"]["ExpenseChartAverages"] | null;
+            expense_mtd_month?: components["schemas"]["ExpenseMtdMonthComparison"] | null;
+            income_mtd_month?: components["schemas"]["IncomeMtdMonthComparison"] | null;
         };
         /**
          * QuantReport
@@ -3519,6 +4496,40 @@ export interface components {
              */
             recovery_months: number;
         };
+        /** SkillCatalogItem */
+        SkillCatalogItem: {
+            /** Id */
+            id: string;
+            /** Display Name */
+            display_name: string;
+            /**
+             * Description
+             * @default
+             */
+            description: string;
+            /**
+             * When To Use
+             * @default
+             */
+            when_to_use: string;
+            /** Allowed Tools */
+            allowed_tools?: string[];
+            /**
+             * Enabled By Default
+             * @default true
+             */
+            enabled_by_default: boolean;
+            /**
+             * User Enabled
+             * @default true
+             */
+            user_enabled: boolean;
+        };
+        /** SkillCatalogResponse */
+        SkillCatalogResponse: {
+            /** Items */
+            items: components["schemas"]["SkillCatalogItem"][];
+        };
         /**
          * SubscriptionAutoPostItem
          * @description Single posted subscription event.
@@ -3673,6 +4684,14 @@ export interface components {
             active?: boolean | null;
         };
         /**
+         * SupersedeChainResponse
+         * @description Response for ``GET /admin/memory/curated/{memory_id}/history``.
+         */
+        SupersedeChainResponse: {
+            /** Chain */
+            chain: components["schemas"]["CuratedMemoryItem"][];
+        };
+        /**
          * SurvivalRunway
          * @description Financial runway calculation.
          */
@@ -3733,6 +4752,13 @@ export interface components {
             call_id: string;
             /** Approved */
             approved: boolean;
+            /**
+             * Answers
+             * @description For ask_user_question only: map of question text -> selected answer (multi-select: comma-separated labels). Ignored for other tools.
+             */
+            answers?: {
+                [key: string]: string;
+            } | null;
         };
         /**
          * TransactionCategoryBreakdownItem
@@ -3747,6 +4773,8 @@ export interface components {
             category_name?: string | null;
             /** Category Path */
             category_path?: string | null;
+            /** Category Icon Key */
+            category_icon_key?: string | null;
             /** Amount */
             amount: number;
             /** Entries */
@@ -4006,6 +5034,8 @@ export interface components {
             category_name?: string | null;
             /** Category Path */
             category_path?: string | null;
+            /** Category Icon Key */
+            category_icon_key?: string | null;
             /** Tags */
             tags?: string[];
             /**
@@ -4083,6 +5113,21 @@ export interface components {
             exclude_from_budget?: boolean | null;
             /** Exclude From Ei */
             exclude_from_ei?: boolean | null;
+        };
+        /** UserSkillPreferencesResponse */
+        UserSkillPreferencesResponse: {
+            /** Disabled Ids */
+            disabled_ids?: string[];
+            /**
+             * Version
+             * @default 1
+             */
+            version: number;
+        };
+        /** UserSkillPreferencesUpdate */
+        UserSkillPreferencesUpdate: {
+            /** Disabled Ids */
+            disabled_ids?: string[];
         };
         /** ValidationError */
         ValidationError: {
@@ -4632,6 +5677,12 @@ export interface components {
             node: string | null;
             /** Delta */
             delta: string;
+            /**
+             * Elapsed Ms
+             * @description Monotonic wall-ish ms since the current reasoning burst began (for history UI).
+             * @default null
+             */
+            elapsed_ms: number | null;
         };
         /**
          * ReasoningEvent
@@ -5232,15 +6283,101 @@ export interface operations {
             };
         };
     };
+    admin_login_admin_auth_login_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["LoginRequest"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["AuthMeResponse"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    admin_logout_admin_auth_logout_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            204: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+        };
+    };
+    admin_me_admin_auth_me_get: {
+        parameters: {
+            query?: never;
+            header?: {
+                authorization?: string | null;
+            };
+            path?: never;
+            cookie?: {
+                vestry_admin_session?: string | null;
+            };
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["AuthMeResponse"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
     admin_reconcile_opening_admin_accounts_reconcile_opening_post: {
         parameters: {
             query?: never;
-            header: {
-                /** @description Bearer token for admin endpoints */
-                authorization: string;
+            header?: {
+                authorization?: string | null;
+                "X-Vestry-Admin"?: string | null;
             };
             path?: never;
-            cookie?: never;
+            cookie?: {
+                vestry_admin_session?: string | null;
+            };
         };
         requestBody?: never;
         responses: {
@@ -5267,12 +6404,14 @@ export interface operations {
     admin_import_cookie_admin_import_cookie_post: {
         parameters: {
             query?: never;
-            header: {
-                /** @description Bearer token for admin endpoints */
-                authorization: string;
+            header?: {
+                authorization?: string | null;
+                "X-Vestry-Admin"?: string | null;
             };
             path?: never;
-            cookie?: never;
+            cookie?: {
+                vestry_admin_session?: string | null;
+            };
         };
         requestBody: {
             content: {
@@ -5303,14 +6442,16 @@ export interface operations {
     admin_reset_run_admin_reset_run_post: {
         parameters: {
             query?: never;
-            header: {
+            header?: {
                 /** @description Must be RESET when apply=true */
                 "X-Vestry-Admin-Confirm"?: string | null;
-                /** @description Bearer token for admin endpoints */
-                authorization: string;
+                authorization?: string | null;
+                "X-Vestry-Admin"?: string | null;
             };
             path?: never;
-            cookie?: never;
+            cookie?: {
+                vestry_admin_session?: string | null;
+            };
         };
         requestBody: {
             content: {
@@ -5344,12 +6485,13 @@ export interface operations {
                 year?: number;
                 month?: number;
             };
-            header: {
-                /** @description Bearer token for admin endpoints */
-                authorization: string;
+            header?: {
+                authorization?: string | null;
             };
             path?: never;
-            cookie?: never;
+            cookie?: {
+                vestry_admin_session?: string | null;
+            };
         };
         requestBody?: never;
         responses: {
@@ -5360,6 +6502,275 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["DiagMonthResponse"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    admin_list_curated_memory_admin_memory_curated_get: {
+        parameters: {
+            query?: {
+                user_id?: string | null;
+                memory_type?: string | null;
+                limit?: number;
+            };
+            header?: {
+                authorization?: string | null;
+            };
+            path?: never;
+            cookie?: {
+                vestry_admin_session?: string | null;
+            };
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["CuratedMemoryListResponse"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    admin_create_curated_memory_admin_memory_curated_post: {
+        parameters: {
+            query?: {
+                user_id?: string | null;
+            };
+            header?: {
+                authorization?: string | null;
+                "X-Vestry-Admin"?: string | null;
+            };
+            path?: never;
+            cookie?: {
+                vestry_admin_session?: string | null;
+            };
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["CreateCuratedRequest"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["CreateCuratedResponse"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    admin_delete_curated_memory_admin_memory_curated__memory_id__delete: {
+        parameters: {
+            query?: {
+                user_id?: string | null;
+                force?: boolean;
+            };
+            header?: {
+                authorization?: string | null;
+                "X-Vestry-Admin"?: string | null;
+            };
+            path: {
+                memory_id: string;
+            };
+            cookie?: {
+                vestry_admin_session?: string | null;
+            };
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        [key: string]: unknown;
+                    };
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    admin_edit_curated_memory_admin_memory_curated__memory_id__patch: {
+        parameters: {
+            query?: {
+                user_id?: string | null;
+            };
+            header?: {
+                authorization?: string | null;
+                "X-Vestry-Admin"?: string | null;
+            };
+            path: {
+                memory_id: string;
+            };
+            cookie?: {
+                vestry_admin_session?: string | null;
+            };
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["EditCuratedRequest"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["EditCuratedResponse"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    admin_list_curated_users_admin_memory_users_get: {
+        parameters: {
+            query?: never;
+            header?: {
+                authorization?: string | null;
+            };
+            path?: never;
+            cookie?: {
+                vestry_admin_session?: string | null;
+            };
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["CuratedMemoryUsersResponse"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    admin_curated_memory_history_admin_memory_curated__memory_id__history_get: {
+        parameters: {
+            query?: {
+                user_id?: string | null;
+            };
+            header?: {
+                authorization?: string | null;
+            };
+            path: {
+                memory_id: string;
+            };
+            cookie?: {
+                vestry_admin_session?: string | null;
+            };
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["SupersedeChainResponse"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    admin_run_dream_admin_memory_dream_post: {
+        parameters: {
+            query?: {
+                user_id?: string | null;
+                force?: boolean;
+            };
+            header?: {
+                authorization?: string | null;
+                "X-Vestry-Admin"?: string | null;
+            };
+            path?: never;
+            cookie?: {
+                vestry_admin_session?: string | null;
+            };
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        [key: string]: unknown;
+                    };
                 };
             };
             /** @description Validation Error */
@@ -5983,6 +7394,41 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["AccountDeleteResponse"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    get_account_preview_accounts__account_id__preview_get: {
+        parameters: {
+            query?: never;
+            header: {
+                /** @description Bearer token for authentication */
+                authorization: string;
+            };
+            path: {
+                /** @description Ledger account ID */
+                account_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["AccountPreviewResponse"];
                 };
             };
             /** @description Validation Error */
@@ -6932,9 +8378,9 @@ export interface operations {
     budget_comparison_budgets_comparison_get: {
         parameters: {
             query: {
-                /** @description week|month|day|year */
+                /** @description week|month|day|year|quarter */
                 period_type: string;
-                /** @description 2026-W07 | 2026-02 | 2026-02-14 | 2026 */
+                /** @description 2026-W07 | 2026-02 | 2026-02-14 | 2026 | 2026-Q1 */
                 period_value: string;
                 /** @description Optional YYYY-MM: repeat that month's saved budgets across each month in the comparison window. Spending still uses the real calendar window. */
                 template_period_value?: string | null;
@@ -7617,6 +9063,155 @@ export interface operations {
             };
         };
     };
+    get_proposal_group_agents_proposal_groups__group_id__get: {
+        parameters: {
+            query?: never;
+            header: {
+                /** @description Bearer token for authentication */
+                authorization: string;
+            };
+            path: {
+                group_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ProposalGroupResponse"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    approve_all_proposal_group_agents_proposal_groups__group_id__approve_all_post: {
+        parameters: {
+            query?: never;
+            header: {
+                /** @description Bearer token for authentication */
+                authorization: string;
+            };
+            path: {
+                group_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["ProposalApproveAllRequest"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ProposalGroupResponse"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    reject_all_proposal_group_agents_proposal_groups__group_id__reject_all_post: {
+        parameters: {
+            query?: never;
+            header: {
+                /** @description Bearer token for authentication */
+                authorization: string;
+            };
+            path: {
+                group_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["ProposalApproveAllRequest"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ProposalGroupResponse"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    edit_proposal_group_item_agents_proposal_groups__group_id__items__item_id__patch: {
+        parameters: {
+            query?: never;
+            header: {
+                /** @description Bearer token for authentication */
+                authorization: string;
+            };
+            path: {
+                group_id: string;
+                item_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["ProposalEditItemRequest"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ProposalGroupResponse"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
     switch_provider_agents_provider_post: {
         parameters: {
             query?: never;
@@ -7822,6 +9417,145 @@ export interface operations {
                     "application/json": {
                         [key: string]: unknown;
                     }[];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    set_interaction_feedback_agents_sessions__session_id__interactions__interaction_id__feedback_put: {
+        parameters: {
+            query?: never;
+            header: {
+                /** @description Bearer token for authentication */
+                authorization: string;
+            };
+            path: {
+                session_id: string;
+                interaction_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["InteractionFeedbackRequest"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["InteractionFeedbackResponse"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    get_skills_catalog_agents_skills_catalog_get: {
+        parameters: {
+            query?: never;
+            header: {
+                /** @description Bearer token for authentication */
+                authorization: string;
+            };
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["SkillCatalogResponse"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    get_skills_preferences_agents_skills_preferences_get: {
+        parameters: {
+            query?: never;
+            header: {
+                /** @description Bearer token for authentication */
+                authorization: string;
+            };
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["UserSkillPreferencesResponse"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    put_skills_preferences_agents_skills_preferences_put: {
+        parameters: {
+            query?: never;
+            header: {
+                /** @description Bearer token for authentication */
+                authorization: string;
+            };
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["UserSkillPreferencesUpdate"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["UserSkillPreferencesResponse"];
                 };
             };
             /** @description Validation Error */

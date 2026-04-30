@@ -409,6 +409,7 @@ class ResponsesAgentLoop:
         current_input = input
         current_previous_response_id = previous_response_id
         emitted_source_urls: set[str] = set()
+        accumulated_facts: list[dict[str, Any]] = []
         turn_index = 0
 
         while True:
@@ -527,6 +528,10 @@ class ResponsesAgentLoop:
                         )
                         continue
                     if isinstance(event, SchedulerToolResult):
+                        for fact in event.facts or ():
+                            if not isinstance(fact, dict):
+                                continue
+                            accumulated_facts.append(dict(fact))
                         yield RuntimeToolEnd(
                             call_id=event.call_id,
                             tool_name=event.tool_name,
@@ -565,6 +570,7 @@ class ResponsesAgentLoop:
                                 provider=provider,
                                 provider_model=model,
                                 prepared_outputs=prepared_outputs,
+                                collected_facts=tuple(accumulated_facts),
                             )
                         )
                 yield RuntimeTextDelta(

@@ -16,6 +16,7 @@ from vestry.orchestrator.langgraph.types import (
     ProviderCapabilities,
     ProviderName,
     ResolvedProvider,
+    thaw_json_value,
 )
 from vestry.presentation.schemas.streaming import FactRow
 from vestry.presentation.dependencies.providers import get_langgraph_chat_service
@@ -1053,6 +1054,85 @@ def test_agents_analyze_sse_forwards_current_route_and_active_ledger_id() -> Non
     ]
 
 
+def test_agents_analyze_sse_forwards_chat_mentions() -> None:
+    class _FakeChatService:
+        def __init__(self) -> None:
+            self.calls: list[dict[str, object]] = []
+
+        async def stream(
+            self,
+            *,
+            query: str,
+            session_id: str,
+            provider: str | None,
+            provider_model: str | None,
+            actor: str,
+            current_route: str | None = None,
+            active_ledger_id: str | None = None,
+            enable_web_search: bool = False,
+            mentions: list[dict[str, object]] | None = None,
+        ):
+            self.calls.append(
+                {
+                    "query": query,
+                    "session_id": session_id,
+                    "provider": provider,
+                    "provider_model": provider_model,
+                    "actor": actor,
+                    "current_route": current_route,
+                    "active_ledger_id": active_ledger_id,
+                    "enable_web_search": enable_web_search,
+                    "mentions": mentions,
+                }
+            )
+            yield RunStartedEvent(
+                run_id="run_route_mentions",
+                sequence=0,
+                graph="vestry_langgraph",
+                input=query,
+                thread_id=session_id,
+            )
+
+    chat_service = _FakeChatService()
+    app = _agents_app()
+    app.dependency_overrides[get_langgraph_chat_service] = lambda: chat_service
+    client = TestClient(app)
+
+    mention = {
+        "type": "account",
+        "id": "11111111-1111-4111-8111-111111111111",
+        "label_snapshot": "HSBC One",
+        "account_type": "asset",
+        "subtype": "checking",
+        "currency_code": "HKD",
+    }
+    response = client.post(
+        "/agents/analyze/sse",
+        json={
+            "query": "Review @HSBC One spending",
+            "session_id": "sess-route-mentions",
+            "provider": "xai",
+            "mentions": [mention],
+        },
+        headers={"Authorization": "Bearer dev-token"},
+    )
+
+    assert response.status_code == 200
+    assert chat_service.calls == [
+        {
+            "query": "Review @HSBC One spending",
+            "session_id": "sess-route-mentions",
+            "provider": "xai",
+            "provider_model": "grok-4.20-reasoning",
+            "actor": "dev-token",
+            "current_route": None,
+            "active_ledger_id": None,
+            "enable_web_search": False,
+            "mentions": [mention],
+        }
+    ]
+
+
 def test_agents_analyze_sse_forwards_manual_web_search_toggle() -> None:
     class _FakeChatService:
         def __init__(self) -> None:
@@ -1172,6 +1252,67 @@ async def test_langgraph_chat_service_threads_route_and_ledger_into_request_meta
     assert metadata["session_id"] == "sess-ctx-1"
     assert metadata["actor"] == "dev-token"
     assert metadata["native_web_search_enabled"] is True
+
+
+@pytest.mark.asyncio
+async def test_langgraph_chat_service_forwards_mention_metadata() -> None:
+    memory = SimpleNamespace(store_interaction=AsyncMock())
+    runtime = _FakeRuntimeService(
+        lambda request: [
+            GraphStreamUpdate(
+                events=(
+                    RunStartedEvent(
+                        run_id=request.run_id,
+                        sequence=0,
+                        graph="vestry_langgraph",
+                        input=request.query,
+                        thread_id=request.thread_id,
+                    ),
+                    RunCompletedEvent(
+                        run_id=request.run_id,
+                        sequence=1,
+                        output=RunOutput(
+                            answer=AnswerPayload(format="markdown", text="ok"),
+                            duration_ms=1,
+                        ),
+                    ),
+                ),
+                result=_completed_result(request, answer_text="ok"),
+            ),
+        ]
+    )
+    service = LangGraphChatService(runtime_service=runtime, memory_service=memory)
+
+    mentions = [
+        {
+            "type": "account",
+            "id": "11111111-1111-4111-8111-111111111111",
+            "label_snapshot": "HSBC One",
+            "account_type": "asset",
+            "subtype": "checking",
+            "currency_code": "HKD",
+        }
+    ]
+    _ = [
+        event
+        async for event in service.stream(
+            query="Review @HSBC One spending",
+            session_id="sess-mentions-1",
+            provider="xai",
+            provider_model="grok-test",
+            actor="dev-token",
+            mentions=mentions,
+        )
+    ]
+
+    assert runtime.requests, "runtime.stream was not invoked"
+    metadata = runtime.requests[0].metadata
+    assert thaw_json_value(metadata["mentions"]) == mentions
+    assert thaw_json_value(metadata["mentioned_account_ids"]) == [
+        "11111111-1111-4111-8111-111111111111"
+    ]
+    stored = memory.store_interaction.call_args.args[0]
+    assert stored.interaction_metadata == {"mentions": mentions}
 
 
 @pytest.mark.asyncio

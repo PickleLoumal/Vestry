@@ -43,11 +43,14 @@ from vestry.presentation.schemas.accounts import (
     AccountCreateRequest,
     AccountCreateResponse,
     AccountDeleteResponse,
+    AccountPreviewResponse,
+    AccountPreviewTransaction,
     AccountResponse,
     AccountUpdateRequest,
     AccountUpdateResponse,
 )
 from vestry.presentation.schemas.agents import (
+    ChatMention,
     ChatStreamRequest,
     ChatStreamResponseV3,
     ExecutionMetadata,
@@ -159,6 +162,8 @@ __all__ = [
     "AccountCreateRequest",
     "AccountCreateResponse",
     "AccountDeleteResponse",
+    "AccountPreviewResponse",
+    "AccountPreviewTransaction",
     # Transactions (Daily Bookkeeping)
     "AccountOption",
     # Accounts
@@ -182,6 +187,7 @@ __all__ = [
     "CategoriesListResponse",
     "CategoryResponse",
     # Agents
+    "ChatMention",
     "ChatStreamRequest",
     "ChatStreamResponseV3",
     "DuplicateTransaction",

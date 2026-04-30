@@ -80,6 +80,11 @@ class FactCollector:
     def get_facts(self) -> list[FactRow]:
         return list(self._facts)
 
+    def advance_to(self, sequence: int) -> None:
+        """Ensure future fact ids are greater than an already-issued sequence."""
+        if sequence > self._seq:
+            self._seq = sequence
+
     def clear(self) -> None:
         self._facts.clear()
         self._seq = 0

@@ -9,6 +9,7 @@ import type { ChatStreamRequestProvider } from './chatStreamRequestProvider'
 import type { ChatStreamRequestProviderModel } from './chatStreamRequestProviderModel'
 import type { ChatStreamRequestCurrentRoute } from './chatStreamRequestCurrentRoute'
 import type { ChatStreamRequestActiveLedgerId } from './chatStreamRequestActiveLedgerId'
+import type { ChatMention } from './chatMention'
 
 /**
  * Request schema for SDUI chat streaming.
@@ -32,4 +33,9 @@ export interface ChatStreamRequest {
   current_route?: ChatStreamRequestCurrentRoute
   /** Identifier of the ledger the user is currently viewing. Used by the runtime skill catalog to gate skills whose `paths` frontmatter declares `ledger:<id>`. Optional. */
   active_ledger_id?: ChatStreamRequestActiveLedgerId
+  /**
+   * Structured entity mentions selected in the chat composer.
+   * @maxItems 20
+   */
+  mentions?: ChatMention[]
 }

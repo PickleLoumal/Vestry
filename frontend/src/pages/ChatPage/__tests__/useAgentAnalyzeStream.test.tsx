@@ -2,6 +2,7 @@ import { act, renderHook, waitFor } from '@testing-library/react'
 import { useCallback, useRef, useState } from 'react'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { type ChatPageAction, chatPageReducer } from '../chatPageReducer'
+import type { ChatMention } from '../mentions/types'
 import type { ChatMessage } from '../types'
 import { useAgentAnalyzeStream } from '../useAgentAnalyzeStream'
 
@@ -308,6 +309,7 @@ const buildRunCompleted = (
 
 const useHarness = ({ webSearchEnabled = false }: { webSearchEnabled?: boolean } = {}) => {
   const [input, setInput] = useState('')
+  const [mentions, setMentions] = useState<ChatMention[]>([])
   const [chatHistory, setChatHistory] = useState<ChatMessage[]>([])
   const actionsRef = useRef<ChatPageAction[]>([])
   const nextMessageIdRef = useRef(1)
@@ -322,6 +324,8 @@ const useHarness = ({ webSearchEnabled = false }: { webSearchEnabled?: boolean }
   const stream = useAgentAnalyzeStream({
     input,
     setInput,
+    mentions,
+    setMentions,
     sessionId: 'session-1',
     modelPreference: 'reasoning',
     webSearchEnabled,

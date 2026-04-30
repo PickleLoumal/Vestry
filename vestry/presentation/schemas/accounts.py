@@ -175,6 +175,32 @@ class AccountResponse(BaseModel):
     )
 
 
+class AccountPreviewTransaction(BaseModel):
+    """Small transaction row used in account mention hover previews."""
+
+    model_config = ConfigDict(strict=True)
+
+    id: str
+    transaction_type: str
+    amount: float
+    currency: str
+    transaction_date: str
+    description: str
+    source_account_id: str | None = None
+    source_account: str = ""
+    destination_account_id: str | None = None
+    destination_account: str = ""
+
+
+class AccountPreviewResponse(BaseModel):
+    """Hover preview payload for a strongly-bound account mention."""
+
+    model_config = ConfigDict(strict=True)
+
+    account: AccountResponse
+    recent_transactions: list[AccountPreviewTransaction] = Field(default_factory=list)
+
+
 class AccountUpdateResponse(BaseModel):
     """Response schema for account update operation."""
 

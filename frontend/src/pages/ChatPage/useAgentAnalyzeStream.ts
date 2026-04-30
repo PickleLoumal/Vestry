@@ -29,6 +29,7 @@ import {
   upsertProposalGroups,
   upsertSourceRows,
 } from './chatStreamUtils'
+import type { ChatMention } from './mentions/types'
 import type {
   ChatMessage,
   ProposalGroupView,
@@ -51,6 +52,8 @@ export interface AbortActiveStreamOptions {
 interface UseAgentAnalyzeStreamOptions {
   input: string
   setInput: Dispatch<SetStateAction<string>>
+  mentions: ChatMention[]
+  setMentions: Dispatch<SetStateAction<ChatMention[]>>
   sessionId: string
   modelPreference: string
   webSearchEnabled: boolean
@@ -63,7 +66,7 @@ interface UseAgentAnalyzeStreamOptions {
 interface UseAgentAnalyzeStreamResult {
   isProcessing: boolean
   abortActiveStream: (options?: AbortActiveStreamOptions) => void
-  handleSend: () => Promise<void>
+  handleSend: (payload?: { query: string; mentions: ChatMention[] }) => Promise<void>
   handleToolPermissionDecision: (
     messageId: number,
     permission: ToolPermissionState,
@@ -76,10 +79,15 @@ interface UseAgentAnalyzeStreamResult {
   ) => Promise<void>
 }
 
-const buildUserMessage = (messageId: number, query: string): ChatMessage => ({
+const buildUserMessage = (
+  messageId: number,
+  query: string,
+  mentions?: ChatMention[]
+): ChatMessage => ({
   id: messageId,
   role: 'user',
   content: query,
+  mentions: mentions && mentions.length > 0 ? mentions : undefined,
   timestamp: getTimeCode(),
 })
 
@@ -212,6 +220,8 @@ const createUserActionPauseControls = ({
 export function useAgentAnalyzeStream({
   input,
   setInput,
+  mentions,
+  setMentions,
   sessionId,
   modelPreference,
   webSearchEnabled,
@@ -564,12 +574,13 @@ export function useAgentAnalyzeStream({
     [dispatchChatHistory, onCurrentRequestSettled]
   )
 
-  const handleSend = useCallback(async () => {
-    if (!input.trim()) {
+  const handleSend = useCallback(async (payload?: { query: string; mentions: ChatMention[] }) => {
+    const query = payload?.query ?? input
+    const queryMentions = payload?.mentions ?? mentions
+    if (!query.trim()) {
       return
     }
 
-    const query = input
     abortActiveStream({ clearProcessing: false, removeLoadingMessage: true })
 
     const requestId = crypto.randomUUID()
@@ -582,8 +593,11 @@ export function useAgentAnalyzeStream({
       loadingMessageId,
     }
 
-    dispatchChatHistory(chatPageActions.appendUserMessage(buildUserMessage(userMessageId, query)))
+    dispatchChatHistory(
+      chatPageActions.appendUserMessage(buildUserMessage(userMessageId, query, queryMentions))
+    )
     setInput('')
+    setMentions([])
     setIsProcessing(true)
 
     const thinkingStartTime = Date.now()
@@ -601,6 +615,7 @@ export function useAgentAnalyzeStream({
         provider: selectedModel.provider,
         provider_model: selectedModel.providerModel,
         enable_web_search: webSearchEnabled,
+        mentions: queryMentions,
       },
       requestId,
       controller,
@@ -612,11 +627,13 @@ export function useAgentAnalyzeStream({
     dispatchChatHistory,
     getNextMessageId,
     input,
+    mentions,
     modelPreference,
     onRequestStarted,
     runStrategistStream,
     sessionId,
     setInput,
+    setMentions,
     webSearchEnabled,
   ])
 

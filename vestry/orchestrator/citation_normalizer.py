@@ -8,6 +8,10 @@ _REF_PATTERN = re.compile(
     re.IGNORECASE,
 )
 _REF_START_PATTERN = re.compile(r"(?<!\w)\[?\s*ref\b", re.IGNORECASE)
+_PENDING_BRACKETED_REF_PREFIX_PATTERN = re.compile(
+    r"\[\s*(?:r(?:e(?:f)?)?)?$",
+    re.IGNORECASE,
+)
 _COMPLETE_REF_PREFIX_PATTERN = re.compile(
     r"(?<!\w)(?P<bracket>\[)?\s*ref\s*[：:_\-]?\s*[a-zA-Z]+[_\-]?\d+\s*(?(bracket)\])",
     re.IGNORECASE,
@@ -49,6 +53,9 @@ class CitationNormalizer:
             last_match = match
 
         if last_match is None:
+            pending_bracket = _PENDING_BRACKETED_REF_PREFIX_PATTERN.search(buffer)
+            if pending_bracket is not None:
+                return buffer[: pending_bracket.start()], buffer[pending_bracket.start():]
             return buffer, ""
 
         suffix = buffer[last_match.start():]

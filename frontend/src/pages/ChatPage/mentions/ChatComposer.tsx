@@ -1,0 +1,232 @@
+import { AutoFocusPlugin } from '@lexical/react/LexicalAutoFocusPlugin'
+import { LexicalComposer } from '@lexical/react/LexicalComposer'
+import { useLexicalComposerContext } from '@lexical/react/LexicalComposerContext'
+import { ContentEditable } from '@lexical/react/LexicalContentEditable'
+import { LexicalErrorBoundary } from '@lexical/react/LexicalErrorBoundary'
+import { HistoryPlugin } from '@lexical/react/LexicalHistoryPlugin'
+import { OnChangePlugin } from '@lexical/react/LexicalOnChangePlugin'
+import { RichTextPlugin } from '@lexical/react/LexicalRichTextPlugin'
+import {
+  $createParagraphNode,
+  $createTextNode,
+  $getRoot,
+  $getSelection,
+  $isElementNode,
+  $isNodeSelection,
+  $isRangeSelection,
+  $isTextNode,
+  COMMAND_PRIORITY_HIGH,
+  type EditorState,
+  KEY_DOWN_COMMAND,
+} from 'lexical'
+import { useEffect } from 'react'
+import {
+  $createAccountMentionNode,
+  $isAccountMentionNode,
+  AccountMentionNode,
+} from './AccountMentionNode'
+import { AccountMentionPlugin } from './AccountMentionPlugin'
+import { serializeCurrentEditor } from './serialization'
+import type { ChatMention } from './types'
+
+function Placeholder() {
+  return (
+    <div className="pointer-events-none absolute left-1.5 top-1 text-[15px] leading-[1.5] text-zinc-400">
+      Ask a follow-up
+    </div>
+  )
+}
+
+function ChangeBridge({
+  onChange,
+}: {
+  onChange: (payload: { query: string; mentions: ChatMention[] }) => void
+}) {
+  return (
+    <OnChangePlugin
+      onChange={(editorState: EditorState) => {
+        editorState.read(() => {
+          const payload = serializeCurrentEditor()
+          onChange(payload)
+        })
+      }}
+    />
+  )
+}
+
+function SendCommandPlugin({
+  disabled,
+  canSend,
+  onSend,
+}: {
+  disabled: boolean
+  canSend: boolean
+  onSend: () => void
+}) {
+  const [editor] = useLexicalComposerContext()
+  useEffect(() => {
+    return editor.registerCommand<KeyboardEvent>(
+      KEY_DOWN_COMMAND,
+      (event) => {
+        if (event.key !== 'Enter' || !(event.metaKey || event.ctrlKey) || event.isComposing) {
+          if (event.key === 'Backspace' || event.key === 'Delete') {
+            let handledDelete = false
+            editor.update(() => {
+              const selection = $getSelection()
+              if ($isRangeSelection(selection) && selection.isCollapsed()) {
+                const anchor = selection.anchor
+                const node = anchor.getNode()
+                let target = null
+                if ($isTextNode(node)) {
+                  const text = node.getTextContent()
+                  target =
+                    event.key === 'Backspace' && text.slice(0, anchor.offset).trim() === ''
+                      ? node.getPreviousSibling()
+                      : event.key === 'Delete' && text.slice(anchor.offset).trim() === ''
+                        ? node.getNextSibling()
+                        : null
+                } else if ($isElementNode(node)) {
+                  target =
+                    event.key === 'Backspace' && anchor.offset > 0
+                      ? node.getChildAtIndex(anchor.offset - 1)
+                      : event.key === 'Delete'
+                        ? node.getChildAtIndex(anchor.offset)
+                        : null
+                }
+                if ($isAccountMentionNode(target)) {
+                  target.remove()
+                  handledDelete = true
+                }
+              } else if ($isNodeSelection(selection)) {
+                const nodes = selection.getNodes()
+                for (const node of nodes) {
+                  if ($isAccountMentionNode(node)) {
+                    node.remove()
+                    handledDelete = true
+                  }
+                }
+              }
+            })
+            if (handledDelete) {
+              event.preventDefault()
+              return true
+            }
+          }
+          return false
+        }
+        event.preventDefault()
+        if (!disabled && canSend) {
+          onSend()
+        }
+        return true
+      },
+      COMMAND_PRIORITY_HIGH
+    )
+  }, [canSend, disabled, editor, onSend])
+  return null
+}
+
+function EditableStatePlugin({ disabled }: { disabled: boolean }) {
+  const [editor] = useLexicalComposerContext()
+  useEffect(() => {
+    editor.setEditable(!disabled)
+  }, [disabled, editor])
+  return null
+}
+
+function ExternalTextSyncPlugin({ input, mentions }: { input: string; mentions: ChatMention[] }) {
+  const [editor] = useLexicalComposerContext()
+  useEffect(() => {
+    const safeMentions = Array.isArray(mentions) ? mentions : []
+    editor.getEditorState().read(() => {
+      const current = serializeCurrentEditor()
+      if (current.query === input && current.mentions.length > 0 && safeMentions.length === 0) {
+        return
+      }
+      if (
+        current.query === input &&
+        JSON.stringify(current.mentions) === JSON.stringify(safeMentions)
+      ) {
+        return
+      }
+      editor.update(() => {
+        const root = $getRoot()
+        root.clear()
+        const paragraph = $createParagraphNode()
+        let cursor = 0
+        for (const mention of safeMentions) {
+          const token = `@${mention.label_snapshot}`
+          const foundAt = input.indexOf(token, cursor)
+          if (foundAt === -1) continue
+          if (foundAt > cursor) {
+            paragraph.append($createTextNode(input.slice(cursor, foundAt)))
+          }
+          paragraph.append($createAccountMentionNode(mention))
+          cursor = foundAt + token.length
+        }
+        if (cursor < input.length) {
+          paragraph.append($createTextNode(input.slice(cursor)))
+        }
+        root.append(paragraph)
+      })
+    })
+  }, [editor, input, mentions])
+  return null
+}
+
+export function ChatComposer({
+  input,
+  mentions = [],
+  dropUp = false,
+  disabled,
+  canSend,
+  onPayloadChange,
+  onSend,
+}: {
+  input: string
+  mentions: ChatMention[]
+  dropUp?: boolean
+  disabled: boolean
+  canSend: boolean
+  onPayloadChange: (payload: { query: string; mentions: ChatMention[] }) => void
+  onSend: () => void
+}) {
+  const initialConfig = {
+    namespace: 'VestryChatComposer',
+    nodes: [AccountMentionNode],
+    editable: !disabled,
+    onError(error: Error) {
+      throw error
+    },
+  }
+
+  return (
+    <LexicalComposer initialConfig={initialConfig}>
+      <div className="relative">
+        <RichTextPlugin
+          contentEditable={
+            <ContentEditable
+              className="
+                min-h-[32px] max-h-[200px] overflow-y-auto
+                w-full bg-transparent py-1 pl-1.5 pr-0
+                text-[15px] text-zinc-900
+                outline-none font-sans font-normal tracking-[-0.01em] leading-[1.5]
+                disabled:opacity-50 disabled:cursor-not-allowed
+              "
+              spellCheck={false}
+            />
+          }
+          placeholder={<Placeholder />}
+          ErrorBoundary={LexicalErrorBoundary}
+        />
+        <HistoryPlugin />
+        <AutoFocusPlugin />
+        <ChangeBridge onChange={onPayloadChange} />
+        <ExternalTextSyncPlugin input={input} mentions={mentions} />
+        <EditableStatePlugin disabled={disabled} />
+        <SendCommandPlugin disabled={disabled} canSend={canSend} onSend={onSend} />
+        <AccountMentionPlugin disabled={disabled} dropUp={dropUp} />
+      </div>
+    </LexicalComposer>
+  )
+}

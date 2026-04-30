@@ -1,0 +1,75 @@
+from __future__ import annotations
+
+import pytest
+
+from vestry.orchestrator.langgraph.nodes import _request_scoped_tool_registry
+from vestry.orchestrator.tools import ResponseToolRegistry
+
+
+@pytest.mark.asyncio
+async def test_request_scoped_registry_defaults_account_snapshot_to_mentioned_account() -> None:
+    calls: list[dict[str, object]] = []
+
+    async def handler(arguments: dict[str, object]) -> dict[str, object]:
+        calls.append(arguments)
+        return {"ok": True, "account_id": arguments.get("account_id")}
+
+    registry = ResponseToolRegistry(
+        tools=[],
+        custom_tool_handlers={"quant_account_snapshot": handler},
+    )
+
+    scoped = _request_scoped_tool_registry(
+        registry,
+        request_metadata={"mentioned_account_ids": ["acc-1"]},
+    )
+    result = await scoped.custom_tool_handlers["quant_account_snapshot"]({})
+
+    assert result == {"ok": True, "account_id": "acc-1"}
+    assert calls == [{"account_id": "acc-1"}]
+
+
+@pytest.mark.asyncio
+async def test_quant_account_snapshot_returns_single_account_payload(monkeypatch) -> None:
+    from vestry.agents.quant import tools as quant_tools
+
+    class _Repo:
+        async def get_account_preview(self, account_id: str):
+            assert account_id == "acc-1"
+            return {
+                "account": {
+                    "id": "acc-1",
+                    "name": "HSBC One",
+                    "type": "asset",
+                    "subtype": "checking",
+                    "currency_code": "HKD",
+                    "current_balance": 64970.67,
+                    "account_role": "asset",
+                    "include_net_worth": True,
+                    "notes": None,
+                    "card_network": "generic",
+                    "credit_card": None,
+                },
+                "recent_transactions": [
+                    {
+                        "id": "tx-1",
+                        "transaction_type": "income",
+                        "amount": 100.0,
+                        "currency": "HKD",
+                        "transaction_date": "2026-04-30",
+                        "description": "Salary",
+                    }
+                ],
+            }
+
+    monkeypatch.setattr(quant_tools, "LedgerAccountRepository", lambda: _Repo())
+
+    result = await quant_tools.quant_account_snapshot_impl(
+        agent=object(),
+        account_id="acc-1",
+    )
+
+    assert result["account"]["id"] == "acc-1"
+    assert result["account"]["current_balance"] == 64970.67
+    assert result["recent_transactions"][0]["description"] == "Salary"
+    assert result["summary"] == "Account snapshot for HSBC One: HKD 64,970.67"

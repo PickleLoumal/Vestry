@@ -1,13 +1,12 @@
+import type { ReasoningDeltaEvent, ReasoningEvent } from '@/shared/api/sse'
 import {
-  parseProposalGroupFromToolOutput,
-  parseProposalGroupPayload,
   type AnalysisPart,
   type EvidencePayload,
   type EvidenceRecord,
   type FactRow,
   type LogChunk,
-  type ProvenanceRecord,
   type ProposalGroupPayload,
+  type ProvenanceRecord,
   type RetrievalEvent,
   type RunCompletedEvent,
   type RuntimeStreamEvent,
@@ -17,12 +16,14 @@ import {
   type ToolResultEvent,
   type UsageSummary,
   type VerifiedClaim,
+  parseProposalGroupFromToolOutput,
+  parseProposalGroupPayload,
 } from '@/shared/api/streaming'
-import type { ReasoningDeltaEvent, ReasoningEvent } from '@/shared/api/sse'
+import type { ChatMention } from './mentions/types'
 import type {
   ChatMessage,
-  ProposalGroupView,
   ReasoningDeltaEvent as InternalReasoningDeltaEvent,
+  ProposalGroupView,
   ThinkingTimelineEvent,
   ToolPermissionState,
 } from './types'
@@ -1049,9 +1050,7 @@ function proposalGroupPayloadToView(g: ProposalGroupPayload): ProposalGroupView 
       action_type: it.action_type,
       status: it.status,
       execution_result:
-        it.execution_result && typeof it.execution_result === 'object'
-          ? it.execution_result
-          : null,
+        it.execution_result && typeof it.execution_result === 'object' ? it.execution_result : null,
       legacy_proposal_id:
         typeof it.legacy_proposal_id === 'string' && it.legacy_proposal_id
           ? it.legacy_proposal_id
@@ -1070,7 +1069,10 @@ function proposalGroupPayloadToView(g: ProposalGroupPayload): ProposalGroupView 
   }
 }
 
-export function proposalGroupFromToolOutput(toolName: string, output: unknown): ProposalGroupView | null {
+export function proposalGroupFromToolOutput(
+  toolName: string,
+  output: unknown
+): ProposalGroupView | null {
   if (!toolName.startsWith('propose_')) {
     return null
   }
@@ -1297,17 +1299,17 @@ export const isToolPermissionHistoryRow = (item: SessionHistoryItem): boolean =>
   }
   const callId = metadata.call_id
   const toolName = metadata.tool_name
-  if (typeof callId !== 'string' || !callId.trim() || typeof toolName !== 'string' || !toolName.trim()) {
+  if (
+    typeof callId !== 'string' ||
+    !callId.trim() ||
+    typeof toolName !== 'string' ||
+    !toolName.trim()
+  ) {
     return false
   }
   const decision = metadata.decision
   const approved = metadata.approved
-  return (
-    decision === 'allow' ||
-    decision === 'deny' ||
-    approved === true ||
-    approved === false
-  )
+  return decision === 'allow' || decision === 'deny' || approved === true || approved === false
 }
 
 const toolPermissionHistoryContent = (item: SessionHistoryItem): string | null => {
@@ -1343,6 +1345,30 @@ const toolPermissionHistoryContent = (item: SessionHistoryItem): string | null =
 
 const historyUserContent = (item: SessionHistoryItem): string =>
   toolPermissionHistoryContent(item) ?? item.query
+
+const historyMentions = (item: SessionHistoryItem): ChatMention[] | undefined => {
+  const metadata = item.interaction_metadata
+  if (!metadata || typeof metadata !== 'object' || Array.isArray(metadata)) return undefined
+  const rawMentions = metadata.mentions
+  if (!Array.isArray(rawMentions)) return undefined
+  const mentions = rawMentions.flatMap((raw): ChatMention[] => {
+    if (!raw || typeof raw !== 'object' || Array.isArray(raw)) return []
+    const candidate = raw as Record<string, unknown>
+    if (candidate.type !== 'account') return []
+    if (typeof candidate.id !== 'string' || typeof candidate.label_snapshot !== 'string') return []
+    return [
+      {
+        type: 'account',
+        id: candidate.id,
+        label_snapshot: candidate.label_snapshot,
+        account_type: typeof candidate.account_type === 'string' ? candidate.account_type : null,
+        subtype: typeof candidate.subtype === 'string' ? candidate.subtype : null,
+        currency_code: typeof candidate.currency_code === 'string' ? candidate.currency_code : null,
+      },
+    ]
+  })
+  return mentions.length > 0 ? mentions : undefined
+}
 
 const historyToolPermissionMetadata = (
   item: SessionHistoryItem
@@ -1666,9 +1692,7 @@ export const buildChatHistoryFromHistory = (
 
     const sourceUrls = succeeded && Array.isArray(item.source_urls) ? item.source_urls : []
     const sources = succeeded && Array.isArray(item.sources) ? item.sources : []
-    const proposalGroups = succeeded
-      ? normalizeStoredProposalGroups(item.proposal_groups)
-      : []
+    const proposalGroups = succeeded ? normalizeStoredProposalGroups(item.proposal_groups) : []
     const toolPermissions = succeeded ? normalizeStoredToolPermissions(item.tool_permissions) : []
     const references = succeeded && Array.isArray(item.references) ? item.references : []
     const formulas = succeeded ? (item.formulas ?? {}) : {}
@@ -1729,10 +1753,7 @@ export const buildChatHistoryFromHistory = (
         })
       : false
 
-    if (
-      askUserQuestionDecisionMeta &&
-      mergedAskUserQuestionDecision
-    ) {
+    if (askUserQuestionDecisionMeta && mergedAskUserQuestionDecision) {
       messages.push({
         ...strategistMessage,
         id: msgId,
@@ -1745,6 +1766,7 @@ export const buildChatHistoryFromHistory = (
       id: msgId,
       role: 'user',
       content: historyUserContent(item),
+      mentions: historyMentions(item),
       timestamp,
     })
     messages.push(strategistMessage)

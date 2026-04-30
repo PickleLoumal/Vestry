@@ -42,6 +42,10 @@ _MINIMUM_PAYMENT_RULES = frozenset(
 _UNSET = object()
 
 
+def _normalize_account_name_for_unique(name: str) -> str:
+    return name.strip().casefold()
+
+
 def _month_with_delta(year: int, month: int, delta: int) -> tuple[int, int]:
     zero_based = year * 12 + (month - 1) + delta
     target_year, target_month = divmod(zero_based, 12)
@@ -224,6 +228,28 @@ def _normalize_credit_card_payload(
 class LedgerAccountRepository(LedgerRepositoryBase):
     """CRUD and listing operations for accounts (global, not per-ledger)."""
 
+    async def _ensure_account_name_available(
+        self,
+        session,
+        *,
+        ledger_id,
+        name: str,
+        exclude_account_id=None,
+    ) -> None:
+        normalized_name = _normalize_account_name_for_unique(name)
+        if not normalized_name:
+            raise ValueError("Account name cannot be blank")
+        stmt = select(AccountModel.id).where(
+            AccountModel.ledger_id == ledger_id,
+            AccountModel.is_system.is_(False),
+            func.lower(func.btrim(AccountModel.name)) == normalized_name,
+        )
+        if exclude_account_id is not None:
+            stmt = stmt.where(AccountModel.id != exclude_account_id)
+        duplicate_id = await session.scalar(stmt.limit(1))
+        if duplicate_id is not None:
+            raise ValueError(f"Account name '{name.strip()}' already exists")
+
     async def create_account(
         self,
         name: str,
@@ -240,6 +266,12 @@ class LedgerAccountRepository(LedgerRepositoryBase):
         async with session_scope() as session:
             # Use resolved ledger_id only for the FK constraint
             ledger_id = await self._resolve_ledger_id(session)
+            account_name = name.strip()
+            await self._ensure_account_name_available(
+                session,
+                ledger_id=ledger_id,
+                name=account_name,
+            )
             normalized_subtype = _normalize_account_subtype(subtype)
             normalized_credit_card = _normalize_credit_card_payload(credit_card)
             if normalized_subtype == "credit_card":
@@ -251,7 +283,7 @@ class LedgerAccountRepository(LedgerRepositoryBase):
                 raise ValueError("credit_card metadata requires subtype='credit_card'")
             account = AccountModel(
                 ledger_id=ledger_id,
-                name=name,
+                name=account_name,
                 type=account_type,
                 subtype=normalized_subtype,
                 currency=currency_code.upper(),
@@ -311,6 +343,59 @@ class LedgerAccountRepository(LedgerRepositoryBase):
                 statement_summary=statement_summaries.get(account.id),
             )
 
+    async def get_account_preview(self, account_id: str) -> dict[str, Any] | None:
+        async with session_scope() as session:
+            account_uuid = self._coerce_uuid(account_id)
+            stmt = (
+                select(AccountModel)
+                .options(selectinload(AccountModel.credit_card_profile))
+                .where(AccountModel.id == account_uuid)
+            )
+            account = (await session.execute(stmt)).scalars().first()
+            if account is None or account.is_system:
+                return None
+
+            balance = (await self._balance_for_accounts_batch(session, [account]))[
+                account.id
+            ]
+            installment_exposures = await self._installment_exposure_for_accounts_batch(
+                session, [account]
+            )
+            statement_summaries = await self._statement_summary_for_accounts_batch(
+                session, [account]
+            )
+            account_payload = self._to_account_dict(
+                account,
+                float(balance),
+                installment_outstanding_amount=float(
+                    installment_exposures.get(account.id, Decimal("0"))
+                ),
+                statement_summary=statement_summaries.get(account.id),
+            )
+
+            tx_stmt = (
+                select(TransactionModel)
+                .options(
+                    selectinload(TransactionModel.account),
+                    selectinload(TransactionModel.counter_account),
+                )
+                .where(
+                    or_(
+                        TransactionModel.account_id == account.id,
+                        TransactionModel.counter_account_id == account.id,
+                    )
+                )
+                .order_by(TransactionModel.date.desc(), TransactionModel.created_at.desc())
+                .limit(3)
+            )
+            transactions = (await session.execute(tx_stmt)).scalars().all()
+            return {
+                "account": account_payload,
+                "recent_transactions": [
+                    self._to_preview_transaction_dict(tx) for tx in transactions
+                ],
+            }
+
     async def update_account(
         self,
         account_id: str,
@@ -337,7 +422,14 @@ class LedgerAccountRepository(LedgerRepositoryBase):
                 return None
 
             if name is not None:
-                account.name = name
+                account_name = name.strip()
+                await self._ensure_account_name_available(
+                    session,
+                    ledger_id=account.ledger_id,
+                    name=account_name,
+                    exclude_account_id=account.id,
+                )
+                account.name = account_name
             if currency_code is not None:
                 account.currency = currency_code.upper()
             if account_role is not None:
@@ -659,6 +751,22 @@ class LedgerAccountRepository(LedgerRepositoryBase):
             "notes": account.notes,
             "card_network": account.card_network or "generic",
             "credit_card": credit_card,
+        }
+
+    def _to_preview_transaction_dict(self, tx: TransactionModel) -> dict[str, Any]:
+        return {
+            "id": self._uuid_str(tx.id),
+            "transaction_type": tx.type,
+            "amount": float(tx.amount),
+            "currency": tx.currency,
+            "transaction_date": tx.date.isoformat(),
+            "description": tx.description,
+            "source_account_id": self._uuid_str(tx.account_id),
+            "source_account": tx.account.name if tx.account is not None else "",
+            "destination_account_id": self._uuid_str(tx.counter_account_id),
+            "destination_account": (
+                tx.counter_account.name if tx.counter_account is not None else ""
+            ),
         }
 
     def _serialize_credit_card_profile(

@@ -1,16 +1,11 @@
-import {
-  ArrowUp,
-  ChevronDown,
-  Infinity as InfinityIcon,
-  Mic,
-  Plus,
-  ReceiptText,
-} from 'lucide-react'
+import { ArrowUp, ChevronDown, Mic, Plus } from 'lucide-react'
 import { type ReactNode, useEffect, useRef, useState } from 'react'
 
 import geminiIconUrl from '@/assets/icons/gemini.svg'
 import { WebSearchGlobeIcon } from '@/components/icons/web-search-globe'
 import { cn } from '@/lib/utils'
+import { ChatComposer } from './mentions/ChatComposer'
+import type { ChatMention } from './mentions/types'
 
 // ── Brand icons ──
 
@@ -109,26 +104,13 @@ function isThinking(id: string) {
   return id === p.thinkingId
 }
 
-// ── Chat modes (Cursor-style single selector; one active at a time) ──
-const STANDARD_MODE = {
-  id: null as const,
-  label: 'Agent',
-  icon: InfinityIcon,
-  prompt: null as string | null,
-}
-
-const MODES = [
-  STANDARD_MODE,
-  { id: 'smart-log' as const, label: 'Smart Log', icon: ReceiptText, prompt: '帮我记一笔账：' },
-] as const
-
-type ModeId = (typeof MODES)[number]['id']
-
 interface ChatInputProps {
   input: string
   setInput: (value: string) => void
+  mentions: ChatMention[]
+  setMentions?: (mentions: ChatMention[]) => void
   isProcessing: boolean
-  handleSend: () => void
+  handleSend: (payload?: { query: string; mentions: ChatMention[] }) => void
   /** When set, shows a stop control while `isProcessing` to abort the active SSE stream. */
   onStopGeneration?: () => void
   model: string
@@ -141,6 +123,8 @@ interface ChatInputProps {
 export const ChatInput = ({
   input,
   setInput,
+  mentions = [],
+  setMentions = () => {},
   isProcessing,
   handleSend,
   onStopGeneration,
@@ -150,24 +134,16 @@ export const ChatInput = ({
   onWebSearchEnabledChange,
   dropUp = false,
 }: ChatInputProps) => {
-  const textareaRef = useRef<HTMLTextAreaElement>(null)
   const [showModelMenu, setShowModelMenu] = useState(false)
-  const [showModeMenu, setShowModeMenu] = useState(false)
-  const [activeMode, setActiveMode] = useState<ModeId>(null)
   const modelMenuRef = useRef<HTMLDivElement>(null)
-  const modeMenuRef = useRef<HTMLDivElement>(null)
-
-  useEffect(() => {
-    if (textareaRef.current) {
-      textareaRef.current.style.height = 'auto'
-      const scrollHeight = textareaRef.current.scrollHeight
-      textareaRef.current.style.height = `${Math.min(scrollHeight, 200)}px`
-    }
-  }, [input])
+  const payloadRef = useRef<{ query: string; mentions: ChatMention[] }>({
+    query: input,
+    mentions,
+  })
 
   // Close menus on outside click
   useEffect(() => {
-    if (!showModelMenu && !showModeMenu) return
+    if (!showModelMenu) return
     const handler = (e: MouseEvent) => {
       if (
         showModelMenu &&
@@ -176,39 +152,22 @@ export const ChatInput = ({
       ) {
         setShowModelMenu(false)
       }
-      if (showModeMenu && modeMenuRef.current && !modeMenuRef.current.contains(e.target as Node)) {
-        setShowModeMenu(false)
-      }
     }
     document.addEventListener('mousedown', handler)
     return () => document.removeEventListener('mousedown', handler)
-  }, [showModelMenu, showModeMenu])
-
-  const onKeyDown = (e: React.KeyboardEvent) => {
-    if (e.key === 'Enter' && (e.metaKey || e.ctrlKey) && !e.nativeEvent.isComposing) {
-      e.preventDefault()
-      if (input.trim() && !isProcessing) handleSend()
-    }
-  }
+  }, [showModelMenu])
 
   const handleSendClick = () => {
-    if (input.trim() && !isProcessing) handleSend()
+    if (payloadRef.current.query.trim() && !isProcessing) handleSend(payloadRef.current)
   }
 
-  const selectMode = (mode: ModeId) => {
-    if (mode !== null && mode !== activeMode) {
-      const def = MODES.find((m) => m.id === mode)
-      const p = def?.prompt
-      if (p && !input.includes(p)) {
-        setInput(input ? `${input}\n${p}` : p)
-      }
+  const updateMentions =
+    typeof setMentions === 'function' ? setMentions : (_mentions: ChatMention[]) => {}
+  const handleComposerSend = () => {
+    if (payloadRef.current.query.trim() && !isProcessing) {
+      handleSend(payloadRef.current)
     }
-    setActiveMode(mode)
-    setShowModeMenu(false)
   }
-
-  const activeModeDef = MODES.find((m) => m.id === activeMode) ?? STANDARD_MODE
-  const ModeIcon = activeModeDef.icon
 
   const currentProvider = providerForId(model)
   const thinking = isThinking(model)
@@ -226,25 +185,18 @@ export const ChatInput = ({
         "
         >
           <div className="px-4 pb-0 pt-2">
-            <textarea
-              ref={textareaRef}
-              rows={1}
-              className="
-                w-full bg-transparent 
-                text-[15px] text-zinc-900 placeholder:text-zinc-400
-                resize-none outline-none 
-                font-sans font-normal tracking-[-0.01em] leading-[1.5]
-                max-h-[200px] py-1 pl-1.5 pr-0
-                disabled:opacity-50 disabled:cursor-not-allowed
-              "
-              placeholder="Ask a follow-up"
-              value={input}
-              onChange={(e) => setInput(e.target.value)}
-              onKeyDown={onKeyDown}
+            <ChatComposer
+              input={input}
+              mentions={mentions}
+              dropUp={dropUp}
               disabled={isProcessing}
-              // biome-ignore lint/a11y/noAutofocus: The chat composer should be ready for immediate typing.
-              autoFocus
-              spellCheck={false}
+              canSend={input.trim().length > 0}
+              onPayloadChange={(payload) => {
+                payloadRef.current = payload
+                updateMentions(payload.mentions)
+                setInput(payload.query)
+              }}
+              onSend={handleComposerSend}
             />
           </div>
 
@@ -256,11 +208,7 @@ export const ChatInput = ({
                 className="group flex items-center justify-center size-8 rounded-full text-zinc-400 hover:text-zinc-600 hover:bg-zinc-100 transition-colors"
                 aria-label="Add files"
               >
-                <Plus
-                  size={20}
-                  strokeWidth={1.5}
-                  className="transition-opacity"
-                />
+                <Plus size={20} strokeWidth={1.5} className="transition-opacity" />
               </button>
               <button
                 type="button"
@@ -307,9 +255,7 @@ export const ChatInput = ({
                   "
                   aria-label="Select model"
                 >
-                  <span className="text-zinc-600">
-                    {currentProvider.label}
-                  </span>
+                  <span className="text-zinc-600">{currentProvider.label}</span>
                   {thinking && (
                     <span className="text-[14px] font-normal text-zinc-400">Thinking</span>
                   )}
@@ -331,7 +277,9 @@ export const ChatInput = ({
                       dropUp ? 'bottom-full mb-2' : 'top-full mt-2'
                     )}
                   >
-                    <div className="px-2.5 pb-1 pt-0.5 text-[11px] font-normal text-zinc-400">model</div>
+                    <div className="px-2.5 pb-1 pt-0.5 text-[11px] font-normal text-zinc-400">
+                      model
+                    </div>
                     {PROVIDERS.map((p) => {
                       const isSelected = currentProvider.provider === p.provider
                       const providerThinking = isSelected && thinking
@@ -416,11 +364,7 @@ export const ChatInput = ({
                 className="group flex items-center justify-center size-7 rounded-full text-zinc-400 hover:text-zinc-600 hover:bg-zinc-100 transition-colors"
                 aria-label="Voice input"
               >
-                <Mic
-                  size={16}
-                  strokeWidth={1.5}
-                  className="transition-opacity"
-                />
+                <Mic size={16} strokeWidth={1.5} className="transition-opacity" />
               </button>
 
               {/* Send or stop generation */}
@@ -431,10 +375,7 @@ export const ChatInput = ({
                   className="group flex items-center justify-center size-7 rounded-full transition-colors duration-150 ml-1 bg-zinc-900 text-white hover:bg-zinc-800"
                   aria-label="Stop generation"
                 >
-                  <span
-                    className="block size-2.5 shrink-0 rounded-[2px] bg-white"
-                    aria-hidden
-                  />
+                  <span className="block size-2.5 shrink-0 rounded-[2px] bg-white" aria-hidden />
                 </button>
               ) : (
                 <button

@@ -44,6 +44,8 @@ export default function ChatPage() {
   const {
     input,
     setInput,
+    mentions,
+    setMentions,
     modelPreference,
     setModelPreference,
     webSearchEnabled,
@@ -465,6 +467,8 @@ export default function ChatPage() {
                       <ChatInput
                         input={input}
                         setInput={setInput}
+                        mentions={mentions}
+                        setMentions={setMentions}
                         isProcessing={isProcessing}
                         handleSend={handleSend}
                         onStopGeneration={abortActiveStream}

@@ -1,7 +1,8 @@
 import { IconSwapPair } from '@/components/ui/icon-swap'
 import { Check, Copy } from 'lucide-react'
-import { useCallback, useEffect, useRef, useState } from 'react'
+import { type ReactNode, useCallback, useEffect, useRef, useState } from 'react'
 import { toast } from 'sonner'
+import { AccountMentionPill } from './mentions/AccountMentionPill'
 import type { ChatMessage } from './types'
 
 interface TranscriptRowProps {
@@ -60,14 +61,43 @@ function UserMessageCopyButton({ content }: { content: string }) {
   )
 }
 
+function UserMessageContent({ msg }: { msg: ChatMessage }) {
+  if (!msg.mentions?.length) {
+    return <>{msg.content}</>
+  }
+
+  const parts: ReactNode[] = []
+  let cursor = 0
+  msg.mentions.forEach((mention, index) => {
+    const token = `@${mention.label_snapshot}`
+    const foundAt = msg.content.indexOf(token, cursor)
+    if (foundAt === -1) return
+    if (foundAt > cursor) {
+      parts.push(msg.content.slice(cursor, foundAt))
+    }
+    parts.push(<AccountMentionPill key={`${mention.id}-${index}`} mention={mention} />)
+    cursor = foundAt + token.length
+  })
+  if (cursor < msg.content.length) {
+    parts.push(msg.content.slice(cursor))
+  }
+
+  return <>{parts}</>
+}
+
 export const TranscriptRow = ({ msg }: TranscriptRowProps) => {
   const isUser = msg.role === 'user'
 
-  // User message — bubble on the right; copy to the left, vertically centered with bubble; hover / focus-within.
+  // User message — bubble on the right; copy below bubble, aligned to bottom-right; hover / focus-within.
   if (isUser) {
     return (
       <div className="flex justify-end py-1">
-        <div className="group flex flex-row items-center gap-1">
+        <div className="group flex min-w-0 max-w-4xl flex-col items-end gap-1">
+          <div className="w-fit max-w-full rounded-2xl bg-zinc-50 px-4 py-3">
+            <div className="text-left text-[16px] font-normal leading-relaxed whitespace-pre-wrap text-zinc-900">
+              <UserMessageContent msg={msg} />
+            </div>
+          </div>
           <div
             className={[
               'shrink-0',
@@ -78,11 +108,6 @@ export const TranscriptRow = ({ msg }: TranscriptRowProps) => {
             ].join(' ')}
           >
             <UserMessageCopyButton content={msg.content} />
-          </div>
-          <div className="w-fit max-w-4xl rounded-2xl bg-zinc-50 px-4 py-3">
-            <div className="text-left text-[16px] font-normal leading-relaxed whitespace-pre-wrap text-zinc-900">
-              {msg.content}
-            </div>
           </div>
         </div>
       </div>

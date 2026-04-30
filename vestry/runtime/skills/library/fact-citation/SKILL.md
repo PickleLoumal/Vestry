@@ -52,7 +52,7 @@ Rationale: raw numbers without provenance markers cannot be verified by the clie
 Do **not** paste internal tool, API, or JSON vocabulary into the final answer. Treat these as implementation detail:
 
 - Period enums and keys: `last_month`, `this_month`, `this_year`, `all`, or similar — never quote them. Name the calendar period instead (e.g. "2026年2月", "上月") when the tool context makes it clear.
-- Profile / archetype slugs: values like `debt_manager`, `wealth_accumulator`, `cash_flow_optimizer`, or any snake_case `profile_type` — never output the raw slug. Summarize in plain language (e.g. 更偏重偿债与负债结构管理 / cashflow- and debt-oriented profile).
+- Internal snake_case identifiers from tools or JSON — never paste raw tokens into user-visible prose; describe meaning in plain language.
 - Field paths, debug labels, and English metadata meant for engineers (e.g. `metrics.top_expenses`, "工具显示的 …") — omit entirely.
 
 ### Multi-month cashflow and long series

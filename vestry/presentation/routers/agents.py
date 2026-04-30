@@ -157,6 +157,10 @@ async def analyze_sse(
                     current_route=body.current_route,
                     active_ledger_id=body.active_ledger_id,
                     enable_web_search=body.enable_web_search,
+                    mentions=[
+                        mention.model_dump(mode="json", exclude_none=True)
+                        for mention in body.mentions
+                    ],
                 ):
                     yield _runtime_event_to_sse(event)
         except Exception as exc:

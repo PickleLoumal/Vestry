@@ -6,6 +6,7 @@ import time
 import uuid
 from collections.abc import Awaitable, Callable, Mapping
 from contextlib import suppress
+from dataclasses import replace
 from typing import Any
 
 from langgraph.config import get_stream_writer
@@ -41,6 +42,7 @@ from vestry.orchestrator.tool_result_store import FileToolResultStore
 from vestry.orchestrator.tool_runtime_handlers import build_runtime_tool_handlers
 from vestry.orchestrator.tool_runtime_state import ToolRuntimeState
 from vestry.orchestrator.tools import ResponseToolRegistry
+from vestry.presentation.schemas.streaming import FactRow
 from vestry.runtime import (
     AnswerPayload,
     EvidenceRecord,
@@ -61,6 +63,10 @@ from vestry.runtime.skills.catalog_formatter import (
 from vestry.runtime.skills.preferences import load_user_skill_preferences
 from vestry.runtime.skills.registry import get_skill_registry
 _RAW_REF_MARKER_RE = re.compile(r"\s*\[ref:[A-Za-z0-9_:-]+\]")
+_FACT_SEQUENCE_RE = re.compile(r"_(\d+)$")
+_TOOL_PERMISSION_WAIT_MESSAGE = (
+    "Please review and approve the pending request before we continue."
+)
 _MODEL_NATIVE_OPEN_WORLD_TOOL_NAMES = frozenset(
     {
         "web_search",
@@ -68,6 +74,54 @@ _MODEL_NATIVE_OPEN_WORLD_TOOL_NAMES = frozenset(
     }
 )
 _SCOUT_BACKED_SEARCH_TOOL_NAMES = frozenset({"travel_destination_cost_search"})
+_MENTION_SCOPED_ACCOUNT_TOOL_NAMES = frozenset({"quant_account_snapshot"})
+
+
+def _mentioned_account_ids_from_metadata(request_metadata: Mapping[str, Any]) -> list[str]:
+    raw_ids = request_metadata.get("mentioned_account_ids")
+    if not isinstance(raw_ids, (list, tuple)):
+        return []
+    seen: set[str] = set()
+    out: list[str] = []
+    for raw_id in raw_ids:
+        if not isinstance(raw_id, str):
+            continue
+        account_id = raw_id.strip()
+        if not account_id or account_id in seen:
+            continue
+        seen.add(account_id)
+        out.append(account_id)
+    return out
+
+
+def _account_scope_handlers(
+    handlers: Mapping[str, Callable[[dict[str, Any]], Awaitable[dict[str, Any]]]],
+    *,
+    request_metadata: Mapping[str, Any],
+) -> dict[str, Callable[[dict[str, Any]], Awaitable[dict[str, Any]]]]:
+    mentioned_account_ids = _mentioned_account_ids_from_metadata(request_metadata)
+    if len(mentioned_account_ids) != 1:
+        return dict(handlers)
+
+    default_account_id = mentioned_account_ids[0]
+    scoped = dict(handlers)
+    for tool_name in _MENTION_SCOPED_ACCOUNT_TOOL_NAMES:
+        handler = scoped.get(tool_name)
+        if handler is None:
+            continue
+
+        async def _wrapped(
+            arguments: dict[str, Any],
+            *,
+            _handler=handler,
+        ) -> dict[str, Any]:
+            next_args = dict(arguments)
+            if not str(next_args.get("account_id") or "").strip():
+                next_args["account_id"] = default_account_id
+            return await _handler(next_args)
+
+        scoped[tool_name] = _wrapped
+    return scoped
 
 
 def _request_scoped_tool_registry(
@@ -75,8 +129,12 @@ def _request_scoped_tool_registry(
     *,
     request_metadata: Mapping[str, Any],
 ) -> ResponseToolRegistry:
+    scoped_handlers = _account_scope_handlers(
+        registry.custom_tool_handlers,
+        request_metadata=request_metadata,
+    )
     if not registry.tool_defs:
-        return registry
+        return replace(registry, custom_tool_handlers=scoped_handlers)
 
     base_ctx = registry.request_ctx or ToolPoolRequest()
     disabled_tool_names = {
@@ -104,7 +162,10 @@ def _request_scoped_tool_registry(
     )
     return ResponseToolRegistry(
         tools=list(tool_pool.rendered_tools),
-        custom_tool_handlers=tool_pool.custom_tool_handlers,
+        custom_tool_handlers=_account_scope_handlers(
+            tool_pool.custom_tool_handlers,
+            request_metadata=request_metadata,
+        ),
         tool_defs=registry.tool_defs,
         request_ctx=tool_pool.request,
     )
@@ -303,6 +364,97 @@ def _build_fact_provenance(
     )
 
 
+def _fact_sequence(value: str) -> int | None:
+    match = _FACT_SEQUENCE_RE.search(value)
+    if match is None:
+        return None
+    return int(match.group(1))
+
+
+def _max_fact_sequence(facts: tuple[FactRow, ...]) -> int:
+    max_sequence = 0
+    for fact in facts:
+        sequence = _fact_sequence(fact.id)
+        if sequence is not None:
+            max_sequence = max(max_sequence, sequence)
+    return max_sequence
+
+
+def _coerce_resume_fact_rows(value: Any) -> tuple[FactRow, ...]:
+    if not isinstance(value, list | tuple):
+        return ()
+    rows: list[FactRow] = []
+    for item in value:
+        if not isinstance(item, Mapping):
+            continue
+        with suppress(Exception):
+            rows.append(FactRow.model_validate(dict(item)))
+    return tuple(rows)
+
+
+def _evidence_from_fact_rows(
+    facts: tuple[FactRow, ...],
+) -> tuple[tuple[EvidenceRecord, ...], tuple[ProvenanceRecord, ...]]:
+    evidence_records: list[EvidenceRecord] = []
+    provenance_records: list[ProvenanceRecord] = []
+    for fact in facts:
+        fact_payload = fact.model_dump(mode="json")
+        record_id = fact.id
+        label = fact.label
+        display_value = fact.display_value
+        summary_text = str(display_value)
+        numeric_value = fact.numeric_value
+        value: Any = numeric_value if numeric_value is not None else display_value
+        tool_name = _normalized_string(fact_payload.get("tool_name"))
+        url = _normalized_string(fact_payload.get("url"))
+        field_path = _normalized_string(fact_payload.get("field_path"))
+        api_endpoint = _normalized_string(fact_payload.get("api_endpoint"))
+        fact_source = _fact_source(fact_payload.get("source"))
+        fact_kind = _fact_kind(fact_payload.get("kind"))
+        provenance = _build_fact_provenance(
+            record_id=record_id,
+            label=label,
+            summary_text=summary_text,
+            fact_source=fact_source,
+            fact_kind=fact_kind,
+            tool_name=tool_name,
+            url=url,
+            field_path=field_path,
+            api_endpoint=api_endpoint,
+        )
+        provenance_records.append(provenance)
+        evidence_records.append(EvidenceRecord(
+            record_id=record_id,
+            kind=_evidence_kind_from_fact_kind(fact_kind),
+            label=label,
+            summary=summary_text or label,
+            value=value,
+            confidence=fact.confidence,
+            provenance_ids=(provenance.provenance_id,),
+            metadata={
+                key: item for key, item in {
+                    "tool_name": tool_name,
+                    "display_value": display_value,
+                    "unit": fact.unit,
+                    "currency": fact.currency,
+                    "query_timestamp": fact.query_timestamp,
+                    "api_endpoint": api_endpoint,
+                    "field_path": field_path,
+                    "raw_fields": fact.raw_fields,
+                    "url": url,
+                    "calculation_method": fact.calculation_method,
+                    "source": fact_source,
+                    "fact_kind": fact_kind,
+                    "fact_scope": fact.fact_scope,
+                    "group": fact.group,
+                    "display_order": fact.display_order,
+                }.items()
+                if item is not None
+            },
+        ))
+    return tuple(evidence_records), tuple(provenance_records)
+
+
 def _retrieval_state_from_context(context: GraphNodeContext) -> RetrievalState | None:
     raw = context.context.get("retrieval")
     if raw is None:
@@ -464,7 +616,18 @@ class SynthesisNodeService:
             self._tool_registry,
             request_metadata=request_metadata,
         )
+        resume_payload = request_metadata.get("tool_permission_resume")
+        resume_fact_rows = (
+            _coerce_resume_fact_rows(
+                resume_payload.get("collected_facts_before_permission")
+            )
+            if isinstance(resume_payload, Mapping)
+            else ()
+        )
         fact_collector = FactCollector(id_prefix="q", pad_width=3)
+        resume_fact_sequence_floor = _max_fact_sequence(resume_fact_rows)
+        if resume_fact_sequence_floor > 0:
+            fact_collector.advance_to(resume_fact_sequence_floor)
         runtime_handlers = build_runtime_tool_handlers(
             custom_tool_handlers=tool_registry.custom_tool_handlers,
             fact_collector=fact_collector,
@@ -489,14 +652,30 @@ class SynthesisNodeService:
             tool_runtime_state=tool_runtime_state,
         )
 
-        loop_input: list[dict[str, Any]] = [
-            {"role": "system", "content": system_prompt},
-        ]
+        resume_previous_response_id: str | None = None
+        if isinstance(resume_payload, Mapping):
+            raw_prepared_outputs = resume_payload.get("prepared_outputs")
+            loop_input = [
+                dict(item)
+                for item in raw_prepared_outputs
+                if isinstance(raw_prepared_outputs, list) and isinstance(item, Mapping)
+            ]
+            raw_previous_response_id = resume_payload.get("previous_response_id")
+            resume_previous_response_id = (
+                raw_previous_response_id.strip()
+                if isinstance(raw_previous_response_id, str)
+                and raw_previous_response_id.strip()
+                else None
+            )
+        else:
+            loop_input = [
+                {"role": "system", "content": system_prompt},
+            ]
 
         # Inject prior session conversation as real user/assistant message
         # pairs so the LLM sees a true multi-turn dialog, not a flat blob of
         # RAG-style memory text inside the system prompt.
-        if not is_revise:
+        if not is_revise and not isinstance(resume_payload, Mapping):
             session_turns: list[tuple[str, str, str]] = []
             retrieval_state_for_history = _retrieval_state_from_context(context)
             if retrieval_state_for_history is not None:
@@ -522,7 +701,8 @@ class SynthesisNodeService:
                 loop_input.append({"role": "user", "content": _u_q})
                 loop_input.append({"role": "assistant", "content": _a_a})
 
-        loop_input.append({"role": "user", "content": context.request.query})
+        if not isinstance(resume_payload, Mapping):
+            loop_input.append({"role": "user", "content": context.request.query})
 
         if is_revise:
             # Re-entry must AUDIT the prior draft using the same fact rows the
@@ -561,6 +741,8 @@ class SynthesisNodeService:
             # Force pure rewrite — do NOT call any tools; reuse already-collected facts.
             loop_kwargs["tool_choice"] = "none"
             loop_kwargs["parallel_tool_calls"] = False
+        if resume_previous_response_id is not None:
+            loop_kwargs["previous_response_id"] = resume_previous_response_id
         if context.provider.capabilities.supports_reasoning_encryption:
             loop_kwargs["include"] = ["reasoning.encrypted_content"]
         metadata = {
@@ -575,9 +757,12 @@ class SynthesisNodeService:
         answer_chunks: list[str] = []
         tool_calls: list[ToolCallRecord] = []
         tool_results: list[ToolResultRecord] = []
-        collected_evidence: list[EvidenceRecord] = []
-        collected_provenance: list[ProvenanceRecord] = []
+        resume_evidence, resume_provenance = _evidence_from_fact_rows(resume_fact_rows)
+        collected_evidence: list[EvidenceRecord] = list(resume_evidence)
+        collected_provenance: list[ProvenanceRecord] = list(resume_provenance)
         known_fact_ids: set[str] = set()
+        resume_seed_ids = {fact.id for fact in resume_fact_rows if fact.id}
+        known_fact_ids.update(resume_seed_ids)
         # On revise, no tools fire so RuntimeToolEnd never registers fact IDs.
         # Seed the normalizer + known_fact_ids with the prior synthesis pass's
         # collected_facts so `[ref:qXXX]` markers in the revised draft are
@@ -882,7 +1067,7 @@ class SynthesisNodeService:
             answer_chunks=(),
             pending_answer_chunks=tuple(answer_chunks),
             collected_facts=(
-                () if is_revise else tuple(fact_collector.get_facts())
+                () if is_revise else (*resume_fact_rows, *tuple(fact_collector.get_facts()))
             ),
             final_answer=AnswerPayload(format="markdown", text=answer_text),
             usage=usage,
@@ -1366,8 +1551,6 @@ class AiCriticNodeService:
         schema: dict[str, Any],
         user_prompt_builder: Callable[..., str],
     ) -> dict[str, Any]:
-        import json
-
         resolved = self._provider_registry.resolve(provider=ProviderName.XAI)
         client = resolved.client
         if not getattr(client, "enabled", False):

@@ -2411,6 +2411,62 @@
         }
       }
     },
+    "/accounts/{account_id}/preview": {
+      "get": {
+        "tags": [
+          "Accounts"
+        ],
+        "summary": "Get Account Preview",
+        "description": "Fetch the compact account preview used by chat mention hover cards.",
+        "operationId": "get_account_preview_accounts__account_id__preview_get",
+        "parameters": [
+          {
+            "name": "account_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "description": "Ledger account ID",
+              "title": "Account Id"
+            },
+            "description": "Ledger account ID"
+          },
+          {
+            "name": "authorization",
+            "in": "header",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "description": "Bearer token for authentication",
+              "title": "Authorization"
+            },
+            "description": "Bearer token for authentication"
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/AccountPreviewResponse"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
     "/accounts/": {
       "get": {
         "tags": [
@@ -5609,6 +5665,79 @@
         }
       }
     },
+    "/agents/sessions/{session_id}/interactions/{interaction_id}/feedback": {
+      "put": {
+        "tags": [
+          "Agents"
+        ],
+        "summary": "Set Interaction Feedback",
+        "description": "Persist thumbs feedback and sync user-validated success-case learning.",
+        "operationId": "set_interaction_feedback_agents_sessions__session_id__interactions__interaction_id__feedback_put",
+        "parameters": [
+          {
+            "name": "session_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "title": "Session Id"
+            }
+          },
+          {
+            "name": "interaction_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "title": "Interaction Id"
+            }
+          },
+          {
+            "name": "authorization",
+            "in": "header",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "description": "Bearer token for authentication",
+              "title": "Authorization"
+            },
+            "description": "Bearer token for authentication"
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/InteractionFeedbackRequest"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/InteractionFeedbackResponse"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
     "/agents/skills/catalog": {
       "get": {
         "tags": [
@@ -6158,6 +6287,97 @@
         ],
         "title": "AccountOption",
         "description": "Account option for dropdown selection."
+      },
+      "AccountPreviewResponse": {
+        "properties": {
+          "account": {
+            "$ref": "#/components/schemas/AccountResponse"
+          },
+          "recent_transactions": {
+            "items": {
+              "$ref": "#/components/schemas/AccountPreviewTransaction"
+            },
+            "type": "array",
+            "title": "Recent Transactions"
+          }
+        },
+        "type": "object",
+        "required": [
+          "account"
+        ],
+        "title": "AccountPreviewResponse",
+        "description": "Hover preview payload for a strongly-bound account mention."
+      },
+      "AccountPreviewTransaction": {
+        "properties": {
+          "id": {
+            "type": "string",
+            "title": "Id"
+          },
+          "transaction_type": {
+            "type": "string",
+            "title": "Transaction Type"
+          },
+          "amount": {
+            "type": "number",
+            "title": "Amount"
+          },
+          "currency": {
+            "type": "string",
+            "title": "Currency"
+          },
+          "transaction_date": {
+            "type": "string",
+            "title": "Transaction Date"
+          },
+          "description": {
+            "type": "string",
+            "title": "Description"
+          },
+          "source_account_id": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Source Account Id"
+          },
+          "source_account": {
+            "type": "string",
+            "title": "Source Account",
+            "default": ""
+          },
+          "destination_account_id": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Destination Account Id"
+          },
+          "destination_account": {
+            "type": "string",
+            "title": "Destination Account",
+            "default": ""
+          }
+        },
+        "type": "object",
+        "required": [
+          "id",
+          "transaction_type",
+          "amount",
+          "currency",
+          "transaction_date",
+          "description"
+        ],
+        "title": "AccountPreviewTransaction",
+        "description": "Small transaction row used in account mention hover previews."
       },
       "AccountResponse": {
         "properties": {
@@ -7416,6 +7636,79 @@
         "title": "CategoryUpdateRequest",
         "description": "Request payload for updating a category."
       },
+      "ChatMention": {
+        "properties": {
+          "type": {
+            "type": "string",
+            "const": "account",
+            "title": "Type",
+            "description": "Mentioned entity type."
+          },
+          "id": {
+            "type": "string",
+            "maxLength": 128,
+            "minLength": 1,
+            "title": "Id",
+            "description": "Stable entity identifier."
+          },
+          "label_snapshot": {
+            "type": "string",
+            "maxLength": 255,
+            "minLength": 1,
+            "title": "Label Snapshot",
+            "description": "Human label shown when the mention was inserted."
+          },
+          "account_type": {
+            "anyOf": [
+              {
+                "type": "string",
+                "maxLength": 32
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Account Type",
+            "description": "Snapshot of the ledger account type, when the mention is an account."
+          },
+          "subtype": {
+            "anyOf": [
+              {
+                "type": "string",
+                "maxLength": 32
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Subtype",
+            "description": "Snapshot of the account subtype, when available."
+          },
+          "currency_code": {
+            "anyOf": [
+              {
+                "type": "string",
+                "maxLength": 3,
+                "minLength": 3
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Currency Code",
+            "description": "Snapshot of the account currency, when available."
+          }
+        },
+        "additionalProperties": false,
+        "type": "object",
+        "required": [
+          "type",
+          "id",
+          "label_snapshot"
+        ],
+        "title": "ChatMention",
+        "description": "Structured entity mention carried alongside the user-visible query."
+      },
       "ChatStreamRequest": {
         "properties": {
           "query": {
@@ -7489,6 +7782,15 @@
             ],
             "title": "Active Ledger Id",
             "description": "Identifier of the ledger the user is currently viewing. Used by the runtime skill catalog to gate skills whose `paths` frontmatter declares `ledger:<id>`. Optional."
+          },
+          "mentions": {
+            "items": {
+              "$ref": "#/components/schemas/ChatMention"
+            },
+            "type": "array",
+            "maxItems": 20,
+            "title": "Mentions",
+            "description": "Structured entity mentions selected in the chat composer."
           }
         },
         "additionalProperties": false,
@@ -7499,6 +7801,16 @@
         "title": "ChatStreamRequest",
         "description": "Request schema for SDUI chat streaming.",
         "example": {
+          "mentions": [
+            {
+              "account_type": "asset",
+              "currency_code": "HKD",
+              "id": "11111111-1111-4111-8111-111111111111",
+              "label_snapshot": "HSBC One",
+              "subtype": "checking",
+              "type": "account"
+            }
+          ],
           "provider": "xai",
           "provider_model": "grok-4",
           "query": "How is my portfolio doing compared to inflation?",
@@ -7841,6 +8153,42 @@
             ],
             "title": "Utilization Pct",
             "description": "Credit utilization percentage including installment commitments"
+          },
+          "next_statement_amount": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Next Statement Amount",
+            "description": "Backend-calculated open-cycle statement amount as of today"
+          },
+          "next_statement_cycle_start": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Next Statement Cycle Start",
+            "description": "Inclusive start date for the open statement cycle"
+          },
+          "next_statement_cycle_end": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Next Statement Cycle End",
+            "description": "Statement closing date for the open cycle"
           }
         },
         "type": "object",
@@ -8317,51 +8665,6 @@
         "title": "ExpenseOverviewOneMonth",
         "description": "Daily expense series for the overview 1M tab; computed in LedgerAnalyticsRepository."
       },
-      "FinancialProfile": {
-        "properties": {
-          "profile_type": {
-            "type": "string",
-            "title": "Profile Type"
-          },
-          "confidence": {
-            "type": "number",
-            "title": "Confidence"
-          },
-          "key_characteristics": {
-            "items": {
-              "type": "string"
-            },
-            "type": "array",
-            "title": "Key Characteristics",
-            "default": []
-          },
-          "optimization_focus": {
-            "items": {
-              "type": "string"
-            },
-            "type": "array",
-            "title": "Optimization Focus",
-            "default": []
-          },
-          "special_routing": {
-            "type": "boolean",
-            "title": "Special Routing",
-            "default": false
-          },
-          "routing_reason": {
-            "type": "string",
-            "title": "Routing Reason",
-            "default": "standard_analysis"
-          }
-        },
-        "type": "object",
-        "required": [
-          "profile_type",
-          "confidence"
-        ],
-        "title": "FinancialProfile",
-        "description": "Dynamic financial profile determined from multi-dimensional analysis."
-      },
       "FinancialStructure": {
         "properties": {
           "operational_net_worth": {
@@ -8394,16 +8697,6 @@
             },
             "type": "array",
             "title": "Diagnosis Tags"
-          },
-          "financial_profile": {
-            "anyOf": [
-              {
-                "$ref": "#/components/schemas/FinancialProfile"
-              },
-              {
-                "type": "null"
-              }
-            ]
           }
         },
         "type": "object",
@@ -8417,7 +8710,7 @@
           "diagnosis_tags"
         ],
         "title": "FinancialStructure",
-        "description": "Financial structure analysis for dynamic profile detection."
+        "description": "Financial structure analysis from ledger-derived metrics."
       },
       "HTTPValidationError": {
         "properties": {
@@ -9015,6 +9308,13 @@
             ],
             "title": "Category Id"
           },
+          "tags": {
+            "items": {
+              "type": "string"
+            },
+            "type": "array",
+            "title": "Tags"
+          },
           "source_transaction_id": {
             "anyOf": [
               {
@@ -9258,6 +9558,13 @@
               }
             ],
             "title": "Category Id"
+          },
+          "tags": {
+            "items": {
+              "type": "string"
+            },
+            "type": "array",
+            "title": "Tags"
           },
           "source_transaction_id": {
             "anyOf": [
@@ -10159,6 +10466,20 @@
             ],
             "title": "Category Id"
           },
+          "tags": {
+            "anyOf": [
+              {
+                "items": {
+                  "type": "string"
+                },
+                "type": "array"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Tags"
+          },
           "source_transaction_id": {
             "anyOf": [
               {
@@ -10234,6 +10555,65 @@
         "type": "object",
         "title": "InstallmentUpdateRequest",
         "description": "Request payload for updating an installment plan."
+      },
+      "InteractionFeedbackRequest": {
+        "properties": {
+          "vote": {
+            "anyOf": [
+              {
+                "type": "integer",
+                "enum": [
+                  1,
+                  -1
+                ]
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Vote",
+            "description": "Current feedback vote for the assistant turn: 1=up, -1=down, null=clear."
+          }
+        },
+        "additionalProperties": false,
+        "type": "object",
+        "title": "InteractionFeedbackRequest",
+        "description": "Request body for per-assistant-turn thumbs feedback."
+      },
+      "InteractionFeedbackResponse": {
+        "properties": {
+          "interaction_id": {
+            "type": "string",
+            "title": "Interaction Id"
+          },
+          "session_id": {
+            "type": "string",
+            "title": "Session Id"
+          },
+          "feedback_vote": {
+            "anyOf": [
+              {
+                "type": "integer",
+                "enum": [
+                  1,
+                  -1
+                ]
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Feedback Vote"
+          }
+        },
+        "type": "object",
+        "required": [
+          "interaction_id",
+          "session_id",
+          "feedback_vote"
+        ],
+        "title": "InteractionFeedbackResponse",
+        "description": "Persisted feedback state for one interaction."
       },
       "LedgerCreateRequest": {
         "properties": {
@@ -15113,6 +15493,20 @@
           "delta": {
             "title": "Delta",
             "type": "string"
+          },
+          "elapsed_ms": {
+            "anyOf": [
+              {
+                "minimum": 0,
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null,
+            "description": "Monotonic wall-ish ms since the current reasoning burst began (for history UI).",
+            "title": "Elapsed Ms"
           }
         },
         "required": [

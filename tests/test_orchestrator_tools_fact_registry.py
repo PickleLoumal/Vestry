@@ -231,6 +231,7 @@ def test_attach_facts_merges_extractors() -> None:
         ("scoring_burn_stats", {"mean": 100.0, "median": 90.0, "std": 10.0}, 1),
         ("scoring_anomaly_detection", {"anomalies": [{"label": "Jan", "value": 999.0, "zscore": 3.0}]}, 1),
         ("quant_eval_formula", {"results": [{"ok": True, "formula": "1+1", "label": "t", "computed": 2.0}]}, 1),
+        ("quant_account_snapshot", {"account": {"name": "HSBC One", "current_balance": 100.0, "currency_code": "HKD"}}, 1),
         ("quant_get_accounts", {"categories": []}, 0),
         ("market_historical_returns", {"data": {"a": [1, 2]}}, 0),
     ],

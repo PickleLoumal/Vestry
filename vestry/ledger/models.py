@@ -112,6 +112,15 @@ class AccountModel(Base):
         nullable=False,
         server_default=func.now(),
     )
+    __table_args__ = (
+        Index(
+            "ux_accounts_ledger_normalized_name",
+            "ledger_id",
+            func.lower(func.btrim(name)),
+            unique=True,
+            postgresql_where=text("is_system = false"),
+        ),
+    )
 
     ledger: Mapped["LedgerModel"] = relationship(back_populates="accounts")
     owned_transactions: Mapped[list["TransactionModel"]] = relationship(

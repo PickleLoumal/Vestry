@@ -80,6 +80,17 @@ def test_citation_normalizer_normalizes_variants_and_buffers_tail() -> None:
     assert final == ""
 
 
+def test_citation_normalizer_buffers_open_bracket_before_streamed_ref() -> None:
+    from vestry.orchestrator.citation_normalizer import CitationNormalizer
+
+    normalizer = CitationNormalizer({"q_001"})
+
+    assert normalizer.feed("Runway [") == "Runway "
+    assert normalizer.feed("ref:q_001") == ""
+    assert normalizer.feed("] remains short.") == "{{FACT:q_001}} remains short."
+    assert normalizer.flush() == ""
+
+
 @pytest.mark.asyncio
 async def test_synthesis_node_service_normalizes_streamed_citations(monkeypatch: pytest.MonkeyPatch) -> None:
     assert importlib.util.find_spec("vestry.orchestrator.citation_normalizer") is not None

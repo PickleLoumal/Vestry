@@ -17,6 +17,7 @@ from pydantic import BaseModel
 from vestry.agents.quant.calc import FormulaError, safe_eval
 from vestry.agents.quant.reports import build_report
 from vestry.domain.health import DataHealthReport
+from vestry.ledger.repositories.account import LedgerAccountRepository
 
 if TYPE_CHECKING:
     from vestry.agents.quant import QuantAgent
@@ -490,6 +491,37 @@ async def quant_get_accounts_impl(agent: "QuantAgent") -> dict[str, Any]:
     return {"categories": categories, "count": len(categories)}
 
 
+async def quant_account_snapshot_impl(
+    agent: "QuantAgent",
+    account_id: str | None = None,
+) -> dict[str, Any]:
+    del agent
+    if not account_id or not str(account_id).strip():
+        return {
+            "error": True,
+            "summary": "No account_id was provided for account snapshot.",
+        }
+
+    normalized_account_id = str(account_id).strip()
+    preview = await LedgerAccountRepository().get_account_preview(normalized_account_id)
+    if preview is None:
+        return {
+            "error": True,
+            "account_id": normalized_account_id,
+            "summary": f"Account {normalized_account_id} was not found.",
+        }
+
+    account = preview["account"]
+    currency = str(account.get("currency_code") or "HKD")
+    balance = float(account.get("current_balance") or 0.0)
+    name = str(account.get("name") or normalized_account_id)
+    return {
+        "account": account,
+        "recent_transactions": preview.get("recent_transactions", []),
+        "summary": f"Account snapshot for {name}: {currency} {balance:,.2f}",
+    }
+
+
 async def cashflow_project_runway_impl(
     agent: "QuantAgent",
     liquid_assets: float | None = None,
@@ -933,6 +965,11 @@ def create_quant_tools(agent: "QuantAgent") -> list[BaseTool]:
         return await quant_get_accounts_impl(agent=agent)
 
     @tool
+    async def quant_account_snapshot(account_id: str | None = None) -> dict[str, Any]:
+        """Get one account's current balance and recent transactions."""
+        return await quant_account_snapshot_impl(agent=agent, account_id=account_id)
+
+    @tool
     async def cashflow_project_runway(
         liquid_assets: float | None = None,
         monthly_income: float | None = None,
@@ -1141,6 +1178,7 @@ def create_quant_tools(agent: "QuantAgent") -> list[BaseTool]:
         quant_simulate_spending,
         quant_analyze_drawdown,
         quant_get_accounts,
+        quant_account_snapshot,
         cashflow_project_runway,
         cashflow_simulate_life_event,
         cashflow_bankruptcy_prob,

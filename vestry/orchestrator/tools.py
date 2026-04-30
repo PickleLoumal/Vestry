@@ -18,6 +18,7 @@ from vestry.agents.ledger.tools import (
 )
 from vestry.agents.quant.engine_facts import (
     extract_allocation_facts,
+    extract_account_snapshot_facts,
     extract_anomaly_facts,
     extract_balance_facts,
     extract_bankruptcy_prob_facts,
@@ -44,6 +45,7 @@ from vestry.agents.quant.tools import (
     market_historical_returns_impl,
     market_macro_indicators_impl,
     quant_analyze_drawdown_impl,
+    quant_account_snapshot_impl,
     quant_deep_scan_impl,
     quant_eval_formula_impl,
     quant_get_accounts_impl,
@@ -180,6 +182,11 @@ TOOL_FACT_CONFIGS: dict[str, ToolFactConfig] = {
     "quant_get_accounts": ToolFactConfig(
         extractors=(extract_no_facts,),
         summary="Account schema",
+    ),
+    "quant_account_snapshot": ToolFactConfig(
+        extractors=(extract_account_snapshot_facts,),
+        summary="Account snapshot",
+        fact_source_override="quant",
     ),
     "quant_eval_formula": ToolFactConfig(
         extractors=(extract_formula_facts,),
@@ -744,6 +751,28 @@ _QUANT_TOOLS: list[dict[str, Any]] = [
         parameters={
             "type": "object",
             "properties": {},
+            "additionalProperties": False,
+        },
+    ),
+    _function_tool(
+        name="quant_account_snapshot",
+        description=(
+            "Single-account snapshot: current balance, account type/currency, and recent "
+            "transactions for one ledger account. Use this whenever the user asks about a "
+            "specific @mentioned account's balance/assets/holdings. If exactly one account "
+            "was @mentioned, omit account_id and the runtime will use that account."
+        ),
+        parameters={
+            "type": "object",
+            "properties": {
+                "account_id": {
+                    "type": "string",
+                    "description": (
+                        "Ledger account UUID. Optional when the user selected exactly one "
+                        "@account mention in the chat composer."
+                    ),
+                },
+            },
             "additionalProperties": False,
         },
     ),
@@ -1871,6 +1900,10 @@ def create_tool_registry(
         result = await quant_get_accounts_impl(agent=quant_agent)
         return _attach_facts("quant_get_accounts", result)
 
+    async def quant_account_snapshot(arguments: dict[str, Any]) -> dict[str, Any]:
+        result = await quant_account_snapshot_impl(agent=quant_agent, **arguments)
+        return _attach_facts("quant_account_snapshot", result)
+
     async def quant_eval_formula(arguments: dict[str, Any]) -> dict[str, Any]:
         result = await quant_eval_formula_impl(agent=quant_agent, **arguments)
         return _attach_facts("quant_eval_formula", result)
@@ -2012,6 +2045,7 @@ def create_tool_registry(
         "quant_simulate_spending": quant_simulate_spending,
         "quant_analyze_drawdown": quant_analyze_drawdown,
         "quant_get_accounts": quant_get_accounts,
+        "quant_account_snapshot": quant_account_snapshot,
         "quant_eval_formula": quant_eval_formula,
         "cashflow_project_runway": cashflow_project_runway,
         "cashflow_simulate_life_event": cashflow_simulate_life_event,

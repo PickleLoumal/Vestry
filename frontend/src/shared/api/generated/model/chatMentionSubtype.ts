@@ -5,6 +5,8 @@
  * AI-powered personal finance intelligence API
  * OpenAPI spec version: 0.2.0
  */
-import type { FinancialProfile } from './financialProfile'
 
-export type FinancialStructureFinancialProfile = FinancialProfile | null
+/**
+ * Snapshot of the account subtype, when available.
+ */
+export type ChatMentionSubtype = string | null

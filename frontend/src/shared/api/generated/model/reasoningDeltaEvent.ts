@@ -7,6 +7,7 @@
  */
 import type { ReasoningDeltaEventEvent } from './reasoningDeltaEventEvent'
 import type { ReasoningDeltaEventNode } from './reasoningDeltaEventNode'
+import type { ReasoningDeltaEventElapsedMs } from './reasoningDeltaEventElapsedMs'
 
 /**
  * Streaming reasoning text delta envelope.
@@ -26,4 +27,6 @@ export interface ReasoningDeltaEvent {
   /** LangGraph node name when the event maps cleanly to one node. */
   node?: ReasoningDeltaEventNode
   delta: string
+  /** Monotonic wall-ish ms since the current reasoning burst began (for history UI). */
+  elapsed_ms?: ReasoningDeltaEventElapsedMs
 }

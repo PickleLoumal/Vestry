@@ -1945,6 +1945,204 @@ export const deleteAccountAccountsAccountIdDeleteResponse = zod
   .describe('Response schema for account deletion.')
 
 /**
+ * Fetch the compact account preview used by chat mention hover cards.
+ * @summary Get Account Preview
+ */
+export const getAccountPreviewAccountsAccountIdPreviewGetParams = zod.object({
+  account_id: zod.string().describe('Ledger account ID'),
+})
+
+export const getAccountPreviewAccountsAccountIdPreviewGetHeader = zod.object({
+  authorization: zod.string().describe('Bearer token for authentication'),
+})
+
+export const getAccountPreviewAccountsAccountIdPreviewGetResponseAccountCreditCardIssuerMaxOne = 255
+
+export const getAccountPreviewAccountsAccountIdPreviewGetResponseAccountCreditCardCreditLimitMinOne = 0
+
+export const getAccountPreviewAccountsAccountIdPreviewGetResponseAccountCreditCardStatementDayMaxOne = 31
+
+export const getAccountPreviewAccountsAccountIdPreviewGetResponseAccountCreditCardPaymentDueDayMaxOne = 31
+
+export const getAccountPreviewAccountsAccountIdPreviewGetResponseAccountCreditCardGracePeriodDaysMinOne = 0
+export const getAccountPreviewAccountsAccountIdPreviewGetResponseAccountCreditCardGracePeriodDaysMaxOne = 90
+
+export const getAccountPreviewAccountsAccountIdPreviewGetResponseAccountCreditCardMinimumPaymentFixedAmountMinOne = 0
+
+export const getAccountPreviewAccountsAccountIdPreviewGetResponseRecentTransactionsItemSourceAccountDefault =
+  ''
+export const getAccountPreviewAccountsAccountIdPreviewGetResponseRecentTransactionsItemDestinationAccountDefault =
+  ''
+
+export const getAccountPreviewAccountsAccountIdPreviewGetResponse = zod
+  .object({
+    account: zod
+      .object({
+        id: zod.string().describe('Ledger account ID'),
+        name: zod.string().describe('Account name'),
+        type: zod.string().describe('Account type (asset, liability, income, expense, etc.)'),
+        subtype: zod
+          .union([
+            zod.enum(['checking', 'savings', 'cash', 'credit_card', 'loan', 'line_of_credit']),
+            zod.null(),
+          ])
+          .optional()
+          .describe('Optional semantic subtype for the account'),
+        currency_code: zod.string().describe('Currency code'),
+        current_balance: zod
+          .number()
+          .describe(
+            'Current balance. For credit cards, this reflects the current exposure including remaining installment commitments.'
+          ),
+        account_role: zod.union([zod.string(), zod.null()]).optional().describe('Account role'),
+        include_net_worth: zod.boolean().describe('Include in net worth'),
+        notes: zod.union([zod.string(), zod.null()]).optional().describe('Account notes'),
+        card_network: zod
+          .enum(['generic', 'visa', 'mastercard'])
+          .describe('Payment card brand for UI (visa, mastercard, generic)'),
+        credit_card: zod
+          .union([
+            zod.object({
+              issuer: zod
+                .union([
+                  zod
+                    .string()
+                    .max(
+                      getAccountPreviewAccountsAccountIdPreviewGetResponseAccountCreditCardIssuerMaxOne
+                    ),
+                  zod.null(),
+                ])
+                .optional(),
+              credit_limit: zod
+                .union([
+                  zod
+                    .number()
+                    .min(
+                      getAccountPreviewAccountsAccountIdPreviewGetResponseAccountCreditCardCreditLimitMinOne
+                    ),
+                  zod.null(),
+                ])
+                .optional(),
+              statement_day: zod
+                .union([
+                  zod
+                    .number()
+                    .min(1)
+                    .max(
+                      getAccountPreviewAccountsAccountIdPreviewGetResponseAccountCreditCardStatementDayMaxOne
+                    ),
+                  zod.null(),
+                ])
+                .optional(),
+              payment_due_day: zod
+                .union([
+                  zod
+                    .number()
+                    .min(1)
+                    .max(
+                      getAccountPreviewAccountsAccountIdPreviewGetResponseAccountCreditCardPaymentDueDayMaxOne
+                    ),
+                  zod.null(),
+                ])
+                .optional(),
+              grace_period_days: zod
+                .union([
+                  zod
+                    .number()
+                    .min(
+                      getAccountPreviewAccountsAccountIdPreviewGetResponseAccountCreditCardGracePeriodDaysMinOne
+                    )
+                    .max(
+                      getAccountPreviewAccountsAccountIdPreviewGetResponseAccountCreditCardGracePeriodDaysMaxOne
+                    ),
+                  zod.null(),
+                ])
+                .optional(),
+              autopay_mode: zod
+                .union([
+                  zod.enum(['off', 'minimum_due', 'statement_balance', 'full_balance']),
+                  zod.null(),
+                ])
+                .optional(),
+              minimum_payment_rule: zod
+                .union([
+                  zod.enum(['issuer_default', 'fixed_amount', 'percentage_of_balance']),
+                  zod.null(),
+                ])
+                .optional(),
+              minimum_payment_fixed_amount: zod
+                .union([
+                  zod
+                    .number()
+                    .min(
+                      getAccountPreviewAccountsAccountIdPreviewGetResponseAccountCreditCardMinimumPaymentFixedAmountMinOne
+                    ),
+                  zod.null(),
+                ])
+                .optional(),
+              installment_outstanding_amount: zod
+                .union([zod.number(), zod.null()])
+                .optional()
+                .describe(
+                  'Remaining installment commitments not yet posted into the ledger balance'
+                ),
+              total_exposure_amount: zod
+                .union([zod.number(), zod.null()])
+                .optional()
+                .describe(
+                  'Combined card exposure = current owed + unposted installment commitments'
+                ),
+              available_credit: zod
+                .union([zod.number(), zod.null()])
+                .optional()
+                .describe(
+                  'Remaining available credit after current balance and installment commitments'
+                ),
+              utilization_pct: zod
+                .union([zod.number(), zod.null()])
+                .optional()
+                .describe('Credit utilization percentage including installment commitments'),
+              next_statement_amount: zod
+                .union([zod.number(), zod.null()])
+                .optional()
+                .describe('Backend-calculated open-cycle statement amount as of today'),
+              next_statement_cycle_start: zod
+                .union([zod.string(), zod.null()])
+                .optional()
+                .describe('Inclusive start date for the open statement cycle'),
+              next_statement_cycle_end: zod
+                .union([zod.string(), zod.null()])
+                .optional()
+                .describe('Statement closing date for the open cycle'),
+            }),
+            zod.null(),
+          ])
+          .optional()
+          .describe('Credit-card specific profile metadata and derived indicators'),
+      })
+      .describe('Response schema for account data.'),
+    recent_transactions: zod
+      .array(
+        zod
+          .object({
+            id: zod.string(),
+            transaction_type: zod.string(),
+            amount: zod.number(),
+            currency: zod.string(),
+            transaction_date: zod.string(),
+            description: zod.string(),
+            source_account_id: zod.union([zod.string(), zod.null()]).optional(),
+            source_account: zod.string().optional(),
+            destination_account_id: zod.union([zod.string(), zod.null()]).optional(),
+            destination_account: zod.string().optional(),
+          })
+          .describe('Small transaction row used in account mention hover previews.')
+      )
+      .optional(),
+  })
+  .describe('Hover preview payload for a strongly-bound account mention.')
+
+/**
  * List all accounts, optionally filtered by type.
 
 Args:
@@ -4531,13 +4729,6 @@ export const quantDeepscanQuantDeepscanPostResponseMetricsBurnRateVolatilityDefa
 export const quantDeepscanQuantDeepscanPostResponseMetricsSurvivalRunwayRecommendationDefault = ''
 export const quantDeepscanQuantDeepscanPostResponseMetricsShockCaseRecoveryMonthsDefault = 0
 export const quantDeepscanQuantDeepscanPostResponseMetricsNetWorthBaseCurrencyDefault = 'HKD'
-export const quantDeepscanQuantDeepscanPostResponseMetricsNetWorthFinancialStructureFinancialProfileKeyCharacteristicsDefault =
-  []
-export const quantDeepscanQuantDeepscanPostResponseMetricsNetWorthFinancialStructureFinancialProfileOptimizationFocusDefault =
-  []
-export const quantDeepscanQuantDeepscanPostResponseMetricsNetWorthFinancialStructureFinancialProfileSpecialRoutingDefault = false
-export const quantDeepscanQuantDeepscanPostResponseMetricsNetWorthFinancialStructureFinancialProfileRoutingReasonDefault =
-  'standard_analysis'
 export const quantDeepscanQuantDeepscanPostResponseMetricsHistoricalDrawdownRecoveredDefault = false
 export const quantDeepscanQuantDeepscanPostResponseMetricsAccountActivityDaysItemTransactionCountMin = 0
 
@@ -4641,37 +4832,8 @@ export const quantDeepscanQuantDeepscanPostResponse = zod
                       other_debt: zod.number(),
                       liquid_assets: zod.number(),
                       diagnosis_tags: zod.array(zod.string()),
-                      financial_profile: zod
-                        .union([
-                          zod
-                            .object({
-                              profile_type: zod.string(),
-                              confidence: zod.number(),
-                              key_characteristics: zod
-                                .array(zod.string())
-                                .default(
-                                  quantDeepscanQuantDeepscanPostResponseMetricsNetWorthFinancialStructureFinancialProfileKeyCharacteristicsDefault
-                                ),
-                              optimization_focus: zod
-                                .array(zod.string())
-                                .default(
-                                  quantDeepscanQuantDeepscanPostResponseMetricsNetWorthFinancialStructureFinancialProfileOptimizationFocusDefault
-                                ),
-                              special_routing: zod.boolean().optional(),
-                              routing_reason: zod
-                                .string()
-                                .default(
-                                  quantDeepscanQuantDeepscanPostResponseMetricsNetWorthFinancialStructureFinancialProfileRoutingReasonDefault
-                                ),
-                            })
-                            .describe(
-                              'Dynamic financial profile determined from multi-dimensional analysis.'
-                            ),
-                          zod.null(),
-                        ])
-                        .optional(),
                     })
-                    .describe('Financial structure analysis for dynamic profile detection.'),
+                    .describe('Financial structure analysis from ledger-derived metrics.'),
                   zod.null(),
                 ])
                 .optional(),
@@ -5164,6 +5326,19 @@ export const analyzeSseAgentsAnalyzeSsePostBodyCurrentRouteMaxOne = 512
 
 export const analyzeSseAgentsAnalyzeSsePostBodyActiveLedgerIdMaxOne = 128
 
+export const analyzeSseAgentsAnalyzeSsePostBodyMentionsItemIdMax = 128
+
+export const analyzeSseAgentsAnalyzeSsePostBodyMentionsItemLabelSnapshotMax = 255
+
+export const analyzeSseAgentsAnalyzeSsePostBodyMentionsItemAccountTypeMaxOne = 32
+
+export const analyzeSseAgentsAnalyzeSsePostBodyMentionsItemSubtypeMaxOne = 32
+
+export const analyzeSseAgentsAnalyzeSsePostBodyMentionsItemCurrencyCodeMinOne = 3
+export const analyzeSseAgentsAnalyzeSsePostBodyMentionsItemCurrencyCodeMaxOne = 3
+
+export const analyzeSseAgentsAnalyzeSsePostBodyMentionsMax = 20
+
 export const analyzeSseAgentsAnalyzeSsePostBody = zod
   .object({
     query: zod
@@ -5203,6 +5378,51 @@ export const analyzeSseAgentsAnalyzeSsePostBody = zod
       .describe(
         'Identifier of the ledger the user is currently viewing. Used by the runtime skill catalog to gate skills whose `paths` frontmatter declares `ledger:<id>`. Optional.'
       ),
+    mentions: zod
+      .array(
+        zod
+          .object({
+            type: zod.literal('account').describe('Mentioned entity type.'),
+            id: zod
+              .string()
+              .min(1)
+              .max(analyzeSseAgentsAnalyzeSsePostBodyMentionsItemIdMax)
+              .describe('Stable entity identifier.'),
+            label_snapshot: zod
+              .string()
+              .min(1)
+              .max(analyzeSseAgentsAnalyzeSsePostBodyMentionsItemLabelSnapshotMax)
+              .describe('Human label shown when the mention was inserted.'),
+            account_type: zod
+              .union([
+                zod.string().max(analyzeSseAgentsAnalyzeSsePostBodyMentionsItemAccountTypeMaxOne),
+                zod.null(),
+              ])
+              .optional()
+              .describe('Snapshot of the ledger account type, when the mention is an account.'),
+            subtype: zod
+              .union([
+                zod.string().max(analyzeSseAgentsAnalyzeSsePostBodyMentionsItemSubtypeMaxOne),
+                zod.null(),
+              ])
+              .optional()
+              .describe('Snapshot of the account subtype, when available.'),
+            currency_code: zod
+              .union([
+                zod
+                  .string()
+                  .min(analyzeSseAgentsAnalyzeSsePostBodyMentionsItemCurrencyCodeMinOne)
+                  .max(analyzeSseAgentsAnalyzeSsePostBodyMentionsItemCurrencyCodeMaxOne),
+                zod.null(),
+              ])
+              .optional()
+              .describe('Snapshot of the account currency, when available.'),
+          })
+          .describe('Structured entity mention carried alongside the user-visible query.')
+      )
+      .max(analyzeSseAgentsAnalyzeSsePostBodyMentionsMax)
+      .optional()
+      .describe('Structured entity mentions selected in the chat composer.'),
   })
   .describe('Request schema for SDUI chat streaming.')
 

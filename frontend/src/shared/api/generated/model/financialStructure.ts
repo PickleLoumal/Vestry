@@ -5,10 +5,9 @@
  * AI-powered personal finance intelligence API
  * OpenAPI spec version: 0.2.0
  */
-import type { FinancialStructureFinancialProfile } from './financialStructureFinancialProfile'
 
 /**
- * Financial structure analysis for dynamic profile detection.
+ * Financial structure analysis from ledger-derived metrics.
  */
 export interface FinancialStructure {
   operational_net_worth: number
@@ -18,5 +17,4 @@ export interface FinancialStructure {
   other_debt: number
   liquid_assets: number
   diagnosis_tags: string[]
-  financial_profile?: FinancialStructureFinancialProfile
 }
