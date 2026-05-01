@@ -31,7 +31,6 @@ if TYPE_CHECKING:
     from vestry.infrastructure.rag.curated import CuratedMemoryService
 
 logger = get_logger(__name__)
-
 INTERACTION_FEEDBACK_UPVOTE_BOOST = 0.08
 INTERACTION_FEEDBACK_DOWNVOTE_PENALTY = 0.20
 

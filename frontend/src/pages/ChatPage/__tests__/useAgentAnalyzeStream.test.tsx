@@ -14,14 +14,14 @@ vi.mock('@/shared/api', () => ({
   streamAgentChat: apiMocks.streamAgentChat,
 }))
 
-vi.mock('../ChatInput', () => ({
+vi.mock('../chatModelSelection', () => ({
   getModelById: (modelId: string) => ({
     provider: modelId.startsWith('gemini') ? 'gemini' : 'xai',
     providerModel: modelId.startsWith('gemini')
       ? 'gemini-3-flash-preview'
       : modelId === 'fast'
-        ? 'grok-4.20-0309-non-reasoning'
-        : 'grok-4.20-reasoning',
+        ? 'grok-4.3-latest'
+        : 'grok-4.3-latest',
   }),
 }))
 
@@ -520,7 +520,7 @@ describe('useAgentAnalyzeStream', () => {
       query: 'show me my runway',
       session_id: 'session-1',
       provider: 'xai',
-      provider_model: 'grok-4.20-reasoning',
+      provider_model: 'grok-4.3-latest',
       enable_web_search: false,
     })
     expect(streamCalls[0].body).not.toHaveProperty('model')
@@ -654,6 +654,10 @@ describe('useAgentAnalyzeStream', () => {
     })
 
     expect(result.current.chatHistory).toHaveLength(2)
+    expect(result.current.chatHistory[0]).toMatchObject({
+      role: 'user',
+      interactionId: 'run-1',
+    })
     expect(result.current.chatHistory[1]).toMatchObject({
       role: 'strategist',
       isLoading: false,
@@ -766,7 +770,7 @@ describe('useAgentAnalyzeStream', () => {
     expect(streamCalls[0].body).toMatchObject({
       query: 'edited question',
       provider: 'xai',
-      provider_model: 'grok-4.20-reasoning',
+      provider_model: 'grok-4.3-latest',
       enable_web_search: false,
       mentions: [],
       expected_active_tip_interaction_id: 'turn-2',
@@ -793,7 +797,7 @@ describe('useAgentAnalyzeStream', () => {
     )
     expect(streamCalls[0].body).toMatchObject({
       provider: 'xai',
-      provider_model: 'grok-4.20-reasoning',
+      provider_model: 'grok-4.3-latest',
       enable_web_search: false,
       expected_active_tip_interaction_id: 'turn-2',
     })

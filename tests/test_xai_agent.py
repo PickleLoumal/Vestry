@@ -31,7 +31,7 @@ class TestXAIAgentClient:
         with patch.object(
             XAIAgentClient, "client", new_callable=lambda: property(lambda self: MagicMock())
         ):
-            client = XAIAgentClient(api_key="test-key", model="grok-4.20-0309-non-reasoning")
+            client = XAIAgentClient(api_key="test-key", model="grok-4.3-latest")
             return client
 
     @pytest.mark.asyncio

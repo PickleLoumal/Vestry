@@ -11,7 +11,7 @@ const DEFAULT_QUERY = '详细全面分析我的财务状况，采用专业视角
 
 const modelOptions = {
   gemini: ['gemini-3-flash-preview'],
-  xai: ['grok-4.20-reasoning', 'grok-4.20-0309-non-reasoning'],
+  xai: ['grok-4.3-latest'],
 } as const
 
 const toolDisplaySummary = (

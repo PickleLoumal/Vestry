@@ -44,15 +44,6 @@ vi.mock('../ChatInput', () => ({
       <span data-testid="processing-state">{String(isProcessing)}</span>
     </div>
   ),
-  getModelById: (modelId: string) => ({
-    provider: modelId.startsWith('gemini') ? 'gemini' : 'xai',
-    providerModel:
-      modelId === 'fast'
-        ? 'grok-4.20-0309-non-reasoning'
-        : modelId.startsWith('gemini')
-          ? 'gemini-3-flash-preview'
-          : 'grok-4.20-reasoning',
-  }),
 }))
 
 vi.mock('../ChatSessionSidebar', () => ({
@@ -619,7 +610,7 @@ describe('ChatPage stream cancellation', () => {
     expect(firstCall.body).toMatchObject({
       query: 'show me my runway',
       provider: 'xai',
-      provider_model: 'grok-4.20-reasoning',
+      provider_model: 'grok-4.3-latest',
     })
     expect(firstCall.body).not.toHaveProperty('model')
 

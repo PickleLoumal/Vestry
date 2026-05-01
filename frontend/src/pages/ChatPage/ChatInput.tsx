@@ -1,111 +1,18 @@
 import { ArrowUp, ChevronDown, Mic, Plus, X } from 'lucide-react'
-import { type ReactNode, useEffect, useRef, useState } from 'react'
+import { useEffect, useRef, useState } from 'react'
 
-import geminiIconUrl from '@/assets/icons/gemini.svg'
 import { WebSearchGlobeIcon } from '@/components/icons/web-search-globe'
 import { cn } from '@/lib/utils'
+import {
+  CHAT_MODEL_PROVIDERS,
+  chatModelIsThinking,
+  providerForChatModel,
+} from './chatModelSelection'
 import {
   ChatComposer,
   type ChatComposerPlaceholderVariant,
 } from './mentions/ChatComposer'
 import type { ChatMention } from './mentions/types'
-
-// ── Brand icons ──
-
-const BrandIcon = ({ src, size = 16 }: { src: string; size?: number }) => (
-  <img
-    src={src}
-    alt=""
-    width={size}
-    height={size}
-    className="shrink-0 object-contain pointer-events-none"
-    decoding="async"
-  />
-)
-
-const GrokIcon = ({ size = 16 }: { size?: number }) => (
-  <svg
-    width={size}
-    height={size}
-    viewBox="0.36 0.5 33.33 32"
-    fill="currentColor"
-    xmlns="http://www.w3.org/2000/svg"
-    aria-hidden="true"
-    focusable="false"
-  >
-    <path d="M13.2371 21.0407L24.3186 12.8506C24.8619 12.4491 25.6384 12.6057 25.8973 13.2294C27.2597 16.5185 26.651 20.4712 23.9403 23.1851C21.2297 25.8989 17.4581 26.4941 14.0108 25.1386L10.2449 26.8843C15.6463 30.5806 22.2053 29.6665 26.304 25.5601C29.5551 22.3051 30.562 17.8683 29.6205 13.8673L29.629 13.8758C28.2637 7.99809 29.9647 5.64871 33.449 0.844576C33.5314 0.730667 33.6139 0.616757 33.6964 0.5L29.1113 5.09055V5.07631L13.2343 21.0436" />
-    <path d="M10.9503 23.0313C7.07343 19.3235 7.74185 13.5853 11.0498 10.2763C13.4959 7.82722 17.5036 6.82767 21.0021 8.2971L24.7595 6.55998C24.0826 6.07017 23.215 5.54334 22.2195 5.17313C17.7198 3.31926 12.3326 4.24192 8.67479 7.90126C5.15635 11.4239 4.0499 16.8403 5.94992 21.4622C7.36924 24.9165 5.04257 27.3598 2.69884 29.826C1.86829 30.7002 1.0349 31.5745 0.36364 32.5L10.9474 23.0341" />
-  </svg>
-)
-
-export type ModelSelection = {
-  id: string
-  provider: 'xai' | 'gemini'
-  providerModel: string
-  label: string
-}
-
-// Each provider: display name, icon, fast id, reasoning id
-const PROVIDERS: {
-  provider: ModelSelection['provider']
-  label: string
-  icon: (size?: number) => ReactNode
-  fastId: string
-  fastModel: string
-  thinkingId: string
-  thinkingModel: string
-}[] = [
-  {
-    provider: 'xai',
-    label: 'Grok 4.20',
-    icon: (s) => <GrokIcon size={s} />,
-    fastId: 'fast',
-    fastModel: 'grok-4.20-0309-non-reasoning',
-    thinkingId: 'reasoning',
-    thinkingModel: 'grok-4.20-reasoning',
-  },
-  {
-    provider: 'gemini',
-    label: 'Gemini 3 Flash',
-    icon: (s) => <BrandIcon src={geminiIconUrl} size={s} />,
-    fastId: 'gemini',
-    fastModel: 'gemini-3-flash-preview',
-    thinkingId: 'gemini-thinking',
-    thinkingModel: 'gemini-3-flash-preview',
-  },
-]
-
-function resolveModel(id: string): ModelSelection {
-  for (const p of PROVIDERS) {
-    if (id === p.fastId)
-      return { id: p.fastId, provider: p.provider, providerModel: p.fastModel, label: p.label }
-    if (id === p.thinkingId)
-      return {
-        id: p.thinkingId,
-        provider: p.provider,
-        providerModel: p.thinkingModel,
-        label: p.label,
-      }
-  }
-  const fallback = PROVIDERS[0]
-  return {
-    id: fallback.thinkingId,
-    provider: fallback.provider,
-    providerModel: fallback.thinkingModel,
-    label: fallback.label,
-  }
-}
-
-export const getModelById = (id: string) => resolveModel(id)
-
-function providerForId(id: string) {
-  return PROVIDERS.find((p) => p.fastId === id || p.thinkingId === id) ?? PROVIDERS[0]
-}
-
-function isThinking(id: string) {
-  const p = providerForId(id)
-  return id === p.thinkingId
-}
 
 interface ChatInputProps {
   input: string
@@ -174,19 +81,25 @@ export const ChatInput = ({
   }, [showModelMenu])
 
   const handleSendClick = () => {
-    if (payloadRef.current.query.trim() && !isProcessing) handleSend(payloadRef.current)
+    const payload = payloadRef.current
+    const q = String(payload.query ?? '')
+    if (q.trim()) {
+      handleSend(payload)
+    }
   }
 
   const updateMentions =
     typeof setMentions === 'function' ? setMentions : (_mentions: ChatMention[]) => {}
   const handleComposerSend = () => {
-    if (payloadRef.current.query.trim() && !isProcessing) {
-      handleSend(payloadRef.current)
+    const payload = payloadRef.current
+    const q = String(payload.query ?? '')
+    if (q.trim()) {
+      handleSend(payload)
     }
   }
 
-  const currentProvider = providerForId(model)
-  const thinking = isThinking(model)
+  const currentProvider = providerForChatModel(model)
+  const thinking = chatModelIsThinking(model)
 
   return (
     <div className="w-full pointer-events-none flex flex-col items-center">
@@ -219,7 +132,7 @@ export const ChatInput = ({
               mentions={mentions}
               dropUp={dropUp}
               placeholderVariant={composerPlaceholderVariant}
-              disabled={isProcessing}
+              disabled={false}
               canSend={input.trim().length > 0}
               focusKey={focusKey}
               onPayloadChange={(payload) => {
@@ -245,14 +158,12 @@ export const ChatInput = ({
                 type="button"
                 aria-label={webSearchEnabled ? 'Disable web search' : 'Enable web search'}
                 aria-pressed={webSearchEnabled}
-                disabled={isProcessing}
                 onClick={() => onWebSearchEnabledChange?.(!webSearchEnabled)}
                 className={cn(
                   'group flex items-center rounded-full transition-colors select-none overflow-hidden',
                   webSearchEnabled
                     ? 'h-8 bg-emerald-50 pr-3.5 text-emerald-900 hover:bg-emerald-100'
-                    : 'size-8 text-zinc-400 hover:bg-zinc-100 hover:text-zinc-600',
-                  isProcessing && 'cursor-not-allowed opacity-50'
+                    : 'size-8 text-zinc-400 hover:bg-zinc-100 hover:text-zinc-600'
                 )}
               >
                 <div className="flex size-8 shrink-0 items-center justify-center">
@@ -311,7 +222,7 @@ export const ChatInput = ({
                     <div className="px-2.5 pb-1 pt-0.5 text-[11px] font-normal text-zinc-400">
                       model
                     </div>
-                    {PROVIDERS.map((p) => {
+                    {CHAT_MODEL_PROVIDERS.map((p) => {
                       const isSelected = currentProvider.provider === p.provider
                       const providerThinking = isSelected && thinking
                       return (
@@ -398,41 +309,58 @@ export const ChatInput = ({
                 <Mic size={16} strokeWidth={1.5} className="transition-opacity" />
               </button>
 
-              {/* Send or stop generation */}
-              {isProcessing && onStopGeneration ? (
-                <button
-                  type="button"
-                  onClick={() => onStopGeneration()}
-                  className="group flex items-center justify-center size-7 rounded-full transition-colors duration-150 ml-1 bg-zinc-900 text-white hover:bg-zinc-800"
-                  aria-label="Stop generation"
-                >
-                  <span className="block size-2.5 shrink-0 rounded-[2px] bg-white" aria-hidden />
-                </button>
-              ) : (
-                <button
-                  type="button"
-                  onClick={handleSendClick}
-                  disabled={!input.trim() || isProcessing}
-                  className={cn(
-                    'group flex items-center justify-center size-7 rounded-full transition-colors duration-150 ml-1',
-                    input.trim() && !isProcessing
-                      ? 'bg-zinc-900 text-white hover:bg-zinc-800'
-                      : 'bg-zinc-400 text-white cursor-not-allowed'
-                  )}
-                  aria-label="Send message"
-                >
-                  <ArrowUp
-                    size={18}
-                    strokeWidth={1.5}
+              {/* While streaming: send only if composer has text (send aborts stream); otherwise stop */}
+              <div className="ml-1 flex items-center gap-1">
+                {isProcessing && onStopGeneration ? (
+                  input.trim() ? (
+                    <button
+                      type="button"
+                      onClick={handleSendClick}
+                      className="group flex items-center justify-center size-7 rounded-full transition-colors duration-150 bg-zinc-900 text-white hover:bg-zinc-800"
+                      aria-label="Send message (stops current reply)"
+                    >
+                      <ArrowUp
+                        size={18}
+                        strokeWidth={1.5}
+                        className="opacity-90 transition-opacity group-hover:opacity-100"
+                      />
+                    </button>
+                  ) : (
+                    <button
+                      type="button"
+                      onClick={() => onStopGeneration()}
+                      className="group flex items-center justify-center size-7 rounded-full transition-colors duration-150 bg-zinc-900 text-white hover:bg-zinc-800"
+                      aria-label="Stop generation"
+                    >
+                      <span className="block size-2.5 shrink-0 rounded-[2px] bg-white" aria-hidden />
+                    </button>
+                  )
+                ) : (
+                  <button
+                    type="button"
+                    onClick={handleSendClick}
+                    disabled={!input.trim()}
                     className={cn(
-                      'transition-opacity',
-                      input.trim() && !isProcessing
-                        ? 'opacity-90 group-hover:opacity-100'
-                        : 'opacity-100'
+                      'group flex items-center justify-center size-7 rounded-full transition-colors duration-150',
+                      input.trim()
+                        ? 'bg-zinc-900 text-white hover:bg-zinc-800'
+                        : 'bg-zinc-400 text-white cursor-not-allowed'
                     )}
-                  />
-                </button>
-              )}
+                    aria-label="Send message"
+                  >
+                    <ArrowUp
+                      size={18}
+                      strokeWidth={1.5}
+                      className={cn(
+                        'transition-opacity',
+                        input.trim()
+                          ? 'opacity-90 group-hover:opacity-100'
+                          : 'opacity-100'
+                      )}
+                    />
+                  </button>
+                )}
+              </div>
             </div>
           </div>
         </div>

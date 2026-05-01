@@ -8,7 +8,7 @@ import type {
   VerifiedClaim,
 } from '@/shared/api/streaming'
 import { type Dispatch, type SetStateAction, useCallback, useEffect, useRef, useState } from 'react'
-import { getModelById } from './ChatInput'
+import { getModelById } from './chatModelSelection'
 import { type ChatPageAction, chatPageActions } from './chatPageReducer'
 import {
   EMPTY_PARTS,
@@ -421,6 +421,12 @@ export function useAgentAnalyzeStream({
             ref: `REC-${Math.floor(Math.random() * 900) + 100}`,
           })
         )
+
+        if (userMessageId !== undefined) {
+          dispatchChatHistory(
+            chatPageActions.setMessageInteractionId(userMessageId, payload.run_id)
+          )
+        }
       }
 
       try {
@@ -430,11 +436,6 @@ export function useAgentAnalyzeStream({
           signal: controller.signal,
           onRunStarted: (payload) => {
             addRuntimeEvent(payload)
-            if (userMessageId !== undefined) {
-              dispatchChatHistory(
-                chatPageActions.setMessageInteractionId(userMessageId, payload.run_id)
-              )
-            }
           },
           onPhase: (payload) => {
             addRuntimeEvent(payload)

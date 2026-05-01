@@ -76,7 +76,6 @@ if TYPE_CHECKING:
     )
 
 logger = get_logger(__name__)
-
 # Tool name the agent calls to curate a memory inline (PR3). Kept as a
 # string constant here so this module does not pull in tools_remember
 # (which would create an import cycle at startup since tools.py also

@@ -161,7 +161,7 @@ test("runHeadless prints the terminal answer text in text mode", async () => {
     await runHeadless(api, {
       query: "How is my runway?",
       provider: "xai",
-      providerModel: "grok-4.20-reasoning",
+      providerModel: "grok-4.3-latest",
       sessionId: "session-1",
       outputFormat: "text"
     });
@@ -173,7 +173,7 @@ test("runHeadless prints the terminal answer text in text mode", async () => {
   assert.deepEqual(seenBody, {
     query: "How is my runway?",
     provider: "xai",
-    provider_model: "grok-4.20-reasoning",
+    provider_model: "grok-4.3-latest",
     session_id: "session-1"
   });
   assert.equal(writes.join(""), "# Final\n\nStable runway\n");

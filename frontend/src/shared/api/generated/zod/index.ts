@@ -323,6 +323,65 @@ export const adminCreateCuratedMemoryAdminMemoryCuratedPostResponse = zod
   .describe('Response for ``POST /admin/memory/curated``.')
 
 /**
+ * Return pending profile evidence and thresholded Dream candidates.
+ * @summary Admin List Profile Signals
+ */
+export const adminListProfileSignalsAdminMemoryProfileSignalsGetQueryLimitDefault = 200
+export const adminListProfileSignalsAdminMemoryProfileSignalsGetQueryLimitMax = 1000
+
+export const adminListProfileSignalsAdminMemoryProfileSignalsGetQueryParams = zod.object({
+  user_id: zod.union([zod.string(), zod.null()]).optional(),
+  limit: zod
+    .number()
+    .min(1)
+    .max(adminListProfileSignalsAdminMemoryProfileSignalsGetQueryLimitMax)
+    .default(adminListProfileSignalsAdminMemoryProfileSignalsGetQueryLimitDefault),
+})
+
+export const adminListProfileSignalsAdminMemoryProfileSignalsGetHeader = zod.object({
+  authorization: zod.union([zod.string(), zod.null()]).optional(),
+})
+
+export const adminListProfileSignalsAdminMemoryProfileSignalsGetResponse = zod
+  .object({
+    user_id: zod.string(),
+    signals: zod.array(
+      zod
+        .object({
+          id: zod.union([zod.string().uuid(), zod.null()]).optional(),
+          user_id: zod.string(),
+          signal_key: zod.string(),
+          signal_type: zod.string(),
+          source_kind: zod.string(),
+          source_id: zod.string(),
+          observed_at: zod.string().datetime({}),
+          label: zod.string(),
+          metadata: zod.record(zod.string(), zod.unknown()).optional(),
+          confidence: zod.number(),
+          consolidated_at: zod.union([zod.string().datetime({}), zod.null()]).optional(),
+          created_at: zod.union([zod.string().datetime({}), zod.null()]).optional(),
+        })
+        .describe('Auditable signal row that can feed Dream user_profile synthesis.')
+    ),
+    candidates: zod.array(
+      zod
+        .object({
+          signal_key: zod.string(),
+          signal_type: zod.string(),
+          label: zod.string(),
+          wording: zod.string(),
+          evidence_ids: zod.array(zod.string()),
+          evidence_count: zod.number(),
+          source_scope: zod.string(),
+          confidence: zod.number(),
+          metadata: zod.record(zod.string(), zod.unknown()).optional(),
+        })
+        .describe('Thresholded evidence bundle Dream may write into user_profile.')
+    ),
+  })
+  .describe('Response for ``GET /admin/memory/profile-signals``.')
+
+/**
  * Edit a curated memory by *superseding* it.
 
 Inserts a new row and points ``old.superseded_by`` at it — never an

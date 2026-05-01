@@ -37,7 +37,6 @@ from uuid import UUID
 import asyncpg
 
 from vestry.config import Settings
-from vestry.infrastructure.debug_agent_ndjson import append_debug_session_log
 from vestry.infrastructure.rag.curated import CuratedMemoryService
 from vestry.infrastructure.rag.memory import MemoryService
 from vestry.infrastructure.rag.models import CuratedMemory
@@ -335,35 +334,10 @@ class DreamRunner:
         ``force=True`` skips the time + session minima but still requires
         a non-empty inventory and respects the advisory lock.
         """
-        # region agent log
-        append_debug_session_log(
-            location="dream:run:entry",
-            message="dream_runner_run_entry",
-            data={"user_id": user_id, "force": force},
-            hypothesis_id="H",
-            run_id="dream-run-entry",
-        )
-        # endregion
         if not user_id:
             return DreamResult(status="error", reason="missing_user_id")
 
         gate = await self.gate_check(user_id=user_id)
-        # region agent log
-        append_debug_session_log(
-            location="dream:run:gate_result",
-            message="dream_runner_gate_result",
-            data={
-                "user_id": user_id,
-                "force": force,
-                "gate_status": gate.status,
-                "sessions_since_last": gate.sessions_since_last,
-                "inventory_size": gate.inventory_size,
-                "profile_candidate_count": gate.profile_candidate_count,
-            },
-            hypothesis_id="H",
-            run_id="dream-run-entry",
-        )
-        # endregion
         if not force:
             if gate.status != "ok":
                 return DreamResult(status="skipped", reason=gate.status)
@@ -397,20 +371,6 @@ class DreamRunner:
                     user_id=user_id
                 )
 
-            # region agent log
-            append_debug_session_log(
-                location="dream:run:profile_candidates_loaded",
-                message="dream_profile_candidates_snapshot",
-                data={
-                    "user_id": user_id,
-                    "curated_memories_count": len(memories),
-                    "profile_claim_candidates": len(profile_candidates),
-                },
-                hypothesis_id="E",
-                run_id="dream-profile",
-            )
-            # endregion
-
             if memories:
                 try:
                     ops = await self._invoke_llm(
@@ -439,22 +399,6 @@ class DreamRunner:
                 candidates=profile_candidates,
             )
             profile_pending_failed = bool(profile_candidates) and profile_plan is None
-            # region agent log
-            append_debug_session_log(
-                location="dream:run:profile_plan_ready",
-                message="dream_profile_plan_status",
-                data={
-                    "user_id": user_id,
-                    "plan_built": profile_plan is not None,
-                    "pending_failed": profile_pending_failed,
-                    "plan_evidence_ids": (
-                        len(profile_plan.evidence_ids) if profile_plan else 0
-                    ),
-                },
-                hypothesis_id="E",
-                run_id="dream-profile",
-            )
-            # endregion
 
             outcome = await self._apply_in_txn(
                 user_id=user_id,
@@ -1003,21 +947,6 @@ class DreamRunner:
                             f"marked={marked} expected={len(profile_plan.evidence_ids)}"
                         )
                     outcome.ops_applied += 1
-                    # region agent log
-                    append_debug_session_log(
-                        location="dream:_apply_in_txn:profile_applied",
-                        message="dream_profile_curated_and_marked",
-                        data={
-                            "user_id": user_id,
-                            "evidence_rows_marked": marked,
-                            "superseded_existing": (
-                                profile_plan.existing_profile_id is not None
-                            ),
-                        },
-                        hypothesis_id="E",
-                        run_id="dream-profile",
-                    )
-                    # endregion
 
                 await tx.commit()
                 return outcome

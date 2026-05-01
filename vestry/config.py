@@ -76,7 +76,7 @@ class Settings(BaseSettings):
         description="Grok API base URL",
     )
     grok_model: str = Field(
-        default="grok-beta",
+        default="grok-4.3-latest",
         validation_alias=AliasChoices("grok_model", "GROK_MODEL", "grok_llm_model", "GROK_LLM_MODEL"),
         description="Grok model name",
     )
@@ -137,11 +137,11 @@ class Settings(BaseSettings):
         description="x.ai API Key (XAI_API_KEY) for Agent Tools",
     )
     xai_model: str = Field(
-        default="grok-4.20-0309-non-reasoning",
-        description="x.ai agent model (grok-4.20-0309-non-reasoning recommended for agent tools)",
+        default="grok-4.3-latest",
+        description="x.ai agent model (grok-4.3-latest)",
     )
     transaction_parse_model: str = Field(
-        default="grok-4.20-0309-non-reasoning",
+        default="grok-4.3-latest",
         validation_alias=AliasChoices(
             "transaction_parse_model", "TRANSACTION_PARSE_MODEL"
         ),
@@ -151,7 +151,7 @@ class Settings(BaseSettings):
         ),
     )
     xai_reasoning_model: str = Field(
-        default="grok-4.20-reasoning",
+        default="grok-4.3-latest",
         description="x.ai reasoning model for Responses-native deep analysis",
     )
     xai_search_enabled: bool = Field(

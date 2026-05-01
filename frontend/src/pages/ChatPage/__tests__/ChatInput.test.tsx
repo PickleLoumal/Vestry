@@ -45,4 +45,36 @@ describe('ChatInput', () => {
     fireEvent.keyDown(textbox as Element, { key: 'Enter', ctrlKey: true })
     expect(props.handleSend).toHaveBeenCalledTimes(2)
   })
+
+  it('shows only send while streaming when composer has text (no separate stop button)', () => {
+    const onStopGeneration = vi.fn()
+    const props = renderChatInput({
+      input: 'next question',
+      isProcessing: true,
+      onStopGeneration,
+    })
+    const textbox = screen.getByText('Ask a follow-up').parentElement?.querySelector('[contenteditable]')
+    expect(textbox).toHaveAttribute('contenteditable', 'true')
+    expect(screen.queryByLabelText('Stop generation')).toBeNull()
+    fireEvent.keyDown(textbox as Element, { key: 'Enter', metaKey: true })
+    expect(props.handleSend).toHaveBeenCalledTimes(1)
+    fireEvent.click(screen.getByLabelText('Send message (stops current reply)'))
+    expect(props.handleSend).toHaveBeenCalledTimes(2)
+    expect(onStopGeneration).not.toHaveBeenCalled()
+  })
+
+  it('shows only stop while streaming when composer is empty', () => {
+    const onStopGeneration = vi.fn()
+    renderChatInput({
+      input: '   ',
+      isProcessing: true,
+      onStopGeneration,
+    })
+    expect(screen.getByLabelText('Stop generation')).toBeTruthy()
+    expect(screen.queryByLabelText('Send message (stops current reply)')).toBeNull()
+    expect(screen.queryByLabelText('Send message')).toBeNull()
+    fireEvent.click(screen.getByLabelText('Stop generation'))
+    expect(onStopGeneration).toHaveBeenCalledTimes(1)
+  })
 })
+

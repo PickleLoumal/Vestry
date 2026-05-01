@@ -16,7 +16,6 @@ from vestry.application.services.journal import (
     Money,
     build_journal_spec,
 )
-from vestry.infrastructure.debug_agent_ndjson import append_debug_session_log
 from vestry.ledger.db import session_scope
 from vestry.ledger.models import (
     AccountModel,
@@ -307,39 +306,17 @@ class TransactionWriteService(LedgerRepositoryBase):
         replace_existing: bool = False,
     ) -> None:
         recorder = self._resolve_profile_signal_service()
-        # region agent log
-        append_debug_session_log(
-            location="transaction_write:_record_transaction_profile_signals_best_effort:entry",
-            message="tx_profile_hook_entry",
-            data={
-                "transaction_id": str(tx_row.id),
-                "replace_existing": replace_existing,
-                "has_recorder": recorder is not None,
-            },
-            hypothesis_id="A",
-        )
-        # endregion
         if recorder is None:
             return
         try:
             if replace_existing:
-                removed = await recorder.delete_source_signals(
+                await recorder.delete_source_signals(
                     user_id=self._resolved_profile_user_id(),
                     source_kind="transaction",
                     source_id=str(tx_row.id),
                 )
-                # region agent log
-                append_debug_session_log(
-                    location="transaction_write:replace_delete_stale_signals",
-                    message="tx_profile_signals_replaced_cleared",
-                    data={
-                        "transaction_id": str(tx_row.id),
-                        "removed_rows": removed,
-                    },
-                    hypothesis_id="A",
-                )
-                # endregion
-            inserted = await recorder.record_transaction_signal(
+
+            await recorder.record_transaction_signal(
                 user_id=self._resolved_profile_user_id(),
                 transaction_id=str(tx_row.id),
                 description=tx_row.description or "",
@@ -350,29 +327,7 @@ class TransactionWriteService(LedgerRepositoryBase):
                 amount=tx_row.amount,
                 currency=tx_row.currency,
             )
-            # region agent log
-            append_debug_session_log(
-                location="transaction_write:record_transaction_signal_ok",
-                message="tx_profile_signals_recorded",
-                data={
-                    "transaction_id": str(tx_row.id),
-                    "inserted_signal_rows": len(inserted),
-                },
-                hypothesis_id="B",
-            )
-            # endregion
         except Exception as exc:  # noqa: BLE001 - profile evidence must not block ledger writes
-            # region agent log
-            append_debug_session_log(
-                location="transaction_write:record_transaction_signal_exc",
-                message="tx_profile_signals_record_failed",
-                data={
-                    "transaction_id": str(getattr(tx_row, "id", "")),
-                    "error_class": type(exc).__name__,
-                },
-                hypothesis_id="C",
-            )
-            # endregion
             logger.warning(
                 "transaction_profile_signal_record_failed",
                 transaction_id=str(getattr(tx_row, "id", "")),
@@ -387,42 +342,13 @@ class TransactionWriteService(LedgerRepositoryBase):
         if recorder is None:
             return
         try:
-            # region agent log
-            append_debug_session_log(
-                location="transaction_write:_delete_transaction_profile_signals_best_effort:entry",
-                message="tx_profile_hook_delete_signals",
-                data={"transaction_id": str(tx_row.id)},
-                hypothesis_id="D",
-            )
-            # endregion
-            rm = await recorder.delete_source_signals(
+            await recorder.delete_source_signals(
                 user_id=self._resolved_profile_user_id(),
                 source_kind="transaction",
                 source_id=str(tx_row.id),
             )
-            # region agent log
-            append_debug_session_log(
-                location="transaction_write:delete_source_signals_ok",
-                message="tx_profile_signals_deleted",
-                data={
-                    "transaction_id": str(tx_row.id),
-                    "removed_rows": rm,
-                },
-                hypothesis_id="D",
-            )
-            # endregion
+
         except Exception as exc:  # noqa: BLE001
-            # region agent log
-            append_debug_session_log(
-                location="transaction_write:delete_source_signals_exc",
-                message="tx_profile_signals_delete_failed",
-                data={
-                    "transaction_id": str(getattr(tx_row, "id", "")),
-                    "error_class": type(exc).__name__,
-                },
-                hypothesis_id="D",
-            )
-            # endregion
             logger.warning(
                 "transaction_profile_signal_delete_failed",
                 transaction_id=str(getattr(tx_row, "id", "")),

@@ -215,15 +215,11 @@ export function useChatPageController() {
       if (!query.trim()) {
         return
       }
-      if (query.trim() === editingMessageDraft.originalContent.trim()) {
-        handleCancelMessageEdit()
-        return
-      }
       const targetMessageId = editingMessageDraft.messageId
       setEditingMessageDraft(null)
       await runEditMessage(targetMessageId, query)
     },
-    [chatHistory, editingMessageDraft, handleCancelMessageEdit, input, runEditMessage, runSend]
+    [editingMessageDraft, input, runEditMessage, runSend]
   )
 
   const {

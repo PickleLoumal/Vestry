@@ -40,6 +40,7 @@ const formatRelativeTime = (dateString: string | undefined): string => {
 }
 
 const RECENT_WINDOW_MS = 7 * 86400000
+const SESSION_PREVIEW_CONCURRENCY = 4
 
 function parseSessionDate(dateString: string | undefined): Date | null {
   if (!dateString) return null
@@ -75,6 +76,28 @@ interface SessionInfo {
 interface SessionHistoryPreviewItem {
   query?: string
   created_at?: string
+}
+
+async function mapWithConcurrency<T, R>(
+  items: T[],
+  concurrency: number,
+  mapper: (item: T) => Promise<R>
+): Promise<R[]> {
+  const results = new Array<R>(items.length)
+  let nextIndex = 0
+  const workerCount = Math.min(concurrency, items.length)
+
+  await Promise.all(
+    Array.from({ length: workerCount }, async () => {
+      while (nextIndex < items.length) {
+        const currentIndex = nextIndex
+        nextIndex += 1
+        results[currentIndex] = await mapper(items[currentIndex])
+      }
+    })
+  )
+
+  return results
 }
 
 interface ChatSessionSidebarProps {
@@ -129,9 +152,19 @@ export function ChatSessionSidebar({
   }, [monthTransactions?.transactions])
 
   useEffect(() => {
+    const controller = new AbortController()
+    let cancelled = false
+
     const fetchSessions = async () => {
       try {
-        const sessionIds = await customFetch<string[]>('/agents/sessions?limit=2000')
+        const sessionIds = await customFetch<string[]>(
+          '/agents/sessions?limit=2000',
+          {},
+          controller.signal
+        )
+        if (cancelled) {
+          return
+        }
 
         let titleMap: Record<string, string> = {}
         if (sessionIds.length > 0) {
@@ -141,19 +174,35 @@ export function ChatSessionSidebar({
               {
                 method: 'POST',
                 body: { session_ids: sessionIds },
-              }
+              },
+              controller.signal
             )
             titleMap = titleRes.titles ?? {}
           } catch {
             // non-fatal
           }
         }
+        if (cancelled) {
+          return
+        }
 
-        const sessionsWithPreviews = await Promise.all(
-          sessionIds.map(async (id) => {
+        const fallbackSessions = sessionIds.map((id) => ({
+          id,
+          preview: 'Session ' + id.slice(0, 8),
+          customTitle: titleMap[id],
+        }))
+        setSessions(fallbackSessions)
+        setIsLoading(false)
+
+        const sessionsWithPreviews = await mapWithConcurrency(
+          sessionIds,
+          SESSION_PREVIEW_CONCURRENCY,
+          async (id) => {
             try {
               const history = await customFetch<SessionHistoryPreviewItem[]>(
-                `/agents/sessions/${id}/history?limit=1`
+                `/agents/sessions/${id}/history?limit=1`,
+                {},
+                controller.signal
               )
               return {
                 id,
@@ -170,8 +219,11 @@ export function ChatSessionSidebar({
               preview: 'Session ' + id.slice(0, 8),
               customTitle: titleMap[id],
             }
-          })
+          }
         )
+        if (cancelled) {
+          return
+        }
 
         const sortedSessions = sessionsWithPreviews.sort((a, b) => {
           if (!a.createdAt && !b.createdAt) return 0
@@ -182,13 +234,22 @@ export function ChatSessionSidebar({
 
         setSessions(sortedSessions)
       } catch (error) {
-        console.error('Failed to fetch sessions:', error)
+        if (!controller.signal.aborted) {
+          console.error('Failed to fetch sessions:', error)
+        }
       } finally {
-        setIsLoading(false)
+        if (!cancelled) {
+          setIsLoading(false)
+        }
       }
     }
 
     fetchSessions()
+
+    return () => {
+      cancelled = true
+      controller.abort()
+    }
   }, [currentSessionId, refreshTrigger])
 
   const beginRename = useCallback((session: SessionInfo) => {

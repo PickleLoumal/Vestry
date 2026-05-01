@@ -252,7 +252,7 @@ async def test_xai_responses_client_stream_normalizes_events_and_sources(
     stream_items = [
         item
         async for item in await client.create(
-            model="grok-4.20-reasoning",
+            model="grok-4.3-latest",
             input=[{"role": "user", "content": "How much runway remains?"}],
             tools=[{"type": "function", "function": {"name": "quant_deep_scan"}}],
             include=["reasoning.encrypted_content"],
@@ -286,7 +286,7 @@ async def test_xai_responses_client_stream_normalizes_events_and_sources(
         "https://example.com/b",
     ]
 
-    assert fake_http.stream_calls[0]["body"]["model"] == "grok-4.20-reasoning"
+    assert fake_http.stream_calls[0]["body"]["model"] == "grok-4.3-latest"
     assert fake_http.stream_calls[0]["body"]["input"] == [
         {"role": "user", "content": "How much runway remains?"}
     ]
@@ -385,7 +385,7 @@ async def test_xai_sdk_responses_client_stream_normalizes_sdk_chunks(
         events = [
             event
             async for event in await client.create(
-                model="grok-4.20-reasoning",
+                model="grok-4.3-latest",
                 input=[
                     {"role": "system", "content": "You are a finance analyst."},
                     {"role": "user", "content": "Research current rates."},
@@ -435,7 +435,7 @@ async def test_xai_sdk_responses_client_stream_normalizes_sdk_chunks(
         ),
     ]
     fake_client.chat.create.assert_called_once_with(
-        model="grok-4.20-reasoning",
+        model="grok-4.3-latest",
         messages=[("system", "You are a finance analyst.")],
         tools=[
             "sdk_web_search",
@@ -526,7 +526,7 @@ async def test_xai_sdk_responses_client_skips_server_side_tool_calls_and_maps_sd
         events = [
             event
             async for event in await client.create(
-                model="grok-4.20-reasoning",
+                model="grok-4.3-latest",
                 input=[
                     {"role": "assistant", "content": "Earlier answer."},
                     {"role": "user", "content": "Continue."},
@@ -562,7 +562,7 @@ async def test_xai_sdk_responses_client_skips_server_side_tool_calls_and_maps_sd
         ),
     ]
     fake_client.chat.create.assert_called_once_with(
-        model="grok-4.20-reasoning",
+        model="grok-4.3-latest",
         tools=[
             "sdk_web_search",
             (

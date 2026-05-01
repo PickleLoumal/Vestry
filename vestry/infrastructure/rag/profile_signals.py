@@ -19,7 +19,6 @@ from uuid import UUID
 
 import asyncpg
 
-from vestry.infrastructure.debug_agent_ndjson import append_debug_session_log
 from vestry.logging import get_logger
 
 if TYPE_CHECKING:
@@ -579,30 +578,7 @@ class ProfileSignalService:
             amount=amount,
             currency=currency,
         )
-        # region agent log
-        append_debug_session_log(
-            location="profile_signals:record_transaction_signal:extracted",
-            message="profile_tx_signals_extracted",
-            data={
-                "transaction_id": transaction_id,
-                "extracted_count": len(signals),
-                "desc_chars": len(description or ""),
-            },
-            hypothesis_id="B",
-        )
-        # endregion
         persisted = await self.record_signals(signals, conn=conn)
-        # region agent log
-        append_debug_session_log(
-            location="profile_signals:record_transaction_signal:persisted",
-            message="profile_tx_signals_persisted",
-            data={
-                "transaction_id": transaction_id,
-                "persisted_count": len(persisted),
-            },
-            hypothesis_id="B",
-        )
-        # endregion
         return persisted
 
     async def record_session_signal(
@@ -632,14 +608,6 @@ class ProfileSignalService:
     ) -> list[ProfileSignal]:
         prepared = list(signals)
         if not prepared:
-            # region agent log
-            append_debug_session_log(
-                location="profile_signals:record_signals:empty",
-                message="profile_record_signals_noop",
-                data={},
-                hypothesis_id="B",
-            )
-            # endregion
             return []
         if conn is not None:
             return [await self._insert_signal(conn, signal) for signal in prepared]

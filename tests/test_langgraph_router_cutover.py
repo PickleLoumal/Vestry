@@ -1137,7 +1137,7 @@ def test_agents_analyze_sse_forwards_chat_mentions() -> None:
             "query": "Review @HSBC One spending",
             "session_id": "sess-route-mentions",
             "provider": "xai",
-            "provider_model": "grok-4.20-reasoning",
+            "provider_model": "grok-4.3-latest",
             "actor": "dev-token",
             "current_route": None,
             "active_ledger_id": None,

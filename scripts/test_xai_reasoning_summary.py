@@ -32,7 +32,7 @@ if _ENV_PATH.exists():
 
 API_KEY = os.environ.get("XAI_API_KEY") or os.environ.get("GROK_LLM_API_KEY", "")
 BASE_URL = "https://api.x.ai/v1"
-MODEL = os.environ.get("XAI_REASONING_MODEL", "grok-4.20-reasoning")
+MODEL = os.environ.get("XAI_REASONING_MODEL", "grok-4.3-latest")
 
 if not API_KEY:
     print("ERROR: XAI_API_KEY not found in env or config/.env.local")

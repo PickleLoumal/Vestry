@@ -105,7 +105,7 @@ async def test_responses_agent_loop_executes_tool_cycle_and_resumes_previous_res
     events = [
         event
         async for event in loop.run(
-            model="grok-4.20-reasoning",
+            model="grok-4.3-latest",
             input=[{"role": "user", "content": "How much am I worth?"}],
             tools=[
                 {
@@ -288,7 +288,7 @@ async def test_responses_agent_loop_emits_permission_request_and_stores_pending_
     events = [
         event
         async for event in loop.run(
-            model="grok-4.20-reasoning",
+            model="grok-4.3-latest",
             input=[{"role": "user", "content": "Record a transaction"}],
             tools=registry.tools,
             metadata={
@@ -331,7 +331,7 @@ async def test_responses_agent_loop_emits_permission_request_and_stores_pending_
     assert pending.arguments == {"amount": 88.2}
     assert pending.previous_response_id == "resp_ask_1"
     assert pending.provider == "xai"
-    assert pending.provider_model == "grok-4.20-reasoning"
+    assert pending.provider_model == "grok-4.3-latest"
     assert pending.prepared_outputs == ()
 
 
@@ -461,7 +461,7 @@ async def test_responses_agent_loop_defers_proposal_calls_until_after_pending_as
     events = [
         event
         async for event in loop.run(
-            model="grok-4.20-reasoning",
+            model="grok-4.3-latest",
             input=[{"role": "user", "content": "Record the spend, ask if account is unclear"}],
             tools=registry.tools,
             metadata={
@@ -628,7 +628,7 @@ async def test_responses_agent_loop_turns_invalid_ask_user_question_into_tool_er
     events = [
         event
         async for event in loop.run(
-            model="grok-4.20-reasoning",
+            model="grok-4.3-latest",
             input=[{"role": "user", "content": "记账：3 月 31 日收入 16600，今天收入 16200"}],
             tools=registry.tools,
             metadata={
@@ -796,7 +796,7 @@ async def test_responses_agent_loop_replaces_large_tool_outputs_with_persisted_r
     events = [
         event
         async for event in loop.run(
-            model="grok-4.20-reasoning",
+            model="grok-4.3-latest",
             input=[{"role": "user", "content": "Run the deep scan"}],
             tools=registry.tools,
             metadata={"session_id": "sess-1"},
@@ -1014,7 +1014,7 @@ async def test_responses_agent_loop_refreshes_visible_tools_after_tool_search_di
     events = [
         event
         async for event in loop.run(
-            model="grok-4.20-reasoning",
+            model="grok-4.3-latest",
             input=[{"role": "user", "content": "Find an allocation tool and use it."}],
             tools=registry.tools,
         )
@@ -1211,7 +1211,7 @@ async def test_responses_agent_loop_handles_tool_result_fetch_calls(
     events = [
         event
         async for event in loop.run(
-            model="grok-4.20-reasoning",
+            model="grok-4.3-latest",
             input=[{"role": "user", "content": "Fetch that persisted result"}],
             tools=registry.tools,
             metadata={"session_id": "sess-1"},
