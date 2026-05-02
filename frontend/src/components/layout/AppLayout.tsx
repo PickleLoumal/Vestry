@@ -502,16 +502,6 @@ export function AppLayout({ marketData, marketLoading = false }: AppLayoutProps)
             mobileMenuOpen ? 'translate-x-0' : '-translate-x-full md:translate-x-0'
           )}
         >
-          {/* Sidebar header */}
-          <div className="flex items-center px-6 pb-4">
-            <Link
-              to="/"
-              className="select-none font-['UnifrakturMaguntia'] text-2xl tracking-tight text-zinc-900 transition-opacity hover:opacity-80"
-            >
-              <span className="text-[#8BA382]">V</span>estry.
-            </Link>
-          </div>
-
           <SidebarNavSections
             pathname={location.pathname}
             onNavigate={closeMobileMenu}
@@ -525,22 +515,25 @@ export function AppLayout({ marketData, marketLoading = false }: AppLayoutProps)
         <div className="relative z-0 flex min-h-0 min-w-0 flex-1 flex-col bg-[#F3F4F3] pr-[30px] pb-6 md:z-10">
           {/* TopBar: high z on desktop so flex sidebar never paints over the date strip; mobile stays below drawer (z-50) */}
           <div className="relative z-40 shrink-0 overflow-visible pt-2.5 pb-0 md:z-[100]">
-            {!chatHistoryOpen ? (
-              <Button
-                type="button"
-                variant="ghost"
-                size="icon"
-                aria-label="Toggle chat session history"
-                aria-expanded={false}
-                onClick={toggleChatHistory}
-                className={cn(
-                  'absolute top-2.5 z-[110] size-10 rounded-[10px] bg-transparent text-zinc-500 hover:bg-transparent hover:text-zinc-900 aria-expanded:bg-transparent dark:hover:bg-transparent',
-                  'left-3 translate-x-0 md:left-0 md:-translate-x-[calc(100%+8px)]'
+            <div className="absolute top-2.5 left-3 z-[110] flex w-[216px] items-center justify-end md:left-0 md:-translate-x-[232px]">
+              <div className="flex size-10 shrink-0 items-center justify-center">
+                {!chatHistoryOpen ? (
+                  <Button
+                    type="button"
+                    variant="ghost"
+                    size="icon"
+                    aria-label="Toggle chat session history"
+                    aria-expanded={false}
+                    onClick={toggleChatHistory}
+                    className="size-10 rounded-[10px] bg-transparent text-zinc-500 hover:bg-transparent hover:text-zinc-900 aria-expanded:bg-transparent dark:hover:bg-transparent"
+                  >
+                    <History className="size-4" strokeWidth={1.8} />
+                  </Button>
+                ) : (
+                  <span className="size-10 shrink-0" aria-hidden />
                 )}
-              >
-                <History className="size-4" strokeWidth={1.8} />
-              </Button>
-            ) : null}
+              </div>
+            </div>
             <div className="mb-3.5 flex w-full min-w-0 flex-row items-center gap-2">
               <div className="min-w-0 w-full max-w-[479px] shrink-0">
                 <AppLayoutTopBar
