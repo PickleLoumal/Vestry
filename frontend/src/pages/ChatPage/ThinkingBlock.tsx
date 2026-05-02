@@ -434,6 +434,8 @@ const extractToolDisplayData = (toolName: string | null, meta: MetadataValue): T
 
   const fmtCur = (currency: string) => (v: number) =>
     `${currency} ${formatNumber(v, { maximumFractionDigits: 0 })}`
+  const fmtRunwayMo = (v: number) =>
+    v >= 9999 ? 'not depleting' : `${formatNumber(v, { maximumFractionDigits: 1 })} months`
 
   // ── quant_get_balance ──
   if (prefix === 'quant_get_balance') {
@@ -515,15 +517,36 @@ const extractToolDisplayData = (toolName: string | null, meta: MetadataValue): T
       if (typeof s.volatility === 'string') {
         out.indicatorValues.push({ indicator: 'Volatility', value: s.volatility })
       }
-      const mo = typeof s.runway_months === 'number' ? s.runway_months : null
-      if (mo != null && Number.isFinite(mo)) {
+      const emergencyMonths =
+        typeof s.zero_income_emergency_coverage_months === 'number'
+          ? s.zero_income_emergency_coverage_months
+          : null
+      if (emergencyMonths != null && Number.isFinite(emergencyMonths)) {
         out.indicatorValues.push({
-          indicator: 'Runway',
-          value: `${formatNumber(mo, { maximumFractionDigits: 0 })} months`,
+          indicator: 'Zero-Income Coverage',
+          value: `${formatNumber(emergencyMonths, { maximumFractionDigits: 1 })} months`,
         })
       }
-      if (typeof s.runway_status === 'string') {
-        out.indicatorValues.push({ indicator: 'Status', value: s.runway_status })
+      const runwayMonths =
+        typeof s.net_burn_runway_months === 'number'
+          ? s.net_burn_runway_months
+          : s.runway_months
+      const mo = typeof runwayMonths === 'number' ? runwayMonths : null
+      if (mo != null && Number.isFinite(mo)) {
+        out.indicatorValues.push({
+          indicator: 'Net-Burn Runway',
+          value:
+            mo >= 9999
+              ? 'not depleting'
+              : `${formatNumber(mo, { maximumFractionDigits: 0 })} months`,
+        })
+      }
+      const runwayStatus =
+        typeof s.net_burn_runway_status === 'string'
+          ? s.net_burn_runway_status
+          : s.runway_status
+      if (typeof runwayStatus === 'string') {
+        out.indicatorValues.push({ indicator: 'Net-Burn Status', value: runwayStatus })
       }
       if (typeof s.savings_rate === 'number' && Number.isFinite(s.savings_rate as number)) {
         out.indicatorValues.push({
@@ -565,14 +588,33 @@ const extractToolDisplayData = (toolName: string | null, meta: MetadataValue): T
     if (h && typeof h.status === 'string') {
       out.reasoning = `Health: ${h.status}`
     }
+    const report = asRecord(meta.report)
+    const sim = asRecord(meta.simulation) ?? asRecord(report?.simulation)
+    if (sim) {
+      pushNum(
+        sim,
+        'emergency_coverage_post_months',
+        'Zero-Income Coverage After Spend',
+        fmtRunwayMo
+      )
+      pushNum(
+        sim,
+        'net_burn_runway_post_months',
+        'Net-Burn Runway After Spend',
+        fmtRunwayMo
+      )
+      pushNum(
+        sim,
+        'recovery_months_to_restore_spend',
+        'Recovery To Restore Spend',
+        fmtRunwayMo
+      )
+    }
   }
 
   // ── cashflow_project_runway ──
   if (prefix === 'cashflow_project_runway') {
-    const fmtMo = (v: number) => `${formatNumber(v, { maximumFractionDigits: 0 })} months`
-    pushNum(meta, 'base_scenario_months', 'Base Runway', fmtMo)
-    pushNum(meta, 'optimistic_scenario_months', 'Optimistic', fmtMo)
-    pushNum(meta, 'pessimistic_scenario_months', 'Pessimistic', fmtMo)
+    pushNum(meta, 'base_scenario_months', 'Income-Stable Runway', fmtRunwayMo)
     const bp = meta.bankruptcy_probability
     if (typeof bp === 'number' && Number.isFinite(bp)) {
       out.indicatorValues.push({

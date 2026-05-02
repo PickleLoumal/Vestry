@@ -156,6 +156,11 @@ export interface ScoutData {
 export interface QuantSimulation {
   liquid_assets_pre: number
   liquid_assets_post: number
+  emergency_coverage_pre_months?: number
+  emergency_coverage_post_months?: number
+  net_burn_runway_pre_months?: number | string
+  net_burn_runway_post_months?: number | string
+  recovery_months_to_restore_spend?: number | null
   runway_pre_months: number | string
   runway_post_months: number | string
   expense_buffered_hkd: number

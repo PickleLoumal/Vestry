@@ -10,7 +10,7 @@ import {
 } from '@/components/icons/feedback-thumbs-filled'
 import { IconSwapPair } from '@/components/ui/icon-swap'
 import { Popover, PopoverContent, PopoverTrigger } from '@/components/ui/popover'
-import { Check, Copy, Globe, MoreHorizontal, RotateCcw, ThumbsDown, ThumbsUp } from 'lucide-react'
+import { Check, Copy, MoreHorizontal, RotateCcw, ThumbsDown, ThumbsUp } from 'lucide-react'
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { toast } from 'sonner'
 import { AskQuestionCard, ASK_USER_QUESTION_TOOL_NAME } from './AskQuestionCard'
@@ -277,22 +277,12 @@ const SourcesGroup = ({ sourceUrls }: { sourceUrls: string[] }) => {
   }
 
   return (
-    <div className="flex items-center gap-1 border-l border-zinc-200 pl-2 ml-1">
-      <div className="flex items-center -space-x-1" aria-hidden>
-        {[0, 1, 2].map((index) => (
-          <Globe
-            key={index}
-            className="h-3.5 w-3.5 text-zinc-400"
-            strokeWidth={1.5}
-            style={{ zIndex: 3 - index }}
-          />
-        ))}
-      </div>
-      <span className="text-[11px] text-zinc-500">Sources</span>
+    <div className="ml-1 flex items-center gap-2 border-l border-zinc-200 pl-2">
+      <span className="shrink-0 text-[11px] text-zinc-500">Sources</span>
       <div className="flex items-center -space-x-1.5">
         {sourceUrls.slice(0, 5).map((url, index) => {
           const domain = getDomain(url)
-          const faviconUrl = `https://www.google.com/s2/favicons?domain=${domain}&sz=16`
+          const faviconUrl = `https://www.google.com/s2/favicons?domain=${encodeURIComponent(domain)}&sz=16`
 
           return (
             <a
@@ -301,19 +291,20 @@ const SourcesGroup = ({ sourceUrls }: { sourceUrls: string[] }) => {
               target="_blank"
               rel="noopener noreferrer"
               title={domain}
-              className="relative w-4 h-4 rounded-full bg-white border border-zinc-200 flex items-center justify-center overflow-hidden hover:z-10 hover:scale-125 transition-transform"
+              aria-label={`Open source ${domain}`}
+              className="relative flex h-5 w-5 items-center justify-center overflow-hidden rounded-full border border-zinc-200 bg-white transition-transform hover:z-10 hover:scale-110"
               style={{ zIndex: 10 - index }}
             >
               <img
                 src={faviconUrl}
-                alt={domain}
-                className="w-2.5 h-2.5"
+                alt=""
+                className="size-3"
                 onError={(event) => {
                   ;(event.target as HTMLImageElement).style.display = 'none'
                   ;(event.target as HTMLImageElement).nextElementSibling?.classList.remove('hidden')
                 }}
               />
-              <span className="hidden text-[7px] font-medium text-zinc-500">
+              <span className="hidden text-[8px] font-medium uppercase text-zinc-600">
                 {domain.charAt(0)}
               </span>
             </a>

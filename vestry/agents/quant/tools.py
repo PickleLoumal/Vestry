@@ -203,6 +203,11 @@ def _extract_deep_scan_summary(report_dict: dict[str, Any]) -> dict[str, Any]:
         for k in ("net_worth", "total_assets", "total_liabilities"):
             if k in nw:
                 summary[k] = nw[k]
+        fs = nw.get("financial_structure") or {}
+        if isinstance(fs, dict) and "liquidity_coverage_months" in fs:
+            summary["zero_income_emergency_coverage_months"] = fs[
+                "liquidity_coverage_months"
+            ]
 
     br = metrics.get("burn_rate") or {}
     if br:
@@ -214,9 +219,9 @@ def _extract_deep_scan_summary(report_dict: dict[str, Any]) -> dict[str, Any]:
     sr = metrics.get("survival_runway") or {}
     if sr:
         if "months" in sr:
-            summary["runway_months"] = sr["months"]
+            summary["net_burn_runway_months"] = sr["months"]
         if "status" in sr:
-            summary["runway_status"] = sr["status"]
+            summary["net_burn_runway_status"] = sr["status"]
 
     if metrics.get("savings_rate") is not None:
         summary["savings_rate"] = metrics["savings_rate"]

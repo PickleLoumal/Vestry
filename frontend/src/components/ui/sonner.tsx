@@ -28,7 +28,9 @@ const Toaster = ({ ...props }: ToasterProps) => {
         },
       }}
       {...props}
-      position="top-center"
+      position="bottom-right"
+      offset={{ bottom: '48px', right: '48px' }}
+      mobileOffset={{ bottom: '28px', right: '24px' }}
     />
   )
 }

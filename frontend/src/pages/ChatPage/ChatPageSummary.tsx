@@ -47,6 +47,13 @@ type ChatPageSummaryInputs = {
   currency: string
 }
 
+type BudgetComparisonSummary = {
+  items?: Array<{ scope_type?: string; currency?: string }>
+  total_utilization_pct?: number
+  total_remaining?: number
+  total_budget?: number
+}
+
 function getLocalIsoDate(date = new Date()): string {
   const year = date.getFullYear()
   const month = String(date.getMonth() + 1).padStart(2, '0')
@@ -128,13 +135,13 @@ function TodayCategoryAvatarStack({
           <Avatar
             key={`${item.category_path ?? item.category}-${i}`}
             className={cn(
-              'relative size-4 shrink-0 border border-border bg-background ring-1 ring-background',
+              'relative size-4 shrink-0 bg-white shadow-[0_1px_2px_rgba(0,0,0,0.06),0_2px_8px_rgba(0,0,0,0.08)]',
               i > 0 && '-ml-1'
             )}
             style={{ zIndex: slice.length - i }}
             title={`${label} · ${formatMoney(item.amount, currency)}`}
           >
-            <AvatarFallback className="rounded-full bg-muted text-muted-foreground">
+            <AvatarFallback className="rounded-full bg-zinc-100 text-zinc-500">
               <Icon {...CATEGORY_ICON_DISPLAY} size={9} aria-hidden className="block" />
             </AvatarFallback>
           </Avatar>
@@ -205,7 +212,7 @@ function TodaySpentBreakdownAnchor({
           type="button"
           className={cn(
             'inline-flex cursor-pointer rounded-sm border-0 bg-transparent px-1 py-0',
-            'font-inherit text-inherit transition-colors',
+            'font-inherit text-inherit transition-[background-color,color]',
             'text-zinc-600 hover:bg-zinc-200/30 hover:text-zinc-900',
             open && 'bg-zinc-200/30 text-zinc-900'
           )}
@@ -227,8 +234,8 @@ function TodaySpentBreakdownAnchor({
         side="top"
         sideOffset={6}
         className={cn(
-          'w-64 max-h-56 overflow-y-auto border-zinc-200/50 bg-white p-0 text-zinc-900 shadow-none',
-          'rounded-md ring-1 ring-black/[0.03]',
+          'w-64 max-h-56 overflow-y-auto rounded-md bg-white p-0 text-zinc-900',
+          'shadow-[0_1px_2px_rgba(0,0,0,0.04),0_8px_24px_rgba(0,0,0,0.08)]',
           'data-[state=closed]:zoom-out-100 data-[state=open]:zoom-in-100',
           'data-[state=open]:duration-100 data-[state=closed]:duration-0'
         )}
@@ -236,7 +243,7 @@ function TodaySpentBreakdownAnchor({
         onPointerLeave={scheduleClose}
       >
         <div className="flex flex-col px-3 py-2.5">
-          <div className="flex flex-row items-baseline justify-between gap-3 border-b border-zinc-200 pb-2">
+          <div className="flex flex-row items-baseline justify-between gap-3 pb-2 shadow-[inset_0_-1px_0_0_rgba(0,0,0,0.06)]">
             <span className="text-[11px] font-medium text-zinc-500">Today</span>
             <span className="text-[11px] tabular-nums text-zinc-500">
               {formatLocalDateShort(getLocalIsoDate())}
@@ -257,7 +264,7 @@ function TodaySpentBreakdownAnchor({
               )
             })}
           </ul>
-          <div className="flex flex-row items-baseline justify-between gap-3 border-t border-zinc-200 pt-2 text-[12px] font-medium text-zinc-900">
+          <div className="flex flex-row items-baseline justify-between gap-3 pt-2 text-[12px] font-medium text-zinc-900 shadow-[inset_0_1px_0_0_rgba(0,0,0,0.06)]">
             <span>Total</span>
             <span className="tabular-nums">{formatMoney(todaySpent, currency)}</span>
           </div>
@@ -350,15 +357,22 @@ function MetricSpan({
 }) {
   const prefix =
     leading != null ? (
-      <span className="mr-1 inline-flex shrink-0 items-center">{leading}</span>
+      <span className="mr-1 inline-flex shrink-0 items-center self-center -translate-y-px">
+        {leading}
+      </span>
     ) : Icon != null ? (
-      <Icon className={cn('mr-1 size-3.5 shrink-0', iconClassName ?? 'text-zinc-400')} />
+      <Icon
+        className={cn(
+          'mr-1 size-3.5 shrink-0 self-center -translate-y-px',
+          iconClassName ?? 'text-zinc-400'
+        )}
+      />
     ) : null
 
   return (
     <span
       className={cn(
-        'inline-flex items-center align-middle px-[3px] font-sans text-[14px] font-medium leading-[1.8] tabular-nums text-zinc-900',
+        'inline-flex items-baseline align-baseline px-[3px] font-sans text-[14px] font-medium leading-none tabular-nums text-zinc-900',
         className
       )}
     >
@@ -465,7 +479,7 @@ export function buildChatPageSummary({
       )}
       <ProseSpan>. </ProseSpan>
       {mtdSentenceParts}
-      <ProseSpan>Runway stands at </ProseSpan>
+      <ProseSpan>Income-stable runway stands at </ProseSpan>
       <MetricSpan icon={PlaneTakeoff}>{formatMonths(runwayMonths)}</MetricSpan>
       <ProseSpan>; net worth is </ProseSpan>
       <MetricSpan icon={TokensIcon}>{formatMoney(netWorth, currency)}</MetricSpan>
@@ -499,10 +513,22 @@ export function ChatPageSummary() {
     const netWorth = quantReport?.metrics?.net_worth
     const expenseMtdMonth = quantReport?.metrics?.expense_mtd_month
     const runway = quantReport?.metrics?.survival_runway
+    const budgetComparisonEnvelope = tagBudgetComparison as
+      | (BudgetComparisonSummary & {
+          data?: BudgetComparisonSummary
+          status?: number
+        })
+      | null
+      | undefined
+    const budgetComparison =
+      budgetComparisonEnvelope?.status === 200
+        ? budgetComparisonEnvelope.data
+        : budgetComparisonEnvelope?.data ?? budgetComparisonEnvelope
+    const todaySummaryCurrency = (todaySummary as { currency?: string } | null | undefined)?.currency
     const currency =
-      todaySummary?.currency ??
+      todaySummaryCurrency ??
       netWorth?.base_currency ??
-      tagBudgetComparison?.items.find((item) => item.scope_type === 'tag')?.currency ??
+      budgetComparison?.items?.find((item) => item.scope_type === 'tag')?.currency ??
       'HKD'
 
     return buildChatPageSummary({
@@ -510,9 +536,9 @@ export function ChatPageSummary() {
       todayCategoryItems: todayCategoryBreakdown?.items ?? null,
       currentMtdExpense: expenseMtdMonth?.current_mtd_expense ?? null,
       priorMtdExpense: expenseMtdMonth?.prior_mtd_expense ?? null,
-      budgetUtilizationPct: tagBudgetComparison?.total_utilization_pct ?? null,
-      budgetRemaining: tagBudgetComparison?.total_remaining ?? null,
-      budgetTotal: tagBudgetComparison?.total_budget ?? null,
+      budgetUtilizationPct: budgetComparison?.total_utilization_pct ?? null,
+      budgetRemaining: budgetComparison?.total_remaining ?? null,
+      budgetTotal: budgetComparison?.total_budget ?? null,
       runwayMonths: runway?.months ?? null,
       netWorth: netWorth?.net_worth ?? null,
       liabilities: netWorth?.total_liabilities ?? null,

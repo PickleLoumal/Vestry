@@ -1,7 +1,7 @@
-import NumberFlow, { type Format, NumberFlowGroup } from '@number-flow/react'
 import type { PiggyBank } from '@/components/savings'
 import { Card, CardContent } from '@/components/ui/Card'
 import { Skeleton } from '@/components/ui/skeleton'
+import { Tabs, TabsList, TabsTrigger } from '@/components/ui/tabs'
 import { cn, formatCurrency } from '@/lib/utils'
 import { useBudgetComparisonBudgetsComparisonGet } from '@/shared/api/generated/endpoints/budgets/budgets'
 import type { BudgetComparisonItem } from '@/shared/api/generated/model/budgetComparisonItem'
@@ -11,14 +11,10 @@ import type { IncomeMtdMonthComparison } from '@/shared/api/generated/model/inco
 import type { QuantMetrics } from '@/shared/api/generated/model/quantMetrics'
 import type { CashFlowItem, QuantReport } from '@/shared/api/types'
 import { BUSINESS_TAG_FALLBACK, longBusinessTagLabel } from '@/shared/businessTags'
-import { Tabs, TabsList, TabsTrigger } from '@/components/ui/tabs'
+import NumberFlow, { type Format, NumberFlowGroup } from '@number-flow/react'
 import { ArrowDownIcon, ArrowUpIcon } from '@radix-ui/react-icons'
-import { motion, useReducedMotion } from 'framer-motion'
 import { useMemo, useState } from 'react'
 import { getExpenseKpiBudgetComparisonParams } from './overviewBudgetPeriod'
-
-/** Gray KPI shell: bottom padding springs on hover (each card instance is independent). */
-const MotionKpiShell = motion(Card)
 
 const KPI_TICKS = 40
 
@@ -101,7 +97,7 @@ function KpiCurrencyParts({
   }
   const formatted = fmt.format(normalized)
   const parts = fmt.formatToParts(normalized)
-  let decIdx = parts.findIndex((p) => p.type === 'decimal')
+  const decIdx = parts.findIndex((p) => p.type === 'decimal')
   let head: string
   let tail: string
   if (decIdx !== -1) {
@@ -164,11 +160,7 @@ function momCompare(cur: number, prev: number | undefined, invertTrend = false):
   if (Math.abs(raw) < 0.05) {
     return { mode: 'flat', pct: raw.toFixed(2) }
   }
-  const sentiment: 'up' | 'down' = invertTrend
-    ? direction === 'up'
-      ? 'down'
-      : 'up'
-    : direction
+  const sentiment: 'up' | 'down' = invertTrend ? (direction === 'up' ? 'down' : 'up') : direction
   return {
     mode: 'trend',
     direction,
@@ -277,7 +269,10 @@ function sumCashFlowField(
   return s
 }
 
-function peakFieldInCashFlow(byPeriod: Map<string, CashFlowItem>, field: 'income' | 'expense'): number {
+function peakFieldInCashFlow(
+  byPeriod: Map<string, CashFlowItem>,
+  field: 'income' | 'expense'
+): number {
   let peak = 0
   for (const c of byPeriod.values()) {
     const v = field === 'income' ? (c.income ?? 0) : (c.expense ?? 0)
@@ -455,8 +450,7 @@ function KpiMomRow({
   compact = false,
   animatePct = false,
   compareSuffix: compareSuffixProp,
-}:
-{
+}: {
   mom: MomDisplay
   compact?: boolean
   /** When true (toolbar), match `TransactionList` NumberFlow digit transitions. */
@@ -468,11 +462,7 @@ function KpiMomRow({
   const longSuffix = compareSuffixProp ?? ' MoM'
   const suffix = compact ? ' MoM' : longSuffix
   if (mom.mode === 'dash') {
-    return (
-      <span className="text-muted-foreground">
-        {compact ? '— MoM' : `—${longSuffix}`}
-      </span>
-    )
+    return <span className="text-muted-foreground">{compact ? '— MoM' : `—${longSuffix}`}</span>
   }
   if (mom.mode === 'flat') {
     const flatRatio = Number.parseFloat(mom.pct) / 100
@@ -558,7 +548,10 @@ function KpiTickStrip({ ratio, flat = false }: { ratio: number; flat?: boolean }
   const needleIdx = filled <= 0 ? 0 : Math.min(KPI_TICKS - 1, filled - 1)
   return (
     <div
-      className={cn('flex w-full flex-nowrap gap-[2px]', flat ? 'items-center py-0' : 'items-end py-1')}
+      className={cn(
+        'flex w-full flex-nowrap gap-[2px]',
+        flat ? 'items-center py-0' : 'items-end py-1'
+      )}
       role="img"
       aria-label={`About ${(r * 100).toFixed(0)} percent; ${filled} filled segments${flat ? '' : `, marker on segment ${needleIdx + 1}`}`}
     >
@@ -599,7 +592,7 @@ function allocateDiscreteShares(totalUnits: number, weights: readonly number[]):
   if (totalUnits <= 0 || wSum <= 0) return weights.map(() => 0)
   const exact = weights.map((w) => (w / wSum) * totalUnits)
   const floors = exact.map((x) => Math.floor(x))
-  let rem = totalUnits - floors.reduce((a, b) => a + b, 0)
+  const rem = totalUnits - floors.reduce((a, b) => a + b, 0)
   const order = exact
     .map((_, i) => i)
     .sort((i, j) => exact[j] - Math.floor(exact[j]) - (exact[i] - Math.floor(exact[i])))
@@ -624,8 +617,7 @@ function KpiExpenseTagTickStrip({
   const filled = Math.round(r * KPI_TICKS)
   const needleIdx = filled <= 0 ? 0 : Math.min(KPI_TICKS - 1, filled - 1)
   const sumSpent = tagSpents[0] + tagSpents[1] + tagSpents[2]
-  const counts =
-    filled > 0 && sumSpent > 0 ? allocateDiscreteShares(filled, tagSpents) : null
+  const counts = filled > 0 && sumSpent > 0 ? allocateDiscreteShares(filled, tagSpents) : null
   const cum0 = 0
   const cum1 = counts ? cum0 + counts[0] : 0
   const cum2 = counts ? cum1 + counts[1] : 0
@@ -646,7 +638,10 @@ function KpiExpenseTagTickStrip({
 
   return (
     <div
-      className={cn('flex w-full flex-nowrap gap-[2px]', flat ? 'items-center py-0' : 'items-end py-1')}
+      className={cn(
+        'flex w-full flex-nowrap gap-[2px]',
+        flat ? 'items-center py-0' : 'items-end py-1'
+      )}
       role="img"
       aria-label={ariaLabel}
     >
@@ -754,8 +749,7 @@ export function buildExpenseKpiBlock(
     typeof curMtd === 'number' && Number.isFinite(curMtd)
       ? curMtd
       : (last?.expense ?? metrics?.avg_monthly_expense ?? 0)
-  const prevExpense =
-    typeof priMtd === 'number' && Number.isFinite(priMtd) ? priMtd : prev?.expense
+  const prevExpense = typeof priMtd === 'number' && Number.isFinite(priMtd) ? priMtd : prev?.expense
   /** Prefer ledger MTD vs same calendar span last month (Quant SQL). `cash_flow` pairs latest period (partial month) with prior period (often full month) — not comparable for MoM %. */
   const momExpense =
     typeof curMtd === 'number' &&
@@ -842,9 +836,7 @@ function ToolbarDailyBudgetRing({
       ? formatCurrency(todaySpent, currency, KPI_MONEY_FMT)
       : '—'
   const dailyLabel =
-    dailyBudgetAmount > 0
-      ? formatCurrency(dailyBudgetAmount, currency, KPI_MONEY_FMT)
-      : '—'
+    dailyBudgetAmount > 0 ? formatCurrency(dailyBudgetAmount, currency, KPI_MONEY_FMT) : '—'
 
   const ariaLabel =
     dailyBudgetAmount > 0
@@ -921,7 +913,9 @@ export function ExpenseKpiToolbarPanel({
         )}
       >
         <div className="flex min-w-0 shrink-0 items-center gap-2">
-          <span className="shrink-0 text-[11px] leading-none text-muted-foreground">{todayLabel}</span>
+          <span className="shrink-0 text-[11px] leading-none text-muted-foreground">
+            {todayLabel}
+          </span>
           <span className="shrink-0 text-foreground">
             {todaySpent != null && Number.isFinite(todaySpent) ? (
               <ToolbarMoneyFlow amount={todaySpent} currency={spendDayCurr} />
@@ -940,7 +934,9 @@ export function ExpenseKpiToolbarPanel({
         <div className="h-4 w-px shrink-0 bg-zinc-200/70" aria-hidden />
 
         <div className="flex min-w-0 flex-1 items-center gap-2">
-          <span className="shrink-0 text-[11px] leading-none text-muted-foreground">{monthlyLabel}</span>
+          <span className="shrink-0 text-[11px] leading-none text-muted-foreground">
+            {monthlyLabel}
+          </span>
           {block.expenseBudgetLine ? (
             <p className="flex shrink-0 flex-nowrap items-baseline gap-x-1 text-[13px] text-foreground">
               <span className="shrink-0">
@@ -1001,13 +997,13 @@ function KpiPeriodTabs({
       aria-label={ariaLabel}
     >
       <TabsList className="flex w-full">
-        <TabsTrigger value="month" aria-label="Monthly" className="flex-1">
+        <TabsTrigger value="month" aria-label="Monthly" className="min-h-10 flex-1">
           Month
         </TabsTrigger>
-        <TabsTrigger value="quarter" aria-label="Quarterly" className="flex-1">
+        <TabsTrigger value="quarter" aria-label="Quarterly" className="min-h-10 flex-1">
           Quarter
         </TabsTrigger>
-        <TabsTrigger value="year" aria-label="Yearly" className="flex-1">
+        <TabsTrigger value="year" aria-label="Yearly" className="min-h-10 flex-1">
           Year
         </TabsTrigger>
       </TabsList>
@@ -1037,7 +1033,6 @@ export function OverviewKpiRow({
       scope_family: 'tag',
     })
   const tagBudgetComparison = expenseBudgetPayload as BudgetComparisonResponse | undefined
-  const reduceMotion = useReducedMotion()
 
   const model = useMemo(() => {
     const metrics = report?.metrics
@@ -1082,9 +1077,7 @@ export function OverviewKpiRow({
       balanceALStrip: { assets: totalAssets, liabilities: totalLiabilities },
       tickIncome: incomeKpi.tickRatio,
       tickSavings:
-        savingsTargetTotal > 0
-          ? clamp01(savingsTotal / savingsTargetTotal)
-          : clamp01(tickPiggy),
+        savingsTargetTotal > 0 ? clamp01(savingsTotal / savingsTargetTotal) : clamp01(tickPiggy),
       tickExpense: expenseKpiStrip.tickExpense,
       expenseBudgetLine: expenseKpiStrip.expenseBudgetLine,
       expenseTagSpents: expenseKpiStrip.expenseTagSpents,
@@ -1097,13 +1090,13 @@ export function OverviewKpiRow({
         {Array.from({ length: 4 }).map((_, i) => (
           <Card
             key={`kpi-sk-${i}`}
-            className="border-zinc-200/50 bg-[#F3F4F3] px-1.5 pb-1.5 pt-0 text-left shadow-none"
+            className="rounded-[18px] border-zinc-200/50 bg-[#F3F4F3] px-1.5 pb-1.5 pt-0 text-left shadow-[0_1px_2px_rgba(0,0,0,0.03),0_8px_24px_rgba(0,0,0,0.04)]"
           >
             <div className="flex flex-col">
               <div className="flex h-[29px] items-center px-1 pb-0 pt-0">
                 <Skeleton className="h-3 w-24 rounded-md bg-zinc-200/80" />
               </div>
-              <Card className="border-zinc-200/80 bg-white shadow-sm">
+              <Card className="rounded-xl border-zinc-200/70 bg-white shadow-[0_1px_2px_rgba(0,0,0,0.04),0_10px_24px_rgba(0,0,0,0.05)] ring-1 ring-black/[0.03]">
                 <CardContent className="flex h-[130px] flex-col justify-between p-4">
                   <Skeleton className="h-20 w-full rounded-lg" />
                 </CardContent>
@@ -1156,7 +1149,8 @@ export function OverviewKpiRow({
     },
   ] as const
 
-  const kpiShellClass = 'border-zinc-200/50 bg-[#F3F4F3] px-1.5 pt-0 text-left shadow-none'
+  const kpiShellClass =
+    'rounded-[18px] border-zinc-200/50 bg-[#F3F4F3] px-1.5 pt-0 text-left shadow-[0_1px_2px_rgba(0,0,0,0.03),0_8px_24px_rgba(0,0,0,0.04)]'
 
   return (
     <div className="grid items-start gap-4 sm:grid-cols-2 xl:grid-cols-4">
@@ -1187,110 +1181,108 @@ export function OverviewKpiRow({
             >
               <span className="min-w-0 truncate">{c.title}</span>
             </span>
-            <Card className="relative overflow-hidden border-zinc-200/80 bg-white shadow-sm">
-                <CardContent className="flex h-[130px] flex-col justify-between p-4">
-                  <p className="text-4xl font-light tabular-nums tracking-tight text-foreground">
-                    <KpiCurrencyParts amount={c.amount} currency={model.currency} fadeFractional />
-                  </p>
-                  <div className="mt-4 flex flex-col gap-2">
-                    {'alStrip' in c && c.alStrip ? (
-                      <div className="flex min-w-0 flex-row items-end gap-3">
-                        <div className="min-w-0 flex-1">
-                          <KpiBalanceALStrip
-                            assets={c.alStrip.assets}
-                            liabilities={c.alStrip.liabilities}
+            <Card className="relative overflow-hidden rounded-xl border-zinc-200/70 bg-white shadow-[0_1px_2px_rgba(0,0,0,0.04),0_10px_24px_rgba(0,0,0,0.05)] ring-1 ring-black/[0.03]">
+              <CardContent className="flex h-[130px] flex-col justify-between p-4">
+                <p className="text-4xl font-light tabular-nums tracking-tight text-foreground">
+                  <KpiCurrencyParts amount={c.amount} currency={model.currency} fadeFractional />
+                </p>
+                <div className="mt-4 flex flex-col gap-2">
+                  {'alStrip' in c && c.alStrip ? (
+                    <div className="flex min-w-0 flex-row items-end gap-3">
+                      <div className="min-w-0 flex-1">
+                        <KpiBalanceALStrip
+                          assets={c.alStrip.assets}
+                          liabilities={c.alStrip.liabilities}
+                        />
+                      </div>
+                      <p className="flex shrink-0 flex-nowrap items-baseline gap-x-1 text-xs font-normal tabular-nums">
+                        <span className="shrink-0">
+                          <KpiCurrencyParts
+                            amount={c.alStrip.assets}
+                            currency={model.currency}
+                            leadingToneClassName="text-emerald-600"
                           />
-                        </div>
-                        <p className="flex shrink-0 flex-nowrap items-baseline gap-x-1 text-xs font-normal tabular-nums">
-                          <span className="shrink-0">
-                            <KpiCurrencyParts
-                              amount={c.alStrip.assets}
-                              currency={model.currency}
-                              leadingToneClassName="text-emerald-600"
-                            />
-                          </span>
-                          <span className="shrink-0 text-muted-foreground">/</span>
-                          <span className={cn('shrink-0', KPI_LIABILITY_TEXT)}>
-                            <KpiCurrencyParts
-                              amount={c.alStrip.liabilities}
-                              currency={model.currency}
-                              leadingToneClassName={KPI_LIABILITY_TEXT}
-                            />
-                          </span>
-                        </p>
-                      </div>
-                    ) : 'budgetLine' in c && c.budgetLine ? (
-                      <div className="flex min-w-0 flex-row items-end gap-3">
-                        <div className="min-w-0 flex-1">
-                          {model.expenseTagSpents ? (
-                            <KpiExpenseTagTickStrip
-                              utilizationRatio={'tickRatio' in c ? c.tickRatio : 0}
-                              tagSpents={model.expenseTagSpents}
-                            />
-                          ) : (
-                            <KpiTickStrip ratio={'tickRatio' in c ? c.tickRatio : 0} />
-                          )}
-                        </div>
-                        <p className="flex shrink-0 flex-nowrap items-baseline gap-x-1 text-xs font-normal tabular-nums">
-                          <span className="shrink-0 text-foreground">
-                            <KpiCurrencyParts
-                              amount={c.budgetLine.spent}
-                              currency={c.budgetLine.currency}
-                            />
-                          </span>
-                          <span className="shrink-0 text-foreground/45">/</span>
-                          <span className="text-foreground/55">
-                            <KpiCurrencyParts
-                              amount={c.budgetLine.budget}
-                              currency={c.budgetLine.currency}
-                              leadingToneClassName="text-foreground/55"
-                            />
-                          </span>
-                        </p>
-                      </div>
-                    ) : 'savingsDetail' in c && c.savingsDetail ? (
-                      <div className="flex min-w-0 flex-row items-end gap-3">
-                        <div className="min-w-0 flex-1">
+                        </span>
+                        <span className="shrink-0 text-muted-foreground">/</span>
+                        <span className={cn('shrink-0', KPI_LIABILITY_TEXT)}>
+                          <KpiCurrencyParts
+                            amount={c.alStrip.liabilities}
+                            currency={model.currency}
+                            leadingToneClassName={KPI_LIABILITY_TEXT}
+                          />
+                        </span>
+                      </p>
+                    </div>
+                  ) : 'budgetLine' in c && c.budgetLine ? (
+                    <div className="flex min-w-0 flex-row items-end gap-3">
+                      <div className="min-w-0 flex-1">
+                        {model.expenseTagSpents ? (
+                          <KpiExpenseTagTickStrip
+                            utilizationRatio={'tickRatio' in c ? c.tickRatio : 0}
+                            tagSpents={model.expenseTagSpents}
+                          />
+                        ) : (
                           <KpiTickStrip ratio={'tickRatio' in c ? c.tickRatio : 0} />
-                        </div>
-                        <p className="flex shrink-0 flex-nowrap items-baseline gap-x-1 text-xs font-normal tabular-nums">
-                          <span className="shrink-0 text-foreground">
-                            <KpiCurrencyParts
-                              amount={c.savingsDetail.saved}
-                              currency={c.savingsDetail.currency}
-                            />
-                          </span>
-                          <span className="shrink-0 text-foreground/45">/</span>
-                          <span className="text-foreground/55">
-                            <KpiCurrencyParts
-                              amount={c.savingsDetail.goal}
-                              currency={c.savingsDetail.currency}
-                              leadingToneClassName="text-foreground/55"
-                            />
-                          </span>
-                        </p>
+                        )}
                       </div>
+                      <p className="flex shrink-0 flex-nowrap items-baseline gap-x-1 text-xs font-normal tabular-nums">
+                        <span className="shrink-0 text-foreground">
+                          <KpiCurrencyParts
+                            amount={c.budgetLine.spent}
+                            currency={c.budgetLine.currency}
+                          />
+                        </span>
+                        <span className="shrink-0 text-foreground/45">/</span>
+                        <span className="text-foreground/55">
+                          <KpiCurrencyParts
+                            amount={c.budgetLine.budget}
+                            currency={c.budgetLine.currency}
+                            leadingToneClassName="text-foreground/55"
+                          />
+                        </span>
+                      </p>
+                    </div>
+                  ) : 'savingsDetail' in c && c.savingsDetail ? (
+                    <div className="flex min-w-0 flex-row items-end gap-3">
+                      <div className="min-w-0 flex-1">
+                        <KpiTickStrip ratio={'tickRatio' in c ? c.tickRatio : 0} />
+                      </div>
+                      <p className="flex shrink-0 flex-nowrap items-baseline gap-x-1 text-xs font-normal tabular-nums">
+                        <span className="shrink-0 text-foreground">
+                          <KpiCurrencyParts
+                            amount={c.savingsDetail.saved}
+                            currency={c.savingsDetail.currency}
+                          />
+                        </span>
+                        <span className="shrink-0 text-foreground/45">/</span>
+                        <span className="text-foreground/55">
+                          <KpiCurrencyParts
+                            amount={c.savingsDetail.goal}
+                            currency={c.savingsDetail.currency}
+                            leadingToneClassName="text-foreground/55"
+                          />
+                        </span>
+                      </p>
+                    </div>
+                  ) : (
+                    <KpiTickStrip ratio={'tickRatio' in c ? c.tickRatio : 0} />
+                  )}
+                  <p className="flex flex-wrap items-center gap-x-1 py-1 text-xs font-normal tabular-nums">
+                    {'savingsDetail' in c && c.savingsDetail ? (
+                      <>
+                        <span
+                          className={cn(
+                            'tabular-nums',
+                            c.savingsDetail.pct >= 100 ? 'text-emerald-600' : 'text-foreground'
+                          )}
+                        >
+                          {c.savingsDetail.pct.toFixed(1)}%
+                        </span>
+                        <span className="text-muted-foreground">
+                          {c.savingsDetail.pct >= 100 ? ' complete' : ' toward goal'}
+                        </span>
+                      </>
                     ) : (
-                      <KpiTickStrip ratio={'tickRatio' in c ? c.tickRatio : 0} />
-                    )}
-                    <p className="flex flex-wrap items-center gap-x-1 py-1 text-xs font-normal tabular-nums">
-                      {'savingsDetail' in c && c.savingsDetail ? (
-                        <>
-                          <span
-                            className={cn(
-                              'tabular-nums',
-                              c.savingsDetail.pct >= 100
-                                ? 'text-emerald-600'
-                                : 'text-foreground'
-                            )}
-                          >
-                            {c.savingsDetail.pct.toFixed(1)}%
-                          </span>
-                          <span className="text-muted-foreground">
-                            {c.savingsDetail.pct >= 100 ? ' complete' : ' toward goal'}
-                          </span>
-                        </>
-                      ) : (
                       <KpiMomRow
                         mom={c.mom}
                         compareSuffix={
@@ -1305,52 +1297,16 @@ export function OverviewKpiRow({
               </CardContent>
             </Card>
 
-            {hasPeriodTabs && reduceMotion ? (
-              <div className="relative z-10 mt-3 w-full">{periodTabs}</div>
-            ) : null}
-            {hasPeriodTabs && !reduceMotion ? (
-              <motion.div
-                className="relative z-10 w-full overflow-hidden"
-                variants={{
-                  idle: {
-                    maxHeight: 0,
-                    opacity: 0,
-                    marginTop: 0,
-                    pointerEvents: 'none',
-                  },
-                  hover: {
-                    maxHeight: 56,
-                    opacity: 1,
-                    marginTop: 12,
-                    pointerEvents: 'auto',
-                    transition: { type: 'spring', stiffness: 420, damping: 26 },
-                  },
-                }}
-              >
-                {periodTabs}
-              </motion.div>
-            ) : null}
+            {hasPeriodTabs ? <div className="relative z-10 mt-3 w-full">{periodTabs}</div> : null}
           </div>
         )
 
         const shellKey = isIncomeKpi ? 'kpi-income' : isExpenseKpi ? 'kpi-expense' : c.title
         if (hasPeriodTabs) {
           return (
-            <MotionKpiShell
-              key={shellKey}
-              className={cn(kpiShellClass, 'relative')}
-              initial="idle"
-              whileHover={reduceMotion ? undefined : 'hover'}
-              variants={{
-                idle: { paddingBottom: 6 },
-                hover: {
-                  paddingBottom: 12,
-                  transition: { type: 'spring', stiffness: 420, damping: 26 },
-                },
-              }}
-            >
+            <Card key={shellKey} className={cn(kpiShellClass, 'relative pb-3')}>
               {body}
-            </MotionKpiShell>
+            </Card>
           )
         }
         return (

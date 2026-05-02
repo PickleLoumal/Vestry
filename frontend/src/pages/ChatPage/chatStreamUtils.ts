@@ -1673,36 +1673,46 @@ export const formatReasoningTokenSummary = (
   return `Used ${reasoningTokens.toLocaleString()} reasoning tokens.`
 }
 
+/** Keep only browser-openable web URLs; drop blanks and internal locators. */
+const dedupeHttpSourceUrls = (raw: Iterable<string | null | undefined>): string[] => {
+  const seen = new Set<string>()
+  const out: string[] = []
+  for (const item of raw) {
+    if (typeof item !== 'string') {
+      continue
+    }
+    const url = item.trim()
+    if (!url.startsWith('http://') && !url.startsWith('https://')) {
+      continue
+    }
+    if (seen.has(url)) {
+      continue
+    }
+    seen.add(url)
+    out.push(url)
+  }
+  return out
+}
+
 export const deriveSourceUrlsFromFacts = (
   facts: FactRow[] | undefined,
   existing: string[] | undefined,
   sources?: SourceRow[]
 ): string[] => {
-  if (existing && existing.length > 0) {
-    return existing
+  const fromExisting = dedupeHttpSourceUrls(existing ?? [])
+  if (fromExisting.length > 0) {
+    return fromExisting
   }
 
   if (sources && sources.length > 0) {
-    return Array.from(
-      new Set(
-        sources
-          .map((source) => source.url)
-          .filter((url): url is string => typeof url === 'string' && url.trim().length > 0)
-      )
-    )
+    return dedupeHttpSourceUrls(sources.map((source) => source.url))
   }
 
   if (!facts?.length) {
     return []
   }
 
-  return Array.from(
-    new Set(
-      facts
-        .map((fact) => fact.url)
-        .filter((url): url is string => typeof url === 'string' && url.trim().length > 0)
-    )
-  )
+  return dedupeHttpSourceUrls(facts.map((fact) => fact.url))
 }
 
 export const buildChatHistoryFromHistory = (

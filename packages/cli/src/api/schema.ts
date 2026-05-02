@@ -4698,12 +4698,12 @@ export interface components {
         };
         /**
          * SurvivalRunway
-         * @description Financial runway calculation.
+         * @description Income-stable net-burn runway calculation.
          */
         SurvivalRunway: {
             /**
              * Months
-             * @description Months until cash depletion
+             * @description Months until cash depletion assuming income continues; 9999 means not depleting
              */
             months: number;
             /**

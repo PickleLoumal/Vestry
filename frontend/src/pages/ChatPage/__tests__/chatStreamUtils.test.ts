@@ -1684,4 +1684,17 @@ describe('deriveSourceUrlsFromFacts', () => {
       'https://c',
     ])
   })
+
+  it('ignores non-http existing entries and falls back to facts', () => {
+    expect(
+      deriveSourceUrlsFromFacts([factWithUrl('https://c')], ['', 'not-a-url', '  '], undefined)
+    ).toEqual(['https://c'])
+  })
+
+  it('dedupes repeated https URLs', () => {
+    expect(deriveSourceUrlsFromFacts(undefined, ['https://a', 'https://a', 'https://b'], [])).toEqual([
+      'https://a',
+      'https://b',
+    ])
+  })
 })

@@ -454,7 +454,7 @@ export function AppLayout({ marketData, marketLoading = false }: AppLayoutProps)
 
             {/* Rail Main Content (aligned with ChatPage) */}
             <div className="flex min-h-0 min-w-0 flex-1 flex-col overflow-hidden">
-              <div className="relative flex min-h-0 flex-1 flex-col overflow-hidden rounded-[10px] border border-zinc-200/50 bg-white">
+              <div className="relative flex min-h-0 flex-1 flex-col overflow-hidden rounded-[10px] bg-white shadow-[0_1px_2px_rgba(0,0,0,0.03),0_8px_24px_rgba(0,0,0,0.04)]">
                 {chatSessionApi ? (
                   <ChatSessionSidebar
                     currentSessionId={chatSessionApi.sessionId}
@@ -557,7 +557,7 @@ export function AppLayout({ marketData, marketLoading = false }: AppLayoutProps)
           </div>
 
           <div className="flex min-h-0 min-w-0 flex-1 flex-col overflow-hidden">
-            <main className="relative flex min-h-0 flex-1 flex-col overflow-hidden rounded-[10px] border border-zinc-200/50 bg-white">
+            <main className="relative flex min-h-0 flex-1 flex-col overflow-hidden rounded-[10px] bg-white shadow-[0_1px_2px_rgba(0,0,0,0.03),0_8px_24px_rgba(0,0,0,0.04)]">
               <div className="flex min-h-0 flex-1 flex-col overflow-hidden">
                 <Outlet context={layoutOutletContext} />
               </div>

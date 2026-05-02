@@ -374,6 +374,36 @@ class TestSimulateDiscreteExpense:
         # Should use monthly_expense for runway calculation
         assert "runway_post_months" in result
 
+    def test_spending_risk_splits_income_stable_and_zero_income_metrics(
+        self, cashflow_engine: CashFlowEngine
+    ):
+        """Stable-income runway and zero-income emergency coverage are distinct."""
+        assessment = cashflow_engine.simulate_spending_with_risk(
+            financial_snapshot={
+                "liquid_assets": 100_000.0,
+                "avg_income": 30_000.0,
+                "avg_expense": 25_000.0,
+                "avg_net": 5_000.0,
+                "net_worth_data": {
+                    "net_worth": 120_000.0,
+                    "financial_structure": {"debt_quality_score": 100.0},
+                },
+            },
+            expense_amount=20_000.0,
+            safety_margin_pct=0.0,
+        )
+
+        assert assessment.emergency_coverage_pre_months == pytest.approx(4.0)
+        assert assessment.emergency_coverage_post_months == pytest.approx(3.2)
+        assert assessment.net_burn_runway_pre_months == pytest.approx(9999.0)
+        assert assessment.net_burn_runway_post_months == pytest.approx(9999.0)
+        assert assessment.recovery_months_to_restore_spend == pytest.approx(4.0)
+        assert assessment.recommendation == "Caution"
+        assert any("Income-stable runway is not depleting" in factor for factor in assessment.bull_factors)
+        # Legacy aliases stay mapped to the zero-income coverage used for safety gates.
+        assert assessment.runway_pre_months == assessment.emergency_coverage_pre_months
+        assert assessment.runway_post_months == assessment.emergency_coverage_post_months
+
 
 class TestCashflowerIntegration:
     """Tests for Cashflower library integration (if available)."""
@@ -396,6 +426,19 @@ class TestCashflowerIntegration:
         )
         
         assert isinstance(result, RunwayProjection)
+
+    def test_income_stable_runway_does_not_deplete_when_net_flow_positive(self):
+        """Positive net flow should not be exposed as finite runway."""
+        engine = CashFlowEngine()
+        result = engine._project_runway_fallback(
+            liquid_assets=100000.0,
+            monthly_income=30000.0,
+            monthly_expense=25000.0,
+            monthly_burn=0.0,
+        )
+
+        assert result.base_scenario_months == pytest.approx(9999.0)
+        assert result.status == "SAFE"
 
 
 class TestEdgeCases:

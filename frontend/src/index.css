@@ -159,7 +159,7 @@ body {
   border: 1px solid rgba(255, 255, 255, 0.4);
   box-shadow: 0 4px 20px rgba(38, 28, 25, 0.05);
   backdrop-filter: blur(10px);
-  transition: all 0.3s ease;
+  transition: background-color 0.3s ease, box-shadow 0.3s ease, border-color 0.3s ease;
 }
 .vestry-card:hover {
   background-color: rgba(245, 239, 230, 0.8);
@@ -171,7 +171,7 @@ body {
   background-color: #261c19;
   color: #f5efe6;
   border: none;
-  transition: all 0.2s;
+  transition: background-color 0.2s, color 0.2s, box-shadow 0.2s, transform 0.2s;
   text-transform: uppercase;
   letter-spacing: 0.1em;
   font-size: 0.75rem;
@@ -196,7 +196,7 @@ body {
   border: 1px solid rgba(38, 28, 25, 0.1);
   color: #261c19;
   font-family: var(--font-family-mono);
-  transition: all 0.2s;
+  transition: background-color 0.2s, border-color 0.2s, color 0.2s;
 }
 .vestry-input:focus {
   border-color: #8c6b50;
@@ -409,7 +409,11 @@ input[type="number"] {
   border-bottom-color: rgba(255, 255, 255, 0.3);
 
   /* Smooth transition */
-  transition: all 0.3s cubic-bezier(0.25, 0.8, 0.25, 1);
+  transition:
+    background 0.3s cubic-bezier(0.25, 0.8, 0.25, 1), box-shadow 0.3s
+    cubic-bezier(0.25, 0.8, 0.25, 1), border-color 0.3s cubic-bezier(0.25, 0.8, 0.25, 1),
+    color 0.3s cubic-bezier(0.25, 0.8, 0.25, 1), transform 0.3s
+    cubic-bezier(0.25, 0.8, 0.25, 1);
 
   /* Text defaults */
   color: #1a1a1a;

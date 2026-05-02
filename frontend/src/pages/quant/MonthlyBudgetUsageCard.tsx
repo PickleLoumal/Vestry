@@ -2,8 +2,8 @@ import { Button } from '@/components/ui/Button'
 import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/Card'
 import { Skeleton } from '@/components/ui/skeleton'
 import { cn, formatCurrency } from '@/lib/utils'
-import type { BudgetComparisonItem } from '@/shared/api/generated/model'
 import { useBudgetComparisonBudgetsComparisonGet } from '@/shared/api/generated/endpoints/budgets/budgets'
+import type { BudgetComparisonItem } from '@/shared/api/generated/model'
 import { BUSINESS_TAG_FALLBACK, longBusinessTagLabel } from '@/shared/businessTags'
 import { Link } from 'react-router-dom'
 import { getCurrentBudgetMonthValue } from './overviewBudgetPeriod'
@@ -99,11 +99,11 @@ export function MonthlyBudgetUsageCard() {
         ) : isError ? (
           <p className="text-sm text-muted-foreground">Could not load budget comparison.</p>
         ) : budget <= 0 && spent <= 0 ? (
-          <div className="flex flex-col gap-3 rounded-md border border-dashed p-4">
-            <p className="text-sm text-muted-foreground">
+          <div className="flex flex-col gap-3 rounded-xl border border-dashed p-4">
+            <p className="text-sm text-muted-foreground [text-wrap:pretty]">
               No tag budgets for this month. Add tag targets under Budgeting to see usage here.
             </p>
-            <Button variant="outline" size="sm" asChild>
+            <Button variant="outline" size="sm" className="h-10" asChild>
               <Link to="/budgeting">Open budgeting</Link>
             </Button>
           </div>
@@ -113,10 +113,11 @@ export function MonthlyBudgetUsageCard() {
               {formatCurrency(spent, currency)}{' '}
               <span className="font-normal text-muted-foreground">spent</span>
             </p>
-            <p className="text-xs text-muted-foreground">
-              Spending is showing, but there is no tag budget total for this month to compare against.
+            <p className="text-xs text-muted-foreground [text-wrap:pretty]">
+              Spending is showing, but there is no tag budget total for this month to compare
+              against.
             </p>
-            <Button variant="outline" size="sm" asChild>
+            <Button variant="outline" size="sm" className="h-10" asChild>
               <Link to="/budgeting">Set a budget</Link>
             </Button>
           </div>

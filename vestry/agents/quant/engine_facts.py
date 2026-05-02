@@ -25,6 +25,12 @@ def _fmt_months(m: float) -> str:
     return f"{m:.1f}个月"
 
 
+def _fmt_runway_months(m: float) -> str:
+    if m >= 9999.0:
+        return "不耗尽"
+    return _fmt_months(m)
+
+
 def _fmt_currency(amount: float, currency: str = "HKD") -> str:
     return f"{currency} {amount:,.2f}"
 
@@ -178,36 +184,15 @@ def extract_runway_projection_facts(payload: dict[str, Any]) -> list[dict[str, A
     if base is not None:
         rows.append({
             "source": "calc", "kind": "simulation",
-            "label": "Runway (Base)",
+            "label": "Income-Stable Runway",
             "numeric_value": base,
-            "display_value": _fmt_months(base),
+            "display_value": _fmt_runway_months(base),
             "unit": "months", "fact_scope": "derived",
             "field_path": "base_scenario_months",
-            "calculation_method": "Cashflower runway projection (base scenario)",
-        })
-
-    opt = _coerce_float(payload.get("optimistic_scenario_months"))
-    if opt is not None:
-        rows.append({
-            "source": "calc", "kind": "simulation",
-            "label": "Runway (Optimistic)",
-            "numeric_value": opt,
-            "display_value": _fmt_months(opt),
-            "unit": "months", "fact_scope": "derived",
-            "field_path": "optimistic_scenario_months",
-            "calculation_method": "Cashflower runway projection (optimistic)",
-        })
-
-    pess = _coerce_float(payload.get("pessimistic_scenario_months"))
-    if pess is not None:
-        rows.append({
-            "source": "calc", "kind": "simulation",
-            "label": "Runway (Pessimistic)",
-            "numeric_value": pess,
-            "display_value": _fmt_months(pess),
-            "unit": "months", "fact_scope": "derived",
-            "field_path": "pessimistic_scenario_months",
-            "calculation_method": "Cashflower runway projection (pessimistic)",
+            "calculation_method": (
+                "Cashflower projection using current income and expense assumptions "
+                "(base scenario)."
+            ),
         })
 
     bp = _coerce_float(payload.get("bankruptcy_probability"))
@@ -233,34 +218,43 @@ def extract_life_event_facts(payload: dict[str, Any]) -> list[dict[str, Any]]:
     if before is not None:
         rows.append({
             "source": "calc", "kind": "simulation",
-            "label": f"Runway Before {event_type}",
+            "label": f"Income-Stable Runway Before {event_type}",
             "numeric_value": before,
             "display_value": _fmt_months(before),
             "unit": "months", "fact_scope": "derived",
             "field_path": "runway_before",
+            "calculation_method": (
+                f"Income-stable runway before the {event_type} event."
+            ),
         })
 
     after = _coerce_float(payload.get("runway_after"))
     if after is not None:
         rows.append({
             "source": "calc", "kind": "simulation",
-            "label": f"Runway After {event_type}",
+            "label": f"Income-Stable Runway After {event_type}",
             "numeric_value": after,
             "display_value": _fmt_months(after),
             "unit": "months", "fact_scope": "derived",
             "field_path": "runway_after",
+            "calculation_method": (
+                f"Income-stable runway after the {event_type} event."
+            ),
         })
 
     impact = _coerce_float(payload.get("impact_months"))
     if impact is not None:
         rows.append({
             "source": "calc", "kind": "derived",
-            "label": "Runway Impact",
+            "label": "Income-Stable Runway Impact",
             "numeric_value": impact,
             "display_value": _fmt_months(abs(impact)),
             "unit": "months", "fact_scope": "derived",
             "field_path": "impact_months",
-            "calculation_method": f"runway_after - runway_before ({event_type})",
+            "calculation_method": (
+                f"income_stable_runway_after - income_stable_runway_before "
+                f"({event_type})"
+            ),
         })
 
     monthly = _coerce_float(payload.get("monthly_impact"))

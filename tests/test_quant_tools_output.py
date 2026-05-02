@@ -38,6 +38,11 @@ class _StubReport:
     def model_dump(self) -> dict[str, object]:
         return {
             "metrics": {
+                "net_worth": {
+                    "financial_structure": {
+                        "liquidity_coverage_months": 3.9,
+                    },
+                },
                 "survival_runway": {
                     "months": 6.7,
                     "status": "Warning",
@@ -106,7 +111,8 @@ async def test_quant_deep_scan_impl_emits_meta_for_fact_context() -> None:
 
     assert result["report"]["meta"]["query_type"] == "deep_scan"
     assert result["report"]["meta"]["cash_flow_months"] == 6
-    assert result["summary"]["runway_months"] == 6.7
+    assert result["summary"]["net_burn_runway_months"] == 6.7
+    assert result["summary"]["zero_income_emergency_coverage_months"] == 3.9
 
 
 @pytest.mark.asyncio

@@ -24,6 +24,12 @@ def _coerce_float(value: Any) -> float | None:
         return None
 
 
+def _coerce_months(value: Any) -> float | None:
+    if isinstance(value, str) and value.strip().lower() in {"inf", "infinite"}:
+        return 9999.0
+    return _coerce_float(value)
+
+
 def _parse_amount_from_formatted_string(s: str) -> float | None:
     """Parse a numeric amount from strings like '19,594.82 HKD' or 'HKD 32,156'."""
     if not s or not isinstance(s, str):
@@ -37,6 +43,12 @@ def _parse_amount_from_formatted_string(s: str) -> float | None:
 def _display_months_cn(months: float) -> str:
     """Chinese UI: underlined fact chip matches prose like 2.7个月, not only 2.7 months."""
     return f"{months:.1f}个月"
+
+
+def _display_runway_months_cn(months: float) -> str:
+    if months >= 9999.0:
+        return "不耗尽"
+    return _display_months_cn(months)
 
 
 def _display_currency_per_month_cn(base: str, amount: float) -> str:
@@ -300,6 +312,11 @@ def extract_quant_facts(payload: dict[str, Any]) -> list[dict[str, Any]]:
     base_currency_hint = "HKD"
 
     if isinstance(metrics, dict) and not has_narrow_breakdown:
+        window = (
+            cash_flow_window_months
+            if cash_flow_window_months
+            else _DEFAULT_DEEP_SCAN_WINDOW_MONTHS
+        )
         nw = metrics.get("net_worth")
         if isinstance(nw, dict):
             base = str(nw.get("base_currency") or "HKD")
@@ -308,21 +325,42 @@ def extract_quant_facts(payload: dict[str, Any]) -> list[dict[str, Any]]:
             # Coverage, Debt Quality Score) are now emitted exclusively by
             # extract_balance_facts in engine_facts.py via the quant_get_balance tool.
             # deep_scan no longer duplicates them.
+            fs = nw.get("financial_structure")
+            if isinstance(fs, dict) and not skip_runway_metric:
+                emergency_months = _coerce_float(fs.get("liquidity_coverage_months"))
+                if emergency_months is not None:
+                    rows.append(
+                        {
+                            "source": "calc",
+                            "kind": "ratio",
+                            "label": f"Zero-Income Emergency Coverage ({window}-mo)",
+                            "numeric_value": emergency_months,
+                            "display_value": _display_months_cn(emergency_months),
+                            "unit": "months",
+                            "fact_scope": "derived",
+                            "field_path": (
+                                "metrics.net_worth.financial_structure."
+                                "liquidity_coverage_months"
+                            ),
+                            "calculation_method": (
+                                "Liquid assets / avg monthly expenses; assumes income stops."
+                            ),
+                        }
+                    )
 
         sr = metrics.get("survival_runway")
         if isinstance(sr, dict) and not skip_runway_metric:
             months = _coerce_float(sr.get("months"))
             if months is not None:
-                window = cash_flow_window_months if cash_flow_window_months else _DEFAULT_DEEP_SCAN_WINDOW_MONTHS
-                runway_label = f"Runway ({window}-mo)"
-                runway_calc_method = f"Liquid assets / avg monthly burn ({window}-mo cash flow)"
+                runway_label = f"Net-Burn Runway ({window}-mo)"
+                runway_calc_method = f"Liquid assets / avg monthly net burn ({window}-mo cash flow)"
                 rows.append(
                     {
                         "source": "calc",
                         "kind": "ratio",
                         "label": runway_label,
                         "numeric_value": months,
-                        "display_value": _display_months_cn(months),
+                        "display_value": _display_runway_months_cn(months),
                         "unit": "months",
                         "fact_scope": "derived",
                         "field_path": "metrics.survival_runway.months",
@@ -416,13 +454,15 @@ def extract_quant_facts(payload: dict[str, Any]) -> list[dict[str, Any]]:
                 {
                     "source": "calc",
                     "kind": "ratio",
-                    "label": "Savings Rate",
+                    "label": f"Savings Rate ({window}-mo)",
                     "numeric_value": sav,
                     "display_value": f"{sav:.1f}%",
                     "unit": "percent",
                     "fact_scope": "derived",
                     "field_path": "metrics.savings_rate",
-                    "calculation_method": "avg net flow / avg income (ledger)",
+                    "calculation_method": (
+                        f"avg net flow / avg income ({window}-mo ledger cash flow)"
+                    ),
                     "group": "cashflow",
                 }
             )
@@ -546,23 +586,30 @@ def extract_quant_facts(payload: dict[str, Any]) -> list[dict[str, Any]]:
                     "api_endpoint": "quant_simulate_spending",
                 }
             )
-        rp = sim.get("runway_pre_months")
+        emergency_pre_key = (
+            "emergency_coverage_pre_months"
+            if sim.get("emergency_coverage_pre_months") is not None
+            else "runway_pre_months"
+        )
+        rp = sim.get(emergency_pre_key)
         if rp != "Inf" and rp is not None and rp != "":
             months = _coerce_float(rp)
             if months is not None and not any(
-                r.get("label") == "Runway" for r in rows
+                r.get("label") == "Emergency Coverage (Pre-Spend)" for r in rows
             ):
                 rows.append(
                     {
                         "source": "calc",
                         "kind": "simulation",
-                        "label": "Runway",
+                        "label": "Emergency Coverage (Pre-Spend)",
                         "numeric_value": months,
                         "display_value": _display_months_cn(months),
                         "unit": "months",
                         "fact_scope": "derived",
-                        "field_path": "simulation.runway_pre_months",
-                        "calculation_method": "Cashflow projection",
+                        "field_path": f"simulation.{emergency_pre_key}",
+                        "calculation_method": (
+                            "Liquid assets / avg monthly expenses; assumes no income."
+                        ),
                     }
                 )
 
@@ -595,16 +642,44 @@ def extract_quant_facts(payload: dict[str, Any]) -> list[dict[str, Any]]:
                 }
             )
 
-        rpost = sim.get("runway_post_months")
+        stable_pre = _coerce_months(sim.get("net_burn_runway_pre_months"))
+        if stable_pre is not None and not any(
+            r.get("label") == "Net-Burn Runway (Pre-Spend)" for r in rows
+        ):
+            rows.append(
+                {
+                    "source": "calc",
+                    "kind": "simulation",
+                    "label": "Net-Burn Runway (Pre-Spend)",
+                    "numeric_value": stable_pre,
+                    "display_value": _display_runway_months_cn(stable_pre),
+                    "unit": "months",
+                    "fact_scope": "derived",
+                    "field_path": "simulation.net_burn_runway_pre_months",
+                    "calculation_method": (
+                        "Liquid assets / avg monthly net burn; assumes income continues."
+                    ),
+                }
+            )
+
+        emergency_post_key = (
+            "emergency_coverage_post_months"
+            if sim.get("emergency_coverage_post_months") is not None
+            else "runway_post_months"
+        )
+        rpost = sim.get(emergency_post_key)
         if rpost != "Inf" and rpost is not None and rpost != "":
             months_post = _coerce_float(rpost)
             if months_post is not None and not any(
-                str(r.get("label", "")).startswith("Runway (Post-Spend") for r in rows
+                str(r.get("label", "")).startswith("Emergency Coverage (Post-Spend")
+                for r in rows
             ):
                 if candidate_tag:
-                    runway_post_label = f"Runway (Post-Spend @ {candidate_tag})"
+                    runway_post_label = (
+                        f"Emergency Coverage (Post-Spend @ {candidate_tag})"
+                    )
                 else:
-                    runway_post_label = "Runway (Post-Spend)"
+                    runway_post_label = "Emergency Coverage (Post-Spend)"
                 rows.append(
                     {
                         "source": "calc",
@@ -614,12 +689,60 @@ def extract_quant_facts(payload: dict[str, Any]) -> list[dict[str, Any]]:
                         "display_value": _display_months_cn(months_post),
                         "unit": "months",
                         "fact_scope": "derived",
-                        "field_path": "simulation.runway_post_months",
+                        "field_path": f"simulation.{emergency_post_key}",
                         "calculation_method": (
-                            "Runway after subtracting the candidate spend amount."
+                            "Liquid assets after candidate spend / avg monthly "
+                            "expenses; assumes no income."
                         ),
                     }
                 )
+
+        stable_post = _coerce_months(sim.get("net_burn_runway_post_months"))
+        if stable_post is not None and not any(
+            str(r.get("label", "")).startswith("Net-Burn Runway (Post-Spend")
+            for r in rows
+        ):
+            if candidate_tag:
+                stable_post_label = f"Net-Burn Runway (Post-Spend @ {candidate_tag})"
+            else:
+                stable_post_label = "Net-Burn Runway (Post-Spend)"
+            rows.append(
+                {
+                    "source": "calc",
+                    "kind": "simulation",
+                    "label": stable_post_label,
+                    "numeric_value": stable_post,
+                    "display_value": _display_runway_months_cn(stable_post),
+                    "unit": "months",
+                    "fact_scope": "derived",
+                    "field_path": "simulation.net_burn_runway_post_months",
+                    "calculation_method": (
+                        "Liquid assets after candidate spend / avg monthly net burn; "
+                        "assumes income continues."
+                    ),
+                }
+            )
+
+        recovery_months = _coerce_float(sim.get("recovery_months_to_restore_spend"))
+        if recovery_months is not None and not any(
+            r.get("label") == "Recovery Months To Restore Spend" for r in rows
+        ):
+            rows.append(
+                {
+                    "source": "calc",
+                    "kind": "simulation",
+                    "label": "Recovery Months To Restore Spend",
+                    "numeric_value": recovery_months,
+                    "display_value": _display_months_cn(recovery_months),
+                    "unit": "months",
+                    "fact_scope": "derived",
+                    "field_path": "simulation.recovery_months_to_restore_spend",
+                    "calculation_method": (
+                        "Candidate spend / avg monthly net flow; only available "
+                        "when net flow is positive."
+                    ),
+                }
+            )
 
     risk = _section_payload(payload, "risk_assessment")
     if isinstance(risk, dict):

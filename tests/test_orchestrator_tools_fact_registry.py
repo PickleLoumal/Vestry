@@ -165,7 +165,7 @@ def test_extract_quant_facts_skips_balance_sheet_when_net_worth_in_metrics() -> 
     assert "Liquidity Coverage" not in labels
     assert "Debt Quality Score" not in labels
     # Cash-flow style facts should still appear
-    assert "Burn Rate" in labels or "Runway (3-mo)" in labels
+    assert "Burn Rate" in labels or "Net-Burn Runway (3-mo)" in labels
 
 
 def test_extract_balance_facts_from_balance_key() -> None:
@@ -262,3 +262,38 @@ def test_direct_extractor_functions_smoke() -> None:
     assert extract_anomaly_facts({"anomalies": [{"label": "a", "value": 1.0, "zscore": 2.0}]})
     assert extract_formula_facts({"results": [{"ok": True, "formula": "x", "computed": 1.0}]})
     assert extract_no_facts({"x": 1}) == []
+
+
+def test_cashflow_projection_facts_use_explicit_income_assumption_labels() -> None:
+    rows = extract_runway_projection_facts(
+        {
+            "base_scenario_months": 6.0,
+            "optimistic_scenario_months": 9.0,
+            "pessimistic_scenario_months": 4.0,
+        }
+    )
+    labels = {row["label"] for row in rows}
+
+    assert "Runway (Base)" not in labels
+    assert "Runway (Optimistic)" not in labels
+    assert "Runway (Pessimistic)" not in labels
+    assert "Income-Stable Runway" in labels
+    assert "Income-Stable Runway (Optimistic Scenario)" not in labels
+    assert "Income-Stable Runway (Pessimistic Scenario)" not in labels
+
+
+def test_life_event_facts_use_explicit_income_assumption_labels() -> None:
+    rows = extract_life_event_facts(
+        {
+            "event_type": "income_shock",
+            "runway_before": 8.0,
+            "runway_after": 5.0,
+            "impact_months": -3.0,
+        }
+    )
+    labels = {row["label"] for row in rows}
+
+    assert "Runway Impact" not in labels
+    assert "Income-Stable Runway Before income_shock" in labels
+    assert "Income-Stable Runway After income_shock" in labels
+    assert "Income-Stable Runway Impact" in labels

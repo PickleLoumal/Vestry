@@ -141,13 +141,17 @@ export default function ChatPage() {
     }
     const map = new Map<string, ChatSourceBrowseEntry>()
     for (const s of m.sources ?? []) {
-      let domain = s.url
+      const rawUrl = typeof s.url === 'string' ? s.url.trim() : ''
+      if (!rawUrl.startsWith('http://') && !rawUrl.startsWith('https://')) {
+        continue
+      }
+      let domain = rawUrl
       try {
-        domain = new URL(s.url).hostname.replace(/^www\./, '')
+        domain = new URL(rawUrl).hostname.replace(/^www\./, '')
       } catch {
         /* keep raw */
       }
-      map.set(s.url, { url: s.url, title: s.title ?? null, domain })
+      map.set(rawUrl, { url: rawUrl, title: s.title ?? null, domain })
     }
     const urls = deriveSourceUrlsFromFacts(m.facts, m.sourceUrls, m.sources)
     for (const url of urls) {
@@ -237,34 +241,40 @@ export default function ChatPage() {
                     </h1>
                     <ChatPageSummary />
 
-                    {/* Suggested Queries Card */}
-                    <div className="rounded-lg border text-card-foreground border-zinc-200/50 bg-[#F3F4F3] px-1.5 pb-1.5 pt-0 text-left shadow-none">
-                      <div className="flex items-center justify-between gap-2 px-2.5 py-2.5">
+                    {/* Suggested queries: single gray shell; rows are white tiles (no nested card) */}
+                    <div className="rounded-[18px] bg-[#F3F4F3] px-1.5 pb-1.5 pt-0 text-left text-card-foreground shadow-[0_1px_2px_rgba(0,0,0,0.03),0_8px_24px_rgba(0,0,0,0.04)]">
+                      <div className="flex min-h-9 items-center justify-between gap-2 px-1 pt-1 pb-0.5">
                         <div className="flex min-w-0 items-center gap-2">
-                          <List className="size-4 shrink-0 text-zinc-500" />
-                          <span className="text-[13px] font-medium text-zinc-500">
+                          <List
+                            className="size-4 shrink-0 translate-y-px text-zinc-500"
+                            aria-hidden="true"
+                          />
+                          <span className="text-[13px] font-medium text-zinc-500 [text-wrap:pretty]">
                             Try asking something like…
                           </span>
                         </div>
                         <button
                           type="button"
                           aria-label="Show next suggested queries"
-                          className="shrink-0 rounded-md p-1 text-zinc-400 transition-colors hover:bg-zinc-200/50 hover:text-zinc-600"
+                          className="inline-flex size-10 shrink-0 items-center justify-center rounded-lg text-zinc-400 transition-[background-color,color,box-shadow,transform] hover:bg-zinc-200/60 hover:text-zinc-600 active:scale-[0.96] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-zinc-400 focus-visible:ring-offset-2"
                           onClick={showNextSuggestedGroup}
                         >
-                          <RotateCw className="size-4" aria-hidden />
+                          <RotateCw className="size-4 shrink-0" aria-hidden="true" />
                         </button>
                       </div>
 
                       <div className="flex flex-col gap-1.5">
                         {suggestedTasks.map((task) => (
-                          <div
+                          <button
                             key={task.id}
-                            className="flex cursor-pointer items-center rounded-md border border-zinc-200/50 bg-white px-4 py-3 text-left shadow-sm transition-colors hover:border-zinc-300"
+                            type="button"
+                            className="flex min-h-12 w-full items-center rounded-xl bg-white px-4 py-3 text-left shadow-[0_1px_2px_rgba(0,0,0,0.04),0_6px_16px_rgba(0,0,0,0.04)] transition-[background-color,box-shadow,transform] hover:bg-zinc-50/90 hover:shadow-[0_1px_3px_rgba(0,0,0,0.05),0_8px_20px_rgba(0,0,0,0.055)] active:scale-[0.96] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-zinc-400 focus-visible:ring-offset-1"
                             onClick={() => setInput(task.prompt)}
                           >
-                            <span className="text-[14px] text-zinc-700">{task.title}</span>
-                          </div>
+                            <span className="text-[14px] leading-snug text-zinc-700 [text-wrap:pretty]">
+                              {task.title}
+                            </span>
+                          </button>
                         ))}
                       </div>
                     </div>
@@ -378,7 +388,11 @@ export default function ChatPage() {
                               }}
                             >
                               <div
-                                ref={index === latestTurnAnchorIndex ? handleActiveMessageRef : undefined}
+                                ref={
+                                  index === latestTurnAnchorIndex
+                                    ? handleActiveMessageRef
+                                    : undefined
+                                }
                               >
                                 {msg.role === 'strategist' ? (
                                   <StructuredStrategistRow

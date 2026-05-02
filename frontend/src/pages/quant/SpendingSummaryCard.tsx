@@ -11,13 +11,13 @@ import {
   SelectTrigger,
   SelectValue,
 } from '@/components/ui/Select'
+import { Dialog, DialogContent, DialogHeader, DialogTitle } from '@/components/ui/dialog'
 import { Separator } from '@/components/ui/separator'
 import { Skeleton } from '@/components/ui/skeleton'
-import { Dialog, DialogContent, DialogHeader, DialogTitle } from '@/components/ui/dialog'
 import { Tabs, TabsList, TabsTrigger } from '@/components/ui/tabs'
 import { ledgerPeriodToUtcMs } from '@/lib/livelineTime'
 import { setSpendingChartHoverIndex } from '@/lib/spendingCrosshairPlugin'
-import { cn, formatCurrency, type FormatCurrencyOptions } from '@/lib/utils'
+import { type FormatCurrencyOptions, cn, formatCurrency } from '@/lib/utils'
 
 /** Expense summary card: always show cents for ledger-aligned readability. */
 const SPEND_SUMMARY_CURRENCY: FormatCurrencyOptions = {
@@ -29,10 +29,10 @@ import type { ExpenseOverviewDayCategory } from '@/shared/api/generated/model/ex
 import type { ExpenseOverviewOneMonth } from '@/shared/api/generated/model/expenseOverviewOneMonth'
 import type { IncomeOverviewOneMonth } from '@/shared/api/generated/model/incomeOverviewOneMonth'
 import type { CashFlowItem } from '@/shared/api/types'
-import type { LucideIcon } from 'lucide-react'
 import { longBusinessTagLabel } from '@/shared/businessTags'
-import type { ChartData, Chart as ChartJS, ChartEvent, ChartOptions } from 'chart.js'
+import type { ChartData, ChartEvent, Chart as ChartJS, ChartOptions } from 'chart.js'
 import { getRelativePosition } from 'chart.js/helpers'
+import type { LucideIcon } from 'lucide-react'
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { Bar, Line } from 'react-chartjs-2'
 
@@ -181,7 +181,10 @@ function topCategoriesFromBreakdownItems(
   const map = new Map<string, SpendSummaryTopCategory>()
   for (const item of items) {
     const fullPath =
-      item.category_path?.trim() || item.category_name?.trim() || item.category?.trim() || 'Uncategorized'
+      item.category_path?.trim() ||
+      item.category_name?.trim() ||
+      item.category?.trim() ||
+      'Uncategorized'
     const parent = expenseTopLevelPathFromLedger(fullPath)
     const key = `breakdown:${parent}`
     const add = item.amount ?? 0
@@ -311,9 +314,7 @@ function SpendChartEmptyLayout({
       <SpendSummaryChartHeadlineReserve />
       <div className="flex min-w-0 flex-col gap-6 lg:flex-row lg:items-stretch">
         <div className="flex min-w-0 flex-1 flex-col">
-          <div
-            className="flex h-[320px] items-center justify-center rounded-lg border border-dashed border-zinc-200 text-sm text-muted-foreground"
-          >
+          <div className="flex h-[320px] items-center justify-center rounded-lg border border-dashed border-zinc-200 text-sm text-muted-foreground [text-wrap:pretty]">
             {message}
           </div>
         </div>
@@ -327,7 +328,9 @@ function SpendChartEmptyLayout({
           }
         >
           <p className="text-xs font-medium text-foreground">Top categories</p>
-          <p className="mt-0.5 text-[11px] leading-snug text-muted-foreground">{topCategoryCaption}</p>
+          <p className="mt-0.5 text-[11px] leading-snug text-muted-foreground">
+            {topCategoryCaption}
+          </p>
           <p className="mt-4 text-xs text-muted-foreground">No category breakdown for this view.</p>
         </aside>
       </div>
@@ -382,7 +385,7 @@ function pickHoverDatasetElement(
   if (items.length === 0) return null
   if (items.length === 1) return items[0]!
   const pos = getRelativePosition(event, chart)
-  const isBar = chart.config.type === 'bar'
+  const isBar = (chart.config as { type?: string }).type === 'bar'
   let best = items[0]!
   let bestDist = Number.POSITIVE_INFINITY
   for (const el of items) {
@@ -442,9 +445,7 @@ function SpendCategoryIconChip({
         overlapPrev ? '-ml-1.5' : false
       )}
       style={
-        stackIndex != null && stackSize != null
-          ? { zIndex: stackSize - stackIndex }
-          : undefined
+        stackIndex != null && stackSize != null ? { zIndex: stackSize - stackIndex } : undefined
       }
       title={title}
     >
@@ -759,10 +760,7 @@ export function SpendingSummaryCard({
       const priorSlice = sortedCf.length > n ? sortedCf.slice(-2 * n, -n) : []
       const priorWindowTotal =
         priorSlice.length > 0
-          ? priorSlice.reduce(
-              (sum, r) => sum + (flowMode === 'expense' ? r.expense : r.income),
-              0
-            )
+          ? priorSlice.reduce((sum, r) => sum + (flowMode === 'expense' ? r.expense : r.income), 0)
           : null
 
       if (priorWindowTotal != null) {
@@ -987,7 +985,7 @@ export function SpendingSummaryCard({
         grid: { color: 'rgba(161, 161, 170, 0.2)', tickBorderDash: [4, 4] },
         ticks: {
           color: '#a1a1aa',
-          font: { size: 10, family: 'ui-monospace, "SF Mono", monospace' },
+          font: { size: 10, family: '"Inter Variable", ui-sans-serif, system-ui' },
           callback: (value: string | number) =>
             formatCurrency(Number(value), 'HKD', SPEND_SUMMARY_CURRENCY),
         },
@@ -1022,8 +1020,7 @@ export function SpendingSummaryCard({
       interaction: { mode: 'index', intersect: false },
       onHover: (evt, elements, chart) => {
         applySpendChartHover(chart as ChartJS, evt, elements)
-        ;(chart as ChartJS).canvas.style.cursor =
-          elements.length > 0 ? 'pointer' : 'default'
+        ;(chart as ChartJS).canvas.style.cursor = elements.length > 0 ? 'pointer' : 'default'
       },
       onClick: (_evt, elements) => {
         handleBarChartClick(elements)
@@ -1137,7 +1134,7 @@ export function SpendingSummaryCard({
         }
       >
         <SelectTrigger
-          className="h-9 w-full min-w-[9.5rem] max-w-[14rem] text-xs sm:w-[min(14rem,100%)]"
+          className="h-10 w-full min-w-[9.5rem] max-w-[14rem] text-xs sm:w-[min(14rem,100%)]"
           aria-label="Filter by budget tag"
         >
           <SelectValue placeholder="Tag" />
@@ -1163,7 +1160,7 @@ export function SpendingSummaryCard({
   return (
     <Card
       className={cn(
-        'border-zinc-200/50 bg-[#F3F4F3] px-1.5 pb-1.5 pt-0 text-left shadow-none',
+        'rounded-[18px] border-zinc-200/50 bg-[#F3F4F3] px-1.5 pb-1.5 pt-0 text-left shadow-[0_1px_2px_rgba(0,0,0,0.03),0_8px_24px_rgba(0,0,0,0.04)]',
         className
       )}
     >
@@ -1171,7 +1168,7 @@ export function SpendingSummaryCard({
         <div className="flex h-[29px] w-full shrink-0 items-center px-1 pr-[30px] pb-0 pt-0">
           <span className="text-xs font-normal text-muted-foreground">{summaryTitle}</span>
         </div>
-        <Card className="min-w-0 overflow-hidden rounded-xl border-zinc-200/80 bg-white shadow-sm ring-1 ring-black/[0.03]">
+        <Card className="min-w-0 overflow-hidden rounded-xl border-zinc-200/70 bg-white shadow-[0_1px_2px_rgba(0,0,0,0.04),0_10px_24px_rgba(0,0,0,0.05)] ring-1 ring-black/[0.03]">
           <CardContent className="min-w-0 p-0">
             <Tabs
               value={period}
@@ -1186,7 +1183,11 @@ export function SpendingSummaryCard({
                       <div className="flex min-w-0 flex-1 flex-col">
                         <Skeleton className="h-[320px] w-full rounded-lg bg-zinc-100" />
                       </div>
-                      <Separator orientation="vertical" className="hidden lg:block lg:shrink-0" decorative />
+                      <Separator
+                        orientation="vertical"
+                        className="hidden lg:block lg:shrink-0"
+                        decorative
+                      />
                       <aside
                         className="flex w-full shrink-0 flex-col border-t border-zinc-100 pt-5 lg:w-[min(100%,260px)] lg:min-h-[320px] lg:border-t-0 lg:pt-0 lg:pl-6"
                         aria-hidden
@@ -1228,14 +1229,16 @@ export function SpendingSummaryCard({
                             {showHeadlineDeltaBand ? (
                               <>
                                 <span
-                                  className={deltaToneClass(
-                                    headline.delta ?? (headline.pct ?? 0)
-                                  )}
+                                  className={deltaToneClass(headline.delta ?? headline.pct ?? 0)}
                                 >
                                   {headline.delta != null ? (
                                     <>
                                       {headline.delta >= 0 ? '+' : ''}
-                                      {formatCurrency(headline.delta, 'HKD', SPEND_SUMMARY_CURRENCY)}
+                                      {formatCurrency(
+                                        headline.delta,
+                                        'HKD',
+                                        SPEND_SUMMARY_CURRENCY
+                                      )}
                                     </>
                                   ) : null}
                                   {headline.pct != null ? (
@@ -1342,9 +1345,7 @@ export function SpendingSummaryCard({
                                     <div className="min-w-0 flex-1">
                                       <SpendBarDetailBody
                                         dateLabel={barDetailDualPayload.current.dateLabel}
-                                        seriesCaption={
-                                          barDetailDualPayload.current.seriesCaption
-                                        }
+                                        seriesCaption={barDetailDualPayload.current.seriesCaption}
                                         tone={barDetailDualPayload.current.tone}
                                         amount={barDetailDualPayload.current.amount}
                                         categories={barDetailDualPayload.current.categories}
@@ -1437,7 +1438,7 @@ export function SpendingSummaryCard({
                 <div className="flex justify-center sm:justify-start">
                   <TabsList className="h-auto flex-wrap justify-start gap-0">
                     {SPENDING_PERIOD_TABS.map((p) => (
-                      <TabsTrigger key={p} value={p} className="text-xs">
+                      <TabsTrigger key={p} value={p} className="min-h-10 text-xs">
                         {PERIOD_LABELS[p]}
                       </TabsTrigger>
                     ))}
@@ -1452,11 +1453,11 @@ export function SpendingSummaryCard({
                     className="flex w-full justify-center sm:w-auto sm:justify-end"
                     aria-label="Expense or income"
                   >
-                    <TabsList className="h-9 gap-0 p-1">
-                      <TabsTrigger value="expense" className="text-xs">
+                    <TabsList className="h-auto gap-0 p-1">
+                      <TabsTrigger value="expense" className="min-h-10 text-xs">
                         Expense
                       </TabsTrigger>
-                      <TabsTrigger value="income" className="text-xs">
+                      <TabsTrigger value="income" className="min-h-10 text-xs">
                         Income
                       </TabsTrigger>
                     </TabsList>

@@ -13173,7 +13173,7 @@
           "months": {
             "type": "number",
             "title": "Months",
-            "description": "Months until cash depletion"
+            "description": "Months until cash depletion assuming income continues; 9999 means not depleting"
           },
           "status": {
             "type": "string",
@@ -13193,7 +13193,7 @@
           "status"
         ],
         "title": "SurvivalRunway",
-        "description": "Financial runway calculation."
+        "description": "Income-stable net-burn runway calculation."
       },
       "TargetBalanceReconcileRequest": {
         "properties": {

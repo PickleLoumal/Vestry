@@ -32,9 +32,15 @@ class BurnRate(BaseModel):
 
 
 class SurvivalRunway(BaseModel):
-    """Financial runway calculation."""
+    """Income-stable net-burn runway calculation."""
 
-    months: float = Field(..., description="Months until cash depletion")
+    months: float = Field(
+        ...,
+        description=(
+            "Months until liquid assets deplete assuming income continues at the "
+            "recent average. Uses 9999.0 when average net flow is non-negative."
+        ),
+    )
     status: str = Field(..., description="Status: Safe, Warning, Critical")
     recommendation: str = Field(default="", description="Actionable recommendation based on status")
 
@@ -232,8 +238,14 @@ class SimulationResult(BaseModel):
     safety_margin_pct: float
     liquid_assets_pre: float
     liquid_assets_post: float
+    # Backward-compatible field names; exposed facts label these as emergency coverage.
     runway_pre_months: float | str  # Can be "Inf"
     runway_post_months: float | str
+    emergency_coverage_pre_months: float | None = None
+    emergency_coverage_post_months: float | None = None
+    net_burn_runway_pre_months: float | str | None = None
+    net_burn_runway_post_months: float | str | None = None
+    recovery_months_to_restore_spend: float | None = None
     status: str  # Safe, Warning, Critical, Bankrupt
 
 

@@ -7,10 +7,10 @@
  */
 
 /**
- * Financial runway calculation.
+ * Income-stable net-burn runway calculation.
  */
 export interface SurvivalRunway {
-  /** Months until cash depletion */
+  /** Months until cash depletion assuming income continues; 9999 means not depleting */
   months: number
   /** Status: Safe, Warning, Critical */
   status: string

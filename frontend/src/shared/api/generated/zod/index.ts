@@ -4853,14 +4853,16 @@ export const quantDeepscanQuantDeepscanPostResponse = zod
           .describe('Monthly burn rate statistics.'),
         survival_runway: zod
           .object({
-            months: zod.number().describe('Months until cash depletion'),
+            months: zod
+              .number()
+              .describe('Months until cash depletion assuming income continues; 9999 means not depleting'),
             status: zod.string().describe('Status: Safe, Warning, Critical'),
             recommendation: zod
               .string()
               .optional()
               .describe('Actionable recommendation based on status'),
           })
-          .describe('Financial runway calculation.'),
+          .describe('Income-stable net-burn runway calculation.'),
         cash_flow: zod.array(
           zod
             .object({

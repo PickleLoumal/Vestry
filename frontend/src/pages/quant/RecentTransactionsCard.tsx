@@ -1,9 +1,9 @@
 import { useTransactionsList } from '@/components/transactions/api'
 import type { TransactionResponse } from '@/components/transactions/types'
-import { Badge } from '@/components/ui/badge'
 import { Button } from '@/components/ui/Button'
 import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/Card'
 import { Input } from '@/components/ui/Input'
+import { Badge } from '@/components/ui/badge'
 import { Skeleton } from '@/components/ui/skeleton'
 import {
   Table,
@@ -69,7 +69,13 @@ function TransactionTableRow({ tx }: { tx: TransactionResponse }) {
         <Badge variant="secondary">Success</Badge>
       </TableCell>
       <TableCell className="text-right">
-        <Button type="button" variant="ghost" size="icon" aria-label="Row actions">
+        <Button
+          type="button"
+          variant="ghost"
+          size="icon"
+          className="size-10"
+          aria-label="Row actions"
+        >
           <MoreHorizontal />
         </Button>
       </TableCell>
@@ -102,11 +108,14 @@ function RecentTransactionsCardInner({
 
   return (
     <Card>
-      <CardHeader className="flex flex-row items-center justify-between space-y-0">
+      <CardHeader className="flex flex-col items-stretch justify-between gap-3 space-y-0 sm:flex-row sm:items-center">
         <CardTitle>Recent transactions</CardTitle>
         <div className="flex flex-wrap items-center gap-2">
-          <div className="relative max-w-[200px] min-w-[140px] flex-1">
-            <Search className="absolute left-3 top-1/2 size-4 -translate-y-1/2 text-muted-foreground pointer-events-none" aria-hidden />
+          <div className="relative min-w-[140px] flex-1 sm:max-w-[200px]">
+            <Search
+              className="absolute left-3 top-1/2 size-4 -translate-y-1/2 text-muted-foreground pointer-events-none"
+              aria-hidden
+            />
             <Input
               placeholder="Search"
               value={query}
@@ -115,7 +124,7 @@ function RecentTransactionsCardInner({
               aria-label="Filter transactions"
             />
           </div>
-          <Button variant="outline" size="sm" type="button">
+          <Button variant="outline" size="sm" type="button" className="h-10">
             <Filter />
             Filter
           </Button>

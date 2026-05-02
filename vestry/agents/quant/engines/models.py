@@ -134,8 +134,55 @@ class SpendingRiskAssessment(BaseModel):
     expense_currency: str = Field(..., description="Original expense currency")
     liquid_assets_pre: float = Field(..., description="Liquid assets before expense")
     liquid_assets_post: float = Field(..., description="Liquid assets after expense")
-    runway_pre_months: float = Field(..., description="Runway before expense (months)")
-    runway_post_months: float = Field(..., description="Runway after expense (months)")
+    runway_pre_months: float = Field(
+        ...,
+        description=(
+            "Legacy alias for emergency_coverage_pre_months. Pre-spend means before "
+            "the candidate expense is applied; it does not describe the income assumption."
+        ),
+    )
+    runway_post_months: float = Field(
+        ...,
+        description=(
+            "Legacy alias for emergency_coverage_post_months. Post-spend means after "
+            "the candidate expense is applied; it does not describe the income assumption."
+        ),
+    )
+    emergency_coverage_pre_months: float = Field(
+        ...,
+        description=(
+            "Zero-income emergency coverage before the candidate expense: liquid "
+            "assets / average monthly expenses."
+        ),
+    )
+    emergency_coverage_post_months: float = Field(
+        ...,
+        description=(
+            "Zero-income emergency coverage after the candidate expense: post-spend "
+            "liquid assets / average monthly expenses."
+        ),
+    )
+    net_burn_runway_pre_months: float = Field(
+        ...,
+        description=(
+            "Income-stable runway before the candidate expense: liquid assets / "
+            "positive average monthly net burn. Uses 9999.0 when income covers expenses."
+        ),
+    )
+    net_burn_runway_post_months: float = Field(
+        ...,
+        description=(
+            "Income-stable runway after the candidate expense: post-spend liquid "
+            "assets / positive average monthly net burn. Uses 9999.0 when income covers expenses."
+        ),
+    )
+    recovery_months_to_restore_spend: float | None = Field(
+        None,
+        description=(
+            "Months of positive average net flow required to restore the candidate "
+            "spend amount. Null when average net flow is not positive."
+        ),
+    )
     status: str = Field(..., description="Status: Safe, Warning, Critical, Bankrupt")
     
     # === Concentration Risk (KEY INDICATOR) ===

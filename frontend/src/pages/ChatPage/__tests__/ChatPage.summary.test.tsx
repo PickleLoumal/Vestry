@@ -178,7 +178,7 @@ describe('ChatPage summary', () => {
     const { container } = render(<ChatPage />)
 
     expect(container.textContent).toContain(
-      "Today you've spent HK$128.50. Month to date, spending stands at HK$3,456.78, 19.6% versus the same point last month, with 43.2% of this month's budget used and HK$5,678.50 remaining.Runway stands at 7.5 months; net worth is HK$124,500.23, and liabilities are HK$32,000.00."
+      "Today you've spent HK$128.50. Month to date, spending stands at HK$3,456.78, 19.6% versus the same point last month, with 43.2% of this month's budget used and HK$5,678.50 remaining.Income-stable runway stands at 7.5 months; net worth is HK$124,500.23, and liabilities are HK$32,000.00."
     )
   })
 
@@ -200,7 +200,7 @@ describe('ChatPage summary', () => {
     const { container } = render(<ChatPage />)
 
     expect(container.textContent).toContain(
-      "Today you've spent HK$128.50. Month to date, spending stands at HK$3,456.78, 19.6% versus the same point last month.Runway stands at 7.5 months; net worth is HK$124,500.23, and liabilities are HK$32,000.00."
+      "Today you've spent HK$128.50. Month to date, spending stands at HK$3,456.78, 19.6% versus the same point last month.Income-stable runway stands at 7.5 months; net worth is HK$124,500.23, and liabilities are HK$32,000.00."
     )
   })
 })

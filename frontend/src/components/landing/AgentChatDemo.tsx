@@ -139,7 +139,7 @@ const SCENARIOS: DemoScenario[] = [
         metadata: {
           indicator_values: [
             { indicator: 'liquid_assets', value: 824000 },
-            { indicator: 'runway_months', value: 14.2 },
+            { indicator: 'net_burn_runway_months', value: 14.2 },
           ],
         },
       },

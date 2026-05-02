@@ -1,8 +1,8 @@
 import { cn } from '@/lib/utils'
-import { Pencil2Icon } from '@radix-ui/react-icons'
 import { WeatherIcon } from '@/pages/ChatPage/ContextBar'
 import { useEnvironmentContext } from '@/pages/ChatPage/useEnvironmentContext'
 import type { MarketDataResponse } from '@/shared/api/generated/model'
+import { Pencil2Icon } from '@radix-ui/react-icons'
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { Link, useLocation } from 'react-router-dom'
 import './GlobalNav.css'
@@ -63,7 +63,13 @@ const SIDEBAR_SECTIONS: SidebarSection[] = [
 function SidebarMenu({ isOpen, onClose }: { isOpen: boolean; onClose: () => void }) {
   return (
     <>
-      <div className={cn('globalnav-mobile-overlay', isOpen && 'show')} onClick={onClose} />
+      <div
+        className={cn('globalnav-mobile-overlay', isOpen && 'show')}
+        onClick={onClose}
+        onKeyDown={(event) => {
+          if (event.key === 'Escape') onClose()
+        }}
+      />
       <div className={cn('globalnav-sidebar flex flex-col gap-6', isOpen && 'show')}>
         {SIDEBAR_SECTIONS.map((section, sectionIndex) => (
           <div
@@ -87,7 +93,9 @@ function SidebarMenu({ isOpen, onClose }: { isOpen: boolean; onClose: () => void
                       else onClose()
                     }}
                   >
-                    {item.pencil ? <Pencil2Icon className="size-[18px] shrink-0 opacity-80" aria-hidden /> : null}
+                    {item.pencil ? (
+                      <Pencil2Icon className="size-[18px] shrink-0 opacity-80" aria-hidden />
+                    ) : null}
                     {item.text}
                   </Link>
                 </li>
@@ -216,15 +224,16 @@ export function GlobalNav({ marketData, marketLoading = false }: GlobalNavProps)
           <div className="flex items-center flex-1">
             <div className="globalnav-menutrigger">
               <button
+                type="button"
                 className="globalnav-menutrigger-button"
                 aria-label="Menu"
                 onClick={toggleMobileMenu}
               >
-                <svg width="18" height="18" viewBox="0 0 18 18">
+                <svg width="18" height="18" viewBox="0 0 18 18" aria-hidden="true">
                   {/* Top line */}
                   <polyline
                     className={cn(
-                      'transition-all duration-300 origin-center',
+                      'origin-center transition-[opacity,transform] duration-300',
                       mobileMenuOpen ? 'rotate-45 translate-y-[0px]' : 'translate-y-[-4px]'
                     )}
                     fill="none"
@@ -237,7 +246,7 @@ export function GlobalNav({ marketData, marketLoading = false }: GlobalNavProps)
                   {/* Middle line - fades out when open */}
                   <polyline
                     className={cn(
-                      'transition-all duration-300',
+                      'transition-opacity duration-300',
                       mobileMenuOpen ? 'opacity-0' : 'opacity-100'
                     )}
                     fill="none"
@@ -250,7 +259,7 @@ export function GlobalNav({ marketData, marketLoading = false }: GlobalNavProps)
                   {/* Bottom line */}
                   <polyline
                     className={cn(
-                      'transition-all duration-300 origin-center',
+                      'origin-center transition-[opacity,transform] duration-300',
                       mobileMenuOpen ? '-rotate-45 translate-y-[0px]' : 'translate-y-[4px]'
                     )}
                     fill="none"

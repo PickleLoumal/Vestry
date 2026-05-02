@@ -89,7 +89,7 @@ def test_fact_collector_assigns_opaque_ids_and_display_order() -> None:
     datetime.fromisoformat(facts[0].query_timestamp.replace("Z", "+00:00"))
 
 
-def test_extract_quant_facts_emits_runway_and_net_worth() -> None:
+def test_extract_quant_facts_emits_net_burn_runway_without_balance_duplication() -> None:
     payload = {
         "metrics": {
             "net_worth": {
@@ -108,20 +108,17 @@ def test_extract_quant_facts_emits_runway_and_net_worth() -> None:
     }
     rows = extract_quant_facts(payload)
     labels = {r["label"] for r in rows}
-    assert "Net Worth" in labels
-    assert "Runway (3-mo)" in labels
-    nw = next(r for r in rows if r["label"] == "Net Worth")
-    assert nw["source"] == "quant"
-    assert nw["field_path"] == "metrics.net_worth.net_worth"
-    assert nw["numeric_value"] == 4_000_000.0
-    rw = next(r for r in rows if r["label"] == "Runway (3-mo)")
+    assert "Net-Burn Runway (3-mo)" in labels
+    assert "Net Worth" not in labels
+    rw = next(r for r in rows if r["label"] == "Net-Burn Runway (3-mo)")
     assert rw["source"] == "calc"
     assert rw["numeric_value"] == 6.2
     assert rw["unit"] == "months"
     assert rw["display_value"] == "6.2个月"
+    assert rw["calculation_method"] == "Liquid assets / avg monthly net burn (3-mo cash flow)"
 
 
-def test_extract_quant_facts_normalizes_market_under_quant_payload() -> None:
+def test_extract_quant_facts_does_not_own_market_payloads() -> None:
     payload = {
         "metrics": {},
         "market_data": {
@@ -133,25 +130,15 @@ def test_extract_quant_facts_normalizes_market_under_quant_payload() -> None:
         },
     }
     rows = extract_quant_facts(payload)
-    apple = [r for r in rows if r.get("label") == "AAPL Price"]
-    assert len(apple) == 1
-    row = apple[0]
-    assert row["source"] == "quant"
-    assert row["kind"] == "price"
-    assert row["fact_scope"] == "external_market"
-    assert row["field_path"] == "market_data.AAPL.price"
-    assert row["numeric_value"] == 182.5
-    assert row["currency"] == "USD"
-    assert "182.5" in row["display_value"] or "182.50" in row["display_value"]
+    assert not any(r.get("label") == "AAPL Price" for r in rows)
 
 
-def test_extract_quant_facts_handles_string_price() -> None:
+def test_extract_quant_facts_ignores_string_market_price() -> None:
     payload = {
         "market_data": {"BTC": {"price": "98000", "currency": "USD"}},
     }
     rows = extract_quant_facts(payload)
-    btc = next(r for r in rows if "BTC" in r["label"])
-    assert btc["numeric_value"] == 98000.0
+    assert not any("BTC" in r["label"] for r in rows)
 
 
 def test_extract_quant_facts_emits_cashflow_aggregates_and_category_expenses() -> None:
@@ -191,31 +178,31 @@ def test_extract_quant_facts_emits_cashflow_aggregates_and_category_expenses() -
     rows = extract_quant_facts(payload)
     labels = {r["label"] for r in rows}
     assert "Avg Monthly Income" in labels
-    assert "Savings Rate" in labels
+    assert "Savings Rate (3-mo)" in labels
     assert "Expense: 购物" in labels
     assert "Expense: 旅行" in labels
     assert "Income: 工资" in labels
-    assert "Liquidity Coverage" in labels
-    assert "Debt Quality Score" in labels
+    assert "Zero-Income Emergency Coverage (3-mo)" in labels
+    assert "Debt Quality Score" not in labels
     shop = next(r for r in rows if r["label"] == "Expense: 购物")
     assert shop["numeric_value"] == pytest.approx(19594.82)
     assert shop["group"] == "expense_category"
     inc = next(r for r in rows if r["label"] == "Avg Monthly Income")
     assert inc["display_value"].endswith("/月")
-    liq = next(r for r in rows if r["label"] == "Liquidity Coverage")
+    liq = next(r for r in rows if r["label"] == "Zero-Income Emergency Coverage (3-mo)")
     assert "个月" in liq["display_value"]
+    savings = next(r for r in rows if r["label"] == "Savings Rate (3-mo)")
+    assert "3-mo ledger cash flow" in savings["calculation_method"]
 
 
-def test_extract_quant_facts_market_field_path_uses_current_price_when_price_absent() -> None:
+def test_extract_quant_facts_does_not_extract_current_market_price() -> None:
     payload = {
         "market_data": {
             "MSFT": {"current_price": 310.25, "currency": "USD"},
         },
     }
     rows = extract_quant_facts(payload)
-    row = next(r for r in rows if r.get("label") == "MSFT Price")
-    assert row["field_path"] == "market_data.MSFT.current_price"
-    assert row["numeric_value"] == 310.25
+    assert not any(r.get("label") == "MSFT Price" for r in rows)
 
 
 def test_extract_quant_facts_uses_income_breakdown_and_skips_zero_light_report_metrics() -> None:
@@ -367,15 +354,21 @@ def test_extract_quant_facts_skips_placeholder_runway_for_balance_light_report()
     rows = extract_quant_facts(payload)
     labels = {r["label"] for r in rows}
 
-    assert "Net Worth" in labels
+    assert "Net Worth" not in labels
     assert not any(l.startswith("Runway") for l in labels)
     assert "Burn Rate" not in labels
 
 
-def test_extract_quant_facts_labels_deep_scan_runway_with_window() -> None:
+def test_extract_quant_facts_labels_deep_scan_net_burn_runway_with_window() -> None:
     payload_6 = {
         "report": {
             "metrics": {
+                "net_worth": {
+                    "base_currency": "HKD",
+                    "financial_structure": {
+                        "liquidity_coverage_months": 3.9,
+                    },
+                },
                 "survival_runway": {
                     "months": 6.710865165078566,
                     "status": "Warning",
@@ -389,10 +382,19 @@ def test_extract_quant_facts_labels_deep_scan_runway_with_window() -> None:
     rows = extract_quant_facts(payload_6)
     labels = {r["label"] for r in rows}
 
-    assert "Runway (6-mo)" in labels
-    runway = next(r for r in rows if r["label"] == "Runway (6-mo)")
+    assert "Net-Burn Runway (6-mo)" in labels
+    assert "Zero-Income Emergency Coverage (6-mo)" in labels
+    emergency = next(
+        r for r in rows if r["label"] == "Zero-Income Emergency Coverage (6-mo)"
+    )
+    assert emergency["numeric_value"] == pytest.approx(3.9)
+    assert emergency["calculation_method"] == (
+        "Liquid assets / avg monthly expenses; assumes income stops."
+    )
+    runway = next(r for r in rows if r["label"] == "Net-Burn Runway (6-mo)")
     assert runway["numeric_value"] == pytest.approx(6.710865165078566)
     assert runway["display_value"] == "6.7个月"
+    assert runway["calculation_method"] == "Liquid assets / avg monthly net burn (6-mo cash flow)"
 
     payload_3 = {
         "report": {
@@ -409,7 +411,46 @@ def test_extract_quant_facts_labels_deep_scan_runway_with_window() -> None:
 
     rows_3 = extract_quant_facts(payload_3)
     labels_3 = {r["label"] for r in rows_3}
-    assert "Runway (3-mo)" in labels_3
+    assert "Net-Burn Runway (3-mo)" in labels_3
+
+
+def test_extract_quant_facts_labels_spending_simulation_as_emergency_coverage() -> None:
+    payload = {
+        "simulation": {
+            "expense_reporting_amount": 18_900.0,
+            "reporting_currency": "HKD",
+            "liquid_assets_pre": 100_882.0,
+            "runway_pre_months": 3.9,
+            "runway_post_months": 3.2,
+            "emergency_coverage_pre_months": 3.9,
+            "emergency_coverage_post_months": 3.2,
+            "net_burn_runway_pre_months": 25.6,
+            "net_burn_runway_post_months": 20.8,
+            "recovery_months_to_restore_spend": 4.8,
+        },
+    }
+
+    rows = extract_quant_facts(payload)
+    labels = {r["label"] for r in rows}
+
+    assert "Runway" not in labels
+    assert "Emergency Coverage (Pre-Spend)" in labels
+    assert "Emergency Coverage (Post-Spend @ HKD 18,900)" in labels
+    assert "Net-Burn Runway (Pre-Spend)" in labels
+    assert "Net-Burn Runway (Post-Spend @ HKD 18,900)" in labels
+    assert "Recovery Months To Restore Spend" in labels
+    post = next(r for r in rows if r["label"] == "Emergency Coverage (Post-Spend @ HKD 18,900)")
+    assert post["field_path"] == "simulation.emergency_coverage_post_months"
+    assert post["calculation_method"] == (
+        "Liquid assets after candidate spend / avg monthly expenses; assumes no income."
+    )
+    stable = next(r for r in rows if r["label"] == "Net-Burn Runway (Post-Spend @ HKD 18,900)")
+    assert stable["field_path"] == "simulation.net_burn_runway_post_months"
+    assert stable["calculation_method"] == (
+        "Liquid assets after candidate spend / avg monthly net burn; assumes income continues."
+    )
+    recovery = next(r for r in rows if r["label"] == "Recovery Months To Restore Spend")
+    assert recovery["numeric_value"] == pytest.approx(4.8)
 
 
 def test_data_references_from_facts_preserves_order_label_source_value() -> None:

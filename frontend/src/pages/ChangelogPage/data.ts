@@ -1994,8 +1994,8 @@ export const CHANGELOG_DATA: ChangelogEntry[] = [
             description: 'Net Worth Impact (before → after)',
           },
           {
-            title: 'Runway Impact (before → after)',
-            description: 'Runway Impact (before → after)',
+            title: 'Income-Stable Runway Impact (before → after)',
+            description: 'Income-Stable Runway Impact (before → after)',
           },
           {
             title: 'Expense details and post-impact cash flow',

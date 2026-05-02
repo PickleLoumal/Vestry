@@ -168,11 +168,17 @@ class BurnRate(BaseModel):
 
 
 class SurvivalRunway(BaseModel):
-    """Financial runway analysis."""
+    """Income-stable net-burn runway analysis."""
 
     model_config = ConfigDict(strict=True)
 
-    months: float = Field(..., description="Estimated runway in months")
+    months: float = Field(
+        ...,
+        description=(
+            "Estimated income-stable net-burn runway in months; 9999.0 means "
+            "average income covers expenses."
+        ),
+    )
     status: str = Field(
         ...,
         description="Status: 'Safe', 'Warning', or 'Critical'",
@@ -183,7 +189,7 @@ class SurvivalRunway(BaseModel):
     )
     monthly_burn: float = Field(
         default=0.0,
-        description="Actual monthly burn rate (net loss) used for runway calculation",
+        description="Average monthly net burn used for income-stable runway calculation",
     )
 
 
@@ -261,7 +267,10 @@ class QuantMetrics(BaseModel):
     model_config = ConfigDict(strict=True)
 
     burn_rate: BurnRate = Field(..., description="Monthly burn rate analysis")
-    survival_runway: SurvivalRunway = Field(..., description="Financial runway")
+    survival_runway: SurvivalRunway = Field(
+        ...,
+        description="Income-stable net-burn runway",
+    )
     cash_flow: list[CashFlowItem] = Field(
         default_factory=list,
         description="Historical cash flow data",

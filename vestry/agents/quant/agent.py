@@ -1177,11 +1177,12 @@ class QuantAgent:
                 except (TypeError, ValueError):
                     _sm = 0.0
                     stats_mean_ok = False
-                current_burn = (
-                    series_mean_burn
-                    if series_mean_burn > 0
-                    else (abs(avg_net) if avg_net < 0 else 0.0)
-                )
+                # Runway is the income-stable depletion rate: only positive
+                # average net burn should deplete assets under the current
+                # income assumption. Deficit-only burn_stats remain useful as
+                # volatility context, but must not make a positive-net-flow
+                # household look like it has finite income-stable runway.
+                current_burn = abs(avg_net) if avg_net < 0 else 0.0
 
                 # Extract liquid assets from net_worth (prioritizes financial_structure.liquid_assets)
                 liquid_assets = self._extract_liquid_assets_from_net_worth(net_worth, fallback_value=0.0)
@@ -1217,12 +1218,20 @@ class QuantAgent:
                     "recommendation": runway_result.recommendation,
                     "monthly_burn": current_burn,  # Actual burn rate used for runway calc
                 }
-                # Register Runway reference (calculated from liquid assets / burn)
+                # Register net-burn runway reference (calculated from liquid assets / net burn)
                 if runway_result.months_until_zero > 0:
+                    runway_ref_value = (
+                        "not depleting"
+                        if runway_result.months_until_zero >= 9999.0
+                        else f"{runway_result.months_until_zero:.1f} months"
+                    )
                     self._register_ref_calc(
-                        label="Runway",
-                        value=f"{runway_result.months_until_zero:.1f} months",
-                        calculation_method="CashFlowEngine: liquid_assets / monthly_burn with inflation adjustment",
+                        label="Net-Burn Runway",
+                        value=runway_ref_value,
+                        calculation_method=(
+                            "CashFlowEngine: liquid_assets / monthly net burn "
+                            "with inflation adjustment"
+                        ),
                     )
 
                 # Delegate to CashFlowEngine for shock simulation
@@ -1509,16 +1518,58 @@ class QuantAgent:
         )
         
         self._register_ref_calc(
-            label="Runway (Pre)",
-            value=f"{risk_assessment.runway_pre_months:.1f} months",
-            calculation_method="CashFlowEngine: liquid_assets / monthly_burn",
+            label="Emergency Coverage (Pre-Spend)",
+            value=f"{risk_assessment.emergency_coverage_pre_months:.1f} months",
+            calculation_method=(
+                "Liquid assets / avg monthly expenses; assumes no income"
+            ),
         )
         
         self._register_ref_calc(
-            label="Runway (Post)",
-            value=f"{risk_assessment.runway_post_months:.1f} months",
-            calculation_method="CashFlowEngine: (liquid_assets - expense) / monthly_burn",
+            label="Emergency Coverage (Post-Spend)",
+            value=f"{risk_assessment.emergency_coverage_post_months:.1f} months",
+            calculation_method=(
+                "Liquid assets after candidate spend / avg monthly expenses; "
+                "assumes no income"
+            ),
         )
+
+        if risk_assessment.net_burn_runway_pre_months >= 9999.0:
+            net_burn_pre_value = "not depleting"
+        else:
+            net_burn_pre_value = (
+                f"{risk_assessment.net_burn_runway_pre_months:.1f} months"
+            )
+        self._register_ref_calc(
+            label="Net-Burn Runway (Pre-Spend)",
+            value=net_burn_pre_value,
+            calculation_method=(
+                "Liquid assets / avg monthly net burn; assumes income continues"
+            ),
+        )
+
+        if risk_assessment.net_burn_runway_post_months >= 9999.0:
+            net_burn_post_value = "not depleting"
+        else:
+            net_burn_post_value = (
+                f"{risk_assessment.net_burn_runway_post_months:.1f} months"
+            )
+        self._register_ref_calc(
+            label="Net-Burn Runway (Post-Spend)",
+            value=net_burn_post_value,
+            calculation_method=(
+                "Post-spend liquid assets / avg monthly net burn; assumes income continues"
+            ),
+        )
+
+        if risk_assessment.recovery_months_to_restore_spend is not None:
+            self._register_ref_calc(
+                label="Recovery Months To Restore Spend",
+                value=(
+                    f"{risk_assessment.recovery_months_to_restore_spend:.1f} months"
+                ),
+                calculation_method="Candidate spend / avg monthly net flow",
+            )
         
         if risk_assessment.concentration_ratio is not None:
             self._register_ref_calc(
@@ -1552,6 +1603,21 @@ class QuantAgent:
             liquid_assets_post=risk_assessment.liquid_assets_post,
             runway_pre_months=risk_assessment.runway_pre_months,
             runway_post_months=risk_assessment.runway_post_months,
+            emergency_coverage_pre_months=(
+                risk_assessment.emergency_coverage_pre_months
+            ),
+            emergency_coverage_post_months=(
+                risk_assessment.emergency_coverage_post_months
+            ),
+            net_burn_runway_pre_months=(
+                risk_assessment.net_burn_runway_pre_months
+            ),
+            net_burn_runway_post_months=(
+                risk_assessment.net_burn_runway_post_months
+            ),
+            recovery_months_to_restore_spend=(
+                risk_assessment.recovery_months_to_restore_spend
+            ),
             status=risk_assessment.status,
         )
 
