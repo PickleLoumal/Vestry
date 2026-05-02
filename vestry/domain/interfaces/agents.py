@@ -168,6 +168,7 @@ class IQuantAgent(Protocol):
         account_id: str | None = None,
         account_activity_days: int = 30,
         tag: str | None = None,
+        overview_anchor_date: str | None = None,
     ) -> QuantReport:
         """Execute a full financial health scan with currency normalization."""
         ...

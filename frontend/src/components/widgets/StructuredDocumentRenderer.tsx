@@ -27,6 +27,23 @@ interface FactRenderContext {
 
 const FACT_TOKEN_REGEX = /\{\{FACT:([^}]+)\}\}/g
 
+/**
+ * Resolved FACT cites often leak legacy `[`/`［`; models may omit closing `]` when punctuation follows (`[-9.3% ,`).
+ * Strip one opening bracket glued to the token; swallow ASCII `]` or `］` immediately after the token when present.
+ */
+const normalizeCitationAdjacentToResolvedFactToken = ({
+  chunkBeforeToken,
+  textAfterFactTokenMatch,
+}: {
+  chunkBeforeToken: string
+  textAfterFactTokenMatch: string
+}): { trimmedBefore: string; swallowCloseBracketChars: number } => {
+  const trimmedBefore = chunkBeforeToken.replace(/[\[\uFF3B]\s*$/, '')
+  const closeMatch = textAfterFactTokenMatch.match(/^(\s*)([\]\uFF3D])/)
+  const swallowCloseBracketChars = closeMatch?.[0].length ?? 0
+  return { trimmedBefore, swallowCloseBracketChars }
+}
+
 const buildTokenizedMarkdown = (parts: AnalysisPart[] | null | undefined): string => {
   if (!parts?.length) {
     return ''
@@ -56,8 +73,28 @@ const renderFactString = (
     const factId = match[1]?.trim()
     const tokenIndex = match.index ?? 0
 
-    if (tokenIndex > cursor) {
-      nodes.push(text.slice(cursor, tokenIndex))
+    let advancePastToken = match[0].length
+    let leadChunk = tokenIndex > cursor ? text.slice(cursor, tokenIndex) : ''
+
+    if (factId) {
+      const resolved = Boolean(context.factLookup.get(factId))
+      if (resolved) {
+        const trailing = text.slice(tokenIndex + match[0].length)
+        const { trimmedBefore, swallowCloseBracketChars } =
+          normalizeCitationAdjacentToResolvedFactToken({
+            chunkBeforeToken:
+              cursor < tokenIndex ? text.slice(cursor, tokenIndex) : '',
+            textAfterFactTokenMatch: trailing,
+          })
+        if (cursor < tokenIndex) {
+          leadChunk = trimmedBefore
+        }
+        advancePastToken += swallowCloseBracketChars
+      }
+    }
+
+    if (leadChunk.length > 0) {
+      nodes.push(leadChunk)
     }
 
     if (factId) {
@@ -85,7 +122,7 @@ const renderFactString = (
       }
     }
 
-    cursor = tokenIndex + match[0].length
+    cursor = tokenIndex + advancePastToken
   }
 
   if (cursor < text.length) {

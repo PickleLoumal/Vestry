@@ -256,10 +256,12 @@ export default function ChatPage() {
                         <button
                           type="button"
                           aria-label="Show next suggested queries"
-                          className="inline-flex size-10 shrink-0 items-center justify-center rounded-lg text-zinc-400 transition-[background-color,color,box-shadow,transform] hover:bg-zinc-200/60 hover:text-zinc-600 active:scale-[0.96] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-zinc-400 focus-visible:ring-offset-2"
+                          className="group inline-flex size-10 shrink-0 items-center justify-center rounded-full text-zinc-400 transition-[transform] active:scale-[0.96] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-zinc-400 focus-visible:ring-offset-2"
                           onClick={showNextSuggestedGroup}
                         >
-                          <RotateCw className="size-4 shrink-0" aria-hidden="true" />
+                          <span className="inline-flex size-8 items-center justify-center rounded-full transition-[background-color,color] group-hover:bg-zinc-200/60 group-hover:text-zinc-600">
+                            <RotateCw className="size-4 shrink-0" aria-hidden="true" />
+                          </span>
                         </button>
                       </div>
 

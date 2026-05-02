@@ -663,6 +663,50 @@ async def test_budget_vs_spending_surfaces_unmatched_tag_spend_as_unbudgeted(
 
 
 @pytest.mark.asyncio
+async def test_tag_budget_comparison_totals_include_untagged_spend() -> None:
+    repo = LedgerBudgetRepository()
+    budget_id = str(uuid4())
+
+    result = await repo._budget_vs_spending_tag_family(
+        session=None,
+        ledger_id=uuid4(),
+        period_type="month",
+        period_value="2026-05",
+        base_currency="HKD",
+        budgets=[
+            {
+                "id": budget_id,
+                "category_id": None,
+                "scope_type": "tag",
+                "scope_value": "固定支出",
+                "scope_ref_id": None,
+                "amount": 100.0,
+                "currency": "HKD",
+            }
+        ],
+        flow_rows=[
+            {
+                "amount_base": 20.0,
+                "tags": ["固定支出"],
+            },
+            {
+                "amount_base": 30.0,
+                "tags": [],
+            },
+        ],
+    )
+
+    items_by_name = {item["category_name"]: item for item in result["items"]}
+
+    assert items_by_name["固定支出"]["spent"] == 20.0
+    assert items_by_name["Unbudgeted"]["spent"] == 30.0
+    assert result["total_budget"] == 100.0
+    assert result["total_spent"] == 50.0
+    assert result["total_remaining"] == 50.0
+    assert result["total_utilization_pct"] == 50.0
+
+
+@pytest.mark.asyncio
 async def test_budget_vs_spending_derives_year_budget_from_monthly_budgets(
     monkeypatch,
 ) -> None:

@@ -27,6 +27,7 @@ from vestry.ledger.models import (
 )
 from vestry.ledger.repositories.analytics import LedgerAnalyticsRepository
 from vestry.ledger.repositories.base import LedgerRepositoryBase
+from vestry.ledger.repositories.fx import LedgerFxService
 from vestry.ledger.tag_query import normalize_transaction_tags_for_write
 from vestry.logging import get_logger
 
@@ -79,6 +80,7 @@ class TransactionWriteService(LedgerRepositoryBase):
         super().__init__(ledger_id)
         self._profile_signals = profile_signals
         self._profile_user_id = profile_user_id
+        self._fx_service = LedgerFxService(ledger_id=ledger_id)
 
     async def create_transaction(
         self,
@@ -422,6 +424,15 @@ class TransactionWriteService(LedgerRepositoryBase):
                 category_type="expense",
             )
 
+        payload = await self._payload_with_automatic_fx(
+            session=session,
+            ledger_id=ledger_id,
+            payload=payload,
+            transaction_type=transaction_type,
+            source_row=source_row,
+            destination_row=destination_row,
+        )
+
         command = self._build_command(
             payload=payload,
             transaction_type=transaction_type,
@@ -430,12 +441,13 @@ class TransactionWriteService(LedgerRepositoryBase):
             category_id=category_id,
             fx_fee_category_id=fx_fee_category_id,
         )
+        account_currency_map = {
+            self._uuid_str(row.id) or "": row.currency
+            for row in account_rows.values()
+        }
         journal_spec = build_journal_spec(
             command,
-            account_currency_map={
-                self._uuid_str(row.id) or "": row.currency
-                for row in account_rows.values()
-            },
+            account_currency_map=account_currency_map,
         )
 
         projection_money = command.settled_money or command.original_money
@@ -457,6 +469,61 @@ class TransactionWriteService(LedgerRepositoryBase):
             "projection_currency": projection_money.currency,
             "journal_spec": journal_spec,
         }
+
+    async def _payload_with_automatic_fx(
+        self,
+        *,
+        session,
+        ledger_id,
+        payload: dict[str, Any],
+        transaction_type: str,
+        source_row: AccountModel,
+        destination_row: AccountModel | None,
+    ) -> dict[str, Any]:
+        if payload.get("executed_fx_rate") is not None:
+            return payload
+        if payload.get("settled_amount") is not None:
+            return payload
+
+        amount = self._to_decimal(payload.get("original_amount") or payload.get("amount"))
+        original_currency = str(
+            payload.get("original_currency")
+            or payload.get("currency")
+            or source_row.currency
+        ).upper()
+        settlement_currency = str(
+            payload.get("settled_currency")
+            or (
+                destination_row.currency
+                if transaction_type == "transfer" and destination_row is not None
+                else source_row.currency
+            )
+        ).upper()
+        if original_currency == settlement_currency:
+            return payload
+
+        occurred_at = self._to_date(payload.get("date") or payload.get("transaction_date"))
+        rate = await self._fx_service.get_rate(
+            original_currency,
+            settlement_currency,
+            as_of=occurred_at,
+            session=session,
+            ledger_id=ledger_id,
+        )
+        settled_amount = (amount * rate).quantize(Decimal("0.01"))
+        next_payload = dict(payload)
+        next_payload.setdefault("original_amount", amount)
+        next_payload.setdefault("original_currency", original_currency)
+        next_payload["settled_amount"] = settled_amount
+        next_payload["settled_currency"] = settlement_currency
+        next_payload["executed_fx_rate"] = rate
+        next_payload.setdefault("fx_rate_source", "fx_rates")
+        if transaction_type == "expense" and not next_payload.get("entry_kind"):
+            next_payload["entry_kind"] = "foreign_purchase"
+        elif transaction_type == "transfer" and not next_payload.get("entry_kind"):
+            next_payload["entry_kind"] = "fx_exchange"
+
+        return next_payload
 
     def _build_command(
         self,

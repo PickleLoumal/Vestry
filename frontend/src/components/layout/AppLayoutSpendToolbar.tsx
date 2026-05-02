@@ -43,16 +43,19 @@ export function AppLayoutSpendToolbar({ className }: { className?: string }) {
   const today = useMemo(() => getLocalIsoDate(), [])
   const month = useMemo(() => getCurrentBudgetMonthValue(), [])
 
-  const { data: report } = useQuantDeepscan()
-  const { data: tagBudget } = useBudgetComparisonBudgetsComparisonGet({
+  const quantQuery = useQuantDeepscan()
+  const { data: report } = quantQuery
+  const tagBudgetQuery = useBudgetComparisonBudgetsComparisonGet({
     period_type: 'month',
     period_value: month,
     scope_family: 'tag',
   })
-  const { data: todaySummary } = useTransactionSummary({
+  const { data: tagBudget } = tagBudgetQuery
+  const todaySummaryQuery = useTransactionSummary({
     startDate: today,
     endDate: today,
   })
+  const { data: todaySummary } = todaySummaryQuery
 
   const block = useMemo(
     () => buildExpenseKpiBlock(report ?? null, tagBudget ?? null),

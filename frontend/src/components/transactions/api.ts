@@ -73,6 +73,7 @@ export const quantKeys = {
     accountId?: string | null
     accountActivityDays?: number
     tag?: string | null
+    overviewAnchorDate?: string | null
   }) =>
     [
       'quant',
@@ -81,6 +82,7 @@ export const quantKeys = {
       params.accountId ?? null,
       params.accountActivityDays ?? null,
       params.tag ?? null,
+      params.overviewAnchorDate ?? null,
     ] as const,
 }
 
@@ -94,13 +96,15 @@ export function useTransactionsList(
     startDate?: string
     endDate?: string
     tag?: string
+    enabled?: boolean
   } = {}
 ) {
   // Backend max limit is 500 (higher for date-filtered monthly views)
-  const { page = 1, limit = 50, startDate, endDate, tag } = params
+  const { page = 1, limit = 50, startDate, endDate, tag, enabled = true } = params
 
   return useQuery({
     queryKey: transactionKeys.list(params),
+    enabled,
     queryFn: async () => {
       const searchParams = new URLSearchParams({
         page: String(page),
@@ -184,13 +188,15 @@ export type UseQuantDeepscanOptions = {
   accountActivityDays?: number
   /** Business tag filter forwarded to `/quant/deepscan` (ledger SQL). */
   tag?: string | null
+  /** YYYY-MM-DD anchor for backend 1M overview current/prior windows. */
+  overviewAnchorDate?: string | null
   enabled?: boolean
 }
 
 function normalizeQuantDeepscanArgs(
   cashFlowMonthsOrOptions: number | UseQuantDeepscanOptions | undefined
 ): Required<Pick<UseQuantDeepscanOptions, 'cashFlowMonths' | 'accountActivityDays' | 'enabled'>> &
-  Pick<UseQuantDeepscanOptions, 'accountId' | 'tag'> {
+  Pick<UseQuantDeepscanOptions, 'accountId' | 'tag' | 'overviewAnchorDate'> {
   if (typeof cashFlowMonthsOrOptions === 'number') {
     return {
       cashFlowMonths: cashFlowMonthsOrOptions,
@@ -198,6 +204,7 @@ function normalizeQuantDeepscanArgs(
       accountActivityDays: 30,
       enabled: true,
       tag: undefined,
+      overviewAnchorDate: undefined,
     }
   }
   const o = cashFlowMonthsOrOptions ?? {}
@@ -207,6 +214,7 @@ function normalizeQuantDeepscanArgs(
     accountActivityDays: o.accountActivityDays ?? 30,
     enabled: o.enabled ?? true,
     tag: o.tag,
+    overviewAnchorDate: o.overviewAnchorDate,
   }
 }
 
@@ -215,9 +223,13 @@ function normalizeQuantDeepscanArgs(
  * Pass `accountId` (+ optional `accountActivityDays`) to include `metrics.account_activity`.
  */
 export function useQuantDeepscan(cashFlowMonthsOrOptions: number | UseQuantDeepscanOptions = 3) {
-  const { cashFlowMonths, accountId, accountActivityDays, enabled, tag } =
+  const { cashFlowMonths, accountId, accountActivityDays, enabled, tag, overviewAnchorDate } =
     normalizeQuantDeepscanArgs(cashFlowMonthsOrOptions)
   const tagNorm = tag != null && String(tag).trim() !== '' ? String(tag).trim() : undefined
+  const overviewAnchorDateNorm =
+    overviewAnchorDate != null && String(overviewAnchorDate).trim() !== ''
+      ? String(overviewAnchorDate).trim()
+      : undefined
 
   return useQuery({
     queryKey: quantKeys.deepscan({
@@ -225,6 +237,7 @@ export function useQuantDeepscan(cashFlowMonthsOrOptions: number | UseQuantDeeps
       accountId,
       accountActivityDays,
       tag: tagNorm ?? null,
+      overviewAnchorDate: overviewAnchorDateNorm ?? null,
     }),
     queryFn: async () => {
       const body: QuantDeepScanRequest = {
@@ -241,6 +254,10 @@ export function useQuantDeepscan(cashFlowMonthsOrOptions: number | UseQuantDeeps
       if (tagNorm) {
         body.tag = tagNorm
       }
+      if (overviewAnchorDateNorm) {
+        ;(body as QuantDeepScanRequest & { overview_anchor_date?: string }).overview_anchor_date =
+          overviewAnchorDateNorm
+      }
       return customFetch<QuantReport>('/quant/deepscan', {
         method: 'POST',
         body,
@@ -254,10 +271,7 @@ export function useQuantDeepscan(cashFlowMonthsOrOptions: number | UseQuantDeeps
 /**
  * Fetch accounts suitable for a transaction type.
  */
-export function useAccountsForType(
-  type: TransactionType,
-  options?: { enabled?: boolean }
-) {
+export function useAccountsForType(type: TransactionType, options?: { enabled?: boolean }) {
   return useQuery({
     queryKey: transactionKeys.accounts(type),
     enabled: options?.enabled ?? true,

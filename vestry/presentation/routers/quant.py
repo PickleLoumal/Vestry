@@ -64,6 +64,7 @@ async def quant_deepscan(
             account_id=body.account_id,
             account_activity_days=body.account_activity_days,
             tag=body.tag,
+            overview_anchor_date=body.overview_anchor_date,
         )
 
     except Exception as exc:

@@ -1,19 +1,22 @@
 /** Calendar month key in local timezone: YYYY-MM */
-export function getCurrentBudgetMonthValue(): string {
-  const d = new Date()
+export function getCurrentBudgetMonthValue(date = new Date()): string {
+  const d = date
   return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}`
 }
 
 /** Query params for GET /budgets/comparison — mirrors BudgetingPage's month-derived comparison behavior. */
-export function getExpenseKpiBudgetComparisonParams(window: 'month' | 'quarter' | 'year'): {
+export function getExpenseKpiBudgetComparisonParams(
+  window: 'month' | 'quarter' | 'year',
+  date = new Date()
+): {
   period_type: 'month' | 'quarter' | 'year'
   period_value: string
   template_period_value?: string
 } {
-  const d = new Date()
+  const d = date
   const y = d.getFullYear()
   const m = d.getMonth() + 1
-  const currentMonth = getCurrentBudgetMonthValue()
+  const currentMonth = getCurrentBudgetMonthValue(d)
   if (window === 'month') {
     return { period_type: 'month', period_value: currentMonth }
   }

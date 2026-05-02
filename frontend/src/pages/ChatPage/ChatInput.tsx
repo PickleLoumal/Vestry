@@ -109,8 +109,9 @@ export const ChatInput = ({
           relative flex flex-col
           bg-white
           rounded-[20px]
-          border border-zinc-200/50
-          transition-all duration-200
+          shadow-[0_1px_2px_rgba(0,0,0,0.025),0_0_22px_-2px_rgba(0,0,0,0.029),0_4px_18px_-4px_rgba(0,0,0,0.024)]
+          transition-[box-shadow] duration-200 ease-out
+          focus-within:shadow-[0_1px_3px_rgba(0,0,0,0.03),0_0_28px_-1px_rgba(0,0,0,0.034),0_5px_20px_-4px_rgba(0,0,0,0.031)]
         "
         >
           <div className="px-4 pb-0 pt-2">

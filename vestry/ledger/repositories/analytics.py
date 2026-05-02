@@ -617,24 +617,24 @@ class LedgerAnalyticsRepository(LedgerRepositoryBase):
         *,
         tx_type: str,
         tag: str | None = None,
+        anchor_date: date | None = None,
     ) -> dict[str, Any]:
         """
-        Calendar month-to-date daily totals with prior-month same-DOM comparison.
+        Calendar-month daily totals with prior-month same-DOM comparison.
 
-        Current window: first day of this month through today. Each day compares to the
-        same calendar day in the previous month (DOM clamped). Headline prior total matches
-        MTD vs prior MTD (same day-of-month cap as ``_flow_mtd_vs_prior_calendar_month``).
+        Current window: the full calendar month containing ``anchor_date`` (or today when
+        omitted). Each day compares to the same calendar day in the previous month (DOM
+        clamped). Headline prior total matches the full prior calendar month.
         """
-        today = date.today()
-        start_current = date(today.year, today.month, 1)
-        if today.month == 1:
-            py, pm = today.year - 1, 12
+        anchor = anchor_date or date.today()
+        start_current = date(anchor.year, anchor.month, 1)
+        end_current = date(anchor.year, anchor.month, monthrange(anchor.year, anchor.month)[1])
+        if anchor.month == 1:
+            py, pm = anchor.year - 1, 12
         else:
-            py, pm = today.year, today.month - 1
-        dim_prior = monthrange(py, pm)[1]
-        end_day_prior = min(today.day, dim_prior)
+            py, pm = anchor.year, anchor.month - 1
         start_prior = date(py, pm, 1)
-        end_prior = date(py, pm, end_day_prior)
+        end_prior = date(py, pm, monthrange(py, pm)[1])
 
         is_expense = tx_type == "expense"
         cur_field = "expense" if is_expense else "income"
@@ -650,7 +650,7 @@ class LedgerAnalyticsRepository(LedgerRepositoryBase):
                 ledger_id=ledger_id,
                 base_currency=base_currency,
                 start_bound=range_start,
-                end_bound=today,
+                end_bound=end_current,
                 tx_type=tx_type,
                 respect_ei_exclusion=True,
                 tag=tag,
@@ -687,7 +687,7 @@ class LedgerAnalyticsRepository(LedgerRepositoryBase):
 
         days_out: list[dict[str, Any]] = []
         d = start_current
-        while d <= today:
+        while d <= end_current:
             ds = d.isoformat()
             prior_d = self._calendar_aligned_prior_month_day(d)
             prior_ds = prior_d.isoformat()
@@ -752,24 +752,26 @@ class LedgerAnalyticsRepository(LedgerRepositoryBase):
         }
 
     async def get_expense_daily_windows_1m(
-        self, tag: str | None = None
+        self, tag: str | None = None, anchor_date: date | None = None
     ) -> dict[str, Any]:
         """
-        Calendar month-to-date daily expense (base currency) with prior-month MTD comparison.
+        Calendar-month daily expense (base currency) with prior-month comparison.
 
-        Current window: first day of this month through today. Chart prior series uses the
-        same calendar day in the previous month. Headline compares MTD this month to MTD
-        for the same day-of-month range in the prior month.
+        Current window: full selected calendar month. Chart prior series uses the same
+        calendar day in the previous month. Headline compares the selected month to the
+        prior full month.
         """
         return await self._flow_daily_calendar_month_mtd(
-            tx_type="expense", tag=tag
+            tx_type="expense", tag=tag, anchor_date=anchor_date
         )
 
     async def get_income_daily_windows_1m(
-        self, tag: str | None = None
+        self, tag: str | None = None, anchor_date: date | None = None
     ) -> dict[str, Any]:
         """Calendar month-to-date daily income; same windowing as expense overview."""
-        return await self._flow_daily_calendar_month_mtd(tx_type="income", tag=tag)
+        return await self._flow_daily_calendar_month_mtd(
+            tx_type="income", tag=tag, anchor_date=anchor_date
+        )
 
     async def _flow_mtd_vs_prior_calendar_month(
         self,

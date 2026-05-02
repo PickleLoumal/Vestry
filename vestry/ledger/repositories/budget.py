@@ -472,16 +472,17 @@ class LedgerBudgetRepository(LedgerRepositoryBase):
             })
 
         spend_matched_to_budget_rows = sum(spent_by_tag.values())
-        total_remaining = total_budget - spend_matched_to_budget_rows
+        total_spent_for_budget_usage = spend_matched_to_budget_rows + unbudgeted_spent_base
+        total_remaining = total_budget - total_spent_for_budget_usage
         total_utilization_pct = (
-            (spend_matched_to_budget_rows / total_budget * 100) if total_budget > 0 else 0.0
+            (total_spent_for_budget_usage / total_budget * 100) if total_budget > 0 else 0.0
         )
         return {
             "period_type": period_type,
             "period_value": period_value,
             "items": items,
             "total_budget": round(total_budget, 2),
-            "total_spent": round(spend_matched_to_budget_rows, 2),
+            "total_spent": round(total_spent_for_budget_usage, 2),
             "total_remaining": round(total_remaining, 2),
             "total_utilization_pct": round(total_utilization_pct, 2),
         }

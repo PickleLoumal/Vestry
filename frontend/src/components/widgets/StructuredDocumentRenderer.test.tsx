@@ -49,7 +49,7 @@ describe('StructuredDocumentRenderer', () => {
     fireEvent.click(factButton)
 
     expect(handleSelect).toHaveBeenCalledWith('fact_0001')
-    expect(screen.getByText(/after this purchase\./, { selector: 'strong' })).toBeInTheDocument()
+    expect(screen.getByText(/after this purchase\./)).toBeInTheDocument()
   })
 
   it('replaces fact placeholders inside table cells and preserves surrounding text', () => {
@@ -80,6 +80,61 @@ describe('StructuredDocumentRenderer', () => {
     expect(screen.getByRole('button', { name: '14%' })).toBeInTheDocument()
   })
 
+  it('hides citation brackets wrapping a resolved FACT token (`[ … ]`), keeping inner FactSpan only', () => {
+    const { container } = render(
+      <StructuredDocumentRenderer
+        parts={[
+          { type: 'text', text: 'Momentum is broadly negative at [' },
+          { type: 'ref', fact_id: 'fact_0001' },
+          { type: 'text', text: '] week over week.' },
+        ]}
+        facts={[buildFact({ display_value: '-9.3%' })]}
+      />
+    )
+
+    const p = container.querySelector('p')
+    expect(p).toBeTruthy()
+    expect(p?.textContent?.replace(/\s+/g, ' ').trim()).toBe(
+      'Momentum is broadly negative at -9.3% week over week.'
+    )
+    expect(screen.getByRole('button', { name: '-9.3%' })).toBeInTheDocument()
+  })
+
+  it('does not strip `[` when it is not the opening bracket glued before the FACT token', () => {
+    render(
+      <StructuredDocumentRenderer
+        parts={[
+          { type: 'text', text: 'Exposure [not closed ' },
+          { type: 'ref', fact_id: 'fact_0001' },
+          { type: 'text', text: 'yet.' },
+        ]}
+        facts={[buildFact({ display_value: '-9.3%' })]}
+      />
+    )
+
+    expect(screen.getByText(/\[/)).toBeInTheDocument()
+    expect(screen.getByRole('button', { name: '-9.3%' })).toBeInTheDocument()
+  })
+
+  it('strips opening `[` when punctuation follows FACT (no trailing `]` after placeholder)', () => {
+    const { container } = render(
+      <StructuredDocumentRenderer
+        parts={[
+          { type: 'text', text: '负 [' },
+          { type: 'ref', fact_id: 'fact_0001' },
+          { type: 'text', text: ' , list continues.' },
+        ]}
+        facts={[buildFact({ display_value: '-9.3%' })]}
+      />
+    )
+
+    const p = container.querySelector('p')
+    expect(p?.textContent?.replace(/\s+/g, ' ').trim()).toBe(
+      '负 -9.3% , list continues.'
+    )
+    expect(screen.getByRole('button', { name: '-9.3%' })).toBeInTheDocument()
+  })
+
   it('shows a plain fallback marker when a fact placeholder has no matching fact row', () => {
     render(
       <StructuredDocumentRenderer
@@ -93,6 +148,6 @@ describe('StructuredDocumentRenderer', () => {
     )
 
     expect(screen.getByText('[fact_missing]')).toBeInTheDocument()
-    expect(screen.getByText('should stay visible.')).toBeInTheDocument()
+    expect(screen.getByText(/should stay visible\./)).toBeInTheDocument()
   })
 })

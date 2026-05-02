@@ -14,7 +14,18 @@ export function setSpendingChartHoverIndex(chart: Chart, index: number | null): 
   hoverIndexByChart.set(chart, index)
 }
 
-const LINE = '#EAB308'
+const FALLBACK_ACCENT = '#EAB308'
+
+function resolveHoverAccent(chart: Chart): string {
+  const raw = chart.data.datasets[0]?.borderColor
+  if (typeof raw === 'string' && raw.length > 0) {
+    return raw
+  }
+  if (Array.isArray(raw) && raw.length > 0 && typeof raw[0] === 'string' && raw[0].length > 0) {
+    return raw[0]
+  }
+  return FALLBACK_ACCENT
+}
 
 export const spendingCrosshairPlugin: Plugin<'line' | 'bar'> = {
   id: 'spendingCrosshair',
@@ -59,7 +70,7 @@ export const spendingCrosshairPlugin: Plugin<'line' | 'bar'> = {
     ctx.fill()
 
     ctx.beginPath()
-    ctx.fillStyle = LINE
+    ctx.fillStyle = resolveHoverAccent(chart)
     ctx.arc(x, y, R_IN, 0, Math.PI * 2)
     ctx.fill()
 

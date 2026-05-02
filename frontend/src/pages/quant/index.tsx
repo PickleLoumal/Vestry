@@ -7,24 +7,38 @@ import {
 } from '@/components/transactions/useTransactionBusinessTags'
 import { Separator } from '@/components/ui/separator'
 import { useMemo, useState } from 'react'
-import { OverviewKpiRow } from './OverviewKpiRow'
+import { type IncomeKpiWindow, OverviewKpiRow } from './OverviewKpiRow'
 import { OverviewSidebar } from './OverviewSidebar'
 import { RecentTransactionsCard } from './RecentTransactionsCard'
 import { OVERVIEW_CASHFLOW_MONTHS, SpendingSummaryCard } from './SpendingSummaryCard'
 
+function getLocalIsoDate(date: Date): string {
+  const year = date.getFullYear()
+  const month = String(date.getMonth() + 1).padStart(2, '0')
+  const day = String(date.getDate()).padStart(2, '0')
+  return `${year}-${month}-${day}`
+}
+
 export function QuantPage() {
   /** Overview summary defaults to the unfiltered ledger view; user can opt into a business tag. */
   const [spendTag, setSpendTag] = useState<string | undefined>(undefined)
+  const [kpiWindow, setKpiWindow] = useState<IncomeKpiWindow>('month')
+  const [periodAnchorDate, setPeriodAnchorDate] = useState(() => new Date())
+  const overviewAnchorDate = useMemo(() => getLocalIsoDate(periodAnchorDate), [periodAnchorDate])
   const { data: businessTagsData } = useTransactionBusinessTags()
   const spendTagOptions = useMemo(
     () => resolveBusinessTagOptions(businessTagsData),
     [businessTagsData]
   )
 
-  const { data: quantReport, isLoading: quantLoading } = useQuantDeepscan(OVERVIEW_CASHFLOW_MONTHS)
+  const { data: quantReport, isLoading: quantLoading } = useQuantDeepscan({
+    cashFlowMonths: OVERVIEW_CASHFLOW_MONTHS,
+    overviewAnchorDate,
+  })
   const { data: spendTaggedReport, isLoading: spendTaggedLoading } = useQuantDeepscan({
     cashFlowMonths: OVERVIEW_CASHFLOW_MONTHS,
     tag: spendTag,
+    overviewAnchorDate,
     enabled: Boolean(spendTag),
   })
   const spendReport = spendTag ? spendTaggedReport : quantReport
@@ -40,17 +54,21 @@ export function QuantPage() {
 
   return (
     <div className="flex min-h-0 w-full flex-1 flex-col bg-white font-sans text-foreground">
-      <AccountsWorkspaceHeader breadcrumbs={[{ label: 'Overview' }]} />
+      <AccountsWorkspaceHeader breadcrumbs={[{ label: 'Overview' }]} className="px-4" />
 
       <div className="min-h-0 flex-1 overflow-y-auto">
         <main
-          className="flex w-full flex-col gap-8 p-6 lg:p-8 select-none [&_input]:select-text [&_textarea]:select-text"
+          className="flex w-full flex-col gap-8 p-4 select-none [&_input]:select-text [&_textarea]:select-text"
           aria-label="Overview"
         >
           <OverviewKpiRow
             report={quantReport}
             isLoading={quantLoading || piggyLoading}
             piggyBanks={piggyData?.piggy_banks}
+            kpiWindow={kpiWindow}
+            onKpiWindowChange={setKpiWindow}
+            periodAnchorDate={periodAnchorDate}
+            onPeriodAnchorDateChange={setPeriodAnchorDate}
           />
 
           <Separator className="bg-zinc-200/70" decorative />
@@ -63,6 +81,8 @@ export function QuantPage() {
               incomeOverview1m={incomeOverview1m}
               topExpenses={topExpenses}
               incomeSummary={incomeSummary}
+              kpiWindow={kpiWindow}
+              periodAnchorDate={periodAnchorDate}
               spendTag={spendTag}
               onSpendTagChange={setSpendTag}
               spendTagOptions={spendTagOptions}

@@ -401,3 +401,10 @@ class QuantDeepScanRequest(BaseModel):
             "omit for all activity."
         ),
     )
+    overview_anchor_date: str | None = Field(
+        default=None,
+        description=(
+            "ISO YYYY-MM-DD anchor date for 1M overview current/prior windows. "
+            "Defaults to today when omitted."
+        ),
+    )

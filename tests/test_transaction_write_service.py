@@ -1,6 +1,8 @@
 from __future__ import annotations
 
 from contextlib import asynccontextmanager
+from decimal import Decimal
+from types import SimpleNamespace
 from unittest.mock import AsyncMock
 from uuid import uuid4
 
@@ -20,6 +22,13 @@ class _DummySession:
         if model is TransactionModel:
             return _DummyTransactionRow()
         return None
+
+
+class _FakeFxService:
+    async def get_rate(self, from_currency, to_currency, **_kwargs):
+        assert from_currency == "USD"
+        assert to_currency == "HKD"
+        return Decimal("7.8")
 
 
 @pytest.mark.asyncio
@@ -83,6 +92,49 @@ async def test_update_transaction_preserves_explicit_nulls_through_service(monke
     assert captured_payload["fx_fee_amount"] is None
     assert captured_payload["fx_fee_currency"] is None
     assert captured_payload["fx_rate_source"] is None
+
+
+@pytest.mark.asyncio
+async def test_normalize_payload_auto_settles_foreign_expense_with_unified_fx(
+    monkeypatch,
+) -> None:
+    service = TransactionWriteService()
+    service._fx_service = _FakeFxService()
+    account_id = uuid4()
+
+    async def _fake_load_account_rows(**_kwargs):
+        return {
+            account_id: SimpleNamespace(id=account_id, currency="HKD"),
+        }
+
+    async def _fake_resolve_category_id(**_kwargs):
+        return None
+
+    monkeypatch.setattr(service, "_load_account_rows", _fake_load_account_rows)
+    monkeypatch.setattr(service, "_resolve_category_id", _fake_resolve_category_id)
+
+    normalized = await service._normalize_payload(
+        session=object(),
+        ledger_id=uuid4(),
+        payload={
+            "type": "expense",
+            "amount": 100,
+            "currency": "USD",
+            "description": "Foreign spend",
+            "date": "2026-05-02",
+            "source_account_id": str(account_id),
+        },
+    )
+
+    assert normalized["projection_amount"] == Decimal("780.00")
+    assert normalized["projection_currency"] == "HKD"
+    assert normalized["journal_spec"].entry_kind == "foreign_purchase"
+    assert normalized["journal_spec"].fx_execution is not None
+    assert normalized["journal_spec"].fx_execution.original_amount == Decimal("100")
+    assert normalized["journal_spec"].fx_execution.original_currency == "USD"
+    assert normalized["journal_spec"].fx_execution.settled_amount == Decimal("780.00")
+    assert normalized["journal_spec"].fx_execution.settled_currency == "HKD"
+    assert normalized["journal_spec"].fx_execution.executed_rate == Decimal("7.8")
 
 
 @pytest.mark.asyncio

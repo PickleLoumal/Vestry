@@ -58,7 +58,7 @@ const messageLayoutSignature = (message: unknown): string => {
 
 export function useChatScroll({
   chatHistory,
-  isProcessing,
+  isProcessing: _isProcessing,
 }: UseChatScrollOptions): UseChatScrollResult {
   const activeMessageRef = useRef<HTMLDivElement>(null)
   const messagesEndRef = useRef<HTMLDivElement>(null)
@@ -66,7 +66,6 @@ export function useChatScroll({
   const scrollContainerRef = useRef<HTMLDivElement>(null)
   const scrollAfterSend = useRef(false)
   const shouldAutoFollow = useRef(true)
-  const isProcessingRef = useRef(isProcessing)
   const lastProgrammaticScroll = useRef(0)
   const pendingFollowRaf = useRef<number | null>(null)
   const pendingStabilizeRaf = useRef<number | null>(null)
@@ -266,7 +265,6 @@ export function useChatScroll({
     // These values intentionally drive the effect even though the follow decision reads refs.
     void transcriptLayoutSignature
     void chatHistory.length
-    isProcessingRef.current = isProcessing
     const shouldFollow = scrollAfterSend.current || shouldAutoFollow.current
 
     if (!shouldFollow) {
@@ -274,9 +272,16 @@ export function useChatScroll({
     }
 
     scheduleFollow('auto', FOLLOW_RETRY_FRAMES)
-  }, [transcriptLayoutSignature, isProcessing, scheduleFollow, chatHistory.length])
+  }, [transcriptLayoutSignature, scheduleFollow, chatHistory.length])
+  // NOTE: `isProcessing` omitted from deps — it only caused extra layout passes when the stream
+  // flipped to idle while the transcript signature also updated a moment later (duplicate scheduleFollow).
 
-  useEffect(() => () => clearPendingFollow(), [clearPendingFollow])
+  useEffect(
+    () => () => {
+      clearPendingFollow()
+    },
+    [clearPendingFollow]
+  )
 
   return {
     activeMessageRef,

@@ -10,7 +10,7 @@
  * Income-stable net-burn runway calculation.
  */
 export interface SurvivalRunway {
-  /** Months until cash depletion assuming income continues; 9999 means not depleting */
+  /** Months until liquid assets deplete assuming income continues at the recent average. Uses 9999.0 when average net flow is non-negative. */
   months: number
   /** Status: Safe, Warning, Critical */
   status: string

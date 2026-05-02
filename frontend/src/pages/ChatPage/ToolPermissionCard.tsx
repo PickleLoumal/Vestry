@@ -1908,11 +1908,11 @@ const ProposalGroupCard = ({
   }, [ledgerLookupActive, categoryOptions])
 
   return (
-    <Card className="overflow-hidden rounded-lg border-border bg-card shadow-none">
+    <Card className="overflow-hidden rounded-[18px] border-transparent bg-card shadow-[0_0_0_1px_rgba(0,0,0,0.025),0_10px_24px_rgba(0,0,0,0.04)]">
       <CardHeader className="flex flex-col gap-0 p-0">
-        <div className="flex items-start justify-between gap-4 px-6 pb-[26px] pt-[26px]">
+        <div className="flex items-start justify-between gap-4 px-6 pb-5 pt-6">
           <div className="flex min-w-0 flex-col gap-1">
-            <CardTitle className="text-lg font-semibold leading-snug tracking-tight text-foreground">
+            <CardTitle className="text-balance text-lg font-semibold leading-snug tracking-tight text-foreground">
               Proposal
             </CardTitle>
           </div>
@@ -1926,12 +1926,14 @@ const ProposalGroupCard = ({
         </div>
       </CardHeader>
 
-      <CardFooter className="flex flex-col items-stretch gap-2 bg-background p-0 px-6 pt-0 pb-[22px] text-[11px] text-zinc-500">
+      <CardFooter className="flex flex-col items-stretch gap-2 bg-background p-0 px-6 pb-[22px] pt-0 text-[11px] text-zinc-500">
         <div className="flex min-w-0 flex-1 flex-col gap-0.5">
           {proposalGroup.summary ? (
             <>
               <p className="text-[10px] font-medium text-zinc-500">Memo</p>
-              <p className="text-[11px] leading-snug text-zinc-500">{proposalGroup.summary}</p>
+              <p className="max-w-[58rem] text-pretty text-[12px] leading-relaxed text-zinc-600">
+                {proposalGroup.summary}
+              </p>
             </>
           ) : (
             <span className="tabular-nums text-[10px] text-zinc-500">
@@ -1995,12 +1997,7 @@ const ProposalGroupCard = ({
                     {invoiceDate ?? '—'}
                   </p>
                 </th>
-                <th colSpan={3} className="pb-[50px] pt-[19px] text-left align-top font-normal">
-                  <p className="text-[11px] text-zinc-500">Invoice no.</p>
-                  <p className="mt-0.5 break-all font-mono text-[13px] leading-snug text-zinc-900">
-                    {proposalGroup.group_id}
-                  </p>
-                </th>
+                <th colSpan={3} className="pb-[50px] pt-[19px] text-left align-top font-normal" />
               </tr>
               <tr>
                 <th

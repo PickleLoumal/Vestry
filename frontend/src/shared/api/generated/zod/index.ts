@@ -4855,7 +4855,9 @@ export const quantDeepscanQuantDeepscanPostResponse = zod
           .object({
             months: zod
               .number()
-              .describe('Months until cash depletion assuming income continues; 9999 means not depleting'),
+              .describe(
+                'Months until liquid assets deplete assuming income continues at the recent average. Uses 9999.0 when average net flow is non-negative.'
+              ),
             status: zod.string().describe('Status: Safe, Warning, Critical'),
             recommendation: zod
               .string()

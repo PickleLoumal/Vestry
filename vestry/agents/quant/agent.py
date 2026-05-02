@@ -21,6 +21,7 @@ from __future__ import annotations
 
 import math
 import time
+from datetime import date
 from difflib import SequenceMatcher
 from typing import TYPE_CHECKING, Any
 
@@ -1062,6 +1063,7 @@ class QuantAgent:
         account_id: str | None = None,
         account_activity_days: int = 30,
         tag: str | None = None,
+        overview_anchor_date: str | None = None,
     ) -> QuantReport:
         """
         Execute a full scan with currency normalization.
@@ -1087,6 +1089,11 @@ class QuantAgent:
                 # Execute queries in parallel (net_worth needs avg_expense, so fetch cash_flow first)
                 query_start = time.time()
                 tag_norm = (tag or "").strip() or None
+                overview_anchor = (
+                    date.fromisoformat(overview_anchor_date)
+                    if overview_anchor_date
+                    else None
+                )
                 cash_flow_task = repo.get_monthly_cashflow(
                     cash_flow_months, tag=tag_norm
                 )
@@ -1096,9 +1103,13 @@ class QuantAgent:
                 incomes_task = repo.get_category_breakdown(
                     "Revenue", tag=tag_norm
                 )
-                expense_1m_task = repo.get_expense_daily_windows_1m(tag_norm)
+                expense_1m_task = repo.get_expense_daily_windows_1m(
+                    tag_norm, anchor_date=overview_anchor
+                )
                 expense_mtd_task = repo.get_expense_mtd_vs_prior_mtd(tag_norm)
-                income_1m_task = repo.get_income_daily_windows_1m(tag_norm)
+                income_1m_task = repo.get_income_daily_windows_1m(
+                    tag_norm, anchor_date=overview_anchor
+                )
                 income_mtd_task = repo.get_income_mtd_vs_prior_mtd(tag_norm)
 
                 (

@@ -494,20 +494,24 @@ export function ChatPageSummary() {
   const today = getLocalIsoDate()
   const budgetMonth = getLocalMonthValue()
 
-  const { data: quantReport } = useQuantDeepscan()
-  const { data: todaySummary } = useTransactionSummary({
+  const quantQuery = useQuantDeepscan()
+  const { data: quantReport } = quantQuery
+  const todaySummaryQuery = useTransactionSummary({
     startDate: today,
     endDate: today,
   })
-  const { data: todayCategoryBreakdown } = useTransactionCategoryBreakdown({
+  const { data: todaySummary } = todaySummaryQuery
+  const todayCategoryQuery = useTransactionCategoryBreakdown({
     startDate: today,
     endDate: today,
   })
-  const { data: tagBudgetComparison } = useBudgetComparisonBudgetsComparisonGet({
+  const { data: todayCategoryBreakdown } = todayCategoryQuery
+  const tagBudgetQuery = useBudgetComparisonBudgetsComparisonGet({
     period_type: 'month',
     period_value: budgetMonth,
     scope_family: 'tag',
   })
+  const { data: tagBudgetComparison } = tagBudgetQuery
 
   const content = useMemo(() => {
     const netWorth = quantReport?.metrics?.net_worth

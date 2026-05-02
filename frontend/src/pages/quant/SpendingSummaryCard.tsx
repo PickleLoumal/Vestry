@@ -11,7 +11,6 @@ import {
   SelectTrigger,
   SelectValue,
 } from '@/components/ui/Select'
-import { Dialog, DialogContent, DialogHeader, DialogTitle } from '@/components/ui/dialog'
 import { Separator } from '@/components/ui/separator'
 import { Skeleton } from '@/components/ui/skeleton'
 import { Tabs, TabsList, TabsTrigger } from '@/components/ui/tabs'
@@ -25,6 +24,7 @@ const SPEND_SUMMARY_CURRENCY: FormatCurrencyOptions = {
   maximumFractionDigits: 2,
 }
 import { getLocalIsoDate } from '@/pages/quant/overviewBudgetPeriod'
+import type { IncomeKpiWindow } from '@/pages/quant/OverviewKpiRow'
 import type { ExpenseOverviewDayCategory } from '@/shared/api/generated/model/expenseOverviewDayCategory'
 import type { ExpenseOverviewOneMonth } from '@/shared/api/generated/model/expenseOverviewOneMonth'
 import type { IncomeOverviewOneMonth } from '@/shared/api/generated/model/incomeOverviewOneMonth'
@@ -32,21 +32,78 @@ import type { CashFlowItem } from '@/shared/api/types'
 import { longBusinessTagLabel } from '@/shared/businessTags'
 import type { ChartData, ChartEvent, Chart as ChartJS, ChartOptions } from 'chart.js'
 import { getRelativePosition } from 'chart.js/helpers'
-import type { LucideIcon } from 'lucide-react'
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
-import { Bar, Line } from 'react-chartjs-2'
+import { Line } from 'react-chartjs-2'
 
 /** Months of cash-flow history for Overview deepscan (API max 60). */
 export const OVERVIEW_CASHFLOW_MONTHS = 60
 
 const TOP_CATEGORY_COUNT = 5
 
-const CHART_EXPENSE = { stroke: '#EAB308', fillTop: 'rgba(234, 179, 8, 0.22)' }
-const CHART_INCOME = { stroke: '#0891B2', fillTop: 'rgba(8, 145, 178, 0.22)' }
+const CHART_EXPENSE = { stroke: '#EAB308', fillTop: 'rgba(234, 179, 8, 0.1)' }
+/** Brighter low-saturation green than `#8BA382` for chart legibility. */
+const CHART_INCOME = { stroke: '#9CBD8F', fillTop: 'rgba(156, 189, 143, 0.14)' }
+
+function SpendChartHoverCard({
+  label,
+  amount,
+  flowLabel,
+  categories,
+  x,
+  y,
+}: {
+  label: string
+  amount: number
+  flowLabel: string
+  categories: ExpenseOverviewDayCategory[]
+  x: number
+  y: number
+}) {
+  const visibleCategories = categories.slice(0, 4)
+  return (
+    <div
+      className="pointer-events-none absolute z-20 min-w-[196px] rounded-[12px] border border-zinc-200/30 bg-white/95 px-3 py-2 text-left shadow-[0_1px_2px_rgba(0,0,0,0.025),0_6px_18px_rgba(0,0,0,0.04)] backdrop-blur transition-[transform,opacity] duration-150 ease-[cubic-bezier(0.2,0,0,1)]"
+      style={{ transform: `translate3d(${x}px, ${y}px, 0)` }}
+    >
+      <p className="text-[11px] font-normal text-muted-foreground">{label}</p>
+      <p className="mt-1 text-lg font-light tabular-nums tracking-tight text-foreground">
+        {formatCurrency(amount, 'HKD', SPEND_SUMMARY_CURRENCY)}
+      </p>
+      {visibleCategories.length > 0 ? (
+        <div className="mt-2 space-y-1">
+          {visibleCategories.map((category, index) => {
+            const labelText = iconLabelFromCategoryPath(category.category_path)
+            return (
+              <div
+                key={`${category.category_path}-${index}`}
+                className="flex min-w-0 items-baseline justify-between gap-3 text-[11px]"
+              >
+                <span className="min-w-0 truncate text-muted-foreground">{labelText}</span>
+                <span className="shrink-0 tabular-nums text-foreground/80">
+                  {formatCurrency(category.amount ?? 0, 'HKD', SPEND_SUMMARY_CURRENCY)}
+                </span>
+              </div>
+            )
+          })}
+        </div>
+      ) : (
+        <p className="mt-2 text-[11px] text-muted-foreground">
+          No {flowLabel.toLowerCase()} category breakdown
+        </p>
+      )}
+    </div>
+  )
+}
 
 export type TrendPeriod = '1w' | '1m' | '3m' | '6m' | '1y' | 'all'
 
 export type SpendFlowMode = 'expense' | 'income'
+
+type ChartHoverPoint = {
+  index: number
+  x: number
+  y: number
+}
 
 type OverviewDayNorm = {
   date: string
@@ -245,15 +302,10 @@ function buildCurrentWindowRange(
   }
 }
 
-const SPENDING_PERIOD_TABS: TrendPeriod[] = ['1w', '1m', '3m', '6m', '1y', 'all']
-
-const PERIOD_LABELS: Record<TrendPeriod, string> = {
-  '1w': 'W',
-  '1m': 'This month',
-  '3m': '3M',
-  '6m': '6M',
-  '1y': '1Y',
-  all: 'ALL',
+const chartPeriodFromKpiWindow = (window: IncomeKpiWindow): TrendPeriod => {
+  if (window === 'quarter') return '3m'
+  if (window === 'year') return '1y'
+  return '1m'
 }
 
 /**
@@ -275,22 +327,22 @@ function SpendSummaryChartHeadlineReserve() {
             <span className="text-muted-foreground">(0.0%) vs prior period</span>
           </p>
         </div>
-        <div className="flex max-w-[calc(440px+5rem)] shrink-0 flex-row items-start gap-5 pl-4 text-right">
-          <div className="flex min-w-0 max-w-[220px] flex-col items-end text-right">
+        <div className="flex max-w-[calc(440px+5rem)] shrink-0 flex-row items-start gap-5 pl-4 text-left">
+          <div className="flex min-w-0 max-w-[220px] flex-col items-start text-left">
             <span className="mb-1 text-xs font-normal text-muted-foreground">Mon, 1 Jan</span>
             <p className="text-xl font-light tabular-nums leading-none tracking-tight text-foreground">
               {formatCurrency(0, 'HKD', SPEND_SUMMARY_CURRENCY)}
             </p>
-            <div className="mt-2 flex min-h-8 w-full max-w-[220px] flex-row flex-nowrap justify-end">
+            <div className="mt-2 flex min-h-8 w-full max-w-[220px] flex-row flex-nowrap justify-start">
               <div className="size-6 shrink-0 rounded-full border border-zinc-200/80 bg-zinc-50 ring-1 ring-white" />
             </div>
           </div>
-          <div className="flex min-w-0 max-w-[220px] flex-col items-end text-right">
+          <div className="flex min-w-0 max-w-[220px] flex-col items-start text-left">
             <span className="mb-1 text-xs font-normal text-muted-foreground">Mon, 1 Jan</span>
             <p className="text-xl font-light tabular-nums leading-none tracking-tight text-foreground">
               {formatCurrency(0, 'HKD', SPEND_SUMMARY_CURRENCY)}
             </p>
-            <div className="mt-2 flex min-h-8 w-full max-w-[220px] flex-row flex-nowrap justify-end">
+            <div className="mt-2 flex min-h-8 w-full max-w-[220px] flex-row flex-nowrap justify-start">
               <div className="size-6 shrink-0 rounded-full border border-zinc-200/90 bg-zinc-100 ring-1 ring-white" />
             </div>
           </div>
@@ -344,37 +396,16 @@ function iconLabelFromCategoryPath(path: string): string {
   return sp.child ?? sp.parent
 }
 
-/** Same calendar day in the previous month (DOM clamped), matching overview daily `prior_*` semantics. */
-function priorComparisonIso(currentYmd: string): string {
-  const [yStr, mStr, dStr] = currentYmd.split('-')
-  const y = Number(yStr)
-  const m = Number(mStr)
-  const dom = Number(dStr)
-  const monthIndex = m - 1
-  let py = y
-  let pmi = monthIndex - 1
-  if (pmi < 0) {
-    pmi = 11
-    py -= 1
-  }
-  const dim = new Date(Date.UTC(py, pmi + 1, 0)).getUTCDate()
-  const day = Math.min(dom, dim)
-  return `${py}-${String(pmi + 1).padStart(2, '0')}-${String(day).padStart(2, '0')}`
-}
-
-function formatOverviewDayLabel(period: TrendPeriod, ymd: string): string {
-  const d = new Date(`${ymd}T00:00:00Z`)
-  if (period === '1w') {
-    return d.toLocaleDateString('en-HK', {
-      weekday: 'short',
-      month: 'short',
-      day: 'numeric',
-    })
-  }
-  if (period === '1m') {
-    return d.toLocaleDateString('en-HK', { month: 'short', day: 'numeric' })
-  }
-  return d.toLocaleDateString('en-HK', { month: 'short', year: '2-digit' })
+function monthDayIsoRange(todayIso: string): string[] {
+  const [yearStr, monthStr] = todayIso.split('-')
+  const year = Number(yearStr)
+  const month = Number(monthStr)
+  if (!Number.isFinite(year) || !Number.isFinite(month)) return []
+  const days = new Date(Date.UTC(year, month, 0)).getUTCDate()
+  return Array.from({ length: days }, (_, index) => {
+    const day = String(index + 1).padStart(2, '0')
+    return `${yearStr}-${monthStr}-${day}`
+  })
 }
 
 function pickHoverDatasetElement(
@@ -385,85 +416,27 @@ function pickHoverDatasetElement(
   if (items.length === 0) return null
   if (items.length === 1) return items[0]!
   const pos = getRelativePosition(event, chart)
-  const isBar = (chart.config as { type?: string }).type === 'bar'
   let best = items[0]!
   let bestDist = Number.POSITIVE_INFINITY
   for (const el of items) {
     const meta = chart.getDatasetMeta(el.datasetIndex)
     const element = meta.data[el.index]
     if (!element) continue
-    if (isBar) {
-      const { x, y, base } = element.getProps(['x', 'y', 'base'], true)
-      const cy = (Number(y) + Number(base)) / 2
-      const dx = pos.x - Number(x)
-      const dy = pos.y - cy
-      const dist = dx * dx + dy * dy
-      if (dist < bestDist) {
-        bestDist = dist
-        best = el
-      }
-    } else {
-      const { x, y } = element.getProps(['x', 'y'], true)
-      const dx = pos.x - Number(x)
-      const dy = pos.y - Number(y)
-      const dist = dx * dx + dy * dy
-      if (dist < bestDist) {
-        bestDist = dist
-        best = el
-      }
+    const { x, y } = element.getProps(['x', 'y'], true)
+    const dx = pos.x - Number(x)
+    const dy = pos.y - Number(y)
+    const dist = dx * dx + dy * dy
+    if (dist < bestDist) {
+      bestDist = dist
+      best = el
     }
   }
   return best
 }
 
-/** Light zinc chips only — Radix Avatar fallback defaults (`bg-muted`) can win inside portals / dark OS. */
-function SpendCategoryIconChip({
-  isPrior,
-  size,
-  Icon,
-  overlapPrev,
-  stackIndex,
-  stackSize,
-  title,
-}: {
-  isPrior: boolean
-  size: 'sm' | 'md'
-  Icon: LucideIcon
-  overlapPrev?: boolean
-  stackIndex?: number
-  stackSize?: number
-  title?: string
-}) {
-  const box = size === 'sm' ? 'size-6' : 'size-7'
-  const iconPx = size === 'sm' ? 12 : 14
-  return (
-    <div
-      className={cn(
-        'flex shrink-0 items-center justify-center rounded-full border ring-1 ring-white',
-        box,
-        isPrior ? 'border-zinc-200/80 bg-zinc-50' : 'border-zinc-200/90 bg-zinc-100',
-        overlapPrev ? '-ml-1.5' : false
-      )}
-      style={
-        stackIndex != null && stackSize != null ? { zIndex: stackSize - stackIndex } : undefined
-      }
-      title={title}
-    >
-      <Icon
-        {...CATEGORY_ICON_DISPLAY}
-        size={iconPx}
-        aria-hidden
-        className={cn('block', isPrior ? 'text-zinc-500' : 'text-zinc-600')}
-      />
-    </div>
-  )
-}
-
 type SpendHoverColumnProps = {
   dateLabel: string
   amount: number
-  categories: ExpenseOverviewDayCategory[]
-  iconsAriaLabel?: string
   /** Prior / gray comparison vs current period (semantic foreground). */
   tone: 'current' | 'prior'
 }
@@ -471,13 +444,11 @@ type SpendHoverColumnProps = {
 function SpendHoverColumn({
   dateLabel,
   amount,
-  categories,
-  iconsAriaLabel,
   tone,
 }: SpendHoverColumnProps) {
   const isPrior = tone === 'prior'
   return (
-    <div className="flex min-w-0 max-w-[220px] flex-col items-end text-right">
+    <div className="flex min-w-0 max-w-[220px] flex-col items-start text-left">
       <span
         className={cn(
           'mb-1 text-xs font-normal',
@@ -495,93 +466,6 @@ function SpendHoverColumn({
       >
         {formatCurrency(amount, 'HKD', SPEND_SUMMARY_CURRENCY)}
       </p>
-      <div
-        className="mt-2 flex min-h-8 w-full max-w-[220px] flex-row flex-nowrap items-center justify-end"
-        aria-label={iconsAriaLabel}
-      >
-        {categories.map((c, i) => {
-          const label = iconLabelFromCategoryPath(c.category_path)
-          const Icon = resolveCategoryIcon({
-            iconKey: c.icon_key,
-            label,
-          })
-          return (
-            <SpendCategoryIconChip
-              key={`${c.category_path}-${i}`}
-              isPrior={isPrior}
-              size="sm"
-              Icon={Icon}
-              overlapPrev={i > 0}
-              stackIndex={i}
-              stackSize={categories.length}
-              title={`${label} · ${formatCurrency(c.amount ?? 0, 'HKD', SPEND_SUMMARY_CURRENCY)}`}
-            />
-          )
-        })}
-      </div>
-    </div>
-  )
-}
-
-function SpendBarDetailBody({
-  dateLabel,
-  seriesCaption,
-  tone,
-  amount,
-  categories,
-}: {
-  dateLabel: string
-  seriesCaption: string
-  tone: 'current' | 'prior'
-  amount: number
-  categories: ExpenseOverviewDayCategory[]
-}) {
-  const isPrior = tone === 'prior'
-  return (
-    <div className="flex flex-col gap-3">
-      <div>
-        <p className="text-xs font-medium text-muted-foreground">{seriesCaption}</p>
-        <p
-          className={cn(
-            'mt-0.5 text-sm font-normal tabular-nums',
-            isPrior ? 'text-zinc-500' : 'text-foreground'
-          )}
-        >
-          {dateLabel}
-        </p>
-      </div>
-      <p
-        className={cn(
-          'text-2xl font-light tabular-nums tracking-tight',
-          isPrior ? 'text-zinc-500 dark:text-zinc-400' : 'text-foreground'
-        )}
-      >
-        {formatCurrency(amount, 'HKD', SPEND_SUMMARY_CURRENCY)}
-      </p>
-      {categories.length > 0 ? (
-        <ul className="flex max-h-[40vh] flex-col gap-2 overflow-y-auto border-t border-border pt-3">
-          {categories.map((c, i) => {
-            const label = iconLabelFromCategoryPath(c.category_path)
-            const Icon = resolveCategoryIcon({
-              iconKey: c.icon_key,
-              label,
-            })
-            return (
-              <li key={`${c.category_path}-${i}`} className="flex items-center gap-2">
-                <SpendCategoryIconChip isPrior={isPrior} size="md" Icon={Icon} />
-                <div className="min-w-0 flex-1">
-                  <p className="truncate text-xs text-foreground">{label}</p>
-                  <p className="text-xs tabular-nums text-muted-foreground">
-                    {formatCurrency(c.amount ?? 0, 'HKD', SPEND_SUMMARY_CURRENCY)}
-                  </p>
-                </div>
-              </li>
-            )
-          })}
-        </ul>
-      ) : (
-        <p className="text-xs text-muted-foreground">No category breakdown for this day.</p>
-      )}
     </div>
   )
 }
@@ -590,7 +474,7 @@ type DailyRowBundle = {
   rows: { period: string; flow: number; prior: number }[]
   currentTotal: number
   priorTotal: number
-  compareLabel: 'vs prior month (MTD)' | 'vs prior week'
+  compareLabel: 'vs prior month' | 'vs prior week'
 }
 
 function buildDailyRowBundle(
@@ -598,20 +482,23 @@ function buildDailyRowBundle(
   sortedOverviewDays: OverviewDayNorm[] | null,
   flowMode: SpendFlowMode,
   expenseOverview1m: ExpenseOverviewOneMonth | null | undefined,
-  incomeOverview1m: IncomeOverviewOneMonth | null | undefined
+  incomeOverview1m: IncomeOverviewOneMonth | null | undefined,
+  todayIso: string
 ): DailyRowBundle | null {
   if (period !== '1m' && period !== '1w') return null
   if (!sortedOverviewDays?.length) return null
-  const rows = sortedOverviewDays.map((d) => ({
-    period: d.date,
-    flow: d.flow,
-    prior: d.prior,
-  }))
+  const rowByDate = new Map((sortedOverviewDays ?? []).map((day) => [day.date, day]))
   if (period === '1m') {
-    const currentTotal =
-      flowMode === 'expense'
-        ? (expenseOverview1m?.current_window_total_expense ?? 0)
-        : (incomeOverview1m?.current_window_total_income ?? 0)
+    const monthDates = monthDayIsoRange(todayIso)
+    const rows = monthDates.map((date) => {
+      const day = rowByDate.get(date)
+      return {
+        period: date,
+        flow: day?.flow ?? 0,
+        prior: day?.prior ?? 0,
+      }
+    })
+    const currentTotal = rows.reduce((sum, row) => sum + row.flow, 0)
     const priorTotal =
       flowMode === 'expense'
         ? (expenseOverview1m?.prior_window_total_expense ?? 0)
@@ -620,10 +507,17 @@ function buildDailyRowBundle(
       rows,
       currentTotal,
       priorTotal,
-      compareLabel: 'vs prior month (MTD)',
+      compareLabel: 'vs prior month',
     }
   }
-  const slice = rows.slice(-7)
+  if (!sortedOverviewDays?.length) return null
+  const slice = sortedOverviewDays
+    .map((d) => ({
+      period: d.date,
+      flow: d.flow,
+      prior: d.prior,
+    }))
+    .slice(-7)
   if (!slice.length) return null
   return {
     rows: slice,
@@ -641,6 +535,8 @@ export interface SpendingSummaryCardProps {
   /** Quant `metrics.top_expenses` — used for 3M+ expense tabs. */
   topExpenses?: [string, string][] | null
   incomeSummary?: [string, string][] | null
+  kpiWindow: IncomeKpiWindow
+  periodAnchorDate: Date
   spendTag?: string | undefined
   onSpendTagChange?: (tag: string | undefined) => void
   spendTagOptions?: string[]
@@ -655,21 +551,23 @@ export function SpendingSummaryCard({
   incomeOverview1m,
   topExpenses,
   incomeSummary,
+  kpiWindow,
+  periodAnchorDate,
   spendTag,
   onSpendTagChange,
   spendTagOptions = [],
   className,
 }: SpendingSummaryCardProps) {
-  const [period, setPeriod] = useState<TrendPeriod>('1w')
   const [flowMode, setFlowMode] = useState<SpendFlowMode>('expense')
-  const [focusIndex, setFocusIndex] = useState<number | null>(null)
-  const [focusSeries, setFocusSeries] = useState<'current' | 'prior' | null>(null)
-  const [barDetailOpen, setBarDetailOpen] = useState(false)
-  const [barDetailIndex, setBarDetailIndex] = useState<number | null>(null)
-  const barChartWrapRef = useRef<HTMLDivElement>(null)
-  const todayIso = useMemo(() => getLocalIsoDate(), [])
+  const [chartHoverPoint, setChartHoverPoint] = useState<ChartHoverPoint | null>(null)
+  const chartHoverActiveRef = useRef(false)
+  const suppressChartHoverRef = useRef(false)
+  const flowModeIndex = flowMode === 'expense' ? 0 : 1
+  const todayIso = useMemo(() => getLocalIsoDate(periodAnchorDate), [periodAnchorDate])
+  const period = chartPeriodFromKpiWindow(kpiWindow)
 
   const chartTheme = flowMode === 'expense' ? CHART_EXPENSE : CHART_INCOME
+  const selectedMonthPeriod = todayIso.slice(0, 7)
 
   const sortedOverviewDays = useMemo(() => {
     const norm = normalizeOverviewDays(flowMode, expenseOverview1m, incomeOverview1m)
@@ -684,25 +582,39 @@ export function SpendingSummaryCard({
         sortedOverviewDays,
         flowMode,
         expenseOverview1m,
-        incomeOverview1m
+        incomeOverview1m,
+        todayIso
       ),
-    [period, sortedOverviewDays, flowMode, expenseOverview1m, incomeOverview1m]
+    [period, sortedOverviewDays, flowMode, expenseOverview1m, incomeOverview1m, todayIso]
   )
 
   const monthlyRows = useMemo(() => {
     if (period === '1m' || period === '1w') return []
     if (!cashFlow?.length) return []
     const sorted = [...cashFlow].sort((a, b) => a.period.localeCompare(b.period))
-    let sliceLen = sorted.length
-    if (period === '3m') sliceLen = 3
-    else if (period === '6m') sliceLen = 6
-    else if (period === '1y') sliceLen = 12
+    const anchorYear = periodAnchorDate.getFullYear()
+    const anchorMonth = periodAnchorDate.getMonth() + 1
+    const wantedPeriods =
+      period === '3m'
+        ? Array.from({ length: 3 }, (_, index) => {
+            const month = Math.floor((anchorMonth - 1) / 3) * 3 + index + 1
+            return `${anchorYear}-${String(month).padStart(2, '0')}`
+          })
+        : period === '1y'
+          ? Array.from({ length: 12 }, (_, index) => {
+              const month = String(index + 1).padStart(2, '0')
+              return `${anchorYear}-${month}`
+            })
+          : sorted.map((row) => row.period)
+    const wanted = new Set(wantedPeriods)
 
-    return sorted.slice(-sliceLen).map((row) => ({
-      period: row.period,
-      flow: flowMode === 'expense' ? row.expense : row.income,
-    }))
-  }, [cashFlow, period, flowMode])
+    return sorted
+      .filter((row) => wanted.has(row.period))
+      .map((row) => ({
+        period: row.period,
+        flow: flowMode === 'expense' ? row.expense : row.income,
+      }))
+  }, [cashFlow, period, flowMode, periodAnchorDate])
 
   const currentWindowRange = useMemo(
     () => buildCurrentWindowRange(period, dailyRows, monthlyRows, todayIso),
@@ -725,13 +637,12 @@ export function SpendingSummaryCard({
         v: r.flow,
         priorV: r.prior,
       }))
-      const signal = pts.some((p) => p.v > 1e-9 || p.priorV > 1e-9)
+      const signal = pts.some((p) => p.v > 1e-9)
       const delta = dailyRows.currentTotal - dailyRows.priorTotal
-      const pct = dailyRows.priorTotal > 1e-9 ? (delta / dailyRows.priorTotal) * 100 : null
       const hl = {
         lastV: dailyRows.currentTotal,
         delta,
-        pct,
+        pct: dailyRows.priorTotal > 1e-9 ? (delta / dailyRows.priorTotal) * 100 : null,
         label: dailyRows.compareLabel,
       }
       return { chartPoints: pts, headline: hl, hasFlowSignal: signal }
@@ -812,28 +723,18 @@ export function SpendingSummaryCard({
   )
 
   const chartValues = useMemo(() => chartPoints.map((p) => p.v), [chartPoints])
-  const priorChartValues = useMemo(() => chartPoints.map((p) => p.priorV), [chartPoints])
-
+  const chartKey = `${period}-${flowMode}-${selectedMonthPeriod}-${periodAnchorDate.getFullYear()}-${periodAnchorDate.getMonth()}`
   const resolvedFocusIndex = useMemo(() => {
     const n = chartValues.length
     if (n === 0) return 0
-    if (focusIndex != null && focusIndex >= 0 && focusIndex < n) return focusIndex
+    if (chartHoverPoint != null && chartHoverPoint.index >= 0 && chartHoverPoint.index < n) {
+      return chartHoverPoint.index
+    }
     return n - 1
-  }, [chartValues.length, focusIndex])
+  }, [chartValues.length, chartHoverPoint])
 
   const focusValue = chartValues.length === 0 ? null : chartValues[resolvedFocusIndex]
-
-  const focusPriorValue =
-    chartValues.length === 0 || (period !== '1m' && period !== '1w')
-      ? null
-      : (priorChartValues[resolvedFocusIndex] ?? 0)
-
-  const focusPriorDateLabel = useMemo(() => {
-    if (period !== '1m' && period !== '1w') return ''
-    const ymd = dailyRows?.rows[resolvedFocusIndex]?.period
-    if (!ymd) return ''
-    return formatOverviewDayLabel(period, priorComparisonIso(ymd))
-  }, [period, dailyRows, resolvedFocusIndex])
+  const hoverLabel = chartHoverPoint == null ? null : (chartLabels[resolvedFocusIndex] ?? null)
 
   const focusDayCategories = useMemo(() => {
     if (period !== '1m' && period !== '1w') return []
@@ -846,19 +747,6 @@ export function SpendingSummaryCard({
     const day = sortedOverviewDays.find((d) => d.date === date)
     return day?.byCategory ?? []
   }, [period, dailyRows, sortedOverviewDays, resolvedFocusIndex])
-
-  const focusPriorDayCategories = useMemo(() => {
-    if (period !== '1m' && period !== '1w') return []
-    if (!dailyRows?.rows.length || !sortedOverviewDays?.length) return []
-    const idx =
-      resolvedFocusIndex >= 0 && resolvedFocusIndex < dailyRows.rows.length
-        ? resolvedFocusIndex
-        : dailyRows.rows.length - 1
-    const date = dailyRows.rows[idx]?.period
-    const day = sortedOverviewDays.find((d) => d.date === date)
-    return day?.priorByCategory ?? []
-  }, [period, dailyRows, sortedOverviewDays, resolvedFocusIndex])
-
   const topCategoryList = useMemo((): SpendSummaryTopCategory[] => {
     if (flowMode === 'expense') {
       const breakdownRows = topCategoriesFromBreakdownItems(currentWindowCategoryBreakdown?.items)
@@ -880,6 +768,14 @@ export function SpendingSummaryCard({
     topExpenses,
     incomeSummary,
   ])
+  const hoverCategories =
+    period === '1m' || period === '1w'
+      ? focusDayCategories
+      : topCategoryList.map((category) => ({
+          category_path: category.categoryPath,
+          amount: category.amount,
+          icon_key: category.iconKey ?? null,
+        }))
 
   const topCategoryCaption = useMemo(() => {
     if (period === '1w') return 'This week'
@@ -892,80 +788,68 @@ export function SpendingSummaryCard({
 
   const applySpendChartHover = useCallback(
     (chart: ChartJS, evt: ChartEvent, elements: { index: number; datasetIndex: number }[]) => {
+      const nativeEvent = evt.native as MouseEvent | PointerEvent | undefined
+      const eventX = nativeEvent?.offsetX
+      const eventY = nativeEvent?.offsetY
+      const area = chart.chartArea
+      if (suppressChartHoverRef.current) {
+        setSpendingChartHoverIndex(chart, null)
+        setChartHoverPoint(null)
+        return
+      }
+      if (
+        typeof eventX === 'number' &&
+        typeof eventY === 'number' &&
+        (eventX < area.left || eventX > area.right || eventY < area.top || eventY > area.bottom)
+      ) {
+        chartHoverActiveRef.current = false
+        setSpendingChartHoverIndex(chart, null)
+        setChartHoverPoint(null)
+        return
+      }
+      chartHoverActiveRef.current = true
       const picked = pickHoverDatasetElement(chart, evt, elements)
       const idx = picked?.index ?? null
       setSpendingChartHoverIndex(chart, idx)
-      if (picked != null) {
-        setFocusIndex(picked.index)
-        const dual = period === '1m' || period === '1w'
-        setFocusSeries(dual && picked.datasetIndex === 1 ? 'prior' : 'current')
-      } else {
-        setFocusIndex(null)
-        setFocusSeries(null)
+      if (picked == null) {
+        setChartHoverPoint(null)
+        return
       }
+      const element = chart.getDatasetMeta(picked.datasetIndex).data[picked.index]
+      if (!element) {
+        setChartHoverPoint(null)
+        return
+      }
+      const { x, y } = element.getProps(['x', 'y'], true)
+      const chartArea = chart.chartArea
+      const cardWidth = 184
+      const cardHeight = 88
+      const gap = 12
+      const rawX = Number(x) + gap
+      const xMax = Math.max(gap, chartArea.right - cardWidth - gap)
+      const nextX = Math.min(Math.max(rawX, chartArea.left + gap), xMax)
+      const rawY = Number(y) - cardHeight - gap
+      const nextY =
+        rawY < chartArea.top ? Number(y) + gap : Math.min(rawY, chartArea.bottom - cardHeight)
+      if (!chartHoverActiveRef.current) return
+      setChartHoverPoint({ index: picked.index, x: nextX, y: nextY })
     },
-    [period]
+    []
   )
 
   const clearSpendSummaryHover = useCallback(() => {
-    setFocusIndex(null)
-    setFocusSeries(null)
+    chartHoverActiveRef.current = false
+    suppressChartHoverRef.current = true
+    setChartHoverPoint(null)
   }, [])
 
-  const handleBarChartClick = useCallback((elements: { index: number }[]) => {
-    if (elements.length === 0) {
-      setBarDetailOpen(false)
-      setBarDetailIndex(null)
-      return
-    }
-    const dayIndex = elements[0]?.index
-    if (dayIndex === undefined) return
-    setBarDetailIndex(dayIndex)
-    setBarDetailOpen(true)
+  const resumeSpendSummaryHover = useCallback(() => {
+    suppressChartHoverRef.current = false
   }, [])
-
-  const barDetailDualPayload = useMemo(() => {
-    if (barDetailIndex == null || barDetailIndex < 0 || barDetailIndex >= chartValues.length) {
-      return null
-    }
-    const idx = barDetailIndex
-    const ymd = dailyRows?.rows[idx]?.period
-    const day = ymd ? sortedOverviewDays?.find((d) => d.date === ymd) : undefined
-    const priorDateLabel = ymd ? formatOverviewDayLabel(period, priorComparisonIso(ymd)) : ''
-    const currentDateLabel = chartLabels[idx] ?? ''
-    return {
-      prior: {
-        dateLabel: priorDateLabel,
-        seriesCaption: 'Prior period',
-        tone: 'prior' as const,
-        amount: priorChartValues[idx] ?? 0,
-        categories: day?.priorByCategory ?? [],
-      },
-      current: {
-        dateLabel: currentDateLabel,
-        seriesCaption: flowLabel,
-        tone: 'current' as const,
-        amount: chartValues[idx] ?? 0,
-        categories: day?.byCategory ?? [],
-      },
-    }
-  }, [
-    barDetailIndex,
-    chartValues,
-    priorChartValues,
-    chartLabels,
-    dailyRows,
-    sortedOverviewDays,
-    period,
-    flowLabel,
-  ])
 
   // biome-ignore lint/correctness/useExhaustiveDependencies: clear hover when chart data rebuilds
   useEffect(() => {
-    setFocusIndex(null)
-    setFocusSeries(null)
-    setBarDetailOpen(false)
-    setBarDetailIndex(null)
+    setChartHoverPoint(null)
   }, [chartPoints, period, flowMode])
 
   const sharedSpendScales = useMemo(
@@ -977,12 +861,18 @@ export function SpendingSummaryCard({
           color: '#a1a1aa',
           font: { size: 10, family: '"Inter Variable", ui-sans-serif, system-ui' },
           maxRotation: 0,
-          maxTicksLimit: period === '1w' ? 7 : period === '1m' ? 6 : undefined,
+          maxTicksLimit: period === '1w' ? 7 : period === '1m' ? 8 : undefined,
         },
       },
       y: {
         border: { display: false },
-        grid: { color: 'rgba(161, 161, 170, 0.2)', tickBorderDash: [4, 4] },
+        grid: {
+          color:
+            flowMode === 'income'
+              ? 'rgba(156, 189, 143, 0.2)'
+              : 'rgba(161, 161, 170, 0.2)',
+          tickBorderDash: [4, 4],
+        },
         ticks: {
           color: '#a1a1aa',
           font: { size: 10, family: '"Inter Variable", ui-sans-serif, system-ui' },
@@ -991,7 +881,7 @@ export function SpendingSummaryCard({
         },
       },
     }),
-    [period]
+    [period, flowMode]
   )
 
   const lineChartOptions = useMemo((): ChartOptions<'line'> => {
@@ -1012,34 +902,6 @@ export function SpendingSummaryCard({
     }
   }, [applySpendChartHover, clearSpendSummaryHover, sharedSpendScales])
 
-  const barChartOptions = useMemo((): ChartOptions<'bar'> => {
-    return {
-      responsive: true,
-      maintainAspectRatio: false,
-      animation: false,
-      interaction: { mode: 'index', intersect: false },
-      onHover: (evt, elements, chart) => {
-        applySpendChartHover(chart as ChartJS, evt, elements)
-        ;(chart as ChartJS).canvas.style.cursor = elements.length > 0 ? 'pointer' : 'default'
-      },
-      onClick: (_evt, elements) => {
-        handleBarChartClick(elements)
-      },
-      plugins: {
-        legend: { display: false },
-        tooltip: { enabled: false },
-        spendingCrosshair: { onLeave: clearSpendSummaryHover },
-      } as unknown as ChartOptions<'bar'>['plugins'],
-      datasets: {
-        bar: {
-          categoryPercentage: 0.72,
-          barPercentage: 0.82,
-        },
-      },
-      scales: sharedSpendScales,
-    }
-  }, [applySpendChartHover, clearSpendSummaryHover, handleBarChartClick, sharedSpendScales])
-
   const lineChartData = useMemo((): ChartData<'line'> => {
     const stroke = chartTheme.stroke
     const fillTop = chartTheme.fillTop
@@ -1049,9 +911,14 @@ export function SpendingSummaryCard({
         data: chartValues,
         order: 2,
         borderColor: stroke,
-        borderWidth: 2,
+        borderCapStyle: 'round',
+        borderJoinStyle: 'round',
+        borderWidth: 2.25,
         pointRadius: 0,
-        pointHoverRadius: 0,
+        pointHoverRadius: 3,
+        pointHoverBorderWidth: 2,
+        pointHoverBackgroundColor: '#fff',
+        pointHoverBorderColor: stroke,
         fill: true,
         backgroundColor: (ctx: { chart: ChartJS }) => {
           const c = ctx.chart
@@ -1065,53 +932,11 @@ export function SpendingSummaryCard({
         tension: 0.4,
       },
     ]
-    if (period === '1m' || period === '1w') {
-      datasets.push({
-        label: 'Prior period',
-        data: priorChartValues,
-        order: 1,
-        borderColor: 'rgba(161, 161, 170, 0.5)',
-        borderWidth: 1.5,
-        pointRadius: 0,
-        pointHoverRadius: 0,
-        fill: false,
-        tension: 0.4,
-      })
-    }
     return {
       labels: chartLabels,
       datasets,
     }
-  }, [chartLabels, chartValues, period, priorChartValues, chartTheme, flowLabel])
-
-  const barChartData = useMemo((): ChartData<'bar'> => {
-    const stroke = chartTheme.stroke
-    return {
-      labels: chartLabels,
-      datasets: [
-        {
-          label: flowLabel,
-          data: chartValues,
-          order: 2,
-          backgroundColor: stroke,
-          borderColor: stroke,
-          borderWidth: 0,
-          borderRadius: 2,
-          borderSkipped: false,
-        },
-        {
-          label: 'Prior period',
-          data: priorChartValues,
-          order: 1,
-          backgroundColor: 'rgba(161, 161, 170, 0.45)',
-          borderColor: 'rgba(161, 161, 170, 0.55)',
-          borderWidth: 0,
-          borderRadius: 2,
-          borderSkipped: false,
-        },
-      ],
-    }
-  }, [chartLabels, chartValues, priorChartValues, chartTheme, flowLabel])
+  }, [chartLabels, chartValues, chartTheme, flowLabel])
 
   const emptyRangeCopy =
     flowMode === 'expense'
@@ -1160,7 +985,7 @@ export function SpendingSummaryCard({
   return (
     <Card
       className={cn(
-        'rounded-[18px] border-zinc-200/50 bg-[#F3F4F3] px-1.5 pb-1.5 pt-0 text-left shadow-[0_1px_2px_rgba(0,0,0,0.03),0_8px_24px_rgba(0,0,0,0.04)]',
+        'rounded-[18px] border border-zinc-200/20 bg-[#F3F4F3] px-1.5 pb-1.5 pt-0 text-left shadow-[0_1px_2px_rgba(0,0,0,0.02),0_4px_12px_rgba(0,0,0,0.025)]',
         className
       )}
     >
@@ -1168,13 +993,9 @@ export function SpendingSummaryCard({
         <div className="flex h-[29px] w-full shrink-0 items-center px-1 pr-[30px] pb-0 pt-0">
           <span className="text-xs font-normal text-muted-foreground">{summaryTitle}</span>
         </div>
-        <Card className="min-w-0 overflow-hidden rounded-xl border-zinc-200/70 bg-white shadow-[0_1px_2px_rgba(0,0,0,0.04),0_10px_24px_rgba(0,0,0,0.05)] ring-1 ring-black/[0.03]">
+        <Card className="min-w-0 overflow-hidden rounded-xl border border-zinc-200/25 bg-white shadow-[0_1px_2px_rgba(0,0,0,0.04),0_10px_24px_rgba(0,0,0,0.05)] ring-1 ring-black/[0.02]">
           <CardContent className="min-w-0 p-0">
-            <Tabs
-              value={period}
-              onValueChange={(v) => setPeriod(v as TrendPeriod)}
-              className="flex flex-col"
-            >
+            <div className="flex flex-col">
               <div className="min-w-0 flex flex-col gap-4 px-5 pr-[30px] pt-5">
                 {isLoading ? (
                   <>
@@ -1264,24 +1085,9 @@ export function SpendingSummaryCard({
                         </div>
                         {focusValue != null ? (
                           <div
-                            className="flex shrink-0 flex-row items-start gap-5 pl-4 text-right"
+                            className="flex w-full shrink-0 flex-row items-start gap-5 border-t border-zinc-100 pt-3 text-left lg:w-[min(100%,260px)] lg:border-t-0 lg:pt-0 lg:pl-6"
                             aria-live="polite"
                           >
-                            {(period === '1m' || period === '1w') &&
-                            focusSeries === 'prior' &&
-                            focusPriorValue != null ? (
-                              <SpendHoverColumn
-                                tone="prior"
-                                dateLabel={focusPriorDateLabel}
-                                amount={focusPriorValue}
-                                categories={focusPriorDayCategories}
-                                iconsAriaLabel={
-                                  focusPriorDayCategories.length > 0
-                                    ? 'Categories for the same calendar day in the prior month'
-                                    : undefined
-                                }
-                              />
-                            ) : null}
                             <SpendHoverColumn
                               tone="current"
                               dateLabel={
@@ -1290,12 +1096,6 @@ export function SpendingSummaryCard({
                                   : ''
                               }
                               amount={focusValue}
-                              categories={focusDayCategories}
-                              iconsAriaLabel={
-                                focusDayCategories.length > 0
-                                  ? 'Categories for this day'
-                                  : undefined
-                              }
                             />
                           </div>
                         ) : null}
@@ -1304,70 +1104,26 @@ export function SpendingSummaryCard({
 
                     <div className="flex min-w-0 flex-col gap-6 lg:flex-row lg:items-stretch">
                       <div className="flex min-w-0 flex-1 flex-col">
-                        {period === '1m' || period === '1w' ? (
-                          <>
-                            <div
-                              ref={barChartWrapRef}
-                              className="relative h-[320px] w-full min-w-0"
-                              aria-label={`${flowLabel} from quant cash flow`}
-                            >
-                              <Bar
-                                key={`${period}-${flowMode}-bar`}
-                                data={barChartData}
-                                options={barChartOptions}
-                              />
-                            </div>
-                            <Dialog
-                              open={barDetailOpen}
-                              onOpenChange={(open) => {
-                                setBarDetailOpen(open)
-                                if (!open) setBarDetailIndex(null)
-                              }}
-                            >
-                              <DialogContent
-                                showClose={false}
-                                className="w-[min(42rem,calc(100vw-2rem))] max-w-[min(42rem,calc(100vw-2rem))] gap-0 p-6"
-                              >
-                                <DialogHeader className="sr-only">
-                                  <DialogTitle>Day comparison detail</DialogTitle>
-                                </DialogHeader>
-                                {barDetailDualPayload != null ? (
-                                  <div className="flex flex-col items-stretch gap-6 sm:flex-row sm:gap-8">
-                                    <div className="min-w-0 flex-1">
-                                      <SpendBarDetailBody
-                                        dateLabel={barDetailDualPayload.prior.dateLabel}
-                                        seriesCaption={barDetailDualPayload.prior.seriesCaption}
-                                        tone={barDetailDualPayload.prior.tone}
-                                        amount={barDetailDualPayload.prior.amount}
-                                        categories={barDetailDualPayload.prior.categories}
-                                      />
-                                    </div>
-                                    <div className="min-w-0 flex-1">
-                                      <SpendBarDetailBody
-                                        dateLabel={barDetailDualPayload.current.dateLabel}
-                                        seriesCaption={barDetailDualPayload.current.seriesCaption}
-                                        tone={barDetailDualPayload.current.tone}
-                                        amount={barDetailDualPayload.current.amount}
-                                        categories={barDetailDualPayload.current.categories}
-                                      />
-                                    </div>
-                                  </div>
-                                ) : null}
-                              </DialogContent>
-                            </Dialog>
-                          </>
-                        ) : (
-                          <div
-                            className="relative h-[320px] w-full min-w-0"
-                            aria-label={`${flowLabel} from quant cash flow`}
-                          >
-                            <Line
-                              key={`${period}-${flowMode}`}
-                              data={lineChartData}
-                              options={lineChartOptions}
+                        <div
+                          className="relative h-[320px] w-full min-w-0"
+                          aria-label={`${flowLabel} from quant cash flow`}
+                          onMouseEnter={resumeSpendSummaryHover}
+                          onMouseLeave={clearSpendSummaryHover}
+                          onPointerEnter={resumeSpendSummaryHover}
+                          onPointerLeave={clearSpendSummaryHover}
+                        >
+                          {chartHoverPoint != null && focusValue != null && hoverLabel ? (
+                            <SpendChartHoverCard
+                              label={hoverLabel}
+                              amount={focusValue}
+                              flowLabel={flowLabel}
+                              categories={hoverCategories}
+                              x={chartHoverPoint.x}
+                              y={chartHoverPoint.y}
                             />
-                          </div>
-                        )}
+                          ) : null}
+                          <Line key={chartKey} data={lineChartData} options={lineChartOptions} />
+                        </div>
                       </div>
                       <Separator
                         orientation="vertical"
@@ -1434,30 +1190,32 @@ export function SpendingSummaryCard({
                   </>
                 )}
               </div>
-              <div className="mt-2 flex flex-col gap-3 border-t border-border px-5 pb-4 pt-3 pr-[30px] sm:flex-row sm:flex-wrap sm:items-center sm:justify-between">
-                <div className="flex justify-center sm:justify-start">
-                  <TabsList className="h-auto flex-wrap justify-start gap-0">
-                    {SPENDING_PERIOD_TABS.map((p) => (
-                      <TabsTrigger key={p} value={p} className="min-h-10 text-xs">
-                        {PERIOD_LABELS[p]}
-                      </TabsTrigger>
-                    ))}
-                  </TabsList>
-                </div>
-                <div className="flex flex-col items-stretch gap-2 sm:flex-row sm:items-center sm:justify-end sm:gap-2">
+              <div className="mt-2 flex flex-col gap-3 border-t border-border px-5 pb-4 pt-3 pr-[30px] sm:flex-row sm:flex-wrap sm:items-center sm:justify-start">
+                <div className="flex flex-col items-stretch gap-2 sm:flex-row sm:items-center sm:justify-start sm:gap-2">
                   <Tabs
                     value={flowMode}
                     onValueChange={(v) => {
                       if (v === 'expense' || v === 'income') setFlowMode(v)
                     }}
-                    className="flex w-full justify-center sm:w-auto sm:justify-end"
+                    className="flex w-full justify-center sm:w-auto sm:justify-start"
                     aria-label="Expense or income"
                   >
-                    <TabsList className="h-auto gap-0 p-1">
-                      <TabsTrigger value="expense" className="min-h-10 text-xs">
+                    <TabsList className="relative flex h-10 overflow-hidden rounded-[12px] border-0 bg-[#F3F4F3] p-1 shadow-[0_1px_2px_rgba(0,0,0,0.018),0_3px_8px_rgba(0,0,0,0.018)]">
+                      <span
+                        aria-hidden
+                        className="pointer-events-none absolute inset-y-1 left-1 w-20 rounded-lg bg-white shadow-[0_1px_2px_rgba(0,0,0,0.03),0_5px_12px_rgba(0,0,0,0.03)] transition-transform duration-200 ease-[cubic-bezier(0.2,0,0,1)]"
+                        style={{ transform: `translateX(${flowModeIndex * 5}rem)` }}
+                      />
+                      <TabsTrigger
+                        value="expense"
+                        className="relative z-10 min-h-8 min-w-20 rounded-lg px-3 text-[12px] font-normal text-zinc-500 transition-colors duration-200 ease-[cubic-bezier(0.2,0,0,1)] data-[state=active]:bg-transparent data-[state=active]:text-zinc-900 data-[state=active]:shadow-none"
+                      >
                         Expense
                       </TabsTrigger>
-                      <TabsTrigger value="income" className="min-h-10 text-xs">
+                      <TabsTrigger
+                        value="income"
+                        className="relative z-10 min-h-8 min-w-20 rounded-lg px-3 text-[12px] font-normal text-zinc-500 transition-colors duration-200 ease-[cubic-bezier(0.2,0,0,1)] data-[state=active]:bg-transparent data-[state=active]:text-zinc-900 data-[state=active]:shadow-none"
+                      >
                         Income
                       </TabsTrigger>
                     </TabsList>
@@ -1465,7 +1223,7 @@ export function SpendingSummaryCard({
                   {tagFilterControl}
                 </div>
               </div>
-            </Tabs>
+            </div>
           </CardContent>
         </Card>
       </div>
