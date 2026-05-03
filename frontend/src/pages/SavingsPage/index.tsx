@@ -1,3 +1,4 @@
+import { AccountsWorkspaceHeader } from '@/components/accounts/AccountsWorkspaceHeader'
 import {
   CreatePiggyBankForm,
   PiggyBankCard,
@@ -6,7 +7,7 @@ import {
 } from '@/components/savings'
 import type { PiggyBank } from '@/components/savings'
 import { AnimatePresence, motion } from 'framer-motion'
-import { PiggyBank as PiggyIcon, Plus } from 'lucide-react'
+import { PiggyBank as PiggyIcon } from 'lucide-react'
 import { useState } from 'react'
 
 export function SavingsPage() {
@@ -19,29 +20,26 @@ export function SavingsPage() {
   const totalTarget = piggyBanks.reduce((sum, pb) => sum + (pb.target_amount || 0), 0)
 
   return (
-    <div className="flex min-h-0 flex-1 flex-col overflow-y-auto bg-white font-sans text-zinc-900 selection:bg-zinc-900 selection:text-white">
-      <main className="relative flex-1 px-8 pb-24 pt-10 lg:px-16 lg:pt-12">
+    <div className="flex min-h-0 flex-1 flex-col bg-white font-sans text-zinc-900 selection:bg-zinc-900 selection:text-white">
+      <AccountsWorkspaceHeader
+        breadcrumbs={[{ label: 'Savings' }]}
+        actions={
+          <button
+            type="button"
+            onClick={() => setIsCreateOpen(true)}
+            className="rounded-md px-2 py-1 text-[13px] font-medium tracking-[-0.08px] text-zinc-700 transition-colors hover:bg-zinc-100 hover:text-zinc-900"
+          >
+            New Goal
+          </button>
+        }
+      />
+      <main className="relative min-h-0 flex-1 overflow-y-auto px-8 pb-24 pt-10 lg:px-16 lg:pt-12">
         {/* Background Texture */}
         <div className="fixed inset-0 bg-noise opacity-50 pointer-events-none z-0" />
 
         <div className="max-w-7xl mx-auto relative z-10">
           {/* Header Section */}
           <header className="mb-12 animate-slide-up">
-            <div className="flex items-center justify-between mb-6">
-              <h1 className="text-6xl lg:text-8xl font-light tracking-tighter text-zinc-900">
-                Savings
-              </h1>
-              <button
-                onClick={() => setIsCreateOpen(true)}
-                className="group flex items-center gap-4 px-8 py-4 border border-zinc-200 rounded-full hover:border-zinc-900 transition-all duration-500 hover:bg-zinc-50 shrink-0"
-              >
-                <Plus className="w-5 h-5 text-zinc-400 group-hover:text-zinc-900 transition-colors" />
-                <span className="text-[10px] uppercase tracking-[0.2em] font-medium text-zinc-500 group-hover:text-zinc-900 transition-colors">
-                  New Goal
-                </span>
-              </button>
-            </div>
-
             <div className="flex items-baseline gap-4 py-5">
               <span className="text-4xl lg:text-5xl font-light tracking-tighter text-zinc-900">
                 HK$ {totalSaved.toLocaleString()}
@@ -82,6 +80,7 @@ export function SavingsPage() {
               <PiggyIcon className="w-12 h-12 text-zinc-200 mb-6" />
               <p className="text-zinc-400 font-light text-lg mb-8">No savings goals yet.</p>
               <button
+                type="button"
                 onClick={() => setIsCreateOpen(true)}
                 className="text-xs uppercase tracking-[0.2em] border-b border-zinc-900 pb-1 hover:opacity-50 transition-opacity"
               >

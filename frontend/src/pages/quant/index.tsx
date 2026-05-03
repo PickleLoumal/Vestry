@@ -54,7 +54,7 @@ export function QuantPage() {
 
   return (
     <div className="flex min-h-0 w-full flex-1 flex-col bg-white font-sans text-foreground">
-      <AccountsWorkspaceHeader breadcrumbs={[{ label: 'Overview' }]} className="px-4" />
+      <AccountsWorkspaceHeader breadcrumbs={[{ label: 'Overview' }]} />
 
       <div className="min-h-0 flex-1 overflow-y-auto">
         <main

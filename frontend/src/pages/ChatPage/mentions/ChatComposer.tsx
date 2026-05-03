@@ -75,7 +75,15 @@ function SendCommandPlugin({
     return editor.registerCommand<KeyboardEvent>(
       KEY_DOWN_COMMAND,
       (event) => {
-        if (event.key !== 'Enter' || !(event.metaKey || event.ctrlKey) || event.isComposing) {
+        const nativeKeyboardEvent = (event as KeyboardEvent & { nativeEvent?: KeyboardEvent })
+          .nativeEvent
+        const isImeComposing =
+          event.isComposing ||
+          (nativeKeyboardEvent?.isComposing ?? false) ||
+          event.keyCode === 229
+        const shouldSend = event.key === 'Enter' && !event.shiftKey && !isImeComposing
+
+        if (!shouldSend) {
           if (event.key === 'Backspace' || event.key === 'Delete') {
             let handledDelete = false
             editor.update(() => {

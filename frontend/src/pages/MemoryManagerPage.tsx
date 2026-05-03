@@ -15,6 +15,7 @@
  * signed-in admin is present.
  */
 
+import { AccountsWorkspaceHeader } from '@/components/accounts/AccountsWorkspaceHeader'
 import { DreamRunButton } from '@/components/memory/DreamRunButton'
 import { MemoryCard } from '@/components/memory/MemoryCard'
 import { MemoryCreateDialog } from '@/components/memory/MemoryCreateDialog'
@@ -144,17 +145,11 @@ export function MemoryManagerPage() {
   const displayedMemories = list.data?.memories ?? []
 
   return (
-    <div className="flex h-full w-full flex-col gap-4 overflow-y-auto p-6">
-      {/* ── Header ─────────────────────────────────────────────────────── */}
-      <div className="flex flex-wrap items-end justify-between gap-3">
-        <div>
-          <h1 className="text-xl font-semibold text-zinc-900">Memory</h1>
-          <p className="mt-1 text-sm text-zinc-500">
-            Curate the long-term memory the AI keeps about each user. Edits create new versions
-            (audit trail preserved); deletes are permanent.
-          </p>
-        </div>
-        <div className="flex items-center gap-2">
+    <div className="flex h-full w-full flex-col bg-white">
+      <AccountsWorkspaceHeader
+        breadcrumbs={[{ label: 'Memory' }]}
+        actions={
+          <>
           <Button
             type="button"
             variant="outline"
@@ -167,8 +162,16 @@ export function MemoryManagerPage() {
             Refresh
           </Button>
           <DreamRunButton userId={userId} force />
+          </>
+        }
+      />
+      <div className="min-h-0 flex-1 overflow-y-auto p-6">
+        <div className="mb-4">
+          <p className="text-sm text-zinc-500">
+            Curate the long-term memory the AI keeps about each user. Edits create new versions
+            (audit trail preserved); deletes are permanent.
+          </p>
         </div>
-      </div>
 
       {/* ── User picker + Create ───────────────────────────────────────── */}
       <Card>
@@ -277,6 +280,7 @@ export function MemoryManagerPage() {
         }}
         memoryId={historyId}
       />
+      </div>
     </div>
   )
 }

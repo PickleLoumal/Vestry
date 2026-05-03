@@ -31,19 +31,26 @@ function renderChatInput(overrides: Partial<React.ComponentProps<typeof ChatInpu
 }
 
 describe('ChatInput', () => {
-  it('sends only with Cmd/Ctrl+Enter, leaving plain Enter for newline input', () => {
+  it('sends with plain Enter and keeps Shift+Enter for newline input', () => {
     const props = renderChatInput()
     const textbox = screen.getByText('Ask a follow-up').parentElement?.querySelector('[contenteditable]')
     expect(textbox).toBeTruthy()
 
     fireEvent.keyDown(textbox as Element, { key: 'Enter' })
-    expect(props.handleSend).not.toHaveBeenCalled()
-
-    fireEvent.keyDown(textbox as Element, { key: 'Enter', metaKey: true })
     expect(props.handleSend).toHaveBeenCalledTimes(1)
 
-    fireEvent.keyDown(textbox as Element, { key: 'Enter', ctrlKey: true })
-    expect(props.handleSend).toHaveBeenCalledTimes(2)
+    fireEvent.keyDown(textbox as Element, { key: 'Enter', shiftKey: true })
+    expect(props.handleSend).toHaveBeenCalledTimes(1)
+  })
+
+  it('does not send while an IME composition is confirming text', () => {
+    const props = renderChatInput()
+    const textbox = screen.getByText('Ask a follow-up').parentElement?.querySelector('[contenteditable]')
+    expect(textbox).toBeTruthy()
+
+    fireEvent.keyDown(textbox as Element, { key: 'Enter', isComposing: true })
+    fireEvent.keyDown(textbox as Element, { key: 'Enter', keyCode: 229 })
+    expect(props.handleSend).not.toHaveBeenCalled()
   })
 
   it('shows only send while streaming when composer has text (no separate stop button)', () => {
@@ -56,7 +63,7 @@ describe('ChatInput', () => {
     const textbox = screen.getByText('Ask a follow-up').parentElement?.querySelector('[contenteditable]')
     expect(textbox).toHaveAttribute('contenteditable', 'true')
     expect(screen.queryByLabelText('Stop generation')).toBeNull()
-    fireEvent.keyDown(textbox as Element, { key: 'Enter', metaKey: true })
+    fireEvent.keyDown(textbox as Element, { key: 'Enter' })
     expect(props.handleSend).toHaveBeenCalledTimes(1)
     fireEvent.click(screen.getByLabelText('Send message (stops current reply)'))
     expect(props.handleSend).toHaveBeenCalledTimes(2)

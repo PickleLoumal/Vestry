@@ -311,7 +311,10 @@ export function InstallmentsPage() {
 
   return (
     <div className="flex min-h-0 w-full flex-1 flex-col bg-white font-sans text-foreground">
-      <AccountsWorkspaceHeader breadcrumbs={[{ label: 'Installments' }]} actions={headerActions} />
+      <AccountsWorkspaceHeader
+        breadcrumbs={[{ label: 'Installments' }]}
+        actions={headerActions}
+      />
 
       <div className="min-h-0 flex-1 overflow-y-auto">
         <main

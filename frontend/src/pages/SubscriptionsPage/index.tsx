@@ -232,7 +232,10 @@ export function SubscriptionsPage() {
 
   return (
     <div className="flex min-h-0 w-full flex-1 flex-col bg-white font-sans text-foreground">
-      <AccountsWorkspaceHeader breadcrumbs={[{ label: 'Subscriptions' }]} actions={headerActions} />
+      <AccountsWorkspaceHeader
+        breadcrumbs={[{ label: 'Subscriptions' }]}
+        actions={headerActions}
+      />
 
       <div className="min-h-0 flex-1 overflow-y-auto">
         <main

@@ -110,10 +110,10 @@ export const ChatInput = ({
           bg-white
           border border-zinc-200/85
           rounded-[20px]
-          shadow-[0_12px_24px_-20px_rgba(0,0,0,0.24)]
+          shadow-[0_8px_18px_-18px_rgba(0,0,0,0.18)]
           transition-[border-color,box-shadow] duration-200 ease-out
-          focus-within:border-zinc-300
-          focus-within:shadow-[0_14px_28px_-20px_rgba(0,0,0,0.28)]
+          focus-within:border-zinc-200/85
+          focus-within:shadow-[0_8px_18px_-18px_rgba(0,0,0,0.18)]
         "
         >
           <div className="px-4 pb-1 pt-3">

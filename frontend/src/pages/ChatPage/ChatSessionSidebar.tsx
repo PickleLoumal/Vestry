@@ -1,11 +1,7 @@
-import { useTransactionsList } from '@/components/transactions/api'
 import { Button } from '@/components/ui/Button'
-import { Calendar } from '@/components/ui/calendar'
-import { Input } from '@/components/ui/Input'
 import { Skeleton } from '@/components/ui/skeleton'
 import { cn } from '@/lib/utils'
 import { customFetch } from '@/shared/api'
-import { endOfMonth, format, startOfMonth } from 'date-fns'
 import { Pencil, Trash2 } from 'lucide-react'
 import { useCallback, useEffect, useMemo, useState } from 'react'
 
@@ -106,6 +102,7 @@ interface ChatSessionSidebarProps {
   onNewSession: () => void
   onSessionDeleted?: (sessionId: string) => void
   refreshTrigger?: number // Increment to force refresh
+  searchQuery?: string
 }
 
 export function ChatSessionSidebar({
@@ -114,42 +111,12 @@ export function ChatSessionSidebar({
   onNewSession,
   onSessionDeleted,
   refreshTrigger = 0,
+  searchQuery = '',
 }: ChatSessionSidebarProps) {
   const [sessions, setSessions] = useState<SessionInfo[]>([])
   const [isLoading, setIsLoading] = useState(true)
-  const [searchQuery, setSearchQuery] = useState('')
   const [editingSessionId, setEditingSessionId] = useState<string | null>(null)
   const [renameDraft, setRenameDraft] = useState('')
-  const [sidebarCalendarDate, setSidebarCalendarDate] = useState<Date | undefined>(() => new Date())
-  const [calendarMonth, setCalendarMonth] = useState(() => startOfMonth(new Date()))
-
-  const monthRange = useMemo(
-    () => ({
-      start: format(startOfMonth(calendarMonth), 'yyyy-MM-dd'),
-      end: format(endOfMonth(calendarMonth), 'yyyy-MM-dd'),
-    }),
-    [calendarMonth]
-  )
-
-  const { data: monthTransactions } = useTransactionsList({
-    page: 1,
-    limit: 500,
-    startDate: monthRange.start,
-    endDate: monthRange.end,
-  })
-
-  const dayBalances = useMemo(() => {
-    const map: Record<string, { income: number; expense: number }> = {}
-    for (const tx of monthTransactions?.transactions ?? []) {
-      if (tx.type !== 'income' && tx.type !== 'expense') continue
-      const key = tx.date.slice(0, 10)
-      if (!map[key]) map[key] = { income: 0, expense: 0 }
-      const amt = tx.amount_base ?? tx.amount
-      if (tx.type === 'income') map[key].income += amt
-      else map[key].expense += amt
-    }
-    return map
-  }, [monthTransactions?.transactions])
 
   useEffect(() => {
     const controller = new AbortController()
@@ -364,7 +331,7 @@ export function ChatSessionSidebar({
                 onSessionSelect(session.id)
               }
             }}
-            className="relative z-10 min-w-0 flex-1 select-none px-6 py-3 text-left transition-all duration-200"
+            className="relative z-10 flex min-w-0 flex-1 select-none items-center px-6 text-left transition-colors duration-200"
           >
             <div className="flex w-full items-baseline justify-between gap-3">
               <p
@@ -436,22 +403,7 @@ export function ChatSessionSidebar({
   return (
     <div className="h-full flex flex-col bg-white">
       {/* Header */}
-      <div className="pt-8 pb-4 px-6 flex flex-col gap-6">
-        <Calendar
-          mode="single"
-          month={calendarMonth}
-          onMonthChange={setCalendarMonth}
-          selected={sidebarCalendarDate}
-          onSelect={(d) => {
-            setSidebarCalendarDate(d)
-            if (d) setCalendarMonth(startOfMonth(d))
-          }}
-          dayBalances={dayBalances}
-          captionLayout="dropdown"
-          className="rounded-sm border border-zinc-100 [--cell-size:2.75rem]"
-          classNames={{ root: 'w-full' }}
-        />
-
+      <div className="px-6 pt-8 pb-4">
         <Button
           type="button"
           variant="outline"
@@ -462,14 +414,6 @@ export function ChatSessionSidebar({
           New Chat
         </Button>
 
-        <Input
-          type="search"
-          placeholder="Search sessions"
-          value={searchQuery}
-          onChange={(e) => setSearchQuery(e.target.value)}
-          className="h-9 rounded-sm text-[13px] font-normal tracking-[-0.01em]"
-          aria-label="Search sessions"
-        />
       </div>
 
       {/* Session List */}

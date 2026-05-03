@@ -1,3 +1,4 @@
+import { AccountsWorkspaceHeader } from '@/components/accounts/AccountsWorkspaceHeader'
 import { resolveCategoryIcon } from '@/components/transactions/categoryResolve'
 import {
   CATEGORY_ICON_DISPLAY,
@@ -190,18 +191,21 @@ export function CategoriesPage() {
 
   return (
     <div className="flex min-h-0 flex-1 flex-col bg-white font-sans text-foreground">
-      <div className="z-10 flex shrink-0 select-none items-center justify-end border-b border-border bg-white/95 px-6 py-3 backdrop-blur supports-[backdrop-filter]:bg-white/60">
-        <Button
-          type="button"
-          size="sm"
-          onClick={() => setCategoryModal('create')}
-          disabled={!canonicalLedger}
-          className="bg-zinc-900 text-white shadow-sm hover:bg-zinc-800 disabled:cursor-not-allowed disabled:opacity-50"
-        >
-          <Plus data-icon="inline-start" className="h-4 w-4" />
-          New Category
-        </Button>
-      </div>
+      <AccountsWorkspaceHeader
+        breadcrumbs={[{ label: 'Categories' }]}
+        actions={
+          <Button
+            type="button"
+            size="sm"
+            onClick={() => setCategoryModal('create')}
+            disabled={!canonicalLedger}
+            className="bg-zinc-900 text-white shadow-sm hover:bg-zinc-800 disabled:cursor-not-allowed disabled:opacity-50"
+          >
+            <Plus data-icon="inline-start" className="h-4 w-4" />
+            New Category
+          </Button>
+        }
+      />
 
       <div className="min-h-0 flex-1 overflow-y-auto">
         <main className="p-6 lg:p-8">

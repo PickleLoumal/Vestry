@@ -1,12 +1,32 @@
-import { ChevronRightIcon, TokensIcon } from '@radix-ui/react-icons'
-import type { ReactNode } from 'react'
+import {
+  Activity03Icon,
+  Bookmark02Icon,
+  Calendar03Icon,
+  ChartHistogramIcon,
+  CreditCardChangeIcon,
+  File02Icon,
+  Home03Icon,
+  Layers02Icon,
+  LeftToRightListBulletIcon,
+  PencilEdit02Icon,
+  PieChart03Icon,
+  Task01Icon,
+  WalletCardsIcon,
+  WalletDone02Icon,
+} from '@hugeicons/core-free-icons'
+import { HugeiconsIcon } from '@hugeicons/react'
+import { ChevronRightIcon } from '@radix-ui/react-icons'
+import type { ComponentProps, ReactNode } from 'react'
 import { Link } from 'react-router-dom'
 
 import { cn } from '@/lib/utils'
 
+type HeaderIcon = ComponentProps<typeof HugeiconsIcon>['icon']
+
 interface BreadcrumbItem {
   label: string
   to?: string
+  icon?: HeaderIcon
 }
 
 interface AccountsWorkspaceHeaderProps {
@@ -15,15 +35,36 @@ interface AccountsWorkspaceHeaderProps {
   className?: string
 }
 
+const WORKSPACE_HEADER_ICONS: Array<{ label: string; icon: HeaderIcon }> = [
+  { label: 'Agent Reports', icon: Task01Icon },
+  { label: 'Accounts', icon: WalletCardsIcon },
+  { label: 'Budgeting', icon: ChartHistogramIcon },
+  { label: 'Categories', icon: Layers02Icon },
+  { label: 'Installments', icon: CreditCardChangeIcon },
+  { label: 'Memory', icon: Bookmark02Icon },
+  { label: 'Overview', icon: Home03Icon },
+  { label: 'Portfolio Analysis', icon: PieChart03Icon },
+  { label: 'Risk Metrics', icon: Activity03Icon },
+  { label: 'Savings', icon: WalletDone02Icon },
+  { label: 'Skills', icon: File02Icon },
+  { label: 'Subscriptions', icon: Calendar03Icon },
+  { label: 'Transactions', icon: LeftToRightListBulletIcon },
+  { label: 'Ask Vestry', icon: PencilEdit02Icon },
+]
+
 export function AccountsWorkspaceHeader({
   breadcrumbs,
   actions,
   className,
 }: AccountsWorkspaceHeaderProps) {
+  const firstLabel = breadcrumbs[0]?.label
+  const firstIcon =
+    breadcrumbs[0]?.icon ?? WORKSPACE_HEADER_ICONS.find((item) => item.label === firstLabel)?.icon
+
   return (
     <div
       className={cn(
-        'z-10 flex shrink-0 select-none items-center justify-between border-b-[0.5px] border-border bg-white/95 px-3 py-2 backdrop-blur supports-[backdrop-filter]:bg-white/60',
+        'z-10 flex h-[45px] shrink-0 select-none items-center justify-between border-b-[0.5px] border-border bg-white/95 px-4 py-0 backdrop-blur supports-[backdrop-filter]:bg-white/60',
         className
       )}
     >
@@ -35,7 +76,15 @@ export function AccountsWorkspaceHeader({
 
             const content = (
               <>
-                {isFirst && <TokensIcon className="size-[14px] shrink-0" aria-hidden />}
+                {isFirst && firstIcon ? (
+                  <HugeiconsIcon
+                    icon={firstIcon}
+                    size={15}
+                    strokeWidth={1.6}
+                    className="shrink-0"
+                    aria-hidden
+                  />
+                ) : null}
                 <span className="truncate">{item.label}</span>
               </>
             )
@@ -67,7 +116,7 @@ export function AccountsWorkspaceHeader({
           })}
         </nav>
       </div>
-      {actions ? <div className="flex shrink-0 items-center gap-2">{actions}</div> : null}
+      {actions ? <div className="flex h-full shrink-0 items-center gap-2">{actions}</div> : null}
     </div>
   )
 }

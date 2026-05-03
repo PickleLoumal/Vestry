@@ -1,3 +1,4 @@
+import { AccountsWorkspaceHeader } from '@/components/accounts/AccountsWorkspaceHeader'
 import { Button } from '@/components/ui/Button'
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from '@/components/ui/Card'
 import { Switch } from '@/components/ui/switch'
@@ -115,66 +116,71 @@ export function SkillsPage() {
   const loading = catalogQuery.isLoading || prefsQuery.isLoading
 
   return (
-    <div className="mx-auto max-w-3xl space-y-6 p-6">
-      <div>
-        <h1 className="text-xl font-medium text-zinc-900">Runtime skills</h1>
-        <p className="mt-1 text-sm text-zinc-600">
-          Enable or disable Claude Code–style skills. The model only sees enabled skills in its
-          discovery list; disabled skills are rejected if invoked.
-        </p>
+    <div className="flex min-h-0 flex-1 flex-col bg-white">
+      <AccountsWorkspaceHeader breadcrumbs={[{ label: 'Skills' }]} />
+      <div className="min-h-0 flex-1 overflow-y-auto">
+        <div className="mx-auto max-w-3xl space-y-6 p-6">
+          <div>
+            <h1 className="text-xl font-medium text-zinc-900">Runtime skills</h1>
+            <p className="mt-1 text-sm text-zinc-600">
+              Enable or disable Claude Code–style skills. The model only sees enabled skills in its
+              discovery list; disabled skills are rejected if invoked.
+            </p>
+          </div>
+
+          {error ? (
+            <p className="text-sm text-red-600" role="alert">
+              {error}
+            </p>
+          ) : null}
+
+          {loading ? <p className="text-sm text-zinc-500">Loading…</p> : null}
+
+          {catalogQuery.data?.items.map((item) => {
+            const checked = item.userEnabled
+            return (
+              <Card key={item.id}>
+                <CardHeader className="flex flex-row items-start justify-between space-y-0 pb-2">
+                  <div>
+                    <CardTitle className="text-base">{item.displayName}</CardTitle>
+                    <CardDescription className="font-mono text-xs text-zinc-500">
+                      {item.id}
+                    </CardDescription>
+                  </div>
+                  <div className="flex items-center gap-2">
+                    <span className="text-xs text-zinc-500">{checked ? 'On' : 'Off'}</span>
+                    <Switch
+                      checked={checked}
+                      disabled={savePrefs.isPending || !item.enabledByDefault}
+                      onCheckedChange={(on) => toggleSkill(item.id, on)}
+                      aria-label={`Toggle ${item.id}`}
+                    />
+                  </div>
+                </CardHeader>
+                <CardContent className="space-y-2 text-sm text-zinc-700">
+                  {item.description ? <p>{item.description}</p> : null}
+                  {item.whenToUse ? <p className="text-zinc-600">{item.whenToUse}</p> : null}
+                  {item.allowedTools.length > 0 ? (
+                    <p className="text-xs text-zinc-500">
+                      Allowed tools: {item.allowedTools.join(', ')}
+                    </p>
+                  ) : null}
+                </CardContent>
+              </Card>
+            )
+          })}
+
+          <Button
+            type="button"
+            variant="outline"
+            size="sm"
+            disabled={savePrefs.isPending}
+            onClick={() => savePrefs.mutate({ disabledIds: [] })}
+          >
+            Reset to defaults
+          </Button>
+        </div>
       </div>
-
-      {error ? (
-        <p className="text-sm text-red-600" role="alert">
-          {error}
-        </p>
-      ) : null}
-
-      {loading ? <p className="text-sm text-zinc-500">Loading…</p> : null}
-
-      {catalogQuery.data?.items.map((item) => {
-        const checked = item.userEnabled
-        return (
-          <Card key={item.id}>
-            <CardHeader className="flex flex-row items-start justify-between space-y-0 pb-2">
-              <div>
-                <CardTitle className="text-base">{item.displayName}</CardTitle>
-                <CardDescription className="font-mono text-xs text-zinc-500">
-                  {item.id}
-                </CardDescription>
-              </div>
-              <div className="flex items-center gap-2">
-                <span className="text-xs text-zinc-500">{checked ? 'On' : 'Off'}</span>
-                <Switch
-                  checked={checked}
-                  disabled={savePrefs.isPending || !item.enabledByDefault}
-                  onCheckedChange={(on) => toggleSkill(item.id, on)}
-                  aria-label={`Toggle ${item.id}`}
-                />
-              </div>
-            </CardHeader>
-            <CardContent className="space-y-2 text-sm text-zinc-700">
-              {item.description ? <p>{item.description}</p> : null}
-              {item.whenToUse ? <p className="text-zinc-600">{item.whenToUse}</p> : null}
-              {item.allowedTools.length > 0 ? (
-                <p className="text-xs text-zinc-500">
-                  Allowed tools: {item.allowedTools.join(', ')}
-                </p>
-              ) : null}
-            </CardContent>
-          </Card>
-        )
-      })}
-
-      <Button
-        type="button"
-        variant="outline"
-        size="sm"
-        disabled={savePrefs.isPending}
-        onClick={() => savePrefs.mutate({ disabledIds: [] })}
-      >
-        Reset to defaults
-      </Button>
     </div>
   )
 }

@@ -1,30 +1,35 @@
 import { Button } from '@/components/ui/Button'
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from '@/components/ui/Card'
+import { Input } from '@/components/ui/Input'
 import { useAdminAuth } from '@/contexts/AdminAuthContext'
 import { cn } from '@/lib/utils'
 import { ChatSessionSidebar } from '@/pages/ChatPage/ChatSessionSidebar'
 import { WeatherIcon } from '@/pages/ChatPage/ContextBar'
 import { useEnvironmentContext } from '@/pages/ChatPage/useEnvironmentContext'
 import type { MarketDataResponse } from '@/shared/api/generated/model'
-import NumberFlow from '@number-flow/react'
 import {
-  ActivityLogIcon,
-  ArchiveIcon,
-  BookmarkIcon,
-  CalendarIcon,
-  CardStackIcon,
-  FileTextIcon,
-  HamburgerMenuIcon,
-  HomeIcon,
-  LayersIcon,
-  ListBulletIcon,
-  Pencil2Icon,
-  PieChartIcon,
-  ReaderIcon,
-  TokensIcon,
-  ViewGridIcon,
-} from '@radix-ui/react-icons'
-import { History, PanelLeftClose, PanelLeftOpen } from 'lucide-react'
+  Activity03Icon,
+  Bookmark02Icon,
+  Calendar03Icon,
+  ChartHistogramIcon,
+  CreditCardChangeIcon,
+  File02Icon,
+  Home03Icon,
+  LayoutAlignLeftIcon,
+  LayoutAlignRightIcon,
+  Layers02Icon,
+  LeftToRightListBulletIcon,
+  Menu01Icon,
+  PencilEdit02Icon,
+  PieChart03Icon,
+  Search01Icon,
+  Task01Icon,
+  TransactionHistoryIcon,
+  WalletCardsIcon,
+  WalletDone02Icon,
+} from '@hugeicons/core-free-icons'
+import { HugeiconsIcon } from '@hugeicons/react'
+import NumberFlow from '@number-flow/react'
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { Link, Outlet, useLocation, useNavigate } from 'react-router-dom'
 import '@/components/ui/GlobalNav.css'
@@ -34,7 +39,7 @@ import type {
   ChatSessionPanelApi,
 } from '@/components/layout/appLayoutChatOutletContext'
 
-type RadixIcon = any
+type SidebarIcon = any
 
 type MenuItem = {
   text: string
@@ -42,8 +47,8 @@ type MenuItem = {
   comingSoon?: boolean
   /** Active only for exact `/chat` (not `/chat/reports`, etc.) */
   activeChatRoot?: boolean
-  /** Semantic pick for finance / quant workflows ([Radix Icons](https://www.radix-ui.com/icons), 15×15 base grid) */
-  icon: RadixIcon
+  /** Semantic pick for finance / quant workflows (Hugeicons icon object). */
+  icon: SidebarIcon
 }
 
 type SidebarSection = {
@@ -60,14 +65,14 @@ interface AppLayoutProps {
 /** Ask Vestry (no section label); Core Ledger (Overview + ledger surfaces); config; quant */
 function buildSidebarSections({ showMemory }: { showMemory: boolean }): SidebarSection[] {
   const configurationItems: MenuItem[] = [
-    { text: 'Categories', href: '/categories', icon: LayersIcon },
-    { text: 'Budgeting', href: '/budgeting', icon: ViewGridIcon },
-    { text: 'Savings', href: '/savings', icon: ArchiveIcon },
-    { text: 'Skills', href: '/skills', icon: FileTextIcon },
+    { text: 'Categories', href: '/categories', icon: Layers02Icon },
+    { text: 'Budgeting', href: '/budgeting', icon: ChartHistogramIcon },
+    { text: 'Savings', href: '/savings', icon: WalletDone02Icon },
+    { text: 'Skills', href: '/skills', icon: File02Icon },
   ]
   if (showMemory) {
     // Operator-only entry; the page itself enforces auth via RequireAdmin.
-    configurationItems.push({ text: 'Memory', href: '/memory', icon: BookmarkIcon })
+    configurationItems.push({ text: 'Memory', href: '/memory', icon: Bookmark02Icon })
   }
   return [
     {
@@ -75,20 +80,20 @@ function buildSidebarSections({ showMemory }: { showMemory: boolean }): SidebarS
         {
           text: 'Ask Vestry',
           href: '/chat?new=1',
-          icon: Pencil2Icon,
+          icon: PencilEdit02Icon,
           activeChatRoot: true,
         },
-        { text: 'Agent Reports', href: '/chat/reports', comingSoon: true, icon: ReaderIcon },
+        { text: 'Agent Reports', href: '/chat/reports', comingSoon: true, icon: Task01Icon },
       ],
     },
     {
       title: 'Core Ledger',
       items: [
-        { text: 'Overview', href: '/quant', icon: HomeIcon },
-        { text: 'Transactions', href: '/transactions', icon: ListBulletIcon },
-        { text: 'Accounts', href: '/accounts', icon: TokensIcon },
-        { text: 'Subscriptions', href: '/subscriptions', icon: CalendarIcon },
-        { text: 'Installments', href: '/installments', icon: CardStackIcon },
+        { text: 'Overview', href: '/quant', icon: Home03Icon },
+        { text: 'Transactions', href: '/transactions', icon: LeftToRightListBulletIcon },
+        { text: 'Accounts', href: '/accounts', icon: WalletCardsIcon },
+        { text: 'Subscriptions', href: '/subscriptions', icon: Calendar03Icon },
+        { text: 'Installments', href: '/installments', icon: CreditCardChangeIcon },
       ],
     },
     {
@@ -102,18 +107,18 @@ function buildSidebarSections({ showMemory }: { showMemory: boolean }): SidebarS
           text: 'Portfolio Analysis',
           href: '/quant/portfolio',
           comingSoon: true,
-          icon: PieChartIcon,
+          icon: PieChart03Icon,
         },
-        { text: 'Risk Metrics', href: '/quant/risk', comingSoon: true, icon: ActivityLogIcon },
+        { text: 'Risk Metrics', href: '/quant/risk', comingSoon: true, icon: Activity03Icon },
       ],
     },
   ]
 }
 
-function NavIcon({ icon: Icon, className }: { icon: RadixIcon; className?: string }) {
+function NavIcon({ icon, className }: { icon: SidebarIcon; className?: string }) {
   return (
     <span className="flex size-4 shrink-0 items-center justify-center" aria-hidden>
-      <Icon className={cn('size-[14px]', className)} />
+      <HugeiconsIcon icon={icon} size={15} strokeWidth={1.6} className={className} />
     </span>
   )
 }
@@ -300,7 +305,7 @@ function AppLayoutTopBar({
           onClick={onOpenMobileMenu}
           aria-label="Open navigation menu"
         >
-          <HamburgerMenuIcon className="size-[14px]" aria-hidden />
+          <HugeiconsIcon icon={Menu01Icon} size={15} strokeWidth={1.6} aria-hidden />
         </button>
 
         <div className="hidden flex-row items-center gap-2 text-[11px] leading-tight md:flex">
@@ -367,6 +372,7 @@ function AppLayoutTopBar({
 export function AppLayout({ marketData, marketLoading = false }: AppLayoutProps) {
   const [mobileMenuOpen, setMobileMenuOpen] = useState(false)
   const [chatHistoryOpen, setChatHistoryOpen] = useState(false)
+  const [chatHistorySearchQuery, setChatHistorySearchQuery] = useState('')
   const [sidebarCollapsed, setSidebarCollapsed] = useState(false)
   const [chatSessionApi, setChatSessionApi] = useState<ChatSessionPanelApi | null>(null)
   const location = useLocation()
@@ -457,34 +463,39 @@ export function AppLayout({ marketData, marketLoading = false }: AppLayoutProps)
         {/* Chat — session history rail (left of app sidebar) */}
         <div
           className={cn(
-            'flex h-full min-h-0 shrink-0 flex-col overflow-hidden transition-[width] duration-200 ease-out',
+            'flex h-full min-h-0 shrink-0 flex-col overflow-hidden transition-[width] duration-[360ms] ease-[cubic-bezier(0.4,0,0.2,1)]',
             chatHistoryOpen ? 'w-[380px]' : 'w-0'
           )}
         >
-          <div className="flex h-full w-[380px] min-h-0 flex-col pl-[30px] pr-4 pb-6">
+          <div
+            className={cn(
+              'flex h-full w-[380px] min-h-0 flex-col pl-[30px] pb-6 transition-opacity duration-250 ease-[cubic-bezier(0.2,0,0,1)]',
+              chatHistoryOpen
+                ? 'opacity-100 delay-75'
+                : 'pointer-events-none opacity-0 delay-0'
+            )}
+          >
             {/* Rail TopBar (aligned with AppLayoutTopBar) */}
             <div className="relative z-40 shrink-0 overflow-visible pt-2.5 pb-0">
-              <header
-                className={cn(
-                  'relative mb-3.5 flex h-10 w-full min-w-0 select-none items-center rounded-[10px] border border-zinc-200/50 bg-white/80 backdrop-blur-md',
-                  chatHistoryOpen ? 'justify-between pl-4 pr-2' : 'px-4'
-                )}
-              >
-                <span className="text-[13px] font-medium text-zinc-900">Sessions</span>
-                {chatHistoryOpen ? (
-                  <Button
-                    type="button"
-                    variant="ghost"
-                    size="icon-sm"
-                    className="shrink-0 bg-transparent text-zinc-500 hover:bg-transparent hover:text-zinc-900 aria-expanded:bg-transparent dark:hover:bg-transparent"
-                    aria-label="Toggle chat session history"
-                    aria-expanded
-                    onClick={toggleChatHistory}
-                  >
-                    <History className="size-4" strokeWidth={1.8} />
-                  </Button>
-                ) : null}
-              </header>
+              <div className="mb-3.5 h-10">
+                <div className="relative h-10">
+                  <HugeiconsIcon
+                    icon={Search01Icon}
+                    size={16}
+                    strokeWidth={1.6}
+                    className="pointer-events-none absolute top-1/2 left-3 z-10 -translate-y-1/2 text-zinc-500"
+                    aria-hidden
+                  />
+                  <Input
+                    type="search"
+                    placeholder="Search sessions"
+                    value={chatHistorySearchQuery}
+                    onChange={(e) => setChatHistorySearchQuery(e.target.value)}
+                    className="relative h-10 rounded-[10px] border-zinc-200/50 bg-white/80 pl-9 text-[13px] font-normal tracking-[-0.01em] shadow-none backdrop-blur-md focus-visible:border-zinc-300/70 focus-visible:ring-0 focus-visible:ring-offset-0 [&::-webkit-search-cancel-button]:appearance-none [&::-webkit-search-decoration]:appearance-none"
+                    aria-label="Search sessions"
+                  />
+                </div>
+              </div>
             </div>
 
             {/* Rail Main Content (aligned with ChatPage) */}
@@ -494,6 +505,7 @@ export function AppLayout({ marketData, marketLoading = false }: AppLayoutProps)
                   <ChatSessionSidebar
                     currentSessionId={chatSessionApi.sessionId}
                     refreshTrigger={chatSessionApi.sessionRefreshTrigger}
+                    searchQuery={chatHistorySearchQuery}
                     onNewSession={chatSessionApi.onNewSession}
                     onSessionDeleted={chatSessionApi.onSessionDeleted}
                     onSessionSelect={async (id) => {
@@ -547,11 +559,22 @@ export function AppLayout({ marketData, marketLoading = false }: AppLayoutProps)
             onClick={toggleSidebarCollapsed}
             className="absolute top-2.5 left-3 z-[110] hidden size-10 rounded-[10px] bg-transparent text-zinc-500 hover:bg-transparent hover:text-zinc-900 aria-expanded:bg-transparent aria-expanded:text-zinc-500 dark:hover:bg-transparent md:inline-flex"
           >
-            {sidebarCollapsed ? (
-              <PanelLeftOpen className="size-4" strokeWidth={1.8} />
-            ) : (
-              <PanelLeftClose className="size-4" strokeWidth={1.8} />
-            )}
+            <HugeiconsIcon
+              icon={sidebarCollapsed ? LayoutAlignLeftIcon : LayoutAlignRightIcon}
+              size={16}
+              strokeWidth={1.6}
+            />
+          </Button>
+          <Button
+            type="button"
+            variant="ghost"
+            size="icon"
+            aria-label="Toggle chat session history"
+            aria-expanded={chatHistoryOpen}
+            onClick={toggleChatHistory}
+            className="absolute bottom-6 left-3 z-[110] hidden size-10 rounded-[10px] bg-transparent text-zinc-500 hover:bg-transparent hover:text-zinc-900 aria-expanded:bg-transparent aria-expanded:text-zinc-500 dark:hover:bg-transparent md:inline-flex"
+          >
+            <HugeiconsIcon icon={TransactionHistoryIcon} size={16} strokeWidth={1.6} />
           </Button>
           <div className="flex h-full w-full min-w-0 flex-col">
             <SidebarNavSections
@@ -569,25 +592,8 @@ export function AppLayout({ marketData, marketLoading = false }: AppLayoutProps)
         <div className="relative z-0 flex min-h-0 min-w-0 flex-1 flex-col bg-[#F3F4F3] pr-[30px] pb-6 md:z-10">
           {/* TopBar: high z on desktop so flex sidebar never paints over the date strip; mobile stays below drawer (z-50) */}
           <div className="relative z-40 shrink-0 overflow-visible pt-2.5 pb-0 md:z-[100]">
-            <div className="mb-3.5 flex w-full min-w-0 flex-row items-center gap-2">
-              <div className="flex min-w-0 w-full max-w-[479px] shrink-0 items-center gap-2">
-                <div className="hidden shrink-0 items-center gap-1 md:flex">
-                  {!chatHistoryOpen ? (
-                    <Button
-                      type="button"
-                      variant="ghost"
-                      size="icon"
-                      aria-label="Toggle chat session history"
-                      aria-expanded={false}
-                      onClick={toggleChatHistory}
-                      className="size-10 rounded-[10px] bg-transparent text-zinc-500 hover:bg-transparent hover:text-zinc-900 aria-expanded:bg-transparent dark:hover:bg-transparent"
-                    >
-                      <History className="size-4" strokeWidth={1.8} />
-                    </Button>
-                  ) : (
-                    <span className="size-10 shrink-0" aria-hidden />
-                  )}
-                </div>
+            <div className="mb-3.5 flex w-full min-w-0 flex-row items-center">
+              <div className="flex min-w-0 w-full max-w-[479px] shrink-0 items-center">
                 <AppLayoutTopBar
                   currentDate={currentDate}
                   env={env}

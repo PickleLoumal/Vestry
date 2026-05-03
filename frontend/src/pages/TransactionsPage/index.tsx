@@ -12,6 +12,7 @@ import {
   DialogHeader,
   DialogTitle,
 } from '@/components/ui/dialog'
+import { AccountsWorkspaceHeader } from '@/components/accounts/AccountsWorkspaceHeader'
 import { useState } from 'react'
 
 import {
@@ -43,6 +44,7 @@ export function TransactionsPage() {
 
   return (
     <div className="flex min-h-0 flex-1 flex-col overflow-hidden bg-white font-sans text-[16px] font-normal tracking-[-0.01em] text-zinc-900 selection:bg-zinc-900 selection:text-white lg:flex lg:flex-col">
+      <AccountsWorkspaceHeader breadcrumbs={[{ label: 'Transactions' }]} />
       <main className="flex min-h-0 w-full flex-1 flex-col lg:min-h-0 lg:flex-row">
         {/* Desktop: two independent scroll regions so wheel over the form does not scroll the list */}
         <aside className="z-10 w-full select-none overflow-y-auto overscroll-y-contain bg-white shadow-[20px_0_40px_-10px_rgba(0,0,0,0.02)] [&_input]:select-text [&_textarea]:select-text lg:h-full lg:min-h-0 lg:w-5/12 lg:shrink-0 xl:w-1/3">

@@ -11,7 +11,15 @@ import {
 import { IconSwapPair } from '@/components/ui/icon-swap'
 import { Popover, PopoverContent, PopoverTrigger } from '@/components/ui/popover'
 import { Tooltip, TooltipContent, TooltipProvider, TooltipTrigger } from '@/components/ui/tooltip'
-import { Check, Copy, MoreHorizontal, RotateCcw, ThumbsDown, ThumbsUp } from 'lucide-react'
+import {
+  CheckmarkCircle01Icon,
+  Copy01Icon,
+  MoreHorizontalIcon,
+  Refresh01Icon,
+  ThumbsDownIcon,
+  ThumbsUpIcon,
+} from '@hugeicons/core-free-icons'
+import { HugeiconsIcon } from '@hugeicons/react'
 import { type ReactElement, useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { toast } from 'sonner'
 import { AskQuestionCard, ASK_USER_QUESTION_TOOL_NAME } from './AskQuestionCard'
@@ -439,8 +447,17 @@ const MessageFooterToolbar = ({
           >
             <IconSwapPair
               state={copyIconState}
-              iconA={<Copy className="h-3.5 w-3.5" strokeWidth={1.5} aria-hidden />}
-              iconB={<Check className="h-3.5 w-3.5" strokeWidth={1.5} aria-hidden />}
+              iconA={
+                <HugeiconsIcon icon={Copy01Icon} size={15} strokeWidth={1.6} aria-hidden />
+              }
+              iconB={
+                <HugeiconsIcon
+                  icon={CheckmarkCircle01Icon}
+                  size={15}
+                  strokeWidth={1.6}
+                  aria-hidden
+                />
+              }
             />
           </button>
         </MessageFooterIconTooltip>
@@ -461,12 +478,7 @@ const MessageFooterToolbar = ({
                 {feedback === 'up' ? (
                   <ThumbUpFilledWithSlit className="h-3.5 w-3.5 shrink-0" />
                 ) : (
-                  <ThumbsUp
-                    className="h-3.5 w-3.5 shrink-0 stroke-current"
-                    fill="none"
-                    strokeWidth={1.5}
-                    aria-hidden
-                  />
+                  <HugeiconsIcon icon={ThumbsUpIcon} size={15} strokeWidth={1.6} aria-hidden />
                 )}
               </button>
             </MessageFooterIconTooltip>
@@ -484,12 +496,7 @@ const MessageFooterToolbar = ({
                 {feedback === 'down' ? (
                   <ThumbDownFilledWithSlit className="h-3.5 w-3.5 shrink-0" />
                 ) : (
-                  <ThumbsDown
-                    className="h-3.5 w-3.5 shrink-0 stroke-current"
-                    fill="none"
-                    strokeWidth={1.5}
-                    aria-hidden
-                  />
+                  <HugeiconsIcon icon={ThumbsDownIcon} size={15} strokeWidth={1.6} aria-hidden />
                 )}
               </button>
             </MessageFooterIconTooltip>
@@ -506,7 +513,7 @@ const MessageFooterToolbar = ({
                 void onRegenerate?.(msg.id)
               }}
             >
-              <RotateCcw className="h-3.5 w-3.5 shrink-0" strokeWidth={1.5} aria-hidden />
+              <HugeiconsIcon icon={Refresh01Icon} size={15} strokeWidth={1.6} aria-hidden />
             </button>
           </MessageFooterIconTooltip>
         ) : null}
@@ -515,7 +522,7 @@ const MessageFooterToolbar = ({
           <MessageFooterIconTooltip label="More options">
             <PopoverTrigger asChild>
               <button type="button" aria-label="More options" className={inactiveIcon}>
-                <MoreHorizontal className="h-3.5 w-3.5" strokeWidth={1.5} aria-hidden />
+                <HugeiconsIcon icon={MoreHorizontalIcon} size={15} strokeWidth={1.6} aria-hidden />
               </button>
             </PopoverTrigger>
           </MessageFooterIconTooltip>

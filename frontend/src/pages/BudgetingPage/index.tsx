@@ -1,3 +1,4 @@
+import { AccountsWorkspaceHeader } from '@/components/accounts/AccountsWorkspaceHeader'
 import { BudgetScopeTable, type BudgetScopeTableRow } from '@/components/budgeting/BudgetScopeTable'
 import { BudgetSummaryCards } from '@/components/budgeting/BudgetSummaryCards'
 import { Button } from '@/components/ui/Button'
@@ -847,10 +848,10 @@ export function BudgetingPage() {
 
   return (
     <div className="flex min-h-0 flex-1 flex-col overflow-hidden">
+      <AccountsWorkspaceHeader breadcrumbs={[{ label: 'Budgeting' }]} />
       <div className="min-h-0 flex-1 overflow-y-auto">
         <div className="mx-auto flex max-w-6xl flex-col gap-8 p-6 lg:p-8">
           <header className="flex flex-col gap-3">
-            <h1 className="text-4xl font-light tracking-tight text-zinc-900">Budgeting</h1>
             <p className="max-w-3xl text-sm leading-6 text-zinc-500">
               Monthly budgets are the editable source of truth. Year, week, and day views are
               derived from those saved monthly budgets and remain read-only on this page.
