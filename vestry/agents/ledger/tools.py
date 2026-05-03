@@ -493,6 +493,7 @@ PROPOSAL_EDITABLE_FIELDS: dict[str, tuple[str, ...]] = {
         "next_billing_date",
         "category_id",
         "account_id",
+        "tags",
         "auto_post",
         "active",
     ),
@@ -719,7 +720,11 @@ async def _normalize_subscription_payload(payload: dict[str, Any]) -> dict[str, 
     if payload.get("category_id"):
         await _assert_category_exists(str(payload["category_id"]))
     date.fromisoformat(str(payload["next_billing_date"]))
-    return dict(payload)
+    normalized = dict(payload)
+    normalized["tags"] = (
+        payload["tags"] if isinstance(payload.get("tags"), list) else []
+    )
+    return normalized
 
 
 async def _normalize_installment_payload(payload: dict[str, Any]) -> dict[str, Any]:
@@ -837,6 +842,7 @@ def create_default_proposal_service() -> ProposalService:
                 else None
             ),
             account_id=str(payload["account_id"]),
+            tags=list(payload.get("tags") or []),
             auto_post=bool(payload.get("auto_post", False)),
             active=bool(payload.get("active", True)),
         )
@@ -1162,6 +1168,11 @@ def create_ledger_proposal_tools(
                     "next_billing_date": {"type": "string"},
                     "category_id": {"type": "string"},
                     "account_id": {"type": "string"},
+                    "tags": {
+                        "type": "array",
+                        "items": {"type": "string"},
+                        "default": [],
+                    },
                     "auto_post": {"type": "boolean", "default": False},
                     "active": {"type": "boolean", "default": True},
                 },

@@ -94,7 +94,7 @@ function SidebarMenu({ isOpen, onClose }: { isOpen: boolean; onClose: () => void
                     }}
                   >
                     {item.pencil ? (
-                      <Pencil2Icon className="size-[18px] shrink-0 opacity-80" aria-hidden />
+                      <Pencil2Icon className="size-[18px] shrink-0" aria-hidden />
                     ) : null}
                     {item.text}
                   </Link>

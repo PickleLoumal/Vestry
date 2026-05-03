@@ -799,7 +799,7 @@ function ChargeHistory({
           <p className="max-w-sm text-xs text-muted-foreground">
             {subscription.auto_post
               ? `When auto-post runs on ${formatAbsoluteDate(subscription.next_billing_date)}, the resulting transaction will appear here.`
-              : `Enable auto-post to automatically link charges, or add a transaction with the description "Subscription: ${subscription.name}" to match it.`}
+              : `Enable auto-post to automatically link charges, or add a transaction with the description "${subscription.name}" to match it.`}
           </p>
         </div>
       </div>

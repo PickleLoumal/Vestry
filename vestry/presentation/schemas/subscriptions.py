@@ -24,6 +24,7 @@ class SubscriptionCreateRequest(BaseModel):
     next_billing_date: date
     category_id: str | None = None
     account_id: str
+    tags: list[str] = Field(default_factory=list)
     auto_post: bool = False
     active: bool = True
 
@@ -40,6 +41,7 @@ class SubscriptionUpdateRequest(BaseModel):
     next_billing_date: date | None = None
     category_id: str | None = None
     account_id: str | None = None
+    tags: list[str] | None = None
     auto_post: bool | None = None
     active: bool | None = None
 
@@ -57,6 +59,7 @@ class SubscriptionResponse(BaseModel):
     next_billing_date: str
     category_id: str | None = None
     account_id: str
+    tags: list[str]
     auto_post: bool
     active: bool
 

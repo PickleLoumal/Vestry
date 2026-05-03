@@ -19,6 +19,7 @@ export interface SubscriptionResponse {
   next_billing_date: string
   category_id?: SubscriptionResponseCategoryId
   account_id: string
+  tags: string[]
   auto_post: boolean
   active: boolean
 }

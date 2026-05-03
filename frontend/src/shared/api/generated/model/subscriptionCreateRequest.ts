@@ -5,8 +5,8 @@
  * AI-powered personal finance intelligence API
  * OpenAPI spec version: 0.2.0
  */
-import type { SubscriptionCreateRequestFrequency } from './subscriptionCreateRequestFrequency'
 import type { SubscriptionCreateRequestCategoryId } from './subscriptionCreateRequestCategoryId'
+import type { SubscriptionCreateRequestFrequency } from './subscriptionCreateRequestFrequency'
 
 /**
  * Request payload for creating a subscription.
@@ -28,6 +28,7 @@ export interface SubscriptionCreateRequest {
   next_billing_date: string
   category_id?: SubscriptionCreateRequestCategoryId
   account_id: string
+  tags?: string[]
   auto_post?: boolean
   active?: boolean
 }

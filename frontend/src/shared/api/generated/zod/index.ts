@@ -3854,6 +3854,7 @@ export const listSubscriptionsSubscriptionsGetResponse = zod
           next_billing_date: zod.string(),
           category_id: zod.union([zod.string(), zod.null()]).optional(),
           account_id: zod.string(),
+          tags: zod.array(zod.string()),
           auto_post: zod.boolean(),
           active: zod.boolean(),
         })
@@ -3895,6 +3896,7 @@ export const createSubscriptionSubscriptionsPostBody = zod
     next_billing_date: zod.string().date(),
     category_id: zod.union([zod.string(), zod.null()]).optional(),
     account_id: zod.string(),
+    tags: zod.array(zod.string()).optional(),
     auto_post: zod.boolean().optional(),
     active: zod.boolean().default(createSubscriptionSubscriptionsPostBodyActiveDefault),
   })
@@ -3910,6 +3912,7 @@ export const createSubscriptionSubscriptionsPostResponse = zod
     next_billing_date: zod.string(),
     category_id: zod.union([zod.string(), zod.null()]).optional(),
     account_id: zod.string(),
+    tags: zod.array(zod.string()),
     auto_post: zod.boolean(),
     active: zod.boolean(),
   })
@@ -3955,6 +3958,7 @@ export const updateSubscriptionSubscriptionsSubscriptionIdPatchBody = zod
     next_billing_date: zod.union([zod.string().date(), zod.null()]).optional(),
     category_id: zod.union([zod.string(), zod.null()]).optional(),
     account_id: zod.union([zod.string(), zod.null()]).optional(),
+    tags: zod.union([zod.array(zod.string()), zod.null()]).optional(),
     auto_post: zod.union([zod.boolean(), zod.null()]).optional(),
     active: zod.union([zod.boolean(), zod.null()]).optional(),
   })
@@ -3970,6 +3974,7 @@ export const updateSubscriptionSubscriptionsSubscriptionIdPatchResponse = zod
     next_billing_date: zod.string(),
     category_id: zod.union([zod.string(), zod.null()]).optional(),
     account_id: zod.string(),
+    tags: zod.array(zod.string()),
     auto_post: zod.boolean(),
     active: zod.boolean(),
   })
@@ -4802,6 +4807,12 @@ export const quantDeepscanQuantDeepscanPostBody = zod
       .optional()
       .describe(
         'Optional business tag filter (matches stored transaction tags / aliases); omit for all activity.'
+      ),
+    overview_anchor_date: zod
+      .union([zod.string(), zod.null()])
+      .optional()
+      .describe(
+        'ISO YYYY-MM-DD anchor date for 1M overview current/prior windows. Defaults to today when omitted.'
       ),
   })
   .describe('Request parameters for Quant deep scan.')

@@ -30,6 +30,7 @@ def test_subscription_payload_uses_journal_source_and_external_ref() -> None:
     assert payload["source_type"] == "subscription"
     assert payload["source_id"] == "sub-1"
     assert payload["entry_kind"] == "subscription_charge"
+    assert payload["description"] == "Claude Pro"
     assert payload["external_ref"] == "subscription:sub-1:2026-03-17"
     assert payload["original_currency"] == "USD"
     assert payload["settled_currency"] == "HKD"

@@ -8,6 +8,7 @@
 import type { QuantDeepScanRequestFxRates } from './quantDeepScanRequestFxRates'
 import type { QuantDeepScanRequestAccountId } from './quantDeepScanRequestAccountId'
 import type { QuantDeepScanRequestTag } from './quantDeepScanRequestTag'
+import type { QuantDeepScanRequestOverviewAnchorDate } from './quantDeepScanRequestOverviewAnchorDate'
 
 /**
  * Request parameters for Quant deep scan.
@@ -55,4 +56,6 @@ export interface QuantDeepScanRequest {
   account_activity_days?: number
   /** Optional business tag filter (matches stored transaction tags / aliases); omit for all activity. */
   tag?: QuantDeepScanRequestTag
+  /** ISO YYYY-MM-DD anchor date for 1M overview current/prior windows. Defaults to today when omitted. */
+  overview_anchor_date?: QuantDeepScanRequestOverviewAnchorDate
 }

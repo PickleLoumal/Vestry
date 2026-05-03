@@ -10,8 +10,9 @@ import {
 } from '@/components/icons/feedback-thumbs-filled'
 import { IconSwapPair } from '@/components/ui/icon-swap'
 import { Popover, PopoverContent, PopoverTrigger } from '@/components/ui/popover'
+import { Tooltip, TooltipContent, TooltipProvider, TooltipTrigger } from '@/components/ui/tooltip'
 import { Check, Copy, MoreHorizontal, RotateCcw, ThumbsDown, ThumbsUp } from 'lucide-react'
-import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
+import { type ReactElement, useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { toast } from 'sonner'
 import { AskQuestionCard, ASK_USER_QUESTION_TOOL_NAME } from './AskQuestionCard'
 import { ThinkingBlock } from './ThinkingBlock'
@@ -319,6 +320,26 @@ const SourcesGroup = ({ sourceUrls }: { sourceUrls: string[] }) => {
 }
 
 /** Bottom toolbar: copy → feedback → more → sources (left-aligned, reference layout). */
+function MessageFooterIconTooltip({
+  label,
+  children,
+}: {
+  label: string
+  children: ReactElement
+}) {
+  return (
+    <Tooltip>
+      <TooltipTrigger asChild>{children}</TooltipTrigger>
+      <TooltipContent
+        side="top"
+        className="mb-0.5 rounded-lg border border-zinc-200/80 bg-white px-2.5 py-1.5 text-[12px] font-normal leading-none text-zinc-900 shadow-[0_6px_18px_-10px_rgba(0,0,0,0.24),0_1px_5px_-3px_rgba(0,0,0,0.16)]"
+      >
+        {label}
+      </TooltipContent>
+    </Tooltip>
+  )
+}
+
 const MessageFooterToolbar = ({
   sourceUrls,
   msg,
@@ -335,10 +356,6 @@ const MessageFooterToolbar = ({
     showToolbar && !!msg.interactionId && !!onFeedback
   const showRegenerate = showToolbar && !!msg.interactionId && !!onRegenerate
   const hasSources = sourceUrls.length > 0
-
-  if (!showToolbar) {
-    return null
-  }
 
   const textToCopy = useMemo(() => {
     const parts = msg.parts ?? EMPTY_PARTS
@@ -403,104 +420,127 @@ const MessageFooterToolbar = ({
 
   const inactiveIcon = iconButtonClass(false)
 
+  if (!showToolbar) {
+    return null
+  }
+
   return (
-    <div className="mt-4 flex max-w-5xl flex-wrap items-center gap-0">
-      <button
-        type="button"
-        aria-label={copyIconState === 'b' ? 'Copied' : 'Copy response'}
-        className={inactiveIcon}
-        disabled={textToCopy.length === 0}
-        onClick={() => {
-          void handleCopyResponse()
-        }}
-      >
-        <IconSwapPair
-          state={copyIconState}
-          iconA={<Copy className="h-3.5 w-3.5" strokeWidth={1.5} aria-hidden />}
-          iconB={<Check className="h-3.5 w-3.5" strokeWidth={1.5} aria-hidden />}
-        />
-      </button>
-
-      {showFeedback ? (
-        <>
+    <TooltipProvider delayDuration={150}>
+      <div className="mt-4 flex max-w-5xl flex-wrap items-center gap-0">
+        <MessageFooterIconTooltip label={copyIconState === 'b' ? 'Copied' : 'Copy'}>
           <button
             type="button"
-            aria-label="like response"
-            aria-pressed={feedback === 'up'}
-            className={iconButtonClass(feedback === 'up')}
+            aria-label={copyIconState === 'b' ? 'Copied' : 'Copy response'}
+            className={inactiveIcon}
+            disabled={textToCopy.length === 0}
             onClick={() => {
-              const nextFeedback = feedback === 'up' ? null : 'up'
-              void onFeedback?.(msg.id, nextFeedback)
+              void handleCopyResponse()
             }}
           >
-            {feedback === 'up' ? (
-              <ThumbUpFilledWithSlit className="h-3.5 w-3.5 shrink-0" />
-            ) : (
-              <ThumbsUp className="h-3.5 w-3.5 shrink-0 stroke-current" fill="none" strokeWidth={1.5} aria-hidden />
-            )}
+            <IconSwapPair
+              state={copyIconState}
+              iconA={<Copy className="h-3.5 w-3.5" strokeWidth={1.5} aria-hidden />}
+              iconB={<Check className="h-3.5 w-3.5" strokeWidth={1.5} aria-hidden />}
+            />
           </button>
-          <button
-            type="button"
-            aria-label="dislike response"
-            aria-pressed={feedback === 'down'}
-            className={iconButtonClass(feedback === 'down')}
-            onClick={() => {
-              const nextFeedback = feedback === 'down' ? null : 'down'
-              void onFeedback?.(msg.id, nextFeedback)
-            }}
-          >
-            {feedback === 'down' ? (
-              <ThumbDownFilledWithSlit className="h-3.5 w-3.5 shrink-0" />
-            ) : (
-              <ThumbsDown
-                className="h-3.5 w-3.5 shrink-0 stroke-current"
-                fill="none"
-                strokeWidth={1.5}
-                aria-hidden
-              />
-            )}
-          </button>
-        </>
-      ) : null}
+        </MessageFooterIconTooltip>
 
-      {showRegenerate ? (
-        <button
-          type="button"
-          aria-label="Regenerate response"
-          className={inactiveIcon}
-          onClick={() => {
-            void onRegenerate?.(msg.id)
-          }}
-        >
-          <RotateCcw className="h-3.5 w-3.5 shrink-0" strokeWidth={1.5} aria-hidden />
-        </button>
-      ) : null}
+        {showFeedback ? (
+          <>
+            <MessageFooterIconTooltip label="Good response">
+              <button
+                type="button"
+                aria-label="like response"
+                aria-pressed={feedback === 'up'}
+                className={iconButtonClass(feedback === 'up')}
+                onClick={() => {
+                  const nextFeedback = feedback === 'up' ? null : 'up'
+                  void onFeedback?.(msg.id, nextFeedback)
+                }}
+              >
+                {feedback === 'up' ? (
+                  <ThumbUpFilledWithSlit className="h-3.5 w-3.5 shrink-0" />
+                ) : (
+                  <ThumbsUp
+                    className="h-3.5 w-3.5 shrink-0 stroke-current"
+                    fill="none"
+                    strokeWidth={1.5}
+                    aria-hidden
+                  />
+                )}
+              </button>
+            </MessageFooterIconTooltip>
+            <MessageFooterIconTooltip label="Bad response">
+              <button
+                type="button"
+                aria-label="dislike response"
+                aria-pressed={feedback === 'down'}
+                className={iconButtonClass(feedback === 'down')}
+                onClick={() => {
+                  const nextFeedback = feedback === 'down' ? null : 'down'
+                  void onFeedback?.(msg.id, nextFeedback)
+                }}
+              >
+                {feedback === 'down' ? (
+                  <ThumbDownFilledWithSlit className="h-3.5 w-3.5 shrink-0" />
+                ) : (
+                  <ThumbsDown
+                    className="h-3.5 w-3.5 shrink-0 stroke-current"
+                    fill="none"
+                    strokeWidth={1.5}
+                    aria-hidden
+                  />
+                )}
+              </button>
+            </MessageFooterIconTooltip>
+          </>
+        ) : null}
 
-      <Popover>
-        <PopoverTrigger asChild>
-          <button type="button" aria-label="More options" className={inactiveIcon}>
-            <MoreHorizontal className="h-3.5 w-3.5" strokeWidth={1.5} aria-hidden />
-          </button>
-        </PopoverTrigger>
-        <PopoverContent align="start" sideOffset={6} className="w-auto p-2">
-          {hasSources ? (
+        {showRegenerate ? (
+          <MessageFooterIconTooltip label="Regenerate response">
             <button
               type="button"
-              className="w-full rounded px-2 py-1.5 text-left text-[12px] text-zinc-700 hover:bg-zinc-100"
+              aria-label="Regenerate response"
+              className={inactiveIcon}
               onClick={() => {
-                void handleCopySourceLinks()
+                void onRegenerate?.(msg.id)
               }}
             >
-              Copy source links
+              <RotateCcw className="h-3.5 w-3.5 shrink-0" strokeWidth={1.5} aria-hidden />
             </button>
-          ) : (
-            <p className="px-2 py-1 text-[11px] text-zinc-500">No extra actions for this message.</p>
-          )}
-        </PopoverContent>
-      </Popover>
+          </MessageFooterIconTooltip>
+        ) : null}
 
-      <SourcesGroup sourceUrls={sourceUrls} />
-    </div>
+        <Popover>
+          <MessageFooterIconTooltip label="More options">
+            <PopoverTrigger asChild>
+              <button type="button" aria-label="More options" className={inactiveIcon}>
+                <MoreHorizontal className="h-3.5 w-3.5" strokeWidth={1.5} aria-hidden />
+              </button>
+            </PopoverTrigger>
+          </MessageFooterIconTooltip>
+          <PopoverContent align="start" sideOffset={6} className="w-auto p-2">
+            {hasSources ? (
+              <button
+                type="button"
+                className="w-full rounded px-2 py-1.5 text-left text-[12px] text-zinc-700 hover:bg-zinc-100"
+                onClick={() => {
+                  void handleCopySourceLinks()
+                }}
+              >
+                Copy source links
+              </button>
+            ) : (
+              <p className="px-2 py-1 text-[11px] text-zinc-500">
+                No extra actions for this message.
+              </p>
+            )}
+          </PopoverContent>
+        </Popover>
+
+        <SourcesGroup sourceUrls={sourceUrls} />
+      </div>
+    </TooltipProvider>
   )
 }
 

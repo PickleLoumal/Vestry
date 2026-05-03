@@ -6,10 +6,9 @@ import { useMemo } from 'react'
 /**
  * Subscription ↔ Ledger linkage (frontend-only heuristic).
  *
- * Backend auto-post writes transactions whose `description` is `Subscription: {name}` and
- * whose `source_account_id` + `currency` match the subscription. We use that signature to
- * match historical charges client-side. Once the API exposes `external_ref` or a
- * `subscription_id` filter, swap the predicate in `matchesSubscription` to use that instead.
+ * Backend auto-post writes transactions with `entry_kind === "subscription_charge"`.
+ * Until the API exposes `external_ref` or a `subscription_id` filter, we combine that
+ * journal marker with account/currency/name matching client-side.
  */
 
 export interface LinkedCharge {
@@ -41,14 +40,16 @@ export interface SubscriptionChargeStats {
 }
 
 const SUBSCRIPTION_DESCRIPTION_PREFIX = 'Subscription:'
+const SUBSCRIPTION_CHARGE_ENTRY_KIND = 'subscription_charge'
 
 /**
  * Predicate: does this transaction look like a charge for this subscription?
  *
  * Match rules (all must hold):
- *   1. `description` starts with `"Subscription: {name}"` (case-insensitive, trimmed)
+ *   1. `entry_kind === "subscription_charge"`
  *   2. `source_account_id === subscription.account_id`
  *   3. `currency === subscription.currency`
+ *   4. `description` is the subscription name, or uses the legacy `"Subscription: {name}"` prefix
  *
  * This catches every transaction created by `application/services/recurring_journal.py::build_subscription_charge_payload`.
  */
@@ -56,8 +57,13 @@ function matchesSubscription(tx: TransactionResponse, subscription: Subscription
   if (tx.source_account_id !== subscription.account_id) return false
   if (tx.currency !== subscription.currency) return false
   if (!tx.description) return false
-  const expected = `${SUBSCRIPTION_DESCRIPTION_PREFIX} ${subscription.name}`.trim().toLowerCase()
-  return tx.description.trim().toLowerCase().startsWith(expected)
+  if (tx.entry_kind !== SUBSCRIPTION_CHARGE_ENTRY_KIND) return false
+  const description = tx.description.trim().toLowerCase()
+  const expectedName = subscription.name.trim().toLowerCase()
+  const legacyExpected = `${SUBSCRIPTION_DESCRIPTION_PREFIX} ${subscription.name}`
+    .trim()
+    .toLowerCase()
+  return description === expectedName || description.startsWith(legacyExpected)
 }
 
 function startOfYear(): Date {
@@ -153,11 +159,11 @@ export interface MonthlyBurnPoint {
 }
 
 /**
- * Predicate: any transaction whose description starts with `"Subscription:"`.
- * This is broader than per-subscription matching — it catches every auto-posted
- * charge regardless of which subscription created it.
+ * Predicate: any auto-posted subscription charge. Legacy prefix support catches
+ * historical rows from before subscription charges used plain names.
  */
 function looksLikeSubscriptionCharge(tx: TransactionResponse): boolean {
+  if (tx.entry_kind === SUBSCRIPTION_CHARGE_ENTRY_KIND) return true
   if (!tx.description) return false
   return tx.description.trim().toLowerCase().startsWith('subscription:')
 }

@@ -23,6 +23,7 @@ import { useMemo } from 'react'
 import { getExpenseKpiBudgetComparisonParams } from './overviewBudgetPeriod'
 
 const KPI_TICKS = 40
+const KPI_TICK_INDICES = Array.from({ length: KPI_TICKS }, (_, tick) => tick)
 
 /** All KPI currency figures: always two decimal places (Quant display SSOT). */
 const KPI_MONEY_FMT = { minimumFractionDigits: 2, maximumFractionDigits: 2 } as const
@@ -47,8 +48,10 @@ const TOOLBAR_MOM_FLAT_PERCENT_FORMAT: Format = {
 }
 
 /** Liability / negative trend: same red-600 family as text + symmetric to emerald-600 ticks. */
-const KPI_LIABILITY_BAR = 'bg-red-600'
 const KPI_LIABILITY_TEXT = 'text-red-600'
+const KPI_BALANCE_ASSET_FILL = '#059669'
+const KPI_BALANCE_LIABILITY_FILL = '#dc2626'
+const KPI_BALANCE_EMPTY_FILL = 'rgba(228, 228, 231, 0.7)'
 
 function normalizeKpiMoneyValue(value: number, maximumFractionDigits: number): number {
   if (Object.is(value, -0) || value === 0) return 0
@@ -556,21 +559,44 @@ function KpiBalanceALStrip({ assets, liabilities }: { assets: number; liabilitie
   const greenThrough =
     gross > 0 ? Math.min(KPI_TICKS, Math.max(0, Math.round((ta / gross) * KPI_TICKS))) : 0
   const pctAssets = gross > 0 ? Math.round((ta / gross) * 100) : 0
+  const tickWidth = 2
+  const tickGap = 2
+  const tickHeight = 8
+  const svgWidth = KPI_TICKS * tickWidth + (KPI_TICKS - 1) * tickGap
+  const svgHeight = tickHeight
   return (
     <div
-      className="flex w-full flex-nowrap gap-[2px] py-1"
+      className="flex w-full py-1"
       role="img"
       aria-label={`Assets about ${pctAssets} percent of assets plus liabilities (Quant net worth)`}
     >
-      {Array.from({ length: KPI_TICKS }, (_, i) => (
-        <span
-          key={`bal-al-${i}`}
-          className={cn(
-            'h-2 shrink-0 self-end rounded-full w-[2px]',
-            gross <= 0 ? 'bg-zinc-200/70' : i < greenThrough ? 'bg-emerald-600' : KPI_LIABILITY_BAR
-          )}
-        />
-      ))}
+      <svg
+        width={svgWidth}
+        height={svgHeight}
+        viewBox={`0 0 ${svgWidth} ${svgHeight}`}
+        className="block max-w-full shrink-0 overflow-visible"
+        aria-hidden="true"
+        focusable="false"
+      >
+        {KPI_TICK_INDICES.map((tick) => (
+          <rect
+            key={`bal-al-${tick}`}
+            x={tick * (tickWidth + tickGap)}
+            y={0}
+            width={tickWidth}
+            height={tickHeight}
+            rx={1}
+            fill={
+              gross <= 0
+                ? KPI_BALANCE_EMPTY_FILL
+                : tick < greenThrough
+                  ? KPI_BALANCE_ASSET_FILL
+                  : KPI_BALANCE_LIABILITY_FILL
+            }
+            shapeRendering="geometricPrecision"
+          />
+        ))}
+      </svg>
     </div>
   )
 }

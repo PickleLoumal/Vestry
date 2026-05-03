@@ -229,7 +229,7 @@ export function ChatComposer({
           contentEditable={
             <ContentEditable
               className="
-                min-h-[32px] max-h-[200px] overflow-y-auto
+                min-h-[38px] max-h-[200px] overflow-y-auto
                 w-full bg-transparent py-1 pl-1.5 pr-0
                 text-[15px] text-zinc-900
                 outline-none font-sans font-normal tracking-[-0.01em] leading-[1.5]

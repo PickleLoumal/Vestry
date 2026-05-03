@@ -108,13 +108,15 @@ export const ChatInput = ({
           className="
           relative flex flex-col
           bg-white
+          border border-zinc-200/85
           rounded-[20px]
-          shadow-[0_1px_2px_rgba(0,0,0,0.025),0_0_22px_-2px_rgba(0,0,0,0.029),0_4px_18px_-4px_rgba(0,0,0,0.024)]
-          transition-[box-shadow] duration-200 ease-out
-          focus-within:shadow-[0_1px_3px_rgba(0,0,0,0.03),0_0_28px_-1px_rgba(0,0,0,0.034),0_5px_20px_-4px_rgba(0,0,0,0.031)]
+          shadow-[0_12px_24px_-20px_rgba(0,0,0,0.24)]
+          transition-[border-color,box-shadow] duration-200 ease-out
+          focus-within:border-zinc-300
+          focus-within:shadow-[0_14px_28px_-20px_rgba(0,0,0,0.28)]
         "
         >
-          <div className="px-4 pb-0 pt-2">
+          <div className="px-4 pb-1 pt-3">
             {isEditingMessage ? (
               <div className="mb-1 flex items-center justify-between gap-3 rounded-lg bg-zinc-50 px-2.5 py-1.5 text-[12px] leading-normal text-zinc-500">
                 <span>Editing previous message</span>
@@ -145,7 +147,7 @@ export const ChatInput = ({
             />
           </div>
 
-          <div className="flex items-center justify-between px-4 pb-2 pt-0">
+          <div className="flex items-center justify-between px-4 pb-3 pt-0">
             {/* Left: Plus + Web search */}
             <div className="flex items-center gap-0.5">
               <button
@@ -321,7 +323,7 @@ export const ChatInput = ({
                       aria-label="Send message (stops current reply)"
                     >
                       <ArrowUp
-                        size={18}
+                        size={21}
                         strokeWidth={1.5}
                         className="opacity-90 transition-opacity group-hover:opacity-100"
                       />
@@ -350,7 +352,7 @@ export const ChatInput = ({
                     aria-label="Send message"
                   >
                     <ArrowUp
-                      size={18}
+                      size={21}
                       strokeWidth={1.5}
                       className={cn(
                         'transition-opacity',

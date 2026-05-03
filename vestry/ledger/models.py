@@ -667,6 +667,7 @@ class SubscriptionModel(Base):
         ForeignKey("accounts.id", ondelete="CASCADE"),
         nullable=False,
     )
+    tags: Mapped[list[str]] = mapped_column(JSONB, nullable=False, default=list)
     auto_post: Mapped[bool] = mapped_column(Boolean, nullable=False, default=False)
     active: Mapped[bool] = mapped_column(Boolean, nullable=False, default=True)
     created_at: Mapped[datetime] = mapped_column(

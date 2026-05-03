@@ -33,7 +33,7 @@ def build_subscription_charge_payload(
         source_type="subscription",
         source_id=subscription_id,
         entry_kind="subscription_charge",
-        description=f"Subscription: {name}",
+        description=name,
         external_ref=f"subscription:{subscription_id}:{posted_date.isoformat()}",
         amount=amount,
         original_currency=billing_currency,

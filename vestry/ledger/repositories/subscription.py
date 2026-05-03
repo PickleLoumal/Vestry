@@ -19,6 +19,10 @@ from vestry.ledger.db import session_scope
 from vestry.ledger.models import AccountModel, SubscriptionModel
 from vestry.ledger.repositories.base import LedgerRepositoryBase
 from vestry.ledger.repositories.fx import LedgerFxService
+from vestry.ledger.tag_query import (
+    normalize_tags_for_api,
+    normalize_transaction_tags_for_write,
+)
 from vestry.logging import get_logger
 
 logger = get_logger(__name__)
@@ -72,6 +76,7 @@ class LedgerSubscriptionRepository(LedgerRepositoryBase):
         next_billing_date: date,
         category_id: str | None,
         account_id: str,
+        tags: list[str] | None = None,
         auto_post: bool = False,
         active: bool = True,
     ) -> dict[str, Any]:
@@ -94,6 +99,7 @@ class LedgerSubscriptionRepository(LedgerRepositoryBase):
                 next_billing_date=next_billing_date,
                 category_id=category_uuid,
                 account_id=self._coerce_uuid(account_id),
+                tags=normalize_transaction_tags_for_write(tags or []),
                 auto_post=auto_post,
                 active=active,
             )
@@ -135,6 +141,9 @@ class LedgerSubscriptionRepository(LedgerRepositoryBase):
                     row.category_id = new_cat
                 elif key in {"account_id"} and value is not None:
                     row.account_id = self._coerce_uuid(value)
+                elif key == "tags":
+                    raw_tags = value if isinstance(value, list) else []
+                    row.tags = normalize_transaction_tags_for_write(raw_tags)
                 elif key in {"auto_post", "active"} and value is not None:
                     setattr(row, key, bool(value))
 
@@ -215,7 +224,7 @@ class LedgerSubscriptionRepository(LedgerRepositoryBase):
                             settled_amount=settled_amount,
                             executed_fx_rate=executed_fx_rate,
                             fx_rate_source="fx_rates",
-                            tags=[],
+                            tags=normalize_tags_for_api(row.tags),
                         )
                         result = await write_service.create_transaction(
                             payload,
@@ -265,6 +274,7 @@ class LedgerSubscriptionRepository(LedgerRepositoryBase):
             "next_billing_date": row.next_billing_date.isoformat(),
             "category_id": self._uuid_str(row.category_id),
             "account_id": self._uuid_str(row.account_id),
+            "tags": normalize_tags_for_api(row.tags),
             "auto_post": row.auto_post,
             "active": row.active,
         }

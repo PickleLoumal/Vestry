@@ -59,6 +59,7 @@ async def create_subscription(
             next_billing_date=request.next_billing_date,
             category_id=request.category_id,
             account_id=request.account_id,
+            tags=request.tags,
             auto_post=request.auto_post,
             active=request.active,
         )

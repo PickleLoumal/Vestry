@@ -13,9 +13,9 @@ import {
   BookmarkIcon,
   CalendarIcon,
   CardStackIcon,
-  DashboardIcon,
   FileTextIcon,
   HamburgerMenuIcon,
+  HomeIcon,
   LayersIcon,
   ListBulletIcon,
   Pencil2Icon,
@@ -24,7 +24,7 @@ import {
   TokensIcon,
   ViewGridIcon,
 } from '@radix-ui/react-icons'
-import { History } from 'lucide-react'
+import { History, PanelLeftClose, PanelLeftOpen } from 'lucide-react'
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { Link, Outlet, useLocation, useNavigate } from 'react-router-dom'
 import '@/components/ui/GlobalNav.css'
@@ -84,7 +84,7 @@ function buildSidebarSections({ showMemory }: { showMemory: boolean }): SidebarS
     {
       title: 'Core Ledger',
       items: [
-        { text: 'Overview', href: '/quant', icon: DashboardIcon },
+        { text: 'Overview', href: '/quant', icon: HomeIcon },
         { text: 'Transactions', href: '/transactions', icon: ListBulletIcon },
         { text: 'Accounts', href: '/accounts', icon: TokensIcon },
         { text: 'Subscriptions', href: '/subscriptions', icon: CalendarIcon },
@@ -113,7 +113,7 @@ function buildSidebarSections({ showMemory }: { showMemory: boolean }): SidebarS
 function NavIcon({ icon: Icon, className }: { icon: RadixIcon; className?: string }) {
   return (
     <span className="flex size-4 shrink-0 items-center justify-center" aria-hidden>
-      <Icon className={cn('size-[14px] opacity-80', className)} />
+      <Icon className={cn('size-[14px]', className)} />
     </span>
   )
 }
@@ -122,17 +122,30 @@ function SidebarNavSections({
   pathname,
   onNavigate,
   sections,
+  collapsed = false,
 }: {
   pathname: string
   onNavigate: () => void
   sections: SidebarSection[]
+  collapsed?: boolean
 }) {
   return (
     <div className="flex min-h-0 flex-1 flex-col gap-6 overflow-y-auto px-4 py-4">
       {sections.map((section, sectionIndex) => (
-        <div key={section.title ?? `sidebar-block-${sectionIndex}-${section.items[0]?.href}`}>
+        <div
+          key={section.title ?? `sidebar-block-${sectionIndex}-${section.items[0]?.href}`}
+          className="w-full"
+        >
           {section.title ? (
-            <h3 className="globalnav-sidebar-section-title mb-2 px-2">{section.title}</h3>
+            <div className="mb-5 flex h-[13px] items-center px-2">
+              {collapsed ? (
+                <span className="block h-px w-4 rounded-full bg-zinc-300/80" aria-hidden />
+              ) : (
+                <h3 className="globalnav-sidebar-section-title !mb-0 overflow-hidden whitespace-nowrap">
+                  {section.title}
+                </h3>
+              )}
+            </div>
           ) : null}
           <ul className="flex flex-col gap-0.5">
             {section.items.map((item) => {
@@ -144,8 +157,11 @@ function SidebarNavSections({
                 <li key={item.href}>
                   <Link
                     to={item.href}
+                    title={collapsed ? item.text : undefined}
+                    aria-label={collapsed ? item.text : undefined}
                     className={cn(
-                      'flex min-h-9 select-none items-center gap-2.5 rounded-md px-2 py-1.5 text-[13px] font-medium transition-colors',
+                      'flex min-h-9 select-none items-center gap-2.5 rounded-md px-2 py-1.5 text-[13px] font-normal transition-colors duration-150',
+                      collapsed && 'h-9 w-8 justify-center gap-0 px-0 py-0',
                       isActive
                         ? 'bg-zinc-200/50 text-zinc-900'
                         : 'text-zinc-600 hover:bg-zinc-200/30 hover:text-zinc-900',
@@ -159,11 +175,18 @@ function SidebarNavSections({
                     <NavIcon
                       icon={item.icon}
                       className={cn(
-                        isActive ? 'text-zinc-800' : 'text-zinc-400',
-                        item.comingSoon && 'text-zinc-300'
+                        isActive ? 'text-zinc-900' : 'text-zinc-600',
+                        item.comingSoon && 'text-zinc-500'
                       )}
                     />
-                    <span className="min-w-0 flex-1 truncate">{item.text}</span>
+                    <span
+                      className={cn(
+                        'min-w-0 flex-1 truncate transition-opacity duration-150',
+                        collapsed && 'hidden'
+                      )}
+                    >
+                      {item.text}
+                    </span>
                   </Link>
                 </li>
               )
@@ -337,6 +360,7 @@ function AppLayoutTopBar({
 export function AppLayout({ marketData, marketLoading = false }: AppLayoutProps) {
   const [mobileMenuOpen, setMobileMenuOpen] = useState(false)
   const [chatHistoryOpen, setChatHistoryOpen] = useState(false)
+  const [sidebarCollapsed, setSidebarCollapsed] = useState(false)
   const [chatSessionApi, setChatSessionApi] = useState<ChatSessionPanelApi | null>(null)
   const location = useLocation()
   const navigate = useNavigate()
@@ -400,6 +424,10 @@ export function AppLayout({ marketData, marketLoading = false }: AppLayoutProps)
       return false
     })
   }, [location.pathname, navigate])
+
+  const toggleSidebarCollapsed = useCallback(() => {
+    setSidebarCollapsed((prev) => !prev)
+  }, [])
 
   return (
     <div className="flex h-screen w-full overflow-hidden bg-[#F3F4F3] text-zinc-900 font-sans">
@@ -498,15 +526,19 @@ export function AppLayout({ marketData, marketLoading = false }: AppLayoutProps)
           data-app-sidebar
           className={cn(
             // z-50: mobile drawer above scrim; md:z-0: flex sibling must not stack above main (static flex items still use z-index)
-            'fixed inset-y-0 left-0 z-50 flex w-[248px] flex-col bg-[#F3F4F3] pt-14 transition-transform duration-300 ease-in-out md:static md:z-0 md:translate-x-0',
+            'fixed inset-y-0 left-0 z-50 flex w-[248px] flex-col overflow-hidden bg-[#F3F4F3] pt-14 transition-[width,transform] duration-300 ease-in-out md:static md:z-0 md:translate-x-0',
+            sidebarCollapsed ? 'md:w-[56px]' : 'md:w-[248px]',
             mobileMenuOpen ? 'translate-x-0' : '-translate-x-full md:translate-x-0'
           )}
         >
-          <SidebarNavSections
-            pathname={location.pathname}
-            onNavigate={closeMobileMenu}
-            sections={sidebarSections}
-          />
+          <div className="flex h-full w-full min-w-0 flex-col">
+            <SidebarNavSections
+              pathname={location.pathname}
+              onNavigate={closeMobileMenu}
+              sections={sidebarSections}
+              collapsed={sidebarCollapsed}
+            />
+          </div>
         </aside>
 
         {/* ==========================================
@@ -515,27 +547,40 @@ export function AppLayout({ marketData, marketLoading = false }: AppLayoutProps)
         <div className="relative z-0 flex min-h-0 min-w-0 flex-1 flex-col bg-[#F3F4F3] pr-[30px] pb-6 md:z-10">
           {/* TopBar: high z on desktop so flex sidebar never paints over the date strip; mobile stays below drawer (z-50) */}
           <div className="relative z-40 shrink-0 overflow-visible pt-2.5 pb-0 md:z-[100]">
-            <div className="absolute top-2.5 left-3 z-[110] flex w-[216px] items-center justify-end md:left-0 md:-translate-x-[232px]">
-              <div className="flex size-10 shrink-0 items-center justify-center">
-                {!chatHistoryOpen ? (
+            <div className="mb-3.5 flex w-full min-w-0 flex-row items-center gap-2">
+              <div className="flex min-w-0 w-full max-w-[479px] shrink-0 items-center gap-2">
+                <div className="hidden shrink-0 items-center gap-1 md:flex">
                   <Button
                     type="button"
                     variant="ghost"
                     size="icon"
-                    aria-label="Toggle chat session history"
-                    aria-expanded={false}
-                    onClick={toggleChatHistory}
+                    aria-label={sidebarCollapsed ? 'Expand sidebar' : 'Collapse sidebar'}
+                    aria-expanded={!sidebarCollapsed}
+                    onClick={toggleSidebarCollapsed}
                     className="size-10 rounded-[10px] bg-transparent text-zinc-500 hover:bg-transparent hover:text-zinc-900 aria-expanded:bg-transparent dark:hover:bg-transparent"
                   >
-                    <History className="size-4" strokeWidth={1.8} />
+                    {sidebarCollapsed ? (
+                      <PanelLeftOpen className="size-4" strokeWidth={1.8} />
+                    ) : (
+                      <PanelLeftClose className="size-4" strokeWidth={1.8} />
+                    )}
                   </Button>
-                ) : (
-                  <span className="size-10 shrink-0" aria-hidden />
-                )}
-              </div>
-            </div>
-            <div className="mb-3.5 flex w-full min-w-0 flex-row items-center gap-2">
-              <div className="min-w-0 w-full max-w-[479px] shrink-0">
+                  {!chatHistoryOpen ? (
+                    <Button
+                      type="button"
+                      variant="ghost"
+                      size="icon"
+                      aria-label="Toggle chat session history"
+                      aria-expanded={false}
+                      onClick={toggleChatHistory}
+                      className="size-10 rounded-[10px] bg-transparent text-zinc-500 hover:bg-transparent hover:text-zinc-900 aria-expanded:bg-transparent dark:hover:bg-transparent"
+                    >
+                      <History className="size-4" strokeWidth={1.8} />
+                    </Button>
+                  ) : (
+                    <span className="size-10 shrink-0" aria-hidden />
+                  )}
+                </div>
                 <AppLayoutTopBar
                   currentDate={currentDate}
                   env={env}
