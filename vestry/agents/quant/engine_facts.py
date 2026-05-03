@@ -26,8 +26,6 @@ def _fmt_months(m: float) -> str:
 
 
 def _fmt_runway_months(m: float) -> str:
-    if m >= 9999.0:
-        return "不耗尽"
     return _fmt_months(m)
 
 

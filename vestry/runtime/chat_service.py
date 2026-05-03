@@ -788,6 +788,35 @@ def _verified_claims_from_events(
     return claims or None
 
 
+def _artifacts_from_events(
+    events: Iterable[RuntimeStreamEvent],
+    result: GraphRunResult,
+) -> list[dict[str, object]] | None:
+    artifacts: list[dict[str, object]] = []
+    seen: set[str] = set()
+
+    def add_artifact(artifact: Any) -> None:
+        artifact_id = getattr(artifact, "artifact_id", None)
+        if not isinstance(artifact_id, str) or not artifact_id or artifact_id in seen:
+            return
+        seen.add(artifact_id)
+        artifacts.append(artifact.model_dump(mode="json"))
+
+    for event in events:
+        if isinstance(event, ToolResultEvent):
+            for artifact in event.artifacts:
+                add_artifact(artifact)
+            continue
+        if isinstance(event, ArtifactEvent):
+            add_artifact(event.artifact)
+
+    if result.output is not None:
+        for artifact in result.output.artifacts:
+            add_artifact(artifact)
+
+    return artifacts or None
+
+
 def _tool_permission_status(decision: str) -> str:
     if decision == "ask":
         return "pending"
@@ -1159,16 +1188,16 @@ class LangGraphChatService:
                     for event in stream_events
                 )
             )
-            if not is_permission_wait_turn:
-                await self._persist_interaction(
-                    request,
-                    final_result,
-                    events=stream_events,
-                    parent_interaction_id=_parent_interaction_id,
-                    branch_id=_branch_id,
-                    branch_origin_id=_branch_origin_id,
-                )
+            await self._persist_interaction(
+                request,
+                final_result,
+                events=stream_events,
+                parent_interaction_id=_parent_interaction_id,
+                branch_id=_branch_id,
+                branch_origin_id=_branch_origin_id,
+            )
 
+            if not is_permission_wait_turn:
                 self._maybe_schedule_memory_extraction(
                     user_id=actor,
                     session_id=session_id,
@@ -1640,6 +1669,7 @@ class LangGraphChatService:
                 resume_metadata: dict[str, Any] = {
                     "session_id": session_id,
                     "actor": actor,
+                    "user_id": data_user_id,
                     "surface": "agents.tool-permissions.resolve.sse",
                     "provider": pending.provider,
                     "tool_runtime_state": tool_runtime_state.to_dict(),
@@ -1876,6 +1906,7 @@ class LangGraphChatService:
                         or "Permission resolution completed.",
                         events=tuple(emitted_events),
                         tool_runtime_state=tool_runtime_state,
+                        user_id=data_user_id,
                     )
 
     async def _persist_interaction(
@@ -1915,6 +1946,9 @@ class LangGraphChatService:
             interaction_metadata["tool_runtime_state"] = raw_tool_runtime_state
         request_metadata = getattr(request, "metadata", None)
         if isinstance(request_metadata, Mapping):
+            raw_user_id = request_metadata.get("user_id")
+            if isinstance(raw_user_id, str) and raw_user_id.strip():
+                interaction_metadata["user_id"] = raw_user_id.strip()
             raw_mentions = request_metadata.get("mentions")
             if isinstance(raw_mentions, (list, tuple)):
                 mentions = _sanitize_chat_mentions(raw_mentions)
@@ -1923,6 +1957,9 @@ class LangGraphChatService:
         proposal_groups = _proposal_groups_from_events(events)
         if proposal_groups:
             interaction_metadata["proposal_groups"] = proposal_groups
+        artifacts = _artifacts_from_events(events, result) if success else None
+        if artifacts:
+            interaction_metadata["artifacts"] = artifacts
         interaction_meta_out = interaction_metadata if interaction_metadata else None
         approval_rows = _proposal_approvals_from_events(events)
         interaction = Interaction(
@@ -1975,6 +2012,7 @@ class LangGraphChatService:
         markdown: str,
         events: tuple[RuntimeStreamEvent, ...],
         tool_runtime_state: ToolRuntimeState | None = None,
+        user_id: str | None = None,
     ) -> None:
         if self._memory_service is None:
             return
@@ -1990,6 +2028,8 @@ class LangGraphChatService:
         )
         if tool_runtime_state is not None and tool_runtime_state.has_persisted_state:
             interaction_metadata["tool_runtime_state"] = tool_runtime_state.to_dict()
+        if isinstance(user_id, str) and user_id.strip():
+            interaction_metadata["user_id"] = user_id.strip()
         if approved:
             proposal_groups = _proposal_groups_from_events(events)
             if proposal_groups:

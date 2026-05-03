@@ -8,7 +8,7 @@ import {
   $getSelection,
   $isRangeSelection,
   $isTextNode,
-  COMMAND_PRIORITY_HIGH,
+  COMMAND_PRIORITY_CRITICAL,
   KEY_DOWN_COMMAND,
   type NodeKey,
 } from 'lexical'
@@ -28,6 +28,7 @@ type TriggerState = {
 
 const MENTION_MENU_WIDTH_PX = 320
 const MENTION_LIST_LIMIT = 5
+export const ACCOUNT_MENTION_KEY_COMMAND_PRIORITY = COMMAND_PRIORITY_CRITICAL
 
 /** ISO date `YYYY-MM-DD`; missing activity sorts last. */
 function compareLastActivityDesc(a: AccountResponse, b: AccountResponse): number {
@@ -285,6 +286,7 @@ export function AccountMentionPlugin({
         }
         if (event.key === 'Enter' && !event.metaKey && !event.ctrlKey && !event.shiftKey) {
           event.preventDefault()
+          event.stopPropagation()
           const id = hoverAccountId ?? (activeIndex >= 0 ? candidates[activeIndex]?.id : undefined)
           const chosen = id ? candidates.find((a) => a.id === id) : undefined
           insertAccount(chosen ?? candidates[0])
@@ -292,7 +294,7 @@ export function AccountMentionPlugin({
         }
         return false
       },
-      COMMAND_PRIORITY_HIGH
+      ACCOUNT_MENTION_KEY_COMMAND_PRIORITY
     )
   }, [activeIndex, candidates, editor, hoverAccountId, insertAccount, trigger])
 

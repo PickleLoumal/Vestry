@@ -1,4 +1,8 @@
-import { NetWorthTrendChart, type TrendPeriod } from '@/components/dashboard/NetWorthTrendChart'
+import {
+  NetWorthTrendChart,
+  compareMonthlySnapshots,
+  type TrendPeriod,
+} from '@/components/dashboard/NetWorthTrendChart'
 import { resolveCategoryIcon } from '@/components/transactions/categoryResolve'
 import { CATEGORY_ICON_DISPLAY, splitCategoryPath } from '@/components/transactions/categoryUi'
 import { Card, CardContent } from '@/components/ui/Card'
@@ -149,7 +153,7 @@ function latestMonthlyNetWorthDelta(
   snapshots: MonthlySnapshot[] | null | undefined
 ): number | null {
   if (!snapshots || snapshots.length < 2) return null
-  const sorted = [...snapshots].sort((a, b) => a.month.localeCompare(b.month))
+  const sorted = [...snapshots].sort(compareMonthlySnapshots)
   const current = sorted[sorted.length - 1]?.net_worth
   const prior = sorted[sorted.length - 2]?.net_worth
   if (current == null || prior == null || Math.abs(prior) < 1e-9) return null

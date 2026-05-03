@@ -453,6 +453,30 @@ def test_extract_quant_facts_labels_spending_simulation_as_emergency_coverage() 
     assert recovery["numeric_value"] == pytest.approx(4.8)
 
 
+def test_extract_quant_facts_displays_stable_income_runway_months_when_not_depleting() -> None:
+    payload = {
+        "simulation": {
+            "expense_reporting_amount": 10_500.0,
+            "reporting_currency": "HKD",
+            "net_burn_runway_pre_months": 9999.0,
+            "net_burn_runway_post_months": 9999.0,
+        },
+    }
+
+    rows = extract_quant_facts(payload)
+
+    pre = next(r for r in rows if r["label"] == "Net-Burn Runway (Pre-Spend)")
+    post = next(
+        r
+        for r in rows
+        if r["label"] == "Net-Burn Runway (Post-Spend @ HKD 10,500)"
+    )
+    assert pre["numeric_value"] == pytest.approx(9999.0)
+    assert pre["display_value"] == "9999.0个月"
+    assert post["numeric_value"] == pytest.approx(9999.0)
+    assert post["display_value"] == "9999.0个月"
+
+
 def test_data_references_from_facts_preserves_order_label_source_value() -> None:
     """Legacy DataReference rows must be derived from FactRow (single extraction path)."""
     ref_mod = importlib.import_module("vestry.application.services.references")

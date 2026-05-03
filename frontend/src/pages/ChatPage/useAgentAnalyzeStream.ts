@@ -1,6 +1,7 @@
 import { streamAgentChat } from '@/shared/api'
 import type {
   AnalysisPart,
+  ArtifactPayload,
   FactRow,
   RunCompletedEvent,
   RuntimeStreamEvent,
@@ -112,6 +113,7 @@ const buildLoadingMessage = (messageId: number, thinkingStartTime: number): Chat
   parts: EMPTY_PARTS,
   facts: [],
   sources: [],
+  artifacts: [],
   proposalGroups: [],
   toolPermissions: [],
   usage: null,
@@ -354,6 +356,7 @@ export function useAgentAnalyzeStream({
       let collectedFacts: FactRow[] = []
       let collectedVerifiedClaims: VerifiedClaim[] = []
       let collectedSources: SourceRow[] = []
+      let collectedArtifacts: ArtifactPayload[] = []
       let collectedProposalGroups: ProposalGroupView[] = []
       // Track reasoning display state per provider turn.
       // A new model turn only begins after tool results are fed back into the loop.
@@ -387,6 +390,23 @@ export function useAgentAnalyzeStream({
         for (const fact of facts) {
           collectedFacts = upsertFactRows(collectedFacts, fact)
           dispatchChatHistory(chatPageActions.upsertFact(loadingMessageId, fact))
+        }
+      }
+
+      const upsertArtifacts = (artifacts: ArtifactPayload[]) => {
+        if (!isCurrentRequest()) {
+          return
+        }
+
+        for (const artifact of artifacts) {
+          if (!collectedArtifacts.some((existing) => existing.artifact_id === artifact.artifact_id)) {
+            collectedArtifacts = [...collectedArtifacts, artifact]
+          } else {
+            collectedArtifacts = collectedArtifacts.map((existing) =>
+              existing.artifact_id === artifact.artifact_id ? artifact : existing
+            )
+          }
+          dispatchChatHistory(chatPageActions.upsertArtifact(loadingMessageId, artifact))
         }
       }
 
@@ -438,6 +458,9 @@ export function useAgentAnalyzeStream({
             parts: canonicalParts,
             facts: collectedFacts,
             sources: committedSources,
+            artifacts: payload.output.artifacts?.length
+              ? payload.output.artifacts
+              : [...collectedArtifacts],
             proposalGroups: [...collectedProposalGroups],
             usage: payload.output.usage ?? null,
             durationMs: payload.output.duration_ms ?? null,
@@ -516,6 +539,7 @@ export function useAgentAnalyzeStream({
               toolName: payload.tool_name,
             })
             addRuntimeEvent(payload)
+            upsertArtifacts(payload.artifacts)
             upsertSources(mappedSources)
             upsertFacts(mappedFacts)
             resetReasoningTurn()
@@ -565,6 +589,7 @@ export function useAgentAnalyzeStream({
           },
           onArtifact: (payload) => {
             addRuntimeEvent(payload)
+            upsertArtifacts([payload.artifact])
             upsertSources(sourceRowsFromRuntimeProvenance(payload.provenance))
           },
           onAnswerDelta: (payload) => {

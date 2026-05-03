@@ -156,6 +156,7 @@ const NarrativeSection = ({
         <StructuredDocumentRenderer
           parts={parts}
           facts={facts}
+          artifacts={msg.artifacts}
           verifiedClaims={msg.verifiedClaims}
           selectedFactId={msg.selectedFactId ?? null}
           onFactSelect={onFactSelect}

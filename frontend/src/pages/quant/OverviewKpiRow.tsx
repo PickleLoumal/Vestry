@@ -1,4 +1,5 @@
 import type { PiggyBank } from '@/components/savings'
+import { compareMonthlySnapshots } from '@/components/dashboard/NetWorthTrendChart'
 import { Card, CardContent } from '@/components/ui/Card'
 import { Skeleton } from '@/components/ui/skeleton'
 import { Tabs, TabsList, TabsTrigger } from '@/components/ui/tabs'
@@ -1333,9 +1334,7 @@ export function OverviewKpiRow({
     const m = metrics as QuantMetrics | undefined
     const nw = metrics?.net_worth
     const cf = metrics?.cash_flow ?? []
-    const snaps = [...(metrics?.monthly_snapshots ?? [])].sort((a, b) =>
-      a.month.localeCompare(b.month)
-    )
+    const snaps = [...(metrics?.monthly_snapshots ?? [])].sort(compareMonthlySnapshots)
     const { savingsTotal, savingsTargetTotal, tickPiggy } = aggregatePiggyKpi(piggyBanks)
 
     const balance = nw?.net_worth ?? 0

@@ -1,6 +1,6 @@
 import { render, screen } from '@testing-library/react'
 import { beforeEach, describe, expect, it, vi } from 'vitest'
-import { NetWorthTrendChart } from './NetWorthTrendChart'
+import { NetWorthTrendChart, compareMonthlySnapshots } from './NetWorthTrendChart'
 
 const chartSpy = vi.hoisted(() => ({
   lineProps: null as any,
@@ -62,5 +62,16 @@ describe('NetWorthTrendChart', () => {
 
     const values = chartSpy.lineProps.data.datasets[0].data as number[]
     expect(values).toEqual([10, 20, 30])
+  })
+
+  it('exposes the same chronological sorter for display month labels', () => {
+    const sorted = [
+      { month: "Apr '26", net_worth: 90500 },
+      { month: "Dec '25", net_worth: 72000 },
+      { month: "May '26", net_worth: 81070 },
+      { month: "Mar '26", net_worth: 83800 },
+    ].sort(compareMonthlySnapshots)
+
+    expect(sorted.map((row) => row.month)).toEqual(["Dec '25", "Mar '26", "Apr '26", "May '26"])
   })
 })

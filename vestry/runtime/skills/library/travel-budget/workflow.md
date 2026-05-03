@@ -2,31 +2,31 @@
 
 ## Intake checklist
 
-Before concluding, make implicit items explicit. Use `ask_user_question` for finite choices and a short prose follow-up for specific dates or numbers.
+Before concluding, make implicit items explicit. Use `ask_user_question` for finite choices and a short prose follow-up for specific dates or numbers. If the user has not supplied an intended travel budget or budget range, ask for it before calling ledger, FX, budget, scenario, or recovery tools.
 
 - **Horizon:** trip dates or month, duration, party size, adults/children.
 - **Destination and origin:** city/country, origin airport or city when transport pricing matters.
 - **Travel style:** lean, base, comfort, splurge; lodging standard; cabin class.
 - **Cash vs. booked:** prepaid flights/hotels versus variable destination spend.
 - **Currency:** trip currency versus ledger currency; use `market_fx_rates` when different.
+- **User budget anchor:** intended total spend or budget range. This is required for full recommendation.
 - **Income path:** explicit future income/expense schedule; use deterministic cashflow tools.
 - **Risk tolerance:** cash-only, paid-in-full card, willing to carry debt, target recovery time.
 - **Priority:** maximize affordability, minimize recovery time, preserve comfort, or compare destinations.
 
-## Destination research policy
+## Destination cost policy
 
-Always search when producing a travel plan or travel financial recommendation unless the user explicitly refuses browsing.
+Use user-provided assumptions first. When current destination prices are needed and native web search is available, use it as evidence; do not require a dedicated destination-cost tool.
 
-1. Use `travel_destination_cost_search` before recommending a destination budget.
-2. Attempt at least two source types when possible: traveler-cost/travel-price data and city cost-of-living or official destination data.
-3. If flights or hotels matter and no reliable price is supplied, do not invent fares or room rates. Research context, ask for route/date/cabin, or mark the estimate missing.
-4. Every external estimate should carry source, retrieval context, currency/category, and confidence.
-5. If browsing is refused, say destination costs are unverified and only analyze user-supplied assumptions.
-6. If search returns **no sources**, empty estimates, or low confidence, say the destination research failed or is incomplete. Do not write destination-cost claims as researched facts.
+1. Use user-provided booking prices, stated trip budget, rough trip-level assumptions, or native web-search evidence before recommending a destination budget.
+2. The v1 target remains rough trip-level bands, not a detailed itinerary quote: `minimum`, `economy`, and `comfortable`.
+3. If those bands are missing, stop and ask the user for destination cost assumptions or a rough minimum/economy/comfortable estimate.
+4. Any external estimate supplied by the user should carry currency, assumptions, and confidence when known.
+5. When only user-supplied assumptions exist, say destination costs are unverified and analyze those assumptions explicitly.
 
 ## Budget construction protocol
 
-Use `travel_budget_builder` to turn researched or user-provided assumptions into scenarios. Separate:
+Use `travel_budget_builder` to turn user-provided assumptions into scenarios. Separate:
 
 - **Fixed transport:** flights, trains, car rental base, long-distance transit.
 - **Lodging:** nightly rate, taxes, resort fees, cleaning fees, parking.
@@ -36,15 +36,17 @@ Use `travel_budget_builder` to turn researched or user-provided assumptions into
 - **Hidden costs:** baggage, foreign transaction fees, ATM fees, tips, city taxes, airport transfers, change/cancellation fees.
 - **Contingency:** normal buffer plus uncertainty buffer for weak data, peak season, or spontaneous spending.
 
-Produce lean/base/comfort/splurge scenarios when the user asks for options. Do not force all four if the user asks for a single strict budget.
+Produce the user's budget scenario plus the destination `minimum`, `economy`, and `comfortable` scenarios. Do not force fine-grained lodging/food/transport/activity breakdowns in v1; rough total budgets are enough for financial impact simulation.
 
 ## Scenario comparison
 
 Use `travel_scenario_compare` when there is more than one budget path or when a single path needs to be checked against liquidity/recovery thresholds.
 
+- Compare user budget, destination minimum, destination economy, and destination comfortable.
+- State whether the user budget is below, within, or above the destination bands.
 - Compare trip total, remaining-to-pay, cash buffer after trip, runway impact, debt created, and recovery months.
-- Recommend the largest scenario that fits the user's stated thresholds; if none fit, recommend the least damaging option and label the trip high risk.
-- Identify the dominant constraint: lodging, flights, daily spend, income timing, debt APR, or recovery capacity.
+- Recommend the smallest destination-realistic scenario that fits the user's financial thresholds; if none fit, recommend delay or a cheaper destination.
+- Identify the dominant constraint: insufficient user budget, destination cost, income timing, debt APR, or recovery capacity.
 
 ## Recovery plan protocol
 
@@ -59,8 +61,8 @@ Use `travel_recovery_plan` when you have enough posture data or user assumptions
 
 ## Tool routing
 
-1. Destination first: `travel_destination_cost_search`.
-2. Budget scenarios: `travel_budget_builder`.
+1. Destination assumptions first: user budget, booking prices, user-provided rough total budget bands, or native web-search evidence.
+2. Budget scenarios: `travel_budget_builder` for user budget + minimum/economy/comfortable.
 3. Posture: `quant_get_balance`, `quant_get_cashflow`, or `quant_deep_scan`.
 4. Explicit future assumptions: `cashflow_project_runway`; use `quant_simulate_spending` for one-off spend shocks.
 5. Scenario ranking: `travel_scenario_compare`.

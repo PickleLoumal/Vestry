@@ -27,6 +27,7 @@ if "vestry.presentation.schemas" not in sys.modules:
     sys.modules["vestry.presentation.schemas"] = _vs
 
 from vestry.presentation.schemas.streaming import (  # noqa: E402
+    AnalysisArtifactRefPart,
     AnalysisRefPart,
     AnalysisTextPart,
     DataReference,
@@ -101,6 +102,7 @@ def test_fact_row_contract_shape() -> None:
 def test_analysis_part_v2_shape() -> None:
     text = AnalysisTextPart(text="Liquidity remains healthy.")
     ref = AnalysisRefPart(fact_id="fact-net-worth")
+    artifact_ref = AnalysisArtifactRefPart(artifact_id="table-travel")
 
     assert text.model_dump(mode="python") == {
         "type": "text",
@@ -110,9 +112,15 @@ def test_analysis_part_v2_shape() -> None:
         "type": "ref",
         "fact_id": "fact-net-worth",
     }
+    assert artifact_ref.model_dump(mode="python") == {
+        "type": "artifact_ref",
+        "artifact_id": "table-travel",
+    }
 
     with pytest.raises(ValidationError):
         AnalysisRefPart(fact_id="")  # type: ignore[arg-type]
+    with pytest.raises(ValidationError):
+        AnalysisArtifactRefPart(artifact_id="")  # type: ignore[arg-type]
 
 
 def test_result_chunk_exposes_flat_parts_and_formula_fields() -> None:
@@ -152,6 +160,7 @@ def test_result_chunk_exposes_flat_parts_and_formula_fields() -> None:
         parts=[
             AnalysisTextPart(text="Runway remains stable."),
             AnalysisRefPart(fact_id="f-runway"),
+            AnalysisArtifactRefPart(artifact_id="table-travel"),
         ],
         stream_version="sse-v2",
     )
@@ -167,6 +176,7 @@ def test_result_chunk_exposes_flat_parts_and_formula_fields() -> None:
     assert dumped["parts"] == [
         {"type": "text", "text": "Runway remains stable."},
         {"type": "ref", "fact_id": "f-runway"},
+        {"type": "artifact_ref", "artifact_id": "table-travel"},
     ]
     assert dumped["stream_version"] == "sse-v2"
 

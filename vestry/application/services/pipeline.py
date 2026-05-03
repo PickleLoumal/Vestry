@@ -613,6 +613,11 @@ class PipelineService:
                     "tools_used": i.tools_used,
                     "output_schema": i.output_schema,
                     "source_urls": i.source_urls,
+                    "artifacts": (
+                        i.interaction_metadata.get("artifacts", [])
+                        if isinstance(i.interaction_metadata, dict)
+                        else []
+                    ),
                     "thinking_steps": i.thinking_steps,
                     "thinking_start_ms": i.thinking_start_ms,
                     "reasoning_text": i.reasoning_text,

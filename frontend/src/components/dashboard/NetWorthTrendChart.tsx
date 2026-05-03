@@ -58,7 +58,7 @@ const MONTH_ABBR_TO_INDEX: Record<string, number> = {
  * Backend currently emits snapshot months as display labels (e.g. `Jan '26`).
  * We also accept ISO-like values to keep the chart resilient.
  */
-function parseSnapshotMonth(rawMonth: string): Date | null {
+export function parseSnapshotMonth(rawMonth: string): Date | null {
   const value = rawMonth.trim()
   if (!value) return null
 
@@ -103,6 +103,15 @@ function formatSnapshotMonth(rawMonth: string): string {
   return parsed.toLocaleDateString('en-HK', { month: 'short', year: 'numeric', timeZone: 'UTC' })
 }
 
+export function compareMonthlySnapshots(a: MonthlySnapshot, b: MonthlySnapshot): number {
+  const aDate = parseSnapshotMonth(a.month)
+  const bDate = parseSnapshotMonth(b.month)
+  if (aDate && bDate) return aDate.getTime() - bDate.getTime()
+  if (aDate) return -1
+  if (bDate) return 1
+  return a.month.localeCompare(b.month)
+}
+
 export function NetWorthTrendChart({
   data,
   period: externalPeriod,
@@ -124,14 +133,7 @@ export function NetWorthTrendChart({
   }, [data, period])
 
   const chartPayload = useMemo(() => {
-    const sorted = [...filteredData].sort((a, b) => {
-      const aDate = parseSnapshotMonth(a.month)
-      const bDate = parseSnapshotMonth(b.month)
-      if (aDate && bDate) return aDate.getTime() - bDate.getTime()
-      if (aDate) return -1
-      if (bDate) return 1
-      return a.month.localeCompare(b.month)
-    })
+    const sorted = [...filteredData].sort(compareMonthlySnapshots)
 
     const labels = sorted.map((r) => formatSnapshotMonth(r.month))
     const values = sorted.map((r) => r.net_worth)

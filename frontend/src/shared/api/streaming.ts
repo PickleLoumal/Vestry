@@ -50,9 +50,15 @@ export const AnalysisRefPartSchema = z.object({
   fact_id: z.string().min(1),
 })
 
+export const AnalysisArtifactRefPartSchema = z.object({
+  type: z.literal('artifact_ref'),
+  artifact_id: z.string().min(1),
+})
+
 export const AnalysisPartSchema = z.discriminatedUnion('type', [
   AnalysisTextPartSchema,
   AnalysisRefPartSchema,
+  AnalysisArtifactRefPartSchema,
 ])
 
 export const FormulaFactIdsSchema = z.record(z.array(z.string())).default({})
@@ -193,6 +199,7 @@ export type VerificationMap = z.infer<typeof VerificationMapSchema>
 export type FactRow = z.infer<typeof FactRowSchema>
 export type AnalysisTextPart = z.infer<typeof AnalysisTextPartSchema>
 export type AnalysisRefPart = z.infer<typeof AnalysisRefPartSchema>
+export type AnalysisArtifactRefPart = z.infer<typeof AnalysisArtifactRefPartSchema>
 export type AnalysisPart = z.infer<typeof AnalysisPartSchema>
 export type FormulaFactIds = z.infer<typeof FormulaFactIdsSchema>
 export type SourceRow = z.infer<typeof SourceRowSchema>

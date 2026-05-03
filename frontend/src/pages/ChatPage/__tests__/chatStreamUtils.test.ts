@@ -1321,6 +1321,14 @@ describe('analysis parts and facts', () => {
     ])
   })
 
+  it('analysisPartsFromMarkdown splits ARTIFACT tokens into artifact ref parts', () => {
+    expect(analysisPartsFromMarkdown('Intro\n\n{{ARTIFACT:table_001}}\n\nAnalysis')).toEqual([
+      { type: 'text', text: 'Intro\n\n' },
+      { type: 'artifact_ref', artifact_id: 'table_001' },
+      { type: 'text', text: '\n\nAnalysis' },
+    ])
+  })
+
   it('analysisPartsFromMarkdown leaves incomplete FACT tokens as text', () => {
     expect(analysisPartsFromMarkdown('Runway {{FACT:q_0')).toEqual([
       { type: 'text', text: 'Runway {{FACT:q_0' },
@@ -1332,12 +1340,14 @@ describe('analysis parts and facts', () => {
       normalizeStoredAnalysisParts([
         { type: 'text', text: 'a' },
         { type: 'ref', fact_id: 'f1' },
+        { type: 'artifact_ref', artifact_id: 'table_001' },
         { type: 'ref', fact_id: '' },
         null,
       ] as unknown[])
     ).toEqual([
       { type: 'text', text: 'a' },
       { type: 'ref', fact_id: 'f1' },
+      { type: 'artifact_ref', artifact_id: 'table_001' },
     ])
   })
 

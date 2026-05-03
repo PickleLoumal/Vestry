@@ -1,5 +1,6 @@
 import type {
   AnalysisPart,
+  ArtifactPayload,
   FactRow,
   SourceRow,
   UsageSummary,
@@ -34,6 +35,7 @@ export interface CommitAssistantDonePayload {
   facts: FactRow[]
   verifiedClaims: VerifiedClaim[]
   sources: SourceRow[]
+  artifacts: ArtifactPayload[]
   proposalGroups: ProposalGroupView[]
   usage: UsageSummary | null
   durationMs: number | null
@@ -56,6 +58,7 @@ export type ChatPageAction =
   | { type: 'append_reasoning_text'; messageId: number; text: string }
   | { type: 'upsert_fact'; messageId: number; fact: FactRow }
   | { type: 'upsert_source'; messageId: number; source: SourceRow }
+  | { type: 'upsert_artifact'; messageId: number; artifact: ArtifactPayload }
   | { type: 'upsert_proposal_group'; messageId: number; group: ProposalGroupView }
   | { type: 'upsert_tool_permission'; messageId: number; permission: ToolPermissionState }
   | {
@@ -77,7 +80,11 @@ const appendMessage = (state: ChatHistoryState, message: ChatMessage): ChatHisto
 
 const tokenizedMarkdownFromParts = (parts: AnalysisPart[] | null | undefined): string =>
   ensureAnalysisParts(parts)
-    .map((part) => (part.type === 'text' ? part.text : `{{FACT:${part.fact_id}}}`))
+    .map((part) => {
+      if (part.type === 'text') return part.text
+      if (part.type === 'ref') return `{{FACT:${part.fact_id}}}`
+      return `{{ARTIFACT:${part.artifact_id}}}`
+    })
     .join('')
 
 const updateMessageById = (
@@ -125,6 +132,7 @@ const commitAssistantDone = (
     facts: nextFacts,
     verifiedClaims: payload.verifiedClaims ?? [],
     sources: payload.sources ?? [],
+    artifacts: payload.artifacts ?? message.artifacts ?? [],
     proposalGroups: payload.proposalGroups ?? message.proposalGroups ?? [],
     usage: payload.usage ?? null,
     durationMs: payload.durationMs ?? null,
@@ -191,6 +199,11 @@ export const chatPageActions = {
     type: 'upsert_source',
     messageId,
     source,
+  }),
+  upsertArtifact: (messageId: number, artifact: ArtifactPayload): ChatPageAction => ({
+    type: 'upsert_artifact',
+    messageId,
+    artifact,
   }),
   upsertProposalGroup: (messageId: number, group: ProposalGroupView): ChatPageAction => ({
     type: 'upsert_proposal_group',
@@ -294,6 +307,21 @@ export const chatPageReducer = (
         sources: upsertSourceRows(message.sources, action.source),
       }))
 
+    case 'upsert_artifact':
+      return updateMessageById(state, action.messageId, (message) => {
+        const current = message.artifacts ?? []
+        const nextIndex = current.findIndex(
+          (artifact) => artifact.artifact_id === action.artifact.artifact_id
+        )
+        const artifacts =
+          nextIndex < 0
+            ? [...current, action.artifact]
+            : current.map((artifact, index) =>
+                index === nextIndex ? action.artifact : artifact
+              )
+        return { ...message, artifacts }
+      })
+
     case 'upsert_proposal_group':
       return updateMessageById(state, action.messageId, (message) => ({
         ...message,
@@ -344,6 +372,7 @@ export const chatPageReducer = (
         parts: EMPTY_PARTS,
         facts: [],
         sources: [],
+        artifacts: [],
         proposalGroups: [],
         usage: null,
         durationMs: null,

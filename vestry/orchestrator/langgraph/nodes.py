@@ -45,6 +45,7 @@ from vestry.orchestrator.tools import ResponseToolRegistry
 from vestry.presentation.schemas.streaming import FactRow
 from vestry.runtime import (
     AnswerPayload,
+    ArtifactPayload,
     EvidenceRecord,
     ProvenanceRecord,
     ReasoningDeltaEvent,
@@ -73,14 +74,15 @@ _MODEL_NATIVE_OPEN_WORLD_TOOL_NAMES = frozenset(
         "x_search",
     }
 )
-_SCOUT_BACKED_SEARCH_TOOL_NAMES = frozenset({"travel_destination_cost_search"})
 _MENTION_SCOPED_ACCOUNT_TOOL_NAMES = frozenset({"quant_account_snapshot"})
+_TOOL_OUTPUT_ARTIFACTS_KEY = "_artifacts"
 
 
 def _mentioned_account_ids_from_metadata(request_metadata: Mapping[str, Any]) -> list[str]:
     raw_ids = request_metadata.get("mentioned_account_ids")
     if not isinstance(raw_ids, (list, tuple)):
         return []
+
     seen: set[str] = set()
     out: list[str] = []
     for raw_id in raw_ids:
@@ -92,6 +94,23 @@ def _mentioned_account_ids_from_metadata(request_metadata: Mapping[str, Any]) ->
         seen.add(account_id)
         out.append(account_id)
     return out
+
+
+def _artifact_payloads_from_tool_output(output: Any) -> tuple[ArtifactPayload, ...]:
+    if not isinstance(output, Mapping):
+        return ()
+    raw_artifacts = output.get(_TOOL_OUTPUT_ARTIFACTS_KEY)
+    if not isinstance(raw_artifacts, list):
+        return ()
+    artifacts: list[ArtifactPayload] = []
+    for raw in raw_artifacts:
+        if not isinstance(raw, Mapping):
+            continue
+        try:
+            artifacts.append(ArtifactPayload.model_validate(dict(raw)))
+        except Exception:
+            continue
+    return tuple(artifacts)
 
 
 def _account_scope_handlers(
@@ -142,10 +161,7 @@ def _request_scoped_tool_registry(
         return replace(registry, custom_tool_handlers=scoped_handlers)
 
     base_ctx = registry.request_ctx or ToolPoolRequest()
-    disabled_tool_names = {
-        *base_ctx.disabled_tool_names,
-        *_SCOUT_BACKED_SEARCH_TOOL_NAMES,
-    }
+    disabled_tool_names = set(base_ctx.disabled_tool_names)
     if request_metadata.get("native_web_search_enabled") is True:
         disabled_tool_names.difference_update(_MODEL_NATIVE_OPEN_WORLD_TOOL_NAMES)
     else:
@@ -766,6 +782,7 @@ class SynthesisNodeService:
         resume_evidence, resume_provenance = _evidence_from_fact_rows(resume_fact_rows)
         collected_evidence: list[EvidenceRecord] = list(resume_evidence)
         collected_provenance: list[ProvenanceRecord] = list(resume_provenance)
+        collected_artifacts: list[ArtifactPayload] = []
         known_fact_ids: set[str] = set()
         resume_seed_ids = {fact.id for fact in resume_fact_rows if fact.id}
         known_fact_ids.update(resume_seed_ids)
@@ -906,6 +923,7 @@ class SynthesisNodeService:
                     tool_def = _resolve_tool_def(tool_registry, event.tool_name)
                     result_status = _tool_result_status(event.output)
                     facts = event.facts or []
+                    artifacts = _artifact_payloads_from_tool_output(event.output)
                     fresh_ids = {
                         str(fact.get("id"))
                         for fact in facts
@@ -992,7 +1010,7 @@ class SynthesisNodeService:
                         output=event.output,
                         provenance=tuple(provenance_records),
                         evidence=tuple(evidence_records),
-                        artifacts=(),
+                        artifacts=artifacts,
                         duration_ms=event.duration_ms,
                         display=build_tool_result_display(
                             tool_def,
@@ -1010,10 +1028,12 @@ class SynthesisNodeService:
                         output=event.output,
                         provenance=tuple(provenance_records),
                         evidence=tuple(evidence_records),
+                        artifacts=artifacts,
                         duration_ms=event.duration_ms,
                     ))
                     collected_evidence.extend(evidence_records)
                     collected_provenance.extend(provenance_records)
+                    collected_artifacts.extend(artifacts)
                     writer(result_event)
                     sequence += 1
                     continue
@@ -1079,6 +1099,7 @@ class SynthesisNodeService:
             usage=usage,
             tool_calls=() if is_revise else tuple(tool_calls),
             tool_results=() if is_revise else tuple(tool_results),
+            artifacts=() if is_revise else tuple(collected_artifacts),
             evidence=() if is_revise else tuple(collected_evidence),
             provenance=() if is_revise else tuple(collected_provenance),
         )

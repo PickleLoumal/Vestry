@@ -6,13 +6,14 @@ import rehypeKatex from 'rehype-katex'
 import remarkGfm from 'remark-gfm'
 import remarkMath from 'remark-math'
 
-import type { AnalysisPart, FactRow, VerifiedClaim } from '@/shared/api/streaming'
+import type { AnalysisPart, ArtifactPayload, FactRow, VerifiedClaim } from '@/shared/api/streaming'
 
 import { FactSpan } from './FactSpan'
 
 interface StructuredDocumentRendererProps {
   parts?: AnalysisPart[] | null
   facts?: FactRow[]
+  artifacts?: ArtifactPayload[]
   verifiedClaims?: VerifiedClaim[]
   selectedFactId?: string | null
   onFactSelect?: (factId: string) => void
@@ -50,8 +51,89 @@ const buildTokenizedMarkdown = (parts: AnalysisPart[] | null | undefined): strin
   }
 
   return parts
-    .map((part) => (part.type === 'text' ? part.text : `{{FACT:${part.fact_id}}}`))
+    .map((part) => {
+      if (part.type === 'text') return part.text
+      if (part.type === 'ref') return `{{FACT:${part.fact_id}}}`
+      return ''
+    })
     .join('')
+}
+
+const isRecord = (value: unknown): value is Record<string, unknown> =>
+  Boolean(value) && typeof value === 'object' && !Array.isArray(value)
+
+const formatCellValue = (value: unknown): string => {
+  if (typeof value === 'string') return value
+  if (typeof value === 'number') return Number.isFinite(value) ? value.toLocaleString() : '—'
+  if (typeof value === 'boolean') return value ? 'Yes' : 'No'
+  return '—'
+}
+
+const displayValueForColumn = (row: Record<string, unknown>, key: string): string =>
+  formatCellValue(row[`${key}_display`] ?? row[key])
+
+const InlineTableArtifact = ({ artifact }: { artifact: ArtifactPayload }) => {
+  if (artifact.kind !== 'table' || !isRecord(artifact.data)) {
+    return null
+  }
+  const columns = Array.isArray(artifact.data.columns)
+    ? artifact.data.columns.filter(isRecord)
+    : []
+  const rows = Array.isArray(artifact.data.rows)
+    ? artifact.data.rows.filter(isRecord)
+    : []
+  if (columns.length === 0 || rows.length === 0) {
+    return null
+  }
+
+  return (
+    <div className="my-6 w-full overflow-x-auto rounded-lg border border-zinc-200 bg-white">
+      {artifact.title ? (
+        <div className="border-b border-zinc-100 px-4 py-3 text-[13px] font-medium text-zinc-600">
+          {artifact.title}
+        </div>
+      ) : null}
+      <table className="min-w-full border-collapse text-left">
+        <thead>
+          <tr className="border-b border-zinc-100 bg-zinc-50">
+            {columns.map((column) => {
+              const key = String(column.key ?? '')
+              return (
+                <th
+                  key={key}
+                  scope="col"
+                  className="px-4 py-2.5 text-[11px] font-medium uppercase tracking-normal text-zinc-500"
+                >
+                  {String(column.label ?? key)}
+                </th>
+              )
+            })}
+          </tr>
+        </thead>
+        <tbody>
+          {rows.map((row, rowIndex) => (
+            <tr key={String(row.scenario_id ?? rowIndex)} className="border-b border-zinc-100 last:border-0">
+              {columns.map((column) => {
+                const key = String(column.key ?? '')
+                const source = String(column.source ?? '')
+                return (
+                  <td
+                    key={key}
+                    className={[
+                      'px-4 py-3 align-top text-[13px] leading-5 text-zinc-800',
+                      source === 'backend' ? 'tabular-nums' : '',
+                    ].join(' ')}
+                  >
+                    {displayValueForColumn(row, key)}
+                  </td>
+                )
+              })}
+            </tr>
+          ))}
+        </tbody>
+      </table>
+    </div>
+  )
 }
 
 const renderFactString = (
@@ -166,18 +248,54 @@ const replaceFactTokens = (
 export const StructuredDocumentRenderer = ({
   parts,
   facts = [],
+  artifacts = [],
   verifiedClaims = [],
   selectedFactId,
   onFactSelect,
 }: StructuredDocumentRendererProps) => {
-  const document = useMemo(() => buildTokenizedMarkdown(parts), [parts])
+  const contentBlocks = useMemo(() => {
+    const blocks: Array<
+      | { type: 'markdown'; key: string; document: string }
+      | { type: 'artifact'; key: string; artifactId: string }
+    > = []
+    let buffer: AnalysisPart[] = []
+    const flush = () => {
+      const document = buildTokenizedMarkdown(buffer)
+      if (document.trim()) {
+        blocks.push({
+          type: 'markdown',
+          key: `markdown-${blocks.length}`,
+          document,
+        })
+      }
+      buffer = []
+    }
+    for (const part of parts ?? []) {
+      if (part.type === 'artifact_ref') {
+        flush()
+        blocks.push({
+          type: 'artifact',
+          key: `artifact-${part.artifact_id}-${blocks.length}`,
+          artifactId: part.artifact_id,
+        })
+      } else {
+        buffer.push(part)
+      }
+    }
+    flush()
+    return blocks
+  }, [parts])
+  const artifactLookup = useMemo(
+    () => new Map(artifacts.map((artifact) => [artifact.artifact_id, artifact])),
+    [artifacts]
+  )
   const factLookup = useMemo(() => new Map(facts.map((fact) => [fact.id, fact])), [facts])
   const claimLookup = useMemo(
     () => new Map(verifiedClaims.map((claim) => [claim.fact_id, claim])),
     [verifiedClaims]
   )
 
-  if (!document) {
+  if (contentBlocks.length === 0) {
     return null
   }
 
@@ -191,94 +309,105 @@ export const StructuredDocumentRenderer = ({
   const withFactTokens = (children: ReactNode, key: string): ReactNode =>
     replaceFactTokens(children, context, key)
 
+  const renderMarkdown = (document: string, key: string) => (
+    <ReactMarkdown
+      key={key}
+      remarkPlugins={[remarkMath, remarkGfm]}
+      rehypePlugins={[rehypeKatex]}
+      components={{
+        p: ({ children }) => (
+          <p className="mb-4 last:mb-0 text-[16px] font-normal text-zinc-900 leading-7">
+            {withFactTokens(children, `${key}-p`)}
+          </p>
+        ),
+        strong: ({ children }) => (
+          <strong className="font-semibold text-zinc-900">
+            {withFactTokens(children, `${key}-strong`)}
+          </strong>
+        ),
+        em: ({ children }) => <em>{withFactTokens(children, `${key}-em`)}</em>,
+        h1: ({ children }) => (
+          <h1 className="mt-10 mb-6 text-[24px] font-medium text-zinc-900 tracking-tight first:mt-0">
+            {withFactTokens(children, `${key}-h1`)}
+          </h1>
+        ),
+        h2: ({ children }) => (
+          <h2 className="mt-8 mb-4 text-[20px] font-medium text-zinc-900 tracking-tight first:mt-0">
+            {withFactTokens(children, `${key}-h2`)}
+          </h2>
+        ),
+        h3: ({ children }) => (
+          <h3 className="mt-6 mb-3 text-[16px] font-medium text-zinc-900 tracking-tight first:mt-0">
+            {withFactTokens(children, `${key}-h3`)}
+          </h3>
+        ),
+        ul: ({ children }) => <ul className="mb-4 list-disc space-y-2 pl-6">{children}</ul>,
+        ol: ({ children }) => <ol className="mb-4 list-decimal space-y-2 pl-6">{children}</ol>,
+        li: ({ children }) => (
+          <li className="text-[16px] font-normal text-zinc-900 leading-7">
+            {withFactTokens(children, `${key}-li`)}
+          </li>
+        ),
+        blockquote: ({ children }) => (
+          <blockquote className="my-6 border-l border-zinc-200 pl-4 text-zinc-700">
+            {withFactTokens(children, `${key}-blockquote`)}
+          </blockquote>
+        ),
+        hr: () => <div className="my-8 border-t border-zinc-100" />,
+        a: ({ href, children }) =>
+          href ? (
+            <a
+              href={href}
+              target="_blank"
+              rel="noopener noreferrer"
+              className="text-zinc-700 underline underline-offset-2 hover:text-zinc-900"
+            >
+              {withFactTokens(children, `${key}-a`)}
+            </a>
+          ) : (
+            <>{withFactTokens(children, `${key}-a`)}</>
+          ),
+        code: ({ children }) => (
+          <code className="rounded-sm bg-zinc-100 px-1 py-0.5 font-mono text-[12px] text-zinc-900">
+            {children}
+          </code>
+        ),
+        table: ({ children }) => (
+          <div className="my-6 overflow-x-auto">
+            <table className="min-w-full">{children}</table>
+          </div>
+        ),
+        thead: ({ children }) => <thead className="border-b border-zinc-200">{children}</thead>,
+        tbody: ({ children }) => <tbody>{children}</tbody>,
+        tr: ({ children }) => (
+          <tr className="border-b border-zinc-100 last:border-b-0">{children}</tr>
+        ),
+        th: ({ children }) => (
+          <th className="px-4 py-2.5 text-left text-[12px] font-medium text-zinc-500 tracking-tight">
+            {withFactTokens(children, `${key}-th`)}
+          </th>
+        ),
+        td: ({ children }) => (
+          <td className="px-4 py-2.5 text-[14px] font-normal text-zinc-900">
+            {withFactTokens(children, `${key}-td`)}
+          </td>
+        ),
+      }}
+    >
+      {document}
+    </ReactMarkdown>
+  )
+
   return (
     <div className="w-full">
       <div className="max-w-none text-[16px] font-normal text-zinc-900 leading-7">
-        <ReactMarkdown
-          remarkPlugins={[remarkMath, remarkGfm]}
-          rehypePlugins={[rehypeKatex]}
-          components={{
-            p: ({ children }) => (
-              <p className="mb-4 last:mb-0 text-[16px] font-normal text-zinc-900 leading-7">
-                {withFactTokens(children, 'p')}
-              </p>
-            ),
-            strong: ({ children }) => (
-              <strong className="font-semibold text-zinc-900">
-                {withFactTokens(children, 'strong')}
-              </strong>
-            ),
-            em: ({ children }) => <em>{withFactTokens(children, 'em')}</em>,
-            h1: ({ children }) => (
-              <h1 className="mt-10 mb-6 text-[24px] font-medium text-zinc-900 tracking-tight first:mt-0">
-                {withFactTokens(children, 'h1')}
-              </h1>
-            ),
-            h2: ({ children }) => (
-              <h2 className="mt-8 mb-4 text-[20px] font-medium text-zinc-900 tracking-tight first:mt-0">
-                {withFactTokens(children, 'h2')}
-              </h2>
-            ),
-            h3: ({ children }) => (
-              <h3 className="mt-6 mb-3 text-[16px] font-medium text-zinc-900 tracking-tight first:mt-0">
-                {withFactTokens(children, 'h3')}
-              </h3>
-            ),
-            ul: ({ children }) => <ul className="mb-4 list-disc space-y-2 pl-6">{children}</ul>,
-            ol: ({ children }) => <ol className="mb-4 list-decimal space-y-2 pl-6">{children}</ol>,
-            li: ({ children }) => (
-              <li className="text-[16px] font-normal text-zinc-900 leading-7">
-                {withFactTokens(children, 'li')}
-              </li>
-            ),
-            blockquote: ({ children }) => (
-              <blockquote className="my-6 border-l border-zinc-200 pl-4 text-zinc-700">
-                {withFactTokens(children, 'blockquote')}
-              </blockquote>
-            ),
-            hr: () => <div className="my-8 border-t border-zinc-100" />,
-            a: ({ href, children }) =>
-              href ? (
-                <a
-                  href={href}
-                  target="_blank"
-                  rel="noopener noreferrer"
-                  className="text-zinc-700 underline underline-offset-2 hover:text-zinc-900"
-                >
-                  {withFactTokens(children, 'a')}
-                </a>
-              ) : (
-                <>{withFactTokens(children, 'a')}</>
-              ),
-            code: ({ children }) => (
-              <code className="rounded-sm bg-zinc-100 px-1 py-0.5 font-mono text-[12px] text-zinc-900">
-                {children}
-              </code>
-            ),
-            table: ({ children }) => (
-              <div className="my-6 overflow-x-auto">
-                <table className="min-w-full">{children}</table>
-              </div>
-            ),
-            thead: ({ children }) => <thead className="border-b border-zinc-200">{children}</thead>,
-            tbody: ({ children }) => <tbody>{children}</tbody>,
-            tr: ({ children }) => (
-              <tr className="border-b border-zinc-100 last:border-b-0">{children}</tr>
-            ),
-            th: ({ children }) => (
-              <th className="px-4 py-2.5 text-left text-[12px] font-medium text-zinc-500 tracking-tight">
-                {withFactTokens(children, 'th')}
-              </th>
-            ),
-            td: ({ children }) => (
-              <td className="px-4 py-2.5 text-[14px] font-normal text-zinc-900">
-                {withFactTokens(children, 'td')}
-              </td>
-            ),
-          }}
-        >
-          {document}
-        </ReactMarkdown>
+        {contentBlocks.map((block) => {
+          if (block.type === 'markdown') {
+            return renderMarkdown(block.document, block.key)
+          }
+          const artifact = artifactLookup.get(block.artifactId)
+          return artifact ? <InlineTableArtifact key={block.key} artifact={artifact} /> : null
+        })}
       </div>
     </div>
   )

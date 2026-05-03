@@ -1,8 +1,10 @@
 import { fireEvent, render, screen } from '@testing-library/react'
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query'
+import { COMMAND_PRIORITY_CRITICAL } from 'lexical'
 import { describe, expect, it, vi } from 'vitest'
 
 import { ChatInput } from '../ChatInput'
+import { ACCOUNT_MENTION_KEY_COMMAND_PRIORITY } from '../mentions/AccountMentionPlugin'
 
 vi.mock('@/shared/api', () => ({
   useListAccountsAccountsGet: () => ({ data: { data: [] } }),
@@ -53,6 +55,10 @@ describe('ChatInput', () => {
     expect(props.handleSend).not.toHaveBeenCalled()
   })
 
+  it('handles account mention keys before the send-on-enter command', () => {
+    expect(ACCOUNT_MENTION_KEY_COMMAND_PRIORITY).toBe(COMMAND_PRIORITY_CRITICAL)
+  })
+
   it('shows only send while streaming when composer has text (no separate stop button)', () => {
     const onStopGeneration = vi.fn()
     const props = renderChatInput({
@@ -84,4 +90,3 @@ describe('ChatInput', () => {
     expect(onStopGeneration).toHaveBeenCalledTimes(1)
   })
 })
-

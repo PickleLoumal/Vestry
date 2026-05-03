@@ -46,8 +46,6 @@ def _display_months_cn(months: float) -> str:
 
 
 def _display_runway_months_cn(months: float) -> str:
-    if months >= 9999.0:
-        return "不耗尽"
     return _display_months_cn(months)
 
 

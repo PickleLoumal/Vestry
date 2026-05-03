@@ -230,8 +230,24 @@ class AnalysisRefPart(BaseModel):
     )
 
 
+@agent_event
+class AnalysisArtifactRefPart(BaseModel):
+    """Structured inline artifact reference for rendered answer blocks."""
+
+    model_config = STRICT_CONFIG
+
+    type: Literal["artifact_ref"] = Field(
+        default="artifact_ref",
+        description="Inline analysis part discriminator",
+    )
+    artifact_id: str = Field(
+        min_length=1,
+        description="ArtifactPayload.artifact_id already emitted to the client",
+    )
+
+
 AnalysisPart = Annotated[
-    Union[AnalysisTextPart, AnalysisRefPart],
+    AnalysisTextPart | AnalysisRefPart | AnalysisArtifactRefPart,
     Field(discriminator="type"),
 ]
 
@@ -726,4 +742,3 @@ class StreamChunk(BaseModel):
         Union[LogChunk, ProgressChunk, ResultChunk, TextStreamChunk, ErrorChunk],
         Field(discriminator="type"),
     ]
-

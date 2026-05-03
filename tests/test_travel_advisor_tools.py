@@ -46,14 +46,17 @@ def test_registry_exposes_travel_tools() -> None:
         tool["name"] for tool in registry.tools if tool.get("type") == "function"
     }
 
-    expected = {
-        "travel_destination_cost_search",
+    exposed_expected = {
         "travel_budget_builder",
         "travel_scenario_compare",
+        "travel_budget_affordability_table",
         "travel_recovery_plan",
     }
-    assert expected <= tool_names
-    assert expected <= set(registry.custom_tool_handlers)
+    assert exposed_expected <= tool_names
+    assert "travel_destination_cost_search" not in tool_names
+    assert exposed_expected <= set(registry.custom_tool_handlers)
+    assert "travel_destination_cost_search" not in registry.custom_tool_handlers
+    expected = exposed_expected | {"travel_destination_cost_search"}
     assert expected <= set(TOOL_FACT_CONFIGS)
 
 
@@ -81,6 +84,18 @@ async def test_destination_cost_search_runs_multiple_research_queries() -> None:
     assert result["confidence"] in {"low", "medium", "high"}
     assert result["sources"][0]["url"] == "https://example.com/source"
     assert result["daily_cost_estimates"][0]["amount"] == 325
+    assert [row["name"] for row in result["budget_scenarios"]] == [
+        "minimum",
+        "economy",
+        "comfortable",
+    ]
+    economy = next(
+        row for row in result["budget_scenarios"] if row["name"] == "economy"
+    )
+    assert economy["amount_mid"] == 2275.0
+    assert economy["currency"] == "HKD"
+    assert economy["source_urls"] == ["https://example.com/source"]
+    assert result["missing_inputs"] == []
 
 
 @pytest.mark.asyncio
@@ -94,6 +109,8 @@ async def test_destination_cost_search_does_not_relabel_total_price_as_daily() -
     )
 
     assert result["daily_cost_estimates"] == []
+    assert result["budget_scenarios"] == []
+    assert "budget_scenarios" in result["missing_inputs"]
 
 
 @pytest.mark.asyncio
@@ -142,6 +159,98 @@ def test_travel_fact_extractor_emits_budget_and_recovery_facts() -> None:
     assert "Remaining To Pay (base)" in labels
     assert "Cash Recovery Gap" in labels
     assert "Overall Recovery Months" in labels
+
+
+def test_travel_fact_extractor_emits_destination_budget_scenario_facts() -> None:
+    from vestry.agents.travel.facts import extract_travel_facts
+
+    rows = extract_travel_facts(
+        {
+            "currency": "HKD",
+            "budget_scenarios": [
+                {
+                    "name": "minimum",
+                    "amount_low": 9000,
+                    "amount_mid": 12000,
+                    "amount_high": 15000,
+                    "currency": "HKD",
+                    "source_urls": ["https://example.com/source"],
+                }
+            ],
+        }
+    )
+
+    labels = {row["label"] for row in rows}
+    assert "Destination Budget Midpoint (minimum)" in labels
+    assert "Destination Budget Low (minimum)" in labels
+    assert "Destination Budget High (minimum)" in labels
+    midpoint = next(
+        row
+        for row in rows
+        if row["label"] == "Destination Budget Midpoint (minimum)"
+    )
+    assert midpoint["numeric_value"] == 12000
+    assert midpoint["url"] == "https://example.com/source"
+
+
+@pytest.mark.asyncio
+async def test_travel_budget_affordability_table_fills_backend_columns() -> None:
+    from vestry.agents.travel.tools import travel_budget_affordability_table_impl
+
+    result = await travel_budget_affordability_table_impl(
+        currency="HKD",
+        destination="Tokyo",
+        liquid_assets=100_000,
+        prepaid_amount=2_000,
+        monthly_recovery_capacity=5_000,
+        max_recovery_months=4,
+        max_spend_to_liquid_assets_ratio=0.25,
+        scenarios=[
+            {"scenario_id": "user_budget", "trip_total": 12_000, "verdict": "Tight"},
+            {"scenario_id": "minimum", "trip_total": 15_000, "verdict": "Floor"},
+            {"scenario_id": "economy", "trip_total": 22_000, "verdict": "Balanced"},
+            {"scenario_id": "comfortable", "trip_total": 34_000, "verdict": "Delay"},
+        ],
+    )
+
+    assert result["missing_inputs"] == []
+    assert result["artifact"]["kind"] == "table"
+    assert result["artifact"]["metadata"]["inline"] is True
+    assert [row["scenario_id"] for row in result["rows"]] == [
+        "user_budget",
+        "minimum",
+        "economy",
+        "comfortable",
+    ]
+    user_row = result["rows"][0]
+    assert user_row["remaining_to_pay"] == 10_000
+    assert user_row["post_trip_liquid_assets"] == 90_000
+    assert user_row["recovery_months"] == 2
+    assert user_row["verdict"] == "Tight"
+    comfortable = result["rows"][3]
+    assert comfortable["is_within_threshold"] is False
+    assert "spend_ratio_exceeds_threshold" in comfortable["warnings"]
+    assert result["_artifacts"][0]["artifact_id"] == result["artifact"]["artifact_id"]
+
+
+@pytest.mark.asyncio
+async def test_travel_budget_affordability_table_surfaces_missing_inputs() -> None:
+    from vestry.agents.travel.tools import travel_budget_affordability_table_impl
+
+    result = await travel_budget_affordability_table_impl(
+        currency="HKD",
+        liquid_assets=None,
+        scenarios=[
+            {"scenario_id": "user_budget", "trip_total": 12_000},
+            {"scenario_id": "minimum", "trip_total": 15_000},
+        ],
+    )
+
+    assert result["artifact"] is None
+    assert "_artifacts" not in result
+    assert "liquid_assets" in result["missing_inputs"]
+    assert "scenario:economy" in result["missing_inputs"]
+    assert "scenario:comfortable" in result["missing_inputs"]
 
 
 def test_travel_fact_extractor_prefers_scenario_currency() -> None:

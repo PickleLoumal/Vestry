@@ -1,6 +1,7 @@
 import type { ReasoningDeltaEvent, ReasoningEvent } from '@/shared/api/sse'
 import {
   type AnalysisPart,
+  type ArtifactPayload,
   type EvidencePayload,
   type EvidenceRecord,
   type FactRow,
@@ -52,6 +53,7 @@ export interface SessionHistoryItem {
   reasoning_text?: string | null
   source_urls?: string[] | null
   sources?: SourceRow[] | null
+  artifacts?: ArtifactPayload[] | null
   proposal_groups?: unknown
   tool_permissions?: unknown
   usage?: UsageSummary | null
@@ -1261,6 +1263,8 @@ export function createBatchedThrottle<T>(
 
 export const EMPTY_PARTS: AnalysisPart[] = []
 const FACT_TOKEN_RE = /\{\{FACT:([^}]+)\}\}/g
+const ARTIFACT_TOKEN_RE = /\{\{ARTIFACT:([^}]+)\}\}/g
+const INLINE_TOKEN_RE = /\{\{(FACT|ARTIFACT):([^}]+)\}\}/g
 
 export const analysisPartsFromMarkdown = (markdown: string | null | undefined): AnalysisPart[] => {
   if (!isNonEmptyString(markdown)) {
@@ -1270,16 +1274,19 @@ export const analysisPartsFromMarkdown = (markdown: string | null | undefined): 
   const parts: AnalysisPart[] = []
   let lastIndex = 0
 
-  for (const match of markdown.matchAll(FACT_TOKEN_RE)) {
-    const factId = match[1]?.trim()
+  for (const match of markdown.matchAll(INLINE_TOKEN_RE)) {
+    const tokenType = match[1]?.trim()
+    const tokenId = match[2]?.trim()
     const tokenIndex = match.index ?? 0
 
     if (tokenIndex > lastIndex) {
       parts.push({ type: 'text', text: markdown.slice(lastIndex, tokenIndex) })
     }
 
-    if (factId) {
-      parts.push({ type: 'ref', fact_id: factId })
+    if (tokenType === 'FACT' && tokenId) {
+      parts.push({ type: 'ref', fact_id: tokenId })
+    } else if (tokenType === 'ARTIFACT' && tokenId) {
+      parts.push({ type: 'artifact_ref', artifact_id: tokenId })
     } else {
       parts.push({ type: 'text', text: match[0] })
     }
@@ -1295,7 +1302,11 @@ export const analysisPartsFromMarkdown = (markdown: string | null | undefined): 
 }
 
 const cloneAnalysisPart = (part: AnalysisPart): AnalysisPart =>
-  part.type === 'text' ? { type: 'text', text: part.text } : { type: 'ref', fact_id: part.fact_id }
+  part.type === 'text'
+    ? { type: 'text', text: part.text }
+    : part.type === 'ref'
+      ? { type: 'ref', fact_id: part.fact_id }
+      : { type: 'artifact_ref', artifact_id: part.artifact_id }
 
 const formatSessionTimestamp = (createdAt: string): string =>
   new Date(createdAt).toLocaleTimeString('en-US', {
@@ -1492,6 +1503,18 @@ export const normalizeStoredAnalysisParts = (value: unknown): AnalysisPart[] => 
         type: 'ref',
         fact_id: (part as { fact_id: string }).fact_id,
       })
+      continue
+    }
+
+    if (
+      (part as { type?: unknown }).type === 'artifact_ref' &&
+      typeof (part as { artifact_id?: unknown }).artifact_id === 'string' &&
+      (part as { artifact_id: string }).artifact_id.length > 0
+    ) {
+      normalized.push({
+        type: 'artifact_ref',
+        artifact_id: (part as { artifact_id: string }).artifact_id,
+      })
     }
   }
 
@@ -1658,6 +1681,9 @@ export const deriveMarkdownFromParts = (
       if (part.type === 'text') {
         return part.text
       }
+      if (part.type === 'artifact_ref') {
+        return ''
+      }
       return factLookup.get(part.fact_id) ?? `[${part.fact_id}]`
     })
     .join('')
@@ -1742,6 +1768,7 @@ export const buildChatHistoryFromHistory = (
 
     const sourceUrls = succeeded && Array.isArray(item.source_urls) ? item.source_urls : []
     const sources = succeeded && Array.isArray(item.sources) ? item.sources : []
+    const artifacts = succeeded && Array.isArray(item.artifacts) ? item.artifacts : []
     const proposalGroups = succeeded ? normalizeStoredProposalGroups(item.proposal_groups) : []
     const toolPermissions = succeeded ? normalizeStoredToolPermissions(item.tool_permissions) : []
     const references = succeeded && Array.isArray(item.references) ? item.references : []
@@ -1771,6 +1798,7 @@ export const buildChatHistoryFromHistory = (
       interactionId: item.id,
       sourceUrls,
       sources,
+      artifacts,
       proposalGroups,
       toolPermissions,
       usage: succeeded ? (item.usage ?? null) : null,

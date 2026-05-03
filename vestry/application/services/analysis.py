@@ -249,6 +249,11 @@ def _normalize_session_history_item(item: dict[str, Any]) -> dict[str, Any]:
         raw_pg = meta.get("proposal_groups")
         if isinstance(raw_pg, list):
             proposal_groups = raw_pg
+    artifacts: list[Any] = []
+    if isinstance(meta, dict):
+        raw_artifacts = meta.get("artifacts")
+        if isinstance(raw_artifacts, list):
+            artifacts = raw_artifacts
     return {
         "id": item.get("id"),
         "query": item.get("query"),
@@ -258,6 +263,7 @@ def _normalize_session_history_item(item: dict[str, Any]) -> dict[str, Any]:
         "tools_used": item.get("tools_used") or [],
         "output_schema": item.get("output_schema"),
         "source_urls": item.get("source_urls") or [],
+        "artifacts": artifacts,
         "thinking_steps": _normalize_history_thinking_steps(item.get("thinking_steps")),
         "thinking_start_ms": item.get("thinking_start_ms"),
         "reasoning_text": item.get("reasoning_text"),

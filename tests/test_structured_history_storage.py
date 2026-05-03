@@ -1013,6 +1013,19 @@ async def test_pipeline_get_session_history_includes_structured_fields_from_inte
                 ],
                 formulas={"a": "b"},
                 formula_fact_ids={"a": ["f1"]},
+                interaction_metadata={
+                    "artifacts": [
+                        {
+                            "artifact_id": "travel_table",
+                            "kind": "table",
+                            "title": "Travel budget affordability",
+                            "mime_type": "application/vnd.vestry.table+json",
+                            "data": {"columns": [], "rows": []},
+                            "provenance_ids": [],
+                            "metadata": {"inline": True},
+                        }
+                    ]
+                },
                 stream_version="ndjson_v1",
                 markdown_compat="mc",
                 markdown="m",
@@ -1030,6 +1043,17 @@ async def test_pipeline_get_session_history_includes_structured_fields_from_inte
     assert len(out) == 1
     row = out[0]
     assert row["parts"] == [{"type": "text", "text": "sum"}]
+    assert row["artifacts"] == [
+        {
+            "artifact_id": "travel_table",
+            "kind": "table",
+            "title": "Travel budget affordability",
+            "mime_type": "application/vnd.vestry.table+json",
+            "data": {"columns": [], "rows": []},
+            "provenance_ids": [],
+            "metadata": {"inline": True},
+        }
+    ]
     assert row["facts"] == [{"id": "f1"}]
     assert row["verified_claims"] == [
         {

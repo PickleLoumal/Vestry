@@ -6,6 +6,7 @@ import type { ChatResponse } from '@/shared/api'
 // Import streaming types for thinking chain + verification
 import type {
   AnalysisPart,
+  ArtifactPayload,
   DataReference,
   FactRow,
   FormulaFactIds,
@@ -108,6 +109,8 @@ export interface ChatMessage {
   parts?: AnalysisPart[] | null
   /** Structured facts backing the narrative */
   facts?: FactRow[]
+  /** Renderable artifacts referenced inline by structured answer parts */
+  artifacts?: ArtifactPayload[]
   /** Deterministic Guardian verification results for this answer */
   verifiedClaims?: VerifiedClaim[]
   /** Structured external sources emitted by native tools */

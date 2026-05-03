@@ -150,4 +150,49 @@ describe('StructuredDocumentRenderer', () => {
     expect(screen.getByText('[fact_missing]')).toBeInTheDocument()
     expect(screen.getByText(/should stay visible\./)).toBeInTheDocument()
   })
+
+  it('renders table artifacts inline between markdown text blocks', () => {
+    render(
+      <StructuredDocumentRenderer
+        parts={[
+          { type: 'text', text: 'Intro paragraph.' },
+          { type: 'artifact_ref', artifact_id: 'travel_table' },
+          { type: 'text', text: 'Follow-up analysis.' },
+        ]}
+        artifacts={[
+          {
+            artifact_id: 'travel_table',
+            kind: 'table',
+            title: 'Travel budget affordability',
+            mime_type: 'application/vnd.vestry.table+json',
+            provenance_ids: [],
+            metadata: { inline: true },
+            data: {
+              table_kind: 'travel_budget_affordability',
+              columns: [
+                { key: 'label', label: '方案', source: 'input' },
+                { key: 'remaining_to_pay', label: '剩余待付', source: 'backend' },
+                { key: 'verdict', label: '判断', source: 'llm_text' },
+              ],
+              rows: [
+                {
+                  scenario_id: 'user_budget',
+                  label: '用户预算',
+                  remaining_to_pay: 10000,
+                  remaining_to_pay_display: 'HKD 10,000.00',
+                  verdict: 'Tight',
+                },
+              ],
+            },
+          },
+        ]}
+      />
+    )
+
+    expect(screen.getByText('Intro paragraph.')).toBeInTheDocument()
+    expect(screen.getByText('Travel budget affordability')).toBeInTheDocument()
+    expect(screen.getByRole('columnheader', { name: '剩余待付' })).toBeInTheDocument()
+    expect(screen.getByText('HKD 10,000.00')).toBeInTheDocument()
+    expect(screen.getByText('Follow-up analysis.')).toBeInTheDocument()
+  })
 })

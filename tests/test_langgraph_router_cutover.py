@@ -26,6 +26,7 @@ from vestry.runtime import (
     AnswerPayload,
     EvidencePayload,
     EvidenceRecord,
+    ArtifactPayload,
     ProvenanceLocator,
     ProvenanceRecord,
     RunCompletedEvent,
@@ -360,7 +361,7 @@ async def test_langgraph_chat_service_persists_completed_runs_with_tokenized_par
         }
     ]
     assert stored.interaction_kind == "chat_turn"
-    assert stored.interaction_metadata is None
+    assert stored.interaction_metadata == {"user_id": "dev-token"}
     assert stored.thinking_steps is not None
     assert stored.thinking_steps[0]["event"] == "run_started"
     assert stored.thinking_steps[-1]["event"] == "run_completed"
@@ -449,7 +450,10 @@ async def test_langgraph_chat_service_persists_tool_runtime_state_when_present()
 
     memory.store_interaction.assert_awaited_once()
     stored = memory.store_interaction.await_args.args[0]
-    assert stored.interaction_metadata == {"tool_runtime_state": runtime_state}
+    assert stored.interaction_metadata == {
+        "user_id": "dev-token",
+        "tool_runtime_state": runtime_state,
+    }
 
 
 @pytest.mark.asyncio
@@ -684,6 +688,163 @@ async def test_langgraph_chat_service_persists_failed_runs_as_readable_history()
     assert stored.parts is None
     assert stored.facts is None
     assert stored.approvals is None
+
+
+@pytest.mark.asyncio
+async def test_langgraph_chat_service_persists_permission_wait_turns_for_history() -> None:
+    memory = SimpleNamespace(store_interaction=AsyncMock())
+    runtime = _FakeRuntimeService(
+        lambda request: [
+            GraphStreamUpdate(
+                events=(
+                    RunStartedEvent(
+                        run_id=request.run_id,
+                        sequence=0,
+                        graph="vestry_langgraph",
+                        input=request.query,
+                        thread_id=request.thread_id,
+                    ),
+                    ToolPermissionRequestEvent(
+                        run_id=request.run_id,
+                        sequence=1,
+                        call_id="call-ask-1",
+                        tool_name="ask_user_question",
+                        arguments={"questions": []},
+                        reason="Need budget assumptions.",
+                        matched_rule="requires-user-interaction",
+                    ),
+                    RunCompletedEvent(
+                        run_id=request.run_id,
+                        sequence=2,
+                        output=RunOutput(
+                            answer=AnswerPayload(
+                                format="markdown",
+                                text="Please review and approve the pending request before we continue.",
+                            ),
+                            duration_ms=80,
+                        ),
+                    ),
+                ),
+                result=_completed_result(
+                    request,
+                    answer_text="Please review and approve the pending request before we continue.",
+                ),
+            ),
+        ]
+    )
+    service = LangGraphChatService(runtime_service=runtime, memory_service=memory)
+
+    events = [
+        event
+        async for event in service.stream(
+            query="Plan my trip",
+            session_id="sess-permission",
+            provider="gemini",
+            provider_model="gemini-test",
+            actor="dev-token",
+        )
+    ]
+
+    assert [event.event for event in events] == [
+        "run_started",
+        "tool_permission_request",
+        "run_completed",
+    ]
+    memory.store_interaction.assert_awaited_once()
+    stored = memory.store_interaction.await_args.args[0]
+    assert stored.session_id == "sess-permission"
+    assert stored.query == "Plan my trip"
+    assert stored.success is True
+    assert stored.interaction_kind == "chat_turn"
+    assert stored.tool_permissions == [
+        {
+            "call_id": "call-ask-1",
+            "tool_name": "ask_user_question",
+            "arguments": {"questions": []},
+            "decision": "ask",
+            "status": "pending",
+            "reason": "Need budget assumptions.",
+            "matched_rule": "requires-user-interaction",
+        }
+    ]
+    assert stored.interaction_metadata == {"user_id": "dev-token"}
+
+
+@pytest.mark.asyncio
+async def test_langgraph_chat_service_stores_artifacts_in_history_metadata() -> None:
+    memory = SimpleNamespace(store_interaction=AsyncMock())
+    artifact = ArtifactPayload(
+        artifact_id="travel_table",
+        kind="table",
+        title="Travel budget affordability",
+        mime_type="application/vnd.vestry.table+json",
+        data={
+            "columns": [{"key": "label", "label": "方案"}],
+            "rows": [{"scenario_id": "user_budget", "label": "用户预算"}],
+        },
+        provenance_ids=(),
+        metadata={"inline": True},
+    )
+    runtime = _FakeRuntimeService(
+        lambda request: [
+            GraphStreamUpdate(
+                events=(
+                    RunStartedEvent(
+                        run_id=request.run_id,
+                        sequence=0,
+                        graph="vestry_langgraph",
+                        input=request.query,
+                        thread_id=request.thread_id,
+                    ),
+                    ToolResultEvent(
+                        run_id=request.run_id,
+                        sequence=1,
+                        call_id="call-table",
+                        tool_name="travel_budget_affordability_table",
+                        status="success",
+                        summary="Built table.",
+                        provenance=(),
+                        evidence=(),
+                        artifacts=(artifact,),
+                        duration_ms=42,
+                    ),
+                    RunCompletedEvent(
+                        run_id=request.run_id,
+                        sequence=2,
+                        output=RunOutput(
+                            answer=AnswerPayload(
+                                format="markdown",
+                                text="Intro.\n\n{{ARTIFACT:travel_table}}\n\nDone.",
+                            ),
+                            artifacts=(artifact,),
+                            duration_ms=80,
+                        ),
+                    ),
+                ),
+                result=_completed_result(
+                    request,
+                    answer_text="Intro.\n\n{{ARTIFACT:travel_table}}\n\nDone.",
+                ),
+            ),
+        ]
+    )
+    service = LangGraphChatService(runtime_service=runtime, memory_service=memory)
+
+    _ = [
+        event
+        async for event in service.stream(
+            query="Plan my trip",
+            session_id="sess-artifact",
+            provider="gemini",
+            provider_model="gemini-test",
+            actor="dev-token",
+        )
+    ]
+
+    memory.store_interaction.assert_awaited_once()
+    stored = memory.store_interaction.await_args.args[0]
+    assert stored.interaction_metadata["artifacts"] == [artifact.model_dump(mode="json")]
+    assert stored.interaction_metadata["user_id"] == "dev-token"
 
 
 @pytest.mark.asyncio
@@ -1410,7 +1571,10 @@ async def test_langgraph_chat_service_forwards_mention_metadata() -> None:
         "11111111-1111-4111-8111-111111111111"
     ]
     stored = memory.store_interaction.call_args.args[0]
-    assert stored.interaction_metadata == {"mentions": mentions}
+    assert stored.interaction_metadata == {
+        "user_id": "dev-token",
+        "mentions": mentions,
+    }
 
 
 @pytest.mark.asyncio
@@ -1567,9 +1731,11 @@ async def test_langgraph_chat_service_resolve_tool_permission_persists_resumed_g
         "run_completed",
     ]
     assert runtime.requests[0].query == original_query
+    assert runtime.requests[0].metadata["user_id"] == "dev-token"
     memory.store_interaction.assert_awaited_once()
     stored = memory.store_interaction.await_args.args[0]
     assert stored.interaction_kind == "chat_turn"
+    assert stored.interaction_metadata["user_id"] == "dev-token"
     assert stored.query == original_query
     assert stored.facts == [fact.model_dump(mode="json")]
     assert stored.parts == [
@@ -1693,6 +1859,7 @@ async def test_langgraph_chat_service_resolves_pending_tool_permission_via_previ
 
     assert [event.event for event in events] == [
         "tool_permission_resolved",
+        "tool_result",
         "answer_delta",
         "run_completed",
     ]
@@ -1720,30 +1887,25 @@ async def test_langgraph_chat_service_resolves_pending_tool_permission_via_previ
     assert stored.markdown == "Transaction recorded."
     assert stored.tools_used == ["propose_transaction"]
     assert stored.interaction_kind == "tool_permission_decision"
-    assert stored.interaction_metadata == {
-        "call_id": "call_ask_1",
-        "tool_name": "propose_transaction",
-        "decision": "allow",
-        "approved": True,
-        "reason": "User approved the action.",
-        "matched_rule": "user-decision",
-        "tool_runtime_state": {
-            "discovered_tool_names": [],
-            "permission_overrides": {},
-            "content_replacements": [
-                {
-                    "call_id": "call_ask_1",
-                    "tool_name": "propose_transaction",
-                    "persisted": False,
-                    "original_char_count": stored.interaction_metadata["tool_runtime_state"]["content_replacements"][0]["original_char_count"],
-                    "model_char_count": stored.interaction_metadata["tool_runtime_state"]["content_replacements"][0]["model_char_count"],
-                    "reference_id": None,
-                    "replacement_reason": None,
-                }
-            ],
-            "tool_result_refs": [],
-        },
-    }
+    metadata = stored.interaction_metadata
+    assert metadata["call_id"] == "call_ask_1"
+    assert metadata["tool_name"] == "propose_transaction"
+    assert metadata["decision"] == "allow"
+    assert metadata["approved"] is True
+    assert metadata["reason"] == "User approved the action."
+    assert metadata["matched_rule"] == "user-decision"
+    assert metadata["user_id"] == "dev-token"
+    assert metadata["tool_runtime_state"]["content_replacements"] == [
+        {
+            "call_id": "call_ask_1",
+            "tool_name": "propose_transaction",
+            "persisted": False,
+            "original_char_count": metadata["tool_runtime_state"]["content_replacements"][0]["original_char_count"],
+            "model_char_count": metadata["tool_runtime_state"]["content_replacements"][0]["model_char_count"],
+            "reference_id": None,
+            "replacement_reason": None,
+        }
+    ]
     assert stored.tool_permissions == [
         {
             "call_id": "call_ask_1",
@@ -1758,6 +1920,7 @@ async def test_langgraph_chat_service_resolves_pending_tool_permission_via_previ
     assert stored.thinking_steps is not None
     assert [step["event"] for step in stored.thinking_steps] == [
         "tool_permission_resolved",
+        "tool_result",
         "answer_delta",
         "run_completed",
     ]
@@ -2139,6 +2302,7 @@ async def test_langgraph_chat_service_resolve_tool_permission_keeps_runtime_meta
     assert client.create_calls[0]["metadata"] == {
         "session_id": "sess-meta-1",
         "actor": "dev-token",
+        "user_id": "dev-token",
         "surface": "agents.tool-permissions.resolve.sse",
         "provider": "xai",
     }
@@ -2767,6 +2931,7 @@ async def test_langgraph_chat_service_resolve_tool_permission_emits_follow_up_pe
 
     assert [event.event for event in events] == [
         "tool_permission_resolved",
+        "tool_result",
         "tool_permission_request",
         "answer_delta",
         "run_completed",

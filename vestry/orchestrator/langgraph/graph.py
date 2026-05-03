@@ -1,8 +1,9 @@
 from __future__ import annotations
 
-from collections.abc import Sequence
-from dataclasses import dataclass
+import re
 import time
+from collections.abc import Mapping, Sequence
+from dataclasses import dataclass
 from typing import Any, TypeVar
 
 from langgraph.graph import END, START, StateGraph
@@ -25,20 +26,55 @@ from vestry.runtime import (
 )
 
 from .providers.base import ProviderRegistry
-from .state import RuntimeGraphState, build_initial_state, build_node_context, state_to_result
+from .state import (
+    RuntimeGraphState,
+    build_initial_state,
+    build_node_context,
+    state_to_result,
+)
 from .types import (
-    GraphNodeResult,
     GraphNodeService,
     GraphPhase,
     GraphPhaseStatus,
     GraphRunRequest,
     GraphRunStatus,
     freeze_json_object,
-    thaw_json_value,
     thaw_json_object,
+    thaw_json_value,
 )
 
 _T = TypeVar("_T")
+def _inline_artifact_ids(artifacts: Sequence[Any]) -> list[str]:
+    ids: list[str] = []
+    for artifact in artifacts:
+        metadata = getattr(artifact, "metadata", {}) or {}
+        if (
+            getattr(artifact, "kind", None) == "table"
+            and isinstance(metadata, Mapping)
+            and metadata.get("inline") is True
+        ):
+            artifact_id = str(getattr(artifact, "artifact_id", "")).strip()
+            if artifact_id:
+                ids.append(artifact_id)
+    return ids
+
+
+def _insert_inline_artifact_tokens(answer_text: str, artifacts: Sequence[Any]) -> str:
+    artifact_ids = [
+        artifact_id
+        for artifact_id in _inline_artifact_ids(artifacts)
+        if f"{{{{ARTIFACT:{artifact_id}}}}}" not in answer_text
+    ]
+    if not artifact_ids:
+        return answer_text
+
+    token_block = "\n\n" + "\n\n".join(
+        f"{{{{ARTIFACT:{artifact_id}}}}}" for artifact_id in artifact_ids
+    ) + "\n\n"
+    paragraphs = re.split(r"(\n\s*\n)", answer_text, maxsplit=1)
+    if len(paragraphs) >= 3:
+        return "".join([paragraphs[0], token_block, *paragraphs[1:]])
+    return answer_text.rstrip() + token_block
 
 
 @dataclass(frozen=True, slots=True)
@@ -305,6 +341,10 @@ class LangGraphApp:
             artifacts = self._unique_by(
                 state["artifacts"],
                 key=lambda artifact: artifact.artifact_id,
+            )
+            answer = AnswerPayload(
+                format=answer.format,
+                text=_insert_inline_artifact_tokens(answer.text, artifacts),
             )
 
             output = RunOutput(

@@ -18,9 +18,10 @@ Include a compact scorecard when the answer compares scenarios:
 
 | Scenario | Trip budget | Post-trip posture | Recovery | Verdict |
 |---|---:|---|---|---|
-| Lean | `[ref:...]` | `[ref:...]` | `[ref:...]` | Go / Modify / Delay |
-| Base | `[ref:...]` | `[ref:...]` | `[ref:...]` | Go / Modify / Delay |
-| Comfort | `[ref:...]` | `[ref:...]` | `[ref:...]` | Go / Modify / Delay |
+| User budget | `[ref:...]` | `[ref:...]` | `[ref:...]` | Enough / Short / Excess |
+| Minimum | `[ref:...]` | `[ref:...]` | `[ref:...]` | Go / Modify / Delay |
+| Economy | `[ref:...]` | `[ref:...]` | `[ref:...]` | Go / Modify / Delay |
+| Comfortable | `[ref:...]` | `[ref:...]` | `[ref:...]` | Go / Modify / Delay |
 
 Rules:
 
@@ -33,20 +34,22 @@ Rules:
 For a safe budget or cap, include:
 
 - **Recommended cap:** cited from a tested tool fact.
-- **Cheaper version:** a lower scenario that preserves the trip's core purpose.
+- **User-budget verdict:** whether the user's intended spend is below, within, or above the destination budget bands.
+- **Cheaper version:** usually the `minimum` scenario when it preserves the trip's core purpose.
 - **Do-not-book-above line:** the tested amount above which runway, debt, or recovery becomes unacceptable.
 
 If the tool calls do not bracket a tolerable cap, say that clearly and either run another candidate or ask which risk band the user accepts.
 
-## Destination evidence
+## Destination assumptions
 
-State what the search found and what it did not find:
+State what destination-cost assumptions are available and what is missing:
 
-- Source types used: travel price data, cost-of-living data, official/local sources, booking-specific sources.
-- Confidence level and why.
-- Missing pieces: flights, lodging dates, route, season, activities, visa/insurance, taxes/fees.
+- Source types supplied by the user: booking prices, personal estimate, travel price data, cost-of-living data, official/local sources, or booking-specific sources.
+- Confidence level and why, if known.
+- Rough total budget bands supplied: `minimum`, `economy`, and `comfortable`.
+- Missing pieces: budget bands, route, duration, party/payer scope, season, visa/insurance, taxes/fees.
 
-If `travel_destination_cost_search` has **no sources**, say: `Destination research incomplete: no sources were found, so destination costs are unverified.` Do not substitute generic destination reputation for evidence.
+If no budget bands, booking assumptions, or current search evidence are available, say: `Destination budget bands are incomplete, so I cannot judge whether the trip budget is enough yet.` Ask the user for rough destination cost assumptions instead of inventing fallback bands.
 
 ## Financial impact
 
@@ -73,9 +76,9 @@ Never write vague recovery language such as “several months” unless the tool
 
 End with execution rules the user can follow:
 
-1. Book only if fixed costs stay under the tested cap.
-2. Keep a daily cash envelope for variable spend.
-3. Use minimum viable trip levers: shorter stay, cheaper lodging, fewer paid activities, cheaper season, cheaper city, public transit.
+1. Book only if the total expected spend stays inside the recommended tested scenario.
+2. If the user budget is below the destination minimum, raise the budget, shorten the trip, or choose a cheaper destination before booking.
+3. Use minimum viable trip levers: shorter stay, cheaper fixed costs, fewer paid activities, cheaper season, cheaper city, public transit.
 4. Pre-commit the post-trip recovery rule before booking.
 5. Stop or delay booking if a missing price pushes the scenario beyond the do-not-book line.
 

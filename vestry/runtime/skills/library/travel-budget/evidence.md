@@ -18,7 +18,7 @@ Advisor implication: do not trust one self-estimated budget as precise. Use scen
 
 Same-day estimates of daily spending can understate diary-recorded spending.
 
-Advisor implication: if the user gives an informal estimate, cross-check it with destination research and/or ledger history, then label uncertainty.
+Advisor implication: if the user gives an informal estimate, cross-check it with booking evidence and/or ledger history when available, then label uncertainty.
 
 ## References
 

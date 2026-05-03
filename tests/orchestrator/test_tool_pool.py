@@ -165,7 +165,7 @@ def test_create_all_tools_preserves_legacy_registry_shape() -> None:
     assert "quant_get_balance" in registry.custom_tool_handlers
 
 
-def test_request_scoped_tool_registry_disables_web_search_unless_enabled() -> None:
+def test_request_scoped_tool_registry_disables_native_web_search_unless_enabled() -> None:
     from vestry.orchestrator.langgraph.nodes import _request_scoped_tool_registry
     from vestry.orchestrator.tools import ResponseToolRegistry
 
@@ -216,6 +216,13 @@ def test_request_scoped_tool_registry_disables_web_search_unless_enabled() -> No
     assert disabled.tools == [
         {
             "type": "function",
+            "name": "travel_destination_cost_search",
+            "description": "Research destination costs.",
+            "parameters": {"type": "object", "properties": {}},
+            "strict": False,
+        },
+        {
+            "type": "function",
             "name": "quant_get_balance",
             "description": "Get balance.",
             "parameters": {"type": "object", "properties": {}},
@@ -224,10 +231,8 @@ def test_request_scoped_tool_registry_disables_web_search_unless_enabled() -> No
     ]
     assert enabled.tools[0] == {"type": "web_search"}
     assert enabled.tools[1] == {"type": "x_search"}
-    assert enabled.tools[2]["name"] == "quant_get_balance"
-    assert "travel_destination_cost_search" not in {
-        tool.get("name") for tool in enabled.tools
-    }
+    assert enabled.tools[2]["name"] == "travel_destination_cost_search"
+    assert enabled.tools[3]["name"] == "quant_get_balance"
 
 
 def test_create_all_tools_includes_tool_search_and_hides_deferred_tool_candidates() -> None:

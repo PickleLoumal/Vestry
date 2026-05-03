@@ -125,6 +125,78 @@ def extract_travel_facts(payload: dict[str, Any]) -> list[dict[str, Any]]:
             url=url,
         )
 
+    for idx, scenario in enumerate(payload.get("budget_scenarios") or []):
+        if not isinstance(scenario, dict):
+            continue
+        name = str(scenario.get("name") or idx)
+        scenario_currency = str(scenario.get("currency") or currency)
+        source_urls = scenario.get("source_urls")
+        url = (
+            source_urls[0]
+            if isinstance(source_urls, list)
+            and source_urls
+            and isinstance(source_urls[0], str)
+            else None
+        )
+        base_path = f"budget_scenarios.{idx}"
+        _add_currency_fact(
+            rows,
+            label=f"Destination Budget Midpoint ({name})",
+            value=scenario.get("amount_mid"),
+            currency=scenario_currency,
+            field_path=f"{base_path}.amount_mid",
+            url=url,
+        )
+        _add_currency_fact(
+            rows,
+            label=f"Destination Budget Low ({name})",
+            value=scenario.get("amount_low"),
+            currency=scenario_currency,
+            field_path=f"{base_path}.amount_low",
+            url=url,
+        )
+        _add_currency_fact(
+            rows,
+            label=f"Destination Budget High ({name})",
+            value=scenario.get("amount_high"),
+            currency=scenario_currency,
+            field_path=f"{base_path}.amount_high",
+            url=url,
+        )
+
+    for idx, table_row in enumerate(payload.get("rows") or []):
+        if not isinstance(table_row, dict):
+            continue
+        name = str(table_row.get("label") or table_row.get("scenario_id") or idx)
+        base_path = f"rows.{idx}"
+        _add_currency_fact(
+            rows,
+            label=f"Table Trip Total ({name})",
+            value=table_row.get("trip_total"),
+            currency=currency,
+            field_path=f"{base_path}.trip_total",
+        )
+        _add_currency_fact(
+            rows,
+            label=f"Table Remaining To Pay ({name})",
+            value=table_row.get("remaining_to_pay"),
+            currency=currency,
+            field_path=f"{base_path}.remaining_to_pay",
+        )
+        _add_currency_fact(
+            rows,
+            label=f"Table Post Trip Liquid Assets ({name})",
+            value=table_row.get("post_trip_liquid_assets"),
+            currency=currency,
+            field_path=f"{base_path}.post_trip_liquid_assets",
+        )
+        _add_month_fact(
+            rows,
+            label=f"Table Recovery Months ({name})",
+            value=table_row.get("recovery_months"),
+            field_path=f"{base_path}.recovery_months",
+        )
+
     recovery = payload.get("recovery")
     if isinstance(recovery, dict):
         _add_currency_fact(

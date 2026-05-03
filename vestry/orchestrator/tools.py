@@ -67,6 +67,7 @@ from vestry.agents.scout.facts import extract_scout_facts
 from vestry.agents.scout.tools import scout_market_snapshot_impl
 from vestry.agents.travel.facts import extract_travel_facts
 from vestry.agents.travel.tools import (
+    travel_budget_affordability_table_impl,
     travel_budget_builder_impl,
     travel_destination_cost_search_impl,
     travel_recovery_plan_impl,
@@ -281,6 +282,11 @@ TOOL_FACT_CONFIGS: dict[str, ToolFactConfig] = {
     "travel_scenario_compare": ToolFactConfig(
         extractors=(extract_travel_facts,),
         summary="Comparing travel scenarios",
+        fact_source_override="calc",
+    ),
+    "travel_budget_affordability_table": ToolFactConfig(
+        extractors=(extract_travel_facts,),
+        summary="Building travel affordability table",
         fact_source_override="calc",
     ),
     "travel_recovery_plan": ToolFactConfig(
@@ -1258,33 +1264,37 @@ _SCORING_TOOLS: list[dict[str, Any]] = [
     ),
 ]
 
-_TRAVEL_TOOLS: list[dict[str, Any]] = [
-    _function_tool(
-        name="travel_destination_cost_search",
-        description=(
-            "Research destination travel costs before giving travel financial advice. "
-            "Use for food, lodging, local transport, attractions, seasonality, and "
-            "flight-pricing context; returns source URLs and confidence."
-        ),
-        parameters={
-            "type": "object",
-            "properties": {
-                "destination": {"type": "string"},
-                "origin": {"type": "string", "default": ""},
-                "duration_days": {"type": "integer"},
-                "style": {
-                    "type": "string",
-                    "default": "base",
-                    "enum": ["lean", "base", "comfort", "splurge"],
-                },
-                "lodging_style": {"type": "string", "default": "normal hotel"},
-                "currency": {"type": "string", "default": "HKD"},
-                "include_flights": {"type": "boolean", "default": True},
-            },
-            "required": ["destination"],
-            "additionalProperties": False,
-        },
+_TRAVEL_DESTINATION_COST_SEARCH_TOOL = _function_tool(
+    name="travel_destination_cost_search",
+    description=(
+        "Research destination travel costs before giving travel financial advice. "
+        "Use for food, lodging, local transport, attractions, seasonality, and "
+        "flight-pricing context; returns source URLs and confidence."
     ),
+    parameters={
+        "type": "object",
+        "properties": {
+            "destination": {"type": "string"},
+            "origin": {"type": "string", "default": ""},
+            "duration_days": {"type": "integer"},
+            "style": {
+                "type": "string",
+                "default": "base",
+                "enum": ["lean", "base", "comfort", "splurge"],
+            },
+            "lodging_style": {"type": "string", "default": "normal hotel"},
+            "currency": {"type": "string", "default": "HKD"},
+            "include_flights": {"type": "boolean", "default": True},
+        },
+        "required": ["destination"],
+        "additionalProperties": False,
+    },
+)
+
+_TRAVEL_TOOLS: list[dict[str, Any]] = [
+    # Temporarily hidden from the model surface. Keep the schema and handler in
+    # place so existing direct tests and future re-enable work stay low-risk.
+    # _TRAVEL_DESTINATION_COST_SEARCH_TOOL,
     _function_tool(
         name="travel_budget_builder",
         description=(
@@ -1411,6 +1421,61 @@ _TRAVEL_TOOLS: list[dict[str, Any]] = [
                 "liquid_assets": {"type": "number", "minimum": 0},
             },
             "required": ["scenarios"],
+            "additionalProperties": False,
+        },
+    ),
+    _function_tool(
+        name="travel_budget_affordability_table",
+        description=(
+            "Build a deterministic inline table artifact for travel affordability. "
+            "Pass only fixed scenario totals and short per-row verdict text; the backend "
+            "fills remaining-to-pay, post-trip assets, spend ratio, recovery months, "
+            "and threshold status."
+        ),
+        parameters={
+            "type": "object",
+            "properties": {
+                "currency": {"type": "string", "default": "HKD"},
+                "destination": {"type": "string"},
+                "liquid_assets": {"type": "number", "minimum": 0},
+                "prepaid_amount": {"type": "number", "default": 0, "minimum": 0},
+                "monthly_recovery_capacity": {"type": "number", "minimum": 0},
+                "max_recovery_months": {"type": "integer", "minimum": 0},
+                "max_spend_to_liquid_assets_ratio": {
+                    "type": "number",
+                    "minimum": 0,
+                },
+                "scenarios": {
+                    "type": "array",
+                    "description": (
+                        "Exactly four rows: user_budget, minimum, economy, comfortable."
+                    ),
+                    "items": {
+                        "type": "object",
+                        "properties": {
+                            "scenario_id": {
+                                "type": "string",
+                                "enum": [
+                                    "user_budget",
+                                    "minimum",
+                                    "economy",
+                                    "comfortable",
+                                ],
+                            },
+                            "label": {"type": "string"},
+                            "trip_total": {"type": "number", "minimum": 0},
+                            "source": {"type": "string"},
+                            "verdict": {
+                                "type": "string",
+                                "description": "Short row verdict only; no long explanation.",
+                            },
+                        },
+                        "required": ["scenario_id", "trip_total"],
+                        "additionalProperties": False,
+                    },
+                },
+            },
+            "required": ["scenarios", "liquid_assets"],
             "additionalProperties": False,
         },
     ),
@@ -2025,6 +2090,10 @@ def create_tool_registry(
         result = await travel_scenario_compare_impl(**arguments)
         return _attach_facts("travel_scenario_compare", result)
 
+    async def travel_budget_affordability_table(arguments: dict[str, Any]) -> dict[str, Any]:
+        result = await travel_budget_affordability_table_impl(**arguments)
+        return _attach_facts("travel_budget_affordability_table", result)
+
     async def travel_recovery_plan(arguments: dict[str, Any]) -> dict[str, Any]:
         result = await travel_recovery_plan_impl(**arguments)
         return _attach_facts("travel_recovery_plan", result)
@@ -2065,6 +2134,7 @@ def create_tool_registry(
         "travel_destination_cost_search": travel_destination_cost_search,
         "travel_budget_builder": travel_budget_builder,
         "travel_scenario_compare": travel_scenario_compare,
+        "travel_budget_affordability_table": travel_budget_affordability_table,
         "travel_recovery_plan": travel_recovery_plan,
         ASK_USER_QUESTION_TOOL_NAME: ask_user_question_handler,
         **proposal_handlers,
