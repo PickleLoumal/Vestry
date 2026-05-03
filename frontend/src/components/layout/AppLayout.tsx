@@ -1,11 +1,8 @@
 import { Button } from '@/components/ui/Button'
-import { Card, CardContent, CardDescription, CardHeader, CardTitle } from '@/components/ui/Card'
-import { Input } from '@/components/ui/Input'
 import { Popover, PopoverContent, PopoverTrigger } from '@/components/ui/popover'
 import { useAdminAuth } from '@/contexts/AdminAuthContext'
 import { useUserAuth } from '@/contexts/UserAuthContext'
 import { cn } from '@/lib/utils'
-import { ChatSessionSidebar } from '@/pages/ChatPage/ChatSessionSidebar'
 import { WeatherIcon } from '@/pages/ChatPage/ContextBar'
 import { useEnvironmentContext } from '@/pages/ChatPage/useEnvironmentContext'
 import type { MarketDataResponse } from '@/shared/api/generated/model'
@@ -23,9 +20,8 @@ import {
   LeftToRightListBulletIcon,
   Menu01Icon,
   MoreHorizontalIcon,
-  PencilEdit02Icon,
   PieChart03Icon,
-  Search01Icon,
+  PlusSignIcon,
   Task01Icon,
   TransactionHistoryIcon,
   WalletCardsIcon,
@@ -50,6 +46,7 @@ type MenuItem = {
   comingSoon?: boolean
   /** Active only for exact `/chat` (not `/chat/reports`, etc.) */
   activeChatRoot?: boolean
+  iconBadge?: boolean
   /** Semantic pick for finance / quant workflows (Hugeicons icon object). */
   icon: SidebarIcon
 }
@@ -81,11 +78,13 @@ function buildSidebarSections({ showMemory }: { showMemory: boolean }): SidebarS
     {
       items: [
         {
-          text: 'Ask Vestry',
+          text: 'New',
           href: '/chat?new=1',
-          icon: PencilEdit02Icon,
+          icon: PlusSignIcon,
+          iconBadge: true,
           activeChatRoot: true,
         },
+        { text: 'Chat History', href: '/chat/history', icon: TransactionHistoryIcon },
         { text: 'Agent Reports', href: '/chat/reports', comingSoon: true, icon: Task01Icon },
       ],
     },
@@ -121,13 +120,9 @@ function buildSidebarSections({ showMemory }: { showMemory: boolean }): SidebarS
 function SidebarProfileFooter({
   collapsed,
   onNavigate,
-  onToggleChatHistory,
-  chatHistoryOpen,
 }: {
   collapsed: boolean
   onNavigate: () => void
-  onToggleChatHistory: () => void
-  chatHistoryOpen: boolean
 }) {
   const { me, logout, status } = useUserAuth()
   const navigate = useNavigate()
@@ -165,17 +160,12 @@ function SidebarProfileFooter({
       >
         Profile
       </Link>
-      <button
-        type="button"
-        className={cn(
-          'flex w-full items-center gap-2 rounded-md px-2 py-1.5 text-left text-[13px] hover:bg-zinc-100',
-          chatHistoryOpen ? 'bg-zinc-100 text-zinc-900' : 'text-zinc-800'
-        )}
-        aria-pressed={chatHistoryOpen}
+      <Link
+        to="/chat/history"
+        className="flex w-full items-center gap-2 rounded-md px-2 py-1.5 text-left text-[13px] text-zinc-800 hover:bg-zinc-100"
         onClick={() => {
           setAccountMenuOpen(false)
           onNavigate()
-          onToggleChatHistory()
         }}
       >
         <HugeiconsIcon
@@ -186,7 +176,7 @@ function SidebarProfileFooter({
           aria-hidden
         />
         Chat history
-      </button>
+      </Link>
       <button
         type="button"
         className="rounded-md px-2 py-1.5 text-left text-[13px] text-zinc-800 hover:bg-zinc-100"
@@ -279,7 +269,35 @@ function SidebarProfileFooter({
   )
 }
 
-function NavIcon({ icon, className }: { icon: SidebarIcon; className?: string }) {
+function NavIcon({
+  icon,
+  className,
+  badge = false,
+  active = false,
+}: {
+  icon: SidebarIcon
+  className?: string
+  badge?: boolean
+  active?: boolean
+}) {
+  if (badge) {
+    return (
+      <span
+        className="relative flex size-4 shrink-0 items-center justify-center"
+        aria-hidden
+      >
+        <span
+          className={cn(
+            'absolute left-1/2 top-1/2 flex size-5 -translate-x-1/2 -translate-y-1/2 items-center justify-center rounded-full',
+            active ? 'bg-zinc-200/80' : 'bg-zinc-100/80'
+          )}
+        >
+          <HugeiconsIcon icon={icon} size={13} strokeWidth={1.8} className={className} />
+        </span>
+      </span>
+    )
+  }
+
   return (
     <span className="flex size-4 shrink-0 items-center justify-center" aria-hidden>
       <HugeiconsIcon icon={icon} size={15} strokeWidth={1.6} className={className} />
@@ -299,7 +317,7 @@ function SidebarNavSections({
   collapsed?: boolean
 }) {
   return (
-    <div className="flex min-h-0 flex-1 flex-col gap-6 overflow-y-auto px-4 py-4">
+    <div className="flex min-h-0 flex-1 flex-col gap-6 overflow-y-auto px-4 pb-4 pt-1.5">
       {sections.map((section, sectionIndex) => (
         <div
           key={section.title ?? `sidebar-block-${sectionIndex}-${section.items[0]?.href}`}
@@ -334,7 +352,7 @@ function SidebarNavSections({
                     title={collapsed ? item.text : undefined}
                     aria-label={collapsed ? item.text : undefined}
                     className={cn(
-                      'flex min-h-9 select-none items-center gap-2.5 rounded-md py-1.5 text-[13px] font-normal transition-colors duration-150',
+                      'flex min-h-9 select-none items-center gap-2.5 rounded-[12px] py-1.5 text-[13px] font-normal transition-colors duration-150',
                       !collapsed && '-ml-0.5 pr-2 pl-2.5',
                       collapsed &&
                         'absolute -left-0.5 size-9 justify-center gap-0 px-0 py-0',
@@ -350,8 +368,10 @@ function SidebarNavSections({
                   >
                     <NavIcon
                       icon={item.icon}
+                      badge={item.iconBadge}
+                      active={isActive}
                       className={cn(
-                        isActive ? 'text-zinc-900' : 'text-zinc-600',
+                        isActive ? 'text-zinc-900' : item.iconBadge ? 'text-zinc-400' : 'text-zinc-600',
                         item.comingSoon && 'text-zinc-500'
                       )}
                     />
@@ -535,12 +555,9 @@ function AppLayoutTopBar({
 
 export function AppLayout({ marketData, marketLoading = false }: AppLayoutProps) {
   const [mobileMenuOpen, setMobileMenuOpen] = useState(false)
-  const [chatHistoryOpen, setChatHistoryOpen] = useState(false)
-  const [chatHistorySearchQuery, setChatHistorySearchQuery] = useState('')
   const [sidebarCollapsed, setSidebarCollapsed] = useState(false)
-  const [chatSessionApi, setChatSessionApi] = useState<ChatSessionPanelApi | null>(null)
+  const [, setChatSessionApi] = useState<ChatSessionPanelApi | null>(null)
   const location = useLocation()
-  const navigate = useNavigate()
   const [currentDate, setCurrentDate] = useState('')
   const env = useEnvironmentContext()
   const { allTickerItems, safeIndex } = useHeaderMarketTicker(marketData)
@@ -574,33 +591,12 @@ export function AppLayout({ marketData, marketLoading = false }: AppLayoutProps)
     setMobileMenuOpen(false)
   }, [location.pathname])
 
-  // biome-ignore lint/correctness/useExhaustiveDependencies: chat rail only on /chat routes
-  useEffect(() => {
-    if (!location.pathname.startsWith('/chat')) {
-      setChatHistoryOpen(false)
-    }
-  }, [location.pathname])
-
   const layoutOutletContext = useMemo<AppLayoutChatOutletContext>(
     () => ({
-      chatHistoryOpen,
-      setChatHistoryOpen,
       setChatSessionApi,
     }),
-    [chatHistoryOpen, setChatHistoryOpen, setChatSessionApi]
+    [setChatSessionApi]
   )
-
-  const toggleChatHistory = useCallback(() => {
-    setChatHistoryOpen((prev) => {
-      if (!prev) {
-        if (!location.pathname.startsWith('/chat')) {
-          void navigate('/chat')
-        }
-        return true
-      }
-      return false
-    })
-  }, [location.pathname, navigate])
 
   const toggleSidebarCollapsed = useCallback(() => {
     setSidebarCollapsed((prev) => !prev)
@@ -624,87 +620,6 @@ export function AppLayout({ marketData, marketLoading = false }: AppLayoutProps)
       />
 
       <div className="flex min-h-0 min-w-0 flex-1">
-        {/* Chat — session history rail (left of app sidebar) */}
-        <div
-          className={cn(
-            'flex h-full min-h-0 shrink-0 flex-col overflow-hidden transition-[width] duration-[360ms] ease-[cubic-bezier(0.4,0,0.2,1)]',
-            chatHistoryOpen ? 'w-[380px]' : 'w-0'
-          )}
-        >
-          <div
-            className={cn(
-              'flex h-full w-[380px] min-h-0 flex-col pl-[30px] pb-2 transition-opacity duration-250 ease-[cubic-bezier(0.2,0,0,1)]',
-              chatHistoryOpen
-                ? 'opacity-100 delay-75'
-                : 'pointer-events-none opacity-0 delay-0'
-            )}
-          >
-            {/* Rail TopBar (aligned with AppLayoutTopBar) */}
-            <div className="relative z-40 shrink-0 overflow-visible pt-2.5 pb-0">
-              <div className="mb-3.5 h-10">
-                <div className="relative h-10">
-                  <HugeiconsIcon
-                    icon={Search01Icon}
-                    size={16}
-                    strokeWidth={1.6}
-                    className="pointer-events-none absolute top-1/2 left-3 z-10 -translate-y-1/2 text-zinc-500"
-                    aria-hidden
-                  />
-                  <Input
-                    type="search"
-                    placeholder="Search sessions"
-                    value={chatHistorySearchQuery}
-                    onChange={(e) => setChatHistorySearchQuery(e.target.value)}
-                    className="relative h-10 rounded-[10px] border-zinc-200/50 bg-white/80 pl-9 text-[13px] font-normal tracking-[-0.01em] shadow-none backdrop-blur-md focus-visible:border-zinc-300/70 focus-visible:ring-0 focus-visible:ring-offset-0 [&::-webkit-search-cancel-button]:appearance-none [&::-webkit-search-decoration]:appearance-none"
-                    aria-label="Search sessions"
-                  />
-                </div>
-              </div>
-            </div>
-
-            {/* Rail Main Content (aligned with ChatPage) */}
-            <div className="flex min-h-0 min-w-0 flex-1 flex-col overflow-hidden">
-              <div className="relative flex min-h-0 flex-1 flex-col overflow-hidden rounded-[10px] bg-white shadow-[0_1px_2px_rgba(0,0,0,0.03),0_8px_24px_rgba(0,0,0,0.04)]">
-                {chatSessionApi ? (
-                  <ChatSessionSidebar
-                    currentSessionId={chatSessionApi.sessionId}
-                    refreshTrigger={chatSessionApi.sessionRefreshTrigger}
-                    searchQuery={chatHistorySearchQuery}
-                    onNewSession={chatSessionApi.onNewSession}
-                    onSessionDeleted={chatSessionApi.onSessionDeleted}
-                    onSessionSelect={async (id) => {
-                      await chatSessionApi.onSessionSelect(id)
-                      setChatHistoryOpen(false)
-                    }}
-                  />
-                ) : (
-                  <div className="flex h-full flex-col gap-3 p-3">
-                    <Card>
-                      <CardHeader className="p-4 pb-2">
-                        <CardTitle className="text-sm font-medium">Chat</CardTitle>
-                        <CardDescription className="text-xs">
-                          Open chat to list and switch sessions.
-                        </CardDescription>
-                      </CardHeader>
-                      <CardContent className="flex flex-col gap-2 p-4 pt-0">
-                        <Button
-                          type="button"
-                          className="w-full"
-                          variant="outline"
-                          size="sm"
-                          asChild
-                        >
-                          <Link to="/chat?new=1">Ask Vestry</Link>
-                        </Button>
-                      </CardContent>
-                    </Card>
-                  </div>
-                )}
-              </div>
-            </div>
-          </div>
-        </div>
-
         <aside
           data-app-sidebar
           className={cn(
@@ -739,8 +654,6 @@ export function AppLayout({ marketData, marketLoading = false }: AppLayoutProps)
             <SidebarProfileFooter
               collapsed={sidebarCollapsed}
               onNavigate={closeMobileMenu}
-              onToggleChatHistory={toggleChatHistory}
-              chatHistoryOpen={chatHistoryOpen}
             />
           </div>
         </aside>

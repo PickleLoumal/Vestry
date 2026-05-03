@@ -1,8 +1,10 @@
 import { Button } from '@/components/ui/Button'
+import { Input } from '@/components/ui/Input'
 import { Skeleton } from '@/components/ui/skeleton'
 import { cn } from '@/lib/utils'
 import { customFetch } from '@/shared/api'
 import { Pencil, Trash2 } from 'lucide-react'
+import type { ReactNode } from 'react'
 import { useCallback, useEffect, useMemo, useState } from 'react'
 
 const formatRelativeTime = (dateString: string | undefined): string => {
@@ -36,7 +38,6 @@ const formatRelativeTime = (dateString: string | undefined): string => {
 }
 
 const RECENT_WINDOW_MS = 7 * 86400000
-const SESSION_PREVIEW_CONCURRENCY = 4
 
 function parseSessionDate(dateString: string | undefined): Date | null {
   if (!dateString) return null
@@ -74,28 +75,6 @@ interface SessionHistoryPreviewItem {
   created_at?: string
 }
 
-async function mapWithConcurrency<T, R>(
-  items: T[],
-  concurrency: number,
-  mapper: (item: T) => Promise<R>
-): Promise<R[]> {
-  const results = new Array<R>(items.length)
-  let nextIndex = 0
-  const workerCount = Math.min(concurrency, items.length)
-
-  await Promise.all(
-    Array.from({ length: workerCount }, async () => {
-      while (nextIndex < items.length) {
-        const currentIndex = nextIndex
-        nextIndex += 1
-        results[currentIndex] = await mapper(items[currentIndex])
-      }
-    })
-  )
-
-  return results
-}
-
 interface ChatSessionSidebarProps {
   currentSessionId: string
   onSessionSelect: (sessionId: string) => void | Promise<void>
@@ -103,6 +82,8 @@ interface ChatSessionSidebarProps {
   onSessionDeleted?: (sessionId: string) => void
   refreshTrigger?: number // Increment to force refresh
   searchQuery?: string
+  header?: ReactNode
+  headerClassName?: string
 }
 
 export function ChatSessionSidebar({
@@ -112,6 +93,8 @@ export function ChatSessionSidebar({
   onSessionDeleted,
   refreshTrigger = 0,
   searchQuery = '',
+  header,
+  headerClassName,
 }: ChatSessionSidebarProps) {
   const [sessions, setSessions] = useState<SessionInfo[]>([])
   const [isLoading, setIsLoading] = useState(true)
@@ -155,16 +138,14 @@ export function ChatSessionSidebar({
 
         const fallbackSessions = sessionIds.map((id) => ({
           id,
-          preview: 'Session ' + id.slice(0, 8),
+          preview: `Session ${id.slice(0, 8)}`,
           customTitle: titleMap[id],
         }))
         setSessions(fallbackSessions)
         setIsLoading(false)
 
-        const sessionsWithPreviews = await mapWithConcurrency(
-          sessionIds,
-          SESSION_PREVIEW_CONCURRENCY,
-          async (id) => {
+        const sessionsWithPreviews = await Promise.all(
+          sessionIds.map(async (id) => {
             try {
               const history = await customFetch<SessionHistoryPreviewItem[]>(
                 `/agents/sessions/${id}/history?limit=1`,
@@ -183,10 +164,10 @@ export function ChatSessionSidebar({
             }
             return {
               id,
-              preview: 'Session ' + id.slice(0, 8),
+              preview: `Session ${id.slice(0, 8)}`,
               customTitle: titleMap[id],
             }
-          }
+          })
         )
         if (cancelled) {
           return
@@ -321,16 +302,9 @@ export function ChatSessionSidebar({
             />
           </div>
         ) : (
-          <div
-            role="button"
-            tabIndex={0}
+          <button
+            type="button"
             onClick={() => onSessionSelect(session.id)}
-            onKeyDown={(e) => {
-              if (e.key === 'Enter' || e.key === ' ') {
-                e.preventDefault()
-                onSessionSelect(session.id)
-              }
-            }}
             className="relative z-10 flex min-w-0 flex-1 select-none items-center px-6 text-left transition-colors duration-200"
           >
             <div className="flex w-full items-baseline justify-between gap-3">
@@ -353,49 +327,50 @@ export function ChatSessionSidebar({
               </span>
             </div>
 
-            {/* Hover action overlay — absolutely positioned, wide gradient fade */}
-            <div
-              className={cn(
-                'absolute inset-y-1.5 right-4 flex items-center gap-0.5 pl-12 pr-2 rounded-r-md',
-                'opacity-0 transition-opacity duration-150 group-hover:opacity-100 focus-within:opacity-100',
-                isActive
-                  ? 'bg-gradient-to-l from-[#ebebeb] via-[#ebebeb]/95 via-60% to-transparent'
-                  : 'bg-gradient-to-l from-[#F7F7F7] via-[#F7F7F7]/95 via-60% to-transparent group-hover:from-[#eeeeee] group-hover:via-[#eeeeee]/95'
-              )}
-            >
-              <Button
-                type="button"
-                variant="ghost"
-                size="icon-xs"
-                className="text-muted-foreground hover:text-foreground"
-                aria-label="Rename session"
-                onMouseDown={(e) => e.preventDefault()}
-                onClick={(e) => {
-                  e.preventDefault()
-                  e.stopPropagation()
-                  beginRename(session)
-                }}
-              >
-                <Pencil className="w-3 h-3" strokeWidth={1.5} />
-              </Button>
-              <Button
-                type="button"
-                variant="ghost"
-                size="icon-xs"
-                className="text-muted-foreground hover:text-destructive"
-                aria-label="Delete session"
-                onMouseDown={(e) => e.preventDefault()}
-                onClick={(e) => {
-                  e.preventDefault()
-                  e.stopPropagation()
-                  void removeSession(session.id)
-                }}
-              >
-                <Trash2 className="w-3 h-3" strokeWidth={1.5} />
-              </Button>
-            </div>
-          </div>
+          </button>
         )}
+        {!isEditing ? (
+          <div
+            className={cn(
+              'absolute inset-y-1.5 right-4 z-20 flex items-center gap-0.5 rounded-r-md pl-12 pr-2',
+              'opacity-0 transition-opacity duration-150 group-hover:opacity-100 focus-within:opacity-100',
+              isActive
+                ? 'bg-gradient-to-l from-[#ebebeb] via-[#ebebeb]/95 via-60% to-transparent'
+                : 'bg-gradient-to-l from-[#F7F7F7] via-[#F7F7F7]/95 via-60% to-transparent group-hover:from-[#eeeeee] group-hover:via-[#eeeeee]/95'
+            )}
+          >
+            <Button
+              type="button"
+              variant="ghost"
+              size="icon-xs"
+              className="text-muted-foreground hover:text-foreground"
+              aria-label="Rename session"
+              onMouseDown={(e) => e.preventDefault()}
+              onClick={(e) => {
+                e.preventDefault()
+                e.stopPropagation()
+                beginRename(session)
+              }}
+            >
+              <Pencil className="h-3 w-3" strokeWidth={1.5} />
+            </Button>
+            <Button
+              type="button"
+              variant="ghost"
+              size="icon-xs"
+              className="text-muted-foreground hover:text-destructive"
+              aria-label="Delete session"
+              onMouseDown={(e) => e.preventDefault()}
+              onClick={(e) => {
+                e.preventDefault()
+                e.stopPropagation()
+                void removeSession(session.id)
+              }}
+            >
+              <Trash2 className="h-3 w-3" strokeWidth={1.5} />
+            </Button>
+          </div>
+        ) : null}
       </div>
     )
   }
@@ -403,16 +378,18 @@ export function ChatSessionSidebar({
   return (
     <div className="h-full flex flex-col bg-white">
       {/* Header */}
-      <div className="px-6 pt-8 pb-4">
-        <Button
-          type="button"
-          variant="outline"
-          className="h-9 w-full text-[13px] font-normal tracking-[-0.01em]"
-          aria-label="Start new chat session"
-          onClick={onNewSession}
-        >
-          New Chat
-        </Button>
+      <div className={cn('px-6 pt-8 pb-4', headerClassName)}>
+        {header ?? (
+          <Button
+            type="button"
+            variant="outline"
+            className="h-9 w-full text-[13px] font-normal tracking-[-0.01em]"
+            aria-label="Start new chat session"
+            onClick={onNewSession}
+          >
+            New Chat
+          </Button>
+        )}
 
       </div>
 

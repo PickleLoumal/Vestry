@@ -222,6 +222,11 @@ export function useChatPageController() {
     [editingMessageDraft, input, runEditMessage, runSend]
   )
 
+  const handleStopGeneration = useCallback(() => {
+    abortActiveStream({ restorePromptIfNoThinking: true })
+    setComposerFocusKey((prev) => prev + 1)
+  }, [abortActiveStream])
+
   const {
     activeMessageRef,
     messagesEndRef,
@@ -626,7 +631,7 @@ export function useChatPageController() {
     chatHistory,
     isProcessing,
     isEmptySession,
-    abortActiveStream,
+    abortActiveStream: handleStopGeneration,
     handleSend,
     handleEditMessage,
     handleCancelMessageEdit,

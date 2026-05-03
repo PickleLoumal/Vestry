@@ -14,6 +14,7 @@ import {
   CategoriesPage,
   ChangelogPage,
   ChatPage,
+  ChatSessionHistoryPage,
   InstallmentsPage,
   LandingPage,
   LoginPage,
@@ -56,6 +57,7 @@ function AppContent() {
         <Route path="/transactions" element={<TransactionsPage />} />
         <Route path="/savings" element={<SavingsPage />} />
         <Route path="/chat" element={<ChatPage />} />
+        <Route path="/chat/history" element={<ChatSessionHistoryPage />} />
         <Route path="/chat/runtime-inspector" element={<RuntimeInspectorPage />} />
         <Route path="/changelog" element={<ChangelogPage />} />
         <Route path="/accounts" element={<AccountsPage />} />

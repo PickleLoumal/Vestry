@@ -9,7 +9,5 @@ export type ChatSessionPanelApi = {
 }
 
 export type AppLayoutChatOutletContext = {
-  chatHistoryOpen: boolean
-  setChatHistoryOpen: Dispatch<SetStateAction<boolean>>
   setChatSessionApi: Dispatch<SetStateAction<ChatSessionPanelApi | null>>
 }

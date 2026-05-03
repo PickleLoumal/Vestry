@@ -85,6 +85,27 @@ export const updateUserMeAuthMePatchResponse = zod.object({
 })
 
 /**
+ * @summary Upload User Avatar
+ */
+export const uploadUserAvatarAuthMeAvatarPostHeader = zod.object({
+  'x-vestry-user': zod.union([zod.string(), zod.null()]).optional(),
+})
+
+export const uploadUserAvatarAuthMeAvatarPostBody = zod.object({
+  file: zod.instanceof(File),
+})
+
+export const uploadUserAvatarAuthMeAvatarPostResponse = zod.object({
+  authenticated: zod.boolean(),
+  id: zod.string(),
+  username: zod.string(),
+  display_name: zod.union([zod.string(), zod.null()]).optional(),
+  avatar_url: zod.union([zod.string(), zod.null()]).optional(),
+  is_admin: zod.boolean(),
+  expires_in_seconds: zod.union([zod.number(), zod.null()]).optional(),
+})
+
+/**
  * @summary List Curated Memory
  */
 export const listCuratedMemoryMemoryCuratedGetQueryLimitDefault = 200

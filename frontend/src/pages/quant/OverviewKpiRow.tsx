@@ -52,6 +52,13 @@ const KPI_LIABILITY_TEXT = 'text-red-600'
 const KPI_BALANCE_ASSET_FILL = '#059669'
 const KPI_BALANCE_LIABILITY_FILL = '#dc2626'
 const KPI_BALANCE_EMPTY_FILL = 'rgba(228, 228, 231, 0.7)'
+const KPI_TICK_EMPTY_FILL = 'rgba(228, 228, 231, 0.7)'
+const KPI_TICK_WIDTH = 2
+const KPI_TICK_GAP = 2
+const KPI_TICK_HEIGHT = 8
+const KPI_TICK_NEEDLE_HEIGHT = 14
+const KPI_TICK_SVG_WIDTH = KPI_TICKS * KPI_TICK_WIDTH + (KPI_TICKS - 1) * KPI_TICK_GAP
+const KPI_TICK_SVG_HEIGHT = KPI_TICK_NEEDLE_HEIGHT
 
 function normalizeKpiMoneyValue(value: number, maximumFractionDigits: number): number {
   if (Object.is(value, -0) || value === 0) return 0
@@ -186,6 +193,10 @@ export type IncomeKpiWindow = 'month' | 'quarter' | 'year'
 
 function periodKeyCalendar(y: number, month1to12: number): string {
   return `${y}-${String(month1to12).padStart(2, '0')}`
+}
+
+function periodKeyFromDate(date: Date): string {
+  return periodKeyCalendar(date.getFullYear(), date.getMonth() + 1)
 }
 
 function isSameCalendarMonth(a: Date, b: Date): boolean {
@@ -541,12 +552,12 @@ function KpiMomRow({
   )
 }
 
-function tickFillClass(filledIndex: number, filledCount: number): string {
-  if (filledCount <= 0) return ''
+function tickFillColor(filledIndex: number, filledCount: number): string {
+  if (filledCount <= 0) return KPI_TICK_EMPTY_FILL
   const t = filledIndex / Math.max(filledCount - 1, 1)
-  if (t < 0.35) return 'bg-[#5a9a88]'
-  if (t < 0.7) return 'bg-[#6dad95]'
-  return 'bg-[#77bba6]'
+  if (t < 0.35) return '#5a9a88'
+  if (t < 0.7) return '#6dad95'
+  return '#77bba6'
 }
 
 /**
@@ -606,25 +617,38 @@ function KpiTickStrip({ ratio, flat = false }: { ratio: number; flat?: boolean }
   const r = Number.isFinite(ratio) ? Math.min(1, Math.max(0, ratio)) : 0
   const filled = Math.round(r * KPI_TICKS)
   const needleIdx = filled <= 0 ? 0 : Math.min(KPI_TICKS - 1, filled - 1)
+  const svgHeight = flat ? KPI_TICK_HEIGHT : KPI_TICK_SVG_HEIGHT
   return (
     <div
-      className={cn(
-        'flex w-full flex-nowrap gap-[2px]',
-        flat ? 'items-center py-0' : 'items-end py-1'
-      )}
+      className={cn('flex w-full', flat ? 'items-center py-0' : 'items-end py-1')}
       role="img"
       aria-label={`About ${(r * 100).toFixed(0)} percent; ${filled} filled segments${flat ? '' : `, marker on segment ${needleIdx + 1}`}`}
     >
-      {Array.from({ length: KPI_TICKS }, (_, i) => (
-        <span
-          key={`kpi-tick-${i}`}
-          className={cn(
-            'shrink-0 rounded-full w-[2px]',
-            flat || i !== needleIdx ? 'h-2' : 'h-3.5 self-end',
-            i < filled ? tickFillClass(i, filled) : 'bg-zinc-200/70'
-          )}
-        />
-      ))}
+      <svg
+        width={KPI_TICK_SVG_WIDTH}
+        height={svgHeight}
+        viewBox={`0 0 ${KPI_TICK_SVG_WIDTH} ${svgHeight}`}
+        className="block max-w-full shrink-0 overflow-visible"
+        aria-hidden="true"
+        focusable="false"
+      >
+        {KPI_TICK_INDICES.map((tick) => {
+          const height = flat || tick !== needleIdx ? KPI_TICK_HEIGHT : KPI_TICK_NEEDLE_HEIGHT
+          return (
+            <rect
+              key={`kpi-tick-${tick}`}
+              x={tick * (KPI_TICK_WIDTH + KPI_TICK_GAP)}
+              y={svgHeight - height}
+              width={KPI_TICK_WIDTH}
+              height={height}
+              rx={KPI_TICK_WIDTH / 2}
+              ry={KPI_TICK_WIDTH / 2}
+              fill={tick < filled ? tickFillColor(tick, filled) : KPI_TICK_EMPTY_FILL}
+              shapeRendering="geometricPrecision"
+            />
+          )
+        })}
+      </svg>
     </div>
   )
 }
@@ -667,12 +691,7 @@ function allocateDiscreteShares(totalUnits: number, weights: readonly number[]):
 }
 
 /** 已用刻度按 tag 拆分上色（顺序同 BUSINESS_TAG_FALLBACK）；未选 tag 用灰色. */
-const EXPENSE_TAG_TICK_COLORS = [
-  'bg-yellow-500',
-  'bg-emerald-600',
-  'bg-red-600',
-  'bg-zinc-400',
-] as const // 固定 / 日常 / 意外 / 未选 tag
+const EXPENSE_TAG_TICK_COLORS = ['#eab308', '#059669', '#dc2626', '#a1a1aa'] as const // 固定 / 日常 / 意外 / 未选 tag
 
 function KpiExpenseTagTickStrip({
   utilizationRatio,
@@ -686,6 +705,7 @@ function KpiExpenseTagTickStrip({
   const r = Number.isFinite(utilizationRatio) ? Math.min(1, Math.max(0, utilizationRatio)) : 0
   const filled = Math.round(r * KPI_TICKS)
   const needleIdx = filled <= 0 ? 0 : Math.min(KPI_TICKS - 1, filled - 1)
+  const svgHeight = flat ? KPI_TICK_HEIGHT : KPI_TICK_SVG_HEIGHT
   const sumSpent = tagSpents[0] + tagSpents[1] + tagSpents[2] + tagSpents[3]
   const counts = filled > 0 && sumSpent > 0 ? allocateDiscreteShares(filled, tagSpents) : null
   const cum0 = 0
@@ -713,31 +733,41 @@ function KpiExpenseTagTickStrip({
 
   return (
     <div
-      className={cn(
-        'flex w-full flex-nowrap gap-[2px]',
-        flat ? 'items-center py-0' : 'items-end py-1'
-      )}
+      className={cn('flex w-full', flat ? 'items-center py-0' : 'items-end py-1')}
       role="img"
       aria-label={ariaLabel}
     >
-      {Array.from({ length: KPI_TICKS }, (_, i) => {
-        const fillCls =
-          i >= filled
-            ? 'bg-zinc-200/70'
-            : counts && sumSpent > 0
-              ? EXPENSE_TAG_TICK_COLORS[tagIndexForFilledSlot(i)]
-              : tickFillClass(i, filled)
-        return (
-          <span
-            key={`kpi-exp-tag-${i}`}
-            className={cn(
-              'shrink-0 rounded-full w-[2px]',
-              flat || i !== needleIdx ? 'h-2' : 'h-3.5 self-end',
-              fillCls
-            )}
-          />
-        )
-      })}
+      <svg
+        width={KPI_TICK_SVG_WIDTH}
+        height={svgHeight}
+        viewBox={`0 0 ${KPI_TICK_SVG_WIDTH} ${svgHeight}`}
+        className="block max-w-full shrink-0 overflow-visible"
+        aria-hidden="true"
+        focusable="false"
+      >
+        {KPI_TICK_INDICES.map((tick) => {
+          const height = flat || tick !== needleIdx ? KPI_TICK_HEIGHT : KPI_TICK_NEEDLE_HEIGHT
+          const fill =
+            tick >= filled
+              ? KPI_TICK_EMPTY_FILL
+              : counts && sumSpent > 0
+                ? EXPENSE_TAG_TICK_COLORS[tagIndexForFilledSlot(tick)]
+                : tickFillColor(tick, filled)
+          return (
+            <rect
+              key={`kpi-exp-tag-${tick}`}
+              x={tick * (KPI_TICK_WIDTH + KPI_TICK_GAP)}
+              y={svgHeight - height}
+              width={KPI_TICK_WIDTH}
+              height={height}
+              rx={KPI_TICK_WIDTH / 2}
+              ry={KPI_TICK_WIDTH / 2}
+              fill={fill}
+              shapeRendering="geometricPrecision"
+            />
+          )
+        })}
+      </svg>
     </div>
   )
 }
@@ -1117,6 +1147,22 @@ function addPeriod(date: Date, window: IncomeKpiWindow, direction: -1 | 1): Date
   return next
 }
 
+function hasPeriodData(
+  date: Date,
+  window: IncomeKpiWindow,
+  availableMonthKeys: Set<string> | undefined
+): boolean {
+  if (availableMonthKeys == null) return true
+  if (availableMonthKeys.size === 0) return false
+  if (window === 'month') return availableMonthKeys.has(periodKeyFromDate(date))
+  if (window === 'quarter') {
+    const { year, quarter } = calendarQuarterFromDate(date)
+    return monthsInCalendarQuarter(year, quarter).some((period) => availableMonthKeys.has(period))
+  }
+  const year = date.getFullYear()
+  return Array.from(availableMonthKeys).some((period) => period.startsWith(`${year}-`))
+}
+
 function isViewingCurrentPeriod(
   anchor: Date,
   window: IncomeKpiWindow,
@@ -1134,10 +1180,7 @@ function isViewingCurrentPeriod(
   return anchor.getFullYear() === now.getFullYear()
 }
 
-function periodNavigatorParts(
-  date: Date,
-  window: IncomeKpiWindow
-): { head: string; year: string } {
+function periodNavigatorParts(date: Date, window: IncomeKpiWindow): { head: string; year: string } {
   const year = String(date.getFullYear())
   if (window === 'month') {
     return { head: date.toLocaleDateString('en-HK', { month: 'short' }), year }
@@ -1151,14 +1194,20 @@ function periodNavigatorParts(
 function KpiPeriodNavigator({
   value,
   window,
+  availableMonthKeys,
   onValueChange,
 }: {
   value: Date
   window: IncomeKpiWindow
+  availableMonthKeys?: Set<string>
   onValueChange: (date: Date) => void
 }) {
   const showReturnToCurrent = !isViewingCurrentPeriod(value, window)
   const { head, year } = periodNavigatorParts(value, window)
+  const previousPeriod = addPeriod(value, window, -1)
+  const nextPeriod = addPeriod(value, window, 1)
+  const canGoPrevious = hasPeriodData(previousPeriod, window, availableMonthKeys)
+  const canGoNext = hasPeriodData(nextPeriod, window, availableMonthKeys)
 
   return (
     <div className="flex h-10 w-[13.5rem] items-center justify-end gap-0.5 text-[12px] font-normal text-zinc-700">
@@ -1181,17 +1230,33 @@ function KpiPeriodNavigator({
       <button
         type="button"
         aria-label="Previous period"
-        className="group inline-flex size-10 shrink-0 items-center justify-center rounded-full text-zinc-400 transition-[transform] active:scale-[0.96]"
-        onClick={() => onValueChange(addPeriod(value, window, -1))}
+        disabled={!canGoPrevious}
+        className={cn(
+          'group inline-flex size-10 shrink-0 items-center justify-center rounded-full transition-[transform] active:scale-[0.96]',
+          canGoPrevious ? 'text-zinc-400' : 'cursor-default text-zinc-200'
+        )}
+        onClick={() => {
+          if (canGoPrevious) onValueChange(previousPeriod)
+        }}
       >
-        <span className="inline-flex size-8 items-center justify-center rounded-full transition-[background-color,color] duration-150 ease-[cubic-bezier(0.2,0,0,1)] group-hover:bg-zinc-100 group-hover:text-zinc-900">
+        <span
+          className={cn(
+            'inline-flex size-8 items-center justify-center rounded-full transition-[background-color,color] duration-150 ease-[cubic-bezier(0.2,0,0,1)]',
+            canGoPrevious && 'group-hover:bg-zinc-100 group-hover:text-zinc-900'
+          )}
+        >
           <ChevronLeftIcon className="size-3.5" aria-hidden />
         </span>
       </button>
       <div className="flex h-8 w-[5.5rem] shrink-0 items-center justify-center px-1 text-sm">
         <div className="flex w-full items-baseline justify-center gap-1.5">
           {head ? <span className="w-8 shrink-0 text-right text-zinc-700">{head}</span> : null}
-          <span className={cn('tabular-nums text-zinc-700', head ? 'w-10 text-left' : 'w-full text-center')}>
+          <span
+            className={cn(
+              'tabular-nums text-zinc-700',
+              head ? 'w-10 text-left' : 'w-full text-center'
+            )}
+          >
             {year}
           </span>
         </div>
@@ -1199,10 +1264,21 @@ function KpiPeriodNavigator({
       <button
         type="button"
         aria-label="Next period"
-        className="group inline-flex size-10 shrink-0 items-center justify-center rounded-full text-zinc-400 transition-[transform] active:scale-[0.96]"
-        onClick={() => onValueChange(addPeriod(value, window, 1))}
+        disabled={!canGoNext}
+        className={cn(
+          'group inline-flex size-10 shrink-0 items-center justify-center rounded-full transition-[transform] active:scale-[0.96]',
+          canGoNext ? 'text-zinc-400' : 'cursor-default text-zinc-200'
+        )}
+        onClick={() => {
+          if (canGoNext) onValueChange(nextPeriod)
+        }}
       >
-        <span className="inline-flex size-8 items-center justify-center rounded-full transition-[background-color,color] duration-150 ease-[cubic-bezier(0.2,0,0,1)] group-hover:bg-zinc-100 group-hover:text-zinc-900">
+        <span
+          className={cn(
+            'inline-flex size-8 items-center justify-center rounded-full transition-[background-color,color] duration-150 ease-[cubic-bezier(0.2,0,0,1)]',
+            canGoNext && 'group-hover:bg-zinc-100 group-hover:text-zinc-900'
+          )}
+        >
           <ChevronRightIcon className="size-3.5" aria-hidden />
         </span>
       </button>
@@ -1238,6 +1314,18 @@ export function OverviewKpiRow({
       scope_family: 'tag',
     })
   const tagBudgetComparison = expenseBudgetPayload as BudgetComparisonResponse | undefined
+  const availableMonthKeys = useMemo(() => {
+    const metrics = report?.metrics
+    if (!metrics) return undefined
+    const keys = new Set<string>()
+    for (const row of metrics.cash_flow ?? []) {
+      if (row.period) keys.add(row.period)
+    }
+    for (const row of metrics.monthly_snapshots ?? []) {
+      if (row.month) keys.add(row.month)
+    }
+    return keys
+  }, [report])
 
   const model = useMemo(() => {
     const metrics = report?.metrics
@@ -1311,6 +1399,7 @@ export function OverviewKpiRow({
           <KpiPeriodNavigator
             value={periodAnchorDate}
             window={kpiWindow}
+            availableMonthKeys={availableMonthKeys}
             onValueChange={onPeriodAnchorDateChange}
           />
         </div>
@@ -1391,6 +1480,7 @@ export function OverviewKpiRow({
         <KpiPeriodNavigator
           value={periodAnchorDate}
           window={kpiWindow}
+          availableMonthKeys={availableMonthKeys}
           onValueChange={onPeriodAnchorDateChange}
         />
       </div>

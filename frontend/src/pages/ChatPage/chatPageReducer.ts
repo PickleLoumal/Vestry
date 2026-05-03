@@ -48,6 +48,7 @@ export type ChatPageAction =
   | { type: 'clear_conversation' }
   | { type: 'append_user_message'; message: ChatMessage }
   | { type: 'append_loading_message'; message: ChatMessage }
+  | { type: 'remove_message'; messageId: number }
   | { type: 'remove_loading_message'; messageId: number }
   | { type: 'set_message_interaction_id'; messageId: number; interactionId: string }
   | { type: 'select_fact'; messageId: number; factId: string }
@@ -157,6 +158,10 @@ export const chatPageActions = {
     type: 'remove_loading_message',
     messageId,
   }),
+  removeMessage: (messageId: number): ChatPageAction => ({
+    type: 'remove_message',
+    messageId,
+  }),
   setMessageInteractionId: (messageId: number, interactionId: string): ChatPageAction => ({
     type: 'set_message_interaction_id',
     messageId,
@@ -246,6 +251,9 @@ export const chatPageReducer = (
     case 'append_user_message':
     case 'append_loading_message':
       return appendMessage(state, action.message)
+
+    case 'remove_message':
+      return state.filter((message) => message.id !== action.messageId)
 
     case 'remove_loading_message':
       return removeLoadingMessage(state, action.messageId)

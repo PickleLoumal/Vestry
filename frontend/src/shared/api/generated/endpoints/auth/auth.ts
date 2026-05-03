@@ -22,6 +22,7 @@ import type {
 } from '@tanstack/react-query'
 
 import type {
+  BodyUploadUserAvatarAuthMeAvatarPost,
   HTTPValidationError,
   UserLoginRequest,
   UserMeResponse,
@@ -451,6 +452,120 @@ export const useUpdateUserMeAuthMePatch = <TError = HTTPValidationError, TContex
   TContext
 > => {
   const mutationOptions = getUpdateUserMeAuthMePatchMutationOptions(options)
+
+  return useMutation(mutationOptions, queryClient)
+}
+/**
+ * @summary Upload User Avatar
+ */
+export type uploadUserAvatarAuthMeAvatarPostResponse200 = {
+  data: UserMeResponse
+  status: 200
+}
+
+export type uploadUserAvatarAuthMeAvatarPostResponse422 = {
+  data: HTTPValidationError
+  status: 422
+}
+
+export type uploadUserAvatarAuthMeAvatarPostResponseSuccess =
+  uploadUserAvatarAuthMeAvatarPostResponse200 & {
+    headers: Headers
+  }
+export type uploadUserAvatarAuthMeAvatarPostResponseError =
+  uploadUserAvatarAuthMeAvatarPostResponse422 & {
+    headers: Headers
+  }
+
+export type uploadUserAvatarAuthMeAvatarPostResponse =
+  | uploadUserAvatarAuthMeAvatarPostResponseSuccess
+  | uploadUserAvatarAuthMeAvatarPostResponseError
+
+export const getUploadUserAvatarAuthMeAvatarPostUrl = () => {
+  return `/auth/me/avatar`
+}
+
+export const uploadUserAvatarAuthMeAvatarPost = async (
+  bodyUploadUserAvatarAuthMeAvatarPost: BodyUploadUserAvatarAuthMeAvatarPost,
+  options?: RequestInit
+): Promise<uploadUserAvatarAuthMeAvatarPostResponse> => {
+  const formData = new FormData()
+  formData.append(`file`, bodyUploadUserAvatarAuthMeAvatarPost.file)
+
+  return customFetch<uploadUserAvatarAuthMeAvatarPostResponse>(
+    getUploadUserAvatarAuthMeAvatarPostUrl(),
+    {
+      ...options,
+      method: 'POST',
+      body: formData,
+    }
+  )
+}
+
+export const getUploadUserAvatarAuthMeAvatarPostMutationOptions = <
+  TError = HTTPValidationError,
+  TContext = unknown,
+>(options?: {
+  mutation?: UseMutationOptions<
+    Awaited<ReturnType<typeof uploadUserAvatarAuthMeAvatarPost>>,
+    TError,
+    { data: BodyUploadUserAvatarAuthMeAvatarPost },
+    TContext
+  >
+}): UseMutationOptions<
+  Awaited<ReturnType<typeof uploadUserAvatarAuthMeAvatarPost>>,
+  TError,
+  { data: BodyUploadUserAvatarAuthMeAvatarPost },
+  TContext
+> => {
+  const mutationKey = ['uploadUserAvatarAuthMeAvatarPost']
+  const { mutation: mutationOptions } = options
+    ? options.mutation && 'mutationKey' in options.mutation && options.mutation.mutationKey
+      ? options
+      : { ...options, mutation: { ...options.mutation, mutationKey } }
+    : { mutation: { mutationKey } }
+
+  const mutationFn: MutationFunction<
+    Awaited<ReturnType<typeof uploadUserAvatarAuthMeAvatarPost>>,
+    { data: BodyUploadUserAvatarAuthMeAvatarPost }
+  > = (props) => {
+    const { data } = props ?? {}
+
+    return uploadUserAvatarAuthMeAvatarPost(data)
+  }
+
+  return { mutationFn, ...mutationOptions }
+}
+
+export type UploadUserAvatarAuthMeAvatarPostMutationResult = NonNullable<
+  Awaited<ReturnType<typeof uploadUserAvatarAuthMeAvatarPost>>
+>
+export type UploadUserAvatarAuthMeAvatarPostMutationBody = BodyUploadUserAvatarAuthMeAvatarPost
+export type UploadUserAvatarAuthMeAvatarPostMutationError = HTTPValidationError
+
+/**
+ * @summary Upload User Avatar
+ */
+export const useUploadUserAvatarAuthMeAvatarPost = <
+  TError = HTTPValidationError,
+  TContext = unknown,
+>(
+  options?: {
+    mutation?: UseMutationOptions<
+      Awaited<ReturnType<typeof uploadUserAvatarAuthMeAvatarPost>>,
+      TError,
+      { data: BodyUploadUserAvatarAuthMeAvatarPost },
+      TContext
+    >
+  },
+  queryClient?: QueryClient
+): UseMutationResult<
+  Awaited<ReturnType<typeof uploadUserAvatarAuthMeAvatarPost>>,
+  TError,
+  { data: BodyUploadUserAvatarAuthMeAvatarPost },
+  TContext
+> => {
+  const mutationOptions = getUploadUserAvatarAuthMeAvatarPostMutationOptions(options)
 
   return useMutation(mutationOptions, queryClient)
 }

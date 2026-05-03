@@ -1089,6 +1089,66 @@ describe('useAgentAnalyzeStream', () => {
     })
   })
 
+  it('restores the submitted prompt when stopped before thinking starts', async () => {
+    const { result } = renderHook(() => useHarness())
+
+    await startRequest(result, 'first question')
+
+    await waitFor(() => {
+      expect(result.current.input).toBe('')
+      expect(result.current.chatHistory).toHaveLength(2)
+    })
+
+    act(() => {
+      result.current.abortActiveStream({ restorePromptIfNoThinking: true })
+    })
+
+    await waitFor(() => {
+      expect(streamCalls[0].signal?.aborted).toBe(true)
+      expect(result.current.input).toBe('first question')
+      expect(result.current.isProcessing).toBe(false)
+    })
+
+    expect(result.current.actions.some((action) => action.type === 'remove_loading_message')).toBe(
+      true
+    )
+    expect(result.current.actions.some((action) => action.type === 'remove_message')).toBe(true)
+    expect(result.current.chatHistory).toHaveLength(0)
+  })
+
+  it('does not restore the prompt when stopped after thinking starts', async () => {
+    const { result } = renderHook(() => useHarness())
+
+    await startRequest(result, 'first question')
+
+    act(() => {
+      streamCalls[0].onRunStarted?.({
+        event: 'run_started',
+        run_id: 'run-1',
+        sequence: 1,
+        node: null,
+        graph: 'strategist',
+        input: 'first question',
+        thread_id: 'session-1',
+      })
+    })
+
+    act(() => {
+      result.current.abortActiveStream({ restorePromptIfNoThinking: true })
+    })
+
+    await waitFor(() => {
+      expect(streamCalls[0].signal?.aborted).toBe(true)
+      expect(result.current.input).toBe('')
+      expect(result.current.isProcessing).toBe(false)
+    })
+
+    expect(result.current.actions.some((action) => action.type === 'remove_loading_message')).toBe(
+      false
+    )
+    expect(result.current.chatHistory).toHaveLength(2)
+  })
+
   it('aborts the previous stream before a new send and prevents stale finally cleanup from clearing the current request', async () => {
     const { result } = renderHook(() => useHarness())
 

@@ -1,16 +1,13 @@
 import { AccountsWorkspaceHeader } from '@/components/accounts/AccountsWorkspaceHeader'
 import { usePiggyBanks } from '@/components/savings'
 import { useQuantDeepscan } from '@/components/transactions/api'
-import {
-  resolveBusinessTagOptions,
-  useTransactionBusinessTags,
-} from '@/components/transactions/useTransactionBusinessTags'
 import { Separator } from '@/components/ui/separator'
 import { useMemo, useState } from 'react'
 import { type IncomeKpiWindow, OverviewKpiRow } from './OverviewKpiRow'
 import { OverviewSidebar } from './OverviewSidebar'
+import { OverviewWealthSpendPanel } from './OverviewWealthSpendPanel'
 import { RecentTransactionsCard } from './RecentTransactionsCard'
-import { OVERVIEW_CASHFLOW_MONTHS, SpendingSummaryCard } from './SpendingSummaryCard'
+import { OVERVIEW_CASHFLOW_MONTHS } from './SpendingSummaryCard'
 
 function getLocalIsoDate(date: Date): string {
   const year = date.getFullYear()
@@ -20,37 +17,21 @@ function getLocalIsoDate(date: Date): string {
 }
 
 export function QuantPage() {
-  /** Overview summary defaults to the unfiltered ledger view; user can opt into a business tag. */
-  const [spendTag, setSpendTag] = useState<string | undefined>(undefined)
   const [kpiWindow, setKpiWindow] = useState<IncomeKpiWindow>('month')
   const [periodAnchorDate, setPeriodAnchorDate] = useState(() => new Date())
   const overviewAnchorDate = useMemo(() => getLocalIsoDate(periodAnchorDate), [periodAnchorDate])
-  const { data: businessTagsData } = useTransactionBusinessTags()
-  const spendTagOptions = useMemo(
-    () => resolveBusinessTagOptions(businessTagsData),
-    [businessTagsData]
-  )
 
   const { data: quantReport, isLoading: quantLoading } = useQuantDeepscan({
     cashFlowMonths: OVERVIEW_CASHFLOW_MONTHS,
     overviewAnchorDate,
   })
-  const { data: spendTaggedReport, isLoading: spendTaggedLoading } = useQuantDeepscan({
-    cashFlowMonths: OVERVIEW_CASHFLOW_MONTHS,
-    tag: spendTag,
-    overviewAnchorDate,
-    enabled: Boolean(spendTag),
-  })
-  const spendReport = spendTag ? spendTaggedReport : quantReport
-  const spendLoading = quantLoading || (Boolean(spendTag) && spendTaggedLoading)
 
   const { data: piggyData, isLoading: piggyLoading } = usePiggyBanks()
 
-  const cashFlow = spendReport?.metrics?.cash_flow
-  const expenseOverview1m = spendReport?.metrics?.expense_overview_1m
-  const incomeOverview1m = spendReport?.metrics?.income_overview_1m
-  const topExpenses = spendReport?.metrics?.top_expenses
-  const incomeSummary = spendReport?.metrics?.income_summary
+  const cashFlow = quantReport?.metrics?.cash_flow
+  const expenseOverview1m = quantReport?.metrics?.expense_overview_1m
+  const monthlySnapshots = quantReport?.metrics?.monthly_snapshots
+  const baseCurrency = quantReport?.metrics?.net_worth?.base_currency ?? 'HKD'
 
   return (
     <div className="flex min-h-0 w-full flex-1 flex-col bg-white font-sans text-foreground">
@@ -74,18 +55,14 @@ export function QuantPage() {
           <Separator className="bg-zinc-200/70" decorative />
 
           <div className="flex w-full min-w-0 flex-col gap-8">
-            <SpendingSummaryCard
+            <OverviewWealthSpendPanel
               cashFlow={cashFlow}
-              isLoading={spendLoading}
+              monthlySnapshots={monthlySnapshots}
+              isLoading={quantLoading}
               expenseOverview1m={expenseOverview1m}
-              incomeOverview1m={incomeOverview1m}
-              topExpenses={topExpenses}
-              incomeSummary={incomeSummary}
               kpiWindow={kpiWindow}
               periodAnchorDate={periodAnchorDate}
-              spendTag={spendTag}
-              onSpendTagChange={setSpendTag}
-              spendTagOptions={spendTagOptions}
+              baseCurrency={baseCurrency}
             />
             <div className="grid w-full grid-cols-1 gap-8 lg:grid-cols-3 lg:gap-10">
               <div className="min-w-0 lg:col-span-2">

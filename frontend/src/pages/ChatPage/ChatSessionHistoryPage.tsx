@@ -1,0 +1,95 @@
+import { Button } from '@/components/ui/Button'
+import { Input } from '@/components/ui/Input'
+import { setStorageItem, SESSION_STORAGE_KEY } from '@/pages/ChatPage/chatStreamUtils'
+import { Search01Icon } from '@hugeicons/core-free-icons'
+import { HugeiconsIcon } from '@hugeicons/react'
+import { Plus } from 'lucide-react'
+import { useCallback, useState } from 'react'
+import { useNavigate } from 'react-router-dom'
+import { ChatSessionSidebar } from './ChatSessionSidebar'
+
+export function ChatSessionHistoryPage() {
+  const navigate = useNavigate()
+  const [searchQuery, setSearchQuery] = useState('')
+  const [refreshTrigger, setRefreshTrigger] = useState(0)
+  const [currentSessionId, setCurrentSessionId] = useState(() => {
+    try {
+      return localStorage.getItem(SESSION_STORAGE_KEY) ?? ''
+    } catch {
+      return ''
+    }
+  })
+
+  const handleSessionSelect = useCallback(
+    (sessionId: string) => {
+      setStorageItem(SESSION_STORAGE_KEY, sessionId)
+      setCurrentSessionId(sessionId)
+      navigate('/chat')
+    },
+    [navigate]
+  )
+
+  const handleNewSession = useCallback(() => {
+    navigate('/chat?new=1')
+  }, [navigate])
+
+  const handleSessionDeleted = useCallback(
+    (sessionId: string) => {
+      if (sessionId === currentSessionId) {
+        setCurrentSessionId('')
+      }
+      setRefreshTrigger((prev) => prev + 1)
+    },
+    [currentSessionId]
+  )
+
+  return (
+    <div className="flex h-full min-h-0 flex-1 flex-col overflow-hidden bg-white text-zinc-900">
+      <div className="flex h-[45px] shrink-0 items-center justify-end border-b-[0.5px] border-border bg-white/95 px-4 py-0 backdrop-blur supports-[backdrop-filter]:bg-white/60">
+        <Button
+          type="button"
+          variant="outline"
+          className="h-7 gap-1.5 rounded-[7px] px-2.5 text-[12px] font-normal tracking-[-0.01em]"
+          aria-label="Start new chat session"
+          onClick={handleNewSession}
+        >
+          <Plus className="size-3.5" aria-hidden />
+          New session
+        </Button>
+      </div>
+
+      <main className="flex min-h-0 flex-1 flex-col gap-4 p-4" aria-label="Chat history">
+        <div className="min-h-0 flex-1 overflow-hidden">
+          <ChatSessionSidebar
+            currentSessionId={currentSessionId}
+            refreshTrigger={refreshTrigger}
+            searchQuery={searchQuery}
+            onNewSession={handleNewSession}
+            onSessionDeleted={handleSessionDeleted}
+            onSessionSelect={handleSessionSelect}
+            headerClassName="px-0 pb-4 pt-0"
+            header={
+              <div className="relative">
+                <HugeiconsIcon
+                  icon={Search01Icon}
+                  size={16}
+                  strokeWidth={1.6}
+                  className="pointer-events-none absolute left-3 top-1/2 z-10 -translate-y-1/2 text-zinc-500"
+                  aria-hidden
+                />
+                <Input
+                  type="search"
+                  placeholder="Search sessions"
+                  value={searchQuery}
+                  onChange={(event) => setSearchQuery(event.target.value)}
+                  className="h-10 rounded-[10px] border-zinc-200/70 bg-white pl-9 text-[13px] shadow-none focus-visible:ring-0 focus-visible:ring-offset-0 [&::-webkit-search-cancel-button]:appearance-none [&::-webkit-search-decoration]:appearance-none"
+                  aria-label="Search sessions"
+                />
+              </div>
+            }
+          />
+        </div>
+      </main>
+    </div>
+  )
+}

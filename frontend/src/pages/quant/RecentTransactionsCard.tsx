@@ -1,9 +1,8 @@
 import { useTransactionsList } from '@/components/transactions/api'
 import type { TransactionResponse } from '@/components/transactions/types'
 import { Button } from '@/components/ui/Button'
-import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/Card'
+import { Card, CardContent, CardHeader } from '@/components/ui/Card'
 import { Input } from '@/components/ui/Input'
-import { Badge } from '@/components/ui/badge'
 import { Skeleton } from '@/components/ui/skeleton'
 import {
   Table,
@@ -15,7 +14,7 @@ import {
 } from '@/components/ui/table'
 import { cn, formatCurrency } from '@/lib/utils'
 import { format, parseISO } from 'date-fns'
-import { Filter, MoreHorizontal, Search } from 'lucide-react'
+import { Filter, Search } from 'lucide-react'
 import { useMemo, useState } from 'react'
 
 function txMethodLabel(tx: TransactionResponse): string {
@@ -44,40 +43,26 @@ function TransactionTableRow({ tx }: { tx: TransactionResponse }) {
     signed < 0 ? 'text-red-600' : signed > 0 ? 'text-emerald-600' : 'text-foreground'
 
   return (
-    <TableRow>
-      <TableCell className="max-w-[200px]">
+    <TableRow className="border-zinc-100/90 hover:bg-zinc-50/60">
+      <TableCell className="max-w-[200px] px-0 py-4 pr-4">
         <div className="flex flex-col gap-0.5">
-          <span className="truncate font-medium text-foreground">{tx.description}</span>
+          <span className="truncate font-normal text-foreground">{tx.description}</span>
           <span className="truncate text-xs text-muted-foreground md:hidden">
             {tx.category_path ?? tx.category_name ?? '—'}
           </span>
         </div>
       </TableCell>
-      <TableCell className="whitespace-nowrap text-muted-foreground">
+      <TableCell className="whitespace-nowrap px-0 py-4 pr-4 text-muted-foreground">
         {formatTxDate(tx.date)}
       </TableCell>
-      <TableCell className="hidden md:table-cell">
+      <TableCell className="hidden px-0 py-4 pr-4 md:table-cell">
         <span className="text-muted-foreground">{txMethodLabel(tx)}</span>
       </TableCell>
-      <TableCell className="hidden max-w-[140px] truncate text-muted-foreground lg:table-cell">
+      <TableCell className="hidden max-w-[140px] truncate px-0 py-4 pr-4 text-muted-foreground lg:table-cell">
         {tx.category_path ?? tx.category_name ?? '—'}
       </TableCell>
-      <TableCell className={cn('tabular-nums font-medium', trendClass)}>
+      <TableCell className={cn('px-0 py-4 pr-4 tabular-nums font-normal', trendClass)}>
         {formatCurrency(signed)}
-      </TableCell>
-      <TableCell className="hidden sm:table-cell">
-        <Badge variant="secondary">Success</Badge>
-      </TableCell>
-      <TableCell className="text-right">
-        <Button
-          type="button"
-          variant="ghost"
-          size="icon"
-          className="size-10"
-          aria-label="Row actions"
-        >
-          <MoreHorizontal />
-        </Button>
       </TableCell>
     </TableRow>
   )
@@ -107,62 +92,79 @@ function RecentTransactionsCardInner({
   }, [rows, query])
 
   return (
-    <Card>
-      <CardHeader className="flex flex-col items-stretch justify-between gap-3 space-y-0 sm:flex-row sm:items-center">
-        <CardTitle>Recent transactions</CardTitle>
-        <div className="flex flex-wrap items-center gap-2">
-          <div className="relative min-w-[140px] flex-1 sm:max-w-[200px]">
-            <Search
-              className="absolute left-3 top-1/2 size-4 -translate-y-1/2 text-muted-foreground pointer-events-none"
-              aria-hidden
-            />
-            <Input
-              placeholder="Search"
-              value={query}
-              onChange={(e) => setQuery(e.target.value)}
-              className="pl-9"
-              aria-label="Filter transactions"
-            />
+    <Card className="rounded-[18px] border border-zinc-200/20 bg-[#F7F7F7] px-1.5 pb-1.5 pt-0 text-left shadow-[0_1px_2px_rgba(0,0,0,0.02),0_4px_12px_rgba(0,0,0,0.025)]">
+      <div className="flex h-[29px] w-full shrink-0 items-center px-1 pr-[30px]">
+        <span className="text-xs font-normal text-muted-foreground">Recent transactions</span>
+      </div>
+      <Card className="min-w-0 overflow-hidden rounded-xl border border-zinc-200/25 bg-white shadow-[0_1px_2px_rgba(0,0,0,0.04),0_10px_24px_rgba(0,0,0,0.05)] ring-1 ring-black/[0.02]">
+        <CardHeader className="flex flex-col items-stretch justify-end gap-4 px-5 pb-4 pt-5 sm:flex-row sm:items-center">
+          <div className="flex flex-wrap items-center gap-2">
+            <div className="relative min-w-[140px] flex-1 sm:w-[220px] sm:flex-none">
+              <Search
+                className="pointer-events-none absolute left-3 top-1/2 size-4 -translate-y-1/2 text-muted-foreground"
+                aria-hidden
+              />
+              <Input
+                placeholder="Search"
+                value={query}
+                onChange={(e) => setQuery(e.target.value)}
+                className="h-10 rounded-lg border-zinc-200/80 bg-white pl-9 text-sm shadow-[0_1px_2px_rgba(0,0,0,0.02)]"
+                aria-label="Filter transactions"
+              />
+            </div>
+            <Button
+              variant="outline"
+              size="sm"
+              type="button"
+              className="h-10 rounded-lg border-zinc-200/80 bg-white shadow-[0_1px_2px_rgba(0,0,0,0.02)]"
+            >
+              <Filter />
+              Filter
+            </Button>
           </div>
-          <Button variant="outline" size="sm" type="button" className="h-10">
-            <Filter />
-            Filter
-          </Button>
-        </div>
-      </CardHeader>
-      <CardContent>
-        {isLoading ? (
-          <Skeleton className="h-[280px] w-full rounded-md" />
-        ) : rows.length === 0 ? (
-          <div className="flex h-40 items-center justify-center rounded-md border border-dashed text-sm text-muted-foreground">
-            No transactions yet.
-          </div>
-        ) : (
-          <Table>
-            <TableHeader>
-              <TableRow>
-                <TableHead>Description</TableHead>
-                <TableHead className="whitespace-nowrap">Date</TableHead>
-                <TableHead className="hidden md:table-cell">Method</TableHead>
-                <TableHead className="hidden lg:table-cell">Category</TableHead>
-                <TableHead>Amount</TableHead>
-                <TableHead className="hidden sm:table-cell">Status</TableHead>
-                <TableHead className="text-right">Action</TableHead>
-              </TableRow>
-            </TableHeader>
-            <TableBody>
-              {filtered.map((tx) => (
-                <TransactionTableRow key={tx.id} tx={tx} />
-              ))}
-            </TableBody>
-          </Table>
-        )}
-        {!isLoading && filtered.length === 0 && rows.length > 0 ? (
-          <p className="mt-3 text-center text-sm text-muted-foreground">
-            No rows match your search.
-          </p>
-        ) : null}
-      </CardContent>
+        </CardHeader>
+        <CardContent className="px-5 pb-5 pt-0">
+          {isLoading ? (
+            <Skeleton className="h-[280px] w-full rounded-lg bg-zinc-100" />
+          ) : rows.length === 0 ? (
+            <div className="flex h-40 items-center justify-center rounded-lg border border-dashed border-zinc-200 bg-zinc-50/50 text-sm text-muted-foreground">
+              No transactions yet.
+            </div>
+          ) : (
+            <Table className="table-fixed text-[13px]">
+              <TableHeader>
+                <TableRow className="border-zinc-200/70 hover:bg-transparent">
+                  <TableHead className="h-10 w-[30%] px-0 pr-4 text-xs font-normal text-muted-foreground">
+                    Description
+                  </TableHead>
+                  <TableHead className="h-10 w-[17%] whitespace-nowrap px-0 pr-4 text-xs font-normal text-muted-foreground">
+                    Date
+                  </TableHead>
+                  <TableHead className="hidden h-10 w-[14%] px-0 pr-4 text-xs font-normal text-muted-foreground md:table-cell">
+                    Method
+                  </TableHead>
+                  <TableHead className="hidden h-10 w-[22%] px-0 pr-4 text-xs font-normal text-muted-foreground lg:table-cell">
+                    Category
+                  </TableHead>
+                  <TableHead className="h-10 w-[17%] px-0 text-xs font-normal text-muted-foreground">
+                    Amount
+                  </TableHead>
+                </TableRow>
+              </TableHeader>
+              <TableBody>
+                {filtered.map((tx) => (
+                  <TransactionTableRow key={tx.id} tx={tx} />
+                ))}
+              </TableBody>
+            </Table>
+          )}
+          {!isLoading && filtered.length === 0 && rows.length > 0 ? (
+            <p className="mt-3 text-center text-sm text-muted-foreground">
+              No rows match your search.
+            </p>
+          ) : null}
+        </CardContent>
+      </Card>
     </Card>
   )
 }

@@ -13,6 +13,7 @@ export interface NetWorthTrendChartProps {
   showPeriodSelector?: boolean
   /** Currency used by y-axis and tooltip formatting. */
   baseCurrency?: string
+  variant?: 'default' | 'overview'
 }
 
 const PERIOD_LABELS: Record<TrendPeriod, string> = {
@@ -27,6 +28,15 @@ const PERIOD_MONTHS: Record<TrendPeriod, number> = {
   '6m': 6,
   '1y': 12,
   all: Number.POSITIVE_INFINITY,
+}
+
+function formatCompactAxisValue(value: number): string {
+  const abs = Math.abs(value)
+  if (abs >= 1000) {
+    const compact = value / 1000
+    return `${Number.isInteger(compact) ? compact.toFixed(0) : compact.toFixed(1)}k`
+  }
+  return Number.isInteger(value) ? value.toFixed(0) : value.toFixed(1)
 }
 
 const MONTH_ABBR_TO_INDEX: Record<string, number> = {
@@ -99,6 +109,7 @@ export function NetWorthTrendChart({
   onPeriodChange,
   showPeriodSelector = true,
   baseCurrency = 'HKD',
+  variant = 'default',
 }: NetWorthTrendChartProps) {
   const [internalPeriod, setInternalPeriod] = useState<TrendPeriod>('6m')
 
@@ -126,6 +137,10 @@ export function NetWorthTrendChart({
     const values = sorted.map((r) => r.net_worth)
     return { labels, values }
   }, [filteredData])
+
+  const overviewVariant = variant === 'overview'
+  const stroke = overviewVariant ? '#EAB308' : '#18181b'
+  const fillTop = overviewVariant ? 'rgba(234, 179, 8, 0.1)' : 'rgba(24, 24, 27, 0.08)'
 
   if (!data || data.length === 0) {
     return (
@@ -173,13 +188,26 @@ export function NetWorthTrendChart({
                   {
                     label: 'Net worth',
                     data: chartPayload.values,
-                    borderColor: '#18181b',
-                    backgroundColor: 'rgba(24, 24, 27, 0.08)',
-                    borderWidth: 2,
-                    pointRadius: 2,
-                    pointHoverRadius: 4,
+                    borderColor: stroke,
+                    borderCapStyle: 'round',
+                    borderJoinStyle: 'round',
+                    backgroundColor: (ctx) => {
+                      const { chart } = ctx
+                      const { chartArea } = chart
+                      if (!chartArea) return 'transparent'
+                      const g = chart.ctx.createLinearGradient(0, chartArea.top, 0, chartArea.bottom)
+                      g.addColorStop(0, fillTop)
+                      g.addColorStop(1, 'rgba(0,0,0,0)')
+                      return g
+                    },
+                    borderWidth: overviewVariant ? 2.25 : 2,
+                    pointRadius: overviewVariant ? 0 : 2,
+                    pointHoverRadius: overviewVariant ? 3 : 4,
+                    pointHoverBorderWidth: overviewVariant ? 1.5 : 2,
+                    pointHoverBackgroundColor: '#fff',
+                    pointHoverBorderColor: stroke,
                     fill: true,
-                    tension: 0,
+                    tension: overviewVariant ? 0.4 : 0,
                   },
                 ],
               }}
@@ -187,10 +215,42 @@ export function NetWorthTrendChart({
                 responsive: true,
                 maintainAspectRatio: false,
                 interaction: { mode: 'index', intersect: false },
+                layout: overviewVariant
+                  ? {
+                      padding: {
+                        top: 14,
+                        right: 22,
+                        bottom: 8,
+                        left: 10,
+                      },
+                    }
+                  : undefined,
                 plugins: {
                   legend: { display: false },
                   tooltip: {
                     displayColors: false,
+                    backgroundColor: overviewVariant ? 'rgba(255,255,255,0.96)' : undefined,
+                    titleColor: overviewVariant ? '#71717a' : undefined,
+                    bodyColor: overviewVariant ? '#18181b' : undefined,
+                    borderColor: overviewVariant ? 'rgba(228,228,231,0.7)' : undefined,
+                    borderWidth: overviewVariant ? 1 : undefined,
+                    cornerRadius: overviewVariant ? 12 : undefined,
+                    padding: overviewVariant ? 10 : undefined,
+                    caretSize: overviewVariant ? 0 : undefined,
+                    titleFont: overviewVariant
+                      ? {
+                          size: 11,
+                          weight: 'normal',
+                          family: '"Inter Variable", ui-sans-serif, system-ui',
+                        }
+                      : undefined,
+                    bodyFont: overviewVariant
+                      ? {
+                          size: 18,
+                          weight: '300',
+                          family: '"Inter Variable", ui-sans-serif, system-ui',
+                        }
+                      : undefined,
                     callbacks: {
                       label: (ctx) => formatCurrency(Number(ctx.raw), baseCurrency),
                     },
@@ -198,23 +258,40 @@ export function NetWorthTrendChart({
                 },
                 scales: {
                   x: {
+                    offset: overviewVariant,
                     border: { display: false },
                     grid: { display: false },
                     ticks: {
                       color: '#a1a1aa',
-                      font: { size: 10, family: '"Inter Variable", ui-sans-serif, system-ui' },
+                      padding: overviewVariant ? 12 : 3,
+                      font: {
+                        size: overviewVariant ? 11 : 10,
+                        family: '"Inter Variable", ui-sans-serif, system-ui',
+                      },
                       autoSkip: true,
-                      maxTicksLimit: 7,
+                      maxTicksLimit: overviewVariant ? 6 : 7,
                       maxRotation: 0,
                     },
                   },
                   y: {
                     border: { display: false },
                     grid: { color: 'rgba(24, 24, 27, 0.06)' },
+                    grace: overviewVariant ? '8%' : undefined,
                     ticks: {
                       color: '#a1a1aa',
-                      font: { size: 10, family: 'ui-monospace, "SF Mono", monospace' },
-                      callback: (value) => formatCurrency(Number(value), baseCurrency),
+                      padding: overviewVariant ? 10 : 3,
+                      maxTicksLimit: overviewVariant ? 5 : undefined,
+                      font: {
+                        size: overviewVariant ? 9 : 10,
+                        family: overviewVariant
+                          ? '"Inter Variable", ui-sans-serif, system-ui'
+                          : 'ui-monospace, "SF Mono", monospace',
+                        weight: overviewVariant ? '400' : undefined,
+                      },
+                      callback: (value) =>
+                        overviewVariant
+                          ? formatCompactAxisValue(Number(value))
+                          : formatCurrency(Number(value), baseCurrency),
                     },
                   },
                 },

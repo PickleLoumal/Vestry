@@ -42,11 +42,16 @@ interface ActiveStreamRequest {
   requestId: string
   controller: AbortController
   loadingMessageId: number
+  submittedUserMessageId?: number
+  submittedPrompt?: string
+  submittedMentions?: ChatMention[]
+  hasStartedThinking: boolean
 }
 
 export interface AbortActiveStreamOptions {
   clearProcessing?: boolean
   removeLoadingMessage?: boolean
+  restorePromptIfNoThinking?: boolean
 }
 
 interface UseAgentAnalyzeStreamOptions {
@@ -254,7 +259,11 @@ export function useAgentAnalyzeStream({
 
   const abortActiveStream = useCallback(
     (options: AbortActiveStreamOptions = {}) => {
-      const { clearProcessing = true, removeLoadingMessage = false } = options
+      const {
+        clearProcessing = true,
+        removeLoadingMessage = false,
+        restorePromptIfNoThinking = false,
+      } = options
       const activeStream = activeStreamRef.current
 
       if (!activeStream) {
@@ -264,15 +273,25 @@ export function useAgentAnalyzeStream({
       activeStreamRef.current = null
       activeStream.controller.abort()
 
-      if (removeLoadingMessage) {
+      const shouldRestorePrompt = restorePromptIfNoThinking && !activeStream.hasStartedThinking
+
+      if (removeLoadingMessage || shouldRestorePrompt) {
         dispatchChatHistory(chatPageActions.removeLoadingMessage(activeStream.loadingMessageId))
+      }
+
+      if (shouldRestorePrompt && activeStream.submittedPrompt !== undefined) {
+        if (activeStream.submittedUserMessageId !== undefined) {
+          dispatchChatHistory(chatPageActions.removeMessage(activeStream.submittedUserMessageId))
+        }
+        setInput(activeStream.submittedPrompt)
+        setMentions(activeStream.submittedMentions ?? [])
       }
 
       if (clearProcessing) {
         setIsProcessing(false)
       }
     },
-    [dispatchChatHistory]
+    [dispatchChatHistory, setInput, setMentions]
   )
 
   useEffect(() => {
@@ -301,6 +320,13 @@ export function useAgentAnalyzeStream({
       userMessageId?: number
     }): Promise<'success' | 'error' | 'aborted'> => {
       const isCurrentRequest = () => activeStreamRef.current?.requestId === requestId
+      const markThinkingStarted = () => {
+        const activeStream = activeStreamRef.current
+        if (activeStream?.requestId !== requestId || activeStream.hasStartedThinking) {
+          return
+        }
+        activeStream.hasStartedThinking = true
+      }
 
       const updateThinkingSteps = (chunks: ThinkingTimelineEvent[]) => {
         if (!isCurrentRequest()) {
@@ -373,6 +399,7 @@ export function useAgentAnalyzeStream({
           return
         }
 
+        markThinkingStarted()
         const nextChunks = runtimeEventToThinkingTimeline(event, {
           timestamp: Date.now(),
           elapsedMs: Date.now() - thinkingStartTime,
@@ -388,6 +415,7 @@ export function useAgentAnalyzeStream({
           return
         }
 
+        markThinkingStarted()
         streamedMarkdown += text
         dispatchChatHistory(chatPageActions.appendTextPart(loadingMessageId, text))
       }
@@ -510,6 +538,7 @@ export function useAgentAnalyzeStream({
               timestamp: Date.now(),
               elapsedMs: Date.now() - thinkingStartTime,
             })
+            markThinkingStarted()
             addThinkingStep(timelineEvent)
             turnHasReasoningDelta = true
             dispatchChatHistory(
@@ -619,6 +648,10 @@ export function useAgentAnalyzeStream({
         requestId,
         controller,
         loadingMessageId,
+        submittedUserMessageId: userMessageId,
+        submittedPrompt: query,
+        submittedMentions: queryMentions,
+        hasStartedThinking: false,
       }
 
       dispatchChatHistory(
@@ -694,6 +727,7 @@ export function useAgentAnalyzeStream({
         requestId,
         controller,
         loadingMessageId,
+        hasStartedThinking: false,
       }
 
       const thinkingStartTime = Date.now()
@@ -832,6 +866,7 @@ export function useAgentAnalyzeStream({
         requestId,
         controller,
         loadingMessageId,
+        hasStartedThinking: false,
       }
 
       setIsProcessing(true)
@@ -895,6 +930,7 @@ export function useAgentAnalyzeStream({
         requestId,
         controller,
         loadingMessageId,
+        hasStartedThinking: false,
       }
 
       setIsProcessing(true)
