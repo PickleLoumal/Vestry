@@ -1,0 +1,95 @@
+const USER_UNAUTHORIZED_EVENT = 'user:unauthorized' as const
+
+export interface UserUnauthorizedDetail {
+  url: string
+}
+
+export class UserApiError extends Error {
+  status: number
+  body: unknown
+
+  constructor(status: number, message: string, body: unknown) {
+    super(message)
+    this.name = 'UserApiError'
+    this.status = status
+    this.body = body
+  }
+}
+
+async function parseError(response: Response): Promise<unknown> {
+  try {
+    return await response.json()
+  } catch {
+    try {
+      return await response.text()
+    } catch {
+      return null
+    }
+  }
+}
+
+function messageFromBody(status: number, body: unknown): string {
+  return typeof body === 'object' && body !== null && 'detail' in body
+    ? String((body as { detail: unknown }).detail)
+    : `API Error ${status}`
+}
+
+function serializeUserFetchBody(body: unknown): BodyInit | undefined {
+  if (body === undefined || body === null) return undefined
+  if (typeof FormData !== 'undefined' && body instanceof FormData) return body
+  if (typeof body === 'string') return body
+  return JSON.stringify(body)
+}
+
+export function dispatchUserUnauthorized(url: string) {
+  if (typeof window === 'undefined') return
+  window.dispatchEvent(new CustomEvent(USER_UNAUTHORIZED_EVENT, { detail: { url } }))
+}
+
+type UserFetchOptions = Omit<RequestInit, 'body'> & { body?: unknown; silentOn401?: boolean }
+
+export async function userFetch<T>(url: string, options: UserFetchOptions = {}) {
+  const { body, headers: customHeaders, silentOn401, ...rest } = options
+  const headers = new Headers(customHeaders)
+  const isFormData = typeof FormData !== 'undefined' && body instanceof FormData
+  if (body !== undefined && body !== null && !isFormData && !headers.has('Content-Type')) {
+    headers.set('Content-Type', 'application/json')
+  }
+  if (rest.method && rest.method !== 'GET' && !headers.has('X-Vestry-User')) {
+    headers.set('X-Vestry-User', '1')
+  }
+
+  const resolvedBody = serializeUserFetchBody(body)
+
+  const response = await fetch(url, {
+    ...rest,
+    headers,
+    credentials: 'include',
+    ...(resolvedBody !== undefined && { body: resolvedBody }),
+  })
+  if (response.status === 401 && !silentOn401) dispatchUserUnauthorized(url)
+  if (!response.ok) {
+    const errorBody = await parseError(response)
+    throw new UserApiError(response.status, messageFromBody(response.status, errorBody), errorBody)
+  }
+  if (response.status === 204) return undefined as T
+  return (await response.json()) as T
+}
+
+export const userClient = {
+  get: <T>(url: string, options?: UserFetchOptions) =>
+    userFetch<T>(url, { ...options, method: 'GET' }),
+  post: <T>(url: string, body?: unknown, options?: UserFetchOptions) =>
+    userFetch<T>(url, { ...options, method: 'POST', body }),
+  postForm: <T>(url: string, body: FormData, options?: UserFetchOptions) =>
+    userFetch<T>(url, { ...options, method: 'POST', body }),
+  patch: <T>(url: string, body?: unknown, options?: UserFetchOptions) =>
+    userFetch<T>(url, { ...options, method: 'PATCH', body }),
+}
+
+export function onUserUnauthorized(handler: (detail: UserUnauthorizedDetail) => void): () => void {
+  if (typeof window === 'undefined') return () => undefined
+  const wrapped = (event: Event) => handler((event as CustomEvent<UserUnauthorizedDetail>).detail)
+  window.addEventListener(USER_UNAUTHORIZED_EVENT, wrapped)
+  return () => window.removeEventListener(USER_UNAUTHORIZED_EVENT, wrapped)
+}

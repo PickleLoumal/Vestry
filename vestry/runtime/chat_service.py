@@ -66,6 +66,7 @@ from vestry.runtime import (
     VerificationEvent,
 )
 from vestry.config import get_settings
+from vestry.ledger.tenancy import set_ledger_owner_user_id
 from vestry.orchestrator.runtime_context import set_runtime_identity
 from vestry.runtime.graph_service import GraphRuntimeService
 from vestry.runtime.skills.context import skill_invocation_scope
@@ -1025,6 +1026,7 @@ class LangGraphChatService:
         provider: str | None,
         provider_model: str | None,
         actor: str,
+        user_id: str | None = None,
         current_route: str | None = None,
         active_ledger_id: str | None = None,
         enable_web_search: bool = False,
@@ -1039,9 +1041,11 @@ class LangGraphChatService:
             session_id=session_id,
             expected_active_tip_interaction_id=expected_active_tip_interaction_id,
         )
+        data_user_id = user_id or actor
         request_metadata: dict[str, object] = {
             "session_id": session_id,
             "actor": actor,
+            "user_id": data_user_id,
             "surface": _surface,
             "native_web_search_enabled": enable_web_search,
         }
@@ -1084,9 +1088,9 @@ class LangGraphChatService:
         # must be scoped to the canonical data tenant (default_user_id) so
         # the admin UI sees writes back. skill_invocation_scope keeps actor
         # because that's an auth context, not a data-ownership context.
-        data_user_id = get_settings().default_user_id
         with set_runtime_identity(user_id=data_user_id, session_id=session_id), \
                 skill_invocation_scope(actor=actor, memory_service=self._memory_service):
+            set_ledger_owner_user_id(data_user_id)
             try:
                 async for update in self._runtime_service.stream(request):
                     for event in update.events:
@@ -1181,6 +1185,7 @@ class LangGraphChatService:
         provider: str | None,
         provider_model: str | None,
         actor: str,
+        user_id: str | None = None,
         current_route: str | None = None,
         active_ledger_id: str | None = None,
         enable_web_search: bool = False,
@@ -1201,6 +1206,7 @@ class LangGraphChatService:
             provider=provider,
             provider_model=provider_model,
             actor=actor,
+            user_id=user_id,
             current_route=current_route,
             active_ledger_id=active_ledger_id,
             enable_web_search=enable_web_search,
@@ -1221,6 +1227,7 @@ class LangGraphChatService:
         provider: str | None,
         provider_model: str | None,
         actor: str,
+        user_id: str | None = None,
         current_route: str | None = None,
         active_ledger_id: str | None = None,
         enable_web_search: bool = False,
@@ -1240,6 +1247,7 @@ class LangGraphChatService:
             provider=provider,
             provider_model=provider_model,
             actor=actor,
+            user_id=user_id,
             current_route=current_route,
             active_ledger_id=active_ledger_id,
             enable_web_search=enable_web_search,
@@ -1512,9 +1520,11 @@ class LangGraphChatService:
             tool_runtime_state=tool_runtime_state,
         )
         loop_input = list(pending.prepared_outputs)
+        data_user_id = user_id or actor
         runtime_metadata = {
             "session_id": session_id,
             "actor": actor,
+            "user_id": data_user_id,
             "surface": "agents.tool-permissions.resolve.sse",
             "provider": pending.provider,
         }
@@ -1523,9 +1533,9 @@ class LangGraphChatService:
         # set_runtime_identity, otherwise the remember tool runs with no
         # runtime user_id and silently returns "no_runtime_identity" while
         # the LLM tells the user "已记录".
-        data_user_id = get_settings().default_user_id
         with set_runtime_identity(user_id=data_user_id, session_id=session_id), \
                 skill_invocation_scope(actor=actor, memory_service=self._memory_service):
+            set_ledger_owner_user_id(data_user_id)
             with proposal_runtime_context(session_id=session_id, actor=actor):
                 if approved:
                     if not _has_call_output(loop_input, call_id=pending.call_id):

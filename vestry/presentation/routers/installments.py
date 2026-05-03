@@ -14,7 +14,7 @@ from vestry.application.services.installments import (
     InstallmentSettlementService,
 )
 from vestry.ledger.repositories.installment import LedgerInstallmentRepository
-from vestry.presentation.dependencies import verify_bearer_token
+from vestry.presentation.dependencies import get_current_user
 from vestry.presentation.schemas.installments import (
     InstallmentAutoPostResponse,
     InstallmentCreateRequest,
@@ -44,7 +44,7 @@ def _service() -> InstallmentSettlementService:
 @router.get(
     "",
     response_model=InstallmentListResponse,
-    dependencies=[Depends(verify_bearer_token)],
+    dependencies=[Depends(get_current_user)],
 )
 async def list_installments(
     active_only: bool = Query(False, description="Only return active plans"),
@@ -60,7 +60,7 @@ async def list_installments(
 @router.post(
     "/settle/preview",
     response_model=InstallmentSettlePreviewResponse,
-    dependencies=[Depends(verify_bearer_token)],
+    dependencies=[Depends(get_current_user)],
 )
 async def preview_installment_settle(
     request: InstallmentSettlePreviewRequest,
@@ -75,7 +75,7 @@ async def preview_installment_settle(
 @router.post(
     "/settle",
     response_model=InstallmentSettleResponse,
-    dependencies=[Depends(verify_bearer_token)],
+    dependencies=[Depends(get_current_user)],
 )
 async def settle_installment(request: InstallmentSettleRequest) -> InstallmentSettleResponse:
     service = _service()
@@ -86,7 +86,7 @@ async def settle_installment(request: InstallmentSettleRequest) -> InstallmentSe
 
 
 @router.post(
-    "", response_model=InstallmentResponse, dependencies=[Depends(verify_bearer_token)]
+    "", response_model=InstallmentResponse, dependencies=[Depends(get_current_user)]
 )
 async def create_installment(request: InstallmentCreateRequest) -> InstallmentResponse:
     repo = _repo()
@@ -117,7 +117,7 @@ async def create_installment(request: InstallmentCreateRequest) -> InstallmentRe
 @router.patch(
     "/{installment_id}",
     response_model=InstallmentResponse,
-    dependencies=[Depends(verify_bearer_token)],
+    dependencies=[Depends(get_current_user)],
 )
 async def update_installment(
     request: InstallmentUpdateRequest,
@@ -136,7 +136,7 @@ async def update_installment(
 @router.post(
     "/{installment_id}/pay",
     response_model=InstallmentPayResponse,
-    dependencies=[Depends(verify_bearer_token)],
+    dependencies=[Depends(get_current_user)],
 )
 async def pay_installment(
     request: InstallmentPayRequest,
@@ -162,7 +162,7 @@ async def pay_installment(
 @router.post(
     "/auto-post",
     response_model=InstallmentAutoPostResponse,
-    dependencies=[Depends(verify_bearer_token)],
+    dependencies=[Depends(get_current_user)],
 )
 async def run_installment_auto_post(
 ) -> InstallmentAutoPostResponse:
@@ -174,7 +174,7 @@ async def run_installment_auto_post(
 @router.delete(
     "/{installment_id}",
     response_model=InstallmentDeleteResponse,
-    dependencies=[Depends(verify_bearer_token)],
+    dependencies=[Depends(get_current_user)],
 )
 async def delete_installment(
     installment_id: str = Path(..., description="Installment ID"),

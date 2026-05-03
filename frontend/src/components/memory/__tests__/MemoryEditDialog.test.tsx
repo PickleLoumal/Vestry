@@ -2,18 +2,17 @@
  * MemoryEditDialog tests
  *
  * Contract under test:
- *   - On submit, PATCH /admin/memory/curated/{id} is called with the
+ *   - On submit, PATCH /memory/curated/{id} is called with the
  *     `new_title`, `new_body`, and `confidence` fields from the form
  *     (so the backend's `supersede` path is hit, not an in-place update).
- *   - The CSRF header X-Vestry-Admin: 1 is stamped automatically by the
- *     adminClient (since this test routes through the real adminClient).
+ *   - Ownership comes from the user session, not a switchable user_id.
  *   - The dialog closes on success.
  */
 
 import { fireEvent, screen, waitFor } from '@testing-library/react'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { MemoryEditDialog } from '../MemoryEditDialog'
-import { getHeader, jsonResponse, makeFetchRouter, renderWithClient } from './testUtils'
+import { jsonResponse, makeFetchRouter, renderWithClient } from './testUtils'
 
 const ORIGINAL_FETCH = globalThis.fetch
 
@@ -44,7 +43,7 @@ describe('MemoryEditDialog', () => {
     const calls: Array<{ url: string; init?: RequestInit }> = []
     globalThis.fetch = makeFetchRouter([
       {
-        match: (url, init) => url.includes('/admin/memory/curated/') && init?.method === 'PATCH',
+        match: (url, init) => url.includes('/memory/curated/') && init?.method === 'PATCH',
         handler: (url, init) => {
           calls.push({ url, init })
           return jsonResponse(200, {
@@ -57,7 +56,7 @@ describe('MemoryEditDialog', () => {
 
     const onOpenChange = vi.fn()
     renderWithClient(
-      <MemoryEditDialog open onOpenChange={onOpenChange} memory={SAMPLE_MEMORY} userId="alice" />
+      <MemoryEditDialog open onOpenChange={onOpenChange} memory={SAMPLE_MEMORY} />
     )
 
     const titleInput = (await screen.findByTestId('memory-edit-title')) as HTMLInputElement
@@ -79,16 +78,14 @@ describe('MemoryEditDialog', () => {
       confidence: 0.7,
     })
     expect(calls[0].url).toContain(SAMPLE_MEMORY.id)
-    expect(calls[0].url).toContain('user_id=alice')
-
-    expect(getHeader(calls[0].init, 'X-Vestry-Admin')).toBe('1')
+    expect(calls[0].url).not.toContain('user_id=')
 
     await waitFor(() => expect(onOpenChange).toHaveBeenCalledWith(false))
   })
 
   it('disables submit when title or body is blank', async () => {
     renderWithClient(
-      <MemoryEditDialog open onOpenChange={vi.fn()} memory={SAMPLE_MEMORY} userId="alice" />
+      <MemoryEditDialog open onOpenChange={vi.fn()} memory={SAMPLE_MEMORY} />
     )
     const titleInput = (await screen.findByTestId('memory-edit-title')) as HTMLInputElement
     fireEvent.change(titleInput, { target: { value: '   ' } })

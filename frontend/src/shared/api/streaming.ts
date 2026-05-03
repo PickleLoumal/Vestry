@@ -4,7 +4,7 @@
 
 import { z } from 'zod'
 
-import { getApiBaseUrl, getAuthToken } from './runtime'
+import { getApiBaseUrl } from './runtime'
 import type { SseParserOptions } from './sse'
 
 export const FactSourceSchema = z.enum(['quant', 'calc', 'scout'])
@@ -232,6 +232,7 @@ export async function createStreamRequest(
     },
     body: JSON.stringify(body),
     signal,
+    credentials: 'include',
   })
 }
 
@@ -250,15 +251,9 @@ export async function streamAgentChat(
   } & StreamParserOptions
 ): Promise<void> {
   const { endpoint, body, token, baseUrl, signal, ...parserOptions } = options
-  const resolvedToken = token ?? getAuthToken()
   const resolvedBaseUrl = baseUrl ?? getApiBaseUrl()
 
   const headers: Record<string, string> = {}
-  if (resolvedToken) {
-    headers.Authorization = resolvedToken.startsWith('Bearer ')
-      ? resolvedToken
-      : `Bearer ${resolvedToken}`
-  }
 
   const response = await createStreamRequest(endpoint, body, {
     baseUrl: resolvedBaseUrl,

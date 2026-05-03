@@ -11,7 +11,7 @@ from fastapi import APIRouter, Depends, HTTPException
 
 from vestry.ledger.repositories.piggy_bank import LedgerPiggyBankRepository
 from vestry.logging import get_logger
-from vestry.presentation.dependencies import verify_bearer_token
+from vestry.presentation.dependencies import get_current_user
 from vestry.presentation.schemas.piggy_banks import (
     PiggyBankCreateRequest,
     PiggyBankCreateResponse,
@@ -27,7 +27,7 @@ from vestry.presentation.schemas.piggy_banks import (
 
 logger = get_logger(__name__)
 
-router = APIRouter(dependencies=[Depends(verify_bearer_token)])
+router = APIRouter(dependencies=[Depends(get_current_user)])
 
 
 def _get_repository() -> LedgerPiggyBankRepository:

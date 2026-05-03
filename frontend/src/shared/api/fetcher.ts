@@ -3,7 +3,7 @@
  *
  * Provides a configured fetch wrapper that handles:
  * - Base URL from config
- * - Authentication headers (Bearer token)
+ * - Cookie credentials for authenticated product APIs
  * - Error handling
  * - Request/Response logging (dev mode)
  * - Optional Zod runtime validation (Phase 3)
@@ -13,7 +13,7 @@
  */
 
 import type { ZodError, ZodSchema } from 'zod'
-import { getApiBaseUrl, getAuthToken } from './runtime'
+import { getApiBaseUrl } from './runtime'
 
 /**
  * Custom error class for API errors.
@@ -91,15 +91,11 @@ export async function customFetch<TResponse>(
   const { body, headers: customHeaders, zodSchema, ...restOptions } = options
 
   const baseUrl = getApiBaseUrl()
-  const token = getAuthToken()
 
   // Build headers
   const headers = new Headers(customHeaders)
   if (!headers.has('Content-Type')) {
     headers.set('Content-Type', 'application/json')
-  }
-  if (token && !headers.has('Authorization')) {
-    headers.set('Authorization', `Bearer ${token}`)
   }
 
   // Build request body
@@ -118,6 +114,7 @@ export async function customFetch<TResponse>(
   const requestInit: RequestInit = {
     ...restOptions,
     headers,
+    credentials: restOptions.credentials ?? 'include',
     signal,
     ...(requestBody !== undefined && { body: requestBody }),
   }

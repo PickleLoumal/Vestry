@@ -10,10 +10,12 @@ import asyncio
 import contextlib
 import uuid
 from collections.abc import Awaitable, Callable
+from pathlib import Path
 from typing import TYPE_CHECKING
 
 from fastapi import FastAPI, Request, Response
 from fastapi.middleware.cors import CORSMiddleware
+from fastapi.staticfiles import StaticFiles
 from structlog.contextvars import bind_contextvars, clear_contextvars
 
 import vestry.presentation.schemas.streaming  # noqa: F401 - triggers registration
@@ -30,6 +32,7 @@ from vestry.presentation.routers import (
     admin,
     admin_auth,
     agents,
+    auth,
     budgets,
     categories,
     context,
@@ -37,6 +40,7 @@ from vestry.presentation.routers import (
     installments,
     ledgers,
     market,
+    memory,
     piggy_banks,
     quant,
     subscriptions,
@@ -119,6 +123,8 @@ def create_app() -> FastAPI:
 
     # Include routers
     app.include_router(health.router, tags=["Health"])
+    app.include_router(auth.router)
+    app.include_router(memory.router)
     app.include_router(admin_auth.router)
     app.include_router(admin.router, tags=["Admin"])
     app.include_router(
@@ -139,6 +145,14 @@ def create_app() -> FastAPI:
     app.include_router(agents.router, prefix="/agents", tags=["Agents"])
     app.include_router(market.router, tags=["Market Data"])
     app.include_router(context.router, prefix="/context", tags=["Context"])
+
+    upload_root = Path(settings.user_avatar_upload_root).resolve()
+    upload_root.mkdir(parents=True, exist_ok=True)
+    app.mount(
+        "/uploads",
+        StaticFiles(directory=str(upload_root)),
+        name="user_uploads",
+    )
 
     # =====================================================
     # Schema Registry Injection

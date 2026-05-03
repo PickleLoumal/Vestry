@@ -1,8 +1,8 @@
 /**
  * MemoryCreateDialog (PR D)
  *
- * Operator-driven creation of a curated memory row. Mirrors the
- * `POST /admin/memory/curated` contract:
+ * Current-user creation of a curated memory row. Mirrors the
+ * `POST /memory/curated` contract:
  *   - `memory_type` is one of MEMORY_TYPES
  *   - `financial_state` requires `force=true` (the AI critic prompt is
  *     explicit that financial numbers should come from tools, not from
@@ -31,7 +31,7 @@ import {
 } from '@/components/ui/dialog'
 import { Textarea } from '@/components/ui/textarea'
 import { useCuratedCreate } from '@/hooks/useCuratedMemory'
-import { AdminApiError } from '@/lib/adminClient'
+import { UserApiError } from '@/lib/userClient'
 import { type FormEvent, useEffect, useId, useState } from 'react'
 import { toast } from 'sonner'
 import { DEFAULT_MEMORY_TYPE, MEMORY_TYPES, getMemoryTypeMeta } from './memoryTypes'
@@ -100,7 +100,6 @@ export function MemoryCreateDialog({
     if (!canSubmit || !userId) return
     try {
       await create.mutateAsync({
-        user_id: userId,
         payload: {
           memory_type: type,
           title: titleTrimmed,
@@ -109,10 +108,10 @@ export function MemoryCreateDialog({
           force: requiresForce ? true : undefined,
         },
       })
-      toast.success('Memory created', { description: `${meta?.label ?? type} for ${userId}` })
+      toast.success('Memory created', { description: meta?.label ?? type })
       onOpenChange(false)
     } catch (err) {
-      const message = err instanceof AdminApiError ? err.message : 'Failed to create memory.'
+      const message = err instanceof UserApiError ? err.message : 'Failed to create memory.'
       toast.error('Create failed', { description: message })
     }
   }
@@ -123,7 +122,7 @@ export function MemoryCreateDialog({
         <DialogHeader>
           <DialogTitle>New memory</DialogTitle>
           <DialogDescription>
-            {userId ? `Creating for ${userId}` : 'Pick a user first'}
+            {userId ? 'Creating for your account' : 'Sign in first'}
           </DialogDescription>
         </DialogHeader>
 

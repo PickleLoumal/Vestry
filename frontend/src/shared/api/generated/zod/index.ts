@@ -14,11 +14,529 @@ Returns:
     Health status with timestamp and service checks.
  * @summary Health
  */
-export const healthHealthGetHeader = zod.object({
-  authorization: zod.string().describe('Bearer token for authentication'),
+export const healthHealthGetResponse = zod.record(zod.string(), zod.unknown())
+
+/**
+ * @summary User Login
+ */
+export const userLoginAuthLoginPostBodyUsernameMax = 80
+
+export const userLoginAuthLoginPostBodyPasswordMin = 8
+
+export const userLoginAuthLoginPostBody = zod.object({
+  username: zod.string().min(1).max(userLoginAuthLoginPostBodyUsernameMax),
+  password: zod.string().min(userLoginAuthLoginPostBodyPasswordMin),
 })
 
-export const healthHealthGetResponse = zod.record(zod.string(), zod.unknown())
+export const userLoginAuthLoginPostResponse = zod.object({
+  authenticated: zod.boolean(),
+  id: zod.string(),
+  username: zod.string(),
+  display_name: zod.union([zod.string(), zod.null()]).optional(),
+  avatar_url: zod.union([zod.string(), zod.null()]).optional(),
+  is_admin: zod.boolean(),
+  expires_in_seconds: zod.union([zod.number(), zod.null()]).optional(),
+})
+
+/**
+ * @summary User Me
+ */
+export const userMeAuthMeGetResponse = zod.object({
+  authenticated: zod.boolean(),
+  id: zod.string(),
+  username: zod.string(),
+  display_name: zod.union([zod.string(), zod.null()]).optional(),
+  avatar_url: zod.union([zod.string(), zod.null()]).optional(),
+  is_admin: zod.boolean(),
+  expires_in_seconds: zod.union([zod.number(), zod.null()]).optional(),
+})
+
+/**
+ * @summary Update User Me
+ */
+export const updateUserMeAuthMePatchHeader = zod.object({
+  'x-vestry-user': zod.union([zod.string(), zod.null()]).optional(),
+})
+
+export const updateUserMeAuthMePatchBodyUsernameMax = 80
+
+export const updateUserMeAuthMePatchBodyDisplayNameMaxOne = 120
+
+export const updateUserMeAuthMePatchBodyAvatarUrlMaxOne = 1000
+
+export const updateUserMeAuthMePatchBody = zod.object({
+  username: zod.string().min(1).max(updateUserMeAuthMePatchBodyUsernameMax),
+  display_name: zod
+    .union([zod.string().max(updateUserMeAuthMePatchBodyDisplayNameMaxOne), zod.null()])
+    .optional(),
+  avatar_url: zod
+    .union([zod.string().max(updateUserMeAuthMePatchBodyAvatarUrlMaxOne), zod.null()])
+    .optional(),
+})
+
+export const updateUserMeAuthMePatchResponse = zod.object({
+  authenticated: zod.boolean(),
+  id: zod.string(),
+  username: zod.string(),
+  display_name: zod.union([zod.string(), zod.null()]).optional(),
+  avatar_url: zod.union([zod.string(), zod.null()]).optional(),
+  is_admin: zod.boolean(),
+  expires_in_seconds: zod.union([zod.number(), zod.null()]).optional(),
+})
+
+/**
+ * @summary List Curated Memory
+ */
+export const listCuratedMemoryMemoryCuratedGetQueryLimitDefault = 200
+export const listCuratedMemoryMemoryCuratedGetQueryLimitMax = 500
+
+export const listCuratedMemoryMemoryCuratedGetQueryParams = zod.object({
+  memory_type: zod.union([zod.string(), zod.null()]).optional(),
+  limit: zod
+    .number()
+    .min(1)
+    .max(listCuratedMemoryMemoryCuratedGetQueryLimitMax)
+    .default(listCuratedMemoryMemoryCuratedGetQueryLimitDefault),
+})
+
+export const listCuratedMemoryMemoryCuratedGetResponse = zod
+  .object({
+    user_id: zod.string(),
+    memory_type: zod.union([zod.string(), zod.null()]).optional(),
+    count: zod.number(),
+    memories: zod.array(
+      zod
+        .object({
+          id: zod.string().uuid(),
+          user_id: zod.string(),
+          memory_type: zod.string(),
+          title: zod.string(),
+          body: zod.string(),
+          source: zod.string(),
+          source_session_id: zod.union([zod.string(), zod.null()]).optional(),
+          confidence: zod.number(),
+          superseded_by: zod.union([zod.string().uuid(), zod.null()]).optional(),
+          last_referenced_at: zod.union([zod.string().datetime({}), zod.null()]).optional(),
+          created_at: zod.string().datetime({}),
+          updated_at: zod.string().datetime({}),
+        })
+        .describe(
+          'A single curated-memory row exposed via the admin API.\n\nMatches the dict shape historically returned by\n``admin_list_curated_memory`` so the existing operator tooling and\nthe new orval-generated frontend can share one type.'
+        )
+    ),
+  })
+  .describe('Envelope returned by ``GET /admin/memory/curated``.')
+
+/**
+ * @summary Create Curated Memory
+ */
+export const createCuratedMemoryMemoryCuratedPostBodyTitleMax = 200
+
+export const createCuratedMemoryMemoryCuratedPostBodyConfidenceDefault = 0.7
+export const createCuratedMemoryMemoryCuratedPostBodyConfidenceMin = 0
+export const createCuratedMemoryMemoryCuratedPostBodyConfidenceMax = 1
+
+export const createCuratedMemoryMemoryCuratedPostBodyForceDefault = false
+
+export const createCuratedMemoryMemoryCuratedPostBody = zod
+  .object({
+    memory_type: zod.string().describe('One of MEMORY_TYPES.'),
+    title: zod.string().min(1).max(createCuratedMemoryMemoryCuratedPostBodyTitleMax),
+    body: zod.string().min(1),
+    confidence: zod
+      .number()
+      .min(createCuratedMemoryMemoryCuratedPostBodyConfidenceMin)
+      .max(createCuratedMemoryMemoryCuratedPostBodyConfidenceMax)
+      .default(createCuratedMemoryMemoryCuratedPostBodyConfidenceDefault),
+    source_session_id: zod.union([zod.string(), zod.null()]).optional(),
+    force: zod
+      .boolean()
+      .optional()
+      .describe(
+        'Override safety guards. Required to create a `financial_state` row from the UI — financial numbers should normally come from tools, not from operators.'
+      ),
+  })
+  .describe('Body for ``POST /admin/memory/curated``.')
+
+export const createCuratedMemoryMemoryCuratedPostResponse = zod
+  .object({
+    memory: zod
+      .object({
+        id: zod.string().uuid(),
+        user_id: zod.string(),
+        memory_type: zod.string(),
+        title: zod.string(),
+        body: zod.string(),
+        source: zod.string(),
+        source_session_id: zod.union([zod.string(), zod.null()]).optional(),
+        confidence: zod.number(),
+        superseded_by: zod.union([zod.string().uuid(), zod.null()]).optional(),
+        last_referenced_at: zod.union([zod.string().datetime({}), zod.null()]).optional(),
+        created_at: zod.string().datetime({}),
+        updated_at: zod.string().datetime({}),
+      })
+      .describe(
+        'A single curated-memory row exposed via the admin API.\n\nMatches the dict shape historically returned by\n``admin_list_curated_memory`` so the existing operator tooling and\nthe new orval-generated frontend can share one type.'
+      ),
+  })
+  .describe('Response for ``POST /admin/memory/curated``.')
+
+/**
+ * @summary Edit Curated Memory
+ */
+export const editCuratedMemoryMemoryCuratedMemoryIdPatchParams = zod.object({
+  memory_id: zod.string().uuid(),
+})
+
+export const editCuratedMemoryMemoryCuratedMemoryIdPatchBodyNewTitleMax = 200
+
+export const editCuratedMemoryMemoryCuratedMemoryIdPatchBodyConfidenceMinOne = 0
+export const editCuratedMemoryMemoryCuratedMemoryIdPatchBodyConfidenceMaxOne = 1
+
+export const editCuratedMemoryMemoryCuratedMemoryIdPatchBody = zod
+  .object({
+    new_title: zod.string().min(1).max(editCuratedMemoryMemoryCuratedMemoryIdPatchBodyNewTitleMax),
+    new_body: zod.string().min(1),
+    confidence: zod
+      .union([
+        zod
+          .number()
+          .min(editCuratedMemoryMemoryCuratedMemoryIdPatchBodyConfidenceMinOne)
+          .max(editCuratedMemoryMemoryCuratedMemoryIdPatchBodyConfidenceMaxOne),
+        zod.null(),
+      ])
+      .optional(),
+  })
+  .describe(
+    "Body for ``PATCH /admin/memory/curated/{memory_id}``.\n\nEdits never UPDATE in place — they call ``curated.supersede`` which\ninserts a new row and points the old row's ``superseded_by`` at it,\npreserving the audit chain."
+  )
+
+export const editCuratedMemoryMemoryCuratedMemoryIdPatchResponse = zod
+  .object({
+    old_id: zod.string().uuid(),
+    new: zod
+      .object({
+        id: zod.string().uuid(),
+        user_id: zod.string(),
+        memory_type: zod.string(),
+        title: zod.string(),
+        body: zod.string(),
+        source: zod.string(),
+        source_session_id: zod.union([zod.string(), zod.null()]).optional(),
+        confidence: zod.number(),
+        superseded_by: zod.union([zod.string().uuid(), zod.null()]).optional(),
+        last_referenced_at: zod.union([zod.string().datetime({}), zod.null()]).optional(),
+        created_at: zod.string().datetime({}),
+        updated_at: zod.string().datetime({}),
+      })
+      .describe(
+        'A single curated-memory row exposed via the admin API.\n\nMatches the dict shape historically returned by\n``admin_list_curated_memory`` so the existing operator tooling and\nthe new orval-generated frontend can share one type.'
+      ),
+  })
+  .describe('Response for ``PATCH /admin/memory/curated/{memory_id}``.')
+
+/**
+ * @summary Delete Curated Memory
+ */
+export const deleteCuratedMemoryMemoryCuratedMemoryIdDeleteParams = zod.object({
+  memory_id: zod.string().uuid(),
+})
+
+export const deleteCuratedMemoryMemoryCuratedMemoryIdDeleteQueryForceDefault = false
+
+export const deleteCuratedMemoryMemoryCuratedMemoryIdDeleteQueryParams = zod.object({
+  force: zod.boolean().optional(),
+})
+
+export const deleteCuratedMemoryMemoryCuratedMemoryIdDeleteResponse = zod.record(
+  zod.string(),
+  zod.unknown()
+)
+
+/**
+ * @summary List Profile Signals
+ */
+export const listProfileSignalsMemoryProfileSignalsGetQueryLimitDefault = 200
+export const listProfileSignalsMemoryProfileSignalsGetQueryLimitMax = 1000
+
+export const listProfileSignalsMemoryProfileSignalsGetQueryParams = zod.object({
+  limit: zod
+    .number()
+    .min(1)
+    .max(listProfileSignalsMemoryProfileSignalsGetQueryLimitMax)
+    .default(listProfileSignalsMemoryProfileSignalsGetQueryLimitDefault),
+})
+
+export const listProfileSignalsMemoryProfileSignalsGetResponse = zod
+  .object({
+    user_id: zod.string(),
+    signals: zod.array(
+      zod
+        .object({
+          id: zod.union([zod.string().uuid(), zod.null()]).optional(),
+          user_id: zod.string(),
+          signal_key: zod.string(),
+          signal_type: zod.string(),
+          source_kind: zod.string(),
+          source_id: zod.string(),
+          observed_at: zod.string().datetime({}),
+          label: zod.string(),
+          metadata: zod.record(zod.string(), zod.unknown()).optional(),
+          confidence: zod.number(),
+          consolidated_at: zod.union([zod.string().datetime({}), zod.null()]).optional(),
+          created_at: zod.union([zod.string().datetime({}), zod.null()]).optional(),
+        })
+        .describe('Auditable signal row that can feed Dream user_profile synthesis.')
+    ),
+    candidates: zod.array(
+      zod
+        .object({
+          signal_key: zod.string(),
+          signal_type: zod.string(),
+          label: zod.string(),
+          wording: zod.string(),
+          evidence_ids: zod.array(zod.string()),
+          evidence_count: zod.number(),
+          source_scope: zod.string(),
+          confidence: zod.number(),
+          metadata: zod.record(zod.string(), zod.unknown()).optional(),
+        })
+        .describe('Thresholded evidence bundle Dream may write into user_profile.')
+    ),
+  })
+  .describe('Response for ``GET /admin/memory/profile-signals``.')
+
+/**
+ * @summary Create Dream Run
+ */
+export const createDreamRunMemoryDreamRunsPostQueryForceDefault = false
+
+export const createDreamRunMemoryDreamRunsPostQueryParams = zod.object({
+  force: zod.boolean().optional(),
+  retry_of_run_id: zod.union([zod.string().uuid(), zod.null()]).optional(),
+})
+
+export const createDreamRunMemoryDreamRunsPostResponseRunForceDefault = false
+export const createDreamRunMemoryDreamRunsPostResponseRunSessionsSinceLastDefault = 0
+export const createDreamRunMemoryDreamRunsPostResponseRunInventorySizeDefault = 0
+export const createDreamRunMemoryDreamRunsPostResponseRunProfileCandidateCountDefault = 0
+export const createDreamRunMemoryDreamRunsPostResponseRunOpsProposedDefault = 0
+export const createDreamRunMemoryDreamRunsPostResponseRunOpsAppliedDefault = 0
+
+export const createDreamRunMemoryDreamRunsPostResponse = zod
+  .object({
+    run: zod
+      .object({
+        id: zod.string().uuid(),
+        user_id: zod.string(),
+        trigger: zod.string(),
+        force: zod.boolean().optional(),
+        retry_of_run_id: zod.union([zod.string().uuid(), zod.null()]).optional(),
+        status: zod.string(),
+        current_phase: zod.union([zod.string(), zod.null()]).optional(),
+        gate_status: zod.union([zod.string(), zod.null()]).optional(),
+        gate_detail: zod.union([zod.string(), zod.null()]).optional(),
+        sessions_since_last: zod.number().optional(),
+        inventory_size: zod.number().optional(),
+        profile_candidate_count: zod.number().optional(),
+        ops_proposed: zod.number().optional(),
+        ops_applied: zod.number().optional(),
+        deleted_ids: zod.array(zod.string().uuid()).optional(),
+        superseded_ids: zod.array(zod.string().uuid()).optional(),
+        rewritten_ids: zod.array(zod.string().uuid()).optional(),
+        validated_ops: zod.array(zod.record(zod.string(), zod.unknown())).optional(),
+        usage: zod.record(zod.string(), zod.unknown()).optional(),
+        error: zod.union([zod.string(), zod.null()]).optional(),
+        cancel_requested_at: zod.union([zod.string().datetime({}), zod.null()]).optional(),
+        cancel_reason: zod.union([zod.string(), zod.null()]).optional(),
+        started_at: zod.union([zod.string().datetime({}), zod.null()]).optional(),
+        completed_at: zod.union([zod.string().datetime({}), zod.null()]).optional(),
+        created_at: zod.string().datetime({}),
+        updated_at: zod.string().datetime({}),
+      })
+      .describe('Summary row for Dream run history and status endpoints.'),
+  })
+  .describe('Response for creating or attaching to a Dream run.')
+
+/**
+ * @summary List Dream Runs
+ */
+export const listDreamRunsMemoryDreamRunsGetQueryLimitDefault = 50
+export const listDreamRunsMemoryDreamRunsGetQueryLimitMax = 200
+
+export const listDreamRunsMemoryDreamRunsGetQueryParams = zod.object({
+  limit: zod
+    .number()
+    .min(1)
+    .max(listDreamRunsMemoryDreamRunsGetQueryLimitMax)
+    .default(listDreamRunsMemoryDreamRunsGetQueryLimitDefault),
+  status: zod.union([zod.string(), zod.null()]).optional(),
+})
+
+export const listDreamRunsMemoryDreamRunsGetResponseRunsItemForceDefault = false
+export const listDreamRunsMemoryDreamRunsGetResponseRunsItemSessionsSinceLastDefault = 0
+export const listDreamRunsMemoryDreamRunsGetResponseRunsItemInventorySizeDefault = 0
+export const listDreamRunsMemoryDreamRunsGetResponseRunsItemProfileCandidateCountDefault = 0
+export const listDreamRunsMemoryDreamRunsGetResponseRunsItemOpsProposedDefault = 0
+export const listDreamRunsMemoryDreamRunsGetResponseRunsItemOpsAppliedDefault = 0
+
+export const listDreamRunsMemoryDreamRunsGetResponse = zod
+  .object({
+    user_id: zod.string(),
+    count: zod.number(),
+    runs: zod.array(
+      zod
+        .object({
+          id: zod.string().uuid(),
+          user_id: zod.string(),
+          trigger: zod.string(),
+          force: zod.boolean().optional(),
+          retry_of_run_id: zod.union([zod.string().uuid(), zod.null()]).optional(),
+          status: zod.string(),
+          current_phase: zod.union([zod.string(), zod.null()]).optional(),
+          gate_status: zod.union([zod.string(), zod.null()]).optional(),
+          gate_detail: zod.union([zod.string(), zod.null()]).optional(),
+          sessions_since_last: zod.number().optional(),
+          inventory_size: zod.number().optional(),
+          profile_candidate_count: zod.number().optional(),
+          ops_proposed: zod.number().optional(),
+          ops_applied: zod.number().optional(),
+          deleted_ids: zod.array(zod.string().uuid()).optional(),
+          superseded_ids: zod.array(zod.string().uuid()).optional(),
+          rewritten_ids: zod.array(zod.string().uuid()).optional(),
+          validated_ops: zod.array(zod.record(zod.string(), zod.unknown())).optional(),
+          usage: zod.record(zod.string(), zod.unknown()).optional(),
+          error: zod.union([zod.string(), zod.null()]).optional(),
+          cancel_requested_at: zod.union([zod.string().datetime({}), zod.null()]).optional(),
+          cancel_reason: zod.union([zod.string(), zod.null()]).optional(),
+          started_at: zod.union([zod.string().datetime({}), zod.null()]).optional(),
+          completed_at: zod.union([zod.string().datetime({}), zod.null()]).optional(),
+          created_at: zod.string().datetime({}),
+          updated_at: zod.string().datetime({}),
+        })
+        .describe('Summary row for Dream run history and status endpoints.')
+    ),
+  })
+  .describe('Response envelope for listing Dream runs.')
+
+/**
+ * @summary Get Dream Run
+ */
+export const getDreamRunMemoryDreamRunsRunIdGetParams = zod.object({
+  run_id: zod.string().uuid(),
+})
+
+export const getDreamRunMemoryDreamRunsRunIdGetResponseRunForceDefault = false
+export const getDreamRunMemoryDreamRunsRunIdGetResponseRunSessionsSinceLastDefault = 0
+export const getDreamRunMemoryDreamRunsRunIdGetResponseRunInventorySizeDefault = 0
+export const getDreamRunMemoryDreamRunsRunIdGetResponseRunProfileCandidateCountDefault = 0
+export const getDreamRunMemoryDreamRunsRunIdGetResponseRunOpsProposedDefault = 0
+export const getDreamRunMemoryDreamRunsRunIdGetResponseRunOpsAppliedDefault = 0
+
+export const getDreamRunMemoryDreamRunsRunIdGetResponse = zod
+  .object({
+    run: zod
+      .object({
+        id: zod.string().uuid(),
+        user_id: zod.string(),
+        trigger: zod.string(),
+        force: zod.boolean().optional(),
+        retry_of_run_id: zod.union([zod.string().uuid(), zod.null()]).optional(),
+        status: zod.string(),
+        current_phase: zod.union([zod.string(), zod.null()]).optional(),
+        gate_status: zod.union([zod.string(), zod.null()]).optional(),
+        gate_detail: zod.union([zod.string(), zod.null()]).optional(),
+        sessions_since_last: zod.number().optional(),
+        inventory_size: zod.number().optional(),
+        profile_candidate_count: zod.number().optional(),
+        ops_proposed: zod.number().optional(),
+        ops_applied: zod.number().optional(),
+        deleted_ids: zod.array(zod.string().uuid()).optional(),
+        superseded_ids: zod.array(zod.string().uuid()).optional(),
+        rewritten_ids: zod.array(zod.string().uuid()).optional(),
+        validated_ops: zod.array(zod.record(zod.string(), zod.unknown())).optional(),
+        usage: zod.record(zod.string(), zod.unknown()).optional(),
+        error: zod.union([zod.string(), zod.null()]).optional(),
+        cancel_requested_at: zod.union([zod.string().datetime({}), zod.null()]).optional(),
+        cancel_reason: zod.union([zod.string(), zod.null()]).optional(),
+        started_at: zod.union([zod.string().datetime({}), zod.null()]).optional(),
+        completed_at: zod.union([zod.string().datetime({}), zod.null()]).optional(),
+        created_at: zod.string().datetime({}),
+        updated_at: zod.string().datetime({}),
+      })
+      .describe('Summary row for Dream run history and status endpoints.'),
+  })
+  .describe('Response envelope for a single Dream run status.')
+
+/**
+ * @summary Cancel Dream Run
+ */
+export const cancelDreamRunMemoryDreamRunsRunIdCancelPostParams = zod.object({
+  run_id: zod.string().uuid(),
+})
+
+export const cancelDreamRunMemoryDreamRunsRunIdCancelPostQueryParams = zod.object({
+  reason: zod.union([zod.string(), zod.null()]).optional(),
+})
+
+export const cancelDreamRunMemoryDreamRunsRunIdCancelPostResponseRunForceDefault = false
+export const cancelDreamRunMemoryDreamRunsRunIdCancelPostResponseRunSessionsSinceLastDefault = 0
+export const cancelDreamRunMemoryDreamRunsRunIdCancelPostResponseRunInventorySizeDefault = 0
+export const cancelDreamRunMemoryDreamRunsRunIdCancelPostResponseRunProfileCandidateCountDefault = 0
+export const cancelDreamRunMemoryDreamRunsRunIdCancelPostResponseRunOpsProposedDefault = 0
+export const cancelDreamRunMemoryDreamRunsRunIdCancelPostResponseRunOpsAppliedDefault = 0
+
+export const cancelDreamRunMemoryDreamRunsRunIdCancelPostResponse = zod
+  .object({
+    run: zod
+      .object({
+        id: zod.string().uuid(),
+        user_id: zod.string(),
+        trigger: zod.string(),
+        force: zod.boolean().optional(),
+        retry_of_run_id: zod.union([zod.string().uuid(), zod.null()]).optional(),
+        status: zod.string(),
+        current_phase: zod.union([zod.string(), zod.null()]).optional(),
+        gate_status: zod.union([zod.string(), zod.null()]).optional(),
+        gate_detail: zod.union([zod.string(), zod.null()]).optional(),
+        sessions_since_last: zod.number().optional(),
+        inventory_size: zod.number().optional(),
+        profile_candidate_count: zod.number().optional(),
+        ops_proposed: zod.number().optional(),
+        ops_applied: zod.number().optional(),
+        deleted_ids: zod.array(zod.string().uuid()).optional(),
+        superseded_ids: zod.array(zod.string().uuid()).optional(),
+        rewritten_ids: zod.array(zod.string().uuid()).optional(),
+        validated_ops: zod.array(zod.record(zod.string(), zod.unknown())).optional(),
+        usage: zod.record(zod.string(), zod.unknown()).optional(),
+        error: zod.union([zod.string(), zod.null()]).optional(),
+        cancel_requested_at: zod.union([zod.string().datetime({}), zod.null()]).optional(),
+        cancel_reason: zod.union([zod.string(), zod.null()]).optional(),
+        started_at: zod.union([zod.string().datetime({}), zod.null()]).optional(),
+        completed_at: zod.union([zod.string().datetime({}), zod.null()]).optional(),
+        created_at: zod.string().datetime({}),
+        updated_at: zod.string().datetime({}),
+      })
+      .describe('Summary row for Dream run history and status endpoints.'),
+  })
+  .describe('Response envelope after requesting Dream run cancellation.')
+
+/**
+ * @summary Stream Dream Run Events
+ */
+export const streamDreamRunEventsMemoryDreamRunsRunIdEventsGetParams = zod.object({
+  run_id: zod.string().uuid(),
+})
+
+export const streamDreamRunEventsMemoryDreamRunsRunIdEventsGetQueryAfterSeqDefault = 0
+export const streamDreamRunEventsMemoryDreamRunsRunIdEventsGetQueryAfterSeqMin = 0
+
+export const streamDreamRunEventsMemoryDreamRunsRunIdEventsGetQueryParams = zod.object({
+  after_seq: zod
+    .number()
+    .min(streamDreamRunEventsMemoryDreamRunsRunIdEventsGetQueryAfterSeqMin)
+    .optional(),
+})
 
 /**
  * Exchange the admin bearer token for a signed session cookie.
@@ -815,10 +1333,6 @@ export const adminStreamDreamRunEventsAdminMemoryDreamRunsRunIdEventsGetHeader =
  * Distinct business budget tags from stored transactions, with counts.
  * @summary List Business Tags
  */
-export const listBusinessTagsTransactionsBusinessTagsGetHeader = zod.object({
-  authorization: zod.string().describe('Bearer token for authentication'),
-})
-
 export const listBusinessTagsTransactionsBusinessTagsGetResponse = zod
   .object({
     tags: zod.array(
@@ -861,10 +1375,6 @@ export const transactionsRawTransactionsRawGetQueryParams = zod.object({
     .max(transactionsRawTransactionsRawGetQueryLimitMax)
     .default(transactionsRawTransactionsRawGetQueryLimitDefault)
     .describe('Records per page'),
-})
-
-export const transactionsRawTransactionsRawGetHeader = zod.object({
-  authorization: zod.string().describe('Bearer token for authentication'),
 })
 
 export const transactionsRawTransactionsRawGetResponse = zod.record(zod.string(), zod.unknown())
@@ -910,10 +1420,6 @@ export const listTransactionsTransactionsListGetQueryParams = zod.object({
     .describe(
       'Filter transactions by historical ledger tag. Use `__untagged__` for rows without any of: 日常开支, 固定支出, 意外支出.'
     ),
-})
-
-export const listTransactionsTransactionsListGetHeader = zod.object({
-  authorization: zod.string().describe('Bearer token for authentication'),
 })
 
 export const listTransactionsTransactionsListGetResponseTransactionsItemExcludeFromBudgetDefault = false
@@ -984,10 +1490,6 @@ export const transactionSummaryTransactionsSummaryGetQueryParams = zod.object({
     ),
 })
 
-export const transactionSummaryTransactionsSummaryGetHeader = zod.object({
-  authorization: zod.string().describe('Bearer token for authentication'),
-})
-
 export const transactionSummaryTransactionsSummaryGetResponseCurrencyDefault = 'HKD'
 
 export const transactionSummaryTransactionsSummaryGetResponse = zod
@@ -1016,10 +1518,6 @@ export const transactionCategoryBreakdownTransactionsCategoryBreakdownGetQueryPa
     .describe(
       'Filter breakdown by historical ledger tag. Use `__untagged__` for rows without any of: 日常开支, 固定支出, 意外支出.'
     ),
-})
-
-export const transactionCategoryBreakdownTransactionsCategoryBreakdownGetHeader = zod.object({
-  authorization: zod.string().describe('Bearer token for authentication'),
 })
 
 export const transactionCategoryBreakdownTransactionsCategoryBreakdownGetResponseCurrencyDefault =
@@ -1055,10 +1553,6 @@ Resolves account from the canonical account list.
 Output is ready for create_transaction when source_account_id is set.
  * @summary Parse Transaction
  */
-export const parseTransactionTransactionsParsePostHeader = zod.object({
-  authorization: zod.string().describe('Bearer token for authentication'),
-})
-
 export const parseTransactionTransactionsParsePostBodyTextMax = 200
 
 export const parseTransactionTransactionsParsePostBody = zod
@@ -1105,10 +1599,6 @@ Returns:
     Created transaction with success status.
  * @summary Create Transaction
  */
-export const createTransactionTransactionsPostHeader = zod.object({
-  authorization: zod.string().describe('Bearer token for authentication'),
-})
-
 export const createTransactionTransactionsPostBodyAmountRegExpTwo = new RegExp(
   '^(?!^[-+.]*$)[+-]?0*\\d*\\.?\\d*$'
 )
@@ -1331,10 +1821,6 @@ export const updateTransactionTransactionsTransactionIdPutParams = zod.object({
   transaction_id: zod.string(),
 })
 
-export const updateTransactionTransactionsTransactionIdPutHeader = zod.object({
-  authorization: zod.string().describe('Bearer token for authentication'),
-})
-
 export const updateTransactionTransactionsTransactionIdPutBodyAmountRegExpTwo = new RegExp(
   '^(?!^[-+.]*$)[+-]?0*\\d*\\.?\\d*$'
 )
@@ -1535,10 +2021,6 @@ export const deleteTransactionTransactionsTransactionIdDeleteParams = zod.object
   transaction_id: zod.string(),
 })
 
-export const deleteTransactionTransactionsTransactionIdDeleteHeader = zod.object({
-  authorization: zod.string().describe('Bearer token for authentication'),
-})
-
 export const deleteTransactionTransactionsTransactionIdDeleteResponse = zod
   .object({
     success: zod.boolean(),
@@ -1564,10 +2046,6 @@ export const getAccountsForTypeTransactionsAccountsForTypeGetQueryParams = zod.o
   transaction_type: zod
     .enum(['expense', 'income', 'transfer'])
     .describe('Transaction type to get accounts for'),
-})
-
-export const getAccountsForTypeTransactionsAccountsForTypeGetHeader = zod.object({
-  authorization: zod.string().describe('Bearer token for authentication'),
 })
 
 export const getAccountsForTypeTransactionsAccountsForTypeGetResponse = zod
@@ -1604,10 +2082,6 @@ Returns:
     List of all accounts.
  * @summary Get All Accounts
  */
-export const getAllAccountsTransactionsAccountsAllGetHeader = zod.object({
-  authorization: zod.string().describe('Bearer token for authentication'),
-})
-
 export const getAllAccountsTransactionsAccountsAllGetResponse = zod
   .object({
     accounts: zod.array(
@@ -1630,11 +2104,6 @@ export const getAllAccountsTransactionsAccountsAllGetResponse = zod
 export const reconcileAccountTargetBalanceAccountsAccountIdReconciliationsTargetBalancePostParams =
   zod.object({
     account_id: zod.string().describe('Ledger account ID'),
-  })
-
-export const reconcileAccountTargetBalanceAccountsAccountIdReconciliationsTargetBalancePostHeader =
-  zod.object({
-    authorization: zod.string().describe('Bearer token for authentication'),
   })
 
 export const reconcileAccountTargetBalanceAccountsAccountIdReconciliationsTargetBalancePostBodyCurrencyMin = 3
@@ -1711,10 +2180,6 @@ export const listAccountReconciliationsAccountsAccountIdReconciliationsGetParams
   account_id: zod.string().describe('Ledger account ID'),
 })
 
-export const listAccountReconciliationsAccountsAccountIdReconciliationsGetHeader = zod.object({
-  authorization: zod.string().describe('Bearer token for authentication'),
-})
-
 export const listAccountReconciliationsAccountsAccountIdReconciliationsGetResponseItem = zod.object(
   {
     id: zod.string(),
@@ -1744,11 +2209,6 @@ export const getAccountReconciliationAccountsAccountIdReconciliationsReconciliat
     reconciliation_id: zod.string().describe('Reconciliation row ID'),
   })
 
-export const getAccountReconciliationAccountsAccountIdReconciliationsReconciliationIdGetHeader =
-  zod.object({
-    authorization: zod.string().describe('Bearer token for authentication'),
-  })
-
 export const getAccountReconciliationAccountsAccountIdReconciliationsReconciliationIdGetResponse =
   zod.object({
     id: zod.string(),
@@ -1771,10 +2231,6 @@ export const getAccountReconciliationAccountsAccountIdReconciliationsReconciliat
  */
 export const getAccountPreviewAccountsAccountIdPreviewGetParams = zod.object({
   account_id: zod.string().describe('Ledger account ID'),
-})
-
-export const getAccountPreviewAccountsAccountIdPreviewGetHeader = zod.object({
-  authorization: zod.string().describe('Bearer token for authentication'),
 })
 
 export const getAccountPreviewAccountsAccountIdPreviewGetResponseAccountCreditCardIssuerMaxOne = 255
@@ -1983,10 +2439,6 @@ export const getAccountAccountsAccountIdGetParams = zod.object({
   account_id: zod.string().describe('Ledger account ID'),
 })
 
-export const getAccountAccountsAccountIdGetHeader = zod.object({
-  authorization: zod.string().describe('Bearer token for authentication'),
-})
-
 export const getAccountAccountsAccountIdGetResponseCreditCardIssuerMaxOne = 255
 
 export const getAccountAccountsAccountIdGetResponseCreditCardCreditLimitMinOne = 0
@@ -2145,10 +2597,6 @@ Returns:
  */
 export const updateAccountAccountsAccountIdPutParams = zod.object({
   account_id: zod.string().describe('Ledger account ID'),
-})
-
-export const updateAccountAccountsAccountIdPutHeader = zod.object({
-  authorization: zod.string().describe('Bearer token for authentication'),
 })
 
 export const updateAccountAccountsAccountIdPutBodyCreditCardIssuerMaxOne = 255
@@ -2448,10 +2896,6 @@ export const deleteAccountAccountsAccountIdDeleteParams = zod.object({
   account_id: zod.string().describe('Ledger account ID'),
 })
 
-export const deleteAccountAccountsAccountIdDeleteHeader = zod.object({
-  authorization: zod.string().describe('Bearer token for authentication'),
-})
-
 export const deleteAccountAccountsAccountIdDeleteResponse = zod
   .object({
     success: zod.boolean().describe('Whether delete succeeded'),
@@ -2473,20 +2917,12 @@ export const listAccountsAccountsGetQueryParams = zod.object({
   account_type: zod.union([zod.string(), zod.null()]).optional(),
 })
 
-export const listAccountsAccountsGetHeader = zod.object({
-  authorization: zod.string().describe('Bearer token for authentication'),
-})
-
 export const listAccountsAccountsGetResponse = zod.record(zod.string(), zod.unknown())
 
 /**
  * Create a ledger account.
  * @summary Create Account
  */
-export const createAccountAccountsPostHeader = zod.object({
-  authorization: zod.string().describe('Bearer token for authentication'),
-})
-
 export const createAccountAccountsPostBodyNameMax = 255
 
 export const createAccountAccountsPostBodyAccountTypeDefault = 'asset'
@@ -2780,10 +3216,6 @@ Returns:
     List of categories for dropdown selection.
  * @summary List Categories
  */
-export const listCategoriesCategoriesGetHeader = zod.object({
-  authorization: zod.string().describe('Bearer token for authentication'),
-})
-
 export const listCategoriesCategoriesGetResponseItemsItemIsBudgetableDefault = true
 
 export const listCategoriesCategoriesGetResponse = zod
@@ -2814,10 +3246,6 @@ export const listCategoriesCategoriesGetResponse = zod
  * Create a category or subcategory.
  * @summary Create Category
  */
-export const createCategoryCategoriesPostHeader = zod.object({
-  authorization: zod.string().describe('Bearer token for authentication'),
-})
-
 export const createCategoryCategoriesPostBodyNameMax = 255
 
 export const createCategoryCategoriesPostBodyCategoryTypeDefault = 'expense'
@@ -2862,10 +3290,6 @@ export const getCategoryCategoriesCategoryIdGetParams = zod.object({
   category_id: zod.string().describe('Category ID'),
 })
 
-export const getCategoryCategoriesCategoryIdGetHeader = zod.object({
-  authorization: zod.string().describe('Bearer token for authentication'),
-})
-
 export const getCategoryCategoriesCategoryIdGetResponseIsBudgetableDefault = true
 
 export const getCategoryCategoriesCategoryIdGetResponse = zod
@@ -2891,10 +3315,6 @@ export const getCategoryCategoriesCategoryIdGetResponse = zod
  */
 export const updateCategoryCategoriesCategoryIdPatchParams = zod.object({
   category_id: zod.string().describe('Category ID'),
-})
-
-export const updateCategoryCategoriesCategoryIdPatchHeader = zod.object({
-  authorization: zod.string().describe('Bearer token for authentication'),
 })
 
 export const updateCategoryCategoriesCategoryIdPatchBodyNameMaxOne = 255
@@ -2948,10 +3368,6 @@ export const deleteCategoryCategoriesCategoryIdDeleteParams = zod.object({
   category_id: zod.string().describe('Category ID'),
 })
 
-export const deleteCategoryCategoriesCategoryIdDeleteHeader = zod.object({
-  authorization: zod.string().describe('Bearer token for authentication'),
-})
-
 export const deleteCategoryCategoriesCategoryIdDeleteResponse = zod
   .object({
     success: zod.boolean(),
@@ -2965,10 +3381,6 @@ export const deleteCategoryCategoriesCategoryIdDeleteResponse = zod
 Returns all virtual savings goals with their current progress.
  * @summary List Piggy Banks
  */
-export const listPiggyBanksPiggyBanksListGetHeader = zod.object({
-  authorization: zod.string().describe('Bearer token for authentication'),
-})
-
 export const listPiggyBanksPiggyBanksListGetResponsePiggyBanksItemLinkedAccountsItemIncludeLedgerBalanceDefault = false
 export const listPiggyBanksPiggyBanksListGetResponsePiggyBanksItemActiveDefault = true
 export const listPiggyBanksPiggyBanksListGetResponsePiggyBanksItemOrderDefault = 0
@@ -3024,10 +3436,6 @@ export const getPiggyBankPiggyBanksPiggyBankIdGetParams = zod.object({
   piggy_bank_id: zod.string(),
 })
 
-export const getPiggyBankPiggyBanksPiggyBankIdGetHeader = zod.object({
-  authorization: zod.string().describe('Bearer token for authentication'),
-})
-
 export const getPiggyBankPiggyBanksPiggyBankIdGetResponseLinkedAccountsItemIncludeLedgerBalanceDefault = false
 export const getPiggyBankPiggyBanksPiggyBankIdGetResponseActiveDefault = true
 export const getPiggyBankPiggyBanksPiggyBankIdGetResponseOrderDefault = 0
@@ -3074,10 +3482,6 @@ Only provided fields will be updated.
  */
 export const updatePiggyBankPiggyBanksPiggyBankIdPutParams = zod.object({
   piggy_bank_id: zod.string(),
-})
-
-export const updatePiggyBankPiggyBanksPiggyBankIdPutHeader = zod.object({
-  authorization: zod.string().describe('Bearer token for authentication'),
 })
 
 export const updatePiggyBankPiggyBanksPiggyBankIdPutBodyNameMaxOne = 255
@@ -3210,10 +3614,6 @@ export const deletePiggyBankPiggyBanksPiggyBankIdDeleteParams = zod.object({
   piggy_bank_id: zod.string(),
 })
 
-export const deletePiggyBankPiggyBanksPiggyBankIdDeleteHeader = zod.object({
-  authorization: zod.string().describe('Bearer token for authentication'),
-})
-
 export const deletePiggyBankPiggyBanksPiggyBankIdDeleteResponse = zod
   .object({
     success: zod.boolean(),
@@ -3227,10 +3627,6 @@ export const deletePiggyBankPiggyBanksPiggyBankIdDeleteResponse = zod
  */
 export const getPiggyBanksForAccountPiggyBanksAccountAccountIdGetParams = zod.object({
   account_id: zod.string(),
-})
-
-export const getPiggyBanksForAccountPiggyBanksAccountAccountIdGetHeader = zod.object({
-  authorization: zod.string().describe('Bearer token for authentication'),
 })
 
 export const getPiggyBanksForAccountPiggyBanksAccountAccountIdGetResponsePiggyBanksItemLinkedAccountsItemIncludeLedgerBalanceDefault = false
@@ -3292,10 +3688,6 @@ export const getPiggyBankEventsPiggyBanksPiggyBankIdEventsGetParams = zod.object
   piggy_bank_id: zod.string(),
 })
 
-export const getPiggyBankEventsPiggyBanksPiggyBankIdEventsGetHeader = zod.object({
-  authorization: zod.string().describe('Bearer token for authentication'),
-})
-
 export const getPiggyBankEventsPiggyBanksPiggyBankIdEventsGetResponse = zod
   .object({
     events: zod.array(
@@ -3322,10 +3714,6 @@ The piggy bank will be linked to the specified asset account.
 Initial amount defaults to 0 if not specified.
  * @summary Create Piggy Bank
  */
-export const createPiggyBankPiggyBanksPostHeader = zod.object({
-  authorization: zod.string().describe('Bearer token for authentication'),
-})
-
 export const createPiggyBankPiggyBanksPostBodyNameMax = 255
 
 export const createPiggyBankPiggyBanksPostBodyTargetAmountMinOne = 0
@@ -3479,10 +3867,6 @@ export const addMoneyToPiggyBankPiggyBanksPiggyBankIdAddPostParams = zod.object(
   piggy_bank_id: zod.string(),
 })
 
-export const addMoneyToPiggyBankPiggyBanksPiggyBankIdAddPostHeader = zod.object({
-  authorization: zod.string().describe('Bearer token for authentication'),
-})
-
 export const addMoneyToPiggyBankPiggyBanksPiggyBankIdAddPostBodyAmountRegExpTwo = new RegExp(
   '^(?!^[-+.]*$)[+-]?0*\\d*\\.?\\d*$'
 )
@@ -3565,10 +3949,6 @@ export const removeMoneyFromPiggyBankPiggyBanksPiggyBankIdRemovePostParams = zod
   piggy_bank_id: zod.string(),
 })
 
-export const removeMoneyFromPiggyBankPiggyBanksPiggyBankIdRemovePostHeader = zod.object({
-  authorization: zod.string().describe('Bearer token for authentication'),
-})
-
 export const removeMoneyFromPiggyBankPiggyBanksPiggyBankIdRemovePostBodyAmountRegExpTwo =
   new RegExp('^(?!^[-+.]*$)[+-]?0*\\d*\\.?\\d*$')
 
@@ -3646,10 +4026,6 @@ export const removeMoneyFromPiggyBankPiggyBanksPiggyBankIdRemovePostResponse = z
 /**
  * @summary List Ledgers
  */
-export const listLedgersLedgersGetHeader = zod.object({
-  authorization: zod.string().describe('Bearer token for authentication'),
-})
-
 export const listLedgersLedgersGetResponse = zod
   .object({
     items: zod.array(
@@ -3669,10 +4045,6 @@ export const listLedgersLedgersGetResponse = zod
 /**
  * @summary Create Ledger
  */
-export const createLedgerLedgersPostHeader = zod.object({
-  authorization: zod.string().describe('Bearer token for authentication'),
-})
-
 export const createLedgerLedgersPostBodyNameMax = 255
 
 export const createLedgerLedgersPostBodyBaseCurrencyDefault = 'HKD'
@@ -3706,10 +4078,6 @@ export const getLedgerLedgersLedgerIdGetParams = zod.object({
   ledger_id: zod.string().describe('Ledger ID'),
 })
 
-export const getLedgerLedgersLedgerIdGetHeader = zod.object({
-  authorization: zod.string().describe('Bearer token for authentication'),
-})
-
 export const getLedgerLedgersLedgerIdGetResponse = zod
   .object({
     id: zod.string(),
@@ -3724,10 +4092,6 @@ export const getLedgerLedgersLedgerIdGetResponse = zod
  */
 export const updateLedgerLedgersLedgerIdPatchParams = zod.object({
   ledger_id: zod.string().describe('Ledger ID'),
-})
-
-export const updateLedgerLedgersLedgerIdPatchHeader = zod.object({
-  authorization: zod.string().describe('Bearer token for authentication'),
 })
 
 export const updateLedgerLedgersLedgerIdPatchBodyNameMaxOne = 255
@@ -3768,10 +4132,6 @@ export const deleteLedgerLedgersLedgerIdDeleteParams = zod.object({
   ledger_id: zod.string().describe('Ledger ID'),
 })
 
-export const deleteLedgerLedgersLedgerIdDeleteHeader = zod.object({
-  authorization: zod.string().describe('Bearer token for authentication'),
-})
-
 export const deleteLedgerLedgersLedgerIdDeleteResponse = zod
   .object({
     success: zod.boolean(),
@@ -3796,10 +4156,6 @@ export const getLedgerNetWorthLedgersLedgerIdAnalyticsNetWorthGetQueryParams = z
     .optional(),
 })
 
-export const getLedgerNetWorthLedgersLedgerIdAnalyticsNetWorthGetHeader = zod.object({
-  authorization: zod.string().describe('Bearer token for authentication'),
-})
-
 export const getLedgerNetWorthLedgersLedgerIdAnalyticsNetWorthGetResponse = zod.record(
   zod.string(),
   zod.unknown()
@@ -3821,10 +4177,6 @@ export const getLedgerCashflowLedgersLedgerIdAnalyticsCashflowGetQueryParams = z
     .min(1)
     .max(getLedgerCashflowLedgersLedgerIdAnalyticsCashflowGetQueryMonthsMax)
     .default(getLedgerCashflowLedgersLedgerIdAnalyticsCashflowGetQueryMonthsDefault),
-})
-
-export const getLedgerCashflowLedgersLedgerIdAnalyticsCashflowGetHeader = zod.object({
-  authorization: zod.string().describe('Bearer token for authentication'),
 })
 
 export const getLedgerCashflowLedgersLedgerIdAnalyticsCashflowGetResponse = zod.record(
@@ -3852,11 +4204,6 @@ export const getLedgerCategoryBreakdownLedgersLedgerIdAnalyticsCategoryBreakdown
       ),
   })
 
-export const getLedgerCategoryBreakdownLedgersLedgerIdAnalyticsCategoryBreakdownGetHeader =
-  zod.object({
-    authorization: zod.string().describe('Bearer token for authentication'),
-  })
-
 export const getLedgerCategoryBreakdownLedgersLedgerIdAnalyticsCategoryBreakdownGetResponse =
   zod.record(zod.string(), zod.unknown())
 
@@ -3869,10 +4216,6 @@ export const listBudgetsBudgetsGetQueryParams = zod.object({
     .union([zod.string(), zod.null()])
     .optional()
     .describe("Filter by scope family: 'category' | 'tag' | 'all' (default: all)"),
-})
-
-export const listBudgetsBudgetsGetHeader = zod.object({
-  authorization: zod.string().describe('Bearer token for authentication'),
 })
 
 export const listBudgetsBudgetsGetResponseItemsItemScopeTypeDefault = 'total'
@@ -3908,10 +4251,6 @@ export const listBudgetsBudgetsGetResponse = zod
 /**
  * @summary Upsert Budget
  */
-export const upsertBudgetBudgetsPutHeader = zod.object({
-  authorization: zod.string().describe('Bearer token for authentication'),
-})
-
 export const upsertBudgetBudgetsPutBodyPeriodValueMin = 4
 export const upsertBudgetBudgetsPutBodyPeriodValueMax = 16
 
@@ -4014,10 +4353,6 @@ export const budgetComparisonBudgetsComparisonGetQueryParams = zod.object({
     .describe("Filter comparison to a scope family: 'category' | 'tag' | 'all'"),
 })
 
-export const budgetComparisonBudgetsComparisonGetHeader = zod.object({
-  authorization: zod.string().describe('Bearer token for authentication'),
-})
-
 export const budgetComparisonBudgetsComparisonGetResponseItemsItemScopeTypeDefault = 'total'
 
 export const budgetComparisonBudgetsComparisonGetResponse = zod
@@ -4057,10 +4392,6 @@ export const deleteBudgetBudgetsBudgetIdDeleteParams = zod.object({
   budget_id: zod.string().describe('Budget ID'),
 })
 
-export const deleteBudgetBudgetsBudgetIdDeleteHeader = zod.object({
-  authorization: zod.string().describe('Bearer token for authentication'),
-})
-
 export const deleteBudgetBudgetsBudgetIdDeleteResponse = zod
   .object({
     success: zod.boolean(),
@@ -4075,10 +4406,6 @@ export const listSubscriptionsSubscriptionsGetQueryActiveOnlyDefault = true
 
 export const listSubscriptionsSubscriptionsGetQueryParams = zod.object({
   active_only: zod.boolean().default(listSubscriptionsSubscriptionsGetQueryActiveOnlyDefault),
-})
-
-export const listSubscriptionsSubscriptionsGetHeader = zod.object({
-  authorization: zod.string().describe('Bearer token for authentication'),
 })
 
 export const listSubscriptionsSubscriptionsGetResponse = zod
@@ -4107,10 +4434,6 @@ export const listSubscriptionsSubscriptionsGetResponse = zod
 /**
  * @summary Create Subscription
  */
-export const createSubscriptionSubscriptionsPostHeader = zod.object({
-  authorization: zod.string().describe('Bearer token for authentication'),
-})
-
 export const createSubscriptionSubscriptionsPostBodyNameMax = 255
 
 export const createSubscriptionSubscriptionsPostBodyCurrencyDefault = 'HKD'
@@ -4163,10 +4486,6 @@ export const createSubscriptionSubscriptionsPostResponse = zod
  */
 export const updateSubscriptionSubscriptionsSubscriptionIdPatchParams = zod.object({
   subscription_id: zod.string().describe('Subscription ID'),
-})
-
-export const updateSubscriptionSubscriptionsSubscriptionIdPatchHeader = zod.object({
-  authorization: zod.string().describe('Bearer token for authentication'),
 })
 
 export const updateSubscriptionSubscriptionsSubscriptionIdPatchBodyNameMaxOne = 255
@@ -4227,10 +4546,6 @@ export const deleteSubscriptionSubscriptionsSubscriptionIdDeleteParams = zod.obj
   subscription_id: zod.string().describe('Subscription ID'),
 })
 
-export const deleteSubscriptionSubscriptionsSubscriptionIdDeleteHeader = zod.object({
-  authorization: zod.string().describe('Bearer token for authentication'),
-})
-
 export const deleteSubscriptionSubscriptionsSubscriptionIdDeleteResponse = zod
   .object({
     success: zod.boolean(),
@@ -4241,10 +4556,6 @@ export const deleteSubscriptionSubscriptionsSubscriptionIdDeleteResponse = zod
 /**
  * @summary Run Subscription Auto Post
  */
-export const runSubscriptionAutoPostSubscriptionsAutoPostRunPostHeader = zod.object({
-  authorization: zod.string().describe('Bearer token for authentication'),
-})
-
 export const runSubscriptionAutoPostSubscriptionsAutoPostRunPostBody = zod
   .object({
     as_of: zod
@@ -4281,10 +4592,6 @@ export const listInstallmentsInstallmentsGetQueryActiveOnlyDefault = false
 
 export const listInstallmentsInstallmentsGetQueryParams = zod.object({
   active_only: zod.boolean().optional().describe('Only return active plans'),
-})
-
-export const listInstallmentsInstallmentsGetHeader = zod.object({
-  authorization: zod.string().describe('Bearer token for authentication'),
 })
 
 export const listInstallmentsInstallmentsGetResponseItemsItemFrequencyDefault = 'monthly'
@@ -4338,10 +4645,6 @@ export const listInstallmentsInstallmentsGetResponse = zod
 /**
  * @summary Create Installment
  */
-export const createInstallmentInstallmentsPostHeader = zod.object({
-  authorization: zod.string().describe('Bearer token for authentication'),
-})
-
 export const createInstallmentInstallmentsPostBodyNameMax = 255
 
 export const createInstallmentInstallmentsPostBodyCurrencyDefault = 'HKD'
@@ -4446,10 +4749,6 @@ export const createInstallmentInstallmentsPostResponse = zod
 /**
  * @summary Preview Installment Settle
  */
-export const previewInstallmentSettleInstallmentsSettlePreviewPostHeader = zod.object({
-  authorization: zod.string().describe('Bearer token for authentication'),
-})
-
 export const previewInstallmentSettleInstallmentsSettlePreviewPostBodyNameMax = 255
 
 export const previewInstallmentSettleInstallmentsSettlePreviewPostBodyCurrencyDefault = 'HKD'
@@ -4579,10 +4878,6 @@ export const previewInstallmentSettleInstallmentsSettlePreviewPostResponse = zod
 /**
  * @summary Settle Installment
  */
-export const settleInstallmentInstallmentsSettlePostHeader = zod.object({
-  authorization: zod.string().describe('Bearer token for authentication'),
-})
-
 export const settleInstallmentInstallmentsSettlePostBodyNameMax = 255
 
 export const settleInstallmentInstallmentsSettlePostBodyCurrencyDefault = 'HKD'
@@ -4718,10 +5013,6 @@ export const updateInstallmentInstallmentsInstallmentIdPatchParams = zod.object(
   installment_id: zod.string().describe('Installment ID'),
 })
 
-export const updateInstallmentInstallmentsInstallmentIdPatchHeader = zod.object({
-  authorization: zod.string().describe('Bearer token for authentication'),
-})
-
 export const updateInstallmentInstallmentsInstallmentIdPatchBodyNameMaxOne = 255
 
 export const updateInstallmentInstallmentsInstallmentIdPatchBodyCurrencyMinOne = 3
@@ -4835,10 +5126,6 @@ export const deleteInstallmentInstallmentsInstallmentIdDeleteParams = zod.object
   installment_id: zod.string().describe('Installment ID'),
 })
 
-export const deleteInstallmentInstallmentsInstallmentIdDeleteHeader = zod.object({
-  authorization: zod.string().describe('Bearer token for authentication'),
-})
-
 export const deleteInstallmentInstallmentsInstallmentIdDeleteResponse = zod
   .object({
     success: zod.boolean(),
@@ -4851,10 +5138,6 @@ export const deleteInstallmentInstallmentsInstallmentIdDeleteResponse = zod
  */
 export const payInstallmentInstallmentsInstallmentIdPayPostParams = zod.object({
   installment_id: zod.string().describe('Installment ID'),
-})
-
-export const payInstallmentInstallmentsInstallmentIdPayPostHeader = zod.object({
-  authorization: zod.string().describe('Bearer token for authentication'),
 })
 
 export const payInstallmentInstallmentsInstallmentIdPayPostBody = zod
@@ -4925,10 +5208,6 @@ export const payInstallmentInstallmentsInstallmentIdPayPostResponse = zod
 /**
  * @summary Run Installment Auto Post
  */
-export const runInstallmentAutoPostInstallmentsAutoPostPostHeader = zod.object({
-  authorization: zod.string().describe('Bearer token for authentication'),
-})
-
 export const runInstallmentAutoPostInstallmentsAutoPostPostResponse = zod
   .object({
     as_of: zod.string(),
@@ -4969,10 +5248,6 @@ Note:
     but not used - SQL fast path doesn't require pagination.
  * @summary Quant Deepscan
  */
-export const quantDeepscanQuantDeepscanPostHeader = zod.object({
-  authorization: zod.string().describe('Bearer token for authentication'),
-})
-
 export const quantDeepscanQuantDeepscanPostBodyLimitDefault = 500
 export const quantDeepscanQuantDeepscanPostBodyLimitMax = 1000
 
@@ -5653,10 +5928,6 @@ export const quantDeepscanQuantDeepscanPostResponse = zod
  * LangGraph-native SSE analysis stream.
  * @summary Analyze Sse
  */
-export const analyzeSseAgentsAnalyzeSsePostHeader = zod.object({
-  authorization: zod.string().describe('Bearer token for authentication'),
-})
-
 export const analyzeSseAgentsAnalyzeSsePostBodyQueryMax = 4000
 
 export const analyzeSseAgentsAnalyzeSsePostBodyEnableWebSearchDefault = false
@@ -5780,11 +6051,6 @@ export const editInteractionSseAgentsSessionsSessionIdInteractionsInteractionIdE
   zod.object({
     session_id: zod.string(),
     interaction_id: zod.string(),
-  })
-
-export const editInteractionSseAgentsSessionsSessionIdInteractionsInteractionIdEditSsePostHeader =
-  zod.object({
-    authorization: zod.string().describe('Bearer token for authentication'),
   })
 
 export const editInteractionSseAgentsSessionsSessionIdInteractionsInteractionIdEditSsePostBodyQueryMax = 4000
@@ -5950,11 +6216,6 @@ export const regenerateInteractionSseAgentsSessionsSessionIdInteractionsInteract
     interaction_id: zod.string(),
   })
 
-export const regenerateInteractionSseAgentsSessionsSessionIdInteractionsInteractionIdRegenerateSsePostHeader =
-  zod.object({
-    authorization: zod.string().describe('Bearer token for authentication'),
-  })
-
 export const regenerateInteractionSseAgentsSessionsSessionIdInteractionsInteractionIdRegenerateSsePostBodyEnableWebSearchDefault = false
 export const regenerateInteractionSseAgentsSessionsSessionIdInteractionsInteractionIdRegenerateSsePostBodyCurrentRouteMaxOne = 512
 
@@ -6014,9 +6275,6 @@ export const regenerateInteractionSseAgentsSessionsSessionIdInteractionsInteract
 /**
  * @summary Resolve Tool Permission Sse
  */
-export const resolveToolPermissionSseAgentsToolPermissionsResolveSsePostHeader = zod.object({
-  authorization: zod.string().describe('Bearer token for authentication'),
-})
 
 export const resolveToolPermissionSseAgentsToolPermissionsResolveSsePostBody = zod
   .object({
@@ -6036,9 +6294,6 @@ export const resolveToolPermissionSseAgentsToolPermissionsResolveSsePostBody = z
  * Approve or reject a pending ledger proposal.
  * @summary Approve Proposal
  */
-export const approveProposalAgentsApprovePostHeader = zod.object({
-  authorization: zod.string().describe('Bearer token for authentication'),
-})
 
 export const approveProposalAgentsApprovePostBody = zod
   .object({
@@ -6078,10 +6333,6 @@ export const getProposalGroupAgentsProposalGroupsGroupIdGetParams = zod.object({
   group_id: zod.string(),
 })
 
-export const getProposalGroupAgentsProposalGroupsGroupIdGetHeader = zod.object({
-  authorization: zod.string().describe('Bearer token for authentication'),
-})
-
 export const getProposalGroupAgentsProposalGroupsGroupIdGetResponse = zod
   .object({
     proposal_group: zod.record(zod.string(), zod.unknown()),
@@ -6093,10 +6344,6 @@ export const getProposalGroupAgentsProposalGroupsGroupIdGetResponse = zod
  */
 export const approveAllProposalGroupAgentsProposalGroupsGroupIdApproveAllPostParams = zod.object({
   group_id: zod.string(),
-})
-
-export const approveAllProposalGroupAgentsProposalGroupsGroupIdApproveAllPostHeader = zod.object({
-  authorization: zod.string().describe('Bearer token for authentication'),
 })
 
 export const approveAllProposalGroupAgentsProposalGroupsGroupIdApproveAllPostBody = zod
@@ -6116,10 +6363,6 @@ export const approveAllProposalGroupAgentsProposalGroupsGroupIdApproveAllPostRes
  */
 export const rejectAllProposalGroupAgentsProposalGroupsGroupIdRejectAllPostParams = zod.object({
   group_id: zod.string(),
-})
-
-export const rejectAllProposalGroupAgentsProposalGroupsGroupIdRejectAllPostHeader = zod.object({
-  authorization: zod.string().describe('Bearer token for authentication'),
 })
 
 export const rejectAllProposalGroupAgentsProposalGroupsGroupIdRejectAllPostBody = zod
@@ -6142,10 +6385,6 @@ export const editProposalGroupItemAgentsProposalGroupsGroupIdItemsItemIdPatchPar
   item_id: zod.string(),
 })
 
-export const editProposalGroupItemAgentsProposalGroupsGroupIdItemsItemIdPatchHeader = zod.object({
-  authorization: zod.string().describe('Bearer token for authentication'),
-})
-
 export const editProposalGroupItemAgentsProposalGroupsGroupIdItemsItemIdPatchBody = zod
   .object({
     expected_version: zod.number(),
@@ -6163,10 +6402,6 @@ export const editProposalGroupItemAgentsProposalGroupsGroupIdItemsItemIdPatchRes
  * Resolve provider + provider-native model for the LangGraph chat runtime.
  * @summary Switch Provider
  */
-export const switchProviderAgentsProviderPostHeader = zod.object({
-  authorization: zod.string().describe('Bearer token for authentication'),
-})
-
 export const switchProviderAgentsProviderPostBody = zod
   .object({
     provider: zod.union([zod.enum(['xai', 'gemini']), zod.null()]).optional(),
@@ -6197,10 +6432,6 @@ export const getSessionsAgentsSessionsGetQueryParams = zod.object({
   limit: zod.number().default(getSessionsAgentsSessionsGetQueryLimitDefault),
 })
 
-export const getSessionsAgentsSessionsGetHeader = zod.object({
-  authorization: zod.string().describe('Bearer token for authentication'),
-})
-
 export const getSessionsAgentsSessionsGetResponseItem = zod.string()
 export const getSessionsAgentsSessionsGetResponse = zod.array(
   getSessionsAgentsSessionsGetResponseItem
@@ -6210,10 +6441,6 @@ export const getSessionsAgentsSessionsGetResponse = zod.array(
  * Return persisted custom titles for the requested session ids.
  * @summary Lookup Session Titles
  */
-export const lookupSessionTitlesAgentsSessionTitlesPostHeader = zod.object({
-  authorization: zod.string().describe('Bearer token for authentication'),
-})
-
 export const lookupSessionTitlesAgentsSessionTitlesPostBodySessionIdsMax = 2000
 
 export const lookupSessionTitlesAgentsSessionTitlesPostBody = zod
@@ -6238,10 +6465,6 @@ export const patchSessionAgentsSessionsSessionIdPatchParams = zod.object({
   session_id: zod.string(),
 })
 
-export const patchSessionAgentsSessionsSessionIdPatchHeader = zod.object({
-  authorization: zod.string().describe('Bearer token for authentication'),
-})
-
 export const patchSessionAgentsSessionsSessionIdPatchBodyTitleMax = 200
 
 export const patchSessionAgentsSessionsSessionIdPatchBody = zod
@@ -6261,10 +6484,6 @@ export const patchSessionAgentsSessionsSessionIdPatchResponse = zod.record(
  */
 export const deleteSessionAgentsSessionsSessionIdDeleteParams = zod.object({
   session_id: zod.string(),
-})
-
-export const deleteSessionAgentsSessionsSessionIdDeleteHeader = zod.object({
-  authorization: zod.string().describe('Bearer token for authentication'),
 })
 
 export const deleteSessionAgentsSessionsSessionIdDeleteResponseDeletedMin = 0
@@ -6295,10 +6514,6 @@ export const getSessionHistoryAgentsSessionsSessionIdHistoryGetQueryParams = zod
   limit: zod.number().default(getSessionHistoryAgentsSessionsSessionIdHistoryGetQueryLimitDefault),
 })
 
-export const getSessionHistoryAgentsSessionsSessionIdHistoryGetHeader = zod.object({
-  authorization: zod.string().describe('Bearer token for authentication'),
-})
-
 export const getSessionHistoryAgentsSessionsSessionIdHistoryGetResponseItem = zod.record(
   zod.string(),
   zod.unknown()
@@ -6315,11 +6530,6 @@ export const setInteractionFeedbackAgentsSessionsSessionIdInteractionsInteractio
   zod.object({
     session_id: zod.string(),
     interaction_id: zod.string(),
-  })
-
-export const setInteractionFeedbackAgentsSessionsSessionIdInteractionsInteractionIdFeedbackPutHeader =
-  zod.object({
-    authorization: zod.string().describe('Bearer token for authentication'),
   })
 
 export const setInteractionFeedbackAgentsSessionsSessionIdInteractionsInteractionIdFeedbackPutBody =
@@ -6345,9 +6555,6 @@ export const setInteractionFeedbackAgentsSessionsSessionIdInteractionsInteractio
  * List built-in skills with effective enablement for this actor (no filesystem paths).
  * @summary Get Skills Catalog
  */
-export const getSkillsCatalogAgentsSkillsCatalogGetHeader = zod.object({
-  authorization: zod.string().describe('Bearer token for authentication'),
-})
 
 export const getSkillsCatalogAgentsSkillsCatalogGetResponseItemsItemDescriptionDefault = ''
 export const getSkillsCatalogAgentsSkillsCatalogGetResponseItemsItemWhenToUseDefault = ''
@@ -6375,10 +6582,6 @@ export const getSkillsCatalogAgentsSkillsCatalogGetResponse = zod.object({
 /**
  * @summary Get Skills Preferences
  */
-export const getSkillsPreferencesAgentsSkillsPreferencesGetHeader = zod.object({
-  authorization: zod.string().describe('Bearer token for authentication'),
-})
-
 export const getSkillsPreferencesAgentsSkillsPreferencesGetResponseVersionDefault = 1
 
 export const getSkillsPreferencesAgentsSkillsPreferencesGetResponse = zod.object({
@@ -6391,10 +6594,6 @@ export const getSkillsPreferencesAgentsSkillsPreferencesGetResponse = zod.object
 /**
  * @summary Put Skills Preferences
  */
-export const putSkillsPreferencesAgentsSkillsPreferencesPutHeader = zod.object({
-  authorization: zod.string().describe('Bearer token for authentication'),
-})
-
 export const putSkillsPreferencesAgentsSkillsPreferencesPutBody = zod.object({
   disabled_ids: zod.array(zod.string()).optional(),
 })

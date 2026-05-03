@@ -18,7 +18,7 @@ import type {
   UseQueryResult,
 } from '@tanstack/react-query'
 
-import type { GetEnvironmentContextEnvironmentGet200 } from '../../model'
+import type { GetEnvironmentContextEnvironmentGet200, HTTPValidationError } from '../../model'
 
 import { customFetch } from '../../../fetcher'
 
@@ -33,13 +33,23 @@ export type getEnvironmentContextEnvironmentGetResponse200 = {
   status: 200
 }
 
+export type getEnvironmentContextEnvironmentGetResponse422 = {
+  data: HTTPValidationError
+  status: 422
+}
+
 export type getEnvironmentContextEnvironmentGetResponseSuccess =
   getEnvironmentContextEnvironmentGetResponse200 & {
     headers: Headers
   }
+export type getEnvironmentContextEnvironmentGetResponseError =
+  getEnvironmentContextEnvironmentGetResponse422 & {
+    headers: Headers
+  }
 
 export type getEnvironmentContextEnvironmentGetResponse =
-  getEnvironmentContextEnvironmentGetResponseSuccess
+  | getEnvironmentContextEnvironmentGetResponseSuccess
+  | getEnvironmentContextEnvironmentGetResponseError
 
 export const getGetEnvironmentContextEnvironmentGetUrl = () => {
   return `/context/environment`
@@ -63,7 +73,7 @@ export const getGetEnvironmentContextEnvironmentGetQueryKey = () => {
 
 export const getGetEnvironmentContextEnvironmentGetQueryOptions = <
   TData = Awaited<ReturnType<typeof getEnvironmentContextEnvironmentGet>>,
-  TError = unknown,
+  TError = HTTPValidationError,
 >(options?: {
   query?: Partial<
     UseQueryOptions<Awaited<ReturnType<typeof getEnvironmentContextEnvironmentGet>>, TError, TData>
@@ -87,11 +97,11 @@ export const getGetEnvironmentContextEnvironmentGetQueryOptions = <
 export type GetEnvironmentContextEnvironmentGetQueryResult = NonNullable<
   Awaited<ReturnType<typeof getEnvironmentContextEnvironmentGet>>
 >
-export type GetEnvironmentContextEnvironmentGetQueryError = unknown
+export type GetEnvironmentContextEnvironmentGetQueryError = HTTPValidationError
 
 export function useGetEnvironmentContextEnvironmentGet<
   TData = Awaited<ReturnType<typeof getEnvironmentContextEnvironmentGet>>,
-  TError = unknown,
+  TError = HTTPValidationError,
 >(
   options: {
     query: Partial<
@@ -114,7 +124,7 @@ export function useGetEnvironmentContextEnvironmentGet<
 ): DefinedUseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData> }
 export function useGetEnvironmentContextEnvironmentGet<
   TData = Awaited<ReturnType<typeof getEnvironmentContextEnvironmentGet>>,
-  TError = unknown,
+  TError = HTTPValidationError,
 >(
   options?: {
     query?: Partial<
@@ -137,7 +147,7 @@ export function useGetEnvironmentContextEnvironmentGet<
 ): UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData> }
 export function useGetEnvironmentContextEnvironmentGet<
   TData = Awaited<ReturnType<typeof getEnvironmentContextEnvironmentGet>>,
-  TError = unknown,
+  TError = HTTPValidationError,
 >(
   options?: {
     query?: Partial<
@@ -156,7 +166,7 @@ export function useGetEnvironmentContextEnvironmentGet<
 
 export function useGetEnvironmentContextEnvironmentGet<
   TData = Awaited<ReturnType<typeof getEnvironmentContextEnvironmentGet>>,
-  TError = unknown,
+  TError = HTTPValidationError,
 >(
   options?: {
     query?: Partial<

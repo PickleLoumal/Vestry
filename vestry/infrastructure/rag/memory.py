@@ -201,11 +201,13 @@ class MemoryService:
         """Create the rag_conversations table if it doesn't exist."""
         # Enable pgvector extension
         await conn.execute("CREATE EXTENSION IF NOT EXISTS vector")
+        await conn.execute("CREATE EXTENSION IF NOT EXISTS pgcrypto")
 
         # Create conversations table
         await conn.execute(f"""
             CREATE TABLE IF NOT EXISTS rag_conversations (
                 id TEXT PRIMARY KEY,
+                user_id TEXT,
                 session_id TEXT NOT NULL,
                 parent_interaction_id TEXT,
                 branch_id TEXT,
@@ -228,6 +230,10 @@ class MemoryService:
                 success BOOLEAN DEFAULT TRUE,
                 created_at TIMESTAMPTZ DEFAULT NOW()
             )
+        """)
+        await conn.execute("""
+            ALTER TABLE rag_conversations
+            ADD COLUMN IF NOT EXISTS user_id TEXT
         """)
 
         # Migration: Add markdown column
@@ -333,6 +339,10 @@ class MemoryService:
             CREATE INDEX IF NOT EXISTS idx_conversations_session
             ON rag_conversations (session_id)
         """)
+        await conn.execute("""
+            CREATE INDEX IF NOT EXISTS idx_conversations_user_session
+            ON rag_conversations (user_id, session_id)
+        """)
 
         await conn.execute("""
             CREATE INDEX IF NOT EXISTS idx_conversations_created
@@ -347,11 +357,16 @@ class MemoryService:
         await conn.execute("""
             CREATE TABLE IF NOT EXISTS rag_session_meta (
                 session_id TEXT PRIMARY KEY,
+                user_id TEXT,
                 title TEXT NOT NULL,
                 active_branch_id TEXT,
                 active_tip_interaction_id TEXT,
                 updated_at TIMESTAMPTZ DEFAULT NOW()
             )
+        """)
+        await conn.execute("""
+            ALTER TABLE rag_session_meta
+            ADD COLUMN IF NOT EXISTS user_id TEXT
         """)
         await conn.execute("""
             ALTER TABLE rag_session_meta
@@ -374,6 +389,7 @@ class MemoryService:
             CREATE TABLE IF NOT EXISTS rag_interaction_feedback (
                 interaction_id TEXT PRIMARY KEY REFERENCES rag_conversations(id)
                     ON DELETE CASCADE,
+                user_id TEXT,
                 session_id TEXT NOT NULL,
                 actor TEXT NOT NULL,
                 vote SMALLINT NOT NULL CHECK (vote IN (-1, 1)),
@@ -382,8 +398,16 @@ class MemoryService:
             )
         """)
         await conn.execute("""
+            ALTER TABLE rag_interaction_feedback
+            ADD COLUMN IF NOT EXISTS user_id TEXT
+        """)
+        await conn.execute("""
             CREATE INDEX IF NOT EXISTS idx_interaction_feedback_session
             ON rag_interaction_feedback (session_id)
+        """)
+        await conn.execute("""
+            CREATE INDEX IF NOT EXISTS idx_interaction_feedback_user_session
+            ON rag_interaction_feedback (user_id, session_id)
         """)
 
         logger.debug("rag_conversations_table_ensured")
@@ -1129,8 +1153,20 @@ class MemoryService:
         """
         if self._use_tiered:
             await self.store_interaction_tiered(interaction)
-        await self._store_to_conversations(interaction)
-        await self._record_session_profile_signals_best_effort(interaction)
+        user_id = self._interaction_user_id(interaction)
+        await self._store_to_conversations(interaction, user_id=user_id)
+        await self._record_session_profile_signals_best_effort(
+            interaction,
+            user_id=user_id,
+        )
+
+    def _interaction_user_id(self, interaction: Interaction) -> str:
+        metadata = interaction.interaction_metadata
+        if isinstance(metadata, dict):
+            value = metadata.get("user_id") or metadata.get("actor")
+            if isinstance(value, str) and value.strip():
+                return value.strip()
+        return self._default_user_id
 
     async def _record_session_profile_signals_best_effort(
         self,
@@ -1173,21 +1209,24 @@ class MemoryService:
         interaction_id: str,
         actor: str,
         vote: int | None,
+        user_id: str | None = None,
     ) -> Interaction:
         """Persist the current thumbs feedback for one assistant interaction."""
         if vote not in {-1, 1, None}:
             raise ValueError("feedback vote must be 1, -1, or None")
 
+        owner = user_id or actor or self._default_user_id
         async with self._connection() as conn:
             async with conn.transaction():
                 exists = await conn.fetchval(
                     """
                     SELECT 1
                     FROM rag_conversations
-                    WHERE id = $1 AND session_id = $2
+                    WHERE id = $1 AND session_id = $2 AND COALESCE(user_id, $3) = $3
                     """,
                     interaction_id,
                     session_id,
+                    owner,
                 )
                 if exists is None:
                     raise KeyError(interaction_id)
@@ -1197,23 +1236,27 @@ class MemoryService:
                         """
                         DELETE FROM rag_interaction_feedback
                         WHERE interaction_id = $1 AND session_id = $2
+                          AND COALESCE(user_id, $3) = $3
                         """,
                         interaction_id,
                         session_id,
+                        owner,
                     )
                 else:
                     await conn.execute(
                         """
                         INSERT INTO rag_interaction_feedback
-                            (interaction_id, session_id, actor, vote, updated_at)
-                        VALUES ($1, $2, $3, $4, NOW())
+                            (interaction_id, user_id, session_id, actor, vote, updated_at)
+                        VALUES ($1, $2, $3, $4, $5, NOW())
                         ON CONFLICT (interaction_id) DO UPDATE SET
+                            user_id = EXCLUDED.user_id,
                             session_id = EXCLUDED.session_id,
                             actor = EXCLUDED.actor,
                             vote = EXCLUDED.vote,
                             updated_at = NOW()
                         """,
                         interaction_id,
+                        owner,
                         session_id,
                         actor,
                         vote,
@@ -1226,15 +1269,22 @@ class MemoryService:
                     LEFT JOIN rag_interaction_feedback AS f
                         ON f.interaction_id = c.id
                     WHERE c.id = $1 AND c.session_id = $2
+                      AND COALESCE(c.user_id, $3) = $3
                     """,
                     interaction_id,
                     session_id,
+                    owner,
                 )
                 if row is None:
                     raise KeyError(interaction_id)
                 return self._interaction_from_rag_conversation_row(row)
 
-    async def _store_to_conversations(self, interaction: Interaction) -> None:
+    async def _store_to_conversations(
+        self,
+        interaction: Interaction,
+        *,
+        user_id: str | None = None,
+    ) -> None:
         """Legacy write path: store to rag_conversations."""
         import json as json_lib
 
@@ -1293,15 +1343,17 @@ class MemoryService:
             else None
         )
 
+        owner = user_id or self._interaction_user_id(interaction)
         async with self._connection() as conn:
             async with conn.transaction():
                 meta = await conn.fetchrow(
                     """
                     SELECT active_branch_id, active_tip_interaction_id
                     FROM rag_session_meta
-                    WHERE session_id = $1
+                    WHERE session_id = $1 AND COALESCE(user_id, $2) = $2
                     """,
                     interaction.session_id,
+                    owner,
                 )
                 active_branch_id = meta["active_branch_id"] if meta else None
                 active_tip_interaction_id = meta["active_tip_interaction_id"] if meta else None
@@ -1336,17 +1388,18 @@ class MemoryService:
                     """
                     INSERT INTO rag_conversations
                     (id, session_id, parent_interaction_id, branch_id, branch_origin_id,
-                     query, response_summary, tools_used, output_schema,
+                     user_id, query, response_summary, tools_used, output_schema,
                      markdown, source_urls, thinking_steps, thinking_start_ms,
                      reasoning_text, interaction_kind, interaction_metadata,
                      approvals, tool_permissions, "references", formulas, parts, document, facts,
                      verified_claims, formula_fact_ids, stream_version, markdown_compat, embedding,
                      success, created_at)
-                    VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12::jsonb,
-                            $13, $14, $15, $16::jsonb, $17::jsonb, $18::jsonb, $19::jsonb,
-                            $20::jsonb, $21::jsonb, NULL, $22::jsonb, $23::jsonb, $24::jsonb,
-                            $25, $26, $27::vector, $28, $29)
+                    VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13::jsonb,
+                            $14, $15, $16, $17::jsonb, $18::jsonb, $19::jsonb, $20::jsonb,
+                            $21::jsonb, $22::jsonb, NULL, $23::jsonb, $24::jsonb, $25::jsonb,
+                            $26, $27, $28::vector, $29, $30)
                     ON CONFLICT (id) DO UPDATE SET
+                        user_id = EXCLUDED.user_id,
                         parent_interaction_id = EXCLUDED.parent_interaction_id,
                         branch_id = EXCLUDED.branch_id,
                         branch_origin_id = EXCLUDED.branch_origin_id,
@@ -1378,6 +1431,7 @@ class MemoryService:
                     interaction.parent_interaction_id,
                     interaction.branch_id,
                     interaction.branch_origin_id,
+                    owner,
                     interaction.query,
                     interaction.response_summary,
                     interaction.tools_used,
@@ -1406,16 +1460,18 @@ class MemoryService:
                 await conn.execute(
                     """
                     INSERT INTO rag_session_meta (
-                        session_id, title, active_branch_id,
+                        session_id, user_id, title, active_branch_id,
                         active_tip_interaction_id, updated_at
                     )
-                    VALUES ($1, '', $2, $3, NOW())
+                    VALUES ($1, $2, '', $3, $4, NOW())
                     ON CONFLICT (session_id) DO UPDATE SET
+                        user_id = COALESCE(rag_session_meta.user_id, EXCLUDED.user_id),
                         active_branch_id = EXCLUDED.active_branch_id,
                         active_tip_interaction_id = EXCLUDED.active_tip_interaction_id,
                         updated_at = NOW()
                     """,
                     interaction.session_id,
+                    owner,
                     interaction.branch_id,
                     interaction.interaction_id,
                 )
@@ -1746,6 +1802,8 @@ class MemoryService:
         self,
         session_id: str,
         limit: int = 10,
+        *,
+        user_id: str | None = None,
     ) -> list[Interaction]:
         """
         Get recent interactions from the current session (exact match).
@@ -1758,18 +1816,20 @@ class MemoryService:
             List of Interactions ordered by most recent first
         """
         async with self._connection() as conn:
+            owner = user_id or self._default_user_id
             rows = await conn.fetch(
                 """
                 SELECT c.*, f.vote AS feedback_vote
                 FROM rag_conversations AS c
                 LEFT JOIN rag_interaction_feedback AS f
                     ON f.interaction_id = c.id
-                WHERE c.session_id = $1
+                WHERE c.session_id = $1 AND COALESCE(c.user_id, $3) = $3
                 ORDER BY c.created_at DESC
                 LIMIT $2
                 """,
                 session_id,
                 limit,
+                owner,
             )
 
             interactions = []
@@ -1796,32 +1856,41 @@ class MemoryService:
         self,
         session_id: str,
         limit: int = 10,
+        *,
+        user_id: str | None = None,
     ) -> list[Interaction]:
         """Return interactions on the active branch chain, newest first."""
         async with self._connection() as conn:
+            owner = user_id or self._default_user_id
             active_tip = await conn.fetchval(
                 """
                 SELECT active_tip_interaction_id
                 FROM rag_session_meta
-                WHERE session_id = $1
+                WHERE session_id = $1 AND COALESCE(user_id, $2) = $2
                 """,
                 session_id,
+                owner,
             )
             if not active_tip:
-                return await self.retrieve_session_history(session_id=session_id, limit=limit)
+                return await self.retrieve_session_history(
+                    session_id=session_id,
+                    limit=limit,
+                    user_id=owner,
+                )
 
             rows = await conn.fetch(
                 """
                 WITH RECURSIVE active_chain AS (
                     SELECT c.*, 0 AS depth
                     FROM rag_conversations AS c
-                    WHERE c.session_id = $1 AND c.id = $2
+                    WHERE c.session_id = $1 AND c.id = $2 AND COALESCE(c.user_id, $4) = $4
                     UNION ALL
                     SELECT parent.*, active_chain.depth + 1 AS depth
                     FROM rag_conversations AS parent
                     JOIN active_chain
                         ON parent.id = active_chain.parent_interaction_id
                        AND parent.session_id = $1
+                       AND COALESCE(parent.user_id, $4) = $4
                 )
                 SELECT c.*, f.vote AS feedback_vote
                 FROM active_chain AS c
@@ -1833,6 +1902,7 @@ class MemoryService:
                 session_id,
                 active_tip,
                 limit,
+                owner,
             )
 
             interactions = []
@@ -2557,7 +2627,7 @@ class MemoryService:
             )
         return row["cnt"] if row else 0
 
-    async def delete_session(self, session_id: str) -> int:
+    async def delete_session(self, session_id: str, *, user_id: str | None = None) -> int:
         """
         Delete all interactions and metadata for a session.
 
@@ -2568,6 +2638,7 @@ class MemoryService:
             Number of rows deleted from rag_conversations
         """
         async with self._connection() as conn:
+            owner = user_id or self._default_user_id
             if self._use_tiered:
                 await conn.execute(
                     "DELETE FROM rag_memory_entity WHERE source_session_id = $1",
@@ -2582,15 +2653,20 @@ class MemoryService:
                     session_id,
                 )
             await conn.execute(
-                "DELETE FROM rag_session_meta WHERE session_id = $1",
+                """
+                DELETE FROM rag_session_meta
+                WHERE session_id = $1 AND COALESCE(user_id, $2) = $2
+                """,
                 session_id,
+                owner,
             )
             result = await conn.execute(
                 """
                 DELETE FROM rag_conversations
-                WHERE session_id = $1
+                WHERE session_id = $1 AND COALESCE(user_id, $2) = $2
                 """,
                 session_id,
+                owner,
             )
 
         deleted = int(result.split()[-1])
@@ -2601,34 +2677,50 @@ class MemoryService:
         )
         return deleted
 
-    async def upsert_session_title(self, session_id: str, title: str) -> None:
+    async def upsert_session_title(
+        self,
+        session_id: str,
+        title: str,
+        *,
+        user_id: str | None = None,
+    ) -> None:
         """Set or update the user-visible title for a session."""
         async with self._connection() as conn:
+            owner = user_id or self._default_user_id
             await conn.execute(
                 """
-                INSERT INTO rag_session_meta (session_id, title, updated_at)
-                VALUES ($1, $2, NOW())
+                INSERT INTO rag_session_meta (session_id, user_id, title, updated_at)
+                VALUES ($1, $2, $3, NOW())
                 ON CONFLICT (session_id) DO UPDATE SET
+                    user_id = COALESCE(rag_session_meta.user_id, EXCLUDED.user_id),
                     title = EXCLUDED.title,
                     updated_at = NOW()
                 """,
                 session_id,
+                owner,
                 title,
             )
         logger.info("session_title_upserted", session_id=session_id)
 
-    async def get_session_titles_for_ids(self, session_ids: list[str]) -> dict[str, str]:
+    async def get_session_titles_for_ids(
+        self,
+        session_ids: list[str],
+        *,
+        user_id: str | None = None,
+    ) -> dict[str, str]:
         """Return custom titles for the given session ids (subset may be empty)."""
         if not session_ids:
             return {}
         async with self._connection() as conn:
+            owner = user_id or self._default_user_id
             rows = await conn.fetch(
                 """
                 SELECT session_id, title
                 FROM rag_session_meta
-                WHERE session_id = ANY($1::text[])
+                WHERE session_id = ANY($1::text[]) AND COALESCE(user_id, $2) = $2
                 """,
                 session_ids,
+                owner,
             )
         return {row["session_id"]: row["title"] for row in rows}
 
@@ -2655,7 +2747,12 @@ class MemoryService:
 
         return row["cnt"] if row else 0
 
-    async def get_session_ids(self, limit: int = 100) -> list[str]:
+    async def get_session_ids(
+        self,
+        limit: int = 100,
+        *,
+        user_id: str | None = None,
+    ) -> list[str]:
         """
         Get list of distinct session IDs, ordered by most recent activity.
 
@@ -2666,15 +2763,18 @@ class MemoryService:
             List of session IDs
         """
         async with self._connection() as conn:
+            owner = user_id or self._default_user_id
             rows = await conn.fetch(
                 """
                 SELECT DISTINCT session_id, MAX(created_at) as last_activity
                 FROM rag_conversations
+                WHERE COALESCE(user_id, $2) = $2
                 GROUP BY session_id
                 ORDER BY last_activity DESC
                 LIMIT $1
                 """,
                 limit,
+                owner,
             )
 
         return [row["session_id"] for row in rows]

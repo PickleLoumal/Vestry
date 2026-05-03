@@ -3,7 +3,7 @@
  *
  * Controlled dialog for editing a curated memory. Submitting calls
  * `useCuratedEdit`, which under the hood calls
- * `PATCH /admin/memory/curated/{id}` — and that endpoint always inserts a
+ * `PATCH /memory/curated/{id}` — and that endpoint always inserts a
  * NEW row + sets the old row's `superseded_by` to the new id. We never
  * UPDATE in place; the audit chain stays intact. The yellow banner makes
  * that contract visible to the operator.
@@ -21,7 +21,7 @@ import {
 } from '@/components/ui/dialog'
 import { Textarea } from '@/components/ui/textarea'
 import { useCuratedEdit } from '@/hooks/useCuratedMemory'
-import { AdminApiError } from '@/lib/adminClient'
+import { UserApiError } from '@/lib/userClient'
 import type { CuratedMemoryItem } from '@/shared/api/generated/model'
 import { type FormEvent, useEffect, useId, useState } from 'react'
 import { toast } from 'sonner'
@@ -30,8 +30,6 @@ export interface MemoryEditDialogProps {
   open: boolean
   onOpenChange: (open: boolean) => void
   memory: CuratedMemoryItem | null
-  /** user_id query param used when calling the admin route. */
-  userId?: string | null
 }
 
 function clampConfidence(value: number): number {
@@ -41,7 +39,7 @@ function clampConfidence(value: number): number {
   return value
 }
 
-export function MemoryEditDialog({ open, onOpenChange, memory, userId }: MemoryEditDialogProps) {
+export function MemoryEditDialog({ open, onOpenChange, memory }: MemoryEditDialogProps) {
   const titleId = useId()
   const bodyId = useId()
   const confidenceId = useId()
@@ -70,7 +68,6 @@ export function MemoryEditDialog({ open, onOpenChange, memory, userId }: MemoryE
     try {
       await edit.mutateAsync({
         memory_id: memory.id,
-        user_id: userId ?? memory.user_id,
         payload: {
           new_title: titleTrimmed,
           new_body: bodyTrimmed,
@@ -82,7 +79,7 @@ export function MemoryEditDialog({ open, onOpenChange, memory, userId }: MemoryE
       })
       onOpenChange(false)
     } catch (err) {
-      const message = err instanceof AdminApiError ? err.message : 'Failed to edit memory.'
+      const message = err instanceof UserApiError ? err.message : 'Failed to edit memory.'
       toast.error('Edit failed', { description: message })
     }
   }

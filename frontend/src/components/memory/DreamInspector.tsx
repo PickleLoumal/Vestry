@@ -9,7 +9,7 @@ import {
   useDreamRunStatus,
   useDreamRuns,
 } from '@/hooks/useCuratedMemory'
-import { AdminApiError } from '@/lib/adminClient'
+import { UserApiError } from '@/lib/userClient'
 import { useEffect, useMemo, useRef, useState } from 'react'
 import { toast } from 'sonner'
 import { DreamProfileSignalsPanel } from './DreamProfileSignalsPanel'
@@ -31,7 +31,7 @@ function isActive(run: DreamRunSummary | null | undefined): boolean {
 }
 
 function mutationErrorMessage(error: unknown, fallback: string): string {
-  return error instanceof AdminApiError ? error.message : fallback
+  return error instanceof UserApiError ? error.message : fallback
 }
 
 export function DreamInspector({
@@ -47,7 +47,7 @@ export function DreamInspector({
   const contextRef = useRef({ userId, selectedRunId })
   contextRef.current = { userId, selectedRunId }
   const activeRun = useActiveDreamRun(userId)
-  const history = useDreamRuns({ user_id: userId, limit: 12 }, { enabled: Boolean(userId) })
+  const history = useDreamRuns({ limit: 12 }, { enabled: Boolean(userId) })
   const status = useDreamRunStatus(selectedRunId, {
     enabled: Boolean(selectedRunId),
     refetchInterval: isActive(history.data?.runs.find((run) => run.id === selectedRunId))
@@ -136,10 +136,7 @@ export function DreamInspector({
     const requestUserId = userId
     const requestSelectedRunId = selectedRunId
     try {
-      const response = await createRun.mutateAsync({
-        user_id: requestUserId,
-        retry_of_run_id: runId,
-      })
+      const response = await createRun.mutateAsync({ retry_of_run_id: runId })
       const currentSelectedRunId = contextRef.current.selectedRunId
       if (
         !mountedRef.current ||
@@ -162,7 +159,7 @@ export function DreamInspector({
     if (!userId) return
     const requestUserId = userId
     try {
-      const response = await createRun.mutateAsync({ user_id: requestUserId, force: true })
+      const response = await createRun.mutateAsync({ force: true })
       if (!mountedRef.current || contextRef.current.userId !== requestUserId) return
       onSelectedRunIdChange(response.run.id)
       toast('Dream run started')

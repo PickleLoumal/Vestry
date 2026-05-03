@@ -9,7 +9,7 @@ from __future__ import annotations
 from fastapi import APIRouter, Depends, HTTPException, Path, Query
 
 from vestry.ledger.repositories.budget import LedgerBudgetRepository
-from vestry.presentation.dependencies import verify_bearer_token
+from vestry.presentation.dependencies import get_current_user
 from vestry.presentation.schemas.budgets import (
     BudgetComparisonResponse,
     BudgetDeleteResponse,
@@ -26,7 +26,7 @@ def _repo() -> LedgerBudgetRepository:
 
 
 @router.get(
-    "", response_model=BudgetListResponse, dependencies=[Depends(verify_bearer_token)]
+    "", response_model=BudgetListResponse, dependencies=[Depends(get_current_user)]
 )
 async def list_budgets(
     period_type: str | None = Query(default=None),
@@ -43,7 +43,7 @@ async def list_budgets(
 
 
 @router.put(
-    "", response_model=BudgetResponse, dependencies=[Depends(verify_bearer_token)]
+    "", response_model=BudgetResponse, dependencies=[Depends(get_current_user)]
 )
 async def upsert_budget(request: BudgetUpsertRequest) -> BudgetResponse:
     repo = _repo()
@@ -69,7 +69,7 @@ async def upsert_budget(request: BudgetUpsertRequest) -> BudgetResponse:
 @router.get(
     "/comparison",
     response_model=BudgetComparisonResponse,
-    dependencies=[Depends(verify_bearer_token)],
+    dependencies=[Depends(get_current_user)],
 )
 async def budget_comparison(
     period_type: str = Query(..., description="week|month|day|year|quarter"),
@@ -105,7 +105,7 @@ async def budget_comparison(
 @router.delete(
     "/{budget_id}",
     response_model=BudgetDeleteResponse,
-    dependencies=[Depends(verify_bearer_token)],
+    dependencies=[Depends(get_current_user)],
 )
 async def delete_budget(
     budget_id: str = Path(..., description="Budget ID"),

@@ -1,7 +1,7 @@
 /**
  * MemoryDeleteDialog (PR D)
  *
- * Hard-deletes a curated memory row via `DELETE /admin/memory/curated/{id}`.
+ * Hard-deletes a curated memory row via `DELETE /memory/curated/{id}`.
  * The route on the server is a true DELETE — there is no soft-delete /
  * tombstone here. To make the consequences obvious to the operator we:
  *
@@ -23,7 +23,7 @@ import {
   AlertDialogTitle,
 } from '@/components/ui/alert-dialog'
 import { useCuratedDelete } from '@/hooks/useCuratedMemory'
-import { AdminApiError } from '@/lib/adminClient'
+import { UserApiError } from '@/lib/userClient'
 import { cn } from '@/lib/utils'
 import type { CuratedMemoryItem } from '@/shared/api/generated/model'
 import { useEffect, useId, useState } from 'react'
@@ -33,8 +33,6 @@ export interface MemoryDeleteDialogProps {
   open: boolean
   onOpenChange: (open: boolean) => void
   memory: CuratedMemoryItem | null
-  /** user_id query param for the delete call. */
-  userId?: string | null
 }
 
 const SENSITIVE_TYPES = new Set<string>(['user_profile'])
@@ -43,7 +41,6 @@ export function MemoryDeleteDialog({
   open,
   onOpenChange,
   memory,
-  userId,
 }: MemoryDeleteDialogProps) {
   const confirmInputId = useId()
   const [confirmation, setConfirmation] = useState('')
@@ -64,14 +61,13 @@ export function MemoryDeleteDialog({
     try {
       await del.mutateAsync({
         memory_id: memory.id,
-        user_id: userId ?? memory.user_id,
       })
       toast.success('Memory deleted', {
         description: `${memory.memory_type} · ${memory.title}`,
       })
       onOpenChange(false)
     } catch (err) {
-      const message = err instanceof AdminApiError ? err.message : 'Failed to delete memory.'
+      const message = err instanceof UserApiError ? err.message : 'Failed to delete memory.'
       toast.error('Delete failed', { description: message })
     }
   }

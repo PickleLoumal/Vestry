@@ -1,6 +1,6 @@
 import { Skeleton } from '@/components/ui/skeleton'
 import { useProfileSignals } from '@/hooks/useCuratedMemory'
-import { AdminApiError } from '@/lib/adminClient'
+import { UserApiError } from '@/lib/userClient'
 
 export interface DreamProfileSignalsPanelProps {
   userId: string | null
@@ -86,7 +86,7 @@ function ProfileSignalsContent({
   if (error) {
     return (
       <div className="text-[12px] text-red-800">
-        {error instanceof AdminApiError ? error.message : 'Failed to load profile signals.'}
+        {error instanceof UserApiError ? error.message : 'Failed to load profile signals.'}
       </div>
     )
   }
@@ -104,7 +104,7 @@ function ProfileSignalsContent({
 }
 
 export function DreamProfileSignalsPanel({ userId }: DreamProfileSignalsPanelProps) {
-  const profile = useProfileSignals({ user_id: userId, limit: 20 }, { enabled: Boolean(userId) })
+  const profile = useProfileSignals({ limit: 20 }, { enabled: Boolean(userId) })
   const candidates = profile.data?.candidates ?? []
   const pendingSignals = (profile.data?.signals ?? []).filter((signal) => !signal.consolidated_at)
 

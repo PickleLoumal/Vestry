@@ -65,13 +65,14 @@ interface AppLayoutProps {
 /** Ask Vestry (no section label); Core Ledger (Overview + ledger surfaces); config; quant */
 function buildSidebarSections({ showMemory }: { showMemory: boolean }): SidebarSection[] {
   const configurationItems: MenuItem[] = [
+    { text: 'Profile', href: '/profile', icon: PencilEdit02Icon },
     { text: 'Categories', href: '/categories', icon: Layers02Icon },
     { text: 'Budgeting', href: '/budgeting', icon: ChartHistogramIcon },
     { text: 'Savings', href: '/savings', icon: WalletDone02Icon },
     { text: 'Skills', href: '/skills', icon: File02Icon },
   ]
   if (showMemory) {
-    // Operator-only entry; the page itself enforces auth via RequireAdmin.
+    // Current-user memory entry; backend scopes records through the signed user session.
     configurationItems.push({ text: 'Memory', href: '/memory', icon: Bookmark02Icon })
   }
   return [

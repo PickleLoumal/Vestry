@@ -9,7 +9,7 @@ from __future__ import annotations
 from fastapi import APIRouter, Depends, HTTPException, Path
 
 from vestry.ledger.repositories.category import LedgerCategoryRepository
-from vestry.presentation.dependencies import verify_bearer_token
+from vestry.presentation.dependencies import get_current_user
 from vestry.presentation.schemas.categories import (
     CategoryCreateRequest,
     CategoryDeleteResponse,
@@ -26,7 +26,7 @@ def _get_repo() -> LedgerCategoryRepository:
     return LedgerCategoryRepository()
 
 
-@router.get("", dependencies=[Depends(verify_bearer_token)])
+@router.get("", dependencies=[Depends(get_current_user)])
 async def list_categories() -> CategoryListResponse:
     """
     List all categories.
@@ -47,7 +47,7 @@ async def list_categories() -> CategoryListResponse:
 
 
 @router.post(
-    "", response_model=CategoryResponse, dependencies=[Depends(verify_bearer_token)]
+    "", response_model=CategoryResponse, dependencies=[Depends(get_current_user)]
 )
 async def create_category(request: CategoryCreateRequest) -> CategoryResponse:
     """Create a category or subcategory."""
@@ -68,7 +68,7 @@ async def create_category(request: CategoryCreateRequest) -> CategoryResponse:
 @router.get(
     "/{category_id}",
     response_model=CategoryResponse,
-    dependencies=[Depends(verify_bearer_token)],
+    dependencies=[Depends(get_current_user)],
 )
 async def get_category(
     category_id: str = Path(..., description="Category ID"),
@@ -84,7 +84,7 @@ async def get_category(
 @router.patch(
     "/{category_id}",
     response_model=CategoryResponse,
-    dependencies=[Depends(verify_bearer_token)],
+    dependencies=[Depends(get_current_user)],
 )
 async def update_category(
     request: CategoryUpdateRequest,
@@ -114,7 +114,7 @@ async def update_category(
 @router.delete(
     "/{category_id}",
     response_model=CategoryDeleteResponse,
-    dependencies=[Depends(verify_bearer_token)],
+    dependencies=[Depends(get_current_user)],
 )
 async def delete_category(
     category_id: str = Path(..., description="Category ID"),

@@ -24,12 +24,13 @@ from vestry.config import settings
 from vestry.infrastructure.rag.memory import MemoryService
 from vestry.logging import get_logger
 from vestry.presentation.dependencies import (
+    CurrentUser,
     get_analysis_service,
+    get_current_user,
     get_langgraph_chat_service,
     get_memory_service,
     get_proposal_service,
     get_rag_store,
-    verify_bearer_token,
 )
 from vestry.presentation.schemas.agents import (
     ChatBranchEditRequest,
@@ -115,7 +116,6 @@ def _resolve_provider_selection(
 
 @router.post(
     "/analyze/sse",
-    dependencies=[Depends(verify_bearer_token)],
     response_class=StreamingResponse,
     responses={
         200: {
@@ -131,7 +131,7 @@ def _resolve_provider_selection(
 async def analyze_sse(
     chat_service: Annotated[LangGraphChatService, Depends(get_langgraph_chat_service)],
     body: ChatStreamRequest,
-    actor: Annotated[str, Depends(verify_bearer_token)],
+    current_user: Annotated[CurrentUser, Depends(get_current_user)],
 ) -> StreamingResponse:
     """
     LangGraph-native SSE analysis stream.
@@ -148,14 +148,15 @@ async def analyze_sse(
         try:
             with proposal_runtime_context(
                 session_id=body.session_id,
-                actor=actor,
+                actor=current_user.actor,
             ):
                 async for event in chat_service.stream(
                     query=body.query,
                     session_id=body.session_id,
                     provider=resolved_selection.provider,
                     provider_model=resolved_selection.provider_model,
-                    actor=actor,
+                    actor=current_user.actor,
+                    user_id=current_user.actor,
                     current_route=body.current_route,
                     active_ledger_id=body.active_ledger_id,
                     enable_web_search=body.enable_web_search,
@@ -193,7 +194,6 @@ async def analyze_sse(
 
 @router.post(
     "/sessions/{session_id}/interactions/{interaction_id}/edit/sse",
-    dependencies=[Depends(verify_bearer_token)],
     response_class=StreamingResponse,
 )
 async def edit_interaction_sse(
@@ -201,7 +201,7 @@ async def edit_interaction_sse(
     interaction_id: str,
     chat_service: Annotated[LangGraphChatService, Depends(get_langgraph_chat_service)],
     body: ChatBranchEditRequest,
-    actor: Annotated[str, Depends(verify_bearer_token)],
+    current_user: Annotated[CurrentUser, Depends(get_current_user)],
 ) -> StreamingResponse:
     resolved_selection = _resolve_provider_selection(body.provider, body.provider_model)
     logger.info(
@@ -215,14 +215,15 @@ async def edit_interaction_sse(
 
     async def generate():
         try:
-            with proposal_runtime_context(session_id=session_id, actor=actor):
+            with proposal_runtime_context(session_id=session_id, actor=current_user.actor):
                 async for event in chat_service.stream_edit(
                     session_id=session_id,
                     interaction_id=interaction_id,
                     query=body.query,
                     provider=resolved_selection.provider,
                     provider_model=resolved_selection.provider_model,
-                    actor=actor,
+                    actor=current_user.actor,
+                    user_id=current_user.actor,
                     current_route=body.current_route,
                     active_ledger_id=body.active_ledger_id,
                     enable_web_search=body.enable_web_search,
@@ -260,7 +261,6 @@ async def edit_interaction_sse(
 
 @router.post(
     "/sessions/{session_id}/interactions/{interaction_id}/regenerate/sse",
-    dependencies=[Depends(verify_bearer_token)],
     response_class=StreamingResponse,
 )
 async def regenerate_interaction_sse(
@@ -268,7 +268,7 @@ async def regenerate_interaction_sse(
     interaction_id: str,
     chat_service: Annotated[LangGraphChatService, Depends(get_langgraph_chat_service)],
     body: ChatBranchRegenerateRequest,
-    actor: Annotated[str, Depends(verify_bearer_token)],
+    current_user: Annotated[CurrentUser, Depends(get_current_user)],
 ) -> StreamingResponse:
     resolved_selection = _resolve_provider_selection(body.provider, body.provider_model)
     logger.info(
@@ -281,13 +281,14 @@ async def regenerate_interaction_sse(
 
     async def generate():
         try:
-            with proposal_runtime_context(session_id=session_id, actor=actor):
+            with proposal_runtime_context(session_id=session_id, actor=current_user.actor):
                 async for event in chat_service.stream_regenerate(
                     session_id=session_id,
                     interaction_id=interaction_id,
                     provider=resolved_selection.provider,
                     provider_model=resolved_selection.provider_model,
-                    actor=actor,
+                    actor=current_user.actor,
+                    user_id=current_user.actor,
                     current_route=body.current_route,
                     active_ledger_id=body.active_ledger_id,
                     enable_web_search=body.enable_web_search,
@@ -321,7 +322,6 @@ async def regenerate_interaction_sse(
 
 @router.post(
     "/tool-permissions/resolve/sse",
-    dependencies=[Depends(verify_bearer_token)],
     response_class=StreamingResponse,
     responses={
         200: {
@@ -337,7 +337,7 @@ async def regenerate_interaction_sse(
 async def resolve_tool_permission_sse(
     chat_service: Annotated[LangGraphChatService, Depends(get_langgraph_chat_service)],
     body: ToolPermissionDecisionRequest,
-    actor: Annotated[str, Depends(verify_bearer_token)],
+    current_user: Annotated[CurrentUser, Depends(get_current_user)],
 ) -> StreamingResponse:
     async def generate():
         try:
@@ -345,7 +345,8 @@ async def resolve_tool_permission_sse(
                 session_id=body.session_id,
                 call_id=body.call_id,
                 approved=body.approved,
-                actor=actor,
+                actor=current_user.actor,
+                user_id=current_user.actor,
                 answers=body.answers,
             ):
                 yield _runtime_event_to_sse(event)
@@ -376,12 +377,11 @@ async def resolve_tool_permission_sse(
 
 @router.post(
     "/approve",
-    dependencies=[Depends(verify_bearer_token)],
     response_model=ProposalDecisionResponse,
 )
 async def approve_proposal(
     body: ProposalDecisionRequest,
-    actor: Annotated[str, Depends(verify_bearer_token)],
+    current_user: Annotated[CurrentUser, Depends(get_current_user)],
     proposal_service: Annotated[object, Depends(get_proposal_service)],
 ) -> ProposalDecisionResponse:
     """
@@ -391,12 +391,12 @@ async def approve_proposal(
         if body.approved:
             proposal = await proposal_service.approve_proposal(
                 body.proposal_id,
-                actor=actor,
+                actor=current_user.actor,
             )
         else:
             proposal = await proposal_service.reject_proposal(
                 body.proposal_id,
-                actor=actor,
+                actor=current_user.actor,
             )
     except KeyError as exc:
         raise HTTPException(status_code=404, detail=str(exc)) from exc
@@ -408,18 +408,18 @@ async def approve_proposal(
 
 @router.get(
     "/proposal-groups/{group_id}",
-    dependencies=[Depends(verify_bearer_token)],
     response_model=ProposalGroupResponse,
 )
 async def get_proposal_group(
     group_id: str,
+    current_user: Annotated[CurrentUser, Depends(get_current_user)],
     proposal_service: Annotated[object, Depends(get_proposal_service)],
 ) -> ProposalGroupResponse:
     get_doc = getattr(proposal_service, "get_group_document", None)
     if not callable(get_doc):
         raise HTTPException(status_code=503, detail="Proposal groups are not available")
     doc = await get_doc(group_id)  # type: ignore[misc]
-    if doc is None:
+    if doc is None or getattr(doc, "actor", None) != current_user.actor:
         raise HTTPException(status_code=404, detail="Proposal group not found")
     return ProposalGroupResponse(
         proposal_group=document_to_proposal_group_api(doc),
@@ -428,13 +428,12 @@ async def get_proposal_group(
 
 @router.post(
     "/proposal-groups/{group_id}/approve-all",
-    dependencies=[Depends(verify_bearer_token)],
     response_model=ProposalGroupResponse,
 )
 async def approve_all_proposal_group(
     group_id: str,
     body: ProposalApproveAllRequest,
-    actor: Annotated[str, Depends(verify_bearer_token)],
+    current_user: Annotated[CurrentUser, Depends(get_current_user)],
     proposal_service: Annotated[object, Depends(get_proposal_service)],
 ) -> ProposalGroupResponse:
     approve_all = getattr(proposal_service, "approve_all", None)
@@ -443,9 +442,11 @@ async def approve_all_proposal_group(
     try:
         doc = await approve_all(  # type: ignore[misc]
             group_id,
-            actor=actor,
+            actor=current_user.actor,
             expected_version=body.expected_version,
         )
+        if getattr(doc, "actor", current_user.actor) != current_user.actor:
+            raise KeyError(group_id)
     except ProposalVersionConflictError as exc:
         return JSONResponse(
             status_code=409,
@@ -464,13 +465,12 @@ async def approve_all_proposal_group(
 
 @router.post(
     "/proposal-groups/{group_id}/reject-all",
-    dependencies=[Depends(verify_bearer_token)],
     response_model=ProposalGroupResponse,
 )
 async def reject_all_proposal_group(
     group_id: str,
     body: ProposalApproveAllRequest,
-    actor: Annotated[str, Depends(verify_bearer_token)],
+    current_user: Annotated[CurrentUser, Depends(get_current_user)],
     proposal_service: Annotated[object, Depends(get_proposal_service)],
 ) -> ProposalGroupResponse:
     reject_all = getattr(proposal_service, "reject_all", None)
@@ -479,9 +479,11 @@ async def reject_all_proposal_group(
     try:
         doc = await reject_all(  # type: ignore[misc]
             group_id,
-            actor=actor,
+            actor=current_user.actor,
             expected_version=body.expected_version,
         )
+        if getattr(doc, "actor", current_user.actor) != current_user.actor:
+            raise KeyError(group_id)
     except ProposalVersionConflictError as exc:
         return JSONResponse(
             status_code=409,
@@ -500,13 +502,13 @@ async def reject_all_proposal_group(
 
 @router.patch(
     "/proposal-groups/{group_id}/items/{item_id}",
-    dependencies=[Depends(verify_bearer_token)],
     response_model=ProposalGroupResponse,
 )
 async def edit_proposal_group_item(
     group_id: str,
     item_id: str,
     body: ProposalEditItemRequest,
+    current_user: Annotated[CurrentUser, Depends(get_current_user)],
     proposal_service: Annotated[object, Depends(get_proposal_service)],
 ) -> ProposalGroupResponse:
     edit_item = getattr(proposal_service, "edit_item", None)
@@ -519,6 +521,8 @@ async def edit_proposal_group_item(
             patch=body.patch,
             expected_version=body.expected_version,
         )
+        if getattr(doc, "actor", current_user.actor) != current_user.actor:
+            raise KeyError(group_id)
     except ProposalVersionConflictError as exc:
         return JSONResponse(
             status_code=409,
@@ -537,11 +541,11 @@ async def edit_proposal_group_item(
 
 @router.post(
     "/provider",
-    dependencies=[Depends(verify_bearer_token)],
     response_model=ProviderSelectionResponse,
 )
 async def switch_provider(
     body: ProviderSelectionRequest,
+    current_user: Annotated[CurrentUser, Depends(get_current_user)],
 ) -> ProviderSelectionResponse:
     """
     Resolve provider + provider-native model for the LangGraph chat runtime.
@@ -559,11 +563,11 @@ async def switch_provider(
 
 @router.get(
     "/sessions",
-    dependencies=[Depends(verify_bearer_token)],
     response_model=list[str],
 )
 async def get_sessions(
     service: Annotated[AnalysisService, Depends(get_analysis_service)],
+    current_user: Annotated[CurrentUser, Depends(get_current_user)],
     limit: int = 100,
 ) -> list[str]:
     """
@@ -572,58 +576,58 @@ async def get_sessions(
     Returns:
         List of session IDs ordered by most recent activity.
     """
-    return await service.get_sessions(limit=limit)
+    return await service.get_sessions(limit=limit, user_id=current_user.actor)
 
 
 @router.post(
     "/session-titles",
-    dependencies=[Depends(verify_bearer_token)],
     response_model=SessionTitleLookupResponse,
 )
 async def lookup_session_titles(
     body: SessionTitleLookupRequest,
     service: Annotated[AnalysisService, Depends(get_analysis_service)],
+    current_user: Annotated[CurrentUser, Depends(get_current_user)],
 ) -> SessionTitleLookupResponse:
     """Return persisted custom titles for the requested session ids."""
-    titles = await service.get_session_titles(body.session_ids)
+    titles = await service.get_session_titles(body.session_ids, user_id=current_user.actor)
     return SessionTitleLookupResponse(titles=titles)
 
 
 @router.patch(
     "/sessions/{session_id}",
-    dependencies=[Depends(verify_bearer_token)],
 )
 async def patch_session(
     session_id: str,
     body: SessionTitleUpdate,
     service: Annotated[AnalysisService, Depends(get_analysis_service)],
+    current_user: Annotated[CurrentUser, Depends(get_current_user)],
 ) -> dict[str, str]:
     """Set the user-visible title for a chat session."""
-    await service.set_session_title(session_id, body.title.strip())
+    await service.set_session_title(session_id, body.title.strip(), user_id=current_user.actor)
     return {"status": "ok"}
 
 
 @router.delete(
     "/sessions/{session_id}",
-    dependencies=[Depends(verify_bearer_token)],
     response_model=SessionDeleteResponse,
 )
 async def delete_session(
     session_id: str,
     service: Annotated[AnalysisService, Depends(get_analysis_service)],
+    current_user: Annotated[CurrentUser, Depends(get_current_user)],
 ) -> SessionDeleteResponse:
     """Delete all stored messages and metadata for a session."""
-    deleted = await service.delete_session(session_id)
+    deleted = await service.delete_session(session_id, user_id=current_user.actor)
     return SessionDeleteResponse(deleted=deleted)
 
 
 @router.get(
     "/sessions/{session_id}/history",
-    dependencies=[Depends(verify_bearer_token)],
 )
 async def get_session_history(
     session_id: str,
     service: Annotated[AnalysisService, Depends(get_analysis_service)],
+    current_user: Annotated[CurrentUser, Depends(get_current_user)],
     limit: int = 50,
 ) -> list[dict]:
     """
@@ -632,19 +636,22 @@ async def get_session_history(
     Returns:
         List of interactions (query + response_summary) ordered by time.
     """
-    return await service.get_session_history(session_id=session_id, limit=limit)
+    return await service.get_session_history(
+        session_id=session_id,
+        limit=limit,
+        user_id=current_user.actor,
+    )
 
 
 @router.put(
     "/sessions/{session_id}/interactions/{interaction_id}/feedback",
-    dependencies=[Depends(verify_bearer_token)],
     response_model=InteractionFeedbackResponse,
 )
 async def set_interaction_feedback(
     session_id: str,
     interaction_id: str,
     body: InteractionFeedbackRequest,
-    actor: Annotated[str, Depends(verify_bearer_token)],
+    current_user: Annotated[CurrentUser, Depends(get_current_user)],
     memory_service: Annotated[MemoryService | None, Depends(get_memory_service)],
     rag_store: Annotated[object | None, Depends(get_rag_store)],
 ) -> InteractionFeedbackResponse:
@@ -656,8 +663,9 @@ async def set_interaction_feedback(
         interaction = await memory_service.set_interaction_feedback(
             session_id=session_id,
             interaction_id=interaction_id,
-            actor=actor,
+            actor=current_user.actor,
             vote=body.vote,
+            user_id=current_user.actor,
         )
     except KeyError as exc:
         raise HTTPException(status_code=404, detail="Interaction not found") from exc
@@ -693,16 +701,15 @@ async def set_interaction_feedback(
 
 @router.get(
     "/skills/catalog",
-    dependencies=[Depends(verify_bearer_token)],
     response_model=SkillCatalogResponse,
 )
 async def get_skills_catalog(
-    actor: Annotated[str, Depends(verify_bearer_token)],
+    current_user: Annotated[CurrentUser, Depends(get_current_user)],
     memory_service: Annotated[MemoryService | None, Depends(get_memory_service)],
 ) -> SkillCatalogResponse:
     """List built-in skills with effective enablement for this actor (no filesystem paths)."""
     registry = get_skill_registry()
-    prefs = await load_user_skill_preferences(memory_service, actor=actor)
+    prefs = await load_user_skill_preferences(memory_service, actor=current_user.actor)
     items: list[SkillCatalogItem] = []
     for manifest in registry.manifests_in_listing_order():
         items.append(
@@ -721,14 +728,13 @@ async def get_skills_catalog(
 
 @router.get(
     "/skills/preferences",
-    dependencies=[Depends(verify_bearer_token)],
     response_model=UserSkillPreferencesResponse,
 )
 async def get_skills_preferences(
-    actor: Annotated[str, Depends(verify_bearer_token)],
+    current_user: Annotated[CurrentUser, Depends(get_current_user)],
     memory_service: Annotated[MemoryService | None, Depends(get_memory_service)],
 ) -> UserSkillPreferencesResponse:
-    prefs = await load_user_skill_preferences(memory_service, actor=actor)
+    prefs = await load_user_skill_preferences(memory_service, actor=current_user.actor)
     return UserSkillPreferencesResponse(
         disabled_ids=sorted(prefs.disabled_ids),
         version=prefs.version,
@@ -737,12 +743,11 @@ async def get_skills_preferences(
 
 @router.put(
     "/skills/preferences",
-    dependencies=[Depends(verify_bearer_token)],
     response_model=UserSkillPreferencesResponse,
 )
 async def put_skills_preferences(
     body: UserSkillPreferencesUpdate,
-    actor: Annotated[str, Depends(verify_bearer_token)],
+    current_user: Annotated[CurrentUser, Depends(get_current_user)],
     memory_service: Annotated[MemoryService | None, Depends(get_memory_service)],
 ) -> UserSkillPreferencesResponse:
     if memory_service is None:
@@ -754,7 +759,7 @@ async def put_skills_preferences(
         disabled_ids=frozenset(body.disabled_ids),
         version=1,
     )
-    await save_user_skill_preferences(memory_service, actor=actor, prefs=prefs)
+    await save_user_skill_preferences(memory_service, actor=current_user.actor, prefs=prefs)
     return UserSkillPreferencesResponse(
         disabled_ids=sorted(prefs.disabled_ids),
         version=prefs.version,

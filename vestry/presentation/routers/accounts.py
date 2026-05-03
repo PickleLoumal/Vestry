@@ -16,7 +16,7 @@ from vestry.application.services.reconciliation import (
     ReconciliationStaleBalanceError,
 )
 from vestry.ledger.repositories.account import LedgerAccountRepository, _UNSET
-from vestry.presentation.dependencies import verify_bearer_token
+from vestry.presentation.dependencies import get_current_user
 from vestry.presentation.schemas.accounts import (
     AccountCreateRequest,
     AccountCreateResponse,
@@ -58,7 +58,7 @@ def _account_response_from_dict(account_data: dict[str, Any]) -> AccountResponse
 
 @router.post(
     "/{account_id}/reconciliations/target-balance",
-    dependencies=[Depends(verify_bearer_token)],
+    dependencies=[Depends(get_current_user)],
     response_model=TargetBalanceReconcileResponse,
 )
 async def reconcile_account_target_balance(
@@ -98,7 +98,7 @@ async def reconcile_account_target_balance(
 
 @router.get(
     "/{account_id}/reconciliations",
-    dependencies=[Depends(verify_bearer_token)],
+    dependencies=[Depends(get_current_user)],
     response_model=list[ReconciliationRecordResponse],
 )
 async def list_account_reconciliations(
@@ -114,7 +114,7 @@ async def list_account_reconciliations(
 
 @router.get(
     "/{account_id}/reconciliations/{reconciliation_id}",
-    dependencies=[Depends(verify_bearer_token)],
+    dependencies=[Depends(get_current_user)],
     response_model=ReconciliationRecordResponse,
 )
 async def get_account_reconciliation(
@@ -133,7 +133,7 @@ async def get_account_reconciliation(
 
 @router.get(
     "/{account_id}/preview",
-    dependencies=[Depends(verify_bearer_token)],
+    dependencies=[Depends(get_current_user)],
     response_model=AccountPreviewResponse,
 )
 async def get_account_preview(
@@ -156,7 +156,7 @@ async def get_account_preview(
         raise HTTPException(status_code=502, detail=str(exc)) from exc
 
 
-@router.get("/{account_id}", dependencies=[Depends(verify_bearer_token)])
+@router.get("/{account_id}", dependencies=[Depends(get_current_user)])
 async def get_account(
     account_id: str = Path(..., description="Ledger account ID"),
 ) -> AccountResponse:
@@ -187,7 +187,7 @@ async def get_account(
         raise HTTPException(status_code=502, detail=str(exc)) from exc
 
 
-@router.put("/{account_id}", dependencies=[Depends(verify_bearer_token)])
+@router.put("/{account_id}", dependencies=[Depends(get_current_user)])
 async def update_account(
     request: AccountUpdateRequest,
     account_id: str = Path(..., description="Ledger account ID"),
@@ -252,7 +252,7 @@ async def update_account(
         raise HTTPException(status_code=502, detail=str(exc)) from exc
 
 
-@router.get("/", dependencies=[Depends(verify_bearer_token)])
+@router.get("/", dependencies=[Depends(get_current_user)])
 async def list_accounts(
     account_type: str | None = None,
 ) -> dict[str, Any]:
@@ -287,7 +287,7 @@ async def list_accounts(
 @router.post(
     "/",
     response_model=AccountCreateResponse,
-    dependencies=[Depends(verify_bearer_token)],
+    dependencies=[Depends(get_current_user)],
 )
 async def create_account(request: AccountCreateRequest) -> AccountCreateResponse:
     """Create a ledger account."""
@@ -321,7 +321,7 @@ async def create_account(request: AccountCreateRequest) -> AccountCreateResponse
 @router.delete(
     "/{account_id}",
     response_model=AccountDeleteResponse,
-    dependencies=[Depends(verify_bearer_token)],
+    dependencies=[Depends(get_current_user)],
 )
 async def delete_account(
     account_id: str = Path(..., description="Ledger account ID"),

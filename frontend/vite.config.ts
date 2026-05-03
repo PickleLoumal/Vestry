@@ -2,6 +2,13 @@ import path from 'node:path'
 import react from '@vitejs/plugin-react'
 import { defineConfig } from 'vite'
 
+const apiProxyTarget = process.env.VESTRY_ADMIN_PROXY_TARGET || 'http://127.0.0.1:8000'
+const apiProxy = {
+  target: apiProxyTarget,
+  changeOrigin: true,
+  secure: false,
+}
+
 // https://vite.dev/config/
 // Test options live in vitest.config.ts so `vite` / `vite build` do not resolve `vitest`.
 export default defineConfig({
@@ -19,16 +26,29 @@ export default defineConfig({
     // Force Vite to pre-bundle these dependencies together
     include: ['react', 'react-dom', '@assistant-ui/react'],
   },
-  // Same-origin proxy for /admin/* so the cookie-session admin auth works in
-  // dev without CORS gymnastics. FastAPI runs on :8000 by default; override
-  // with VESTRY_ADMIN_PROXY_TARGET if it lives elsewhere.
+  // Same-origin proxy for cookie-session auth in dev without CORS gymnastics.
+  // FastAPI runs on :8000 by default; override with VESTRY_ADMIN_PROXY_TARGET
+  // if it lives elsewhere.
   server: {
     proxy: {
-      '/admin': {
-        target: process.env.VESTRY_ADMIN_PROXY_TARGET || 'http://127.0.0.1:8000',
-        changeOrigin: true,
-        secure: false,
-      },
+      '/admin': apiProxy,
+      '/auth': apiProxy,
+      '/memory/curated': apiProxy,
+      '/memory/profile-signals': apiProxy,
+      '/memory/dream': apiProxy,
+      '/accounts/': apiProxy,
+      '/agents': apiProxy,
+      '/budgets': apiProxy,
+      '/categories': apiProxy,
+      '/context': apiProxy,
+      '/installments': apiProxy,
+      '/ledgers': apiProxy,
+      '/market': apiProxy,
+      '/piggy-banks': apiProxy,
+      '/quant/deepscan': apiProxy,
+      '/subscriptions': apiProxy,
+      '/transactions': apiProxy,
+      '/uploads': apiProxy,
     },
   },
 })

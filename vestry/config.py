@@ -235,6 +235,18 @@ class Settings(BaseSettings):
         description="PostgreSQL DSN for self-hosted ledger",
     )
 
+    user_avatar_upload_root: str = Field(
+        default="data/user_uploads",
+        validation_alias=AliasChoices(
+            "user_avatar_upload_root",
+            "VESTRY_USER_UPLOAD_ROOT",
+        ),
+        description=(
+            "Directory for user-uploaded assets (avatars). Mounted at /uploads "
+            "with files under avatars/<user_id>.<ext>."
+        ),
+    )
+
     proposal_store_backend: Literal["postgres", "memory"] = Field(
         default="postgres",
         validation_alias=AliasChoices(

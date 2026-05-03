@@ -6,7 +6,9 @@
 
 export const config = {
   api: {
-    baseUrl: import.meta.env.VITE_API_URL || 'http://127.0.0.1:8000',
+    // Default to the Vite same-origin proxy so HttpOnly user-session cookies
+    // are sent with product API requests in development.
+    baseUrl: import.meta.env.VITE_API_URL || '',
     timeout: 30000,
   },
   app: {

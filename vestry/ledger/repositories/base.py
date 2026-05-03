@@ -9,19 +9,20 @@ from datetime import date
 from decimal import Decimal
 
 from sqlalchemy import select
-from sqlalchemy.ext.asyncio import AsyncSession
 
 from vestry.config import settings
 from vestry.ledger.models import LedgerModel
+from vestry.ledger.tenancy import get_ledger_owner_user_id
 
 
 class LedgerRepositoryBase:
     """Base class with shared ledger resolution helpers."""
 
-    def __init__(self, ledger_id: str | None = None) -> None:
+    def __init__(self, ledger_id: str | None = None, *, owner_user_id: str | None = None) -> None:
         # Kept for backward compatibility in callers; most flows now use
         # canonical single-ledger resolution.
         self._ledger_id = ledger_id
+        self._owner_user_id = owner_user_id or get_ledger_owner_user_id()
 
     @staticmethod
     def _uuid_str(value: uuid.UUID | None) -> str | None:
@@ -63,21 +64,24 @@ class LedgerRepositoryBase:
         """
         explicit = self._coerce_uuid(self._ledger_id)
         if explicit is not None:
-            explicit_exists = await session.scalar(
-                select(LedgerModel.id).where(LedgerModel.id == explicit)
-            )
+            query = select(LedgerModel.id).where(LedgerModel.id == explicit)
+            if self._owner_user_id:
+                query = query.where(LedgerModel.owner_user_id == self._owner_user_id)
+            explicit_exists = await session.scalar(query)
             if explicit_exists is not None:
                 return explicit
 
-        existing = await session.scalar(
-            select(LedgerModel).order_by(LedgerModel.created_at.asc()).limit(1)
-        )
+        existing_query = select(LedgerModel).order_by(LedgerModel.created_at.asc()).limit(1)
+        if self._owner_user_id:
+            existing_query = existing_query.where(LedgerModel.owner_user_id == self._owner_user_id)
+        existing = await session.scalar(existing_query)
         if existing is not None:
             return existing.id
 
         default_ledger = LedgerModel(
             name="Primary Ledger",
             base_currency=settings.default_base_currency,
+            owner_user_id=self._owner_user_id,
         )
         session.add(default_ledger)
         await session.flush()

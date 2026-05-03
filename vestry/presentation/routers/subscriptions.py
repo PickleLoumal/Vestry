@@ -9,7 +9,7 @@ from __future__ import annotations
 from fastapi import APIRouter, Depends, HTTPException, Path, Query
 
 from vestry.ledger.repositories.subscription import LedgerSubscriptionRepository
-from vestry.presentation.dependencies import verify_bearer_token
+from vestry.presentation.dependencies import get_current_user
 from vestry.presentation.schemas.subscriptions import (
     SubscriptionAutoPostResponse,
     SubscriptionAutoPostRunRequest,
@@ -30,7 +30,7 @@ def _repo() -> LedgerSubscriptionRepository:
 @router.get(
     "",
     response_model=SubscriptionListResponse,
-    dependencies=[Depends(verify_bearer_token)],
+    dependencies=[Depends(get_current_user)],
 )
 async def list_subscriptions(
     active_only: bool = Query(True),
@@ -44,7 +44,7 @@ async def list_subscriptions(
 
 
 @router.post(
-    "", response_model=SubscriptionResponse, dependencies=[Depends(verify_bearer_token)]
+    "", response_model=SubscriptionResponse, dependencies=[Depends(get_current_user)]
 )
 async def create_subscription(
     request: SubscriptionCreateRequest,
@@ -71,7 +71,7 @@ async def create_subscription(
 @router.patch(
     "/{subscription_id}",
     response_model=SubscriptionResponse,
-    dependencies=[Depends(verify_bearer_token)],
+    dependencies=[Depends(get_current_user)],
 )
 async def update_subscription(
     request: SubscriptionUpdateRequest,
@@ -90,7 +90,7 @@ async def update_subscription(
 @router.delete(
     "/{subscription_id}",
     response_model=SubscriptionDeleteResponse,
-    dependencies=[Depends(verify_bearer_token)],
+    dependencies=[Depends(get_current_user)],
 )
 async def delete_subscription(
     subscription_id: str = Path(..., description="Subscription ID"),
@@ -105,7 +105,7 @@ async def delete_subscription(
 @router.post(
     "/auto-post/run",
     response_model=SubscriptionAutoPostResponse,
-    dependencies=[Depends(verify_bearer_token)],
+    dependencies=[Depends(get_current_user)],
 )
 async def run_subscription_auto_post(
     request: SubscriptionAutoPostRunRequest,

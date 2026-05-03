@@ -98,8 +98,8 @@ class LedgerAnalyticsRepository(LedgerRepositoryBase):
     SQL analytics API for Quant and pipeline services.
     """
 
-    def __init__(self, ledger_id: str | None = None) -> None:
-        super().__init__(ledger_id=ledger_id)
+    def __init__(self, ledger_id: str | None = None, *, owner_user_id: str | None = None) -> None:
+        super().__init__(ledger_id=ledger_id, owner_user_id=owner_user_id)
         self._fx_service = LedgerFxService(ledger_id=ledger_id)
 
     async def connect(self) -> None:

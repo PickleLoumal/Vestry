@@ -1,10 +1,11 @@
-import { onAdminUnauthorized } from '@/lib/adminClient'
+import { onUserUnauthorized } from '@/lib/userClient'
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query'
 import { renderHook, waitFor } from '@testing-library/react'
 import type { PropsWithChildren } from 'react'
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import {
   subscribeDreamRunEvents,
+  useCuratedList,
   useActiveDreamRun,
   useDreamRunCancel,
   useDreamRunCreate,
@@ -91,7 +92,7 @@ describe('useCuratedMemory Dream hooks', () => {
     vi.useRealTimers()
   })
 
-  it('builds Dream run list URLs with selected filters', async () => {
+  it('builds current-user Dream run list URLs without user_id', async () => {
     const calls: string[] = []
     globalThis.fetch = (async (input: RequestInfo | URL) => {
       const url = typeof input === 'string' ? input : input.toString()
@@ -100,15 +101,15 @@ describe('useCuratedMemory Dream hooks', () => {
     }) as typeof globalThis.fetch
 
     const { result } = renderHook(
-      () => useDreamRuns({ user_id: 'alice+bob', limit: 3, status: 'completed' }),
+      () => useDreamRuns({ limit: 3, status: 'completed' }),
       { wrapper }
     )
 
     await waitFor(() => expect(result.current.data?.runs).toHaveLength(1))
-    expect(calls[0]).toBe('/admin/memory/dream/runs?user_id=alice%2Bbob&limit=3&status=completed')
+    expect(calls[0]).toBe('/memory/dream/runs?limit=3&status=completed')
   })
 
-  it('uses the persistent Dream create and cancel mutation endpoints with admin credentials', async () => {
+  it('uses current-user Dream create and cancel endpoints without admin headers or user_id', async () => {
     const calls: Array<{ url: string; init?: RequestInit }> = []
     globalThis.fetch = (async (input: RequestInfo | URL, init?: RequestInit) => {
       const url = typeof input === 'string' ? input : input.toString()
@@ -120,22 +121,21 @@ describe('useCuratedMemory Dream hooks', () => {
     const cancel = renderHook(() => useDreamRunCancel(), { wrapper })
 
     await create.result.current.mutateAsync({
-      user_id: 'alice',
       force: true,
       retry_of_run_id: 'run-0',
     })
     await cancel.result.current.mutateAsync({ runId: 'run-1', reason: 'operator stop' })
 
     expect(calls[0]).toMatchObject({
-      url: '/admin/memory/dream/runs?user_id=alice&force=true&retry_of_run_id=run-0',
+      url: '/memory/dream/runs?force=true&retry_of_run_id=run-0',
     })
     expect(calls[0].init?.method).toBe('POST')
     expect(calls[0].init?.credentials).toBe('include')
-    expect((calls[0].init?.headers as Headers).get('X-Vestry-Admin')).toBe('1')
-    expect(calls[1].url).toBe('/admin/memory/dream/runs/run-1/cancel?reason=operator+stop')
+    expect((calls[0].init?.headers as Headers).get('X-Vestry-Admin')).toBeNull()
+    expect(calls[1].url).toBe('/memory/dream/runs/run-1/cancel?reason=operator+stop')
     expect(calls[1].init?.method).toBe('POST')
     expect(calls[1].init?.credentials).toBe('include')
-    expect((calls[1].init?.headers as Headers).get('X-Vestry-Admin')).toBe('1')
+    expect((calls[1].init?.headers as Headers).get('X-Vestry-Admin')).toBeNull()
   })
 
   it('polls active Dream runs on a reusable active-run query key', async () => {
@@ -152,7 +152,7 @@ describe('useCuratedMemory Dream hooks', () => {
     await waitFor(() => expect(result.current.data?.id).toBe('run-1'))
     const query = client
       .getQueryCache()
-      .find({ queryKey: ['admin', 'curated', 'dream', 'runs', 'alice', 1, 'active'] })
+      .find({ queryKey: ['memory', 'dream', 'runs', 1, 'active'] })
     expect((query?.options as { refetchInterval?: unknown } | undefined)?.refetchInterval).toBe(
       10_000
     )
@@ -166,6 +166,23 @@ describe('useCuratedMemory Dream hooks', () => {
 
     expect(result.current.fetchStatus).toBe('idle')
     expect(fetchSpy).not.toHaveBeenCalled()
+  })
+
+  it('does not send user_id when listing current-user memories', async () => {
+    const calls: string[] = []
+    globalThis.fetch = (async (input: RequestInfo | URL) => {
+      const url = typeof input === 'string' ? input : input.toString()
+      calls.push(url)
+      return jsonResponse({ user_id: 'alice', count: 0, memories: [] })
+    }) as typeof globalThis.fetch
+
+    const { result } = renderHook(
+      () => useCuratedList({ memory_type: 'preference' }),
+      { wrapper }
+    )
+
+    await waitFor(() => expect(result.current.data?.memories).toHaveLength(0))
+    expect(calls).toEqual(['/memory/curated?memory_type=preference'])
   })
 })
 
@@ -182,7 +199,7 @@ describe('subscribeDreamRunEvents', () => {
       'data: {"run_id":"run-1","seq":2,"event":"gate_checked","phase":"gate","message":"Gate checked","payload":{},"created_at":"2026-05-03T00:00:00Z"}\n\n'
     globalThis.fetch = (async (input: RequestInfo | URL, init?: RequestInit) => {
       expect(typeof input === 'string' ? input : input.toString()).toBe(
-        '/admin/memory/dream/runs/run-1/events?after_seq=1'
+        '/memory/dream/runs/run-1/events?after_seq=1'
       )
       expect(init?.credentials).toBe('include')
       return streamResponse([frame], 20)
@@ -198,8 +215,7 @@ describe('subscribeDreamRunEvents', () => {
     expect(events).toEqual([{ seq: 2, event: 'gate_checked' }])
   })
 
-  it('uses the configured admin base URL for SSE requests', async () => {
-    vi.stubEnv('VITE_ADMIN_BASE_URL', 'https://admin.example.test/api/')
+  it('uses the current-user memory SSE URL', async () => {
     const calls: string[] = []
     globalThis.fetch = (async (input: RequestInfo | URL) => {
       calls.push(typeof input === 'string' ? input : input.toString())
@@ -212,12 +228,12 @@ describe('subscribeDreamRunEvents', () => {
 
     await subscribeDreamRunEvents('run-1', {}).done
 
-    expect(calls[0]).toBe('https://admin.example.test/api/admin/memory/dream/runs/run-1/events')
+    expect(calls[0]).toBe('/memory/dream/runs/run-1/events')
   })
 
-  it('dispatches admin unauthorized when SSE setup receives a 401', async () => {
+  it('dispatches user unauthorized when SSE setup receives a 401', async () => {
     const unauthorized = vi.fn()
-    const unsubscribe = onAdminUnauthorized(unauthorized)
+    const unsubscribe = onUserUnauthorized(unauthorized)
     globalThis.fetch = (async () =>
       new Response(JSON.stringify({ detail: 'expired' }), {
         status: 401,
@@ -230,8 +246,7 @@ describe('subscribeDreamRunEvents', () => {
     unsubscribe()
 
     expect(unauthorized).toHaveBeenCalledWith({
-      reason: 'expired',
-      url: '/admin/memory/dream/runs/run-1/events',
+      url: '/memory/dream/runs/run-1/events',
     })
   })
 

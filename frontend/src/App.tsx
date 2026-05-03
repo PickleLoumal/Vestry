@@ -1,6 +1,7 @@
-import { RequireAdmin } from '@/components/admin/RequireAdmin'
+import { RequireUser } from '@/components/auth/RequireUser'
 import { Toaster } from '@/components/ui/sonner'
 import { AdminAuthProvider } from '@/contexts/AdminAuthContext'
+import { UserAuthProvider } from '@/contexts/UserAuthContext'
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query'
 import { BrowserRouter, Route, Routes } from 'react-router-dom'
 import { AppLayout } from './components/layout/AppLayout'
@@ -15,7 +16,9 @@ import {
   ChatPage,
   InstallmentsPage,
   LandingPage,
+  LoginPage,
   MemoryManagerPage,
+  ProfilePage,
   QuantPage,
   RuntimeInspectorPage,
   SavingsPage,
@@ -42,11 +45,13 @@ function AppContent() {
   return (
     <Routes>
       <Route path="/" element={<LandingPage />} />
+      <Route path="/login" element={<LoginPage />} />
       <Route
         path="/quant/bloomberg"
         element={<BloombergQuantPage marketData={marketData} marketLoading={marketLoading} />}
       />
-      <Route element={<AppLayout marketData={marketData} marketLoading={marketLoading} />}>
+      <Route element={<RequireUser />}>
+        <Route element={<AppLayout marketData={marketData} marketLoading={marketLoading} />}>
         <Route path="/quant" element={<QuantPage />} />
         <Route path="/transactions" element={<TransactionsPage />} />
         <Route path="/savings" element={<SavingsPage />} />
@@ -57,22 +62,13 @@ function AppContent() {
         <Route path="/accounts/:id" element={<AccountDetailPage />} />
         <Route path="/budgeting" element={<BudgetingPage />} />
         <Route path="/categories" element={<CategoriesPage />} />
+        <Route path="/profile" element={<ProfilePage />} />
         <Route path="/skills" element={<SkillsPage />} />
         <Route path="/installments" element={<InstallmentsPage />} />
         <Route path="/subscriptions" element={<SubscriptionsPage />} />
         <Route path="/subscriptions/:id" element={<SubscriptionDetailPage />} />
-        <Route
-          path="/memory"
-          element={
-            <RequireAdmin
-              requireFlag="curated_enabled"
-              loginTitle="Sign in to manage memory"
-              loginDescription="Curated memory is operator-only. Enter your Vestry admin token to continue."
-            >
-              <MemoryManagerPage />
-            </RequireAdmin>
-          }
-        />
+        <Route path="/memory" element={<MemoryManagerPage />} />
+        </Route>
       </Route>
     </Routes>
   )
@@ -83,8 +79,10 @@ function App() {
     <QueryClientProvider client={queryClient}>
       <BrowserRouter>
         <AdminAuthProvider>
-          <AppContent />
-          <Toaster />
+          <UserAuthProvider>
+            <AppContent />
+            <Toaster />
+          </UserAuthProvider>
         </AdminAuthProvider>
       </BrowserRouter>
     </QueryClientProvider>

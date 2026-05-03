@@ -18,14 +18,15 @@ class LedgerRepository(LedgerRepositoryBase):
 
     async def list_ledgers(self) -> list[dict[str, Any]]:
         async with session_scope() as session:
+            query = select(LedgerModel).order_by(
+                LedgerModel.created_at.desc(),
+                LedgerModel.name.asc(),
+            )
+            if self._owner_user_id:
+                query = query.where(LedgerModel.owner_user_id == self._owner_user_id)
             rows = (
                 (
-                    await session.execute(
-                        select(LedgerModel).order_by(
-                            LedgerModel.created_at.desc(),
-                            LedgerModel.name.asc(),
-                        )
-                    )
+                    await session.execute(query)
                 )
                 .scalars()
                 .all()
@@ -35,7 +36,9 @@ class LedgerRepository(LedgerRepositoryBase):
     async def get_ledger(self, ledger_id: str) -> dict[str, Any] | None:
         async with session_scope() as session:
             row = await session.get(LedgerModel, self._coerce_uuid(ledger_id))
-            if row is None:
+            if row is None or (
+                self._owner_user_id and row.owner_user_id != self._owner_user_id
+            ):
                 return None
             return self._to_dict(row)
 
@@ -49,6 +52,7 @@ class LedgerRepository(LedgerRepositoryBase):
             row = LedgerModel(
                 name=name,
                 base_currency=base_currency.upper(),
+                owner_user_id=self._owner_user_id,
             )
             session.add(row)
             await session.flush()
@@ -63,7 +67,9 @@ class LedgerRepository(LedgerRepositoryBase):
     ) -> dict[str, Any] | None:
         async with session_scope() as session:
             row = await session.get(LedgerModel, self._coerce_uuid(ledger_id))
-            if row is None:
+            if row is None or (
+                self._owner_user_id and row.owner_user_id != self._owner_user_id
+            ):
                 return None
             if name is not None:
                 row.name = name
@@ -75,9 +81,14 @@ class LedgerRepository(LedgerRepositoryBase):
     async def delete_ledger(self, ledger_id: str) -> bool:
         async with session_scope() as session:
             row = await session.get(LedgerModel, self._coerce_uuid(ledger_id))
-            if row is None:
+            if row is None or (
+                self._owner_user_id and row.owner_user_id != self._owner_user_id
+            ):
                 return False
-            total = await session.scalar(select(func.count(LedgerModel.id)))
+            total_query = select(func.count(LedgerModel.id))
+            if self._owner_user_id:
+                total_query = total_query.where(LedgerModel.owner_user_id == self._owner_user_id)
+            total = await session.scalar(total_query)
             if int(total or 0) <= 1:
                 return False
             await session.delete(row)
@@ -88,5 +99,6 @@ class LedgerRepository(LedgerRepositoryBase):
             "id": self._uuid_str(row.id),
             "name": row.name,
             "base_currency": row.base_currency,
+            "owner_user_id": row.owner_user_id,
             "created_at": row.created_at.isoformat() if row.created_at else None,
         }

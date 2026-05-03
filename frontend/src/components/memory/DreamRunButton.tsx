@@ -1,16 +1,13 @@
 /**
  * DreamRunButton (PR D)
  *
- * Triggers `POST /admin/memory/dream/runs`. The dream pass reads recent
- * conversation history + existing curated rows for `user_id`, then
+ * Triggers `POST /memory/dream/runs`. The dream pass reads recent
+ * conversation history + existing curated rows for the signed-in user, then
  * proposes consolidations / supersedes (see
  * `vestry/infrastructure/rag/dream.py`).
  *
- * The button is gated by `dream_enabled` from `/admin/auth/me` so operators
- * in environments where the feature flag is off see it disabled rather
- * than silently 409-ing the route. We optionally pass `force=true` so an
- * operator can override the per-user advisory cooldown when they
- * explicitly want a re-run.
+ * We optionally pass `force=true` so the user can override the advisory
+ * cooldown when they explicitly want a re-run.
  *
  * New observability UI subscribes to the created run, so this component
  * returns the selected run id to its parent instead of waiting for the old
@@ -18,9 +15,8 @@
  */
 
 import { Button } from '@/components/ui/Button'
-import { useAdminAuth } from '@/contexts/AdminAuthContext'
 import { type DreamRunSummary, useDreamRunCreate } from '@/hooks/useCuratedMemory'
-import { AdminApiError } from '@/lib/adminClient'
+import { UserApiError } from '@/lib/userClient'
 import { useEffect, useRef, useState } from 'react'
 import { toast } from 'sonner'
 
@@ -49,8 +45,6 @@ function shouldOfferForce(run: DreamRunSummary): boolean {
 }
 
 export function DreamRunButton({ userId, force = true, onRunCreated }: DreamRunButtonProps) {
-  const { me } = useAdminAuth()
-  const dreamEnabled = me?.dream_enabled ?? false
   const dream = useDreamRunCreate()
   const [lastRun, setLastRun] = useState<DreamRunSummary | null>(null)
   const mountedRef = useRef(false)
@@ -68,24 +62,20 @@ export function DreamRunButton({ userId, force = true, onRunCreated }: DreamRunB
     if (!userId) return
     const requestUserId = userId
     try {
-      const response = await dream.mutateAsync({ user_id: requestUserId, force: nextForce })
+      const response = await dream.mutateAsync({ force: nextForce })
       if (!mountedRef.current || userIdRef.current !== requestUserId) return
       setLastRun(response.run)
       onRunCreated?.(response.run)
       toast('Dream run started', { description: summarize(response.run) })
     } catch (err) {
       if (!mountedRef.current || userIdRef.current !== requestUserId) return
-      const message = err instanceof AdminApiError ? err.message : 'Dream run failed.'
+      const message = err instanceof UserApiError ? err.message : 'Dream run failed.'
       toast.error('Dream failed', { description: message })
     }
   }
 
-  const disabled = !userId || !dreamEnabled || dream.isPending
-  const tooltip = !dreamEnabled
-    ? 'Dream is disabled by feature flag (VESTRY_DREAM_ENABLED).'
-    : !userId
-      ? 'Select a user first.'
-      : undefined
+  const disabled = !userId || dream.isPending
+  const tooltip = !userId ? 'Sign in first.' : undefined
 
   return (
     <div className="flex flex-col items-end gap-1">

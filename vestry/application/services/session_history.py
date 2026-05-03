@@ -15,23 +15,25 @@ logger = get_logger(__name__)
 
 
 class SessionHistoryBackend(Protocol):
-    async def get_sessions(self, limit: int = 100) -> list[str]:
+    async def get_sessions(self, limit: int = 100, *, user_id: str | None = None) -> list[str]:
         ...
 
     async def get_session_history(
         self,
         session_id: str,
         limit: int = 50,
+        *,
+        user_id: str | None = None,
     ) -> list[dict[str, Any]]:
         ...
 
-    async def delete_session(self, session_id: str) -> int:
+    async def delete_session(self, session_id: str, *, user_id: str | None = None) -> int:
         ...
 
-    async def set_session_title(self, session_id: str, title: str) -> None:
+    async def set_session_title(self, session_id: str, title: str, *, user_id: str | None = None) -> None:
         ...
 
-    async def get_session_titles(self, session_ids: list[str]) -> dict[str, str]:
+    async def get_session_titles(self, session_ids: list[str], *, user_id: str | None = None) -> dict[str, str]:
         ...
 
 
@@ -73,12 +75,12 @@ class MemorySessionHistoryBackend:
     def __init__(self, memory_service: MemoryService | None) -> None:
         self._memory = memory_service
 
-    async def get_sessions(self, limit: int = 100) -> list[str]:
+    async def get_sessions(self, limit: int = 100, *, user_id: str | None = None) -> list[str]:
         if self._memory is None:
             return []
 
         try:
-            return await self._memory.get_session_ids(limit=limit)
+            return await self._memory.get_session_ids(limit=limit, user_id=user_id)
         except Exception as exc:
             logger.warning("session_list_failed", error=str(exc))
             return []
@@ -87,6 +89,8 @@ class MemorySessionHistoryBackend:
         self,
         session_id: str,
         limit: int = 50,
+        *,
+        user_id: str | None = None,
     ) -> list[dict[str, Any]]:
         if self._memory is None:
             return []
@@ -100,6 +104,7 @@ class MemorySessionHistoryBackend:
             interactions = await history_fn(
                 session_id=session_id,
                 limit=limit,
+                user_id=user_id,
             )
             return [
                 _interaction_to_history_row(interaction)
@@ -109,32 +114,32 @@ class MemorySessionHistoryBackend:
             logger.warning("session_history_failed", error=str(exc), session_id=session_id)
             return []
 
-    async def delete_session(self, session_id: str) -> int:
+    async def delete_session(self, session_id: str, *, user_id: str | None = None) -> int:
         if self._memory is None:
             return 0
 
         try:
-            return await self._memory.delete_session(session_id)
+            return await self._memory.delete_session(session_id, user_id=user_id)
         except Exception as exc:
             logger.warning("session_delete_failed", error=str(exc), session_id=session_id)
             return 0
 
-    async def set_session_title(self, session_id: str, title: str) -> None:
+    async def set_session_title(self, session_id: str, title: str, *, user_id: str | None = None) -> None:
         if self._memory is None:
             return
 
         try:
-            await self._memory.upsert_session_title(session_id, title)
+            await self._memory.upsert_session_title(session_id, title, user_id=user_id)
         except Exception as exc:
             logger.warning("session_title_failed", error=str(exc), session_id=session_id)
             raise
 
-    async def get_session_titles(self, session_ids: list[str]) -> dict[str, str]:
+    async def get_session_titles(self, session_ids: list[str], *, user_id: str | None = None) -> dict[str, str]:
         if self._memory is None:
             return {}
 
         try:
-            return await self._memory.get_session_titles_for_ids(session_ids)
+            return await self._memory.get_session_titles_for_ids(session_ids, user_id=user_id)
         except Exception as exc:
             logger.warning("session_titles_lookup_failed", error=str(exc))
             return {}

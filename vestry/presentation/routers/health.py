@@ -7,15 +7,14 @@ from __future__ import annotations
 from datetime import datetime, timezone
 from typing import Any
 
-from fastapi import APIRouter, Depends
+from fastapi import APIRouter
 
 from vestry.ledger import health_check_ledger_db
-from vestry.presentation.dependencies import verify_bearer_token
 
 router = APIRouter()
 
 
-@router.get("/health", dependencies=[Depends(verify_bearer_token)])
+@router.get("/health")
 async def health() -> dict[str, Any]:
     """
     Health check endpoint.

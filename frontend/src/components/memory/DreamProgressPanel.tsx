@@ -1,6 +1,6 @@
 import { Button } from '@/components/ui/Button'
 import type { DreamRunEventItem, DreamRunSummary } from '@/hooks/useCuratedMemory'
-import { AdminApiError } from '@/lib/adminClient'
+import { UserApiError } from '@/lib/userClient'
 import { cn } from '@/lib/utils'
 import { formatDistanceToNow, parseISO } from 'date-fns'
 import { useEffect, useMemo, useState } from 'react'
@@ -316,7 +316,7 @@ export function DreamProgressPanel({
   if (error) {
     return (
       <section className="text-sm text-red-800" data-testid="dream-progress-panel">
-        {error instanceof AdminApiError ? error.message : 'Failed to load Dream run.'}
+        {error instanceof UserApiError ? error.message : 'Failed to load Dream run.'}
       </section>
     )
   }

@@ -21,7 +21,7 @@ import {
 } from '@/components/ui/dialog'
 import { Skeleton } from '@/components/ui/skeleton'
 import { useCuratedHistory } from '@/hooks/useCuratedMemory'
-import { AdminApiError } from '@/lib/adminClient'
+import { UserApiError } from '@/lib/userClient'
 import { cn } from '@/lib/utils'
 import type { CuratedMemoryItem } from '@/shared/api/generated/model'
 import { formatDistanceToNow, parseISO } from 'date-fns'
@@ -110,7 +110,7 @@ export function MemoryHistoryDialog({ open, onOpenChange, memoryId }: MemoryHist
             </div>
           ) : history.error ? (
             <div className="rounded-md border border-red-200 bg-red-50 p-3 text-sm text-red-900">
-              {history.error instanceof AdminApiError
+              {history.error instanceof UserApiError
                 ? history.error.message
                 : 'Failed to load history.'}
             </div>

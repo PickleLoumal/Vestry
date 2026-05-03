@@ -70,19 +70,19 @@ describe('DreamInspector', () => {
     const run = makeRun()
     globalThis.fetch = makeFetchRouter([
       {
-        match: (url) => url.includes('/admin/memory/dream/runs') && url.includes('status=active'),
+        match: (url) => url.includes('/memory/dream/runs') && url.includes('status=active'),
         handler: () => jsonResponse(200, { user_id: 'alice', count: 1, runs: [run] }),
       },
       {
-        match: (url) => url.includes('/admin/memory/dream/runs') && url.includes('limit=12'),
+        match: (url) => url.includes('/memory/dream/runs') && url.includes('limit=12'),
         handler: () => jsonResponse(200, { user_id: 'alice', count: 1, runs: [run] }),
       },
       {
-        match: (url) => url.endsWith(`/admin/memory/dream/runs/${run.id}`),
+        match: (url) => url.endsWith(`/memory/dream/runs/${run.id}`),
         handler: () => jsonResponse(200, { run }),
       },
       {
-        match: (url) => url.includes(`/admin/memory/dream/runs/${run.id}/events`),
+        match: (url) => url.includes(`/memory/dream/runs/${run.id}/events`),
         handler: () =>
           new Response(
             [
@@ -103,7 +103,7 @@ describe('DreamInspector', () => {
           ),
       },
       {
-        match: (url) => url.includes('/admin/memory/profile-signals'),
+        match: (url) => url.includes('/memory/profile-signals'),
         handler: () =>
           jsonResponse(200, {
             user_id: 'alice',
@@ -137,24 +137,24 @@ describe('DreamInspector', () => {
     let cancelUrl = ''
     globalThis.fetch = makeFetchRouter([
       {
-        match: (url) => url.includes('/admin/memory/dream/runs') && url.includes('status=active'),
+        match: (url) => url.includes('/memory/dream/runs') && url.includes('status=active'),
         handler: () => jsonResponse(200, { user_id: 'alice', count: 0, runs: [] }),
       },
       {
-        match: (url) => url.includes('/admin/memory/dream/runs') && url.includes('limit=12'),
+        match: (url) => url.includes('/memory/dream/runs') && url.includes('limit=12'),
         handler: () => jsonResponse(200, { user_id: 'alice', count: 1, runs: [run] }),
       },
       {
-        match: (url) => url.endsWith(`/admin/memory/dream/runs/${run.id}`),
+        match: (url) => url.endsWith(`/memory/dream/runs/${run.id}`),
         handler: () => jsonResponse(200, { run }),
       },
       {
-        match: (url) => url.includes(`/admin/memory/dream/runs/${run.id}/events`),
+        match: (url) => url.includes(`/memory/dream/runs/${run.id}/events`),
         handler: () => new Response('', { headers: { 'content-type': 'text/event-stream' } }),
       },
       {
         match: (url, init) =>
-          url.includes(`/admin/memory/dream/runs/${run.id}/cancel`) && init?.method === 'POST',
+          url.includes(`/memory/dream/runs/${run.id}/cancel`) && init?.method === 'POST',
         handler: (url) => {
           cancelUrl = url
           return jsonResponse(200, {
@@ -163,7 +163,7 @@ describe('DreamInspector', () => {
         },
       },
       {
-        match: (url) => url.includes('/admin/memory/profile-signals'),
+        match: (url) => url.includes('/memory/profile-signals'),
         handler: () => jsonResponse(200, { user_id: 'alice', signals: [], candidates: [] }),
       },
     ])
@@ -173,7 +173,7 @@ describe('DreamInspector', () => {
     fireEvent.click(await screen.findByTestId('dream-cancel-button'))
 
     await waitFor(() => {
-      expect(cancelUrl).toContain(`/admin/memory/dream/runs/${run.id}/cancel`)
+      expect(cancelUrl).toContain(`/memory/dream/runs/${run.id}/cancel`)
       expect(cancelUrl).toContain('reason=operator_cancelled')
     })
   })
@@ -194,20 +194,20 @@ describe('DreamInspector', () => {
     let retryUrl = ''
     globalThis.fetch = makeFetchRouter([
       {
-        match: (url) => url.includes('/admin/memory/dream/runs') && url.includes('status=active'),
+        match: (url) => url.includes('/memory/dream/runs') && url.includes('status=active'),
         handler: () => jsonResponse(200, { user_id: 'alice', count: 0, runs: [] }),
       },
       {
-        match: (url) => url.includes('/admin/memory/dream/runs') && url.includes('limit=12'),
+        match: (url) => url.includes('/memory/dream/runs') && url.includes('limit=12'),
         handler: () => jsonResponse(200, { user_id: 'alice', count: 1, runs: [failedRun] }),
       },
       {
-        match: (url) => url.endsWith(`/admin/memory/dream/runs/${failedRun.id}`),
+        match: (url) => url.endsWith(`/memory/dream/runs/${failedRun.id}`),
         handler: () => jsonResponse(200, { run: failedRun }),
       },
       {
         match: (url) =>
-          url.endsWith('/admin/memory/dream/runs/44444444-4444-4444-4444-444444444444'),
+          url.endsWith('/memory/dream/runs/44444444-4444-4444-4444-444444444444'),
         handler: () =>
           jsonResponse(200, {
             run: makeRun({
@@ -219,14 +219,14 @@ describe('DreamInspector', () => {
           }),
       },
       {
-        match: (url, init) => url.includes('/admin/memory/dream/runs') && init?.method === 'POST',
+        match: (url, init) => url.includes('/memory/dream/runs') && init?.method === 'POST',
         handler: (url) => {
           retryUrl = url
           return jsonResponse(200, { run: retryRun })
         },
       },
       {
-        match: (url) => url.includes('/admin/memory/profile-signals'),
+        match: (url) => url.includes('/memory/profile-signals'),
         handler: () => jsonResponse(200, { user_id: 'alice', signals: [], candidates: [] }),
       },
     ])
@@ -257,26 +257,26 @@ describe('DreamInspector', () => {
     const onSelectedRunIdChange = vi.fn()
     globalThis.fetch = makeFetchRouter([
       {
-        match: (url) => url.includes('/admin/memory/dream/runs') && url.includes('status=active'),
+        match: (url) => url.includes('/memory/dream/runs') && url.includes('status=active'),
         handler: () => jsonResponse(200, { user_id: 'alice', count: 0, runs: [] }),
       },
       {
-        match: (url) => url.includes('/admin/memory/dream/runs') && url.includes('limit=12'),
+        match: (url) => url.includes('/memory/dream/runs') && url.includes('limit=12'),
         handler: () => jsonResponse(200, { user_id: 'alice', count: 1, runs: [failedRun] }),
       },
       {
-        match: (url) => url.endsWith(`/admin/memory/dream/runs/${failedRun.id}`),
+        match: (url) => url.endsWith(`/memory/dream/runs/${failedRun.id}`),
         handler: () => jsonResponse(200, { run: failedRun }),
       },
       {
-        match: (url, init) => url.includes('/admin/memory/dream/runs') && init?.method === 'POST',
+        match: (url, init) => url.includes('/memory/dream/runs') && init?.method === 'POST',
         handler: () =>
           new Promise<Response>((resolve) => {
             resolveRetry = resolve
           }),
       },
       {
-        match: (url) => url.includes('/admin/memory/profile-signals'),
+        match: (url) => url.includes('/memory/profile-signals'),
         handler: () => jsonResponse(200, { user_id: 'alice', signals: [], candidates: [] }),
       },
     ])
@@ -307,19 +307,19 @@ describe('DreamInspector', () => {
     const run = makeRun({ status: 'completed', current_phase: 'completed' })
     globalThis.fetch = makeFetchRouter([
       {
-        match: (url) => url.includes('/admin/memory/dream/runs') && url.includes('status=active'),
+        match: (url) => url.includes('/memory/dream/runs') && url.includes('status=active'),
         handler: () => jsonResponse(200, { user_id: 'alice', count: 0, runs: [] }),
       },
       {
-        match: (url) => url.includes('/admin/memory/dream/runs') && url.includes('limit=12'),
+        match: (url) => url.includes('/memory/dream/runs') && url.includes('limit=12'),
         handler: () => jsonResponse(200, { user_id: 'alice', count: 1, runs: [run] }),
       },
       {
-        match: (url) => url.endsWith(`/admin/memory/dream/runs/${run.id}`),
+        match: (url) => url.endsWith(`/memory/dream/runs/${run.id}`),
         handler: () => jsonResponse(200, { run }),
       },
       {
-        match: (url) => url.includes('/admin/memory/profile-signals'),
+        match: (url) => url.includes('/memory/profile-signals'),
         handler: () => jsonResponse(200, { user_id: 'alice', signals: [], candidates: [] }),
       },
     ])

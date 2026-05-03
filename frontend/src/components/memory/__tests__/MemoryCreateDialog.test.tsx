@@ -7,8 +7,7 @@
  *   - For `financial_state`, submit is GATED until both
  *     "Override safety guards" AND "I understand…" are checked. The
  *     POST then includes `force: true` in the body.
- *   - The POST hits `/admin/memory/curated?user_id=…` with the form
- *     contents and gets the CSRF header.
+ *   - The POST hits `/memory/curated`; ownership comes from the user session.
  *
  * The financial_state guard is the most important business invariant
  * surfaced here — the AI critic prompt explicitly tells the agent never
@@ -41,7 +40,7 @@ describe('MemoryCreateDialog', () => {
     const calls: Array<{ url: string; init?: RequestInit }> = []
     globalThis.fetch = makeFetchRouter([
       {
-        match: (url, init) => url.includes('/admin/memory/curated') && init?.method === 'POST',
+        match: (url, init) => url.includes('/memory/curated') && init?.method === 'POST',
         handler: (url, init) => {
           calls.push({ url, init })
           return jsonResponse(200, {
@@ -78,7 +77,7 @@ describe('MemoryCreateDialog', () => {
     fireEvent.click(await screen.findByTestId('memory-create-submit'))
 
     await waitFor(() => expect(calls.length).toBe(1))
-    expect(calls[0].url).toContain('user_id=alice')
+    expect(calls[0].url).toBe('/memory/curated')
     const body = JSON.parse(calls[0].init?.body as string) as Record<string, unknown>
     expect(body).toMatchObject({
       memory_type: 'playbook',

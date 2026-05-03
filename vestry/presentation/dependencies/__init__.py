@@ -43,6 +43,8 @@ Design:
 
 from vestry.presentation.dependencies.auth import (
     AdminPrincipal,
+    CurrentUser,
+    get_current_user,
     require_csrf_header,
     verify_admin_principal,
     verify_bearer_token,
@@ -71,6 +73,8 @@ from vestry.presentation.dependencies.providers import (
 __all__ = [
     # Auth
     "AdminPrincipal",
+    "CurrentUser",
+    "get_current_user",
     "require_csrf_header",
     "verify_admin_principal",
     "verify_bearer_token",

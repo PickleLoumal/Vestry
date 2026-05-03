@@ -1,18 +1,14 @@
 /**
  * MemoryManagerPage (PR D)
  *
- * Operator surface for the agent's curated long-term memory. Composes:
- *
- *   - UserCombobox      → pick / type a user_id
+ * Current-user surface for the agent's curated long-term memory. Composes:
  *   - Tabs              → filter by memory_type (one tab per MEMORY_TYPES)
  *   - MemoryCard list   → render rows for the active filter
  *   - Create / Edit / Delete dialogs → mutate via the admin endpoints
  *   - DreamRunButton    → trigger consolidation
  *   - MemoryHistoryDialog → inspect supersede chain
  *
- * Auth + feature-flag gating happens upstream in `RequireAdmin`
- * (`requireFlag="curated_enabled"`), so this component can assume a
- * signed-in admin is present.
+ * Auth gating happens upstream in `RequireUser`.
  */
 
 import { AccountsWorkspaceHeader } from '@/components/accounts/AccountsWorkspaceHeader'
@@ -23,10 +19,9 @@ import { MemoryCreateDialog } from '@/components/memory/MemoryCreateDialog'
 import { MemoryDeleteDialog } from '@/components/memory/MemoryDeleteDialog'
 import { MemoryEditDialog } from '@/components/memory/MemoryEditDialog'
 import { MemoryHistoryDialog } from '@/components/memory/MemoryHistoryDialog'
-import { UserCombobox } from '@/components/memory/UserCombobox'
 import { MEMORY_TYPES } from '@/components/memory/memoryTypes'
 import { Button } from '@/components/ui/Button'
-import { Card, CardContent, CardDescription, CardHeader, CardTitle } from '@/components/ui/Card'
+import { Card, CardContent } from '@/components/ui/Card'
 import {
   Dialog,
   DialogContent,
@@ -36,9 +31,9 @@ import {
 } from '@/components/ui/dialog'
 import { Skeleton } from '@/components/ui/skeleton'
 import { Tabs, TabsContent, TabsList, TabsTrigger } from '@/components/ui/tabs'
-import { useAdminAuth } from '@/contexts/AdminAuthContext'
+import { useUserAuth } from '@/contexts/UserAuthContext'
 import { useCuratedList } from '@/hooks/useCuratedMemory'
-import { AdminApiError } from '@/lib/adminClient'
+import { UserApiError } from '@/lib/userClient'
 import type { CuratedMemoryItem } from '@/shared/api/generated/model'
 import { Plus, RefreshCw } from 'lucide-react'
 import { useEffect, useMemo, useRef, useState } from 'react'
@@ -50,7 +45,6 @@ interface MemoryListBodyProps {
   isLoading: boolean
   error: unknown
   memories: CuratedMemoryItem[]
-  userId: string
   memoryTypeFilter?: string
   onEdit: (memory: CuratedMemoryItem) => void
   onDelete: (memory: CuratedMemoryItem) => void
@@ -61,7 +55,6 @@ function MemoryListBody({
   isLoading,
   error,
   memories,
-  userId,
   memoryTypeFilter,
   onEdit,
   onDelete,
@@ -78,7 +71,7 @@ function MemoryListBody({
   }
   if (error) {
     const message =
-      error instanceof AdminApiError ? error.message : 'Failed to load curated memories.'
+      error instanceof UserApiError ? error.message : 'Failed to load curated memories.'
     return (
       <Card className="border-red-200 bg-red-50">
         <CardContent className="py-6 text-sm text-red-900">{message}</CardContent>
@@ -90,7 +83,7 @@ function MemoryListBody({
     return (
       <Card>
         <CardContent className="py-10 text-center text-sm text-zinc-500">
-          No curated memories{suffix} for {userId}.
+          No curated memories{suffix} for your account.
         </CardContent>
       </Card>
     )
@@ -141,9 +134,9 @@ function useMediaQuery(query: string): boolean {
 }
 
 export function MemoryManagerPage() {
-  const { me } = useAdminAuth()
+  const { me } = useUserAuth()
   const isNarrowScreen = useMediaQuery(NARROW_SCREEN_QUERY)
-  const [userId, setUserId] = useState<string | null>(null)
+  const userId = me?.id ?? null
   const [activeType, setActiveType] = useState<string>(ALL_TYPES_KEY)
   const [createOpen, setCreateOpen] = useState(false)
   const [editing, setEditing] = useState<CuratedMemoryItem | null>(null)
@@ -152,17 +145,6 @@ export function MemoryManagerPage() {
   const [selectedDreamRunId, setSelectedDreamRunId] = useState<string | null>(null)
   const [dreamInspectorOpen, setDreamInspectorOpen] = useState(false)
   const previousUserIdRef = useRef<string | null>(null)
-
-  // Pre-select the canonical owner from /admin/auth/me so a fresh page
-  // load doesn't dump the operator on a "Pick an existing user…" empty
-  // state. Only fires once: an explicit setUserId(null) (no-op today)
-  // would correctly re-arm, but switching to a different user_id will
-  // not be overwritten because this guard is `userId === null`.
-  useEffect(() => {
-    if (userId === null && me?.default_user_id) {
-      setUserId(me.default_user_id)
-    }
-  }, [userId, me?.default_user_id])
 
   useEffect(() => {
     if (previousUserIdRef.current === userId) return
@@ -173,7 +155,6 @@ export function MemoryManagerPage() {
   const memoryTypeFilter = activeType === ALL_TYPES_KEY ? undefined : activeType
   const list = useCuratedList(
     {
-      user_id: userId ?? undefined,
       memory_type: memoryTypeFilter,
     },
     { enabled: Boolean(userId) }
@@ -240,40 +221,23 @@ export function MemoryManagerPage() {
       <div className="min-h-0 flex-1 overflow-y-auto p-6">
         <div className="mb-4">
           <p className="text-sm text-zinc-500">
-            Curate the long-term memory the AI keeps about each user. Edits create new versions
-            (audit trail preserved); deletes are permanent.
+            Curate the long-term memory Vestry keeps for your own account. Edits create new
+            versions; deletes are permanent.
           </p>
         </div>
 
-        {/* ── User picker + Create ───────────────────────────────────────── */}
-        <Card>
-          <CardHeader className="pb-3">
-            <CardTitle className="text-sm">User</CardTitle>
-            <CardDescription>
-              Pick an existing user with curated memories, or type a new user_id.
-            </CardDescription>
-          </CardHeader>
-          <CardContent>
-            <div className="flex flex-wrap items-center gap-3">
-              <UserCombobox
-                value={userId}
-                onChange={setUserId}
-                className="w-full max-w-sm"
-                id="memory-user-combobox"
-              />
-              <Button
-                type="button"
-                size="sm"
-                onClick={() => setCreateOpen(true)}
-                disabled={!userId}
-                data-testid="memory-create-open"
-              >
-                <Plus className="mr-1.5 h-3.5 w-3.5" />
-                New memory
-              </Button>
-            </div>
-          </CardContent>
-        </Card>
+        <div className="mb-4 flex justify-end">
+          <Button
+            type="button"
+            size="sm"
+            onClick={() => setCreateOpen(true)}
+            disabled={!userId}
+            data-testid="memory-create-open"
+          >
+            <Plus className="mr-1.5 h-3.5 w-3.5" />
+            New memory
+          </Button>
+        </div>
 
         {/* ── Body ──────────────────────────────────────────────────────── */}
         <div className="grid gap-6 lg:grid-cols-[minmax(0,1fr)_360px]">
@@ -281,7 +245,7 @@ export function MemoryManagerPage() {
             {!userId ? (
               <Card>
                 <CardContent className="py-10 text-center text-sm text-zinc-500">
-                  Select a user above to view their curated memories.
+                  Sign in to view your curated memories.
                 </CardContent>
               </Card>
             ) : (
@@ -318,7 +282,6 @@ export function MemoryManagerPage() {
                     isLoading={list.isLoading}
                     error={list.error}
                     memories={displayedMemories}
-                    userId={userId}
                     memoryTypeFilter={memoryTypeFilter}
                     onEdit={setEditing}
                     onDelete={setDeleting}
@@ -351,7 +314,6 @@ export function MemoryManagerPage() {
             if (!open) setEditing(null)
           }}
           memory={editing}
-          userId={userId}
         />
         <MemoryDeleteDialog
           open={deleting !== null}
@@ -359,7 +321,6 @@ export function MemoryManagerPage() {
             if (!open) setDeleting(null)
           }}
           memory={deleting}
-          userId={userId}
         />
         <MemoryHistoryDialog
           open={historyId !== null}

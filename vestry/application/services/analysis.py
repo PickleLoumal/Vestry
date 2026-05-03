@@ -303,7 +303,7 @@ class AnalysisService:
         self._history = history_service
         self._proposal_service = proposal_service
 
-    async def get_sessions(self, limit: int = 100) -> list[str]:
+    async def get_sessions(self, limit: int = 100, *, user_id: str | None = None) -> list[str]:
         """
         Get list of active session IDs.
 
@@ -313,12 +313,14 @@ class AnalysisService:
         Returns:
             List of session IDs.
         """
-        return await self._history.get_sessions(limit=limit)
+        return await self._history.get_sessions(limit=limit, user_id=user_id)
 
     async def get_session_history(
         self,
         session_id: str,
         limit: int = 50,
+        *,
+        user_id: str | None = None,
     ) -> list[dict]:
         """
         Get conversation history for a specific session.
@@ -333,6 +335,7 @@ class AnalysisService:
         raw = await self._history.get_session_history(
             session_id=session_id,
             limit=limit,
+            user_id=user_id,
         )
         rows = [_normalize_session_history_item(dict(row)) for row in raw]
         if self._proposal_service is not None:
@@ -351,15 +354,15 @@ class AnalysisService:
                     )
         return rows
 
-    async def delete_session(self, session_id: str) -> int:
+    async def delete_session(self, session_id: str, *, user_id: str | None = None) -> int:
         """Delete session data in RAG memory."""
-        return await self._history.delete_session(session_id)
+        return await self._history.delete_session(session_id, user_id=user_id)
 
-    async def set_session_title(self, session_id: str, title: str) -> None:
-        await self._history.set_session_title(session_id, title)
+    async def set_session_title(self, session_id: str, title: str, *, user_id: str | None = None) -> None:
+        await self._history.set_session_title(session_id, title, user_id=user_id)
 
-    async def get_session_titles(self, session_ids: list[str]) -> dict[str, str]:
-        return await self._history.get_session_titles(session_ids)
+    async def get_session_titles(self, session_ids: list[str], *, user_id: str | None = None) -> dict[str, str]:
+        return await self._history.get_session_titles(session_ids, user_id=user_id)
 
 
 # =====================================================

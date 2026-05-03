@@ -18,7 +18,8 @@ from fastapi import APIRouter, Body, Depends, HTTPException
 from vestry.agents.quant.models import QuantReport
 from vestry.domain.interfaces import IQuantAgent
 from vestry.logging import get_logger
-from vestry.presentation.dependencies import get_quant_agent, verify_bearer_token
+from vestry.ledger.repositories.analytics import LedgerAnalyticsRepository
+from vestry.presentation.dependencies import CurrentUser, get_quant_agent, get_current_user
 from vestry.presentation.schemas.quant import QuantDeepScanRequest
 
 logger = get_logger(__name__)
@@ -30,10 +31,11 @@ router = APIRouter()
     "/deepscan",
     response_model=QuantReport,
     response_model_exclude_none=True,
-    dependencies=[Depends(verify_bearer_token)],
+    dependencies=[Depends(get_current_user)],
 )
 async def quant_deepscan(
     agent: Annotated[IQuantAgent, Depends(get_quant_agent)],
+    current_user: Annotated[CurrentUser, Depends(get_current_user)],
     body: QuantDeepScanRequest = Body(default_factory=QuantDeepScanRequest),
 ) -> QuantReport:
     """
@@ -54,6 +56,8 @@ async def quant_deepscan(
         but not used - SQL fast path doesn't require pagination.
     """
     try:
+        if hasattr(agent, "sql_repo"):
+            agent.sql_repo = LedgerAnalyticsRepository(owner_user_id=current_user.actor)
         # Service layer returns Pydantic model
         # FastAPI handles serialization via response_model
         return await agent.perform_deep_scan(

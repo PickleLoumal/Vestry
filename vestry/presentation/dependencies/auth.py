@@ -24,6 +24,7 @@ from __future__ import annotations
 import hmac
 import os
 import time
+from uuid import UUID
 from collections import deque
 from dataclasses import dataclass
 from threading import Lock
@@ -46,6 +47,11 @@ SESSION_TTL_SECONDS = 12 * 3600
 SESSION_SALT = "vestry.admin.session.v1"
 CSRF_HEADER_NAME = "x-vestry-admin"
 CSRF_HEADER_VALUE = "1"
+USER_SESSION_COOKIE_NAME = "vestry_session"
+USER_SESSION_TTL_SECONDS = 7 * 24 * 3600
+USER_SESSION_SALT = "vestry.user.session.v1"
+USER_WRITE_HEADER_NAME = "x-vestry-user"
+USER_WRITE_HEADER_VALUE = "1"
 
 
 # ---------------------------------------------------------------------------
@@ -138,6 +144,19 @@ class AdminPrincipal:
     via: Literal["cookie", "bearer"]
 
 
+@dataclass(frozen=True, slots=True)
+class CurrentUser:
+    id: UUID
+    username: str
+    display_name: str | None
+    avatar_url: str | None
+    is_admin: bool
+
+    @property
+    def actor(self) -> str:
+        return str(self.id)
+
+
 def _session_secret() -> str:
     """Resolve the HMAC secret used to sign session cookies.
 
@@ -149,7 +168,7 @@ def _session_secret() -> str:
     return os.getenv("VESTRY_SESSION_SECRET") or os.getenv("VESTRY_API_TOKEN") or ""
 
 
-def _serializer() -> URLSafeTimedSerializer | None:
+def _serializer(*, salt: str = SESSION_SALT) -> URLSafeTimedSerializer | None:
     """Build a serializer keyed off the current secret.
 
     Re-derived per call (cheap) so a deployment-time env-var change is
@@ -159,7 +178,7 @@ def _serializer() -> URLSafeTimedSerializer | None:
     secret = _session_secret()
     if not secret:
         return None
-    return URLSafeTimedSerializer(secret, salt=SESSION_SALT)
+    return URLSafeTimedSerializer(secret, salt=salt)
 
 
 def issue_session_cookie(*, sub: str = "admin") -> str:
@@ -168,7 +187,7 @@ def issue_session_cookie(*, sub: str = "admin") -> str:
     Raises ``RuntimeError`` if no secret is configured — callers should
     surface 503 to clients rather than emit an unsigned cookie.
     """
-    serializer = _serializer()
+    serializer = _serializer(salt=SESSION_SALT)
     if serializer is None:
         raise RuntimeError("session secret not configured")
     return serializer.dumps({"sub": sub, "iat": int(time.time())})
@@ -177,7 +196,7 @@ def issue_session_cookie(*, sub: str = "admin") -> str:
 def _verify_session_cookie(value: str | None) -> AdminPrincipal | None:
     if not value:
         return None
-    serializer = _serializer()
+    serializer = _serializer(salt=SESSION_SALT)
     if serializer is None:
         return None
     try:
@@ -194,6 +213,59 @@ def _verify_session_cookie(value: str | None) -> AdminPrincipal | None:
     if not isinstance(sub, str) or not sub:
         return None
     return AdminPrincipal(sub=sub, via="cookie")
+
+
+def issue_user_session_cookie(*, user_id: UUID | str) -> str:
+    serializer = _serializer(salt=USER_SESSION_SALT)
+    if serializer is None:
+        raise RuntimeError("session secret not configured")
+    return serializer.dumps({"sub": str(user_id), "iat": int(time.time())})
+
+
+def _verify_user_session_cookie(value: str | None) -> UUID | None:
+    if not value:
+        return None
+    serializer = _serializer(salt=USER_SESSION_SALT)
+    if serializer is None:
+        return None
+    try:
+        payload = serializer.loads(value, max_age=USER_SESSION_TTL_SECONDS)
+    except (SignatureExpired, BadSignature):
+        return None
+    if not isinstance(payload, dict):
+        return None
+    sub = payload.get("sub")
+    try:
+        return UUID(str(sub))
+    except (TypeError, ValueError):
+        return None
+
+
+async def get_current_user(
+    session_cookie: str | None = Cookie(default=None, alias=USER_SESSION_COOKIE_NAME),
+) -> CurrentUser:
+    user_id = _verify_user_session_cookie(session_cookie)
+    if user_id is None:
+        raise HTTPException(status_code=401, detail="Missing or invalid user session")
+    from vestry.application.services.users import UserService
+    from vestry.presentation.dependencies.providers import get_memory_service
+
+    memory = get_memory_service()
+    if memory is None:
+        raise HTTPException(status_code=503, detail="memory service unavailable")
+    user = await UserService(memory).get_by_id(user_id)
+    if user is None or not user.is_active:
+        raise HTTPException(status_code=401, detail="User session is no longer active")
+    from vestry.ledger.tenancy import set_ledger_owner_user_id
+
+    set_ledger_owner_user_id(str(user.id))
+    return CurrentUser(
+        id=user.id,
+        username=user.username,
+        display_name=user.display_name,
+        avatar_url=user.avatar_url,
+        is_admin=user.is_admin,
+    )
 
 
 async def verify_admin_principal(

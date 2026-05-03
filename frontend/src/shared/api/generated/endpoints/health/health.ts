@@ -18,7 +18,7 @@ import type {
   UseQueryResult,
 } from '@tanstack/react-query'
 
-import type { HTTPValidationError, HealthHealthGet200 } from '../../model'
+import type { HealthHealthGet200 } from '../../model'
 
 import { customFetch } from '../../../fetcher'
 
@@ -34,19 +34,11 @@ export type healthHealthGetResponse200 = {
   status: 200
 }
 
-export type healthHealthGetResponse422 = {
-  data: HTTPValidationError
-  status: 422
-}
-
 export type healthHealthGetResponseSuccess = healthHealthGetResponse200 & {
   headers: Headers
 }
-export type healthHealthGetResponseError = healthHealthGetResponse422 & {
-  headers: Headers
-}
 
-export type healthHealthGetResponse = healthHealthGetResponseSuccess | healthHealthGetResponseError
+export type healthHealthGetResponse = healthHealthGetResponseSuccess
 
 export const getHealthHealthGetUrl = () => {
   return `/health`
@@ -65,7 +57,7 @@ export const getHealthHealthGetQueryKey = () => {
 
 export const getHealthHealthGetQueryOptions = <
   TData = Awaited<ReturnType<typeof healthHealthGet>>,
-  TError = HTTPValidationError,
+  TError = unknown,
 >(options?: {
   query?: Partial<UseQueryOptions<Awaited<ReturnType<typeof healthHealthGet>>, TError, TData>>
 }) => {
@@ -84,11 +76,11 @@ export const getHealthHealthGetQueryOptions = <
 }
 
 export type HealthHealthGetQueryResult = NonNullable<Awaited<ReturnType<typeof healthHealthGet>>>
-export type HealthHealthGetQueryError = HTTPValidationError
+export type HealthHealthGetQueryError = unknown
 
 export function useHealthHealthGet<
   TData = Awaited<ReturnType<typeof healthHealthGet>>,
-  TError = HTTPValidationError,
+  TError = unknown,
 >(
   options: {
     query: Partial<UseQueryOptions<Awaited<ReturnType<typeof healthHealthGet>>, TError, TData>> &
@@ -105,7 +97,7 @@ export function useHealthHealthGet<
 ): DefinedUseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData> }
 export function useHealthHealthGet<
   TData = Awaited<ReturnType<typeof healthHealthGet>>,
-  TError = HTTPValidationError,
+  TError = unknown,
 >(
   options?: {
     query?: Partial<UseQueryOptions<Awaited<ReturnType<typeof healthHealthGet>>, TError, TData>> &
@@ -122,7 +114,7 @@ export function useHealthHealthGet<
 ): UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData> }
 export function useHealthHealthGet<
   TData = Awaited<ReturnType<typeof healthHealthGet>>,
-  TError = HTTPValidationError,
+  TError = unknown,
 >(
   options?: {
     query?: Partial<UseQueryOptions<Awaited<ReturnType<typeof healthHealthGet>>, TError, TData>>
@@ -135,7 +127,7 @@ export function useHealthHealthGet<
 
 export function useHealthHealthGet<
   TData = Awaited<ReturnType<typeof healthHealthGet>>,
-  TError = HTTPValidationError,
+  TError = unknown,
 >(
   options?: {
     query?: Partial<UseQueryOptions<Awaited<ReturnType<typeof healthHealthGet>>, TError, TData>>

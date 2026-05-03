@@ -10,9 +10,10 @@ import time
 from typing import Any
 
 import httpx
-from fastapi import APIRouter
+from fastapi import APIRouter, Depends
 
 from vestry.logging import get_logger
+from vestry.presentation.dependencies import get_current_user
 
 router = APIRouter()
 logger = get_logger(__name__)
@@ -70,7 +71,7 @@ def _weather_label(code: int) -> str:
 # ── Endpoint ────────────────────────────────────────────────────────────────
 
 
-@router.get("/environment")
+@router.get("/environment", dependencies=[Depends(get_current_user)])
 async def get_environment() -> dict[str, Any]:
     """
     Return environment context for Hong Kong: city, timezone, temperature, weather.

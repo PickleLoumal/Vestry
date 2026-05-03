@@ -12,7 +12,7 @@ from fastapi import APIRouter, Depends, HTTPException, Path, Query
 
 from vestry.ledger.repositories.analytics import LedgerAnalyticsRepository
 from vestry.ledger.repositories.ledger import LedgerRepository
-from vestry.presentation.dependencies import verify_bearer_token
+from vestry.presentation.dependencies import CurrentUser, get_current_user
 from vestry.presentation.schemas.ledgers import (
     LedgerCreateRequest,
     LedgerDeleteResponse,
@@ -25,10 +25,10 @@ router = APIRouter()
 
 
 @router.get(
-    "", response_model=LedgerListResponse, dependencies=[Depends(verify_bearer_token)]
+    "", response_model=LedgerListResponse, dependencies=[Depends(get_current_user)]
 )
-async def list_ledgers() -> LedgerListResponse:
-    repo = LedgerRepository()
+async def list_ledgers(current_user: CurrentUser = Depends(get_current_user)) -> LedgerListResponse:
+    repo = LedgerRepository(owner_user_id=current_user.actor)
     items = await repo.list_ledgers()
     return LedgerListResponse(
         items=[LedgerResponse.model_validate(item) for item in items], total=len(items)
@@ -36,10 +36,13 @@ async def list_ledgers() -> LedgerListResponse:
 
 
 @router.post(
-    "", response_model=LedgerResponse, dependencies=[Depends(verify_bearer_token)]
+    "", response_model=LedgerResponse, dependencies=[Depends(get_current_user)]
 )
-async def create_ledger(request: LedgerCreateRequest) -> LedgerResponse:
-    repo = LedgerRepository()
+async def create_ledger(
+    request: LedgerCreateRequest,
+    current_user: CurrentUser = Depends(get_current_user),
+) -> LedgerResponse:
+    repo = LedgerRepository(owner_user_id=current_user.actor)
     created = await repo.create_ledger(
         name=request.name, base_currency=request.base_currency
     )
@@ -49,12 +52,13 @@ async def create_ledger(request: LedgerCreateRequest) -> LedgerResponse:
 @router.get(
     "/{ledger_id}",
     response_model=LedgerResponse,
-    dependencies=[Depends(verify_bearer_token)],
+    dependencies=[Depends(get_current_user)],
 )
 async def get_ledger(
+    current_user: CurrentUser = Depends(get_current_user),
     ledger_id: str = Path(..., description="Ledger ID"),
 ) -> LedgerResponse:
-    repo = LedgerRepository()
+    repo = LedgerRepository(owner_user_id=current_user.actor)
     item = await repo.get_ledger(ledger_id)
     if item is None:
         raise HTTPException(status_code=404, detail="Ledger not found")
@@ -64,13 +68,14 @@ async def get_ledger(
 @router.patch(
     "/{ledger_id}",
     response_model=LedgerResponse,
-    dependencies=[Depends(verify_bearer_token)],
+    dependencies=[Depends(get_current_user)],
 )
 async def update_ledger(
     request: LedgerUpdateRequest,
+    current_user: CurrentUser = Depends(get_current_user),
     ledger_id: str = Path(..., description="Ledger ID"),
 ) -> LedgerResponse:
-    repo = LedgerRepository()
+    repo = LedgerRepository(owner_user_id=current_user.actor)
     updated = await repo.update_ledger(
         ledger_id,
         name=request.name,
@@ -84,12 +89,13 @@ async def update_ledger(
 @router.delete(
     "/{ledger_id}",
     response_model=LedgerDeleteResponse,
-    dependencies=[Depends(verify_bearer_token)],
+    dependencies=[Depends(get_current_user)],
 )
 async def delete_ledger(
+    current_user: CurrentUser = Depends(get_current_user),
     ledger_id: str = Path(..., description="Ledger ID"),
 ) -> LedgerDeleteResponse:
-    repo = LedgerRepository()
+    repo = LedgerRepository(owner_user_id=current_user.actor)
     existing = await repo.get_ledger(ledger_id)
     if existing is None:
         raise HTTPException(status_code=404, detail="Ledger not found")
@@ -103,38 +109,41 @@ async def delete_ledger(
 
 @router.get(
     "/{ledger_id}/analytics/net-worth",
-    dependencies=[Depends(verify_bearer_token)],
+    dependencies=[Depends(get_current_user)],
 )
 async def get_ledger_net_worth(
+    current_user: CurrentUser = Depends(get_current_user),
     ledger_id: str = Path(..., description="Ledger ID"),
     avg_monthly_expense: float = Query(0.0, ge=0),
 ) -> dict[str, Any]:
-    repo = LedgerAnalyticsRepository(ledger_id=ledger_id)
+    repo = LedgerAnalyticsRepository(ledger_id=ledger_id, owner_user_id=current_user.actor)
     return await repo.get_net_worth(avg_monthly_expense=avg_monthly_expense)
 
 
 @router.get(
     "/{ledger_id}/analytics/cashflow",
-    dependencies=[Depends(verify_bearer_token)],
+    dependencies=[Depends(get_current_user)],
 )
 async def get_ledger_cashflow(
+    current_user: CurrentUser = Depends(get_current_user),
     ledger_id: str = Path(..., description="Ledger ID"),
     months: int = Query(12, ge=1, le=60),
 ) -> dict[str, Any]:
-    repo = LedgerAnalyticsRepository(ledger_id=ledger_id)
+    repo = LedgerAnalyticsRepository(ledger_id=ledger_id, owner_user_id=current_user.actor)
     items = await repo.get_monthly_cashflow(months=months)
     return {"items": items, "total": len(items)}
 
 
 @router.get(
     "/{ledger_id}/analytics/category-breakdown",
-    dependencies=[Depends(verify_bearer_token)],
+    dependencies=[Depends(get_current_user)],
 )
 async def get_ledger_category_breakdown(
+    current_user: CurrentUser = Depends(get_current_user),
     ledger_id: str = Path(..., description="Ledger ID"),
     account_type: str = Query("Expense"),
 ) -> dict[str, Any]:
-    repo = LedgerAnalyticsRepository(ledger_id=ledger_id)
+    repo = LedgerAnalyticsRepository(ledger_id=ledger_id, owner_user_id=current_user.actor)
     rows = await repo.get_category_breakdown(account_type=account_type)
     return {
         "items": [

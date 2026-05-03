@@ -15,7 +15,7 @@ from vestry.application.services.transaction_write import TransactionWriteServic
 from vestry.ledger.repositories.analytics import LedgerAnalyticsRepository
 from vestry.ledger.repositories.transaction import LedgerTransactionRepository
 from vestry.ledger.tag_query import CANONICAL_LEDGER_TAGS, TAG_QUERY_UNTAGGED, normalize_tags_for_api
-from vestry.presentation.dependencies import verify_bearer_token
+from vestry.presentation.dependencies import get_current_user
 from vestry.presentation.schemas.transactions import (
     AccountsForTypeResponse,
     AllAccountsResponse,
@@ -72,7 +72,7 @@ def _map_request_type(tx_type: str) -> str:
 @router.get(
     "/business-tags",
     response_model=BusinessTagsResponse,
-    dependencies=[Depends(verify_bearer_token)],
+    dependencies=[Depends(get_current_user)],
 )
 async def list_business_tags() -> BusinessTagsResponse:
     """Distinct business budget tags from stored transactions, with counts."""
@@ -89,7 +89,7 @@ async def list_business_tags() -> BusinessTagsResponse:
         raise HTTPException(status_code=502, detail=str(exc)) from exc
 
 
-@router.get("/raw", dependencies=[Depends(verify_bearer_token)])
+@router.get("/raw", dependencies=[Depends(get_current_user)])
 async def transactions_raw(
     page: int = Query(1, ge=1, description="Page number"),
     limit: int = Query(50, ge=1, le=500, description="Records per page"),
@@ -111,7 +111,7 @@ async def transactions_raw(
         raise HTTPException(status_code=502, detail=str(exc)) from exc
 
 
-@router.get("/list", dependencies=[Depends(verify_bearer_token)])
+@router.get("/list", dependencies=[Depends(get_current_user)])
 async def list_transactions(
     page: int = Query(1, ge=1, description="Page number"),
     limit: int = Query(50, ge=1, le=500, description="Records per page"),
@@ -208,7 +208,7 @@ async def list_transactions(
         raise HTTPException(status_code=502, detail=str(exc)) from exc
 
 
-@router.get("/summary", dependencies=[Depends(verify_bearer_token)])
+@router.get("/summary", dependencies=[Depends(get_current_user)])
 async def transaction_summary(
     start_date: date | None = Query(None, description="Filter by start date"),
     end_date: date | None = Query(None, description="Filter by end date"),
@@ -234,7 +234,7 @@ async def transaction_summary(
         raise HTTPException(status_code=502, detail=str(exc)) from exc
 
 
-@router.get("/category-breakdown", dependencies=[Depends(verify_bearer_token)])
+@router.get("/category-breakdown", dependencies=[Depends(get_current_user)])
 async def transaction_category_breakdown(
     start_date: date | None = Query(None, description="Filter by start date"),
     end_date: date | None = Query(None, description="Filter by end date"),
@@ -264,7 +264,7 @@ async def transaction_category_breakdown(
         raise HTTPException(status_code=502, detail=str(exc)) from exc
 
 
-@router.post("/parse", dependencies=[Depends(verify_bearer_token)])
+@router.post("/parse", dependencies=[Depends(get_current_user)])
 async def parse_transaction(
     request: TransactionParseRequest,
 ) -> TransactionParseResponse:
@@ -295,7 +295,7 @@ async def parse_transaction(
         raise HTTPException(status_code=502, detail=str(exc)) from exc
 
 
-@router.post("", dependencies=[Depends(verify_bearer_token)])
+@router.post("", dependencies=[Depends(get_current_user)])
 async def create_transaction(
     request: TransactionCreateRequest,
 ) -> TransactionCreateResponse:
@@ -324,7 +324,7 @@ async def create_transaction(
         raise HTTPException(status_code=502, detail=str(exc)) from exc
 
 
-@router.put("/{transaction_id}", dependencies=[Depends(verify_bearer_token)])
+@router.put("/{transaction_id}", dependencies=[Depends(get_current_user)])
 async def update_transaction(
     transaction_id: str,
     request: TransactionUpdateRequest,
@@ -352,7 +352,7 @@ async def update_transaction(
         raise HTTPException(status_code=502, detail=str(exc)) from exc
 
 
-@router.delete("/{transaction_id}", dependencies=[Depends(verify_bearer_token)])
+@router.delete("/{transaction_id}", dependencies=[Depends(get_current_user)])
 async def delete_transaction(
     transaction_id: str,
 ) -> TransactionDeleteResponse:
@@ -384,7 +384,7 @@ async def delete_transaction(
 # =============================================================================
 
 
-@router.get("/accounts/for-type", dependencies=[Depends(verify_bearer_token)])
+@router.get("/accounts/for-type", dependencies=[Depends(get_current_user)])
 async def get_accounts_for_type(
     transaction_type: Literal["expense", "income", "transfer"] = Query(
         description="Transaction type to get accounts for"
@@ -434,7 +434,7 @@ async def get_accounts_for_type(
         raise HTTPException(status_code=502, detail=str(exc)) from exc
 
 
-@router.get("/accounts/all", dependencies=[Depends(verify_bearer_token)])
+@router.get("/accounts/all", dependencies=[Depends(get_current_user)])
 async def get_all_accounts() -> AllAccountsResponse:
     """
     Get all accounts of all types.
