@@ -137,7 +137,12 @@ function SidebarNavSections({
           className="w-full"
         >
           {section.title ? (
-            <div className="mb-5 flex h-[13px] items-center px-2">
+            <div
+              className={cn(
+                'mb-5 flex h-[13px] items-center px-2',
+                collapsed && 'w-9 justify-center px-0'
+              )}
+            >
               {collapsed ? (
                 <span className="block h-px w-4 rounded-full bg-zinc-300/80" aria-hidden />
               ) : (
@@ -154,14 +159,16 @@ function SidebarNavSections({
                 ? pathname === '/chat'
                 : pathname === itemPath || pathname.startsWith(`${itemPath}/`)
               return (
-                <li key={item.href}>
+                <li key={item.href} className="relative h-9">
                   <Link
                     to={item.href}
                     title={collapsed ? item.text : undefined}
                     aria-label={collapsed ? item.text : undefined}
                     className={cn(
-                      'flex min-h-9 select-none items-center gap-2.5 rounded-md px-2 py-1.5 text-[13px] font-normal transition-colors duration-150',
-                      collapsed && 'h-9 w-8 justify-center gap-0 px-0 py-0',
+                      'flex min-h-9 select-none items-center gap-2.5 rounded-md py-1.5 text-[13px] font-normal transition-colors duration-150',
+                      !collapsed && '-ml-0.5 pr-2 pl-2.5',
+                      collapsed &&
+                        'absolute -left-0.5 size-9 justify-center gap-0 px-0 py-0',
                       isActive
                         ? 'bg-zinc-200/50 text-zinc-900'
                         : 'text-zinc-600 hover:bg-zinc-200/30 hover:text-zinc-900',
@@ -526,11 +533,26 @@ export function AppLayout({ marketData, marketLoading = false }: AppLayoutProps)
           data-app-sidebar
           className={cn(
             // z-50: mobile drawer above scrim; md:z-0: flex sibling must not stack above main (static flex items still use z-index)
-            'fixed inset-y-0 left-0 z-50 flex w-[248px] flex-col overflow-hidden bg-[#F3F4F3] pt-14 transition-[width,transform] duration-300 ease-in-out md:static md:z-0 md:translate-x-0',
-            sidebarCollapsed ? 'md:w-[56px]' : 'md:w-[248px]',
+            'fixed inset-y-0 left-0 z-50 flex w-[248px] flex-col overflow-hidden bg-[#F3F4F3] pt-14 transition-[width,transform] duration-300 ease-in-out md:static md:z-0 md:translate-x-0 md:relative',
+            sidebarCollapsed ? 'md:w-[65px]' : 'md:w-[248px]',
             mobileMenuOpen ? 'translate-x-0' : '-translate-x-full md:translate-x-0'
           )}
         >
+          <Button
+            type="button"
+            variant="ghost"
+            size="icon"
+            aria-label={sidebarCollapsed ? 'Expand sidebar' : 'Collapse sidebar'}
+            aria-expanded={!sidebarCollapsed}
+            onClick={toggleSidebarCollapsed}
+            className="absolute top-2.5 left-3 z-[110] hidden size-10 rounded-[10px] bg-transparent text-zinc-500 hover:bg-transparent hover:text-zinc-900 aria-expanded:bg-transparent aria-expanded:text-zinc-500 dark:hover:bg-transparent md:inline-flex"
+          >
+            {sidebarCollapsed ? (
+              <PanelLeftOpen className="size-4" strokeWidth={1.8} />
+            ) : (
+              <PanelLeftClose className="size-4" strokeWidth={1.8} />
+            )}
+          </Button>
           <div className="flex h-full w-full min-w-0 flex-col">
             <SidebarNavSections
               pathname={location.pathname}
@@ -550,21 +572,6 @@ export function AppLayout({ marketData, marketLoading = false }: AppLayoutProps)
             <div className="mb-3.5 flex w-full min-w-0 flex-row items-center gap-2">
               <div className="flex min-w-0 w-full max-w-[479px] shrink-0 items-center gap-2">
                 <div className="hidden shrink-0 items-center gap-1 md:flex">
-                  <Button
-                    type="button"
-                    variant="ghost"
-                    size="icon"
-                    aria-label={sidebarCollapsed ? 'Expand sidebar' : 'Collapse sidebar'}
-                    aria-expanded={!sidebarCollapsed}
-                    onClick={toggleSidebarCollapsed}
-                    className="size-10 rounded-[10px] bg-transparent text-zinc-500 hover:bg-transparent hover:text-zinc-900 aria-expanded:bg-transparent dark:hover:bg-transparent"
-                  >
-                    {sidebarCollapsed ? (
-                      <PanelLeftOpen className="size-4" strokeWidth={1.8} />
-                    ) : (
-                      <PanelLeftClose className="size-4" strokeWidth={1.8} />
-                    )}
-                  </Button>
                   {!chatHistoryOpen ? (
                     <Button
                       type="button"

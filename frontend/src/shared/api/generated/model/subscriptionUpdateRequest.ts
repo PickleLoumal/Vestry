@@ -5,15 +5,16 @@
  * AI-powered personal finance intelligence API
  * OpenAPI spec version: 0.2.0
  */
-import type { SubscriptionUpdateRequestAccountId } from './subscriptionUpdateRequestAccountId'
-import type { SubscriptionUpdateRequestActive } from './subscriptionUpdateRequestActive'
+import type { SubscriptionUpdateRequestName } from './subscriptionUpdateRequestName'
 import type { SubscriptionUpdateRequestAmount } from './subscriptionUpdateRequestAmount'
-import type { SubscriptionUpdateRequestAutoPost } from './subscriptionUpdateRequestAutoPost'
-import type { SubscriptionUpdateRequestCategoryId } from './subscriptionUpdateRequestCategoryId'
 import type { SubscriptionUpdateRequestCurrency } from './subscriptionUpdateRequestCurrency'
 import type { SubscriptionUpdateRequestFrequency } from './subscriptionUpdateRequestFrequency'
-import type { SubscriptionUpdateRequestName } from './subscriptionUpdateRequestName'
 import type { SubscriptionUpdateRequestNextBillingDate } from './subscriptionUpdateRequestNextBillingDate'
+import type { SubscriptionUpdateRequestCategoryId } from './subscriptionUpdateRequestCategoryId'
+import type { SubscriptionUpdateRequestAccountId } from './subscriptionUpdateRequestAccountId'
+import type { SubscriptionUpdateRequestTags } from './subscriptionUpdateRequestTags'
+import type { SubscriptionUpdateRequestAutoPost } from './subscriptionUpdateRequestAutoPost'
+import type { SubscriptionUpdateRequestActive } from './subscriptionUpdateRequestActive'
 
 /**
  * Request payload for updating a subscription.
@@ -26,7 +27,7 @@ export interface SubscriptionUpdateRequest {
   next_billing_date?: SubscriptionUpdateRequestNextBillingDate
   category_id?: SubscriptionUpdateRequestCategoryId
   account_id?: SubscriptionUpdateRequestAccountId
-  tags?: string[]
+  tags?: SubscriptionUpdateRequestTags
   auto_post?: SubscriptionUpdateRequestAutoPost
   active?: SubscriptionUpdateRequestActive
 }

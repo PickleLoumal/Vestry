@@ -5,8 +5,8 @@
  * AI-powered personal finance intelligence API
  * OpenAPI spec version: 0.2.0
  */
-import type { SubscriptionCreateRequestCategoryId } from './subscriptionCreateRequestCategoryId'
 import type { SubscriptionCreateRequestFrequency } from './subscriptionCreateRequestFrequency'
+import type { SubscriptionCreateRequestCategoryId } from './subscriptionCreateRequestCategoryId'
 
 /**
  * Request payload for creating a subscription.
