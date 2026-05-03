@@ -1,8 +1,11 @@
 from __future__ import annotations
 
+from uuid import UUID
+
 from fastapi import FastAPI
 from fastapi.testclient import TestClient
 
+from vestry.presentation.dependencies import CurrentUser, get_current_user
 from vestry.presentation.dependencies.providers import (
     get_langgraph_chat_service,
     get_proposal_service,
@@ -19,6 +22,13 @@ from vestry.runtime import (
 def _agents_app() -> FastAPI:
     app = FastAPI()
     app.include_router(agents.router, prefix="/agents")
+    app.dependency_overrides[get_current_user] = lambda: CurrentUser(
+        id=UUID("00000000-0000-0000-0000-000000000001"),
+        username="dev-token",
+        display_name=None,
+        avatar_url=None,
+        is_admin=True,
+    )
     return app
 
 
@@ -63,7 +73,7 @@ def test_agents_approve_route_approves_proposal_via_service() -> None:
     )
 
     assert response.status_code == 200
-    assert service.calls == [("prop_123", "dev-token")]
+    assert service.calls == [("prop_123", "00000000-0000-0000-0000-000000000001")]
     body = response.json()
     assert body["proposal"]["proposal_id"] == "prop_123"
     assert body["proposal"]["status"] == "approved"
@@ -94,7 +104,7 @@ def test_agents_approve_route_rejects_proposal_via_service() -> None:
     )
 
     assert response.status_code == 200
-    assert service.calls == [("prop_123", "dev-token")]
+    assert service.calls == [("prop_123", "00000000-0000-0000-0000-000000000001")]
     body = response.json()
     assert body["proposal"]["proposal_id"] == "prop_123"
     assert body["proposal"]["status"] == "rejected"
@@ -112,6 +122,7 @@ def test_agents_tool_permission_resolve_route_streams_runtime_events() -> None:
             call_id: str,
             approved: bool,
             actor: str,
+            user_id: str | None = None,
             answers: dict[str, str] | None = None,
         ):
             del answers
@@ -121,6 +132,7 @@ def test_agents_tool_permission_resolve_route_streams_runtime_events() -> None:
                     "call_id": call_id,
                     "approved": approved,
                     "actor": actor,
+                    "user_id": user_id,
                 }
             )
             yield ToolPermissionResolvedEvent(
@@ -165,7 +177,8 @@ def test_agents_tool_permission_resolve_route_streams_runtime_events() -> None:
             "session_id": "sess-1",
             "call_id": "call_ask_1",
             "approved": True,
-            "actor": "dev-token",
+            "actor": "00000000-0000-0000-0000-000000000001",
+            "user_id": "00000000-0000-0000-0000-000000000001",
         }
     ]
     payload = response.text

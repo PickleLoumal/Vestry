@@ -1477,6 +1477,7 @@ class LangGraphChatService:
         call_id: str,
         approved: bool,
         actor: str,
+        user_id: str | None = None,
         answers: dict[str, str] | None = None,
     ) -> AsyncGenerator[RuntimeStreamEvent, None]:
         if (
