@@ -242,7 +242,7 @@ export default function ChatPage() {
                     <ChatPageSummary />
 
                     {/* Suggested queries: single gray shell; rows are white tiles (no nested card) */}
-                    <div className="rounded-[18px] border border-zinc-200/85 bg-[#F3F4F3] px-1.5 pb-1.5 pt-0 text-left text-card-foreground shadow-[0_12px_24px_-20px_rgba(0,0,0,0.24)]">
+                    <div className="rounded-[18px] border border-zinc-200/85 bg-[#F7F7F7] px-1.5 pb-1.5 pt-0 text-left text-card-foreground shadow-[0_12px_24px_-20px_rgba(0,0,0,0.24)]">
                       <div className="flex min-h-9 items-center justify-between gap-2 px-1 pt-1 pb-0.5">
                         <div className="flex min-w-0 items-center gap-2">
                           <List

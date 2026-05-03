@@ -678,7 +678,7 @@ export function AccountDetailPage() {
 
       <main className="min-h-0 flex-1 overflow-y-auto p-6 lg:p-8 select-none [&_input]:select-text [&_textarea]:select-text">
         {/* New Header Section */}
-        <div className="mb-8 flex flex-col xl:flex-row gap-12 xl:items-center rounded-[24px] bg-[#F3F4F3] p-8 shadow-[0_1px_1px_rgb(0_0_0/0.04)]">
+        <div className="mb-8 flex flex-col xl:flex-row gap-12 xl:items-center rounded-[24px] bg-[#F7F7F7] p-8 shadow-[0_1px_1px_rgb(0_0_0/0.04)]">
           {/* Left: Card */}
           <div className="relative w-[320px] shrink-0">
             {/* Back card — shows through translucent front via root backdrop-filter */}

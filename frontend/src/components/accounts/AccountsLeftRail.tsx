@@ -49,7 +49,7 @@ function StatTileShell({
   children: React.ReactNode
 }) {
   return (
-    <Card className="h-full border-zinc-200/50 bg-[#F3F4F3] px-1.5 pb-1.5 pt-0 text-left shadow-none">
+    <Card className="h-full border-zinc-200/50 bg-[#F7F7F7] px-1.5 pb-1.5 pt-0 text-left shadow-none">
       <div className="flex h-full flex-col">
         <div className="flex h-[29px] w-full items-center justify-between px-1">
           <span className="text-xs font-normal text-muted-foreground">{label}</span>

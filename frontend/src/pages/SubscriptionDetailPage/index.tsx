@@ -96,7 +96,7 @@ function KpiTile({ label, value, meta, index, emphasize = null }: KpiTileProps) 
         reduceMotion ? { duration: 0 } : { delay: index * 0.04, duration: 0.32, ease: 'easeOut' }
       }
     >
-      <Card className="border-zinc-200/50 bg-[#F3F4F3] px-1.5 pb-1.5 pt-0 text-left shadow-none">
+      <Card className="border-zinc-200/50 bg-[#F7F7F7] px-1.5 pb-1.5 pt-0 text-left shadow-none">
         <div className="flex flex-col">
           <div className="flex h-[29px] w-full items-center px-1">
             <span className="min-w-0 truncate text-xs font-normal text-muted-foreground">
@@ -278,7 +278,7 @@ export function SubscriptionDetailPage() {
             {[0, 1, 2, 3].map((i) => (
               <Card
                 key={i}
-                className="border-zinc-200/50 bg-[#F3F4F3] px-1.5 pb-1.5 pt-0 shadow-none"
+                className="border-zinc-200/50 bg-[#F7F7F7] px-1.5 pb-1.5 pt-0 shadow-none"
               >
                 <div className="flex h-[29px] items-center px-1">
                   <Skeleton className="h-3 w-24 rounded-md bg-zinc-200/80" />
@@ -425,7 +425,7 @@ export function SubscriptionDetailPage() {
           )}
 
           {/* ───────── Hero: identity + headline amount ───────── */}
-          <Card className="border-zinc-200/50 bg-[#F3F4F3] px-1.5 pb-1.5 pt-0 text-left shadow-none">
+          <Card className="border-zinc-200/50 bg-[#F7F7F7] px-1.5 pb-1.5 pt-0 text-left shadow-none">
             <div className="flex h-[29px] w-full items-center px-1">
               <span className="text-xs font-normal text-muted-foreground">Subscription</span>
             </div>
@@ -572,7 +572,7 @@ export function SubscriptionDetailPage() {
           {/* ───────── Two-column grid: ledger panel + charge history ───────── */}
           <div className="grid gap-8 lg:grid-cols-[minmax(0,1fr)_minmax(0,2fr)]">
             {/* ── Ledger panel ── */}
-            <Card className="border-zinc-200/50 bg-[#F3F4F3] px-1.5 pb-1.5 pt-0 text-left shadow-none">
+            <Card className="border-zinc-200/50 bg-[#F7F7F7] px-1.5 pb-1.5 pt-0 text-left shadow-none">
               <div className="flex h-[29px] w-full items-center px-1">
                 <span className="text-xs font-normal text-muted-foreground">Ledger linkage</span>
               </div>
@@ -660,7 +660,7 @@ export function SubscriptionDetailPage() {
             </Card>
 
             {/* ── Charge history ── */}
-            <Card className="border-zinc-200/50 bg-[#F3F4F3] px-1.5 pb-1.5 pt-0 text-left shadow-none">
+            <Card className="border-zinc-200/50 bg-[#F7F7F7] px-1.5 pb-1.5 pt-0 text-left shadow-none">
               <div className="flex h-[29px] w-full items-center justify-between px-1">
                 <span className="text-xs font-normal text-muted-foreground">Charge history</span>
                 {stats && stats.charges.length > 0 && (

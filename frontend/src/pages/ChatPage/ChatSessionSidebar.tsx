@@ -360,7 +360,7 @@ export function ChatSessionSidebar({
                 'opacity-0 transition-opacity duration-150 group-hover:opacity-100 focus-within:opacity-100',
                 isActive
                   ? 'bg-gradient-to-l from-[#ebebeb] via-[#ebebeb]/95 via-60% to-transparent'
-                  : 'bg-gradient-to-l from-[#F3F4F3] via-[#F3F4F3]/95 via-60% to-transparent group-hover:from-[#eeeeee] group-hover:via-[#eeeeee]/95'
+                  : 'bg-gradient-to-l from-[#F7F7F7] via-[#F7F7F7]/95 via-60% to-transparent group-hover:from-[#eeeeee] group-hover:via-[#eeeeee]/95'
               )}
             >
               <Button

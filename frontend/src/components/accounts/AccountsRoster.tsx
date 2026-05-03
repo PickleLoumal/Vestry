@@ -130,7 +130,7 @@ function GroupPanel({
   }, [group, baseCurrency])
 
   return (
-    <Card className="border-zinc-200/50 bg-[#F3F4F3] px-1.5 pb-1.5 pt-0 text-left shadow-none">
+    <Card className="border-zinc-200/50 bg-[#F7F7F7] px-1.5 pb-1.5 pt-0 text-left shadow-none">
       <div className="flex h-[29px] w-full items-center justify-between gap-2 px-1">
         <div className="flex items-center gap-1.5 text-xs text-muted-foreground">
           <Icon className="size-3.5 text-zinc-400" aria-hidden />

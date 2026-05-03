@@ -985,7 +985,7 @@ export function SpendingSummaryCard({
   return (
     <Card
       className={cn(
-        'rounded-[18px] border border-zinc-200/20 bg-[#F3F4F3] px-1.5 pb-1.5 pt-0 text-left shadow-[0_1px_2px_rgba(0,0,0,0.02),0_4px_12px_rgba(0,0,0,0.025)]',
+        'rounded-[18px] border border-zinc-200/20 bg-[#F7F7F7] px-1.5 pb-1.5 pt-0 text-left shadow-[0_1px_2px_rgba(0,0,0,0.02),0_4px_12px_rgba(0,0,0,0.025)]',
         className
       )}
     >
@@ -1200,7 +1200,7 @@ export function SpendingSummaryCard({
                     className="flex w-full justify-center sm:w-auto sm:justify-start"
                     aria-label="Expense or income"
                   >
-                    <TabsList className="relative flex h-10 overflow-hidden rounded-[12px] border-0 bg-[#F3F4F3] p-1 shadow-[0_1px_2px_rgba(0,0,0,0.018),0_3px_8px_rgba(0,0,0,0.018)]">
+                    <TabsList className="relative flex h-10 overflow-hidden rounded-[12px] border-0 bg-[#F7F7F7] p-1 shadow-[0_1px_2px_rgba(0,0,0,0.018),0_3px_8px_rgba(0,0,0,0.018)]">
                       <span
                         aria-hidden
                         className="pointer-events-none absolute inset-y-1 left-1 w-20 rounded-lg bg-white shadow-[0_1px_2px_rgba(0,0,0,0.03),0_5px_12px_rgba(0,0,0,0.03)] transition-transform duration-200 ease-[cubic-bezier(0.2,0,0,1)]"

@@ -1,7 +1,9 @@
 import { Button } from '@/components/ui/Button'
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from '@/components/ui/Card'
 import { Input } from '@/components/ui/Input'
+import { Popover, PopoverContent, PopoverTrigger } from '@/components/ui/popover'
 import { useAdminAuth } from '@/contexts/AdminAuthContext'
+import { useUserAuth } from '@/contexts/UserAuthContext'
 import { cn } from '@/lib/utils'
 import { ChatSessionSidebar } from '@/pages/ChatPage/ChatSessionSidebar'
 import { WeatherIcon } from '@/pages/ChatPage/ContextBar'
@@ -20,6 +22,7 @@ import {
   Layers02Icon,
   LeftToRightListBulletIcon,
   Menu01Icon,
+  MoreHorizontalIcon,
   PencilEdit02Icon,
   PieChart03Icon,
   Search01Icon,
@@ -65,7 +68,6 @@ interface AppLayoutProps {
 /** Ask Vestry (no section label); Core Ledger (Overview + ledger surfaces); config; quant */
 function buildSidebarSections({ showMemory }: { showMemory: boolean }): SidebarSection[] {
   const configurationItems: MenuItem[] = [
-    { text: 'Profile', href: '/profile', icon: PencilEdit02Icon },
     { text: 'Categories', href: '/categories', icon: Layers02Icon },
     { text: 'Budgeting', href: '/budgeting', icon: ChartHistogramIcon },
     { text: 'Savings', href: '/savings', icon: WalletDone02Icon },
@@ -114,6 +116,167 @@ function buildSidebarSections({ showMemory }: { showMemory: boolean }): SidebarS
       ],
     },
   ]
+}
+
+function SidebarProfileFooter({
+  collapsed,
+  onNavigate,
+  onToggleChatHistory,
+  chatHistoryOpen,
+}: {
+  collapsed: boolean
+  onNavigate: () => void
+  onToggleChatHistory: () => void
+  chatHistoryOpen: boolean
+}) {
+  const { me, logout, status } = useUserAuth()
+  const navigate = useNavigate()
+  const [avatarFailed, setAvatarFailed] = useState(false)
+  const [accountMenuOpen, setAccountMenuOpen] = useState(false)
+
+  const avatarUrl = me?.avatarUrl?.trim() ?? ''
+
+  useEffect(() => {
+    setAvatarFailed(false)
+  }, [avatarUrl])
+
+  if (status === 'loading' || !me?.authenticated) return null
+
+  const primary = (me.displayName?.trim() || me.username || 'Account').slice(0, 120)
+  const subtitle = me.username ? `@${me.username}` : ''
+  const initial = (me.displayName?.trim() || me.username || '?').slice(0, 1).toUpperCase()
+
+  async function handleLogout() {
+    setAccountMenuOpen(false)
+    await logout()
+    onNavigate()
+    navigate('/login')
+  }
+
+  const accountMenuBody = (
+    <div className="flex flex-col gap-0.5 p-1">
+      <Link
+        to="/profile"
+        className="rounded-md px-2 py-1.5 text-[13px] text-zinc-800 hover:bg-zinc-100"
+        onClick={() => {
+          setAccountMenuOpen(false)
+          onNavigate()
+        }}
+      >
+        Profile
+      </Link>
+      <button
+        type="button"
+        className={cn(
+          'flex w-full items-center gap-2 rounded-md px-2 py-1.5 text-left text-[13px] hover:bg-zinc-100',
+          chatHistoryOpen ? 'bg-zinc-100 text-zinc-900' : 'text-zinc-800'
+        )}
+        aria-pressed={chatHistoryOpen}
+        onClick={() => {
+          setAccountMenuOpen(false)
+          onNavigate()
+          onToggleChatHistory()
+        }}
+      >
+        <HugeiconsIcon
+          icon={TransactionHistoryIcon}
+          size={15}
+          strokeWidth={1.6}
+          className="shrink-0 text-zinc-600"
+          aria-hidden
+        />
+        Chat history
+      </button>
+      <button
+        type="button"
+        className="rounded-md px-2 py-1.5 text-left text-[13px] text-zinc-800 hover:bg-zinc-100"
+        onClick={() => {
+          void handleLogout()
+        }}
+      >
+        Log out
+      </button>
+    </div>
+  )
+
+  const avatarFrameClass =
+    'relative flex size-9 shrink-0 items-center justify-center overflow-hidden rounded-full'
+
+  const avatarBody =
+    avatarUrl && !avatarFailed ? (
+      <img
+        src={avatarUrl}
+        alt=""
+        className="size-full object-cover"
+        onError={() => setAvatarFailed(true)}
+      />
+    ) : (
+      <span className="text-[12px] font-semibold text-zinc-600" aria-hidden>
+        {initial}
+      </span>
+    )
+
+  if (collapsed) {
+    return (
+      <div className="flex w-full shrink-0 flex-col px-4 pt-3 pb-1">
+        <div className="relative h-9">
+          <Popover open={accountMenuOpen} onOpenChange={setAccountMenuOpen}>
+            <PopoverTrigger asChild>
+              <button
+                type="button"
+                className={cn(
+                  avatarFrameClass,
+                  'absolute -top-[0.5px] -left-0.5 size-9 outline-none focus-visible:ring-2 focus-visible:ring-zinc-400'
+                )}
+                aria-label="Account menu"
+              >
+                {avatarBody}
+              </button>
+            </PopoverTrigger>
+            <PopoverContent className="w-44 p-0" align="center" side="top" sideOffset={10}>
+              {accountMenuBody}
+            </PopoverContent>
+          </Popover>
+        </div>
+      </div>
+    )
+  }
+
+  return (
+    <div className="flex shrink-0 items-center gap-2 px-4 pt-3 pb-1 -ml-0.5">
+      <Link
+        to="/profile"
+        title="Profile"
+        aria-label={`Profile (${primary})`}
+        className={cn(avatarFrameClass, 'outline-none ring-offset-[#F7F7F7] focus-visible:ring-2 focus-visible:ring-zinc-400')}
+        onClick={onNavigate}
+      >
+        {avatarBody}
+      </Link>
+      <div className="min-w-0 flex-1">
+        <p className="truncate text-[13px] font-semibold tracking-[-0.02em] text-zinc-900">{primary}</p>
+        {subtitle ? (
+          <p className="truncate text-xs tracking-[-0.01em] text-zinc-500">{subtitle}</p>
+        ) : null}
+      </div>
+      <Popover open={accountMenuOpen} onOpenChange={setAccountMenuOpen}>
+        <PopoverTrigger asChild>
+          <Button
+            type="button"
+            variant="ghost"
+            size="icon-xs"
+            className="shrink-0 text-zinc-500 hover:text-zinc-900"
+            aria-label="Account menu"
+          >
+            <HugeiconsIcon icon={MoreHorizontalIcon} size={16} strokeWidth={1.6} />
+          </Button>
+        </PopoverTrigger>
+        <PopoverContent className="w-44 p-0" align="end" side="top" sideOffset={8}>
+          {accountMenuBody}
+        </PopoverContent>
+      </Popover>
+    </div>
+  )
 }
 
 function NavIcon({ icon, className }: { icon: SidebarIcon; className?: string }) {
@@ -444,7 +607,7 @@ export function AppLayout({ marketData, marketLoading = false }: AppLayoutProps)
   }, [])
 
   return (
-    <div className="flex h-screen w-full overflow-hidden bg-[#F3F4F3] text-zinc-900 font-sans">
+    <div className="flex h-screen w-full overflow-hidden bg-[#F7F7F7] text-zinc-900 font-sans">
       {/* ==========================================
           SIDEBAR (Persistent on Desktop, Drawer on Mobile)
           ========================================== */}
@@ -470,7 +633,7 @@ export function AppLayout({ marketData, marketLoading = false }: AppLayoutProps)
         >
           <div
             className={cn(
-              'flex h-full w-[380px] min-h-0 flex-col pl-[30px] pb-6 transition-opacity duration-250 ease-[cubic-bezier(0.2,0,0,1)]',
+              'flex h-full w-[380px] min-h-0 flex-col pl-[30px] pb-2 transition-opacity duration-250 ease-[cubic-bezier(0.2,0,0,1)]',
               chatHistoryOpen
                 ? 'opacity-100 delay-75'
                 : 'pointer-events-none opacity-0 delay-0'
@@ -546,7 +709,7 @@ export function AppLayout({ marketData, marketLoading = false }: AppLayoutProps)
           data-app-sidebar
           className={cn(
             // z-50: mobile drawer above scrim; md:z-0: flex sibling must not stack above main (static flex items still use z-index)
-            'fixed inset-y-0 left-0 z-50 flex w-[248px] flex-col overflow-hidden bg-[#F3F4F3] pt-14 transition-[width,transform] duration-300 ease-in-out md:static md:z-0 md:translate-x-0 md:relative',
+            'fixed inset-y-0 left-0 z-50 flex w-[248px] flex-col overflow-hidden bg-[#F7F7F7] pt-14 transition-[width,transform] duration-300 ease-in-out md:static md:z-0 md:translate-x-0 md:relative',
             sidebarCollapsed ? 'md:w-[65px]' : 'md:w-[248px]',
             mobileMenuOpen ? 'translate-x-0' : '-translate-x-full md:translate-x-0'
           )}
@@ -566,23 +729,18 @@ export function AppLayout({ marketData, marketLoading = false }: AppLayoutProps)
               strokeWidth={1.6}
             />
           </Button>
-          <Button
-            type="button"
-            variant="ghost"
-            size="icon"
-            aria-label="Toggle chat session history"
-            aria-expanded={chatHistoryOpen}
-            onClick={toggleChatHistory}
-            className="absolute bottom-6 left-3 z-[110] hidden size-10 rounded-[10px] bg-transparent text-zinc-500 hover:bg-transparent hover:text-zinc-900 aria-expanded:bg-transparent aria-expanded:text-zinc-500 dark:hover:bg-transparent md:inline-flex"
-          >
-            <HugeiconsIcon icon={TransactionHistoryIcon} size={16} strokeWidth={1.6} />
-          </Button>
-          <div className="flex h-full w-full min-w-0 flex-col">
+          <div className="flex h-full min-h-0 w-full min-w-0 flex-col pb-2">
             <SidebarNavSections
               pathname={location.pathname}
               onNavigate={closeMobileMenu}
               sections={sidebarSections}
               collapsed={sidebarCollapsed}
+            />
+            <SidebarProfileFooter
+              collapsed={sidebarCollapsed}
+              onNavigate={closeMobileMenu}
+              onToggleChatHistory={toggleChatHistory}
+              chatHistoryOpen={chatHistoryOpen}
             />
           </div>
         </aside>
@@ -590,7 +748,7 @@ export function AppLayout({ marketData, marketLoading = false }: AppLayoutProps)
         {/* ==========================================
           MAIN CONTENT AREA (Outlet)
           ========================================== */}
-        <div className="relative z-0 flex min-h-0 min-w-0 flex-1 flex-col bg-[#F3F4F3] pr-[30px] pb-6 md:z-10">
+        <div className="relative z-0 flex min-h-0 min-w-0 flex-1 flex-col bg-[#F7F7F7] pr-[30px] pb-2 md:z-10">
           {/* TopBar: high z on desktop so flex sidebar never paints over the date strip; mobile stays below drawer (z-50) */}
           <div className="relative z-40 shrink-0 overflow-visible pt-2.5 pb-0 md:z-[100]">
             <div className="mb-3.5 flex w-full min-w-0 flex-row items-center">

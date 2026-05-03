@@ -271,7 +271,7 @@ export function SubscriptionsPage() {
               {[0, 1, 2, 3].map((index) => (
                 <Card
                   key={index}
-                  className="border-zinc-200/50 bg-[#F3F4F3] px-1.5 pb-1.5 pt-0 text-left shadow-none"
+                  className="border-zinc-200/50 bg-[#F7F7F7] px-1.5 pb-1.5 pt-0 text-left shadow-none"
                 >
                   <div className="flex flex-col">
                     <div className="flex h-[29px] items-center px-1">
@@ -304,7 +304,7 @@ export function SubscriptionsPage() {
           )}
 
           {/* ───────────── Roster section (gray shell + white inner) ───────────── */}
-          <Card className="border-zinc-200/50 bg-[#F3F4F3] px-1.5 pb-1.5 pt-0 text-left shadow-none">
+          <Card className="border-zinc-200/50 bg-[#F7F7F7] px-1.5 pb-1.5 pt-0 text-left shadow-none">
             <div className="flex min-w-0 flex-col">
               <div className="flex h-[29px] w-full shrink-0 items-center justify-between px-1">
                 <span className="text-xs font-normal text-muted-foreground">Standing charges</span>

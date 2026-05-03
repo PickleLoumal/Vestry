@@ -36,7 +36,7 @@ function KpiCard({ label, value, meta, index }: KpiCardProps) {
     >
       <Card
         className={cn(
-          'border-zinc-200/50 bg-[#F3F4F3] px-1.5 pb-1.5 pt-0 text-left shadow-none'
+          'border-zinc-200/50 bg-[#F7F7F7] px-1.5 pb-1.5 pt-0 text-left shadow-none'
         )}
       >
         <div className="flex flex-col">
