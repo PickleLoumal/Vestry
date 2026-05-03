@@ -58,7 +58,8 @@ Forbidden:
 - absolute claims; prefer cautious language such as 最近倾向于, 多次出现, 可谨慎视为
 
 Return exactly one JSON object matching the schema. evidence_ids must be copied
-from the inventory; never invent ids.
+from the inventory when signal inventory exists; never invent ids. If the run is
+based only on transaction/chat evidence, return evidence_ids as an empty list.
 """.strip()
 
 
@@ -67,8 +68,16 @@ def build_profile_dream_user_prompt(
     user_id: str,
     existing_profile_body: str | None,
     signal_inventory: str,
+    recent_transaction_evidence: str | None = None,
+    conversation_style_evidence: str | None = None,
 ) -> str:
     existing = existing_profile_body.strip() if existing_profile_body else "(none)"
+    transaction_evidence = (
+        recent_transaction_evidence.strip() if recent_transaction_evidence else "(none)"
+    )
+    style_evidence = (
+        conversation_style_evidence.strip() if conversation_style_evidence else "(none)"
+    )
     return f"""
 User id: {user_id}
 
@@ -78,9 +87,27 @@ Existing user_profile:
 Audited profile signal inventory:
 {signal_inventory or "(none)"}
 
+Recent transaction evidence:
+{transaction_evidence}
+
+Conversation style evidence:
+{style_evidence}
+
 Task:
-Update the user_profile as a compact SOUL-like consumer/lifestyle portrait.
-Every bullet must be grounded in evidence_ids from the signal inventory.
+Update the user_profile as a compact consumer/lifestyle portrait with fixed sections:
+## Consumption Level
+## Consumer Preferences
+## Merchant And Category Signals
+## Conversation Style
+## Evidence Boundary
+
+Use the recent transaction evidence to infer consumption level, merchant/category
+preferences, and lifestyle signals. Use exact amounts as analysis input, but do
+not preserve single-transaction ledger details verbatim in long-term memory.
+Use conversation style evidence only for communication and bookkeeping style.
+Every durable claim should be grounded in evidence_ids from the signal inventory
+or clearly bounded as a recent transaction/chat pattern. If the signal inventory
+is empty but transaction/chat evidence is present, still synthesize the profile.
 Keep useful nuance and human warmth, but do not over-psychologize.
 避免敏感推断和 moral wording; explicitly avoid labels like 自控力差.
 If the evidence is thin, use cautious language or omit the claim.

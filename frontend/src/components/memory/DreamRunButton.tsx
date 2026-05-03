@@ -26,7 +26,7 @@ import { toast } from 'sonner'
 
 export interface DreamRunButtonProps {
   userId: string | null
-  /** Forward `force=true` to bypass the per-user advisory cooldown. Defaults to false. */
+  /** Manual admin runs bypass the per-user advisory cooldown by default. */
   force?: boolean
   onRunCreated?: (run: DreamRunSummary) => void
 }
@@ -48,7 +48,7 @@ function shouldOfferForce(run: DreamRunSummary): boolean {
   return Boolean(run.gate_detail && FORCE_GATE_REASONS.has(run.gate_detail))
 }
 
-export function DreamRunButton({ userId, force = false, onRunCreated }: DreamRunButtonProps) {
+export function DreamRunButton({ userId, force = true, onRunCreated }: DreamRunButtonProps) {
   const { me } = useAdminAuth()
   const dreamEnabled = me?.dream_enabled ?? false
   const dream = useDreamRunCreate()

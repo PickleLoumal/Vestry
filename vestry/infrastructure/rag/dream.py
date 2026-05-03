@@ -176,6 +176,7 @@ class DreamRunner:
         settings: Settings,
         model: str | None = None,
         profile_signals: ProfileSignalService | None = None,
+        transaction_repository: Any | None = None,
     ) -> None:
         self._memory = memory
         self._curated = curated
@@ -191,6 +192,7 @@ class DreamRunner:
             if settings.use_curated_memory
             else None
         )
+        self._transaction_repository = transaction_repository
         # Per-user in-process lock layered on top of the Postgres
         # advisory lock — keeps the LLM call (which happens *before*
         # we open the txn) from starting twice for the same user in
@@ -633,7 +635,7 @@ class DreamRunner:
                     ops_proposed=len(ops),
                 )
 
-            total_proposed = len(ops) + len(profile_candidates)
+            total_proposed = len(ops) + (1 if profile_plan is not None else 0)
             total_applied = outcome.ops_applied
             await emit(
                 "apply_completed",
@@ -981,15 +983,18 @@ class DreamRunner:
             if candidates is not None
             else await self._profile_candidates_for_dream(user_id=user_id)
         )
-        if not candidates:
-            return None
-
         allowed_evidence = {
             evidence_id
             for candidate in candidates
             for evidence_id in candidate.evidence_ids
         }
-        if not allowed_evidence:
+        recent_transaction_evidence = await self._recent_transaction_evidence()
+        conversation_style_evidence = await self._conversation_style_evidence()
+        has_context_evidence = any(
+            value not in {"", "(none)", "(unavailable)"}
+            for value in (recent_transaction_evidence, conversation_style_evidence)
+        )
+        if not allowed_evidence and not has_context_evidence:
             return None
         try:
             existing_profiles = await self._curated.list_for_user(
@@ -1003,6 +1008,8 @@ class DreamRunner:
                 existing_profile_body=(
                     existing_profiles[0].body if existing_profiles else None
                 ),
+                recent_transaction_evidence=recent_transaction_evidence,
+                conversation_style_evidence=conversation_style_evidence,
             )
         except Exception as exc:
             logger.warning(
@@ -1019,14 +1026,11 @@ class DreamRunner:
             for evidence_id in payload["evidence_ids"]
             if evidence_id in allowed_evidence
         ]
-        if not evidence_ids:
+        if allowed_evidence and not evidence_ids:
             return None
 
         title = payload["profile_title"].strip()
-        safe_body = self._render_safe_profile_body(
-            candidates=candidates,
-            evidence_ids=evidence_ids,
-        )
+        safe_body = payload["profile_body"].strip()
         if not safe_body:
             return None
         body = self._append_profile_audit_footer(
@@ -1050,6 +1054,8 @@ class DreamRunner:
         user_id: str,
         candidates: list[ProfileClaimCandidate],
         existing_profile_body: str | None,
+        recent_transaction_evidence: str | None = None,
+        conversation_style_evidence: str | None = None,
     ) -> dict[str, Any] | None:
         resolved = self._provider_registry.resolve(provider=ProviderName.XAI)
         client = resolved.client
@@ -1066,6 +1072,8 @@ class DreamRunner:
                         user_id=user_id,
                         existing_profile_body=existing_profile_body,
                         signal_inventory=render_profile_signal_inventory(candidates),
+                        recent_transaction_evidence=recent_transaction_evidence,
+                        conversation_style_evidence=conversation_style_evidence,
                     ),
                 },
             ],
@@ -1090,6 +1098,117 @@ class DreamRunner:
             return None
         return self._clean_profile_payload(parsed)
 
+    async def _recent_transaction_evidence(self) -> str:
+        try:
+            repo = self._transaction_repository
+            if repo is None:
+                from vestry.ledger.repositories.transaction import (
+                    LedgerTransactionRepository,
+                )
+
+                repo = LedgerTransactionRepository()
+            transactions, total = await repo.get_page(page=1, limit=30)
+        except Exception as exc:
+            logger.warning("dream_transaction_evidence_failed", error=str(exc))
+            return "(unavailable)"
+        lines = [f"total_recent_transactions_available={total}"]
+        for index, tx in enumerate(transactions, start=1):
+            lines.append(f"{index}. {self._render_transaction_evidence_item(tx)}")
+        return "\n".join(lines)
+
+    async def _conversation_style_evidence(self) -> str:
+        try:
+            session_ids = await self._memory.get_session_ids(limit=5)
+        except Exception as exc:
+            logger.warning("dream_session_ids_failed", error=str(exc))
+            return "(unavailable)"
+        lines: list[str] = []
+        for session_id in session_ids:
+            try:
+                history_fn = getattr(
+                    self._memory,
+                    "get_active_session_history",
+                    self._memory.retrieve_session_history,
+                )
+                interactions = await history_fn(session_id=session_id, limit=4)
+            except Exception as exc:
+                logger.warning(
+                    "dream_session_style_failed",
+                    session_id=session_id,
+                    error=str(exc),
+                )
+                continue
+            for item in interactions:
+                query = self._single_line(getattr(item, "query", ""))
+                summary = self._single_line(getattr(item, "response_summary", ""))
+                tools = getattr(item, "tools_used", []) or []
+                metadata = self._json_safe(getattr(item, "interaction_metadata", {}) or {})
+                lines.append(
+                    " | ".join(
+                        [
+                            f"session={session_id}",
+                            f"query={query}",
+                            f"response_summary={summary}",
+                            f"tools={tools}",
+                            f"metadata={metadata}",
+                        ]
+                    )
+                )
+                if len(lines) >= 12:
+                    return "\n".join(lines)
+        return "\n".join(lines) if lines else "(none)"
+
+    @classmethod
+    def _render_transaction_evidence_item(cls, tx: Any) -> str:
+        fields = [
+            "id",
+            "ledger_id",
+            "date",
+            "transaction_type",
+            "amount",
+            "currency",
+            "description",
+            "category",
+            "category_id",
+            "category_name",
+            "category_path",
+            "source_account",
+            "destination_account",
+            "source_account_id",
+            "destination_account_id",
+            "source_type",
+            "destination_type",
+            "tags",
+            "external_id",
+            "journal_entry_id",
+            "entry_kind",
+            "original_amount",
+            "original_currency",
+            "settled_amount",
+            "settled_currency",
+            "executed_fx_rate",
+            "fx_fee_amount",
+            "fx_fee_currency",
+            "fx_rate_source",
+            "exclude_from_budget",
+            "exclude_from_ei",
+            "created_at",
+        ]
+        parts: list[str] = []
+        for field_name in fields:
+            value = getattr(tx, field_name, None)
+            if hasattr(value, "value"):
+                value = value.value
+            parts.append(f"{field_name}={cls._single_line(str(value))}")
+        return "; ".join(parts)
+
+    @staticmethod
+    def _single_line(value: str, *, limit: int = 500) -> str:
+        text = " ".join((value or "").split())
+        if len(text) > limit:
+            return text[: limit - 1] + "…"
+        return text
+
     @staticmethod
     def _clean_profile_payload(parsed: Any) -> dict[str, Any] | None:
         if not isinstance(parsed, dict):
@@ -1112,8 +1231,6 @@ class DreamRunner:
             for item in evidence_ids
             if isinstance(item, str) and item.strip()
         ]
-        if not clean_ids:
-            return None
         try:
             confidence_float = float(confidence)
         except (TypeError, ValueError):
@@ -1315,15 +1432,16 @@ class DreamRunner:
                             conn=conn,
                         )
                         outcome.superseded_ids.append(new_profile.id)
-                    marked = await self._profile_signals.mark_consolidated(
-                        profile_plan.evidence_ids,
-                        conn=conn,
-                    )
-                    if marked != len(profile_plan.evidence_ids):
-                        raise ValueError(
-                            "profile evidence consolidation mismatch: "
-                            f"marked={marked} expected={len(profile_plan.evidence_ids)}"
+                    if profile_plan.evidence_ids:
+                        marked = await self._profile_signals.mark_consolidated(
+                            profile_plan.evidence_ids,
+                            conn=conn,
                         )
+                        if marked != len(profile_plan.evidence_ids):
+                            raise ValueError(
+                                "profile evidence consolidation mismatch: "
+                                f"marked={marked} expected={len(profile_plan.evidence_ids)}"
+                            )
                     outcome.ops_applied += 1
 
                 await tx.commit()

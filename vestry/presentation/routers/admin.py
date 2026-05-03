@@ -4,6 +4,7 @@ Admin router for destructive and maintenance operations.
 
 from __future__ import annotations
 
+import asyncio
 import os
 import tempfile
 from pathlib import Path
@@ -19,6 +20,7 @@ from fastapi import (
     Header,
     HTTPException,
     Query,
+    Request,
     UploadFile,
 )
 from fastapi.responses import StreamingResponse
@@ -127,6 +129,15 @@ def _dream_run_event_item_from_row(row: Any) -> DreamRunEventItem:
         payload=_dream_jsonb_dict(data.get("payload")),
         created_at=data["created_at"],
     )
+
+
+def _track_admin_background_task(request: Request, task: asyncio.Task[Any]) -> None:
+    background = getattr(request.app.state, "background_tasks", None)
+    if background is None:
+        background = set()
+        request.app.state.background_tasks = background
+    background.add(task)
+    task.add_done_callback(background.discard)
 
 
 def _persist_upload_to_temp(upload: UploadFile) -> Path:
@@ -715,6 +726,7 @@ async def admin_delete_curated_memory(
     dependencies=[Depends(require_csrf_header)],
 )
 async def admin_create_dream_run(
+    request: Request,
     user_id: str | None = Query(default=None),
     force: bool = Query(default=False),
     retry_of_run_id: UUID | None = Query(default=None),
@@ -732,6 +744,15 @@ async def admin_create_dream_run(
         )
     except ValueError as exc:
         raise HTTPException(status_code=400, detail=str(exc)) from exc
+    task = asyncio.create_task(
+        service.execute_run(
+            user_id=resolved_user,
+            force=force,
+            trigger="manual",
+            retry_of_run_id=retry_of_run_id,
+        )
+    )
+    _track_admin_background_task(request, task)
     return DreamRunCreateResponse(run=run)
 
 

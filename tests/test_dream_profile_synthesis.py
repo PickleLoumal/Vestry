@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import json
+from decimal import Decimal
 from datetime import datetime, timezone
 from types import SimpleNamespace
 from unittest.mock import AsyncMock, MagicMock
@@ -9,6 +10,7 @@ from uuid import uuid4
 import pytest
 
 from vestry.config import Settings
+from vestry.domain.entities.transaction import TransactionType
 from vestry.infrastructure.rag.dream import DreamRunner
 from vestry.infrastructure.rag.profile_signals import ProfileClaimCandidate
 from vestry.orchestrator.prompts.memory_profile_dream import (
@@ -54,6 +56,173 @@ def test_profile_dream_prompt_schema_is_auditable() -> None:
     assert "evidence_ids" in prompt
     assert "敏感" in prompt
     assert "自控力差" in prompt
+
+
+@pytest.mark.asyncio
+async def test_profile_dream_includes_transaction_and_conversation_evidence() -> None:
+    evidence_id = uuid4()
+    candidate = ProfileClaimCandidate(
+        signal_key="meal:dining:feather-bone",
+        signal_type="preference",
+        label="Feather & Bone 午餐",
+        wording="最近餐饮记录出现 Feather & Bone 午餐。",
+        evidence_ids=(str(evidence_id),),
+        evidence_count=1,
+        source_scope="transaction",
+        confidence=0.8,
+        metadata={},
+    )
+    profile_signals = MagicMock()
+    profile_signals.list_candidates_for_dream = AsyncMock(return_value=[candidate])
+
+    curated = MagicMock()
+    curated.list_for_user = AsyncMock(return_value=[])
+
+    transaction = SimpleNamespace(
+        id="tx-1",
+        amount=Decimal("438.90"),
+        currency="HKD",
+        transaction_type=TransactionType.EXPENSE,
+        date=datetime(2026, 5, 1, tzinfo=timezone.utc).date(),
+        description="Feather & Bone lunch",
+        ledger_id="ledger-1",
+        category="Dining",
+        category_id="cat-1",
+        category_name="Dining",
+        category_path="Food > Dining",
+        source_account="HSBC",
+        destination_account="Feather & Bone",
+        tags=["日常开支"],
+        journal_entry_id="je-1",
+        entry_kind="card_spend",
+        original_amount=None,
+        original_currency=None,
+        settled_amount=None,
+        settled_currency=None,
+        executed_fx_rate=None,
+        fx_fee_amount=None,
+        fx_fee_currency=None,
+        fx_rate_source=None,
+        exclude_from_budget=False,
+        exclude_from_ei=False,
+        created_at=datetime(2026, 5, 1, 12, 0, tzinfo=timezone.utc),
+    )
+    transaction_repository = MagicMock()
+    transaction_repository.get_page = AsyncMock(return_value=([transaction], 1))
+
+    interaction = SimpleNamespace(
+        query="早餐麦当劳37.5，帮我记一下",
+        response_summary="Created a concise bookkeeping proposal.",
+        markdown="Review the proposal below.",
+        tools_used=["bookkeeping_suggest_defaults", "propose_transaction"],
+        interaction_metadata={"language": "zh"},
+        created_at=datetime(2026, 5, 2, tzinfo=timezone.utc),
+    )
+    memory = MagicMock()
+    memory.get_session_ids = AsyncMock(return_value=["session-1"])
+    memory.get_active_session_history = AsyncMock(return_value=[interaction])
+
+    client = MagicMock(enabled=True)
+    client.create = AsyncMock(
+        return_value=_profile_response(
+            title="消费画像",
+            body="- 最近餐饮消费中出现 Feather & Bone。",
+            evidence_ids=[str(evidence_id)],
+        )
+    )
+    registry = MagicMock()
+    registry.resolve.return_value.client = client
+
+    runner = DreamRunner(
+        memory=memory,
+        curated=curated,
+        provider_registry=registry,
+        settings=_settings(),
+        profile_signals=profile_signals,
+        transaction_repository=transaction_repository,
+    )
+
+    await runner._prepare_profile_apply_plan(user_id="u-1", candidates=[candidate])
+
+    prompt = client.create.await_args.kwargs["input"][1]["content"]
+    assert "Recent transaction evidence" in prompt
+    assert "Feather & Bone lunch" in prompt
+    assert "438.90" in prompt
+    assert "Conversation style evidence" in prompt
+    assert "早餐麦当劳37.5" in prompt
+    transaction_repository.get_page.assert_awaited_once_with(page=1, limit=30)
+    memory.get_session_ids.assert_awaited_once()
+
+
+@pytest.mark.asyncio
+async def test_profile_dream_runs_from_transaction_evidence_without_signal_candidates() -> None:
+    curated = MagicMock()
+    curated.list_for_user = AsyncMock(return_value=[])
+    transaction = SimpleNamespace(
+        id="tx-1",
+        amount=Decimal("438.90"),
+        currency="HKD",
+        transaction_type=TransactionType.EXPENSE,
+        date=datetime(2026, 5, 1, tzinfo=timezone.utc).date(),
+        description="Feather & Bone lunch",
+        ledger_id="ledger-1",
+        category="Dining",
+        category_id=None,
+        category_name="Dining",
+        category_path="Food > Dining",
+        source_account="HSBC",
+        destination_account="Feather & Bone",
+        source_account_id=None,
+        destination_account_id=None,
+        source_type=None,
+        destination_type=None,
+        tags=["日常开支"],
+        external_id=None,
+        journal_entry_id=None,
+        entry_kind=None,
+        original_amount=None,
+        original_currency=None,
+        settled_amount=None,
+        settled_currency=None,
+        executed_fx_rate=None,
+        fx_fee_amount=None,
+        fx_fee_currency=None,
+        fx_rate_source=None,
+        exclude_from_budget=False,
+        exclude_from_ei=False,
+        created_at=datetime(2026, 5, 1, 12, 0, tzinfo=timezone.utc),
+    )
+    transaction_repository = MagicMock()
+    transaction_repository.get_page = AsyncMock(return_value=([transaction], 1))
+    memory = MagicMock()
+    memory.get_session_ids = AsyncMock(return_value=[])
+
+    client = MagicMock(enabled=True)
+    client.create = AsyncMock(
+        return_value=_profile_response(
+            title="消费画像",
+            body="## Consumption Level\n- 最近餐饮消费出现中高价位外食。\n\n## Evidence Boundary\n- Based on recent transaction evidence.",
+            evidence_ids=[],
+        )
+    )
+    registry = MagicMock()
+    registry.resolve.return_value.client = client
+
+    runner = DreamRunner(
+        memory=memory,
+        curated=curated,
+        provider_registry=registry,
+        settings=_settings(),
+        profile_signals=MagicMock(),
+        transaction_repository=transaction_repository,
+    )
+
+    plan = await runner._prepare_profile_apply_plan(user_id="u-1", candidates=[])
+
+    assert plan is not None
+    assert plan.evidence_ids == ()
+    assert "Consumption Level" in plan.body
+    assert "中高价位外食" in plan.body
 
 
 def test_profile_payload_rejects_sensitive_or_moral_inference() -> None:

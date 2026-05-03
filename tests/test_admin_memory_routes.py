@@ -471,6 +471,7 @@ def test_dream_run_create_returns_typed_run_and_uses_service(monkeypatch) -> Non
     run = _dream_run(user_id="u-3", force=True)
     service = MagicMock()
     service.create_run = AsyncMock(return_value=run)
+    service.execute_run = AsyncMock(return_value=run)
     _patch_providers(
         monkeypatch,
         curated=MagicMock(),
@@ -494,6 +495,47 @@ def test_dream_run_create_returns_typed_run_and_uses_service(monkeypatch) -> Non
     assert kwargs["force"] is True
     assert kwargs["trigger"] == "manual"
     assert isinstance(kwargs["retry_of_run_id"], UUID)
+
+
+def test_dream_run_create_schedules_manual_run_execution(monkeypatch) -> None:
+    run = _dream_run(user_id="u-3", force=True)
+    scheduled: list[Any] = []
+    service = MagicMock()
+    service.create_run = AsyncMock(return_value=run)
+    service.execute_run = AsyncMock(return_value=run)
+    _patch_providers(
+        monkeypatch,
+        curated=MagicMock(),
+        memory=MagicMock(_default_user_id="default"),
+        dream_jobs=service,
+    )
+
+    class _DoneTask:
+        def add_done_callback(self, _callback) -> None:
+            return None
+
+    def _capture_task(coro):
+        scheduled.append(coro)
+        coro.close()
+        return _DoneTask()
+
+    monkeypatch.setattr(admin.asyncio, "create_task", _capture_task)
+
+    client = TestClient(_admin_app())
+    retry_id = uuid4()
+    response = client.post(
+        f"/admin/memory/dream/runs?user_id=u-3&force=true&retry_of_run_id={retry_id}",
+        headers=_WRITE_HEADERS,
+    )
+
+    assert response.status_code == 200
+    assert len(scheduled) == 1
+    service.execute_run.assert_called_once_with(
+        user_id="u-3",
+        force=True,
+        trigger="manual",
+        retry_of_run_id=retry_id,
+    )
 
 
 def test_dream_run_list_returns_current_user_runs(monkeypatch) -> None:
