@@ -1,7 +1,7 @@
 /**
  * DreamRunButton (PR D)
  *
- * Triggers `POST /admin/memory/dream/run`. The dream pass reads recent
+ * Triggers `POST /admin/memory/dream/runs`. The dream pass reads recent
  * conversation history + existing curated rows for `user_id`, then
  * proposes consolidations / supersedes (see
  * `vestry/infrastructure/rag/dream.py`).
@@ -12,58 +12,69 @@
  * operator can override the per-user advisory cooldown when they
  * explicitly want a re-run.
  *
- * The response shape is open (`AdminRunDreamAdminMemoryDreamPost200` =
- * `Record<string, unknown>` from orval), so we narrow at the use site
- * with a small `DreamSummary` type matching the actual server payload in
- * `vestry/presentation/routers/admin.py::admin_run_dream`.
+ * New observability UI subscribes to the created run, so this component
+ * returns the selected run id to its parent instead of waiting for the old
+ * synchronous Dream response.
  */
 
 import { Button } from '@/components/ui/Button'
 import { useAdminAuth } from '@/contexts/AdminAuthContext'
-import { useDreamRun } from '@/hooks/useCuratedMemory'
+import { type DreamRunSummary, useDreamRunCreate } from '@/hooks/useCuratedMemory'
 import { AdminApiError } from '@/lib/adminClient'
-import { Sparkles } from 'lucide-react'
-import { useState } from 'react'
+import { useEffect, useRef, useState } from 'react'
 import { toast } from 'sonner'
-
-interface DreamSummary {
-  status?: string | null
-  reason?: string | null
-  ops_proposed?: number | null
-  ops_applied?: number | null
-}
 
 export interface DreamRunButtonProps {
   userId: string | null
-  /** Forward `force=true` to bypass the per-user cooldown. */
+  /** Forward `force=true` to bypass the per-user advisory cooldown. Defaults to false. */
   force?: boolean
+  onRunCreated?: (run: DreamRunSummary) => void
 }
 
-function summarize(result: DreamSummary): string {
-  const proposed = typeof result.ops_proposed === 'number' ? result.ops_proposed : 0
-  const applied = typeof result.ops_applied === 'number' ? result.ops_applied : 0
+const FORCE_GATE_REASONS = new Set(['too_soon', 'too_few_sessions'])
+
+function summarize(run: DreamRunSummary): string {
+  const proposed = run.ops_proposed
+  const applied = run.ops_applied
   if (proposed === 0 && applied === 0) {
-    return result.reason
-      ? `${result.status ?? 'noop'} — ${result.reason}`
-      : 'No consolidation needed.'
+    return run.gate_detail ? `${run.status} · ${run.gate_detail}` : `${run.status}`
   }
   return `${applied}/${proposed} op${proposed === 1 ? '' : 's'} applied.`
 }
 
-export function DreamRunButton({ userId, force = false }: DreamRunButtonProps) {
+function shouldOfferForce(run: DreamRunSummary): boolean {
+  if (run.force) return false
+  if (run.gate_status !== 'skipped') return false
+  return Boolean(run.gate_detail && FORCE_GATE_REASONS.has(run.gate_detail))
+}
+
+export function DreamRunButton({ userId, force = false, onRunCreated }: DreamRunButtonProps) {
   const { me } = useAdminAuth()
   const dreamEnabled = me?.dream_enabled ?? false
-  const dream = useDreamRun()
-  const [lastResult, setLastResult] = useState<DreamSummary | null>(null)
+  const dream = useDreamRunCreate()
+  const [lastRun, setLastRun] = useState<DreamRunSummary | null>(null)
+  const mountedRef = useRef(false)
+  const userIdRef = useRef(userId)
+  userIdRef.current = userId
 
-  const handleClick = async () => {
+  useEffect(() => {
+    mountedRef.current = true
+    return () => {
+      mountedRef.current = false
+    }
+  }, [])
+
+  const handleClick = async (nextForce = force) => {
     if (!userId) return
+    const requestUserId = userId
     try {
-      const raw = await dream.mutateAsync({ user_id: userId, force })
-      const result = (raw ?? {}) as DreamSummary
-      setLastResult(result)
-      toast.success('Dream finished', { description: summarize(result) })
+      const response = await dream.mutateAsync({ user_id: requestUserId, force: nextForce })
+      if (!mountedRef.current || userIdRef.current !== requestUserId) return
+      setLastRun(response.run)
+      onRunCreated?.(response.run)
+      toast('Dream run started', { description: summarize(response.run) })
     } catch (err) {
+      if (!mountedRef.current || userIdRef.current !== requestUserId) return
       const message = err instanceof AdminApiError ? err.message : 'Dream run failed.'
       toast.error('Dream failed', { description: message })
     }
@@ -87,13 +98,25 @@ export function DreamRunButton({ userId, force = false }: DreamRunButtonProps) {
         title={tooltip}
         data-testid="dream-run-button"
       >
-        <Sparkles className="mr-1.5 h-3.5 w-3.5" />
-        {dream.isPending ? 'Dreaming…' : force ? 'Run dream (force)' : 'Run dream'}
+        {dream.isPending ? 'starting…' : force ? 'Run dream (force)' : 'Run dream'}
       </Button>
-      {lastResult ? (
-        <span className="text-[11px] text-zinc-500" data-testid="dream-run-result">
-          Last: {summarize(lastResult)}
-        </span>
+      {lastRun ? (
+        <div className="flex flex-wrap items-center justify-end gap-2 text-[11px] text-zinc-500">
+          <span data-testid="dream-run-result">Last: {summarize(lastRun)}</span>
+          {shouldOfferForce(lastRun) ? (
+            <Button
+              type="button"
+              variant="link"
+              size="xs"
+              className="h-auto px-0 text-[11px] text-zinc-600"
+              onClick={() => void handleClick(true)}
+              disabled={disabled}
+              data-testid="dream-run-anyway-inline"
+            >
+              Run anyway
+            </Button>
+          ) : null}
+        </div>
       ) : null}
     </div>
   )

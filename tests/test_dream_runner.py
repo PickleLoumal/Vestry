@@ -23,21 +23,22 @@ can pin every code path:
 
 from __future__ import annotations
 
-import asyncio
 import json
 import uuid
+from collections.abc import AsyncIterator
 from datetime import datetime, timedelta, timezone
-from typing import Any, AsyncIterator
+from typing import Any
 from unittest.mock import AsyncMock, MagicMock
 
 import asyncpg
 import pytest
 
 from vestry.config import Settings, get_settings
+from vestry.infrastructure.rag import dream as dream_module
 from vestry.infrastructure.rag.curated import CuratedMemoryService
-from vestry.infrastructure.rag.dream import DreamGate, DreamResult, DreamRunner
+from vestry.infrastructure.rag.dream import DreamResult, DreamRunner
 from vestry.infrastructure.rag.memory import MemoryService
-
+from vestry.presentation.routers import admin
 
 # ---------------------------------------------------------------------------
 # PG fixture (same shape as test_curated_memory_service.py)
@@ -92,17 +93,22 @@ async def dream_env() -> AsyncIterator[
     # No real Voyage in tests — but we still want the embedding column
     # populated so the dream apply path matches production behaviour.
     dim = get_settings().rag_embedding_dim
-    memory._embedder = lambda texts: [[0.01] * dim for _ in texts]  # noqa: E731
+    memory._embedder = lambda texts: [[0.01] * dim for _ in texts]
 
     curated = CuratedMemoryService(memory_service=memory)
 
     client = MagicMock()
     client.enabled = True
-    client.create = AsyncMock(return_value={
-        "output": [
-            {"type": "message", "content": [{"type": "output_text", "text": '{"ops": []}'}]}
-        ]
-    })
+    client.create = AsyncMock(
+        return_value={
+            "output": [
+                {
+                    "type": "message",
+                    "content": [{"type": "output_text", "text": '{"ops": []}'}],
+                }
+            ]
+        }
+    )
 
     resolved = MagicMock()
     resolved.client = client
@@ -124,6 +130,10 @@ async def dream_env() -> AsyncIterator[
     finally:
         async with memory._connection() as conn:
             await conn.execute(
+                "DELETE FROM rag_memory_dream_runs WHERE user_id = $1",
+                user_id,
+            )
+            await conn.execute(
                 "DELETE FROM rag_memory_curated WHERE user_id = $1", user_id
             )
             await conn.execute(
@@ -136,6 +146,266 @@ async def dream_env() -> AsyncIterator[
 # ---------------------------------------------------------------------------
 # Helpers
 # ---------------------------------------------------------------------------
+
+
+@pytest.mark.asyncio
+async def test_memory_service_backfills_legacy_consolidation_log_to_dream_runs(
+) -> None:
+    dsn = await _rag_connect_or_skip()
+    user_id = f"dream-legacy-{uuid.uuid4().hex[:12]}"
+    existing_run_user_id = f"dream-existing-{uuid.uuid4().hex[:12]}"
+    legacy_time = datetime.now(timezone.utc) - timedelta(days=3)
+
+    conn = await asyncpg.connect(dsn)
+    try:
+        await conn.execute("CREATE EXTENSION IF NOT EXISTS pgcrypto")
+        await conn.execute("""
+            CREATE TABLE IF NOT EXISTS rag_memory_consolidation_log (
+                user_id TEXT PRIMARY KEY,
+                last_consolidated_at TIMESTAMPTZ,
+                last_run_status TEXT,
+                last_run_ops_applied INTEGER NOT NULL DEFAULT 0,
+                last_run_failure_reason TEXT,
+                updated_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
+            )
+        """)
+        if await conn.fetchval(
+            "SELECT to_regclass('public.rag_memory_dream_runs')"
+        ):
+            await conn.execute(
+                "DELETE FROM rag_memory_dream_runs WHERE user_id = $1",
+                user_id,
+            )
+        await conn.execute(
+            """
+            INSERT INTO rag_memory_consolidation_log (
+                user_id, last_consolidated_at, last_run_status,
+                last_run_ops_applied, last_run_failure_reason, updated_at
+            ) VALUES ($1, $2, 'applied', 2, NULL, $2)
+            ON CONFLICT (user_id) DO UPDATE
+            SET last_consolidated_at = EXCLUDED.last_consolidated_at,
+                last_run_status = EXCLUDED.last_run_status,
+                last_run_ops_applied = EXCLUDED.last_run_ops_applied,
+                last_run_failure_reason = EXCLUDED.last_run_failure_reason,
+                updated_at = EXCLUDED.updated_at
+            """,
+            user_id,
+            legacy_time,
+        )
+    finally:
+        await conn.close()
+
+    memory = MemoryService(
+        dsn=dsn,
+        use_voyage_embeddings=False,
+        use_tiered_memory=True,
+        use_curated_memory=True,
+    )
+    try:
+        await memory.initialize()
+        async with memory._connection() as conn:
+            rows = await conn.fetch(
+                """
+                SELECT id, user_id, trigger, status, current_phase,
+                       ops_applied, started_at, completed_at,
+                       created_at, updated_at
+                FROM rag_memory_dream_runs
+                WHERE user_id = $1
+                """,
+                user_id,
+            )
+            assert len(rows) == 1
+            assert rows[0]["trigger"] == "legacy"
+            assert rows[0]["status"] == "applied"
+            assert rows[0]["current_phase"] == "legacy"
+            assert rows[0]["ops_applied"] == 2
+            assert rows[0]["started_at"] == legacy_time
+            assert rows[0]["completed_at"] == legacy_time
+            assert await conn.fetchval(
+                "SELECT to_regclass('public.rag_memory_dream_run_events')"
+            )
+            assert await conn.fetchval(
+                "SELECT to_regclass('public.idx_dream_runs_user_created')"
+            )
+            assert await conn.fetchval(
+                "SELECT to_regclass('public.idx_dream_runs_active')"
+            )
+            assert await conn.fetchval(
+                "SELECT to_regclass('public.idx_dream_run_events_run_seq')"
+            )
+            assert await conn.fetchval(
+                "SELECT to_regclass('public.idx_dream_runs_one_legacy_per_user')"
+            )
+
+            with pytest.raises(asyncpg.UniqueViolationError):
+                await conn.execute(
+                    """
+                    INSERT INTO rag_memory_dream_runs (
+                        user_id, trigger, status
+                    ) VALUES ($1, 'legacy', 'applied')
+                    """,
+                    user_id,
+                )
+
+            await conn.execute(
+                """
+                INSERT INTO rag_memory_dream_run_events (
+                    run_id, seq, event, phase, message
+                ) VALUES ($1, 1, 'legacy_backfilled', 'legacy', 'Legacy row')
+                """,
+                rows[0]["id"],
+            )
+            event = await conn.fetchrow(
+                """
+                SELECT run_id, seq, event, phase, message, payload
+                FROM rag_memory_dream_run_events
+                WHERE run_id = $1 AND seq = 1
+                """,
+                rows[0]["id"],
+            )
+            assert event is not None
+            payload = event["payload"]
+            if isinstance(payload, str):
+                payload = json.loads(payload)
+            assert payload == {}
+
+            await memory._create_curated_table_if_needed(conn)
+            count_after_second_ensure = await conn.fetchval(
+                """
+                SELECT COUNT(*)
+                FROM rag_memory_dream_runs
+                WHERE user_id = $1
+                """,
+                user_id,
+            )
+            assert count_after_second_ensure == 1
+
+            await conn.execute(
+                """
+                INSERT INTO rag_memory_consolidation_log (
+                    user_id, last_consolidated_at, last_run_status,
+                    last_run_ops_applied, last_run_failure_reason, updated_at
+                ) VALUES ($1, $2, 'applied', 1, NULL, $2)
+                """,
+                existing_run_user_id,
+                legacy_time,
+            )
+            await conn.execute(
+                """
+                INSERT INTO rag_memory_dream_runs (
+                    user_id, trigger, status
+                ) VALUES ($1, 'manual', 'completed')
+                """,
+                existing_run_user_id,
+            )
+            await memory._create_curated_table_if_needed(conn)
+            existing_run_rows = await conn.fetch(
+                """
+                SELECT trigger
+                FROM rag_memory_dream_runs
+                WHERE user_id = $1
+                ORDER BY created_at ASC
+                """,
+                existing_run_user_id,
+            )
+            assert [row["trigger"] for row in existing_run_rows] == ["manual"]
+    finally:
+        async with memory._connection() as conn:
+            await conn.execute(
+                "DELETE FROM rag_memory_dream_runs WHERE user_id = $1",
+                user_id,
+            )
+            await conn.execute(
+                "DELETE FROM rag_memory_dream_runs WHERE user_id = $1",
+                existing_run_user_id,
+            )
+            await conn.execute(
+                "DELETE FROM rag_memory_consolidation_log WHERE user_id = $1",
+                user_id,
+            )
+            await conn.execute(
+                "DELETE FROM rag_memory_consolidation_log WHERE user_id = $1",
+                existing_run_user_id,
+            )
+        await memory.close()
+
+
+@pytest.mark.asyncio
+async def test_admin_dream_row_mappers_decode_asyncpg_jsonb_rows() -> None:
+    dsn = await _rag_connect_or_skip()
+    user_id = f"dream-row-map-{uuid.uuid4().hex[:12]}"
+    run_id = uuid.uuid4()
+
+    memory = MemoryService(
+        dsn=dsn,
+        use_voyage_embeddings=False,
+        use_tiered_memory=True,
+        use_curated_memory=True,
+    )
+    try:
+        await memory.initialize()
+        async with memory._connection() as conn:
+            await conn.execute(
+                """
+                INSERT INTO rag_memory_dream_runs (
+                    id, user_id, trigger, force, status, current_phase,
+                    validated_ops, usage
+                ) VALUES (
+                    $1, $2, 'manual', TRUE, 'running', 'apply',
+                    $3::jsonb, $4::jsonb
+                )
+                """,
+                run_id,
+                user_id,
+                json.dumps([{"op": "delete", "memory_id": str(uuid.uuid4())}]),
+                json.dumps({"model": "test-model", "input_tokens": 42}),
+            )
+            await conn.execute(
+                """
+                INSERT INTO rag_memory_dream_run_events (
+                    run_id, seq, event, phase, message, payload
+                ) VALUES (
+                    $1, 1, 'validated_ops', 'apply',
+                    'Validated ops', $2::jsonb
+                )
+                """,
+                run_id,
+                json.dumps({"ops_count": 1, "nested": {"ok": True}}),
+            )
+            run_row = await conn.fetchrow(
+                "SELECT * FROM rag_memory_dream_runs WHERE id = $1",
+                run_id,
+            )
+            event_row = await conn.fetchrow(
+                """
+                SELECT run_id, seq, event, phase, message, payload, created_at
+                FROM rag_memory_dream_run_events
+                WHERE run_id = $1 AND seq = 1
+                """,
+                run_id,
+            )
+
+        assert run_row is not None
+        assert event_row is not None
+        run = admin._dream_run_summary_from_row(run_row)
+        event = admin._dream_run_event_item_from_row(event_row)
+
+        assert run.id == run_id
+        assert run.user_id == user_id
+        assert run.force is True
+        assert run.validated_ops[0]["op"] == "delete"
+        assert run.usage["model"] == "test-model"
+        assert run.usage["input_tokens"] == 42
+        assert event.run_id == run_id
+        assert event.payload["ops_count"] == 1
+        assert event.payload["nested"]["ok"] is True
+    finally:
+        async with memory._connection() as conn:
+            await conn.execute(
+                "DELETE FROM rag_memory_dream_runs WHERE user_id = $1",
+                user_id,
+            )
+        await memory.close()
 
 
 def _ops_response(ops: list[dict[str, Any]]) -> dict[str, Any]:
@@ -207,6 +477,10 @@ async def _read_log(memory: MemoryService, user_id: str) -> dict[str, Any] | Non
             user_id,
         )
     return dict(row) if row else None
+
+
+def _event_names(events: list[dict[str, Any]]) -> list[str]:
+    return [event["event"] for event in events]
 
 
 # ---------------------------------------------------------------------------
@@ -505,7 +779,7 @@ async def test_run_refuses_to_delete_user_profile_and_rolls_back(
     """user_profile rows can be superseded but never *deleted*. A
     delete op against one must roll the whole batch back, same as a
     hallucinated id — the gardener never gets to drop profile facts."""
-    memory, curated, runner, user_id, client, _reg = dream_env
+    _memory, curated, runner, user_id, client, _reg = dream_env
 
     profile = await _seed_memory(
         curated,
@@ -613,6 +887,224 @@ async def test_run_no_op_records_log_and_returns_no_op(dream_env) -> None:
 
 
 @pytest.mark.asyncio
+async def test_progress_callback_failure_does_not_abort_run_or_bookkeeping(
+    dream_env,
+    monkeypatch,
+) -> None:
+    memory, curated, runner, user_id, client, _reg = dream_env
+    await _seed_memory(curated, user_id=user_id, source_session_id="s-A")
+    client.create.return_value = _ops_response([])
+    warnings: list[dict[str, Any]] = []
+
+    def capture_warning(event: str, **kwargs: Any) -> None:
+        warnings.append({"event": event, **kwargs})
+
+    async def progress(event: dict[str, Any]) -> None:
+        if event["event"] == "apply_completed":
+            raise RuntimeError("observer failed")
+
+    monkeypatch.setattr(dream_module.logger, "warning", capture_warning)
+
+    result = await runner.run(user_id=user_id, force=True, progress=progress)
+    log = await _read_log(memory, user_id)
+
+    assert result.status == "no_op"
+    assert log is not None
+    assert log["last_run_status"] == "no_op"
+    assert any(
+        warning["event"] == "dream_progress_callback_failed"
+        and warning["phase"] == "apply"
+        and warning["progress_event"] == "apply_completed"
+        and "observer failed" in warning["error"]
+        for warning in warnings
+    )
+
+
+@pytest.mark.asyncio
+async def test_run_emits_ordered_progress_events_for_no_op_path(dream_env) -> None:
+    _memory, curated, runner, user_id, client, _reg = dream_env
+    await _seed_memory(curated, user_id=user_id, source_session_id="s-A")
+    client.create.return_value = _ops_response([])
+    events: list[dict[str, Any]] = []
+
+    async def progress(event: dict[str, Any]) -> None:
+        events.append(event)
+
+    result = await runner.run(user_id=user_id, force=True, progress=progress)
+
+    assert result.status == "no_op"
+    assert _event_names(events) == [
+        "gate_checked",
+        "inventory_loaded",
+        "llm_started",
+        "llm_completed",
+        "validated_ops",
+        "profile_planned",
+        "apply_started",
+        "apply_completed",
+        "run_completed",
+    ]
+    assert events[0]["payload"]["status"] in {"ok", "too_few_sessions"}
+    assert events[1]["payload"]["memory_count"] == 1
+    assert events[-1]["payload"]["status"] == "no_op"
+
+
+@pytest.mark.asyncio
+async def test_run_cancelled_before_llm_returns_skipped_without_calling_provider(
+    dream_env,
+) -> None:
+    _memory, curated, runner, user_id, client, _reg = dream_env
+    await _seed_memory(curated, user_id=user_id, source_session_id="s-A")
+    events: list[dict[str, Any]] = []
+    checks = 0
+
+    async def progress(event: dict[str, Any]) -> None:
+        events.append(event)
+
+    async def cancel_checker() -> bool:
+        nonlocal checks
+        checks += 1
+        return checks == 2
+
+    result = await runner.run(
+        user_id=user_id,
+        force=True,
+        progress=progress,
+        cancel_checker=cancel_checker,
+    )
+
+    assert result == DreamResult(status="skipped", reason="cancelled")
+    assert _event_names(events) == [
+        "gate_checked",
+        "inventory_loaded",
+        "run_cancelled",
+    ]
+    client.create.assert_not_awaited()
+
+
+@pytest.mark.asyncio
+async def test_run_cancelled_before_apply_does_not_apply_validated_ops(
+    dream_env,
+) -> None:
+    _memory, curated, runner, user_id, client, _reg = dream_env
+    target = await _seed_memory(
+        curated,
+        user_id=user_id,
+        memory_type="playbook",
+        title="old title",
+        body="old body",
+        source_session_id="s-A",
+    )
+    client.create.return_value = _ops_response(
+        [
+            {
+                "op": "supersede",
+                "memory_id": str(target.id),
+                "new_title": "new title",
+                "new_body": "new body",
+                "reason": "merge stale context",
+            }
+        ]
+    )
+    events: list[dict[str, Any]] = []
+    checks = 0
+
+    async def progress(event: dict[str, Any]) -> None:
+        events.append(event)
+
+    async def cancel_checker() -> bool:
+        nonlocal checks
+        checks += 1
+        return checks == 4
+
+    result = await runner.run(
+        user_id=user_id,
+        force=True,
+        progress=progress,
+        cancel_checker=cancel_checker,
+    )
+    rows = await curated.fetch_by_ids(user_id=user_id, ids=[target.id])
+
+    assert result == DreamResult(status="skipped", reason="cancelled")
+    assert rows[0].superseded_by is None
+    assert "apply_started" not in _event_names(events)
+    assert _event_names(events)[-1] == "run_cancelled"
+
+
+@pytest.mark.asyncio
+async def test_run_llm_completed_event_includes_raw_usage_and_latency(
+    dream_env,
+) -> None:
+    _memory, curated, runner, user_id, client, _reg = dream_env
+    await _seed_memory(curated, user_id=user_id, source_session_id="s-A")
+    client.create.return_value = {
+        **_ops_response([]),
+        "usage": {
+            "input_tokens": 12,
+            "output_tokens": 3,
+            "provider_nested": {"cached_tokens": 2},
+        },
+    }
+    events: list[dict[str, Any]] = []
+
+    async def progress(event: dict[str, Any]) -> None:
+        events.append(event)
+
+    result = await runner.run(user_id=user_id, force=True, progress=progress)
+    llm_completed = next(event for event in events if event["event"] == "llm_completed")
+
+    assert result.status == "no_op"
+    assert llm_completed["payload"]["usage"] == {
+        "input_tokens": 12,
+        "output_tokens": 3,
+        "provider_nested": {"cached_tokens": 2},
+    }
+    assert llm_completed["payload"]["latency_ms"] >= 0
+
+
+@pytest.mark.asyncio
+async def test_validated_ops_payload_excludes_raw_prompts_but_includes_proposal(
+    dream_env,
+) -> None:
+    _memory, curated, runner, user_id, client, _reg = dream_env
+    target = await _seed_memory(curated, user_id=user_id, source_session_id="s-A")
+    client.create.return_value = _ops_response(
+        [
+            {
+                "op": "supersede",
+                "memory_id": str(target.id),
+                "new_title": "proposed title",
+                "new_body": "proposed body",
+                "reason": "deduplicate overlapping facts",
+            }
+        ]
+    )
+    events: list[dict[str, Any]] = []
+
+    async def progress(event: dict[str, Any]) -> None:
+        events.append(event)
+
+    result = await runner.run(user_id=user_id, force=True, progress=progress)
+    validated = next(event for event in events if event["event"] == "validated_ops")
+    payload_text = json.dumps(validated["payload"])
+
+    assert result.status == "applied"
+    assert validated["payload"]["ops"][0] == {
+        "op": "supersede",
+        "target_id": str(target.id),
+        "reason": "deduplicate overlapping facts",
+        "proposed_title": "proposed title",
+        "proposed_body": "proposed body",
+        "validation_stage": "pre_apply",
+        "structural_status": "checked",
+        "apply_status": "pending",
+    }
+    assert "raw_prompt" not in payload_text
+    assert "raw_completion" not in payload_text
+    assert "output_text" not in payload_text
+
+
+@pytest.mark.asyncio
 async def test_run_returns_error_when_xai_disabled_and_records_log(
     dream_env,
 ) -> None:
@@ -657,3 +1149,37 @@ async def test_run_invalid_json_yields_no_op_after_filter(dream_env) -> None:
     log = await _read_log(memory, user_id)
     assert log is not None
     assert log["last_run_status"] == "no_op"
+
+
+@pytest.mark.asyncio
+async def test_invalid_json_warning_omits_raw_completion_excerpt(
+    dream_env,
+    monkeypatch,
+) -> None:
+    _memory, curated, runner, user_id, client, _reg = dream_env
+    await _seed_memory(curated, user_id=user_id, source_session_id="s-A")
+    raw_completion = "not JSON at all with sensitive details"
+    client.create.return_value = {
+        "output": [
+            {
+                "type": "message",
+                "content": [{"type": "output_text", "text": raw_completion}],
+            }
+        ]
+    }
+    warnings: list[dict[str, Any]] = []
+
+    def capture_warning(event: str, **kwargs: Any) -> None:
+        warnings.append({"event": event, **kwargs})
+
+    monkeypatch.setattr(dream_module.logger, "warning", capture_warning)
+
+    result = await runner.run(user_id=user_id, force=True)
+    warning = next(
+        item for item in warnings if item["event"] == "dream_invalid_json"
+    )
+
+    assert result.status == "no_op"
+    assert "text_excerpt" not in warning
+    assert warning["completion_text_omitted"] is True
+    assert warning["completion_text_length"] == len(raw_completion)

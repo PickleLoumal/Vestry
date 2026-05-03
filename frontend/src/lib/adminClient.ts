@@ -50,6 +50,10 @@ function joinUrl(base: string, url: string): string {
   return `${base}${url}`
 }
 
+export function resolveAdminUrl(url: string): string {
+  return joinUrl(resolveAdminBase(), url)
+}
+
 export class AdminApiError extends Error {
   status: number
   body: unknown
@@ -75,6 +79,53 @@ export interface AdminFetchOptions extends Omit<RequestInit, 'body'> {
   silentOn401?: boolean
 }
 
+function serializeAdminBody(body: unknown): BodyInit | undefined {
+  if (body === undefined) return undefined
+  if (
+    typeof body === 'string' ||
+    body instanceof FormData ||
+    body instanceof URLSearchParams ||
+    body instanceof Blob
+  ) {
+    return body
+  }
+  return JSON.stringify(body)
+}
+
+async function parseAdminErrorBody(response: Response): Promise<unknown> {
+  try {
+    return await response.json()
+  } catch {
+    try {
+      return await response.text()
+    } catch {
+      return null
+    }
+  }
+}
+
+function messageFromAdminErrorBody(status: number, errorBody: unknown): string {
+  return typeof errorBody === 'object' && errorBody !== null && 'detail' in errorBody
+    ? String((errorBody as { detail: unknown }).detail)
+    : `Admin API Error ${status}`
+}
+
+function buildAdminHeaders(
+  method: string,
+  body: unknown,
+  customHeaders: HeadersInit | undefined
+): Headers {
+  const headers = new Headers(customHeaders)
+  // Only set JSON content type when we actually have a body.
+  if (body !== undefined && !headers.has('Content-Type')) {
+    headers.set('Content-Type', 'application/json')
+  }
+  if (UNSAFE_METHODS.has(method.toUpperCase()) && !headers.has('X-Vestry-Admin')) {
+    headers.set('X-Vestry-Admin', '1')
+  }
+  return headers
+}
+
 function dispatchUnauthorized(detail: AdminUnauthorizedDetail) {
   if (typeof window === 'undefined') return
   window.dispatchEvent(new CustomEvent(ADMIN_UNAUTHORIZED_EVENT, { detail }))
@@ -85,32 +136,13 @@ export async function adminFetch<TResponse = unknown>(
   options: AdminFetchOptions = {}
 ): Promise<TResponse> {
   const { body, headers: customHeaders, silentOn401, method = 'GET', ...rest } = options
-
-  const headers = new Headers(customHeaders)
-  // Only set JSON content type when we actually have a body.
-  if (body !== undefined && !headers.has('Content-Type')) {
-    headers.set('Content-Type', 'application/json')
-  }
-  if (UNSAFE_METHODS.has(method.toUpperCase()) && !headers.has('X-Vestry-Admin')) {
-    headers.set('X-Vestry-Admin', '1')
-  }
-
-  const requestBody =
-    body === undefined
-      ? undefined
-      : typeof body === 'string' ||
-          body instanceof FormData ||
-          body instanceof URLSearchParams ||
-          body instanceof Blob
-        ? body
-        : JSON.stringify(body)
-
-  const fullUrl = joinUrl(resolveAdminBase(), url)
+  const requestBody = serializeAdminBody(body)
+  const fullUrl = resolveAdminUrl(url)
 
   const response = await fetch(fullUrl, {
     ...rest,
     method,
-    headers,
+    headers: buildAdminHeaders(method, body, customHeaders),
     credentials: 'include',
     ...(requestBody !== undefined && { body: requestBody as BodyInit }),
   })
@@ -122,23 +154,13 @@ export async function adminFetch<TResponse = unknown>(
   }
 
   if (!response.ok) {
-    let errorBody: unknown
-    try {
-      errorBody = await response.json()
-    } catch {
-      try {
-        errorBody = await response.text()
-      } catch {
-        errorBody = null
-      }
-    }
-
-    const message =
-      typeof errorBody === 'object' && errorBody !== null && 'detail' in errorBody
-        ? String((errorBody as { detail: unknown }).detail)
-        : `Admin API Error ${response.status}`
-
-    throw new AdminApiError(response.status, message, errorBody, fullUrl)
+    const errorBody = await parseAdminErrorBody(response)
+    throw new AdminApiError(
+      response.status,
+      messageFromAdminErrorBody(response.status, errorBody),
+      errorBody,
+      fullUrl
+    )
   }
 
   if (response.status === 204) {
@@ -152,6 +174,28 @@ export async function adminFetch<TResponse = unknown>(
   }
 
   return (await response.json()) as TResponse
+}
+
+export async function adminStreamFetch(
+  url: string,
+  options: Omit<AdminFetchOptions, 'body'> = {}
+): Promise<Response> {
+  const { headers: customHeaders, silentOn401, method = 'GET', ...rest } = options
+  const headers = new Headers(customHeaders)
+  const fullUrl = resolveAdminUrl(url)
+
+  const response = await fetch(fullUrl, {
+    ...rest,
+    method,
+    headers,
+    credentials: 'include',
+  })
+
+  if (response.status === 401 && !silentOn401) {
+    dispatchUnauthorized({ reason: 'expired', url: fullUrl })
+  }
+
+  return response
 }
 
 export const adminClient = {

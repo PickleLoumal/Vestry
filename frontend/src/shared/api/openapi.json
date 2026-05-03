@@ -762,6 +762,100 @@
         }
       }
     },
+    "/admin/memory/profile-signals": {
+      "get": {
+        "tags": [
+          "Admin"
+        ],
+        "summary": "Admin List Profile Signals",
+        "description": "Return pending profile evidence and thresholded Dream candidates.",
+        "operationId": "admin_list_profile_signals_admin_memory_profile_signals_get",
+        "parameters": [
+          {
+            "name": "user_id",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "User Id"
+            }
+          },
+          {
+            "name": "limit",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "integer",
+              "maximum": 1000,
+              "minimum": 1,
+              "default": 200,
+              "title": "Limit"
+            }
+          },
+          {
+            "name": "authorization",
+            "in": "header",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Authorization"
+            }
+          },
+          {
+            "name": "vestry_admin_session",
+            "in": "cookie",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Vestry Admin Session"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProfileSignalsAuditResponse"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
     "/admin/memory/curated/{memory_id}": {
       "patch": {
         "tags": [
@@ -1156,14 +1250,14 @@
         }
       }
     },
-    "/admin/memory/dream": {
+    "/admin/memory/dream/runs": {
       "post": {
         "tags": [
           "Admin"
         ],
-        "summary": "Admin Run Dream",
-        "description": "Trigger a consolidation pass on demand. Respects the per-user\nadvisory lock so a manual run racing the background loop never\ndouble-applies. ``force`` bypasses the time / session minima but\nstill refuses to delete ``user_profile`` rows.",
-        "operationId": "admin_run_dream_admin_memory_dream_post",
+        "summary": "Admin Create Dream Run",
+        "description": "Create or attach to a persistent Dream run.",
+        "operationId": "admin_create_dream_run_admin_memory_dream_runs_post",
         "parameters": [
           {
             "name": "user_id",
@@ -1189,6 +1283,23 @@
               "type": "boolean",
               "default": false,
               "title": "Force"
+            }
+          },
+          {
+            "name": "retry_of_run_id",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string",
+                  "format": "uuid"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Retry Of Run Id"
             }
           },
           {
@@ -1246,9 +1357,387 @@
             "content": {
               "application/json": {
                 "schema": {
-                  "type": "object",
-                  "additionalProperties": true,
-                  "title": "Response Admin Run Dream Admin Memory Dream Post"
+                  "$ref": "#/components/schemas/DreamRunCreateResponse"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      },
+      "get": {
+        "tags": [
+          "Admin"
+        ],
+        "summary": "Admin List Dream Runs",
+        "description": "List persistent Dream runs for the selected user.",
+        "operationId": "admin_list_dream_runs_admin_memory_dream_runs_get",
+        "parameters": [
+          {
+            "name": "user_id",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "User Id"
+            }
+          },
+          {
+            "name": "limit",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "integer",
+              "maximum": 200,
+              "minimum": 1,
+              "default": 50,
+              "title": "Limit"
+            }
+          },
+          {
+            "name": "status",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Status"
+            }
+          },
+          {
+            "name": "authorization",
+            "in": "header",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Authorization"
+            }
+          },
+          {
+            "name": "vestry_admin_session",
+            "in": "cookie",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Vestry Admin Session"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/DreamRunListResponse"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/admin/memory/dream/runs/{run_id}": {
+      "get": {
+        "tags": [
+          "Admin"
+        ],
+        "summary": "Admin Get Dream Run",
+        "description": "Return one persistent Dream run by id.",
+        "operationId": "admin_get_dream_run_admin_memory_dream_runs__run_id__get",
+        "parameters": [
+          {
+            "name": "run_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid",
+              "title": "Run Id"
+            }
+          },
+          {
+            "name": "authorization",
+            "in": "header",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Authorization"
+            }
+          },
+          {
+            "name": "vestry_admin_session",
+            "in": "cookie",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Vestry Admin Session"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/DreamRunStatusResponse"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/admin/memory/dream/runs/{run_id}/cancel": {
+      "post": {
+        "tags": [
+          "Admin"
+        ],
+        "summary": "Admin Cancel Dream Run",
+        "description": "Request cancellation for a queued or running Dream run.",
+        "operationId": "admin_cancel_dream_run_admin_memory_dream_runs__run_id__cancel_post",
+        "parameters": [
+          {
+            "name": "run_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid",
+              "title": "Run Id"
+            }
+          },
+          {
+            "name": "reason",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Reason"
+            }
+          },
+          {
+            "name": "authorization",
+            "in": "header",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Authorization"
+            }
+          },
+          {
+            "name": "X-Vestry-Admin",
+            "in": "header",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "X-Vestry-Admin"
+            }
+          },
+          {
+            "name": "vestry_admin_session",
+            "in": "cookie",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Vestry Admin Session"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/DreamRunCancelResponse"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/admin/memory/dream/runs/{run_id}/events": {
+      "get": {
+        "tags": [
+          "Admin"
+        ],
+        "summary": "Admin Stream Dream Run Events",
+        "description": "Stream replayable Dream run events as SSE frames.",
+        "operationId": "admin_stream_dream_run_events_admin_memory_dream_runs__run_id__events_get",
+        "parameters": [
+          {
+            "name": "run_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid",
+              "title": "Run Id"
+            }
+          },
+          {
+            "name": "after_seq",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "integer",
+              "minimum": 0,
+              "default": 0,
+              "title": "After Seq"
+            }
+          },
+          {
+            "name": "authorization",
+            "in": "header",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Authorization"
+            }
+          },
+          {
+            "name": "vestry_admin_session",
+            "in": "cookie",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Vestry Admin Session"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "SSE stream of DreamRunEventItem payloads.",
+            "content": {
+              "text/event-stream": {
+                "schema": {
+                  "type": "string",
+                  "description": "Frames use event: dream_run_event and data JSON matching DreamRunEventItem."
                 }
               }
             }
@@ -2237,6 +2726,62 @@
         }
       }
     },
+    "/accounts/{account_id}/preview": {
+      "get": {
+        "tags": [
+          "Accounts"
+        ],
+        "summary": "Get Account Preview",
+        "description": "Fetch the compact account preview used by chat mention hover cards.",
+        "operationId": "get_account_preview_accounts__account_id__preview_get",
+        "parameters": [
+          {
+            "name": "account_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "description": "Ledger account ID",
+              "title": "Account Id"
+            },
+            "description": "Ledger account ID"
+          },
+          {
+            "name": "authorization",
+            "in": "header",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "description": "Bearer token for authentication",
+              "title": "Authorization"
+            },
+            "description": "Bearer token for authentication"
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/AccountPreviewResponse"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
     "/accounts/{account_id}": {
       "get": {
         "tags": [
@@ -2394,62 +2939,6 @@
               "application/json": {
                 "schema": {
                   "$ref": "#/components/schemas/AccountDeleteResponse"
-                }
-              }
-            }
-          },
-          "422": {
-            "description": "Validation Error",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/HTTPValidationError"
-                }
-              }
-            }
-          }
-        }
-      }
-    },
-    "/accounts/{account_id}/preview": {
-      "get": {
-        "tags": [
-          "Accounts"
-        ],
-        "summary": "Get Account Preview",
-        "description": "Fetch the compact account preview used by chat mention hover cards.",
-        "operationId": "get_account_preview_accounts__account_id__preview_get",
-        "parameters": [
-          {
-            "name": "account_id",
-            "in": "path",
-            "required": true,
-            "schema": {
-              "type": "string",
-              "description": "Ledger account ID",
-              "title": "Account Id"
-            },
-            "description": "Ledger account ID"
-          },
-          {
-            "name": "authorization",
-            "in": "header",
-            "required": true,
-            "schema": {
-              "type": "string",
-              "description": "Bearer token for authentication",
-              "title": "Authorization"
-            },
-            "description": "Bearer token for authentication"
-          }
-        ],
-        "responses": {
-          "200": {
-            "description": "Successful Response",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/AccountPreviewResponse"
                 }
               }
             }
@@ -4933,6 +5422,136 @@
                 }
               }
             }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/agents/sessions/{session_id}/interactions/{interaction_id}/edit/sse": {
+      "post": {
+        "tags": [
+          "Agents"
+        ],
+        "summary": "Edit Interaction Sse",
+        "operationId": "edit_interaction_sse_agents_sessions__session_id__interactions__interaction_id__edit_sse_post",
+        "parameters": [
+          {
+            "name": "session_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "title": "Session Id"
+            }
+          },
+          {
+            "name": "interaction_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "title": "Interaction Id"
+            }
+          },
+          {
+            "name": "authorization",
+            "in": "header",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "description": "Bearer token for authentication",
+              "title": "Authorization"
+            },
+            "description": "Bearer token for authentication"
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/ChatBranchEditRequest"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Successful Response"
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/agents/sessions/{session_id}/interactions/{interaction_id}/regenerate/sse": {
+      "post": {
+        "tags": [
+          "Agents"
+        ],
+        "summary": "Regenerate Interaction Sse",
+        "operationId": "regenerate_interaction_sse_agents_sessions__session_id__interactions__interaction_id__regenerate_sse_post",
+        "parameters": [
+          {
+            "name": "session_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "title": "Session Id"
+            }
+          },
+          {
+            "name": "interaction_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "title": "Interaction Id"
+            }
+          },
+          {
+            "name": "authorization",
+            "in": "header",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "description": "Bearer token for authentication",
+              "title": "Authorization"
+            },
+            "description": "Bearer token for authentication"
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/ChatBranchRegenerateRequest"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Successful Response"
           },
           "422": {
             "description": "Validation Error",
@@ -7649,6 +8268,213 @@
         "title": "CategoryUpdateRequest",
         "description": "Request payload for updating a category."
       },
+      "ChatBranchEditRequest": {
+        "properties": {
+          "query": {
+            "type": "string",
+            "maxLength": 4000,
+            "minLength": 1,
+            "title": "Query",
+            "description": "User's question or command"
+          },
+          "session_id": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Session Id",
+            "description": "Ignored; the session id is carried in the route path."
+          },
+          "provider": {
+            "anyOf": [
+              {
+                "type": "string",
+                "enum": [
+                  "xai",
+                  "gemini"
+                ]
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Provider",
+            "description": "LLM provider for the LangGraph runtime (xAI or Gemini)."
+          },
+          "provider_model": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Provider Model",
+            "description": "Optional provider-native model override. When omitted, the backend resolves the default model for the selected provider."
+          },
+          "enable_web_search": {
+            "type": "boolean",
+            "title": "Enable Web Search",
+            "description": "Whether this request explicitly enables the provider-native web search tool. Defaults to false so browsing is user-controlled.",
+            "default": false
+          },
+          "current_route": {
+            "anyOf": [
+              {
+                "type": "string",
+                "maxLength": 512
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Current Route",
+            "description": "Frontend route the user is on when this request was issued (e.g. `/budgets/2026-04`). Used by the runtime skill catalog to filter skills whose `paths` frontmatter does not match. Optional for backward compatibility."
+          },
+          "active_ledger_id": {
+            "anyOf": [
+              {
+                "type": "string",
+                "maxLength": 128
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Active Ledger Id",
+            "description": "Identifier of the ledger the user is currently viewing. Used by the runtime skill catalog to gate skills whose `paths` frontmatter declares `ledger:<id>`. Optional."
+          },
+          "expected_active_tip_interaction_id": {
+            "anyOf": [
+              {
+                "type": "string",
+                "maxLength": 128
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Expected Active Tip Interaction Id",
+            "description": "Client-visible active tip when the request started."
+          },
+          "mentions": {
+            "items": {
+              "$ref": "#/components/schemas/ChatMention"
+            },
+            "type": "array",
+            "maxItems": 20,
+            "title": "Mentions",
+            "description": "Structured entity mentions selected in the chat composer."
+          }
+        },
+        "additionalProperties": false,
+        "type": "object",
+        "required": [
+          "query"
+        ],
+        "title": "ChatBranchEditRequest",
+        "description": "Request schema for editing a previous user turn and branching from it.",
+        "example": {
+          "mentions": [
+            {
+              "account_type": "asset",
+              "currency_code": "HKD",
+              "id": "11111111-1111-4111-8111-111111111111",
+              "label_snapshot": "HSBC One",
+              "subtype": "checking",
+              "type": "account"
+            }
+          ],
+          "provider": "xai",
+          "provider_model": "grok-4",
+          "query": "How is my portfolio doing compared to inflation?",
+          "session_id": "550e8400-e29b-41d4-a716-446655440000"
+        }
+      },
+      "ChatBranchRegenerateRequest": {
+        "properties": {
+          "provider": {
+            "anyOf": [
+              {
+                "type": "string",
+                "enum": [
+                  "xai",
+                  "gemini"
+                ]
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Provider",
+            "description": "LLM provider for the LangGraph runtime (xAI or Gemini)."
+          },
+          "provider_model": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Provider Model",
+            "description": "Optional provider-native model override."
+          },
+          "enable_web_search": {
+            "type": "boolean",
+            "title": "Enable Web Search",
+            "description": "Whether this request explicitly enables provider-native web search.",
+            "default": false
+          },
+          "current_route": {
+            "anyOf": [
+              {
+                "type": "string",
+                "maxLength": 512
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Current Route"
+          },
+          "active_ledger_id": {
+            "anyOf": [
+              {
+                "type": "string",
+                "maxLength": 128
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Active Ledger Id"
+          },
+          "expected_active_tip_interaction_id": {
+            "anyOf": [
+              {
+                "type": "string",
+                "maxLength": 128
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Expected Active Tip Interaction Id",
+            "description": "Client-visible active tip when the branch action started."
+          }
+        },
+        "additionalProperties": false,
+        "type": "object",
+        "title": "ChatBranchRegenerateRequest",
+        "description": "Request schema for regenerating a previous assistant turn."
+      },
       "ChatMention": {
         "properties": {
           "type": {
@@ -7795,6 +8621,19 @@
             ],
             "title": "Active Ledger Id",
             "description": "Identifier of the ledger the user is currently viewing. Used by the runtime skill catalog to gate skills whose `paths` frontmatter declares `ledger:<id>`. Optional."
+          },
+          "expected_active_tip_interaction_id": {
+            "anyOf": [
+              {
+                "type": "string",
+                "maxLength": 128
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Expected Active Tip Interaction Id",
+            "description": "Client-visible active tip when the request started."
           },
           "mentions": {
             "items": {
@@ -8447,6 +9286,284 @@
         ],
         "title": "DiagMonthResponse",
         "description": "Response for diagnostic month summary."
+      },
+      "DreamRunCancelResponse": {
+        "properties": {
+          "run": {
+            "$ref": "#/components/schemas/DreamRunSummary"
+          }
+        },
+        "type": "object",
+        "required": [
+          "run"
+        ],
+        "title": "DreamRunCancelResponse",
+        "description": "Response envelope after requesting Dream run cancellation."
+      },
+      "DreamRunCreateResponse": {
+        "properties": {
+          "run": {
+            "$ref": "#/components/schemas/DreamRunSummary"
+          }
+        },
+        "type": "object",
+        "required": [
+          "run"
+        ],
+        "title": "DreamRunCreateResponse",
+        "description": "Response for creating or attaching to a Dream run."
+      },
+      "DreamRunListResponse": {
+        "properties": {
+          "user_id": {
+            "type": "string",
+            "title": "User Id"
+          },
+          "count": {
+            "type": "integer",
+            "title": "Count"
+          },
+          "runs": {
+            "items": {
+              "$ref": "#/components/schemas/DreamRunSummary"
+            },
+            "type": "array",
+            "title": "Runs"
+          }
+        },
+        "type": "object",
+        "required": [
+          "user_id",
+          "count",
+          "runs"
+        ],
+        "title": "DreamRunListResponse",
+        "description": "Response envelope for listing Dream runs."
+      },
+      "DreamRunStatusResponse": {
+        "properties": {
+          "run": {
+            "$ref": "#/components/schemas/DreamRunSummary"
+          }
+        },
+        "type": "object",
+        "required": [
+          "run"
+        ],
+        "title": "DreamRunStatusResponse",
+        "description": "Response envelope for a single Dream run status."
+      },
+      "DreamRunSummary": {
+        "properties": {
+          "id": {
+            "type": "string",
+            "format": "uuid",
+            "title": "Id"
+          },
+          "user_id": {
+            "type": "string",
+            "title": "User Id"
+          },
+          "trigger": {
+            "type": "string",
+            "title": "Trigger"
+          },
+          "force": {
+            "type": "boolean",
+            "title": "Force",
+            "default": false
+          },
+          "retry_of_run_id": {
+            "anyOf": [
+              {
+                "type": "string",
+                "format": "uuid"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Retry Of Run Id"
+          },
+          "status": {
+            "type": "string",
+            "title": "Status"
+          },
+          "current_phase": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Current Phase"
+          },
+          "gate_status": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Gate Status"
+          },
+          "gate_detail": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Gate Detail"
+          },
+          "sessions_since_last": {
+            "type": "integer",
+            "title": "Sessions Since Last",
+            "default": 0
+          },
+          "inventory_size": {
+            "type": "integer",
+            "title": "Inventory Size",
+            "default": 0
+          },
+          "profile_candidate_count": {
+            "type": "integer",
+            "title": "Profile Candidate Count",
+            "default": 0
+          },
+          "ops_proposed": {
+            "type": "integer",
+            "title": "Ops Proposed",
+            "default": 0
+          },
+          "ops_applied": {
+            "type": "integer",
+            "title": "Ops Applied",
+            "default": 0
+          },
+          "deleted_ids": {
+            "items": {
+              "type": "string",
+              "format": "uuid"
+            },
+            "type": "array",
+            "title": "Deleted Ids"
+          },
+          "superseded_ids": {
+            "items": {
+              "type": "string",
+              "format": "uuid"
+            },
+            "type": "array",
+            "title": "Superseded Ids"
+          },
+          "rewritten_ids": {
+            "items": {
+              "type": "string",
+              "format": "uuid"
+            },
+            "type": "array",
+            "title": "Rewritten Ids"
+          },
+          "validated_ops": {
+            "items": {
+              "additionalProperties": true,
+              "type": "object"
+            },
+            "type": "array",
+            "title": "Validated Ops"
+          },
+          "usage": {
+            "additionalProperties": true,
+            "type": "object",
+            "title": "Usage"
+          },
+          "error": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Error"
+          },
+          "cancel_requested_at": {
+            "anyOf": [
+              {
+                "type": "string",
+                "format": "date-time"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Cancel Requested At"
+          },
+          "cancel_reason": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Cancel Reason"
+          },
+          "started_at": {
+            "anyOf": [
+              {
+                "type": "string",
+                "format": "date-time"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Started At"
+          },
+          "completed_at": {
+            "anyOf": [
+              {
+                "type": "string",
+                "format": "date-time"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Completed At"
+          },
+          "created_at": {
+            "type": "string",
+            "format": "date-time",
+            "title": "Created At"
+          },
+          "updated_at": {
+            "type": "string",
+            "format": "date-time",
+            "title": "Updated At"
+          }
+        },
+        "type": "object",
+        "required": [
+          "id",
+          "user_id",
+          "trigger",
+          "status",
+          "created_at",
+          "updated_at"
+        ],
+        "title": "DreamRunSummary",
+        "description": "Summary row for Dream run history and status endpoints."
       },
       "EditCuratedRequest": {
         "properties": {
@@ -11669,6 +12786,184 @@
         "title": "PiggyBankUpdateRequest",
         "description": "Request schema for updating a piggy bank."
       },
+      "ProfileClaimCandidateItem": {
+        "properties": {
+          "signal_key": {
+            "type": "string",
+            "title": "Signal Key"
+          },
+          "signal_type": {
+            "type": "string",
+            "title": "Signal Type"
+          },
+          "label": {
+            "type": "string",
+            "title": "Label"
+          },
+          "wording": {
+            "type": "string",
+            "title": "Wording"
+          },
+          "evidence_ids": {
+            "items": {
+              "type": "string"
+            },
+            "type": "array",
+            "title": "Evidence Ids"
+          },
+          "evidence_count": {
+            "type": "integer",
+            "title": "Evidence Count"
+          },
+          "source_scope": {
+            "type": "string",
+            "title": "Source Scope"
+          },
+          "confidence": {
+            "type": "number",
+            "title": "Confidence"
+          },
+          "metadata": {
+            "additionalProperties": true,
+            "type": "object",
+            "title": "Metadata"
+          }
+        },
+        "type": "object",
+        "required": [
+          "signal_key",
+          "signal_type",
+          "label",
+          "wording",
+          "evidence_ids",
+          "evidence_count",
+          "source_scope",
+          "confidence"
+        ],
+        "title": "ProfileClaimCandidateItem",
+        "description": "Thresholded evidence bundle Dream may write into user_profile."
+      },
+      "ProfileSignalAuditItem": {
+        "properties": {
+          "id": {
+            "anyOf": [
+              {
+                "type": "string",
+                "format": "uuid"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Id"
+          },
+          "user_id": {
+            "type": "string",
+            "title": "User Id"
+          },
+          "signal_key": {
+            "type": "string",
+            "title": "Signal Key"
+          },
+          "signal_type": {
+            "type": "string",
+            "title": "Signal Type"
+          },
+          "source_kind": {
+            "type": "string",
+            "title": "Source Kind"
+          },
+          "source_id": {
+            "type": "string",
+            "title": "Source Id"
+          },
+          "observed_at": {
+            "type": "string",
+            "format": "date-time",
+            "title": "Observed At"
+          },
+          "label": {
+            "type": "string",
+            "title": "Label"
+          },
+          "metadata": {
+            "additionalProperties": true,
+            "type": "object",
+            "title": "Metadata"
+          },
+          "confidence": {
+            "type": "number",
+            "title": "Confidence"
+          },
+          "consolidated_at": {
+            "anyOf": [
+              {
+                "type": "string",
+                "format": "date-time"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Consolidated At"
+          },
+          "created_at": {
+            "anyOf": [
+              {
+                "type": "string",
+                "format": "date-time"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Created At"
+          }
+        },
+        "type": "object",
+        "required": [
+          "user_id",
+          "signal_key",
+          "signal_type",
+          "source_kind",
+          "source_id",
+          "observed_at",
+          "label",
+          "confidence"
+        ],
+        "title": "ProfileSignalAuditItem",
+        "description": "Auditable signal row that can feed Dream user_profile synthesis."
+      },
+      "ProfileSignalsAuditResponse": {
+        "properties": {
+          "user_id": {
+            "type": "string",
+            "title": "User Id"
+          },
+          "signals": {
+            "items": {
+              "$ref": "#/components/schemas/ProfileSignalAuditItem"
+            },
+            "type": "array",
+            "title": "Signals"
+          },
+          "candidates": {
+            "items": {
+              "$ref": "#/components/schemas/ProfileClaimCandidateItem"
+            },
+            "type": "array",
+            "title": "Candidates"
+          }
+        },
+        "type": "object",
+        "required": [
+          "user_id",
+          "signals",
+          "candidates"
+        ],
+        "title": "ProfileSignalsAuditResponse",
+        "description": "Response for ``GET /admin/memory/profile-signals``."
+      },
       "ProposalApproveAllRequest": {
         "properties": {
           "expected_version": {
@@ -11997,6 +13292,18 @@
             ],
             "title": "Tag",
             "description": "Optional business tag filter (matches stored transaction tags / aliases); omit for all activity."
+          },
+          "overview_anchor_date": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Overview Anchor Date",
+            "description": "ISO YYYY-MM-DD anchor date for 1M overview current/prior windows. Defaults to today when omitted."
           }
         },
         "type": "object",
@@ -12906,6 +14213,13 @@
             "type": "string",
             "title": "Account Id"
           },
+          "tags": {
+            "items": {
+              "type": "string"
+            },
+            "type": "array",
+            "title": "Tags"
+          },
           "auto_post": {
             "type": "boolean",
             "title": "Auto Post",
@@ -13009,6 +14323,13 @@
             "type": "string",
             "title": "Account Id"
           },
+          "tags": {
+            "items": {
+              "type": "string"
+            },
+            "type": "array",
+            "title": "Tags"
+          },
           "auto_post": {
             "type": "boolean",
             "title": "Auto Post"
@@ -13027,6 +14348,7 @@
           "frequency",
           "next_billing_date",
           "account_id",
+          "tags",
           "auto_post",
           "active"
         ],
@@ -13124,6 +14446,20 @@
             ],
             "title": "Account Id"
           },
+          "tags": {
+            "anyOf": [
+              {
+                "items": {
+                  "type": "string"
+                },
+                "type": "array"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Tags"
+          },
           "auto_post": {
             "anyOf": [
               {
@@ -13173,7 +14509,7 @@
           "months": {
             "type": "number",
             "title": "Months",
-            "description": "Months until cash depletion assuming income continues; 9999 means not depleting"
+            "description": "Months until liquid assets deplete assuming income continues at the recent average. Uses 9999.0 when average net flow is non-negative."
           },
           "status": {
             "type": "string",

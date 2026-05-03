@@ -44,6 +44,7 @@ if TYPE_CHECKING:
     from vestry.orchestrator.langgraph.retrieval import LangGraphRetrievalService
     from vestry.orchestrator.tools import ResponseToolRegistry
     from vestry.runtime.chat_service import LangGraphChatService
+    from vestry.runtime.dream_jobs import DreamJobService
     from vestry.runtime.graph_service import GraphRuntimeService
 
 logger = get_logger(__name__)
@@ -196,6 +197,25 @@ def get_curated_memory_service() -> CuratedMemoryService | None:
     # flags are on; surface the attached instance so callers don't end up
     # with two copies pointing at the same pool.
     return getattr(memory, "_curated", None)
+
+
+@lru_cache(maxsize=1)
+def get_dream_job_service() -> DreamJobService | None:
+    """Provider for persistent Dream run history/event orchestration."""
+    from vestry.config import get_settings
+    from vestry.runtime.dream_jobs import DreamJobService
+
+    memory = get_memory_service()
+    curated = get_curated_memory_service()
+    if memory is None or curated is None:
+        return None
+
+    return DreamJobService(
+        memory=memory,
+        curated=curated,
+        provider_registry=get_langgraph_provider_registry(),
+        settings=get_settings(),
+    )
 
 
 @lru_cache(maxsize=1)

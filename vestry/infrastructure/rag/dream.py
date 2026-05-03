@@ -28,7 +28,9 @@ from __future__ import annotations
 
 import asyncio
 import json
+import time
 import zlib
+from collections.abc import Awaitable, Callable
 from dataclasses import dataclass, field
 from datetime import datetime, timezone
 from typing import Any
@@ -140,6 +142,13 @@ class _DreamApplyOutcome:
 
 
 @dataclass(frozen=True, slots=True)
+class _DreamLLMResult:
+    ops: list[dict[str, Any]]
+    usage: dict[str, Any]
+    latency_ms: float
+
+
+@dataclass(frozen=True, slots=True)
 class _ProfileApplyPlan:
     title: str
     body: str
@@ -172,7 +181,9 @@ class DreamRunner:
         self._curated = curated
         self._provider_registry = provider_registry
         self._settings = settings
-        self._model = model or settings.extract_memories_model or settings.ai_critic_model
+        self._model = (
+            model or settings.extract_memories_model or settings.ai_critic_model
+        )
         self._profile_signals = (
             profile_signals
             if profile_signals is not None
@@ -211,7 +222,7 @@ class DreamRunner:
         gardened recently. ``run(force=True)`` bypasses the gate (and
         only checks ``inventory_size > 0`` itself).
         """
-        async with self._memory._connection() as conn:  # noqa: SLF001 - intentional
+        async with self._memory._connection() as conn:
             log_row = await conn.fetchrow(
                 """
                 SELECT last_consolidated_at
@@ -251,23 +262,25 @@ class DreamRunner:
             elapsed = datetime.now(timezone.utc) - last_at
             min_hours = float(self._settings.dream_min_hours)
             if elapsed.total_seconds() < min_hours * 3600.0:
+                elapsed_hours = elapsed.total_seconds() / 3600.0
                 return DreamGate(
                     status="too_soon",
                     last_consolidated_at=last_at,
                     sessions_since_last=sessions_since,
                     inventory_size=int(inventory_size or 0),
                     profile_candidate_count=profile_candidate_count,
-                    detail=f"elapsed_hours={elapsed.total_seconds()/3600.0:.1f} min={min_hours:.1f}",
+                    detail=f"elapsed_hours={elapsed_hours:.1f} min={min_hours:.1f}",
                 )
 
-        if profile_candidate_count == 0 and sessions_since < int(self._settings.dream_min_sessions):
+        min_sessions = int(self._settings.dream_min_sessions)
+        if profile_candidate_count == 0 and sessions_since < min_sessions:
             return DreamGate(
                 status="too_few_sessions",
                 last_consolidated_at=last_at,
                 sessions_since_last=sessions_since,
                 inventory_size=int(inventory_size or 0),
                 profile_candidate_count=profile_candidate_count,
-                detail=f"sessions_since={sessions_since} min={self._settings.dream_min_sessions}",
+                detail=f"sessions_since={sessions_since} min={min_sessions}",
             )
 
         return DreamGate(
@@ -328,57 +341,167 @@ class DreamRunner:
         user_id: str,
         force: bool = False,
         recent_session_summary: str | None = None,
+        progress: Callable[[dict[str, Any]], Awaitable[None]] | None = None,
+        cancel_checker: Callable[[], Awaitable[bool]] | None = None,
     ) -> DreamResult:
         """Run one consolidation pass for ``user_id``.
 
         ``force=True`` skips the time + session minima but still requires
         a non-empty inventory and respects the advisory lock.
         """
+        async def emit(
+            event: str,
+            *,
+            phase: str | None = None,
+            message: str,
+            payload: dict[str, Any] | None = None,
+        ) -> None:
+            if progress is None:
+                return
+            try:
+                await progress(
+                    {
+                        "event": event,
+                        "phase": phase,
+                        "message": message,
+                        "payload": self._json_safe(payload or {}),
+                    }
+                )
+            except Exception as exc:
+                logger.warning(
+                    "dream_progress_callback_failed",
+                    user_id=user_id,
+                    progress_event=event,
+                    phase=phase,
+                    error=str(exc),
+                )
+
+        async def is_cancelled(*, phase: str) -> bool:
+            if cancel_checker is None:
+                return False
+            try:
+                return bool(await cancel_checker())
+            except Exception as exc:
+                logger.warning(
+                    "dream_cancel_check_failed",
+                    user_id=user_id,
+                    phase=phase,
+                    error=str(exc),
+                )
+                return False
+
+        async def cancelled_result(*, phase: str) -> DreamResult:
+            await emit(
+                "run_cancelled",
+                phase=phase,
+                message="Dream run cancelled",
+                payload={"reason": "cancelled"},
+            )
+            return DreamResult(status="skipped", reason="cancelled")
+
         if not user_id:
+            await emit(
+                "run_failed",
+                phase="gate",
+                message="Dream run failed",
+                payload={"reason": "missing_user_id"},
+            )
             return DreamResult(status="error", reason="missing_user_id")
 
         gate = await self.gate_check(user_id=user_id)
+        await emit(
+            "gate_checked",
+            phase="gate",
+            message="Dream gate checked",
+            payload=self._gate_payload(gate),
+        )
         if not force:
             if gate.status != "ok":
+                await emit(
+                    "run_completed",
+                    phase="complete",
+                    message="Dream run skipped by gate",
+                    payload={"status": "skipped", "reason": gate.status},
+                )
                 return DreamResult(status="skipped", reason=gate.status)
         else:
             if gate.status == "empty_inventory":
+                await emit(
+                    "run_completed",
+                    phase="complete",
+                    message="Dream run skipped by gate",
+                    payload={"status": "skipped", "reason": "empty_inventory"},
+                )
                 return DreamResult(status="skipped", reason="empty_inventory")
 
         per_user = await self._user_lock(user_id)
         if per_user.locked():
+            await emit(
+                "run_completed",
+                phase="complete",
+                message="Dream run skipped because another run is active",
+                payload={"status": "skipped", "reason": "in_process_inflight"},
+            )
             return DreamResult(status="skipped", reason="in_process_inflight")
 
         async with per_user:
+            if await is_cancelled(phase="inventory"):
+                return await cancelled_result(phase="inventory")
+
             try:
                 memories = await self._curated.list_for_user(
                     user_id=user_id, limit=200
                 )
-            except Exception as exc:  # noqa: BLE001 - never raise out
+                profile_candidates = await self._profile_candidates_for_dream(
+                    user_id=user_id
+                )
+            except Exception as exc:
                 logger.warning(
                     "dream_inventory_load_failed", user_id=user_id, error=str(exc)
                 )
+                await emit(
+                    "run_failed",
+                    phase="inventory",
+                    message="Dream inventory load failed",
+                    payload={"error": str(exc)},
+                )
                 return DreamResult(status="error", error=str(exc))
 
-            if not memories:
-                profile_candidates = await self._profile_candidates_for_dream(
-                    user_id=user_id
+            await emit(
+                "inventory_loaded",
+                phase="inventory",
+                message="Dream inventory loaded",
+                payload={
+                    "memory_count": len(memories),
+                    "profile_candidate_count": len(profile_candidates),
+                },
+            )
+
+            if not memories and not profile_candidates:
+                await emit(
+                    "run_completed",
+                    phase="complete",
+                    message="Dream run skipped because inventory is empty",
+                    payload={"status": "skipped", "reason": "empty_inventory"},
                 )
-                if not profile_candidates:
-                    return DreamResult(status="skipped", reason="empty_inventory")
-            else:
-                profile_candidates = await self._profile_candidates_for_dream(
-                    user_id=user_id
-                )
+                return DreamResult(status="skipped", reason="empty_inventory")
 
             if memories:
+                if await is_cancelled(phase="llm"):
+                    return await cancelled_result(phase="llm")
+                await emit(
+                    "llm_started",
+                    phase="llm",
+                    message="Dream LLM call started",
+                    payload={"model": self._model, "memory_count": len(memories)},
+                )
                 try:
-                    ops = await self._invoke_llm(
+                    llm_result = await self._invoke_llm(
                         user_id=user_id,
                         inventory=self._render_inventory(memories),
                         recent_session_summary=recent_session_summary,
                     )
-                except Exception as exc:  # noqa: BLE001 - LLM is best-effort
+                except Exception as exc:
                     logger.warning(
                         "dream_llm_failed", user_id=user_id, error=str(exc)
                     )
@@ -389,17 +512,71 @@ class DreamRunner:
                         failure_reason=str(exc)[:500],
                         stamp_consolidated=False,
                     )
+                    await emit(
+                        "run_failed",
+                        phase="llm",
+                        message="Dream LLM call failed",
+                        payload={"error": str(exc)},
+                    )
                     return DreamResult(status="error", error=str(exc))
+                ops = llm_result.ops
+                await emit(
+                    "llm_completed",
+                    phase="llm",
+                    message="Dream LLM call completed",
+                    payload={
+                        "model": self._model,
+                        "ops_count": len(ops),
+                        "latency_ms": llm_result.latency_ms,
+                        "usage": llm_result.usage,
+                    },
+                )
             else:
                 ops = []
 
             allowed_ids: set[str] = {str(m.id) for m in memories}
+            await emit(
+                "validated_ops",
+                phase="validation",
+                message="Dream operations validated",
+                payload={
+                    "ops": [
+                        self._validated_op_payload(op=op, allowed_ids=allowed_ids)
+                        for op in ops
+                    ],
+                    "ops_count": len(ops),
+                },
+            )
+
+            if await is_cancelled(phase="profile"):
+                return await cancelled_result(phase="profile")
             profile_plan = await self._prepare_profile_apply_plan(
                 user_id=user_id,
                 candidates=profile_candidates,
             )
             profile_pending_failed = bool(profile_candidates) and profile_plan is None
+            await emit(
+                "profile_planned",
+                phase="profile",
+                message="Dream profile plan prepared",
+                payload=self._profile_plan_payload(
+                    candidates=profile_candidates,
+                    profile_plan=profile_plan,
+                ),
+            )
 
+            if await is_cancelled(phase="apply"):
+                return await cancelled_result(phase="apply")
+
+            await emit(
+                "apply_started",
+                phase="apply",
+                message="Dream apply transaction started",
+                payload={
+                    "ops_count": len(ops),
+                    "profile_plan_present": profile_plan is not None,
+                },
+            )
             outcome = await self._apply_in_txn(
                 user_id=user_id,
                 ops=ops,
@@ -407,16 +584,48 @@ class DreamRunner:
                 profile_plan=profile_plan,
             )
             if outcome is None:
+                await emit(
+                    "apply_completed",
+                    phase="apply",
+                    message="Dream apply skipped because lock is held elsewhere",
+                    payload={
+                        "status": "skipped",
+                        "reason": "lock_held_elsewhere",
+                        "ops_applied": 0,
+                    },
+                )
+                await emit(
+                    "run_completed",
+                    phase="complete",
+                    message="Dream run skipped because lock is held elsewhere",
+                    payload={"status": "skipped", "reason": "lock_held_elsewhere"},
+                )
                 return DreamResult(status="skipped", reason="lock_held_elsewhere")
 
             failed_apply = outcome.ops_applied < 0
             if failed_apply:
+                await emit(
+                    "apply_completed",
+                    phase="apply",
+                    message="Dream apply transaction failed",
+                    payload={"status": "error", "ops_applied": 0},
+                )
                 await self._record_log(
                     user_id=user_id,
                     status="error",
                     ops_applied=0,
                     failure_reason="apply_failed_rolled_back",
                     stamp_consolidated=False,
+                )
+                await emit(
+                    "run_failed",
+                    phase="complete",
+                    message="Dream run failed",
+                    payload={
+                        "status": "error",
+                        "reason": "apply_failed",
+                        "ops_proposed": len(ops),
+                    },
                 )
                 return DreamResult(
                     status="error",
@@ -426,6 +635,18 @@ class DreamRunner:
 
             total_proposed = len(ops) + len(profile_candidates)
             total_applied = outcome.ops_applied
+            await emit(
+                "apply_completed",
+                phase="apply",
+                message="Dream apply transaction completed",
+                payload={
+                    "status": "applied" if total_applied else "no_op",
+                    "ops_applied": total_applied,
+                    "deleted_ids": [str(item) for item in outcome.deleted_ids],
+                    "superseded_ids": [str(item) for item in outcome.superseded_ids],
+                    "rewritten_ids": [str(item) for item in outcome.rewritten_ids],
+                },
+            )
 
             if total_proposed == 0:
                 await self._record_log(
@@ -434,6 +655,12 @@ class DreamRunner:
                     ops_applied=0,
                     failure_reason=None,
                     stamp_consolidated=True,
+                )
+                await emit(
+                    "run_completed",
+                    phase="complete",
+                    message="Dream run completed with no operations",
+                    payload={"status": "no_op", "ops_proposed": 0, "ops_applied": 0},
                 )
                 return DreamResult(status="no_op", ops_proposed=0, ops_applied=0)
 
@@ -445,6 +672,16 @@ class DreamRunner:
                     failure_reason=None,
                     stamp_consolidated=not profile_pending_failed,
                 )
+                await emit(
+                    "run_completed",
+                    phase="complete",
+                    message="Dream run completed with no applied operations",
+                    payload={
+                        "status": "no_op",
+                        "ops_proposed": total_proposed,
+                        "ops_applied": 0,
+                    },
+                )
                 return DreamResult(
                     status="no_op", ops_proposed=total_proposed, ops_applied=0
                 )
@@ -455,6 +692,19 @@ class DreamRunner:
                 ops_applied=total_applied,
                 failure_reason=None,
                 stamp_consolidated=not profile_pending_failed,
+            )
+            await emit(
+                "run_completed",
+                phase="complete",
+                message="Dream run applied changes",
+                payload={
+                    "status": "applied",
+                    "ops_proposed": total_proposed,
+                    "ops_applied": total_applied,
+                    "deleted_ids": [str(item) for item in outcome.deleted_ids],
+                    "superseded_ids": [str(item) for item in outcome.superseded_ids],
+                    "rewritten_ids": [str(item) for item in outcome.rewritten_ids],
+                },
             )
             return DreamResult(
                 status="applied",
@@ -484,13 +734,125 @@ class DreamRunner:
             )
         return "\n".join(lines)
 
+    @staticmethod
+    def _gate_payload(gate: DreamGate) -> dict[str, Any]:
+        return {
+            "status": gate.status,
+            "last_consolidated_at": (
+                gate.last_consolidated_at.isoformat()
+                if gate.last_consolidated_at is not None
+                else None
+            ),
+            "sessions_since_last": gate.sessions_since_last,
+            "inventory_size": gate.inventory_size,
+            "profile_candidate_count": gate.profile_candidate_count,
+            "detail": gate.detail,
+        }
+
+    @classmethod
+    def _validated_op_payload(
+        cls,
+        *,
+        op: dict[str, Any],
+        allowed_ids: set[str],
+    ) -> dict[str, Any]:
+        kind = op.get("op")
+        target_id = str(op.get("memory_id") or "")
+        structural_status = "checked"
+        if kind not in {"delete", "supersede", "rewrite", "no_op"}:
+            structural_status = "invalid_op"
+        elif kind != "no_op" and target_id not in allowed_ids:
+            structural_status = "invalid_target"
+        elif kind in {"supersede", "rewrite"} and (
+            not isinstance(op.get("new_title"), str)
+            or not op.get("new_title", "").strip()
+            or not isinstance(op.get("new_body"), str)
+            or not op.get("new_body", "").strip()
+        ):
+            structural_status = "invalid_proposal"
+
+        payload: dict[str, Any] = {
+            "op": kind,
+            "target_id": target_id or None,
+            "reason": op.get("reason"),
+            "proposed_title": op.get("new_title"),
+            "proposed_body": op.get("new_body"),
+            "validation_stage": "pre_apply",
+            "structural_status": structural_status,
+            "apply_status": "pending",
+        }
+        merged_ids = op.get("merged_ids")
+        if isinstance(merged_ids, list):
+            payload["merged_ids"] = [str(item) for item in merged_ids]
+        return cls._json_safe(payload)
+
+    @staticmethod
+    def _profile_plan_payload(
+        *,
+        candidates: list[ProfileClaimCandidate],
+        profile_plan: _ProfileApplyPlan | None,
+    ) -> dict[str, Any]:
+        if profile_plan is None:
+            return {
+                "candidate_count": len(candidates),
+                "planned": False,
+            }
+        return {
+            "candidate_count": len(candidates),
+            "planned": True,
+            "proposed_title": profile_plan.title,
+            "proposed_body": profile_plan.body,
+            "confidence": profile_plan.confidence,
+            "evidence_ids": list(profile_plan.evidence_ids),
+            "target_id": (
+                str(profile_plan.existing_profile_id)
+                if profile_plan.existing_profile_id is not None
+                else None
+            ),
+        }
+
+    @classmethod
+    def _extract_usage_payload(cls, response: Any) -> dict[str, Any]:
+        for key in (
+            "usage",
+            "usage_metadata",
+            "usageMetadata",
+            "token_usage",
+            "tokenUsage",
+        ):
+            value = cls._get_response_value(response, key)
+            if value is not None:
+                safe = cls._json_safe(value)
+                return safe if isinstance(safe, dict) else {"value": safe}
+        return {}
+
+    @staticmethod
+    def _get_response_value(response: Any, key: str) -> Any:
+        if isinstance(response, dict):
+            return response.get(key)
+        return getattr(response, key, None)
+
+    @classmethod
+    def _json_safe(cls, value: Any) -> Any:
+        if value is None or isinstance(value, (str, int, float, bool)):
+            return value
+        if isinstance(value, UUID):
+            return str(value)
+        if isinstance(value, datetime):
+            return value.isoformat()
+        if isinstance(value, dict):
+            return {str(key): cls._json_safe(item) for key, item in value.items()}
+        if isinstance(value, (list, tuple, set)):
+            return [cls._json_safe(item) for item in value]
+        return str(value)
+
     async def _invoke_llm(
         self,
         *,
         user_id: str,
         inventory: str,
         recent_session_summary: str | None,
-    ) -> list[dict[str, Any]]:
+    ) -> _DreamLLMResult:
         resolved = self._provider_registry.resolve(provider=ProviderName.XAI)
         client = resolved.client
         if not getattr(client, "enabled", False):
@@ -501,6 +863,7 @@ class DreamRunner:
             inventory=inventory,
             recent_session_summary=recent_session_summary,
         )
+        started_at = time.monotonic()
         response = await client.create(
             model=self._model,
             input=[
@@ -512,10 +875,12 @@ class DreamRunner:
             max_output_tokens=_DEFAULT_DREAM_MAX_OUTPUT_TOKENS,
             text={"format": {"type": "json_schema", **DREAM_OP_SCHEMA}},
         )
+        latency_ms = round((time.monotonic() - started_at) * 1000.0, 3)
+        usage = self._extract_usage_payload(response)
 
         text = self._extract_response_text(response)
         if not text:
-            return []
+            return _DreamLLMResult(ops=[], usage=usage, latency_ms=latency_ms)
         try:
             parsed = json.loads(text)
         except json.JSONDecodeError as exc:
@@ -523,14 +888,15 @@ class DreamRunner:
                 "dream_invalid_json",
                 user_id=user_id,
                 error=str(exc),
-                text_excerpt=text[:200],
+                completion_text_length=len(text),
+                completion_text_omitted=True,
             )
-            return []
+            return _DreamLLMResult(ops=[], usage=usage, latency_ms=latency_ms)
         if not isinstance(parsed, dict):
-            return []
+            return _DreamLLMResult(ops=[], usage=usage, latency_ms=latency_ms)
         ops = parsed.get("ops")
         if not isinstance(ops, list):
-            return []
+            return _DreamLLMResult(ops=[], usage=usage, latency_ms=latency_ms)
 
         clean: list[dict[str, Any]] = []
         for op in ops:
@@ -540,7 +906,7 @@ class DreamRunner:
             if kind == "no_op":
                 continue
             clean.append(op)
-        return clean
+        return _DreamLLMResult(ops=clean, usage=usage, latency_ms=latency_ms)
 
     @staticmethod
     def _extract_response_text(response: Any) -> str:
@@ -570,7 +936,7 @@ class DreamRunner:
             return await self._profile_signals.list_candidates_for_dream(
                 user_id=user_id
             )
-        except Exception as exc:  # noqa: BLE001 - profile signals are opportunistic
+        except Exception as exc:
             logger.warning(
                 "dream_profile_signal_candidates_failed",
                 user_id=user_id,
@@ -619,7 +985,9 @@ class DreamRunner:
             return None
 
         allowed_evidence = {
-            evidence_id for candidate in candidates for evidence_id in candidate.evidence_ids
+            evidence_id
+            for candidate in candidates
+            for evidence_id in candidate.evidence_ids
         }
         if not allowed_evidence:
             return None
@@ -636,7 +1004,7 @@ class DreamRunner:
                     existing_profiles[0].body if existing_profiles else None
                 ),
             )
-        except Exception as exc:  # noqa: BLE001 - do not poison classic dream
+        except Exception as exc:
             logger.warning(
                 "dream_profile_synthesis_failed",
                 user_id=user_id,
@@ -716,7 +1084,8 @@ class DreamRunner:
                 "dream_profile_invalid_json",
                 user_id=user_id,
                 error=str(exc),
-                text_excerpt=text[:200],
+                completion_text_length=len(text),
+                completion_text_omitted=True,
             )
             return None
         return self._clean_profile_payload(parsed)
@@ -738,7 +1107,11 @@ class DreamRunner:
             return None
         if not isinstance(evidence_ids, list):
             return None
-        clean_ids = [str(item) for item in evidence_ids if isinstance(item, str) and item.strip()]
+        clean_ids = [
+            str(item)
+            for item in evidence_ids
+            if isinstance(item, str) and item.strip()
+        ]
         if not clean_ids:
             return None
         try:
@@ -803,7 +1176,7 @@ class DreamRunner:
         """
         outcome = _DreamApplyOutcome()
 
-        async with self._memory._connection() as conn:  # noqa: SLF001 - intentional
+        async with self._memory._connection() as conn:
             tx = conn.transaction()
             await tx.start()
             try:
@@ -825,10 +1198,10 @@ class DreamRunner:
                     memory_id_raw = op.get("memory_id")
                     try:
                         memory_id = UUID(str(memory_id_raw))
-                    except (TypeError, ValueError):
+                    except (TypeError, ValueError) as exc:
                         raise ValueError(
                             f"dream op missing valid memory_id: {memory_id_raw!r}"
-                        )
+                        ) from exc
                     if str(memory_id) not in allowed_ids:
                         raise ValueError(
                             f"dream op references unknown id {memory_id}"
@@ -847,10 +1220,10 @@ class DreamRunner:
                             for raw in merged_ids_raw:
                                 try:
                                     merged = UUID(str(raw))
-                                except (TypeError, ValueError):
+                                except (TypeError, ValueError) as exc:
                                     raise ValueError(
                                         f"merged_ids entry invalid: {raw!r}"
-                                    )
+                                    ) from exc
                                 if str(merged) not in allowed_ids:
                                     raise ValueError(
                                         f"merged_ids entry unknown: {merged}"
@@ -885,7 +1258,11 @@ class DreamRunner:
 
                     elif kind == "delete":
                         memory_type = await conn.fetchval(
-                            "SELECT memory_type FROM rag_memory_curated WHERE id = $1 AND user_id = $2",
+                            """
+                            SELECT memory_type
+                            FROM rag_memory_curated
+                            WHERE id = $1 AND user_id = $2
+                            """,
                             memory_id,
                             user_id,
                         )
@@ -895,7 +1272,8 @@ class DreamRunner:
                             )
                         if memory_type in _PROTECTED_DELETE_TYPES:
                             raise ValueError(
-                                f"refusing to delete protected memory_type={memory_type} id={memory_id}"
+                                "refusing to delete protected "
+                                f"memory_type={memory_type} id={memory_id}"
                             )
                         deleted = await self._curated.delete(
                             user_id=user_id, memory_id=memory_id, conn=conn
@@ -950,7 +1328,7 @@ class DreamRunner:
 
                 await tx.commit()
                 return outcome
-            except Exception as exc:  # noqa: BLE001 - rollback envelope
+            except Exception as exc:
                 logger.warning(
                     "dream_apply_failed",
                     user_id=user_id,
@@ -982,7 +1360,7 @@ class DreamRunner:
         stamp_consolidated: bool,
     ) -> None:
         try:
-            async with self._memory._connection() as conn:  # noqa: SLF001 - intentional
+            async with self._memory._connection() as conn:
                 if stamp_consolidated:
                     await conn.execute(
                         """
@@ -1022,7 +1400,7 @@ class DreamRunner:
                         ops_applied,
                         failure_reason,
                     )
-        except Exception as exc:  # noqa: BLE001 - never raise from bookkeeping
+        except Exception as exc:
             logger.warning(
                 "dream_log_record_failed",
                 user_id=user_id,

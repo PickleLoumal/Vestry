@@ -20,6 +20,7 @@ times to drive one full tick before cancelling.
 from __future__ import annotations
 
 import asyncio
+from contextlib import suppress
 from types import SimpleNamespace
 from unittest.mock import AsyncMock, MagicMock
 
@@ -58,6 +59,26 @@ def _make_runner(
     return runner
 
 
+def _make_job_service(*, execute_side_effect=None) -> MagicMock:
+    service = MagicMock()
+
+    async def _execute(*, user_id: str, **_kw):
+        if execute_side_effect is not None:
+            return await execute_side_effect(user_id=user_id, **_kw)
+        return SimpleNamespace(
+            id="run-1",
+            user_id=user_id,
+            status="applied",
+            ops_applied=1,
+            ops_proposed=1,
+            error=None,
+            gate_detail=None,
+        )
+
+    service.execute_run = AsyncMock(side_effect=_execute)
+    return service
+
+
 async def _drive_one_tick_and_cancel(loop_task: asyncio.Task) -> None:
     """Yield enough event-loop turns for the loop to enter the inner
     sleep, then cancel and await it. The loop's ``await asyncio.sleep``
@@ -67,15 +88,14 @@ async def _drive_one_tick_and_cancel(loop_task: asyncio.Task) -> None:
         if loop_task.done():
             return
     loop_task.cancel()
-    try:
+    with suppress(asyncio.CancelledError):
         await loop_task
-    except asyncio.CancelledError:
-        pass
 
 
 @pytest.mark.asyncio
 async def test_loop_runs_dream_for_every_listed_user() -> None:
     runner = _make_runner()
+    job_service = _make_job_service()
 
     async def lister(_memory):
         return ["u-1", "u-2", "u-3"]
@@ -87,14 +107,21 @@ async def test_loop_runs_dream_for_every_listed_user() -> None:
         settings=_settings(),
         user_lister=lister,
         runner=runner,
+        job_service=job_service,
     )
     task = asyncio.create_task(factory())
     await _drive_one_tick_and_cancel(task)
 
     awaited_users = [c.kwargs["user_id"] for c in runner.gate_check.await_args_list]
     assert awaited_users == ["u-1", "u-2", "u-3"]
-    ran_users = [c.kwargs["user_id"] for c in runner.run.await_args_list]
+    ran_users = [c.kwargs["user_id"] for c in job_service.execute_run.await_args_list]
     assert ran_users == ["u-1", "u-2", "u-3"]
+    assert [c.kwargs["trigger"] for c in job_service.execute_run.await_args_list] == [
+        "loop",
+        "loop",
+        "loop",
+    ]
+    runner.run.assert_not_awaited()
 
 
 @pytest.mark.asyncio
@@ -106,6 +133,7 @@ async def test_loop_skips_run_when_gate_not_ok() -> None:
             "u-skip": DreamGate(status="too_soon", inventory_size=1),
         }
     )
+    job_service = _make_job_service()
 
     async def lister(_memory):
         return ["u-skip", "u-go"]
@@ -117,11 +145,12 @@ async def test_loop_skips_run_when_gate_not_ok() -> None:
         settings=_settings(),
         user_lister=lister,
         runner=runner,
+        job_service=job_service,
     )
     task = asyncio.create_task(factory())
     await _drive_one_tick_and_cancel(task)
 
-    ran_users = [c.kwargs["user_id"] for c in runner.run.await_args_list]
+    ran_users = [c.kwargs["user_id"] for c in job_service.execute_run.await_args_list]
     assert ran_users == ["u-go"], "skipped user must not be passed to run()"
 
 
@@ -130,13 +159,14 @@ async def test_loop_isolates_per_user_failures() -> None:
     """One bad user must not stop the loop from reaching the next."""
     calls: list[str] = []
 
-    async def _run(*, user_id: str, **_kw):
+    async def _execute(*, user_id: str, **_kw):
         calls.append(user_id)
         if user_id == "u-bad":
             raise RuntimeError("synthetic failure")
-        return DreamResult(status="applied", ops_proposed=1, ops_applied=1)
+        return SimpleNamespace(status="applied", ops_proposed=1, ops_applied=1)
 
-    runner = _make_runner(run_side_effect=_run)
+    runner = _make_runner()
+    job_service = _make_job_service(execute_side_effect=_execute)
 
     async def lister(_memory):
         return ["u-bad", "u-good"]
@@ -148,6 +178,7 @@ async def test_loop_isolates_per_user_failures() -> None:
         settings=_settings(),
         user_lister=lister,
         runner=runner,
+        job_service=job_service,
     )
     task = asyncio.create_task(factory())
     await _drive_one_tick_and_cancel(task)
@@ -162,7 +193,7 @@ async def test_loop_isolates_per_user_failures() -> None:
 async def test_loop_isolates_gate_failures() -> None:
     """gate_check raising must also be caught — same isolation contract."""
     gate_calls: list[str] = []
-    run_calls: list[str] = []
+    execute_calls: list[str] = []
 
     async def _gate(*, user_id: str):
         gate_calls.append(user_id)
@@ -170,13 +201,14 @@ async def test_loop_isolates_gate_failures() -> None:
             raise RuntimeError("gate exploded")
         return DreamGate(status="ok", inventory_size=3, sessions_since_last=2)
 
-    async def _run(*, user_id: str, **_kw):
-        run_calls.append(user_id)
-        return DreamResult(status="applied", ops_proposed=1, ops_applied=1)
+    async def _execute(*, user_id: str, **_kw):
+        execute_calls.append(user_id)
+        return SimpleNamespace(status="applied", ops_proposed=1, ops_applied=1)
 
     runner = MagicMock()
     runner.gate_check = AsyncMock(side_effect=_gate)
-    runner.run = AsyncMock(side_effect=_run)
+    runner.run = AsyncMock()
+    job_service = _make_job_service(execute_side_effect=_execute)
 
     async def lister(_memory):
         return ["u-gate-bad", "u-ok"]
@@ -188,12 +220,13 @@ async def test_loop_isolates_gate_failures() -> None:
         settings=_settings(),
         user_lister=lister,
         runner=runner,
+        job_service=job_service,
     )
     task = asyncio.create_task(factory())
     await _drive_one_tick_and_cancel(task)
 
     assert gate_calls == ["u-gate-bad", "u-ok"]
-    assert run_calls == ["u-ok"], "failed gate must not advance to run()"
+    assert execute_calls == ["u-ok"], "failed gate must not advance to execute_run()"
 
 
 @pytest.mark.asyncio
@@ -202,6 +235,7 @@ async def test_loop_respects_dream_enabled_flag() -> None:
     should be invoked. Toggling the flag must be a no-cost feature
     switch operators can flip live."""
     runner = _make_runner()
+    job_service = _make_job_service()
     lister_calls = 0
 
     async def lister(_memory):
@@ -216,6 +250,7 @@ async def test_loop_respects_dream_enabled_flag() -> None:
         settings=_settings(enabled=False),
         user_lister=lister,
         runner=runner,
+        job_service=job_service,
     )
     task = asyncio.create_task(factory())
     await _drive_one_tick_and_cancel(task)
@@ -223,6 +258,7 @@ async def test_loop_respects_dream_enabled_flag() -> None:
     assert lister_calls == 0
     runner.gate_check.assert_not_awaited()
     runner.run.assert_not_awaited()
+    job_service.execute_run.assert_not_awaited()
 
 
 @pytest.mark.asyncio
@@ -237,6 +273,7 @@ async def test_loop_swallows_user_lister_failure_and_keeps_running() -> None:
         raise RuntimeError("DB hiccup")
 
     runner = _make_runner()
+    job_service = _make_job_service()
     factory = build_dream_loop(
         memory=MagicMock(),
         curated=MagicMock(),
@@ -244,12 +281,14 @@ async def test_loop_swallows_user_lister_failure_and_keeps_running() -> None:
         settings=_settings(),
         user_lister=lister,
         runner=runner,
+        job_service=job_service,
     )
     task = asyncio.create_task(factory())
     await _drive_one_tick_and_cancel(task)
 
     assert fail_count >= 1
     runner.gate_check.assert_not_awaited()
+    job_service.execute_run.assert_not_awaited()
 
 
 @pytest.mark.asyncio
@@ -258,6 +297,7 @@ async def test_loop_propagates_cancellation_cleanly() -> None:
     FastAPI shutdown drain finish quickly. Verify the task ends in the
     cancelled state (rather than swallowing it and hanging)."""
     runner = _make_runner()
+    job_service = _make_job_service()
 
     async def lister(_memory):
         return ["u-1"]
@@ -269,14 +309,40 @@ async def test_loop_propagates_cancellation_cleanly() -> None:
         settings=_settings(),
         user_lister=lister,
         runner=runner,
+        job_service=job_service,
     )
     task = asyncio.create_task(factory())
     # Let the loop reach its inner sleep.
     for _ in range(50):
         await asyncio.sleep(0)
-        if runner.run.await_count > 0:
+        if job_service.execute_run.await_count > 0:
             break
 
     task.cancel()
     with pytest.raises(asyncio.CancelledError):
         await task
+
+
+@pytest.mark.asyncio
+async def test_loop_reuses_active_job_without_direct_runner_execution() -> None:
+    runner = _make_runner()
+    job_service = _make_job_service()
+
+    async def lister(_memory):
+        return ["u-active"]
+
+    factory = build_dream_loop(
+        memory=MagicMock(),
+        curated=MagicMock(),
+        provider_registry=MagicMock(),
+        settings=_settings(),
+        user_lister=lister,
+        runner=runner,
+        job_service=job_service,
+    )
+    task = asyncio.create_task(factory())
+    await _drive_one_tick_and_cancel(task)
+
+    job_service.execute_run.assert_awaited_once()
+    assert job_service.execute_run.await_args.kwargs["trigger"] == "loop"
+    runner.run.assert_not_awaited()

@@ -551,25 +551,265 @@ export const adminCuratedMemoryHistoryAdminMemoryCuratedMemoryIdHistoryGetRespon
   .describe('Response for ``GET /admin/memory/curated/{memory_id}/history``.')
 
 /**
- * Trigger a consolidation pass on demand. Respects the per-user
-advisory lock so a manual run racing the background loop never
-double-applies. ``force`` bypasses the time / session minima but
-still refuses to delete ``user_profile`` rows.
- * @summary Admin Run Dream
+ * Create or attach to a persistent Dream run.
+ * @summary Admin Create Dream Run
  */
-export const adminRunDreamAdminMemoryDreamPostQueryForceDefault = false
+export const adminCreateDreamRunAdminMemoryDreamRunsPostQueryForceDefault = false
 
-export const adminRunDreamAdminMemoryDreamPostQueryParams = zod.object({
+export const adminCreateDreamRunAdminMemoryDreamRunsPostQueryParams = zod.object({
   user_id: zod.union([zod.string(), zod.null()]).optional(),
   force: zod.boolean().optional(),
+  retry_of_run_id: zod.union([zod.string().uuid(), zod.null()]).optional(),
 })
 
-export const adminRunDreamAdminMemoryDreamPostHeader = zod.object({
+export const adminCreateDreamRunAdminMemoryDreamRunsPostHeader = zod.object({
   authorization: zod.union([zod.string(), zod.null()]).optional(),
   'X-Vestry-Admin': zod.union([zod.string(), zod.null()]).optional(),
 })
 
-export const adminRunDreamAdminMemoryDreamPostResponse = zod.record(zod.string(), zod.unknown())
+export const adminCreateDreamRunAdminMemoryDreamRunsPostResponseRunForceDefault = false
+export const adminCreateDreamRunAdminMemoryDreamRunsPostResponseRunSessionsSinceLastDefault = 0
+export const adminCreateDreamRunAdminMemoryDreamRunsPostResponseRunInventorySizeDefault = 0
+export const adminCreateDreamRunAdminMemoryDreamRunsPostResponseRunProfileCandidateCountDefault = 0
+export const adminCreateDreamRunAdminMemoryDreamRunsPostResponseRunOpsProposedDefault = 0
+export const adminCreateDreamRunAdminMemoryDreamRunsPostResponseRunOpsAppliedDefault = 0
+
+export const adminCreateDreamRunAdminMemoryDreamRunsPostResponse = zod
+  .object({
+    run: zod
+      .object({
+        id: zod.string().uuid(),
+        user_id: zod.string(),
+        trigger: zod.string(),
+        force: zod.boolean().optional(),
+        retry_of_run_id: zod.union([zod.string().uuid(), zod.null()]).optional(),
+        status: zod.string(),
+        current_phase: zod.union([zod.string(), zod.null()]).optional(),
+        gate_status: zod.union([zod.string(), zod.null()]).optional(),
+        gate_detail: zod.union([zod.string(), zod.null()]).optional(),
+        sessions_since_last: zod.number().optional(),
+        inventory_size: zod.number().optional(),
+        profile_candidate_count: zod.number().optional(),
+        ops_proposed: zod.number().optional(),
+        ops_applied: zod.number().optional(),
+        deleted_ids: zod.array(zod.string().uuid()).optional(),
+        superseded_ids: zod.array(zod.string().uuid()).optional(),
+        rewritten_ids: zod.array(zod.string().uuid()).optional(),
+        validated_ops: zod.array(zod.record(zod.string(), zod.unknown())).optional(),
+        usage: zod.record(zod.string(), zod.unknown()).optional(),
+        error: zod.union([zod.string(), zod.null()]).optional(),
+        cancel_requested_at: zod.union([zod.string().datetime({}), zod.null()]).optional(),
+        cancel_reason: zod.union([zod.string(), zod.null()]).optional(),
+        started_at: zod.union([zod.string().datetime({}), zod.null()]).optional(),
+        completed_at: zod.union([zod.string().datetime({}), zod.null()]).optional(),
+        created_at: zod.string().datetime({}),
+        updated_at: zod.string().datetime({}),
+      })
+      .describe('Summary row for Dream run history and status endpoints.'),
+  })
+  .describe('Response for creating or attaching to a Dream run.')
+
+/**
+ * List persistent Dream runs for the selected user.
+ * @summary Admin List Dream Runs
+ */
+export const adminListDreamRunsAdminMemoryDreamRunsGetQueryLimitDefault = 50
+export const adminListDreamRunsAdminMemoryDreamRunsGetQueryLimitMax = 200
+
+export const adminListDreamRunsAdminMemoryDreamRunsGetQueryParams = zod.object({
+  user_id: zod.union([zod.string(), zod.null()]).optional(),
+  limit: zod
+    .number()
+    .min(1)
+    .max(adminListDreamRunsAdminMemoryDreamRunsGetQueryLimitMax)
+    .default(adminListDreamRunsAdminMemoryDreamRunsGetQueryLimitDefault),
+  status: zod.union([zod.string(), zod.null()]).optional(),
+})
+
+export const adminListDreamRunsAdminMemoryDreamRunsGetHeader = zod.object({
+  authorization: zod.union([zod.string(), zod.null()]).optional(),
+})
+
+export const adminListDreamRunsAdminMemoryDreamRunsGetResponseRunsItemForceDefault = false
+export const adminListDreamRunsAdminMemoryDreamRunsGetResponseRunsItemSessionsSinceLastDefault = 0
+export const adminListDreamRunsAdminMemoryDreamRunsGetResponseRunsItemInventorySizeDefault = 0
+export const adminListDreamRunsAdminMemoryDreamRunsGetResponseRunsItemProfileCandidateCountDefault = 0
+export const adminListDreamRunsAdminMemoryDreamRunsGetResponseRunsItemOpsProposedDefault = 0
+export const adminListDreamRunsAdminMemoryDreamRunsGetResponseRunsItemOpsAppliedDefault = 0
+
+export const adminListDreamRunsAdminMemoryDreamRunsGetResponse = zod
+  .object({
+    user_id: zod.string(),
+    count: zod.number(),
+    runs: zod.array(
+      zod
+        .object({
+          id: zod.string().uuid(),
+          user_id: zod.string(),
+          trigger: zod.string(),
+          force: zod.boolean().optional(),
+          retry_of_run_id: zod.union([zod.string().uuid(), zod.null()]).optional(),
+          status: zod.string(),
+          current_phase: zod.union([zod.string(), zod.null()]).optional(),
+          gate_status: zod.union([zod.string(), zod.null()]).optional(),
+          gate_detail: zod.union([zod.string(), zod.null()]).optional(),
+          sessions_since_last: zod.number().optional(),
+          inventory_size: zod.number().optional(),
+          profile_candidate_count: zod.number().optional(),
+          ops_proposed: zod.number().optional(),
+          ops_applied: zod.number().optional(),
+          deleted_ids: zod.array(zod.string().uuid()).optional(),
+          superseded_ids: zod.array(zod.string().uuid()).optional(),
+          rewritten_ids: zod.array(zod.string().uuid()).optional(),
+          validated_ops: zod.array(zod.record(zod.string(), zod.unknown())).optional(),
+          usage: zod.record(zod.string(), zod.unknown()).optional(),
+          error: zod.union([zod.string(), zod.null()]).optional(),
+          cancel_requested_at: zod.union([zod.string().datetime({}), zod.null()]).optional(),
+          cancel_reason: zod.union([zod.string(), zod.null()]).optional(),
+          started_at: zod.union([zod.string().datetime({}), zod.null()]).optional(),
+          completed_at: zod.union([zod.string().datetime({}), zod.null()]).optional(),
+          created_at: zod.string().datetime({}),
+          updated_at: zod.string().datetime({}),
+        })
+        .describe('Summary row for Dream run history and status endpoints.')
+    ),
+  })
+  .describe('Response envelope for listing Dream runs.')
+
+/**
+ * Return one persistent Dream run by id.
+ * @summary Admin Get Dream Run
+ */
+export const adminGetDreamRunAdminMemoryDreamRunsRunIdGetParams = zod.object({
+  run_id: zod.string().uuid(),
+})
+
+export const adminGetDreamRunAdminMemoryDreamRunsRunIdGetHeader = zod.object({
+  authorization: zod.union([zod.string(), zod.null()]).optional(),
+})
+
+export const adminGetDreamRunAdminMemoryDreamRunsRunIdGetResponseRunForceDefault = false
+export const adminGetDreamRunAdminMemoryDreamRunsRunIdGetResponseRunSessionsSinceLastDefault = 0
+export const adminGetDreamRunAdminMemoryDreamRunsRunIdGetResponseRunInventorySizeDefault = 0
+export const adminGetDreamRunAdminMemoryDreamRunsRunIdGetResponseRunProfileCandidateCountDefault = 0
+export const adminGetDreamRunAdminMemoryDreamRunsRunIdGetResponseRunOpsProposedDefault = 0
+export const adminGetDreamRunAdminMemoryDreamRunsRunIdGetResponseRunOpsAppliedDefault = 0
+
+export const adminGetDreamRunAdminMemoryDreamRunsRunIdGetResponse = zod
+  .object({
+    run: zod
+      .object({
+        id: zod.string().uuid(),
+        user_id: zod.string(),
+        trigger: zod.string(),
+        force: zod.boolean().optional(),
+        retry_of_run_id: zod.union([zod.string().uuid(), zod.null()]).optional(),
+        status: zod.string(),
+        current_phase: zod.union([zod.string(), zod.null()]).optional(),
+        gate_status: zod.union([zod.string(), zod.null()]).optional(),
+        gate_detail: zod.union([zod.string(), zod.null()]).optional(),
+        sessions_since_last: zod.number().optional(),
+        inventory_size: zod.number().optional(),
+        profile_candidate_count: zod.number().optional(),
+        ops_proposed: zod.number().optional(),
+        ops_applied: zod.number().optional(),
+        deleted_ids: zod.array(zod.string().uuid()).optional(),
+        superseded_ids: zod.array(zod.string().uuid()).optional(),
+        rewritten_ids: zod.array(zod.string().uuid()).optional(),
+        validated_ops: zod.array(zod.record(zod.string(), zod.unknown())).optional(),
+        usage: zod.record(zod.string(), zod.unknown()).optional(),
+        error: zod.union([zod.string(), zod.null()]).optional(),
+        cancel_requested_at: zod.union([zod.string().datetime({}), zod.null()]).optional(),
+        cancel_reason: zod.union([zod.string(), zod.null()]).optional(),
+        started_at: zod.union([zod.string().datetime({}), zod.null()]).optional(),
+        completed_at: zod.union([zod.string().datetime({}), zod.null()]).optional(),
+        created_at: zod.string().datetime({}),
+        updated_at: zod.string().datetime({}),
+      })
+      .describe('Summary row for Dream run history and status endpoints.'),
+  })
+  .describe('Response envelope for a single Dream run status.')
+
+/**
+ * Request cancellation for a queued or running Dream run.
+ * @summary Admin Cancel Dream Run
+ */
+export const adminCancelDreamRunAdminMemoryDreamRunsRunIdCancelPostParams = zod.object({
+  run_id: zod.string().uuid(),
+})
+
+export const adminCancelDreamRunAdminMemoryDreamRunsRunIdCancelPostQueryParams = zod.object({
+  reason: zod.union([zod.string(), zod.null()]).optional(),
+})
+
+export const adminCancelDreamRunAdminMemoryDreamRunsRunIdCancelPostHeader = zod.object({
+  authorization: zod.union([zod.string(), zod.null()]).optional(),
+  'X-Vestry-Admin': zod.union([zod.string(), zod.null()]).optional(),
+})
+
+export const adminCancelDreamRunAdminMemoryDreamRunsRunIdCancelPostResponseRunForceDefault = false
+export const adminCancelDreamRunAdminMemoryDreamRunsRunIdCancelPostResponseRunSessionsSinceLastDefault = 0
+export const adminCancelDreamRunAdminMemoryDreamRunsRunIdCancelPostResponseRunInventorySizeDefault = 0
+export const adminCancelDreamRunAdminMemoryDreamRunsRunIdCancelPostResponseRunProfileCandidateCountDefault = 0
+export const adminCancelDreamRunAdminMemoryDreamRunsRunIdCancelPostResponseRunOpsProposedDefault = 0
+export const adminCancelDreamRunAdminMemoryDreamRunsRunIdCancelPostResponseRunOpsAppliedDefault = 0
+
+export const adminCancelDreamRunAdminMemoryDreamRunsRunIdCancelPostResponse = zod
+  .object({
+    run: zod
+      .object({
+        id: zod.string().uuid(),
+        user_id: zod.string(),
+        trigger: zod.string(),
+        force: zod.boolean().optional(),
+        retry_of_run_id: zod.union([zod.string().uuid(), zod.null()]).optional(),
+        status: zod.string(),
+        current_phase: zod.union([zod.string(), zod.null()]).optional(),
+        gate_status: zod.union([zod.string(), zod.null()]).optional(),
+        gate_detail: zod.union([zod.string(), zod.null()]).optional(),
+        sessions_since_last: zod.number().optional(),
+        inventory_size: zod.number().optional(),
+        profile_candidate_count: zod.number().optional(),
+        ops_proposed: zod.number().optional(),
+        ops_applied: zod.number().optional(),
+        deleted_ids: zod.array(zod.string().uuid()).optional(),
+        superseded_ids: zod.array(zod.string().uuid()).optional(),
+        rewritten_ids: zod.array(zod.string().uuid()).optional(),
+        validated_ops: zod.array(zod.record(zod.string(), zod.unknown())).optional(),
+        usage: zod.record(zod.string(), zod.unknown()).optional(),
+        error: zod.union([zod.string(), zod.null()]).optional(),
+        cancel_requested_at: zod.union([zod.string().datetime({}), zod.null()]).optional(),
+        cancel_reason: zod.union([zod.string(), zod.null()]).optional(),
+        started_at: zod.union([zod.string().datetime({}), zod.null()]).optional(),
+        completed_at: zod.union([zod.string().datetime({}), zod.null()]).optional(),
+        created_at: zod.string().datetime({}),
+        updated_at: zod.string().datetime({}),
+      })
+      .describe('Summary row for Dream run history and status endpoints.'),
+  })
+  .describe('Response envelope after requesting Dream run cancellation.')
+
+/**
+ * Stream replayable Dream run events as SSE frames.
+ * @summary Admin Stream Dream Run Events
+ */
+export const adminStreamDreamRunEventsAdminMemoryDreamRunsRunIdEventsGetParams = zod.object({
+  run_id: zod.string().uuid(),
+})
+
+export const adminStreamDreamRunEventsAdminMemoryDreamRunsRunIdEventsGetQueryAfterSeqDefault = 0
+export const adminStreamDreamRunEventsAdminMemoryDreamRunsRunIdEventsGetQueryAfterSeqMin = 0
+
+export const adminStreamDreamRunEventsAdminMemoryDreamRunsRunIdEventsGetQueryParams = zod.object({
+  after_seq: zod
+    .number()
+    .min(adminStreamDreamRunEventsAdminMemoryDreamRunsRunIdEventsGetQueryAfterSeqMin)
+    .optional(),
+})
+
+export const adminStreamDreamRunEventsAdminMemoryDreamRunsRunIdEventsGetHeader = zod.object({
+  authorization: zod.union([zod.string(), zod.null()]).optional(),
+})
 
 /**
  * Distinct business budget tags from stored transactions, with counts.

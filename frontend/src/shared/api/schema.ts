@@ -190,6 +190,26 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/admin/memory/profile-signals": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Admin List Profile Signals
+         * @description Return pending profile evidence and thresholded Dream candidates.
+         */
+        get: operations["admin_list_profile_signals_admin_memory_profile_signals_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/admin/memory/curated/{memory_id}": {
         parameters: {
             query?: never;
@@ -268,7 +288,51 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
-    "/admin/memory/dream": {
+    "/admin/memory/dream/runs": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Admin List Dream Runs
+         * @description List persistent Dream runs for the selected user.
+         */
+        get: operations["admin_list_dream_runs_admin_memory_dream_runs_get"];
+        put?: never;
+        /**
+         * Admin Create Dream Run
+         * @description Create or attach to a persistent Dream run.
+         */
+        post: operations["admin_create_dream_run_admin_memory_dream_runs_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/admin/memory/dream/runs/{run_id}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Admin Get Dream Run
+         * @description Return one persistent Dream run by id.
+         */
+        get: operations["admin_get_dream_run_admin_memory_dream_runs__run_id__get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/admin/memory/dream/runs/{run_id}/cancel": {
         parameters: {
             query?: never;
             header?: never;
@@ -278,13 +342,30 @@ export interface paths {
         get?: never;
         put?: never;
         /**
-         * Admin Run Dream
-         * @description Trigger a consolidation pass on demand. Respects the per-user
-         *     advisory lock so a manual run racing the background loop never
-         *     double-applies. ``force`` bypasses the time / session minima but
-         *     still refuses to delete ``user_profile`` rows.
+         * Admin Cancel Dream Run
+         * @description Request cancellation for a queued or running Dream run.
          */
-        post: operations["admin_run_dream_admin_memory_dream_post"];
+        post: operations["admin_cancel_dream_run_admin_memory_dream_runs__run_id__cancel_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/admin/memory/dream/runs/{run_id}/events": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Admin Stream Dream Run Events
+         * @description Stream replayable Dream run events as SSE frames.
+         */
+        get: operations["admin_stream_dream_run_events_admin_memory_dream_runs__run_id__events_get"];
+        put?: never;
+        post?: never;
         delete?: never;
         options?: never;
         head?: never;
@@ -603,6 +684,26 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/accounts/{account_id}/preview": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Get Account Preview
+         * @description Fetch the compact account preview used by chat mention hover cards.
+         */
+        get: operations["get_account_preview_accounts__account_id__preview_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/accounts/{account_id}": {
         parameters: {
             query?: never;
@@ -639,26 +740,6 @@ export interface paths {
          * @description Delete an account.
          */
         delete: operations["delete_account_accounts__account_id__delete"];
-        options?: never;
-        head?: never;
-        patch?: never;
-        trace?: never;
-    };
-    "/accounts/{account_id}/preview": {
-        parameters: {
-            query?: never;
-            header?: never;
-            path?: never;
-            cookie?: never;
-        };
-        /**
-         * Get Account Preview
-         * @description Fetch the compact account preview used by chat mention hover cards.
-         */
-        get: operations["get_account_preview_accounts__account_id__preview_get"];
-        put?: never;
-        post?: never;
-        delete?: never;
         options?: never;
         head?: never;
         patch?: never;
@@ -1256,6 +1337,40 @@ export interface paths {
          * @description LangGraph-native SSE analysis stream.
          */
         post: operations["analyze_sse_agents_analyze_sse_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/agents/sessions/{session_id}/interactions/{interaction_id}/edit/sse": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Edit Interaction Sse */
+        post: operations["edit_interaction_sse_agents_sessions__session_id__interactions__interaction_id__edit_sse_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/agents/sessions/{session_id}/interactions/{interaction_id}/regenerate/sse": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Regenerate Interaction Sse */
+        post: operations["regenerate_interaction_sse_agents_sessions__session_id__interactions__interaction_id__regenerate_sse_post"];
         delete?: never;
         options?: never;
         head?: never;
@@ -2375,6 +2490,105 @@ export interface components {
             icon_key?: string | null;
         };
         /**
+         * ChatBranchEditRequest
+         * @description Request schema for editing a previous user turn and branching from it.
+         * @example {
+         *       "mentions": [
+         *         {
+         *           "account_type": "asset",
+         *           "currency_code": "HKD",
+         *           "id": "11111111-1111-4111-8111-111111111111",
+         *           "label_snapshot": "HSBC One",
+         *           "subtype": "checking",
+         *           "type": "account"
+         *         }
+         *       ],
+         *       "provider": "xai",
+         *       "provider_model": "grok-4",
+         *       "query": "How is my portfolio doing compared to inflation?",
+         *       "session_id": "550e8400-e29b-41d4-a716-446655440000"
+         *     }
+         */
+        ChatBranchEditRequest: {
+            /**
+             * Query
+             * @description User's question or command
+             */
+            query: string;
+            /**
+             * Session Id
+             * @description Ignored; the session id is carried in the route path.
+             */
+            session_id?: string | null;
+            /**
+             * Provider
+             * @description LLM provider for the LangGraph runtime (xAI or Gemini).
+             */
+            provider?: ("xai" | "gemini") | null;
+            /**
+             * Provider Model
+             * @description Optional provider-native model override. When omitted, the backend resolves the default model for the selected provider.
+             */
+            provider_model?: string | null;
+            /**
+             * Enable Web Search
+             * @description Whether this request explicitly enables the provider-native web search tool. Defaults to false so browsing is user-controlled.
+             * @default false
+             */
+            enable_web_search: boolean;
+            /**
+             * Current Route
+             * @description Frontend route the user is on when this request was issued (e.g. `/budgets/2026-04`). Used by the runtime skill catalog to filter skills whose `paths` frontmatter does not match. Optional for backward compatibility.
+             */
+            current_route?: string | null;
+            /**
+             * Active Ledger Id
+             * @description Identifier of the ledger the user is currently viewing. Used by the runtime skill catalog to gate skills whose `paths` frontmatter declares `ledger:<id>`. Optional.
+             */
+            active_ledger_id?: string | null;
+            /**
+             * Expected Active Tip Interaction Id
+             * @description Client-visible active tip when the request started.
+             */
+            expected_active_tip_interaction_id?: string | null;
+            /**
+             * Mentions
+             * @description Structured entity mentions selected in the chat composer.
+             */
+            mentions?: components["schemas"]["ChatMention"][];
+        };
+        /**
+         * ChatBranchRegenerateRequest
+         * @description Request schema for regenerating a previous assistant turn.
+         */
+        ChatBranchRegenerateRequest: {
+            /**
+             * Provider
+             * @description LLM provider for the LangGraph runtime (xAI or Gemini).
+             */
+            provider?: ("xai" | "gemini") | null;
+            /**
+             * Provider Model
+             * @description Optional provider-native model override.
+             */
+            provider_model?: string | null;
+            /**
+             * Enable Web Search
+             * @description Whether this request explicitly enables provider-native web search.
+             * @default false
+             */
+            enable_web_search: boolean;
+            /** Current Route */
+            current_route?: string | null;
+            /** Active Ledger Id */
+            active_ledger_id?: string | null;
+            /**
+             * Expected Active Tip Interaction Id
+             * @description Client-visible active tip when the branch action started.
+             */
+            expected_active_tip_interaction_id?: string | null;
+        };
+        /**
          * ChatMention
          * @description Structured entity mention carried alongside the user-visible query.
          */
@@ -2468,6 +2682,11 @@ export interface components {
              * @description Identifier of the ledger the user is currently viewing. Used by the runtime skill catalog to gate skills whose `paths` frontmatter declares `ledger:<id>`. Optional.
              */
             active_ledger_id?: string | null;
+            /**
+             * Expected Active Tip Interaction Id
+             * @description Client-visible active tip when the request started.
+             */
+            expected_active_tip_interaction_id?: string | null;
             /**
              * Mentions
              * @description Structured entity mentions selected in the chat composer.
@@ -2690,6 +2909,128 @@ export interface components {
             quant_ssot: {
                 [key: string]: unknown;
             };
+        };
+        /**
+         * DreamRunCancelResponse
+         * @description Response envelope after requesting Dream run cancellation.
+         */
+        DreamRunCancelResponse: {
+            run: components["schemas"]["DreamRunSummary"];
+        };
+        /**
+         * DreamRunCreateResponse
+         * @description Response for creating or attaching to a Dream run.
+         */
+        DreamRunCreateResponse: {
+            run: components["schemas"]["DreamRunSummary"];
+        };
+        /**
+         * DreamRunListResponse
+         * @description Response envelope for listing Dream runs.
+         */
+        DreamRunListResponse: {
+            /** User Id */
+            user_id: string;
+            /** Count */
+            count: number;
+            /** Runs */
+            runs: components["schemas"]["DreamRunSummary"][];
+        };
+        /**
+         * DreamRunStatusResponse
+         * @description Response envelope for a single Dream run status.
+         */
+        DreamRunStatusResponse: {
+            run: components["schemas"]["DreamRunSummary"];
+        };
+        /**
+         * DreamRunSummary
+         * @description Summary row for Dream run history and status endpoints.
+         */
+        DreamRunSummary: {
+            /**
+             * Id
+             * Format: uuid
+             */
+            id: string;
+            /** User Id */
+            user_id: string;
+            /** Trigger */
+            trigger: string;
+            /**
+             * Force
+             * @default false
+             */
+            force: boolean;
+            /** Retry Of Run Id */
+            retry_of_run_id?: string | null;
+            /** Status */
+            status: string;
+            /** Current Phase */
+            current_phase?: string | null;
+            /** Gate Status */
+            gate_status?: string | null;
+            /** Gate Detail */
+            gate_detail?: string | null;
+            /**
+             * Sessions Since Last
+             * @default 0
+             */
+            sessions_since_last: number;
+            /**
+             * Inventory Size
+             * @default 0
+             */
+            inventory_size: number;
+            /**
+             * Profile Candidate Count
+             * @default 0
+             */
+            profile_candidate_count: number;
+            /**
+             * Ops Proposed
+             * @default 0
+             */
+            ops_proposed: number;
+            /**
+             * Ops Applied
+             * @default 0
+             */
+            ops_applied: number;
+            /** Deleted Ids */
+            deleted_ids?: string[];
+            /** Superseded Ids */
+            superseded_ids?: string[];
+            /** Rewritten Ids */
+            rewritten_ids?: string[];
+            /** Validated Ops */
+            validated_ops?: {
+                [key: string]: unknown;
+            }[];
+            /** Usage */
+            usage?: {
+                [key: string]: unknown;
+            };
+            /** Error */
+            error?: string | null;
+            /** Cancel Requested At */
+            cancel_requested_at?: string | null;
+            /** Cancel Reason */
+            cancel_reason?: string | null;
+            /** Started At */
+            started_at?: string | null;
+            /** Completed At */
+            completed_at?: string | null;
+            /**
+             * Created At
+             * Format: date-time
+             */
+            created_at: string;
+            /**
+             * Updated At
+             * Format: date-time
+             */
+            updated_at: string;
         };
         /**
          * EditCuratedRequest
@@ -4085,6 +4426,79 @@ export interface components {
             } | null;
         };
         /**
+         * ProfileClaimCandidateItem
+         * @description Thresholded evidence bundle Dream may write into user_profile.
+         */
+        ProfileClaimCandidateItem: {
+            /** Signal Key */
+            signal_key: string;
+            /** Signal Type */
+            signal_type: string;
+            /** Label */
+            label: string;
+            /** Wording */
+            wording: string;
+            /** Evidence Ids */
+            evidence_ids: string[];
+            /** Evidence Count */
+            evidence_count: number;
+            /** Source Scope */
+            source_scope: string;
+            /** Confidence */
+            confidence: number;
+            /** Metadata */
+            metadata?: {
+                [key: string]: unknown;
+            };
+        };
+        /**
+         * ProfileSignalAuditItem
+         * @description Auditable signal row that can feed Dream user_profile synthesis.
+         */
+        ProfileSignalAuditItem: {
+            /** Id */
+            id?: string | null;
+            /** User Id */
+            user_id: string;
+            /** Signal Key */
+            signal_key: string;
+            /** Signal Type */
+            signal_type: string;
+            /** Source Kind */
+            source_kind: string;
+            /** Source Id */
+            source_id: string;
+            /**
+             * Observed At
+             * Format: date-time
+             */
+            observed_at: string;
+            /** Label */
+            label: string;
+            /** Metadata */
+            metadata?: {
+                [key: string]: unknown;
+            };
+            /** Confidence */
+            confidence: number;
+            /** Consolidated At */
+            consolidated_at?: string | null;
+            /** Created At */
+            created_at?: string | null;
+        };
+        /**
+         * ProfileSignalsAuditResponse
+         * @description Response for ``GET /admin/memory/profile-signals``.
+         */
+        ProfileSignalsAuditResponse: {
+            /** User Id */
+            user_id: string;
+            /** Signals */
+            signals: components["schemas"]["ProfileSignalAuditItem"][];
+            /** Candidates */
+            candidates: components["schemas"]["ProfileClaimCandidateItem"][];
+        };
+        /**
          * ProposalApproveAllRequest
          * @description Request body for batch-approving all pending rows in a proposal group.
          */
@@ -4258,6 +4672,11 @@ export interface components {
              * @description Optional business tag filter (matches stored transaction tags / aliases); omit for all activity.
              */
             tag?: string | null;
+            /**
+             * Overview Anchor Date
+             * @description ISO YYYY-MM-DD anchor date for 1M overview current/prior windows. Defaults to today when omitted.
+             */
+            overview_anchor_date?: string | null;
         };
         /**
          * QuantMetrics
@@ -4607,6 +5026,8 @@ export interface components {
             category_id?: string | null;
             /** Account Id */
             account_id: string;
+            /** Tags */
+            tags?: string[];
             /**
              * Auto Post
              * @default false
@@ -4659,6 +5080,8 @@ export interface components {
             category_id?: string | null;
             /** Account Id */
             account_id: string;
+            /** Tags */
+            tags: string[];
             /** Auto Post */
             auto_post: boolean;
             /** Active */
@@ -4683,6 +5106,8 @@ export interface components {
             category_id?: string | null;
             /** Account Id */
             account_id?: string | null;
+            /** Tags */
+            tags?: string[] | null;
             /** Auto Post */
             auto_post?: boolean | null;
             /** Active */
@@ -4703,7 +5128,7 @@ export interface components {
         SurvivalRunway: {
             /**
              * Months
-             * @description Months until cash depletion assuming income continues; 9999 means not depleting
+             * @description Months until liquid assets deplete assuming income continues at the recent average. Uses 9999.0 when average net flow is non-negative.
              */
             months: number;
             /**
@@ -6597,6 +7022,42 @@ export interface operations {
             };
         };
     };
+    admin_list_profile_signals_admin_memory_profile_signals_get: {
+        parameters: {
+            query?: {
+                user_id?: string | null;
+                limit?: number;
+            };
+            header?: {
+                authorization?: string | null;
+            };
+            path?: never;
+            cookie?: {
+                vestry_admin_session?: string | null;
+            };
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ProfileSignalsAuditResponse"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
     admin_delete_curated_memory_admin_memory_curated__memory_id__delete: {
         parameters: {
             query?: {
@@ -6750,11 +7211,49 @@ export interface operations {
             };
         };
     };
-    admin_run_dream_admin_memory_dream_post: {
+    admin_list_dream_runs_admin_memory_dream_runs_get: {
+        parameters: {
+            query?: {
+                user_id?: string | null;
+                limit?: number;
+                status?: string | null;
+            };
+            header?: {
+                authorization?: string | null;
+            };
+            path?: never;
+            cookie?: {
+                vestry_admin_session?: string | null;
+            };
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["DreamRunListResponse"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    admin_create_dream_run_admin_memory_dream_runs_post: {
         parameters: {
             query?: {
                 user_id?: string | null;
                 force?: boolean;
+                retry_of_run_id?: string | null;
             };
             header?: {
                 authorization?: string | null;
@@ -6773,9 +7272,117 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": {
-                        [key: string]: unknown;
-                    };
+                    "application/json": components["schemas"]["DreamRunCreateResponse"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    admin_get_dream_run_admin_memory_dream_runs__run_id__get: {
+        parameters: {
+            query?: never;
+            header?: {
+                authorization?: string | null;
+            };
+            path: {
+                run_id: string;
+            };
+            cookie?: {
+                vestry_admin_session?: string | null;
+            };
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["DreamRunStatusResponse"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    admin_cancel_dream_run_admin_memory_dream_runs__run_id__cancel_post: {
+        parameters: {
+            query?: {
+                reason?: string | null;
+            };
+            header?: {
+                authorization?: string | null;
+                "X-Vestry-Admin"?: string | null;
+            };
+            path: {
+                run_id: string;
+            };
+            cookie?: {
+                vestry_admin_session?: string | null;
+            };
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["DreamRunCancelResponse"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    admin_stream_dream_run_events_admin_memory_dream_runs__run_id__events_get: {
+        parameters: {
+            query?: {
+                after_seq?: number;
+            };
+            header?: {
+                authorization?: string | null;
+            };
+            path: {
+                run_id: string;
+            };
+            cookie?: {
+                vestry_admin_session?: string | null;
+            };
+        };
+        requestBody?: never;
+        responses: {
+            /** @description SSE stream of DreamRunEventItem payloads. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "text/event-stream": string;
                 };
             };
             /** @description Validation Error */
@@ -7303,6 +7910,41 @@ export interface operations {
             };
         };
     };
+    get_account_preview_accounts__account_id__preview_get: {
+        parameters: {
+            query?: never;
+            header: {
+                /** @description Bearer token for authentication */
+                authorization: string;
+            };
+            path: {
+                /** @description Ledger account ID */
+                account_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["AccountPreviewResponse"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
     get_account_accounts__account_id__get: {
         parameters: {
             query?: never;
@@ -7399,41 +8041,6 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["AccountDeleteResponse"];
-                };
-            };
-            /** @description Validation Error */
-            422: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["HTTPValidationError"];
-                };
-            };
-        };
-    };
-    get_account_preview_accounts__account_id__preview_get: {
-        parameters: {
-            query?: never;
-            header: {
-                /** @description Bearer token for authentication */
-                authorization: string;
-            };
-            path: {
-                /** @description Ledger account ID */
-                account_id: string;
-            };
-            cookie?: never;
-        };
-        requestBody?: never;
-        responses: {
-            /** @description Successful Response */
-            200: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["AccountPreviewResponse"];
                 };
             };
             /** @description Validation Error */
@@ -8984,6 +9591,80 @@ export interface operations {
                 content: {
                     "text/event-stream": components["schemas"]["RuntimeStreamEvent"];
                 };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    edit_interaction_sse_agents_sessions__session_id__interactions__interaction_id__edit_sse_post: {
+        parameters: {
+            query?: never;
+            header: {
+                /** @description Bearer token for authentication */
+                authorization: string;
+            };
+            path: {
+                session_id: string;
+                interaction_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["ChatBranchEditRequest"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    regenerate_interaction_sse_agents_sessions__session_id__interactions__interaction_id__regenerate_sse_post: {
+        parameters: {
+            query?: never;
+            header: {
+                /** @description Bearer token for authentication */
+                authorization: string;
+            };
+            path: {
+                session_id: string;
+                interaction_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["ChatBranchRegenerateRequest"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
             };
             /** @description Validation Error */
             422: {

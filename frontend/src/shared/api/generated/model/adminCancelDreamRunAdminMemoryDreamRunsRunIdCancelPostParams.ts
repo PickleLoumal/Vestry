@@ -6,7 +6,6 @@
  * OpenAPI spec version: 0.2.0
  */
 
-export type AdminRunDreamAdminMemoryDreamPostParams = {
-  user_id?: string | null
-  force?: boolean
+export type AdminCancelDreamRunAdminMemoryDreamRunsRunIdCancelPostParams = {
+  reason?: string | null
 }

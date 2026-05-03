@@ -24,8 +24,8 @@ from uuid import UUID, uuid4
 import pytest
 
 from vestry.cli.slash_memory import cmd_dream, cmd_forget, cmd_memory
-from vestry.infrastructure.rag.dream import DreamResult
 from vestry.infrastructure.rag.models import CuratedMemory
+from vestry.presentation.schemas.admin import DreamRunSummary
 
 
 def _row(
@@ -52,7 +52,11 @@ def _row(
     )
 
 
-def _curated(memories: list[CuratedMemory], *, delete_returns: bool = True) -> MagicMock:
+def _curated(
+    memories: list[CuratedMemory],
+    *,
+    delete_returns: bool = True,
+) -> MagicMock:
     mock = MagicMock()
     mock.list_for_user = AsyncMock(return_value=memories)
     mock.delete = AsyncMock(return_value=delete_returns)
@@ -200,63 +204,101 @@ async def test_forget_reports_warn_when_delete_returns_false() -> None:
 # ---------------------------------------------------------------------------
 
 
-def _runner(result: DreamResult) -> MagicMock:
-    runner = MagicMock()
-    runner.run = AsyncMock(return_value=result)
-    return runner
+def _dream_run(
+    *,
+    run_id: UUID | None = None,
+    user_id: str = "u-1",
+    trigger: str = "cli",
+    force: bool = False,
+    status: str = "applied",
+    ops_proposed: int = 0,
+    ops_applied: int = 0,
+    superseded: int = 0,
+    rewritten: int = 0,
+    deleted: int = 0,
+    gate_detail: str | None = None,
+    error: str | None = None,
+) -> DreamRunSummary:
+    now = datetime.now(timezone.utc)
+    return DreamRunSummary(
+        id=run_id or uuid4(),
+        user_id=user_id,
+        trigger=trigger,
+        force=force,
+        retry_of_run_id=None,
+        status=status,
+        current_phase="complete",
+        ops_proposed=ops_proposed,
+        ops_applied=ops_applied,
+        deleted_ids=[uuid4() for _ in range(deleted)],
+        superseded_ids=[uuid4() for _ in range(superseded)],
+        rewritten_ids=[uuid4() for _ in range(rewritten)],
+        gate_detail=gate_detail,
+        error=error,
+        created_at=now,
+        updated_at=now,
+    )
+
+
+def _job_service(run: DreamRunSummary) -> MagicMock:
+    service = MagicMock()
+    service.execute_run = AsyncMock(return_value=run)
+    return service
 
 
 @pytest.mark.asyncio
-async def test_dream_applied_status_includes_op_counters() -> None:
-    runner = _runner(
-        DreamResult(
-            status="applied",
-            ops_proposed=4,
-            ops_applied=3,
-            superseded_ids=(uuid4(),),
-            rewritten_ids=(uuid4(), uuid4()),
-            deleted_ids=(),
-        )
+async def test_dream_applied_status_includes_op_counters_and_run_id() -> None:
+    run = _dream_run(
+        status="applied",
+        ops_proposed=4,
+        ops_applied=3,
+        superseded=1,
+        rewritten=2,
     )
+    service = _job_service(run)
     result = await cmd_dream(
-        user_id="u-1", curated=MagicMock(), runner=runner
+        user_id="u-1", curated=MagicMock(), job_service=service
     )
     assert result.status == "ok"
+    assert f"run={str(run.id)[:8]}" in result.message
     assert "applied 3/4" in result.message
     assert "superseded=1" in result.message
     assert "rewritten=2" in result.message
+    assert service.execute_run.await_args.kwargs["trigger"] == "cli"
 
 
 @pytest.mark.asyncio
 async def test_dream_no_op_status_renders_as_noop() -> None:
-    runner = _runner(DreamResult(status="no_op", ops_proposed=0))
-    result = await cmd_dream(user_id="u-1", curated=MagicMock(), runner=runner)
+    service = _job_service(_dream_run(status="no_op", ops_proposed=0))
+    result = await cmd_dream(user_id="u-1", curated=MagicMock(), job_service=service)
     assert result.status == "noop"
     assert "no edits proposed" in result.message
+    assert "run=" in result.message
 
 
 @pytest.mark.asyncio
 async def test_dream_skipped_surfaces_reason_as_warn() -> None:
-    runner = _runner(DreamResult(status="skipped", reason="too_soon"))
-    result = await cmd_dream(user_id="u-1", curated=MagicMock(), runner=runner)
+    service = _job_service(_dream_run(status="skipped", gate_detail="too_soon"))
+    result = await cmd_dream(user_id="u-1", curated=MagicMock(), job_service=service)
     assert result.status == "warn"
     assert "too_soon" in result.message
 
 
 @pytest.mark.asyncio
-async def test_dream_force_flag_propagates_to_runner_run() -> None:
-    runner = _runner(DreamResult(status="no_op", ops_proposed=0))
+async def test_dream_force_flag_propagates_to_job_service() -> None:
+    service = _job_service(_dream_run(status="no_op", ops_proposed=0))
     await cmd_dream(
-        user_id="u-1", curated=MagicMock(), runner=runner, args="--force"
+        user_id="u-1", curated=MagicMock(), job_service=service, args="--force"
     )
-    assert runner.run.await_args.kwargs["force"] is True
+    assert service.execute_run.await_args.kwargs["force"] is True
+    assert service.execute_run.await_args.kwargs["trigger"] == "cli"
 
 
 @pytest.mark.asyncio
 async def test_dream_runtime_exception_returns_error_envelope() -> None:
-    runner = MagicMock()
-    runner.run = AsyncMock(side_effect=RuntimeError("network gone"))
-    result = await cmd_dream(user_id="u-1", curated=MagicMock(), runner=runner)
+    service = MagicMock()
+    service.execute_run = AsyncMock(side_effect=RuntimeError("network gone"))
+    result = await cmd_dream(user_id="u-1", curated=MagicMock(), job_service=service)
     assert result.status == "error"
     assert "network gone" in result.message
 

@@ -25,8 +25,8 @@ formatting logic per surface.
 
 from __future__ import annotations
 
+from collections.abc import Iterable
 from dataclasses import dataclass
-from typing import Iterable
 from uuid import UUID
 
 from vestry.config import Settings
@@ -36,6 +36,7 @@ from vestry.infrastructure.rag.models import CuratedMemory
 from vestry.logging import get_logger
 from vestry.orchestrator.langgraph.providers.base import ProviderRegistry
 from vestry.orchestrator.prompts.memory_taxonomy import MEMORY_TYPES
+from vestry.runtime.dream_jobs import DreamJobService
 
 logger = get_logger(__name__)
 
@@ -89,7 +90,9 @@ def _resolve_memory_id(
         return None, f"no memory matches prefix {candidate!r}"
     if len(matches) > 1:
         sample = ", ".join(str(m.id)[:12] + "…" for m in matches[:4])
-        return None, f"prefix {candidate!r} is ambiguous ({len(matches)} matches: {sample})"
+        return None, (
+            f"prefix {candidate!r} is ambiguous ({len(matches)} matches: {sample})"
+        )
     return matches[0].id, None
 
 
@@ -128,7 +131,7 @@ async def cmd_memory(
         memories = await curated.list_for_user(
             user_id=user_id, memory_type=type_filter, limit=200
         )
-    except Exception as exc:  # noqa: BLE001 - surface to operator
+    except Exception as exc:
         logger.warning(
             "slash_memory_list_failed", user_id=user_id, error=str(exc)
         )
@@ -198,7 +201,7 @@ async def cmd_forget(
 
     try:
         memories = await curated.list_for_user(user_id=user_id, limit=500)
-    except Exception as exc:  # noqa: BLE001
+    except Exception as exc:
         logger.warning(
             "slash_forget_list_failed", user_id=user_id, error=str(exc)
         )
@@ -230,7 +233,7 @@ async def cmd_forget(
 
     try:
         deleted = await curated.delete(user_id=user_id, memory_id=memory_id)
-    except Exception as exc:  # noqa: BLE001
+    except Exception as exc:
         logger.warning(
             "slash_forget_failed",
             user_id=user_id,
@@ -264,6 +267,7 @@ async def cmd_dream(
     user_id: str,
     curated: CuratedMemoryService,
     runner: DreamRunner | None = None,
+    job_service: DreamJobService | None = None,
     memory_service=None,
     provider_registry: ProviderRegistry | None = None,
     settings: Settings | None = None,
@@ -271,66 +275,81 @@ async def cmd_dream(
 ) -> SlashCommandResult:
     """Manually trigger a consolidation pass.
 
-    Constructs a ``DreamRunner`` on demand if one is not supplied.
-    ``--force`` bypasses the time + session minima but still respects
-    the per-user advisory lock — concurrent slash + loop calls cannot
-    double-write.
+    Constructs a ``DreamJobService`` on demand if one is not supplied.
+    ``--force`` bypasses the time + session minima inside the runner,
+    while the job service records the run and prevents duplicate active
+    execution across slash + loop callers.
     """
     _positional, force = _split_args(args)
 
-    if runner is None:
+    if job_service is None:
         if memory_service is None or provider_registry is None or settings is None:
             return SlashCommandResult(
                 status="error",
-                message="dream runner not configured (missing memory/provider/settings)",
+                message=(
+                    "dream job service not configured "
+                    "(missing memory/provider/settings)"
+                ),
             )
-        runner = DreamRunner(
+        job_service = DreamJobService(
             memory=memory_service,
             curated=curated,
             provider_registry=provider_registry,
             settings=settings,
+            runner_factory=(
+                (lambda **_kwargs: runner) if runner is not None else None
+            ),
         )
 
     try:
-        result = await runner.run(user_id=user_id, force=force)
-    except Exception as exc:  # noqa: BLE001
+        run = await job_service.execute_run(
+            user_id=user_id,
+            force=force,
+            trigger="cli",
+        )
+    except Exception as exc:
         logger.warning("slash_dream_failed", user_id=user_id, error=str(exc))
         return SlashCommandResult(
             status="error", message=f"dream run raised: {exc}"
         )
 
-    if result.status == "applied":
+    run_prefix = str(run.id)[:8]
+    if run.status == "applied":
         return SlashCommandResult(
             status="ok",
             message=(
-                f"applied {result.ops_applied}/{result.ops_proposed} ops "
-                f"(superseded={len(result.superseded_ids)} "
-                f"rewritten={len(result.rewritten_ids)} "
-                f"deleted={len(result.deleted_ids)})"
+                f"run={run_prefix} applied {run.ops_applied}/{run.ops_proposed} ops "
+                f"(superseded={len(run.superseded_ids)} "
+                f"rewritten={len(run.rewritten_ids)} "
+                f"deleted={len(run.deleted_ids)})"
             ),
         )
-    if result.status == "no_op":
+    if run.status == "no_op":
         return SlashCommandResult(
             status="noop",
             message=(
-                f"no edits proposed (proposed={result.ops_proposed}); "
+                f"run={run_prefix} no edits proposed (proposed={run.ops_proposed}); "
                 "store is already coherent"
             ),
         )
-    if result.status == "skipped":
+    if run.status in {"skipped", "cancelled"}:
+        reason = run.gate_detail or run.error or run.status
         return SlashCommandResult(
             status="warn",
-            message=f"dream skipped: {result.reason or 'unknown'}",
+            message=f"run={run_prefix} dream {run.status}: {reason}",
         )
     return SlashCommandResult(
         status="error",
-        message=f"dream failed: {result.error or result.reason or 'unknown'}",
+        message=(
+            f"run={run_prefix} dream failed: "
+            f"{run.error or run.gate_detail or 'unknown'}"
+        ),
     )
 
 
 __all__ = [
     "SlashCommandResult",
-    "cmd_memory",
-    "cmd_forget",
     "cmd_dream",
+    "cmd_forget",
+    "cmd_memory",
 ]

@@ -6,4 +6,8 @@
  * OpenAPI spec version: 0.2.0
  */
 
-export type AdminRunDreamAdminMemoryDreamPost200 = { [key: string]: unknown }
+export type AdminCreateDreamRunAdminMemoryDreamRunsPostParams = {
+  user_id?: string | null
+  force?: boolean
+  retry_of_run_id?: string | null
+}

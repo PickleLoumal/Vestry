@@ -647,6 +647,122 @@ class MemoryService:
                 updated_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
             )
         """)
+        await conn.execute("""
+            CREATE TABLE IF NOT EXISTS rag_memory_dream_runs (
+                id UUID PRIMARY KEY DEFAULT gen_random_uuid(),
+                user_id TEXT NOT NULL,
+                trigger TEXT NOT NULL,
+                force BOOLEAN NOT NULL DEFAULT FALSE,
+                retry_of_run_id UUID REFERENCES rag_memory_dream_runs(id),
+                status TEXT NOT NULL,
+                current_phase TEXT,
+                gate_status TEXT,
+                gate_detail TEXT,
+                sessions_since_last INTEGER NOT NULL DEFAULT 0,
+                inventory_size INTEGER NOT NULL DEFAULT 0,
+                profile_candidate_count INTEGER NOT NULL DEFAULT 0,
+                ops_proposed INTEGER NOT NULL DEFAULT 0,
+                ops_applied INTEGER NOT NULL DEFAULT 0,
+                deleted_ids UUID[] NOT NULL DEFAULT '{}',
+                superseded_ids UUID[] NOT NULL DEFAULT '{}',
+                rewritten_ids UUID[] NOT NULL DEFAULT '{}',
+                validated_ops JSONB NOT NULL DEFAULT '[]'::jsonb,
+                usage JSONB NOT NULL DEFAULT '{}'::jsonb,
+                error TEXT,
+                cancel_requested_at TIMESTAMPTZ,
+                cancel_reason TEXT,
+                started_at TIMESTAMPTZ,
+                completed_at TIMESTAMPTZ,
+                created_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
+                updated_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
+            )
+        """)
+        await conn.execute("""
+            CREATE TABLE IF NOT EXISTS rag_memory_dream_run_events (
+                id BIGSERIAL PRIMARY KEY,
+                run_id UUID NOT NULL
+                    REFERENCES rag_memory_dream_runs(id) ON DELETE CASCADE,
+                seq INTEGER NOT NULL,
+                event TEXT NOT NULL,
+                phase TEXT,
+                message TEXT NOT NULL,
+                payload JSONB NOT NULL DEFAULT '{}'::jsonb,
+                created_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
+                UNIQUE (run_id, seq)
+            )
+        """)
+        await conn.execute("""
+            CREATE INDEX IF NOT EXISTS idx_dream_runs_user_created
+            ON rag_memory_dream_runs (user_id, created_at DESC)
+        """)
+        await conn.execute("""
+            CREATE INDEX IF NOT EXISTS idx_dream_runs_active
+            ON rag_memory_dream_runs (user_id, status)
+            WHERE status IN ('queued', 'running')
+        """)
+        await conn.execute("""
+            CREATE INDEX IF NOT EXISTS idx_dream_run_events_run_seq
+            ON rag_memory_dream_run_events (run_id, seq)
+        """)
+        await conn.execute("""
+            WITH ranked_legacy AS (
+                SELECT
+                    ctid,
+                    ROW_NUMBER() OVER (
+                        PARTITION BY user_id
+                        ORDER BY created_at ASC, id ASC
+                    ) AS row_number
+                FROM rag_memory_dream_runs
+                WHERE trigger = 'legacy'
+            )
+            DELETE FROM rag_memory_dream_runs AS run
+            USING ranked_legacy AS ranked
+            WHERE run.ctid = ranked.ctid
+              AND ranked.row_number > 1
+        """)
+        await conn.execute("""
+            CREATE UNIQUE INDEX IF NOT EXISTS idx_dream_runs_one_legacy_per_user
+            ON rag_memory_dream_runs (user_id)
+            WHERE trigger = 'legacy'
+        """)
+        async with conn.transaction():
+            await conn.execute("""
+                LOCK TABLE rag_memory_dream_runs IN SHARE ROW EXCLUSIVE MODE
+            """)
+            await conn.execute("""
+                INSERT INTO rag_memory_dream_runs (
+                    user_id,
+                    trigger,
+                    force,
+                    status,
+                    current_phase,
+                    ops_applied,
+                    error,
+                    started_at,
+                    completed_at,
+                    created_at,
+                    updated_at
+                )
+                SELECT
+                    log.user_id,
+                    'legacy',
+                    FALSE,
+                    COALESCE(NULLIF(log.last_run_status, ''), 'unknown'),
+                    'legacy',
+                    log.last_run_ops_applied,
+                    log.last_run_failure_reason,
+                    log.last_consolidated_at,
+                    log.last_consolidated_at,
+                    log.updated_at,
+                    log.updated_at
+                FROM rag_memory_consolidation_log AS log
+                WHERE NOT EXISTS (
+                    SELECT 1
+                    FROM rag_memory_dream_runs AS run
+                    WHERE run.user_id = log.user_id
+                )
+                ON CONFLICT (user_id) WHERE trigger = 'legacy' DO NOTHING
+            """)
         # Evidence table for Dream's spending/lifestyle profile synthesis.
         # Transaction and session hooks write deterministic observations here;
         # Dream later batches them into auditable user_profile memories.

@@ -8,6 +8,8 @@ the header once.
 
 from __future__ import annotations
 
+from uuid import uuid4
+
 import pytest
 from fastapi import FastAPI
 from fastapi.testclient import TestClient
@@ -37,7 +39,7 @@ def _app() -> FastAPI:
 def test_write_without_csrf_header_is_403_even_with_bearer() -> None:
     client = TestClient(_app())
     response = client.post(
-        "/admin/memory/dream",
+        "/admin/memory/dream/runs",
         headers={"Authorization": "Bearer test-admin-token"},
     )
     assert response.status_code == 403
@@ -49,7 +51,7 @@ def test_write_without_csrf_header_is_403_even_with_cookie() -> None:
     client = TestClient(_app())
 
     response = client.post(
-        "/admin/memory/dream",
+        f"/admin/memory/dream/runs/{uuid4()}/cancel",
         cookies={SESSION_COOKIE_NAME: cookie},
     )
 

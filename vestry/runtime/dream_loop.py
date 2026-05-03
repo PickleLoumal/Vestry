@@ -1,8 +1,8 @@
 """Background dream consolidation loop (PR4).
 
 Periodically wakes up, finds users that have curated memories, runs
-``DreamRunner.gate_check`` for each, and on ``status="ok"`` invokes
-``DreamRunner.run``. Mirrors the cadence + structure of
+``DreamRunner.gate_check`` for each, and on ``status="ok"`` executes
+the persisted Dream job path with ``trigger="loop"``. Mirrors the cadence + structure of
 ``_subscription_auto_post_loop`` in ``vestry.presentation.app`` so
 operators only have to learn one background-task pattern.
 
@@ -15,7 +15,7 @@ the same way as the subscription loop.
 from __future__ import annotations
 
 import asyncio
-from typing import Awaitable, Callable
+from collections.abc import Awaitable, Callable
 
 from vestry.config import Settings
 from vestry.infrastructure.rag.curated import CuratedMemoryService
@@ -23,6 +23,7 @@ from vestry.infrastructure.rag.dream import DreamRunner
 from vestry.infrastructure.rag.memory import MemoryService
 from vestry.logging import get_logger
 from vestry.orchestrator.langgraph.providers.base import ProviderRegistry
+from vestry.runtime.dream_jobs import DreamJobService
 
 logger = get_logger(__name__)
 
@@ -34,7 +35,7 @@ async def _list_active_users(memory: MemoryService) -> list[str]:
     qualify (too soon, too few sessions). That keeps the scheduler
     O(active_users) rather than O(all_users).
     """
-    async with memory._connection() as conn:  # noqa: SLF001 - intentional
+    async with memory._connection() as conn:
         rows = await conn.fetch(
             """
             SELECT DISTINCT user_id
@@ -53,6 +54,7 @@ def build_dream_loop(
     settings: Settings,
     user_lister: Callable[[MemoryService], Awaitable[list[str]]] | None = None,
     runner: DreamRunner | None = None,
+    job_service: DreamJobService | None = None,
 ) -> Callable[[], Awaitable[None]]:
     """Construct the loop coroutine factory.
 
@@ -65,6 +67,12 @@ def build_dream_loop(
     """
 
     runner = runner or DreamRunner(
+        memory=memory,
+        curated=curated,
+        provider_registry=provider_registry,
+        settings=settings,
+    )
+    jobs = job_service or DreamJobService(
         memory=memory,
         curated=curated,
         provider_registry=provider_registry,
@@ -88,7 +96,7 @@ def build_dream_loop(
 
                 try:
                     users = await lister(memory)
-                except Exception as exc:  # noqa: BLE001 - keep loop alive
+                except Exception as exc:
                     logger.warning(
                         "dream_loop_user_list_failed", error=str(exc)
                     )
@@ -104,16 +112,21 @@ def build_dream_loop(
                                 reason=gate.status,
                             )
                             continue
-                        result = await runner.run(user_id=user_id)
+                        result = await jobs.execute_run(
+                            user_id=user_id,
+                            force=False,
+                            trigger="loop",
+                        )
                         logger.info(
                             "dream_loop_run_complete",
                             user_id=user_id,
+                            run_id=str(result.id),
                             status=result.status,
                             ops_applied=result.ops_applied,
                             ops_proposed=result.ops_proposed,
-                            reason=result.reason,
+                            reason=result.error or result.gate_detail,
                         )
-                    except Exception as exc:  # noqa: BLE001 - per-user isolation
+                    except Exception as exc:
                         logger.warning(
                             "dream_loop_user_failed",
                             user_id=user_id,
