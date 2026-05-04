@@ -365,6 +365,8 @@ class TransactionWriteService(LedgerRepositoryBase):
     def _resolved_profile_user_id(self) -> str:
         if self._profile_user_id:
             return self._profile_user_id
+        if self._owner_user_id:
+            return self._owner_user_id
         try:
             from vestry.config import get_settings
 

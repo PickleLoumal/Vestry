@@ -9,7 +9,7 @@ from __future__ import annotations
 
 import calendar
 from collections import defaultdict
-from datetime import date, timedelta
+from datetime import date
 from decimal import Decimal
 from typing import Any
 
@@ -21,6 +21,7 @@ from vestry.ledger.models import (
     AccountModel,
     CreditCardProfileModel,
     JournalEntryModel,
+    LedgerModel,
     TransactionModel,
 )
 from vestry.ledger.repositories.base import LedgerRepositoryBase
@@ -214,7 +215,8 @@ def _normalize_credit_card_payload(
         fixed_amount = normalized["minimum_payment_fixed_amount"]
         if fixed_amount is None or fixed_amount == "":
             raise ValueError(
-                "minimum_payment_fixed_amount is required when minimum_payment_rule='fixed_amount'"
+                "minimum_payment_fixed_amount is required when "
+                "minimum_payment_rule='fixed_amount'"
             )
         amount = Decimal(str(fixed_amount))
         if amount < 0:
@@ -227,6 +229,14 @@ def _normalize_credit_card_payload(
 
 class LedgerAccountRepository(LedgerRepositoryBase):
     """CRUD and listing operations for accounts (global, not per-ledger)."""
+
+    def _scope_to_owner(self, stmt):
+        if not self._owner_user_id:
+            return stmt
+        return stmt.join(
+            LedgerModel,
+            AccountModel.ledger_id == LedgerModel.id,
+        ).where(LedgerModel.owner_user_id == self._owner_user_id)
 
     async def _ensure_account_name_available(
         self,
@@ -320,6 +330,7 @@ class LedgerAccountRepository(LedgerRepositoryBase):
                 .options(selectinload(AccountModel.credit_card_profile))
                 .where(AccountModel.id == self._coerce_uuid(account_id))
             )
+            stmt = self._scope_to_owner(stmt)
             account = (await session.execute(stmt)).scalars().first()
             if account is None:
                 return None
@@ -355,6 +366,7 @@ class LedgerAccountRepository(LedgerRepositoryBase):
                 .options(selectinload(AccountModel.credit_card_profile))
                 .where(AccountModel.id == account_uuid)
             )
+            stmt = self._scope_to_owner(stmt)
             account = (await session.execute(stmt)).scalars().first()
             if account is None or account.is_system:
                 return None
@@ -393,7 +405,10 @@ class LedgerAccountRepository(LedgerRepositoryBase):
                         TransactionModel.counter_account_id == account.id,
                     )
                 )
-                .order_by(TransactionModel.date.desc(), TransactionModel.created_at.desc())
+                .order_by(
+                    TransactionModel.date.desc(),
+                    TransactionModel.created_at.desc(),
+                )
                 .limit(3)
             )
             transactions = (await session.execute(tx_stmt)).scalars().all()
@@ -423,6 +438,7 @@ class LedgerAccountRepository(LedgerRepositoryBase):
                 .options(selectinload(AccountModel.credit_card_profile))
                 .where(AccountModel.id == self._coerce_uuid(account_id))
             )
+            stmt = self._scope_to_owner(stmt)
             account = (await session.execute(stmt)).scalars().first()
             if account is None:
                 return None
@@ -533,13 +549,14 @@ class LedgerAccountRepository(LedgerRepositoryBase):
     async def list_accounts(
         self, account_type: str | None = None
     ) -> list[dict[str, Any]]:
-        """List ALL accounts globally (not scoped to any ledger)."""
+        """List accounts visible to the current ledger owner."""
         async with session_scope() as session:
             stmt = (
                 select(AccountModel)
                 .options(selectinload(AccountModel.credit_card_profile))
                 .where(AccountModel.is_system.is_(False))
             )
+            stmt = self._scope_to_owner(stmt)
             if account_type:
                 stmt = stmt.where(AccountModel.type == account_type)
             stmt = stmt.order_by(
@@ -575,7 +592,11 @@ class LedgerAccountRepository(LedgerRepositoryBase):
 
     async def delete_account(self, account_id: str) -> bool:
         async with session_scope() as session:
-            account = await session.get(AccountModel, self._coerce_uuid(account_id))
+            stmt = select(AccountModel).where(
+                AccountModel.id == self._coerce_uuid(account_id)
+            )
+            stmt = self._scope_to_owner(stmt)
+            account = (await session.execute(stmt)).scalars().first()
             if account is None:
                 return False
             if account.is_system:
@@ -597,7 +618,7 @@ class LedgerAccountRepository(LedgerRepositoryBase):
             return True
 
     async def get_accounts_for_type(
-        self, transaction_type: str
+        self, _transaction_type: str
     ) -> dict[str, list[dict[str, Any]]]:
         accounts = await self.list_accounts()
         return {
@@ -692,7 +713,9 @@ class LedgerAccountRepository(LedgerRepositoryBase):
             and account.credit_card_profile is not None
             and account.credit_card_profile.statement_day is not None
         ]
-        summaries: dict[Any, dict[str, Any] | None] = {account.id: None for account in accounts}
+        summaries: dict[Any, dict[str, Any] | None] = {
+            account.id: None for account in accounts
+        }
         if not credit_accounts:
             return summaries
 

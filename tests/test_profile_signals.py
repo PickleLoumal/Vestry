@@ -15,6 +15,7 @@ from vestry.infrastructure.rag.profile_signals import (
     extract_session_profile_signals,
     extract_transaction_profile_signals,
 )
+from vestry.ledger.tenancy import set_ledger_owner_user_id
 
 
 def test_transaction_extractor_records_mcdonalds_breakfast_signal() -> None:
@@ -108,6 +109,16 @@ async def test_curated_bootstrap_creates_profile_signal_table() -> None:
         def __init__(self) -> None:
             self.statements: list[str] = []
 
+        def transaction(self):
+            class FakeTransaction:
+                async def __aenter__(self):
+                    return self
+
+                async def __aexit__(self, exc_type, exc, tb):
+                    return False
+
+            return FakeTransaction()
+
         async def execute(self, statement: str, *args: object) -> str:
             _ = args
             self.statements.append(statement)
@@ -164,6 +175,15 @@ async def test_transaction_write_service_records_profile_signals_best_effort() -
             "currency": "HKD",
         }
     ]
+
+
+def test_transaction_write_service_uses_ledger_owner_for_profile_signal_user() -> None:
+    set_ledger_owner_user_id("ledger-owner")
+    try:
+        service = TransactionWriteService(profile_signals=None)
+        assert service._resolved_profile_user_id() == "ledger-owner"
+    finally:
+        set_ledger_owner_user_id(None)
 
 
 @pytest.mark.asyncio
