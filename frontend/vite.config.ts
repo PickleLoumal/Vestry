@@ -7,6 +7,12 @@ const apiProxy = {
   target: apiProxyTarget,
   changeOrigin: true,
   secure: false,
+  bypass: (req) => {
+    if (req.method === 'GET' && req.headers.accept?.includes('text/html')) {
+      return '/index.html'
+    }
+    return undefined
+  },
 }
 
 // https://vite.dev/config/
