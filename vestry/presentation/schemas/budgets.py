@@ -9,6 +9,7 @@ from typing import Any, Literal, TypeVar
 from pydantic import BaseModel, ConfigDict, Field, model_validator
 
 BudgetScopeType = Literal["total", "category", "tag"]
+BudgetPlanSaveScope = Literal["this_month", "from_month"]
 TBudgetScopeModel = TypeVar("TBudgetScopeModel", bound=BaseModel)
 
 
@@ -195,3 +196,81 @@ class BudgetDeleteResponse(BaseModel):
 
     success: bool
     message: str
+
+
+class BudgetPlanCategoryAllocation(BaseModel):
+    """Editable allocation for one root expense category."""
+
+    model_config = ConfigDict(strict=False)
+
+    category_id: str
+    amount: float = Field(ge=0)
+
+
+class BudgetPlanTagAllocation(BaseModel):
+    """Editable allocation for one required business tag."""
+
+    model_config = ConfigDict(strict=False)
+
+    tag: str
+    amount: float = Field(ge=0)
+
+
+class BudgetPlanCategoryItem(BaseModel):
+    """Resolved category row for the MPVP budget plan."""
+
+    model_config = ConfigDict(strict=True)
+
+    category_id: str
+    category_name: str
+    allocated_amount: float
+    spent: float
+    remaining: float
+    utilization_pct: float
+    allocation_pct: float
+
+
+class BudgetPlanTagItem(BaseModel):
+    """Resolved tag row for the MPVP budget plan."""
+
+    model_config = ConfigDict(strict=True)
+
+    tag: str
+    allocated_amount: float
+    spent: float
+    remaining: float
+    utilization_pct: float
+    allocation_pct: float
+
+
+class BudgetPlanResponse(BaseModel):
+    """Resolved monthly global budget plan."""
+
+    model_config = ConfigDict(strict=True)
+
+    month: str
+    source_type: Literal["override", "template", "empty"]
+    effective_month: str | None = None
+    total_amount: float
+    currency: str
+    allocated_amount: float
+    tag_allocated_amount: float = 0.0
+    unallocated_amount: float
+    spent: float
+    remaining: float
+    utilization_pct: float
+    categories: list[BudgetPlanCategoryItem]
+    tags: list[BudgetPlanTagItem]
+
+
+class BudgetPlanSaveRequest(BaseModel):
+    """Save a complete budget plan snapshot."""
+
+    model_config = ConfigDict(strict=False)
+
+    scope: BudgetPlanSaveScope
+    month: str = Field(..., min_length=7, max_length=7)
+    total_amount: float = Field(ge=0)
+    currency: str = Field(default="HKD", min_length=3, max_length=3)
+    allocations: list[BudgetPlanCategoryAllocation] = Field(default_factory=list)
+    tag_allocations: list[BudgetPlanTagAllocation] = Field(default_factory=list)

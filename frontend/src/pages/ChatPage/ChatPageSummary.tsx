@@ -8,7 +8,7 @@ import { CATEGORY_ICON_DISPLAY, splitCategoryPath } from '@/components/transacti
 import { Avatar, AvatarFallback } from '@/components/ui/avatar'
 import { Popover, PopoverAnchor, PopoverContent } from '@/components/ui/popover'
 import { cn, formatCurrency } from '@/lib/utils'
-import { useBudgetComparisonBudgetsComparisonGet } from '@/shared/api/generated/endpoints/budgets/budgets'
+import { useBudgetPlan } from '@/shared/api/budgetPlan'
 import type { TransactionCategoryBreakdownItem } from '@/shared/api/generated/model/transactionCategoryBreakdownItem'
 import {
   ArrowDownIcon,
@@ -45,13 +45,6 @@ type ChatPageSummaryInputs = {
   netWorth: number | null
   liabilities: number | null
   currency: string
-}
-
-type BudgetComparisonSummary = {
-  items?: Array<{ scope_type?: string; currency?: string }>
-  total_utilization_pct?: number
-  total_remaining?: number
-  total_budget?: number
 }
 
 function getLocalIsoDate(date = new Date()): string {
@@ -506,33 +499,17 @@ export function ChatPageSummary() {
     endDate: today,
   })
   const { data: todayCategoryBreakdown } = todayCategoryQuery
-  const tagBudgetQuery = useBudgetComparisonBudgetsComparisonGet({
-    period_type: 'month',
-    period_value: budgetMonth,
-    scope_family: 'tag',
-  })
-  const { data: tagBudgetComparison } = tagBudgetQuery
+  const { data: budgetPlan } = useBudgetPlan(budgetMonth)
 
   const content = useMemo(() => {
     const netWorth = quantReport?.metrics?.net_worth
     const expenseMtdMonth = quantReport?.metrics?.expense_mtd_month
     const runway = quantReport?.metrics?.survival_runway
-    const budgetComparisonEnvelope = tagBudgetComparison as
-      | (BudgetComparisonSummary & {
-          data?: BudgetComparisonSummary
-          status?: number
-        })
-      | null
-      | undefined
-    const budgetComparison =
-      budgetComparisonEnvelope?.status === 200
-        ? budgetComparisonEnvelope.data
-        : budgetComparisonEnvelope?.data ?? budgetComparisonEnvelope
     const todaySummaryCurrency = (todaySummary as { currency?: string } | null | undefined)?.currency
     const currency =
       todaySummaryCurrency ??
       netWorth?.base_currency ??
-      budgetComparison?.items?.find((item) => item.scope_type === 'tag')?.currency ??
+      budgetPlan?.currency ??
       'HKD'
 
     return buildChatPageSummary({
@@ -540,15 +517,15 @@ export function ChatPageSummary() {
       todayCategoryItems: todayCategoryBreakdown?.items ?? null,
       currentMtdExpense: expenseMtdMonth?.current_mtd_expense ?? null,
       priorMtdExpense: expenseMtdMonth?.prior_mtd_expense ?? null,
-      budgetUtilizationPct: budgetComparison?.total_utilization_pct ?? null,
-      budgetRemaining: budgetComparison?.total_remaining ?? null,
-      budgetTotal: budgetComparison?.total_budget ?? null,
+      budgetUtilizationPct: budgetPlan?.utilization_pct ?? null,
+      budgetRemaining: budgetPlan?.remaining ?? null,
+      budgetTotal: budgetPlan?.total_amount ?? null,
       runwayMonths: runway?.months ?? null,
       netWorth: netWorth?.net_worth ?? null,
       liabilities: netWorth?.total_liabilities ?? null,
       currency,
     })
-  }, [quantReport, tagBudgetComparison, todayCategoryBreakdown, todaySummary])
+  }, [budgetPlan, quantReport, todayCategoryBreakdown, todaySummary])
 
   if (!content) return null
 

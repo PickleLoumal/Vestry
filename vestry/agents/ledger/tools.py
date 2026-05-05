@@ -569,23 +569,32 @@ async def _transaction_revision_content(
     )
 
 
-async def _budget_revision_content(
+async def _budget_plan_revision_content(
     payload: dict[str, Any],
     previous_revision,
 ) -> ProposalRevisionContent:
-    period_type = str(payload.get("period_type") or "")
-    period_value = str(payload.get("period_value") or "")
-    currency = str(payload.get("currency") or "HKD")
-    summary = f"{period_type} budget".strip() or previous_revision.summary or "Budget"
+    title = str(payload.get("title") or previous_revision.summary or "Budget plan").strip()
+    total_amount = float(payload.get("total_amount") or 0)
+    category_allocations = list(payload.get("allocations") or [])
+    tag_allocations = list(payload.get("tag_allocations") or [])
+    category_total = sum(float(row.get("amount") or 0) for row in category_allocations if isinstance(row, dict))
+    tag_total = sum(float(row.get("amount") or 0) for row in tag_allocations if isinstance(row, dict))
     return ProposalRevisionContent(
-        summary=summary,
+        summary=title or "Budget plan",
         details={
-            "period_type": period_type,
-            "period_value": period_value,
-            "currency": currency,
-            "category_id": str(payload.get("category_id") or ""),
+            "month": str(payload.get("month") or ""),
+            "currency": str(payload.get("currency") or "HKD"),
+            "rationale": str(payload.get("rationale") or ""),
+            "category_allocated_amount": round(category_total, 2),
+            "tag_allocated_amount": round(tag_total, 2),
+            "category_buffer": round(total_amount - category_total, 2),
+            "tag_buffer": round(total_amount - tag_total, 2),
         },
-        impact_snapshot={"budget_amount": payload.get("amount")},
+        impact_snapshot={
+            "total_amount": total_amount,
+            "category_allocated_amount": round(category_total, 2),
+            "tag_allocated_amount": round(tag_total, 2),
+        },
     )
 
 
@@ -705,12 +714,13 @@ async def _normalize_transaction_payload(payload: dict[str, Any]) -> dict[str, A
     return dict(resolved_arguments)
 
 
-async def _normalize_budget_payload(payload: dict[str, Any]) -> dict[str, Any]:
-    if float(payload.get("amount", 0)) <= 0:
-        raise ValueError("amount must be positive")
-    if payload.get("category_id"):
-        await _assert_category_exists(str(payload["category_id"]))
-    return dict(payload)
+async def _normalize_budget_plan_payload(payload: dict[str, Any]) -> dict[str, Any]:
+    normalized = _normalize_budget_plan_snapshot(payload)
+    scope = str(payload.get("scope") or "").strip()
+    if scope not in {"this_month", "from_month"}:
+        raise ValueError("scope is required before approving a budget plan")
+    normalized["scope"] = scope
+    return normalized
 
 
 async def _normalize_subscription_payload(payload: dict[str, Any]) -> dict[str, Any]:

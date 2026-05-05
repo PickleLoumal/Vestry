@@ -2,70 +2,53 @@ import { Button } from '@/components/ui/Button'
 import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/Card'
 import { Skeleton } from '@/components/ui/skeleton'
 import { cn, formatCurrency } from '@/lib/utils'
-import { useBudgetComparisonBudgetsComparisonGet } from '@/shared/api/generated/endpoints/budgets/budgets'
-import type { BudgetComparisonItem } from '@/shared/api/generated/model'
-import { BUSINESS_TAG_FALLBACK, longBusinessTagLabel } from '@/shared/businessTags'
+import { useBudgetPlan } from '@/shared/api/budgetPlan'
 import { Link } from 'react-router-dom'
 import { getCurrentBudgetMonthValue } from './overviewBudgetPeriod'
 
-/** Thin pills per row (more × finer). */
 const SEGMENTS_PER_ROW = 72
 
-function segmentGreenClass(filledIndex: number, filledCount: number): string {
+function segmentClass(filledIndex: number, filledCount: number, over: boolean): string {
   if (filledCount <= 0) return ''
+  if (over) return 'bg-red-500'
   const t = filledIndex / Math.max(filledCount - 1, 1)
   if (t < 0.35) return 'bg-[#5a9a88]'
   if (t < 0.7) return 'bg-[#6dad95]'
   return 'bg-[#77bba6]'
 }
 
-function tagRowSlots(items: BudgetComparisonItem[]) {
-  const tagRows = items.filter((i) => i.scope_type === 'tag')
-  const byLongLabel = new Map<string, BudgetComparisonItem>()
-  for (const row of tagRows) {
-    const raw = (row.scope_value ?? row.category_name)?.trim()
-    if (!raw) continue
-    byLongLabel.set(longBusinessTagLabel(raw), row)
-  }
-  return BUSINESS_TAG_FALLBACK.map((label) => ({
-    label,
-    row: byLongLabel.get(label) ?? null,
-  }))
-}
-
-function TagRowBar({ label, row }: { label: string; row: BudgetComparisonItem | null }) {
-  const budget = row?.amount ?? 0
-  const spent = row?.spent ?? 0
-  const currency = row?.currency ?? 'HKD'
+function BudgetBar({
+  label,
+  spent,
+  budget,
+  currency,
+}: {
+  label: string
+  spent: number
+  budget: number
+  currency: string
+}) {
+  const over = budget <= 0 ? spent > 0 : spent > budget
+  const denominator = budget > 0 ? budget : spent
   const filled =
-    budget > 0 ? Math.min(SEGMENTS_PER_ROW, Math.round((spent / budget) * SEGMENTS_PER_ROW)) : 0
+    denominator > 0
+      ? Math.min(SEGMENTS_PER_ROW, Math.max(1, Math.round((spent / denominator) * SEGMENTS_PER_ROW)))
+      : 0
   return (
     <div className="flex min-w-0 flex-col gap-2">
       <div className="flex flex-col gap-0.5">
         <span className="text-xs font-medium text-foreground">{label}</span>
-        {row && budget > 0 ? (
-          <span className="text-[11px] tabular-nums text-muted-foreground">
-            {formatCurrency(spent, currency)} / {formatCurrency(budget, currency)}
-          </span>
-        ) : (
-          <span className="text-[11px] text-muted-foreground">未设置</span>
-        )}
+        <span className="text-[11px] tabular-nums text-muted-foreground">
+          {formatCurrency(spent, currency)} / {formatCurrency(budget, currency)}
+        </span>
       </div>
-      <div
-        className="flex gap-px"
-        role="img"
-        aria-label={
-          row && budget > 0
-            ? `${label}: ${((spent / budget) * 100).toFixed(0)} percent of budget`
-            : `${label}: no budget`
-        }
-      >
+      <div className="flex gap-px" role="img" aria-label={`${label} budget usage`}>
         {Array.from({ length: SEGMENTS_PER_ROW }, (_, i) => (
           <span
             key={`${label}-seg-${i}`}
             className={cn(
               'h-2 min-w-0 flex-1 rounded-[1px]',
-              budget > 0 && i < filled ? segmentGreenClass(i, filled) : 'bg-zinc-100'
+              i < filled ? segmentClass(i, filled, over) : 'bg-zinc-100'
             )}
           />
         ))}
@@ -76,17 +59,14 @@ function TagRowBar({ label, row }: { label: string; row: BudgetComparisonItem | 
 
 export function MonthlyBudgetUsageCard() {
   const month = getCurrentBudgetMonthValue()
-  const { data, isLoading, isError } = useBudgetComparisonBudgetsComparisonGet({
-    period_type: 'month',
-    period_value: month,
-    scope_family: 'tag',
-  })
+  const { data, isLoading, isError } = useBudgetPlan(month)
 
-  const items = data?.items ?? []
-  const budget = data?.total_budget ?? 0
-  const spent = data?.total_spent ?? 0
-  const currency = items.find((i) => i.scope_type === 'tag')?.currency ?? 'HKD'
-  const rows = tagRowSlots(items)
+  const currency = data?.currency ?? 'HKD'
+  const budget = data?.total_amount ?? 0
+  const spent = data?.spent ?? 0
+  const rows = (data?.categories ?? [])
+    .filter((category) => category.allocated_amount > 0 || category.spent > 0)
+    .slice(0, 4)
 
   return (
     <Card>
@@ -97,28 +77,14 @@ export function MonthlyBudgetUsageCard() {
         {isLoading ? (
           <Skeleton className="h-28 w-full rounded-md" />
         ) : isError ? (
-          <p className="text-sm text-muted-foreground">Could not load budget comparison.</p>
+          <p className="text-sm text-muted-foreground">Could not load budget plan.</p>
         ) : budget <= 0 && spent <= 0 ? (
           <div className="flex flex-col gap-3 rounded-xl border border-dashed p-4">
             <p className="text-sm text-muted-foreground [text-wrap:pretty]">
-              No tag budgets for this month. Add tag targets under Budgeting to see usage here.
+              No global monthly budget is set yet.
             </p>
             <Button variant="outline" size="sm" className="h-10" asChild>
               <Link to="/budgeting">Open budgeting</Link>
-            </Button>
-          </div>
-        ) : budget <= 0 && spent > 0 ? (
-          <div className="flex flex-col gap-2">
-            <p className="text-sm font-medium tabular-nums">
-              {formatCurrency(spent, currency)}{' '}
-              <span className="font-normal text-muted-foreground">spent</span>
-            </p>
-            <p className="text-xs text-muted-foreground [text-wrap:pretty]">
-              Spending is showing, but there is no tag budget total for this month to compare
-              against.
-            </p>
-            <Button variant="outline" size="sm" className="h-10" asChild>
-              <Link to="/budgeting">Set a budget</Link>
             </Button>
           </div>
         ) : (
@@ -131,11 +97,23 @@ export function MonthlyBudgetUsageCard() {
                 from {formatCurrency(budget, currency)} limit
               </span>
             </div>
-            <div className="flex flex-col gap-5">
-              {rows.map(({ label, row }) => (
-                <TagRowBar key={label} label={label} row={row} />
-              ))}
-            </div>
+            <BudgetBar label="Global" spent={spent} budget={budget} currency={currency} />
+            {rows.length > 0 ? (
+              <div className="flex flex-col gap-5">
+                {rows.map((row) => (
+                  <BudgetBar
+                    key={row.category_id}
+                    label={row.category_name}
+                    spent={row.spent}
+                    budget={row.allocated_amount}
+                    currency={currency}
+                  />
+                ))}
+              </div>
+            ) : null}
+            <Button variant="outline" size="sm" className="h-10" asChild>
+              <Link to="/budgeting">Edit budget</Link>
+            </Button>
           </>
         )}
       </CardContent>

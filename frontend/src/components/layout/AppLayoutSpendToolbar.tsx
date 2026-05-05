@@ -2,7 +2,7 @@ import { useQuantDeepscan, useTransactionSummary } from '@/components/transactio
 import { cn } from '@/lib/utils'
 import { ExpenseKpiToolbarPanel, buildExpenseKpiBlock } from '@/pages/quant/OverviewKpiRow'
 import { getCurrentBudgetMonthValue, getLocalIsoDate } from '@/pages/quant/overviewBudgetPeriod'
-import { useBudgetComparisonBudgetsComparisonGet } from '@/shared/api/generated/endpoints/budgets/budgets'
+import { useBudgetPlan } from '@/shared/api/budgetPlan'
 import NumberFlow from '@number-flow/react'
 import { useMemo } from 'react'
 
@@ -45,27 +45,16 @@ export function AppLayoutSpendToolbar({ className }: { className?: string }) {
 
   const quantQuery = useQuantDeepscan()
   const { data: report } = quantQuery
-  const tagBudgetQuery = useBudgetComparisonBudgetsComparisonGet({
-    period_type: 'month',
-    period_value: month,
-    scope_family: 'tag',
-  })
-  const { data: tagBudget } = tagBudgetQuery
+  const { data: budgetPlan } = useBudgetPlan(month)
   const todaySummaryQuery = useTransactionSummary({
     startDate: today,
     endDate: today,
   })
   const { data: todaySummary } = todaySummaryQuery
 
-  const block = useMemo(
-    () => buildExpenseKpiBlock(report ?? null, tagBudget ?? null),
-    [report, tagBudget]
-  )
+  const block = useMemo(() => buildExpenseKpiBlock(report ?? null, budgetPlan ?? null), [report, budgetPlan])
 
-  const todayCurrency =
-    todaySummary?.currency ??
-    tagBudget?.items.find((i) => i.scope_type === 'tag')?.currency ??
-    block.currency
+  const todayCurrency = budgetPlan?.currency ?? block.currency
   const monthCurrency = report?.metrics?.net_worth?.base_currency ?? todayCurrency
   const monthIncome = report?.metrics?.income_mtd_month?.current_mtd_income
   const monthExpense = report?.metrics?.expense_mtd_month?.current_mtd_expense

@@ -4,14 +4,11 @@ import { Card, CardContent } from '@/components/ui/Card'
 import { Skeleton } from '@/components/ui/skeleton'
 import { Tabs, TabsList, TabsTrigger } from '@/components/ui/tabs'
 import { cn, formatCurrency } from '@/lib/utils'
-import { useBudgetComparisonBudgetsComparisonGet } from '@/shared/api/generated/endpoints/budgets/budgets'
-import type { BudgetComparisonItem } from '@/shared/api/generated/model/budgetComparisonItem'
-import type { BudgetComparisonResponse } from '@/shared/api/generated/model/budgetComparisonResponse'
+import { type BudgetPlanResponse, useBudgetPlan } from '@/shared/api/budgetPlan'
 import type { ExpenseMtdMonthComparison } from '@/shared/api/generated/model/expenseMtdMonthComparison'
 import type { IncomeMtdMonthComparison } from '@/shared/api/generated/model/incomeMtdMonthComparison'
 import type { QuantMetrics } from '@/shared/api/generated/model/quantMetrics'
 import type { CashFlowItem, QuantReport } from '@/shared/api/types'
-import { BUSINESS_TAG_FALLBACK, longBusinessTagLabel } from '@/shared/businessTags'
 import NumberFlow, { type Format, NumberFlowGroup } from '@number-flow/react'
 import {
   ArrowDownIcon,
@@ -21,7 +18,7 @@ import {
 } from '@radix-ui/react-icons'
 import { Undo2 } from 'lucide-react'
 import { useMemo } from 'react'
-import { getExpenseKpiBudgetComparisonParams } from './overviewBudgetPeriod'
+import { getCurrentBudgetMonthValue } from './overviewBudgetPeriod'
 
 const KPI_TICKS = 40
 const KPI_TICK_INDICES = Array.from({ length: KPI_TICKS }, (_, tick) => tick)
@@ -654,125 +651,6 @@ function KpiTickStrip({ ratio, flat = false }: { ratio: number; flat?: boolean }
   )
 }
 
-/** 固定支出 → 日常开支 → 意外支出 → 未选 tag：与预算 API / BUSINESS_TAG_FALLBACK 一致，已用金额合计. */
-function tagSpentBreakdownFromItems(
-  items: BudgetComparisonItem[]
-): readonly [number, number, number, number] {
-  const tagRows = items.filter((i) => i.scope_type === 'tag')
-  const byLong = new Map<string, number>()
-  for (const row of tagRows) {
-    const raw = (row.scope_value ?? row.category_name)?.trim()
-    if (!raw) continue
-    const long = longBusinessTagLabel(raw)
-    byLong.set(long, (byLong.get(long) ?? 0) + row.spent)
-  }
-  return [
-    byLong.get(BUSINESS_TAG_FALLBACK[0]) ?? 0,
-    byLong.get(BUSINESS_TAG_FALLBACK[1]) ?? 0,
-    byLong.get(BUSINESS_TAG_FALLBACK[2]) ?? 0,
-    items
-      .filter((i) => i.scope_type === 'total' && i.category_name === 'Unbudgeted')
-      .reduce((sum, row) => sum + row.spent, 0),
-  ] as const
-}
-
-/** Split `totalUnits` into integer counts proportional to weights (largest remainder). */
-function allocateDiscreteShares(totalUnits: number, weights: readonly number[]): number[] {
-  const wSum = weights.reduce((a, b) => a + b, 0)
-  if (totalUnits <= 0 || wSum <= 0) return weights.map(() => 0)
-  const exact = weights.map((w) => (w / wSum) * totalUnits)
-  const floors = exact.map((x) => Math.floor(x))
-  const rem = totalUnits - floors.reduce((a, b) => a + b, 0)
-  const order = exact
-    .map((_, i) => i)
-    .sort((i, j) => exact[j] - Math.floor(exact[j]) - (exact[i] - Math.floor(exact[i])))
-  const out = [...floors]
-  for (let k = 0; k < rem; k++) out[order[k]]++
-  return out
-}
-
-/** 已用刻度按 tag 拆分上色（顺序同 BUSINESS_TAG_FALLBACK）；未选 tag 用灰色. */
-const EXPENSE_TAG_TICK_COLORS = ['#eab308', '#059669', '#dc2626', '#a1a1aa'] as const // 固定 / 日常 / 意外 / 未选 tag
-
-function KpiExpenseTagTickStrip({
-  utilizationRatio,
-  tagSpents,
-  flat = false,
-}: {
-  utilizationRatio: number
-  tagSpents: readonly [number, number, number, number]
-  flat?: boolean
-}) {
-  const r = Number.isFinite(utilizationRatio) ? Math.min(1, Math.max(0, utilizationRatio)) : 0
-  const filled = Math.round(r * KPI_TICKS)
-  const needleIdx = filled <= 0 ? 0 : Math.min(KPI_TICKS - 1, filled - 1)
-  const svgHeight = flat ? KPI_TICK_HEIGHT : KPI_TICK_SVG_HEIGHT
-  const sumSpent = tagSpents[0] + tagSpents[1] + tagSpents[2] + tagSpents[3]
-  const counts = filled > 0 && sumSpent > 0 ? allocateDiscreteShares(filled, tagSpents) : null
-  const cum0 = 0
-  const cum1 = counts ? cum0 + counts[0] : 0
-  const cum2 = counts ? cum1 + counts[1] : 0
-
-  const tagIndexForFilledSlot = (i: number): number => {
-    if (!counts) return 0
-    if (i < cum1) return 0
-    if (i < cum2) return 1
-    const cum3 = cum2 + counts[2]
-    if (i < cum3) return 2
-    return 3
-  }
-
-  const ariaLabel =
-    filled > 0 && sumSpent > 0
-      ? `Budget used about ${(r * 100).toFixed(0)} percent. Share of tag spending: ${[
-          ...BUSINESS_TAG_FALLBACK,
-          '未选 tag',
-        ]
-          .map((label, idx) => `${label} ${((tagSpents[idx] / sumSpent) * 100).toFixed(0)} percent`)
-          .join(', ')}`
-      : `About ${(r * 100).toFixed(0)} percent used; ${filled} filled segments`
-
-  return (
-    <div
-      className={cn('flex w-full', flat ? 'items-center py-0' : 'items-end py-1')}
-      role="img"
-      aria-label={ariaLabel}
-    >
-      <svg
-        width={KPI_TICK_SVG_WIDTH}
-        height={svgHeight}
-        viewBox={`0 0 ${KPI_TICK_SVG_WIDTH} ${svgHeight}`}
-        className="block max-w-full shrink-0 overflow-visible"
-        aria-hidden="true"
-        focusable="false"
-      >
-        {KPI_TICK_INDICES.map((tick) => {
-          const height = flat || tick !== needleIdx ? KPI_TICK_HEIGHT : KPI_TICK_NEEDLE_HEIGHT
-          const fill =
-            tick >= filled
-              ? KPI_TICK_EMPTY_FILL
-              : counts && sumSpent > 0
-                ? EXPENSE_TAG_TICK_COLORS[tagIndexForFilledSlot(tick)]
-                : tickFillColor(tick, filled)
-          return (
-            <rect
-              key={`kpi-exp-tag-${tick}`}
-              x={tick * (KPI_TICK_WIDTH + KPI_TICK_GAP)}
-              y={svgHeight - height}
-              width={KPI_TICK_WIDTH}
-              height={height}
-              rx={KPI_TICK_WIDTH / 2}
-              ry={KPI_TICK_WIDTH / 2}
-              fill={fill}
-              shapeRendering="geometricPrecision"
-            />
-          )
-        })}
-      </svg>
-    </div>
-  )
-}
-
 function clamp01(x: number): number {
   if (!Number.isFinite(x)) return 0
   return Math.min(1, Math.max(0, x))
@@ -799,7 +677,7 @@ function aggregatePiggyKpi(banks: PiggyBank[] | undefined): {
 }
 
 function expenseBudgetStrip(
-  tagBudgetComparison: BudgetComparisonResponse | null | undefined,
+  budgetPlan: BudgetPlanResponse | null | undefined,
   baseCurrency: string,
   gaugeRatio: number,
   expenseBarRatio: number
@@ -807,18 +685,17 @@ function expenseBudgetStrip(
   tickExpense: number
   expenseBudgetLine: { spent: number; budget: number; currency: string } | undefined
 } {
-  const tb = tagBudgetComparison?.total_budget ?? 0
-  const ts = tagBudgetComparison?.total_spent ?? 0
-  const tagBudgetCurrency =
-    tagBudgetComparison?.items?.find((i) => i.scope_type === 'tag')?.currency ?? baseCurrency
+  const tb = budgetPlan?.total_amount ?? 0
+  const ts = budgetPlan?.spent ?? 0
+  const budgetCurrency = budgetPlan?.currency ?? baseCurrency
 
-  if (tagBudgetComparison && tb > 0) {
+  if (budgetPlan && tb > 0) {
     return {
       tickExpense: clamp01(ts / tb),
       expenseBudgetLine: {
         spent: ts,
         budget: tb,
-        currency: tagBudgetCurrency,
+        currency: budgetCurrency,
       },
     }
   }
@@ -835,12 +712,11 @@ export type ExpenseKpiBlock = {
   momExpense: MomDisplay
   tickExpense: number
   expenseBudgetLine: { spent: number; budget: number; currency: string } | undefined
-  expenseTagSpents: readonly [number, number, number, number] | null
 }
 
 export function buildExpenseKpiBlock(
   report: QuantReport | null | undefined,
-  tagBudgetComparison: BudgetComparisonResponse | null | undefined
+  budgetPlan: BudgetPlanResponse | null | undefined
 ): ExpenseKpiBlock {
   const metrics = report?.metrics
   const nw = metrics?.net_worth
@@ -870,22 +746,17 @@ export function buildExpenseKpiBlock(
   const expenseHi = exp6.length ? Math.max(...exp6, expense, 1e-9) : Math.max(expense, 1e-9)
   const expenseBarRatio = expenseHi > 0 ? expense / expenseHi : 0
   const { tickExpense, expenseBudgetLine } = expenseBudgetStrip(
-    tagBudgetComparison,
+    budgetPlan,
     baseCurrency,
     gaugeRatio,
     expenseBarRatio
   )
-  const expenseTagSpents =
-    tagBudgetComparison && (tagBudgetComparison.total_budget ?? 0) > 0
-      ? tagSpentBreakdownFromItems(tagBudgetComparison.items ?? [])
-      : null
   return {
     currency: baseCurrency,
     amount: expense,
     momExpense,
     tickExpense,
     expenseBudgetLine,
-    expenseTagSpents,
   }
 }
 
@@ -1062,15 +933,7 @@ export function ExpenseKpiToolbarPanel({
             <span className="shrink-0 text-[11px] text-muted-foreground">—</span>
           )}
           <div className="min-w-0 flex-1">
-            {block.expenseTagSpents ? (
-              <KpiExpenseTagTickStrip
-                utilizationRatio={block.tickExpense}
-                tagSpents={block.expenseTagSpents}
-                flat
-              />
-            ) : (
-              <KpiTickStrip ratio={block.tickExpense} flat />
-            )}
+            <KpiTickStrip ratio={block.tickExpense} flat />
           </div>
         </div>
 
@@ -1305,16 +1168,12 @@ export function OverviewKpiRow({
   periodAnchorDate: Date
   onPeriodAnchorDateChange: (date: Date) => void
 }) {
-  const expenseBudgetQueryParams = useMemo(
-    () => getExpenseKpiBudgetComparisonParams(kpiWindow, periodAnchorDate),
-    [kpiWindow, periodAnchorDate]
+  const expenseBudgetMonth = useMemo(
+    () => getCurrentBudgetMonthValue(periodAnchorDate),
+    [periodAnchorDate]
   )
-  const { data: expenseBudgetPayload, isLoading: expenseBudgetLoading } =
-    useBudgetComparisonBudgetsComparisonGet({
-      ...expenseBudgetQueryParams,
-      scope_family: 'tag',
-    })
-  const tagBudgetComparison = expenseBudgetPayload as BudgetComparisonResponse | undefined
+  const { data: expenseBudgetPlan, isLoading: expenseBudgetLoading } =
+    useBudgetPlan(expenseBudgetMonth)
   const availableMonthKeys = useMemo(() => {
     const metrics = report?.metrics
     if (!metrics) return undefined
@@ -1356,7 +1215,7 @@ export function OverviewKpiRow({
     const momSavings: MomDisplay = { mode: 'dash' }
 
     const baseCurrency = nw?.base_currency ?? 'HKD'
-    const expenseKpiStrip = buildExpenseKpiBlock(report, tagBudgetComparison)
+    const expenseKpiStrip = buildExpenseKpiBlock(report, expenseBudgetPlan)
 
     const totalAssets = nw?.total_assets ?? 0
     const totalLiabilities = nw?.total_liabilities ?? 0
@@ -1382,9 +1241,8 @@ export function OverviewKpiRow({
         savingsTargetTotal > 0 ? clamp01(savingsTotal / savingsTargetTotal) : clamp01(tickPiggy),
       tickExpense: expenseKpiStrip.tickExpense,
       expenseBudgetLine: expenseKpiStrip.expenseBudgetLine,
-      expenseTagSpents: expenseKpiStrip.expenseTagSpents,
     }
-  }, [report, piggyBanks, tagBudgetComparison, kpiWindow, periodAnchorDate])
+  }, [report, piggyBanks, expenseBudgetPlan, kpiWindow, periodAnchorDate])
 
   if (isLoading) {
     return (
@@ -1536,14 +1394,7 @@ export function OverviewKpiRow({
                     ) : 'budgetLine' in c && c.budgetLine ? (
                       <div className="flex min-w-0 flex-row items-end gap-3">
                         <div className="min-w-0 flex-1">
-                          {model.expenseTagSpents ? (
-                            <KpiExpenseTagTickStrip
-                              utilizationRatio={'tickRatio' in c ? c.tickRatio : 0}
-                              tagSpents={model.expenseTagSpents}
-                            />
-                          ) : (
-                            <KpiTickStrip ratio={'tickRatio' in c ? c.tickRatio : 0} />
-                          )}
+                          <KpiTickStrip ratio={'tickRatio' in c ? c.tickRatio : 0} />
                         </div>
                         <p className="flex shrink-0 flex-nowrap items-baseline gap-x-1 text-xs font-normal tabular-nums">
                           <span className="shrink-0 text-foreground">

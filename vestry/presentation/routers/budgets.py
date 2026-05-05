@@ -14,6 +14,8 @@ from vestry.presentation.schemas.budgets import (
     BudgetComparisonResponse,
     BudgetDeleteResponse,
     BudgetListResponse,
+    BudgetPlanResponse,
+    BudgetPlanSaveRequest,
     BudgetResponse,
     BudgetUpsertRequest,
 )
@@ -64,6 +66,45 @@ async def upsert_budget(request: BudgetUpsertRequest) -> BudgetResponse:
     except ValueError as exc:
         raise HTTPException(status_code=400, detail=str(exc)) from exc
     return BudgetResponse.model_validate(row)
+
+
+@router.get(
+    "/plan",
+    response_model=BudgetPlanResponse,
+    dependencies=[Depends(get_current_user)],
+)
+async def get_budget_plan(
+    month: str = Query(..., description="Budget month in YYYY-MM format"),
+) -> BudgetPlanResponse:
+    repo = _repo()
+    try:
+        payload = await repo.get_plan(month=month)
+    except ValueError as exc:
+        raise HTTPException(status_code=400, detail=str(exc)) from exc
+    return BudgetPlanResponse.model_validate(payload)
+
+
+@router.put(
+    "/plan",
+    response_model=BudgetPlanResponse,
+    dependencies=[Depends(get_current_user)],
+)
+async def save_budget_plan(request: BudgetPlanSaveRequest) -> BudgetPlanResponse:
+    repo = _repo()
+    try:
+        payload = await repo.save_plan(
+            scope=request.scope,
+            month=request.month,
+            total_amount=request.total_amount,
+            currency=request.currency,
+            allocations=[allocation.model_dump() for allocation in request.allocations],
+            tag_allocations=[
+                allocation.model_dump() for allocation in request.tag_allocations
+            ],
+        )
+    except ValueError as exc:
+        raise HTTPException(status_code=400, detail=str(exc)) from exc
+    return BudgetPlanResponse.model_validate(payload)
 
 
 @router.get(

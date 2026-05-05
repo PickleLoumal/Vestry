@@ -6,7 +6,7 @@ const dataMocks = vi.hoisted(() => ({
   useQuantDeepscan: vi.fn(),
   useTransactionSummary: vi.fn(),
   useTransactionCategoryBreakdown: vi.fn(),
-  useBudgetComparison: vi.fn(),
+  useBudgetPlan: vi.fn(),
 }))
 
 vi.mock('react-router-dom', () => ({
@@ -43,8 +43,8 @@ vi.mock('@/components/transactions/api', () => ({
   useTransactionCategoryBreakdown: dataMocks.useTransactionCategoryBreakdown,
 }))
 
-vi.mock('@/shared/api/generated/endpoints/budgets/budgets', () => ({
-  useBudgetComparisonBudgetsComparisonGet: dataMocks.useBudgetComparison,
+vi.mock('@/shared/api/budgetPlan', () => ({
+  useBudgetPlan: dataMocks.useBudgetPlan,
 }))
 
 vi.mock('../TranscriptRow', () => ({
@@ -155,15 +155,21 @@ describe('ChatPage summary', () => {
       isError: false,
     })
 
-    dataMocks.useBudgetComparison.mockReturnValue({
+    dataMocks.useBudgetPlan.mockReturnValue({
       data: {
-        ['period_type']: 'month',
-        ['period_value']: '2026-04',
-        items: [],
-        ['total_budget']: 10000,
-        ['total_spent']: 4321.5,
-        ['total_remaining']: 5678.5,
-        ['total_utilization_pct']: 43.215,
+        month: '2026-04',
+        source_type: 'template',
+        effective_month: '2026-04',
+        total_amount: 10000,
+        currency: 'HKD',
+        allocated_amount: 0,
+        tag_allocated_amount: 0,
+        unallocated_amount: 10000,
+        spent: 4321.5,
+        remaining: 5678.5,
+        utilization_pct: 43.215,
+        categories: [],
+        tags: [],
       },
       isLoading: false,
       isError: false,
@@ -183,15 +189,21 @@ describe('ChatPage summary', () => {
   })
 
   it('omits the budget clause when there is no usable monthly budget total', () => {
-    dataMocks.useBudgetComparison.mockReturnValue({
+    dataMocks.useBudgetPlan.mockReturnValue({
       data: {
-        ['period_type']: 'month',
-        ['period_value']: '2026-04',
-        items: [],
-        ['total_budget']: 0,
-        ['total_spent']: 0,
-        ['total_remaining']: 0,
-        ['total_utilization_pct']: 0,
+        month: '2026-04',
+        source_type: 'empty',
+        effective_month: null,
+        total_amount: 0,
+        currency: 'HKD',
+        allocated_amount: 0,
+        tag_allocated_amount: 0,
+        unallocated_amount: 0,
+        spent: 0,
+        remaining: 0,
+        utilization_pct: 0,
+        categories: [],
+        tags: [],
       },
       isLoading: false,
       isError: false,
