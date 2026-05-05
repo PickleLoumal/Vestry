@@ -10,11 +10,10 @@ from decimal import Decimal
 from typing import Any
 
 from sqlalchemy import and_, func, or_, select
-from sqlalchemy.orm import aliased
-
 from vestry.application.services.transaction_write import TransactionWriteService
 from vestry.domain.entities import Transaction
 from vestry.domain.entities.transaction import TransactionType
+from vestry.ledger.category_visibility import is_internal_category_name
 from vestry.ledger.db import session_scope
 from vestry.ledger.models import (
     AccountModel,
@@ -339,6 +338,7 @@ class LedgerTransactionRepository(LedgerRepositoryBase):
                     .order_by(CategoryModel.name.asc())
                 )
             ).scalars().all()
+            rows = [row for row in rows if not is_internal_category_name(row.name)]
             row_by_id = {row.id: row for row in rows}
             child_ids = {row.parent_id for row in rows if row.parent_id is not None}
             return [
@@ -351,6 +351,7 @@ class LedgerTransactionRepository(LedgerRepositoryBase):
                     "type": c.type,
                     "full_path": self._category_path_from_map(c, row_by_id),
                     "is_leaf": c.id not in child_ids,
+                    "is_budgetable": bool(c.is_budgetable),
                 }
                 for c in rows
             ]

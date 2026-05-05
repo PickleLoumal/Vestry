@@ -131,6 +131,62 @@ async def test_approve_all_runs_all_pending() -> None:
 
 
 @pytest.mark.asyncio
+async def test_approve_item_can_patch_payload_and_supersede_siblings() -> None:
+    calls: list[dict[str, object]] = []
+
+    async def _save_budget_plan(payload: dict[str, object]) -> dict[str, object]:
+        calls.append(dict(payload))
+        return {"ok": True, "scope": payload.get("scope")}
+
+    service = ProposalService(
+        store=InMemoryProposalStore(),
+        executors={"save_budget_plan": _save_budget_plan},
+        editable_fields={"save_budget_plan": ("scope",)},
+    )
+    doc = await service.create_group(
+        session_id="s1",
+        actor="a1",
+        kind="budget_plan",
+        title="Budget scenarios",
+        summary="Pick one",
+        entries=[
+            {
+                "action_type": "save_budget_plan",
+                "payload": {"month": "2026-05", "total_amount": 18000.0},
+                "impact_snapshot": {},
+                "summary": "A",
+                "details": {},
+            },
+            {
+                "action_type": "save_budget_plan",
+                "payload": {"month": "2026-05", "total_amount": 19000.0},
+                "impact_snapshot": {},
+                "summary": "B",
+                "details": {},
+            },
+        ],
+    )
+    first = doc.items[0]
+
+    out = await service.approve_item(
+        doc.group_id,
+        first.item_id,
+        actor="a1",
+        expected_version=doc.version,
+        patch={"scope": "this_month"},
+        supersede_pending_siblings=True,
+    )
+
+    assert calls == [
+        {"month": "2026-05", "total_amount": 18000.0, "scope": "this_month"}
+    ]
+    assert out.status == "approved"
+    assert out.items[0].status == "approved"
+    assert out.items[1].status == "superseded"
+    assert out.require_revision(out.items[1].current_revision_id).status == "superseded"
+
+
+@pytest.mark.asyncio
 async def test_legacy_proposal_alias_round_trip() -> None:
     async def _tx(payload: dict[str, object]) -> dict[str, object]:
         return {"transaction_id": "t1"}

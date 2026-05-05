@@ -9,7 +9,7 @@ from uuid import uuid4
 
 import pytest
 
-from vestry.ledger.models import BudgetModel, LedgerModel
+from vestry.ledger.models import BudgetModel, CategoryModel, LedgerModel
 from vestry.ledger.repositories.budget import LedgerBudgetRepository
 from vestry.presentation.routers.budgets import budget_comparison, upsert_budget
 
@@ -96,6 +96,113 @@ async def test_budget_upsert_rejects_non_month_period_type(monkeypatch) -> None:
             amount=Decimal("100"),
             currency="HKD",
         )
+
+
+@pytest.mark.asyncio
+async def test_fixed_category_suggestions_use_trailing_housing_spend(
+    monkeypatch,
+) -> None:
+    ledger_id = uuid4()
+    housing_id = uuid4()
+    rent_id = uuid4()
+    food_id = uuid4()
+    housing = CategoryModel(
+        id=housing_id,
+        ledger_id=ledger_id,
+        name="住房",
+        type="expense",
+        is_budgetable=True,
+    )
+    rent = CategoryModel(
+        id=rent_id,
+        ledger_id=ledger_id,
+        parent_id=housing_id,
+        name="租金",
+        type="expense",
+        is_budgetable=True,
+    )
+    food = CategoryModel(
+        id=food_id,
+        ledger_id=ledger_id,
+        name="餐饮",
+        type="expense",
+        is_budgetable=True,
+    )
+
+    class _Result:
+        def scalars(self):
+            return self
+
+        def all(self):
+            return [housing, rent, food]
+
+    class _Session:
+        async def execute(self, _stmt):
+            return _Result()
+
+    flow_mock = AsyncMock(
+        return_value=[
+            {
+                "transaction_date": date(2026, 2, 3),
+                "category_id": str(rent_id),
+                "amount_base": 8700.0,
+            },
+            {
+                "transaction_date": date(2026, 3, 3),
+                "category_id": str(rent_id),
+                "amount_base": 8700.0,
+            },
+            {
+                "transaction_date": date(2026, 4, 3),
+                "category_id": str(rent_id),
+                "amount_base": 8700.0,
+            },
+            {
+                "transaction_date": date(2026, 4, 8),
+                "category_id": str(food_id),
+                "amount_base": 500.0,
+            },
+        ]
+    )
+    monkeypatch.setattr(
+        "vestry.ledger.repositories.budget.LedgerAnalyticsRepository._flow_rows",
+        flow_mock,
+    )
+
+    repo = LedgerBudgetRepository()
+    suggestions = await repo._fixed_category_suggestions(
+        session=_Session(),
+        ledger_id=ledger_id,
+        month="2026-05",
+        base_currency="HKD",
+        root_categories=[housing, food],
+    )
+
+    assert suggestions == [
+        {
+            "category_id": str(housing_id),
+            "category_name": "住房",
+            "suggested_amount": 8700.0,
+            "currency": "HKD",
+            "basis": "trailing_3_month_fixed_housing_spend",
+            "months": [
+                {"month": "2026-02", "amount": 8700.0},
+                {"month": "2026-03", "amount": 8700.0},
+                {"month": "2026-04", "amount": 8700.0},
+            ],
+            "observed_month_count": 3,
+            "policy": (
+                "Treat this housing category as fixed; use suggested_amount "
+                "in budget plan scenarios unless the user explicitly asks "
+                "to change housing."
+            ),
+        }
+    ]
+    call_kwargs = flow_mock.call_args.kwargs
+    assert call_kwargs["start_bound"] == date(2026, 2, 1)
+    assert call_kwargs["end_bound"] == date(2026, 4, 30)
+    assert call_kwargs["tag"] == "固定支出"
+    assert call_kwargs["respect_budget_exclusion"] is True
 
 
 @pytest.mark.asyncio

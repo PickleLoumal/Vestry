@@ -4,7 +4,6 @@ Proposal-based ledger write tools for the unified Responses agent.
 
 from __future__ import annotations
 
-import json
 import re
 from collections.abc import Awaitable, Callable
 from contextlib import contextmanager
@@ -475,16 +474,7 @@ TRANSACTION_EDITABLE_FIELDS: tuple[str, ...] = (
 
 PROPOSAL_EDITABLE_FIELDS: dict[str, tuple[str, ...]] = {
     "create_transaction": TRANSACTION_EDITABLE_FIELDS,
-    "create_budget": (
-        "period_type",
-        "period_value",
-        "amount",
-        "currency",
-        "comparison_amount_base",
-        "comparison_currency",
-        "comparison_policy",
-        "category_id",
-    ),
+    "save_budget_plan": ("scope",),
     "create_subscription": (
         "name",
         "amount",
@@ -549,6 +539,159 @@ PROPOSAL_EDITABLE_FIELDS: dict[str, tuple[str, ...]] = {
 }
 
 
+def _budget_plan_amount(value: object, *, field: str) -> float:
+    try:
+        amount = float(value)
+    except (TypeError, ValueError) as exc:
+        raise ValueError(f"{field} must be a number") from exc
+    if amount < 0:
+        raise ValueError(f"{field} must be non-negative")
+    return round(amount, 2)
+
+
+def _normalize_budget_plan_allocations(
+    raw: object,
+    *,
+    key_field: str,
+    label: str,
+) -> list[dict[str, Any]]:
+    if raw is None:
+        return []
+    if not isinstance(raw, list):
+        raise ValueError(f"{label} must be an array")
+    out: list[dict[str, Any]] = []
+    seen: set[str] = set()
+    for row in raw:
+        if not isinstance(row, dict):
+            raise ValueError(f"{label} entries must be objects")
+        key = str(row.get(key_field) or "").strip()
+        if not key:
+            raise ValueError(f"{label} {key_field} is required")
+        if key in seen:
+            raise ValueError(f"{label} contains duplicate {key_field}: {key}")
+        seen.add(key)
+        out.append(
+            {
+                key_field: key,
+                "amount": _budget_plan_amount(row.get("amount"), field=f"{label}.amount"),
+            }
+        )
+    return out
+
+
+def _normalize_budget_plan_snapshot(payload: dict[str, Any]) -> dict[str, Any]:
+    month = str(payload.get("month") or "").strip()
+    if not re.fullmatch(r"\d{4}-\d{2}", month):
+        raise ValueError("month must use YYYY-MM")
+    date.fromisoformat(f"{month}-01")
+    total_amount = _budget_plan_amount(payload.get("total_amount"), field="total_amount")
+    currency = str(payload.get("currency") or "HKD").strip().upper()
+    if not re.fullmatch(r"[A-Z]{3}", currency):
+        raise ValueError("currency must be a 3-letter code")
+
+    allocations = _normalize_budget_plan_allocations(
+        payload.get("allocations"),
+        key_field="category_id",
+        label="allocations",
+    )
+    tag_allocations = _normalize_budget_plan_allocations(
+        payload.get("tag_allocations"),
+        key_field="tag",
+        label="tag_allocations",
+    )
+    category_total = sum(float(row["amount"]) for row in allocations)
+    if category_total > total_amount:
+        raise ValueError("category allocations cannot exceed total_amount")
+    tag_total = sum(float(row["amount"]) for row in tag_allocations)
+    if tag_total > total_amount:
+        raise ValueError("tag allocations cannot exceed total_amount")
+
+    normalized: dict[str, Any] = {
+        "month": month,
+        "title": str(payload.get("title") or "Budget plan").strip() or "Budget plan",
+        "rationale": str(payload.get("rationale") or "").strip(),
+        "total_amount": total_amount,
+        "currency": currency,
+        "allocations": allocations,
+        "tag_allocations": tag_allocations,
+    }
+    return normalized
+
+
+def _budget_plan_baseline_from_plan(plan: dict[str, Any]) -> dict[str, Any]:
+    categories = plan.get("categories") if isinstance(plan.get("categories"), list) else []
+    tags = plan.get("tags") if isinstance(plan.get("tags"), list) else []
+    return {
+        "total_amount": _budget_plan_amount(
+            plan.get("total_amount", 0),
+            field="current_plan.total_amount",
+        ),
+        "currency": str(plan.get("currency") or "HKD"),
+        "allocations": [
+            {
+                "category_id": str(row.get("category_id") or ""),
+                "amount": _budget_plan_amount(
+                    row.get("allocated_amount", 0),
+                    field="current_plan.categories.allocated_amount",
+                ),
+            }
+            for row in categories
+            if isinstance(row, dict) and str(row.get("category_id") or "").strip()
+        ],
+        "tag_allocations": [
+            {
+                "tag": str(row.get("tag") or ""),
+                "amount": _budget_plan_amount(
+                    row.get("allocated_amount", 0),
+                    field="current_plan.tags.allocated_amount",
+                ),
+            }
+            for row in tags
+            if isinstance(row, dict) and str(row.get("tag") or "").strip()
+        ],
+    }
+
+
+def _budget_plan_display_content(
+    payload: dict[str, Any],
+    *,
+    baseline: dict[str, Any] | None = None,
+) -> tuple[dict[str, Any], dict[str, Any]]:
+    total_amount = float(payload.get("total_amount") or 0)
+    category_allocations = list(payload.get("allocations") or [])
+    tag_allocations = list(payload.get("tag_allocations") or [])
+    baseline = baseline or {}
+    previous_category_allocations = list(baseline.get("allocations") or [])
+    previous_tag_allocations = list(baseline.get("tag_allocations") or [])
+    category_total = sum(
+        float(row.get("amount") or 0) for row in category_allocations if isinstance(row, dict)
+    )
+    tag_total = sum(
+        float(row.get("amount") or 0) for row in tag_allocations if isinstance(row, dict)
+    )
+    details = {
+        "month": str(payload.get("month") or ""),
+        "currency": str(payload.get("currency") or "HKD"),
+        "rationale": str(payload.get("rationale") or ""),
+        "total_amount": round(total_amount, 2),
+        "category_allocated_amount": round(category_total, 2),
+        "tag_allocated_amount": round(tag_total, 2),
+        "category_buffer": round(total_amount - category_total, 2),
+        "tag_buffer": round(total_amount - tag_total, 2),
+        "allocation_count": len(category_allocations),
+        "tag_allocation_count": len(tag_allocations),
+        "previous_total_amount": baseline.get("total_amount"),
+        "previous_category_allocations": previous_category_allocations,
+        "previous_tag_allocations": previous_tag_allocations,
+    }
+    impact = {
+        "total_amount": round(total_amount, 2),
+        "category_allocated_amount": round(category_total, 2),
+        "tag_allocated_amount": round(tag_total, 2),
+    }
+    return details, impact
+
+
 async def _transaction_revision_content(
     payload: dict[str, Any],
     previous_revision,
@@ -574,27 +717,11 @@ async def _budget_plan_revision_content(
     previous_revision,
 ) -> ProposalRevisionContent:
     title = str(payload.get("title") or previous_revision.summary or "Budget plan").strip()
-    total_amount = float(payload.get("total_amount") or 0)
-    category_allocations = list(payload.get("allocations") or [])
-    tag_allocations = list(payload.get("tag_allocations") or [])
-    category_total = sum(float(row.get("amount") or 0) for row in category_allocations if isinstance(row, dict))
-    tag_total = sum(float(row.get("amount") or 0) for row in tag_allocations if isinstance(row, dict))
+    details, impact = _budget_plan_display_content(payload)
     return ProposalRevisionContent(
         summary=title or "Budget plan",
-        details={
-            "month": str(payload.get("month") or ""),
-            "currency": str(payload.get("currency") or "HKD"),
-            "rationale": str(payload.get("rationale") or ""),
-            "category_allocated_amount": round(category_total, 2),
-            "tag_allocated_amount": round(tag_total, 2),
-            "category_buffer": round(total_amount - category_total, 2),
-            "tag_buffer": round(total_amount - tag_total, 2),
-        },
-        impact_snapshot={
-            "total_amount": total_amount,
-            "category_allocated_amount": round(category_total, 2),
-            "tag_allocated_amount": round(tag_total, 2),
-        },
+        details=details,
+        impact_snapshot=impact,
     )
 
 
@@ -813,29 +940,15 @@ def create_default_proposal_service() -> ProposalService:
         service = TransactionWriteService()
         return await service.create_transaction(dict(payload))
 
-    async def _create_budget(payload: dict[str, Any]) -> dict[str, Any]:
+    async def _save_budget_plan(payload: dict[str, Any]) -> dict[str, Any]:
         repo = LedgerBudgetRepository()
-        return await repo.upsert(
-            period_type=str(payload["period_type"]),
-            period_value=str(payload["period_value"]),
-            amount=Decimal(str(payload["amount"])),
+        return await repo.save_plan(
+            scope=str(payload["scope"]),
+            month=str(payload["month"]),
+            total_amount=float(payload["total_amount"]),
             currency=str(payload.get("currency") or "HKD"),
-            comparison_amount_base=(
-                Decimal(str(payload["comparison_amount_base"]))
-                if payload.get("comparison_amount_base") is not None
-                else None
-            ),
-            comparison_currency=(
-                str(payload["comparison_currency"])
-                if payload.get("comparison_currency") is not None
-                else None
-            ),
-            comparison_policy=str(payload.get("comparison_policy") or "fixed_at_create"),
-            category_id=(
-                str(payload["category_id"])
-                if payload.get("category_id") is not None
-                else None
-            ),
+            allocations=list(payload.get("allocations") or []),
+            tag_allocations=list(payload.get("tag_allocations") or []),
         )
 
     async def _create_subscription(payload: dict[str, Any]) -> dict[str, Any]:
@@ -943,7 +1056,7 @@ def create_default_proposal_service() -> ProposalService:
         store=store,
         executors={
             "create_transaction": _create_transaction,
-            "create_budget": _create_budget,
+            "save_budget_plan": _save_budget_plan,
             "create_subscription": _create_subscription,
             "create_installment": _create_installment,
             "settle_installment": _settle_installment,
@@ -951,7 +1064,7 @@ def create_default_proposal_service() -> ProposalService:
         },
         revision_builders={
             "create_transaction": _transaction_revision_content,
-            "create_budget": _budget_revision_content,
+            "save_budget_plan": _budget_plan_revision_content,
             "create_subscription": _subscription_revision_content,
             "create_installment": _installment_revision_content,
             "settle_installment": _installment_settlement_revision_content,
@@ -959,7 +1072,7 @@ def create_default_proposal_service() -> ProposalService:
         },
         payload_normalizers={
             "create_transaction": _normalize_transaction_payload,
-            "create_budget": _normalize_budget_payload,
+            "save_budget_plan": _normalize_budget_plan_payload,
             "create_subscription": _normalize_subscription_payload,
             "create_installment": _normalize_installment_payload,
             "settle_installment": _normalize_settle_installment_payload,
@@ -1144,21 +1257,96 @@ def create_ledger_proposal_tools(
             },
         ),
         _function_tool(
-            name="propose_budget",
-            description="Prepare a budget upsert proposal that requires explicit user approval before execution.",
+            name="budget_get_plan",
+            description=(
+                "Read-only: fetch the effective monthly global budget plan before proposing any budget change. "
+                "Returns total, category allocations, required budget-tag allocations, spent, remaining, "
+                "source type, effective source month, and fixed_category_suggestions. Use this to build "
+                "complete target snapshots. If fixed_category_suggestions contains housing/住房, treat that "
+                "category as fixed and use its suggested_amount directly in scenarios unless the user "
+                "explicitly asks to change housing."
+            ),
             parameters={
                 "type": "object",
                 "properties": {
-                    "period_type": {"type": "string", "enum": ["week", "month", "year"]},
-                    "period_value": {"type": "string"},
-                    "amount": {"type": "number"},
-                    "currency": {"type": "string", "default": "HKD"},
-                    "comparison_amount_base": {"type": "number"},
-                    "comparison_currency": {"type": "string"},
-                    "comparison_policy": {"type": "string"},
-                    "category_id": {"type": "string"},
+                    "month": {
+                        "type": "string",
+                        "description": "Target month in YYYY-MM format.",
+                    },
                 },
-                "required": ["period_type", "period_value", "amount"],
+                "required": ["month"],
+                "additionalProperties": False,
+            },
+        ),
+        _function_tool(
+            name="propose_budget_plan",
+            description=(
+                "Prepare 1-3 complete budget plan scenarios that require explicit user approval before execution. "
+                "Call budget_get_plan first, then submit each scenario as a full target snapshot: total_amount, "
+                "complete root-category allocations, and complete required budget-tag allocations. Do not ask the "
+                "user whether the change applies only this month or from this month onward; the approval card forces "
+                "that scope choice before posting. Category allocations and tag allocations are independent caps: "
+                "each sum must be <= total_amount, but they do not need to equal each other. Category-only changes "
+                "should preserve tag_allocations unless the user explicitly asks to change tags. For relative "
+                "category adjustments like moving budget from shopping to dining, preserve every current "
+                "category allocation returned by budget_get_plan except the explicitly named source/target "
+                "categories; never set untargeted categories to 0. Housing/住房 is a fixed category: when "
+                "budget_get_plan returns fixed_category_suggestions for it, copy that suggested_amount into "
+                "every scenario instead of re-estimating or reducing housing."
+            ),
+            parameters={
+                "type": "object",
+                "properties": {
+                    "month": {
+                        "type": "string",
+                        "description": "Target month in YYYY-MM format.",
+                    },
+                    "memo": {
+                        "type": "string",
+                        "description": "Short rationale for the proposal group memo.",
+                    },
+                    "scenarios": {
+                        "type": "array",
+                        "minItems": 1,
+                        "maxItems": 3,
+                        "items": {
+                            "type": "object",
+                            "properties": {
+                                "title": {"type": "string"},
+                                "rationale": {"type": "string"},
+                                "total_amount": {"type": "number"},
+                                "currency": {"type": "string", "default": "HKD"},
+                                "allocations": {
+                                    "type": "array",
+                                    "items": {
+                                        "type": "object",
+                                        "properties": {
+                                            "category_id": {"type": "string"},
+                                            "amount": {"type": "number"},
+                                        },
+                                        "required": ["category_id", "amount"],
+                                        "additionalProperties": False,
+                                    },
+                                },
+                                "tag_allocations": {
+                                    "type": "array",
+                                    "items": {
+                                        "type": "object",
+                                        "properties": {
+                                            "tag": {"type": "string"},
+                                            "amount": {"type": "number"},
+                                        },
+                                        "required": ["tag", "amount"],
+                                        "additionalProperties": False,
+                                    },
+                                },
+                            },
+                            "required": ["title", "total_amount", "allocations", "tag_allocations"],
+                            "additionalProperties": False,
+                        },
+                    },
+                },
+                "required": ["month", "scenarios"],
                 "additionalProperties": False,
             },
         ),
@@ -1445,7 +1633,21 @@ def create_ledger_proposal_tools(
             include_legacy_single_proposal=True,
         )
 
-    async def propose_budget(
+    async def budget_get_plan(
+        arguments: dict[str, Any],
+        *,
+        session_id: str | None = None,
+        actor: str | None = None,
+    ) -> dict[str, Any]:
+        _ = session_id, actor
+        month = str(arguments.get("month") or "").strip()
+        if not re.fullmatch(r"\d{4}-\d{2}", month):
+            raise ValueError("month must use YYYY-MM")
+        date.fromisoformat(f"{month}-01")
+        repo = LedgerBudgetRepository()
+        return await repo.get_plan(month=month)
+
+    async def propose_budget_plan(
         arguments: dict[str, Any],
         *,
         session_id: str | None = None,
@@ -1455,26 +1657,53 @@ def create_ledger_proposal_tools(
             session_id=session_id or _current_runtime_context().session_id,
             actor=actor or _current_runtime_context().actor,
         )
-        if float(arguments.get("amount", 0)) <= 0:
-            raise ValueError("amount must be positive")
-        if arguments.get("category_id"):
-            await _assert_category_exists(str(arguments["category_id"]))
-        return await _grouped_single_item_result(
-            context=context,
-            action_type="create_budget",
-            kind="create_budget",
-            title="1 budget ready",
-            group_summary="Review and approve the budget below.",
-            item_summary="Budget",
-            tool_summary="Create budget proposal",
-            payload=dict(arguments),
-            details={
-                "period_type": str(arguments.get("period_type") or ""),
-                "period_value": str(arguments.get("period_value") or ""),
-                "currency": str(arguments.get("currency") or "HKD"),
-                "category_id": str(arguments.get("category_id") or ""),
-            },
-            impact_snapshot={"budget_amount": arguments.get("amount")},
+        month = str(arguments.get("month") or "").strip()
+        raw_scenarios = arguments.get("scenarios")
+        if not isinstance(raw_scenarios, list) or not raw_scenarios:
+            raise ValueError("scenarios must be a non-empty array")
+        if len(raw_scenarios) > 3:
+            raise ValueError("scenarios may contain at most 3 items")
+
+        scenarios: list[dict[str, Any]] = []
+        for raw in raw_scenarios:
+            if not isinstance(raw, dict):
+                raise ValueError("each scenario must be an object")
+            scenarios.append(_normalize_budget_plan_snapshot({**raw, "month": month}))
+
+        entries: list[dict[str, Any]] = []
+        repo = LedgerBudgetRepository()
+        current_plan = await repo.get_plan(month=month)
+        baseline = _budget_plan_baseline_from_plan(current_plan)
+        for scenario in scenarios:
+            details, impact = _budget_plan_display_content(scenario, baseline=baseline)
+            entries.append(
+                {
+                    "action_type": "save_budget_plan",
+                    "payload": scenario,
+                    "impact_snapshot": impact,
+                    "summary": str(scenario.get("title") or "Budget plan"),
+                    "details": details,
+                }
+            )
+
+        n = len(entries)
+        doc = await proposal_service.create_group(
+            session_id=context.session_id,
+            actor=context.actor,
+            kind="budget_plan",
+            title=f"{n} budget plan options ready" if n > 1 else "1 budget plan ready",
+            summary=_proposal_group_memo_from_arguments(arguments),
+            entries=entries,
+            assign_legacy_ids_for_single_item=False,
+        )
+        return grouped_tool_result(
+            document=doc,
+            summary=(
+                f"Prepared {n} budget plan proposals"
+                if n > 1
+                else "Prepared 1 budget plan proposal"
+            ),
+            include_legacy_single_proposal=False,
         )
 
     async def propose_subscription(
@@ -1658,9 +1887,10 @@ def create_ledger_proposal_tools(
 
     return tools, {
         "bookkeeping_suggest_defaults": bookkeeping_suggest_defaults,
+        "budget_get_plan": budget_get_plan,
         "propose_transactions": propose_transactions,
         "propose_transaction": propose_transaction,
-        "propose_budget": propose_budget,
+        "propose_budget_plan": propose_budget_plan,
         "propose_subscription": propose_subscription,
         "propose_installment": propose_installment,
         "propose_savings_transfer": propose_savings_transfer,

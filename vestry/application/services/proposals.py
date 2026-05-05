@@ -283,6 +283,143 @@ class ProposalService:
         await self._persist_group(doc)
         return doc
 
+    async def approve_item(
+        self,
+        group_id: str,
+        item_id: str,
+        *,
+        actor: str,
+        expected_version: int | None = None,
+        patch: dict[str, Any] | None = None,
+        supersede_pending_siblings: bool = False,
+        now: datetime | None = None,
+    ) -> ProposalGroupDocument:
+        doc = await self._require_group_pending(group_id, now=now)
+        if doc.actor != actor:
+            raise KeyError(f"Proposal group {group_id} not found")
+        if expected_version is not None and doc.version != expected_version:
+            raise ProposalVersionConflictError(
+                (
+                    "Proposal group version mismatch "
+                    f"(expected {expected_version}, got {doc.version})"
+                ),
+                document=doc,
+            )
+
+        item_idx: int | None = None
+        item: ProposalItem | None = None
+        for idx, candidate in enumerate(doc.items):
+            if candidate.item_id == item_id:
+                item_idx = idx
+                item = candidate
+                break
+        if item is None or item_idx is None:
+            raise KeyError(f"Item {item_id} not found in group {group_id}")
+        if item.status != "pending":
+            raise ValueError(f"Item {item_id} is not pending")
+
+        executor = self._executors.get(item.action_type)
+        if executor is None:
+            raise KeyError(f"No executor registered for action {item.action_type!r}")
+
+        rev = doc.require_revision(item.current_revision_id)
+        payload = dict(rev.payload)
+        if patch:
+            editable_fields = self._editable_fields_for(item.action_type)
+            if not editable_fields:
+                raise ValueError(f"Action {item.action_type!r} is not editable")
+            unknown = sorted(key for key in patch if key not in editable_fields)
+            if unknown:
+                unsupported = ", ".join(unknown)
+                raise ValueError(
+                    f"Unsupported edit fields for {item.action_type}: {unsupported}"
+                )
+            for key in editable_fields:
+                if key in patch:
+                    payload[key] = patch[key]
+            payload = await self._normalize_payload_for(
+                action_type=item.action_type,
+                payload=payload,
+            )
+            content = await self._revision_content_for(
+                action_type=item.action_type,
+                payload=payload,
+                previous_revision=rev,
+            )
+            ts = self._expiry_boundary(now=now)
+            patched_rev = ProposalRevision(
+                revision_id=new_revision_id(),
+                item_id=item.item_id,
+                summary=content.summary,
+                details=dict(content.details),
+                impact_snapshot=dict(content.impact_snapshot),
+                payload=payload,
+                status="pending",
+                created_at=ts,
+                supersedes_revision_id=rev.revision_id,
+            )
+            doc.revisions[patched_rev.revision_id] = patched_rev
+            doc.revisions[rev.revision_id] = rev.model_copy(
+                update={"status": "superseded"}
+            )
+            item = item.model_copy(
+                update={"current_revision_id": patched_rev.revision_id}
+            )
+            doc.items[item_idx] = item
+            rev = patched_rev
+        else:
+            payload = await self._normalize_payload_for(
+                action_type=item.action_type,
+                payload=payload,
+            )
+
+        approved_at = self._expiry_boundary(now=now)
+        try:
+            result = await executor(dict(payload))
+        except Exception as exc:
+            doc.items[item_idx] = item.model_copy(
+                update={
+                    "status": "failed",
+                    "execution_result": {"success": False, "error": str(exc)},
+                }
+            )
+            doc.revisions[rev.revision_id] = rev.model_copy(update={"status": "failed"})
+            doc = self._recompute_group_status(doc)
+            doc = doc.model_copy(update={"version": doc.version + 1})
+            await self._persist_group(doc)
+            raise
+
+        doc.revisions[rev.revision_id] = rev.model_copy(update={"status": "approved"})
+        doc.items[item_idx] = item.model_copy(
+            update={
+                "status": "approved",
+                "execution_result": result,
+            }
+        )
+
+        if supersede_pending_siblings:
+            for sibling_idx, sibling in enumerate(doc.items):
+                if sibling.item_id == item.item_id or sibling.status != "pending":
+                    continue
+                sibling_rev = doc.require_revision(sibling.current_revision_id)
+                doc.revisions[sibling_rev.revision_id] = sibling_rev.model_copy(
+                    update={"status": "superseded"}
+                )
+                doc.items[sibling_idx] = sibling.model_copy(
+                    update={"status": "superseded"}
+                )
+
+        doc = self._recompute_group_status(doc)
+        doc = doc.model_copy(
+            update={
+                "approved_at": approved_at,
+                "executed_at": approved_at,
+                "version": doc.version + 1,
+            }
+        )
+        await self._persist_group(doc)
+        return doc
+
     def _editable_fields_for(self, action_type: str) -> tuple[str, ...]:
         return self._editable_fields.get(action_type, ())
 
@@ -688,11 +825,15 @@ class ProposalService:
             return doc.model_copy(update={"status": "failed"})
         if stats == {"approved"}:
             return doc.model_copy(update={"status": "approved"})
+        if "approved" in stats and stats.issubset({"approved", "superseded"}):
+            return doc.model_copy(update={"status": "approved"})
         if "pending" in stats:
             return doc.model_copy(update={"status": "pending"})
         if "rejected" in stats and "approved" in stats:
             return doc.model_copy(update={"status": "partially_approved"})
         if "rejected" in stats:
+            return doc.model_copy(update={"status": "rejected"})
+        if stats == {"superseded"}:
             return doc.model_copy(update={"status": "rejected"})
         return doc.model_copy(update={"status": "pending"})
 

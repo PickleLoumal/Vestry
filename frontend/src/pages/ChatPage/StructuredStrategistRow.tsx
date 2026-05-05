@@ -1,16 +1,16 @@
 import {
-  FormulaAccordion,
-  Markdown,
-  ReferenceList,
-  StructuredDocumentRenderer,
-} from '@/components/widgets'
-import {
   ThumbDownFilledWithSlit,
   ThumbUpFilledWithSlit,
 } from '@/components/icons/feedback-thumbs-filled'
 import { IconSwapPair } from '@/components/ui/icon-swap'
 import { Popover, PopoverContent, PopoverTrigger } from '@/components/ui/popover'
 import { Tooltip, TooltipContent, TooltipProvider, TooltipTrigger } from '@/components/ui/tooltip'
+import {
+  FormulaAccordion,
+  Markdown,
+  ReferenceList,
+  StructuredDocumentRenderer,
+} from '@/components/widgets'
 import {
   CheckmarkCircle01Icon,
   Copy01Icon,
@@ -22,7 +22,7 @@ import {
 import { HugeiconsIcon } from '@hugeicons/react'
 import { type ReactElement, useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { toast } from 'sonner'
-import { AskQuestionCard, ASK_USER_QUESTION_TOOL_NAME } from './AskQuestionCard'
+import { ASK_USER_QUESTION_TOOL_NAME, AskQuestionCard } from './AskQuestionCard'
 import { ThinkingBlock } from './ThinkingBlock'
 import { ToolPermissionCard } from './ToolPermissionCard'
 import {
@@ -53,7 +53,9 @@ const shouldShowAnsweredAskQuestionCard = (permission: ToolPermissionState): boo
   if (!answers || typeof answers !== 'object' || Array.isArray(answers)) {
     return false
   }
-  return Object.values(answers).some((value) => typeof value === 'string' && value.trim().length > 0)
+  return Object.values(answers).some(
+    (value) => typeof value === 'string' && value.trim().length > 0
+  )
 }
 
 export interface StructuredStrategistRowProps {
@@ -63,6 +65,14 @@ export interface StructuredStrategistRowProps {
     messageId: number,
     groupId: string,
     version: number
+  ) => Promise<void> | void
+  onApproveProposalGroupItem?: (
+    messageId: number,
+    groupId: string,
+    itemId: string,
+    version: number,
+    patch: Record<string, unknown>,
+    supersedePendingSiblings: boolean
   ) => Promise<void> | void
   onRejectProposalGroup?: (
     messageId: number,
@@ -187,7 +197,12 @@ const ProposalGroupSection = ({
   proposalGroups,
   messageId,
   canAct,
+  facts,
+  verifiedClaims,
+  selectedFactId,
+  onFactSelect,
   onApproveProposalGroup,
+  onApproveProposalGroupItem,
   onRejectProposalGroup,
   onEditProposalGroupItem,
 }: {
@@ -195,7 +210,12 @@ const ProposalGroupSection = ({
   proposalGroups: NonNullable<ChatMessage['proposalGroups']>
   messageId: number
   canAct: boolean
+  facts?: ChatMessage['facts']
+  verifiedClaims?: ChatMessage['verifiedClaims']
+  selectedFactId?: string | null
+  onFactSelect?: (factId: string) => void
   onApproveProposalGroup?: StructuredStrategistRowProps['onApproveProposalGroup']
+  onApproveProposalGroupItem?: StructuredStrategistRowProps['onApproveProposalGroupItem']
   onRejectProposalGroup?: StructuredStrategistRowProps['onRejectProposalGroup']
   onEditProposalGroupItem?: StructuredStrategistRowProps['onEditProposalGroupItem']
 }) => {
@@ -211,7 +231,12 @@ const ProposalGroupSection = ({
           proposalGroup={group}
           messageId={messageId}
           canAct={canAct}
+          facts={facts}
+          verifiedClaims={verifiedClaims}
+          selectedFactId={selectedFactId}
+          onFactSelect={onFactSelect}
           onApproveProposalGroup={onApproveProposalGroup}
+          onApproveProposalGroupItem={onApproveProposalGroupItem}
           onRejectProposalGroup={onRejectProposalGroup}
           onEditProposalGroupItem={onEditProposalGroupItem}
         />
@@ -219,7 +244,6 @@ const ProposalGroupSection = ({
     </div>
   )
 }
-
 
 const ToolPermissionSection = ({
   isLoading,
@@ -361,8 +385,7 @@ const MessageFooterToolbar = ({
   onRegenerate?: StructuredStrategistRowProps['onRegenerate']
 }) => {
   const showToolbar = !msg.isLoading && msg.sseComplete !== false
-  const showFeedback =
-    showToolbar && !!msg.interactionId && !!onFeedback
+  const showFeedback = showToolbar && !!msg.interactionId && !!onFeedback
   const showRegenerate = showToolbar && !!msg.interactionId && !!onRegenerate
   const hasSources = sourceUrls.length > 0
 
@@ -448,9 +471,7 @@ const MessageFooterToolbar = ({
           >
             <IconSwapPair
               state={copyIconState}
-              iconA={
-                <HugeiconsIcon icon={Copy01Icon} size={15} strokeWidth={1.6} aria-hidden />
-              }
+              iconA={<HugeiconsIcon icon={Copy01Icon} size={15} strokeWidth={1.6} aria-hidden />}
               iconB={
                 <HugeiconsIcon
                   icon={CheckmarkCircle01Icon}
@@ -556,10 +577,10 @@ export const StructuredStrategistRow = ({
   msg,
   onFactSelect,
   onApproveProposalGroup,
+  onApproveProposalGroupItem,
   onRejectProposalGroup,
   onEditProposalGroupItem,
   onToolPermissionDecision,
-  onAskUserQuestionSubmit,
   onFeedback,
   onRegenerate,
 }: StructuredStrategistRowProps) => {
@@ -593,17 +614,19 @@ export const StructuredStrategistRow = ({
         onFactSelect={(factId) => onFactSelect(msg.id, factId)}
       />
 
-      <AskQuestionSection
-        isLoading={msg.isLoading}
-        answeredAskQuestions={answeredAskQuestions}
-      />
+      <AskQuestionSection isLoading={msg.isLoading} answeredAskQuestions={answeredAskQuestions} />
 
       <ProposalGroupSection
         isLoading={msg.isLoading}
         proposalGroups={proposalGroups}
         messageId={msg.id}
         canAct={canResolveToolPermissions}
+        facts={facts}
+        verifiedClaims={msg.verifiedClaims}
+        selectedFactId={msg.selectedFactId ?? null}
+        onFactSelect={(factId) => onFactSelect(msg.id, factId)}
         onApproveProposalGroup={onApproveProposalGroup}
+        onApproveProposalGroupItem={onApproveProposalGroupItem}
         onRejectProposalGroup={onRejectProposalGroup}
         onEditProposalGroupItem={onEditProposalGroupItem}
       />

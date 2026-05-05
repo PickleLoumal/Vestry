@@ -9,7 +9,7 @@ from uuid import uuid4
 import pytest
 
 from vestry.application.services.transaction_write import TransactionWriteService
-from vestry.ledger.models import TransactionModel
+from vestry.ledger.models import CategoryModel, TransactionModel
 
 
 class _DummyTransactionRow:
@@ -29,6 +29,41 @@ class _FakeFxService:
         assert from_currency == "USD"
         assert to_currency == "HKD"
         return Decimal("7.8")
+
+
+@pytest.mark.asyncio
+async def test_ensure_fx_fee_category_repairs_existing_as_non_budgetable() -> None:
+    category = CategoryModel(
+        id=uuid4(),
+        ledger_id=uuid4(),
+        name="fx_fee",
+        type="expense",
+        is_budgetable=True,
+    )
+
+    class _Session:
+        def __init__(self) -> None:
+            self.flushed = False
+
+        async def scalar(self, _stmt):
+            return category
+
+        async def flush(self):
+            self.flushed = True
+
+    session = _Session()
+    service = TransactionWriteService()
+
+    result = await service._ensure_named_category(
+        session=session,
+        ledger_id=category.ledger_id,
+        name="fx_fee",
+        category_type="expense",
+    )
+
+    assert result == str(category.id)
+    assert category.is_budgetable is False
+    assert session.flushed is True
 
 
 @pytest.mark.asyncio

@@ -4357,6 +4357,151 @@ export const upsertBudgetBudgetsPutResponse = zod
   .describe('Budget entry response.')
 
 /**
+ * @summary Get Budget Plan
+ */
+export const getBudgetPlanBudgetsPlanGetQueryParams = zod.object({
+  month: zod.string().describe('Budget month in YYYY-MM format'),
+})
+
+export const getBudgetPlanBudgetsPlanGetResponseTagAllocatedAmountDefault = 0
+
+export const getBudgetPlanBudgetsPlanGetResponse = zod
+  .object({
+    month: zod.string(),
+    source_type: zod.enum(['override', 'template', 'empty']),
+    effective_month: zod.union([zod.string(), zod.null()]).optional(),
+    total_amount: zod.number(),
+    currency: zod.string(),
+    allocated_amount: zod.number(),
+    tag_allocated_amount: zod.number().optional(),
+    unallocated_amount: zod.number(),
+    spent: zod.number(),
+    remaining: zod.number(),
+    utilization_pct: zod.number(),
+    categories: zod.array(
+      zod
+        .object({
+          category_id: zod.string(),
+          category_name: zod.string(),
+          allocated_amount: zod.number(),
+          spent: zod.number(),
+          remaining: zod.number(),
+          utilization_pct: zod.number(),
+          allocation_pct: zod.number(),
+        })
+        .describe('Resolved category row for the MPVP budget plan.')
+    ),
+    tags: zod.array(
+      zod
+        .object({
+          tag: zod.string(),
+          allocated_amount: zod.number(),
+          spent: zod.number(),
+          remaining: zod.number(),
+          utilization_pct: zod.number(),
+          allocation_pct: zod.number(),
+        })
+        .describe('Resolved tag row for the MPVP budget plan.')
+    ),
+  })
+  .describe('Resolved monthly global budget plan.')
+
+/**
+ * @summary Save Budget Plan
+ */
+export const saveBudgetPlanBudgetsPlanPutBodyMonthMin = 7
+export const saveBudgetPlanBudgetsPlanPutBodyMonthMax = 7
+
+export const saveBudgetPlanBudgetsPlanPutBodyTotalAmountMin = 0
+
+export const saveBudgetPlanBudgetsPlanPutBodyCurrencyDefault = 'HKD'
+export const saveBudgetPlanBudgetsPlanPutBodyCurrencyMin = 3
+export const saveBudgetPlanBudgetsPlanPutBodyCurrencyMax = 3
+
+export const saveBudgetPlanBudgetsPlanPutBodyAllocationsItemAmountMin = 0
+
+export const saveBudgetPlanBudgetsPlanPutBodyTagAllocationsItemAmountMin = 0
+
+export const saveBudgetPlanBudgetsPlanPutBody = zod
+  .object({
+    scope: zod.enum(['this_month', 'from_month']),
+    month: zod
+      .string()
+      .min(saveBudgetPlanBudgetsPlanPutBodyMonthMin)
+      .max(saveBudgetPlanBudgetsPlanPutBodyMonthMax),
+    total_amount: zod.number().min(saveBudgetPlanBudgetsPlanPutBodyTotalAmountMin),
+    currency: zod
+      .string()
+      .min(saveBudgetPlanBudgetsPlanPutBodyCurrencyMin)
+      .max(saveBudgetPlanBudgetsPlanPutBodyCurrencyMax)
+      .default(saveBudgetPlanBudgetsPlanPutBodyCurrencyDefault),
+    allocations: zod
+      .array(
+        zod
+          .object({
+            category_id: zod.string(),
+            amount: zod.number().min(saveBudgetPlanBudgetsPlanPutBodyAllocationsItemAmountMin),
+          })
+          .describe('Editable allocation for one root expense category.')
+      )
+      .optional(),
+    tag_allocations: zod
+      .array(
+        zod
+          .object({
+            tag: zod.string(),
+            amount: zod.number().min(saveBudgetPlanBudgetsPlanPutBodyTagAllocationsItemAmountMin),
+          })
+          .describe('Editable allocation for one required business tag.')
+      )
+      .optional(),
+  })
+  .describe('Save a complete budget plan snapshot.')
+
+export const saveBudgetPlanBudgetsPlanPutResponseTagAllocatedAmountDefault = 0
+
+export const saveBudgetPlanBudgetsPlanPutResponse = zod
+  .object({
+    month: zod.string(),
+    source_type: zod.enum(['override', 'template', 'empty']),
+    effective_month: zod.union([zod.string(), zod.null()]).optional(),
+    total_amount: zod.number(),
+    currency: zod.string(),
+    allocated_amount: zod.number(),
+    tag_allocated_amount: zod.number().optional(),
+    unallocated_amount: zod.number(),
+    spent: zod.number(),
+    remaining: zod.number(),
+    utilization_pct: zod.number(),
+    categories: zod.array(
+      zod
+        .object({
+          category_id: zod.string(),
+          category_name: zod.string(),
+          allocated_amount: zod.number(),
+          spent: zod.number(),
+          remaining: zod.number(),
+          utilization_pct: zod.number(),
+          allocation_pct: zod.number(),
+        })
+        .describe('Resolved category row for the MPVP budget plan.')
+    ),
+    tags: zod.array(
+      zod
+        .object({
+          tag: zod.string(),
+          allocated_amount: zod.number(),
+          spent: zod.number(),
+          remaining: zod.number(),
+          utilization_pct: zod.number(),
+          allocation_pct: zod.number(),
+        })
+        .describe('Resolved tag row for the MPVP budget plan.')
+    ),
+  })
+  .describe('Resolved monthly global budget plan.')
+
+/**
  * @summary Budget Comparison
  */
 export const budgetComparisonBudgetsComparisonGetQueryParams = zod.object({
@@ -6393,6 +6538,31 @@ export const rejectAllProposalGroupAgentsProposalGroupsGroupIdRejectAllPostBody 
   .describe('Request body for batch-approving all pending rows in a proposal group.')
 
 export const rejectAllProposalGroupAgentsProposalGroupsGroupIdRejectAllPostResponse = zod
+  .object({
+    proposal_group: zod.record(zod.string(), zod.unknown()),
+  })
+  .describe('API projection of grouped proposal state.')
+
+/**
+ * @summary Approve Proposal Group Item
+ */
+export const approveProposalGroupItemAgentsProposalGroupsGroupIdItemsItemIdApprovePostParams =
+  zod.object({
+    group_id: zod.string(),
+    item_id: zod.string(),
+  })
+
+export const approveProposalGroupItemAgentsProposalGroupsGroupIdItemsItemIdApprovePostBodySupersedePendingSiblingsDefault = false
+
+export const approveProposalGroupItemAgentsProposalGroupsGroupIdItemsItemIdApprovePostBody = zod
+  .object({
+    expected_version: zod.number(),
+    patch: zod.record(zod.string(), zod.unknown()).optional(),
+    supersede_pending_siblings: zod.boolean().optional(),
+  })
+  .describe('Request body for approving one proposal group row.')
+
+export const approveProposalGroupItemAgentsProposalGroupsGroupIdItemsItemIdApprovePostResponse = zod
   .object({
     proposal_group: zod.record(zod.string(), zod.unknown()),
   })

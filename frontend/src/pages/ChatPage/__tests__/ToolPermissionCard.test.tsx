@@ -3,6 +3,7 @@ import { beforeEach, describe, expect, it, vi } from 'vitest'
 
 import type { ProposalGroupView } from '../types'
 import { ToolPermissionCard } from '../ToolPermissionCard'
+import type { FactRow } from '@/shared/api/streaming'
 
 const transactionApiMocks = vi.hoisted(() => ({
   useAccountsForType: vi.fn(),
@@ -40,6 +41,21 @@ const BUSINESS_TAGS_PAYLOAD = {
   ],
   total_transactions_with_business_tag: 38,
 }
+
+const PROPOSAL_FACTS: FactRow[] = [
+  {
+    id: 'q_038',
+    source: 'quant',
+    kind: 'metric',
+    label: 'Average income',
+    display_value: '22,000 HKD',
+    numeric_value: 22000,
+    unit: 'HKD',
+    currency: 'HKD',
+    query_timestamp: '2026-05-01T00:00:00Z',
+    fact_scope: 'user_financial',
+  },
+]
 
 function buildProposalGroup(tags?: string[]): ProposalGroupView {
   return {
@@ -223,6 +239,145 @@ function buildInstallmentProposalGroup(): ProposalGroupView {
   }
 }
 
+function buildBudgetPlanProposalGroup(): ProposalGroupView {
+  return {
+    group_id: 'grp_budget',
+    kind: 'budget_plan',
+    status: 'pending',
+    title: '2 budget plan options ready',
+    summary: '',
+    version: 4,
+    created_at: '2026-05-01T00:00:00Z',
+    approved_at: null,
+    executed_at: null,
+    expires_at: null,
+    items: [
+      {
+        item_id: 'itm_raise',
+        display_order: 1,
+        action_type: 'save_budget_plan',
+        status: 'pending',
+        execution_result: null,
+        legacy_proposal_id: null,
+        current_revision: {
+          revision_id: 'rev_raise',
+          supersedes_revision_id: null,
+          summary: 'Raise global budget',
+          details: {
+            month: '2026-05',
+            currency: 'HKD',
+            rationale: 'Based on average income [ref:q_038].',
+            total_amount: 19000,
+            category_allocated_amount: 16000,
+            tag_allocated_amount: 15000,
+            category_buffer: 3000,
+            tag_buffer: 4000,
+            previous_category_allocations: [
+              { category_id: 'cat_app', amount: 1500 },
+              { category_id: 'cat_transport', amount: 1200 },
+              { category_id: 'cat_rent', amount: 5200 },
+              { category_id: 'cat_travel', amount: 0 },
+              { category_id: 'cat_gift', amount: 0 },
+              { category_id: 'cat_social', amount: 0 },
+              { category_id: 'cat_food', amount: 6000 },
+              { category_id: 'cat_shopping', amount: 2000 },
+            ],
+            previous_tag_allocations: [
+              { tag: '日常开支', amount: 7500 },
+              { tag: '固定支出', amount: 7000 },
+            ],
+          },
+          impact_snapshot: {},
+          payload: {
+            month: '2026-05',
+            title: 'Raise global budget',
+            rationale: 'Based on average income [ref:q_038].',
+            total_amount: 19000,
+            currency: 'HKD',
+            allocations: [
+              { category_id: 'cat_app', amount: 1500 },
+              { category_id: 'cat_transport', amount: 1200 },
+              { category_id: 'cat_rent', amount: 5200 },
+              { category_id: 'cat_travel', amount: 0 },
+              { category_id: 'cat_gift', amount: 0 },
+              { category_id: 'cat_social', amount: 0 },
+              { category_id: 'cat_food', amount: 7000 },
+              { category_id: 'cat_shopping', amount: 1100 },
+            ],
+            tag_allocations: [
+              { tag: '日常开支', amount: 8000 },
+              { tag: '固定支出', amount: 7000 },
+            ],
+          },
+          status: 'pending',
+          created_at: '2026-05-01T00:00:00Z',
+        },
+      },
+      {
+        item_id: 'itm_reallocate',
+        display_order: 2,
+        action_type: 'save_budget_plan',
+        status: 'pending',
+        execution_result: null,
+        legacy_proposal_id: null,
+        current_revision: {
+          revision_id: 'rev_reallocate',
+          supersedes_revision_id: null,
+          summary: 'Reallocate inside current cap',
+          details: {
+            month: '2026-05',
+            currency: 'HKD',
+            rationale: 'Shift category room without changing tag allocations.',
+            total_amount: 18000,
+            category_allocated_amount: 16000,
+            tag_allocated_amount: 15000,
+            category_buffer: 2000,
+            tag_buffer: 3000,
+            previous_category_allocations: [
+              { category_id: 'cat_app', amount: 1500 },
+              { category_id: 'cat_transport', amount: 1200 },
+              { category_id: 'cat_rent', amount: 5200 },
+              { category_id: 'cat_travel', amount: 0 },
+              { category_id: 'cat_gift', amount: 0 },
+              { category_id: 'cat_social', amount: 0 },
+              { category_id: 'cat_food', amount: 6000 },
+              { category_id: 'cat_shopping', amount: 2000 },
+            ],
+            previous_tag_allocations: [
+              { tag: '日常开支', amount: 7500 },
+              { tag: '固定支出', amount: 7000 },
+            ],
+          },
+          impact_snapshot: {},
+          payload: {
+            month: '2026-05',
+            title: 'Reallocate inside current cap',
+            rationale: 'Shift category room without changing tag allocations.',
+            total_amount: 18000,
+            currency: 'HKD',
+            allocations: [
+              { category_id: 'cat_app', amount: 1500 },
+              { category_id: 'cat_transport', amount: 1200 },
+              { category_id: 'cat_rent', amount: 5200 },
+              { category_id: 'cat_travel', amount: 0 },
+              { category_id: 'cat_gift', amount: 0 },
+              { category_id: 'cat_social', amount: 0 },
+              { category_id: 'cat_food', amount: 6400 },
+              { category_id: 'cat_shopping', amount: 1700 },
+            ],
+            tag_allocations: [
+              { tag: '日常开支', amount: 8000 },
+              { tag: '固定支出', amount: 7000 },
+            ],
+          },
+          status: 'pending',
+          created_at: '2026-05-01T00:00:00Z',
+        },
+      },
+    ],
+  }
+}
+
 describe('ToolPermissionCard proposal tag requirements', () => {
   beforeEach(() => {
     transactionApiMocks.useAccountsForType.mockReturnValue({
@@ -241,6 +396,54 @@ describe('ToolPermissionCard proposal tag requirements', () => {
     sharedApiMocks.useListCategoriesCategoriesGet.mockReturnValue({
       data: {
         items: [
+          {
+            id: 'cat_food',
+            name: '餐饮',
+            type: 'expense',
+            full_path: '餐饮',
+          },
+          {
+            id: 'cat_app',
+            name: 'App 订阅',
+            type: 'expense',
+            full_path: 'App 订阅',
+          },
+          {
+            id: 'cat_transport',
+            name: '交通',
+            type: 'expense',
+            full_path: '交通',
+          },
+          {
+            id: 'cat_rent',
+            name: '住房',
+            type: 'expense',
+            full_path: '住房',
+          },
+          {
+            id: 'cat_travel',
+            name: '旅行',
+            type: 'expense',
+            full_path: '旅行',
+          },
+          {
+            id: 'cat_gift',
+            name: '礼物',
+            type: 'expense',
+            full_path: '礼物',
+          },
+          {
+            id: 'cat_social',
+            name: '社交',
+            type: 'expense',
+            full_path: '社交',
+          },
+          {
+            id: 'cat_shopping',
+            name: '购物',
+            type: 'expense',
+            full_path: '购物',
+          },
           {
             id: 'bbbbbbbb-cccc-dddd-eeee-ffffffffffff',
             name: '学习',
@@ -379,6 +582,66 @@ describe('ToolPermissionCard proposal tag requirements', () => {
     expect(normalizedText.indexOf('Subtotal: 2,000 HKD')).toBeLessThan(normalizedText.indexOf('午餐'))
     expect(normalizedText.indexOf('-450 HKD')).toBeLessThan(normalizedText.indexOf('Subtotal: 450 HKD'))
     expect(container.querySelectorAll('[data-section-subtotal-gap]')).toHaveLength(1)
+  })
+
+  it('requires a budget plan scope before approving one scenario', () => {
+    const onApproveProposalGroupItem = vi.fn()
+    render(
+      <ToolPermissionCard
+        proposalGroup={buildBudgetPlanProposalGroup()}
+        messageId={42}
+        canAct
+        onApproveProposalGroup={vi.fn()}
+        onApproveProposalGroupItem={onApproveProposalGroupItem}
+        onRejectProposalGroup={vi.fn()}
+        onEditProposalGroupItem={vi.fn()}
+        facts={PROPOSAL_FACTS}
+      />
+    )
+
+    expect(screen.getByRole('tab', { name: 'Raise global budget' })).toHaveAttribute(
+      'aria-selected',
+      'true'
+    )
+    expect(screen.queryByText('Version 4')).not.toBeInTheDocument()
+    expect(screen.getAllByText('Pending review')).toHaveLength(1)
+    expect(screen.getByText('22,000 HKD')).toBeInTheDocument()
+    expect(screen.queryByText(/\[ref:q_038\]/)).not.toBeInTheDocument()
+    expect(screen.getByText('Reallocate inside current cap')).toBeInTheDocument()
+    expect(screen.getAllByText('餐饮')).toHaveLength(1)
+    expect(screen.getAllByText('购物')).toHaveLength(1)
+    expect(screen.getAllByText('住房')).toHaveLength(1)
+    expect(screen.getByText('+1,000 HKD')).toBeInTheDocument()
+    expect(screen.getByText('-900 HKD')).toBeInTheDocument()
+    expect(screen.queryByText('cat_food')).not.toBeInTheDocument()
+    expect(screen.queryByText('cat_rent')).not.toBeInTheDocument()
+    expect(screen.queryByText('cat_shopping')).not.toBeInTheDocument()
+
+    fireEvent.click(screen.getByRole('tab', { name: 'Reallocate inside current cap' }))
+    expect(screen.queryByText('22,000 HKD')).not.toBeInTheDocument()
+    expect(screen.getByText('18,000 HKD')).toBeInTheDocument()
+    expect(screen.getByText('+400 HKD')).toBeInTheDocument()
+    expect(screen.getByText('-300 HKD')).toBeInTheDocument()
+    expect(screen.queryByText('+1,000 HKD')).not.toBeInTheDocument()
+
+    fireEvent.click(screen.getByRole('tab', { name: 'Raise global budget' }))
+    const approveRaise = screen.getByRole('button', { name: 'Approve Raise global budget' })
+    expect(approveRaise).toBeDisabled()
+
+    fireEvent.change(screen.getByLabelText('Scope for Raise global budget'), {
+      target: { value: 'this_month' },
+    })
+    expect(approveRaise).toBeEnabled()
+    fireEvent.click(approveRaise)
+
+    expect(onApproveProposalGroupItem).toHaveBeenCalledWith(
+      42,
+      'grp_budget',
+      'itm_raise',
+      4,
+      { scope: 'this_month' },
+      true
+    )
   })
 
   it('renders installment proposals with display names and without source transaction fields', () => {

@@ -8,6 +8,7 @@ from typing import Any
 
 from sqlalchemy import select
 
+from vestry.ledger.category_visibility import is_internal_category_name
 from vestry.ledger.db import session_scope
 from vestry.ledger.models import CategoryModel
 from vestry.ledger.repositories.base import LedgerRepositoryBase
@@ -43,6 +44,7 @@ class LedgerCategoryRepository(LedgerRepositoryBase):
                     .where(CategoryModel.ledger_id == ledger_id)
                 )
             ).scalars().all()
+            rows = [row for row in rows if not is_internal_category_name(row.name)]
             row_by_id, child_ids = self._category_context(rows)
             items = [self._to_category_dict(row, row_by_id, child_ids) for row in rows]
             items.sort(key=lambda item: (item["type"], item["full_path"]))
@@ -52,13 +54,18 @@ class LedgerCategoryRepository(LedgerRepositoryBase):
         async with session_scope() as session:
             ledger_id = await self._resolve_ledger_id(session)
             row = await session.get(CategoryModel, self._coerce_uuid(category_id))
-            if row is None or row.ledger_id != ledger_id:
+            if (
+                row is None
+                or row.ledger_id != ledger_id
+                or is_internal_category_name(row.name)
+            ):
                 return None
             rows = (
                 await session.execute(
                     select(CategoryModel).where(CategoryModel.ledger_id == ledger_id)
                 )
             ).scalars().all()
+            rows = [item for item in rows if not is_internal_category_name(item.name)]
             row_by_id, child_ids = self._category_context(rows)
             return self._to_category_dict(row, row_by_id, child_ids)
 

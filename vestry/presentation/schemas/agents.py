@@ -327,6 +327,16 @@ class ProposalApproveAllRequest(BaseModel):
     expected_version: int
 
 
+class ProposalApproveItemRequest(BaseModel):
+    """Request body for approving one proposal group row."""
+
+    model_config = ConfigDict(strict=True, extra="forbid")
+
+    expected_version: int
+    patch: dict[str, Any] = Field(default_factory=dict)
+    supersede_pending_siblings: bool = False
+
+
 class ProposalEditItemRequest(BaseModel):
     """Row edit request: patches bookkeeping fields into a new revision."""
 

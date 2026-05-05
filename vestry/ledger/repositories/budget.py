@@ -39,6 +39,15 @@ TAG_BUDGET_LONG_LABELS = {
     "意外": "意外支出",
 }
 PLAN_DEFAULT_BUDGET_TAGS = ("固定支出", "日常开支", "意外支出")
+FIXED_HOUSING_CATEGORY_KEYWORDS = (
+    "住房",
+    "房租",
+    "租金",
+    "housing",
+    "rent",
+    "mortgage",
+)
+FIXED_CATEGORY_SUGGESTION_MONTHS = 3
 # TODO: Replace hardcoded budget tag aliases with database-driven budgetable tags.
 TAG_BUDGET_ALIASES: dict[str, tuple[str, ...]] = {
     "固定": ("固定", "固定支出"),
@@ -386,6 +395,16 @@ class LedgerBudgetRepository(LedgerRepositoryBase):
             month=month,
             configured_tags=list(allocation_by_tag.keys()),
         )
+        fixed_category_suggestions = await self._fixed_category_suggestions(
+            session=session,
+            ledger_id=ledger_id,
+            month=month,
+            base_currency=currency,
+            root_categories=root_categories,
+        )
+        fixed_suggestion_by_category = {
+            str(row["category_id"]): row for row in fixed_category_suggestions
+        }
         allocated_amount = sum(allocation_by_category.values(), Decimal("0"))
         tag_allocated_amount = sum(allocation_by_tag.values(), Decimal("0"))
         unallocated_amount = total_amount - allocated_amount
@@ -417,6 +436,9 @@ class LedgerBudgetRepository(LedgerRepositoryBase):
                     "remaining": round(float(category_remaining), 2),
                     "utilization_pct": round(float(category_utilization), 2),
                     "allocation_pct": round(float(allocation_pct), 2),
+                    "fixed_spend_suggestion": fixed_suggestion_by_category.get(
+                        category_id
+                    ),
                 }
             )
 
@@ -461,7 +483,139 @@ class LedgerBudgetRepository(LedgerRepositoryBase):
             "utilization_pct": round(float(utilization_pct), 2),
             "categories": categories,
             "tags": tags,
+            "fixed_category_suggestions": fixed_category_suggestions,
         }
+
+    def _is_fixed_housing_root_category(self, category: CategoryModel) -> bool:
+        haystack = f"{category.name or ''}".strip().casefold()
+        return any(keyword in haystack for keyword in FIXED_HOUSING_CATEGORY_KEYWORDS)
+
+    @staticmethod
+    def _add_months(month_start: date, months: int) -> date:
+        month_index = month_start.month - 1 + months
+        year = month_start.year + month_index // 12
+        month = month_index % 12 + 1
+        return date(year, month, 1)
+
+    @staticmethod
+    def _flow_month_key(value: Any) -> str | None:
+        if isinstance(value, date):
+            return f"{value.year:04d}-{value.month:02d}"
+        if isinstance(value, str) and len(value) >= 7:
+            return value[:7]
+        return None
+
+    async def _fixed_category_suggestions(
+        self,
+        *,
+        session,
+        ledger_id,
+        month: str,
+        base_currency: str,
+        root_categories: list[CategoryModel],
+    ) -> list[dict[str, Any]]:
+        housing_roots = {
+            self._uuid_str(category.id): category
+            for category in root_categories
+            if self._uuid_str(category.id) is not None
+            and self._is_fixed_housing_root_category(category)
+        }
+        if not housing_roots:
+            return []
+
+        target_month = date.fromisoformat(f"{month}-01")
+        start_month = self._add_months(target_month, -FIXED_CATEGORY_SUGGESTION_MONTHS)
+        month_keys = [
+            self._add_months(start_month, offset).isoformat()[:7]
+            for offset in range(FIXED_CATEGORY_SUGGESTION_MONTHS)
+        ]
+        end_date = target_month - timedelta(days=1)
+        analytics_repo = LedgerAnalyticsRepository(
+            self._ledger_id,
+            owner_user_id=self._owner_user_id,
+        )
+        flow_rows = await analytics_repo._flow_rows(
+            session=session,
+            ledger_id=ledger_id,
+            base_currency=base_currency,
+            start_bound=start_month,
+            end_bound=end_date,
+            tx_type="expense",
+            tag="固定支出",
+            respect_budget_exclusion=True,
+        )
+
+        all_category_rows = (
+            await session.execute(
+                select(CategoryModel).where(CategoryModel.ledger_id == ledger_id)
+            )
+        ).scalars().all()
+        category_by_id: dict[Any, CategoryModel] = {
+            row.id: row for row in all_category_rows
+        }
+
+        def resolve_root_id(raw_category_id: Any) -> str | None:
+            cursor = self._coerce_uuid(raw_category_id)
+            visited: set[Any] = set()
+            while cursor is not None and cursor not in visited:
+                visited.add(cursor)
+                node = category_by_id.get(cursor)
+                if node is None:
+                    return None
+                if node.parent_id is None:
+                    return self._uuid_str(node.id)
+                cursor = node.parent_id
+            return None
+
+        monthly_by_root = {
+            root_id: {month_key: Decimal("0") for month_key in month_keys}
+            for root_id in housing_roots
+        }
+        for flow in flow_rows:
+            root_id = resolve_root_id(flow.get("category_id"))
+            if root_id not in monthly_by_root:
+                continue
+            month_key = self._flow_month_key(flow.get("transaction_date"))
+            if month_key not in monthly_by_root[root_id]:
+                continue
+            monthly_by_root[root_id][month_key] += Decimal(
+                str(flow.get("amount_base") or 0)
+            )
+
+        suggestions: list[dict[str, Any]] = []
+        for root_id, monthly_amounts in monthly_by_root.items():
+            nonzero_amounts = [
+                amount for amount in monthly_amounts.values() if amount > 0
+            ]
+            if not nonzero_amounts:
+                continue
+            suggested_amount = sum(nonzero_amounts, Decimal("0")) / Decimal(
+                len(nonzero_amounts)
+            )
+            root = housing_roots[root_id]
+            suggestions.append(
+                {
+                    "category_id": root_id,
+                    "category_name": root.name,
+                    "suggested_amount": round(float(suggested_amount), 2),
+                    "currency": base_currency,
+                    "basis": "trailing_3_month_fixed_housing_spend",
+                    "months": [
+                        {
+                            "month": month_key,
+                            "amount": round(float(amount), 2),
+                        }
+                        for month_key, amount in monthly_amounts.items()
+                    ],
+                    "observed_month_count": len(nonzero_amounts),
+                    "policy": (
+                        "Treat this housing category as fixed; use suggested_amount "
+                        "in budget plan scenarios unless the user explicitly asks "
+                        "to change housing."
+                    ),
+                }
+            )
+        return suggestions
 
     async def _plan_spending_by_root(
         self,

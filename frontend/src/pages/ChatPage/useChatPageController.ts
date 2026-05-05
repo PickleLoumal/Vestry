@@ -490,6 +490,77 @@ export function useChatPageController() {
     [applyProposalGroupFromApi, queryClient, tryRefreshProposalGroupFromServer]
   )
 
+  const handleApproveProposalGroupItem = useCallback(
+    async (
+      messageId: number,
+      groupId: string,
+      itemId: string,
+      version: number,
+      patch: Record<string, unknown>,
+      supersedePendingSiblings: boolean
+    ) => {
+      let attemptVersion = version
+      for (let attempt = 0; attempt < 2; attempt++) {
+        try {
+          const response = await customFetch<{ proposal_group: Record<string, unknown> }>(
+            `/agents/proposal-groups/${encodeURIComponent(groupId)}/items/${encodeURIComponent(itemId)}/approve`,
+            {
+              method: 'POST',
+              body: {
+                expected_version: attemptVersion,
+                patch,
+                supersede_pending_siblings: supersedePendingSiblings,
+              },
+            }
+          )
+          applyProposalGroupFromApi(messageId, response.proposal_group)
+          void invalidateLedgerDerivedQueries(queryClient)
+          toast.success('Approved', { description: 'The budget plan has been posted.' })
+          return
+        } catch (error) {
+          if (
+            error instanceof ApiError &&
+            error.status === 409 &&
+            error.body &&
+            typeof error.body === 'object'
+          ) {
+            const body = error.body as {
+              proposal_group?: Record<string, unknown>
+              detail?: unknown
+            }
+            const pg = body.proposal_group
+            if (pg) {
+              applyProposalGroupFromApi(messageId, pg)
+              const nextV = coerceProposalGroupVersion(pg)
+              if (attempt === 0 && nextV !== null && nextV !== attemptVersion) {
+                attemptVersion = nextV
+                continue
+              }
+              toast.info('Proposal synced', {
+                description: 'Your view was updated to match the latest version on the server.',
+              })
+              return
+            }
+            const refreshed = await tryRefreshProposalGroupFromServer(messageId, groupId)
+            if (refreshed) {
+              toast.info('Proposal status updated', {
+                description:
+                  'The server could not complete that action. The card now shows the latest status.',
+              })
+              return
+            }
+          }
+          console.error('Failed to approve proposal group item:', error)
+          toast.error(
+            error instanceof Error ? error.message : 'Could not approve. Please try again.'
+          )
+          return
+        }
+      }
+    },
+    [applyProposalGroupFromApi, queryClient, tryRefreshProposalGroupFromServer]
+  )
+
   const handleRejectProposalGroup = useCallback(
     async (messageId: number, groupId: string, version: number) => {
       let attemptVersion = version
@@ -643,6 +714,7 @@ export function useChatPageController() {
     handleSessionDeleted,
     handleFactSelect,
     handleApproveProposalGroup,
+    handleApproveProposalGroupItem,
     handleRejectProposalGroup,
     handleEditProposalGroupItem,
     handleMessageFeedback,

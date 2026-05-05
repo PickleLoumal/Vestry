@@ -26,8 +26,11 @@ import type {
   BudgetComparisonResponse,
   BudgetDeleteResponse,
   BudgetListResponse,
+  BudgetPlanResponse,
+  BudgetPlanSaveRequest,
   BudgetResponse,
   BudgetUpsertRequest,
+  GetBudgetPlanBudgetsPlanGetParams,
   HTTPValidationError,
   ListBudgetsBudgetsGetParams,
 } from '../../model'
@@ -296,6 +299,278 @@ export const useUpsertBudgetBudgetsPut = <TError = HTTPValidationError, TContext
   TContext
 > => {
   const mutationOptions = getUpsertBudgetBudgetsPutMutationOptions(options)
+
+  return useMutation(mutationOptions, queryClient)
+}
+/**
+ * @summary Get Budget Plan
+ */
+export type getBudgetPlanBudgetsPlanGetResponse200 = {
+  data: BudgetPlanResponse
+  status: 200
+}
+
+export type getBudgetPlanBudgetsPlanGetResponse422 = {
+  data: HTTPValidationError
+  status: 422
+}
+
+export type getBudgetPlanBudgetsPlanGetResponseSuccess = getBudgetPlanBudgetsPlanGetResponse200 & {
+  headers: Headers
+}
+export type getBudgetPlanBudgetsPlanGetResponseError = getBudgetPlanBudgetsPlanGetResponse422 & {
+  headers: Headers
+}
+
+export type getBudgetPlanBudgetsPlanGetResponse =
+  | getBudgetPlanBudgetsPlanGetResponseSuccess
+  | getBudgetPlanBudgetsPlanGetResponseError
+
+export const getGetBudgetPlanBudgetsPlanGetUrl = (params: GetBudgetPlanBudgetsPlanGetParams) => {
+  const normalizedParams = new URLSearchParams()
+
+  Object.entries(params || {}).forEach(([key, value]) => {
+    if (value !== undefined) {
+      normalizedParams.append(key, value === null ? 'null' : value.toString())
+    }
+  })
+
+  const stringifiedParams = normalizedParams.toString()
+
+  return stringifiedParams.length > 0 ? `/budgets/plan?${stringifiedParams}` : `/budgets/plan`
+}
+
+export const getBudgetPlanBudgetsPlanGet = async (
+  params: GetBudgetPlanBudgetsPlanGetParams,
+  options?: RequestInit
+): Promise<getBudgetPlanBudgetsPlanGetResponse> => {
+  return customFetch<getBudgetPlanBudgetsPlanGetResponse>(
+    getGetBudgetPlanBudgetsPlanGetUrl(params),
+    {
+      ...options,
+      method: 'GET',
+    }
+  )
+}
+
+export const getGetBudgetPlanBudgetsPlanGetQueryKey = (
+  params?: GetBudgetPlanBudgetsPlanGetParams
+) => {
+  return [`/budgets/plan`, ...(params ? [params] : [])] as const
+}
+
+export const getGetBudgetPlanBudgetsPlanGetQueryOptions = <
+  TData = Awaited<ReturnType<typeof getBudgetPlanBudgetsPlanGet>>,
+  TError = HTTPValidationError,
+>(
+  params: GetBudgetPlanBudgetsPlanGetParams,
+  options?: {
+    query?: Partial<
+      UseQueryOptions<Awaited<ReturnType<typeof getBudgetPlanBudgetsPlanGet>>, TError, TData>
+    >
+  }
+) => {
+  const { query: queryOptions } = options ?? {}
+
+  const queryKey = queryOptions?.queryKey ?? getGetBudgetPlanBudgetsPlanGetQueryKey(params)
+
+  const queryFn: QueryFunction<Awaited<ReturnType<typeof getBudgetPlanBudgetsPlanGet>>> = ({
+    signal,
+  }) => getBudgetPlanBudgetsPlanGet(params, signal)
+
+  return { queryKey, queryFn, ...queryOptions } as UseQueryOptions<
+    Awaited<ReturnType<typeof getBudgetPlanBudgetsPlanGet>>,
+    TError,
+    TData
+  > & { queryKey: DataTag<QueryKey, TData> }
+}
+
+export type GetBudgetPlanBudgetsPlanGetQueryResult = NonNullable<
+  Awaited<ReturnType<typeof getBudgetPlanBudgetsPlanGet>>
+>
+export type GetBudgetPlanBudgetsPlanGetQueryError = HTTPValidationError
+
+export function useGetBudgetPlanBudgetsPlanGet<
+  TData = Awaited<ReturnType<typeof getBudgetPlanBudgetsPlanGet>>,
+  TError = HTTPValidationError,
+>(
+  params: GetBudgetPlanBudgetsPlanGetParams,
+  options: {
+    query: Partial<
+      UseQueryOptions<Awaited<ReturnType<typeof getBudgetPlanBudgetsPlanGet>>, TError, TData>
+    > &
+      Pick<
+        DefinedInitialDataOptions<
+          Awaited<ReturnType<typeof getBudgetPlanBudgetsPlanGet>>,
+          TError,
+          Awaited<ReturnType<typeof getBudgetPlanBudgetsPlanGet>>
+        >,
+        'initialData'
+      >
+  },
+  queryClient?: QueryClient
+): DefinedUseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData> }
+export function useGetBudgetPlanBudgetsPlanGet<
+  TData = Awaited<ReturnType<typeof getBudgetPlanBudgetsPlanGet>>,
+  TError = HTTPValidationError,
+>(
+  params: GetBudgetPlanBudgetsPlanGetParams,
+  options?: {
+    query?: Partial<
+      UseQueryOptions<Awaited<ReturnType<typeof getBudgetPlanBudgetsPlanGet>>, TError, TData>
+    > &
+      Pick<
+        UndefinedInitialDataOptions<
+          Awaited<ReturnType<typeof getBudgetPlanBudgetsPlanGet>>,
+          TError,
+          Awaited<ReturnType<typeof getBudgetPlanBudgetsPlanGet>>
+        >,
+        'initialData'
+      >
+  },
+  queryClient?: QueryClient
+): UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData> }
+export function useGetBudgetPlanBudgetsPlanGet<
+  TData = Awaited<ReturnType<typeof getBudgetPlanBudgetsPlanGet>>,
+  TError = HTTPValidationError,
+>(
+  params: GetBudgetPlanBudgetsPlanGetParams,
+  options?: {
+    query?: Partial<
+      UseQueryOptions<Awaited<ReturnType<typeof getBudgetPlanBudgetsPlanGet>>, TError, TData>
+    >
+  },
+  queryClient?: QueryClient
+): UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData> }
+/**
+ * @summary Get Budget Plan
+ */
+
+export function useGetBudgetPlanBudgetsPlanGet<
+  TData = Awaited<ReturnType<typeof getBudgetPlanBudgetsPlanGet>>,
+  TError = HTTPValidationError,
+>(
+  params: GetBudgetPlanBudgetsPlanGetParams,
+  options?: {
+    query?: Partial<
+      UseQueryOptions<Awaited<ReturnType<typeof getBudgetPlanBudgetsPlanGet>>, TError, TData>
+    >
+  },
+  queryClient?: QueryClient
+): UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData> } {
+  const queryOptions = getGetBudgetPlanBudgetsPlanGetQueryOptions(params, options)
+
+  const query = useQuery(queryOptions, queryClient) as UseQueryResult<TData, TError> & {
+    queryKey: DataTag<QueryKey, TData>
+  }
+
+  query.queryKey = queryOptions.queryKey
+
+  return query
+}
+
+/**
+ * @summary Save Budget Plan
+ */
+export type saveBudgetPlanBudgetsPlanPutResponse200 = {
+  data: BudgetPlanResponse
+  status: 200
+}
+
+export type saveBudgetPlanBudgetsPlanPutResponse422 = {
+  data: HTTPValidationError
+  status: 422
+}
+
+export type saveBudgetPlanBudgetsPlanPutResponseSuccess =
+  saveBudgetPlanBudgetsPlanPutResponse200 & {
+    headers: Headers
+  }
+export type saveBudgetPlanBudgetsPlanPutResponseError = saveBudgetPlanBudgetsPlanPutResponse422 & {
+  headers: Headers
+}
+
+export type saveBudgetPlanBudgetsPlanPutResponse =
+  | saveBudgetPlanBudgetsPlanPutResponseSuccess
+  | saveBudgetPlanBudgetsPlanPutResponseError
+
+export const getSaveBudgetPlanBudgetsPlanPutUrl = () => {
+  return `/budgets/plan`
+}
+
+export const saveBudgetPlanBudgetsPlanPut = async (
+  budgetPlanSaveRequest: BudgetPlanSaveRequest,
+  options?: RequestInit
+): Promise<saveBudgetPlanBudgetsPlanPutResponse> => {
+  return customFetch<saveBudgetPlanBudgetsPlanPutResponse>(getSaveBudgetPlanBudgetsPlanPutUrl(), {
+    ...options,
+    method: 'PUT',
+    headers: { 'Content-Type': 'application/json', ...options?.headers },
+    body: JSON.stringify(budgetPlanSaveRequest),
+  })
+}
+
+export const getSaveBudgetPlanBudgetsPlanPutMutationOptions = <
+  TError = HTTPValidationError,
+  TContext = unknown,
+>(options?: {
+  mutation?: UseMutationOptions<
+    Awaited<ReturnType<typeof saveBudgetPlanBudgetsPlanPut>>,
+    TError,
+    { data: BudgetPlanSaveRequest },
+    TContext
+  >
+}): UseMutationOptions<
+  Awaited<ReturnType<typeof saveBudgetPlanBudgetsPlanPut>>,
+  TError,
+  { data: BudgetPlanSaveRequest },
+  TContext
+> => {
+  const mutationKey = ['saveBudgetPlanBudgetsPlanPut']
+  const { mutation: mutationOptions } = options
+    ? options.mutation && 'mutationKey' in options.mutation && options.mutation.mutationKey
+      ? options
+      : { ...options, mutation: { ...options.mutation, mutationKey } }
+    : { mutation: { mutationKey } }
+
+  const mutationFn: MutationFunction<
+    Awaited<ReturnType<typeof saveBudgetPlanBudgetsPlanPut>>,
+    { data: BudgetPlanSaveRequest }
+  > = (props) => {
+    const { data } = props ?? {}
+
+    return saveBudgetPlanBudgetsPlanPut(data)
+  }
+
+  return { mutationFn, ...mutationOptions }
+}
+
+export type SaveBudgetPlanBudgetsPlanPutMutationResult = NonNullable<
+  Awaited<ReturnType<typeof saveBudgetPlanBudgetsPlanPut>>
+>
+export type SaveBudgetPlanBudgetsPlanPutMutationBody = BudgetPlanSaveRequest
+export type SaveBudgetPlanBudgetsPlanPutMutationError = HTTPValidationError
+
+/**
+ * @summary Save Budget Plan
+ */
+export const useSaveBudgetPlanBudgetsPlanPut = <TError = HTTPValidationError, TContext = unknown>(
+  options?: {
+    mutation?: UseMutationOptions<
+      Awaited<ReturnType<typeof saveBudgetPlanBudgetsPlanPut>>,
+      TError,
+      { data: BudgetPlanSaveRequest },
+      TContext
+    >
+  },
+  queryClient?: QueryClient
+): UseMutationResult<
+  Awaited<ReturnType<typeof saveBudgetPlanBudgetsPlanPut>>,
+  TError,
+  { data: BudgetPlanSaveRequest },
+  TContext
+> => {
+  const mutationOptions = getSaveBudgetPlanBudgetsPlanPutMutationOptions(options)
 
   return useMutation(mutationOptions, queryClient)
 }

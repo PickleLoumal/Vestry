@@ -2824,8 +2824,11 @@ async def test_langgraph_chat_service_resolve_tool_permission_emits_follow_up_pe
             async def _gen():
                 yield ResponseToolCall(
                     call_id="call_follow_up_2",
-                    tool_name="propose_budget",
-                    arguments='{"amount":1200}',
+                    tool_name="propose_budget_plan",
+                    arguments=(
+                        '{"month":"2026-05","scenarios":[{"title":"Raise cap",'
+                        '"total_amount":1200,"allocations":[],"tag_allocations":[]}]}'
+                    ),
                 )
                 yield ResponseCompleted(
                     response_id="resp_follow_up_2",
@@ -2872,15 +2875,15 @@ async def test_langgraph_chat_service_resolve_tool_permission_emits_follow_up_pe
             },
             {
                 "type": "function",
-                "name": "propose_budget",
-                "description": "Prepare a budget proposal.",
-                "parameters": {"type": "object", "properties": {"amount": {"type": "number"}}},
+                "name": "propose_budget_plan",
+                "description": "Prepare budget plan proposals.",
+                "parameters": {"type": "object", "properties": {"month": {"type": "string"}}},
                 "strict": False,
             },
         ],
         custom_tool_handlers={
             "propose_transaction": _proposal_handler,
-            "propose_budget": _proposal_handler,
+            "propose_budget_plan": _proposal_handler,
         },
         tool_defs=(
             ToolDef(
@@ -2891,10 +2894,10 @@ async def test_langgraph_chat_service_resolve_tool_permission_emits_follow_up_pe
                 semantics=ToolSemanticsSpec(requires_user_interaction=True),
             ),
             ToolDef(
-                name="propose_budget",
-                input_schema={"type": "object", "properties": {"amount": {"type": "number"}}},
+                name="propose_budget_plan",
+                input_schema={"type": "object", "properties": {"month": {"type": "string"}}},
                 handler=_proposal_handler,
-                description_builder="Prepare a budget proposal.",
+                description_builder="Prepare budget plan proposals.",
                 semantics=ToolSemanticsSpec(requires_user_interaction=True),
             ),
         ),
@@ -2941,7 +2944,7 @@ async def test_langgraph_chat_service_resolve_tool_permission_emits_follow_up_pe
         call_id="call_follow_up_2",
         actor="dev-token",
     )
-    assert follow_up_pending.tool_name == "propose_budget"
+    assert follow_up_pending.tool_name == "propose_budget_plan"
 
 
 @pytest.mark.asyncio

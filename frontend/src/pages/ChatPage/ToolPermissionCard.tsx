@@ -1,4 +1,4 @@
-import { Fragment, useEffect, useMemo, useState } from 'react'
+import { Fragment, type ReactNode, useEffect, useMemo, useState } from 'react'
 
 import type { VariantProps } from 'class-variance-authority'
 import { Pencil } from 'lucide-react'
@@ -36,9 +36,11 @@ import {
   TableHeader,
   TableRow,
 } from '@/components/ui/table'
+import { FactSpan } from '@/components/widgets/FactSpan'
 import { cn } from '@/lib/utils'
-import { ledgerBusinessTagCoveredByOptions } from '@/shared/businessTags'
 import { useListCategoriesCategoriesGet } from '@/shared/api'
+import type { FactRow, VerifiedClaim } from '@/shared/api/streaming'
+import { ledgerBusinessTagCoveredByOptions } from '@/shared/businessTags'
 
 import { proposalRowDisplayMeta } from './proposalTableDisplay'
 import type { ProposalGroupView, ProposalItemView, ToolPermissionState } from './types'
@@ -65,10 +67,22 @@ type ProposalCardProps = {
   proposalGroup: ProposalGroupView
   messageId: number
   canAct: boolean
+  facts?: FactRow[]
+  verifiedClaims?: VerifiedClaim[]
+  selectedFactId?: string | null
+  onFactSelect?: (factId: string) => void
   onApproveProposalGroup?: (
     messageId: number,
     groupId: string,
     version: number
+  ) => Promise<void> | void
+  onApproveProposalGroupItem?: (
+    messageId: number,
+    groupId: string,
+    itemId: string,
+    version: number,
+    patch: Record<string, unknown>,
+    supersedePendingSiblings: boolean
   ) => Promise<void> | void
   onRejectProposalGroup?: (
     messageId: number,
@@ -132,16 +146,6 @@ const INSTALLMENT_DISPLAY_FIELDS: readonly ProposalFieldConfig[] = [
 
 const EDITABLE_FIELDS_BY_ACTION: Record<string, readonly ProposalFieldConfig[]> = {
   create_transaction: TRANSACTION_FIELDS,
-  create_budget: [
-    { key: 'period_type', label: 'Period Type', kind: 'select', options: ['week', 'month', 'year'] },
-    { key: 'period_value', label: 'Period Value', kind: 'text' },
-    { key: 'amount', label: 'Amount', kind: 'number' },
-    { key: 'currency', label: 'Currency', kind: 'text' },
-    { key: 'comparison_amount_base', label: 'Comparison Amount', kind: 'number' },
-    { key: 'comparison_currency', label: 'Comparison Currency', kind: 'text' },
-    { key: 'comparison_policy', label: 'Comparison Policy', kind: 'text' },
-    { key: 'category_id', label: 'Category', kind: 'text' },
-  ],
   create_subscription: [
     { key: 'name', label: 'Name', kind: 'text' },
     { key: 'amount', label: 'Amount', kind: 'number' },
@@ -295,7 +299,7 @@ const proposalKindLabel = (group: ProposalGroupView): string => {
   if (group.kind === 'transaction_batch') {
     return group.items.length > 1 ? 'Transaction batch' : 'Transaction proposal'
   }
-  if (group.kind === 'create_budget') return 'Budget proposal'
+  if (group.kind === 'budget_plan') return 'Budget plan'
   if (group.kind === 'create_subscription') return 'Subscription proposal'
   if (group.kind === 'create_installment') return 'Installment proposal'
   if (group.kind === 'savings_transfer') return 'Savings transfer proposal'
@@ -1558,15 +1562,368 @@ const PermissionRequestCard = ({ permission, onDecision }: PermissionCardProps) 
   )
 }
 
+type BudgetPlanScope = '' | 'this_month' | 'from_month'
+
+type InlineFactRenderCtx = {
+  factLookup: ReadonlyMap<string, FactRow>
+  claimLookup: ReadonlyMap<string, VerifiedClaim>
+  selectedFactId?: string | null
+  onFactSelect?: (factId: string) => void
+}
+
+const INLINE_FACT_REF_RE = /(?:\[ref:([A-Za-z0-9_:-]+)\]|\{\{FACT:([^}]+)\}\})/g
+
+const renderInlineFactRefs = (
+  text: string,
+  ctx: InlineFactRenderCtx,
+  keyPrefix: string
+): ReactNode => {
+  const nodes: ReactNode[] = []
+  let cursor = 0
+
+  for (const [index, match] of Array.from(text.matchAll(INLINE_FACT_REF_RE)).entries()) {
+    const factId = (match[1] ?? match[2] ?? '').trim()
+    const tokenIndex = match.index ?? 0
+    if (tokenIndex > cursor) {
+      nodes.push(text.slice(cursor, tokenIndex))
+    }
+    const fact = ctx.factLookup.get(factId)
+    if (fact) {
+      nodes.push(
+        <FactSpan
+          key={`${keyPrefix}-fact-${index}-${factId}`}
+          fact={fact}
+          verification={ctx.claimLookup.get(factId) ?? null}
+          selected={ctx.selectedFactId === fact.id}
+          onSelect={ctx.onFactSelect}
+        />
+      )
+    } else {
+      nodes.push(match[0])
+    }
+    cursor = tokenIndex + match[0].length
+  }
+
+  if (cursor < text.length) {
+    nodes.push(text.slice(cursor))
+  }
+  return nodes.length > 0 ? nodes : text
+}
+
+const budgetPlanScopeLabel = (scope: BudgetPlanScope): string => {
+  if (scope === 'this_month') return 'Only this month'
+  if (scope === 'from_month') return 'From this month onward'
+  return 'Choose scope'
+}
+
+const readNumber = (value: unknown): number | null =>
+  typeof value === 'number' && Number.isFinite(value) ? value : null
+
+const readTrimmedString = (...values: unknown[]): string => {
+  for (const value of values) {
+    if (typeof value === 'string' && value.trim()) {
+      return value.trim()
+    }
+  }
+  return ''
+}
+
+type BudgetPlanAllocationRow = {
+  key: string
+  label: string
+  amount: number
+  previousAmount: number | null
+  delta: number | null
+}
+
+const budgetPlanAllocationRows = (
+  value: unknown,
+  key: 'category_id' | 'tag',
+  labelById?: ReadonlyMap<string, string>,
+  previousByKey?: ReadonlyMap<string, number>
+): BudgetPlanAllocationRow[] => {
+  if (!Array.isArray(value)) return []
+  return value
+    .map((row) => {
+      if (!row || typeof row !== 'object' || Array.isArray(row)) return null
+      const obj = row as Record<string, unknown>
+      const rawLabel = typeof obj[key] === 'string' ? obj[key].trim() : ''
+      const amount = readNumber(obj.amount)
+      if (!rawLabel || amount === null) return null
+      const previousAmount = previousByKey?.get(rawLabel) ?? null
+      return {
+        key: rawLabel,
+        label: labelById?.get(rawLabel) ?? rawLabel,
+        amount,
+        previousAmount,
+        delta: previousAmount === null ? null : amount - previousAmount,
+      }
+    })
+    .filter(
+      (row): row is BudgetPlanAllocationRow => row !== null
+    )
+}
+
+const buildBudgetPlanScenarioMeta = (item: ProposalItemView) => {
+  const payload = item.current_revision.payload as Record<string, unknown>
+  const details = item.current_revision.details as Record<string, unknown>
+  const currency = readTrimmedString(payload.currency, details.currency) || 'HKD'
+
+  return {
+    payload,
+    title: readTrimmedString(payload.title, item.current_revision.summary) || `Scenario ${item.display_order}`,
+    rationale: readTrimmedString(payload.rationale, details.rationale),
+    totalAmount: readNumber(payload.total_amount) ?? readNumber(details.total_amount),
+    currency,
+    month: readTrimmedString(payload.month, details.month),
+    categoryBuffer: readNumber(details.category_buffer),
+    tagBuffer: readNumber(details.tag_buffer),
+    details,
+  }
+}
+
+const budgetPlanPreviousAmountByKey = (
+  value: unknown,
+  key: 'category_id' | 'tag'
+): ReadonlyMap<string, number> => {
+  if (!Array.isArray(value)) return new Map()
+  return new Map(
+    value.flatMap((row) => {
+      if (!row || typeof row !== 'object' || Array.isArray(row)) return []
+      const obj = row as Record<string, unknown>
+      const rawKey = typeof obj[key] === 'string' ? obj[key].trim() : ''
+      const amount = readNumber(obj.amount)
+      return rawKey && amount !== null ? [[rawKey, amount] as const] : []
+    })
+  )
+}
+
+const formatBudgetPlanDelta = (delta: number | null, currency: string): string => {
+  if (delta === null || Math.abs(delta) < 0.005) return '—'
+  const sign = delta > 0 ? '+' : '-'
+  return `${sign}${formatCellValue('amount', Math.abs(delta))} ${currency}`
+}
+
+const budgetPlanDeltaClassName = (delta: number | null): string =>
+  cn(
+    'tabular-nums',
+    delta === null || Math.abs(delta) < 0.005
+      ? 'text-muted-foreground/60'
+      : delta > 0
+        ? 'text-emerald-700'
+        : 'text-rose-700'
+  )
+
+const renderBudgetPlanAllocationTable = (
+  rows: BudgetPlanAllocationRow[],
+  currency: string,
+  emptyLabel: string
+) => {
+  if (rows.length === 0) {
+    return <div className="px-3 py-2 text-[12px] text-muted-foreground">{emptyLabel}</div>
+  }
+
+  return (
+    <table className="w-full table-fixed border-collapse text-[12px]">
+      <colgroup>
+        <col className="w-auto" />
+        <col className="w-[7.5rem]" />
+        <col className="w-[7.75rem]" />
+      </colgroup>
+      <thead>
+        <tr className="border-b border-border/60 text-[10px] font-normal tracking-normal text-muted-foreground/70">
+          <th scope="col" className="px-3 py-1.5 text-left align-middle">
+            Allocation
+          </th>
+          <th scope="col" className="px-3 py-1.5 text-right align-middle">
+            Change
+          </th>
+          <th scope="col" className="px-3 py-1.5 text-right align-middle">
+            Target
+          </th>
+        </tr>
+      </thead>
+      <tbody className="divide-y divide-border/60">
+        {rows.map((row) => (
+          <tr key={row.key}>
+            <td className="min-w-0 truncate px-3 py-2 align-middle text-muted-foreground">
+              {row.label}
+            </td>
+            <td
+              className={cn(
+                'px-3 py-2 text-right align-middle',
+                budgetPlanDeltaClassName(row.delta)
+              )}
+            >
+              {formatBudgetPlanDelta(row.delta, currency)}
+            </td>
+            <td className="px-3 py-2 text-right align-middle tabular-nums text-foreground">
+              {formatCellValue('amount', row.amount)} {currency}
+            </td>
+          </tr>
+        ))}
+      </tbody>
+    </table>
+  )
+}
+
+const renderBudgetPlanScenarioCard = (
+  item: ProposalItemView,
+  selectedScope: BudgetPlanScope,
+  setSelectedScope: (scope: BudgetPlanScope) => void,
+  approveScenario: (item: ProposalItemView) => Promise<void>,
+  pendingItemId: string | null,
+  canApproveItem: boolean,
+  categoryLabelById: ReadonlyMap<string, string>,
+  inlineFactCtx: InlineFactRenderCtx
+) => {
+  const {
+    payload,
+    title,
+    rationale,
+    totalAmount,
+    currency,
+    month,
+    categoryBuffer,
+    tagBuffer,
+    details,
+  } = buildBudgetPlanScenarioMeta(item)
+  const previousCategoryByKey = budgetPlanPreviousAmountByKey(
+    details.previous_category_allocations,
+    'category_id'
+  )
+  const previousTagByKey = budgetPlanPreviousAmountByKey(
+    details.previous_tag_allocations,
+    'tag'
+  )
+  const categoryRows = budgetPlanAllocationRows(
+    payload.allocations,
+    'category_id',
+    categoryLabelById,
+    previousCategoryByKey
+  )
+  const tagRows = budgetPlanAllocationRows(
+    payload.tag_allocations,
+    'tag',
+    undefined,
+    previousTagByKey
+  )
+  const isPending = item.status === 'pending'
+  const approving = pendingItemId === item.item_id
+
+  return (
+    <div
+      key={item.item_id}
+      className={cn(
+        'flex flex-col gap-4 border-t border-border/70 py-5 first:border-t-0 first:pt-2',
+        item.status !== 'pending' && 'opacity-70'
+      )}
+    >
+      <div className="flex flex-wrap items-start justify-between gap-3">
+        <div className="min-w-0 flex-1">
+          <div className="flex min-w-0 flex-wrap items-center gap-2">
+            <h3 className="text-[15px] font-semibold leading-snug text-foreground">{title}</h3>
+          </div>
+          {rationale ? (
+            <p className="mt-1 max-w-[44rem] text-[12px] leading-relaxed text-muted-foreground">
+              {renderInlineFactRefs(rationale, inlineFactCtx, `${item.item_id}-rationale`)}
+            </p>
+          ) : null}
+        </div>
+        <div className="text-right">
+          <p className="text-[10px] text-muted-foreground">{month || 'Month'}</p>
+          <p className="tabular-nums text-[16px] font-semibold text-foreground">
+            {totalAmount !== null ? `${formatCellValue('amount', totalAmount)} ${currency}` : '—'}
+          </p>
+        </div>
+      </div>
+
+      <div className="grid gap-4 sm:grid-cols-2">
+        <div className="flex flex-col gap-2">
+          <div className="flex items-center justify-between gap-2 text-[11px] text-muted-foreground">
+            <span>Category allocations</span>
+            <span className="tabular-nums">
+              Buffer {categoryBuffer !== null ? formatCellValue('amount', categoryBuffer) : '—'} {currency}
+            </span>
+          </div>
+          <div className="overflow-hidden rounded-md border border-border/70">
+            {renderBudgetPlanAllocationTable(categoryRows, currency, 'No category allocations')}
+          </div>
+        </div>
+
+        <div className="flex flex-col gap-2">
+          <div className="flex items-center justify-between gap-2 text-[11px] text-muted-foreground">
+            <span>Tag allocations</span>
+            <span className="tabular-nums">
+              Buffer {tagBuffer !== null ? formatCellValue('amount', tagBuffer) : '—'} {currency}
+            </span>
+          </div>
+          <div className="overflow-hidden rounded-md border border-border/70">
+            {renderBudgetPlanAllocationTable(tagRows.slice(0, 6), currency, 'No tag allocations')}
+          </div>
+        </div>
+      </div>
+
+      {isPending ? (
+        <div className="flex flex-wrap items-end justify-end gap-2">
+          <label className="flex min-w-[13rem] flex-col gap-1 text-[11px] font-medium text-muted-foreground">
+            <span>Scope</span>
+            <select
+              className="h-8 rounded-md border border-input bg-background px-2 text-[12px] font-normal text-foreground shadow-sm outline-none focus:border-ring focus:ring-2 focus:ring-ring/30"
+              aria-label={`Scope for ${title}`}
+              value={selectedScope}
+              disabled={!canApproveItem || approving}
+              onChange={(event) => setSelectedScope(event.target.value as BudgetPlanScope)}
+            >
+              <option value="">{budgetPlanScopeLabel('')}</option>
+              <option value="this_month">{budgetPlanScopeLabel('this_month')}</option>
+              <option value="from_month">{budgetPlanScopeLabel('from_month')}</option>
+            </select>
+          </label>
+          <Button
+            type="button"
+            size="sm"
+            className="h-8 gap-1 rounded-md px-3 text-[12px] font-medium"
+            disabled={!canApproveItem || approving || selectedScope === ''}
+            aria-busy={approving}
+            aria-label={`Approve ${title}`}
+            onClick={() => {
+              void approveScenario(item)
+            }}
+          >
+            {approving ? 'Approving…' : 'Approve'}
+          </Button>
+        </div>
+      ) : null}
+    </div>
+  )
+}
+
+const budgetPlanScenarioTitle = (item: ProposalItemView): string => {
+  const payload = item.current_revision.payload as Record<string, unknown>
+  return (
+    readTrimmedString(payload.title, item.current_revision.summary) ||
+    `Scenario ${item.display_order}`
+  )
+}
+
 const ProposalGroupCard = ({
   proposalGroup,
   messageId,
   canAct,
+  facts = [],
+  verifiedClaims = [],
+  selectedFactId = null,
+  onFactSelect,
   onApproveProposalGroup,
+  onApproveProposalGroupItem,
   onRejectProposalGroup,
   onEditProposalGroupItem,
 }: ProposalCardProps) => {
   const [pendingAction, setPendingAction] = useState<'approve' | 'reject' | null>(null)
+  const [pendingBudgetItemId, setPendingBudgetItemId] = useState<string | null>(null)
+  const [budgetPlanScopes, setBudgetPlanScopes] = useState<Record<string, BudgetPlanScope>>({})
+  const [activeBudgetItemId, setActiveBudgetItemId] = useState<string | null>(null)
   const [editingItemId, setEditingItemId] = useState<string | null>(null)
   const [draftValues, setDraftValues] = useState<Record<string, DraftValue>>({})
   const [initialDraftValues, setInitialDraftValues] = useState<Record<string, DraftValue>>({})
@@ -1586,10 +1943,31 @@ const ProposalGroupCard = ({
   )
   const isPendingGroup = proposalGroup.status === 'pending'
   const isInstallmentGroup = proposalGroup.kind === 'create_installment' || proposalGroup.kind === 'settle_installment'
+  const isBudgetPlanGroup = proposalGroup.kind === 'budget_plan'
+  const activeBudgetItem = useMemo(() => {
+    if (!isBudgetPlanGroup || items.length === 0) {
+      return null
+    }
+    return items.find((item) => item.item_id === activeBudgetItemId) ?? items[0]
+  }, [activeBudgetItemId, isBudgetPlanGroup, items])
   const hasPendingItems = items.some((item) => item.status === 'pending')
   const canEdit = canAct && isPendingGroup && !!onEditProposalGroupItem
   const groupApproveLabel = items.length > 1 ? 'Approve all' : 'Approve'
   const groupRejectLabel = items.length > 1 ? 'Reject all' : 'Reject'
+  const factLookup = useMemo(() => new Map(facts.map((fact) => [fact.id, fact])), [facts])
+  const claimLookup = useMemo(
+    () => new Map(verifiedClaims.map((claim) => [claim.fact_id, claim])),
+    [verifiedClaims]
+  )
+  const inlineFactCtx = useMemo(
+    (): InlineFactRenderCtx => ({
+      factLookup,
+      claimLookup,
+      selectedFactId,
+      onFactSelect,
+    }),
+    [claimLookup, factLookup, onFactSelect, selectedFactId]
+  )
 
   const startEdit = (item: ProposalItemView) => {
     const nextDraftEntries = editableFieldsForItem(item).map((field) => [
@@ -1687,6 +2065,35 @@ const ProposalGroupCard = ({
     }
   }
 
+  const handleBudgetPlanApprove = async (item: ProposalItemView) => {
+    if (
+      !canAct ||
+      pendingAction !== null ||
+      pendingBudgetItemId !== null ||
+      savingEdit ||
+      !onApproveProposalGroupItem
+    ) {
+      return
+    }
+    const scope = budgetPlanScopes[item.item_id]
+    if (scope !== 'this_month' && scope !== 'from_month') {
+      return
+    }
+    setPendingBudgetItemId(item.item_id)
+    try {
+      await onApproveProposalGroupItem(
+        messageId,
+        proposalGroup.group_id,
+        item.item_id,
+        proposalGroup.version,
+        { scope },
+        true
+      )
+    } finally {
+      setPendingBudgetItemId(null)
+    }
+  }
+
   const invoiceDate =
     typeof proposalGroup.created_at === 'string' && proposalGroup.created_at.trim().length > 0
       ? new Date(proposalGroup.created_at).toLocaleDateString(undefined, { dateStyle: 'medium' })
@@ -1781,6 +2188,7 @@ const ProposalGroupCard = ({
   const installmentLedgerEditActive =
     Boolean(editingItemId) && editingItem?.action_type === 'create_installment'
   const ledgerLookupActive = ledgerEditActive || installmentLedgerEditActive || isInstallmentGroup
+  const categoryLookupActive = ledgerLookupActive || isBudgetPlanGroup
 
   const draftTxnType = useMemo((): TransactionType => {
     if (installmentLedgerEditActive || !ledgerEditActive || !editingItem) {
@@ -1800,7 +2208,7 @@ const ProposalGroupCard = ({
 
   const { data: accountsData } = useAccountsForType(draftTxnType, { enabled: ledgerLookupActive })
   const { data: categoriesRes } = useListCategoriesCategoriesGet({
-    query: { enabled: ledgerLookupActive },
+    query: { enabled: categoryLookupActive },
   })
   const { data: businessTagsData } = useTransactionBusinessTags()
 
@@ -1816,14 +2224,23 @@ const ProposalGroupCard = ({
   }, [categoriesRes])
 
   const categoryOptions = useMemo(() => {
-    if (!ledgerLookupActive) {
+    if (!categoryLookupActive) {
       return []
     }
     const { categoryById } = buildCategoryTree(categories, draftTxnType)
     return Array.from(categoryById.values()).sort((a, b) =>
       (a.full_path ?? a.name).localeCompare(b.full_path ?? b.name, 'zh-Hans')
     )
-  }, [ledgerLookupActive, categories, draftTxnType])
+  }, [categoryLookupActive, categories, draftTxnType])
+
+  const categoryLabelById = useMemo(() => {
+    return new Map(
+      categoryOptions.map((category) => [
+        category.id,
+        (category.full_path ?? category.name).trim() || category.id,
+      ])
+    )
+  }, [categoryOptions])
 
   const tagOptions = useMemo(
     () => resolveBusinessTagOptions(businessTagsData),
@@ -1834,6 +2251,8 @@ const ProposalGroupCard = ({
     [items, tagOptions]
   )
   const hasMissingRequiredTags = missingRequiredTagItems.length > 0
+  const showProposalFooter =
+    Boolean(proposalGroup.summary) || hasMissingRequiredTags || !isBudgetPlanGroup
   const editingItemMissingRequiredTag = useMemo(() => {
     if (!ledgerLookupActive || !editingItem) {
       return false
@@ -1863,6 +2282,15 @@ const ProposalGroupCard = ({
     }),
     [draftTxnType, accountsData, categoryOptions, tagOptions]
   )
+
+  useEffect(() => {
+    if (!isBudgetPlanGroup || items.length === 0) {
+      return
+    }
+    if (!activeBudgetItemId || !items.some((item) => item.item_id === activeBudgetItemId)) {
+      setActiveBudgetItemId(items[0].item_id)
+    }
+  }, [activeBudgetItemId, isBudgetPlanGroup, items])
 
   // Drop account IDs that are invalid for the loaded `/accounts/for-type?transaction_type=` payload.
   useEffect(() => {
@@ -1926,31 +2354,90 @@ const ProposalGroupCard = ({
         </div>
       </CardHeader>
 
-      <CardFooter className="flex flex-col items-stretch gap-2 bg-background p-0 px-6 pb-[22px] pt-0 text-[11px] text-zinc-500">
-        <div className="flex min-w-0 flex-1 flex-col gap-0.5">
-          {proposalGroup.summary ? (
-            <>
-              <p className="text-[10px] font-medium text-zinc-500">Memo</p>
-              <p className="max-w-[58rem] text-pretty text-[12px] leading-relaxed text-zinc-600">
-                {proposalGroup.summary}
-              </p>
-            </>
-          ) : (
-            <span className="tabular-nums text-[10px] text-zinc-500">
-              Version {proposalGroup.version}
-            </span>
-          )}
-          {hasMissingRequiredTags ? (
-            <span className="text-[10px] text-zinc-500">
-              Select a tag for each proposal before approving.
-            </span>
-          ) : null}
-        </div>
-      </CardFooter>
+      {showProposalFooter ? (
+        <CardFooter className="flex flex-col items-stretch gap-2 bg-background p-0 px-6 pb-[22px] pt-0 text-[11px] text-zinc-500">
+          <div className="flex min-w-0 flex-1 flex-col gap-0.5">
+            {proposalGroup.summary ? (
+              <>
+                <p className="text-[10px] font-medium text-zinc-500">Memo</p>
+                <p className="max-w-[58rem] text-pretty text-[12px] leading-relaxed text-zinc-600">
+                  {renderInlineFactRefs(proposalGroup.summary, inlineFactCtx, 'proposal-summary')}
+                </p>
+              </>
+            ) : isBudgetPlanGroup ? null : (
+              <span className="tabular-nums text-[10px] text-zinc-500">
+                Version {proposalGroup.version}
+              </span>
+            )}
+            {hasMissingRequiredTags ? (
+              <span className="text-[10px] text-zinc-500">
+                Select a tag for each proposal before approving.
+              </span>
+            ) : null}
+          </div>
+        </CardFooter>
+      ) : null}
 
       <CardContent className="flex flex-col gap-0 p-0">
         <div className="overflow-x-auto px-6 pb-5">
-          {isInstallmentGroup ? (
+          {isBudgetPlanGroup ? (
+            <div className="flex flex-col gap-3">
+              {items.length > 1 ? (
+                <div
+                  className="flex flex-wrap items-center gap-1.5"
+                  role="tablist"
+                  aria-label="Budget plan scenarios"
+                >
+                  {items.map((item) => {
+                    const active = item.item_id === activeBudgetItem?.item_id
+                    return (
+                      <button
+                        key={item.item_id}
+                        type="button"
+                        role="tab"
+                        aria-selected={active}
+                        className={cn(
+                          'h-7 rounded-md border px-2.5 text-[11px] transition-colors',
+                          active
+                            ? 'border-foreground bg-foreground text-background'
+                            : 'border-border bg-background text-muted-foreground hover:bg-muted/60 hover:text-foreground'
+                        )}
+                        onClick={() => setActiveBudgetItemId(item.item_id)}
+                      >
+                        {budgetPlanScenarioTitle(item)}
+                      </button>
+                    )
+                  })}
+                </div>
+              ) : null}
+              <div className="relative pb-6">
+                {items.length > 1 ? (
+                  <>
+                    <div className="absolute inset-x-4 bottom-3 top-3 rounded-lg border border-border/25 bg-muted/30" />
+                    <div className="absolute inset-x-8 bottom-0 top-6 rounded-lg border border-border/20 bg-muted/15" />
+                  </>
+                ) : null}
+                <div className="relative z-10 rounded-lg border border-border/55 bg-card px-4 shadow-[0_1px_2px_rgba(0,0,0,0.025)]">
+                  {activeBudgetItem
+                    ? renderBudgetPlanScenarioCard(
+                        activeBudgetItem,
+                        budgetPlanScopes[activeBudgetItem.item_id] ?? '',
+                        (scope) =>
+                          setBudgetPlanScopes((current) => ({
+                            ...current,
+                            [activeBudgetItem.item_id]: scope,
+                          })),
+                        handleBudgetPlanApprove,
+                        pendingBudgetItemId,
+                        canAct && isPendingGroup && Boolean(onApproveProposalGroupItem),
+                        categoryLabelById,
+                        inlineFactCtx
+                      )
+                    : null}
+                </div>
+              </div>
+            </div>
+          ) : isInstallmentGroup ? (
             <div className="flex flex-col gap-4">
               {items.map((item) => (
                 <Fragment key={item.item_id}>
@@ -2308,25 +2795,27 @@ const ProposalGroupCard = ({
           >
             {pendingAction === 'reject' ? 'Rejecting…' : groupRejectLabel}
           </Button>
-          <Button
-            type="button"
-            size="sm"
-            className="h-7 gap-1 rounded-md px-2.5 text-[12px] font-medium"
-            disabled={
-              !canAct ||
-              pendingAction !== null ||
-              savingEdit ||
-              hasMissingRequiredTags ||
-              !onApproveProposalGroup
-            }
-            aria-disabled={installmentPolicyTogglePending !== null}
-            aria-busy={pendingAction === 'approve'}
-            onClick={() => {
-              void handleGroupDecision(true)
-            }}
-          >
-            {pendingAction === 'approve' ? 'Approving…' : groupApproveLabel}
-          </Button>
+          {!isBudgetPlanGroup ? (
+            <Button
+              type="button"
+              size="sm"
+              className="h-7 gap-1 rounded-md px-2.5 text-[12px] font-medium"
+              disabled={
+                !canAct ||
+                pendingAction !== null ||
+                savingEdit ||
+                hasMissingRequiredTags ||
+                !onApproveProposalGroup
+              }
+              aria-disabled={installmentPolicyTogglePending !== null}
+              aria-busy={pendingAction === 'approve'}
+              onClick={() => {
+                void handleGroupDecision(true)
+              }}
+            >
+              {pendingAction === 'approve' ? 'Approving…' : groupApproveLabel}
+            </Button>
+          ) : null}
         </div>
       ) : null}
     </Card>

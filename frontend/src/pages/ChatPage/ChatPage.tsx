@@ -69,6 +69,7 @@ export default function ChatPage() {
     handleSessionDeleted,
     handleFactSelect,
     handleApproveProposalGroup,
+    handleApproveProposalGroupItem,
     handleRejectProposalGroup,
     handleEditProposalGroupItem,
     handleMessageFeedback,
@@ -401,6 +402,7 @@ export default function ChatPage() {
                                     msg={msg}
                                     onFactSelect={handleFactSelect}
                                     onApproveProposalGroup={handleApproveProposalGroup}
+                                    onApproveProposalGroupItem={handleApproveProposalGroupItem}
                                     onRejectProposalGroup={handleRejectProposalGroup}
                                     onEditProposalGroupItem={handleEditProposalGroupItem}
                                     onFeedback={handleMessageFeedback}

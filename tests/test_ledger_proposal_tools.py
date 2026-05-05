@@ -46,13 +46,28 @@ async def test_all_tools_register_proposal_transaction_flow(
     }
     assert {
         "bookkeeping_suggest_defaults",
+        "budget_get_plan",
         "propose_transactions",
         "propose_transaction",
-        "propose_budget",
+        "propose_budget_plan",
         "propose_subscription",
         "propose_installment",
         "propose_savings_transfer",
     }.issubset(tool_names)
+    assert "propose_budget" not in tool_names
+    budget_get_plan_tool = next(
+        tool for tool in registry.tools if tool.get("name") == "budget_get_plan"
+    )
+    propose_budget_plan_tool = next(
+        tool for tool in registry.tools if tool.get("name") == "propose_budget_plan"
+    )
+    assert "fixed_category_suggestions" in str(budget_get_plan_tool.get("description"))
+    assert "Housing/住房 is a fixed category" in str(
+        propose_budget_plan_tool.get("description")
+    )
+    assert "never set untargeted categories to 0" in str(
+        propose_budget_plan_tool.get("description")
+    )
 
     result = await registry.custom_tool_handlers["propose_transaction"](
         {
@@ -79,6 +94,267 @@ async def test_all_tools_register_proposal_transaction_flow(
     assert pg["group_id"].startswith("grp_")
     assert len(pg["items"]) == 1
     assert pg["items"][0]["current_revision"]["payload"]["amount"] == 88.2
+
+
+@pytest.mark.asyncio
+async def test_budget_get_plan_reads_effective_plan(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    from vestry.agents.ledger import tools as ledger_tools
+    from vestry.application.services.proposals import ProposalService
+    from vestry.application.services.proposals_store import InMemoryProposalStore
+    from vestry.orchestrator.tools import create_all_tools
+
+    class FakeBudgetRepo:
+        async def get_plan(self, *, month: str) -> dict[str, object]:
+            assert month == "2026-05"
+            return {
+                "month": month,
+                "source_type": "template",
+                "effective_month": "2026-04",
+                "total_amount": 18000.0,
+                "currency": "HKD",
+                "allocated_amount": 16000.0,
+                "tag_allocated_amount": 15000.0,
+                "unallocated_amount": 2000.0,
+                "spent": 7000.0,
+                "remaining": 11000.0,
+                "categories": [],
+                "tags": [],
+            }
+
+    monkeypatch.setattr(ledger_tools, "LedgerBudgetRepository", FakeBudgetRepo)
+    proposal_service = ProposalService(store=InMemoryProposalStore(), executors={})
+    registry = create_all_tools(
+        quant_agent=SimpleNamespace(),
+        scout_agent=SimpleNamespace(),
+        proposal_service=proposal_service,
+    )
+
+    result = await registry.custom_tool_handlers["budget_get_plan"](
+        {"month": "2026-05"},
+        session_id="sess-1",
+        actor="dev-token",
+    )
+
+    assert result["total_amount"] == 18000.0
+    assert result["effective_month"] == "2026-04"
+
+
+@pytest.mark.asyncio
+async def test_propose_budget_plan_creates_independent_complete_scenarios() -> None:
+    from vestry.agents.ledger import tools as ledger_tools
+    from vestry.application.services.proposals import ProposalService
+    from vestry.application.services.proposals_store import InMemoryProposalStore
+    from vestry.orchestrator.tools import create_all_tools
+
+    class FakeBudgetRepo:
+        async def get_plan(self, *, month: str) -> dict[str, object]:
+            assert month == "2026-05"
+            return {
+                "month": month,
+                "source_type": "template",
+                "effective_month": "2026-04",
+                "total_amount": 18000.0,
+                "currency": "HKD",
+                "categories": [
+                    {"category_id": "cat-food", "allocated_amount": 6000.0},
+                    {"category_id": "cat-rent", "allocated_amount": 9000.0},
+                ],
+                "tags": [
+                    {"tag": "日常开支", "allocated_amount": 8000.0},
+                    {"tag": "固定支出", "allocated_amount": 9000.0},
+                ],
+            }
+
+    monkeypatch = pytest.MonkeyPatch()
+    monkeypatch.setattr(ledger_tools, "LedgerBudgetRepository", FakeBudgetRepo)
+    proposal_service = ProposalService(store=InMemoryProposalStore(), executors={})
+    try:
+        registry = create_all_tools(
+            quant_agent=SimpleNamespace(),
+            scout_agent=SimpleNamespace(),
+            proposal_service=proposal_service,
+        )
+
+        result = await registry.custom_tool_handlers["propose_budget_plan"](
+            {
+                "month": "2026-05",
+                "memo": "Dining needs a higher cap. Review the trade-off before posting.",
+                "scenarios": [
+                    {
+                        "title": "Raise global budget",
+                        "rationale": (
+                            "Keep existing tag allocations and add room for dining."
+                        ),
+                        "total_amount": 19000,
+                        "currency": "HKD",
+                        "allocations": [
+                            {"category_id": "cat-food", "amount": 7000},
+                            {"category_id": "cat-rent", "amount": 9000},
+                        ],
+                        "tag_allocations": [
+                            {"tag": "日常开支", "amount": 8000},
+                            {"tag": "固定支出", "amount": 9000},
+                        ],
+                    },
+                    {
+                        "title": "Reallocate inside current cap",
+                        "rationale": (
+                            "Increase dining by reducing discretionary room elsewhere."
+                        ),
+                        "total_amount": 18000,
+                        "currency": "HKD",
+                        "allocations": [
+                            {"category_id": "cat-food", "amount": 7000},
+                            {"category_id": "cat-rent", "amount": 9000},
+                        ],
+                        "tag_allocations": [
+                            {"tag": "日常开支", "amount": 8000},
+                            {"tag": "固定支出", "amount": 9000},
+                        ],
+                    },
+                ],
+            },
+            session_id="sess-1",
+            actor="dev-token",
+        )
+    finally:
+        monkeypatch.undo()
+
+    assert result["summary"] == "Prepared 2 budget plan proposals"
+    pg = result["proposal_group"]
+    assert pg["kind"] == "budget_plan"
+    assert len(pg["items"]) == 2
+    first = pg["items"][0]
+    assert first["action_type"] == "save_budget_plan"
+    payload = first["current_revision"]["payload"]
+    assert payload["month"] == "2026-05"
+    assert "scope" not in payload
+    assert payload["allocations"] == [
+        {"category_id": "cat-food", "amount": 7000.0},
+        {"category_id": "cat-rent", "amount": 9000.0},
+    ]
+    assert payload["tag_allocations"] == [
+        {"tag": "日常开支", "amount": 8000.0},
+        {"tag": "固定支出", "amount": 9000.0},
+    ]
+    assert first["current_revision"]["details"]["category_buffer"] == 3000.0
+    assert first["current_revision"]["details"]["tag_buffer"] == 2000.0
+    assert first["current_revision"]["details"]["previous_category_allocations"] == [
+        {"category_id": "cat-food", "amount": 6000.0},
+        {"category_id": "cat-rent", "amount": 9000.0},
+    ]
+
+
+@pytest.mark.asyncio
+async def test_propose_budget_plan_rejects_allocations_over_total() -> None:
+    from vestry.application.services.proposals import ProposalService
+    from vestry.application.services.proposals_store import InMemoryProposalStore
+    from vestry.orchestrator.tools import create_all_tools
+
+    proposal_service = ProposalService(store=InMemoryProposalStore(), executors={})
+    registry = create_all_tools(
+        quant_agent=SimpleNamespace(),
+        scout_agent=SimpleNamespace(),
+        proposal_service=proposal_service,
+    )
+
+    with pytest.raises(ValueError, match="category allocations cannot exceed"):
+        await registry.custom_tool_handlers["propose_budget_plan"](
+            {
+                "month": "2026-05",
+                "scenarios": [
+                    {
+                        "title": "Invalid category cap",
+                        "total_amount": 1000,
+                        "allocations": [{"category_id": "cat-food", "amount": 1001}],
+                        "tag_allocations": [],
+                    }
+                ],
+            },
+            session_id="sess-1",
+            actor="dev-token",
+        )
+
+    with pytest.raises(ValueError, match="tag allocations cannot exceed"):
+        await registry.custom_tool_handlers["propose_budget_plan"](
+            {
+                "month": "2026-05",
+                "scenarios": [
+                    {
+                        "title": "Invalid tag cap",
+                        "total_amount": 1000,
+                        "allocations": [],
+                        "tag_allocations": [{"tag": "日常开支", "amount": 1001}],
+                    }
+                ],
+            },
+            session_id="sess-1",
+            actor="dev-token",
+        )
+
+
+@pytest.mark.asyncio
+async def test_budget_plan_executor_saves_snapshot_not_legacy_upsert(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    from vestry.agents.ledger import tools as ledger_tools
+
+    calls: list[dict[str, object]] = []
+
+    class FakeBudgetRepo:
+        async def save_plan(self, **kwargs: object) -> dict[str, object]:
+            calls.append(dict(kwargs))
+            return {"ok": True, **kwargs}
+
+        async def upsert(self, **_kwargs: object) -> dict[str, object]:
+            raise AssertionError("legacy upsert must not be called")
+
+    monkeypatch.setattr(ledger_tools, "LedgerBudgetRepository", FakeBudgetRepo)
+    monkeypatch.setattr(ledger_tools.settings, "proposal_store_backend", "memory")
+
+    service = ledger_tools.create_default_proposal_service()
+    doc = await service.create_group(
+        session_id="sess-1",
+        actor="dev-token",
+        kind="budget_plan",
+        title="Budget options",
+        summary="Review",
+        entries=[
+            {
+                "action_type": "save_budget_plan",
+                "payload": {
+                    "scope": "from_month",
+                    "month": "2026-05",
+                    "total_amount": 18000.0,
+                    "currency": "HKD",
+                    "allocations": [{"category_id": "cat-food", "amount": 6000.0}],
+                    "tag_allocations": [{"tag": "日常开支", "amount": 6000.0}],
+                },
+                "impact_snapshot": {},
+                "summary": "Budget",
+                "details": {},
+            }
+        ],
+    )
+
+    await service.approve_all(
+        doc.group_id,
+        actor="dev-token",
+        expected_version=doc.version,
+    )
+
+    assert calls == [
+        {
+            "scope": "from_month",
+            "month": "2026-05",
+            "total_amount": 18000.0,
+            "currency": "HKD",
+            "allocations": [{"category_id": "cat-food", "amount": 6000.0}],
+            "tag_allocations": [{"tag": "日常开支", "amount": 6000.0}],
+        }
+    ]
 
 
 @pytest.mark.asyncio
@@ -143,7 +419,9 @@ async def test_propose_transactions_batch_creates_one_group(monkeypatch) -> None
 
 
 @pytest.mark.asyncio
-async def test_propose_installment_creates_single_item_group(monkeypatch: pytest.MonkeyPatch) -> None:
+async def test_propose_installment_creates_single_item_group(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
     from vestry.agents.ledger import tools as ledger_tools
     from vestry.application.services.proposals import ProposalService
     from vestry.application.services.proposals_store import InMemoryProposalStore
@@ -249,9 +527,8 @@ async def test_propose_installment_statement_conversion_uses_settle_action(
 
     pg = result["proposal_group"]
     assert pg["items"][0]["action_type"] == "settle_installment"
-    assert pg["items"][0]["current_revision"]["payload"]["conversion_context"]["statement_note"] == (
-        "March card statement"
-    )
+    payload = pg["items"][0]["current_revision"]["payload"]
+    assert payload["conversion_context"]["statement_note"] == "March card statement"
 
 
 @pytest.mark.asyncio

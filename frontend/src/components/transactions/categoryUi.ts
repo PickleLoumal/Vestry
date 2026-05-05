@@ -123,7 +123,11 @@ export function buildCategoryTree(
 } {
   const expectedType = transactionType === 'income' ? 'income' : 'expense'
   const filtered = categories
-    .filter((cat) => normalizeCategoryLedgerType(cat) === expectedType)
+    .filter(
+      (cat) =>
+        normalizeCategoryLedgerType(cat) === expectedType &&
+        (expectedType !== 'expense' || cat.is_budgetable !== false)
+    )
     .sort((a, b) => (a.full_path ?? a.name).localeCompare(b.full_path ?? b.name, 'zh-Hans'))
 
   const categoryById = new Map(filtered.map((cat) => [cat.id, cat]))

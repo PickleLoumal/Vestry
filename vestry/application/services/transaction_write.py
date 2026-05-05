@@ -16,6 +16,7 @@ from vestry.application.services.journal import (
     Money,
     build_journal_spec,
 )
+from vestry.ledger.category_visibility import is_internal_category_name
 from vestry.ledger.db import session_scope
 from vestry.ledger.models import (
     AccountModel,
@@ -743,12 +744,16 @@ class TransactionWriteService(LedgerRepositoryBase):
             )
         )
         if existing is not None:
+            if is_internal_category_name(existing.name) and existing.is_budgetable:
+                existing.is_budgetable = False
+                await session.flush()
             return self._uuid_str(existing.id) or ""
 
         row = CategoryModel(
             ledger_id=ledger_id,
             name=name,
             type=category_type,
+            is_budgetable=not is_internal_category_name(name),
         )
         session.add(row)
         await session.flush()

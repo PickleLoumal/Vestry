@@ -59,8 +59,8 @@ async def test_proposal_service_reject_marks_pending_proposal() -> None:
     proposal = await service.create_proposal(
         session_id="sess-2",
         actor="dev-token",
-        action_type="create_budget",
-        payload={"period_type": "month", "period_value": "2026-03", "amount": 3000},
+        action_type="save_budget_plan",
+        payload={"month": "2026-03", "total_amount": 3000, "scope": "this_month"},
         impact_snapshot={"budget_amount": 3000},
         summary="Create March budget",
         details={"currency": "HKD"},

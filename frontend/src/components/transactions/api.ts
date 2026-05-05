@@ -45,7 +45,7 @@ export const transactionKeys = {
 
 /**
  * Chat sidebar calendar (`useTransactionsList`) + `AppLayoutSpendToolbar`
- * (summary, quant deepscan, budget comparison) all refresh when these keys invalidate.
+ * (summary, quant deepscan, budget plan, budget comparison) all refresh when these keys invalidate.
  *
  * Also invalidates all account-balance-derived queries (`/accounts/...` and
  * `/transactions/accounts/...`) so the Accounts overview and Account Detail pages
@@ -56,6 +56,7 @@ export async function invalidateLedgerDerivedQueries(queryClient: QueryClient) {
   await Promise.all([
     queryClient.invalidateQueries({ queryKey: transactionKeys.all }),
     queryClient.invalidateQueries({ queryKey: ['quant'] }),
+    queryClient.invalidateQueries({ queryKey: ['/budgets/plan'] }),
     queryClient.invalidateQueries({ queryKey: ['/budgets/comparison'] }),
     queryClient.invalidateQueries({
       predicate: (query) => {
