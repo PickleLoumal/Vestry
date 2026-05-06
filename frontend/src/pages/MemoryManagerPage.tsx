@@ -12,8 +12,6 @@
  */
 
 import { AccountsWorkspaceHeader } from '@/components/accounts/AccountsWorkspaceHeader'
-import { DreamInspector } from '@/components/memory/DreamInspector'
-import { DreamRunButton } from '@/components/memory/DreamRunButton'
 import { MemoryCard } from '@/components/memory/MemoryCard'
 import { MemoryCreateDialog } from '@/components/memory/MemoryCreateDialog'
 import { MemoryDeleteDialog } from '@/components/memory/MemoryDeleteDialog'
@@ -22,24 +20,17 @@ import { MemoryHistoryDialog } from '@/components/memory/MemoryHistoryDialog'
 import { MEMORY_TYPES } from '@/components/memory/memoryTypes'
 import { Button } from '@/components/ui/Button'
 import { Card, CardContent } from '@/components/ui/Card'
-import {
-  Dialog,
-  DialogContent,
-  DialogDescription,
-  DialogHeader,
-  DialogTitle,
-} from '@/components/ui/dialog'
 import { Skeleton } from '@/components/ui/skeleton'
 import { Tabs, TabsContent, TabsList, TabsTrigger } from '@/components/ui/tabs'
 import { useUserAuth } from '@/contexts/UserAuthContext'
 import { useCuratedList } from '@/hooks/useCuratedMemory'
 import { UserApiError } from '@/lib/userClient'
 import type { CuratedMemoryItem } from '@/shared/api/generated/model'
-import { Plus, RefreshCw } from 'lucide-react'
-import { useEffect, useMemo, useRef, useState } from 'react'
+import { Plus, RefreshCw, Sparkles } from 'lucide-react'
+import { useMemo, useState } from 'react'
+import { Link } from 'react-router-dom'
 
 const ALL_TYPES_KEY = '__all__'
-const NARROW_SCREEN_QUERY = '(max-width: 1023px)'
 
 interface MemoryListBodyProps {
   isLoading: boolean
@@ -103,54 +94,14 @@ function MemoryListBody({
   )
 }
 
-function readMediaQuery(query: string): boolean {
-  if (typeof window === 'undefined' || typeof window.matchMedia !== 'function') return false
-  return window.matchMedia(query).matches
-}
-
-function useMediaQuery(query: string): boolean {
-  const [matches, setMatches] = useState(() => readMediaQuery(query))
-
-  useEffect(() => {
-    if (typeof window === 'undefined' || typeof window.matchMedia !== 'function') return undefined
-    const media = window.matchMedia(query)
-    const handleChange = () => setMatches(media.matches)
-    handleChange()
-    if (media.addEventListener) {
-      media.addEventListener('change', handleChange)
-    } else {
-      media.addListener?.(handleChange)
-    }
-    return () => {
-      if (media.removeEventListener) {
-        media.removeEventListener('change', handleChange)
-      } else {
-        media.removeListener?.(handleChange)
-      }
-    }
-  }, [query])
-
-  return matches
-}
-
 export function MemoryManagerPage() {
   const { me } = useUserAuth()
-  const isNarrowScreen = useMediaQuery(NARROW_SCREEN_QUERY)
   const userId = me?.id ?? null
   const [activeType, setActiveType] = useState<string>(ALL_TYPES_KEY)
   const [createOpen, setCreateOpen] = useState(false)
   const [editing, setEditing] = useState<CuratedMemoryItem | null>(null)
   const [deleting, setDeleting] = useState<CuratedMemoryItem | null>(null)
   const [historyId, setHistoryId] = useState<string | null>(null)
-  const [selectedDreamRunId, setSelectedDreamRunId] = useState<string | null>(null)
-  const [dreamInspectorOpen, setDreamInspectorOpen] = useState(false)
-  const previousUserIdRef = useRef<string | null>(null)
-
-  useEffect(() => {
-    if (previousUserIdRef.current === userId) return
-    previousUserIdRef.current = userId
-    setSelectedDreamRunId(null)
-  }, [userId])
 
   const memoryTypeFilter = activeType === ALL_TYPES_KEY ? undefined : activeType
   const list = useCuratedList(
@@ -173,7 +124,6 @@ export function MemoryManagerPage() {
   }, [list.data?.memories])
 
   const displayedMemories = list.data?.memories ?? []
-  const showMobileInspector = isNarrowScreen && dreamInspectorOpen
 
   return (
     <div className="flex h-full w-full flex-col bg-white">
@@ -194,27 +144,12 @@ export function MemoryManagerPage() {
               />
               Refresh
             </Button>
-            {isNarrowScreen ? (
-              <Button
-                type="button"
-                variant="outline"
-                size="sm"
-                onClick={() => setDreamInspectorOpen(true)}
-                disabled={!userId}
-                data-testid="dream-inspector-mobile-open"
-              >
-                Inspect Dream
-              </Button>
-            ) : null}
-            <DreamRunButton
-              userId={userId}
-              onRunCreated={(run) => {
-                setSelectedDreamRunId(run.id)
-                if (isNarrowScreen) {
-                  setDreamInspectorOpen(true)
-                }
-              }}
-            />
+            <Button type="button" variant="outline" size="sm" asChild data-testid="dream-page-link">
+              <Link to="/memory/dream">
+                <Sparkles className="mr-1.5 h-3.5 w-3.5" />
+                Dream profile
+              </Link>
+            </Button>
           </>
         }
       />
@@ -240,7 +175,7 @@ export function MemoryManagerPage() {
         </div>
 
         {/* ── Body ──────────────────────────────────────────────────────── */}
-        <div className="grid gap-6 lg:grid-cols-[minmax(0,1fr)_360px]">
+        <div>
           <div className="min-w-0">
             {!userId ? (
               <Card>
@@ -291,14 +226,6 @@ export function MemoryManagerPage() {
               </Tabs>
             )}
           </div>
-          {!isNarrowScreen ? (
-            <DreamInspector
-              userId={userId}
-              selectedRunId={selectedDreamRunId}
-              onSelectedRunIdChange={setSelectedDreamRunId}
-              onMemoryClick={setHistoryId}
-            />
-          ) : null}
         </div>
 
         {/* ── Dialogs ───────────────────────────────────────────────────── */}
@@ -329,32 +256,6 @@ export function MemoryManagerPage() {
           }}
           memoryId={historyId}
         />
-        <Dialog
-          open={showMobileInspector}
-          onOpenChange={(open) => {
-            if (!open) setDreamInspectorOpen(false)
-          }}
-        >
-          <DialogContent className="max-h-[85vh] overflow-y-auto sm:max-w-xl">
-            <DialogHeader>
-              <DialogTitle>Dream inspector</DialogTitle>
-              <DialogDescription>
-                Live run state, recent history, and validated ops.
-              </DialogDescription>
-            </DialogHeader>
-            {showMobileInspector ? (
-              <DreamInspector
-                userId={userId}
-                selectedRunId={selectedDreamRunId}
-                onSelectedRunIdChange={setSelectedDreamRunId}
-                onMemoryClick={(memoryId) => {
-                  setHistoryId(memoryId)
-                  setDreamInspectorOpen(false)
-                }}
-              />
-            ) : null}
-          </DialogContent>
-        </Dialog>
       </div>
     </div>
   )

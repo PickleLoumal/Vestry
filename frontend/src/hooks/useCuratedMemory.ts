@@ -29,6 +29,25 @@ type DreamRunCancelResponse = components['schemas']['DreamRunCancelResponse']
 type ProfileSignalsAuditResponse = components['schemas']['ProfileSignalsAuditResponse']
 export type DreamRunSummary = components['schemas']['DreamRunSummary']
 
+export interface DreamStatusResponse {
+  user_id: string
+  enabled: boolean
+  model?: string | null
+  model_options: string[]
+  min_hours: number
+  min_sessions: number
+  loop_interval_seconds: number
+  last_consolidated_at?: string | null
+  next_eligible_at?: string | null
+  gate_status: string
+  gate_detail?: string | null
+  sessions_since_last: number
+  inventory_size: number
+  profile_candidate_count: number
+  pending_signal_count: number
+  pending_candidate_count: number
+}
+
 export interface DreamRunsParams {
   limit?: number
   status?: string | null
@@ -37,6 +56,10 @@ export interface DreamRunsParams {
 export interface DreamRunCreateArgs {
   force?: boolean
   retry_of_run_id?: string | null
+}
+
+export interface DreamPreferencesUpdateArgs {
+  model: string
 }
 
 export interface DreamRunCancelArgs {
@@ -52,6 +75,47 @@ export interface DreamRunEventItem {
   message: string
   payload: Record<string, unknown>
   created_at: string
+}
+
+export interface DreamRunEvidenceTransactionItem {
+  id: string
+  description: string
+  amount?: string | null
+  currency?: string | null
+  type?: string | null
+  date?: string | null
+  account?: string | null
+  category?: string | null
+  tags: string[]
+  source_signal_ids: string[]
+}
+
+export interface DreamRunEvidenceSessionItem {
+  session_id: string
+  interaction_id?: string | null
+  title?: string | null
+  query?: string | null
+  response_summary?: string | null
+  created_at?: string | null
+  source_signal_ids: string[]
+}
+
+export interface DreamRunEvidenceResponse {
+  run: DreamRunSummary
+  events: DreamRunEventItem[]
+  signals: Array<{
+    id?: string | null
+    signal_key: string
+    signal_type: string
+    source_kind: string
+    source_id: string
+    observed_at: string
+    label: string
+    metadata: Record<string, unknown>
+    confidence: number
+  }>
+  transactions: DreamRunEvidenceTransactionItem[]
+  sessions: DreamRunEvidenceSessionItem[]
 }
 
 export interface DreamRunEventHandlers {
@@ -75,18 +139,16 @@ export interface DreamRunEventSubscription {
 
 export const curatedKeys = {
   all: ['memory'] as const,
-  list: (params: { memory_type?: string | null }) =>
-    [...curatedKeys.all, 'list', params.memory_type ?? null] as const,
+  list: (params: { memory_type?: string | null; limit?: number | null }) =>
+    [...curatedKeys.all, 'list', params.memory_type ?? null, params.limit ?? null] as const,
   history: (memoryId: string) => [...curatedKeys.all, 'history', memoryId] as const,
   dream: () => [...curatedKeys.all, 'dream'] as const,
+  dreamStatus: (userId?: string | null) =>
+    [...curatedKeys.dream(), 'status', userId ?? null] as const,
   dreamRuns: (params: DreamRunsParams) =>
-    [
-      ...curatedKeys.dream(),
-      'runs',
-      params.limit ?? null,
-      params.status ?? null,
-    ] as const,
-  dreamRunStatus: (runId: string) => [...curatedKeys.dream(), 'status', runId] as const,
+    [...curatedKeys.dream(), 'runs', params.limit ?? null, params.status ?? null] as const,
+  dreamRunStatus: (runId: string) => [...curatedKeys.dream(), 'run-status', runId] as const,
+  dreamRunEvidence: (runId: string) => [...curatedKeys.dream(), 'run-evidence', runId] as const,
   profileSignals: (params: { limit?: number }) =>
     [...curatedKeys.all, 'profile-signals', params.limit ?? null] as const,
 }
@@ -225,16 +287,17 @@ function anySignal(signals: AbortSignal[]): AbortSignal | undefined {
 // ─── Queries ─────────────────────────────────────────────────────────────────
 
 export function useCuratedList(
-  params: { memory_type?: string | null },
+  params: { memory_type?: string | null; limit?: number | null },
   options?: { enabled?: boolean }
 ) {
   return useQuery({
     queryKey: curatedKeys.list({
       memory_type: params.memory_type,
+      limit: params.limit,
     }),
     queryFn: () =>
       userClient.get<CuratedMemoryListResponse>(
-        `${MEMORY_BASE}/curated${buildQuery({ memory_type: params.memory_type })}`
+        `${MEMORY_BASE}/curated${buildQuery({ memory_type: params.memory_type, limit: params.limit })}`
       ),
     enabled: options?.enabled ?? true,
     staleTime: 10_000,
@@ -262,6 +325,33 @@ export function useDreamRuns(
     enabled: options?.enabled ?? true,
     staleTime: 5_000,
     refetchInterval: options?.refetchInterval,
+  })
+}
+
+export function useDreamStatus(userId: string | null, options?: { enabled?: boolean }) {
+  return useQuery({
+    queryKey: curatedKeys.dreamStatus(userId),
+    queryFn: () => userClient.get<DreamStatusResponse>(`${MEMORY_BASE}/dream/status`),
+    enabled: (options?.enabled ?? true) && Boolean(userId),
+    staleTime: 10_000,
+    refetchInterval: 30_000,
+  })
+}
+
+export function useDreamPreferencesUpdate() {
+  const qc = useQueryClient()
+  return useMutation({
+    mutationFn: (payload: DreamPreferencesUpdateArgs) =>
+      userFetch<{ user_id: string; model: string; model_options: string[] }>(
+        `${MEMORY_BASE}/dream/status`,
+        {
+          method: 'PATCH',
+          body: payload,
+        }
+      ),
+    onSuccess: () => {
+      void qc.invalidateQueries({ queryKey: curatedKeys.dream() })
+    },
   })
 }
 
@@ -295,10 +385,19 @@ export function useDreamRunStatus(
   })
 }
 
-export function useProfileSignals(
-  params: { limit?: number },
-  options?: { enabled?: boolean }
-) {
+export function useDreamRunEvidence(runId: string | null, options?: { enabled?: boolean }) {
+  return useQuery({
+    queryKey: curatedKeys.dreamRunEvidence(runId ?? ''),
+    queryFn: () =>
+      userClient.get<DreamRunEvidenceResponse>(
+        `${DREAM_RUNS_BASE}/${encodeURIComponent(runId as string)}/evidence`
+      ),
+    enabled: (options?.enabled ?? true) && Boolean(runId),
+    staleTime: 5_000,
+  })
+}
+
+export function useProfileSignals(params: { limit?: number }, options?: { enabled?: boolean }) {
   return useQuery({
     queryKey: curatedKeys.profileSignals(params),
     queryFn: () =>
@@ -338,10 +437,10 @@ export function useCuratedEdit() {
   const qc = useQueryClient()
   return useMutation({
     mutationFn: ({ memory_id, payload }: EditCuratedArgs) =>
-      userFetch<EditCuratedResponse>(
-        `${MEMORY_BASE}/curated/${encodeURIComponent(memory_id)}`,
-        { method: 'PATCH', body: payload }
-      ),
+      userFetch<EditCuratedResponse>(`${MEMORY_BASE}/curated/${encodeURIComponent(memory_id)}`, {
+        method: 'PATCH',
+        body: payload,
+      }),
     onSuccess: () => {
       void qc.invalidateQueries({ queryKey: curatedKeys.all })
     },

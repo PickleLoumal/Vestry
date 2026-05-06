@@ -15,6 +15,8 @@ import {
   ChangelogPage,
   ChatPage,
   ChatSessionHistoryPage,
+  DreamMemoryPage,
+  DreamRunDetailPage,
   InstallmentsPage,
   LandingPage,
   LoginPage,
@@ -53,23 +55,25 @@ function AppContent() {
       />
       <Route element={<RequireUser />}>
         <Route element={<AppLayout marketData={marketData} marketLoading={marketLoading} />}>
-        <Route path="/quant" element={<QuantPage />} />
-        <Route path="/transactions" element={<TransactionsPage />} />
-        <Route path="/savings" element={<SavingsPage />} />
-        <Route path="/chat" element={<ChatPage />} />
-        <Route path="/chat/history" element={<ChatSessionHistoryPage />} />
-        <Route path="/chat/runtime-inspector" element={<RuntimeInspectorPage />} />
-        <Route path="/changelog" element={<ChangelogPage />} />
-        <Route path="/accounts" element={<AccountsPage />} />
-        <Route path="/accounts/:id" element={<AccountDetailPage />} />
-        <Route path="/budgeting" element={<BudgetingPage />} />
-        <Route path="/categories" element={<CategoriesPage />} />
-        <Route path="/profile" element={<ProfilePage />} />
-        <Route path="/skills" element={<SkillsPage />} />
-        <Route path="/installments" element={<InstallmentsPage />} />
-        <Route path="/subscriptions" element={<SubscriptionsPage />} />
-        <Route path="/subscriptions/:id" element={<SubscriptionDetailPage />} />
-        <Route path="/memory" element={<MemoryManagerPage />} />
+          <Route path="/quant" element={<QuantPage />} />
+          <Route path="/transactions" element={<TransactionsPage />} />
+          <Route path="/savings" element={<SavingsPage />} />
+          <Route path="/chat" element={<ChatPage />} />
+          <Route path="/chat/history" element={<ChatSessionHistoryPage />} />
+          <Route path="/chat/runtime-inspector" element={<RuntimeInspectorPage />} />
+          <Route path="/changelog" element={<ChangelogPage />} />
+          <Route path="/accounts" element={<AccountsPage />} />
+          <Route path="/accounts/:id" element={<AccountDetailPage />} />
+          <Route path="/budgeting" element={<BudgetingPage />} />
+          <Route path="/categories" element={<CategoriesPage />} />
+          <Route path="/profile" element={<ProfilePage />} />
+          <Route path="/skills" element={<SkillsPage />} />
+          <Route path="/installments" element={<InstallmentsPage />} />
+          <Route path="/subscriptions" element={<SubscriptionsPage />} />
+          <Route path="/subscriptions/:id" element={<SubscriptionDetailPage />} />
+          <Route path="/memory" element={<MemoryManagerPage />} />
+          <Route path="/memory/dream" element={<DreamMemoryPage />} />
+          <Route path="/memory/dream/runs/:runId" element={<DreamRunDetailPage />} />
         </Route>
       </Route>
     </Routes>

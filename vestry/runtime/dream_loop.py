@@ -29,18 +29,26 @@ logger = get_logger(__name__)
 
 
 async def _list_active_users(memory: MemoryService) -> list[str]:
-    """All distinct ``user_id``s that own at least one active curated
-    memory. We iterate this set on every tick — the gate inside
-    ``DreamRunner.gate_check`` cheaply filters out users who don't yet
-    qualify (too soon, too few sessions). That keeps the scheduler
-    O(active_users) rather than O(all_users).
+    """All distinct ``user_id``s with Dream input ready to inspect.
+
+    The loop must include both already-curated users and users that only
+    have unconsolidated transaction/session profile signals. The latter is
+    the first-run path for ledger-driven Dream: a user can record enough
+    transactions to form a profile candidate before any curated memory row
+    exists. ``DreamRunner.gate_check`` cheaply filters users who still do not
+    qualify (too soon, too few sessions, or no thresholded candidates).
     """
     async with memory._connection() as conn:
         rows = await conn.fetch(
             """
-            SELECT DISTINCT user_id
+            SELECT user_id
             FROM rag_memory_curated
             WHERE superseded_by IS NULL
+            UNION
+            SELECT user_id
+            FROM rag_profile_signals
+            WHERE consolidated_at IS NULL
+            ORDER BY user_id
             """,
         )
     return [str(r["user_id"]) for r in rows]

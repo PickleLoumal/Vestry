@@ -16,7 +16,7 @@ export type TransactionCategoryBreakdownTransactionsCategoryBreakdownGetParams =
    */
   end_date?: string | null
   /**
-   * Filter breakdown by historical ledger tag. Use `__untagged__` for rows without any of: 日常开支, 固定支出, 意外支出.
+   * Filter breakdown by historical ledger tag. Use `__untagged__` for rows without any of: Fixed Expenses, Daily Expenses, Unexpected Expenses.
    */
   tag?: string | null
 }

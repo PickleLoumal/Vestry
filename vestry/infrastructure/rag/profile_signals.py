@@ -658,6 +658,40 @@ class ProfileSignalService:
             )
         return [self._row_to_model(row) for row in rows]
 
+    async def list_by_ids(
+        self,
+        *,
+        user_id: str,
+        ids: Iterable[str | UUID],
+    ) -> list[ProfileSignal]:
+        signal_ids: list[UUID] = []
+        seen: set[UUID] = set()
+        for raw in ids:
+            try:
+                signal_id = raw if isinstance(raw, UUID) else UUID(str(raw))
+            except (TypeError, ValueError):
+                continue
+            if signal_id in seen:
+                continue
+            seen.add(signal_id)
+            signal_ids.append(signal_id)
+        if not signal_ids:
+            return []
+        async with self._memory._connection() as conn:
+            rows = await conn.fetch(
+                """
+                SELECT id, user_id, signal_key, signal_type, source_kind,
+                       source_id, observed_at, label, metadata, confidence,
+                       consolidated_at, created_at
+                FROM rag_profile_signals
+                WHERE user_id = $1 AND id = ANY($2::uuid[])
+                ORDER BY observed_at DESC, created_at DESC
+                """,
+                user_id,
+                signal_ids,
+            )
+        return [self._row_to_model(row) for row in rows]
+
     async def mark_consolidated(
         self,
         evidence_ids: Iterable[str | UUID],

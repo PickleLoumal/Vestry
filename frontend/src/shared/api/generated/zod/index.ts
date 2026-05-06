@@ -328,6 +328,58 @@ export const listProfileSignalsMemoryProfileSignalsGetResponse = zod
   .describe('Response for ``GET /admin/memory/profile-signals``.')
 
 /**
+ * Return current-user Dream scheduler and gate state.
+
+This endpoint is intentionally read-only and does not require Dream to
+be enabled. The UI can render a disabled state without treating disabled
+Dream as an exceptional condition.
+ * @summary Get Dream Status
+ */
+export const getDreamStatusMemoryDreamStatusGetResponseSessionsSinceLastDefault = 0
+export const getDreamStatusMemoryDreamStatusGetResponseInventorySizeDefault = 0
+export const getDreamStatusMemoryDreamStatusGetResponseProfileCandidateCountDefault = 0
+export const getDreamStatusMemoryDreamStatusGetResponsePendingSignalCountDefault = 0
+export const getDreamStatusMemoryDreamStatusGetResponsePendingCandidateCountDefault = 0
+
+export const getDreamStatusMemoryDreamStatusGetResponse = zod
+  .object({
+    user_id: zod.string(),
+    enabled: zod.boolean(),
+    model: zod.union([zod.string(), zod.null()]).optional(),
+    model_options: zod.array(zod.string()).optional(),
+    min_hours: zod.number(),
+    min_sessions: zod.number(),
+    loop_interval_seconds: zod.number(),
+    last_consolidated_at: zod.union([zod.string().datetime({}), zod.null()]).optional(),
+    next_eligible_at: zod.union([zod.string().datetime({}), zod.null()]).optional(),
+    gate_status: zod.string(),
+    gate_detail: zod.union([zod.string(), zod.null()]).optional(),
+    sessions_since_last: zod.number().optional(),
+    inventory_size: zod.number().optional(),
+    profile_candidate_count: zod.number().optional(),
+    pending_signal_count: zod.number().optional(),
+    pending_candidate_count: zod.number().optional(),
+  })
+  .describe('Current-user Dream scheduler and gate status.')
+
+/**
+ * @summary Update Dream Preferences
+ */
+export const updateDreamPreferencesMemoryDreamStatusPatchBody = zod
+  .object({
+    model: zod.string(),
+  })
+  .describe('Current-user Dream preference update.')
+
+export const updateDreamPreferencesMemoryDreamStatusPatchResponse = zod
+  .object({
+    user_id: zod.string(),
+    model: zod.string(),
+    model_options: zod.array(zod.string()).optional(),
+  })
+  .describe('Current-user Dream preference update response.')
+
+/**
  * @summary Create Dream Run
  */
 export const createDreamRunMemoryDreamRunsPostQueryForceDefault = false
@@ -488,6 +540,123 @@ export const getDreamRunMemoryDreamRunsRunIdGetResponse = zod
       .describe('Summary row for Dream run history and status endpoints.'),
   })
   .describe('Response envelope for a single Dream run status.')
+
+/**
+ * @summary Get Dream Run Evidence
+ */
+export const getDreamRunEvidenceMemoryDreamRunsRunIdEvidenceGetParams = zod.object({
+  run_id: zod.string().uuid(),
+})
+
+export const getDreamRunEvidenceMemoryDreamRunsRunIdEvidenceGetResponseRunForceDefault = false
+export const getDreamRunEvidenceMemoryDreamRunsRunIdEvidenceGetResponseRunSessionsSinceLastDefault = 0
+export const getDreamRunEvidenceMemoryDreamRunsRunIdEvidenceGetResponseRunInventorySizeDefault = 0
+export const getDreamRunEvidenceMemoryDreamRunsRunIdEvidenceGetResponseRunProfileCandidateCountDefault = 0
+export const getDreamRunEvidenceMemoryDreamRunsRunIdEvidenceGetResponseRunOpsProposedDefault = 0
+export const getDreamRunEvidenceMemoryDreamRunsRunIdEvidenceGetResponseRunOpsAppliedDefault = 0
+
+export const getDreamRunEvidenceMemoryDreamRunsRunIdEvidenceGetResponse = zod
+  .object({
+    run: zod
+      .object({
+        id: zod.string().uuid(),
+        user_id: zod.string(),
+        trigger: zod.string(),
+        force: zod.boolean().optional(),
+        retry_of_run_id: zod.union([zod.string().uuid(), zod.null()]).optional(),
+        status: zod.string(),
+        current_phase: zod.union([zod.string(), zod.null()]).optional(),
+        gate_status: zod.union([zod.string(), zod.null()]).optional(),
+        gate_detail: zod.union([zod.string(), zod.null()]).optional(),
+        sessions_since_last: zod.number().optional(),
+        inventory_size: zod.number().optional(),
+        profile_candidate_count: zod.number().optional(),
+        ops_proposed: zod.number().optional(),
+        ops_applied: zod.number().optional(),
+        deleted_ids: zod.array(zod.string().uuid()).optional(),
+        superseded_ids: zod.array(zod.string().uuid()).optional(),
+        rewritten_ids: zod.array(zod.string().uuid()).optional(),
+        validated_ops: zod.array(zod.record(zod.string(), zod.unknown())).optional(),
+        usage: zod.record(zod.string(), zod.unknown()).optional(),
+        error: zod.union([zod.string(), zod.null()]).optional(),
+        cancel_requested_at: zod.union([zod.string().datetime({}), zod.null()]).optional(),
+        cancel_reason: zod.union([zod.string(), zod.null()]).optional(),
+        started_at: zod.union([zod.string().datetime({}), zod.null()]).optional(),
+        completed_at: zod.union([zod.string().datetime({}), zod.null()]).optional(),
+        created_at: zod.string().datetime({}),
+        updated_at: zod.string().datetime({}),
+      })
+      .describe('Summary row for Dream run history and status endpoints.'),
+    events: zod
+      .array(
+        zod
+          .object({
+            run_id: zod.string().uuid(),
+            seq: zod.number(),
+            event: zod.string(),
+            phase: zod.union([zod.string(), zod.null()]).optional(),
+            message: zod.string(),
+            payload: zod.record(zod.string(), zod.unknown()).optional(),
+            created_at: zod.string().datetime({}),
+          })
+          .describe('Replayable event emitted during a persistent Dream run.')
+      )
+      .optional(),
+    signals: zod
+      .array(
+        zod
+          .object({
+            id: zod.union([zod.string().uuid(), zod.null()]).optional(),
+            user_id: zod.string(),
+            signal_key: zod.string(),
+            signal_type: zod.string(),
+            source_kind: zod.string(),
+            source_id: zod.string(),
+            observed_at: zod.string().datetime({}),
+            label: zod.string(),
+            metadata: zod.record(zod.string(), zod.unknown()).optional(),
+            confidence: zod.number(),
+            consolidated_at: zod.union([zod.string().datetime({}), zod.null()]).optional(),
+            created_at: zod.union([zod.string().datetime({}), zod.null()]).optional(),
+          })
+          .describe('Auditable signal row that can feed Dream user_profile synthesis.')
+      )
+      .optional(),
+    transactions: zod
+      .array(
+        zod
+          .object({
+            id: zod.string().uuid(),
+            description: zod.string(),
+            amount: zod.union([zod.string(), zod.null()]).optional(),
+            currency: zod.union([zod.string(), zod.null()]).optional(),
+            type: zod.union([zod.string(), zod.null()]).optional(),
+            date: zod.union([zod.string().datetime({}), zod.string(), zod.null()]).optional(),
+            account: zod.union([zod.string(), zod.null()]).optional(),
+            category: zod.union([zod.string(), zod.null()]).optional(),
+            tags: zod.array(zod.string()).optional(),
+            source_signal_ids: zod.array(zod.string().uuid()).optional(),
+          })
+          .describe('Transaction evidence used by one Dream run.')
+      )
+      .optional(),
+    sessions: zod
+      .array(
+        zod
+          .object({
+            session_id: zod.string(),
+            interaction_id: zod.union([zod.string(), zod.null()]).optional(),
+            title: zod.union([zod.string(), zod.null()]).optional(),
+            query: zod.union([zod.string(), zod.null()]).optional(),
+            response_summary: zod.union([zod.string(), zod.null()]).optional(),
+            created_at: zod.union([zod.string().datetime({}), zod.null()]).optional(),
+            source_signal_ids: zod.array(zod.string().uuid()).optional(),
+          })
+          .describe('Session evidence used by one Dream run.')
+      )
+      .optional(),
+  })
+  .describe('Run detail with replay events and evidence rows.')
 
 /**
  * @summary Cancel Dream Run
@@ -1439,7 +1608,7 @@ export const listTransactionsTransactionsListGetQueryParams = zod.object({
     .union([zod.string(), zod.null()])
     .optional()
     .describe(
-      'Filter transactions by historical ledger tag. Use `__untagged__` for rows without any of: 日常开支, 固定支出, 意外支出.'
+      'Filter transactions by historical ledger tag. Use `__untagged__` for rows without any of: Fixed Expenses, Daily Expenses, Unexpected Expenses.'
     ),
 })
 
@@ -1507,7 +1676,7 @@ export const transactionSummaryTransactionsSummaryGetQueryParams = zod.object({
     .union([zod.string(), zod.null()])
     .optional()
     .describe(
-      'Filter summary by historical ledger tag. Use `__untagged__` for rows without any of: 日常开支, 固定支出, 意外支出.'
+      'Filter summary by historical ledger tag. Use `__untagged__` for rows without any of: Fixed Expenses, Daily Expenses, Unexpected Expenses.'
     ),
 })
 
@@ -1537,7 +1706,7 @@ export const transactionCategoryBreakdownTransactionsCategoryBreakdownGetQueryPa
     .union([zod.string(), zod.null()])
     .optional()
     .describe(
-      'Filter breakdown by historical ledger tag. Use `__untagged__` for rows without any of: 日常开支, 固定支出, 意外支出.'
+      'Filter breakdown by historical ledger tag. Use `__untagged__` for rows without any of: Fixed Expenses, Daily Expenses, Unexpected Expenses.'
     ),
 })
 

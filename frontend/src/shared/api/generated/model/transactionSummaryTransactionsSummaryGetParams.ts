@@ -16,7 +16,7 @@ export type TransactionSummaryTransactionsSummaryGetParams = {
    */
   end_date?: string | null
   /**
-   * Filter summary by historical ledger tag. Use `__untagged__` for rows without any of: 日常开支, 固定支出, 意外支出.
+   * Filter summary by historical ledger tag. Use `__untagged__` for rows without any of: Fixed Expenses, Daily Expenses, Unexpected Expenses.
    */
   tag?: string | null
 }

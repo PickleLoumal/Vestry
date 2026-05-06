@@ -27,7 +27,7 @@ from unittest.mock import AsyncMock, MagicMock
 import pytest
 
 from vestry.infrastructure.rag.dream import DreamGate, DreamResult
-from vestry.runtime.dream_loop import build_dream_loop
+from vestry.runtime.dream_loop import _list_active_users, build_dream_loop
 
 
 def _settings(*, enabled: bool = True, interval: int = 60) -> SimpleNamespace:
@@ -79,6 +79,37 @@ def _make_job_service(*, execute_side_effect=None) -> MagicMock:
     return service
 
 
+class _AsyncContext:
+    def __init__(self, value):
+        self.value = value
+
+    async def __aenter__(self):
+        return self.value
+
+    async def __aexit__(self, exc_type, exc, tb) -> None:
+        return None
+
+
+class _ListUsersConn:
+    def __init__(self) -> None:
+        self.queries: list[str] = []
+
+    async def fetch(self, query: str):
+        self.queries.append(query)
+        return [
+            {"user_id": "curated-user"},
+            {"user_id": "signal-only-user"},
+        ]
+
+
+class _ListUsersMemory:
+    def __init__(self, conn: _ListUsersConn) -> None:
+        self.conn = conn
+
+    def _connection(self) -> _AsyncContext:
+        return _AsyncContext(self.conn)
+
+
 async def _drive_one_tick_and_cancel(loop_task: asyncio.Task) -> None:
     """Yield enough event-loop turns for the loop to enter the inner
     sleep, then cancel and await it. The loop's ``await asyncio.sleep``
@@ -90,6 +121,18 @@ async def _drive_one_tick_and_cancel(loop_task: asyncio.Task) -> None:
     loop_task.cancel()
     with suppress(asyncio.CancelledError):
         await loop_task
+
+
+@pytest.mark.asyncio
+async def test_list_active_users_includes_unconsolidated_profile_signal_users() -> None:
+    conn = _ListUsersConn()
+
+    users = await _list_active_users(_ListUsersMemory(conn))  # type: ignore[arg-type]
+
+    assert users == ["curated-user", "signal-only-user"]
+    assert "rag_memory_curated" in conn.queries[0]
+    assert "rag_profile_signals" in conn.queries[0]
+    assert "consolidated_at IS NULL" in conn.queries[0]
 
 
 @pytest.mark.asyncio

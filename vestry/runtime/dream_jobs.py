@@ -222,7 +222,7 @@ class DreamJobService:
             await self.append_event(run.id, event)
 
         try:
-            runner = self._build_runner()
+            runner = await self.build_runner_for_user(user_id=run.user_id)
             result = await runner.run(
                 user_id=run.user_id,
                 force=run.force,
@@ -308,7 +308,21 @@ class DreamJobService:
             self._notify_subscribers(run_uuid)
         return row is not None
 
-    def _build_runner(self) -> Any:
+    async def build_runner_for_user(self, *, user_id: str) -> Any:
+        model = await self._dream_model_for_user(user_id)
+        return self._build_runner(model=model)
+
+    async def _dream_model_for_user(self, user_id: str) -> str | None:
+        getter = getattr(self._memory, "get_user_dream_preferences", None)
+        if getter is None:
+            return None
+        payload = await getter(user_id)
+        if not isinstance(payload, dict):
+            return None
+        model = payload.get("model")
+        return model.strip() if isinstance(model, str) and model.strip() else None
+
+    def _build_runner(self, *, model: str | None = None) -> Any:
         if self._runner_factory is not None:
             return self._runner_factory(
                 memory=self._memory,
@@ -323,6 +337,7 @@ class DreamJobService:
             curated=self._curated,
             provider_registry=self._provider_registry,
             settings=self._settings,
+            model=model,
         )
 
     @staticmethod

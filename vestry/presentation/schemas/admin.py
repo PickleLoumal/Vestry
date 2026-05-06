@@ -324,6 +324,47 @@ class DreamRunSummary(BaseModel):
     updated_at: datetime
 
 
+class DreamStatusResponse(BaseModel):
+    """Current-user Dream scheduler and gate status."""
+
+    model_config = ConfigDict(strict=False)
+
+    user_id: str
+    enabled: bool
+    model: str | None = None
+    model_options: list[str] = Field(default_factory=list)
+    min_hours: int
+    min_sessions: int
+    loop_interval_seconds: int
+    last_consolidated_at: datetime | None = None
+    next_eligible_at: datetime | None = None
+    gate_status: str
+    gate_detail: str | None = None
+    sessions_since_last: int = 0
+    inventory_size: int = 0
+    profile_candidate_count: int = 0
+    pending_signal_count: int = 0
+    pending_candidate_count: int = 0
+
+
+class DreamPreferencesUpdateRequest(BaseModel):
+    """Current-user Dream preference update."""
+
+    model_config = ConfigDict(strict=False)
+
+    model: str
+
+
+class DreamPreferencesUpdateResponse(BaseModel):
+    """Current-user Dream preference update response."""
+
+    model_config = ConfigDict(strict=False)
+
+    user_id: str
+    model: str
+    model_options: list[str] = Field(default_factory=list)
+
+
 class DreamRunCreateResponse(BaseModel):
     """Response for creating or attaching to a Dream run."""
 
@@ -350,10 +391,52 @@ class DreamRunStatusResponse(BaseModel):
     run: DreamRunSummary
 
 
+class DreamRunEvidenceTransactionItem(BaseModel):
+    """Transaction evidence used by one Dream run."""
+
+    model_config = ConfigDict(strict=False)
+
+    id: UUID
+    description: str
+    amount: str | None = None
+    currency: str | None = None
+    type: str | None = None
+    date: datetime | str | None = None
+    account: str | None = None
+    category: str | None = None
+    tags: list[str] = Field(default_factory=list)
+    source_signal_ids: list[UUID] = Field(default_factory=list)
+
+
+class DreamRunEvidenceSessionItem(BaseModel):
+    """Session evidence used by one Dream run."""
+
+    model_config = ConfigDict(strict=False)
+
+    session_id: str
+    interaction_id: str | None = None
+    title: str | None = None
+    query: str | None = None
+    response_summary: str | None = None
+    created_at: datetime | None = None
+    source_signal_ids: list[UUID] = Field(default_factory=list)
+
+
+class DreamRunEvidenceResponse(BaseModel):
+    """Run detail with replay events and evidence rows."""
+
+    model_config = ConfigDict(strict=False)
+
+    run: DreamRunSummary
+    events: list[DreamRunEventItem] = Field(default_factory=list)
+    signals: list[ProfileSignalAuditItem] = Field(default_factory=list)
+    transactions: list[DreamRunEvidenceTransactionItem] = Field(default_factory=list)
+    sessions: list[DreamRunEvidenceSessionItem] = Field(default_factory=list)
+
+
 class DreamRunCancelResponse(BaseModel):
     """Response envelope after requesting Dream run cancellation."""
 
     model_config = ConfigDict(strict=False)
 
     run: DreamRunSummary
-

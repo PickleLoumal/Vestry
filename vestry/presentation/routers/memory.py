@@ -3,12 +3,17 @@
 from __future__ import annotations
 
 import asyncio
+from datetime import timedelta
+from typing import Any
 from uuid import UUID
 
 from fastapi import APIRouter, Depends, HTTPException, Query, Request
 from fastapi.responses import StreamingResponse
+from sqlalchemy import select
 
 from vestry.infrastructure.rag.profile_signals import ProfileSignalService
+from vestry.ledger.db import session_scope
+from vestry.ledger.models import AccountModel, CategoryModel, TransactionModel
 from vestry.presentation.dependencies import CurrentUser, get_current_user
 from vestry.presentation.routers.admin import (
     _curated_to_item,
@@ -18,16 +23,23 @@ from vestry.presentation.routers.admin import (
     _require_dream_enabled,
     _require_dream_job_service,
     _require_services,
+    _settings,
     _track_admin_background_task,
 )
 from vestry.presentation.schemas.admin import (
     CreateCuratedRequest,
     CreateCuratedResponse,
     CuratedMemoryListResponse,
+    DreamPreferencesUpdateRequest,
+    DreamPreferencesUpdateResponse,
     DreamRunCancelResponse,
     DreamRunCreateResponse,
+    DreamRunEvidenceResponse,
+    DreamRunEvidenceSessionItem,
+    DreamRunEvidenceTransactionItem,
     DreamRunListResponse,
     DreamRunStatusResponse,
+    DreamStatusResponse,
     EditCuratedRequest,
     EditCuratedResponse,
     ProfileSignalsAuditResponse,
@@ -35,6 +47,112 @@ from vestry.presentation.schemas.admin import (
 from vestry.runtime.dream_jobs import ACTIVE_DREAM_RUN_STATUSES
 
 router = APIRouter(prefix="/memory", tags=["Memory"])
+
+
+def _dream_model_options() -> list[str]:
+    seen: set[str] = set()
+    options: list[str] = []
+    for value in (
+        _settings.extract_memories_model,
+        _settings.ai_critic_model,
+        _settings.xai_model,
+        _settings.grok_model,
+        _settings.xai_reasoning_model,
+        _settings.transaction_parse_model,
+    ):
+        if not isinstance(value, str):
+            continue
+        model = value.strip()
+        if not model or model in seen:
+            continue
+        seen.add(model)
+        options.append(model)
+    return options
+
+
+async def _dream_model_for_user(memory, actor: str) -> str | None:
+    getter = getattr(memory, "get_user_dream_preferences", None)
+    if getter is None:
+        return None
+    payload = await getter(actor)
+    if not isinstance(payload, dict):
+        return None
+    model = payload.get("model")
+    return model.strip() if isinstance(model, str) and model.strip() else None
+
+
+async def _dream_transaction_evidence_rows(
+    transaction_ids: list[UUID],
+) -> list[dict[str, Any]]:
+    if not transaction_ids:
+        return []
+
+    async with session_scope() as session:
+        stmt = (
+            select(TransactionModel, AccountModel.name, CategoryModel.name)
+            .outerjoin(AccountModel, AccountModel.id == TransactionModel.account_id)
+            .outerjoin(CategoryModel, CategoryModel.id == TransactionModel.category_id)
+            .where(TransactionModel.id.in_(transaction_ids))
+            .order_by(TransactionModel.date.desc(), TransactionModel.created_at.desc())
+        )
+        rows = (await session.execute(stmt)).all()
+
+    return [
+        {
+            "id": tx.id,
+            "description": tx.description,
+            "amount": str(tx.amount) if tx.amount is not None else None,
+            "currency": tx.currency,
+            "type": tx.type,
+            "date": tx.date.isoformat() if tx.date is not None else None,
+            "account": account_name,
+            "category": category_name,
+            "tags": tx.tags or [],
+        }
+        for tx, account_name, category_name in rows
+    ]
+
+
+def _event_evidence_ids(events) -> list[UUID]:
+    seen: set[UUID] = set()
+    out: list[UUID] = []
+    for event in events:
+        raw_ids = event.payload.get("evidence_ids")
+        if not isinstance(raw_ids, list):
+            continue
+        for raw in raw_ids:
+            try:
+                evidence_id = raw if isinstance(raw, UUID) else UUID(str(raw))
+            except (TypeError, ValueError):
+                continue
+            if evidence_id in seen:
+                continue
+            seen.add(evidence_id)
+            out.append(evidence_id)
+    return out
+
+
+def _signal_session_key(signal) -> tuple[str | None, str | None]:
+    metadata = signal.metadata
+    if not isinstance(metadata, dict):
+        metadata = {}
+    session_id = metadata.get("session_id")
+    interaction_id = metadata.get("interaction_id")
+    if not isinstance(session_id, str) or not session_id.strip():
+        source_id = signal.source_id
+        if isinstance(source_id, str) and ":" in source_id:
+            session_id, interaction_id = source_id.split(":", 1)
+    normalized_session_id = (
+        session_id.strip()
+        if isinstance(session_id, str) and session_id.strip()
+        else None
+    )
+    normalized_interaction_id = (
+        interaction_id.strip()
+        if isinstance(interaction_id, str) and interaction_id.strip()
+        else None
+    )
+    return (normalized_session_id, normalized_interaction_id)
 
 
 @router.get("/curated", response_model=CuratedMemoryListResponse)
@@ -70,7 +188,7 @@ async def create_curated_memory(
         memory_type=body.memory_type,
         title=body.title,
         body=body.body,
-        source="manual",
+        source="user_edit",
         source_session_id=body.source_session_id,
         confidence=body.confidence,
     )
@@ -91,7 +209,7 @@ async def edit_curated_memory(
             old_id=memory_id,
             new_title=body.new_title,
             new_body=body.new_body,
-            source="manual",
+            source="user_edit",
             confidence=body.confidence or 0.8,
         )
     except ValueError as exc:
@@ -106,6 +224,7 @@ async def delete_curated_memory(
     force: bool = Query(default=False),
 ) -> dict[str, object]:
     _require_curated_enabled()
+    del force  # user-owned deletes currently have no protected-force path
     curated, _memory = _require_services()
     deleted = await curated.delete(user_id=current_user.actor, memory_id=memory_id)
     return {"deleted": deleted, "memory_id": str(memory_id)}
@@ -128,6 +247,94 @@ async def list_profile_signals(
         user_id=current_user.actor,
         signals=[_profile_signal_to_item(signal) for signal in signals],
         candidates=[_profile_candidate_to_item(candidate) for candidate in candidates],
+    )
+
+
+@router.get("/dream/status", response_model=DreamStatusResponse)
+async def get_dream_status(
+    current_user: CurrentUser = Depends(get_current_user),
+) -> DreamStatusResponse:
+    """Return current-user Dream scheduler and gate state.
+
+    This endpoint is intentionally read-only and does not require Dream to
+    be enabled. The UI can render a disabled state without treating disabled
+    Dream as an exceptional condition.
+    """
+    _require_curated_enabled()
+    _curated, memory = _require_services()
+    service = _require_dream_job_service()
+    model_override = await _dream_model_for_user(memory, current_user.actor)
+    try:
+        runner = service._build_runner(model=model_override)
+    except TypeError:
+        runner = service._build_runner()
+    options = _dream_model_options()
+
+    gate = await runner.gate_check(user_id=current_user.actor)
+    pending_signal_count = 0
+    async with memory._connection() as conn:
+        pending_signal_count = int(
+            await conn.fetchval(
+                """
+                SELECT COUNT(*)
+                FROM rag_profile_signals
+                WHERE user_id = $1 AND consolidated_at IS NULL
+                """,
+                current_user.actor,
+            )
+            or 0
+        )
+
+    last_consolidated_at = gate.last_consolidated_at
+    next_eligible_at = (
+        last_consolidated_at + timedelta(hours=int(_settings.dream_min_hours))
+        if last_consolidated_at is not None
+        else None
+    )
+    gate_status = gate.status if _settings.dream_enabled else "disabled"
+
+    return DreamStatusResponse(
+        user_id=current_user.actor,
+        enabled=bool(_settings.dream_enabled),
+        model=getattr(runner, "model", None),
+        model_options=options,
+        min_hours=int(_settings.dream_min_hours),
+        min_sessions=int(_settings.dream_min_sessions),
+        loop_interval_seconds=int(_settings.dream_loop_interval_seconds),
+        last_consolidated_at=last_consolidated_at,
+        next_eligible_at=next_eligible_at,
+        gate_status=gate_status,
+        gate_detail=gate.detail,
+        sessions_since_last=gate.sessions_since_last,
+        inventory_size=gate.inventory_size,
+        profile_candidate_count=gate.profile_candidate_count,
+        pending_signal_count=pending_signal_count,
+        pending_candidate_count=gate.profile_candidate_count,
+    )
+
+
+@router.patch("/dream/status", response_model=DreamPreferencesUpdateResponse)
+async def update_dream_preferences(
+    body: DreamPreferencesUpdateRequest,
+    current_user: CurrentUser = Depends(get_current_user),
+) -> DreamPreferencesUpdateResponse:
+    _require_curated_enabled()
+    _curated, memory = _require_services()
+    options = _dream_model_options()
+    model = body.model.strip()
+    if not model or model not in options:
+        raise HTTPException(status_code=422, detail="unsupported Dream model")
+    setter = getattr(memory, "upsert_user_dream_preferences", None)
+    if setter is None:
+        raise HTTPException(
+            status_code=503,
+            detail="Memory service is unavailable; cannot persist Dream preferences.",
+        )
+    await setter(current_user.actor, {"model": model})
+    return DreamPreferencesUpdateResponse(
+        user_id=current_user.actor,
+        model=model,
+        model_options=options,
     )
 
 
@@ -197,6 +404,127 @@ async def get_dream_run(
     if run is None or run.user_id != current_user.actor:
         raise HTTPException(status_code=404, detail="dream run not found")
     return DreamRunStatusResponse(run=run)
+
+
+@router.get("/dream/runs/{run_id}/evidence", response_model=DreamRunEvidenceResponse)
+async def get_dream_run_evidence(
+    run_id: UUID,
+    current_user: CurrentUser = Depends(get_current_user),
+) -> DreamRunEvidenceResponse:
+    _require_dream_enabled()
+    _curated, memory = _require_services()
+    service = _require_dream_job_service()
+    run = await service.read_run(run_id)
+    if run is None or run.user_id != current_user.actor:
+        raise HTTPException(status_code=404, detail="dream run not found")
+
+    events = await service.list_events(run_id)
+    evidence_ids = _event_evidence_ids(events)
+    if not evidence_ids:
+        return DreamRunEvidenceResponse(run=run, events=events)
+
+    signal_service = ProfileSignalService(memory_service=memory)
+    signal_rows = await signal_service.list_by_ids(
+        user_id=current_user.actor,
+        ids=evidence_ids,
+    )
+
+    transaction_ids: list[UUID] = []
+    for signal in signal_rows:
+        if signal.source_kind != "transaction":
+            continue
+        try:
+            transaction_ids.append(UUID(str(signal.source_id)))
+        except (TypeError, ValueError):
+            continue
+    transaction_rows = await _dream_transaction_evidence_rows(transaction_ids)
+
+    session_pairs = [
+        pair
+        for pair in (_signal_session_key(signal) for signal in signal_rows)
+        if pair[0] is not None
+    ]
+    session_ids = sorted({pair[0] for pair in session_pairs if pair[0]})
+    interaction_ids = sorted({pair[1] for pair in session_pairs if pair[1]})
+    session_rows = []
+    if session_ids:
+        async with memory._connection() as conn:
+            session_rows = await conn.fetch(
+                """
+                SELECT c.session_id, c.id AS interaction_id, c.query,
+                       c.response_summary, c.created_at, meta.title
+                FROM rag_conversations AS c
+                LEFT JOIN rag_session_meta AS meta
+                  ON meta.session_id = c.session_id
+                WHERE c.session_id = ANY($1::text[])
+                  AND (
+                    cardinality($2::text[]) = 0
+                    OR c.id = ANY($2::text[])
+                  )
+                  AND COALESCE(c.user_id, $3) = $3
+                ORDER BY c.created_at DESC
+                """,
+                session_ids,
+                interaction_ids,
+                current_user.actor,
+            )
+
+    signals = [_profile_signal_to_item(row) for row in signal_rows]
+
+    signal_ids_by_transaction: dict[str, list[UUID]] = {}
+    signal_ids_by_session: dict[tuple[str, str | None], list[UUID]] = {}
+    for signal in signal_rows:
+        signal_id = signal.id
+        if not isinstance(signal_id, UUID):
+            continue
+        if signal.source_kind == "transaction":
+            signal_ids_by_transaction.setdefault(str(signal.source_id), []).append(
+                signal_id
+            )
+        elif signal.source_kind == "session":
+            session_id, interaction_id = _signal_session_key(signal)
+            if session_id:
+                key = (session_id, interaction_id)
+                signal_ids_by_session.setdefault(key, []).append(signal_id)
+
+    transactions = [
+        DreamRunEvidenceTransactionItem(
+            id=row["id"],
+            description=row["description"] or "",
+            amount=row["amount"],
+            currency=row["currency"],
+            type=row["type"],
+            date=row["date"],
+            account=row["account"],
+            category=row["category"],
+            tags=row["tags"] or [],
+            source_signal_ids=signal_ids_by_transaction.get(str(row["id"]), []),
+        )
+        for row in transaction_rows
+    ]
+    sessions = [
+        DreamRunEvidenceSessionItem(
+            session_id=row["session_id"],
+            interaction_id=row["interaction_id"],
+            title=row["title"],
+            query=row["query"],
+            response_summary=row["response_summary"],
+            created_at=row["created_at"],
+            source_signal_ids=signal_ids_by_session.get(
+                (row["session_id"], row["interaction_id"]),
+                signal_ids_by_session.get((row["session_id"], None), []),
+            ),
+        )
+        for row in session_rows
+    ]
+
+    return DreamRunEvidenceResponse(
+        run=run,
+        events=events,
+        signals=signals,
+        transactions=transactions,
+        sessions=sessions,
+    )
 
 
 @router.post("/dream/runs/{run_id}/cancel", response_model=DreamRunCancelResponse)
