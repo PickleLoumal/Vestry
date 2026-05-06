@@ -345,8 +345,11 @@ export const getDreamStatusMemoryDreamStatusGetResponse = zod
   .object({
     user_id: zod.string(),
     enabled: zod.boolean(),
+    mode: zod.string(),
+    mode_options: zod.array(zod.string()).optional(),
+    provider: zod.string(),
+    provider_model: zod.string(),
     model: zod.union([zod.string(), zod.null()]).optional(),
-    model_options: zod.array(zod.string()).optional(),
     min_hours: zod.number(),
     min_sessions: zod.number(),
     loop_interval_seconds: zod.number(),
@@ -367,15 +370,19 @@ export const getDreamStatusMemoryDreamStatusGetResponse = zod
  */
 export const updateDreamPreferencesMemoryDreamStatusPatchBody = zod
   .object({
-    model: zod.string(),
+    mode: zod.union([zod.string(), zod.null()]).optional(),
+    model: zod.union([zod.string(), zod.null()]).optional(),
   })
   .describe('Current-user Dream preference update.')
 
 export const updateDreamPreferencesMemoryDreamStatusPatchResponse = zod
   .object({
     user_id: zod.string(),
+    mode: zod.string(),
+    mode_options: zod.array(zod.string()).optional(),
+    provider: zod.string(),
+    provider_model: zod.string(),
     model: zod.string(),
-    model_options: zod.array(zod.string()).optional(),
   })
   .describe('Current-user Dream preference update response.')
 

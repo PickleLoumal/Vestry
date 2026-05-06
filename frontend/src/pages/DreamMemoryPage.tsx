@@ -1,12 +1,5 @@
 import { AccountsWorkspaceHeader } from '@/components/accounts/AccountsWorkspaceHeader'
 import { Button } from '@/components/ui/Button'
-import {
-  Select,
-  SelectContent,
-  SelectItem,
-  SelectTrigger,
-  SelectValue,
-} from '@/components/ui/Select'
 import { useUserAuth } from '@/contexts/UserAuthContext'
 import {
   type DreamRunSummary,
@@ -45,10 +38,25 @@ import { OnChangePlugin } from '@lexical/react/LexicalOnChangePlugin'
 import { RichTextPlugin } from '@lexical/react/LexicalRichTextPlugin'
 import { HeadingNode, QuoteNode } from '@lexical/rich-text'
 import { format, formatDistanceToNow, parseISO } from 'date-fns'
-import { AlertCircle, CheckCircle2, Circle, Clock3, Loader2, Play, RotateCcw } from 'lucide-react'
+import {
+  AlertCircle,
+  Check,
+  CheckCircle2,
+  ChevronDown,
+  Circle,
+  Clock3,
+  Loader2,
+  Play,
+  RotateCcw,
+} from 'lucide-react'
 import { type ReactNode, useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { Link } from 'react-router-dom'
 import { toast } from 'sonner'
+import {
+  CHAT_MODEL_PROVIDERS,
+  chatModelIsThinking,
+  providerForChatModel,
+} from './ChatPage/chatModelSelection'
 
 const TERMINAL_RUN_STATUSES = new Set(['applied', 'no_op', 'skipped', 'error', 'cancelled'])
 const DEFAULT_PROFILE_TITLE = 'User profile'
@@ -164,13 +172,18 @@ function MarkdownWysiwygEditor({
   const initialConfig = {
     namespace: `DreamProfileEditor:${resetKey}`,
     nodes: [HeadingNode, QuoteNode, ListNode, ListItemNode, LinkNode, HorizontalRuleNode, CodeNode],
+    editorState: () => {
+      if (markdown.trim()) {
+        $convertFromMarkdownString(markdown, DREAM_MARKDOWN_TRANSFORMERS)
+      }
+    },
     onError(error: Error) {
       throw error
     },
   }
 
   return (
-    <LexicalComposer initialConfig={initialConfig}>
+    <LexicalComposer key={resetKey} initialConfig={initialConfig}>
       <div
         className="relative min-h-[520px]"
         data-testid="dream-profile-body-editor"
@@ -364,19 +377,30 @@ function StatusPill({ status }: { status: string }) {
   )
 }
 
-function ModelSelectorValue({
-  model,
-  options,
-}: {
-  model?: string | null
-  options: string[]
-}) {
+function ModelSelectorValue({ mode, options }: { mode?: string | null; options: string[] }) {
   const update = useDreamPreferencesUpdate()
-  const value = model || options[0] || ''
-  const changeModel = async (nextModel: string) => {
-    if (!nextModel || nextModel === value || update.isPending) return
+  const [open, setOpen] = useState(false)
+  const menuRef = useRef<HTMLDivElement>(null)
+  const fallbackMode = options.includes('reasoning') ? 'reasoning' : options[0] || 'reasoning'
+  const value = mode && options.includes(mode) ? mode : fallbackMode
+  const currentProvider = providerForChatModel(value)
+  const thinking = chatModelIsThinking(value)
+
+  useEffect(() => {
+    if (!open) return
+    const handler = (event: MouseEvent) => {
+      if (menuRef.current && !menuRef.current.contains(event.target as Node)) {
+        setOpen(false)
+      }
+    }
+    document.addEventListener('mousedown', handler)
+    return () => document.removeEventListener('mousedown', handler)
+  }, [open])
+
+  const changeMode = async (nextMode: string) => {
+    if (!nextMode || nextMode === value || update.isPending || !options.includes(nextMode)) return
     try {
-      await update.mutateAsync({ model: nextModel })
+      await update.mutateAsync({ mode: nextMode })
       toast.success('Dream model updated')
     } catch (err) {
       const message = err instanceof UserApiError ? err.message : 'Failed to update Dream model.'
@@ -385,31 +409,94 @@ function ModelSelectorValue({
   }
 
   if (options.length === 0) {
-    return <span className="truncate">{model || 'Default'}</span>
+    return <span className="truncate">Default</span>
   }
 
   return (
-    <Select
-      value={value}
-      onValueChange={(nextModel) => {
-        void changeModel(nextModel)
-      }}
-      disabled={update.isPending}
-    >
-      <SelectTrigger
+    <div className="relative" ref={menuRef}>
+      <button
+        type="button"
+        className="group inline-flex max-w-[210px] items-center justify-end gap-1.5 rounded-md px-1.5 py-1 text-xs text-zinc-700 transition-colors hover:bg-zinc-100 disabled:opacity-60"
         aria-label="Dream model"
-        className="relative h-6 w-full max-w-[210px] justify-end border-0 bg-transparent py-0 pl-0 pr-4 text-right text-xs shadow-none focus:ring-0 focus:ring-offset-0 [&>span]:block [&>span]:min-w-0 [&>span]:truncate [&>span]:text-right [&_svg]:absolute [&_svg]:right-0 [&_svg]:top-1/2 [&_svg]:-translate-y-1/2"
+        onClick={() => setOpen((prev) => !prev)}
+        disabled={update.isPending}
       >
-        <SelectValue />
-      </SelectTrigger>
-      <SelectContent align="end">
-        {options.map((option) => (
-          <SelectItem key={option} value={option} className="text-xs">
-            {option}
-          </SelectItem>
-        ))}
-      </SelectContent>
-    </Select>
+        <span className="truncate">{currentProvider.label}</span>
+        {thinking ? <span className="shrink-0 text-zinc-400">Thinking</span> : null}
+        <ChevronDown
+          className={cn(
+            'size-3 shrink-0 text-zinc-500 opacity-60 transition-transform',
+            open && 'rotate-180'
+          )}
+          strokeWidth={1.5}
+        />
+      </button>
+
+      {open ? (
+        <div className="absolute right-0 top-full z-50 mt-2 w-52 rounded-xl bg-white p-1 pt-1.5 shadow-[0_12px_40px_-12px_rgba(24,24,27,0.14),0_4px_14px_-6px_rgba(24,24,27,0.07)]">
+          <div className="px-2.5 pb-1 pt-0.5 text-[11px] font-normal text-zinc-400">model</div>
+          {CHAT_MODEL_PROVIDERS.map((provider) => {
+            const available =
+              options.includes(provider.fastId) || options.includes(provider.thinkingId)
+            if (!available) return null
+            const selected = currentProvider.provider === provider.provider
+            const providerThinking = selected && thinking
+            const nextProviderMode = providerThinking ? provider.thinkingId : provider.fastId
+            const thinkingMode = providerThinking ? provider.fastId : provider.thinkingId
+            return (
+              <div key={provider.provider}>
+                <button
+                  type="button"
+                  onClick={() => {
+                    void changeMode(
+                      options.includes(nextProviderMode) ? nextProviderMode : provider.fastId
+                    )
+                    setOpen(false)
+                  }}
+                  className={cn(
+                    'group flex w-full items-center gap-2.5 rounded-lg px-2.5 py-2 text-left text-[13px] transition-[background-color,box-shadow] duration-150 ease-out',
+                    selected
+                      ? 'bg-zinc-100/90 text-zinc-900'
+                      : 'text-zinc-600 hover:bg-zinc-50/95 hover:shadow-[0_2px_8px_-2px_rgba(24,24,27,0.08),0_1px_2px_-1px_rgba(24,24,27,0.04)]'
+                  )}
+                >
+                  <span className="shrink-0">{provider.icon(16)}</span>
+                  <span className="min-w-0 flex-1 truncate">{provider.label}</span>
+                  {selected ? <Check className="size-4 shrink-0 text-zinc-900" /> : null}
+                </button>
+                {selected ? (
+                  <div className="ml-7 flex items-center justify-between px-3 py-2">
+                    <span className="text-[12px] text-zinc-400">Thinking</span>
+                    <button
+                      type="button"
+                      role="switch"
+                      aria-checked={providerThinking}
+                      onClick={(event) => {
+                        event.stopPropagation()
+                        if (options.includes(thinkingMode)) void changeMode(thinkingMode)
+                      }}
+                      className={cn(
+                        'relative h-5 w-9 rounded-full transition-colors duration-150',
+                        providerThinking ? 'bg-zinc-600' : 'bg-zinc-200',
+                        !options.includes(thinkingMode) && 'opacity-50'
+                      )}
+                      disabled={!options.includes(thinkingMode)}
+                    >
+                      <span
+                        className={cn(
+                          'absolute left-0.5 top-0.5 size-4 rounded-full bg-white shadow-sm transition-transform duration-150',
+                          providerThinking && 'translate-x-4'
+                        )}
+                      />
+                    </button>
+                  </div>
+                ) : null}
+              </div>
+            )
+          })}
+        </div>
+      ) : null}
+    </div>
   )
 }
 
@@ -474,7 +561,7 @@ function DreamStatusPanel({
         <StatusRow label="Minimum sessions" value={data ? String(data.min_sessions) : '—'} />
         <StatusRow
           label="Model"
-          value={<ModelSelectorValue model={data?.model} options={data?.model_options ?? []} />}
+          value={<ModelSelectorValue mode={data?.mode} options={data?.mode_options ?? []} />}
         />
         <StatusRow
           label="Pending signals"
@@ -606,14 +693,15 @@ export function DreamMemoryPage() {
           <Button
             type="button"
             size="sm"
+            className="gap-1 px-2 text-[11px] leading-none [&_svg]:size-3"
             onClick={() => void runNow()}
             disabled={!userId || createRun.isPending}
             data-testid="dream-run-now"
           >
             {createRun.isPending ? (
-              <Loader2 className="size-3.5 animate-spin" />
+              <Loader2 className="size-3 animate-spin" />
             ) : (
-              <Play className="size-3.5" />
+              <Play className="size-3" />
             )}
             Run now
           </Button>

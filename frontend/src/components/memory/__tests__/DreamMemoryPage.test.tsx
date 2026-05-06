@@ -77,13 +77,17 @@ function baseRoutes(extra: Parameters<typeof makeFetchRouter>[0] = []) {
       handler: () => jsonResponse(200, USER),
     },
     {
-      match: (url: string) => url.includes('/memory/dream/status'),
+      match: (url: string, init?: RequestInit) =>
+        url.includes('/memory/dream/status') && (init?.method ?? 'GET') === 'GET',
       handler: () =>
         jsonResponse(200, {
           user_id: USER.id,
           enabled: true,
+          mode: 'reasoning',
+          mode_options: ['fast', 'reasoning', 'gemini', 'gemini-thinking'],
+          provider: 'xai',
+          provider_model: 'grok-4.3-latest',
           model: 'dream-model',
-          model_options: ['dream-model'],
           min_hours: 24,
           min_sessions: 5,
           loop_interval_seconds: 3600,
@@ -133,8 +137,10 @@ describe('DreamMemoryPage', () => {
     renderPage()
 
     expect(await screen.findByDisplayValue('Alice profile')).toBeInTheDocument()
-    expect(await screen.findByTestId('dream-profile-body')).toHaveTextContent(
-      'Prefers conservative cash buffers.'
+    await waitFor(() =>
+      expect(screen.getByTestId('dream-profile-body')).toHaveTextContent(
+        'Prefers conservative cash buffers.'
+      )
     )
     expect(await screen.findByTestId('dream-status-panel')).toHaveTextContent('Pending signals')
     expect(screen.getByTestId('dream-run-history')).toHaveTextContent('Dream')
@@ -175,17 +181,16 @@ describe('DreamMemoryPage', () => {
 
     renderPage()
 
-    const body = await screen.findByTestId('dream-profile-body')
-    body.textContent = 'Prefers conservative cash buffers. Updated Dream profile.'
-    fireEvent.input(body)
+    const title = await screen.findByTestId('dream-profile-title')
+    fireEvent.change(title, { target: { value: 'Alice Dream profile' } })
 
     await waitFor(
       () => {
         expect(patchBody).toMatchObject({
-          new_title: 'Alice profile',
+          new_title: 'Alice Dream profile',
         })
         expect((patchBody as { new_body?: string } | null)?.new_body).toContain(
-          'Updated Dream profile.'
+          'Prefers conservative cash buffers.'
         )
       },
       { timeout: 2000 }
@@ -264,5 +269,44 @@ describe('DreamMemoryPage', () => {
     fireEvent.click(await screen.findByTestId('dream-run-now'))
 
     await waitFor(() => expect(runUrl).toContain('force=true'))
+  })
+
+  it('updates Dream model preference with chat model mode ids', async () => {
+    let patchBody: unknown = null
+    globalThis.fetch = makeFetchRouter([
+      ...baseRoutes([
+        {
+          match: (url, init) => url.includes('/memory/dream/status') && init?.method === 'PATCH',
+          handler: async (_url, init) => {
+            patchBody = JSON.parse(String(init?.body))
+            return jsonResponse(200, {
+              user_id: USER.id,
+              mode: 'gemini',
+              mode_options: ['fast', 'reasoning', 'gemini', 'gemini-thinking'],
+              provider: 'gemini',
+              provider_model: 'gemini-3-flash-preview',
+              model: 'gemini-3-flash-preview',
+            })
+          },
+        },
+      ]),
+      {
+        match: (url) => url.includes('/memory/curated') && url.includes('memory_type=user_profile'),
+        handler: () =>
+          jsonResponse(200, {
+            user_id: USER.id,
+            memory_type: 'user_profile',
+            count: 1,
+            memories: [PROFILE],
+          }),
+      },
+    ])
+
+    renderPage()
+
+    fireEvent.click(await screen.findByLabelText('Dream model'))
+    fireEvent.click(await screen.findByText('Gemini 3 Flash'))
+
+    await waitFor(() => expect(patchBody).toMatchObject({ mode: 'gemini' }))
   })
 })

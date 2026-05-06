@@ -118,6 +118,10 @@ def test_dream_status_returns_gate_and_next_eligible(
     body = response.json()
     assert body["user_id"] == str(user_id)
     assert body["enabled"] is True
+    assert body["mode"] == "reasoning"
+    assert body["mode_options"] == ["fast", "reasoning", "gemini", "gemini-thinking"]
+    assert body["provider"] == "xai"
+    assert body["provider_model"] == "grok-4.3-latest"
     assert body["model"] == "dream-model"
     assert body["gate_status"] == "too_soon"
     assert body["next_eligible_at"] == "2026-05-06T09:00:00Z"
@@ -140,6 +144,62 @@ def test_dream_status_reports_disabled_without_409(
     assert response.status_code == 200
     assert response.json()["enabled"] is False
     assert response.json()["gate_status"] == "disabled"
+
+
+def test_dream_preferences_persist_chat_model_mode(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    from vestry.presentation.dependencies import providers
+
+    actor_id = uuid4()
+    saved: dict[str, object] = {}
+
+    class _PreferenceMemory(_Memory):
+        async def upsert_user_dream_preferences(
+            self,
+            actor: str,
+            payload: dict[str, object],
+        ):
+            saved["actor"] = actor
+            saved["payload"] = payload
+
+    monkeypatch.setattr(
+        memory_router._settings,
+        "use_curated_memory",
+        True,
+        raising=False,
+    )
+    monkeypatch.setattr(
+        providers,
+        "get_curated_memory_service",
+        lambda: SimpleNamespace(),
+        raising=False,
+    )
+    monkeypatch.setattr(
+        providers,
+        "get_memory_service",
+        lambda: _PreferenceMemory(),
+        raising=False,
+    )
+
+    response = TestClient(_app(actor_id)).patch(
+        "/memory/dream/status",
+        json={"mode": "gemini-thinking"},
+    )
+
+    assert response.status_code == 200
+    body = response.json()
+    assert body["mode"] == "gemini-thinking"
+    assert body["provider"] == "gemini"
+    assert body["provider_model"] == "gemini-3-flash-preview"
+    assert saved == {
+        "actor": str(actor_id),
+        "payload": {
+            "mode": "gemini-thinking",
+            "provider": "gemini",
+            "provider_model": "gemini-3-flash-preview",
+        },
+    }
 
 
 def test_dream_run_evidence_resolves_profile_signals_before_source_hydration(

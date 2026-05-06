@@ -16,8 +16,11 @@ import type { DreamStatusResponseGateDetail } from './dreamStatusResponseGateDet
 export interface DreamStatusResponse {
   user_id: string
   enabled: boolean
+  mode: string
+  mode_options?: string[]
+  provider: string
+  provider_model: string
   model?: DreamStatusResponseModel
-  model_options?: string[]
   min_hours: number
   min_sessions: number
   loop_interval_seconds: number

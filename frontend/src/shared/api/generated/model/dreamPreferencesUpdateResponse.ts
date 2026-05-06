@@ -11,6 +11,9 @@
  */
 export interface DreamPreferencesUpdateResponse {
   user_id: string
+  mode: string
+  mode_options?: string[]
+  provider: string
+  provider_model: string
   model: string
-  model_options?: string[]
 }

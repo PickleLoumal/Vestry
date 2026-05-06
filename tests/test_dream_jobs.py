@@ -14,6 +14,7 @@ from vestry.config import get_settings
 from vestry.infrastructure.rag.curated import CuratedMemoryService
 from vestry.infrastructure.rag.dream import DreamResult
 from vestry.infrastructure.rag.memory import MemoryService
+from vestry.orchestrator.langgraph.types import ProviderName
 from vestry.presentation.schemas.admin import DreamRunSummary
 
 
@@ -54,6 +55,30 @@ async def dream_jobs_env() -> AsyncIterator[tuple[Any, MemoryService, str]]:
                 user_id,
             )
         await memory.close()
+
+
+@pytest.mark.asyncio
+async def test_build_runner_for_user_resolves_chat_model_mode_preference() -> None:
+    from vestry.runtime.dream_jobs import DreamJobService
+
+    captured: dict[str, object] = {}
+    runner = MagicMock()
+    memory = MagicMock()
+    memory.get_user_dream_preferences = AsyncMock(
+        return_value={"mode": "gemini-thinking"}
+    )
+
+    service = DreamJobService(
+        memory=memory,
+        curated=MagicMock(),
+        runner_factory=lambda **kwargs: captured.update(kwargs) or runner,
+    )
+
+    built = await service.build_runner_for_user(user_id="u-1")
+
+    assert built is runner
+    assert captured["provider"] is ProviderName.GEMINI
+    assert captured["provider_model"] == "gemini-3-flash-preview"
 
 
 @pytest.mark.asyncio

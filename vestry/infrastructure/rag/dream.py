@@ -174,7 +174,8 @@ class DreamRunner:
         curated: CuratedMemoryService,
         provider_registry: ProviderRegistry,
         settings: Settings,
-        model: str | None = None,
+        provider: ProviderName | str | None = None,
+        provider_model: str | None = None,
         profile_signals: ProfileSignalService | None = None,
         transaction_repository: Any | None = None,
     ) -> None:
@@ -182,8 +183,11 @@ class DreamRunner:
         self._curated = curated
         self._provider_registry = provider_registry
         self._settings = settings
-        self._model = (
-            model or settings.extract_memories_model or settings.ai_critic_model
+        self._provider = provider or ProviderName.XAI
+        self._provider_model = (
+            provider_model
+            or settings.extract_memories_model
+            or settings.ai_critic_model
         )
         self._profile_signals = (
             profile_signals
@@ -203,7 +207,15 @@ class DreamRunner:
 
     @property
     def model(self) -> str:
-        return self._model
+        return self._provider_model
+
+    @property
+    def provider(self) -> ProviderName | str:
+        return self._provider
+
+    @property
+    def provider_model(self) -> str | None:
+        return self._provider_model
 
     async def _user_lock(self, user_id: str) -> asyncio.Lock:
         async with self._user_locks_guard:
@@ -495,7 +507,7 @@ class DreamRunner:
                     "llm_started",
                     phase="llm",
                     message="Dream LLM call started",
-                    payload={"model": self._model, "memory_count": len(memories)},
+                    payload={"model": self.model, "memory_count": len(memories)},
                 )
                 try:
                     llm_result = await self._invoke_llm(
@@ -527,7 +539,7 @@ class DreamRunner:
                     phase="llm",
                     message="Dream LLM call completed",
                     payload={
-                        "model": self._model,
+                        "model": self.model,
                         "ops_count": len(ops),
                         "latency_ms": llm_result.latency_ms,
                         "usage": llm_result.usage,
@@ -848,6 +860,12 @@ class DreamRunner:
             return [cls._json_safe(item) for item in value]
         return str(value)
 
+    def _resolved_model_name(self, resolved: Any) -> str:
+        model = getattr(resolved, "model", None)
+        if isinstance(model, str) and model.strip():
+            return model.strip()
+        return self._provider_model
+
     async def _invoke_llm(
         self,
         *,
@@ -855,10 +873,20 @@ class DreamRunner:
         inventory: str,
         recent_session_summary: str | None,
     ) -> _DreamLLMResult:
-        resolved = self._provider_registry.resolve(provider=ProviderName.XAI)
+        resolved = self._provider_registry.resolve(
+            provider=self._provider,
+            provider_model=self._provider_model,
+        )
         client = resolved.client
         if not getattr(client, "enabled", False):
-            raise RuntimeError("xAI provider is disabled; dream runner cannot run")
+            provider_name = getattr(
+                getattr(resolved, "name", None),
+                "value",
+                self._provider,
+            )
+            raise RuntimeError(
+                f"{provider_name} provider is disabled; dream runner cannot run"
+            )
 
         user_prompt = build_dream_user_prompt(
             user_id=user_id,
@@ -867,7 +895,7 @@ class DreamRunner:
         )
         started_at = time.monotonic()
         response = await client.create(
-            model=self._model,
+            model=self._resolved_model_name(resolved),
             input=[
                 {"role": "system", "content": DREAM_SYSTEM_PROMPT},
                 {"role": "user", "content": user_prompt},
@@ -1057,13 +1085,23 @@ class DreamRunner:
         recent_transaction_evidence: str | None = None,
         conversation_style_evidence: str | None = None,
     ) -> dict[str, Any] | None:
-        resolved = self._provider_registry.resolve(provider=ProviderName.XAI)
+        resolved = self._provider_registry.resolve(
+            provider=self._provider,
+            provider_model=self._provider_model,
+        )
         client = resolved.client
         if not getattr(client, "enabled", False):
-            raise RuntimeError("xAI provider is disabled; dream profile cannot run")
+            provider_name = getattr(
+                getattr(resolved, "name", None),
+                "value",
+                self._provider,
+            )
+            raise RuntimeError(
+                f"{provider_name} provider is disabled; dream profile cannot run"
+            )
 
         response = await client.create(
-            model=self._model,
+            model=self._resolved_model_name(resolved),
             input=[
                 {"role": "system", "content": PROFILE_DREAM_SYSTEM_PROMPT},
                 {
@@ -1142,7 +1180,9 @@ class DreamRunner:
                 query = self._single_line(getattr(item, "query", ""))
                 summary = self._single_line(getattr(item, "response_summary", ""))
                 tools = getattr(item, "tools_used", []) or []
-                metadata = self._json_safe(getattr(item, "interaction_metadata", {}) or {})
+                metadata = self._json_safe(
+                    getattr(item, "interaction_metadata", {}) or {}
+                )
                 lines.append(
                     " | ".join(
                         [
@@ -1440,7 +1480,8 @@ class DreamRunner:
                         if marked != len(profile_plan.evidence_ids):
                             raise ValueError(
                                 "profile evidence consolidation mismatch: "
-                                f"marked={marked} expected={len(profile_plan.evidence_ids)}"
+                                f"marked={marked} "
+                                f"expected={len(profile_plan.evidence_ids)}"
                             )
                     outcome.ops_applied += 1
 

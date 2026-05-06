@@ -331,8 +331,11 @@ class DreamStatusResponse(BaseModel):
 
     user_id: str
     enabled: bool
+    mode: str
+    mode_options: list[str] = Field(default_factory=list)
+    provider: str
+    provider_model: str
     model: str | None = None
-    model_options: list[str] = Field(default_factory=list)
     min_hours: int
     min_sessions: int
     loop_interval_seconds: int
@@ -352,7 +355,8 @@ class DreamPreferencesUpdateRequest(BaseModel):
 
     model_config = ConfigDict(strict=False)
 
-    model: str
+    mode: str | None = None
+    model: str | None = None
 
 
 class DreamPreferencesUpdateResponse(BaseModel):
@@ -361,8 +365,11 @@ class DreamPreferencesUpdateResponse(BaseModel):
     model_config = ConfigDict(strict=False)
 
     user_id: str
+    mode: str
+    mode_options: list[str] = Field(default_factory=list)
+    provider: str
+    provider_model: str
     model: str
-    model_options: list[str] = Field(default_factory=list)
 
 
 class DreamRunCreateResponse(BaseModel):

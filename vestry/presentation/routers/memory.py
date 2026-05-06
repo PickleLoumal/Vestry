@@ -14,6 +14,11 @@ from sqlalchemy import select
 from vestry.infrastructure.rag.profile_signals import ProfileSignalService
 from vestry.ledger.db import session_scope
 from vestry.ledger.models import AccountModel, CategoryModel, TransactionModel
+from vestry.orchestrator.chat_model_modes import (
+    chat_model_mode_ids,
+    coerce_chat_model_mode_id,
+    resolve_chat_model_mode,
+)
 from vestry.presentation.dependencies import CurrentUser, get_current_user
 from vestry.presentation.routers.admin import (
     _curated_to_item,
@@ -49,36 +54,28 @@ from vestry.runtime.dream_jobs import ACTIVE_DREAM_RUN_STATUSES
 router = APIRouter(prefix="/memory", tags=["Memory"])
 
 
-def _dream_model_options() -> list[str]:
-    seen: set[str] = set()
-    options: list[str] = []
-    for value in (
-        _settings.extract_memories_model,
-        _settings.ai_critic_model,
-        _settings.xai_model,
-        _settings.grok_model,
-        _settings.xai_reasoning_model,
-        _settings.transaction_parse_model,
-    ):
-        if not isinstance(value, str):
-            continue
-        model = value.strip()
-        if not model or model in seen:
-            continue
-        seen.add(model)
-        options.append(model)
-    return options
-
-
-async def _dream_model_for_user(memory, actor: str) -> str | None:
+async def _dream_mode_for_user(memory, actor: str) -> str:
     getter = getattr(memory, "get_user_dream_preferences", None)
     if getter is None:
-        return None
+        return coerce_chat_model_mode_id(None)
     payload = await getter(actor)
     if not isinstance(payload, dict):
-        return None
-    model = payload.get("model")
-    return model.strip() if isinstance(model, str) and model.strip() else None
+        return coerce_chat_model_mode_id(None)
+    return coerce_chat_model_mode_id(payload.get("mode") or payload.get("model"))
+
+
+async def _dream_runner_for_user(service, memory, actor: str):
+    builder = getattr(service, "build_runner_for_user", None)
+    if builder is not None:
+        return await builder(user_id=actor)
+    mode = resolve_chat_model_mode(await _dream_mode_for_user(memory, actor))
+    try:
+        return service._build_runner(
+            provider=mode.provider,
+            provider_model=mode.provider_model,
+        )
+    except TypeError:
+        return service._build_runner()
 
 
 async def _dream_transaction_evidence_rows(
@@ -263,12 +260,9 @@ async def get_dream_status(
     _require_curated_enabled()
     _curated, memory = _require_services()
     service = _require_dream_job_service()
-    model_override = await _dream_model_for_user(memory, current_user.actor)
-    try:
-        runner = service._build_runner(model=model_override)
-    except TypeError:
-        runner = service._build_runner()
-    options = _dream_model_options()
+    mode_id = await _dream_mode_for_user(memory, current_user.actor)
+    mode = resolve_chat_model_mode(mode_id)
+    runner = await _dream_runner_for_user(service, memory, current_user.actor)
 
     gate = await runner.gate_check(user_id=current_user.actor)
     pending_signal_count = 0
@@ -296,8 +290,11 @@ async def get_dream_status(
     return DreamStatusResponse(
         user_id=current_user.actor,
         enabled=bool(_settings.dream_enabled),
+        mode=mode.id,
+        mode_options=chat_model_mode_ids(),
+        provider=mode.provider.value,
+        provider_model=mode.provider_model,
         model=getattr(runner, "model", None),
-        model_options=options,
         min_hours=int(_settings.dream_min_hours),
         min_sessions=int(_settings.dream_min_sessions),
         loop_interval_seconds=int(_settings.dream_loop_interval_seconds),
@@ -320,21 +317,32 @@ async def update_dream_preferences(
 ) -> DreamPreferencesUpdateResponse:
     _require_curated_enabled()
     _curated, memory = _require_services()
-    options = _dream_model_options()
-    model = body.model.strip()
-    if not model or model not in options:
-        raise HTTPException(status_code=422, detail="unsupported Dream model")
+    raw_mode = body.mode or body.model
+    mode_id = raw_mode.strip() if isinstance(raw_mode, str) else ""
+    if mode_id not in chat_model_mode_ids():
+        raise HTTPException(status_code=422, detail="unsupported Dream mode")
+    mode = resolve_chat_model_mode(mode_id)
     setter = getattr(memory, "upsert_user_dream_preferences", None)
     if setter is None:
         raise HTTPException(
             status_code=503,
             detail="Memory service is unavailable; cannot persist Dream preferences.",
         )
-    await setter(current_user.actor, {"model": model})
+    await setter(
+        current_user.actor,
+        {
+            "mode": mode.id,
+            "provider": mode.provider.value,
+            "provider_model": mode.provider_model,
+        },
+    )
     return DreamPreferencesUpdateResponse(
         user_id=current_user.actor,
-        model=model,
-        model_options=options,
+        mode=mode.id,
+        mode_options=chat_model_mode_ids(),
+        provider=mode.provider.value,
+        provider_model=mode.provider_model,
+        model=mode.provider_model,
     )
 
 

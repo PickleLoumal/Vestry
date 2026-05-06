@@ -32,8 +32,11 @@ export type DreamRunSummary = components['schemas']['DreamRunSummary']
 export interface DreamStatusResponse {
   user_id: string
   enabled: boolean
+  mode: string
+  mode_options: string[]
+  provider: 'xai' | 'gemini'
+  provider_model: string
   model?: string | null
-  model_options: string[]
   min_hours: number
   min_sessions: number
   loop_interval_seconds: number
@@ -59,7 +62,7 @@ export interface DreamRunCreateArgs {
 }
 
 export interface DreamPreferencesUpdateArgs {
-  model: string
+  mode: string
 }
 
 export interface DreamRunCancelArgs {
@@ -342,13 +345,17 @@ export function useDreamPreferencesUpdate() {
   const qc = useQueryClient()
   return useMutation({
     mutationFn: (payload: DreamPreferencesUpdateArgs) =>
-      userFetch<{ user_id: string; model: string; model_options: string[] }>(
-        `${MEMORY_BASE}/dream/status`,
-        {
-          method: 'PATCH',
-          body: payload,
-        }
-      ),
+      userFetch<{
+        user_id: string
+        mode: string
+        mode_options: string[]
+        provider: 'xai' | 'gemini'
+        provider_model: string
+        model: string
+      }>(`${MEMORY_BASE}/dream/status`, {
+        method: 'PATCH',
+        body: payload,
+      }),
     onSuccess: () => {
       void qc.invalidateQueries({ queryKey: curatedKeys.dream() })
     },

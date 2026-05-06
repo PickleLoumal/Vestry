@@ -10,5 +10,6 @@
  * Current-user Dream preference update.
  */
 export interface DreamPreferencesUpdateRequest {
-  model: string
+  mode?: string | null
+  model?: string | null
 }

@@ -12,6 +12,10 @@ from vestry.config import Settings
 from vestry.infrastructure.rag.curated import CuratedMemoryService
 from vestry.infrastructure.rag.dream import DreamResult, DreamRunner
 from vestry.infrastructure.rag.memory import MemoryService
+from vestry.orchestrator.chat_model_modes import (
+    coerce_chat_model_mode_id,
+    resolve_chat_model_mode,
+)
 from vestry.orchestrator.langgraph.providers.base import ProviderRegistry
 from vestry.presentation.schemas.admin import DreamRunEventItem, DreamRunSummary
 
@@ -309,26 +313,36 @@ class DreamJobService:
         return row is not None
 
     async def build_runner_for_user(self, *, user_id: str) -> Any:
-        model = await self._dream_model_for_user(user_id)
-        return self._build_runner(model=model)
+        mode_id = await self._dream_mode_for_user(user_id)
+        mode = resolve_chat_model_mode(mode_id)
+        return self._build_runner(
+            provider=mode.provider,
+            provider_model=mode.provider_model,
+        )
 
-    async def _dream_model_for_user(self, user_id: str) -> str | None:
+    async def _dream_mode_for_user(self, user_id: str) -> str:
         getter = getattr(self._memory, "get_user_dream_preferences", None)
         if getter is None:
-            return None
+            return coerce_chat_model_mode_id(None)
         payload = await getter(user_id)
         if not isinstance(payload, dict):
-            return None
-        model = payload.get("model")
-        return model.strip() if isinstance(model, str) and model.strip() else None
+            return coerce_chat_model_mode_id(None)
+        return coerce_chat_model_mode_id(payload.get("mode") or payload.get("model"))
 
-    def _build_runner(self, *, model: str | None = None) -> Any:
+    def _build_runner(
+        self,
+        *,
+        provider: object | None = None,
+        provider_model: str | None = None,
+    ) -> Any:
         if self._runner_factory is not None:
             return self._runner_factory(
                 memory=self._memory,
                 curated=self._curated,
                 provider_registry=self._provider_registry,
                 settings=self._settings,
+                provider=provider,
+                provider_model=provider_model,
             )
         if self._provider_registry is None or self._settings is None:
             raise RuntimeError("Dream runner is not configured")
@@ -337,7 +351,8 @@ class DreamJobService:
             curated=self._curated,
             provider_registry=self._provider_registry,
             settings=self._settings,
-            model=model,
+            provider=provider,
+            provider_model=provider_model,
         )
 
     @staticmethod
