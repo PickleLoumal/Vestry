@@ -717,7 +717,13 @@ async def _budget_plan_revision_content(
     previous_revision,
 ) -> ProposalRevisionContent:
     title = str(payload.get("title") or previous_revision.summary or "Budget plan").strip()
-    details, impact = _budget_plan_display_content(payload)
+    previous_details = dict(getattr(previous_revision, "details", {}) or {})
+    baseline = {
+        "total_amount": previous_details.get("previous_total_amount"),
+        "allocations": previous_details.get("previous_category_allocations") or [],
+        "tag_allocations": previous_details.get("previous_tag_allocations") or [],
+    }
+    details, impact = _budget_plan_display_content(payload, baseline=baseline)
     return ProposalRevisionContent(
         summary=title or "Budget plan",
         details=details,
@@ -1185,7 +1191,8 @@ def create_ledger_proposal_tools(
                                     "items": {"type": "string"},
                                     "description": (
                                         "Required for expense or income rows. Include exactly one budget tag: "
-                                        "日常开支, 固定支出, or 意外支出 (synonyms: 日常, 固定, 意外). "
+                                        "Fixed Expenses, Daily Expenses, or Unexpected Expenses "
+                                        "(aliases: fixed, daily, exceptional; legacy Chinese labels accepted). "
                                         "Extra strings are allowed as free-form labels."
                                     ),
                                 },
@@ -1239,7 +1246,8 @@ def create_ledger_proposal_tools(
                         "items": {"type": "string"},
                         "description": (
                             "Required for expense or income proposals. Include exactly one budget tag: "
-                            "日常开支, 固定支出, or 意外支出 (synonyms: 日常, 固定, 意外). "
+                            "Fixed Expenses, Daily Expenses, or Unexpected Expenses "
+                            "(aliases: fixed, daily, exceptional; legacy Chinese labels accepted). "
                             "Extra strings are allowed as free-form labels."
                         ),
                     },

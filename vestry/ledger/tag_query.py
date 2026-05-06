@@ -2,8 +2,8 @@
 
 Tag taxonomy
 ------------
-CANONICAL_BUSINESS_TAGS   — short synonyms (写入时会规范为长标签).
-CANONICAL_LEDGER_TAGS     — user-facing 长标签；API / 前端选项与写入存储以长标签为准。
+CANONICAL_BUSINESS_TAGS   — short synonyms (writes normalize to user-facing labels).
+CANONICAL_LEDGER_TAGS     — user-facing labels; API / frontend options and writes use these.
 SYSTEM_AND_IMPORT_TAGS    — operational markers written by recurring/import services; never
                             written by user-facing API paths and stripped before budget allocation.
 """
@@ -21,27 +21,54 @@ TAG_QUERY_UNTAGGED = "__untagged__"
 # Business tags — user-visible budget labels.
 # Keep in sync with frontend TAG_OPTIONS and the budgeting spec.
 # ---------------------------------------------------------------------------
-CANONICAL_BUSINESS_TAGS: tuple[str, ...] = ("日常", "意外", "固定")
+CANONICAL_BUSINESS_TAGS: tuple[str, ...] = ("daily", "exceptional", "fixed", "日常", "意外", "固定")
 
 # ---------------------------------------------------------------------------
 # Legacy full-form aliases used in older data and backward-compat read queries.
 # Keep in sync with frontend TAG_OPTIONS.
 # ---------------------------------------------------------------------------
-CANONICAL_LEDGER_TAGS: tuple[str, ...] = ("日常开支", "固定支出", "意外支出")
+CANONICAL_LEDGER_TAGS: tuple[str, ...] = (
+    "Fixed Expenses",
+    "Daily Expenses",
+    "Unexpected Expenses",
+)
+
+# ---------------------------------------------------------------------------
+# Legacy Chinese labels used in existing data and older prompts.
+# ---------------------------------------------------------------------------
+LEGACY_LEDGER_TAGS: tuple[str, ...] = ("固定支出", "日常开支", "意外支出")
 
 # ---------------------------------------------------------------------------
 # All recognised business/ledger tags (union for validation).
 # ---------------------------------------------------------------------------
-_ALL_BUSINESS_TAGS: frozenset[str] = frozenset(CANONICAL_BUSINESS_TAGS) | frozenset(CANONICAL_LEDGER_TAGS)
+_ALL_BUSINESS_TAGS: frozenset[str] = (
+    frozenset(CANONICAL_BUSINESS_TAGS)
+    | frozenset(CANONICAL_LEDGER_TAGS)
+    | frozenset(LEGACY_LEDGER_TAGS)
+)
 
-# Short → long (长标签为统一对外与存储形式).
+# Aliases → user-facing label.
 _BUSINESS_TAG_LONG_KEY: dict[str, str] = {
-    "日常": "日常开支",
-    "意外": "意外支出",
-    "固定": "固定支出",
-    "日常开支": "日常开支",
-    "意外支出": "意外支出",
-    "固定支出": "固定支出",
+    "fixed": "Fixed Expenses",
+    "Fixed": "Fixed Expenses",
+    "fixed expenses": "Fixed Expenses",
+    "Fixed Expenses": "Fixed Expenses",
+    "固定": "Fixed Expenses",
+    "固定支出": "Fixed Expenses",
+    "daily": "Daily Expenses",
+    "Daily": "Daily Expenses",
+    "daily expenses": "Daily Expenses",
+    "Daily Expenses": "Daily Expenses",
+    "日常": "Daily Expenses",
+    "日常开支": "Daily Expenses",
+    "exceptional": "Unexpected Expenses",
+    "Exceptional": "Unexpected Expenses",
+    "unexpected": "Unexpected Expenses",
+    "Unexpected": "Unexpected Expenses",
+    "unexpected expenses": "Unexpected Expenses",
+    "Unexpected Expenses": "Unexpected Expenses",
+    "意外": "Unexpected Expenses",
+    "意外支出": "Unexpected Expenses",
 }
 
 
@@ -65,7 +92,7 @@ def bookkeeping_tag_schema_lines() -> list[str]:
 
 
 def long_business_tag_label(tag: str) -> str:
-    """Normalize a business tag to the long ledger label (长标签)."""
+    """Normalize a business tag to the user-facing ledger label."""
     return _BUSINESS_TAG_LONG_KEY.get(tag, tag)
 
 
@@ -131,20 +158,25 @@ def normalize_transaction_tags_for_write(raw: Sequence[str]) -> list[str]:
             seen.add(tag)
             deduped.append(tag)
 
-    business_tags = [t for t in deduped if t in _ALL_BUSINESS_TAGS]
-    if len(business_tags) > 1:
+    business_tags = [long_business_tag_label(t) for t in deduped if t in _ALL_BUSINESS_TAGS]
+    if len(set(business_tags)) > 1:
         raise ValueError(
             f"A transaction may carry at most one business tag; "
             f"got {business_tags!r}. Remove all but one before saving."
         )
 
-    # Unify business literals to long-form for storage and API consistency.
+    # Unify business literals to user-facing labels for storage and API consistency.
     normalized: list[str] = []
+    normalized_seen: set[str] = set()
     for tag in deduped:
         if tag in _ALL_BUSINESS_TAGS:
-            normalized.append(long_business_tag_label(tag))
+            n = long_business_tag_label(tag)
         else:
-            normalized.append(tag)
+            n = tag
+        if n in normalized_seen:
+            continue
+        normalized_seen.add(n)
+        normalized.append(n)
     return normalized
 
 
@@ -186,7 +218,7 @@ def business_tag_literals_for_filter(filter_tag: str) -> frozenset[str]:
         return frozenset()
     long_key = long_business_tag_label(raw)
     literals: set[str] = {raw}
-    for label in (*CANONICAL_BUSINESS_TAGS, *CANONICAL_LEDGER_TAGS):
+    for label in (*CANONICAL_BUSINESS_TAGS, *CANONICAL_LEDGER_TAGS, *LEGACY_LEDGER_TAGS):
         if long_business_tag_label(label) == long_key:
             literals.add(label)
     return frozenset(literals)

@@ -76,16 +76,20 @@ class TestNormalizeTransactionTagsForWrite:
 
     def test_single_business_tag_passes(self):
         result = normalize_transaction_tags_for_write(["日常"])
-        assert result == ["日常开支"]
+        assert result == ["Daily Expenses"]
 
     def test_single_legacy_tag_passes(self):
         result = normalize_transaction_tags_for_write(["日常开支"])
-        assert result == ["日常开支"]
+        assert result == ["Daily Expenses"]
+
+    def test_single_english_seed_alias_passes(self):
+        result = normalize_transaction_tags_for_write(["fixed"])
+        assert result == ["Fixed Expenses"]
 
     def test_system_tags_are_stripped(self):
         result = normalize_transaction_tags_for_write(["subscription", "日常"])
         assert "subscription" not in result
-        assert result == ["日常开支"]
+        assert result == ["Daily Expenses"]
 
     def test_all_system_tags_stripped_returns_empty(self):
         result = normalize_transaction_tags_for_write(["subscription", "auto_post", "installment"])
@@ -94,7 +98,7 @@ class TestNormalizeTransactionTagsForWrite:
     def test_cookie_refund_tag_stripped(self):
         result = normalize_transaction_tags_for_write(["cookie_refund_of:abc", "固定"])
         assert "cookie_refund_of:abc" not in result
-        assert result == ["固定支出"]
+        assert result == ["Fixed Expenses"]
 
     def test_free_form_tags_preserved(self):
         result = normalize_transaction_tags_for_write(["travel", "work"])
@@ -103,7 +107,7 @@ class TestNormalizeTransactionTagsForWrite:
     def test_free_form_and_business_tag_together(self):
         result = normalize_transaction_tags_for_write(["travel", "日常"])
         assert "travel" in result
-        assert "日常开支" in result
+        assert "Daily Expenses" in result
 
     def test_two_distinct_business_tags_raises(self):
         with pytest.raises(ValueError, match="at most one business tag"):
@@ -120,21 +124,25 @@ class TestNormalizeTransactionTagsForWrite:
     def test_duplicate_business_tag_deduplicated_no_error(self):
         # Same tag twice is deduplicated to one — still valid.
         result = normalize_transaction_tags_for_write(["日常", "日常"])
-        assert result == ["日常开支"]
+        assert result == ["Daily Expenses"]
+
+    def test_same_bucket_aliases_deduplicated_no_error(self):
+        result = normalize_transaction_tags_for_write(["daily", "日常开支", "Daily Expenses"])
+        assert result == ["Daily Expenses"]
 
     def test_order_preserved(self):
         result = normalize_transaction_tags_for_write(["travel", "日常", "work"])
-        assert result == ["travel", "日常开支", "work"]
+        assert result == ["travel", "Daily Expenses", "work"]
 
     def test_system_tags_stripped_before_business_check(self):
         # subscription + one business tag → valid after strip
         result = normalize_transaction_tags_for_write(["subscription", "auto_post", "意外"])
-        assert result == ["意外支出"]
+        assert result == ["Unexpected Expenses"]
 
     def test_defaults_chinese_stripped(self):
         result = normalize_transaction_tags_for_write(["默认", "日常"])
         assert "默认" not in result
-        assert result == ["日常开支"]
+        assert result == ["Daily Expenses"]
 
 
 # ---------------------------------------------------------------------------
@@ -177,20 +185,20 @@ class TestExtractBusinessTagFromStored:
 
 class TestLongBusinessTagLabel:
     def test_long_form_passthrough(self) -> None:
-        assert long_business_tag_label("固定支出") == "固定支出"
-        assert long_business_tag_label("日常开支") == "日常开支"
-        assert long_business_tag_label("意外支出") == "意外支出"
+        assert long_business_tag_label("固定支出") == "Fixed Expenses"
+        assert long_business_tag_label("日常开支") == "Daily Expenses"
+        assert long_business_tag_label("意外支出") == "Unexpected Expenses"
 
     def test_short_form_maps_to_long(self) -> None:
-        assert long_business_tag_label("固定") == "固定支出"
-        assert long_business_tag_label("日常") == "日常开支"
-        assert long_business_tag_label("意外") == "意外支出"
+        assert long_business_tag_label("固定") == "Fixed Expenses"
+        assert long_business_tag_label("日常") == "Daily Expenses"
+        assert long_business_tag_label("意外") == "Unexpected Expenses"
 
 
 class TestShortBusinessTagLabelAlias:
     def test_alias_matches_long_helper(self) -> None:
         assert short_business_tag_label("固定") == long_business_tag_label("固定")
-        assert short_business_tag_label("固定支出") == "固定支出"
+        assert short_business_tag_label("固定支出") == "Fixed Expenses"
 
 
 # ---------------------------------------------------------------------------

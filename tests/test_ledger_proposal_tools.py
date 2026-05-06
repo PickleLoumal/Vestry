@@ -248,6 +248,56 @@ async def test_propose_budget_plan_creates_independent_complete_scenarios() -> N
 
 
 @pytest.mark.asyncio
+async def test_budget_plan_revision_content_preserves_baseline_after_scope_patch() -> None:
+    from datetime import UTC, datetime
+
+    from vestry.agents.ledger.tools import _budget_plan_revision_content
+    from vestry.application.services.proposal_models import ProposalRevision
+
+    previous_revision = ProposalRevision(
+        revision_id="rev-1",
+        item_id="item-1",
+        summary="Balanced budget",
+        payload={
+            "month": "2026-05",
+            "title": "Balanced budget",
+            "total_amount": 26000.0,
+            "currency": "HKD",
+            "allocations": [{"category_id": "dining", "amount": 3500.0}],
+            "tag_allocations": [{"tag": "日常开支", "amount": 8800.0}],
+        },
+        details={
+            "previous_total_amount": 20000.0,
+            "previous_category_allocations": [{"category_id": "dining", "amount": 2800.0}],
+            "previous_tag_allocations": [{"tag": "日常开支", "amount": 6800.0}],
+        },
+        impact_snapshot={},
+        created_at=datetime(2026, 5, 1, tzinfo=UTC),
+    )
+
+    content = await _budget_plan_revision_content(
+        {
+            "month": "2026-05",
+            "title": "Balanced budget",
+            "scope": "this_month",
+            "total_amount": 26000.0,
+            "currency": "HKD",
+            "allocations": [{"category_id": "dining", "amount": 3500.0}],
+            "tag_allocations": [{"tag": "日常开支", "amount": 8800.0}],
+        },
+        previous_revision,
+    )
+
+    assert content.details["previous_total_amount"] == 20000.0
+    assert content.details["previous_category_allocations"] == [
+        {"category_id": "dining", "amount": 2800.0}
+    ]
+    assert content.details["previous_tag_allocations"] == [
+        {"tag": "日常开支", "amount": 6800.0}
+    ]
+
+
+@pytest.mark.asyncio
 async def test_propose_budget_plan_rejects_allocations_over_total() -> None:
     from vestry.application.services.proposals import ProposalService
     from vestry.application.services.proposals_store import InMemoryProposalStore

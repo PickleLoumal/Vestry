@@ -1,6 +1,7 @@
 import type { AppLayoutChatOutletContext } from '@/components/layout/appLayoutChatOutletContext'
 import GradualBlur from '@/components/ui/GradualBlur'
 import { ReferenceList } from '@/components/widgets'
+import { useUserAuth } from '@/contexts/UserAuthContext'
 import { cn } from '@/lib/utils'
 import { format } from 'date-fns'
 import { AnimatePresence, motion } from 'framer-motion'
@@ -34,8 +35,10 @@ function getGreeting() {
 
 export default function ChatPage() {
   const { setChatSessionApi } = useOutletContext<AppLayoutChatOutletContext>()
+  const { me } = useUserAuth()
   const [suggestedTasks, setSuggestedTasks] = useState(() => pickRandomSuggestedTasks())
   const [transcriptView, setTranscriptView] = useState<ChatTranscriptView>('answer')
+  const greetingName = me?.displayName?.trim() || me?.username || 'there'
 
   const showNextSuggestedGroup = useCallback(() => {
     setSuggestedTasks(pickRandomSuggestedTasks())
@@ -238,7 +241,7 @@ export default function ChatPage() {
                       className="text-[40px] md:text-[48px] text-zinc-900 tracking-tight leading-[1.1] mb-10"
                       style={{ fontFamily: 'Georgia, "Times New Roman", serif' }}
                     >
-                      <span className="text-[#8BA382]">{getGreeting()}</span>, Jiajun
+                      <span className="text-[#8BA382]">{getGreeting()}</span>, {greetingName}
                     </h1>
                     <ChatPageSummary />
 

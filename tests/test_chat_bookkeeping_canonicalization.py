@@ -150,7 +150,10 @@ def test_unified_prompt_instructs_bookkeeping_suggest_before_propose() -> None:
     assert "recent_matches[].category_path" in UNIFIED_AGENT_SYSTEM_PROMPT
     assert "all lines can use 餐饮" in UNIFIED_AGENT_SYSTEM_PROMPT
     assert "Budget tags are not categories" in UNIFIED_AGENT_SYSTEM_PROMPT
-    assert "never use 日常开支 / 固定支出 / 意外支出 as category options" in UNIFIED_AGENT_SYSTEM_PROMPT
+    assert (
+        "never use Fixed Expenses / Daily Expenses / Unexpected Expenses as category options"
+        in UNIFIED_AGENT_SYSTEM_PROMPT
+    )
     assert "never set untargeted categories to 0" in UNIFIED_AGENT_SYSTEM_PROMPT
     assert "Treat housing/住房 as fixed" in UNIFIED_AGENT_SYSTEM_PROMPT
 

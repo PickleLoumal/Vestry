@@ -1,8 +1,11 @@
 import { act, fireEvent, render, screen, waitFor } from '@testing-library/react'
+import { QueryClient, QueryClientProvider } from '@tanstack/react-query'
 import type { ReactNode } from 'react'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 
 vi.mock('react-router-dom', () => ({
+  useLocation: () => ({ pathname: '/chat', search: '' }),
+  useNavigate: () => vi.fn(),
   useOutletContext: () => ({
     chatHistoryOpen: false,
     setChatHistoryOpen: vi.fn(),
@@ -18,6 +21,20 @@ const apiMocks = vi.hoisted(() => ({
 vi.mock('@/shared/api', () => ({
   customFetch: apiMocks.customFetch,
   streamAgentChat: apiMocks.streamAgentChat,
+}))
+
+vi.mock('@/contexts/UserAuthContext', () => ({
+  useUserAuth: () => ({
+    me: {
+      authenticated: true,
+      id: 'user-1',
+      username: 'jiajun',
+      displayName: 'Alex Chen',
+      avatarUrl: null,
+      isAdmin: false,
+      expiresInSeconds: 3600,
+    },
+  }),
 }))
 
 vi.mock('../ChatInput', () => ({
@@ -196,6 +213,14 @@ type StreamCall = {
 
 const streamCalls: StreamCall[] = []
 let storage: Record<string, string> = {}
+let queryClient: QueryClient
+
+const renderChatPage = () =>
+  render(
+    <QueryClientProvider client={queryClient}>
+      <ChatPage />
+    </QueryClientProvider>
+  )
 
 const buildFact = (
   overrides: Partial<{
@@ -300,6 +325,9 @@ describe('ChatPage stream cancellation', () => {
   beforeEach(() => {
     streamCalls.length = 0
     storage = {}
+    queryClient = new QueryClient({
+      defaultOptions: { queries: { retry: false }, mutations: { retry: false } },
+    })
     vi.stubGlobal('localStorage', {
       getItem: (key: string) => (Object.hasOwn(storage, key) ? storage[key] : null),
       setItem: (key: string, value: string) => {
@@ -386,7 +414,10 @@ describe('ChatPage stream cancellation', () => {
   })
 
   it('aborts the previous stream before starting a new request', async () => {
-    render(<ChatPage />)
+    renderChatPage()
+
+    expect(screen.getByText(/Alex Chen/)).toBeInTheDocument()
+    expect(screen.queryByText(/Jiajun/)).not.toBeInTheDocument()
 
     sendMessage('first question')
 
@@ -405,7 +436,7 @@ describe('ChatPage stream cancellation', () => {
   })
 
   it('aborts the active stream on session switch and ignores stale callbacks', async () => {
-    render(<ChatPage />)
+    renderChatPage()
 
     sendMessage('first question')
 
@@ -489,7 +520,7 @@ describe('ChatPage stream cancellation', () => {
       return Promise.resolve([])
     })
 
-    render(<ChatPage />)
+    renderChatPage()
 
     fireEvent.click(screen.getByRole('button', { name: 'switch-session' }))
 
@@ -543,7 +574,7 @@ describe('ChatPage stream cancellation', () => {
       return Promise.resolve([])
     })
 
-    render(<ChatPage />)
+    renderChatPage()
 
     fireEvent.click(screen.getByRole('button', { name: 'switch-session' }))
 
@@ -578,7 +609,7 @@ describe('ChatPage stream cancellation', () => {
   })
 
   it('aborts the active stream when the component unmounts', async () => {
-    const { unmount } = render(<ChatPage />)
+    const { unmount } = renderChatPage()
 
     sendMessage('first question')
 
@@ -596,7 +627,7 @@ describe('ChatPage stream cancellation', () => {
   })
 
   it('consumes the SSE analysis path and stores flat analysis parts', async () => {
-    render(<ChatPage />)
+    renderChatPage()
 
     sendMessage('show me my runway')
 
@@ -692,7 +723,7 @@ describe('ChatPage stream cancellation', () => {
   })
 
   it('renders ask-user-question cards one width tier wider while keeping them centered', async () => {
-    render(<ChatPage />)
+    renderChatPage()
 
     sendMessage('categorize this transaction')
 

@@ -1,6 +1,6 @@
 /**
  * Business-tag strings used for dual-layer budgeting / transaction tagging.
- * 与后端一致：对外统一为长标签（日常开支 / 固定支出 / 意外支出）。
+ * Keep in sync with `vestry.ledger.tag_query`.
  */
 
 export type BusinessTagCount = {
@@ -13,14 +13,32 @@ export type BusinessTagsPayload = {
   total_transactions_with_business_tag: number
 }
 
-/** API 无数据时的默认选项顺序（长标签）. */
-export const BUSINESS_TAG_FALLBACK = ['固定支出', '日常开支', '意外支出'] as const
+/** Default option order when the API has no rows yet. */
+export const BUSINESS_TAG_FALLBACK = [
+  'Fixed Expenses',
+  'Daily Expenses',
+  'Unexpected Expenses',
+] as const
 
-/** 短标签 → 长标签（与 `vestry.ledger.tag_query` 一致）. */
+/** Legacy / seed aliases → user-facing labels. */
 const SHORT_TO_LONG: Record<string, string> = {
-  日常: '日常开支',
-  固定: '固定支出',
-  意外: '意外支出',
+  fixed: 'Fixed Expenses',
+  Fixed: 'Fixed Expenses',
+  'fixed expenses': 'Fixed Expenses',
+  固定: 'Fixed Expenses',
+  固定支出: 'Fixed Expenses',
+  daily: 'Daily Expenses',
+  Daily: 'Daily Expenses',
+  'daily expenses': 'Daily Expenses',
+  日常: 'Daily Expenses',
+  日常开支: 'Daily Expenses',
+  exceptional: 'Unexpected Expenses',
+  Exceptional: 'Unexpected Expenses',
+  unexpected: 'Unexpected Expenses',
+  Unexpected: 'Unexpected Expenses',
+  'unexpected expenses': 'Unexpected Expenses',
+  意外: 'Unexpected Expenses',
+  意外支出: 'Unexpected Expenses',
 }
 
 export function longBusinessTagLabel(tag: string): string {

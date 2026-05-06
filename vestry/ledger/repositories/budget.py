@@ -29,16 +29,23 @@ from vestry.ledger.repositories.base import LedgerRepositoryBase
 from vestry.ledger.repositories.fx import LedgerFxService
 from vestry.ledger.tag_query import (
     extract_business_tag_from_stored,
+    long_business_tag_label,
     short_business_tag_label,
 )
 
-TAG_BUDGET_PRIORITY = ("固定", "日常", "意外")
+TAG_BUDGET_PRIORITY = ("Fixed Expenses", "Daily Expenses", "Unexpected Expenses")
 TAG_BUDGET_LONG_LABELS = {
-    "固定": "固定支出",
-    "日常": "日常开支",
-    "意外": "意外支出",
+    "Fixed Expenses": "Fixed Expenses",
+    "Daily Expenses": "Daily Expenses",
+    "Unexpected Expenses": "Unexpected Expenses",
+    "固定": "Fixed Expenses",
+    "日常": "Daily Expenses",
+    "意外": "Unexpected Expenses",
+    "固定支出": "Fixed Expenses",
+    "日常开支": "Daily Expenses",
+    "意外支出": "Unexpected Expenses",
 }
-PLAN_DEFAULT_BUDGET_TAGS = ("固定支出", "日常开支", "意外支出")
+PLAN_DEFAULT_BUDGET_TAGS = ("Fixed Expenses", "Daily Expenses", "Unexpected Expenses")
 FIXED_HOUSING_CATEGORY_KEYWORDS = (
     "住房",
     "房租",
@@ -50,9 +57,17 @@ FIXED_HOUSING_CATEGORY_KEYWORDS = (
 FIXED_CATEGORY_SUGGESTION_MONTHS = 3
 # TODO: Replace hardcoded budget tag aliases with database-driven budgetable tags.
 TAG_BUDGET_ALIASES: dict[str, tuple[str, ...]] = {
-    "固定": ("固定", "固定支出"),
-    "日常": ("日常", "日常开支"),
-    "意外": ("意外", "意外支出"),
+    "Fixed Expenses": ("Fixed Expenses", "fixed", "Fixed", "固定", "固定支出"),
+    "Daily Expenses": ("Daily Expenses", "daily", "Daily", "日常", "日常开支"),
+    "Unexpected Expenses": (
+        "Unexpected Expenses",
+        "exceptional",
+        "Exceptional",
+        "unexpected",
+        "Unexpected",
+        "意外",
+        "意外支出",
+    ),
 }
 TAG_BUDGET_ALIAS_LOOKUP = {
     alias: budget_tag
@@ -684,8 +699,8 @@ class LedgerBudgetRepository(LedgerRepositoryBase):
         raw = str(tag or "").strip()
         if not raw:
             return ""
-        short = short_business_tag_label(raw)
-        return TAG_BUDGET_LONG_LABELS.get(short, raw)
+        canonical = long_business_tag_label(raw)
+        return TAG_BUDGET_LONG_LABELS.get(canonical, canonical)
 
     def _ordered_plan_tags(self, tags: list[str]) -> list[str]:
         unique = {self._normalize_plan_tag(tag) for tag in tags if self._normalize_plan_tag(tag)}

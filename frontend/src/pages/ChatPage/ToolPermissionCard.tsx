@@ -2381,7 +2381,7 @@ const ProposalGroupCard = ({
       <CardContent className="flex flex-col gap-0 p-0">
         <div className="overflow-x-auto px-6 pb-5">
           {isBudgetPlanGroup ? (
-            <div className="flex flex-col gap-3">
+            <div className="flex flex-col gap-4">
               {items.length > 1 ? (
                 <div
                   className="flex flex-wrap items-center gap-1.5"
