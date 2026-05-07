@@ -694,12 +694,16 @@ class ProfileSignalService:
 
     async def mark_consolidated(
         self,
-        evidence_ids: Iterable[str | UUID],
+        evidence_ids: Iterable[str | UUID] | None = None,
         *,
+        user_id: str,
         conn: asyncpg.Connection | None = None,
     ) -> int:
+        user_key = user_id.strip()
+        if not user_key:
+            return 0
         ids: list[UUID] = []
-        for raw in evidence_ids:
+        for raw in evidence_ids or ():
             try:
                 ids.append(raw if isinstance(raw, UUID) else UUID(str(raw)))
             except (TypeError, ValueError):
@@ -707,9 +711,9 @@ class ProfileSignalService:
         if not ids:
             return 0
         if conn is not None:
-            return await self._mark_consolidated(conn, ids)
+            return await self._mark_consolidated(conn, user_id=user_key, ids=ids)
         async with self._memory._connection() as fresh:
-            return await self._mark_consolidated(fresh, ids)
+            return await self._mark_consolidated(fresh, user_id=user_key, ids=ids)
 
     async def delete_source_signals(
         self,
@@ -772,15 +776,22 @@ class ProfileSignalService:
         return self._row_to_model(row)
 
     @staticmethod
-    async def _mark_consolidated(conn: asyncpg.Connection, ids: list[UUID]) -> int:
+    async def _mark_consolidated(
+        conn: asyncpg.Connection,
+        *,
+        user_id: str,
+        ids: list[UUID],
+    ) -> int:
         result = await conn.execute(
             """
             UPDATE rag_profile_signals
             SET consolidated_at = NOW()
             WHERE id = ANY($1::uuid[])
+              AND user_id = $2
               AND consolidated_at IS NULL
             """,
             ids,
+            user_id,
         )
         match = re.search(r"\d+", result)
         return int(match.group(0)) if match else 0

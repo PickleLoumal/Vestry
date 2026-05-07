@@ -1190,11 +1190,14 @@ async def test_run_records_input_evidence_event_and_uses_limit_15(
         == "Coffee subscription"
     )
     assert evidence["payload"]["sessions"][0]["interaction_id"] == "turn-1"
-    transaction_repository.get_page.assert_awaited_once_with(page=1, limit=15)
-    memory.get_session_ids.assert_awaited_once_with(limit=5)
+    transaction_repository.get_page.assert_awaited_once_with(
+        page=1, limit=15, user_id=user_id
+    )
+    memory.get_session_ids.assert_awaited_once_with(limit=5, user_id=user_id)
     memory.get_active_session_history.assert_awaited_once_with(
         session_id="session-1",
         limit=4,
+        user_id=user_id,
     )
 
 

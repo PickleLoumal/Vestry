@@ -3,6 +3,7 @@ from __future__ import annotations
 from datetime import date, datetime, timezone
 from decimal import Decimal
 from types import SimpleNamespace
+from uuid import UUID
 
 import pytest
 
@@ -11,6 +12,7 @@ from vestry.infrastructure.rag.memory import MemoryService
 from vestry.infrastructure.rag.models import Interaction
 from vestry.infrastructure.rag.profile_signals import (
     ProfileSignalInput,
+    ProfileSignalService,
     build_profile_claim_candidates,
     extract_session_profile_signals,
     extract_transaction_profile_signals,
@@ -230,6 +232,31 @@ async def test_transaction_signal_replacement_deletes_stale_evidence_first() -> 
         },
     )
     assert profile.events[1][0] == "record"
+
+
+@pytest.mark.asyncio
+async def test_profile_signal_mark_consolidated_is_user_scoped() -> None:
+    class FakeConn:
+        def __init__(self) -> None:
+            self.calls: list[tuple[str, tuple[object, ...]]] = []
+
+        async def execute(self, statement: str, *args: object) -> str:
+            self.calls.append((statement, args))
+            return "UPDATE 1"
+
+    conn = FakeConn()
+    evidence_id = UUID("00000000-0000-0000-0000-000000000001")
+
+    marked = await ProfileSignalService._mark_consolidated(
+        conn,
+        user_id="u-1",
+        ids=[evidence_id],
+    )
+
+    assert marked == 1
+    statement, args = conn.calls[0]
+    assert "AND user_id = $2" in statement
+    assert args[1] == "u-1"
 
 
 @pytest.mark.asyncio

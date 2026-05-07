@@ -63,6 +63,7 @@ class ITransactionRepository(Protocol):
         self,
         page: int,
         limit: int = 50,
+        user_id: str | None = None,
     ) -> tuple[list[Transaction], int]:
         """
         Fetch a single page of transactions.

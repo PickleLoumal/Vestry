@@ -137,7 +137,12 @@ class LedgerTransactionRepository(LedgerRepositoryBase):
         page: int,
         limit: int = 50,
         tag: str | None = None,
+        user_id: str | None = None,
     ) -> tuple[list[Transaction], int]:
+        if user_id and user_id != self._owner_user_id:
+            scoped = type(self)(ledger_id=self._ledger_id, owner_user_id=user_id)
+            return await scoped.get_page(page=page, limit=limit, tag=tag)
+
         safe_page = max(1, page)
         safe_limit = max(1, limit)
         offset = (safe_page - 1) * safe_limit

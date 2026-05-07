@@ -231,6 +231,62 @@ class GeminiResponsesClient:
             gemini_tools.append({"functionDeclarations": declarations})
         return gemini_tools or None
 
+    @staticmethod
+    def _structured_response_schema(
+        text: dict[str, Any] | None,
+    ) -> dict[str, Any] | None:
+        if not isinstance(text, dict):
+            return None
+        fmt = text.get("format")
+        if not isinstance(fmt, dict) or fmt.get("type") != "json_schema":
+            return None
+        schema = fmt.get("schema")
+        if not isinstance(schema, dict):
+            return None
+        return dict(schema)
+
+    @staticmethod
+    def _extract_non_stream_text(payload: dict[str, Any]) -> str:
+        parts: list[str] = []
+        for candidate in payload.get("candidates") or []:
+            if not isinstance(candidate, dict):
+                continue
+            content = candidate.get("content") or {}
+            if not isinstance(content, dict):
+                continue
+            for part in content.get("parts") or []:
+                if not isinstance(part, dict):
+                    continue
+                text = part.get("text")
+                if isinstance(text, str) and text:
+                    parts.append(text)
+        return "".join(parts).strip()
+
+    @staticmethod
+    def _responses_shape_from_generate_content(
+        payload: dict[str, Any],
+    ) -> dict[str, Any]:
+        text = GeminiResponsesClient._extract_non_stream_text(payload)
+        usage = _coerce_gemini_usage(payload.get("usageMetadata"))
+        return {
+            "output": [
+                {
+                    "type": "message",
+                    "content": [{"type": "output_text", "text": text}],
+                }
+            ],
+            "usage": usage,
+            "usage_metadata": payload.get("usageMetadata") or {},
+        }
+
+    @staticmethod
+    def _structured_output_thinking_config(model: str) -> dict[str, Any]:
+        normalized = model.lower()
+        if "gemini-3" in normalized:
+            level = "minimal" if "flash" in normalized else "low"
+            return {"thinkingLevel": level}
+        return {"thinkingBudget": 0}
+
     def _tool_outputs_to_gemini(
         self,
         outputs: list[dict[str, Any]],
@@ -295,11 +351,18 @@ class GeminiResponsesClient:
         extra_body: dict[str, Any] | None = None,
     ) -> Any | AsyncGenerator[ResponseStreamEvent, None]:
         self._require_enabled()
-        _ = (include, reasoning, text, tool_choice, metadata, extra_body)
+        _ = (include, reasoning, tool_choice, metadata, extra_body)
         raw_tools = list(tools) if tools is not None else None
         if not stream:
-            raise NotImplementedError(
-                "Non-streaming Gemini create not supported in orchestrator path"
+            return await self._create_non_stream(
+                model=model,
+                input=input,
+                tools=raw_tools,
+                previous_response_id=previous_response_id,
+                instructions=instructions,
+                temperature=temperature,
+                max_output_tokens=max_output_tokens,
+                text=text,
             )
         return self._stream_sse(
             model=model,
@@ -312,6 +375,71 @@ class GeminiResponsesClient:
             parallel_tool_calls=parallel_tool_calls,
             max_tool_calls=max_tool_calls,
         )
+
+    async def _create_non_stream(
+        self,
+        *,
+        model: str,
+        input: Any,
+        tools: list[dict[str, Any]] | None,
+        previous_response_id: str | None,
+        instructions: str | None,
+        temperature: float | None,
+        max_output_tokens: int | None,
+        text: dict[str, Any] | None,
+    ) -> dict[str, Any]:
+        if previous_response_id is not None:
+            raise NotImplementedError(
+                "Non-streaming Gemini create does not support previous_response_id"
+            )
+        system_instruction, contents = self._messages_to_gemini(input)
+        if instructions:
+            instruction_part = {"text": instructions}
+            if system_instruction is None:
+                system_instruction = {"parts": [instruction_part]}
+            else:
+                system_instruction.setdefault("parts", []).append(instruction_part)
+        body: dict[str, Any] = {"contents": contents}
+        if system_instruction:
+            body["systemInstruction"] = system_instruction
+        gemini_tools = self._tools_to_gemini(tools)
+        if gemini_tools:
+            body["tools"] = gemini_tools
+
+        gen_config: dict[str, Any] = {}
+        if temperature is not None:
+            gen_config["temperature"] = temperature
+        if max_output_tokens is not None:
+            gen_config["maxOutputTokens"] = max_output_tokens
+        response_schema = self._structured_response_schema(text)
+        if response_schema is not None:
+            gen_config["responseMimeType"] = "application/json"
+            gen_config["responseJsonSchema"] = response_schema
+            gen_config["thinkingConfig"] = self._structured_output_thinking_config(
+                model
+            )
+        if gen_config:
+            body["generationConfig"] = gen_config
+
+        if self._use_vertex:
+            model_path = f"publishers/google/models/{model}"
+        else:
+            model_path = f"models/{model}"
+        url = f"{self._base_url}/{model_path}:generateContent"
+        headers: dict[str, str] = {
+            "Content-Type": "application/json",
+            "x-goog-api-key": self._api_key or "",
+        }
+
+        client = self._get_http()
+        resp = await client.post(
+            url,
+            content=json.dumps(body),
+            headers=headers,
+        )
+        if hasattr(resp, "raise_for_status"):
+            resp.raise_for_status()
+        return self._responses_shape_from_generate_content(resp.json())
 
     async def _stream_sse(
         self,

@@ -1,11 +1,18 @@
 from __future__ import annotations
 
 import json
+import os
 
 import pytest
 
 from vestry.infrastructure.clients.gemini_responses import GeminiResponsesClient
-from vestry.infrastructure.clients.responses_types import ResponseCompleted, ResponseTextDelta, ResponseToolCall
+from vestry.infrastructure.clients.responses_types import (
+    ResponseCompleted,
+    ResponseTextDelta,
+    ResponseToolCall,
+)
+from vestry.orchestrator.prompts.memory_dream import DREAM_OP_SCHEMA
+from vestry.orchestrator.prompts.memory_extract import EXTRACTOR_OP_SCHEMA
 
 
 def _sse_payload(*events: object) -> str:
@@ -30,13 +37,42 @@ class _FakeStreamResponse:
         yield self._text_body.encode()
 
 
+class _FakePostResponse:
+    def __init__(self, *, status_code: int = 200, payload: dict | None = None) -> None:
+        self.status_code = status_code
+        self._payload = payload or {}
+        self._text = json.dumps(self._payload)
+
+    def raise_for_status(self) -> None:
+        if self.status_code >= 400:
+            raise RuntimeError(self._text)
+
+    def json(self) -> dict:
+        return self._payload
+
+
 class _FakeHttpClient:
-    def __init__(self, *, stream_response: _FakeStreamResponse) -> None:
+    def __init__(
+        self,
+        *,
+        stream_response: _FakeStreamResponse | None = None,
+        post_response: _FakePostResponse | None = None,
+    ) -> None:
         self.stream_response = stream_response
         self.stream_calls: list[dict[str, object]] = []
+        self.post_response = post_response
+        self.post_calls: list[dict[str, object]] = []
         self.is_closed = False
 
-    def stream(self, method: str, url: str, *, content: str, **kwargs: object) -> _FakeStreamResponse:
+    def stream(
+        self,
+        method: str,
+        url: str,
+        *,
+        content: str,
+        **kwargs: object,
+    ) -> _FakeStreamResponse:
+        assert self.stream_response is not None
         self.stream_calls.append(
             {
                 "method": method,
@@ -47,8 +83,189 @@ class _FakeHttpClient:
         )
         return self.stream_response
 
+    async def post(
+        self,
+        url: str,
+        *,
+        content: str,
+        **kwargs: object,
+    ) -> _FakePostResponse:
+        assert self.post_response is not None
+        self.post_calls.append(
+            {
+                "url": url,
+                "body": json.loads(content),
+                **kwargs,
+            }
+        )
+        return self.post_response
+
     async def aclose(self) -> None:
         self.is_closed = True
+
+
+@pytest.mark.asyncio
+async def test_gemini_client_supports_non_stream_structured_json_output() -> None:
+    payload = {
+        "candidates": [
+            {
+                "content": {
+                    "parts": [
+                        {"text": json.dumps({"ops": [{"op": "no_op"}]})}
+                    ]
+                }
+            }
+        ],
+        "usageMetadata": {
+            "promptTokenCount": 7,
+            "candidatesTokenCount": 3,
+            "thoughtsTokenCount": 2,
+        },
+    }
+    http = _FakeHttpClient(post_response=_FakePostResponse(payload=payload))
+    client = GeminiResponsesClient(api_key="test-key")
+    client._http = http
+
+    response = await client.create(
+        model="gemini-3-flash-preview",
+        input=[
+            {"role": "system", "content": "Return JSON only."},
+            {"role": "user", "content": "Consolidate."},
+        ],
+        stream=False,
+        temperature=0,
+        max_output_tokens=500,
+        text={
+            "format": {
+                "type": "json_schema",
+                "name": "dream_test",
+                "schema": {
+                    "type": "object",
+                    "additionalProperties": False,
+                    "properties": {
+                        "ops": {
+                            "type": "array",
+                            "items": {
+                                "type": "object",
+                                "properties": {
+                                    "op": {"type": "string", "enum": ["no_op"]},
+                                    "memory_id": {"type": ["string", "null"]},
+                                },
+                                "required": ["op"],
+                            },
+                        }
+                    },
+                    "required": ["ops"],
+                },
+            }
+        },
+    )
+
+    assert (
+        response["output"][0]["content"][0]["text"]
+        == '{"ops": [{"op": "no_op"}]}'
+    )
+    assert response["usage"] == {
+        "input_tokens": 7,
+        "output_tokens": 3,
+        "reasoning_tokens": 2,
+    }
+    call = http.post_calls[0]
+    assert call["url"].endswith("/models/gemini-3-flash-preview:generateContent")
+    generation_config = call["body"]["generationConfig"]
+    assert generation_config["responseMimeType"] == "application/json"
+    assert generation_config["thinkingConfig"] == {"thinkingLevel": "minimal"}
+    assert generation_config["responseJsonSchema"]["properties"]["ops"]["items"][
+        "properties"
+    ]["memory_id"] == {"type": ["string", "null"]}
+    assert generation_config["responseJsonSchema"]["additionalProperties"] is False
+
+
+def test_gemini_structured_output_uses_real_json_schema_shape() -> None:
+    dream_schema = GeminiResponsesClient._structured_response_schema(
+        {"format": {"type": "json_schema", **DREAM_OP_SCHEMA}}
+    )
+    extractor_schema = GeminiResponsesClient._structured_response_schema(
+        {"format": {"type": "json_schema", **EXTRACTOR_OP_SCHEMA}}
+    )
+
+    assert dream_schema is not None
+    dream_memory_id = dream_schema["properties"]["ops"]["items"]["properties"][
+        "memory_id"
+    ]
+    assert dream_memory_id == {
+        "type": ["string", "null"],
+        "description": (
+            "The existing memory being changed. MUST appear in the inventory. "
+            "Required for supersede / delete / rewrite; null for no_op."
+        ),
+    }
+    serialized_dream_schema = json.dumps(dream_schema)
+    assert "additionalProperties" in serialized_dream_schema
+    assert "maxLength" in serialized_dream_schema
+
+    assert extractor_schema is not None
+    memory_type = extractor_schema["properties"]["ops"]["items"]["properties"][
+        "memory_type"
+    ]
+    assert memory_type["type"] == ["string", "null"]
+    assert memory_type["enum"][-1] is None
+
+
+def test_gemini_structured_output_thinking_config_matches_model_family() -> None:
+    assert GeminiResponsesClient._structured_output_thinking_config(
+        "gemini-3-flash-preview"
+    ) == {"thinkingLevel": "minimal"}
+    assert GeminiResponsesClient._structured_output_thinking_config(
+        "gemini-3-pro-preview"
+    ) == {"thinkingLevel": "low"}
+    assert GeminiResponsesClient._structured_output_thinking_config(
+        "gemini-2.5-flash"
+    ) == {"thinkingBudget": 0}
+
+
+@pytest.mark.integration
+@pytest.mark.asyncio
+async def test_gemini_non_stream_structured_output_live_smoke() -> None:
+    if os.getenv("RUN_GEMINI_SMOKE") != "1":
+        pytest.skip("Set RUN_GEMINI_SMOKE=1 to run live Gemini smoke test")
+    client = GeminiResponsesClient()
+    if not client.enabled:
+        pytest.skip("GEMINI_API_KEY is not configured")
+
+    response = await client.create(
+        model="gemini-3-flash-preview",
+        input=[
+            {"role": "system", "content": "Return JSON only."},
+            {"role": "user", "content": "Return an empty Dream ops list."},
+        ],
+        stream=False,
+        temperature=0,
+        max_output_tokens=80,
+        text={
+            "format": {
+                "type": "json_schema",
+                "name": "dream_live_smoke",
+                "schema": {
+                    "type": "object",
+                    "properties": {
+                        "ops": {
+                            "type": "array",
+                            "items": {
+                                "type": "object",
+                                "properties": {"op": {"type": "string"}},
+                                "required": ["op"],
+                            },
+                        }
+                    },
+                    "required": ["ops"],
+                },
+            }
+        },
+    )
+
+    parsed = json.loads(response["output"][0]["content"][0]["text"])
+    assert isinstance(parsed.get("ops"), list)
 
 
 @pytest.mark.asyncio

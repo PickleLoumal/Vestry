@@ -13,7 +13,12 @@ from sqlalchemy import select
 
 from vestry.infrastructure.rag.profile_signals import ProfileSignalService
 from vestry.ledger.db import session_scope
-from vestry.ledger.models import AccountModel, CategoryModel, TransactionModel
+from vestry.ledger.models import (
+    AccountModel,
+    CategoryModel,
+    LedgerModel,
+    TransactionModel,
+)
 from vestry.orchestrator.chat_model_modes import (
     chat_model_mode_ids,
     coerce_chat_model_mode_id,
@@ -79,6 +84,8 @@ async def _dream_runner_for_user(service, memory, actor: str):
 
 
 async def _dream_transaction_evidence_rows(
+    *,
+    user_id: str,
     transaction_ids: list[UUID],
 ) -> list[dict[str, Any]]:
     if not transaction_ids:
@@ -89,7 +96,11 @@ async def _dream_transaction_evidence_rows(
             select(TransactionModel, AccountModel.name, CategoryModel.name)
             .outerjoin(AccountModel, AccountModel.id == TransactionModel.account_id)
             .outerjoin(CategoryModel, CategoryModel.id == TransactionModel.category_id)
-            .where(TransactionModel.id.in_(transaction_ids))
+            .join(LedgerModel, LedgerModel.id == TransactionModel.ledger_id)
+            .where(
+                TransactionModel.id.in_(transaction_ids),
+                LedgerModel.owner_user_id == user_id,
+            )
             .order_by(TransactionModel.date.desc(), TransactionModel.created_at.desc())
         )
         rows = (await session.execute(stmt)).all()
@@ -530,7 +541,10 @@ async def get_dream_run_evidence(
             transaction_ids.append(UUID(str(signal.source_id)))
         except (TypeError, ValueError):
             continue
-    transaction_rows = await _dream_transaction_evidence_rows(transaction_ids)
+    transaction_rows = await _dream_transaction_evidence_rows(
+        user_id=current_user.actor,
+        transaction_ids=transaction_ids,
+    )
 
     session_pairs = [
         pair

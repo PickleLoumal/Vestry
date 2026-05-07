@@ -445,7 +445,7 @@ class DreamRunner:
             message="Dream gate checked",
             payload=self._gate_payload(gate),
         )
-        input_evidence = await self._load_input_evidence()
+        input_evidence = await self._load_input_evidence(user_id=user_id)
         await emit(
             "input_evidence_loaded",
             phase="evidence",
@@ -1044,7 +1044,7 @@ class DreamRunner:
         plan = await self._prepare_profile_apply_plan(
             user_id=user_id,
             candidates=candidates,
-            input_evidence=await self._load_input_evidence(),
+            input_evidence=await self._load_input_evidence(user_id=user_id),
         )
         if plan is None:
             return 0
@@ -1077,7 +1077,9 @@ class DreamRunner:
             for candidate in candidates
             for evidence_id in candidate.evidence_ids
         }
-        input_evidence = input_evidence or await self._load_input_evidence()
+        input_evidence = input_evidence or await self._load_input_evidence(
+            user_id=user_id
+        )
         recent_transaction_evidence = self._render_transaction_evidence(
             input_evidence
         )
@@ -1200,16 +1202,22 @@ class DreamRunner:
             return None
         return self._clean_profile_payload(parsed)
 
-    async def _load_input_evidence(self) -> _DreamInputEvidence:
-        transactions, transaction_total = await self._load_transaction_evidence()
-        sessions = await self._load_session_evidence()
+    async def _load_input_evidence(self, *, user_id: str) -> _DreamInputEvidence:
+        transactions, transaction_total = await self._load_transaction_evidence(
+            user_id=user_id
+        )
+        sessions = await self._load_session_evidence(user_id=user_id)
         return _DreamInputEvidence(
             transactions=transactions,
             transaction_total=transaction_total,
             sessions=sessions,
         )
 
-    async def _load_transaction_evidence(self) -> tuple[list[dict[str, Any]], int]:
+    async def _load_transaction_evidence(
+        self,
+        *,
+        user_id: str,
+    ) -> tuple[list[dict[str, Any]], int]:
         try:
             repo = self._transaction_repository
             if repo is None:
@@ -1217,9 +1225,11 @@ class DreamRunner:
                     LedgerTransactionRepository,
                 )
 
-                repo = LedgerTransactionRepository()
+                repo = LedgerTransactionRepository(owner_user_id=user_id)
             transactions, total = await repo.get_page(
-                page=1, limit=_DREAM_TRANSACTION_EVIDENCE_LIMIT
+                page=1,
+                limit=_DREAM_TRANSACTION_EVIDENCE_LIMIT,
+                user_id=user_id,
             )
         except Exception as exc:
             logger.warning("dream_transaction_evidence_failed", error=str(exc))
@@ -1229,10 +1239,11 @@ class DreamRunner:
             int(total or 0),
         )
 
-    async def _load_session_evidence(self) -> list[dict[str, Any]]:
+    async def _load_session_evidence(self, *, user_id: str) -> list[dict[str, Any]]:
         try:
             session_ids = await self._memory.get_session_ids(
-                limit=_DREAM_SESSION_EVIDENCE_SESSION_LIMIT
+                limit=_DREAM_SESSION_EVIDENCE_SESSION_LIMIT,
+                user_id=user_id,
             )
         except Exception as exc:
             logger.warning("dream_session_ids_failed", error=str(exc))
@@ -1248,6 +1259,7 @@ class DreamRunner:
                 interactions = await history_fn(
                     session_id=session_id,
                     limit=_DREAM_SESSION_EVIDENCE_INTERACTION_LIMIT,
+                    user_id=user_id,
                 )
             except Exception as exc:
                 logger.warning(
@@ -1361,11 +1373,15 @@ class DreamRunner:
             }
         )
 
-    async def _recent_transaction_evidence(self) -> str:
-        return self._render_transaction_evidence(await self._load_input_evidence())
+    async def _recent_transaction_evidence(self, *, user_id: str) -> str:
+        return self._render_transaction_evidence(
+            await self._load_input_evidence(user_id=user_id)
+        )
 
-    async def _conversation_style_evidence(self) -> str:
-        return self._render_session_evidence(await self._load_input_evidence())
+    async def _conversation_style_evidence(self, *, user_id: str) -> str:
+        return self._render_session_evidence(
+            await self._load_input_evidence(user_id=user_id)
+        )
 
     @classmethod
     def _render_transaction_evidence_item(cls, tx: Any) -> str:
@@ -1643,7 +1659,8 @@ class DreamRunner:
                         outcome.superseded_ids.append(new_profile.id)
                     if profile_plan.evidence_ids:
                         marked = await self._profile_signals.mark_consolidated(
-                            profile_plan.evidence_ids,
+                            user_id=user_id,
+                            evidence_ids=profile_plan.evidence_ids,
                             conn=conn,
                         )
                         if marked != len(profile_plan.evidence_ids):

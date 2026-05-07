@@ -150,8 +150,13 @@ async def test_profile_dream_includes_transaction_and_conversation_evidence() ->
     assert "438.90" in prompt
     assert "Conversation style evidence" in prompt
     assert "早餐麦当劳37.5" in prompt
-    transaction_repository.get_page.assert_awaited_once_with(page=1, limit=15)
-    memory.get_session_ids.assert_awaited_once()
+    transaction_repository.get_page.assert_awaited_once_with(
+        page=1, limit=15, user_id="u-1"
+    )
+    memory.get_session_ids.assert_awaited_once_with(limit=5, user_id="u-1")
+    memory.get_active_session_history.assert_awaited_once_with(
+        session_id="session-1", limit=4, user_id="u-1"
+    )
 
 
 @pytest.mark.asyncio
@@ -226,6 +231,10 @@ async def test_profile_dream_runs_from_transaction_evidence_only() -> None:
     assert plan.evidence_ids == ()
     assert "Consumption Level" in plan.body
     assert "中高价位外食" in plan.body
+    transaction_repository.get_page.assert_awaited_once_with(
+        page=1, limit=15, user_id="u-1"
+    )
+    memory.get_session_ids.assert_awaited_once_with(limit=5, user_id="u-1")
 
 
 def test_profile_payload_rejects_sensitive_or_moral_inference() -> None:
@@ -297,3 +306,69 @@ async def test_dream_profile_synthesis_uses_locked_apply_path() -> None:
     assert "麦当劳" in profile_plan.body
     curated.write.assert_not_called()
     profile_signals.mark_consolidated.assert_not_called()
+
+
+@pytest.mark.asyncio
+async def test_dream_profile_apply_marks_evidence_with_user_scope() -> None:
+    evidence_id = str(uuid4())
+    new_profile_id = uuid4()
+    profile_signals = MagicMock()
+    profile_signals.mark_consolidated = AsyncMock(return_value=1)
+
+    class _Txn:
+        async def start(self):
+            return None
+
+        async def commit(self):
+            return None
+
+        async def rollback(self):
+            return None
+
+    class _Conn:
+        def transaction(self):
+            return _Txn()
+
+        async def fetchval(self, *_args):
+            return True
+
+    class _ConnCtx:
+        async def __aenter__(self):
+            return _Conn()
+
+        async def __aexit__(self, exc_type, exc, tb):
+            return None
+
+    memory = MagicMock()
+    memory._connection.return_value = _ConnCtx()
+    curated = MagicMock()
+    curated.write = AsyncMock(return_value=SimpleNamespace(id=new_profile_id))
+
+    runner = DreamRunner(
+        memory=memory,
+        curated=curated,
+        provider_registry=MagicMock(),
+        settings=_settings(),
+        profile_signals=profile_signals,
+    )
+
+    outcome = await runner._apply_in_txn(
+        user_id="u-1",
+        ops=[],
+        allowed_ids=set(),
+        profile_plan=SimpleNamespace(
+            title="消费画像",
+            body="## Evidence Boundary\n- scoped",
+            confidence=0.8,
+            evidence_ids=(evidence_id,),
+            existing_profile_id=None,
+        ),
+    )
+
+    assert outcome is not None
+    assert outcome.ops_applied == 1
+    profile_signals.mark_consolidated.assert_awaited_once_with(
+        user_id="u-1",
+        evidence_ids=(evidence_id,),
+        conn=profile_signals.mark_consolidated.await_args.kwargs["conn"],
+    )

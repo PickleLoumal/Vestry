@@ -256,7 +256,8 @@ def test_dream_run_evidence_resolves_profile_signals_before_source_hydration(
             assert list(ids) == [signal_id]
             return [signal]
 
-    async def _hydrate_transactions(transaction_ids):
+    async def _hydrate_transactions(*, user_id: str, transaction_ids):
+        assert user_id == str(actor_id)
         assert transaction_ids == [transaction_id]
         return [
             {

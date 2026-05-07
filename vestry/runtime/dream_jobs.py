@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import asyncio
+import inspect
 import json
 from collections import defaultdict
 from collections.abc import AsyncGenerator, Awaitable, Callable
@@ -322,9 +323,17 @@ class DreamJobService:
 
     async def _dream_mode_for_user(self, user_id: str) -> str:
         getter = getattr(self._memory, "get_user_dream_preferences", None)
-        if getter is None:
+        if not callable(getter):
             return coerce_chat_model_mode_id(None)
-        payload = await getter(user_id)
+        try:
+            maybe_payload = getter(user_id)
+            payload = (
+                await maybe_payload
+                if inspect.isawaitable(maybe_payload)
+                else maybe_payload
+            )
+        except Exception:
+            return coerce_chat_model_mode_id(None)
         if not isinstance(payload, dict):
             return coerce_chat_model_mode_id(None)
         return coerce_chat_model_mode_id(payload.get("mode") or payload.get("model"))
