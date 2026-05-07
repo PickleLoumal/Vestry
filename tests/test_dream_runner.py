@@ -27,6 +27,8 @@ import json
 import uuid
 from collections.abc import AsyncIterator
 from datetime import datetime, timedelta, timezone
+from decimal import Decimal
+from types import SimpleNamespace
 from typing import Any
 from unittest.mock import AsyncMock, MagicMock
 
@@ -115,12 +117,16 @@ async def dream_env() -> AsyncIterator[
 
     registry = MagicMock()
     registry.resolve = MagicMock(return_value=resolved)
+    transaction_repository = MagicMock()
+    transaction_repository.get_page = AsyncMock(return_value=([], 0))
+    memory.get_session_ids = AsyncMock(return_value=[])
 
     runner = DreamRunner(
         memory=memory,
         curated=curated,
         provider_registry=registry,
         settings=_settings_for_dream(),
+        transaction_repository=transaction_repository,
     )
 
     user_id = f"dream-test-{uuid.uuid4().hex[:12]}"
@@ -935,6 +941,7 @@ async def test_run_emits_ordered_progress_events_for_no_op_path(dream_env) -> No
     assert result.status == "no_op"
     assert _event_names(events) == [
         "gate_checked",
+        "input_evidence_loaded",
         "inventory_loaded",
         "llm_started",
         "llm_completed",
@@ -945,7 +952,7 @@ async def test_run_emits_ordered_progress_events_for_no_op_path(dream_env) -> No
         "run_completed",
     ]
     assert events[0]["payload"]["status"] in {"ok", "too_few_sessions"}
-    assert events[1]["payload"]["memory_count"] == 1
+    assert events[2]["payload"]["memory_count"] == 1
     assert events[-1]["payload"]["status"] == "no_op"
 
 
@@ -976,6 +983,7 @@ async def test_run_cancelled_before_llm_returns_skipped_without_calling_provider
     assert result == DreamResult(status="skipped", reason="cancelled")
     assert _event_names(events) == [
         "gate_checked",
+        "input_evidence_loaded",
         "inventory_loaded",
         "run_cancelled",
     ]
@@ -1068,11 +1076,19 @@ async def test_validated_ops_payload_excludes_raw_prompts_but_includes_proposal(
 ) -> None:
     _memory, curated, runner, user_id, client, _reg = dream_env
     target = await _seed_memory(curated, user_id=user_id, source_session_id="s-A")
+    merged = await _seed_memory(
+        curated,
+        user_id=user_id,
+        title="Duplicate",
+        body="Duplicate body",
+        source_session_id="s-B",
+    )
     client.create.return_value = _ops_response(
         [
             {
                 "op": "supersede",
                 "memory_id": str(target.id),
+                "merged_ids": [str(merged.id)],
                 "new_title": "proposed title",
                 "new_body": "proposed body",
                 "reason": "deduplicate overlapping facts",
@@ -1098,10 +1114,88 @@ async def test_validated_ops_payload_excludes_raw_prompts_but_includes_proposal(
         "validation_stage": "pre_apply",
         "structural_status": "checked",
         "apply_status": "pending",
+        "merged_ids": [str(merged.id)],
+        "target_memory": {
+            "id": str(target.id),
+            "memory_type": target.memory_type,
+            "title": target.title,
+            "body_excerpt": target.body,
+        },
+        "merged_memories": [
+            {
+                "id": str(merged.id),
+                "memory_type": merged.memory_type,
+                "title": merged.title,
+                "body_excerpt": merged.body,
+            }
+        ],
     }
     assert "raw_prompt" not in payload_text
     assert "raw_completion" not in payload_text
     assert "output_text" not in payload_text
+
+
+@pytest.mark.asyncio
+async def test_run_records_input_evidence_event_and_uses_limit_15(
+    dream_env,
+) -> None:
+    memory, curated, runner, user_id, client, _reg = dream_env
+    await _seed_memory(curated, user_id=user_id, source_session_id="s-A")
+    transaction = SimpleNamespace(
+        id=uuid.uuid4(),
+        ledger_id="ledger-1",
+        date=datetime(2026, 5, 1, tzinfo=timezone.utc).date(),
+        transaction_type="expense",
+        amount=Decimal("42.50"),
+        currency="HKD",
+        description="Coffee subscription",
+        category_path="Food > Coffee",
+        category_name="Coffee",
+        category="Coffee",
+        category_id="cat-1",
+        source_account="HSBC",
+        destination_account="Cafe",
+        tags=["daily"],
+        created_at=datetime(2026, 5, 1, 8, 0, tzinfo=timezone.utc),
+    )
+    transaction_repository = MagicMock()
+    transaction_repository.get_page = AsyncMock(return_value=([transaction], 1))
+    runner._transaction_repository = transaction_repository
+    memory.get_session_ids = AsyncMock(return_value=["session-1"])
+    memory.get_active_session_history = AsyncMock(
+        return_value=[
+            SimpleNamespace(
+                id="turn-1",
+                query="帮我看看咖啡订阅",
+                response_summary="Reviewed recurring coffee transaction.",
+                tools_used=["ledger_lookup"],
+                interaction_metadata={"language": "zh"},
+                created_at=datetime(2026, 5, 2, tzinfo=timezone.utc),
+            )
+        ]
+    )
+    client.create.return_value = _ops_response([])
+    events: list[dict[str, Any]] = []
+
+    async def progress(event: dict[str, Any]) -> None:
+        events.append(event)
+
+    await runner.run(user_id=user_id, force=True, progress=progress)
+
+    evidence = next(
+        event for event in events if event["event"] == "input_evidence_loaded"
+    )
+    assert (
+        evidence["payload"]["transactions"][0]["description"]
+        == "Coffee subscription"
+    )
+    assert evidence["payload"]["sessions"][0]["interaction_id"] == "turn-1"
+    transaction_repository.get_page.assert_awaited_once_with(page=1, limit=15)
+    memory.get_session_ids.assert_awaited_once_with(limit=5)
+    memory.get_active_session_history.assert_awaited_once_with(
+        session_id="session-1",
+        limit=4,
+    )
 
 
 @pytest.mark.asyncio

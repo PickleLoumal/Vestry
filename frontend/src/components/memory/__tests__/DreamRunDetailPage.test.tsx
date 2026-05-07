@@ -1,5 +1,5 @@
 import { DreamRunDetailPage } from '@/pages/DreamRunDetailPage'
-import { screen } from '@testing-library/react'
+import { fireEvent, screen } from '@testing-library/react'
 import { MemoryRouter, Route, Routes } from 'react-router-dom'
 import { afterEach, describe, expect, it } from 'vitest'
 import { jsonResponse, makeFetchRouter, renderWithClient } from './testUtils'
@@ -24,7 +24,30 @@ const RUN = {
   deleted_ids: [],
   superseded_ids: [],
   rewritten_ids: [],
-  validated_ops: [],
+  validated_ops: [
+    {
+      op: 'supersede',
+      target_id: '77777777-7777-7777-7777-777777777777',
+      merged_ids: ['88888888-8888-8888-8888-888888888888'],
+      reason: 'deduplicate overlapping facts',
+      proposed_title: 'Consolidated profile',
+      proposed_body: 'Consolidated body',
+      target_memory: {
+        id: '77777777-7777-7777-7777-777777777777',
+        memory_type: 'user_profile',
+        title: 'Old profile A',
+        body_excerpt: 'Frequent takeout habits.',
+      },
+      merged_memories: [
+        {
+          id: '88888888-8888-8888-8888-888888888888',
+          memory_type: 'user_profile',
+          title: 'Old profile B',
+          body_excerpt: 'Active subscriptions.',
+        },
+      ],
+    },
+  ],
   usage: {},
   error: null,
   cancel_requested_at: null,
@@ -61,6 +84,15 @@ describe('DreamRunDetailPage', () => {
               {
                 run_id: RUN.id,
                 seq: 1,
+                event: 'input_evidence_loaded',
+                phase: 'evidence',
+                message: 'Dream input evidence loaded',
+                payload: {},
+                created_at: '2026-05-05T09:00:10Z',
+              },
+              {
+                run_id: RUN.id,
+                seq: 2,
                 event: 'profile_planned',
                 phase: 'plan',
                 message: 'Planned profile update',
@@ -115,14 +147,39 @@ describe('DreamRunDetailPage', () => {
 
     renderPage()
 
-    expect(await screen.findByText('Dream run evidence')).toBeInTheDocument()
+    expect(await screen.findByText('Dream run audit')).toBeInTheDocument()
     expect(screen.getByTestId('dream-run-transactions')).toHaveTextContent("McDonald's breakfast")
     expect(screen.getByTestId('dream-run-transactions')).toHaveTextContent('42.00 HKD')
     expect(screen.getByTestId('dream-run-sessions')).toHaveTextContent('Budget chat')
     expect(screen.getByTestId('dream-run-sessions')).toHaveTextContent(
       'How much did I spend on breakfast?'
     )
+    fireEvent.click(screen.getByText('show'))
+    expect(screen.getByTestId('dream-run-ops')).toHaveTextContent('Old profile A')
+    expect(screen.getByTestId('dream-run-ops')).toHaveTextContent('Old profile B')
     expect(screen.getByText('Meta').closest('section')).toHaveTextContent('applied')
     expect(screen.getByText('Timeline').closest('section')).toHaveTextContent('profile_planned')
+  })
+
+  it('shows a missing input evidence state for legacy runs', async () => {
+    globalThis.fetch = makeFetchRouter([
+      {
+        match: (url) => url.endsWith(`/memory/dream/runs/${RUN.id}/evidence`),
+        handler: () =>
+          jsonResponse(200, {
+            run: { ...RUN, validated_ops: [] },
+            events: [],
+            signals: [],
+            transactions: [],
+            sessions: [],
+          }),
+      },
+    ])
+
+    renderPage()
+
+    expect(await screen.findByTestId('dream-input-evidence-missing')).toHaveTextContent(
+      'Input evidence was not recorded for this run.'
+    )
   })
 })

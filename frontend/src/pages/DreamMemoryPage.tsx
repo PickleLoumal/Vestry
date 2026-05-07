@@ -14,29 +14,6 @@ import {
 import { UserApiError } from '@/lib/userClient'
 import { cn } from '@/lib/utils'
 import type { CuratedMemoryItem } from '@/shared/api/generated/model'
-import { CodeNode } from '@lexical/code-core'
-import { LinkNode } from '@lexical/link'
-import { ListItemNode, ListNode } from '@lexical/list'
-import {
-  $convertFromMarkdownString,
-  $convertToMarkdownString,
-  type Transformer,
-} from '@lexical/markdown'
-import { LexicalComposer } from '@lexical/react/LexicalComposer'
-import { useLexicalComposerContext } from '@lexical/react/LexicalComposerContext'
-import { ContentEditable } from '@lexical/react/LexicalContentEditable'
-import { LexicalErrorBoundary } from '@lexical/react/LexicalErrorBoundary'
-import { HistoryPlugin } from '@lexical/react/LexicalHistoryPlugin'
-import { HorizontalRuleNode } from '@lexical/react/LexicalHorizontalRuleNode'
-import { LinkPlugin } from '@lexical/react/LexicalLinkPlugin'
-import { ListPlugin } from '@lexical/react/LexicalListPlugin'
-import {
-  DEFAULT_TRANSFORMERS as DEFAULT_MARKDOWN_TRANSFORMERS,
-  MarkdownShortcutPlugin,
-} from '@lexical/react/LexicalMarkdownShortcutPlugin'
-import { OnChangePlugin } from '@lexical/react/LexicalOnChangePlugin'
-import { RichTextPlugin } from '@lexical/react/LexicalRichTextPlugin'
-import { HeadingNode, QuoteNode } from '@lexical/rich-text'
 import { format, formatDistanceToNow, parseISO } from 'date-fns'
 import {
   AlertCircle,
@@ -60,7 +37,6 @@ import {
 
 const TERMINAL_RUN_STATUSES = new Set(['applied', 'no_op', 'skipped', 'error', 'cancelled'])
 const DEFAULT_PROFILE_TITLE = 'User profile'
-const DREAM_MARKDOWN_TRANSFORMERS: Transformer[] = DEFAULT_MARKDOWN_TRANSFORMERS
 
 function parseDate(value?: string | null): Date | null {
   if (!value) return null
@@ -127,32 +103,7 @@ function gateCopy(
   return detail ? `${status} · ${detail}` : status
 }
 
-function MarkdownResetPlugin({ markdown, resetKey }: { markdown: string; resetKey: string }) {
-  const [editor] = useLexicalComposerContext()
-  const markdownRef = useRef(markdown)
-  markdownRef.current = markdown
-  useEffect(() => {
-    void resetKey
-    editor.update(() => {
-      $convertFromMarkdownString(markdownRef.current || '', DREAM_MARKDOWN_TRANSFORMERS)
-    })
-  }, [editor, resetKey])
-  return null
-}
-
-function MarkdownChangePlugin({ onChange }: { onChange: (markdown: string) => void }) {
-  return (
-    <OnChangePlugin
-      onChange={(editorState) => {
-        editorState.read(() => {
-          onChange($convertToMarkdownString(DREAM_MARKDOWN_TRANSFORMERS).trim())
-        })
-      }}
-    />
-  )
-}
-
-function MarkdownPlaceholder() {
+function PlainTextPlaceholder() {
   return (
     <div className="pointer-events-none absolute left-0 top-0 text-[15px] leading-7 text-zinc-300">
       Start writing the Dream-maintained profile...
@@ -160,61 +111,53 @@ function MarkdownPlaceholder() {
   )
 }
 
-function MarkdownWysiwygEditor({
-  markdown,
-  resetKey,
-  onMarkdownChange,
+function PlainTextProfileBodyEditor({
+  text,
+  onTextChange,
 }: {
-  markdown: string
-  resetKey: string
-  onMarkdownChange: (markdown: string) => void
+  text: string
+  onTextChange: (text: string) => void
 }) {
-  const initialConfig = {
-    namespace: `DreamProfileEditor:${resetKey}`,
-    nodes: [HeadingNode, QuoteNode, ListNode, ListItemNode, LinkNode, HorizontalRuleNode, CodeNode],
-    editorState: () => {
-      if (markdown.trim()) {
-        $convertFromMarkdownString(markdown, DREAM_MARKDOWN_TRANSFORMERS)
-      }
-    },
-    onError(error: Error) {
-      throw error
-    },
-  }
+  const editorRef = useRef<HTMLDivElement>(null)
+
+  useEffect(() => {
+    if (editorRef.current && editorRef.current.textContent !== text) {
+      editorRef.current.textContent = text
+    }
+  }, [text])
 
   return (
-    <LexicalComposer key={resetKey} initialConfig={initialConfig}>
+    <div className="relative min-h-[520px]" data-testid="dream-profile-body-editor">
+      {!text.trim() ? <PlainTextPlaceholder /> : null}
       <div
-        className="relative min-h-[520px]"
-        data-testid="dream-profile-body-editor"
-        onInputCapture={(event) => {
-          const target = event.target
-          if (!(target instanceof HTMLElement)) return
-          if (!target.matches('[data-testid="dream-profile-body"]')) return
-          const nextText = target.textContent?.trim() ?? ''
-          if (nextText) onMarkdownChange(nextText)
+        ref={editorRef}
+        className="min-h-[520px] max-w-none whitespace-pre-wrap text-[15px] leading-7 text-zinc-800 outline-none focus:outline-none focus-visible:outline-none"
+        data-testid="dream-profile-body"
+        contentEditable
+        suppressContentEditableWarning
+        spellCheck
+        onInput={(event) => {
+          onTextChange(event.currentTarget.textContent ?? '')
         }}
-      >
-        <RichTextPlugin
-          contentEditable={
-            <ContentEditable
-              className="prose prose-zinc min-h-[520px] max-w-none text-[15px] leading-7 text-zinc-800 outline-none focus:outline-none focus-visible:outline-none prose-headings:font-semibold prose-headings:tracking-normal prose-h1:text-2xl prose-h2:text-xl prose-h3:text-lg prose-p:my-3 prose-ul:my-3 prose-ol:my-3 prose-li:my-1 prose-code:rounded prose-code:bg-zinc-100 prose-code:px-1 prose-code:py-0.5 prose-code:text-[13px] prose-hr:my-6 prose-hr:border-zinc-200"
-              data-testid="dream-profile-body"
-              spellCheck
-            />
-          }
-          placeholder={<MarkdownPlaceholder />}
-          ErrorBoundary={LexicalErrorBoundary}
-        />
-        <HistoryPlugin />
-        <ListPlugin />
-        <LinkPlugin />
-        <MarkdownShortcutPlugin transformers={DREAM_MARKDOWN_TRANSFORMERS} />
-        <MarkdownResetPlugin markdown={markdown} resetKey={resetKey} />
-        <MarkdownChangePlugin onChange={onMarkdownChange} />
-      </div>
-    </LexicalComposer>
+      />
+    </div>
   )
+}
+
+interface ProfileBaseline {
+  id: string | null
+  title: string
+  body: string
+  confidence: number
+}
+
+function profileBaselineFromMemory(profile: CuratedMemoryItem | null): ProfileBaseline {
+  return {
+    id: profile?.id ?? null,
+    title: profile?.title || DEFAULT_PROFILE_TITLE,
+    body: profile?.body || '',
+    confidence: profile?.confidence || 0.85,
+  }
 }
 
 function ProfileEditor({
@@ -230,27 +173,43 @@ function ProfileEditor({
   const editProfile = useCuratedEdit()
   const [title, setTitle] = useState(DEFAULT_PROFILE_TITLE)
   const [body, setBody] = useState('')
-  const [editorResetToken, setEditorResetToken] = useState(0)
   const [draftProfileId, setDraftProfileId] = useState<string | null>(null)
   const [saveState, setSaveState] = useState<'idle' | 'saving' | 'saved' | 'error'>('idle')
+  const [savedProfile, setSavedProfile] = useState<ProfileBaseline>(() =>
+    profileBaselineFromMemory(profile)
+  )
   const lastAutosavedDraftRef = useRef<string | null>(null)
+  const lastSavedProfileRef = useRef<ProfileBaseline | null>(null)
 
   useEffect(() => {
-    setTitle(profile?.title || DEFAULT_PROFILE_TITLE)
-    setBody(profile?.body || '')
-    setDraftProfileId(profile?.id ?? null)
+    const incoming = {
+      id: profile?.id ?? null,
+      title: profile?.title || DEFAULT_PROFILE_TITLE,
+      body: profile?.body || '',
+      confidence: profile?.confidence || 0.85,
+    }
+    const lastSaved = lastSavedProfileRef.current
+    const isAutosaveEcho =
+      lastSaved !== null && incoming.title === lastSaved.title && incoming.body === lastSaved.body
+
+    setSavedProfile(incoming)
+    setDraftProfileId(incoming.id)
+
+    if (isAutosaveEcho) return
+
+    setTitle(incoming.title)
+    setBody(incoming.body)
     setSaveState('idle')
     lastAutosavedDraftRef.current = null
-    setEditorResetToken((token) => token + 1)
-  }, [profile?.id, profile?.title, profile?.body])
+    lastSavedProfileRef.current = incoming
+  }, [profile?.body, profile?.confidence, profile?.id, profile?.title])
 
   const cleanTitle = title.trim()
   const cleanBody = body.trim()
-  const dirty =
-    cleanTitle !== (profile?.title || DEFAULT_PROFILE_TITLE) || cleanBody !== (profile?.body || '')
+  const dirty = cleanTitle !== savedProfile.title || cleanBody !== savedProfile.body
   const canSave = cleanTitle.length > 0 && cleanBody.length > 0 && dirty
   const saving = createProfile.isPending || editProfile.isPending
-  const effectiveProfileId = profile?.id ?? draftProfileId
+  const effectiveProfileId = savedProfile.id ?? draftProfileId
 
   const save = useCallback(async () => {
     if (!canSave || saving) return
@@ -259,14 +218,18 @@ function ProfileEditor({
     try {
       setSaveState('saving')
       if (effectiveProfileId) {
-        await editProfile.mutateAsync({
+        const response = await editProfile.mutateAsync({
           memory_id: effectiveProfileId,
           payload: {
             new_title: cleanTitle,
             new_body: cleanBody,
-            confidence: profile?.confidence || 0.85,
+            confidence: savedProfile.confidence,
           },
         })
+        const nextSaved = profileBaselineFromMemory(response.new)
+        setSavedProfile(nextSaved)
+        setDraftProfileId(nextSaved.id)
+        lastSavedProfileRef.current = nextSaved
       } else {
         const response = await createProfile.mutateAsync({
           payload: {
@@ -276,7 +239,10 @@ function ProfileEditor({
             confidence: 0.85,
           },
         })
-        setDraftProfileId(response.memory.id)
+        const nextSaved = profileBaselineFromMemory(response.memory)
+        setSavedProfile(nextSaved)
+        setDraftProfileId(nextSaved.id)
+        lastSavedProfileRef.current = nextSaved
       }
       lastAutosavedDraftRef.current = draftKey
       setSaveState('saved')
@@ -292,7 +258,7 @@ function ProfileEditor({
     createProfile,
     editProfile,
     effectiveProfileId,
-    profile?.confidence,
+    savedProfile.confidence,
     saving,
   ])
 
@@ -359,11 +325,7 @@ function ProfileEditor({
         </div>
       </div>
 
-      <MarkdownWysiwygEditor
-        markdown={body}
-        resetKey={`${profile?.id ?? 'new'}:${editorResetToken}`}
-        onMarkdownChange={setBody}
-      />
+      <PlainTextProfileBodyEditor text={body} onTextChange={setBody} />
     </section>
   )
 }

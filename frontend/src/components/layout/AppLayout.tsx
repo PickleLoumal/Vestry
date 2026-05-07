@@ -661,7 +661,7 @@ export function AppLayout({ marketData, marketLoading = false }: AppLayoutProps)
         {/* ==========================================
           MAIN CONTENT AREA (Outlet)
           ========================================== */}
-        <div className="relative z-0 flex min-h-0 min-w-0 flex-1 flex-col bg-[#F7F7F7] pr-[30px] pb-2 md:z-10">
+        <div className="relative z-0 flex min-h-0 min-w-0 flex-1 flex-col bg-[#F7F7F7] pr-2 pb-2 md:z-10">
           {/* TopBar: high z on desktop so flex sidebar never paints over the date strip; mobile stays below drawer (z-50) */}
           <div className="relative z-40 shrink-0 overflow-visible pt-2.5 pb-0 md:z-[100]">
             <div className="mb-3.5 flex w-full min-w-0 flex-row items-center">

@@ -320,3 +320,99 @@ def test_dream_run_evidence_resolves_profile_signals_before_source_hydration(
     assert body["signals"][0]["id"] == str(signal_id)
     assert body["transactions"][0]["id"] == str(transaction_id)
     assert body["transactions"][0]["source_signal_ids"] == [str(signal_id)]
+
+
+def test_dream_run_evidence_returns_recorded_input_evidence(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    from vestry.presentation.dependencies import providers
+
+    actor_id = uuid4()
+    run_id = uuid4()
+    transaction_id = uuid4()
+    now = datetime(2026, 5, 6, 8, 0, tzinfo=timezone.utc)
+    run = DreamRunSummary(
+        id=run_id,
+        user_id=str(actor_id),
+        trigger="manual",
+        force=True,
+        status="applied",
+        current_phase="complete",
+        created_at=now,
+        updated_at=now,
+    )
+    event = DreamRunEventItem(
+        run_id=run_id,
+        seq=1,
+        event="input_evidence_loaded",
+        phase="evidence",
+        message="Dream input evidence loaded",
+        payload={
+            "transactions": [
+                {
+                    "id": str(transaction_id),
+                    "description": "Coffee subscription",
+                    "amount": "42.50",
+                    "currency": "HKD",
+                    "type": "expense",
+                    "date": "2026-05-06",
+                    "account": "Card",
+                    "category": "Subscriptions",
+                    "tags": ["recurring"],
+                }
+            ],
+            "sessions": [
+                {
+                    "session_id": "session-1",
+                    "interaction_id": "turn-1",
+                    "title": "Budget chat",
+                    "query": "Review subscriptions",
+                    "response_summary": "Reviewed recurring expenses.",
+                    "created_at": "2026-05-06T08:00:00Z",
+                }
+            ],
+        },
+        created_at=now,
+    )
+
+    async def _read_run(requested):
+        return run if requested == run_id else None
+
+    async def _list_events(requested):
+        return [event] if requested == run_id else []
+
+    service = SimpleNamespace(read_run=_read_run, list_events=_list_events)
+    monkeypatch.setattr(memory_router._settings, "dream_enabled", True, raising=False)
+    monkeypatch.setattr(
+        memory_router._settings,
+        "use_curated_memory",
+        True,
+        raising=False,
+    )
+    monkeypatch.setattr(
+        providers,
+        "get_curated_memory_service",
+        lambda: SimpleNamespace(),
+        raising=False,
+    )
+    monkeypatch.setattr(
+        providers,
+        "get_memory_service",
+        lambda: SimpleNamespace(),
+        raising=False,
+    )
+    monkeypatch.setattr(
+        providers,
+        "get_dream_job_service",
+        lambda: service,
+        raising=False,
+    )
+
+    response = TestClient(_app(actor_id), raise_server_exceptions=False).get(
+        f"/memory/dream/runs/{run_id}/evidence"
+    )
+
+    assert response.status_code == 200
+    body = response.json()
+    assert body["transactions"][0]["description"] == "Coffee subscription"
+    assert body["sessions"][0]["interaction_id"] == "turn-1"

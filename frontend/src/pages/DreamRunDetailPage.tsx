@@ -33,11 +33,16 @@ function MetaRow({ label, value }: { label: string; value: string }) {
   )
 }
 
+function hasInputEvidenceEvent(events?: { event: string }[]): boolean {
+  return Boolean(events?.some((event) => event.event === 'input_evidence_loaded'))
+}
+
 export function DreamRunDetailPage() {
   const { runId } = useParams()
   const evidence = useDreamRunEvidence(runId ?? null, { enabled: Boolean(runId) })
   const data = evidence.data
   const run = data?.run
+  const inputEvidenceRecorded = hasInputEvidenceEvent(data?.events)
 
   return (
     <div className="flex h-full w-full flex-col bg-[#fbfbfa]">
@@ -73,13 +78,21 @@ export function DreamRunDetailPage() {
             <div className="mx-auto max-w-4xl space-y-10">
               <section className="space-y-3">
                 <h1 className="text-2xl font-semibold tracking-normal text-zinc-950">
-                  Dream run evidence
+                  Dream run audit
                 </h1>
                 <p className="max-w-2xl text-sm leading-6 text-zinc-500">
-                  Transactions and sessions below are the profile-signal evidence ids recorded
-                  during this Dream run.
+                  Transactions, sessions, and memory operations recorded during this Dream run.
                 </p>
               </section>
+
+              {!inputEvidenceRecorded ? (
+                <section
+                  className="border-y border-zinc-200 py-4 text-sm text-zinc-500"
+                  data-testid="dream-input-evidence-missing"
+                >
+                  Input evidence was not recorded for this run.
+                </section>
+              ) : null}
 
               <section className="space-y-3" data-testid="dream-run-transactions">
                 <div className="flex items-center gap-2">
@@ -155,6 +168,15 @@ export function DreamRunDetailPage() {
                   </div>
                 )}
               </section>
+
+              {run && run.validated_ops.length > 0 ? (
+                <section className="space-y-3" data-testid="dream-run-ops">
+                  <h2 className="text-sm font-medium text-zinc-900">Memory operations</h2>
+                  <div className="border-y border-zinc-200 py-3">
+                    <DreamOpsList ops={run.validated_ops} compact />
+                  </div>
+                </section>
+              ) : null}
             </div>
           )}
         </main>
@@ -180,13 +202,6 @@ export function DreamRunDetailPage() {
               <section className="space-y-2.5">
                 <h2 className="text-xs font-medium text-zinc-400">Error</h2>
                 <div className="text-xs leading-5 text-red-700">{run.error}</div>
-              </section>
-            ) : null}
-
-            {run && run.validated_ops.length > 0 ? (
-              <section className="space-y-2.5">
-                <h2 className="text-xs font-medium text-zinc-400">Ops</h2>
-                <DreamOpsList ops={run.validated_ops} compact />
               </section>
             ) : null}
 

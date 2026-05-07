@@ -403,7 +403,7 @@ class DreamRunEvidenceTransactionItem(BaseModel):
 
     model_config = ConfigDict(strict=False)
 
-    id: UUID
+    id: str
     description: str
     amount: str | None = None
     currency: str | None = None
@@ -425,7 +425,7 @@ class DreamRunEvidenceSessionItem(BaseModel):
     title: str | None = None
     query: str | None = None
     response_summary: str | None = None
-    created_at: datetime | None = None
+    created_at: datetime | str | None = None
     source_signal_ids: list[UUID] = Field(default_factory=list)
 
 

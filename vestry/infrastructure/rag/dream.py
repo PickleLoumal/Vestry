@@ -73,7 +73,12 @@ _CONSOLIDATION_SOURCE = "consolidation"
 _DREAM_LOCK_NAMESPACE = 0x517D5EAD  # 1366972077, fits in int4
 _DEFAULT_DREAM_MAX_OUTPUT_TOKENS = 3500
 _DEFAULT_DREAM_TEMPERATURE = 0.0
+_DREAM_TRANSACTION_EVIDENCE_LIMIT = 15
+_DREAM_SESSION_EVIDENCE_SESSION_LIMIT = 5
+_DREAM_SESSION_EVIDENCE_INTERACTION_LIMIT = 4
+_DREAM_SESSION_EVIDENCE_TOTAL_LIMIT = 12
 _INVENTORY_BODY_EXCERPT_CHARS = 320
+_MEMORY_SNAPSHOT_BODY_EXCERPT_CHARS = 360
 _PROTECTED_DELETE_TYPES: frozenset[str] = frozenset({"user_profile"})
 _PROFILE_FORBIDDEN_TERMS: frozenset[str] = frozenset(
     {
@@ -155,6 +160,17 @@ class _ProfileApplyPlan:
     confidence: float
     evidence_ids: tuple[str, ...]
     existing_profile_id: UUID | None = None
+
+
+@dataclass(frozen=True, slots=True)
+class _DreamInputEvidence:
+    transactions: list[dict[str, Any]]
+    transaction_total: int
+    sessions: list[dict[str, Any]]
+
+    @property
+    def has_context(self) -> bool:
+        return bool(self.transactions or self.sessions)
 
 
 # ---------------------------------------------------------------------------
@@ -429,8 +445,17 @@ class DreamRunner:
             message="Dream gate checked",
             payload=self._gate_payload(gate),
         )
+        input_evidence = await self._load_input_evidence()
+        await emit(
+            "input_evidence_loaded",
+            phase="evidence",
+            message="Dream input evidence loaded",
+            payload=self._input_evidence_payload(input_evidence),
+        )
         if not force:
-            if gate.status != "ok":
+            if gate.status == "empty_inventory" and input_evidence.has_context:
+                pass
+            elif gate.status != "ok":
                 await emit(
                     "run_completed",
                     phase="complete",
@@ -439,7 +464,7 @@ class DreamRunner:
                 )
                 return DreamResult(status="skipped", reason=gate.status)
         else:
-            if gate.status == "empty_inventory":
+            if gate.status == "empty_inventory" and not input_evidence.has_context:
                 await emit(
                     "run_completed",
                     phase="complete",
@@ -491,7 +516,11 @@ class DreamRunner:
                 },
             )
 
-            if not memories and not profile_candidates:
+            if (
+                not memories
+                and not profile_candidates
+                and not input_evidence.has_context
+            ):
                 await emit(
                     "run_completed",
                     phase="complete",
@@ -549,13 +578,18 @@ class DreamRunner:
                 ops = []
 
             allowed_ids: set[str] = {str(m.id) for m in memories}
+            memory_by_id = {str(memory.id): memory for memory in memories}
             await emit(
                 "validated_ops",
                 phase="validation",
                 message="Dream operations validated",
                 payload={
                     "ops": [
-                        self._validated_op_payload(op=op, allowed_ids=allowed_ids)
+                        self._validated_op_payload(
+                            op=op,
+                            allowed_ids=allowed_ids,
+                            memory_by_id=memory_by_id,
+                        )
                         for op in ops
                     ],
                     "ops_count": len(ops),
@@ -567,6 +601,7 @@ class DreamRunner:
             profile_plan = await self._prepare_profile_apply_plan(
                 user_id=user_id,
                 candidates=profile_candidates,
+                input_evidence=input_evidence,
             )
             profile_pending_failed = bool(profile_candidates) and profile_plan is None
             await emit(
@@ -769,6 +804,7 @@ class DreamRunner:
         *,
         op: dict[str, Any],
         allowed_ids: set[str],
+        memory_by_id: dict[str, CuratedMemory] | None = None,
     ) -> dict[str, Any]:
         kind = op.get("op")
         target_id = str(op.get("memory_id") or "")
@@ -798,7 +834,30 @@ class DreamRunner:
         merged_ids = op.get("merged_ids")
         if isinstance(merged_ids, list):
             payload["merged_ids"] = [str(item) for item in merged_ids]
+        memory_by_id = memory_by_id or {}
+        if target_id and target_id in memory_by_id:
+            payload["target_memory"] = cls._memory_snapshot_payload(
+                memory_by_id[target_id]
+            )
+        if isinstance(merged_ids, list):
+            payload["merged_memories"] = [
+                cls._memory_snapshot_payload(memory_by_id[str(item)])
+                for item in merged_ids
+                if str(item) in memory_by_id
+            ]
         return cls._json_safe(payload)
+
+    @classmethod
+    def _memory_snapshot_payload(cls, memory: CuratedMemory) -> dict[str, Any]:
+        return {
+            "id": str(memory.id),
+            "memory_type": memory.memory_type,
+            "title": memory.title,
+            "body_excerpt": cls._single_line(
+                memory.body,
+                limit=_MEMORY_SNAPSHOT_BODY_EXCERPT_CHARS,
+            ),
+        }
 
     @staticmethod
     def _profile_plan_payload(
@@ -985,6 +1044,7 @@ class DreamRunner:
         plan = await self._prepare_profile_apply_plan(
             user_id=user_id,
             candidates=candidates,
+            input_evidence=await self._load_input_evidence(),
         )
         if plan is None:
             return 0
@@ -1003,6 +1063,7 @@ class DreamRunner:
         *,
         user_id: str,
         candidates: list[ProfileClaimCandidate] | None = None,
+        input_evidence: _DreamInputEvidence | None = None,
     ) -> _ProfileApplyPlan | None:
         if self._profile_signals is None:
             return None
@@ -1016,8 +1077,11 @@ class DreamRunner:
             for candidate in candidates
             for evidence_id in candidate.evidence_ids
         }
-        recent_transaction_evidence = await self._recent_transaction_evidence()
-        conversation_style_evidence = await self._conversation_style_evidence()
+        input_evidence = input_evidence or await self._load_input_evidence()
+        recent_transaction_evidence = self._render_transaction_evidence(
+            input_evidence
+        )
+        conversation_style_evidence = self._render_session_evidence(input_evidence)
         has_context_evidence = any(
             value not in {"", "(none)", "(unavailable)"}
             for value in (recent_transaction_evidence, conversation_style_evidence)
@@ -1136,7 +1200,16 @@ class DreamRunner:
             return None
         return self._clean_profile_payload(parsed)
 
-    async def _recent_transaction_evidence(self) -> str:
+    async def _load_input_evidence(self) -> _DreamInputEvidence:
+        transactions, transaction_total = await self._load_transaction_evidence()
+        sessions = await self._load_session_evidence()
+        return _DreamInputEvidence(
+            transactions=transactions,
+            transaction_total=transaction_total,
+            sessions=sessions,
+        )
+
+    async def _load_transaction_evidence(self) -> tuple[list[dict[str, Any]], int]:
         try:
             repo = self._transaction_repository
             if repo is None:
@@ -1145,22 +1218,26 @@ class DreamRunner:
                 )
 
                 repo = LedgerTransactionRepository()
-            transactions, total = await repo.get_page(page=1, limit=30)
+            transactions, total = await repo.get_page(
+                page=1, limit=_DREAM_TRANSACTION_EVIDENCE_LIMIT
+            )
         except Exception as exc:
             logger.warning("dream_transaction_evidence_failed", error=str(exc))
-            return "(unavailable)"
-        lines = [f"total_recent_transactions_available={total}"]
-        for index, tx in enumerate(transactions, start=1):
-            lines.append(f"{index}. {self._render_transaction_evidence_item(tx)}")
-        return "\n".join(lines)
+            return [], 0
+        return (
+            [self._transaction_evidence_payload(tx) for tx in transactions],
+            int(total or 0),
+        )
 
-    async def _conversation_style_evidence(self) -> str:
+    async def _load_session_evidence(self) -> list[dict[str, Any]]:
         try:
-            session_ids = await self._memory.get_session_ids(limit=5)
+            session_ids = await self._memory.get_session_ids(
+                limit=_DREAM_SESSION_EVIDENCE_SESSION_LIMIT
+            )
         except Exception as exc:
             logger.warning("dream_session_ids_failed", error=str(exc))
-            return "(unavailable)"
-        lines: list[str] = []
+            return []
+        rows: list[dict[str, Any]] = []
         for session_id in session_ids:
             try:
                 history_fn = getattr(
@@ -1168,7 +1245,10 @@ class DreamRunner:
                     "get_active_session_history",
                     self._memory.retrieve_session_history,
                 )
-                interactions = await history_fn(session_id=session_id, limit=4)
+                interactions = await history_fn(
+                    session_id=session_id,
+                    limit=_DREAM_SESSION_EVIDENCE_INTERACTION_LIMIT,
+                )
             except Exception as exc:
                 logger.warning(
                     "dream_session_style_failed",
@@ -1177,26 +1257,115 @@ class DreamRunner:
                 )
                 continue
             for item in interactions:
-                query = self._single_line(getattr(item, "query", ""))
-                summary = self._single_line(getattr(item, "response_summary", ""))
-                tools = getattr(item, "tools_used", []) or []
-                metadata = self._json_safe(
-                    getattr(item, "interaction_metadata", {}) or {}
+                rows.append(self._session_evidence_payload(session_id, item))
+                if len(rows) >= _DREAM_SESSION_EVIDENCE_TOTAL_LIMIT:
+                    return rows
+        return rows
+
+    @classmethod
+    def _input_evidence_payload(cls, evidence: _DreamInputEvidence) -> dict[str, Any]:
+        return cls._json_safe(
+            {
+                "transactions": evidence.transactions,
+                "transaction_count": len(evidence.transactions),
+                "transaction_total": evidence.transaction_total,
+                "sessions": evidence.sessions,
+                "session_count": len(evidence.sessions),
+            }
+        )
+
+    @classmethod
+    def _render_transaction_evidence(cls, evidence: _DreamInputEvidence) -> str:
+        if not evidence.transactions:
+            return "(none)"
+        lines = [f"total_recent_transactions_available={evidence.transaction_total}"]
+        for index, tx in enumerate(evidence.transactions, start=1):
+            lines.append(f"{index}. {cls._render_evidence_dict(tx)}")
+        return "\n".join(lines)
+
+    @classmethod
+    def _render_session_evidence(cls, evidence: _DreamInputEvidence) -> str:
+        if not evidence.sessions:
+            return "(none)"
+        lines: list[str] = []
+        for item in evidence.sessions:
+            lines.append(
+                " | ".join(
+                    [
+                        "session="
+                        f"{cls._single_line(str(item.get('session_id') or ''))}",
+                        "interaction="
+                        f"{cls._single_line(str(item.get('interaction_id') or ''))}",
+                        f"title={cls._single_line(str(item.get('title') or ''))}",
+                        f"query={cls._single_line(str(item.get('query') or ''))}",
+                        "response_summary="
+                        f"{cls._single_line(str(item.get('response_summary') or ''))}",
+                        f"tools={cls._json_safe(item.get('tools') or [])}",
+                        f"metadata={cls._json_safe(item.get('metadata') or {})}",
+                    ]
                 )
-                lines.append(
-                    " | ".join(
-                        [
-                            f"session={session_id}",
-                            f"query={query}",
-                            f"response_summary={summary}",
-                            f"tools={tools}",
-                            f"metadata={metadata}",
-                        ]
-                    )
-                )
-                if len(lines) >= 12:
-                    return "\n".join(lines)
-        return "\n".join(lines) if lines else "(none)"
+            )
+        return "\n".join(lines)
+
+    @classmethod
+    def _render_evidence_dict(cls, item: dict[str, Any]) -> str:
+        parts: list[str] = []
+        for key, value in item.items():
+            if key in {"source_signal_ids"}:
+                continue
+            parts.append(f"{key}={cls._single_line(str(value))}")
+        return "; ".join(parts)
+
+    @classmethod
+    def _transaction_evidence_payload(cls, tx: Any) -> dict[str, Any]:
+        def attr(name: str) -> Any:
+            value = getattr(tx, name, None)
+            if hasattr(value, "value"):
+                return value.value
+            return value
+
+        return cls._json_safe(
+            {
+                "id": attr("id"),
+                "ledger_id": attr("ledger_id"),
+                "date": attr("date"),
+                "type": attr("transaction_type"),
+                "amount": attr("amount"),
+                "currency": attr("currency"),
+                "description": attr("description"),
+                "category": attr("category_path")
+                or attr("category_name")
+                or attr("category"),
+                "category_id": attr("category_id"),
+                "account": attr("source_account") or attr("destination_account"),
+                "source_account": attr("source_account"),
+                "destination_account": attr("destination_account"),
+                "tags": attr("tags") or [],
+                "created_at": attr("created_at"),
+            }
+        )
+
+    @classmethod
+    def _session_evidence_payload(cls, session_id: str, item: Any) -> dict[str, Any]:
+        return cls._json_safe(
+            {
+                "session_id": session_id,
+                "interaction_id": getattr(item, "id", None)
+                or getattr(item, "interaction_id", None),
+                "title": getattr(item, "title", None),
+                "query": getattr(item, "query", None),
+                "response_summary": getattr(item, "response_summary", None),
+                "created_at": getattr(item, "created_at", None),
+                "tools": getattr(item, "tools_used", []) or [],
+                "metadata": getattr(item, "interaction_metadata", {}) or {},
+            }
+        )
+
+    async def _recent_transaction_evidence(self) -> str:
+        return self._render_transaction_evidence(await self._load_input_evidence())
+
+    async def _conversation_style_evidence(self) -> str:
+        return self._render_session_evidence(await self._load_input_evidence())
 
     @classmethod
     def _render_transaction_evidence_item(cls, tx: Any) -> str:

@@ -48,7 +48,54 @@ function summarizeOp(op: Record<string, unknown>) {
   ) as string[]
   const confidence = numberField(op, ['confidence'])
   const body = textField(op, ['proposed_body', 'body', 'new_body'])
-  return { action, title, reason, affectedIds, confidence, body }
+  const targetMemory = recordField(op, 'target_memory')
+  const mergedMemories = recordArrayField(op, 'merged_memories')
+  return { action, title, reason, affectedIds, confidence, body, targetMemory, mergedMemories }
+}
+
+function recordField(op: Record<string, unknown>, key: string): Record<string, unknown> | null {
+  const value = op[key]
+  return value && typeof value === 'object' && !Array.isArray(value)
+    ? (value as Record<string, unknown>)
+    : null
+}
+
+function recordArrayField(op: Record<string, unknown>, key: string): Record<string, unknown>[] {
+  const value = op[key]
+  if (!Array.isArray(value)) return []
+  return value.filter(
+    (item): item is Record<string, unknown> =>
+      Boolean(item) && typeof item === 'object' && !Array.isArray(item)
+  )
+}
+
+function memorySnapshotText(memory: Record<string, unknown>, key: string): string | null {
+  const value = memory[key]
+  return typeof value === 'string' && value.trim() ? value : null
+}
+
+function MemorySnapshotRow({ memory, label }: { memory: Record<string, unknown>; label: string }) {
+  const id = memorySnapshotText(memory, 'id')
+  const type = memorySnapshotText(memory, 'memory_type') ?? 'memory'
+  const title = memorySnapshotText(memory, 'title') ?? 'Untitled memory'
+  const body = memorySnapshotText(memory, 'body_excerpt')
+
+  return (
+    <div className="rounded-md border border-zinc-100 bg-zinc-50/70 p-3">
+      <div className="flex items-start justify-between gap-3">
+        <div className="min-w-0">
+          <div className="text-[11px] font-medium uppercase tracking-normal text-zinc-400">
+            {label} / {type}
+          </div>
+          <div className="mt-1 truncate text-[13px] font-medium text-zinc-800">{title}</div>
+        </div>
+        {id ? (
+          <div className="shrink-0 font-mono text-[11px] text-zinc-400">{id.slice(0, 8)}</div>
+        ) : null}
+      </div>
+      {body ? <div className="mt-2 text-[12px] leading-5 text-zinc-600">{body}</div> : null}
+    </div>
+  )
 }
 
 export function DreamOpsList({ ops, onMemoryClick, compact = false }: DreamOpsListProps) {
@@ -109,6 +156,21 @@ export function DreamOpsList({ ops, onMemoryClick, compact = false }: DreamOpsLi
                     <div className="whitespace-pre-wrap rounded-md border border-zinc-100 p-3 text-zinc-700">
                       {summary.body}
                     </div>
+                  </div>
+                ) : null}
+                {summary.targetMemory || summary.mergedMemories.length > 0 ? (
+                  <div className="space-y-2">
+                    <div className="text-[11px] font-medium text-zinc-500">source memories</div>
+                    {summary.targetMemory ? (
+                      <MemorySnapshotRow memory={summary.targetMemory} label="target" />
+                    ) : null}
+                    {summary.mergedMemories.map((memory, memoryIndex) => (
+                      <MemorySnapshotRow
+                        key={`${memorySnapshotText(memory, 'id') ?? memoryIndex}`}
+                        memory={memory}
+                        label="merged"
+                      />
+                    ))}
                   </div>
                 ) : null}
                 <div className="flex flex-wrap items-center gap-x-3 gap-y-1">

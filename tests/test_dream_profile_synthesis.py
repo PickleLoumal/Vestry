@@ -1,8 +1,8 @@
 from __future__ import annotations
 
 import json
-from decimal import Decimal
 from datetime import datetime, timezone
+from decimal import Decimal
 from types import SimpleNamespace
 from unittest.mock import AsyncMock, MagicMock
 from uuid import uuid4
@@ -111,7 +111,7 @@ async def test_profile_dream_includes_transaction_and_conversation_evidence() ->
     transaction_repository.get_page = AsyncMock(return_value=([transaction], 1))
 
     interaction = SimpleNamespace(
-        query="早餐麦当劳37.5，帮我记一下",
+        query="早餐麦当劳37.5, 帮我记一下",
         response_summary="Created a concise bookkeeping proposal.",
         markdown="Review the proposal below.",
         tools_used=["bookkeeping_suggest_defaults", "propose_transaction"],
@@ -150,12 +150,12 @@ async def test_profile_dream_includes_transaction_and_conversation_evidence() ->
     assert "438.90" in prompt
     assert "Conversation style evidence" in prompt
     assert "早餐麦当劳37.5" in prompt
-    transaction_repository.get_page.assert_awaited_once_with(page=1, limit=30)
+    transaction_repository.get_page.assert_awaited_once_with(page=1, limit=15)
     memory.get_session_ids.assert_awaited_once()
 
 
 @pytest.mark.asyncio
-async def test_profile_dream_runs_from_transaction_evidence_without_signal_candidates() -> None:
+async def test_profile_dream_runs_from_transaction_evidence_only() -> None:
     curated = MagicMock()
     curated.list_for_user = AsyncMock(return_value=[])
     transaction = SimpleNamespace(
@@ -201,7 +201,10 @@ async def test_profile_dream_runs_from_transaction_evidence_without_signal_candi
     client.create = AsyncMock(
         return_value=_profile_response(
             title="消费画像",
-            body="## Consumption Level\n- 最近餐饮消费出现中高价位外食。\n\n## Evidence Boundary\n- Based on recent transaction evidence.",
+            body=(
+                "## Consumption Level\n- 最近餐饮消费出现中高价位外食。\n\n"
+                "## Evidence Boundary\n- Based on recent transaction evidence."
+            ),
             evidence_ids=[],
         )
     )

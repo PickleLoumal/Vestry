@@ -129,6 +129,70 @@ def _event_evidence_ids(events) -> list[UUID]:
     return out
 
 
+def _event_input_evidence(events) -> tuple[list[dict[str, Any]], list[dict[str, Any]]]:
+    for event in reversed(events):
+        if event.event != "input_evidence_loaded":
+            continue
+        payload = event.payload if isinstance(event.payload, dict) else {}
+        transactions = payload.get("transactions")
+        sessions = payload.get("sessions")
+        return (
+            [item for item in transactions if isinstance(item, dict)]
+            if isinstance(transactions, list)
+            else [],
+            [item for item in sessions if isinstance(item, dict)]
+            if isinstance(sessions, list)
+            else [],
+        )
+    return [], []
+
+
+def _dream_input_transaction_item(
+    item: dict[str, Any],
+) -> DreamRunEvidenceTransactionItem | None:
+    raw_id = item.get("id")
+    if raw_id is None:
+        return None
+    tags = item.get("tags")
+    return DreamRunEvidenceTransactionItem(
+        id=str(raw_id),
+        description=str(item.get("description") or raw_id),
+        amount=str(item["amount"]) if item.get("amount") is not None else None,
+        currency=str(item["currency"]) if item.get("currency") is not None else None,
+        type=str(item["type"]) if item.get("type") is not None else None,
+        date=item.get("date"),
+        account=str(item["account"]) if item.get("account") is not None else None,
+        category=str(item["category"]) if item.get("category") is not None else None,
+        tags=[str(tag) for tag in tags] if isinstance(tags, list) else [],
+        source_signal_ids=[],
+    )
+
+
+def _dream_input_session_item(
+    item: dict[str, Any],
+) -> DreamRunEvidenceSessionItem | None:
+    session_id = item.get("session_id")
+    if not isinstance(session_id, str) or not session_id.strip():
+        return None
+    return DreamRunEvidenceSessionItem(
+        session_id=session_id,
+        interaction_id=(
+            str(item["interaction_id"])
+            if item.get("interaction_id") is not None
+            else None
+        ),
+        title=str(item["title"]) if item.get("title") is not None else None,
+        query=str(item["query"]) if item.get("query") is not None else None,
+        response_summary=(
+            str(item["response_summary"])
+            if item.get("response_summary") is not None
+            else None
+        ),
+        created_at=item.get("created_at"),
+        source_signal_ids=[],
+    )
+
+
 def _signal_session_key(signal) -> tuple[str | None, str | None]:
     metadata = signal.metadata
     if not isinstance(metadata, dict):
@@ -427,9 +491,30 @@ async def get_dream_run_evidence(
         raise HTTPException(status_code=404, detail="dream run not found")
 
     events = await service.list_events(run_id)
+    input_transaction_payloads, input_session_payloads = _event_input_evidence(events)
+    transactions = [
+        item
+        for item in (
+            _dream_input_transaction_item(payload)
+            for payload in input_transaction_payloads
+        )
+        if item is not None
+    ]
+    sessions = [
+        item
+        for item in (
+            _dream_input_session_item(payload) for payload in input_session_payloads
+        )
+        if item is not None
+    ]
     evidence_ids = _event_evidence_ids(events)
     if not evidence_ids:
-        return DreamRunEvidenceResponse(run=run, events=events)
+        return DreamRunEvidenceResponse(
+            run=run,
+            events=events,
+            transactions=transactions,
+            sessions=sessions,
+        )
 
     signal_service = ProfileSignalService(memory_service=memory)
     signal_rows = await signal_service.list_by_ids(
@@ -495,36 +580,48 @@ async def get_dream_run_evidence(
                 key = (session_id, interaction_id)
                 signal_ids_by_session.setdefault(key, []).append(signal_id)
 
-    transactions = [
-        DreamRunEvidenceTransactionItem(
-            id=row["id"],
-            description=row["description"] or "",
-            amount=row["amount"],
-            currency=row["currency"],
-            type=row["type"],
-            date=row["date"],
-            account=row["account"],
-            category=row["category"],
-            tags=row["tags"] or [],
-            source_signal_ids=signal_ids_by_transaction.get(str(row["id"]), []),
-        )
-        for row in transaction_rows
-    ]
-    sessions = [
-        DreamRunEvidenceSessionItem(
-            session_id=row["session_id"],
-            interaction_id=row["interaction_id"],
-            title=row["title"],
-            query=row["query"],
-            response_summary=row["response_summary"],
-            created_at=row["created_at"],
-            source_signal_ids=signal_ids_by_session.get(
-                (row["session_id"], row["interaction_id"]),
-                signal_ids_by_session.get((row["session_id"], None), []),
-            ),
-        )
-        for row in session_rows
-    ]
+    existing_transaction_ids = {item.id for item in transactions}
+    transactions.extend(
+        item
+        for item in [
+            DreamRunEvidenceTransactionItem(
+                id=str(row["id"]),
+                description=row["description"] or "",
+                amount=row["amount"],
+                currency=row["currency"],
+                type=row["type"],
+                date=row["date"],
+                account=row["account"],
+                category=row["category"],
+                tags=row["tags"] or [],
+                source_signal_ids=signal_ids_by_transaction.get(str(row["id"]), []),
+            )
+            for row in transaction_rows
+        ]
+        if item.id not in existing_transaction_ids
+    )
+    existing_session_keys = {
+        (item.session_id, item.interaction_id) for item in sessions
+    }
+    sessions.extend(
+        item
+        for item in [
+            DreamRunEvidenceSessionItem(
+                session_id=row["session_id"],
+                interaction_id=row["interaction_id"],
+                title=row["title"],
+                query=row["query"],
+                response_summary=row["response_summary"],
+                created_at=row["created_at"],
+                source_signal_ids=signal_ids_by_session.get(
+                    (row["session_id"], row["interaction_id"]),
+                    signal_ids_by_session.get((row["session_id"], None), []),
+                ),
+            )
+            for row in session_rows
+        ]
+        if (item.session_id, item.interaction_id) not in existing_session_keys
+    )
 
     return DreamRunEvidenceResponse(
         run=run,

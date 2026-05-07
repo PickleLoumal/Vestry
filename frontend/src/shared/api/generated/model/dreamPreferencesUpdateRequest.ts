@@ -5,11 +5,13 @@
  * AI-powered personal finance intelligence API
  * OpenAPI spec version: 0.2.0
  */
+import type { DreamPreferencesUpdateRequestMode } from './dreamPreferencesUpdateRequestMode'
+import type { DreamPreferencesUpdateRequestModel } from './dreamPreferencesUpdateRequestModel'
 
 /**
  * Current-user Dream preference update.
  */
 export interface DreamPreferencesUpdateRequest {
-  mode?: string | null
-  model?: string | null
+  mode?: DreamPreferencesUpdateRequestMode
+  model?: DreamPreferencesUpdateRequestModel
 }
