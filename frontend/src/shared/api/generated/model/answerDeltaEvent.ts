@@ -8,6 +8,7 @@
 import type { AnswerDeltaEventEvent } from './answerDeltaEventEvent'
 import type { AnswerDeltaEventNode } from './answerDeltaEventNode'
 import type { AnswerDeltaEventFormat } from './answerDeltaEventFormat'
+import type { AnswerDeltaEventVisibility } from './answerDeltaEventVisibility'
 
 /**
  * Streaming answer delta envelope.
@@ -22,4 +23,5 @@ export interface AnswerDeltaEvent {
   node?: AnswerDeltaEventNode
   format?: AnswerDeltaEventFormat
   delta: string
+  visibility?: AnswerDeltaEventVisibility
 }

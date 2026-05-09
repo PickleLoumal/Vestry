@@ -2,6 +2,7 @@ import { IconSwapPair } from '@/components/ui/icon-swap'
 import { Check, Copy, Pencil } from 'lucide-react'
 import { type ReactNode, useCallback, useEffect, useRef, useState } from 'react'
 import { toast } from 'sonner'
+import { copyTextToClipboard } from './clipboard'
 import { AccountMentionPill } from './mentions/AccountMentionPill'
 import type { ChatMessage } from './types'
 
@@ -31,7 +32,7 @@ function UserMessageCopyButton({ content }: { content: string }) {
       copyRevertTimeoutRef.current = null
     }
     try {
-      await navigator.clipboard.writeText(content)
+      await copyTextToClipboard(content)
       setCopyIconState('b')
       copyRevertTimeoutRef.current = setTimeout(() => {
         setCopyIconState('a')

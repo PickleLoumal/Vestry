@@ -2805,6 +2805,313 @@ async def test_langgraph_chat_service_resolve_tool_permission_retry_reuses_prepa
 
 
 @pytest.mark.asyncio
+async def test_keep_pending_question_after_graph_resume_failure() -> None:
+    from vestry.orchestrator.ask_user_question import ask_user_question_handler
+    from vestry.orchestrator.tool_contract import ToolDef, ToolSemanticsSpec
+    from vestry.orchestrator.tool_policy import (
+        InMemoryToolPermissionStore,
+        PendingToolPermission,
+    )
+    from vestry.orchestrator.tool_pool import build_langgraph_tool_pool_request
+    from vestry.orchestrator.tools import ResponseToolRegistry
+
+    questions = [
+        {
+            "header": "预算目标",
+            "question": "您制定这份严格预算的首要目标是什么？",
+            "multiSelect": False,
+            "options": [
+                {
+                    "label": "提升储蓄率",
+                    "description": "优先积累现金缓冲。",
+                },
+                {"label": "降低波动性", "description": "让现金流更平稳。"},
+            ],
+        }
+    ]
+    permission_store = InMemoryToolPermissionStore()
+    permission_store.put(
+        PendingToolPermission(
+            session_id="sess-ask-resume-fails-1",
+            actor="dev-token",
+            call_id="call_ask_budget_1",
+            tool_name="ask_user_question",
+            arguments={"questions": questions},
+            previous_response_id="resp_pending_ask_budget",
+            provider="xai",
+            provider_model="grok-test",
+            prepared_outputs=(),
+        )
+    )
+    registry = ResponseToolRegistry(
+        tools=[
+            {
+                "type": "function",
+                "name": "ask_user_question",
+                "description": "Ask the user a structured clarification question.",
+                "parameters": {
+                    "type": "object",
+                    "properties": {"questions": {"type": "array"}},
+                },
+                "strict": False,
+            }
+        ],
+        custom_tool_handlers={"ask_user_question": ask_user_question_handler},
+        tool_defs=(
+            ToolDef(
+                name="ask_user_question",
+                input_schema={
+                    "type": "object",
+                    "properties": {"questions": {"type": "array"}},
+                },
+                handler=ask_user_question_handler,
+                description_builder="Ask the user a structured clarification question.",
+                semantics=ToolSemanticsSpec(requires_user_interaction=True),
+            ),
+        ),
+        request_ctx=build_langgraph_tool_pool_request(
+            provider="xai",
+            model="grok-test",
+        ),
+    )
+    runtime = _FakeRuntimeService(
+        lambda request: [
+            GraphStreamUpdate(
+                events=(
+                    RunFailedEvent(
+                        run_id=request.run_id,
+                        sequence=2,
+                        error=RunError(
+                            code="GRAPH_RUNTIME_FAILED",
+                            message="budget proposal crashed",
+                            retryable=True,
+                        ),
+                    ),
+                ),
+                result=_failed_result(request, message="budget proposal crashed"),
+            )
+        ]
+    )
+
+    def _resolve_provider(
+        *,
+        provider: str,
+        provider_model: str | None,
+    ) -> ResolvedProvider:
+        assert provider == "xai"
+        return ResolvedProvider(
+            name=ProviderName.XAI,
+            model=provider_model or "grok-test",
+            client=_DummyClient(),
+            capabilities=ProviderCapabilities(
+                supports_request_metadata=True,
+                supports_reasoning_encryption=True,
+                supports_non_streaming=True,
+                supports_tool_resumption=True,
+            ),
+        )
+
+    service = LangGraphChatService(
+        runtime_service=runtime,
+        memory_service=SimpleNamespace(
+            store_interaction=AsyncMock(),
+            retrieve_session_history=AsyncMock(return_value=[]),
+        ),
+        tool_permission_store=permission_store,
+        tool_registry_factory=lambda _request_ctx: registry,
+        provider_resolver=_resolve_provider,
+    )
+
+    events = [
+        event
+        async for event in service.resolve_tool_permission_stream(
+            session_id="sess-ask-resume-fails-1",
+            call_id="call_ask_budget_1",
+            approved=True,
+            actor="dev-token",
+            answers={
+                questions[0]["question"]: "提升储蓄率",
+            },
+        )
+    ]
+
+    assert [event.event for event in events] == [
+        "tool_permission_resolved",
+        "tool_result",
+        "run_failed",
+    ]
+    pending_after_failure = permission_store.get(
+        session_id="sess-ask-resume-fails-1",
+        call_id="call_ask_budget_1",
+        actor="dev-token",
+    )
+    assert len(pending_after_failure.prepared_outputs) == 1
+
+
+@pytest.mark.asyncio
+async def test_resolve_tool_permission_restores_pending_question_from_history() -> None:
+    from vestry.orchestrator.ask_user_question import ask_user_question_handler
+    from vestry.orchestrator.tool_contract import ToolDef, ToolSemanticsSpec
+    from vestry.orchestrator.tool_policy import InMemoryToolPermissionStore
+    from vestry.orchestrator.tool_pool import build_langgraph_tool_pool_request
+    from vestry.orchestrator.tools import ResponseToolRegistry
+
+    questions = [
+        {
+            "header": "预算目标",
+            "question": "您制定这份严格预算的首要目标是什么？",
+            "multiSelect": False,
+            "options": [
+                {
+                    "label": "提升储蓄率",
+                    "description": "优先积累现金缓冲。",
+                },
+                {"label": "降低波动性", "description": "让现金流更平稳。"},
+            ],
+        }
+    ]
+    pending_snapshot = {
+        "session_id": "sess-restore-pending-1",
+        "actor": "dev-token",
+        "call_id": "call_ask_restore_1",
+        "tool_name": "ask_user_question",
+        "arguments": {"questions": questions},
+        "previous_response_id": "resp_pending_restore",
+        "provider": "xai",
+        "provider_model": "grok-test",
+        "prepared_outputs": [],
+        "collected_facts": [],
+        "original_query": "严格帮我制定预算",
+    }
+
+    async def _retrieve_session_history(
+        session_id: str,
+        limit: int = 10,
+        *,
+        user_id: str | None = None,
+    ) -> list[object]:
+        assert session_id == "sess-restore-pending-1"
+        assert limit in {10, 25}
+        assert user_id == "dev-token"
+        return [
+            SimpleNamespace(
+                interaction_metadata={
+                    "pending_tool_permissions": [pending_snapshot],
+                }
+            )
+        ]
+
+    memory = SimpleNamespace(
+        store_interaction=AsyncMock(),
+        retrieve_session_history=AsyncMock(side_effect=_retrieve_session_history),
+    )
+    runtime = _FakeRuntimeService(
+        lambda request: [
+            GraphStreamUpdate(
+                events=(
+                    RunCompletedEvent(
+                        run_id=request.run_id,
+                        sequence=2,
+                        output=RunOutput(
+                            answer=AnswerPayload(
+                                format="markdown",
+                                text="Budget continued.",
+                            ),
+                            duration_ms=80,
+                        ),
+                    ),
+                ),
+                result=_completed_result(request, answer_text="Budget continued."),
+            )
+        ]
+    )
+    registry = ResponseToolRegistry(
+        tools=[
+            {
+                "type": "function",
+                "name": "ask_user_question",
+                "description": "Ask the user a structured clarification question.",
+                "parameters": {
+                    "type": "object",
+                    "properties": {"questions": {"type": "array"}},
+                },
+                "strict": False,
+            }
+        ],
+        custom_tool_handlers={"ask_user_question": ask_user_question_handler},
+        tool_defs=(
+            ToolDef(
+                name="ask_user_question",
+                input_schema={
+                    "type": "object",
+                    "properties": {"questions": {"type": "array"}},
+                },
+                handler=ask_user_question_handler,
+                description_builder="Ask the user a structured clarification question.",
+                semantics=ToolSemanticsSpec(requires_user_interaction=True),
+            ),
+        ),
+        request_ctx=build_langgraph_tool_pool_request(
+            provider="xai",
+            model="grok-test",
+        ),
+    )
+
+    def _resolve_provider(
+        *,
+        provider: str,
+        provider_model: str | None,
+    ) -> ResolvedProvider:
+        assert provider == "xai"
+        return ResolvedProvider(
+            name=ProviderName.XAI,
+            model=provider_model or "grok-test",
+            client=_DummyClient(),
+            capabilities=ProviderCapabilities(
+                supports_request_metadata=True,
+                supports_reasoning_encryption=True,
+                supports_non_streaming=True,
+                supports_tool_resumption=True,
+            ),
+        )
+
+    permission_store = InMemoryToolPermissionStore()
+    service = LangGraphChatService(
+        runtime_service=runtime,
+        memory_service=memory,
+        tool_permission_store=permission_store,
+        tool_registry_factory=lambda _request_ctx: registry,
+        provider_resolver=_resolve_provider,
+    )
+
+    events = [
+        event
+        async for event in service.resolve_tool_permission_stream(
+            session_id="sess-restore-pending-1",
+            call_id="call_ask_restore_1",
+            approved=True,
+            actor="dev-token",
+            answers={questions[0]["question"]: "提升储蓄率"},
+        )
+    ]
+
+    assert [event.event for event in events] == [
+        "tool_permission_resolved",
+        "tool_result",
+        "run_completed",
+    ]
+    assert runtime.requests[0].query == "严格帮我制定预算"
+    resume = runtime.requests[0].metadata["tool_permission_resume"]
+    assert resume["previous_response_id"] == "resp_pending_restore"
+    with pytest.raises(KeyError):
+        permission_store.get(
+            session_id="sess-restore-pending-1",
+            call_id="call_ask_restore_1",
+            actor="dev-token",
+        )
+
+
+@pytest.mark.asyncio
 async def test_langgraph_chat_service_resolve_tool_permission_emits_follow_up_permission_request() -> None:
     from vestry.infrastructure.clients.responses_types import ResponseCompleted, ResponseToolCall
     from vestry.orchestrator.tool_contract import ToolDef, ToolSemanticsSpec

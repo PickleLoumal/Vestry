@@ -22,7 +22,7 @@ import {
 import { HugeiconsIcon } from '@hugeicons/react'
 import { type ReactElement, useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { toast } from 'sonner'
-import { ASK_USER_QUESTION_TOOL_NAME, AskQuestionCard } from './AskQuestionCard'
+import { ASK_USER_QUESTION_TOOL_NAME } from './AskQuestionCard'
 import { ThinkingBlock } from './ThinkingBlock'
 import { ToolPermissionCard } from './ToolPermissionCard'
 import {
@@ -31,6 +31,7 @@ import {
   deriveSourceUrlsFromFacts,
   hasAnalysisParts,
 } from './chatStreamUtils'
+import { copyTextToClipboard } from './clipboard'
 import type { ChatMessage, MessageFeedback, ToolPermissionState } from './types'
 
 /** Resolved permissions echoed on the *next* assistant message use empty arguments; hide those without dropping the original request card (still has payload). */
@@ -39,23 +40,6 @@ const shouldShowToolPermissionCard = (permission: ToolPermissionState): boolean 
     return true
   }
   return Object.keys(permission.arguments ?? {}).length > 0
-}
-
-const shouldShowAnsweredAskQuestionCard = (permission: ToolPermissionState): boolean => {
-  if (permission.toolName !== ASK_USER_QUESTION_TOOL_NAME || permission.status !== 'allowed') {
-    return false
-  }
-  const questions = permission.arguments?.questions
-  if (!Array.isArray(questions) || questions.length === 0) {
-    return false
-  }
-  const answers = permission.arguments?.answers
-  if (!answers || typeof answers !== 'object' || Array.isArray(answers)) {
-    return false
-  }
-  return Object.values(answers).some(
-    (value) => typeof value === 'string' && value.trim().length > 0
-  )
 }
 
 export interface StructuredStrategistRowProps {
@@ -285,26 +269,6 @@ const ToolPermissionSection = ({
   )
 }
 
-const AskQuestionSection = ({
-  isLoading,
-  answeredAskQuestions,
-}: {
-  isLoading?: boolean
-  answeredAskQuestions: ToolPermissionState[]
-}) => {
-  if (isLoading || answeredAskQuestions.length === 0) {
-    return null
-  }
-
-  return (
-    <div className="mt-4 max-w-3xl space-y-3">
-      {answeredAskQuestions.map((permission) => (
-        <AskQuestionCard key={permission.callId} permission={permission} className="w-full" />
-      ))}
-    </div>
-  )
-}
-
 const SourcesGroup = ({ sourceUrls }: { sourceUrls: string[] }) => {
   if (sourceUrls.length === 0) {
     return null
@@ -418,7 +382,7 @@ const MessageFooterToolbar = ({
       copyRevertTimeoutRef.current = null
     }
     try {
-      await navigator.clipboard.writeText(textToCopy)
+      await copyTextToClipboard(textToCopy)
       setCopyIconState('b')
       copyRevertTimeoutRef.current = setTimeout(() => {
         setCopyIconState('a')
@@ -435,7 +399,7 @@ const MessageFooterToolbar = ({
       return
     }
     try {
-      await navigator.clipboard.writeText(sourceUrls.join('\n'))
+      await copyTextToClipboard(sourceUrls.join('\n'))
       toast.success('Copied', { description: 'Source links are on the clipboard.' })
     } catch {
       toast.error('Could not copy', { description: 'Clipboard permission may be blocked.' })
@@ -595,7 +559,6 @@ export const StructuredStrategistRow = ({
       !permission.toolName.startsWith('propose_') &&
       shouldShowToolPermissionCard(permission)
   )
-  const answeredAskQuestions = toolPermissions.filter(shouldShowAnsweredAskQuestionCard)
   const messageScopeId = `message-${msg.id}`
   const sourceUrls = deriveSourceUrlsFromFacts(facts, msg.sourceUrls, msg.sources)
   const hasFormulas = !!msg.formulas && Object.keys(msg.formulas).length > 0
@@ -613,8 +576,6 @@ export const StructuredStrategistRow = ({
         messageScopeId={messageScopeId}
         onFactSelect={(factId) => onFactSelect(msg.id, factId)}
       />
-
-      <AskQuestionSection isLoading={msg.isLoading} answeredAskQuestions={answeredAskQuestions} />
 
       <ProposalGroupSection
         isLoading={msg.isLoading}

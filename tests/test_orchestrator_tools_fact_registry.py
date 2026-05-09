@@ -75,6 +75,18 @@ def test_every_configured_tool_has_handler(empty_registry) -> None:
         assert name in empty_registry.custom_tool_handlers, f"missing handler: {name}"
 
 
+def test_budget_diagnostics_tool_is_registered_end_to_end(empty_registry) -> None:
+    from vestry.orchestrator.tools import TOOL_FACT_CONFIGS
+
+    function_names = _function_names_from_registry(empty_registry.tools)
+
+    assert "quant_get_budget_diagnostics" in function_names
+    assert "quant_get_budget_diagnostics" in empty_registry.custom_tool_handlers
+    assert TOOL_FACT_CONFIGS["quant_get_budget_diagnostics"].extractors == (
+        extract_quant_facts,
+    )
+
+
 def test_tool_fact_config_exposes_optional_source_override() -> None:
     from vestry.orchestrator.tools import ToolFactConfig
 

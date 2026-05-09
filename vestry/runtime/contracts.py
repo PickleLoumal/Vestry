@@ -32,6 +32,7 @@ RUNTIME_MODEL_CONFIG = ConfigDict(
 )
 
 AnswerFormat = Literal["markdown", "text"]
+AnswerVisibility = Literal["user", "transient"]
 ArtifactKind = Literal[
     "table",
     "chart",
@@ -328,6 +329,7 @@ class AnswerPayload(RuntimeModel):
 
     format: AnswerFormat = Field(default="markdown")
     text: PreservedText = Field(min_length=1)
+    visibility: AnswerVisibility = Field(default="user")
 
     @model_validator(mode="after")
     def validate_meaningful_text(self) -> "AnswerPayload":
@@ -639,6 +641,7 @@ class AnswerDeltaEvent(RuntimeEventBase):
     event: Literal["answer_delta"] = "answer_delta"
     format: AnswerFormat = Field(default="markdown")
     delta: PreservedText
+    visibility: AnswerVisibility = Field(default="user")
 
 
 class ArtifactEvent(RuntimeEventBase):

@@ -6,6 +6,7 @@
  * OpenAPI spec version: 0.2.0
  */
 import type { AnswerPayloadFormat } from './answerPayloadFormat'
+import type { AnswerPayloadVisibility } from './answerPayloadVisibility'
 
 /**
  * Terminal assistant answer payload.
@@ -14,4 +15,5 @@ export interface AnswerPayload {
   format?: AnswerPayloadFormat
   /** @minLength 1 */
   text: string
+  visibility?: AnswerPayloadVisibility
 }

@@ -50,6 +50,7 @@ from vestry.agents.quant.tools import (
     quant_eval_formula_impl,
     quant_get_accounts_impl,
     quant_get_balance_impl,
+    quant_get_budget_diagnostics_impl,
     quant_get_cashflow_impl,
     quant_get_expenses_impl,
     quant_get_income_impl,
@@ -170,6 +171,10 @@ TOOL_FACT_CONFIGS: dict[str, ToolFactConfig] = {
     "quant_get_cashflow": ToolFactConfig(
         extractors=(extract_quant_facts,),
         summary="Cash flow analysis",
+    ),
+    "quant_get_budget_diagnostics": ToolFactConfig(
+        extractors=(extract_quant_facts,),
+        summary="Budget diagnostics",
     ),
     "quant_simulate_spending": ToolFactConfig(
         extractors=(extract_quant_facts,),
@@ -591,7 +596,8 @@ _QUANT_TOOLS: list[dict[str, Any]] = [
                     "default": "last_month",
                     "description": (
                         "Relative window when start_date/end_date are omitted: last_month, "
-                        "this_month, ytd, last_3_months, last_year, or all_time."
+                        "this_month, ytd, last_3_months, last_N_complete_months "
+                        "(for example last_3_complete_months), last_year, or all_time."
                     ),
                 },
                 "start_date": {
@@ -612,7 +618,10 @@ _QUANT_TOOLS: list[dict[str, Any]] = [
                 "categories": {
                     "type": "array",
                     "items": {"type": "string"},
-                    "description": "Include only these category names (case-insensitive).",
+                    "description": (
+                        "Include only these category names or root category paths "
+                        "(case-insensitive)."
+                    ),
                 },
                 "exclude_categories": {
                     "type": "array",
@@ -636,10 +645,22 @@ _QUANT_TOOLS: list[dict[str, Any]] = [
                 },
                 "top_n": {
                     "type": "integer",
-                    "minimum": 1,
+                    "minimum": 0,
                     "maximum": 50,
                     "default": 10,
-                    "description": "Cap for ranked categories (ignored for pure time-series group_by).",
+                    "description": (
+                        "Cap for ranked categories. Use 0 to return all categories. "
+                        "Ignored for pure time-series group_by."
+                    ),
+                },
+                "category_match": {
+                    "type": "string",
+                    "enum": ["exact", "root"],
+                    "default": "exact",
+                    "description": (
+                        "exact matches a full category path; root includes descendants "
+                        "when categories contains a root category path."
+                    ),
                 },
             },
             "additionalProperties": False,
@@ -688,6 +709,32 @@ _QUANT_TOOLS: list[dict[str, Any]] = [
                     "maximum": 36,
                     "default": 6,
                     "description": "Number of recent calendar months to include (most recent first in series).",
+                },
+            },
+            "additionalProperties": False,
+        },
+    ),
+    _function_tool(
+        name="quant_get_budget_diagnostics",
+        description=(
+            "Budget-fit diagnostics for recent complete months. Returns root-category "
+            "monthly amounts, average, median, max, active/zero months, volatility, "
+            "sparse flags, data-driven category type, confirmation requirements, "
+            "cash-flow summary, savings rate, fixed-candidate share, and liquidity "
+            "coverage. Use before proposing budget reallocations."
+        ),
+        parameters={
+            "type": "object",
+            "properties": {
+                "months": {
+                    "type": "integer",
+                    "minimum": 1,
+                    "maximum": 12,
+                    "default": 3,
+                    "description": (
+                        "Number of recent complete calendar months to diagnose. "
+                        "Default 3; excludes the current partial month."
+                    ),
                 },
             },
             "additionalProperties": False,
@@ -1951,6 +1998,15 @@ def create_tool_registry(
         result = await quant_get_cashflow_impl(agent=quant_agent, **arguments)
         return _attach_facts("quant_get_cashflow", result)
 
+    async def quant_get_budget_diagnostics(
+        arguments: dict[str, Any],
+    ) -> dict[str, Any]:
+        result = await quant_get_budget_diagnostics_impl(
+            agent=quant_agent,
+            **arguments,
+        )
+        return _attach_facts("quant_get_budget_diagnostics", result)
+
     async def quant_simulate_spending(arguments: dict[str, Any]) -> dict[str, Any]:
         result = await quant_simulate_spending_impl(agent=quant_agent, **arguments)
         return _attach_facts("quant_simulate_spending", result)
@@ -2111,6 +2167,7 @@ def create_tool_registry(
         "quant_get_expenses": quant_get_expenses,
         "quant_get_income": quant_get_income,
         "quant_get_cashflow": quant_get_cashflow,
+        "quant_get_budget_diagnostics": quant_get_budget_diagnostics,
         "quant_simulate_spending": quant_simulate_spending,
         "quant_analyze_drawdown": quant_analyze_drawdown,
         "quant_get_accounts": quant_get_accounts,

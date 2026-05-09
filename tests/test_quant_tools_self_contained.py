@@ -19,12 +19,61 @@ class _StubSqlRepo:
         ]
 
     async def get_net_worth(self, avg_monthly_expense: float = 0.0):
+        _ = avg_monthly_expense
         return {
             "net_worth": 500_000.0,
             "total_assets": 600_000.0,
             "total_liabilities": 100_000.0,
             "base_currency": "HKD",
             "financial_structure": {"liquid_assets": 200_000.0},
+        }
+
+    async def get_budget_category_diagnostics(self, months: int = 3):
+        _ = months
+        return {
+            "period": "last_3_complete_months",
+            "months": ["2026-02", "2026-03", "2026-04"],
+            "currency": "HKD",
+            "categories": [
+                {
+                    "category": "社交",
+                    "category_type": "variable_observed",
+                    "classification_basis": "varies_across_complete_months",
+                    "requires_user_confirmation": False,
+                    "monthly_amounts": {
+                        "2026-02": 0.0,
+                        "2026-03": 891.0,
+                        "2026-04": 438.9,
+                    },
+                    "average": 443.3,
+                    "median": 438.9,
+                    "max": 891.0,
+                    "active_months": 2,
+                    "zero_months": 1,
+                    "coefficient_of_variation": 0.82,
+                    "anomaly_months": [],
+                    "sparse": False,
+                },
+                {
+                    "category": "话费",
+                    "category_type": "sparse_observed",
+                    "classification_basis": "one_or_fewer_active_months",
+                    "requires_user_confirmation": True,
+                    "monthly_amounts": {
+                        "2026-02": 0.0,
+                        "2026-03": 0.0,
+                        "2026-04": 0.0,
+                    },
+                    "average": 0.0,
+                    "median": 0.0,
+                    "max": 0.0,
+                    "active_months": 0,
+                    "zero_months": 3,
+                    "coefficient_of_variation": 0.0,
+                    "anomaly_months": [],
+                    "sparse": True,
+                },
+            ],
         }
 
 
@@ -73,3 +122,29 @@ async def test_scoring_burn_stats_impl_auto_series_from_ledger() -> None:
     out = await qt.scoring_burn_stats_impl(agent, burn_series=None, months=6)
     assert se.series == [0.0, 0.0]  # max(-net, 0) for net positive months
     assert out["mean"] == 1.0
+
+
+@pytest.mark.asyncio
+async def test_quant_get_budget_diagnostics_impl_returns_fit_metrics() -> None:
+    from vestry.agents.quant import tools as qt
+
+    agent = SimpleNamespace(sql_repo=_StubSqlRepo())
+
+    out = await qt.quant_get_budget_diagnostics_impl(agent, months=3)
+
+    assert out["budget_diagnostics"]["period"] == "last_3_complete_months"
+    summary = out["budget_diagnostics"]["cash_flow_summary"]
+    assert summary["average_income"] == 10000.0
+    assert summary["average_expense"] == 6400.0
+    assert summary["average_net"] == 3600.0
+    assert summary["savings_rate"] == 0.36
+    assert summary["liquidity_coverage_months"] == 31.25
+    assert "fixed_candidate_share" in summary
+    social = out["budget_diagnostics"]["categories"][0]
+    assert social["category"] == "社交"
+    assert social["monthly_amounts"]["2026-02"] == 0.0
+    assert social["average"] == 443.3
+    phone = out["budget_diagnostics"]["categories"][1]
+    assert phone["category_type"] == "sparse_observed"
+    assert phone["requires_user_confirmation"] is True
+    assert phone["sparse"] is True

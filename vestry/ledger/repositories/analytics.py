@@ -9,6 +9,7 @@ from calendar import monthrange
 from collections import defaultdict
 from datetime import date, timedelta
 from decimal import Decimal
+from statistics import median
 from typing import Any
 
 from sqlalchemy import and_, func, or_, select
@@ -1136,6 +1137,7 @@ class LedgerAnalyticsRepository(LedgerRepositoryBase):
         sort_by: str = "amount",
         include_transactions: bool = False,
         top_n: int = 10,
+        category_match: str = "exact",
     ) -> dict[str, Any]:
         return await self._get_flow_by_period(
             tx_type="expense",
@@ -1151,6 +1153,7 @@ class LedgerAnalyticsRepository(LedgerRepositoryBase):
             sort_by=sort_by,
             include_transactions=include_transactions,
             top_n=top_n,
+            category_match=category_match,
             total_key="total_expense",
             list_key="categories",
         )
@@ -1169,6 +1172,7 @@ class LedgerAnalyticsRepository(LedgerRepositoryBase):
         sort_by: str = "amount",
         include_transactions: bool = False,
         top_n: int = 10,
+        category_match: str = "exact",
     ) -> dict[str, Any]:
         result = await self._get_flow_by_period(
             tx_type="income",
@@ -1184,6 +1188,7 @@ class LedgerAnalyticsRepository(LedgerRepositoryBase):
             sort_by=sort_by,
             include_transactions=include_transactions,
             top_n=top_n,
+            category_match=category_match,
             total_key="total_income",
             list_key="sources",
         )
@@ -1193,6 +1198,87 @@ class LedgerAnalyticsRepository(LedgerRepositoryBase):
             "sources": result["sources"],
             "currency": result["currency"],
         }
+
+    async def get_budget_category_diagnostics(self, months: int = 3) -> dict[str, Any]:
+        month_count = max(1, int(months or 3))
+        period = f"last_{month_count}_complete_months"
+        start_bound, end_bound, period_label = self._resolve_period_bounds(
+            period=period,
+            start_date=None,
+            end_date=None,
+        )
+        month_labels = self._month_labels(start_bound, end_bound)
+        async with session_scope() as session:
+            ledger_id = await self._analytics_ledger_id(session)
+            currency = await self._base_currency(session, ledger_id)
+            flow_rows = await self._flow_rows(
+                session=session,
+                ledger_id=ledger_id,
+                base_currency=currency,
+                start_bound=start_bound,
+                end_bound=end_bound,
+                tx_type="expense",
+                respect_ei_exclusion=True,
+            )
+
+            buckets: dict[str, dict[str, Any]] = {}
+            if hasattr(session, "execute"):
+                root_rows = (
+                    (
+                        await session.execute(
+                            select(CategoryModel).where(
+                                CategoryModel.ledger_id == ledger_id,
+                                CategoryModel.parent_id.is_(None),
+                                CategoryModel.type == "expense",
+                                CategoryModel.is_budgetable.is_(True),
+                            )
+                        )
+                    )
+                    .scalars()
+                    .all()
+                )
+                for category in root_rows:
+                    buckets.setdefault(
+                        str(category.name),
+                        {
+                            "category": str(category.name),
+                            "monthly_amounts": dict.fromkeys(month_labels, 0.0),
+                        },
+                    )
+            for row in flow_rows:
+                tx_date = row.get("transaction_date")
+                if not isinstance(tx_date, date):
+                    continue
+                month_key = f"{tx_date.year}-{tx_date.month:02d}"
+                path = str(
+                    row.get("category_path")
+                    or row.get("category")
+                    or "Uncategorized"
+                )
+                root = path.split(" / ", 1)[0].strip() or "Uncategorized"
+                bucket = buckets.setdefault(
+                    root,
+                    {
+                        "category": root,
+                        "monthly_amounts": dict.fromkeys(month_labels, 0.0),
+                    },
+                )
+                bucket["monthly_amounts"][month_key] = (
+                    float(bucket["monthly_amounts"].get(month_key, 0.0))
+                    + float(row["amount_base"])
+                )
+
+            categories = [
+                self._budget_category_diagnostic_from_bucket(bucket, month_labels)
+                for bucket in buckets.values()
+            ]
+            categories.sort(key=lambda row: float(row["average"]), reverse=True)
+            return {
+                "period": period_label,
+                "months": month_labels,
+                "currency": currency,
+                "categories": categories,
+            }
 
     async def get_balance_summary(
         self, include_breakdown: bool = False
@@ -1368,6 +1454,7 @@ class LedgerAnalyticsRepository(LedgerRepositoryBase):
         sort_by: str,
         include_transactions: bool,
         top_n: int,
+        category_match: str,
         total_key: str,
         list_key: str,
     ) -> dict[str, Any]:
@@ -1396,12 +1483,22 @@ class LedgerAnalyticsRepository(LedgerRepositoryBase):
             )
             for row in flow_rows:
                 amount_value = float(row["amount_base"])
-                category_name = str(row["category"] or "Uncategorized")
+                category_name = str(
+                    row.get("category_path") or row["category"] or "Uncategorized"
+                )
                 category_lower = category_name.lower()
 
-                if include_set is not None and category_lower not in include_set:
+                if include_set is not None and not self._category_filter_matches(
+                    category_lower=category_lower,
+                    filters=include_set,
+                    match_mode=category_match,
+                ):
                     continue
-                if exclude_set is not None and category_lower in exclude_set:
+                if exclude_set is not None and self._category_filter_matches(
+                    category_lower=category_lower,
+                    filters=exclude_set,
+                    match_mode=category_match,
+                ):
                     continue
                 if min_amount is not None and amount_value < min_amount:
                     continue
@@ -1411,11 +1508,16 @@ class LedgerAnalyticsRepository(LedgerRepositoryBase):
 
             grouped: dict[str, float] = defaultdict(float)
             for row, amount_value, category_name in filtered:
-                key = self._group_key(
-                    group_by=group_by,
-                    tx_date=row["transaction_date"],
-                    category_name=category_name,
-                )
+                if (group_by or "category").lower() == "category" and (
+                    category_match or "exact"
+                ).lower() == "root":
+                    key = category_name.split(" / ", 1)[0]
+                else:
+                    key = self._group_key(
+                        group_by=group_by,
+                        tx_date=row["transaction_date"],
+                        category_name=category_name,
+                    )
                 grouped[key] += amount_value
 
             total_value = sum(grouped.values())
@@ -1436,7 +1538,7 @@ class LedgerAnalyticsRepository(LedgerRepositoryBase):
                 list_items: list[dict[str, Any]] = []
             else:
                 trend = []
-                cap = max(0, top_n)
+                cap = len(sorted_items) if top_n <= 0 else max(0, top_n)
                 list_items = [
                     {
                         "name": key,
@@ -1460,6 +1562,7 @@ class LedgerAnalyticsRepository(LedgerRepositoryBase):
                     "max_amount": max_amount,
                     "group_by": group_by,
                     "sort_by": sort_by,
+                    "category_match": category_match,
                 },
             }
 
@@ -1482,6 +1585,7 @@ class LedgerAnalyticsRepository(LedgerRepositoryBase):
                         end_bound=prev_end,
                         categories=include_set,
                         exclude_categories=exclude_set,
+                        category_match=category_match,
                     )
                 change_pct = (
                     ((total_value - prev_total) / prev_total * 100)
@@ -1519,6 +1623,7 @@ class LedgerAnalyticsRepository(LedgerRepositoryBase):
         end_bound: date | None,
         categories: set[str] | None,
         exclude_categories: set[str] | None,
+        category_match: str = "exact",
     ) -> float:
         base_currency = await self._base_currency(session, ledger_id)
         flow_rows = await self._flow_rows(
@@ -1532,13 +1637,118 @@ class LedgerAnalyticsRepository(LedgerRepositoryBase):
         )
         total = 0.0
         for row in flow_rows:
-            cat = str(row["category"] or "Uncategorized").lower()
-            if categories is not None and cat not in categories:
+            cat = str(
+                row.get("category_path") or row["category"] or "Uncategorized"
+            ).lower()
+            if categories is not None and not self._category_filter_matches(
+                category_lower=cat,
+                filters=categories,
+                match_mode=category_match,
+            ):
                 continue
-            if exclude_categories is not None and cat in exclude_categories:
+            if exclude_categories is not None and self._category_filter_matches(
+                category_lower=cat,
+                filters=exclude_categories,
+                match_mode=category_match,
+            ):
                 continue
             total += float(row["amount_base"])
         return total
+
+    def _today(self) -> date:
+        return date.today()
+
+    def _category_filter_matches(
+        self,
+        *,
+        category_lower: str,
+        filters: set[str],
+        match_mode: str,
+    ) -> bool:
+        if category_lower in filters:
+            return True
+        if (match_mode or "exact").lower() != "root":
+            return False
+        return any(category_lower.startswith(f"{item} / ") for item in filters)
+
+    def _month_labels(
+        self,
+        start_bound: date | None,
+        end_bound: date | None,
+    ) -> list[str]:
+        if start_bound is None or end_bound is None:
+            return []
+        labels: list[str] = []
+        cursor = date(start_bound.year, start_bound.month, 1)
+        end_month = date(end_bound.year, end_bound.month, 1)
+        while cursor <= end_month:
+            labels.append(f"{cursor.year}-{cursor.month:02d}")
+            if cursor.month == 12:
+                cursor = date(cursor.year + 1, 1, 1)
+            else:
+                cursor = date(cursor.year, cursor.month + 1, 1)
+        return labels
+
+    def _budget_category_diagnostic_from_bucket(
+        self,
+        bucket: dict[str, Any],
+        month_labels: list[str],
+    ) -> dict[str, Any]:
+        amounts = [
+            round(float(bucket["monthly_amounts"].get(label, 0.0)), 2)
+            for label in month_labels
+        ]
+        count = len(amounts) or 1
+        average = sum(amounts) / count
+        max_amount = max(amounts) if amounts else 0.0
+        active_months = sum(1 for amount in amounts if amount > 0)
+        zero_months = sum(1 for amount in amounts if amount == 0)
+        variance = sum((amount - average) ** 2 for amount in amounts) / count
+        std_dev = variance**0.5
+        anomaly_cutoff = average + (2 * std_dev)
+        positive_amounts = [amount for amount in amounts if amount > 0]
+        is_fixed_candidate = bool(
+            positive_amounts
+            and len(positive_amounts) == len(amounts)
+            and len(set(positive_amounts)) == 1
+        )
+        is_sparse = active_months <= 1
+        if is_fixed_candidate:
+            category_type = "fixed_candidate"
+            classification_basis = "same_amount_each_complete_month"
+            requires_user_confirmation = True
+        elif is_sparse:
+            category_type = "sparse_observed"
+            classification_basis = "one_or_fewer_active_months"
+            requires_user_confirmation = True
+        else:
+            category_type = "variable_observed"
+            classification_basis = "varies_across_complete_months"
+            requires_user_confirmation = False
+        return {
+            "category": bucket["category"],
+            "category_type": category_type,
+            "classification_basis": classification_basis,
+            "requires_user_confirmation": requires_user_confirmation,
+            "monthly_amounts": {
+                label: round(float(bucket["monthly_amounts"].get(label, 0.0)), 2)
+                for label in month_labels
+            },
+            "average": round(average, 2),
+            "median": round(float(median(amounts)) if amounts else 0.0, 2),
+            "max": round(max_amount, 2),
+            "active_months": active_months,
+            "zero_months": zero_months,
+            "coefficient_of_variation": round(std_dev / average, 4)
+            if average > 0
+            else 0.0,
+            "anomaly_months": [
+                label
+                for label, amount in zip(month_labels, amounts, strict=False)
+                if amount > 0 and amount > anomaly_cutoff
+            ],
+            "sparse": is_sparse,
+        }
 
     def _resolve_period_bounds(
         self,
@@ -1558,10 +1768,24 @@ class LedgerAnalyticsRepository(LedgerRepositoryBase):
         if end_date:
             return None, date.fromisoformat(end_date), f"until_{end_date}"
 
-        today = date.today()
+        today = self._today()
         normalized = (period or "last_month").lower()
         if normalized == "all_time":
             return None, None, "all_time"
+        if normalized.startswith("last_") and normalized.endswith("_complete_months"):
+            raw_months = normalized.removeprefix("last_").removesuffix(
+                "_complete_months"
+            )
+            try:
+                month_count = max(1, int(raw_months))
+            except ValueError:
+                month_count = 1
+            start_of_this_month = date(today.year, today.month, 1)
+            last_day_prev_month = start_of_this_month - timedelta(days=1)
+            start = self._start_of_month(
+                self._shift_months(last_day_prev_month, month_count - 1)
+            )
+            return start, last_day_prev_month, f"last_{month_count}_complete_months"
         if normalized == "ytd":
             return date(today.year, 1, 1), today, "ytd"
         if normalized == "this_month":

@@ -16327,6 +16327,15 @@
           "delta": {
             "title": "Delta",
             "type": "string"
+          },
+          "visibility": {
+            "default": "user",
+            "enum": [
+              "user",
+              "transient"
+            ],
+            "title": "Visibility",
+            "type": "string"
           }
         },
         "required": [
@@ -16353,6 +16362,15 @@
           "text": {
             "minLength": 1,
             "title": "Text",
+            "type": "string"
+          },
+          "visibility": {
+            "default": "user",
+            "enum": [
+              "user",
+              "transient"
+            ],
+            "title": "Visibility",
             "type": "string"
           }
         },

@@ -99,6 +99,39 @@ async def test_skill_tool_loads_travel_budget() -> None:
 
 
 @pytest.mark.asyncio
+async def test_skill_tool_loads_budget_reallocation() -> None:
+    state = ToolRuntimeState()
+    token = set_active_tool_runtime_state(state)
+    try:
+        with skill_invocation_scope(actor="test-actor", memory_service=None):
+            result = await skill_tool_handler(
+                {"skill": "budget-reallocation", "args": ""}
+            )
+    finally:
+        reset_active_tool_runtime_state(token)
+    assert result.get("error") is not True
+    assert result.get("summary") == "Learning budget reallocation skill"
+    assert "protocol_markdown" in result
+    assert result["protocol_markdown"].startswith("Base directory for this skill:")
+    assert "Budget Fit Framework" in result["protocol_markdown"]
+    assert "quant_get_budget_diagnostics" in result["allowed_tools"]
+    assert "next tool call must be `ask_user_question`" in result["protocol_markdown"]
+    assert "Never ask this in a plain-text chat reply" in result["protocol_markdown"]
+    assert "Do not ask these questions in prose" in result["protocol_markdown"]
+    assert "fit-framework.md" in result["protocol_markdown"]
+    assert "allocation-rules.md" in result["protocol_markdown"]
+    assert "output-contract.md" in result["protocol_markdown"]
+    assert "validation-checklist.md" in result["protocol_markdown"]
+    assert "A budget proposal is incomplete until" not in result["protocol_markdown"]
+    skill_root = Path(result["skill_root"])
+    assert (skill_root / "workflow.md").is_file()
+    assert (skill_root / "fit-framework.md").is_file()
+    assert (skill_root / "allocation-rules.md").is_file()
+    assert (skill_root / "output-contract.md").is_file()
+    assert (skill_root / "validation-checklist.md").is_file()
+
+
+@pytest.mark.asyncio
 async def test_skill_tool_disabled_by_preference() -> None:
     class _Mem:
         async def get_user_skill_preferences(self, actor: str) -> dict:

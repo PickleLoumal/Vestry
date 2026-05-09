@@ -206,27 +206,44 @@ def _append_expense_breakdown_facts(
     currency = str(breakdown.get("currency") or base_currency_hint)
     period = str(breakdown.get("period") or "").strip()
     total_expense = _coerce_float(breakdown.get("total_expense"))
+    filters = breakdown.get("filters") if isinstance(breakdown.get("filters"), dict) else {}
+    filter_categories = filters.get("categories") if isinstance(filters, dict) else None
+    category_context = ""
+    if isinstance(filter_categories, list):
+        labels = [str(value).strip() for value in filter_categories if str(value).strip()]
+        category_context = ", ".join(labels)
+
+    context_parts: list[str] = []
+    if period:
+        context_parts.append(f"period={period}")
+    if category_context:
+        context_parts.append(f"categories={category_context}")
+    group_by = filters.get("group_by") if isinstance(filters, dict) else None
+    if isinstance(group_by, str) and group_by.strip():
+        context_parts.append(f"group_by={group_by.strip()}")
+    calculation_context = "; ".join(context_parts)
 
     if total_expense is not None:
-        rows.append(
-            {
-                "source": "quant",
-                "kind": "metric",
-                "label": "Total Expense",
-                "numeric_value": total_expense,
-                "display_value": _display_currency_amount(total_expense, currency),
-                "unit": "currency",
-                "currency": currency,
-                "fact_scope": "user_financial",
-                "field_path": "expense_breakdown.total_expense",
-                "api_endpoint": "ledger_sql/get_expenses_by_period",
-                "group": "expense_total",
-            }
-        )
+        total_fact = {
+            "source": "quant",
+            "kind": "metric",
+            "label": "Total Expense",
+            "numeric_value": total_expense,
+            "display_value": _display_currency_amount(total_expense, currency),
+            "unit": "currency",
+            "currency": currency,
+            "fact_scope": "user_financial",
+            "field_path": "expense_breakdown.total_expense",
+            "api_endpoint": "ledger_sql/get_expenses_by_period",
+            "group": "expense_total",
+        }
+        if calculation_context:
+            total_fact["calculation_method"] = calculation_context
+        rows.append(total_fact)
 
     categories = breakdown.get("categories") or []
     if not isinstance(categories, list):
-        return
+        categories = []
 
     for i, item in enumerate(categories[:_MAX_TOP_EXPENSE_FACTS]):
         if not isinstance(item, dict):
@@ -278,6 +295,146 @@ def _append_expense_breakdown_facts(
                 }
             )
 
+    trend = breakdown.get("trend") or []
+    if not isinstance(trend, list):
+        return
+
+    for i, item in enumerate(trend[:_MAX_TOP_EXPENSE_FACTS]):
+        if not isinstance(item, dict):
+            continue
+        trend_period = str(item.get("period") or "").strip()
+        amt = _coerce_float(item.get("amount"))
+        if not trend_period or amt is None:
+            continue
+        label = f"Monthly Expense: {trend_period}"
+        raw_fields = [trend_period]
+        if category_context:
+            label = f"{label} ({category_context})"
+            raw_fields = [category_context, trend_period]
+        rows.append(
+            {
+                "source": "quant",
+                "kind": "metric",
+                "label": label,
+                "numeric_value": amt,
+                "display_value": _display_currency_amount(amt, currency),
+                "unit": "currency",
+                "currency": currency,
+                "fact_scope": "user_financial",
+                "field_path": f"expense_breakdown.trend.{i}.amount",
+                "raw_fields": raw_fields,
+                "api_endpoint": "ledger_sql/get_expenses_by_period",
+                "group": "expense_trend",
+            }
+        )
+
+
+def _append_budget_diagnostic_facts(
+    rows: list[dict[str, Any]],
+    diagnostics: dict[str, Any],
+    *,
+    base_currency_hint: str,
+) -> None:
+    currency = str(diagnostics.get("currency") or base_currency_hint)
+    period = str(diagnostics.get("period") or "").strip()
+    categories = diagnostics.get("categories") or []
+    if not isinstance(categories, list):
+        return
+
+    summary = diagnostics.get("cash_flow_summary")
+    if isinstance(summary, dict):
+        for key, label in (
+            ("average_income", "Budget Avg Income"),
+            ("average_expense", "Budget Avg Expense"),
+            ("average_net", "Budget Avg Net Flow"),
+        ):
+            value = _coerce_float(summary.get(key))
+            if value is None:
+                continue
+            rows.append(
+                {
+                    "source": "quant",
+                    "kind": "metric",
+                    "label": label,
+                    "numeric_value": value,
+                    "display_value": _display_currency_amount(value, currency),
+                    "unit": "currency",
+                    "currency": currency,
+                    "fact_scope": "user_financial",
+                    "field_path": f"budget_diagnostics.cash_flow_summary.{key}",
+                    "api_endpoint": "ledger_sql/get_budget_category_diagnostics",
+                    "group": "budget_cashflow",
+                }
+            )
+
+    for i, item in enumerate(categories[:_MAX_TOP_EXPENSE_FACTS]):
+        if not isinstance(item, dict):
+            continue
+        cat_name = str(item.get("category") or item.get("name") or "").strip()
+        avg = _coerce_float(item.get("average"))
+        category_type = str(item.get("category_type") or "").strip()
+        active_months = _coerce_int(item.get("active_months"))
+        zero_months = _coerce_int(item.get("zero_months"))
+        context_parts = []
+        if period:
+            context_parts.append(f"period={period}")
+        if category_type:
+            context_parts.append(f"category_type={category_type}")
+        if active_months is not None:
+            context_parts.append(f"active_months={active_months}")
+        if zero_months is not None:
+            context_parts.append(f"zero_months={zero_months}")
+        if avg is not None:
+            rows.append(
+                {
+                    "source": "quant",
+                    "kind": "metric",
+                    "label": f"Budget Avg: {cat_name}" if cat_name else "Budget Avg",
+                    "numeric_value": avg,
+                    "display_value": _display_currency_amount(avg, currency),
+                    "unit": "currency",
+                    "currency": currency,
+                    "fact_scope": "user_financial",
+                    "field_path": f"budget_diagnostics.categories.{i}.average",
+                    "raw_fields": [cat_name] if cat_name else [],
+                    "api_endpoint": "ledger_sql/get_budget_category_diagnostics",
+                    "calculation_method": "; ".join(context_parts),
+                    "group": "budget_category",
+                }
+            )
+
+        monthly_amounts = item.get("monthly_amounts")
+        if not isinstance(monthly_amounts, dict):
+            continue
+        for month, amount in list(monthly_amounts.items())[:6]:
+            value = _coerce_float(amount)
+            month_label = str(month).strip()
+            if value is None or not month_label:
+                continue
+            rows.append(
+                {
+                    "source": "quant",
+                    "kind": "metric",
+                    "label": (
+                        f"Budget Monthly: {cat_name} {month_label}"
+                        if cat_name
+                        else f"Budget Monthly: {month_label}"
+                    ),
+                    "numeric_value": value,
+                    "display_value": _display_currency_amount(value, currency),
+                    "unit": "currency",
+                    "currency": currency,
+                    "fact_scope": "user_financial",
+                    "field_path": (
+                        f"budget_diagnostics.categories.{i}."
+                        f"monthly_amounts.{month_label}"
+                    ),
+                    "raw_fields": [cat_name, month_label] if cat_name else [month_label],
+                    "api_endpoint": "ledger_sql/get_budget_category_diagnostics",
+                    "group": "budget_category_monthly",
+                }
+            )
+
 
 def extract_quant_facts(payload: dict[str, Any]) -> list[dict[str, Any]]:
     """
@@ -300,6 +457,7 @@ def extract_quant_facts(payload: dict[str, Any]) -> list[dict[str, Any]]:
     )
     income_breakdown = payload.get("income_breakdown")
     expense_breakdown = payload.get("expense_breakdown")
+    budget_diagnostics = payload.get("budget_diagnostics")
     has_narrow_breakdown = query_type in {"income_breakdown", "expense_breakdown"} or isinstance(
         income_breakdown, dict
     ) or isinstance(expense_breakdown, dict)
@@ -562,6 +720,13 @@ def extract_quant_facts(payload: dict[str, Any]) -> list[dict[str, Any]]:
         _append_expense_breakdown_facts(
             rows,
             expense_breakdown,
+            base_currency_hint=base_currency_hint,
+        )
+
+    if isinstance(budget_diagnostics, dict):
+        _append_budget_diagnostic_facts(
+            rows,
+            budget_diagnostics,
             base_currency_hint=base_currency_hint,
         )
 

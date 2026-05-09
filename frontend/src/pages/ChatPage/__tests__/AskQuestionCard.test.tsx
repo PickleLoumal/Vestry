@@ -1,6 +1,7 @@
 import { fireEvent, render, screen, waitFor } from '@testing-library/react'
 import { describe, expect, it, vi } from 'vitest'
 import { AskQuestionCard } from '../AskQuestionCard'
+import type { FactRow } from '@/shared/api/streaming'
 import type { ToolPermissionState } from '../types'
 
 const basePermission = (): ToolPermissionState => ({
@@ -47,6 +48,16 @@ const twoQuestionPermission = (): ToolPermissionState => ({
       },
     ],
   },
+})
+
+const fact = (id: string, displayValue: string): FactRow => ({
+  id,
+  source: 'quant',
+  kind: 'metric',
+  label: 'Budget diagnostic',
+  display_value: displayValue,
+  query_timestamp: '2026-05-09T13:00:00Z',
+  fact_scope: 'user_financial',
 })
 
 describe('AskQuestionCard', () => {
@@ -139,6 +150,39 @@ describe('AskQuestionCard', () => {
     }
     render(<AskQuestionCard permission={bad} onSubmit={vi.fn()} onCancel={vi.fn()} />)
     expect(screen.getByText(/Invalid clarification payload/i)).toBeInTheDocument()
+  })
+
+  it('renders fact references inside question option labels and descriptions', () => {
+    const permission: ToolPermissionState = {
+      ...basePermission(),
+      arguments: {
+        questions: [
+          {
+            header: 'Budget',
+            question: 'Which monthly cap should we use? [ref:q_011]',
+            multiSelect: false,
+            options: [
+              { label: 'Steady [ref:q_012]', description: 'Based on average spending.' },
+              { label: 'Balanced', description: 'Matches average income [ref:q_011].' },
+            ],
+          },
+        ],
+      },
+    }
+
+    render(
+      <AskQuestionCard
+        permission={permission}
+        facts={[fact('q_011', '25,000 HKD'), fact('q_012', '31,000 HKD')]}
+        onSubmit={vi.fn()}
+        onCancel={vi.fn()}
+      />
+    )
+
+    expect(screen.getAllByText('25,000 HKD').length).toBeGreaterThan(0)
+    expect(screen.getAllByText('31,000 HKD').length).toBeGreaterThan(0)
+    expect(screen.queryByText(/\[ref:q_011\]/)).not.toBeInTheDocument()
+    expect(screen.queryByText(/\[ref:q_012\]/)).not.toBeInTheDocument()
   })
 
   it('renders answered questions as a read-only summary after resolution', () => {

@@ -33,7 +33,11 @@ from vestry.orchestrator.responses_loop import (
     RuntimeToolPermissionResolved,
     RuntimeToolStart,
 )
-from vestry.orchestrator.tool_policy import InMemoryToolPermissionStore, PermissionDecision
+from vestry.orchestrator.tool_policy import (
+    InMemoryToolPermissionStore,
+    PendingToolPermission,
+    PermissionDecision,
+)
 from vestry.orchestrator.tool_pool import (
     ToolPoolRequest,
     build_langgraph_tool_pool_request,
@@ -887,6 +891,113 @@ def _tool_permissions_from_events(
     return [snapshots[call_id] for call_id in order] or None
 
 
+def _serialize_pending_tool_permission(
+    pending: PendingToolPermission,
+) -> dict[str, Any]:
+    return {
+        "session_id": pending.session_id,
+        "actor": pending.actor,
+        "call_id": pending.call_id,
+        "tool_name": pending.tool_name,
+        "arguments": thaw_json_object(pending.arguments),
+        "previous_response_id": pending.previous_response_id,
+        "provider": pending.provider,
+        "provider_model": pending.provider_model,
+        "prepared_outputs": [
+            thaw_json_object(output) for output in pending.prepared_outputs
+        ],
+        "collected_facts": [
+            thaw_json_object(fact) for fact in pending.collected_facts
+        ],
+        "original_query": pending.original_query,
+    }
+
+
+def _pending_tool_permissions_from_store(
+    events: Iterable[RuntimeStreamEvent],
+    *,
+    store: InMemoryToolPermissionStore | None,
+    session_id: str,
+    actor: str,
+) -> list[dict[str, Any]] | None:
+    if store is None:
+        return None
+    snapshots: list[dict[str, Any]] = []
+    seen: set[str] = set()
+    for event in events:
+        if not isinstance(event, ToolPermissionRequestEvent):
+            continue
+        if event.call_id in seen:
+            continue
+        try:
+            pending = store.get(
+                session_id=session_id,
+                call_id=event.call_id,
+                actor=actor,
+            )
+        except KeyError:
+            continue
+        snapshots.append(_serialize_pending_tool_permission(pending))
+        seen.add(event.call_id)
+    return snapshots or None
+
+
+def _pending_tool_permission_from_payload(
+    payload: object,
+    *,
+    session_id: str,
+    call_id: str,
+    actor: str,
+) -> PendingToolPermission | None:
+    if not isinstance(payload, Mapping):
+        return None
+    if payload.get("session_id") != session_id:
+        return None
+    if payload.get("call_id") != call_id:
+        return None
+    if payload.get("actor") != actor:
+        return None
+    tool_name = payload.get("tool_name")
+    arguments = payload.get("arguments")
+    previous_response_id = payload.get("previous_response_id")
+    provider = payload.get("provider")
+    provider_model = payload.get("provider_model")
+    prepared_outputs = payload.get("prepared_outputs")
+    collected_facts = payload.get("collected_facts")
+    original_query = payload.get("original_query")
+    if not (
+        isinstance(tool_name, str)
+        and tool_name.strip()
+        and isinstance(arguments, Mapping)
+        and isinstance(previous_response_id, str)
+        and previous_response_id.strip()
+        and isinstance(provider, str)
+        and provider.strip()
+    ):
+        return None
+    return PendingToolPermission(
+        session_id=session_id,
+        actor=actor,
+        call_id=call_id,
+        tool_name=tool_name,
+        arguments=thaw_json_object(arguments),
+        previous_response_id=previous_response_id,
+        provider=provider,
+        provider_model=provider_model if isinstance(provider_model, str) else None,
+        prepared_outputs=(
+            tuple(thaw_json_object(item) for item in prepared_outputs)
+            if isinstance(prepared_outputs, list)
+            else ()
+        ),
+        collected_facts=(
+            tuple(thaw_json_object(item) for item in collected_facts)
+            if isinstance(collected_facts, list)
+            else ()
+        ),
+        original_query=original_query if isinstance(original_query, str) else None,
+    )
+
+
 def _proposal_approvals_from_events(
     events: Iterable[RuntimeStreamEvent],
 ) -> list[dict[str, Any]] | None:
@@ -1098,7 +1209,10 @@ class LangGraphChatService:
         )
         if normalized_ledger:
             request_metadata["active_ledger_id"] = normalized_ledger
-        restored_tool_runtime_state = await self._restore_tool_runtime_state(session_id)
+        restored_tool_runtime_state = await self._restore_tool_runtime_state(
+            session_id,
+            user_id=data_user_id,
+        )
         if restored_tool_runtime_state is not None:
             request_metadata["tool_runtime_state"] = restored_tool_runtime_state
         request = GraphRunRequest(
@@ -1459,6 +1573,8 @@ class LangGraphChatService:
     async def _restore_tool_runtime_state(
         self,
         session_id: str,
+        *,
+        user_id: str | None = None,
     ) -> dict[str, Any] | None:
         if self._memory_service is None:
             return None
@@ -1488,7 +1604,11 @@ class LangGraphChatService:
         if not callable(retrieve_session_history):
             return None
         try:
-            interactions = await retrieve_session_history(session_id=session_id, limit=10)
+            interactions = await retrieve_session_history(
+                session_id=session_id,
+                limit=10,
+                user_id=user_id,
+            )
         except Exception as exc:
             logger.warning(
                 "langgraph_chat_restore_tool_runtime_state_failed",
@@ -1498,6 +1618,53 @@ class LangGraphChatService:
             interactions = []
         raw_states.append(_tool_runtime_state_from_history(interactions))
         return merge_tool_runtime_state_payloads(raw_states)
+
+    async def _restore_pending_tool_permission(
+        self,
+        *,
+        session_id: str,
+        call_id: str,
+        actor: str,
+        user_id: str | None = None,
+    ) -> PendingToolPermission | None:
+        retrieve_session_history = getattr(
+            self._memory_service,
+            "retrieve_session_history",
+            None,
+        )
+        if not callable(retrieve_session_history):
+            return None
+        try:
+            interactions = await retrieve_session_history(
+                session_id=session_id,
+                limit=25,
+                user_id=user_id or actor,
+            )
+        except Exception as exc:
+            logger.warning(
+                "langgraph_pending_permission_restore_failed",
+                error=str(exc),
+                session_id=session_id,
+                call_id=call_id,
+            )
+            return None
+        for interaction in interactions:
+            metadata = getattr(interaction, "interaction_metadata", None)
+            if not isinstance(metadata, Mapping):
+                continue
+            pending_items = metadata.get("pending_tool_permissions")
+            if not isinstance(pending_items, list):
+                continue
+            for item in pending_items:
+                pending = _pending_tool_permission_from_payload(
+                    item,
+                    session_id=session_id,
+                    call_id=call_id,
+                    actor=actor,
+                )
+                if pending is not None:
+                    return pending
+        return None
 
     async def resolve_tool_permission_stream(
         self,
@@ -1516,12 +1683,26 @@ class LangGraphChatService:
         ):
             raise RuntimeError("Tool permission resumption is not configured")
 
-        pending = self._tool_permission_store.get(
-            session_id=session_id,
-            call_id=call_id,
-            actor=actor,
+        try:
+            pending = self._tool_permission_store.get(
+                session_id=session_id,
+                call_id=call_id,
+                actor=actor,
+            )
+        except KeyError:
+            restored_pending = await self._restore_pending_tool_permission(
+                session_id=session_id,
+                call_id=call_id,
+                actor=actor,
+                user_id=user_id,
+            )
+            if restored_pending is None:
+                raise
+            pending = self._tool_permission_store.put(restored_pending)
+        restored_tool_runtime_state = await self._restore_tool_runtime_state(
+            session_id,
+            user_id=user_id or actor,
         )
-        restored_tool_runtime_state = await self._restore_tool_runtime_state(session_id)
         tool_runtime_state = ToolRuntimeState.from_dict(restored_tool_runtime_state)
         _merge_discovered_tool_names_from_prepared_outputs(
             tool_runtime_state,
@@ -1731,11 +1912,12 @@ class LangGraphChatService:
                     )
 
                 if graph_result is not None:
-                    self._tool_permission_store.pop(
-                        session_id=session_id,
-                        call_id=call_id,
-                        actor=actor,
-                    )
+                    if graph_result.status is GraphRunStatus.COMPLETED:
+                        self._tool_permission_store.pop(
+                            session_id=session_id,
+                            call_id=call_id,
+                            actor=actor,
+                        )
                     events_tuple = tuple(emitted_events)
                     await self._persist_interaction(
                         graph_request,
@@ -1756,6 +1938,7 @@ class LangGraphChatService:
                 collected_evidence: list[EvidenceRecord] = []
                 collected_provenance: list[ProvenanceRecord] = []
                 completed = False
+                answer_visibility = "user"
 
                 async for event in loop.run(
                     model=resolved_provider.model,
@@ -1846,11 +2029,16 @@ class LangGraphChatService:
                         normalized_text = normalizer.feed(event.text)
                         if not normalized_text:
                             continue
+                        if event.visibility == "transient" and not streamed_text_chunks:
+                            answer_visibility = "transient"
+                        elif event.visibility == "user":
+                            answer_visibility = "user"
                         streamed_text_chunks.append(normalized_text)
                         delta_event = AnswerDeltaEvent(
                             run_id=run_id,
                             sequence=sequence,
                             delta=normalized_text,
+                            visibility=event.visibility,
                         )
                         emitted_events.append(delta_event)
                         yield delta_event
@@ -1864,6 +2052,7 @@ class LangGraphChatService:
                                 run_id=run_id,
                                 sequence=sequence,
                                 delta=normalized_tail,
+                                visibility=answer_visibility,
                             )
                             emitted_events.append(tail_delta_event)
                             yield tail_delta_event
@@ -1873,7 +2062,11 @@ class LangGraphChatService:
                             run_id=run_id,
                             sequence=sequence,
                             output=RunOutput(
-                                answer=AnswerPayload(format="markdown", text=answer_text),
+                                answer=AnswerPayload(
+                                    format="markdown",
+                                    text=answer_text,
+                                    visibility=answer_visibility,
+                                ),
                                 evidence=EvidencePayload(
                                     records=tuple(collected_evidence),
                                     provenance=tuple(collected_provenance),
@@ -1949,6 +2142,22 @@ class LangGraphChatService:
             raw_user_id = request_metadata.get("user_id")
             if isinstance(raw_user_id, str) and raw_user_id.strip():
                 interaction_metadata["user_id"] = raw_user_id.strip()
+            raw_actor = request_metadata.get("actor")
+            raw_session_id = request_metadata.get("session_id")
+            if (
+                isinstance(raw_actor, str)
+                and raw_actor.strip()
+                and isinstance(raw_session_id, str)
+                and raw_session_id.strip()
+            ):
+                pending_permissions = _pending_tool_permissions_from_store(
+                    events,
+                    store=self._tool_permission_store,
+                    session_id=raw_session_id.strip(),
+                    actor=raw_actor.strip(),
+                )
+                if pending_permissions:
+                    interaction_metadata["pending_tool_permissions"] = pending_permissions
             raw_mentions = request_metadata.get("mentions")
             if isinstance(raw_mentions, (list, tuple)):
                 mentions = _sanitize_chat_mentions(raw_mentions)

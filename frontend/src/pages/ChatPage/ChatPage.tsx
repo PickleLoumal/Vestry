@@ -186,6 +186,9 @@ export default function ChatPage() {
           messageId: msg.id,
           permission: p,
           toolPermissions: msg.toolPermissions || [],
+          facts: msg.facts ?? [],
+          verifiedClaims: msg.verifiedClaims ?? [],
+          selectedFactId: msg.selectedFactId ?? null,
         }))
     )
 
@@ -489,7 +492,8 @@ export default function ChatPage() {
                     />
                   ) : null}
                   <div className="pointer-events-none relative z-[1] flex w-full max-w-3xl flex-col">
-                    {pendingAskQuestions.map(({ messageId, permission, toolPermissions }) => (
+                    {pendingAskQuestions.map(
+                      ({ messageId, permission, toolPermissions, facts, verifiedClaims, selectedFactId }) => (
                       <div
                         key={permission.callId}
                         className="pointer-events-auto relative z-[2] mx-auto w-full max-w-[min(45rem,96%)] shrink-0"
@@ -498,6 +502,10 @@ export default function ChatPage() {
                           permission={permission}
                           disabled={!handleAskUserQuestionSubmit}
                           className="w-full"
+                          facts={facts}
+                          verifiedClaims={verifiedClaims}
+                          selectedFactId={selectedFactId}
+                          onFactSelect={(factId) => handleFactSelect(messageId, factId)}
                           onSubmit={async (answers) => {
                             if (!handleAskUserQuestionSubmit) return
                             const latest =
@@ -515,7 +523,8 @@ export default function ChatPage() {
                           }}
                         />
                       </div>
-                    ))}
+                      )
+                    )}
                     {transcriptView === 'answer' ? (
                       <div className="pointer-events-auto relative z-[1] w-full">
                         <ChatInput

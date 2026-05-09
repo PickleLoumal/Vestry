@@ -284,6 +284,92 @@ def test_extract_quant_facts_uses_expense_breakdown_and_skips_zero_light_report_
     assert total["field_path"] == "expense_breakdown.total_expense"
 
 
+def test_extract_quant_facts_emits_expense_trend_rows_with_filter_context() -> None:
+    payload = {
+        "report": {
+            "metrics": {},
+            "meta": {"query_type": "expense_breakdown"},
+        },
+        "expense_breakdown": {
+            "period": "last_3_months",
+            "currency": "HKD",
+            "total_expense": 1329.9,
+            "categories": [],
+            "trend": [
+                {"period": "2026-03", "amount": 438.9, "percentage": 33.0},
+                {"period": "2026-04", "amount": 891.0, "percentage": 67.0},
+            ],
+            "filters": {
+                "categories": ["社交"],
+                "group_by": "month",
+                "sort_by": "amount",
+            },
+        },
+    }
+
+    rows = extract_quant_facts(payload)
+    labels = {r["label"] for r in rows}
+
+    assert "Monthly Expense: 2026-03 (社交)" in labels
+    assert "Monthly Expense: 2026-04 (社交)" in labels
+
+    march = next(r for r in rows if r["label"] == "Monthly Expense: 2026-03 (社交)")
+    assert march["numeric_value"] == pytest.approx(438.9)
+    assert march["display_value"] == "438.90 HKD"
+    assert march["field_path"] == "expense_breakdown.trend.0.amount"
+    assert march["raw_fields"] == ["社交", "2026-03"]
+    assert march["group"] == "expense_trend"
+
+    total = next(r for r in rows if r["label"] == "Total Expense")
+    assert total["calculation_method"] == "period=last_3_months; categories=社交; group_by=month"
+
+
+def test_extract_quant_facts_emits_budget_diagnostic_category_rows() -> None:
+    payload = {
+        "report": {"metrics": {}, "meta": {"query_type": "budget_diagnostics"}},
+        "budget_diagnostics": {
+            "period": "last_3_complete_months",
+            "currency": "HKD",
+            "cash_flow_summary": {
+                "average_income": 25_000.0,
+                "average_expense": 22_000.0,
+                "average_net": 3_000.0,
+                "savings_rate": 0.12,
+                "liquidity_coverage_months": 6.5,
+            },
+            "categories": [
+                {
+                    "category": "社交",
+                    "category_type": "variable_observed",
+                    "classification_basis": "varies_across_complete_months",
+                    "requires_user_confirmation": False,
+                    "average": 443.3,
+                    "active_months": 2,
+                    "zero_months": 1,
+                    "monthly_amounts": {
+                        "2026-02": 0.0,
+                        "2026-03": 891.0,
+                        "2026-04": 438.9,
+                    },
+                }
+            ],
+        },
+    }
+
+    rows = extract_quant_facts(payload)
+    labels = {r["label"] for r in rows}
+
+    assert "Budget Avg: 社交" in labels
+    assert "Budget Monthly: 社交 2026-03" in labels
+    avg = next(r for r in rows if r["label"] == "Budget Avg: 社交")
+    assert avg["numeric_value"] == pytest.approx(443.3)
+    assert avg["field_path"] == "budget_diagnostics.categories.0.average"
+    assert avg["calculation_method"] == (
+        "period=last_3_complete_months; category_type=variable_observed; "
+        "active_months=2; zero_months=1"
+    )
+
+
 def test_extract_quant_facts_skips_placeholder_runway_for_cashflow_light_report() -> None:
     payload = {
         "report": {
