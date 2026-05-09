@@ -1,5 +1,7 @@
 import { Button } from '@/components/ui/Button'
+import { FactSpan } from '@/components/widgets/FactSpan'
 import { cn } from '@/lib/utils'
+import type { FactRow, VerifiedClaim } from '@/shared/api/streaming'
 import { ChevronDown, ChevronUp, MessageCircleQuestion } from 'lucide-react'
 import { type KeyboardEvent, type ReactNode, useEffect, useId, useMemo, useState } from 'react'
 import type { ToolPermissionState } from './types'
@@ -19,6 +21,52 @@ export type AskQuestionItem = {
   header: string
   multiSelect: boolean
   options: AskQuestionOption[]
+}
+
+type InlineFactRenderCtx = {
+  factLookup: ReadonlyMap<string, FactRow>
+  claimLookup: ReadonlyMap<string, VerifiedClaim>
+  selectedFactId?: string | null
+  onFactSelect?: (factId: string) => void
+}
+
+const INLINE_FACT_REF_RE = /(?:\[ref:([A-Za-z0-9_:-]+)\]|\{\{FACT:([^}]+)\}\})/g
+
+const renderInlineFactRefs = (
+  text: string,
+  ctx: InlineFactRenderCtx,
+  keyPrefix: string
+): ReactNode => {
+  const nodes: ReactNode[] = []
+  let cursor = 0
+
+  for (const [index, match] of Array.from(text.matchAll(INLINE_FACT_REF_RE)).entries()) {
+    const factId = (match[1] ?? match[2] ?? '').trim()
+    const tokenIndex = match.index ?? 0
+    if (tokenIndex > cursor) {
+      nodes.push(text.slice(cursor, tokenIndex))
+    }
+    const fact = ctx.factLookup.get(factId)
+    if (fact) {
+      nodes.push(
+        <FactSpan
+          key={`${keyPrefix}-fact-${index}-${factId}`}
+          fact={fact}
+          verification={ctx.claimLookup.get(factId) ?? null}
+          selected={ctx.selectedFactId === fact.id}
+          onSelect={ctx.onFactSelect}
+        />
+      )
+    } else {
+      nodes.push(match[0])
+    }
+    cursor = tokenIndex + match[0].length
+  }
+
+  if (cursor < text.length) {
+    nodes.push(text.slice(cursor))
+  }
+  return nodes.length > 0 ? nodes : text
 }
 
 function parseQuestions(args: Record<string, unknown>): AskQuestionItem[] | null {
@@ -77,14 +125,14 @@ function optionLetter(index: number): string {
   return String.fromCharCode(65 + index)
 }
 
-function OptionCaption({ opt }: { opt: AskQuestionOption }) {
+function OptionCaption({ opt, inlineFactCtx }: { opt: AskQuestionOption; inlineFactCtx: InlineFactRenderCtx }) {
   if (!opt.description) {
-    return <span className="text-zinc-800">{opt.label}</span>
+    return <span className="text-zinc-800">{renderInlineFactRefs(opt.label, inlineFactCtx, `option-label-${opt.label}`)}</span>
   }
   return (
     <>
-      <span className="text-zinc-800">{opt.label}</span>
-      <span className="text-zinc-500"> · {opt.description}</span>
+      <span className="text-zinc-800">{renderInlineFactRefs(opt.label, inlineFactCtx, `option-label-${opt.label}`)}</span>
+      <span className="text-zinc-500"> · {renderInlineFactRefs(opt.description, inlineFactCtx, `option-description-${opt.label}`)}</span>
     </>
   )
 }
@@ -117,11 +165,25 @@ export interface AskQuestionCardProps {
   permission: ToolPermissionState
   disabled?: boolean
   className?: string
+  facts?: FactRow[]
+  verifiedClaims?: VerifiedClaim[]
+  selectedFactId?: string | null
+  onFactSelect?: (factId: string) => void
   onSubmit?: (answers: Record<string, string>) => Promise<void> | void
   onCancel?: () => Promise<void> | void
 }
 
-export function AskQuestionCard({ permission, disabled, className, onSubmit, onCancel }: AskQuestionCardProps) {
+export function AskQuestionCard({
+  permission,
+  disabled,
+  className,
+  facts = [],
+  verifiedClaims = [],
+  selectedFactId,
+  onFactSelect,
+  onSubmit,
+  onCancel,
+}: AskQuestionCardProps) {
   const questions = useMemo(
     () => parseQuestions((permission.arguments ?? {}) as Record<string, unknown>),
     [permission.arguments]
@@ -135,6 +197,20 @@ export function AskQuestionCard({ permission, disabled, className, onSubmit, onC
   const [otherText, setOtherText] = useState<Record<string, string>>({})
   const [busy, setBusy] = useState(false)
   const otherCustomInputId = useId()
+  const factLookup = useMemo(() => new Map(facts.map((fact) => [fact.id, fact])), [facts])
+  const claimLookup = useMemo(
+    () => new Map(verifiedClaims.map((claim) => [claim.fact_id, claim])),
+    [verifiedClaims]
+  )
+  const inlineFactCtx = useMemo(
+    (): InlineFactRenderCtx => ({
+      factLookup,
+      claimLookup,
+      selectedFactId,
+      onFactSelect,
+    }),
+    [claimLookup, factLookup, onFactSelect, selectedFactId]
+  )
 
   useEffect(() => {
     setActiveIndex(0)
@@ -245,9 +321,11 @@ export function AskQuestionCard({ permission, disabled, className, onSubmit, onC
                 </span>
                 <div className="min-w-0 flex-1">
                   <p className="m-0 text-[13px] font-medium leading-snug text-zinc-900">
-                    {item.question}
+                    {renderInlineFactRefs(item.question, inlineFactCtx, `answered-question-${item.index}`)}
                   </p>
-                  <p className="mt-1 text-[13px] leading-snug text-zinc-600">{item.answer}</p>
+                  <p className="mt-1 text-[13px] leading-snug text-zinc-600">
+                    {renderInlineFactRefs(item.answer, inlineFactCtx, `answered-answer-${item.index}`)}
+                  </p>
                 </div>
               </div>
             </div>
@@ -439,7 +517,7 @@ export function AskQuestionCard({ permission, disabled, className, onSubmit, onC
             </span>
           </span>
           <span className="min-w-0 flex-1 text-[13px] font-medium leading-snug text-zinc-900">
-            {q.question}
+            {renderInlineFactRefs(q.question, inlineFactCtx, `question-${safeIndex}`)}
           </span>
         </p>
       </div>
@@ -472,7 +550,7 @@ export function AskQuestionCard({ permission, disabled, className, onSubmit, onC
                   onChange={() => toggleMulti(activeSelectionKey, opt.label)}
                 />
                 <span className="min-w-0 flex-1 truncate text-[13px] leading-tight">
-                  <OptionCaption opt={opt} />
+                  <OptionCaption opt={opt} inlineFactCtx={inlineFactCtx} />
                 </span>
               </label>
             )
@@ -516,7 +594,7 @@ export function AskQuestionCard({ permission, disabled, className, onSubmit, onC
                   aria-checked={selected}
                 />
                 <span className="min-w-0 flex-1 truncate text-[13px] leading-tight">
-                  <OptionCaption opt={opt} />
+                  <OptionCaption opt={opt} inlineFactCtx={inlineFactCtx} />
                 </span>
               </label>
             )

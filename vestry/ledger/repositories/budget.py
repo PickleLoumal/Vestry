@@ -184,14 +184,18 @@ class LedgerBudgetRepository(LedgerRepositoryBase):
             if tag_allocated_total > total:
                 raise ValueError("tag allocations cannot exceed total_amount")
 
-            await session.execute(
-                delete(BudgetModel).where(
-                    BudgetModel.ledger_id == ledger_id,
-                    BudgetModel.period_type == target_period_type,
-                    BudgetModel.period_value == month,
-                    BudgetModel.scope_type.in_(("total", "category", "tag")),
+            snapshot_period_types = [target_period_type]
+            if normalized_scope == "from_month":
+                snapshot_period_types.append("month")
+            for period_type in snapshot_period_types:
+                await session.execute(
+                    delete(BudgetModel).where(
+                        BudgetModel.ledger_id == ledger_id,
+                        BudgetModel.period_type == period_type,
+                        BudgetModel.period_value == month,
+                        BudgetModel.scope_type.in_(("total", "category", "tag")),
+                    )
                 )
-            )
 
             session.add(
                 self._new_budget_row(

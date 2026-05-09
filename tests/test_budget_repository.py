@@ -4,6 +4,7 @@ from contextlib import asynccontextmanager
 from datetime import date, datetime, timezone
 from decimal import Decimal
 from types import SimpleNamespace
+from typing import Any
 from unittest.mock import AsyncMock
 from uuid import uuid4
 
@@ -203,6 +204,85 @@ async def test_fixed_category_suggestions_use_trailing_housing_spend(
     assert call_kwargs["end_bound"] == date(2026, 4, 30)
     assert call_kwargs["tag"] == "固定支出"
     assert call_kwargs["respect_budget_exclusion"] is True
+
+
+@pytest.mark.asyncio
+async def test_save_plan_from_month_removes_same_month_override_before_template_read(
+    monkeypatch,
+) -> None:
+    ledger_id = uuid4()
+    food_id = uuid4()
+    food = CategoryModel(
+        id=food_id,
+        ledger_id=ledger_id,
+        name="Food",
+        type="expense",
+        is_budgetable=True,
+    )
+
+    class _Session:
+        def __init__(self) -> None:
+            self.statements: list[Any] = []
+            self.added: list[BudgetModel] = []
+
+        async def get(self, model, _key):
+            if model is LedgerModel:
+                return LedgerModel(id=ledger_id, name="Primary", base_currency="HKD")
+            return None
+
+        async def execute(self, stmt):
+            self.statements.append(stmt)
+
+        def add(self, row):
+            self.added.append(row)
+
+        async def flush(self):
+            return None
+
+    session = _Session()
+
+    @asynccontextmanager
+    async def _fake_session_scope():
+        yield session
+
+    repo = LedgerBudgetRepository()
+    monkeypatch.setattr(
+        "vestry.ledger.repositories.budget.session_scope",
+        _fake_session_scope,
+    )
+    monkeypatch.setattr(repo, "_resolve_ledger_id", AsyncMock(return_value=ledger_id))
+    monkeypatch.setattr(
+        repo,
+        "_budgetable_root_categories",
+        AsyncMock(return_value=[food]),
+    )
+    monkeypatch.setattr(
+        repo,
+        "_resolve_plan_rows",
+        AsyncMock(return_value=([], "template", "2026-05")),
+    )
+    monkeypatch.setattr(
+        repo,
+        "_build_plan_payload",
+        AsyncMock(return_value={"month": "2026-05"}),
+    )
+
+    await repo.save_plan(
+        scope="from_month",
+        month="2026-05",
+        total_amount=Decimal("1000"),
+        currency="HKD",
+        allocations=[{"category_id": str(food_id), "amount": Decimal("400")}],
+        tag_allocations=[],
+    )
+
+    delete_statements = [
+        stmt for stmt in session.statements if str(stmt).startswith("DELETE FROM")
+    ]
+    deleted_period_types = sorted(
+        str(stmt.compile().params["period_type_1"]) for stmt in delete_statements
+    )
+    assert deleted_period_types == ["month", "template"]
 
 
 @pytest.mark.asyncio

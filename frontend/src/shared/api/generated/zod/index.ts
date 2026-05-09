@@ -633,7 +633,7 @@ export const getDreamRunEvidenceMemoryDreamRunsRunIdEvidenceGetResponse = zod
       .array(
         zod
           .object({
-            id: zod.string().uuid(),
+            id: zod.string(),
             description: zod.string(),
             amount: zod.union([zod.string(), zod.null()]).optional(),
             currency: zod.union([zod.string(), zod.null()]).optional(),
@@ -656,7 +656,7 @@ export const getDreamRunEvidenceMemoryDreamRunsRunIdEvidenceGetResponse = zod
             title: zod.union([zod.string(), zod.null()]).optional(),
             query: zod.union([zod.string(), zod.null()]).optional(),
             response_summary: zod.union([zod.string(), zod.null()]).optional(),
-            created_at: zod.union([zod.string().datetime({}), zod.null()]).optional(),
+            created_at: zod.union([zod.string().datetime({}), zod.string(), zod.null()]).optional(),
             source_signal_ids: zod.array(zod.string().uuid()).optional(),
           })
           .describe('Session evidence used by one Dream run.')

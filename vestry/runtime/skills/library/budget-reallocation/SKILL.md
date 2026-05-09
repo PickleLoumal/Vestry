@@ -1,0 +1,54 @@
+---
+name: budget-reallocation
+display_name: Budget reallocation
+version: "1"
+priority: 82
+enabled_by_default: true
+description: "Constrains personal budget reallocation with Budget Fit Framework gates, recent complete-month diagnostics, category sparsity checks, three total-budget tiers, and approval-safe budget proposals."
+when_to_use: "Use when the user asks to reallocate, rebalance, redesign, adjust, or propose a budget, especially category allocations, monthly budget targets, spending caps, or budget proposals based on recent spending."
+allowed_tools:
+  - ask_user_question
+  - budget_get_plan
+  - propose_budget_plan
+  - quant_get_budget_diagnostics
+  - quant_get_expenses
+  - quant_get_income
+  - quant_get_cashflow
+  - quant_get_balance
+  - quant_eval_formula
+context: inline
+---
+
+# Budget reallocation
+
+Budget proposal protocol for reallocating monthly category and tag budgets. This skill treats Vestry's **Budget Fit Framework** as a hard gate: a correct budget is one the specific user can adhere to, that reduces unplanned spending, advances the selected goal, and lowers cash-flow stress. Do not optimize only for historical forecast accuracy.
+
+Use this skill before answering requests such as “重新分配预算”, “调整 category allocations”, “based on recent spending, propose a budget”, or “why is this budget allocation wrong?”
+
+## Companion files
+
+Use the files in this skill's base directory as progressive disclosure:
+
+- `workflow.md` — Mandatory workflow and proposal gate order.
+- `fit-framework.md` — Hard Budget Fit Framework checks derived from the research paper.
+- `allocation-rules.md` — Category type, cap, floor, sparse-category, and tier rules.
+- `output-contract.md` — Required evidence and user-facing output shape.
+- `validation-checklist.md` — Final checks before `propose_budget_plan`.
+
+For a full budget recommendation, read `workflow.md`, `fit-framework.md`, `allocation-rules.md`, `output-contract.md`, and `validation-checklist.md` before answering or calling `propose_budget_plan`.
+
+## Mandatory summary
+
+1. Call `budget_get_plan` for the target month.
+2. Call `quant_get_budget_diagnostics` for 3 recent complete months.
+3. If the primary budget goal is missing, the **next tool call must be `ask_user_question`**. Never ask this in a plain-text chat reply.
+4. Present three total-budget tiers: loose, balanced, tight.
+5. The total-budget tier choice must be collected with **`ask_user_question`**. Never ask the user to type the tier choice in chat.
+6. Sparse categories and `fixed_candidate` confirmations must be collected with **`ask_user_question`** before zeroing, cutting, or fixed treatment.
+7. Only call `propose_budget_plan` after the validation checklist passes.
+
+Do not call `propose_budget_plan` directly from a fresh reallocation request unless the user already selected a goal, selected a total-budget tier, and resolved sparse necessary-category questions in the same context.
+
+## Ask-user gate
+
+For this skill, finite choices are tool-only. If you need the user's choice of goal, budget tier, fixed-candidate confirmation, sparse-category treatment, or whether a category can be set to zero, call **`ask_user_question`**. Do not ask these questions in prose, bullets, markdown, or a closing sentence.

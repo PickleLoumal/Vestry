@@ -31,6 +31,7 @@ import {
   deriveSourceUrlsFromFacts,
   hasAnalysisParts,
 } from './chatStreamUtils'
+import { copyTextToClipboard } from './clipboard'
 import type { ChatMessage, MessageFeedback, ToolPermissionState } from './types'
 
 /** Resolved permissions echoed on the *next* assistant message use empty arguments; hide those without dropping the original request card (still has payload). */
@@ -288,9 +289,17 @@ const ToolPermissionSection = ({
 const AskQuestionSection = ({
   isLoading,
   answeredAskQuestions,
+  facts,
+  verifiedClaims,
+  selectedFactId,
+  onFactSelect,
 }: {
   isLoading?: boolean
   answeredAskQuestions: ToolPermissionState[]
+  facts: NonNullable<StructuredStrategistRowProps['msg']['facts']>
+  verifiedClaims?: StructuredStrategistRowProps['msg']['verifiedClaims']
+  selectedFactId?: string | null
+  onFactSelect?: (factId: string) => void
 }) => {
   if (isLoading || answeredAskQuestions.length === 0) {
     return null
@@ -299,7 +308,15 @@ const AskQuestionSection = ({
   return (
     <div className="mt-4 max-w-3xl space-y-3">
       {answeredAskQuestions.map((permission) => (
-        <AskQuestionCard key={permission.callId} permission={permission} className="w-full" />
+        <AskQuestionCard
+          key={permission.callId}
+          permission={permission}
+          className="w-full"
+          facts={facts}
+          verifiedClaims={verifiedClaims}
+          selectedFactId={selectedFactId}
+          onFactSelect={onFactSelect}
+        />
       ))}
     </div>
   )
@@ -418,7 +435,7 @@ const MessageFooterToolbar = ({
       copyRevertTimeoutRef.current = null
     }
     try {
-      await navigator.clipboard.writeText(textToCopy)
+      await copyTextToClipboard(textToCopy)
       setCopyIconState('b')
       copyRevertTimeoutRef.current = setTimeout(() => {
         setCopyIconState('a')
@@ -435,7 +452,7 @@ const MessageFooterToolbar = ({
       return
     }
     try {
-      await navigator.clipboard.writeText(sourceUrls.join('\n'))
+      await copyTextToClipboard(sourceUrls.join('\n'))
       toast.success('Copied', { description: 'Source links are on the clipboard.' })
     } catch {
       toast.error('Could not copy', { description: 'Clipboard permission may be blocked.' })
@@ -614,7 +631,14 @@ export const StructuredStrategistRow = ({
         onFactSelect={(factId) => onFactSelect(msg.id, factId)}
       />
 
-      <AskQuestionSection isLoading={msg.isLoading} answeredAskQuestions={answeredAskQuestions} />
+      <AskQuestionSection
+        isLoading={msg.isLoading}
+        answeredAskQuestions={answeredAskQuestions}
+        facts={facts}
+        verifiedClaims={msg.verifiedClaims}
+        selectedFactId={msg.selectedFactId ?? null}
+        onFactSelect={(factId) => onFactSelect(msg.id, factId)}
+      />
 
       <ProposalGroupSection
         isLoading={msg.isLoading}

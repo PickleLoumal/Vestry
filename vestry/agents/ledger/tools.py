@@ -652,6 +652,57 @@ def _budget_plan_baseline_from_plan(plan: dict[str, Any]) -> dict[str, Any]:
     }
 
 
+def _merge_budget_plan_snapshot_with_baseline(
+    snapshot: dict[str, Any],
+    baseline: dict[str, Any],
+) -> dict[str, Any]:
+    merged = dict(snapshot)
+
+    baseline_allocations = [
+        row
+        for row in baseline.get("allocations") or []
+        if isinstance(row, dict) and str(row.get("category_id") or "").strip()
+    ]
+    scenario_allocations = {
+        str(row.get("category_id") or "").strip(): row
+        for row in snapshot.get("allocations") or []
+        if isinstance(row, dict) and str(row.get("category_id") or "").strip()
+    }
+    baseline_category_ids = {
+        str(row.get("category_id") or "").strip() for row in baseline_allocations
+    }
+    merged["allocations"] = [
+        scenario_allocations.get(str(row.get("category_id") or "").strip(), row)
+        for row in baseline_allocations
+    ] + [
+        row
+        for key, row in scenario_allocations.items()
+        if key and key not in baseline_category_ids
+    ]
+
+    baseline_tag_allocations = [
+        row
+        for row in baseline.get("tag_allocations") or []
+        if isinstance(row, dict) and str(row.get("tag") or "").strip()
+    ]
+    scenario_tag_allocations = {
+        str(row.get("tag") or "").strip(): row
+        for row in snapshot.get("tag_allocations") or []
+        if isinstance(row, dict) and str(row.get("tag") or "").strip()
+    }
+    baseline_tags = {str(row.get("tag") or "").strip() for row in baseline_tag_allocations}
+    merged["tag_allocations"] = [
+        scenario_tag_allocations.get(str(row.get("tag") or "").strip(), row)
+        for row in baseline_tag_allocations
+    ] + [
+        row
+        for key, row in scenario_tag_allocations.items()
+        if key and key not in baseline_tags
+    ]
+
+    return _normalize_budget_plan_snapshot(merged)
+
+
 def _budget_plan_display_content(
     payload: dict[str, Any],
     *,
@@ -1683,6 +1734,7 @@ def create_ledger_proposal_tools(
         current_plan = await repo.get_plan(month=month)
         baseline = _budget_plan_baseline_from_plan(current_plan)
         for scenario in scenarios:
+            scenario = _merge_budget_plan_snapshot_with_baseline(scenario, baseline)
             details, impact = _budget_plan_display_content(scenario, baseline=baseline)
             entries.append(
                 {

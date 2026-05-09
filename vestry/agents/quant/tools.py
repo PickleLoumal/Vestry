@@ -125,7 +125,17 @@ def _build_light_report(
     meta: dict[str, Any] | None = None,
 ) -> Any:
     burn_series = [max(-cf.get("net", 0.0), 0.0) for cf in (cash_flow or [])]
-    burn_stats = agent.scoring_engine.calculate_burn_stats(burn_series)
+    scoring_engine = getattr(agent, "scoring_engine", None)
+    if scoring_engine is not None:
+        burn_stats = scoring_engine.calculate_burn_stats(burn_series)
+    else:
+        burn_stats = {
+            "mean": 0.0,
+            "median": 0.0,
+            "std": 0.0,
+            "mad": 0.0,
+            "volatility": "unknown",
+        }
 
     report = build_report(
         expenses=expenses or [],
@@ -358,6 +368,7 @@ async def quant_get_expenses_impl(
     sort_by: str = "amount",
     include_transactions: bool = False,
     top_n: int = 10,
+    category_match: str = "exact",
 ) -> dict[str, Any]:
     result = await agent.sql_repo.get_expenses_by_period(
         period=period,
@@ -372,6 +383,7 @@ async def quant_get_expenses_impl(
         sort_by=sort_by,
         include_transactions=include_transactions,
         top_n=top_n,
+        category_match=category_match,
     )
 
     currency = result.get("currency", "HKD")
@@ -417,6 +429,7 @@ async def quant_get_income_impl(
     sort_by: str = "amount",
     include_transactions: bool = False,
     top_n: int = 10,
+    category_match: str = "exact",
 ) -> dict[str, Any]:
     result = await agent.sql_repo.get_income_by_period(
         period=period,
@@ -430,6 +443,7 @@ async def quant_get_income_impl(
         sort_by=sort_by,
         include_transactions=include_transactions,
         top_n=top_n,
+        category_match=category_match,
     )
     currency = result.get("currency", "HKD")
     incomes = [
@@ -468,6 +482,66 @@ async def quant_get_cashflow_impl(
         "report": _model_dump_json_safe(report),
         "health": _health_to_dict(DataHealthReport.healthy()),
         "cash_flow": cash_flow,
+    }
+
+
+async def quant_get_budget_diagnostics_impl(
+    agent: "QuantAgent",
+    months: int = 3,
+) -> dict[str, Any]:
+    month_count = max(1, int(months or 3))
+    cash_flow = await agent.sql_repo.get_monthly_cashflow(months=month_count)
+    diagnostics = await agent.sql_repo.get_budget_category_diagnostics(
+        months=month_count
+    )
+    count = len(cash_flow) or 1
+    avg_income = sum(float(row.get("income", 0.0)) for row in cash_flow) / count
+    avg_expense = sum(float(row.get("expense", 0.0)) for row in cash_flow) / count
+    avg_net = sum(float(row.get("net", 0.0)) for row in cash_flow) / count
+    net_worth = await agent.sql_repo.get_net_worth(avg_monthly_expense=avg_expense)
+    financial_structure = net_worth.get("financial_structure") or {}
+    liquid_assets = float(financial_structure.get("liquid_assets") or 0.0)
+    categories = diagnostics.get("categories") or []
+    fixed_candidate_expense = sum(
+        float(row.get("average", 0.0))
+        for row in categories
+        if row.get("category_type") == "fixed_candidate"
+    )
+    enriched = {
+        **diagnostics,
+        "cash_flow": cash_flow,
+        "cash_flow_summary": {
+            "average_income": round(avg_income, 2),
+            "average_expense": round(avg_expense, 2),
+            "average_net": round(avg_net, 2),
+            "savings_rate": round(
+                (avg_net / avg_income) if avg_income > 0 else 0.0,
+                4,
+            ),
+            "fixed_candidate_share": round(
+                (fixed_candidate_expense / avg_income) if avg_income > 0 else 0.0,
+                4,
+            ),
+            "liquidity_coverage_months": round(
+                (liquid_assets / avg_expense) if avg_expense > 0 else 0.0,
+                2,
+            ),
+        },
+    }
+    report = _build_light_report(
+        agent=agent,
+        cash_flow=cash_flow,
+        tx_count=-1,
+        meta={
+            "query_type": "budget_diagnostics",
+            "months": month_count,
+            "period": enriched.get("period"),
+        },
+    )
+    return {
+        "report": _model_dump_json_safe(report),
+        "health": _health_to_dict(DataHealthReport.healthy()),
+        "budget_diagnostics": enriched,
     }
 
 
@@ -914,8 +988,9 @@ def create_quant_tools(agent: "QuantAgent") -> list[BaseTool]:
         sort_by: str = "amount",
         include_transactions: bool = False,
         top_n: int = 10,
+        category_match: str = "exact",
     ) -> dict[str, Any]:
-        """Get expense breakdown with advanced period filters and comparison options."""
+        """Get expense breakdown with period filters and root category matching."""
         return await quant_get_expenses_impl(
             agent=agent,
             period=period,
@@ -930,6 +1005,7 @@ def create_quant_tools(agent: "QuantAgent") -> list[BaseTool]:
             sort_by=sort_by,
             include_transactions=include_transactions,
             top_n=top_n,
+            category_match=category_match,
         )
 
     @tool
@@ -944,6 +1020,11 @@ def create_quant_tools(agent: "QuantAgent") -> list[BaseTool]:
     async def quant_get_cashflow(months: int = 6) -> dict[str, Any]:
         """Get monthly cash flow series for trend and burn analysis."""
         return await quant_get_cashflow_impl(agent=agent, months=months)
+
+    @tool
+    async def quant_get_budget_diagnostics(months: int = 3) -> dict[str, Any]:
+        """Get budget-fit diagnostics for recent complete months."""
+        return await quant_get_budget_diagnostics_impl(agent=agent, months=months)
 
     @tool
     async def quant_simulate_spending(
@@ -1191,6 +1272,7 @@ def create_quant_tools(agent: "QuantAgent") -> list[BaseTool]:
         quant_get_expenses,
         quant_get_income,
         quant_get_cashflow,
+        quant_get_budget_diagnostics,
         quant_simulate_spending,
         quant_analyze_drawdown,
         quant_get_accounts,
@@ -1211,4 +1293,3 @@ def create_quant_tools(agent: "QuantAgent") -> list[BaseTool]:
         scoring_burn_stats,
         quant_eval_formula,
     ]
-

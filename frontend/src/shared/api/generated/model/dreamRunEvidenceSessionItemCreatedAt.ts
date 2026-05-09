@@ -6,4 +6,4 @@
  * OpenAPI spec version: 0.2.0
  */
 
-export type DreamRunEvidenceSessionItemCreatedAt = string | null
+export type DreamRunEvidenceSessionItemCreatedAt = string | string | null

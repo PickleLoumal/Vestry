@@ -25,6 +25,63 @@ def test_repo_interface():
     assert hasattr(repo, "close")
 
 
+def test_resolve_last_complete_months_excludes_current_month() -> None:
+    repo = LedgerAnalyticsRepository()
+
+    start, end, label = repo._resolve_period_bounds(
+        period="last_3_complete_months",
+        start_date=None,
+        end_date=None,
+    )
+
+    assert label == "last_3_complete_months"
+    assert start is not None
+    assert end is not None
+    assert start.day == 1
+    assert end < repo._start_of_month(repo._today())
+    assert end.day >= 28
+
+
+def test_budget_category_diagnostic_marks_repeated_amount_as_fixed_candidate() -> None:
+    repo = LedgerAnalyticsRepository()
+
+    diagnostic = repo._budget_category_diagnostic_from_bucket(
+        {
+            "category": "Any category",
+            "monthly_amounts": {
+                "2026-02": 5200.0,
+                "2026-03": 5200.0,
+                "2026-04": 5200.0,
+            },
+        },
+        ["2026-02", "2026-03", "2026-04"],
+    )
+
+    assert diagnostic["category_type"] == "fixed_candidate"
+    assert diagnostic["classification_basis"] == "same_amount_each_complete_month"
+    assert diagnostic["requires_user_confirmation"] is True
+
+
+def test_budget_category_diagnostic_does_not_infer_type_from_name() -> None:
+    repo = LedgerAnalyticsRepository()
+
+    diagnostic = repo._budget_category_diagnostic_from_bucket(
+        {
+            "category": "住房",
+            "monthly_amounts": {
+                "2026-02": 5000.0,
+                "2026-03": 5200.0,
+                "2026-04": 5400.0,
+            },
+        },
+        ["2026-02", "2026-03", "2026-04"],
+    )
+
+    assert diagnostic["category_type"] == "variable_observed"
+    assert diagnostic["classification_basis"] == "varies_across_complete_months"
+    assert diagnostic["requires_user_confirmation"] is False
+
+
 @pytest.mark.asyncio
 async def test_connect_initializes_engine():
     """Test connect() calls initialize_ledger_engine."""
@@ -139,6 +196,7 @@ async def test_transaction_category_breakdown_uses_reporting_currency(monkeypatc
         "category_id": "travel-leaf",
         "category_name": "Travel",
         "category_path": "Travel",
+        "category_icon_key": None,
         "amount": 101.0,
         "entries": 2,
     }
@@ -193,6 +251,77 @@ async def test_transaction_category_breakdown_keeps_same_leaf_name_in_separate_b
     assert breakdown["items"][0]["category_path"] == "身体 / 服务"
     assert breakdown["items"][1]["category_id"] == "home-service"
     assert breakdown["items"][1]["category_path"] == "家庭 / 服务"
+
+
+@pytest.mark.asyncio
+async def test_expenses_by_period_root_category_match_includes_descendants(
+    monkeypatch,
+):
+    repo = LedgerAnalyticsRepository()
+    flow_rows_mock = AsyncMock(
+        return_value=[
+            {
+                "category_id": "social-root",
+                "type": "expense",
+                "amount_base": 100.0,
+                "transaction_date": repo._today(),
+                "category": "社交",
+                "category_name": "社交",
+                "category_path": "社交",
+                "description": "Dinner",
+            },
+            {
+                "category_id": "social-leaf",
+                "type": "expense",
+                "amount_base": 250.0,
+                "transaction_date": repo._today(),
+                "category": "社交 / 聚会",
+                "category_name": "聚会",
+                "category_path": "社交 / 聚会",
+                "description": "Party",
+            },
+            {
+                "category_id": "food-leaf",
+                "type": "expense",
+                "amount_base": 80.0,
+                "transaction_date": repo._today(),
+                "category": "餐饮",
+                "category_name": "餐饮",
+                "category_path": "餐饮",
+                "description": "Lunch",
+            },
+        ]
+    )
+
+    @asynccontextmanager
+    async def _fake_session_scope():
+        yield object()
+
+    monkeypatch.setattr(
+        "vestry.ledger.repositories.analytics.session_scope",
+        _fake_session_scope,
+    )
+    monkeypatch.setattr(
+        repo,
+        "_analytics_ledger_id",
+        AsyncMock(return_value="ledger-1"),
+    )
+    monkeypatch.setattr(repo, "_base_currency", AsyncMock(return_value="HKD"))
+    monkeypatch.setattr(repo, "_flow_rows", flow_rows_mock)
+
+    result = await repo.get_expenses_by_period(
+        period="this_month",
+        categories=["社交"],
+        category_match="root",
+        group_by="category",
+        top_n=0,
+    )
+
+    assert result["total_expense"] == 350.0
+    assert result["categories"] == [
+        {"name": "社交", "amount": 350.0, "percentage": 100.0}
+    ]
+    assert result["filters"]["category_match"] == "root"
 
 
 @pytest.mark.asyncio

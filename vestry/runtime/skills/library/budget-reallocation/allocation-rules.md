@@ -1,0 +1,32 @@
+# Allocation Rules
+
+## Category types
+
+Do not classify categories by hard-coded names. Classify from diagnostics first, then ask the user before treating any category as fixed.
+
+- `fixed_candidate`: the last 3 complete months all have the same positive amount. This is only a candidate, not a final fact.
+- `sparse_observed`: one or fewer active months in the diagnostic window.
+- `variable_observed`: spending varies across complete months.
+- Unknown or newly created categories require a user question before strong budget treatment.
+
+Any category marked `fixed_candidate` must be confirmed with the user before it receives fixed-category treatment.
+
+## Floors and caps
+
+- Confirmed fixed categories use the stable repeated amount as the floor unless the user explicitly changes it.
+- Variable categories default to no more than about `1.25x` the average of the last 3 complete months unless the user explicitly loosens the cap.
+- Sparse categories must not be zeroed or materially cut without asking the user.
+- Categories with anomalous peaks should be budgeted with an explicit buffer or cycle explanation, not by blindly annualizing a peak month.
+- Server-provided `fixed_category_suggestions` from `budget_get_plan` may be used as evidence, but still explain the source and do not invent name-based fixed rules in the skill.
+
+## Sparse categories
+
+If a category has `active_months <= 1` or all recent months are zero, ask the user before setting it to zero or materially reducing it.
+
+## Three-tier totals
+
+Use income and history together:
+
+- Loose: near executable history but trims clear excess.
+- Balanced: aligns planned spending with average income and aims to stop net outflow.
+- Tight: creates savings room and protects liquidity.

@@ -248,6 +248,84 @@ async def test_propose_budget_plan_creates_independent_complete_scenarios() -> N
 
 
 @pytest.mark.asyncio
+async def test_propose_budget_plan_completes_mixed_partial_scenarios_from_current_plan(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    from vestry.agents.ledger import tools as ledger_tools
+    from vestry.application.services.proposals import ProposalService
+    from vestry.application.services.proposals_store import InMemoryProposalStore
+    from vestry.orchestrator.tools import create_all_tools
+
+    class FakeBudgetRepo:
+        async def get_plan(self, *, month: str) -> dict[str, object]:
+            assert month == "2026-05"
+            return {
+                "month": month,
+                "source_type": "template",
+                "effective_month": "2026-04",
+                "total_amount": 26000.0,
+                "currency": "HKD",
+                "categories": [
+                    {"category_id": "cat-app", "allocated_amount": 1500.0},
+                    {"category_id": "cat-transport", "allocated_amount": 1200.0},
+                    {"category_id": "cat-rent", "allocated_amount": 5200.0},
+                    {"category_id": "cat-travel", "allocated_amount": 0.0},
+                ],
+                "tags": [
+                    {"tag": "日常开支", "allocated_amount": 9000.0},
+                    {"tag": "固定支出", "allocated_amount": 7000.0},
+                ],
+            }
+
+    monkeypatch.setattr(ledger_tools, "LedgerBudgetRepository", FakeBudgetRepo)
+    proposal_service = ProposalService(store=InMemoryProposalStore(), executors={})
+    registry = create_all_tools(
+        quant_agent=SimpleNamespace(),
+        scout_agent=SimpleNamespace(),
+        proposal_service=proposal_service,
+    )
+
+    result = await registry.custom_tool_handlers["propose_budget_plan"](
+        {
+            "month": "2026-05",
+            "scenarios": [
+                {
+                    "title": "Travel reallocation",
+                    "total_amount": 26000,
+                    "currency": "HKD",
+                    "allocations": [
+                        {"category_id": "cat-app", "amount": 1500},
+                        {"category_id": "cat-transport", "amount": 1500},
+                        {"category_id": "cat-travel", "amount": 4000},
+                    ],
+                    "tag_allocations": [
+                        {"tag": "日常开支", "amount": 9300},
+                        {"tag": "固定支出", "amount": 7000},
+                    ],
+                }
+            ],
+        },
+        session_id="sess-1",
+        actor="dev-token",
+    )
+
+    item = result["proposal_group"]["items"][0]
+    payload = item["current_revision"]["payload"]
+    assert payload["allocations"] == [
+        {"category_id": "cat-app", "amount": 1500.0},
+        {"category_id": "cat-transport", "amount": 1500.0},
+        {"category_id": "cat-rent", "amount": 5200.0},
+        {"category_id": "cat-travel", "amount": 4000.0},
+    ]
+    assert payload["tag_allocations"] == [
+        {"tag": "日常开支", "amount": 9300.0},
+        {"tag": "固定支出", "amount": 7000.0},
+    ]
+    assert item["current_revision"]["details"]["allocation_count"] == 4
+    assert item["current_revision"]["details"]["tag_allocation_count"] == 2
+
+
+@pytest.mark.asyncio
 async def test_budget_plan_revision_content_preserves_baseline_after_scope_patch() -> None:
     from datetime import UTC, datetime
 
