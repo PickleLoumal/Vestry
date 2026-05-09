@@ -769,8 +769,7 @@ describe('remaining extracted stream helpers', () => {
           id: 'hist-ask-1',
           query: 'Please record this transaction.',
           created_at: '2026-03-31T12:00:00Z',
-          response_summary:
-            'Please review and approve the pending request before we continue.',
+          response_summary: 'Please review and approve the pending request before we continue.',
           markdown: 'Please review and approve the pending request before we continue.',
           parts: [
             {
@@ -825,7 +824,7 @@ describe('remaining extracted stream helpers', () => {
     expect(messages).toHaveLength(4)
     expect(messages[1]).toMatchObject({
       role: 'strategist',
-      content: 'Please review and approve the pending request before we continue.',
+      content: 'Analysis complete.',
       toolPermissions: [
         {
           callId: 'call-ask-1',
@@ -969,10 +968,10 @@ describe('remaining extracted stream helpers', () => {
       1
     )
 
-    expect(messages).toHaveLength(3)
+    expect(messages).toHaveLength(2)
     expect(messages[1]).toMatchObject({
       role: 'strategist',
-      content: 'Please clarify.',
+      content: 'Thanks.',
       toolPermissions: [
         {
           callId: 'call-ask-1',
@@ -992,10 +991,6 @@ describe('remaining extracted stream helpers', () => {
           },
         },
       ],
-    })
-    expect(messages[2]).toMatchObject({
-      role: 'strategist',
-      content: 'Thanks.',
     })
   })
 
@@ -1136,11 +1131,11 @@ describe('remaining extracted stream helpers', () => {
       )
     )
 
-    expect(messages).toHaveLength(4)
+    expect(messages).toHaveLength(2)
     expect(messages[1]).toMatchObject({
       role: 'strategist',
-      content: 'Please clarify the account.',
-      toolPermissions: [
+      content: 'All set.',
+      toolPermissions: expect.arrayContaining([
         expect.objectContaining({
           callId: 'call-ask-1',
           status: 'allowed',
@@ -1156,15 +1151,6 @@ describe('remaining extracted stream helpers', () => {
             },
           }),
         }),
-      ],
-    })
-    expect(messages[1]?.toolPermissions?.some((permission) => permission.callId === 'call-ask-2')).toBe(
-      false
-    )
-    expect(messages[2]).toMatchObject({
-      role: 'strategist',
-      content: 'One more detail.',
-      toolPermissions: expect.arrayContaining([
         expect.objectContaining({
           callId: 'call-ask-2',
           status: 'allowed',
@@ -1702,9 +1688,8 @@ describe('deriveSourceUrlsFromFacts', () => {
   })
 
   it('dedupes repeated https URLs', () => {
-    expect(deriveSourceUrlsFromFacts(undefined, ['https://a', 'https://a', 'https://b'], [])).toEqual([
-      'https://a',
-      'https://b',
-    ])
+    expect(
+      deriveSourceUrlsFromFacts(undefined, ['https://a', 'https://a', 'https://b'], [])
+    ).toEqual(['https://a', 'https://b'])
   })
 })

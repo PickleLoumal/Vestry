@@ -27,7 +27,6 @@ class _DummyClient:
 
 @pytest.mark.asyncio
 async def test_finalize_emits_buffered_chunks_in_order_before_completed() -> None:
-    from vestry.agents.guardian.verification import VerificationMap
     from vestry.orchestrator.langgraph.graph import GraphNodeServices
     from vestry.orchestrator.langgraph.providers.base import (
         ProviderDefaults,
@@ -106,6 +105,68 @@ async def test_finalize_emits_buffered_chunks_in_order_before_completed() -> Non
     # AnswerDelta sequences must be strictly monotonic in chunk order.
     seqs = [e.sequence for e in answer_deltas]
     assert seqs == sorted(seqs)
+
+
+@pytest.mark.asyncio
+async def test_finalize_inherits_transient_answer_visibility() -> None:
+    from vestry.orchestrator.langgraph.graph import GraphNodeServices
+    from vestry.orchestrator.langgraph.providers.base import (
+        ProviderDefaults,
+        ProviderRegistry,
+    )
+    from vestry.orchestrator.langgraph.types import GraphNodeResult, ProviderName
+    from vestry.runtime.graph_service import GraphRunRequest, GraphRuntimeService
+
+    async def _empty_node(_context):
+        return GraphNodeResult()
+
+    transient_text = (
+        "Please review and approve the pending request before we continue."
+    )
+
+    async def _synthesis(_context):
+        return GraphNodeResult(
+            pending_answer_chunks=(transient_text,),
+            final_answer=AnswerPayload(
+                format="markdown",
+                text=transient_text,
+                visibility="transient",
+            ),
+        )
+
+    runtime = GraphRuntimeService(
+        node_services=GraphNodeServices(
+            planning=_empty_node,
+            retrieval=_empty_node,
+            tool_execution=_empty_node,
+            synthesis=_synthesis,
+            verification=_empty_node,
+        ),
+        provider_registry=ProviderRegistry(
+            defaults=ProviderDefaults(
+                default_provider=ProviderName.XAI,
+                xai_model="grok-test",
+                gemini_model="gemini-test",
+            ),
+            xai_factory=lambda: _DummyClient(),
+            gemini_factory=lambda: _DummyClient(),
+        ),
+    )
+
+    result = await runtime.invoke(
+        GraphRunRequest(
+            run_id="run_transient_finalize",
+            query="continue",
+            provider=ProviderName.XAI,
+        )
+    )
+
+    answer_deltas = [e for e in result.events if isinstance(e, AnswerDeltaEvent)]
+    completed = [e for e in result.events if isinstance(e, RunCompletedEvent)]
+
+    assert [e.visibility for e in answer_deltas] == ["transient"]
+    assert len(completed) == 1
+    assert completed[0].output.answer.visibility == "transient"
 
 
 @pytest.mark.asyncio

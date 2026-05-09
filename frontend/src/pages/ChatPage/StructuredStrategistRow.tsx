@@ -22,7 +22,7 @@ import {
 import { HugeiconsIcon } from '@hugeicons/react'
 import { type ReactElement, useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { toast } from 'sonner'
-import { ASK_USER_QUESTION_TOOL_NAME, AskQuestionCard } from './AskQuestionCard'
+import { ASK_USER_QUESTION_TOOL_NAME } from './AskQuestionCard'
 import { ThinkingBlock } from './ThinkingBlock'
 import { ToolPermissionCard } from './ToolPermissionCard'
 import {
@@ -40,23 +40,6 @@ const shouldShowToolPermissionCard = (permission: ToolPermissionState): boolean 
     return true
   }
   return Object.keys(permission.arguments ?? {}).length > 0
-}
-
-const shouldShowAnsweredAskQuestionCard = (permission: ToolPermissionState): boolean => {
-  if (permission.toolName !== ASK_USER_QUESTION_TOOL_NAME || permission.status !== 'allowed') {
-    return false
-  }
-  const questions = permission.arguments?.questions
-  if (!Array.isArray(questions) || questions.length === 0) {
-    return false
-  }
-  const answers = permission.arguments?.answers
-  if (!answers || typeof answers !== 'object' || Array.isArray(answers)) {
-    return false
-  }
-  return Object.values(answers).some(
-    (value) => typeof value === 'string' && value.trim().length > 0
-  )
 }
 
 export interface StructuredStrategistRowProps {
@@ -280,42 +263,6 @@ const ToolPermissionSection = ({
                 }
               : undefined
           }
-        />
-      ))}
-    </div>
-  )
-}
-
-const AskQuestionSection = ({
-  isLoading,
-  answeredAskQuestions,
-  facts,
-  verifiedClaims,
-  selectedFactId,
-  onFactSelect,
-}: {
-  isLoading?: boolean
-  answeredAskQuestions: ToolPermissionState[]
-  facts: NonNullable<StructuredStrategistRowProps['msg']['facts']>
-  verifiedClaims?: StructuredStrategistRowProps['msg']['verifiedClaims']
-  selectedFactId?: string | null
-  onFactSelect?: (factId: string) => void
-}) => {
-  if (isLoading || answeredAskQuestions.length === 0) {
-    return null
-  }
-
-  return (
-    <div className="mt-4 max-w-3xl space-y-3">
-      {answeredAskQuestions.map((permission) => (
-        <AskQuestionCard
-          key={permission.callId}
-          permission={permission}
-          className="w-full"
-          facts={facts}
-          verifiedClaims={verifiedClaims}
-          selectedFactId={selectedFactId}
-          onFactSelect={onFactSelect}
         />
       ))}
     </div>
@@ -612,7 +559,6 @@ export const StructuredStrategistRow = ({
       !permission.toolName.startsWith('propose_') &&
       shouldShowToolPermissionCard(permission)
   )
-  const answeredAskQuestions = toolPermissions.filter(shouldShowAnsweredAskQuestionCard)
   const messageScopeId = `message-${msg.id}`
   const sourceUrls = deriveSourceUrlsFromFacts(facts, msg.sourceUrls, msg.sources)
   const hasFormulas = !!msg.formulas && Object.keys(msg.formulas).length > 0
@@ -628,15 +574,6 @@ export const StructuredStrategistRow = ({
         parts={parts}
         facts={facts}
         messageScopeId={messageScopeId}
-        onFactSelect={(factId) => onFactSelect(msg.id, factId)}
-      />
-
-      <AskQuestionSection
-        isLoading={msg.isLoading}
-        answeredAskQuestions={answeredAskQuestions}
-        facts={facts}
-        verifiedClaims={msg.verifiedClaims}
-        selectedFactId={msg.selectedFactId ?? null}
         onFactSelect={(factId) => onFactSelect(msg.id, factId)}
       />
 

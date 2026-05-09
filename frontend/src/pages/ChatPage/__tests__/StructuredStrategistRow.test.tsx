@@ -47,7 +47,9 @@ vi.mock('../ToolPermissionCard', () => ({
           : `tool-permission-${permission?.callId ?? 'unknown'}`
       }
     >
-      {proposalGroup ? `group:${proposalGroup.status}` : `${permission?.toolName}:${permission?.status}`}
+      {proposalGroup
+        ? `group:${proposalGroup.status}`
+        : `${permission?.toolName}:${permission?.status}`}
       {proposalGroup && onApproveProposalGroup ? (
         <button
           type="button"
@@ -468,7 +470,7 @@ describe('StructuredStrategistRow', () => {
     expect(screen.getByTestId('tool-permission-call-kept')).toBeInTheDocument()
   })
 
-  it('renders answered ask-user-question cards in the strategist history row', async () => {
+  it('does not render answered ask-user-question cards in completed strategist rows', async () => {
     const { StructuredStrategistRow } = await import('../StructuredStrategistRow')
 
     render(
@@ -504,12 +506,10 @@ describe('StructuredStrategistRow', () => {
       />
     )
 
-    expect(screen.getByTestId('ask-question-call-ask-1')).toHaveTextContent(
-      'ask:allowed|{"Which account?":"Checking"}'
-    )
+    expect(screen.queryByTestId('ask-question-call-ask-1')).not.toBeInTheDocument()
   })
 
-  it('renders answered ask-user-question cards before proposal groups', async () => {
+  it('keeps proposal groups visible when an answered ask-user-question is present', async () => {
     const { StructuredStrategistRow } = await import('../StructuredStrategistRow')
 
     render(
@@ -545,12 +545,8 @@ describe('StructuredStrategistRow', () => {
       />
     )
 
-    const askQuestion = screen.getByTestId('ask-question-call-ask-1')
-    const proposalGroup = screen.getByTestId('proposal-group-group-1')
-
-    expect(
-      askQuestion.compareDocumentPosition(proposalGroup) & Node.DOCUMENT_POSITION_FOLLOWING
-    ).toBeTruthy()
+    expect(screen.queryByTestId('ask-question-call-ask-1')).not.toBeInTheDocument()
+    expect(screen.getByTestId('proposal-group-group-1')).toBeInTheDocument()
   })
 
   it('hides resolved ask-user-question echo rows when questions are absent', async () => {

@@ -5868,6 +5868,12 @@ export interface components {
             format: "markdown" | "text";
             /** Delta */
             delta: string;
+            /**
+             * Visibility
+             * @default user
+             * @enum {string}
+             */
+            visibility?: "user" | "transient";
         };
         /**
          * AnswerPayload
@@ -5882,6 +5888,12 @@ export interface components {
             format: "markdown" | "text";
             /** Text */
             text: string;
+            /**
+             * Visibility
+             * @default user
+             * @enum {string}
+             */
+            visibility?: "user" | "transient";
         };
         /**
          * ArtifactEvent

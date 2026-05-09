@@ -14,4 +14,5 @@ export interface AnswerPayload {
   format?: AnswerPayloadFormat
   /** @minLength 1 */
   text: string
+  visibility?: 'user' | 'transient'
 }

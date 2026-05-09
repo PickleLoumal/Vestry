@@ -565,6 +565,102 @@ async def test_synthesis_node_service_rehydrates_tool_runtime_state_from_request
 
 
 @pytest.mark.asyncio
+async def test_synthesis_node_service_completes_tool_only_proposal_turn(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    from vestry.orchestrator.langgraph.nodes import SynthesisNodeService
+    from vestry.orchestrator.responses_loop import RuntimeCompleted, RuntimeToolEnd
+    from vestry.orchestrator.tool_contract import ToolDef, ToolDisplaySpec
+    from vestry.orchestrator.tools import ResponseToolRegistry
+
+    written_events = []
+
+    class _FakeResponsesAgentLoop:
+        def __init__(
+            self,
+            *,
+            client,
+            custom_tool_handlers,
+            tool_registry=None,
+            **kwargs,
+        ):
+            del client, custom_tool_handlers, tool_registry, kwargs
+
+        async def run(self, **kwargs):
+            del kwargs
+            yield RuntimeToolEnd(
+                call_id="call_budget_plan_1",
+                tool_name="propose_budget_plan",
+                is_native=False,
+                summary="Prepared 1 budget plan proposal",
+                output={
+                    "summary": "Prepared 1 budget plan proposal",
+                    "proposal_group": {
+                        "group_id": "pg_budget_1",
+                        "kind": "budget_plan",
+                    },
+                },
+                duration_ms=12,
+                facts=[],
+            )
+            yield RuntimeCompleted(
+                response_id="resp_budget_plan_1",
+                usage={
+                    "input_tokens": 1,
+                    "output_tokens": 0,
+                    "reasoning_tokens": 0,
+                },
+            )
+
+    monkeypatch.setattr(
+        "vestry.orchestrator.langgraph.nodes.get_stream_writer",
+        lambda: (lambda event: written_events.append(event)),
+    )
+    monkeypatch.setattr(
+        "vestry.orchestrator.langgraph.nodes.ResponsesAgentLoop",
+        _FakeResponsesAgentLoop,
+    )
+
+    registry = ResponseToolRegistry(
+        tools=[],
+        custom_tool_handlers={},
+        tool_defs=(
+            ToolDef(
+                name="propose_budget_plan",
+                input_schema={
+                    "type": "object",
+                    "properties": {},
+                    "additionalProperties": False,
+                },
+                handler=None,
+                description_builder="Prepare budget plan proposals.",
+                display=ToolDisplaySpec(
+                    user_facing_name="Propose Budget Plan",
+                    group="proposal",
+                    result_kind="approval",
+                ),
+            ),
+        ),
+    )
+    service = SynthesisNodeService(
+        tool_registry=registry,
+        system_prompt_builder=lambda **_: "You are helpful.",
+    )
+
+    result = await service(_graph_context())
+
+    assert result.final_answer is not None
+    assert result.final_answer.text == (
+        "Please review the proposal below, edit fields there if needed, and approve or "
+        "reject using those controls."
+    )
+    assert result.pending_answer_chunks == (result.final_answer.text,)
+    assert [getattr(event, "event", None) for event in written_events] == [
+        "tool_result"
+    ]
+
+
+@pytest.mark.asyncio
 async def test_synthesis_node_service_emits_structured_display_metadata_for_tool_runtime_events(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:

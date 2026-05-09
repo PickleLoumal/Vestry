@@ -26,9 +26,12 @@ type ReducerModule = {
     commitAssistantDone: (payload: {
       messageId: number
       interactionId: string
-      parts: AnalysisPart[]
+      parts: AnalysisPart[] | null
       facts: FactRow[]
       sources: SourceRow[]
+      artifacts?: []
+      proposalGroups?: []
+      verifiedClaims?: []
       usage: UsageSummary | null
       durationMs: number | null
       formulas: Record<string, string>
@@ -292,6 +295,47 @@ describe('chatPageReducer', () => {
       content: 'USD 200',
       reasoningText: 'Used 99 reasoning tokens.',
       selectedFactId: null,
+    })
+  })
+
+  it('preserves existing narrative when completion carries transient answer parts', async () => {
+    const { chatPageReducer, chatPageActions } = await loadReducerModule()
+    const fact = buildFact()
+    const existingParts: AnalysisPart[] = [
+      { type: 'text', text: 'Runway: ' },
+      { type: 'ref', fact_id: fact.id },
+    ]
+
+    const state = chatPageReducer(
+      [
+        buildLoadingMessage({
+          content: 'Runway: USD 100',
+          parts: existingParts,
+          facts: [fact],
+        }),
+      ],
+      chatPageActions.commitAssistantDone({
+        messageId: 2,
+        parts: null,
+        facts: [],
+        sources: [],
+        proposalGroups: [],
+        usage: buildUsage({ output_tokens: 4 }),
+        durationMs: 700,
+        formulas: {},
+        formulaFactIds: {},
+        interactionId: 'run-transient',
+        timestamp: '10:00:04',
+        ref: 'REC-444',
+      })
+    )
+
+    expect(state[0]).toMatchObject({
+      isLoading: false,
+      content: 'Runway: USD 100',
+      parts: existingParts,
+      facts: [fact],
+      interactionId: 'run-transient',
     })
   })
 

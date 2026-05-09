@@ -1756,6 +1756,7 @@ class LangGraphChatService:
                 collected_evidence: list[EvidenceRecord] = []
                 collected_provenance: list[ProvenanceRecord] = []
                 completed = False
+                answer_visibility = "user"
 
                 async for event in loop.run(
                     model=resolved_provider.model,
@@ -1846,11 +1847,16 @@ class LangGraphChatService:
                         normalized_text = normalizer.feed(event.text)
                         if not normalized_text:
                             continue
+                        if event.visibility == "transient" and not streamed_text_chunks:
+                            answer_visibility = "transient"
+                        elif event.visibility == "user":
+                            answer_visibility = "user"
                         streamed_text_chunks.append(normalized_text)
                         delta_event = AnswerDeltaEvent(
                             run_id=run_id,
                             sequence=sequence,
                             delta=normalized_text,
+                            visibility=event.visibility,
                         )
                         emitted_events.append(delta_event)
                         yield delta_event
@@ -1864,6 +1870,7 @@ class LangGraphChatService:
                                 run_id=run_id,
                                 sequence=sequence,
                                 delta=normalized_tail,
+                                visibility=answer_visibility,
                             )
                             emitted_events.append(tail_delta_event)
                             yield tail_delta_event
@@ -1873,7 +1880,11 @@ class LangGraphChatService:
                             run_id=run_id,
                             sequence=sequence,
                             output=RunOutput(
-                                answer=AnswerPayload(format="markdown", text=answer_text),
+                                answer=AnswerPayload(
+                                    format="markdown",
+                                    text=answer_text,
+                                    visibility=answer_visibility,
+                                ),
                                 evidence=EvidencePayload(
                                     records=tuple(collected_evidence),
                                     provenance=tuple(collected_provenance),

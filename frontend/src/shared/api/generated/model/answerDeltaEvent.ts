@@ -22,4 +22,5 @@ export interface AnswerDeltaEvent {
   node?: AnswerDeltaEventNode
   format?: AnswerDeltaEventFormat
   delta: string
+  visibility?: 'user' | 'transient'
 }

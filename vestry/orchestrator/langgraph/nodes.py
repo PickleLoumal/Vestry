@@ -7,7 +7,7 @@ import uuid
 from collections.abc import Awaitable, Callable, Mapping
 from contextlib import suppress
 from dataclasses import replace
-from typing import Any
+from typing import Any, Literal
 
 from langgraph.config import get_stream_writer
 
@@ -68,6 +68,10 @@ _FACT_SEQUENCE_RE = re.compile(r"_(\d+)$")
 _TOOL_PERMISSION_WAIT_MESSAGE = (
     "Please review and approve the pending request before we continue."
 )
+_PROPOSAL_REVIEW_MESSAGE = (
+    "Please review the proposal below, edit fields there if needed, and approve or "
+    "reject using those controls."
+)
 _MODEL_NATIVE_OPEN_WORLD_TOOL_NAMES = frozenset(
     {
         "web_search",
@@ -111,6 +115,26 @@ def _artifact_payloads_from_tool_output(output: Any) -> tuple[ArtifactPayload, .
         except Exception:
             continue
     return tuple(artifacts)
+
+
+def _contains_proposal_payload(output: object) -> bool:
+    if not isinstance(output, Mapping):
+        return False
+    return isinstance(output.get("proposal_group"), Mapping) or isinstance(
+        output.get("proposal"),
+        Mapping,
+    )
+
+
+def _fallback_answer_for_tool_only_completion(
+    tool_results: list[ToolResultRecord],
+) -> str | None:
+    if any(
+        result.status == "success" and _contains_proposal_payload(result.output)
+        for result in tool_results
+    ):
+        return _PROPOSAL_REVIEW_MESSAGE
+    return None
 
 
 def _account_scope_handlers(
@@ -802,6 +826,7 @@ class SynthesisNodeService:
         usage: TokenUsage | None = None
         sequence = context.events[-1].sequence + 1 if context.events else 0
         reasoning_window_start_perf: float | None = None
+        answer_visibility: Literal["user", "transient"] = "user"
 
         gen = loop.run(**loop_kwargs)
         loop_error: Exception | None = None
@@ -811,6 +836,10 @@ class SynthesisNodeService:
                     normalized = normalizer.feed(event.text)
                     if not normalized:
                         continue
+                    if event.visibility == "transient" and not answer_chunks:
+                        answer_visibility = "transient"
+                    elif event.visibility == "user":
+                        answer_visibility = "user"
                     # Buffer only — finalize will burst-emit AnswerDeltaEvent
                     # after Guardian + AI critic verification clears.
                     answer_chunks.append(normalized)
@@ -1068,7 +1097,12 @@ class SynthesisNodeService:
 
         answer_text = "".join(answer_chunks).strip()
         if answer_text == "":
-            raise ValueError("Synthesis completed without emitting answer text")
+            fallback_answer = _fallback_answer_for_tool_only_completion(tool_results)
+            if fallback_answer is None:
+                raise ValueError("Synthesis completed without emitting answer text")
+            answer_chunks.append(fallback_answer)
+            answer_text = fallback_answer
+            answer_visibility = "user"
 
         answer_text = _finalize_answer_text(
             answer_text,
@@ -1095,7 +1129,11 @@ class SynthesisNodeService:
             collected_facts=(
                 () if is_revise else (*resume_fact_rows, *tuple(fact_collector.get_facts()))
             ),
-            final_answer=AnswerPayload(format="markdown", text=answer_text),
+            final_answer=AnswerPayload(
+                format="markdown",
+                text=answer_text,
+                visibility=answer_visibility,
+            ),
             usage=usage,
             tool_calls=() if is_revise else tuple(tool_calls),
             tool_results=() if is_revise else tuple(tool_results),

@@ -23,6 +23,11 @@ type IndicatorValueItem = {
   group?: string | null
 }
 
+type AskedQuestionDisplayItem = {
+  question: string
+  answer: string | null
+}
+
 const readPixelHeight = (element: HTMLElement | null): number => {
   const raw = element?.style.height ?? ''
   const value = Number.parseFloat(raw)
@@ -196,6 +201,24 @@ const toIndicatorValues = (value: unknown): IndicatorValueItem[] =>
       }
     })
     .filter((entry) => entry.indicator.length > 0)
+
+const toAskedQuestionDisplayItems = (value: unknown): AskedQuestionDisplayItem[] => {
+  const args = asRecord(value)
+  if (!args) {
+    return []
+  }
+  const questions = Array.isArray(args.questions) ? args.questions : []
+  const answers = asRecord(args.answers) ?? {}
+  return questions.flatMap((item): AskedQuestionDisplayItem[] => {
+    const record = asRecord(item)
+    const question = typeof record?.question === 'string' ? record.question.trim() : ''
+    if (!question) {
+      return []
+    }
+    const answer = typeof answers[question] === 'string' ? answers[question].trim() : null
+    return [{ question, answer: answer && answer.length > 0 ? answer : null }]
+  })
+}
 
 const formatNumber = (value: number, options: Intl.NumberFormatOptions = {}) =>
   new Intl.NumberFormat('en-US', options).format(value)
@@ -851,6 +874,25 @@ const renderStepAction = (action: string) => {
       ),
     ],
     [
+      /^Asking question$/,
+      () => (
+        <>
+          <span className="text-zinc-400 font-normal">Asking</span>{' '}
+          <span className="text-zinc-700">question</span>
+        </>
+      ),
+    ],
+    [
+      /^Asked\s+(\d+)\s+questions?$/,
+      (m) => (
+        <>
+          <span className="text-zinc-700 font-normal">Asked</span>{' '}
+          <span className="text-zinc-700">{m[1]}</span>{' '}
+          <span className="text-zinc-500">{m[1] === '1' ? 'question' : 'questions'}</span>
+        </>
+      ),
+    ],
+    [
       /^Starting\s+agentic research\s*\((.+)\)$/,
       (m) => (
         <>
@@ -1268,6 +1310,37 @@ const renderAlignedToolHeaderAction = (action: string, chevron: ReactNode | null
       </div>
     )
   }
+  const askingQuestion = action.match(/^Asking question$/)
+  if (askingQuestion) {
+    return (
+      <div className={`flex items-baseline ${META_ROW_GAP_CLASS} min-w-0`}>
+        <span className={`${META_LABEL_COL_CLASS} text-[13px] font-normal text-zinc-400 py-0.5`}>
+          Asking
+        </span>
+        <span className="min-w-0 flex-1 flex items-baseline gap-1.5 text-[13px] text-zinc-700 leading-relaxed">
+          <span>question</span>
+          {chevron}
+        </span>
+      </div>
+    )
+  }
+  const askedQuestion = action.match(/^Asked\s+(\d+)\s+questions?$/)
+  if (askedQuestion) {
+    return (
+      <div className={`flex items-baseline ${META_ROW_GAP_CLASS} min-w-0`}>
+        <span className={`${META_LABEL_COL_CLASS} text-[13px] font-normal text-zinc-700 py-0.5`}>
+          Asked
+        </span>
+        <span className="min-w-0 flex-1 flex items-baseline gap-1.5 text-[13px] text-zinc-700 leading-relaxed">
+          <span>{askedQuestion[1]}</span>
+          <span className="text-zinc-500">
+            {askedQuestion[1] === '1' ? 'question' : 'questions'}
+          </span>
+          {chevron}
+        </span>
+      </div>
+    )
+  }
   const failed = action.match(/^Failed\s+([^:]+):\s*(.+)$/)
   if (failed) {
     return (
@@ -1383,6 +1456,7 @@ const ToolStepRow = ({ step }: { step: LogChunk }) => {
   const directIndicators = toIndicatorValues(metadata.indicator_values)
   const indicatorValues =
     directIndicators.length > 0 ? directIndicators : toolDisplay.indicatorValues
+  const askedQuestionItems = toAskedQuestionDisplayItems(metadata.arguments)
   const durationMs = toNumberValue(metadata.duration_ms)
   const reasoning = toStringValue(metadata.reasoning) ?? toolDisplay.reasoning
   const artifactRef = display?.artifact_ref ?? null
@@ -1439,6 +1513,7 @@ const ToolStepRow = ({ step }: { step: LogChunk }) => {
       bookkeepingTopCategories.length > 0 ||
       bookkeepingConfidence != null ||
       bookkeepingMatchCount != null ||
+      askedQuestionItems.length > 0 ||
       hasShockParams
   )
   useEffect(() => {
@@ -1530,6 +1605,25 @@ const ToolStepRow = ({ step }: { step: LogChunk }) => {
       {indicatorValues.length > 0 &&
         renderMetaRow('Data', renderIndicatorValuesContent(indicatorValues))}
       {showIndicators && renderMetaRow('Data', indicators.map(formatIndicatorLabel).join(', '))}
+      {askedQuestionItems.length > 0 &&
+        renderMetaRow(
+          'Answer',
+          <div className="space-y-2">
+            {askedQuestionItems.map((item, i) => (
+              <div
+                key={`${i}-${item.question}`}
+                className="rounded-md border border-zinc-200 bg-zinc-50/70 px-3 py-2"
+              >
+                <div className="text-[12px] leading-relaxed text-zinc-700">{item.question}</div>
+                {item.answer ? (
+                  <div className="mt-1 text-[12px] leading-relaxed text-zinc-500">
+                    {item.answer}
+                  </div>
+                ) : null}
+              </div>
+            ))}
+          </div>
+        )}
       {artifactRef &&
         renderMetaRow(
           'Result',
@@ -1889,6 +1983,15 @@ const ThinkingBlockComponent = ({
         .filter((s) => s.action.startsWith('Completed ') && getTool(s))
         .map((s) => getTool(s) as string)
     )
+    const getCallId = (s: LogChunk) =>
+      typeof (s.metadata as Record<string, unknown>)?.call_id === 'string'
+        ? (s.metadata as Record<string, string>).call_id
+        : null
+    const askedQuestionCallIds = new Set(
+      logSteps
+        .filter((s) => /^Asked\s+\d+\s+questions?$/.test(s.action) && getCallId(s))
+        .map((s) => getCallId(s) as string)
+    )
 
     const isGraphInfraNoise = (step: LogChunk): boolean => {
       const meta = (step.metadata ?? {}) as Record<string, unknown>
@@ -1914,6 +2017,10 @@ const ThinkingBlockComponent = ({
         if (event.action.startsWith('Calling ')) {
           const tool = getTool(event)
           if (tool && completedTools.has(tool)) continue
+        }
+        if (event.action === 'Asking question') {
+          const callId = getCallId(event)
+          if (callId && askedQuestionCallIds.has(callId)) continue
         }
         const prev = segments[segments.length - 1]
         if (prev?.kind === 'tool') {

@@ -176,6 +176,7 @@ export const TokenUsageSchema = z.object({
 export const AnswerPayloadSchema = z.object({
   format: z.enum(['markdown', 'text']).default('markdown'),
   text: NonBlankStringSchema,
+  visibility: z.enum(['user', 'transient']).default('user'),
 })
 
 export const EvidencePayloadSchema = z.object({
@@ -325,6 +326,7 @@ export const AnswerDeltaEventSchema = RuntimeEventBaseSchema.extend({
   event: z.literal('answer_delta'),
   format: z.enum(['markdown', 'text']).default('markdown'),
   delta: z.string(),
+  visibility: z.enum(['user', 'transient']).default('user'),
 })
 
 export const ArtifactEventSchema = RuntimeEventBaseSchema.extend({

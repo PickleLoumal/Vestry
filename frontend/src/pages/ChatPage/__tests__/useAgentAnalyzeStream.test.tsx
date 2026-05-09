@@ -73,6 +73,7 @@ type RunCompletedLike = {
     answer: {
       format: 'markdown' | 'text'
       text: string
+      visibility?: 'user' | 'transient'
     }
     evidence?: {
       records?: EvidenceRecordLike[]
@@ -187,6 +188,7 @@ type StreamCall = {
     node: string | null
     format: 'markdown' | 'text'
     delta: string
+    visibility?: 'user' | 'transient'
   }) => void
   onVerification?: (payload: {
     event: 'verification'
@@ -832,10 +834,29 @@ describe('useAgentAnalyzeStream', () => {
         node: 'synthesis',
         format: 'markdown',
         delta: 'Please review and approve the pending request before we continue.',
+        visibility: 'transient',
       })
       streamCalls[0].onRunCompleted?.(
         buildRunCompleted('Please review and approve the pending request before we continue.', {
           sequence: 3,
+          output: {
+            answer: {
+              format: 'markdown',
+              text: 'Please review and approve the pending request before we continue.',
+              visibility: 'transient',
+            },
+            evidence: {
+              records: [buildEvidence()],
+              provenance: [buildProvenance('Runway report')],
+            },
+            artifacts: [],
+            usage: {
+              input_tokens: 10,
+              output_tokens: 20,
+              reasoning_tokens: 30,
+            },
+            duration_ms: 1200,
+          },
         })
       )
     })
@@ -868,11 +889,11 @@ describe('useAgentAnalyzeStream', () => {
       approved: true,
     })
     expect(result.current.chatHistory[1]?.toolPermissions?.[0]?.status).toBe('allowed')
-    expect(result.current.chatHistory).toHaveLength(3)
-    expect(result.current.chatHistory[2]).toMatchObject({
+    expect(result.current.chatHistory).toHaveLength(2)
+    expect(result.current.chatHistory[1]).toMatchObject({
       role: 'strategist',
       isLoading: true,
-      content: '',
+      sseComplete: false,
     })
 
     act(() => {
@@ -908,10 +929,11 @@ describe('useAgentAnalyzeStream', () => {
     })
 
     await waitFor(() => {
-      expect(result.current.chatHistory[2]?.isLoading).toBe(false)
+      expect(result.current.chatHistory[1]?.isLoading).toBe(false)
     })
 
-    expect(result.current.chatHistory[2]).toMatchObject({
+    expect(result.current.chatHistory).toHaveLength(2)
+    expect(result.current.chatHistory[1]).toMatchObject({
       role: 'strategist',
       content: 'Transaction recorded.',
       toolPermissions: [

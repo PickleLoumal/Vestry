@@ -3,7 +3,7 @@ from __future__ import annotations
 import json
 from collections.abc import AsyncGenerator, Awaitable, Callable
 from dataclasses import dataclass, field
-from typing import Any
+from typing import Any, Literal
 
 from vestry.infrastructure.clients.responses_types import (
     ResponseCompleted,
@@ -90,6 +90,7 @@ class RuntimeToolEnd:
 @dataclass(frozen=True, slots=True)
 class RuntimeTextDelta:
     text: str
+    visibility: Literal["user", "transient"] = "user"
 
 
 @dataclass(frozen=True, slots=True)
@@ -582,7 +583,8 @@ class ResponsesAgentLoop:
                             )
                         )
                 yield RuntimeTextDelta(
-                    text=_permission_placeholder_text(pending_permission_requests)
+                    text=_permission_placeholder_text(pending_permission_requests),
+                    visibility="transient",
                 )
                 yield RuntimeCompleted(
                     response_id=last_completed.response_id,

@@ -1,6 +1,7 @@
 import { streamAgentChat } from '@/shared/api'
 import type {
   AnalysisPart,
+  AnswerDeltaEvent,
   ArtifactPayload,
   FactRow,
   RunCompletedEvent,
@@ -15,6 +16,7 @@ import {
   EMPTY_PARTS,
   THROTTLE_INTERVAL_MS,
   analysisPartsFromMarkdown,
+  buildAskedQuestionTimelineEvent,
   createBatchedThrottle,
   factRowsFromRuntimeEvidence,
   factRowsFromRuntimeRecords,
@@ -43,6 +45,7 @@ interface ActiveStreamRequest {
   requestId: string
   controller: AbortController
   loadingMessageId: number
+  usesExistingMessage?: boolean
   submittedUserMessageId?: number
   submittedPrompt?: string
   submittedMentions?: ChatMention[]
@@ -126,7 +129,11 @@ const buildLoadingMessage = (messageId: number, thinkingStartTime: number): Chat
 const buildCanonicalAssistantParts = (
   payload: RunCompletedEvent,
   streamedMarkdown: string
-): AnalysisPart[] => {
+): AnalysisPart[] | null => {
+  if (payload.output.answer.visibility === 'transient') {
+    return null
+  }
+
   const answerText = payload.output.answer.text.trim()
   if (answerText.length > 0) {
     return analysisPartsFromMarkdown(payload.output.answer.text)
@@ -277,7 +284,7 @@ export function useAgentAnalyzeStream({
 
       const shouldRestorePrompt = restorePromptIfNoThinking && !activeStream.hasStartedThinking
 
-      if (removeLoadingMessage || shouldRestorePrompt) {
+      if ((removeLoadingMessage || shouldRestorePrompt) && !activeStream.usesExistingMessage) {
         dispatchChatHistory(chatPageActions.removeLoadingMessage(activeStream.loadingMessageId))
       }
 
@@ -312,6 +319,7 @@ export function useAgentAnalyzeStream({
       loadingMessageId,
       thinkingStartTime,
       userMessageId,
+      commitErrorToMessage = true,
     }: {
       endpoint: string
       body: Record<string, unknown>
@@ -320,6 +328,7 @@ export function useAgentAnalyzeStream({
       loadingMessageId: number
       thinkingStartTime: number
       userMessageId?: number
+      commitErrorToMessage?: boolean
     }): Promise<'success' | 'error' | 'aborted'> => {
       const isCurrentRequest = () => activeStreamRef.current?.requestId === requestId
       const markThinkingStarted = () => {
@@ -399,7 +408,9 @@ export function useAgentAnalyzeStream({
         }
 
         for (const artifact of artifacts) {
-          if (!collectedArtifacts.some((existing) => existing.artifact_id === artifact.artifact_id)) {
+          if (
+            !collectedArtifacts.some((existing) => existing.artifact_id === artifact.artifact_id)
+          ) {
             collectedArtifacts = [...collectedArtifacts, artifact]
           } else {
             collectedArtifacts = collectedArtifacts.map((existing) =>
@@ -430,14 +441,18 @@ export function useAgentAnalyzeStream({
         }
       }
 
-      const handleAnswerDelta = (text: string) => {
+      const handleAnswerDelta = (payload: AnswerDeltaEvent) => {
         if (!isCurrentRequest()) {
           return
         }
 
         markThinkingStarted()
-        streamedMarkdown += text
-        dispatchChatHistory(chatPageActions.appendTextPart(loadingMessageId, text))
+        if (payload.visibility === 'transient') {
+          return
+        }
+
+        streamedMarkdown += payload.delta
+        dispatchChatHistory(chatPageActions.appendTextPart(loadingMessageId, payload.delta))
       }
 
       const handleDone = (payload: RunCompletedEvent) => {
@@ -593,7 +608,7 @@ export function useAgentAnalyzeStream({
             upsertSources(sourceRowsFromRuntimeProvenance(payload.provenance))
           },
           onAnswerDelta: (payload) => {
-            handleAnswerDelta(payload.delta)
+            handleAnswerDelta(payload)
           },
           onRunCompleted: (payload) => {
             terminalEventReceived = true
@@ -636,7 +651,9 @@ export function useAgentAnalyzeStream({
         console.error('Analysis failed', error)
         const errorMessage = error instanceof Error ? error.message : String(error)
 
-        dispatchChatHistory(chatPageActions.commitAssistantError(loadingMessageId, errorMessage))
+        if (commitErrorToMessage) {
+          dispatchChatHistory(chatPageActions.commitAssistantError(loadingMessageId, errorMessage))
+        }
         return 'error'
       } finally {
         userActionPause.clear()
@@ -886,22 +903,19 @@ export function useAgentAnalyzeStream({
 
       const requestId = crypto.randomUUID()
       const controller = new AbortController()
-      const loadingMessageId = getNextMessageId()
+      const loadingMessageId = messageId
       activeStreamRef.current = {
         requestId,
         controller,
         loadingMessageId,
+        usesExistingMessage: true,
         hasStartedThinking: false,
       }
 
       setIsProcessing(true)
 
       const thinkingStartTime = Date.now()
-      dispatchChatHistory(
-        chatPageActions.appendLoadingMessage(
-          buildLoadingMessage(loadingMessageId, thinkingStartTime)
-        )
-      )
+      dispatchChatHistory(chatPageActions.setMessageStreamingState(loadingMessageId, true, false))
       onRequestStarted?.()
 
       const outcome = await runStrategistStream({
@@ -915,6 +929,7 @@ export function useAgentAnalyzeStream({
         controller,
         loadingMessageId,
         thinkingStartTime,
+        commitErrorToMessage: false,
       })
       if (outcome === 'error') {
         dispatchChatHistory(
@@ -926,14 +941,7 @@ export function useAgentAnalyzeStream({
         )
       }
     },
-    [
-      abortActiveStream,
-      dispatchChatHistory,
-      getNextMessageId,
-      onRequestStarted,
-      runStrategistStream,
-      sessionId,
-    ]
+    [abortActiveStream, dispatchChatHistory, onRequestStarted, runStrategistStream, sessionId]
   )
 
   const handleAskUserQuestionSubmit = useCallback(
@@ -947,28 +955,32 @@ export function useAgentAnalyzeStream({
       dispatchChatHistory(
         chatPageActions.upsertToolPermission(messageId, resolvedToolPermissionState(merged, true))
       )
+      const answeredQuestionStep = buildAskedQuestionTimelineEvent({
+        ...resolvedToolPermissionState(merged, true),
+        arguments: merged.arguments,
+      })
+      if (answeredQuestionStep) {
+        dispatchChatHistory(chatPageActions.appendThinkingChunks(messageId, [answeredQuestionStep]))
+      }
 
       const requestId = crypto.randomUUID()
       const controller = new AbortController()
-      const loadingMessageId = getNextMessageId()
+      const loadingMessageId = messageId
       activeStreamRef.current = {
         requestId,
         controller,
         loadingMessageId,
+        usesExistingMessage: true,
         hasStartedThinking: false,
       }
 
       setIsProcessing(true)
 
       const thinkingStartTime = Date.now()
-      dispatchChatHistory(
-        chatPageActions.appendLoadingMessage(
-          buildLoadingMessage(loadingMessageId, thinkingStartTime)
-        )
-      )
+      dispatchChatHistory(chatPageActions.setMessageStreamingState(loadingMessageId, true, false))
       onRequestStarted?.()
 
-      await runStrategistStream({
+      const outcome = await runStrategistStream({
         endpoint: '/agents/tool-permissions/resolve/sse',
         body: {
           session_id: sessionId,
@@ -980,16 +992,19 @@ export function useAgentAnalyzeStream({
         controller,
         loadingMessageId,
         thinkingStartTime,
+        commitErrorToMessage: false,
       })
+      if (outcome === 'error') {
+        dispatchChatHistory(
+          chatPageActions.upsertToolPermission(messageId, {
+            ...permission,
+            decision: 'ask',
+            status: 'pending',
+          })
+        )
+      }
     },
-    [
-      abortActiveStream,
-      dispatchChatHistory,
-      getNextMessageId,
-      onRequestStarted,
-      runStrategistStream,
-      sessionId,
-    ]
+    [abortActiveStream, dispatchChatHistory, onRequestStarted, runStrategistStream, sessionId]
   )
 
   return {

@@ -284,6 +284,7 @@ def test_run_completed_event_round_trips_terminal_payloads() -> None:
             "answer": {
                 "format": "markdown",
                 "text": "## Runway\n\nRunway remains healthy.",
+                "visibility": "user",
             },
             "evidence": {
                 "records": [
@@ -530,6 +531,15 @@ def test_answer_delta_preserves_whitespace_and_rejects_non_strict_sequence() -> 
     assert event.node == "synthesizer"
     assert event.delta == "  Runway remains healthy.  "
     assert event.model_dump(mode="json")["delta"] == "  Runway remains healthy.  "
+    assert event.model_dump(mode="json")["visibility"] == "user"
+
+    transient = AnswerDeltaEvent(
+        run_id="run_123",
+        sequence=7,
+        delta="Please review and approve the pending request before we continue.",
+        visibility="transient",
+    )
+    assert transient.visibility == "transient"
 
     with pytest.raises(ValidationError):
         EVENT_ADAPTER.validate_python(

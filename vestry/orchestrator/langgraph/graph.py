@@ -345,6 +345,7 @@ class LangGraphApp:
             answer = AnswerPayload(
                 format=answer.format,
                 text=_insert_inline_artifact_tokens(answer.text, artifacts),
+                visibility=answer.visibility,
             )
 
             output = RunOutput(
@@ -372,6 +373,7 @@ class LangGraphApp:
                             node=GraphPhase.SYNTHESIS.value,
                             format=answer_format,
                             delta=chunk,
+                            visibility=answer.visibility,
                         )
                     )
                     sequence += 1
@@ -593,6 +595,15 @@ class LangGraphApp:
                             node=phase.value,
                             format=answer_format,
                             delta=chunk,
+                            visibility=(
+                                result.final_answer.visibility
+                                if result.final_answer is not None
+                                else (
+                                    state["final_answer"].visibility
+                                    if state["final_answer"] is not None
+                                    else "user"
+                                )
+                            ),
                         )
                     )
                     sequence += 1

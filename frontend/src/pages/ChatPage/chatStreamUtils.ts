@@ -724,6 +724,35 @@ export const toolPermissionFromRuntimeResolved = (
   matchedRule: event.matched_rule ?? null,
 })
 
+const askUserQuestionCountFromArgs = (args: Record<string, unknown>): number => {
+  const questions = args.questions
+  return Array.isArray(questions) ? Math.max(1, questions.length) : 1
+}
+
+export const buildAskedQuestionTimelineEvent = (
+  permission: ToolPermissionState
+): ThinkingTimelineEvent | null => {
+  if (permission.toolName !== 'ask_user_question') {
+    return null
+  }
+  const answers = permission.arguments?.answers
+  if (!answers || typeof answers !== 'object' || Array.isArray(answers)) {
+    return null
+  }
+  const count = askUserQuestionCountFromArgs(permission.arguments ?? {})
+  return buildRuntimeLog(
+    `Asked ${count} ${count === 1 ? 'question' : 'questions'}`,
+    'orchestrator',
+    { timestamp: Date.now() },
+    {
+      tool: permission.toolName,
+      call_id: permission.callId,
+      arguments: permission.arguments,
+      permission_status: 'allowed',
+    }
+  )
+}
+
 const metadataForToolPermissionRequest = (
   event: ToolPermissionRequestEvent
 ): Record<string, unknown> => {
@@ -737,6 +766,14 @@ const metadataForToolPermissionRequest = (
     ...(isNonEmptyString(event.matched_rule) ? { matched_rule: event.matched_rule.trim() } : {}),
     ...(display ? { display } : {}),
   }
+}
+
+const askUserQuestionRequestMetadata = (
+  event: ToolPermissionRequestEvent
+): Record<string, unknown> => {
+  const metadata = metadataForToolPermissionRequest(event)
+  const { display: _display, ...rest } = metadata
+  return rest
 }
 
 const metadataForToolPermissionResolved = (
@@ -851,6 +888,16 @@ export const runtimeEventToThinkingTimeline = (
     }
 
     case 'tool_permission_request':
+      if (event.tool_name === 'ask_user_question') {
+        return [
+          buildRuntimeLog(
+            'Asking question',
+            'orchestrator',
+            context,
+            askUserQuestionRequestMetadata(event)
+          ),
+        ]
+      }
       return [
         buildRuntimeLog(
           runtimeDisplayLabel(event.display, `Permission required for ${event.tool_name}`),
@@ -861,6 +908,9 @@ export const runtimeEventToThinkingTimeline = (
       ]
 
     case 'tool_permission_resolved':
+      if (event.tool_name === 'ask_user_question') {
+        return []
+      }
       return [
         buildRuntimeLog(
           runtimeDisplayLabel(
@@ -1265,6 +1315,13 @@ export const EMPTY_PARTS: AnalysisPart[] = []
 const FACT_TOKEN_RE = /\{\{FACT:([^}]+)\}\}/g
 const ARTIFACT_TOKEN_RE = /\{\{ARTIFACT:([^}]+)\}\}/g
 const INLINE_TOKEN_RE = /\{\{(FACT|ARTIFACT):([^}]+)\}\}/g
+const LEGACY_TRANSIENT_ANSWER_TEXTS = new Set([
+  'Please review and approve the pending request before we continue.',
+  'Please review the proposal below, edit fields there if needed, and approve or reject using those controls.',
+])
+
+const isLegacyTransientAnswerText = (value: string | null | undefined): boolean =>
+  typeof value === 'string' && LEGACY_TRANSIENT_ANSWER_TEXTS.has(value.trim())
 
 export const analysisPartsFromMarkdown = (markdown: string | null | undefined): AnalysisPart[] => {
   if (!isNonEmptyString(markdown)) {
@@ -1459,11 +1516,85 @@ const mergeAskUserQuestionDecisionIntoPreviousMessage = (
       continue
     }
 
+    const nextFacts = (strategistMessage.facts ?? []).reduce(
+      (facts, fact) => upsertFactRows(facts, fact),
+      candidate.facts ?? []
+    )
+    const nextSources = (strategistMessage.sources ?? []).reduce(
+      (sources, source) => upsertSourceRows(sources, source),
+      candidate.sources ?? []
+    )
+    const nextProposalGroups = (strategistMessage.proposalGroups ?? []).reduce(
+      (groups, group) => upsertProposalGroups(groups, group),
+      candidate.proposalGroups ?? []
+    )
+    const nextArtifacts = [
+      ...(candidate.artifacts ?? []),
+      ...(strategistMessage.artifacts ?? []).filter(
+        (artifact) =>
+          !(candidate.artifacts ?? []).some(
+            (existing) => existing.artifact_id === artifact.artifact_id
+          )
+      ),
+    ]
+    const nextVerifiedClaimsByFactId = new Map(
+      (candidate.verifiedClaims ?? []).map((claim) => [claim.fact_id, claim] as const)
+    )
+    for (const claim of strategistMessage.verifiedClaims ?? []) {
+      nextVerifiedClaimsByFactId.set(claim.fact_id, claim)
+    }
+    const nextParts = hasAnalysisParts(strategistMessage.parts)
+      ? strategistMessage.parts
+      : candidate.parts
+
+    Object.assign(candidate, {
+      content:
+        deriveMarkdownFromParts(nextParts, nextFacts) ||
+        candidate.content ||
+        strategistMessage.content,
+      interactionId: strategistMessage.interactionId,
+      sourceUrls: deriveSourceUrlsFromFacts(
+        nextFacts,
+        [...(candidate.sourceUrls ?? []), ...(strategistMessage.sourceUrls ?? [])],
+        nextSources
+      ),
+      sources: nextSources,
+      artifacts: nextArtifacts,
+      proposalGroups: nextProposalGroups,
+      usage: strategistMessage.usage ?? candidate.usage ?? null,
+      durationMs: strategistMessage.durationMs ?? candidate.durationMs ?? null,
+      formulas: { ...(candidate.formulas ?? {}), ...(strategistMessage.formulas ?? {}) },
+      parts: nextParts,
+      facts: nextFacts,
+      verifiedClaims: [...nextVerifiedClaimsByFactId.values()],
+      formulaFactIds: {
+        ...(candidate.formulaFactIds ?? {}),
+        ...(strategistMessage.formulaFactIds ?? {}),
+      },
+      references: [...(candidate.references ?? []), ...(strategistMessage.references ?? [])],
+      reasoningText: strategistMessage.reasoningText?.trim().length
+        ? `${candidate.reasoningText ?? ''}${strategistMessage.reasoningText}`
+        : candidate.reasoningText,
+      thinkingSteps: appendThinkingSteps(
+        candidate.thinkingSteps,
+        strategistMessage.thinkingSteps,
+        MAX_THINKING_STEPS
+      ),
+      thinkingStartTime: candidate.thinkingStartTime ?? strategistMessage.thinkingStartTime,
+      timestamp: strategistMessage.timestamp,
+      ref: strategistMessage.ref,
+    })
+
     for (const permission of toolPermissions) {
-      if (permission.callId !== callId) {
-        continue
-      }
       candidate.toolPermissions = upsertToolPermissions(candidate.toolPermissions, permission)
+      const answeredQuestionStep = buildAskedQuestionTimelineEvent(permission)
+      if (answeredQuestionStep) {
+        candidate.thinkingSteps = appendThinkingSteps(
+          candidate.thinkingSteps,
+          [answeredQuestionStep],
+          MAX_THINKING_STEPS
+        )
+      }
     }
     return true
   }
@@ -1519,6 +1650,17 @@ export const normalizeStoredAnalysisParts = (value: unknown): AnalysisPart[] => 
   }
 
   return normalized
+}
+
+const stripLegacyTransientParts = (parts: AnalysisPart[]): AnalysisPart[] => {
+  if (
+    parts.length === 1 &&
+    parts[0]?.type === 'text' &&
+    isLegacyTransientAnswerText(parts[0].text)
+  ) {
+    return [...EMPTY_PARTS]
+  }
+  return parts
 }
 
 export const normalizeStoredVerifiedClaims = (value: unknown): VerifiedClaim[] => {
@@ -1773,21 +1915,27 @@ export const buildChatHistoryFromHistory = (
     const toolPermissions = succeeded ? normalizeStoredToolPermissions(item.tool_permissions) : []
     const references = succeeded && Array.isArray(item.references) ? item.references : []
     const formulas = succeeded ? (item.formulas ?? {}) : {}
-    const storedParts = succeeded ? normalizeStoredAnalysisParts(item.parts) : [...EMPTY_PARTS]
+    const storedParts = succeeded
+      ? stripLegacyTransientParts(normalizeStoredAnalysisParts(item.parts))
+      : [...EMPTY_PARTS]
     const facts = succeeded && Array.isArray(item.facts) ? item.facts : []
     const verifiedClaims = succeeded ? normalizeStoredVerifiedClaims(item.verified_claims) : []
     const formulaFactIds = succeeded ? (item.formula_fact_ids ?? {}) : {}
     const feedback = item.feedback_vote === 1 ? 'up' : item.feedback_vote === -1 ? 'down' : null
-    const markdown = isNonEmptyString(item.markdown) ? item.markdown : null
+    const rawMarkdown = isNonEmptyString(item.markdown) ? item.markdown : null
+    const markdown = isLegacyTransientAnswerText(rawMarkdown) ? null : rawMarkdown
+    const responseSummary = isLegacyTransientAnswerText(item.response_summary)
+      ? null
+      : item.response_summary
     const parts = succeeded
       ? hasAnalysisParts(storedParts)
         ? storedParts
-        : analysisPartsFromMarkdown(markdown ?? item.response_summary)
+        : analysisPartsFromMarkdown(markdown ?? responseSummary)
       : [...EMPTY_PARTS]
     const content = succeeded
       ? deriveMarkdownFromParts(parts, facts) ||
         markdown ||
-        item.response_summary ||
+        responseSummary ||
         'Analysis complete.'
       : failedHistoryContent(item)
 
@@ -1832,11 +1980,6 @@ export const buildChatHistoryFromHistory = (
       : false
 
     if (askUserQuestionDecisionMeta && mergedAskUserQuestionDecision) {
-      messages.push({
-        ...strategistMessage,
-        id: msgId,
-      })
-      msgId += 1
       continue
     }
 

@@ -31,7 +31,7 @@ export type ChatHistoryState = ChatMessage[]
 export interface CommitAssistantDonePayload {
   messageId: number
   interactionId: string
-  parts: AnalysisPart[]
+  parts: AnalysisPart[] | null
   facts: FactRow[]
   verifiedClaims: VerifiedClaim[]
   sources: SourceRow[]
@@ -53,6 +53,12 @@ export type ChatPageAction =
   | { type: 'remove_message'; messageId: number }
   | { type: 'remove_loading_message'; messageId: number }
   | { type: 'set_message_interaction_id'; messageId: number; interactionId: string }
+  | {
+      type: 'set_message_streaming_state'
+      messageId: number
+      isLoading: boolean
+      sseComplete: boolean
+    }
   | { type: 'select_fact'; messageId: number; factId: string }
   | { type: 'append_thinking_chunks'; messageId: number; chunks: ThinkingTimelineEvent[] }
   | { type: 'append_reasoning_text'; messageId: number; text: string }
@@ -109,12 +115,39 @@ const updateMessageById = (
 const removeLoadingMessage = (state: ChatHistoryState, messageId: number): ChatHistoryState =>
   state.filter((message) => message.id !== messageId || !message.isLoading)
 
+const mergeVerifiedClaims = (
+  existing: VerifiedClaim[] | undefined,
+  next: VerifiedClaim[] | undefined
+): VerifiedClaim[] => {
+  const byFactId = new Map<string, VerifiedClaim>()
+  for (const claim of existing ?? []) {
+    byFactId.set(claim.fact_id, claim)
+  }
+  for (const claim of next ?? []) {
+    byFactId.set(claim.fact_id, claim)
+  }
+  return [...byFactId.values()]
+}
+
+const mergeArtifacts = (
+  existing: ArtifactPayload[] | undefined,
+  next: ArtifactPayload[] | undefined
+): ArtifactPayload[] => {
+  const current = existing ?? []
+  const knownIds = new Set(current.map((artifact) => artifact.artifact_id))
+  return [...current, ...(next ?? []).filter((artifact) => !knownIds.has(artifact.artifact_id))]
+}
+
 const commitAssistantDone = (
   message: ChatMessage,
   payload: CommitAssistantDonePayload
 ): ChatMessage => {
-  const nextFacts = payload.facts ?? []
-  const nextParts = ensureAnalysisParts(payload.parts)
+  const nextFacts = (payload.facts ?? []).reduce(
+    (facts, fact) => upsertFactRows(facts, fact),
+    message.facts ?? []
+  )
+  const nextParts =
+    payload.parts === null ? ensureAnalysisParts(message.parts) : ensureAnalysisParts(payload.parts)
   const derivedContent = deriveMarkdownFromParts(nextParts, nextFacts)
   const nextSelectedFactId =
     message.selectedFactId && nextFacts.some((fact) => fact.id === message.selectedFactId)
@@ -130,10 +163,16 @@ const commitAssistantDone = (
     content: derivedContent,
     parts: nextParts,
     facts: nextFacts,
-    verifiedClaims: payload.verifiedClaims ?? [],
-    sources: payload.sources ?? [],
-    artifacts: payload.artifacts ?? message.artifacts ?? [],
-    proposalGroups: payload.proposalGroups ?? message.proposalGroups ?? [],
+    verifiedClaims: mergeVerifiedClaims(message.verifiedClaims, payload.verifiedClaims),
+    sources: (payload.sources ?? []).reduce(
+      (sources, source) => upsertSourceRows(sources, source),
+      message.sources ?? []
+    ),
+    artifacts: mergeArtifacts(message.artifacts, payload.artifacts),
+    proposalGroups: (payload.proposalGroups ?? []).reduce(
+      (groups, group) => upsertProposalGroups(groups, group),
+      message.proposalGroups ?? []
+    ),
     usage: payload.usage ?? null,
     durationMs: payload.durationMs ?? null,
     formulas: payload.formulas ?? {},
@@ -174,6 +213,16 @@ export const chatPageActions = {
     type: 'set_message_interaction_id',
     messageId,
     interactionId,
+  }),
+  setMessageStreamingState: (
+    messageId: number,
+    isLoading: boolean,
+    sseComplete: boolean
+  ): ChatPageAction => ({
+    type: 'set_message_streaming_state',
+    messageId,
+    isLoading,
+    sseComplete,
   }),
   selectFact: (messageId: number, factId: string): ChatPageAction => ({
     type: 'select_fact',
@@ -277,6 +326,13 @@ export const chatPageReducer = (
         interactionId: action.interactionId,
       }))
 
+    case 'set_message_streaming_state':
+      return updateMessageById(state, action.messageId, (message) => ({
+        ...message,
+        isLoading: action.isLoading,
+        sseComplete: action.sseComplete,
+      }))
+
     case 'select_fact':
       return updateMessageById(state, action.messageId, (message) => ({
         ...message,
@@ -316,9 +372,7 @@ export const chatPageReducer = (
         const artifacts =
           nextIndex < 0
             ? [...current, action.artifact]
-            : current.map((artifact, index) =>
-                index === nextIndex ? action.artifact : artifact
-              )
+            : current.map((artifact, index) => (index === nextIndex ? action.artifact : artifact))
         return { ...message, artifacts }
       })
 
@@ -344,9 +398,7 @@ export const chatPageReducer = (
     case 'append_text_part':
       return updateMessageById(state, action.messageId, (message) => ({
         ...message,
-        parts: analysisPartsFromMarkdown(
-          tokenizedMarkdownFromParts(message.parts) + action.text
-        ),
+        parts: analysisPartsFromMarkdown(tokenizedMarkdownFromParts(message.parts) + action.text),
       }))
 
     case 'append_ref_part':

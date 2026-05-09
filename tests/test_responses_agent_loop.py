@@ -311,7 +311,8 @@ async def test_responses_agent_loop_emits_permission_request_and_stores_pending_
         matched_rule="requires-user-interaction",
     )
     assert non_reasoning_events[1] == RuntimeTextDelta(
-        text="Please review and approve the pending request before we continue."
+        text="Please review and approve the pending request before we continue.",
+        visibility="transient",
     )
     assert non_reasoning_events[2] == RuntimeCompleted(
         response_id="resp_ask_1",
@@ -496,7 +497,8 @@ async def test_responses_agent_loop_defers_proposal_calls_until_after_pending_as
         matched_rule="requires-user-interaction",
     )
     assert non_reasoning_events[1] == RuntimeTextDelta(
-        text="Please review and approve the pending request before we continue."
+        text="Please review and approve the pending request before we continue.",
+        visibility="transient",
     )
     assert non_reasoning_events[2] == RuntimeCompleted(
         response_id="resp_defer_ask_1",
