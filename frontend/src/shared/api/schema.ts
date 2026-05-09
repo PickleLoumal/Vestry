@@ -5873,7 +5873,7 @@ export interface components {
              * @default user
              * @enum {string}
              */
-            visibility?: "user" | "transient";
+            visibility: "user" | "transient";
         };
         /**
          * AnswerPayload
@@ -5893,7 +5893,7 @@ export interface components {
              * @default user
              * @enum {string}
              */
-            visibility?: "user" | "transient";
+            visibility: "user" | "transient";
         };
         /**
          * ArtifactEvent
