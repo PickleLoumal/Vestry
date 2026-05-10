@@ -13,8 +13,8 @@ from vestry.prompts.orchestrator.system import (
 )
 
 __all__ = [
-    "ORCHESTRATOR_SYSTEM_PROMPT",
     "ANALYSIS_DEPTH_GUIDANCE",
     "CFO_KNOWLEDGE_SECTION",
     "MEMORY_CONTEXT_SECTION",
+    "ORCHESTRATOR_SYSTEM_PROMPT",
 ]

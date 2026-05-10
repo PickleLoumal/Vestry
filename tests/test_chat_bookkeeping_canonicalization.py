@@ -2,7 +2,6 @@ from __future__ import annotations
 
 from datetime import datetime, timezone
 from types import SimpleNamespace
-from typing import ClassVar
 
 import pytest
 
@@ -67,6 +66,7 @@ async def test_synthesis_node_service_injects_bookkeeping_schema_into_prompt(
 ) -> None:
     from vestry.orchestrator.langgraph.nodes import SynthesisNodeService
     from vestry.orchestrator.responses_loop import RuntimeCompleted, RuntimeTextDelta
+    from vestry.orchestrator.tools import ResponseToolRegistry
 
     captured_prompt_kwargs: dict[str, object] = {}
 
@@ -108,15 +108,8 @@ async def test_synthesis_node_service_injects_bookkeeping_schema_into_prompt(
         _FakeResponsesAgentLoop,
     )
 
-    class _ToolRegistry:
-        tools: ClassVar[list[dict[str, object]]] = []
-        custom_tool_handlers: ClassVar[dict[str, object]] = {}
-
-        def get_tool_def(self, _name: str):
-            return None
-
     service = SynthesisNodeService(
-        tool_registry=_ToolRegistry(),
+        tool_registry=ResponseToolRegistry(tools=[], custom_tool_handlers={}),
         system_prompt_builder=_prompt_builder,
         bookkeeping_schema_provider=_bookkeeping_schema_provider,
     )
@@ -139,9 +132,15 @@ def test_unified_prompt_instructs_bookkeeping_suggest_before_propose() -> None:
     assert "top_category_confidence" in UNIFIED_AGENT_SYSTEM_PROMPT
     assert "match_basis = amount_only_fallback" in UNIFIED_AGENT_SYSTEM_PROMPT
     assert "must include exactly one budget tag" in UNIFIED_AGENT_SYSTEM_PROMPT
-    assert "instead of creating a tagless transaction proposal" in UNIFIED_AGENT_SYSTEM_PROMPT
+    assert (
+        "instead of creating a tagless transaction proposal"
+        in UNIFIED_AGENT_SYSTEM_PROMPT
+    )
     assert "contains multiple independent transactions" in UNIFIED_AGENT_SYSTEM_PROMPT
-    assert "ask separate clarification questions for each transaction" in UNIFIED_AGENT_SYSTEM_PROMPT
+    assert (
+        "ask separate clarification questions for each transaction"
+        in UNIFIED_AGENT_SYSTEM_PROMPT
+    )
     assert "one question = one decision" in UNIFIED_AGENT_SYSTEM_PROMPT
     assert "Never combine account + category" in UNIFIED_AGENT_SYSTEM_PROMPT
     assert "one question = one transaction" in UNIFIED_AGENT_SYSTEM_PROMPT
@@ -151,7 +150,8 @@ def test_unified_prompt_instructs_bookkeeping_suggest_before_propose() -> None:
     assert "all lines can use 餐饮" in UNIFIED_AGENT_SYSTEM_PROMPT
     assert "Budget tags are not categories" in UNIFIED_AGENT_SYSTEM_PROMPT
     assert (
-        "never use Fixed Expenses / Daily Expenses / Unexpected Expenses as category options"
+        "never use Fixed Expenses / Daily Expenses / Unexpected Expenses as "
+        "category options"
         in UNIFIED_AGENT_SYSTEM_PROMPT
     )
     assert "never set untargeted categories to 0" in UNIFIED_AGENT_SYSTEM_PROMPT
@@ -161,12 +161,16 @@ def test_unified_prompt_instructs_bookkeeping_suggest_before_propose() -> None:
 def test_unified_prompt_requires_summarized_transaction_descriptions() -> None:
     from vestry.orchestrator.prompts.system import UNIFIED_AGENT_SYSTEM_PROMPT
 
-    assert "For `propose_transaction` / `propose_transactions`, always set `description`" in (
-        UNIFIED_AGENT_SYSTEM_PROMPT
+    assert (
+        "For `propose_transaction` / `propose_transactions`, always set `description`"
+        in (UNIFIED_AGENT_SYSTEM_PROMPT)
     )
     assert "short summarized line-item title" in UNIFIED_AGENT_SYSTEM_PROMPT
     assert "Lightly summarize the user's wording" in UNIFIED_AGENT_SYSTEM_PROMPT
-    assert "Do not include dates, times, amounts, currencies" in UNIFIED_AGENT_SYSTEM_PROMPT
+    assert (
+        "Do not include dates, times, amounts, currencies"
+        in UNIFIED_AGENT_SYSTEM_PROMPT
+    )
     assert "三月三十一号工资" in UNIFIED_AGENT_SYSTEM_PROMPT
     assert "今天买牙膏78" in UNIFIED_AGENT_SYSTEM_PROMPT
     assert "和朋友吃 Feather & Bone 午餐 438.9" in UNIFIED_AGENT_SYSTEM_PROMPT
@@ -192,14 +196,29 @@ def test_unified_prompt_instructs_professional_installment_intake() -> None:
     assert "3 / 6 / 12 / 24" in UNIFIED_AGENT_SYSTEM_PROMPT
     assert "manual plan creation" in UNIFIED_AGENT_SYSTEM_PROMPT
     assert "conversion_context" in UNIFIED_AGENT_SYSTEM_PROMPT
-    assert "Use **`ask_user_question` for every missing installment intake field**" in UNIFIED_AGENT_SYSTEM_PROMPT
+    assert (
+        "Use **`ask_user_question` for every missing installment intake field**"
+        in UNIFIED_AGENT_SYSTEM_PROMPT
+    )
     assert "and **`name`**" in UNIFIED_AGENT_SYSTEM_PROMPT
-    assert "For `name`, offer 2-4 sensible title suggestions" in UNIFIED_AGENT_SYSTEM_PROMPT
-    assert "Never ask any missing installment field in a plain-text chat reply" in UNIFIED_AGENT_SYSTEM_PROMPT
+    assert (
+        "For `name`, offer 2-4 sensible title suggestions"
+        in UNIFIED_AGENT_SYSTEM_PROMPT
+    )
+    assert (
+        "Never ask any missing installment field in a plain-text chat reply"
+        in UNIFIED_AGENT_SYSTEM_PROMPT
+    )
     assert "including a supposedly free-form `name`" in UNIFIED_AGENT_SYSTEM_PROMPT
     assert "multiple rounds of **`ask_user_question`**" in UNIFIED_AGENT_SYSTEM_PROMPT
-    assert "carry forward every previously confirmed installment field" in UNIFIED_AGENT_SYSTEM_PROMPT
-    assert "Do not ask the user to reconfirm account/category/frequency" in UNIFIED_AGENT_SYSTEM_PROMPT
+    assert (
+        "carry forward every previously confirmed installment field"
+        in UNIFIED_AGENT_SYSTEM_PROMPT
+    )
+    assert (
+        "Do not ask the user to reconfirm account/category/frequency"
+        in UNIFIED_AGENT_SYSTEM_PROMPT
+    )
     assert "total_amount" in UNIFIED_AGENT_SYSTEM_PROMPT
     assert "currency" in UNIFIED_AGENT_SYSTEM_PROMPT
     assert "frequency" in UNIFIED_AGENT_SYSTEM_PROMPT
@@ -208,19 +227,29 @@ def test_unified_prompt_instructs_professional_installment_intake() -> None:
     assert "category_id" in UNIFIED_AGENT_SYSTEM_PROMPT
     assert "tags" in UNIFIED_AGENT_SYSTEM_PROMPT
     assert "Do not ask the user for `next_due_date`" in UNIFIED_AGENT_SYSTEM_PROMPT
-    assert "Never default `currency`, `frequency`, `start_date`, `category_id`, or `tags`" in UNIFIED_AGENT_SYSTEM_PROMPT
+    assert (
+        "Never default `currency`, `frequency`, `start_date`, `category_id`, or `tags`"
+        in UNIFIED_AGENT_SYSTEM_PROMPT
+    )
 
 
 def test_unified_prompt_forbids_fake_installment_recording_claims() -> None:
     from vestry.orchestrator.prompts.system import UNIFIED_AGENT_SYSTEM_PROMPT
 
-    assert "do not summarize or restate the plan in chat first" in UNIFIED_AGENT_SYSTEM_PROMPT
-    assert "Never claim the installment was prepared or recorded unless `propose_installment` actually ran" in UNIFIED_AGENT_SYSTEM_PROMPT
+    assert (
+        "do not summarize or restate the plan in chat first"
+        in UNIFIED_AGENT_SYSTEM_PROMPT
+    )
+    assert (
+        "Never claim the installment was prepared or recorded unless "
+        "`propose_installment` actually ran"
+        in UNIFIED_AGENT_SYSTEM_PROMPT
+    )
     assert "start_date" in UNIFIED_AGENT_SYSTEM_PROMPT
 
 
 @pytest.mark.asyncio
-async def test_propose_transaction_resolves_labels_to_canonical_ids_before_storing_payload(
+async def test_propose_transaction_resolves_labels_to_canonical_ids_before_store(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
     from vestry.agents.ledger import tools as ledger_tools

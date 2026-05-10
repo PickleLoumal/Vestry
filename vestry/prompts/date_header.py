@@ -1,4 +1,7 @@
-"""Date header for prompt injection. No prompts dependencies to avoid circular imports."""
+"""Date header for prompt injection.
+
+Keep this module free of prompt-registry imports to avoid circular imports.
+"""
 
 from datetime import date
 

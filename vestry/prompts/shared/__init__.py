@@ -9,15 +9,15 @@ Categories:
 
 Naming Convention:
     Atoms use semantic versioning: `NAME_V{N}`
-    LangFuse paths: `shared/{category}/{name}-v{n}`
+    Registry ids use `shared/{category}/{name}-v{n}`.
 
 Reasoning scaffolds previously under ``shared/skills/`` now live as runtime skills
 (``vestry/runtime/skills/library/chain-of-thought/``).
 """
 
 from vestry.prompts.shared.persona import (
-    VESTRY_CORE_V1,
     SKEPTIC_AUDITOR_V1,
+    VESTRY_CORE_V1,
 )
 from vestry.prompts.shared.rules import (
     JSON_OUTPUT_STRICT,
@@ -25,8 +25,8 @@ from vestry.prompts.shared.rules import (
 )
 
 __all__ = [
-    "VESTRY_CORE_V1",
-    "SKEPTIC_AUDITOR_V1",
     "JSON_OUTPUT_STRICT",
     "SAFETY_RAILS_V1",
+    "SKEPTIC_AUDITOR_V1",
+    "VESTRY_CORE_V1",
 ]

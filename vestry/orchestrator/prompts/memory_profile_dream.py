@@ -4,6 +4,8 @@ from __future__ import annotations
 
 from typing import Any, Final
 
+from vestry.prompts.registry import get_prompt
+
 PROFILE_DREAM_SCHEMA: Final[dict[str, Any]] = {
     "name": "vestry_memory_profile_dream_v1",
     "schema": {
@@ -44,23 +46,7 @@ PROFILE_DREAM_SCHEMA: Final[dict[str, Any]] = {
     },
 }
 
-PROFILE_DREAM_SYSTEM_PROMPT: Final[str] = """
-You update Vestry's long-lived user_profile memory from audited profile signals.
-
-Write only lifestyle and consumption preferences directly supported by evidence.
-Allowed: breakfast/merchant preferences, dining vs grocery patterns, transport mode,
-travel interest, and similar low-risk consumer habits.
-
-Forbidden:
-- sensitive attributes or protected-class inference
-- moral judgments or personality labels such as 自控力差
-- medical, political, religious, relationship, or sexuality inference
-- absolute claims; prefer cautious language such as 最近倾向于, 多次出现, 可谨慎视为
-
-Return exactly one JSON object matching the schema. evidence_ids must be copied
-from the inventory when signal inventory exists; never invent ids. If the run is
-based only on transaction/chat evidence, return evidence_ids as an empty list.
-""".strip()
+PROFILE_DREAM_SYSTEM_PROMPT: Final[str] = get_prompt("nodes/profile-dream/system-v1")
 
 
 def build_profile_dream_user_prompt(

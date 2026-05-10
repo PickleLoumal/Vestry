@@ -3,9 +3,8 @@ Scout Intelligence Synthesizer.
 Domain-specific logic for Planning and Synthesis using Infrastructure LLM.
 
 Architecture (v2.2 - Enhanced Observability):
-- Uses PromptAssembler for centralized prompt management
+- Uses the local prompt registry for centralized prompt management
 - Supports component composition from shared atoms
-- Fallback handling via prompt_fallbacks registry
 - Structured logging with context
 - Langfuse tracing for observability
 - Performance metrics tracking
@@ -23,7 +22,6 @@ from langfuse import observe
 from vestry.infrastructure.clients.llm import AsyncLLMClient
 from vestry.logging import get_logger
 from vestry.prompts import PromptAssembler, get_date_header, get_prompt_assembler
-from vestry.prompts.scout import SCOUT_PLANNER, SCOUT_SYNTHESIZER
 
 from .models import (
     IntelligencePayload,
@@ -51,7 +49,7 @@ class IntelligenceSynthesizer:
 
     @observe(name="scout_plan")
     async def plan(
-        self, task: ScoutTask, memory_context: list[MemoryItem] = None
+        self, task: ScoutTask, memory_context: list[MemoryItem] | None = None
     ) -> ScoutIntent:
         """
         Intent Parser: Converts raw user query into an execution plan.
@@ -86,7 +84,6 @@ class IntelligenceSynthesizer:
                 components=[
                     "shared/rules/json-output-strict",
                 ],
-                fallback=SCOUT_PLANNER,
             )
             system_prompt = f"{get_date_header()}\n\n{system_prompt}"
 
@@ -169,7 +166,7 @@ class IntelligenceSynthesizer:
         search_results: list[SearchResult],
         market_data: dict[str, MarketDataSnapshot],
         macro_data: dict[str, Any],
-        memory_context: list[MemoryItem] = None,
+        memory_context: list[MemoryItem] | None = None,
     ) -> IntelligencePayload:
         """
         Synthesizes gathered data into a final IntelligencePayload.
@@ -201,7 +198,6 @@ class IntelligenceSynthesizer:
                 components=[
                     "shared/rules/json-output-strict",
                 ],
-                fallback=SCOUT_SYNTHESIZER,
             )
             system_prompt = f"{get_date_header()}\n\n{system_prompt}"
 
@@ -210,7 +206,7 @@ class IntelligenceSynthesizer:
             )
 
             prompt_build_time = time.time() - prompt_start
-            
+
             logger.debug(
                 "scout_synthesize_prompt_built",
                 prompt_build_ms=int(prompt_build_time * 1000),
@@ -250,18 +246,18 @@ class IntelligenceSynthesizer:
                 )
 
             signals = [Signal.model_validate(s) for s in data.get("signals", [])]
-            
+
             # Extract price fields (Phase 4: Price extraction for affordability)
             extracted_price = data.get("extracted_price")
             price_breakdown = data.get("price_breakdown")
-            
+
             # Validate extracted_price is a number
             if extracted_price is not None:
                 try:
                     extracted_price = float(extracted_price)
                 except (TypeError, ValueError):
                     extracted_price = None
-            
+
             payload = IntelligencePayload(
                 source="scout:hybrid",
                 timestamp="",  # Will set later

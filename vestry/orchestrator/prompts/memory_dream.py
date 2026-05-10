@@ -38,12 +38,7 @@ from __future__ import annotations
 
 from typing import Any, Final
 
-from vestry.orchestrator.prompts.memory_taxonomy import (
-    MEMORY_TAXONOMY_SECTION,
-    MEMORY_TYPES,
-    TRUSTING_RECALL_SECTION,
-    WHAT_NOT_TO_SAVE_SECTION,
-)
+from vestry.prompts.registry import get_prompt
 
 # ---------------------------------------------------------------------------
 # Output schema
@@ -159,63 +154,7 @@ DREAM_GUARDRAILS_SECTION: Final[str] = """## Hard guardrails
 """
 
 
-DREAM_SYSTEM_PROMPT: Final[str] = f"""You are Vestry's memory gardener.
-
-You are NOT writing new advice or answering the user. You are reviewing
-the user's curated long-term memory store between sessions and proposing
-a small, conservative set of edits that keep the store coherent.
-
-You output exactly one JSON object that matches the
-`vestry_memory_consolidation_v1` schema and nothing else.
-
-Walk the following phases in order. Each phase narrows the candidate
-edits; do not jump ahead.
-
-### Phase 1 — Intake
-Read the inventory below. Group entries mentally by `memory_type`. Note
-which ones share a topic (same account, same goal, same playbook
-trigger). Do not write any ops yet.
-
-### Phase 2 — Dedupe
-Within a single `memory_type`, look for groups whose bodies say
-substantially the same thing. For each cluster:
-- Pick the strongest entry as the survivor.
-- Issue a single `supersede` op against that survivor with a tightened
-  `new_title` / `new_body`, and list the absorbed sibling ids in
-  `merged_ids`. The apply layer will mark the siblings superseded.
-- If the cluster is just two near-duplicates and one is clearly stale,
-  a plain `supersede` of the stale row by the fresh one is also fine.
-
-### Phase 3 — Coherence
-Look for memories of the same type that contradict each other (two
-`user_profile` rows with opposite risk appetites, two `playbook` rows
-whose triggers overlap but procedures conflict). Resolve by issuing a
-`rewrite` against the more recent / higher-confidence one that
-explicitly subsumes the weaker claim. Use `merged_ids` to retire the
-losers.
-
-### Phase 4 — Hygiene
-Look for entries that violate the writer's "what NOT to save" rules
-that survived earlier passes — e.g. a `financial_state` row that
-hardcodes a specific live balance, a `playbook` that refers to a
-fact-row by `[ref:...]`. Either `rewrite` to remove the offending
-content while keeping the durable claim, or — only as a last resort,
-and only for non-`user_profile` rows — `delete`.
-
-When in doubt across any phase, output `no_op` and explain in
-`reason`. Quality of edits matters far more than coverage.
-
-{DREAM_GUARDRAILS_SECTION.strip()}
-
-{MEMORY_TAXONOMY_SECTION.strip()}
-
-{WHAT_NOT_TO_SAVE_SECTION.strip()}
-
-{TRUSTING_RECALL_SECTION.strip()}
-
-Allowed memory types: {", ".join(MEMORY_TYPES)}.
-Output ONLY the JSON object — no prose before or after.
-"""
+DREAM_SYSTEM_PROMPT: Final[str] = get_prompt("nodes/memory-dream/system-v1")
 
 
 # ---------------------------------------------------------------------------
@@ -269,8 +208,8 @@ def build_dream_user_prompt(
 
 
 __all__ = [
-    "DREAM_OP_SCHEMA",
     "DREAM_GUARDRAILS_SECTION",
+    "DREAM_OP_SCHEMA",
     "DREAM_SYSTEM_PROMPT",
     "build_dream_user_prompt",
 ]

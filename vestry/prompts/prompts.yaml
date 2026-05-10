@@ -1,0 +1,120 @@
+prompts:
+  - id: shared/persona/vestry-core-v1
+    purpose: Core Vestry CFO persona shared by user-facing agents.
+    owner: shared
+    agent: shared
+    source: shared/persona/vestry-core-v1.md
+    runtime_entrypoint: vestry.prompts.shared.persona.VESTRY_CORE_V1
+    status: active
+  - id: shared/persona/skeptic-auditor-v1
+    purpose: Skeptical auditor persona for verification and critique paths.
+    owner: shared
+    agent: guardian
+    source: shared/persona/skeptic-auditor-v1.md
+    runtime_entrypoint: vestry.prompts.shared.persona.SKEPTIC_AUDITOR_V1
+    status: active
+  - id: shared/rules/json-output-strict
+    purpose: Shared JSON-only output rules for structured LLM calls.
+    owner: shared
+    agent: shared
+    source: shared/rules/json-output-strict.md
+    runtime_entrypoint: vestry.prompts.shared.rules.JSON_OUTPUT_STRICT
+    status: active
+  - id: shared/rules/safety-rails-v1
+    purpose: User-facing safety and precision guardrails.
+    owner: shared
+    agent: shared
+    source: shared/rules/safety-rails-v1.md
+    runtime_entrypoint: vestry.prompts.shared.rules.SAFETY_RAILS_V1
+    status: active
+  - id: shared/memory/taxonomy-v1
+    purpose: Curated-memory type taxonomy and examples.
+    owner: memory
+    agent: shared
+    source: shared/memory/taxonomy-v1.md
+    runtime_entrypoint: vestry.orchestrator.prompts.memory_taxonomy.MEMORY_TAXONOMY_SECTION
+    status: active
+  - id: shared/memory/what-not-to-save-v1
+    purpose: Curated-memory exclusion rules for long-term memory writes.
+    owner: memory
+    agent: shared
+    source: shared/memory/what-not-to-save-v1.md
+    runtime_entrypoint: vestry.orchestrator.prompts.memory_taxonomy.WHAT_NOT_TO_SAVE_SECTION
+    status: active
+  - id: shared/memory/trusting-recall-v1
+    purpose: Rules for treating recalled memory as context rather than live fact.
+    owner: memory
+    agent: shared
+    source: shared/memory/trusting-recall-v1.md
+    runtime_entrypoint: vestry.orchestrator.prompts.memory_taxonomy.TRUSTING_RECALL_SECTION
+    status: active
+  - id: shared/memory/remember-tool-usage-v1
+    purpose: Runtime guidance for when to call the remember tool.
+    owner: memory
+    agent: shared
+    source: shared/memory/remember-tool-usage-v1.md
+    runtime_entrypoint: vestry.orchestrator.prompts.memory_taxonomy.REMEMBER_TOOL_USAGE_NUDGE
+    status: active
+  - id: strategist/system-v10
+    purpose: Legacy role-only Strategist identity prompt.
+    owner: strategist
+    agent: strategist
+    source: agents/strategist/system-v10.md
+    runtime_entrypoint: vestry.prompts.strategist.system.STRATEGIST_IDENTITY
+    status: active
+  - id: strategist/unified-system-v1
+    purpose: Responses-native Strategist system prompt used by LangGraph runtime.
+    owner: strategist
+    agent: strategist
+    source: agents/strategist/unified-system-v1.md
+    runtime_entrypoint: vestry.orchestrator.prompts.system.UNIFIED_AGENT_SYSTEM_PROMPT
+    status: active
+  - id: orchestrator/system-v1
+    purpose: Legacy orchestrator data-collection prompt.
+    owner: orchestrator
+    agent: orchestrator
+    source: orchestrator/system-v1.md
+    runtime_entrypoint: vestry.prompts.orchestrator.system.ORCHESTRATOR_SYSTEM_PROMPT
+    status: active
+  - id: scout/planner-v1
+    purpose: Scout search-planning and intent-classification prompt.
+    owner: scout
+    agent: scout
+    source: agents/scout/planner-v1.md
+    runtime_entrypoint: vestry.prompts.scout.planner.SCOUT_PLANNER
+    status: active
+  - id: scout/synthesizer-v1
+    purpose: Scout intelligence synthesis prompt.
+    owner: scout
+    agent: scout
+    source: agents/scout/synthesizer-v1.md
+    runtime_entrypoint: vestry.prompts.scout.synthesizer.SCOUT_SYNTHESIZER
+    status: active
+  - id: nodes/ai-critic/system-v1
+    purpose: AI critic verification node system prompt.
+    owner: verification
+    agent: ai_critic
+    source: nodes/ai-critic/system-v1.md
+    runtime_entrypoint: vestry.orchestrator.prompts.ai_critic.AI_CRITIC_SYSTEM_PROMPT
+    status: active
+  - id: nodes/memory-extractor/system-v1
+    purpose: Post-turn curated-memory extractor system prompt.
+    owner: memory
+    agent: memory_extractor
+    source: nodes/memory-extractor/system-v1.md
+    runtime_entrypoint: vestry.orchestrator.prompts.memory_extract.EXTRACTOR_SYSTEM_PROMPT
+    status: active
+  - id: nodes/memory-dream/system-v1
+    purpose: Curated-memory dream consolidation system prompt.
+    owner: memory
+    agent: memory_dream
+    source: nodes/memory-dream/system-v1.md
+    runtime_entrypoint: vestry.orchestrator.prompts.memory_dream.DREAM_SYSTEM_PROMPT
+    status: active
+  - id: nodes/profile-dream/system-v1
+    purpose: Evidence-backed consumer profile synthesis system prompt.
+    owner: memory
+    agent: profile_dream
+    source: nodes/profile-dream/system-v1.md
+    runtime_entrypoint: vestry.orchestrator.prompts.memory_profile_dream.PROFILE_DREAM_SYSTEM_PROMPT
+    status: active

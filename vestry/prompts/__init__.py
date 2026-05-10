@@ -1,75 +1,35 @@
-"""
-Vestry Prompt Management - Atomic Design System.
+"""Local prompt governance for Vestry.
 
-Centralized prompt management using atomic composition. Prompts are built
-from reusable atoms (persona, rules, skills) and assembled at runtime.
-
-Architecture:
-    ```
-    shared/                          # Reusable atoms
-    ├── persona/                     # Agent personalities
-    │   ├── vestry_core.py          # Core CFO persona
-    │   └── skeptic_auditor.py      # Guardian skeptic voice
-    ├── rules/                       # Output format constraints
-    │   ├── json_output.py          # JSON response rules
-    │   ├── citation.py             # Source citation requirements
-    │   └── safety_rails.py         # Harmful content prevention
-
-    strategist/                      # Strategist-specific prompts
-    └── system.py                   # Runtime system prompt (v9.0)
-
-    scout/                           # Scout-specific prompts
-    ├── planner.py                  # Search planning prompt
-    └── synthesizer.py              # Research synthesis prompt
-
-    assembler.py                     # Runtime composition engine
-    registry.py                      # Prompt version registry
-    ```
-
-Atomic Design Principles:
-    1. **Single Responsibility**: Each atom handles one concern
-    2. **Composability**: Atoms can be combined in any order
-    3. **Versioning**: All atoms have semantic versions (v1, v2, etc.)
-    4. **LangFuse Integration**: Prompt names map to LangFuse registry
-
-Components:
-    PromptAssembler:
-        Runtime prompt builder. Fetches atoms, combines them,
-        and injects template variables.
-
-    get_prompt_assembler():
-        Factory function returning configured singleton.
-
-Example:
-    Building a composite prompt::
-
-        from vestry.prompts import get_prompt_assembler
-
-        assembler = get_prompt_assembler()
-        prompt = assembler.build(
-            template="strategist/synthesis-v1",
-            components=[
-                "shared/persona/vestry-core-v1",
-                "shared/rules/json-output-strict",
-            ],
-            variables={
-                "user_query": "Should I sell my RSUs?",
-                "quant_summary": quant_data,
-            }
-        )
-
-See Also:
-    - LangFuse dashboard for prompt version management
-    - `vestry.prompts.shared`: Reusable atom definitions
+Markdown prompt files under this package are the source of truth. Runtime code
+loads prompts through ids registered in ``prompts.yaml``; legacy Python
+constants remain as compatibility exports and are rendered from the registry.
 """
 
 from vestry.prompts.assembler import PromptAssembler, get_prompt_assembler
 from vestry.prompts.date_header import get_date_header
-
+from vestry.prompts.registry import (
+    PromptManifest,
+    PromptRegistryError,
+    PromptTemplateError,
+    SkillManifest,
+    UnknownPromptError,
+    get_prompt,
+    list_registered_prompts,
+    list_registered_skills,
+    render_prompt,
+)
 
 __all__ = [
     "PromptAssembler",
-    "get_prompt_assembler",
+    "PromptManifest",
+    "PromptRegistryError",
+    "PromptTemplateError",
+    "SkillManifest",
+    "UnknownPromptError",
     "get_date_header",
+    "get_prompt",
+    "get_prompt_assembler",
+    "list_registered_prompts",
+    "list_registered_skills",
+    "render_prompt",
 ]
-

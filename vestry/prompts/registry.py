@@ -1,92 +1,276 @@
-"""
-Prompt Registry.
+"""Local prompt registry and renderer.
 
-Maps LangFuse prompt names to their local fallback content.
-Used when LangFuse is unavailable or for local development.
-
-Naming Convention:
-- LangFuse names use forward slashes: "shared/persona/vestry-core-v1"
-- Python module names use underscores: vestry_core_v1
+Markdown files under :mod:`vestry.prompts` are the source of truth. The
+manifest in ``prompts.yaml`` is the only allowed lookup table for runtime
+prompt ids; unknown ids fail fast instead of falling through to remote or
+ad-hoc fallback content.
 """
 
 from __future__ import annotations
 
-# Import all prompt components
-from vestry.prompts.shared.persona import VESTRY_CORE_V1, SKEPTIC_AUDITOR_V1
-from vestry.prompts.shared.rules import JSON_OUTPUT_STRICT, SAFETY_RAILS_V1
-from vestry.prompts.strategist import STRATEGIST_IDENTITY
-from vestry.prompts.scout import SCOUT_PLANNER, SCOUT_SYNTHESIZER
-from vestry.prompts.orchestrator.system import ORCHESTRATOR_SYSTEM_PROMPT
+import re
+from collections.abc import Mapping
+from dataclasses import dataclass
+from functools import lru_cache
+from pathlib import Path
+from typing import Any
 
-# =====================================================
-# Prompt Name -> Fallback Content Mapping
-# =====================================================
+import yaml
 
-FALLBACK_REGISTRY: dict[str, str] = {
-    # ===== Shared: Persona =====
-    "shared/persona/vestry-core-v1": VESTRY_CORE_V1,
-    "shared/persona/skeptic-auditor-v1": SKEPTIC_AUDITOR_V1,
-    
-    # ===== Shared: Rules =====
-    "shared/rules/json-output-strict": JSON_OUTPUT_STRICT,
-    "shared/rules/safety-rails-v1": SAFETY_RAILS_V1,
+PROMPTS_ROOT = Path(__file__).resolve().parent
+PROMPTS_MANIFEST_PATH = PROMPTS_ROOT / "prompts.yaml"
+SKILLS_INDEX_PATH = PROMPTS_ROOT / "skills-index.yaml"
+_TEMPLATE_VAR_RE = re.compile(r"{{\s*([A-Za-z_][A-Za-z0-9_]*)\s*}}")
 
-    # ===== Strategist =====
-    "strategist/system-v10": STRATEGIST_IDENTITY,
-    
-    # ===== Orchestrator =====
-    "orchestrator/system-v1": ORCHESTRATOR_SYSTEM_PROMPT,
-    
-    # ===== Scout =====
-    "scout/planner-v1": SCOUT_PLANNER,
-    "scout/synthesizer-v1": SCOUT_SYNTHESIZER,
-    
-}
+
+class PromptRegistryError(RuntimeError):
+    """Base error for prompt registry failures."""
+
+
+class UnknownPromptError(PromptRegistryError, KeyError):
+    """Raised when a prompt id is not registered."""
+
+
+class PromptTemplateError(PromptRegistryError):
+    """Raised when a prompt template cannot be rendered strictly."""
+
+
+@dataclass(frozen=True, slots=True)
+class PromptManifest:
+    id: str
+    purpose: str
+    owner: str
+    agent: str
+    source: str
+    runtime_entrypoint: str
+    status: str
+
+    @property
+    def source_path(self) -> Path:
+        return PROMPTS_ROOT / self.source
+
+
+@dataclass(frozen=True, slots=True)
+class SkillManifest:
+    id: str
+    purpose: str
+    source: str
+    status: str
+
+    @property
+    def source_path(self) -> Path:
+        return (PROMPTS_ROOT / self.source).resolve()
+
+
+def _load_yaml(path: Path) -> dict[str, Any]:
+    with path.open("r", encoding="utf-8") as handle:
+        raw = yaml.safe_load(handle) or {}
+    if not isinstance(raw, dict):
+        raise PromptRegistryError(f"{path.name} must contain a mapping")
+    return raw
+
+
+def _manifest_from_raw(raw: object) -> PromptManifest:
+    if not isinstance(raw, Mapping):
+        raise PromptRegistryError("Each prompt manifest entry must be a mapping")
+    required = {
+        "id",
+        "purpose",
+        "owner",
+        "agent",
+        "source",
+        "runtime_entrypoint",
+        "status",
+    }
+    missing = sorted(required - set(raw))
+    if missing:
+        raise PromptRegistryError(
+            f"Prompt manifest entry is missing required fields: {', '.join(missing)}"
+        )
+    manifest = PromptManifest(
+        id=str(raw["id"]),
+        purpose=str(raw["purpose"]),
+        owner=str(raw["owner"]),
+        agent=str(raw["agent"]),
+        source=str(raw["source"]),
+        runtime_entrypoint=str(raw["runtime_entrypoint"]),
+        status=str(raw["status"]),
+    )
+    if not manifest.id.strip() or "/" not in manifest.id:
+        raise PromptRegistryError(f"Invalid prompt id: {manifest.id!r}")
+    if not manifest.source_path.is_file():
+        raise PromptRegistryError(
+            f"Prompt source for {manifest.id!r} does not exist: {manifest.source}"
+        )
+    return manifest
+
+
+def _skill_manifest_from_raw(raw: object) -> SkillManifest:
+    if not isinstance(raw, Mapping):
+        raise PromptRegistryError("Each skill index entry must be a mapping")
+    required = {"id", "purpose", "source", "status"}
+    missing = sorted(required - set(raw))
+    if missing:
+        raise PromptRegistryError(
+            f"Skill index entry is missing required fields: {', '.join(missing)}"
+        )
+    manifest = SkillManifest(
+        id=str(raw["id"]),
+        purpose=str(raw["purpose"]),
+        source=str(raw["source"]),
+        status=str(raw["status"]),
+    )
+    if not manifest.source_path.is_file():
+        raise PromptRegistryError(
+            f"Skill source for {manifest.id!r} does not exist: {manifest.source}"
+        )
+    return manifest
+
+
+@lru_cache(maxsize=1)
+def _prompt_manifest_map() -> dict[str, PromptManifest]:
+    raw = _load_yaml(PROMPTS_MANIFEST_PATH)
+    entries = raw.get("prompts")
+    if not isinstance(entries, list):
+        raise PromptRegistryError("prompts.yaml must contain a 'prompts' list")
+
+    manifests: dict[str, PromptManifest] = {}
+    for item in entries:
+        manifest = _manifest_from_raw(item)
+        if manifest.id in manifests:
+            raise PromptRegistryError(f"Duplicate prompt id: {manifest.id}")
+        manifests[manifest.id] = manifest
+    return manifests
+
+
+@lru_cache(maxsize=1)
+def _skill_manifest_map() -> dict[str, SkillManifest]:
+    raw = _load_yaml(SKILLS_INDEX_PATH)
+    entries = raw.get("skills")
+    if not isinstance(entries, list):
+        raise PromptRegistryError("skills-index.yaml must contain a 'skills' list")
+
+    manifests: dict[str, SkillManifest] = {}
+    for item in entries:
+        manifest = _skill_manifest_from_raw(item)
+        if manifest.id in manifests:
+            raise PromptRegistryError(f"Duplicate skill id: {manifest.id}")
+        manifests[manifest.id] = manifest
+    return manifests
+
+
+@lru_cache(maxsize=128)
+def _read_prompt_source(prompt_id: str) -> str:
+    manifest = get_prompt_manifest(prompt_id)
+    return manifest.source_path.read_text(encoding="utf-8").strip()
+
+
+def get_prompt_manifest(prompt_id: str) -> PromptManifest:
+    try:
+        return _prompt_manifest_map()[prompt_id]
+    except KeyError as exc:
+        raise UnknownPromptError(f"Prompt id is not registered: {prompt_id}") from exc
+
+
+def list_registered_prompts() -> list[PromptManifest]:
+    return sorted(_prompt_manifest_map().values(), key=lambda item: item.id)
+
+
+def list_registered_skills() -> list[SkillManifest]:
+    return sorted(_skill_manifest_map().values(), key=lambda item: item.id)
+
+
+def _render_template(template: str, variables: Mapping[str, Any] | None) -> str:
+    variables = variables or {}
+    missing = sorted(
+        {
+            match.group(1)
+            for match in _TEMPLATE_VAR_RE.finditer(template)
+            if match.group(1) not in variables
+        }
+    )
+    if missing:
+        raise PromptTemplateError(
+            f"Missing prompt template variables: {', '.join(missing)}"
+        )
+
+    def replace(match: re.Match[str]) -> str:
+        return str(variables[match.group(1)])
+
+    return _TEMPLATE_VAR_RE.sub(replace, template)
+
+
+def get_prompt(
+    prompt_id: str,
+    vars: Mapping[str, Any] | None = None,
+) -> str:
+    """Load and strictly render a registered prompt id."""
+
+    return _render_template(_read_prompt_source(prompt_id), vars)
+
+
+def render_prompt(
+    prompt_id: str,
+    sections: Mapping[str, str] | None = None,
+) -> str:
+    """Render a prompt with named markdown sections as template variables."""
+
+    return get_prompt(prompt_id, vars=sections)
 
 
 def get_fallback(prompt_name: str) -> str | None:
-    """
-    Get fallback content for a prompt name.
+    """Compatibility lookup for legacy callers.
 
-    Args:
-        prompt_name: LangFuse prompt name (e.g., "shared/persona/vestry-core-v1")
-
-    Returns:
-        Fallback content string, or None if not found
+    Unknown ids still return ``None`` for old tests and setup scripts, but
+    runtime assembly uses :func:`get_prompt`, which fails on unregistered ids.
     """
-    return FALLBACK_REGISTRY.get(prompt_name)
+
+    try:
+        return get_prompt(prompt_name)
+    except UnknownPromptError:
+        return None
 
 
 def list_prompts() -> list[str]:
-    """
-    List all registered prompt names.
-
-    Returns:
-        Sorted list of prompt names
-    """
-    return sorted(FALLBACK_REGISTRY.keys())
+    return [manifest.id for manifest in list_registered_prompts()]
 
 
 def get_prompts_by_category() -> dict[str, list[str]]:
-    """
-    Get prompts grouped by category.
-
-    Returns:
-        Dict mapping category to list of prompt names
-    """
-    categories: dict[str, list[str]] = {
-        "shared/persona": [],
-        "shared/rules": [],
-        "strategist": [],
-        "orchestrator": [],
-        "scout": [],
-        "guardian": [],
-    }
-    
-    for name in FALLBACK_REGISTRY:
-        for category in categories:
-            if name.startswith(category) or name.startswith(category.split("/")[0] + "-"):
-                categories[category].append(name)
-                break
-    
+    categories: dict[str, list[str]] = {}
+    for manifest in list_registered_prompts():
+        category = manifest.id.rsplit("/", 1)[0]
+        categories.setdefault(category, []).append(manifest.id)
     return categories
+
+
+def clear_prompt_registry_caches() -> None:
+    _prompt_manifest_map.cache_clear()
+    _skill_manifest_map.cache_clear()
+    _read_prompt_source.cache_clear()
+
+
+FALLBACK_REGISTRY: dict[str, str] = {
+    manifest.id: get_prompt(manifest.id) for manifest in list_registered_prompts()
+}
+
+
+__all__ = [
+    "FALLBACK_REGISTRY",
+    "PROMPTS_MANIFEST_PATH",
+    "PROMPTS_ROOT",
+    "SKILLS_INDEX_PATH",
+    "PromptManifest",
+    "PromptRegistryError",
+    "PromptTemplateError",
+    "SkillManifest",
+    "UnknownPromptError",
+    "clear_prompt_registry_caches",
+    "get_fallback",
+    "get_prompt",
+    "get_prompt_manifest",
+    "get_prompts_by_category",
+    "list_prompts",
+    "list_registered_prompts",
+    "list_registered_skills",
+    "render_prompt",
+]

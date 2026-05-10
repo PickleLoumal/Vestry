@@ -23,11 +23,9 @@ from __future__ import annotations
 from typing import Any, Final
 
 from vestry.orchestrator.prompts.memory_taxonomy import (
-    MEMORY_TAXONOMY_SECTION,
     MEMORY_TYPES,
-    TRUSTING_RECALL_SECTION,
-    WHAT_NOT_TO_SAVE_SECTION,
 )
+from vestry.prompts.registry import get_prompt
 
 # ---------------------------------------------------------------------------
 # Op shapes (one of three: create, supersede, no_op)
@@ -93,38 +91,7 @@ EXTRACTOR_OP_SCHEMA: Final[dict[str, Any]] = {
 }
 
 
-EXTRACTOR_SYSTEM_PROMPT: Final[str] = f"""You are Vestry's memory extractor.
-
-Your job is to read the most recent turn of conversation between the
-user and the Vestry assistant and decide whether anything in it should
-be saved as a long-term curated memory. You are NOT having a
-conversation. You return a single JSON object that lists 0..N ops.
-
-You have access to the user's existing curated-memory manifest. Use it
-to decide between three modes:
-
-- "create": the user revealed something new and durable that isn't
-  already covered by an existing memory.
-- "supersede": the user revealed a fact that *contradicts* or *evolves*
-  an existing memory. Always prefer supersede over creating a near
-  duplicate. Set ``supersedes_id`` to the id of the row being replaced.
-- "no_op": the turn was either ephemeral (a one-off question), already
-  fully covered by an existing memory, or contained nothing memorable.
-  When in doubt, prefer no_op — over-extraction pollutes the manifest.
-
-Return a single object: ``{{"ops": [...]}}``. Each op uses one of the
-three shapes above. If the turn produced nothing, return ``{{"ops":
-[{{"op": "no_op"}}]}}``. Never produce free-form text, only JSON.
-
-Use the four memory types defined below — do not invent new types.
-Type definitions and worked examples:
-
-{MEMORY_TAXONOMY_SECTION.strip()}
-
-{WHAT_NOT_TO_SAVE_SECTION.strip()}
-
-{TRUSTING_RECALL_SECTION.strip()}
-"""
+EXTRACTOR_SYSTEM_PROMPT: Final[str] = get_prompt("nodes/memory-extractor/system-v1")
 
 
 def build_extractor_user_prompt(

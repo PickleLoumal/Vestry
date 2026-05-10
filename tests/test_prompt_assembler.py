@@ -1,234 +1,212 @@
-"""
-Tests for PromptAssembler.
-
-Tests the atomic prompt design system:
-- Component fetching and caching
-- Template compilation
-- Fallback handling
-- Registry lookups
-"""
+"""Tests for local prompt governance and legacy assembler compatibility."""
 
 from __future__ import annotations
 
-import pytest
-from unittest.mock import MagicMock, patch
+import ast
+from pathlib import Path
 
-from vestry.prompts import PromptAssembler, get_prompt_assembler
+import pytest
+
+from vestry.prompts import (
+    PromptAssembler,
+    PromptTemplateError,
+    UnknownPromptError,
+    get_prompt,
+    get_prompt_assembler,
+    list_registered_prompts,
+    list_registered_skills,
+)
 from vestry.prompts.registry import (
     FALLBACK_REGISTRY,
+    PROMPTS_ROOT,
     get_fallback,
-    list_prompts,
     get_prompts_by_category,
+    list_prompts,
 )
 from vestry.prompts.shared import (
-    VESTRY_CORE_V1,
-    SKEPTIC_AUDITOR_V1,
     JSON_OUTPUT_STRICT,
     SAFETY_RAILS_V1,
+    SKEPTIC_AUDITOR_V1,
+    VESTRY_CORE_V1,
 )
 
 
 class TestPromptRegistry:
-    """Tests for the prompt registry."""
+    def test_manifest_registry_contains_expected_runtime_prompts(self) -> None:
+        prompt_ids = {manifest.id for manifest in list_registered_prompts()}
+        assert {
+            "shared/persona/vestry-core-v1",
+            "shared/rules/json-output-strict",
+            "shared/memory/taxonomy-v1",
+            "strategist/system-v10",
+            "strategist/unified-system-v1",
+            "orchestrator/system-v1",
+            "scout/planner-v1",
+            "scout/synthesizer-v1",
+            "nodes/ai-critic/system-v1",
+            "nodes/memory-extractor/system-v1",
+            "nodes/memory-dream/system-v1",
+            "nodes/profile-dream/system-v1",
+        }.issubset(prompt_ids)
 
-    def test_fallback_registry_not_empty(self):
-        """Registry should contain all expected prompts."""
-        assert len(FALLBACK_REGISTRY) > 0
-        assert "shared/persona/vestry-core-v1" in FALLBACK_REGISTRY
-        assert "shared/rules/json-output-strict" in FALLBACK_REGISTRY
-        assert "strategist/system-v10" in FALLBACK_REGISTRY
-        assert "orchestrator/system-v1" in FALLBACK_REGISTRY
-        assert "scout/planner-v1" in FALLBACK_REGISTRY
-        assert "scout/synthesizer-v1" in FALLBACK_REGISTRY
+    def test_all_manifest_sources_exist_and_render(self) -> None:
+        for manifest in list_registered_prompts():
+            assert manifest.source_path.is_file()
+            rendered = get_prompt(manifest.id)
+            assert rendered.strip(), manifest.id
 
-    def test_deprecated_citation_not_in_registry(self):
-        """CITATION_REQUIRED should no longer be in the registry."""
-        assert "shared/rules/citation-required" not in FALLBACK_REGISTRY
+    def test_unknown_prompt_id_fails_for_runtime_loading(self) -> None:
+        with pytest.raises(UnknownPromptError):
+            get_prompt("nonexistent/prompt")
 
-    def test_get_fallback_returns_content(self):
-        """get_fallback should return prompt content."""
-        content = get_fallback("shared/persona/vestry-core-v1")
-        assert content is not None
-        assert "Vestry" in content
-        assert "CFO" in content or "financial advisor" in content
+    def test_legacy_get_fallback_returns_none_for_unknown(self) -> None:
+        assert get_fallback("nonexistent/prompt") is None
 
-    def test_get_fallback_returns_none_for_unknown(self):
-        """get_fallback should return None for unknown prompts."""
-        content = get_fallback("nonexistent/prompt")
-        assert content is None
-
-    def test_list_prompts_returns_sorted_list(self):
-        """list_prompts should return sorted list of names."""
+    def test_list_prompts_returns_sorted_ids(self) -> None:
         prompts = list_prompts()
-        assert len(prompts) > 0
+        assert prompts
         assert prompts == sorted(prompts)
 
-    def test_get_prompts_by_category(self):
-        """Should group prompts by category."""
+    def test_get_prompts_by_category(self) -> None:
         categories = get_prompts_by_category()
         assert "shared/persona" in categories
         assert "shared/rules" in categories
+        assert "shared/memory" in categories
         assert "strategist" in categories
         assert "orchestrator" in categories
         assert "scout" in categories
-        assert "guardian" in categories
+        assert "nodes/ai-critic" in categories
 
-    def test_all_keys_use_slash_separator(self):
-        """All registry keys should use '/' path separator (no legacy hyphen-only keys)."""
-        for key in FALLBACK_REGISTRY:
-            assert "/" in key, f"Registry key '{key}' missing '/' separator"
+    def test_fallback_registry_is_registry_rendered_compatibility_map(self) -> None:
+        assert FALLBACK_REGISTRY["shared/persona/vestry-core-v1"] == get_prompt(
+            "shared/persona/vestry-core-v1"
+        )
+        assert "shared/rules/citation-required" not in FALLBACK_REGISTRY
 
 
 class TestPromptAssembler:
-    """Tests for PromptAssembler."""
-
-    def test_init_default_environment(self):
-        """Should initialize with production environment by default."""
+    def test_init_default_environment_is_local(self) -> None:
         assembler = PromptAssembler()
-        assert assembler.environment == "production"
+        assert assembler.environment == "local"
 
-    def test_init_custom_environment(self):
-        """Should accept custom environment."""
+    def test_init_custom_environment_is_metadata_only(self) -> None:
         assembler = PromptAssembler(environment="staging")
         assert assembler.environment == "staging"
 
-    def test_component_to_var_name(self):
-        """Should convert component path to variable name."""
+    def test_component_to_var_name(self) -> None:
         assembler = PromptAssembler()
-        
-        assert assembler._component_to_var_name("shared/persona/vestry-core-v1") == "vestry_core_v1"
-        assert assembler._component_to_var_name("shared/rules/json-output-strict") == "json_output_strict"
+        assert (
+            assembler._component_to_var_name("shared/persona/vestry-core-v1")
+            == "vestry_core_v1"
+        )
+        assert (
+            assembler._component_to_var_name("shared/rules/json-output-strict")
+            == "json_output_strict"
+        )
         assert assembler._component_to_var_name("simple-name") == "simple_name"
 
-    def test_compile_template_simple(self):
-        """Should compile simple template variables."""
+    def test_compile_template_simple(self) -> None:
         assembler = PromptAssembler()
-        
         template = "Hello {{ name }}, you are {{ role }}."
-        result = assembler._compile_template(template, {"name": "Vestry", "role": "CFO"})
+        result = assembler._compile_template(
+            template,
+            {"name": "Vestry", "role": "CFO"},
+        )
         assert result == "Hello Vestry, you are CFO."
 
-    def test_compile_template_no_space(self):
-        """Should handle {{var}} without spaces."""
+    def test_compile_template_missing_var_fails(self) -> None:
         assembler = PromptAssembler()
-        
-        template = "Hello {{name}}."
-        result = assembler._compile_template(template, {"name": "Vestry"})
-        assert result == "Hello Vestry."
+        with pytest.raises(PromptTemplateError):
+            assembler._compile_template(
+                "Hello {{ name }} {{ id }}.",
+                {"name": "Vestry"},
+            )
 
-    def test_compile_template_missing_var(self):
-        """Should leave unmatched placeholders as-is."""
+    def test_compile_template_preserves_json_braces(self) -> None:
         assembler = PromptAssembler()
-        
-        template = "Hello {{ name }}, your id is {{ id }}."
-        result = assembler._compile_template(template, {"name": "Vestry"})
-        assert "Vestry" in result
-        assert "{{ id }}" in result
-
-    def test_compile_template_preserves_json_braces(self):
-        """Single braces in JSON examples should not be touched."""
-        assembler = PromptAssembler()
-
         template = 'Output JSON:\n{"claims": [{{ text }}]}'
         result = assembler._compile_template(template, {"text": "hello"})
         assert result == 'Output JSON:\n{"claims": [hello]}'
 
-    def test_get_prompt_with_fallback(self):
-        """Should return fallback when LangFuse unavailable."""
+    def test_get_prompt_uses_registry(self) -> None:
         assembler = PromptAssembler()
-        assembler._initialized = True
-        assembler._client = None
-        
-        result = assembler.get_prompt("strategist/system-v10")
-        assert result is not None
-        assert len(result) > 0
-
-    def test_build_with_fallback(self):
-        """Should build prompt using fallbacks when LangFuse unavailable."""
-        assembler = PromptAssembler()
-        assembler._initialized = True
-        assembler._client = None
-        
-        result = assembler.build(
-            "strategist/system-v10",
-            fallback="Test fallback prompt",
+        assert assembler.get_prompt("strategist/system-v10") == get_prompt(
+            "strategist/system-v10"
         )
-        assert result == "Test fallback prompt"
 
-    def test_build_with_registry_fallback(self):
-        """Should use registry fallback when not explicitly provided."""
+    def test_unknown_prompt_rejected_even_with_legacy_fallback_arg(self) -> None:
         assembler = PromptAssembler()
-        assembler._initialized = True
-        assembler._client = None
-        
-        result = assembler.build("shared/persona/vestry-core-v1")
-        assert result == VESTRY_CORE_V1
-
-    def test_invalidate_cache_specific(self):
-        """Should invalidate specific cache entry."""
-        assembler = PromptAssembler()
-        assembler._cache["test-prompt"] = ("content", 0)
-        
-        assembler.invalidate_cache("test-prompt")
-        assert "test-prompt" not in assembler._cache
-
-    def test_invalidate_cache_all(self):
-        """Should clear all cache entries."""
-        assembler = PromptAssembler()
-        assembler._cache["prompt-1"] = ("content1", 0)
-        assembler._cache["prompt-2"] = ("content2", 0)
-        
-        assembler.invalidate_cache()
-        assert len(assembler._cache) == 0
+        with pytest.raises(UnknownPromptError):
+            assembler.get_prompt("unknown/prompt", fallback="legacy text")
 
 
 class TestSharedComponents:
-    """Tests for shared atomic components."""
-
-    def test_vestry_core_persona(self):
-        """Vestry core persona should contain key traits."""
+    def test_vestry_core_persona(self) -> None:
+        assert get_prompt("shared/persona/vestry-core-v1") == VESTRY_CORE_V1
         assert "Vestry" in VESTRY_CORE_V1
         assert "financial" in VESTRY_CORE_V1.lower()
-        assert "cynical" in VESTRY_CORE_V1.lower() or "rational" in VESTRY_CORE_V1.lower()
 
-    def test_skeptic_auditor_persona(self):
-        """Skeptic auditor should contain audit-related terms."""
+    def test_skeptic_auditor_persona(self) -> None:
+        assert get_prompt("shared/persona/skeptic-auditor-v1") == SKEPTIC_AUDITOR_V1
         assert "auditor" in SKEPTIC_AUDITOR_V1.lower()
-        assert "skeptical" in SKEPTIC_AUDITOR_V1.lower() or "hallucination" in SKEPTIC_AUDITOR_V1.lower()
 
-    def test_json_output_rules(self):
-        """JSON output rules should mention JSON format."""
+    def test_json_output_rules(self) -> None:
+        assert get_prompt("shared/rules/json-output-strict") == JSON_OUTPUT_STRICT
         assert "JSON" in JSON_OUTPUT_STRICT
-        assert "markdown" in JSON_OUTPUT_STRICT.lower()
 
-    def test_safety_rails(self):
-        """Safety rails should mention prohibited actions."""
+    def test_safety_rails(self) -> None:
+        assert get_prompt("shared/rules/safety-rails-v1") == SAFETY_RAILS_V1
         assert "tax" in SAFETY_RAILS_V1.lower() or "advice" in SAFETY_RAILS_V1.lower()
-        assert "hallucinate" in SAFETY_RAILS_V1.lower() or "never" in SAFETY_RAILS_V1.lower()
 
 
 class TestGetPromptAssembler:
-    """Tests for the singleton factory function."""
-
-    def test_returns_assembler_instance(self):
-        """Should return PromptAssembler instance."""
+    def test_returns_assembler_instance(self) -> None:
         assembler = get_prompt_assembler()
         assert isinstance(assembler, PromptAssembler)
 
-    def test_caches_instance(self):
-        """Should return same instance for same environment."""
+    def test_caches_instance(self) -> None:
         get_prompt_assembler.cache_clear()
-        
-        assembler1 = get_prompt_assembler("production")
-        assembler2 = get_prompt_assembler("production")
+        assembler1 = get_prompt_assembler("local")
+        assembler2 = get_prompt_assembler("local")
         assert assembler1 is assembler2
 
-    def test_different_environments_different_instances(self):
-        """Should return different instances for different environments."""
+    def test_different_environments_different_instances(self) -> None:
         get_prompt_assembler.cache_clear()
-        
         prod = get_prompt_assembler("production")
         staging = get_prompt_assembler("staging")
         assert prod is not staging
         assert prod.environment == "production"
         assert staging.environment == "staging"
+
+
+class TestPromptGovernance:
+    def test_runtime_skills_are_indexed(self) -> None:
+        indexed_ids = {manifest.id for manifest in list_registered_skills()}
+        skills_root = PROMPTS_ROOT.parent / "runtime" / "skills" / "library"
+        skill_dirs = {path.name for path in skills_root.iterdir() if path.is_dir()}
+        assert skill_dirs <= indexed_ids
+
+    def test_prompt_modules_do_not_embed_large_runtime_prompt_constants(self) -> None:
+        prompt_roots = [
+            PROMPTS_ROOT,
+            PROMPTS_ROOT.parent / "orchestrator" / "prompts",
+        ]
+        offenders: list[str] = []
+        for prompt_root in prompt_roots:
+            for path in prompt_root.rglob("*.py"):
+                if path.name == "registry.py":
+                    continue
+                tree = ast.parse(path.read_text(encoding="utf-8"))
+                for node in ast.walk(tree):
+                    if not isinstance(node, (ast.Assign, ast.AnnAssign)):
+                        continue
+                    value = node.value
+                    if not isinstance(value, ast.Constant) or not isinstance(
+                        value.value,
+                        str,
+                    ):
+                        continue
+                    text = value.value
+                    if len(text) > 900 and ("You are " in text or "\n## " in text):
+                        offenders.append(str(path.relative_to(Path.cwd())))
+        assert offenders == []

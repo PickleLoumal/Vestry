@@ -1,0 +1,17 @@
+skills:
+  - id: budget-reallocation
+    purpose: Diagnostics-backed budget reallocation workflow.
+    source: ../runtime/skills/library/budget-reallocation/SKILL.md
+    status: active
+  - id: chain-of-thought
+    purpose: Runtime chain-of-thought handling protocol.
+    source: ../runtime/skills/library/chain-of-thought/SKILL.md
+    status: active
+  - id: fact-citation
+    purpose: Fact citation requirements for user-facing numeric answers.
+    source: ../runtime/skills/library/fact-citation/SKILL.md
+    status: active
+  - id: travel-budget
+    purpose: Travel affordability and destination-cost research workflow.
+    source: ../runtime/skills/library/travel-budget/SKILL.md
+    status: active
