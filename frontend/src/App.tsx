@@ -28,6 +28,7 @@ import {
   SkillsPage,
   SubscriptionDetailPage,
   SubscriptionsPage,
+  ToolPlaygroundPage,
   TransactionsPage,
 } from './pages'
 
@@ -68,6 +69,7 @@ function AppContent() {
           <Route path="/categories" element={<CategoriesPage />} />
           <Route path="/profile" element={<ProfilePage />} />
           <Route path="/skills" element={<SkillsPage />} />
+          <Route path="/tools" element={<ToolPlaygroundPage />} />
           <Route path="/installments" element={<InstallmentsPage />} />
           <Route path="/subscriptions" element={<SubscriptionsPage />} />
           <Route path="/subscriptions/:id" element={<SubscriptionDetailPage />} />

@@ -14,17 +14,518 @@
         "summary": "Health",
         "description": "Health check endpoint.\n\nReturns:\n    Health status with timestamp and service checks.",
         "operationId": "health_health_get",
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "additionalProperties": true,
+                  "type": "object",
+                  "title": "Response Health Health Get"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/auth/login": {
+      "post": {
+        "tags": [
+          "Auth"
+        ],
+        "summary": "User Login",
+        "operationId": "user_login_auth_login_post",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/UserLoginRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/UserMeResponse"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/auth/logout": {
+      "post": {
+        "tags": [
+          "Auth"
+        ],
+        "summary": "User Logout",
+        "operationId": "user_logout_auth_logout_post",
+        "responses": {
+          "204": {
+            "description": "Successful Response"
+          }
+        }
+      }
+    },
+    "/auth/me": {
+      "get": {
+        "tags": [
+          "Auth"
+        ],
+        "summary": "User Me",
+        "operationId": "user_me_auth_me_get",
         "parameters": [
           {
-            "name": "authorization",
+            "name": "vestry_session",
+            "in": "cookie",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Vestry Session"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/UserMeResponse"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      },
+      "patch": {
+        "tags": [
+          "Auth"
+        ],
+        "summary": "Update User Me",
+        "operationId": "update_user_me_auth_me_patch",
+        "parameters": [
+          {
+            "name": "x-vestry-user",
             "in": "header",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "X-Vestry-User"
+            }
+          },
+          {
+            "name": "vestry_session",
+            "in": "cookie",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Vestry Session"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/UserProfileUpdateRequest"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/UserMeResponse"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/auth/me/avatar": {
+      "post": {
+        "tags": [
+          "Auth"
+        ],
+        "summary": "Upload User Avatar",
+        "operationId": "upload_user_avatar_auth_me_avatar_post",
+        "parameters": [
+          {
+            "name": "x-vestry-user",
+            "in": "header",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "X-Vestry-User"
+            }
+          },
+          {
+            "name": "vestry_session",
+            "in": "cookie",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Vestry Session"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "multipart/form-data": {
+              "schema": {
+                "$ref": "#/components/schemas/Body_upload_user_avatar_auth_me_avatar_post"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/UserMeResponse"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/memory/curated": {
+      "get": {
+        "tags": [
+          "Memory"
+        ],
+        "summary": "List Curated Memory",
+        "operationId": "list_curated_memory_memory_curated_get",
+        "parameters": [
+          {
+            "name": "memory_type",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Memory Type"
+            }
+          },
+          {
+            "name": "limit",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "integer",
+              "maximum": 500,
+              "minimum": 1,
+              "default": 200,
+              "title": "Limit"
+            }
+          },
+          {
+            "name": "vestry_session",
+            "in": "cookie",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Vestry Session"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/CuratedMemoryListResponse"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      },
+      "post": {
+        "tags": [
+          "Memory"
+        ],
+        "summary": "Create Curated Memory",
+        "operationId": "create_curated_memory_memory_curated_post",
+        "parameters": [
+          {
+            "name": "vestry_session",
+            "in": "cookie",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Vestry Session"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/CreateCuratedRequest"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/CreateCuratedResponse"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/memory/curated/{memory_id}": {
+      "patch": {
+        "tags": [
+          "Memory"
+        ],
+        "summary": "Edit Curated Memory",
+        "operationId": "edit_curated_memory_memory_curated__memory_id__patch",
+        "parameters": [
+          {
+            "name": "memory_id",
+            "in": "path",
             "required": true,
             "schema": {
               "type": "string",
-              "description": "Bearer token for authentication",
-              "title": "Authorization"
-            },
-            "description": "Bearer token for authentication"
+              "format": "uuid",
+              "title": "Memory Id"
+            }
+          },
+          {
+            "name": "vestry_session",
+            "in": "cookie",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Vestry Session"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/EditCuratedRequest"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/EditCuratedResponse"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      },
+      "delete": {
+        "tags": [
+          "Memory"
+        ],
+        "summary": "Delete Curated Memory",
+        "operationId": "delete_curated_memory_memory_curated__memory_id__delete",
+        "parameters": [
+          {
+            "name": "memory_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid",
+              "title": "Memory Id"
+            }
+          },
+          {
+            "name": "force",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "boolean",
+              "default": false,
+              "title": "Force"
+            }
+          },
+          {
+            "name": "vestry_session",
+            "in": "cookie",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Vestry Session"
+            }
           }
         ],
         "responses": {
@@ -35,10 +536,585 @@
                 "schema": {
                   "type": "object",
                   "additionalProperties": true,
-                  "title": "Response Health Health Get"
+                  "title": "Response Delete Curated Memory Memory Curated  Memory Id  Delete"
                 }
               }
             }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/memory/profile-signals": {
+      "get": {
+        "tags": [
+          "Memory"
+        ],
+        "summary": "List Profile Signals",
+        "operationId": "list_profile_signals_memory_profile_signals_get",
+        "parameters": [
+          {
+            "name": "limit",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "integer",
+              "maximum": 1000,
+              "minimum": 1,
+              "default": 200,
+              "title": "Limit"
+            }
+          },
+          {
+            "name": "vestry_session",
+            "in": "cookie",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Vestry Session"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProfileSignalsAuditResponse"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/memory/dream/status": {
+      "get": {
+        "tags": [
+          "Memory"
+        ],
+        "summary": "Get Dream Status",
+        "description": "Return current-user Dream scheduler and gate state.\n\nThis endpoint is intentionally read-only and does not require Dream to\nbe enabled. The UI can render a disabled state without treating disabled\nDream as an exceptional condition.",
+        "operationId": "get_dream_status_memory_dream_status_get",
+        "parameters": [
+          {
+            "name": "vestry_session",
+            "in": "cookie",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Vestry Session"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/DreamStatusResponse"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      },
+      "patch": {
+        "tags": [
+          "Memory"
+        ],
+        "summary": "Update Dream Preferences",
+        "operationId": "update_dream_preferences_memory_dream_status_patch",
+        "parameters": [
+          {
+            "name": "vestry_session",
+            "in": "cookie",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Vestry Session"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/DreamPreferencesUpdateRequest"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/DreamPreferencesUpdateResponse"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/memory/dream/runs": {
+      "post": {
+        "tags": [
+          "Memory"
+        ],
+        "summary": "Create Dream Run",
+        "operationId": "create_dream_run_memory_dream_runs_post",
+        "parameters": [
+          {
+            "name": "force",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "boolean",
+              "default": false,
+              "title": "Force"
+            }
+          },
+          {
+            "name": "retry_of_run_id",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string",
+                  "format": "uuid"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Retry Of Run Id"
+            }
+          },
+          {
+            "name": "vestry_session",
+            "in": "cookie",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Vestry Session"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/DreamRunCreateResponse"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      },
+      "get": {
+        "tags": [
+          "Memory"
+        ],
+        "summary": "List Dream Runs",
+        "operationId": "list_dream_runs_memory_dream_runs_get",
+        "parameters": [
+          {
+            "name": "limit",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "integer",
+              "maximum": 200,
+              "minimum": 1,
+              "default": 50,
+              "title": "Limit"
+            }
+          },
+          {
+            "name": "status",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Status"
+            }
+          },
+          {
+            "name": "vestry_session",
+            "in": "cookie",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Vestry Session"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/DreamRunListResponse"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/memory/dream/runs/{run_id}": {
+      "get": {
+        "tags": [
+          "Memory"
+        ],
+        "summary": "Get Dream Run",
+        "operationId": "get_dream_run_memory_dream_runs__run_id__get",
+        "parameters": [
+          {
+            "name": "run_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid",
+              "title": "Run Id"
+            }
+          },
+          {
+            "name": "vestry_session",
+            "in": "cookie",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Vestry Session"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/DreamRunStatusResponse"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/memory/dream/runs/{run_id}/evidence": {
+      "get": {
+        "tags": [
+          "Memory"
+        ],
+        "summary": "Get Dream Run Evidence",
+        "operationId": "get_dream_run_evidence_memory_dream_runs__run_id__evidence_get",
+        "parameters": [
+          {
+            "name": "run_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid",
+              "title": "Run Id"
+            }
+          },
+          {
+            "name": "vestry_session",
+            "in": "cookie",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Vestry Session"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/DreamRunEvidenceResponse"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/memory/dream/runs/{run_id}/cancel": {
+      "post": {
+        "tags": [
+          "Memory"
+        ],
+        "summary": "Cancel Dream Run",
+        "operationId": "cancel_dream_run_memory_dream_runs__run_id__cancel_post",
+        "parameters": [
+          {
+            "name": "run_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid",
+              "title": "Run Id"
+            }
+          },
+          {
+            "name": "reason",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Reason"
+            }
+          },
+          {
+            "name": "vestry_session",
+            "in": "cookie",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Vestry Session"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/DreamRunCancelResponse"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/memory/dream/runs/{run_id}/events": {
+      "get": {
+        "tags": [
+          "Memory"
+        ],
+        "summary": "Stream Dream Run Events",
+        "operationId": "stream_dream_run_events_memory_dream_runs__run_id__events_get",
+        "parameters": [
+          {
+            "name": "run_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid",
+              "title": "Run Id"
+            }
+          },
+          {
+            "name": "after_seq",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "integer",
+              "minimum": 0,
+              "default": 0,
+              "title": "After Seq"
+            }
+          },
+          {
+            "name": "vestry_session",
+            "in": "cookie",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Vestry Session"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Successful Response"
           },
           "422": {
             "description": "Validation Error",
@@ -1765,15 +2841,20 @@
         "operationId": "list_business_tags_transactions_business_tags_get",
         "parameters": [
           {
-            "name": "authorization",
-            "in": "header",
-            "required": true,
+            "name": "vestry_session",
+            "in": "cookie",
+            "required": false,
             "schema": {
-              "type": "string",
-              "description": "Bearer token for authentication",
-              "title": "Authorization"
-            },
-            "description": "Bearer token for authentication"
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Vestry Session"
+            }
           }
         ],
         "responses": {
@@ -1837,15 +2918,20 @@
             "description": "Records per page"
           },
           {
-            "name": "authorization",
-            "in": "header",
-            "required": true,
+            "name": "vestry_session",
+            "in": "cookie",
+            "required": false,
             "schema": {
-              "type": "string",
-              "description": "Bearer token for authentication",
-              "title": "Authorization"
-            },
-            "description": "Bearer token for authentication"
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Vestry Session"
+            }
           }
         ],
         "responses": {
@@ -1961,21 +3047,26 @@
                   "type": "null"
                 }
               ],
-              "description": "Filter transactions by historical ledger tag. Use `__untagged__` for rows without any of: 日常开支, 固定支出, 意外支出.",
+              "description": "Filter transactions by historical ledger tag. Use `__untagged__` for rows without any of: Fixed Expenses, Daily Expenses, Unexpected Expenses.",
               "title": "Tag"
             },
-            "description": "Filter transactions by historical ledger tag. Use `__untagged__` for rows without any of: 日常开支, 固定支出, 意外支出."
+            "description": "Filter transactions by historical ledger tag. Use `__untagged__` for rows without any of: Fixed Expenses, Daily Expenses, Unexpected Expenses."
           },
           {
-            "name": "authorization",
-            "in": "header",
-            "required": true,
+            "name": "vestry_session",
+            "in": "cookie",
+            "required": false,
             "schema": {
-              "type": "string",
-              "description": "Bearer token for authentication",
-              "title": "Authorization"
-            },
-            "description": "Bearer token for authentication"
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Vestry Session"
+            }
           }
         ],
         "responses": {
@@ -2062,21 +3153,26 @@
                   "type": "null"
                 }
               ],
-              "description": "Filter summary by historical ledger tag. Use `__untagged__` for rows without any of: 日常开支, 固定支出, 意外支出.",
+              "description": "Filter summary by historical ledger tag. Use `__untagged__` for rows without any of: Fixed Expenses, Daily Expenses, Unexpected Expenses.",
               "title": "Tag"
             },
-            "description": "Filter summary by historical ledger tag. Use `__untagged__` for rows without any of: 日常开支, 固定支出, 意外支出."
+            "description": "Filter summary by historical ledger tag. Use `__untagged__` for rows without any of: Fixed Expenses, Daily Expenses, Unexpected Expenses."
           },
           {
-            "name": "authorization",
-            "in": "header",
-            "required": true,
+            "name": "vestry_session",
+            "in": "cookie",
+            "required": false,
             "schema": {
-              "type": "string",
-              "description": "Bearer token for authentication",
-              "title": "Authorization"
-            },
-            "description": "Bearer token for authentication"
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Vestry Session"
+            }
           }
         ],
         "responses": {
@@ -2163,21 +3259,26 @@
                   "type": "null"
                 }
               ],
-              "description": "Filter breakdown by historical ledger tag. Use `__untagged__` for rows without any of: 日常开支, 固定支出, 意外支出.",
+              "description": "Filter breakdown by historical ledger tag. Use `__untagged__` for rows without any of: Fixed Expenses, Daily Expenses, Unexpected Expenses.",
               "title": "Tag"
             },
-            "description": "Filter breakdown by historical ledger tag. Use `__untagged__` for rows without any of: 日常开支, 固定支出, 意外支出."
+            "description": "Filter breakdown by historical ledger tag. Use `__untagged__` for rows without any of: Fixed Expenses, Daily Expenses, Unexpected Expenses."
           },
           {
-            "name": "authorization",
-            "in": "header",
-            "required": true,
+            "name": "vestry_session",
+            "in": "cookie",
+            "required": false,
             "schema": {
-              "type": "string",
-              "description": "Bearer token for authentication",
-              "title": "Authorization"
-            },
-            "description": "Bearer token for authentication"
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Vestry Session"
+            }
           }
         ],
         "responses": {
@@ -2214,15 +3315,20 @@
         "operationId": "parse_transaction_transactions_parse_post",
         "parameters": [
           {
-            "name": "authorization",
-            "in": "header",
-            "required": true,
+            "name": "vestry_session",
+            "in": "cookie",
+            "required": false,
             "schema": {
-              "type": "string",
-              "description": "Bearer token for authentication",
-              "title": "Authorization"
-            },
-            "description": "Bearer token for authentication"
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Vestry Session"
+            }
           }
         ],
         "requestBody": {
@@ -2269,15 +3375,20 @@
         "operationId": "create_transaction_transactions_post",
         "parameters": [
           {
-            "name": "authorization",
-            "in": "header",
-            "required": true,
+            "name": "vestry_session",
+            "in": "cookie",
+            "required": false,
             "schema": {
-              "type": "string",
-              "description": "Bearer token for authentication",
-              "title": "Authorization"
-            },
-            "description": "Bearer token for authentication"
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Vestry Session"
+            }
           }
         ],
         "requestBody": {
@@ -2333,15 +3444,20 @@
             }
           },
           {
-            "name": "authorization",
-            "in": "header",
-            "required": true,
+            "name": "vestry_session",
+            "in": "cookie",
+            "required": false,
             "schema": {
-              "type": "string",
-              "description": "Bearer token for authentication",
-              "title": "Authorization"
-            },
-            "description": "Bearer token for authentication"
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Vestry Session"
+            }
           }
         ],
         "requestBody": {
@@ -2395,15 +3511,20 @@
             }
           },
           {
-            "name": "authorization",
-            "in": "header",
-            "required": true,
+            "name": "vestry_session",
+            "in": "cookie",
+            "required": false,
             "schema": {
-              "type": "string",
-              "description": "Bearer token for authentication",
-              "title": "Authorization"
-            },
-            "description": "Bearer token for authentication"
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Vestry Session"
+            }
           }
         ],
         "responses": {
@@ -2456,15 +3577,20 @@
             "description": "Transaction type to get accounts for"
           },
           {
-            "name": "authorization",
-            "in": "header",
-            "required": true,
+            "name": "vestry_session",
+            "in": "cookie",
+            "required": false,
             "schema": {
-              "type": "string",
-              "description": "Bearer token for authentication",
-              "title": "Authorization"
-            },
-            "description": "Bearer token for authentication"
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Vestry Session"
+            }
           }
         ],
         "responses": {
@@ -2501,15 +3627,20 @@
         "operationId": "get_all_accounts_transactions_accounts_all_get",
         "parameters": [
           {
-            "name": "authorization",
-            "in": "header",
-            "required": true,
+            "name": "vestry_session",
+            "in": "cookie",
+            "required": false,
             "schema": {
-              "type": "string",
-              "description": "Bearer token for authentication",
-              "title": "Authorization"
-            },
-            "description": "Bearer token for authentication"
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Vestry Session"
+            }
           }
         ],
         "responses": {
@@ -2556,15 +3687,20 @@
             "description": "Ledger account ID"
           },
           {
-            "name": "authorization",
-            "in": "header",
-            "required": true,
+            "name": "vestry_session",
+            "in": "cookie",
+            "required": false,
             "schema": {
-              "type": "string",
-              "description": "Bearer token for authentication",
-              "title": "Authorization"
-            },
-            "description": "Bearer token for authentication"
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Vestry Session"
+            }
           }
         ],
         "requestBody": {
@@ -2621,15 +3757,20 @@
             "description": "Ledger account ID"
           },
           {
-            "name": "authorization",
-            "in": "header",
-            "required": true,
+            "name": "vestry_session",
+            "in": "cookie",
+            "required": false,
             "schema": {
-              "type": "string",
-              "description": "Bearer token for authentication",
-              "title": "Authorization"
-            },
-            "description": "Bearer token for authentication"
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Vestry Session"
+            }
           }
         ],
         "responses": {
@@ -2691,15 +3832,20 @@
             "description": "Reconciliation row ID"
           },
           {
-            "name": "authorization",
-            "in": "header",
-            "required": true,
+            "name": "vestry_session",
+            "in": "cookie",
+            "required": false,
             "schema": {
-              "type": "string",
-              "description": "Bearer token for authentication",
-              "title": "Authorization"
-            },
-            "description": "Bearer token for authentication"
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Vestry Session"
+            }
           }
         ],
         "responses": {
@@ -2747,15 +3893,20 @@
             "description": "Ledger account ID"
           },
           {
-            "name": "authorization",
-            "in": "header",
-            "required": true,
+            "name": "vestry_session",
+            "in": "cookie",
+            "required": false,
             "schema": {
-              "type": "string",
-              "description": "Bearer token for authentication",
-              "title": "Authorization"
-            },
-            "description": "Bearer token for authentication"
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Vestry Session"
+            }
           }
         ],
         "responses": {
@@ -2803,15 +3954,20 @@
             "description": "Ledger account ID"
           },
           {
-            "name": "authorization",
-            "in": "header",
-            "required": true,
+            "name": "vestry_session",
+            "in": "cookie",
+            "required": false,
             "schema": {
-              "type": "string",
-              "description": "Bearer token for authentication",
-              "title": "Authorization"
-            },
-            "description": "Bearer token for authentication"
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Vestry Session"
+            }
           }
         ],
         "responses": {
@@ -2857,15 +4013,20 @@
             "description": "Ledger account ID"
           },
           {
-            "name": "authorization",
-            "in": "header",
-            "required": true,
+            "name": "vestry_session",
+            "in": "cookie",
+            "required": false,
             "schema": {
-              "type": "string",
-              "description": "Bearer token for authentication",
-              "title": "Authorization"
-            },
-            "description": "Bearer token for authentication"
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Vestry Session"
+            }
           }
         ],
         "requestBody": {
@@ -2921,15 +4082,20 @@
             "description": "Ledger account ID"
           },
           {
-            "name": "authorization",
-            "in": "header",
-            "required": true,
+            "name": "vestry_session",
+            "in": "cookie",
+            "required": false,
             "schema": {
-              "type": "string",
-              "description": "Bearer token for authentication",
-              "title": "Authorization"
-            },
-            "description": "Bearer token for authentication"
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Vestry Session"
+            }
           }
         ],
         "responses": {
@@ -2982,15 +4148,20 @@
             }
           },
           {
-            "name": "authorization",
-            "in": "header",
-            "required": true,
+            "name": "vestry_session",
+            "in": "cookie",
+            "required": false,
             "schema": {
-              "type": "string",
-              "description": "Bearer token for authentication",
-              "title": "Authorization"
-            },
-            "description": "Bearer token for authentication"
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Vestry Session"
+            }
           }
         ],
         "responses": {
@@ -3027,15 +4198,20 @@
         "operationId": "create_account_accounts__post",
         "parameters": [
           {
-            "name": "authorization",
-            "in": "header",
-            "required": true,
+            "name": "vestry_session",
+            "in": "cookie",
+            "required": false,
             "schema": {
-              "type": "string",
-              "description": "Bearer token for authentication",
-              "title": "Authorization"
-            },
-            "description": "Bearer token for authentication"
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Vestry Session"
+            }
           }
         ],
         "requestBody": {
@@ -3082,15 +4258,20 @@
         "operationId": "list_categories_categories_get",
         "parameters": [
           {
-            "name": "authorization",
-            "in": "header",
-            "required": true,
+            "name": "vestry_session",
+            "in": "cookie",
+            "required": false,
             "schema": {
-              "type": "string",
-              "description": "Bearer token for authentication",
-              "title": "Authorization"
-            },
-            "description": "Bearer token for authentication"
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Vestry Session"
+            }
           }
         ],
         "responses": {
@@ -3125,15 +4306,20 @@
         "operationId": "create_category_categories_post",
         "parameters": [
           {
-            "name": "authorization",
-            "in": "header",
-            "required": true,
+            "name": "vestry_session",
+            "in": "cookie",
+            "required": false,
             "schema": {
-              "type": "string",
-              "description": "Bearer token for authentication",
-              "title": "Authorization"
-            },
-            "description": "Bearer token for authentication"
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Vestry Session"
+            }
           }
         ],
         "requestBody": {
@@ -3191,15 +4377,20 @@
             "description": "Category ID"
           },
           {
-            "name": "authorization",
-            "in": "header",
-            "required": true,
+            "name": "vestry_session",
+            "in": "cookie",
+            "required": false,
             "schema": {
-              "type": "string",
-              "description": "Bearer token for authentication",
-              "title": "Authorization"
-            },
-            "description": "Bearer token for authentication"
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Vestry Session"
+            }
           }
         ],
         "responses": {
@@ -3245,15 +4436,20 @@
             "description": "Category ID"
           },
           {
-            "name": "authorization",
-            "in": "header",
-            "required": true,
+            "name": "vestry_session",
+            "in": "cookie",
+            "required": false,
             "schema": {
-              "type": "string",
-              "description": "Bearer token for authentication",
-              "title": "Authorization"
-            },
-            "description": "Bearer token for authentication"
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Vestry Session"
+            }
           }
         ],
         "requestBody": {
@@ -3309,15 +4505,20 @@
             "description": "Category ID"
           },
           {
-            "name": "authorization",
-            "in": "header",
-            "required": true,
+            "name": "vestry_session",
+            "in": "cookie",
+            "required": false,
             "schema": {
-              "type": "string",
-              "description": "Bearer token for authentication",
-              "title": "Authorization"
-            },
-            "description": "Bearer token for authentication"
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Vestry Session"
+            }
           }
         ],
         "responses": {
@@ -3354,15 +4555,20 @@
         "operationId": "list_piggy_banks_piggy_banks_list_get",
         "parameters": [
           {
-            "name": "authorization",
-            "in": "header",
-            "required": true,
+            "name": "vestry_session",
+            "in": "cookie",
+            "required": false,
             "schema": {
-              "type": "string",
-              "description": "Bearer token for authentication",
-              "title": "Authorization"
-            },
-            "description": "Bearer token for authentication"
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Vestry Session"
+            }
           }
         ],
         "responses": {
@@ -3408,15 +4614,20 @@
             }
           },
           {
-            "name": "authorization",
-            "in": "header",
-            "required": true,
+            "name": "vestry_session",
+            "in": "cookie",
+            "required": false,
             "schema": {
-              "type": "string",
-              "description": "Bearer token for authentication",
-              "title": "Authorization"
-            },
-            "description": "Bearer token for authentication"
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Vestry Session"
+            }
           }
         ],
         "responses": {
@@ -3460,15 +4671,20 @@
             }
           },
           {
-            "name": "authorization",
-            "in": "header",
-            "required": true,
+            "name": "vestry_session",
+            "in": "cookie",
+            "required": false,
             "schema": {
-              "type": "string",
-              "description": "Bearer token for authentication",
-              "title": "Authorization"
-            },
-            "description": "Bearer token for authentication"
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Vestry Session"
+            }
           }
         ],
         "requestBody": {
@@ -3522,15 +4738,20 @@
             }
           },
           {
-            "name": "authorization",
-            "in": "header",
-            "required": true,
+            "name": "vestry_session",
+            "in": "cookie",
+            "required": false,
             "schema": {
-              "type": "string",
-              "description": "Bearer token for authentication",
-              "title": "Authorization"
-            },
-            "description": "Bearer token for authentication"
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Vestry Session"
+            }
           }
         ],
         "responses": {
@@ -3576,15 +4797,20 @@
             }
           },
           {
-            "name": "authorization",
-            "in": "header",
-            "required": true,
+            "name": "vestry_session",
+            "in": "cookie",
+            "required": false,
             "schema": {
-              "type": "string",
-              "description": "Bearer token for authentication",
-              "title": "Authorization"
-            },
-            "description": "Bearer token for authentication"
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Vestry Session"
+            }
           }
         ],
         "responses": {
@@ -3630,15 +4856,20 @@
             }
           },
           {
-            "name": "authorization",
-            "in": "header",
-            "required": true,
+            "name": "vestry_session",
+            "in": "cookie",
+            "required": false,
             "schema": {
-              "type": "string",
-              "description": "Bearer token for authentication",
-              "title": "Authorization"
-            },
-            "description": "Bearer token for authentication"
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Vestry Session"
+            }
           }
         ],
         "responses": {
@@ -3675,15 +4906,20 @@
         "operationId": "create_piggy_bank_piggy_banks_post",
         "parameters": [
           {
-            "name": "authorization",
-            "in": "header",
-            "required": true,
+            "name": "vestry_session",
+            "in": "cookie",
+            "required": false,
             "schema": {
-              "type": "string",
-              "description": "Bearer token for authentication",
-              "title": "Authorization"
-            },
-            "description": "Bearer token for authentication"
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Vestry Session"
+            }
           }
         ],
         "requestBody": {
@@ -3739,15 +4975,20 @@
             }
           },
           {
-            "name": "authorization",
-            "in": "header",
-            "required": true,
+            "name": "vestry_session",
+            "in": "cookie",
+            "required": false,
             "schema": {
-              "type": "string",
-              "description": "Bearer token for authentication",
-              "title": "Authorization"
-            },
-            "description": "Bearer token for authentication"
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Vestry Session"
+            }
           }
         ],
         "requestBody": {
@@ -3803,15 +5044,20 @@
             }
           },
           {
-            "name": "authorization",
-            "in": "header",
-            "required": true,
+            "name": "vestry_session",
+            "in": "cookie",
+            "required": false,
             "schema": {
-              "type": "string",
-              "description": "Bearer token for authentication",
-              "title": "Authorization"
-            },
-            "description": "Bearer token for authentication"
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Vestry Session"
+            }
           }
         ],
         "requestBody": {
@@ -3857,15 +5103,20 @@
         "operationId": "list_ledgers_ledgers_get",
         "parameters": [
           {
-            "name": "authorization",
-            "in": "header",
-            "required": true,
+            "name": "vestry_session",
+            "in": "cookie",
+            "required": false,
             "schema": {
-              "type": "string",
-              "description": "Bearer token for authentication",
-              "title": "Authorization"
-            },
-            "description": "Bearer token for authentication"
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Vestry Session"
+            }
           }
         ],
         "responses": {
@@ -3899,15 +5150,20 @@
         "operationId": "create_ledger_ledgers_post",
         "parameters": [
           {
-            "name": "authorization",
-            "in": "header",
-            "required": true,
+            "name": "vestry_session",
+            "in": "cookie",
+            "required": false,
             "schema": {
-              "type": "string",
-              "description": "Bearer token for authentication",
-              "title": "Authorization"
-            },
-            "description": "Bearer token for authentication"
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Vestry Session"
+            }
           }
         ],
         "requestBody": {
@@ -3964,15 +5220,20 @@
             "description": "Ledger ID"
           },
           {
-            "name": "authorization",
-            "in": "header",
-            "required": true,
+            "name": "vestry_session",
+            "in": "cookie",
+            "required": false,
             "schema": {
-              "type": "string",
-              "description": "Bearer token for authentication",
-              "title": "Authorization"
-            },
-            "description": "Bearer token for authentication"
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Vestry Session"
+            }
           }
         ],
         "responses": {
@@ -4017,15 +5278,20 @@
             "description": "Ledger ID"
           },
           {
-            "name": "authorization",
-            "in": "header",
-            "required": true,
+            "name": "vestry_session",
+            "in": "cookie",
+            "required": false,
             "schema": {
-              "type": "string",
-              "description": "Bearer token for authentication",
-              "title": "Authorization"
-            },
-            "description": "Bearer token for authentication"
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Vestry Session"
+            }
           }
         ],
         "requestBody": {
@@ -4080,15 +5346,20 @@
             "description": "Ledger ID"
           },
           {
-            "name": "authorization",
-            "in": "header",
-            "required": true,
+            "name": "vestry_session",
+            "in": "cookie",
+            "required": false,
             "schema": {
-              "type": "string",
-              "description": "Bearer token for authentication",
-              "title": "Authorization"
-            },
-            "description": "Bearer token for authentication"
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Vestry Session"
+            }
           }
         ],
         "responses": {
@@ -4146,15 +5417,20 @@
             }
           },
           {
-            "name": "authorization",
-            "in": "header",
-            "required": true,
+            "name": "vestry_session",
+            "in": "cookie",
+            "required": false,
             "schema": {
-              "type": "string",
-              "description": "Bearer token for authentication",
-              "title": "Authorization"
-            },
-            "description": "Bearer token for authentication"
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Vestry Session"
+            }
           }
         ],
         "responses": {
@@ -4215,15 +5491,20 @@
             }
           },
           {
-            "name": "authorization",
-            "in": "header",
-            "required": true,
+            "name": "vestry_session",
+            "in": "cookie",
+            "required": false,
             "schema": {
-              "type": "string",
-              "description": "Bearer token for authentication",
-              "title": "Authorization"
-            },
-            "description": "Bearer token for authentication"
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Vestry Session"
+            }
           }
         ],
         "responses": {
@@ -4282,15 +5563,20 @@
             }
           },
           {
-            "name": "authorization",
-            "in": "header",
-            "required": true,
+            "name": "vestry_session",
+            "in": "cookie",
+            "required": false,
             "schema": {
-              "type": "string",
-              "description": "Bearer token for authentication",
-              "title": "Authorization"
-            },
-            "description": "Bearer token for authentication"
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Vestry Session"
+            }
           }
         ],
         "responses": {
@@ -4362,15 +5648,20 @@
             "description": "Filter by scope family: 'category' | 'tag' | 'all' (default: all)"
           },
           {
-            "name": "authorization",
-            "in": "header",
-            "required": true,
+            "name": "vestry_session",
+            "in": "cookie",
+            "required": false,
             "schema": {
-              "type": "string",
-              "description": "Bearer token for authentication",
-              "title": "Authorization"
-            },
-            "description": "Bearer token for authentication"
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Vestry Session"
+            }
           }
         ],
         "responses": {
@@ -4404,15 +5695,20 @@
         "operationId": "upsert_budget_budgets_put",
         "parameters": [
           {
-            "name": "authorization",
-            "in": "header",
-            "required": true,
+            "name": "vestry_session",
+            "in": "cookie",
+            "required": false,
             "schema": {
-              "type": "string",
-              "description": "Bearer token for authentication",
-              "title": "Authorization"
-            },
-            "description": "Bearer token for authentication"
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Vestry Session"
+            }
           }
         ],
         "requestBody": {
@@ -4432,6 +5728,123 @@
               "application/json": {
                 "schema": {
                   "$ref": "#/components/schemas/BudgetResponse"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/budgets/plan": {
+      "get": {
+        "tags": [
+          "Budgets"
+        ],
+        "summary": "Get Budget Plan",
+        "operationId": "get_budget_plan_budgets_plan_get",
+        "parameters": [
+          {
+            "name": "month",
+            "in": "query",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "description": "Budget month in YYYY-MM format",
+              "title": "Month"
+            },
+            "description": "Budget month in YYYY-MM format"
+          },
+          {
+            "name": "vestry_session",
+            "in": "cookie",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Vestry Session"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/BudgetPlanResponse"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      },
+      "put": {
+        "tags": [
+          "Budgets"
+        ],
+        "summary": "Save Budget Plan",
+        "operationId": "save_budget_plan_budgets_plan_put",
+        "parameters": [
+          {
+            "name": "vestry_session",
+            "in": "cookie",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Vestry Session"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/BudgetPlanSaveRequest"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/BudgetPlanResponse"
                 }
               }
             }
@@ -4516,15 +5929,20 @@
             "description": "Filter comparison to a scope family: 'category' | 'tag' | 'all'"
           },
           {
-            "name": "authorization",
-            "in": "header",
-            "required": true,
+            "name": "vestry_session",
+            "in": "cookie",
+            "required": false,
             "schema": {
-              "type": "string",
-              "description": "Bearer token for authentication",
-              "title": "Authorization"
-            },
-            "description": "Bearer token for authentication"
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Vestry Session"
+            }
           }
         ],
         "responses": {
@@ -4571,15 +5989,20 @@
             "description": "Budget ID"
           },
           {
-            "name": "authorization",
-            "in": "header",
-            "required": true,
+            "name": "vestry_session",
+            "in": "cookie",
+            "required": false,
             "schema": {
-              "type": "string",
-              "description": "Bearer token for authentication",
-              "title": "Authorization"
-            },
-            "description": "Bearer token for authentication"
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Vestry Session"
+            }
           }
         ],
         "responses": {
@@ -4625,15 +6048,20 @@
             }
           },
           {
-            "name": "authorization",
-            "in": "header",
-            "required": true,
+            "name": "vestry_session",
+            "in": "cookie",
+            "required": false,
             "schema": {
-              "type": "string",
-              "description": "Bearer token for authentication",
-              "title": "Authorization"
-            },
-            "description": "Bearer token for authentication"
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Vestry Session"
+            }
           }
         ],
         "responses": {
@@ -4667,15 +6095,20 @@
         "operationId": "create_subscription_subscriptions_post",
         "parameters": [
           {
-            "name": "authorization",
-            "in": "header",
-            "required": true,
+            "name": "vestry_session",
+            "in": "cookie",
+            "required": false,
             "schema": {
-              "type": "string",
-              "description": "Bearer token for authentication",
-              "title": "Authorization"
-            },
-            "description": "Bearer token for authentication"
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Vestry Session"
+            }
           }
         ],
         "requestBody": {
@@ -4732,15 +6165,20 @@
             "description": "Subscription ID"
           },
           {
-            "name": "authorization",
-            "in": "header",
-            "required": true,
+            "name": "vestry_session",
+            "in": "cookie",
+            "required": false,
             "schema": {
-              "type": "string",
-              "description": "Bearer token for authentication",
-              "title": "Authorization"
-            },
-            "description": "Bearer token for authentication"
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Vestry Session"
+            }
           }
         ],
         "requestBody": {
@@ -4795,15 +6233,20 @@
             "description": "Subscription ID"
           },
           {
-            "name": "authorization",
-            "in": "header",
-            "required": true,
+            "name": "vestry_session",
+            "in": "cookie",
+            "required": false,
             "schema": {
-              "type": "string",
-              "description": "Bearer token for authentication",
-              "title": "Authorization"
-            },
-            "description": "Bearer token for authentication"
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Vestry Session"
+            }
           }
         ],
         "responses": {
@@ -4839,15 +6282,20 @@
         "operationId": "run_subscription_auto_post_subscriptions_auto_post_run_post",
         "parameters": [
           {
-            "name": "authorization",
-            "in": "header",
-            "required": true,
+            "name": "vestry_session",
+            "in": "cookie",
+            "required": false,
             "schema": {
-              "type": "string",
-              "description": "Bearer token for authentication",
-              "title": "Authorization"
-            },
-            "description": "Bearer token for authentication"
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Vestry Session"
+            }
           }
         ],
         "requestBody": {
@@ -4905,15 +6353,20 @@
             "description": "Only return active plans"
           },
           {
-            "name": "authorization",
-            "in": "header",
-            "required": true,
+            "name": "vestry_session",
+            "in": "cookie",
+            "required": false,
             "schema": {
-              "type": "string",
-              "description": "Bearer token for authentication",
-              "title": "Authorization"
-            },
-            "description": "Bearer token for authentication"
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Vestry Session"
+            }
           }
         ],
         "responses": {
@@ -4947,15 +6400,20 @@
         "operationId": "create_installment_installments_post",
         "parameters": [
           {
-            "name": "authorization",
-            "in": "header",
-            "required": true,
+            "name": "vestry_session",
+            "in": "cookie",
+            "required": false,
             "schema": {
-              "type": "string",
-              "description": "Bearer token for authentication",
-              "title": "Authorization"
-            },
-            "description": "Bearer token for authentication"
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Vestry Session"
+            }
           }
         ],
         "requestBody": {
@@ -5001,15 +6459,20 @@
         "operationId": "preview_installment_settle_installments_settle_preview_post",
         "parameters": [
           {
-            "name": "authorization",
-            "in": "header",
-            "required": true,
+            "name": "vestry_session",
+            "in": "cookie",
+            "required": false,
             "schema": {
-              "type": "string",
-              "description": "Bearer token for authentication",
-              "title": "Authorization"
-            },
-            "description": "Bearer token for authentication"
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Vestry Session"
+            }
           }
         ],
         "requestBody": {
@@ -5055,15 +6518,20 @@
         "operationId": "settle_installment_installments_settle_post",
         "parameters": [
           {
-            "name": "authorization",
-            "in": "header",
-            "required": true,
+            "name": "vestry_session",
+            "in": "cookie",
+            "required": false,
             "schema": {
-              "type": "string",
-              "description": "Bearer token for authentication",
-              "title": "Authorization"
-            },
-            "description": "Bearer token for authentication"
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Vestry Session"
+            }
           }
         ],
         "requestBody": {
@@ -5120,15 +6588,20 @@
             "description": "Installment ID"
           },
           {
-            "name": "authorization",
-            "in": "header",
-            "required": true,
+            "name": "vestry_session",
+            "in": "cookie",
+            "required": false,
             "schema": {
-              "type": "string",
-              "description": "Bearer token for authentication",
-              "title": "Authorization"
-            },
-            "description": "Bearer token for authentication"
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Vestry Session"
+            }
           }
         ],
         "requestBody": {
@@ -5183,15 +6656,20 @@
             "description": "Installment ID"
           },
           {
-            "name": "authorization",
-            "in": "header",
-            "required": true,
+            "name": "vestry_session",
+            "in": "cookie",
+            "required": false,
             "schema": {
-              "type": "string",
-              "description": "Bearer token for authentication",
-              "title": "Authorization"
-            },
-            "description": "Bearer token for authentication"
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Vestry Session"
+            }
           }
         ],
         "responses": {
@@ -5238,15 +6716,20 @@
             "description": "Installment ID"
           },
           {
-            "name": "authorization",
-            "in": "header",
-            "required": true,
+            "name": "vestry_session",
+            "in": "cookie",
+            "required": false,
             "schema": {
-              "type": "string",
-              "description": "Bearer token for authentication",
-              "title": "Authorization"
-            },
-            "description": "Bearer token for authentication"
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Vestry Session"
+            }
           }
         ],
         "requestBody": {
@@ -5292,15 +6775,20 @@
         "operationId": "run_installment_auto_post_installments_auto_post_post",
         "parameters": [
           {
-            "name": "authorization",
-            "in": "header",
-            "required": true,
+            "name": "vestry_session",
+            "in": "cookie",
+            "required": false,
             "schema": {
-              "type": "string",
-              "description": "Bearer token for authentication",
-              "title": "Authorization"
-            },
-            "description": "Bearer token for authentication"
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Vestry Session"
+            }
           }
         ],
         "responses": {
@@ -5337,15 +6825,20 @@
         "operationId": "quant_deepscan_quant_deepscan_post",
         "parameters": [
           {
-            "name": "authorization",
-            "in": "header",
-            "required": true,
+            "name": "vestry_session",
+            "in": "cookie",
+            "required": false,
             "schema": {
-              "type": "string",
-              "description": "Bearer token for authentication",
-              "title": "Authorization"
-            },
-            "description": "Bearer token for authentication"
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Vestry Session"
+            }
           }
         ],
         "requestBody": {
@@ -5391,15 +6884,20 @@
         "operationId": "analyze_sse_agents_analyze_sse_post",
         "parameters": [
           {
-            "name": "authorization",
-            "in": "header",
-            "required": true,
+            "name": "vestry_session",
+            "in": "cookie",
+            "required": false,
             "schema": {
-              "type": "string",
-              "description": "Bearer token for authentication",
-              "title": "Authorization"
-            },
-            "description": "Bearer token for authentication"
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Vestry Session"
+            }
           }
         ],
         "requestBody": {
@@ -5463,15 +6961,20 @@
             }
           },
           {
-            "name": "authorization",
-            "in": "header",
-            "required": true,
+            "name": "vestry_session",
+            "in": "cookie",
+            "required": false,
             "schema": {
-              "type": "string",
-              "description": "Bearer token for authentication",
-              "title": "Authorization"
-            },
-            "description": "Bearer token for authentication"
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Vestry Session"
+            }
           }
         ],
         "requestBody": {
@@ -5528,15 +7031,20 @@
             }
           },
           {
-            "name": "authorization",
-            "in": "header",
-            "required": true,
+            "name": "vestry_session",
+            "in": "cookie",
+            "required": false,
             "schema": {
-              "type": "string",
-              "description": "Bearer token for authentication",
-              "title": "Authorization"
-            },
-            "description": "Bearer token for authentication"
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Vestry Session"
+            }
           }
         ],
         "requestBody": {
@@ -5575,15 +7083,20 @@
         "operationId": "resolve_tool_permission_sse_agents_tool_permissions_resolve_sse_post",
         "parameters": [
           {
-            "name": "authorization",
-            "in": "header",
-            "required": true,
+            "name": "vestry_session",
+            "in": "cookie",
+            "required": false,
             "schema": {
-              "type": "string",
-              "description": "Bearer token for authentication",
-              "title": "Authorization"
-            },
-            "description": "Bearer token for authentication"
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Vestry Session"
+            }
           }
         ],
         "requestBody": {
@@ -5630,15 +7143,20 @@
         "operationId": "approve_proposal_agents_approve_post",
         "parameters": [
           {
-            "name": "authorization",
-            "in": "header",
-            "required": true,
+            "name": "vestry_session",
+            "in": "cookie",
+            "required": false,
             "schema": {
-              "type": "string",
-              "description": "Bearer token for authentication",
-              "title": "Authorization"
-            },
-            "description": "Bearer token for authentication"
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Vestry Session"
+            }
           }
         ],
         "requestBody": {
@@ -5693,15 +7211,20 @@
             }
           },
           {
-            "name": "authorization",
-            "in": "header",
-            "required": true,
+            "name": "vestry_session",
+            "in": "cookie",
+            "required": false,
             "schema": {
-              "type": "string",
-              "description": "Bearer token for authentication",
-              "title": "Authorization"
-            },
-            "description": "Bearer token for authentication"
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Vestry Session"
+            }
           }
         ],
         "responses": {
@@ -5746,15 +7269,20 @@
             }
           },
           {
-            "name": "authorization",
-            "in": "header",
-            "required": true,
+            "name": "vestry_session",
+            "in": "cookie",
+            "required": false,
             "schema": {
-              "type": "string",
-              "description": "Bearer token for authentication",
-              "title": "Authorization"
-            },
-            "description": "Bearer token for authentication"
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Vestry Session"
+            }
           }
         ],
         "requestBody": {
@@ -5809,15 +7337,20 @@
             }
           },
           {
-            "name": "authorization",
-            "in": "header",
-            "required": true,
+            "name": "vestry_session",
+            "in": "cookie",
+            "required": false,
             "schema": {
-              "type": "string",
-              "description": "Bearer token for authentication",
-              "title": "Authorization"
-            },
-            "description": "Bearer token for authentication"
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Vestry Session"
+            }
           }
         ],
         "requestBody": {
@@ -5826,6 +7359,83 @@
             "application/json": {
               "schema": {
                 "$ref": "#/components/schemas/ProposalApproveAllRequest"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProposalGroupResponse"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/agents/proposal-groups/{group_id}/items/{item_id}/approve": {
+      "post": {
+        "tags": [
+          "Agents"
+        ],
+        "summary": "Approve Proposal Group Item",
+        "operationId": "approve_proposal_group_item_agents_proposal_groups__group_id__items__item_id__approve_post",
+        "parameters": [
+          {
+            "name": "group_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "title": "Group Id"
+            }
+          },
+          {
+            "name": "item_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "title": "Item Id"
+            }
+          },
+          {
+            "name": "vestry_session",
+            "in": "cookie",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Vestry Session"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/ProposalApproveItemRequest"
               }
             }
           }
@@ -5881,15 +7491,20 @@
             }
           },
           {
-            "name": "authorization",
-            "in": "header",
-            "required": true,
+            "name": "vestry_session",
+            "in": "cookie",
+            "required": false,
             "schema": {
-              "type": "string",
-              "description": "Bearer token for authentication",
-              "title": "Authorization"
-            },
-            "description": "Bearer token for authentication"
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Vestry Session"
+            }
           }
         ],
         "requestBody": {
@@ -5936,15 +7551,20 @@
         "operationId": "switch_provider_agents_provider_post",
         "parameters": [
           {
-            "name": "authorization",
-            "in": "header",
-            "required": true,
+            "name": "vestry_session",
+            "in": "cookie",
+            "required": false,
             "schema": {
-              "type": "string",
-              "description": "Bearer token for authentication",
-              "title": "Authorization"
-            },
-            "description": "Bearer token for authentication"
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Vestry Session"
+            }
           }
         ],
         "requestBody": {
@@ -5964,6 +7584,116 @@
               "application/json": {
                 "schema": {
                   "$ref": "#/components/schemas/ProviderSelectionResponse"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/agents/tools/catalog": {
+      "get": {
+        "tags": [
+          "Agents"
+        ],
+        "summary": "Get Tools Catalog",
+        "description": "List all registered runtime tools for the authenticated actor.",
+        "operationId": "get_tools_catalog_agents_tools_catalog_get",
+        "parameters": [
+          {
+            "name": "vestry_session",
+            "in": "cookie",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Vestry Session"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ToolCatalogResponse"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/agents/tools/execute": {
+      "post": {
+        "tags": [
+          "Agents"
+        ],
+        "summary": "Execute Tool Playground",
+        "description": "Execute a registered read-only local tool outside the model runtime.",
+        "operationId": "execute_tool_playground_agents_tools_execute_post",
+        "parameters": [
+          {
+            "name": "vestry_session",
+            "in": "cookie",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Vestry Session"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/ToolExecuteRequest"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ToolExecuteResponse"
                 }
               }
             }
@@ -6001,15 +7731,20 @@
             }
           },
           {
-            "name": "authorization",
-            "in": "header",
-            "required": true,
+            "name": "vestry_session",
+            "in": "cookie",
+            "required": false,
             "schema": {
-              "type": "string",
-              "description": "Bearer token for authentication",
-              "title": "Authorization"
-            },
-            "description": "Bearer token for authentication"
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Vestry Session"
+            }
           }
         ],
         "responses": {
@@ -6050,15 +7785,20 @@
         "operationId": "lookup_session_titles_agents_session_titles_post",
         "parameters": [
           {
-            "name": "authorization",
-            "in": "header",
-            "required": true,
+            "name": "vestry_session",
+            "in": "cookie",
+            "required": false,
             "schema": {
-              "type": "string",
-              "description": "Bearer token for authentication",
-              "title": "Authorization"
-            },
-            "description": "Bearer token for authentication"
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Vestry Session"
+            }
           }
         ],
         "requestBody": {
@@ -6114,15 +7854,20 @@
             }
           },
           {
-            "name": "authorization",
-            "in": "header",
-            "required": true,
+            "name": "vestry_session",
+            "in": "cookie",
+            "required": false,
             "schema": {
-              "type": "string",
-              "description": "Bearer token for authentication",
-              "title": "Authorization"
-            },
-            "description": "Bearer token for authentication"
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Vestry Session"
+            }
           }
         ],
         "requestBody": {
@@ -6180,15 +7925,20 @@
             }
           },
           {
-            "name": "authorization",
-            "in": "header",
-            "required": true,
+            "name": "vestry_session",
+            "in": "cookie",
+            "required": false,
             "schema": {
-              "type": "string",
-              "description": "Bearer token for authentication",
-              "title": "Authorization"
-            },
-            "description": "Bearer token for authentication"
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Vestry Session"
+            }
           }
         ],
         "responses": {
@@ -6244,15 +7994,20 @@
             }
           },
           {
-            "name": "authorization",
-            "in": "header",
-            "required": true,
+            "name": "vestry_session",
+            "in": "cookie",
+            "required": false,
             "schema": {
-              "type": "string",
-              "description": "Bearer token for authentication",
-              "title": "Authorization"
-            },
-            "description": "Bearer token for authentication"
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Vestry Session"
+            }
           }
         ],
         "responses": {
@@ -6312,15 +8067,20 @@
             }
           },
           {
-            "name": "authorization",
-            "in": "header",
-            "required": true,
+            "name": "vestry_session",
+            "in": "cookie",
+            "required": false,
             "schema": {
-              "type": "string",
-              "description": "Bearer token for authentication",
-              "title": "Authorization"
-            },
-            "description": "Bearer token for authentication"
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Vestry Session"
+            }
           }
         ],
         "requestBody": {
@@ -6367,15 +8127,20 @@
         "operationId": "get_skills_catalog_agents_skills_catalog_get",
         "parameters": [
           {
-            "name": "authorization",
-            "in": "header",
-            "required": true,
+            "name": "vestry_session",
+            "in": "cookie",
+            "required": false,
             "schema": {
-              "type": "string",
-              "description": "Bearer token for authentication",
-              "title": "Authorization"
-            },
-            "description": "Bearer token for authentication"
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Vestry Session"
+            }
           }
         ],
         "responses": {
@@ -6411,15 +8176,20 @@
         "operationId": "get_skills_preferences_agents_skills_preferences_get",
         "parameters": [
           {
-            "name": "authorization",
-            "in": "header",
-            "required": true,
+            "name": "vestry_session",
+            "in": "cookie",
+            "required": false,
             "schema": {
-              "type": "string",
-              "description": "Bearer token for authentication",
-              "title": "Authorization"
-            },
-            "description": "Bearer token for authentication"
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Vestry Session"
+            }
           }
         ],
         "responses": {
@@ -6453,15 +8223,20 @@
         "operationId": "put_skills_preferences_agents_skills_preferences_put",
         "parameters": [
           {
-            "name": "authorization",
-            "in": "header",
-            "required": true,
+            "name": "vestry_session",
+            "in": "cookie",
+            "required": false,
             "schema": {
-              "type": "string",
-              "description": "Bearer token for authentication",
-              "title": "Authorization"
-            },
-            "description": "Bearer token for authentication"
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Vestry Session"
+            }
           }
         ],
         "requestBody": {
@@ -6627,15 +8402,43 @@
         "summary": "Get Environment",
         "description": "Return environment context for Hong Kong: city, timezone, temperature, weather.\n\nWeather fetched from Open-Meteo (free, no API key). Cached for 5 min.",
         "operationId": "get_environment_context_environment_get",
+        "parameters": [
+          {
+            "name": "vestry_session",
+            "in": "cookie",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Vestry Session"
+            }
+          }
+        ],
         "responses": {
           "200": {
             "description": "Successful Response",
             "content": {
               "application/json": {
                 "schema": {
-                  "additionalProperties": true,
                   "type": "object",
+                  "additionalProperties": true,
                   "title": "Response Get Environment Context Environment Get"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
                 }
               }
             }
@@ -7518,6 +9321,20 @@
         ],
         "title": "Body_admin_reset_run_admin_reset_run_post"
       },
+      "Body_upload_user_avatar_auth_me_avatar_post": {
+        "properties": {
+          "file": {
+            "type": "string",
+            "format": "binary",
+            "title": "File"
+          }
+        },
+        "type": "object",
+        "required": [
+          "file"
+        ],
+        "title": "Body_upload_user_avatar_auth_me_avatar_post"
+      },
       "BudgetComparisonItem": {
         "properties": {
           "id": {
@@ -7692,6 +9509,272 @@
         ],
         "title": "BudgetListResponse",
         "description": "List response for budgets."
+      },
+      "BudgetPlanCategoryAllocation": {
+        "properties": {
+          "category_id": {
+            "type": "string",
+            "title": "Category Id"
+          },
+          "amount": {
+            "type": "number",
+            "minimum": 0.0,
+            "title": "Amount"
+          }
+        },
+        "type": "object",
+        "required": [
+          "category_id",
+          "amount"
+        ],
+        "title": "BudgetPlanCategoryAllocation",
+        "description": "Editable allocation for one root expense category."
+      },
+      "BudgetPlanCategoryItem": {
+        "properties": {
+          "category_id": {
+            "type": "string",
+            "title": "Category Id"
+          },
+          "category_name": {
+            "type": "string",
+            "title": "Category Name"
+          },
+          "allocated_amount": {
+            "type": "number",
+            "title": "Allocated Amount"
+          },
+          "spent": {
+            "type": "number",
+            "title": "Spent"
+          },
+          "remaining": {
+            "type": "number",
+            "title": "Remaining"
+          },
+          "utilization_pct": {
+            "type": "number",
+            "title": "Utilization Pct"
+          },
+          "allocation_pct": {
+            "type": "number",
+            "title": "Allocation Pct"
+          }
+        },
+        "type": "object",
+        "required": [
+          "category_id",
+          "category_name",
+          "allocated_amount",
+          "spent",
+          "remaining",
+          "utilization_pct",
+          "allocation_pct"
+        ],
+        "title": "BudgetPlanCategoryItem",
+        "description": "Resolved category row for the MPVP budget plan."
+      },
+      "BudgetPlanResponse": {
+        "properties": {
+          "month": {
+            "type": "string",
+            "title": "Month"
+          },
+          "source_type": {
+            "type": "string",
+            "enum": [
+              "override",
+              "template",
+              "empty"
+            ],
+            "title": "Source Type"
+          },
+          "effective_month": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Effective Month"
+          },
+          "total_amount": {
+            "type": "number",
+            "title": "Total Amount"
+          },
+          "currency": {
+            "type": "string",
+            "title": "Currency"
+          },
+          "allocated_amount": {
+            "type": "number",
+            "title": "Allocated Amount"
+          },
+          "tag_allocated_amount": {
+            "type": "number",
+            "title": "Tag Allocated Amount",
+            "default": 0.0
+          },
+          "unallocated_amount": {
+            "type": "number",
+            "title": "Unallocated Amount"
+          },
+          "spent": {
+            "type": "number",
+            "title": "Spent"
+          },
+          "remaining": {
+            "type": "number",
+            "title": "Remaining"
+          },
+          "utilization_pct": {
+            "type": "number",
+            "title": "Utilization Pct"
+          },
+          "categories": {
+            "items": {
+              "$ref": "#/components/schemas/BudgetPlanCategoryItem"
+            },
+            "type": "array",
+            "title": "Categories"
+          },
+          "tags": {
+            "items": {
+              "$ref": "#/components/schemas/BudgetPlanTagItem"
+            },
+            "type": "array",
+            "title": "Tags"
+          }
+        },
+        "type": "object",
+        "required": [
+          "month",
+          "source_type",
+          "total_amount",
+          "currency",
+          "allocated_amount",
+          "unallocated_amount",
+          "spent",
+          "remaining",
+          "utilization_pct",
+          "categories",
+          "tags"
+        ],
+        "title": "BudgetPlanResponse",
+        "description": "Resolved monthly global budget plan."
+      },
+      "BudgetPlanSaveRequest": {
+        "properties": {
+          "scope": {
+            "type": "string",
+            "enum": [
+              "this_month",
+              "from_month"
+            ],
+            "title": "Scope"
+          },
+          "month": {
+            "type": "string",
+            "maxLength": 7,
+            "minLength": 7,
+            "title": "Month"
+          },
+          "total_amount": {
+            "type": "number",
+            "minimum": 0.0,
+            "title": "Total Amount"
+          },
+          "currency": {
+            "type": "string",
+            "maxLength": 3,
+            "minLength": 3,
+            "title": "Currency",
+            "default": "HKD"
+          },
+          "allocations": {
+            "items": {
+              "$ref": "#/components/schemas/BudgetPlanCategoryAllocation"
+            },
+            "type": "array",
+            "title": "Allocations"
+          },
+          "tag_allocations": {
+            "items": {
+              "$ref": "#/components/schemas/BudgetPlanTagAllocation"
+            },
+            "type": "array",
+            "title": "Tag Allocations"
+          }
+        },
+        "type": "object",
+        "required": [
+          "scope",
+          "month",
+          "total_amount"
+        ],
+        "title": "BudgetPlanSaveRequest",
+        "description": "Save a complete budget plan snapshot."
+      },
+      "BudgetPlanTagAllocation": {
+        "properties": {
+          "tag": {
+            "type": "string",
+            "title": "Tag"
+          },
+          "amount": {
+            "type": "number",
+            "minimum": 0.0,
+            "title": "Amount"
+          }
+        },
+        "type": "object",
+        "required": [
+          "tag",
+          "amount"
+        ],
+        "title": "BudgetPlanTagAllocation",
+        "description": "Editable allocation for one required business tag."
+      },
+      "BudgetPlanTagItem": {
+        "properties": {
+          "tag": {
+            "type": "string",
+            "title": "Tag"
+          },
+          "allocated_amount": {
+            "type": "number",
+            "title": "Allocated Amount"
+          },
+          "spent": {
+            "type": "number",
+            "title": "Spent"
+          },
+          "remaining": {
+            "type": "number",
+            "title": "Remaining"
+          },
+          "utilization_pct": {
+            "type": "number",
+            "title": "Utilization Pct"
+          },
+          "allocation_pct": {
+            "type": "number",
+            "title": "Allocation Pct"
+          }
+        },
+        "type": "object",
+        "required": [
+          "tag",
+          "allocated_amount",
+          "spent",
+          "remaining",
+          "utilization_pct",
+          "allocation_pct"
+        ],
+        "title": "BudgetPlanTagItem",
+        "description": "Resolved tag row for the MPVP budget plan."
       },
       "BudgetResponse": {
         "properties": {
@@ -9287,6 +11370,76 @@
         "title": "DiagMonthResponse",
         "description": "Response for diagnostic month summary."
       },
+      "DreamPreferencesUpdateRequest": {
+        "properties": {
+          "mode": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Mode"
+          },
+          "model": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Model"
+          }
+        },
+        "type": "object",
+        "title": "DreamPreferencesUpdateRequest",
+        "description": "Current-user Dream preference update."
+      },
+      "DreamPreferencesUpdateResponse": {
+        "properties": {
+          "user_id": {
+            "type": "string",
+            "title": "User Id"
+          },
+          "mode": {
+            "type": "string",
+            "title": "Mode"
+          },
+          "mode_options": {
+            "items": {
+              "type": "string"
+            },
+            "type": "array",
+            "title": "Mode Options"
+          },
+          "provider": {
+            "type": "string",
+            "title": "Provider"
+          },
+          "provider_model": {
+            "type": "string",
+            "title": "Provider Model"
+          },
+          "model": {
+            "type": "string",
+            "title": "Model"
+          }
+        },
+        "type": "object",
+        "required": [
+          "user_id",
+          "mode",
+          "provider",
+          "provider_model",
+          "model"
+        ],
+        "title": "DreamPreferencesUpdateResponse",
+        "description": "Current-user Dream preference update response."
+      },
       "DreamRunCancelResponse": {
         "properties": {
           "run": {
@@ -9312,6 +11465,284 @@
         ],
         "title": "DreamRunCreateResponse",
         "description": "Response for creating or attaching to a Dream run."
+      },
+      "DreamRunEventItem": {
+        "properties": {
+          "run_id": {
+            "type": "string",
+            "format": "uuid",
+            "title": "Run Id"
+          },
+          "seq": {
+            "type": "integer",
+            "title": "Seq"
+          },
+          "event": {
+            "type": "string",
+            "title": "Event"
+          },
+          "phase": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Phase"
+          },
+          "message": {
+            "type": "string",
+            "title": "Message"
+          },
+          "payload": {
+            "additionalProperties": true,
+            "type": "object",
+            "title": "Payload"
+          },
+          "created_at": {
+            "type": "string",
+            "format": "date-time",
+            "title": "Created At"
+          }
+        },
+        "type": "object",
+        "required": [
+          "run_id",
+          "seq",
+          "event",
+          "message",
+          "created_at"
+        ],
+        "title": "DreamRunEventItem",
+        "description": "Replayable event emitted during a persistent Dream run."
+      },
+      "DreamRunEvidenceResponse": {
+        "properties": {
+          "run": {
+            "$ref": "#/components/schemas/DreamRunSummary"
+          },
+          "events": {
+            "items": {
+              "$ref": "#/components/schemas/DreamRunEventItem"
+            },
+            "type": "array",
+            "title": "Events"
+          },
+          "signals": {
+            "items": {
+              "$ref": "#/components/schemas/ProfileSignalAuditItem"
+            },
+            "type": "array",
+            "title": "Signals"
+          },
+          "transactions": {
+            "items": {
+              "$ref": "#/components/schemas/DreamRunEvidenceTransactionItem"
+            },
+            "type": "array",
+            "title": "Transactions"
+          },
+          "sessions": {
+            "items": {
+              "$ref": "#/components/schemas/DreamRunEvidenceSessionItem"
+            },
+            "type": "array",
+            "title": "Sessions"
+          }
+        },
+        "type": "object",
+        "required": [
+          "run"
+        ],
+        "title": "DreamRunEvidenceResponse",
+        "description": "Run detail with replay events and evidence rows."
+      },
+      "DreamRunEvidenceSessionItem": {
+        "properties": {
+          "session_id": {
+            "type": "string",
+            "title": "Session Id"
+          },
+          "interaction_id": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Interaction Id"
+          },
+          "title": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Title"
+          },
+          "query": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Query"
+          },
+          "response_summary": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Response Summary"
+          },
+          "created_at": {
+            "anyOf": [
+              {
+                "type": "string",
+                "format": "date-time"
+              },
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Created At"
+          },
+          "source_signal_ids": {
+            "items": {
+              "type": "string",
+              "format": "uuid"
+            },
+            "type": "array",
+            "title": "Source Signal Ids"
+          }
+        },
+        "type": "object",
+        "required": [
+          "session_id"
+        ],
+        "title": "DreamRunEvidenceSessionItem",
+        "description": "Session evidence used by one Dream run."
+      },
+      "DreamRunEvidenceTransactionItem": {
+        "properties": {
+          "id": {
+            "type": "string",
+            "title": "Id"
+          },
+          "description": {
+            "type": "string",
+            "title": "Description"
+          },
+          "amount": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Amount"
+          },
+          "currency": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Currency"
+          },
+          "type": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Type"
+          },
+          "date": {
+            "anyOf": [
+              {
+                "type": "string",
+                "format": "date-time"
+              },
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Date"
+          },
+          "account": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Account"
+          },
+          "category": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Category"
+          },
+          "tags": {
+            "items": {
+              "type": "string"
+            },
+            "type": "array",
+            "title": "Tags"
+          },
+          "source_signal_ids": {
+            "items": {
+              "type": "string",
+              "format": "uuid"
+            },
+            "type": "array",
+            "title": "Source Signal Ids"
+          }
+        },
+        "type": "object",
+        "required": [
+          "id",
+          "description"
+        ],
+        "title": "DreamRunEvidenceTransactionItem",
+        "description": "Transaction evidence used by one Dream run."
       },
       "DreamRunListResponse": {
         "properties": {
@@ -9564,6 +11995,138 @@
         ],
         "title": "DreamRunSummary",
         "description": "Summary row for Dream run history and status endpoints."
+      },
+      "DreamStatusResponse": {
+        "properties": {
+          "user_id": {
+            "type": "string",
+            "title": "User Id"
+          },
+          "enabled": {
+            "type": "boolean",
+            "title": "Enabled"
+          },
+          "mode": {
+            "type": "string",
+            "title": "Mode"
+          },
+          "mode_options": {
+            "items": {
+              "type": "string"
+            },
+            "type": "array",
+            "title": "Mode Options"
+          },
+          "provider": {
+            "type": "string",
+            "title": "Provider"
+          },
+          "provider_model": {
+            "type": "string",
+            "title": "Provider Model"
+          },
+          "model": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Model"
+          },
+          "min_hours": {
+            "type": "integer",
+            "title": "Min Hours"
+          },
+          "min_sessions": {
+            "type": "integer",
+            "title": "Min Sessions"
+          },
+          "loop_interval_seconds": {
+            "type": "integer",
+            "title": "Loop Interval Seconds"
+          },
+          "last_consolidated_at": {
+            "anyOf": [
+              {
+                "type": "string",
+                "format": "date-time"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Last Consolidated At"
+          },
+          "next_eligible_at": {
+            "anyOf": [
+              {
+                "type": "string",
+                "format": "date-time"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Next Eligible At"
+          },
+          "gate_status": {
+            "type": "string",
+            "title": "Gate Status"
+          },
+          "gate_detail": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Gate Detail"
+          },
+          "sessions_since_last": {
+            "type": "integer",
+            "title": "Sessions Since Last",
+            "default": 0
+          },
+          "inventory_size": {
+            "type": "integer",
+            "title": "Inventory Size",
+            "default": 0
+          },
+          "profile_candidate_count": {
+            "type": "integer",
+            "title": "Profile Candidate Count",
+            "default": 0
+          },
+          "pending_signal_count": {
+            "type": "integer",
+            "title": "Pending Signal Count",
+            "default": 0
+          },
+          "pending_candidate_count": {
+            "type": "integer",
+            "title": "Pending Candidate Count",
+            "default": 0
+          }
+        },
+        "type": "object",
+        "required": [
+          "user_id",
+          "enabled",
+          "mode",
+          "provider",
+          "provider_model",
+          "min_hours",
+          "min_sessions",
+          "loop_interval_seconds",
+          "gate_status"
+        ],
+        "title": "DreamStatusResponse",
+        "description": "Current-user Dream scheduler and gate status."
       },
       "EditCuratedRequest": {
         "properties": {
@@ -12979,6 +15542,31 @@
         "title": "ProposalApproveAllRequest",
         "description": "Request body for batch-approving all pending rows in a proposal group."
       },
+      "ProposalApproveItemRequest": {
+        "properties": {
+          "expected_version": {
+            "type": "integer",
+            "title": "Expected Version"
+          },
+          "patch": {
+            "additionalProperties": true,
+            "type": "object",
+            "title": "Patch"
+          },
+          "supersede_pending_siblings": {
+            "type": "boolean",
+            "title": "Supersede Pending Siblings",
+            "default": false
+          }
+        },
+        "additionalProperties": false,
+        "type": "object",
+        "required": [
+          "expected_version"
+        ],
+        "title": "ProposalApproveItemRequest",
+        "description": "Request body for approving one proposal group row."
+      },
       "ProposalDecisionRequest": {
         "properties": {
           "proposal_id": {
@@ -14594,6 +17182,202 @@
         ],
         "title": "TargetBalanceReconcileResponse"
       },
+      "ToolCatalogItem": {
+        "properties": {
+          "name": {
+            "type": "string",
+            "title": "Name"
+          },
+          "aliases": {
+            "items": {
+              "type": "string"
+            },
+            "type": "array",
+            "title": "Aliases"
+          },
+          "description": {
+            "type": "string",
+            "title": "Description"
+          },
+          "input_schema": {
+            "additionalProperties": true,
+            "type": "object",
+            "title": "Input Schema"
+          },
+          "group": {
+            "type": "string",
+            "title": "Group"
+          },
+          "user_facing_name": {
+            "type": "string",
+            "title": "User Facing Name"
+          },
+          "collapse_kind": {
+            "type": "string",
+            "title": "Collapse Kind"
+          },
+          "result_kind": {
+            "type": "string",
+            "title": "Result Kind"
+          },
+          "is_native": {
+            "type": "boolean",
+            "title": "Is Native"
+          },
+          "is_read_only": {
+            "type": "boolean",
+            "title": "Is Read Only"
+          },
+          "is_destructive": {
+            "type": "boolean",
+            "title": "Is Destructive"
+          },
+          "requires_user_interaction": {
+            "type": "boolean",
+            "title": "Requires User Interaction"
+          },
+          "should_defer": {
+            "type": "boolean",
+            "title": "Should Defer"
+          },
+          "always_load": {
+            "type": "boolean",
+            "title": "Always Load"
+          },
+          "is_executable": {
+            "type": "boolean",
+            "title": "Is Executable"
+          },
+          "disabled_reason": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Disabled Reason"
+          },
+          "result_metadata": {
+            "$ref": "#/components/schemas/ToolResultMetadata"
+          }
+        },
+        "type": "object",
+        "required": [
+          "name",
+          "description",
+          "group",
+          "user_facing_name",
+          "collapse_kind",
+          "result_kind",
+          "is_native",
+          "is_read_only",
+          "is_destructive",
+          "requires_user_interaction",
+          "should_defer",
+          "always_load",
+          "is_executable",
+          "result_metadata"
+        ],
+        "title": "ToolCatalogItem",
+        "description": "API-safe catalog projection of a registered runtime tool."
+      },
+      "ToolCatalogResponse": {
+        "properties": {
+          "items": {
+            "items": {
+              "$ref": "#/components/schemas/ToolCatalogItem"
+            },
+            "type": "array",
+            "title": "Items"
+          }
+        },
+        "type": "object",
+        "required": [
+          "items"
+        ],
+        "title": "ToolCatalogResponse",
+        "description": "Tool playground catalog response."
+      },
+      "ToolExecuteRequest": {
+        "properties": {
+          "tool_name": {
+            "type": "string",
+            "minLength": 1,
+            "title": "Tool Name"
+          },
+          "arguments": {
+            "additionalProperties": true,
+            "type": "object",
+            "title": "Arguments"
+          }
+        },
+        "additionalProperties": false,
+        "type": "object",
+        "required": [
+          "tool_name"
+        ],
+        "title": "ToolExecuteRequest",
+        "description": "Request schema for POST /agents/tools/execute."
+      },
+      "ToolExecuteResponse": {
+        "properties": {
+          "tool_name": {
+            "type": "string",
+            "title": "Tool Name"
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "success",
+              "error"
+            ],
+            "title": "Status"
+          },
+          "duration_ms": {
+            "type": "integer",
+            "minimum": 0.0,
+            "title": "Duration Ms"
+          },
+          "summary": {
+            "type": "string",
+            "title": "Summary"
+          },
+          "output": {
+            "title": "Output"
+          },
+          "display": {
+            "anyOf": [
+              {
+                "additionalProperties": true,
+                "type": "object"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Display"
+          },
+          "facts": {
+            "items": {
+              "additionalProperties": true,
+              "type": "object"
+            },
+            "type": "array",
+            "title": "Facts"
+          }
+        },
+        "type": "object",
+        "required": [
+          "tool_name",
+          "status",
+          "duration_ms",
+          "summary"
+        ],
+        "title": "ToolExecuteResponse",
+        "description": "Read-only tool playground execution response."
+      },
       "ToolPermissionDecisionRequest": {
         "properties": {
           "session_id": {
@@ -14635,6 +17419,89 @@
         ],
         "title": "ToolPermissionDecisionRequest",
         "description": "Request schema for POST /agents/tool-permissions/resolve/sse."
+      },
+      "ToolResultMetadata": {
+        "properties": {
+          "output_schema": {
+            "anyOf": [
+              {
+                "additionalProperties": true,
+                "type": "object"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Output Schema"
+          },
+          "max_result_chars": {
+            "type": "integer",
+            "title": "Max Result Chars"
+          },
+          "persist_above_chars": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Persist Above Chars"
+          },
+          "never_persist": {
+            "type": "boolean",
+            "title": "Never Persist"
+          },
+          "reference_kind": {
+            "type": "string",
+            "enum": [
+              "json_ref",
+              "text_ref"
+            ],
+            "title": "Reference Kind"
+          },
+          "fetch_tool_name": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Fetch Tool Name"
+          },
+          "extracts_facts": {
+            "type": "boolean",
+            "title": "Extracts Facts"
+          },
+          "fact_source_override": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Fact Source Override"
+          },
+          "default_summary": {
+            "type": "string",
+            "title": "Default Summary"
+          }
+        },
+        "type": "object",
+        "required": [
+          "max_result_chars",
+          "never_persist",
+          "reference_kind",
+          "extracts_facts",
+          "default_summary"
+        ],
+        "title": "ToolResultMetadata",
+        "description": "Result handling metadata for one runtime tool."
       },
       "TransactionCategoryBreakdownItem": {
         "properties": {
@@ -15749,6 +18616,127 @@
         "title": "TransactionUpdateRequest",
         "description": "Request schema for updating a transaction."
       },
+      "UserLoginRequest": {
+        "properties": {
+          "username": {
+            "type": "string",
+            "maxLength": 80,
+            "minLength": 1,
+            "title": "Username"
+          },
+          "password": {
+            "type": "string",
+            "minLength": 8,
+            "title": "Password"
+          }
+        },
+        "type": "object",
+        "required": [
+          "username",
+          "password"
+        ],
+        "title": "UserLoginRequest"
+      },
+      "UserMeResponse": {
+        "properties": {
+          "authenticated": {
+            "type": "boolean",
+            "title": "Authenticated"
+          },
+          "id": {
+            "type": "string",
+            "title": "Id"
+          },
+          "username": {
+            "type": "string",
+            "title": "Username"
+          },
+          "display_name": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Display Name"
+          },
+          "avatar_url": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Avatar Url"
+          },
+          "is_admin": {
+            "type": "boolean",
+            "title": "Is Admin"
+          },
+          "expires_in_seconds": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Expires In Seconds"
+          }
+        },
+        "type": "object",
+        "required": [
+          "authenticated",
+          "id",
+          "username",
+          "is_admin"
+        ],
+        "title": "UserMeResponse"
+      },
+      "UserProfileUpdateRequest": {
+        "properties": {
+          "username": {
+            "type": "string",
+            "maxLength": 80,
+            "minLength": 1,
+            "title": "Username"
+          },
+          "display_name": {
+            "anyOf": [
+              {
+                "type": "string",
+                "maxLength": 120
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Display Name"
+          },
+          "avatar_url": {
+            "anyOf": [
+              {
+                "type": "string",
+                "maxLength": 1000
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Avatar Url"
+          }
+        },
+        "type": "object",
+        "required": [
+          "username"
+        ],
+        "title": "UserProfileUpdateRequest"
+      },
       "UserSkillPreferencesResponse": {
         "properties": {
           "disabled_ids": {
@@ -16222,6 +19210,30 @@
           "fact_id"
         ],
         "title": "AnalysisRefPart",
+        "type": "object"
+      },
+      "AnalysisArtifactRefPart": {
+        "additionalProperties": false,
+        "description": "Structured inline artifact reference for rendered answer blocks.",
+        "properties": {
+          "type": {
+            "const": "artifact_ref",
+            "default": "artifact_ref",
+            "description": "Inline analysis part discriminator",
+            "title": "Type",
+            "type": "string"
+          },
+          "artifact_id": {
+            "description": "ArtifactPayload.artifact_id already emitted to the client",
+            "minLength": 1,
+            "title": "Artifact Id",
+            "type": "string"
+          }
+        },
+        "required": [
+          "artifact_id"
+        ],
+        "title": "AnalysisArtifactRefPart",
         "type": "object"
       },
       "SourceRow": {

@@ -389,6 +389,12 @@ def _get_tool_definition_registry():
     )
 
 
+def get_tool_definition_registry():
+    """Return the process-wide tool definition registry for read-only introspection."""
+
+    return _get_tool_definition_registry()
+
+
 @lru_cache(maxsize=32)
 def _get_tool_registry(*, request_ctx: ToolPoolRequest) -> ResponseToolRegistry:
     """Assemble a request-scoped Responses-native tool registry."""

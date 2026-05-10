@@ -69,6 +69,7 @@ function buildSidebarSections({ showMemory }: { showMemory: boolean }): SidebarS
     { text: 'Budgeting', href: '/budgeting', icon: ChartHistogramIcon },
     { text: 'Savings', href: '/savings', icon: WalletDone02Icon },
     { text: 'Skills', href: '/skills', icon: File02Icon },
+    { text: 'Tools', href: '/tools', icon: LayoutAlignLeftIcon },
   ]
   if (showMemory) {
     // Current-user memory entry; backend scopes records through the signed user session.

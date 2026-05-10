@@ -5,10 +5,18 @@ from uuid import UUID
 from fastapi import FastAPI
 from fastapi.testclient import TestClient
 
+from vestry.orchestrator.tool_contract import (
+    NativeToolAdapter,
+    ToolDef,
+    ToolDisplaySpec,
+    ToolSemanticsSpec,
+)
+from vestry.orchestrator.tool_pool import ToolRegistry
 from vestry.presentation.dependencies import CurrentUser, get_current_user
 from vestry.presentation.dependencies.providers import (
     get_langgraph_chat_service,
     get_proposal_service,
+    get_tool_definition_registry,
 )
 from vestry.presentation.routers import agents
 from vestry.runtime import (
@@ -50,6 +58,86 @@ def _proposal_record(status: str = "pending") -> dict[str, object]:
         if status == "approved"
         else None,
     }
+
+
+def _tool_registry_fixture() -> ToolRegistry:
+    async def read_handler(arguments: dict[str, object]) -> dict[str, object]:
+        return {
+            "summary": f"Read {arguments.get('query', 'default')}",
+            "value": 42,
+            "facts": [{"id": "fact_1", "value": 42}],
+        }
+
+    async def write_handler(_arguments: dict[str, object]) -> dict[str, object]:
+        return {"summary": "Should not execute"}
+
+    return ToolRegistry(
+        tool_defs=(
+            ToolDef(
+                name="sample_read",
+                input_schema={
+                    "type": "object",
+                    "properties": {
+                        "query": {
+                            "type": "string",
+                            "default": "default",
+                        }
+                    },
+                    "required": ["query"],
+                    "additionalProperties": False,
+                },
+                handler=read_handler,
+                description_builder="Read-only fixture tool.",
+                display=ToolDisplaySpec(
+                    user_facing_name="Sample Read",
+                    group="quant",
+                ),
+            ),
+            ToolDef(
+                name="sample_write",
+                input_schema={"type": "object", "properties": {}},
+                handler=write_handler,
+                description_builder="Write fixture tool.",
+                semantics=ToolSemanticsSpec(is_read_only=lambda _ctx: False),
+                display=ToolDisplaySpec(
+                    user_facing_name="Sample Write",
+                    group="proposal",
+                ),
+            ),
+            ToolDef(
+                name="sample_proposal",
+                input_schema={"type": "object", "properties": {}},
+                handler=write_handler,
+                description_builder="Proposal fixture tool.",
+                display=ToolDisplaySpec(
+                    user_facing_name="Sample Proposal",
+                    group="proposal",
+                    result_kind="approval",
+                ),
+            ),
+            ToolDef(
+                name="sample_deferred",
+                input_schema={"type": "object", "properties": {}},
+                handler=read_handler,
+                description_builder="Deferred fixture tool.",
+                semantics=ToolSemanticsSpec(should_defer=True),
+                display=ToolDisplaySpec(
+                    user_facing_name="Sample Deferred",
+                    group="risk",
+                ),
+            ),
+            ToolDef(
+                name="web_search",
+                input_schema={},
+                handler=NativeToolAdapter(name="web_search"),
+                description_builder="Native search fixture.",
+                display=ToolDisplaySpec(
+                    user_facing_name="Web Search",
+                    group="native",
+                ),
+            ),
+        )
+    )
 
 
 def test_agents_approve_route_approves_proposal_via_service() -> None:
@@ -185,3 +273,85 @@ def test_agents_tool_permission_resolve_route_streams_runtime_events() -> None:
     assert "event: tool_permission_resolved" in payload
     assert "event: answer_delta" in payload
     assert "event: run_completed" in payload
+
+
+def test_agents_tools_catalog_lists_registry_and_execution_state() -> None:
+    app = _agents_app()
+    app.dependency_overrides[get_tool_definition_registry] = _tool_registry_fixture
+    client = TestClient(app)
+
+    response = client.get(
+        "/agents/tools/catalog",
+        headers={"Authorization": "Bearer dev-token"},
+    )
+
+    assert response.status_code == 200
+    items = {item["name"]: item for item in response.json()["items"]}
+    assert {
+        "sample_read",
+        "sample_write",
+        "sample_proposal",
+        "sample_deferred",
+        "web_search",
+    }.issubset(items)
+    assert items["sample_read"]["is_executable"] is True
+    assert items["sample_read"]["input_schema"]["required"] == ["query"]
+    assert items["sample_deferred"]["should_defer"] is True
+    assert items["sample_write"]["is_executable"] is False
+    assert "write" in items["sample_write"]["disabled_reason"]
+    assert items["sample_proposal"]["result_kind"] == "approval"
+    assert items["sample_proposal"]["is_executable"] is False
+    assert items["web_search"]["is_native"] is True
+    assert items["web_search"]["is_executable"] is False
+
+
+def test_agents_tools_execute_runs_read_only_handler() -> None:
+    app = _agents_app()
+    app.dependency_overrides[get_tool_definition_registry] = _tool_registry_fixture
+    client = TestClient(app)
+
+    response = client.post(
+        "/agents/tools/execute",
+        json={
+            "tool_name": "sample_read",
+            "arguments": {"query": "balance"},
+        },
+        headers={"Authorization": "Bearer dev-token"},
+    )
+
+    assert response.status_code == 200
+    body = response.json()
+    assert body["tool_name"] == "sample_read"
+    assert body["status"] == "success"
+    assert body["summary"] == "Read balance"
+    assert body["output"]["value"] == 42
+    assert body["facts"] == [{"id": "fact_1", "value": 42}]
+    assert body["display"]["user_facing_name"] == "Sample Read"
+
+
+def test_agents_tools_execute_rejects_non_executable_tools() -> None:
+    app = _agents_app()
+    app.dependency_overrides[get_tool_definition_registry] = _tool_registry_fixture
+    client = TestClient(app)
+
+    write_response = client.post(
+        "/agents/tools/execute",
+        json={"tool_name": "sample_write", "arguments": {}},
+        headers={"Authorization": "Bearer dev-token"},
+    )
+    native_response = client.post(
+        "/agents/tools/execute",
+        json={"tool_name": "web_search", "arguments": {}},
+        headers={"Authorization": "Bearer dev-token"},
+    )
+    missing_response = client.post(
+        "/agents/tools/execute",
+        json={"tool_name": "missing_tool", "arguments": {}},
+        headers={"Authorization": "Bearer dev-token"},
+    )
+
+    assert write_response.status_code == 403
+    assert "write" in write_response.json()["detail"]
+    assert native_response.status_code == 403
+    assert "Provider-native" in native_response.json()["detail"]
+    assert missing_response.status_code == 404

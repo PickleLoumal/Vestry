@@ -10,8 +10,9 @@ Chat runtime:
 from __future__ import annotations
 
 import json
+import time
 import uuid
-from typing import Annotated
+from typing import Annotated, Any
 
 from fastapi import APIRouter, Depends, HTTPException
 from fastapi.responses import JSONResponse, StreamingResponse
@@ -23,6 +24,9 @@ from vestry.application.services.proposals import ProposalVersionConflictError
 from vestry.config import settings
 from vestry.infrastructure.rag.memory import MemoryService
 from vestry.logging import get_logger
+from vestry.orchestrator.tool_contract import ToolDef
+from vestry.orchestrator.tool_display import build_tool_result_display
+from vestry.orchestrator.tool_pool import ToolPoolRequest, ToolRegistry
 from vestry.presentation.dependencies import (
     CurrentUser,
     get_analysis_service,
@@ -31,6 +35,7 @@ from vestry.presentation.dependencies import (
     get_memory_service,
     get_proposal_service,
     get_rag_store,
+    get_tool_definition_registry,
 )
 from vestry.presentation.schemas.agents import (
     ChatBranchEditRequest,
@@ -51,7 +56,12 @@ from vestry.presentation.schemas.agents import (
     SessionTitleLookupRequest,
     SessionTitleLookupResponse,
     SessionTitleUpdate,
+    ToolCatalogItem,
+    ToolCatalogResponse,
+    ToolExecuteRequest,
+    ToolExecuteResponse,
     ToolPermissionDecisionRequest,
+    ToolResultMetadata,
 )
 from vestry.presentation.schemas.skills import (
     SkillCatalogItem,
@@ -71,6 +81,7 @@ from vestry.runtime.skills.registry import get_skill_registry
 logger = get_logger(__name__)
 router = APIRouter()
 _DEFAULT_RUNTIME_PROVIDER = "xai"
+_TOOL_PLAYGROUND_REQUEST = ToolPoolRequest(route="tool_playground", mode="manual")
 
 
 def _proposal_response(record: object) -> ProposalResponse:
@@ -107,6 +118,117 @@ def _resolve_provider_selection(
     return ProviderSelectionResponse(
         provider=resolved_provider,
         provider_model=resolved_model,
+    )
+
+
+def _evaluate_tool_bool(
+    predicate: Any,
+    context: ToolPoolRequest,
+    *,
+    default: bool,
+) -> bool:
+    if predicate is None:
+        return default
+    try:
+        return bool(predicate(context))
+    except Exception:
+        return default
+
+
+def _tool_is_read_only(tool_def: ToolDef) -> bool:
+    return _evaluate_tool_bool(
+        tool_def.semantics.is_read_only,
+        _TOOL_PLAYGROUND_REQUEST,
+        default=True,
+    )
+
+
+def _tool_is_destructive(tool_def: ToolDef) -> bool:
+    return _evaluate_tool_bool(
+        tool_def.semantics.is_destructive,
+        _TOOL_PLAYGROUND_REQUEST,
+        default=False,
+    )
+
+
+def _tool_disabled_reason(tool_def: ToolDef) -> str | None:
+    if tool_def.is_native:
+        return "Provider-native tools must run inside the model runtime."
+    if tool_def.custom_handler is None:
+        return "No local handler is registered for direct execution."
+    if tool_def.name == "tool_result_fetch":
+        return "Requires a live runtime session result reference."
+    if not _tool_is_read_only(tool_def):
+        return "This tool can write or mutate application state."
+    if _tool_is_destructive(tool_def):
+        return "This tool is marked destructive."
+    if tool_def.semantics.requires_user_interaction:
+        return "This tool requires an interactive chat resume flow."
+    if tool_def.display.result_kind == "approval":
+        return "Approval/proposal tools must run through the proposal UI."
+    return None
+
+
+def _tool_summary(tool_name: str, output: Any) -> str:
+    if isinstance(output, dict):
+        summary = output.get("summary")
+        if isinstance(summary, str) and summary.strip():
+            return summary.strip()
+    return f"Completed {tool_name}"
+
+
+def _tool_status(output: Any) -> str:
+    if isinstance(output, dict):
+        if output.get("error") is True:
+            return "error"
+        if output.get("kind") in {"tool_error", "tool_cancelled", "tool_timeout"}:
+            return "error"
+    return "success"
+
+
+def _tool_facts(output: Any) -> list[dict[str, Any]]:
+    if not isinstance(output, dict):
+        return []
+    facts = output.get("facts")
+    if not isinstance(facts, list):
+        return []
+    return [fact for fact in facts if isinstance(fact, dict)]
+
+
+def _tool_result_metadata(tool_def: ToolDef) -> ToolResultMetadata:
+    return ToolResultMetadata(
+        output_schema=tool_def.results.output_schema,
+        max_result_chars=tool_def.results.max_result_chars,
+        persist_above_chars=tool_def.results.persist_above_chars,
+        never_persist=tool_def.results.never_persist,
+        reference_kind=tool_def.results.reference_kind,
+        fetch_tool_name=tool_def.results.fetch_tool_name,
+        extracts_facts=bool(tool_def.facts.extractors),
+        fact_source_override=tool_def.facts.fact_source_override,
+        default_summary=tool_def.facts.default_summary,
+    )
+
+
+def _tool_catalog_item(tool_def: ToolDef) -> ToolCatalogItem:
+    disabled_reason = _tool_disabled_reason(tool_def)
+    return ToolCatalogItem(
+        name=tool_def.name,
+        aliases=list(tool_def.semantics.aliases),
+        description=tool_def.render_description(_TOOL_PLAYGROUND_REQUEST),
+        input_schema=dict(tool_def.input_schema or {"type": "object", "properties": {}}),
+        group=tool_def.display.group,
+        user_facing_name=tool_def.display.user_facing_name or tool_def.name,
+        collapse_kind=tool_def.display.collapse_kind,
+        result_kind=tool_def.display.result_kind,
+        is_native=tool_def.is_native,
+        is_read_only=_tool_is_read_only(tool_def),
+        is_destructive=_tool_is_destructive(tool_def),
+        requires_user_interaction=tool_def.semantics.requires_user_interaction,
+        should_defer=tool_def.semantics.should_defer,
+        always_load=tool_def.semantics.always_load,
+        is_executable=disabled_reason is None,
+        disabled_reason=disabled_reason,
+        result_metadata=_tool_result_metadata(tool_def),
     )
 
 
@@ -592,6 +714,7 @@ async def switch_provider(
     """
     Resolve provider + provider-native model for the LangGraph chat runtime.
     """
+    del current_user
     resolved = _resolve_provider_selection(body.provider, body.provider_model)
 
     logger.info(
@@ -601,6 +724,95 @@ async def switch_provider(
         source="frontend_config_panel",
     )
     return resolved
+
+
+# =============================================================================
+# Tool playground (catalog + read-only execution)
+# =============================================================================
+
+
+@router.get(
+    "/tools/catalog",
+    response_model=ToolCatalogResponse,
+)
+async def get_tools_catalog(
+    current_user: Annotated[CurrentUser, Depends(get_current_user)],
+    registry: Annotated[ToolRegistry, Depends(get_tool_definition_registry)],
+) -> ToolCatalogResponse:
+    """List all registered runtime tools for the authenticated actor."""
+
+    del current_user
+    items = sorted(
+        (_tool_catalog_item(tool_def) for tool_def in registry.tool_defs),
+        key=lambda item: (item.group, item.user_facing_name.lower(), item.name),
+    )
+    return ToolCatalogResponse(items=items)
+
+
+@router.post(
+    "/tools/execute",
+    response_model=ToolExecuteResponse,
+)
+async def execute_tool_playground(
+    body: ToolExecuteRequest,
+    current_user: Annotated[CurrentUser, Depends(get_current_user)],
+    registry: Annotated[ToolRegistry, Depends(get_tool_definition_registry)],
+) -> ToolExecuteResponse:
+    """Execute a registered read-only local tool outside the model runtime."""
+
+    del current_user
+    tool_def = registry.get(body.tool_name.strip())
+    if tool_def is None:
+        raise HTTPException(status_code=404, detail="Tool is not registered.")
+
+    disabled_reason = _tool_disabled_reason(tool_def)
+    if disabled_reason is not None:
+        raise HTTPException(status_code=403, detail=disabled_reason)
+
+    handler = tool_def.custom_handler
+    if handler is None:
+        raise HTTPException(
+            status_code=403,
+            detail="No local handler is registered for direct execution.",
+        )
+
+    arguments = dict(body.arguments)
+    validator = tool_def.permissions.validate_input
+    if validator is not None:
+        try:
+            arguments = validator(arguments)
+        except Exception as exc:
+            raise HTTPException(
+                status_code=422,
+                detail=f"Tool arguments failed validation: {exc}",
+            ) from exc
+
+    started_at = time.perf_counter()
+    try:
+        output = await handler(arguments)
+    except Exception as exc:
+        output = {
+            "error": True,
+            "summary": f"Tool failed: {exc.__class__.__name__}: {exc}",
+        }
+    duration_ms = int((time.perf_counter() - started_at) * 1000)
+    summary = _tool_summary(tool_def.name, output)
+    status = _tool_status(output)
+    return ToolExecuteResponse(
+        tool_name=tool_def.name,
+        status=status,
+        duration_ms=duration_ms,
+        summary=summary,
+        output=output,
+        display=build_tool_result_display(
+            tool_def,
+            tool_name=tool_def.name,
+            summary=summary,
+            output=output,
+            status=status,
+        ),
+        facts=_tool_facts(output),
+    )
 
 
 @router.get(

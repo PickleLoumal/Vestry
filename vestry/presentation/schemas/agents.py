@@ -267,6 +267,77 @@ class ToolPermissionDecisionRequest(BaseModel):
     )
 
 
+class ToolResultMetadata(BaseModel):
+    """Result handling metadata for one runtime tool."""
+
+    model_config = ConfigDict(strict=True)
+
+    output_schema: dict[str, Any] | None = None
+    max_result_chars: int
+    persist_above_chars: int | None = None
+    never_persist: bool
+    reference_kind: Literal["json_ref", "text_ref"]
+    fetch_tool_name: str | None = None
+    extracts_facts: bool
+    fact_source_override: str | None = None
+    default_summary: str
+
+
+class ToolCatalogItem(BaseModel):
+    """API-safe catalog projection of a registered runtime tool."""
+
+    model_config = ConfigDict(strict=True)
+
+    name: str
+    aliases: list[str] = Field(default_factory=list)
+    description: str
+    input_schema: dict[str, Any] = Field(default_factory=dict)
+    group: str
+    user_facing_name: str
+    collapse_kind: str
+    result_kind: str
+    is_native: bool
+    is_read_only: bool
+    is_destructive: bool
+    requires_user_interaction: bool
+    should_defer: bool
+    always_load: bool
+    is_executable: bool
+    disabled_reason: str | None = None
+    result_metadata: ToolResultMetadata
+
+
+class ToolCatalogResponse(BaseModel):
+    """Tool playground catalog response."""
+
+    model_config = ConfigDict(strict=True)
+
+    items: list[ToolCatalogItem]
+
+
+class ToolExecuteRequest(BaseModel):
+    """Request schema for POST /agents/tools/execute."""
+
+    model_config = ConfigDict(strict=True, extra="forbid")
+
+    tool_name: str = Field(min_length=1)
+    arguments: dict[str, Any] = Field(default_factory=dict)
+
+
+class ToolExecuteResponse(BaseModel):
+    """Read-only tool playground execution response."""
+
+    model_config = ConfigDict(strict=True)
+
+    tool_name: str
+    status: Literal["success", "error"]
+    duration_ms: int = Field(ge=0)
+    summary: str
+    output: Any = None
+    display: dict[str, Any] | None = None
+    facts: list[dict[str, Any]] = Field(default_factory=list)
+
+
 class InteractionFeedbackRequest(BaseModel):
     """Request body for per-assistant-turn thumbs feedback."""
 
