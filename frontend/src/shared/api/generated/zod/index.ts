@@ -6787,6 +6787,78 @@ export const switchProviderAgentsProviderPostResponse = zod
   .describe('Resolved provider selection for the new LangGraph chat runtime.')
 
 /**
+ * List all registered runtime tools for the authenticated actor.
+ * @summary Get Tools Catalog
+ */
+export const getToolsCatalogAgentsToolsCatalogGetResponse = zod
+  .object({
+    items: zod.array(
+      zod
+        .object({
+          name: zod.string(),
+          aliases: zod.array(zod.string()).optional(),
+          description: zod.string(),
+          input_schema: zod.record(zod.string(), zod.unknown()).optional(),
+          group: zod.string(),
+          user_facing_name: zod.string(),
+          collapse_kind: zod.string(),
+          result_kind: zod.string(),
+          is_native: zod.boolean(),
+          is_read_only: zod.boolean(),
+          is_destructive: zod.boolean(),
+          requires_user_interaction: zod.boolean(),
+          should_defer: zod.boolean(),
+          always_load: zod.boolean(),
+          is_executable: zod.boolean(),
+          disabled_reason: zod.union([zod.string(), zod.null()]).optional(),
+          result_metadata: zod
+            .object({
+              output_schema: zod
+                .union([zod.record(zod.string(), zod.unknown()), zod.null()])
+                .optional(),
+              max_result_chars: zod.number(),
+              persist_above_chars: zod.union([zod.number(), zod.null()]).optional(),
+              never_persist: zod.boolean(),
+              reference_kind: zod.enum(['json_ref', 'text_ref']),
+              fetch_tool_name: zod.union([zod.string(), zod.null()]).optional(),
+              extracts_facts: zod.boolean(),
+              fact_source_override: zod.union([zod.string(), zod.null()]).optional(),
+              default_summary: zod.string(),
+            })
+            .describe('Result handling metadata for one runtime tool.'),
+        })
+        .describe('API-safe catalog projection of a registered runtime tool.')
+    ),
+  })
+  .describe('Tool playground catalog response.')
+
+/**
+ * Execute a registered read-only local tool outside the model runtime.
+ * @summary Execute Tool Playground
+ */
+
+export const executeToolPlaygroundAgentsToolsExecutePostBody = zod
+  .object({
+    tool_name: zod.string().min(1),
+    arguments: zod.record(zod.string(), zod.unknown()).optional(),
+  })
+  .describe('Request schema for POST /agents/tools/execute.')
+
+export const executeToolPlaygroundAgentsToolsExecutePostResponseDurationMsMin = 0
+
+export const executeToolPlaygroundAgentsToolsExecutePostResponse = zod
+  .object({
+    tool_name: zod.string(),
+    status: zod.enum(['success', 'error']),
+    duration_ms: zod.number().min(executeToolPlaygroundAgentsToolsExecutePostResponseDurationMsMin),
+    summary: zod.string(),
+    output: zod.unknown().optional(),
+    display: zod.union([zod.record(zod.string(), zod.unknown()), zod.null()]).optional(),
+    facts: zod.array(zod.record(zod.string(), zod.unknown())).optional(),
+  })
+  .describe('Read-only tool playground execution response.')
+
+/**
  * Get list of active session IDs.
 
 Returns:

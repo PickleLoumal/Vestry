@@ -46,6 +46,9 @@ import type {
   SessionTitleLookupResponse,
   SessionTitleUpdate,
   SkillCatalogResponse,
+  ToolCatalogResponse,
+  ToolExecuteRequest,
+  ToolExecuteResponse,
   ToolPermissionDecisionRequest,
   UserSkillPreferencesResponse,
   UserSkillPreferencesUpdate,
@@ -1490,6 +1493,285 @@ export const useSwitchProviderAgentsProviderPost = <
   TContext
 > => {
   const mutationOptions = getSwitchProviderAgentsProviderPostMutationOptions(options)
+
+  return useMutation(mutationOptions, queryClient)
+}
+/**
+ * List all registered runtime tools for the authenticated actor.
+ * @summary Get Tools Catalog
+ */
+export type getToolsCatalogAgentsToolsCatalogGetResponse200 = {
+  data: ToolCatalogResponse
+  status: 200
+}
+
+export type getToolsCatalogAgentsToolsCatalogGetResponse422 = {
+  data: HTTPValidationError
+  status: 422
+}
+
+export type getToolsCatalogAgentsToolsCatalogGetResponseSuccess =
+  getToolsCatalogAgentsToolsCatalogGetResponse200 & {
+    headers: Headers
+  }
+export type getToolsCatalogAgentsToolsCatalogGetResponseError =
+  getToolsCatalogAgentsToolsCatalogGetResponse422 & {
+    headers: Headers
+  }
+
+export type getToolsCatalogAgentsToolsCatalogGetResponse =
+  | getToolsCatalogAgentsToolsCatalogGetResponseSuccess
+  | getToolsCatalogAgentsToolsCatalogGetResponseError
+
+export const getGetToolsCatalogAgentsToolsCatalogGetUrl = () => {
+  return `/agents/tools/catalog`
+}
+
+export const getToolsCatalogAgentsToolsCatalogGet = async (
+  options?: RequestInit
+): Promise<getToolsCatalogAgentsToolsCatalogGetResponse> => {
+  return customFetch<getToolsCatalogAgentsToolsCatalogGetResponse>(
+    getGetToolsCatalogAgentsToolsCatalogGetUrl(),
+    {
+      ...options,
+      method: 'GET',
+    }
+  )
+}
+
+export const getGetToolsCatalogAgentsToolsCatalogGetQueryKey = () => {
+  return [`/agents/tools/catalog`] as const
+}
+
+export const getGetToolsCatalogAgentsToolsCatalogGetQueryOptions = <
+  TData = Awaited<ReturnType<typeof getToolsCatalogAgentsToolsCatalogGet>>,
+  TError = HTTPValidationError,
+>(options?: {
+  query?: Partial<
+    UseQueryOptions<Awaited<ReturnType<typeof getToolsCatalogAgentsToolsCatalogGet>>, TError, TData>
+  >
+}) => {
+  const { query: queryOptions } = options ?? {}
+
+  const queryKey = queryOptions?.queryKey ?? getGetToolsCatalogAgentsToolsCatalogGetQueryKey()
+
+  const queryFn: QueryFunction<
+    Awaited<ReturnType<typeof getToolsCatalogAgentsToolsCatalogGet>>
+  > = ({ signal }) => getToolsCatalogAgentsToolsCatalogGet(signal)
+
+  return { queryKey, queryFn, ...queryOptions } as UseQueryOptions<
+    Awaited<ReturnType<typeof getToolsCatalogAgentsToolsCatalogGet>>,
+    TError,
+    TData
+  > & { queryKey: DataTag<QueryKey, TData> }
+}
+
+export type GetToolsCatalogAgentsToolsCatalogGetQueryResult = NonNullable<
+  Awaited<ReturnType<typeof getToolsCatalogAgentsToolsCatalogGet>>
+>
+export type GetToolsCatalogAgentsToolsCatalogGetQueryError = HTTPValidationError
+
+export function useGetToolsCatalogAgentsToolsCatalogGet<
+  TData = Awaited<ReturnType<typeof getToolsCatalogAgentsToolsCatalogGet>>,
+  TError = HTTPValidationError,
+>(
+  options: {
+    query: Partial<
+      UseQueryOptions<
+        Awaited<ReturnType<typeof getToolsCatalogAgentsToolsCatalogGet>>,
+        TError,
+        TData
+      >
+    > &
+      Pick<
+        DefinedInitialDataOptions<
+          Awaited<ReturnType<typeof getToolsCatalogAgentsToolsCatalogGet>>,
+          TError,
+          Awaited<ReturnType<typeof getToolsCatalogAgentsToolsCatalogGet>>
+        >,
+        'initialData'
+      >
+  },
+  queryClient?: QueryClient
+): DefinedUseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData> }
+export function useGetToolsCatalogAgentsToolsCatalogGet<
+  TData = Awaited<ReturnType<typeof getToolsCatalogAgentsToolsCatalogGet>>,
+  TError = HTTPValidationError,
+>(
+  options?: {
+    query?: Partial<
+      UseQueryOptions<
+        Awaited<ReturnType<typeof getToolsCatalogAgentsToolsCatalogGet>>,
+        TError,
+        TData
+      >
+    > &
+      Pick<
+        UndefinedInitialDataOptions<
+          Awaited<ReturnType<typeof getToolsCatalogAgentsToolsCatalogGet>>,
+          TError,
+          Awaited<ReturnType<typeof getToolsCatalogAgentsToolsCatalogGet>>
+        >,
+        'initialData'
+      >
+  },
+  queryClient?: QueryClient
+): UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData> }
+export function useGetToolsCatalogAgentsToolsCatalogGet<
+  TData = Awaited<ReturnType<typeof getToolsCatalogAgentsToolsCatalogGet>>,
+  TError = HTTPValidationError,
+>(
+  options?: {
+    query?: Partial<
+      UseQueryOptions<
+        Awaited<ReturnType<typeof getToolsCatalogAgentsToolsCatalogGet>>,
+        TError,
+        TData
+      >
+    >
+  },
+  queryClient?: QueryClient
+): UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData> }
+/**
+ * @summary Get Tools Catalog
+ */
+
+export function useGetToolsCatalogAgentsToolsCatalogGet<
+  TData = Awaited<ReturnType<typeof getToolsCatalogAgentsToolsCatalogGet>>,
+  TError = HTTPValidationError,
+>(
+  options?: {
+    query?: Partial<
+      UseQueryOptions<
+        Awaited<ReturnType<typeof getToolsCatalogAgentsToolsCatalogGet>>,
+        TError,
+        TData
+      >
+    >
+  },
+  queryClient?: QueryClient
+): UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData> } {
+  const queryOptions = getGetToolsCatalogAgentsToolsCatalogGetQueryOptions(options)
+
+  const query = useQuery(queryOptions, queryClient) as UseQueryResult<TData, TError> & {
+    queryKey: DataTag<QueryKey, TData>
+  }
+
+  query.queryKey = queryOptions.queryKey
+
+  return query
+}
+
+/**
+ * Execute a registered read-only local tool outside the model runtime.
+ * @summary Execute Tool Playground
+ */
+export type executeToolPlaygroundAgentsToolsExecutePostResponse200 = {
+  data: ToolExecuteResponse
+  status: 200
+}
+
+export type executeToolPlaygroundAgentsToolsExecutePostResponse422 = {
+  data: HTTPValidationError
+  status: 422
+}
+
+export type executeToolPlaygroundAgentsToolsExecutePostResponseSuccess =
+  executeToolPlaygroundAgentsToolsExecutePostResponse200 & {
+    headers: Headers
+  }
+export type executeToolPlaygroundAgentsToolsExecutePostResponseError =
+  executeToolPlaygroundAgentsToolsExecutePostResponse422 & {
+    headers: Headers
+  }
+
+export type executeToolPlaygroundAgentsToolsExecutePostResponse =
+  | executeToolPlaygroundAgentsToolsExecutePostResponseSuccess
+  | executeToolPlaygroundAgentsToolsExecutePostResponseError
+
+export const getExecuteToolPlaygroundAgentsToolsExecutePostUrl = () => {
+  return `/agents/tools/execute`
+}
+
+export const executeToolPlaygroundAgentsToolsExecutePost = async (
+  toolExecuteRequest: ToolExecuteRequest,
+  options?: RequestInit
+): Promise<executeToolPlaygroundAgentsToolsExecutePostResponse> => {
+  return customFetch<executeToolPlaygroundAgentsToolsExecutePostResponse>(
+    getExecuteToolPlaygroundAgentsToolsExecutePostUrl(),
+    {
+      ...options,
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json', ...options?.headers },
+      body: JSON.stringify(toolExecuteRequest),
+    }
+  )
+}
+
+export const getExecuteToolPlaygroundAgentsToolsExecutePostMutationOptions = <
+  TError = HTTPValidationError,
+  TContext = unknown,
+>(options?: {
+  mutation?: UseMutationOptions<
+    Awaited<ReturnType<typeof executeToolPlaygroundAgentsToolsExecutePost>>,
+    TError,
+    { data: ToolExecuteRequest },
+    TContext
+  >
+}): UseMutationOptions<
+  Awaited<ReturnType<typeof executeToolPlaygroundAgentsToolsExecutePost>>,
+  TError,
+  { data: ToolExecuteRequest },
+  TContext
+> => {
+  const mutationKey = ['executeToolPlaygroundAgentsToolsExecutePost']
+  const { mutation: mutationOptions } = options
+    ? options.mutation && 'mutationKey' in options.mutation && options.mutation.mutationKey
+      ? options
+      : { ...options, mutation: { ...options.mutation, mutationKey } }
+    : { mutation: { mutationKey } }
+
+  const mutationFn: MutationFunction<
+    Awaited<ReturnType<typeof executeToolPlaygroundAgentsToolsExecutePost>>,
+    { data: ToolExecuteRequest }
+  > = (props) => {
+    const { data } = props ?? {}
+
+    return executeToolPlaygroundAgentsToolsExecutePost(data)
+  }
+
+  return { mutationFn, ...mutationOptions }
+}
+
+export type ExecuteToolPlaygroundAgentsToolsExecutePostMutationResult = NonNullable<
+  Awaited<ReturnType<typeof executeToolPlaygroundAgentsToolsExecutePost>>
+>
+export type ExecuteToolPlaygroundAgentsToolsExecutePostMutationBody = ToolExecuteRequest
+export type ExecuteToolPlaygroundAgentsToolsExecutePostMutationError = HTTPValidationError
+
+/**
+ * @summary Execute Tool Playground
+ */
+export const useExecuteToolPlaygroundAgentsToolsExecutePost = <
+  TError = HTTPValidationError,
+  TContext = unknown,
+>(
+  options?: {
+    mutation?: UseMutationOptions<
+      Awaited<ReturnType<typeof executeToolPlaygroundAgentsToolsExecutePost>>,
+      TError,
+      { data: ToolExecuteRequest },
+      TContext
+    >
+  },
+  queryClient?: QueryClient
+): UseMutationResult<
+  Awaited<ReturnType<typeof executeToolPlaygroundAgentsToolsExecutePost>>,
+  TError,
+  { data: ToolExecuteRequest },
+  TContext
+> => {
+  const mutationOptions = getExecuteToolPlaygroundAgentsToolsExecutePostMutationOptions(options)
 
   return useMutation(mutationOptions, queryClient)
 }
