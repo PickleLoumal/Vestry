@@ -26,7 +26,9 @@ DREAM_PROFILE_SECTION_DEFS: tuple[tuple[str, str], ...] = (
     ("goals_upcoming_events", "Goals & Upcoming Events"),
     ("evidence_boundary", "Evidence Boundary"),
 )
-DREAM_PROFILE_ALLOWED_KEYS = frozenset(key for key, _title in DREAM_PROFILE_SECTION_DEFS)
+DREAM_PROFILE_ALLOWED_KEYS = frozenset(
+    key for key, _title in DREAM_PROFILE_SECTION_DEFS
+)
 
 
 class DreamProfileConflictError(RuntimeError):
@@ -128,7 +130,9 @@ def apply_dream_profile_patches(
     sections: list[dict[str, Any]],
     patches: list[DreamProfilePatch],
 ) -> list[dict[str, Any]]:
-    next_sections = [dict(section) for section in normalize_dream_profile_sections(sections)]
+    next_sections = [
+        dict(section) for section in normalize_dream_profile_sections(sections)
+    ]
     by_key = {section["key"]: section for section in next_sections}
 
     for patch in patches:
@@ -239,19 +243,18 @@ class DreamProfileService:
                 run_id=run_id,
             )
 
-        async with self._memory._connection() as fresh:
-            async with fresh.transaction():
-                return await self._apply_patches_on_conn(
-                    fresh,
-                    user_id=user_id,
-                    title=title.strip(),
-                    base_revision_id=base_revision_id,
-                    patches=patches,
-                    source=source,
-                    evidence_payload=evidence_payload,
-                    model=model,
-                    run_id=run_id,
-                )
+        async with self._memory._connection() as fresh, fresh.transaction():
+            return await self._apply_patches_on_conn(
+                fresh,
+                user_id=user_id,
+                title=title.strip(),
+                base_revision_id=base_revision_id,
+                patches=patches,
+                source=source,
+                evidence_payload=evidence_payload,
+                model=model,
+                run_id=run_id,
+            )
 
     async def _apply_patches_on_conn(
         self,
@@ -294,6 +297,9 @@ class DreamProfileService:
 
         next_sections = apply_dream_profile_patches(current.sections, patches)
         rendered = render_dream_profile_markdown(next_sections)
+        if title == current.title.strip() and next_sections == current.sections:
+            return current
+
         patch_payload = [
             {
                 "key": patch.key,
@@ -365,7 +371,9 @@ class DreamProfileService:
         sections = normalize_dream_profile_sections(
             MemoryService._parse_jsonb(data.get("sections"))
         )
-        rendered = data.get("rendered_markdown") or render_dream_profile_markdown(sections)
+        rendered = data.get("rendered_markdown") or render_dream_profile_markdown(
+            sections
+        )
         return DreamProfileBlock(
             id=data.get("id"),
             user_id=data["user_id"],

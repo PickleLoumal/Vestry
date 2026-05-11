@@ -173,6 +173,10 @@ function renderSections(sections: DreamProfileSection[]): string {
     .join('\n\n')
 }
 
+function normalizeDreamProfileText(text: string): string {
+  return text.replace(/\r\n/g, '\n').trim()
+}
+
 function sectionsFromProfile(profile: DreamProfileResponse | null): DreamProfileSection[] {
   return profile?.sections?.length
     ? profile.sections
@@ -193,7 +197,7 @@ function parseEditedDreamDocument(
   text: string,
   baselineSections: DreamProfileSection[]
 ): DreamProfilePatchItem[] {
-  const normalized = text.replace(/\r\n/g, '\n').trim()
+  const normalized = normalizeDreamProfileText(text)
   if (!normalized) return []
   const sections = [...baselineSections].sort((a, b) => (a.order ?? 0) - (b.order ?? 0))
   const headingPattern = /^##\s+(.+?)\s*$/gm
@@ -255,7 +259,9 @@ function ProfileEditor({
     const incoming = profileBaselineFromDream(profile)
     const lastSaved = lastSavedProfileRef.current
     const isAutosaveEcho =
-      lastSaved !== null && incoming.title === lastSaved.title && incoming.body === lastSaved.body
+      lastSaved !== null &&
+      incoming.title.trim() === lastSaved.title.trim() &&
+      normalizeDreamProfileText(incoming.body) === normalizeDreamProfileText(lastSaved.body)
 
     setSavedProfile(incoming)
 
@@ -269,8 +275,10 @@ function ProfileEditor({
   }, [profile?.current_revision_id, profile?.rendered_markdown, profile?.title])
 
   const cleanTitle = title.trim()
-  const cleanBody = body.trim()
-  const dirty = cleanTitle !== savedProfile.title || cleanBody !== savedProfile.body
+  const cleanBody = normalizeDreamProfileText(body)
+  const savedTitle = savedProfile.title.trim()
+  const savedBody = normalizeDreamProfileText(savedProfile.body)
+  const dirty = cleanTitle !== savedTitle || cleanBody !== savedBody
   const canSave = cleanTitle.length > 0 && dirty
   const saving = patchProfile.isPending
 

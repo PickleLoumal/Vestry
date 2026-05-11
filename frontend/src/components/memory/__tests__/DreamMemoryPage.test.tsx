@@ -181,6 +181,40 @@ describe('DreamMemoryPage', () => {
     expect(requestedUrls.some((url) => url.includes('/memory/curated'))).toBe(false)
   })
 
+  it('does not autosave an unchanged Dream profile after initial load', async () => {
+    let patchCount = 0
+    globalThis.fetch = makeFetchRouter([
+      ...baseRoutes(),
+      {
+        match: (url, init) =>
+          url.includes('/memory/dream/profile') && (init?.method ?? 'GET') === 'GET',
+        handler: () => jsonResponse(200, DREAM_PROFILE),
+      },
+      {
+        match: (url, init) => url.includes('/memory/dream/profile') && init?.method === 'PATCH',
+        handler: () => {
+          patchCount += 1
+          return jsonResponse(200, DREAM_PROFILE)
+        },
+      },
+    ])
+
+    renderPage()
+
+    expect(await screen.findByDisplayValue('Alice financial profile')).toBeInTheDocument()
+    await waitFor(() =>
+      expect(screen.getByTestId('dream-profile-body')).toHaveTextContent(
+        'Prefers conservative cash buffers.'
+      )
+    )
+
+    await new Promise((resolve) => window.setTimeout(resolve, 2100))
+
+    expect(patchCount).toBe(0)
+    expect(screen.queryByText('Saving...')).not.toBeInTheDocument()
+    expect(screen.queryByText('Saved')).not.toBeInTheDocument()
+  })
+
   it('saves inline edits through Dream profile section patches', async () => {
     let patchBody: unknown = null
     globalThis.fetch = makeFetchRouter([
