@@ -18,13 +18,15 @@ from vestry.orchestrator.responses_loop import (
     ResponsesAgentLoop,
     RuntimeCompleted,
     RuntimeReasoning,
-    RuntimeReasoningDelta as LoopReasoningDelta,
     RuntimeSource,
     RuntimeTextDelta,
     RuntimeToolEnd,
     RuntimeToolPermissionRequest,
     RuntimeToolPermissionResolved,
     RuntimeToolStart,
+)
+from vestry.orchestrator.responses_loop import (
+    RuntimeReasoningDelta as LoopReasoningDelta,
 )
 from vestry.orchestrator.tool_display import (
     build_tool_call_display,
@@ -59,15 +61,15 @@ from vestry.runtime import (
 )
 from vestry.runtime.skills.catalog_formatter import (
     format_skill_catalog_markdown,
+)
+from vestry.runtime.skills.catalog_formatter import (
     skill_runtime_section as build_skill_runtime_section,
 )
 from vestry.runtime.skills.preferences import load_user_skill_preferences
 from vestry.runtime.skills.registry import get_skill_registry
+
 _RAW_REF_MARKER_RE = re.compile(r"\s*\[ref:[A-Za-z0-9_:-]+\]")
 _FACT_SEQUENCE_RE = re.compile(r"_(\d+)$")
-_TOOL_PERMISSION_WAIT_MESSAGE = (
-    "Please review and approve the pending request before we continue."
-)
 _PROPOSAL_REVIEW_MESSAGE = (
     "Please review the proposal below, edit fields there if needed, and approve or "
     "reject using those controls."

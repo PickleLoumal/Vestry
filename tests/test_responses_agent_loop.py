@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+import asyncio
 import json
 from collections.abc import AsyncGenerator
 from pathlib import Path
@@ -218,8 +219,6 @@ async def test_responses_agent_loop_executes_tool_cycle_and_resumes_previous_res
 async def test_responses_agent_loop_emits_permission_request_and_stores_pending_resume_state() -> None:
     from vestry.orchestrator.responses_loop import (
         ResponsesAgentLoop,
-        RuntimeCompleted,
-        RuntimeTextDelta,
         RuntimeToolPermissionRequest,
     )
     from vestry.orchestrator.tool_contract import ToolDef, ToolSemanticsSpec
@@ -285,22 +284,28 @@ async def test_responses_agent_loop_emits_permission_request_and_stores_pending_
         tool_permission_store=permission_store,
     )
 
-    events = [
-        event
-        async for event in loop.run(
-            model="grok-4.3-latest",
-            input=[{"role": "user", "content": "Record a transaction"}],
-            tools=registry.tools,
-            metadata={
-                "session_id": "sess-1",
-                "actor": "dev-token",
-                "provider": "xai",
-            },
-        )
-    ]
-    non_reasoning_events = [
-        event for event in events if type(event).__name__ != "RuntimeReasoning"
-    ]
+    stream = loop.run(
+        model="grok-4.3-latest",
+        input=[{"role": "user", "content": "Record a transaction"}],
+        tools=registry.tools,
+        metadata={
+            "session_id": "sess-1",
+            "actor": "dev-token",
+            "provider": "xai",
+        },
+    )
+    non_reasoning_events = []
+    try:
+        async for event in stream:
+            if type(event).__name__ == "RuntimeReasoning":
+                continue
+            non_reasoning_events.append(event)
+            if isinstance(event, RuntimeToolPermissionRequest):
+                break
+        with pytest.raises(asyncio.TimeoutError):
+            await asyncio.wait_for(anext(stream), timeout=0.01)
+    finally:
+        await stream.aclose()
 
     assert handler_called is False
     assert non_reasoning_events[0] == RuntimeToolPermissionRequest(
@@ -310,18 +315,7 @@ async def test_responses_agent_loop_emits_permission_request_and_stores_pending_
         reason="This tool requires explicit user interaction before it can run.",
         matched_rule="requires-user-interaction",
     )
-    assert non_reasoning_events[1] == RuntimeTextDelta(
-        text="Please review and approve the pending request before we continue.",
-        visibility="transient",
-    )
-    assert non_reasoning_events[2] == RuntimeCompleted(
-        response_id="resp_ask_1",
-        usage={
-            "input_tokens": 10,
-            "output_tokens": 8,
-            "reasoning_tokens": 0,
-        },
-    )
+    assert len(non_reasoning_events) == 1
     assert len(client.create_calls) == 1
     pending = permission_store.get(
         session_id="sess-1",
@@ -337,14 +331,161 @@ async def test_responses_agent_loop_emits_permission_request_and_stores_pending_
 
 
 @pytest.mark.asyncio
-async def test_responses_agent_loop_defers_proposal_calls_until_after_pending_ask_user_question() -> None:
+async def test_responses_agent_loop_live_permission_resolution_wakes_suspended_turn() -> None:
     from vestry.orchestrator.responses_loop import (
         ResponsesAgentLoop,
         RuntimeCompleted,
         RuntimeTextDelta,
+        RuntimeToolEnd,
+        RuntimeToolPermissionRequest,
+        RuntimeToolPermissionResolved,
+        RuntimeToolStart,
+    )
+    from vestry.orchestrator.tool_contract import ToolDef, ToolSemanticsSpec
+    from vestry.orchestrator.tool_policy import InMemoryToolPermissionStore
+    from vestry.orchestrator.tool_pool import build_orchestrator_tool_pool_request
+    from vestry.orchestrator.tools import ResponseToolRegistry
+
+    client = _FakeResponsesClient(
+        streams=[
+            [
+                ResponseToolCall(
+                    call_id="call_ask_live",
+                    tool_name="propose_transaction",
+                    arguments='{"amount":88.2}',
+                ),
+                ResponseCompleted(
+                    response_id="resp_ask_live",
+                    usage={
+                        "input_tokens": 10,
+                        "output_tokens": 8,
+                        "reasoning_tokens": 0,
+                    },
+                    sources=[],
+                ),
+            ],
+            [
+                ResponseTextDelta(text="Prepared the proposal."),
+                ResponseCompleted(
+                    response_id="resp_done_live",
+                    usage={
+                        "input_tokens": 12,
+                        "output_tokens": 6,
+                        "reasoning_tokens": 0,
+                    },
+                    sources=[],
+                ),
+            ],
+        ]
+    )
+    permission_store = InMemoryToolPermissionStore()
+    handler_called = False
+
+    async def propose_transaction(arguments: dict[str, object]) -> dict[str, object]:
+        nonlocal handler_called
+        handler_called = True
+        return {"summary": "Prepared proposal", "arguments": arguments}
+
+    registry = ResponseToolRegistry(
+        tools=[
+            {
+                "type": "function",
+                "name": "propose_transaction",
+                "description": "Prepare a transaction proposal.",
+                "parameters": {"type": "object", "properties": {"amount": {"type": "number"}}},
+                "strict": False,
+            }
+        ],
+        custom_tool_handlers={"propose_transaction": propose_transaction},
+        tool_defs=(
+            ToolDef(
+                name="propose_transaction",
+                input_schema={"type": "object", "properties": {"amount": {"type": "number"}}},
+                handler=propose_transaction,
+                description_builder="Prepare a transaction proposal.",
+                semantics=ToolSemanticsSpec(requires_user_interaction=True),
+            ),
+        ),
+        request_ctx=build_orchestrator_tool_pool_request(provider="xai", model="grok-test"),
+    )
+
+    loop = ResponsesAgentLoop(
+        client=client,
+        tool_registry=registry,
+        tool_permission_store=permission_store,
+    )
+
+    events: list[object] = []
+
+    async def collect_events() -> None:
+        async for event in loop.run(
+            model="grok-4.3-latest",
+            input=[{"role": "user", "content": "Record a transaction"}],
+            tools=registry.tools,
+            metadata={
+                "session_id": "sess-live",
+                "actor": "dev-token",
+                "provider": "xai",
+            },
+        ):
+            if type(event).__name__ != "RuntimeReasoning":
+                events.append(event)
+
+    task = asyncio.create_task(collect_events())
+    for _ in range(50):
+        if any(isinstance(event, RuntimeToolPermissionRequest) for event in events):
+            break
+        await asyncio.sleep(0.01)
+    assert any(isinstance(event, RuntimeToolPermissionRequest) for event in events)
+    assert permission_store.resolve(
+        session_id="sess-live",
+        call_id="call_ask_live",
+        actor="dev-token",
+        approved=True,
+    )
+
+    await asyncio.wait_for(task, timeout=1)
+
+    assert handler_called is True
+    assert [type(event).__name__ for event in events] == [
+        "RuntimeToolPermissionRequest",
+        "RuntimeToolPermissionResolved",
+        "RuntimeToolStart",
+        "RuntimeToolEnd",
+        "RuntimeTextDelta",
+        "RuntimeCompleted",
+    ]
+    assert events[1] == RuntimeToolPermissionResolved(
+        call_id="call_ask_live",
+        tool_name="propose_transaction",
+        decision="allow",
+        reason="User approved the action.",
+        matched_rule="user-decision",
+    )
+    assert isinstance(events[2], RuntimeToolStart)
+    assert isinstance(events[3], RuntimeToolEnd)
+    assert events[4] == RuntimeTextDelta(text="Prepared the proposal.")
+    assert events[5] == RuntimeCompleted(
+        response_id="resp_done_live",
+        usage={
+            "input_tokens": 12,
+            "output_tokens": 6,
+            "reasoning_tokens": 0,
+        },
+    )
+
+
+@pytest.mark.asyncio
+async def test_responses_agent_loop_defers_proposal_calls_until_after_pending_ask_user_question() -> None:
+    from vestry.orchestrator.responses_loop import (
+        ResponsesAgentLoop,
         RuntimeToolPermissionRequest,
     )
-    from vestry.orchestrator.tool_contract import ToolDef, ToolPermissionSpec, ToolSemanticsSpec
+    from vestry.orchestrator.tool_contract import (
+        ToolDef,
+        ToolPermissionSpec,
+        ToolSemanticsSpec,
+    )
     from vestry.orchestrator.tool_policy import InMemoryToolPermissionStore
     from vestry.orchestrator.tool_pool import build_orchestrator_tool_pool_request
     from vestry.orchestrator.tools import ResponseToolRegistry
@@ -459,22 +600,28 @@ async def test_responses_agent_loop_defers_proposal_calls_until_after_pending_as
         tool_permission_store=permission_store,
     )
 
-    events = [
-        event
-        async for event in loop.run(
-            model="grok-4.3-latest",
-            input=[{"role": "user", "content": "Record the spend, ask if account is unclear"}],
-            tools=registry.tools,
-            metadata={
-                "session_id": "sess-defer-ask-1",
-                "actor": "dev-token",
-                "provider": "xai",
-            },
-        )
-    ]
-    non_reasoning_events = [
-        event for event in events if type(event).__name__ != "RuntimeReasoning"
-    ]
+    stream = loop.run(
+        model="grok-4.3-latest",
+        input=[{"role": "user", "content": "Record the spend, ask if account is unclear"}],
+        tools=registry.tools,
+        metadata={
+            "session_id": "sess-defer-ask-1",
+            "actor": "dev-token",
+            "provider": "xai",
+        },
+    )
+    non_reasoning_events = []
+    try:
+        async for event in stream:
+            if type(event).__name__ == "RuntimeReasoning":
+                continue
+            non_reasoning_events.append(event)
+            if isinstance(event, RuntimeToolPermissionRequest):
+                break
+        with pytest.raises(asyncio.TimeoutError):
+            await asyncio.wait_for(anext(stream), timeout=0.01)
+    finally:
+        await stream.aclose()
 
     assert proposal_handler_called is False
     assert non_reasoning_events[0] == RuntimeToolPermissionRequest(
@@ -496,18 +643,7 @@ async def test_responses_agent_loop_defers_proposal_calls_until_after_pending_as
         reason="This tool requires explicit user interaction before it can run.",
         matched_rule="requires-user-interaction",
     )
-    assert non_reasoning_events[1] == RuntimeTextDelta(
-        text="Please review and approve the pending request before we continue.",
-        visibility="transient",
-    )
-    assert non_reasoning_events[2] == RuntimeCompleted(
-        response_id="resp_defer_ask_1",
-        usage={
-            "input_tokens": 12,
-            "output_tokens": 9,
-            "reasoning_tokens": 0,
-        },
-    )
+    assert len(non_reasoning_events) == 1
     pending = permission_store.get(
         session_id="sess-defer-ask-1",
         call_id="call_ask_2",

@@ -438,6 +438,19 @@ describe('useAgentAnalyzeStream', () => {
     vi.spyOn(console, 'error').mockImplementation(() => {})
     vi.spyOn(console, 'warn').mockImplementation(() => {})
     vi.spyOn(console, 'log').mockImplementation(() => {})
+    vi.spyOn(globalThis, 'fetch').mockResolvedValue(
+      new Response(
+        JSON.stringify({
+          status: 'live_waiter_notified',
+          session_id: 'session-1',
+          call_id: 'call-live',
+        }),
+        {
+          status: 200,
+          headers: { 'Content-Type': 'application/json' },
+        }
+      )
+    )
     vi.spyOn(Date, 'now').mockImplementation(
       (() => {
         let now = 1_000_000
@@ -873,6 +886,19 @@ describe('useAgentAnalyzeStream', () => {
     const permission = permissionMessage?.toolPermissions?.[0]
     expect(permissionMessage).toBeDefined()
     expect(permission).toBeDefined()
+    vi.mocked(globalThis.fetch).mockResolvedValueOnce(
+      new Response(
+        JSON.stringify({
+          status: 'continuation_required',
+          session_id: 'session-1',
+          call_id: 'call-ask-1',
+        }),
+        {
+          status: 200,
+          headers: { 'Content-Type': 'application/json' },
+        }
+      )
+    )
 
     act(() => {
       void result.current.handleToolPermissionDecision(permissionMessage!.id, permission!, true)
@@ -1003,6 +1029,19 @@ describe('useAgentAnalyzeStream', () => {
     expect(permission?.toolName).toBe('ask_user_question')
 
     const answers = { 'Which account?': 'Checking' }
+    vi.mocked(globalThis.fetch).mockResolvedValueOnce(
+      new Response(
+        JSON.stringify({
+          status: 'continuation_required',
+          session_id: 'session-1',
+          call_id: 'call-clarify-1',
+        }),
+        {
+          status: 200,
+          headers: { 'Content-Type': 'application/json' },
+        }
+      )
+    )
 
     act(() => {
       void result.current.handleAskUserQuestionSubmit(permissionMessage!.id, permission!, answers)
@@ -1022,7 +1061,7 @@ describe('useAgentAnalyzeStream', () => {
     expect(result.current.chatHistory[1]?.toolPermissions?.[0]?.status).toBe('allowed')
   })
 
-  it('stops the thinking timer while waiting for ask_user_question input', async () => {
+  it('keeps the thinking timer active while waiting for ask_user_question input', async () => {
     const { result } = renderHook(() => useHarness())
 
     await startRequest(result, 'which account for this spend?')
@@ -1052,10 +1091,10 @@ describe('useAgentAnalyzeStream', () => {
 
     await waitFor(() => {
       expect(result.current.chatHistory[1]).toMatchObject({
-        isLoading: false,
-        sseComplete: true,
+        isLoading: true,
+        sseComplete: false,
       })
-      expect(result.current.isProcessing).toBe(false)
+      expect(result.current.isProcessing).toBe(true)
     })
   })
 

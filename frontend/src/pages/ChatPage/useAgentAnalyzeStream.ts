@@ -1,4 +1,5 @@
 import { streamAgentChat } from '@/shared/api'
+import { getApiBaseUrl, getAuthToken } from '@/shared/api/runtime'
 import type {
   AnalysisPart,
   AnswerDeltaEvent,
@@ -204,48 +205,35 @@ const mergeVerifiedClaims = (
   return nextClaims
 }
 
-const createUserActionPauseControls = ({
-  isCurrentRequest,
-  flushThinkingSteps,
-  dispatchChatHistory,
-  loadingMessageId,
-  setIsProcessing,
-}: {
-  isCurrentRequest: () => boolean
-  flushThinkingSteps: () => void
-  dispatchChatHistory: Dispatch<ChatPageAction>
-  loadingMessageId: number
-  setIsProcessing: Dispatch<SetStateAction<boolean>>
-}) => {
-  let timer: ReturnType<typeof setTimeout> | null = null
+type ToolPermissionResolveAck = {
+  status: 'live_waiter_notified' | 'continuation_required'
+  session_id: string
+  call_id: string
+}
 
-  const clear = () => {
-    if (timer === null) {
-      return
-    }
-    clearTimeout(timer)
-    timer = null
-  }
-
-  const pause = () => {
-    if (!isCurrentRequest()) {
-      return
-    }
-    flushThinkingSteps()
-    dispatchChatHistory(chatPageActions.markSseComplete(loadingMessageId))
-    setIsProcessing(false)
-  }
-
-  return {
-    clear,
-    schedule: () => {
-      clear()
-      timer = setTimeout(() => {
-        timer = null
-        pause()
-      }, 0)
+const resolveToolPermission = async (body: {
+  session_id: string
+  call_id: string
+  approved: boolean
+  answers?: Record<string, string>
+}): Promise<ToolPermissionResolveAck> => {
+  const response = await fetch(`${getApiBaseUrl()}/agents/tool-permissions/resolve`, {
+    method: 'POST',
+    headers: {
+      'Content-Type': 'application/json',
+      Accept: 'application/json',
+      Authorization: `Bearer ${getAuthToken()}`,
     },
+    body: JSON.stringify(body),
+    credentials: 'include',
+  })
+
+  if (!response.ok) {
+    const detail = await response.text()
+    throw new Error(detail || `Tool permission resolve failed with ${response.status}`)
   }
+
+  return (await response.json()) as ToolPermissionResolveAck
 }
 
 export function useAgentAnalyzeStream({
@@ -351,13 +339,6 @@ export function useAgentAnalyzeStream({
         updateThinkingSteps,
         THROTTLE_INTERVAL_MS
       )
-      const userActionPause = createUserActionPauseControls({
-        isCurrentRequest,
-        flushThinkingSteps,
-        dispatchChatHistory,
-        loadingMessageId,
-        setIsProcessing,
-      })
 
       let hasCommittedParts = false
       let terminalEventReceived = false
@@ -526,11 +507,9 @@ export function useAgentAnalyzeStream({
                 toolPermissionFromRuntimeRequest(payload)
               )
             )
-            userActionPause.schedule()
           },
           onToolPermissionResolved: (payload) => {
             addRuntimeEvent(payload)
-            userActionPause.clear()
             if (isProposalTool(payload.tool_name)) {
               return
             }
@@ -656,7 +635,6 @@ export function useAgentAnalyzeStream({
         }
         return 'error'
       } finally {
-        userActionPause.clear()
         flushThinkingSteps()
         dispatchChatHistory(chatPageActions.markSseComplete(loadingMessageId))
 
@@ -890,10 +868,53 @@ export function useAgentAnalyzeStream({
     [chatHistory, modelPreference, sessionId, startBranchStream, webSearchEnabled]
   )
 
+  const startToolPermissionContinuation = useCallback(
+    async ({
+      messageId,
+      body,
+    }: {
+      messageId: number
+      body: {
+        session_id: string
+        call_id: string
+        approved: boolean
+        answers?: Record<string, string>
+      }
+    }): Promise<'success' | 'error' | 'aborted'> => {
+      if (activeStreamRef.current) {
+        abortActiveStream({ clearProcessing: false, removeLoadingMessage: false })
+      }
+
+      const requestId = crypto.randomUUID()
+      const controller = new AbortController()
+      activeStreamRef.current = {
+        requestId,
+        controller,
+        loadingMessageId: messageId,
+        usesExistingMessage: true,
+        hasStartedThinking: false,
+      }
+
+      setIsProcessing(true)
+      const thinkingStartTime = Date.now()
+      dispatchChatHistory(chatPageActions.setMessageStreamingState(messageId, true, false))
+      onRequestStarted?.()
+
+      return await runStrategistStream({
+        endpoint: '/agents/tool-permissions/resolve/sse',
+        body,
+        requestId,
+        controller,
+        loadingMessageId: messageId,
+        thinkingStartTime,
+        commitErrorToMessage: false,
+      })
+    },
+    [abortActiveStream, dispatchChatHistory, onRequestStarted, runStrategistStream]
+  )
+
   const handleToolPermissionDecision = useCallback(
     async (messageId: number, permission: ToolPermissionState, approved: boolean) => {
-      abortActiveStream({ clearProcessing: false, removeLoadingMessage: true })
-
       dispatchChatHistory(
         chatPageActions.upsertToolPermission(
           messageId,
@@ -901,53 +922,38 @@ export function useAgentAnalyzeStream({
         )
       )
 
-      const requestId = crypto.randomUUID()
-      const controller = new AbortController()
-      const loadingMessageId = messageId
-      activeStreamRef.current = {
-        requestId,
-        controller,
-        loadingMessageId,
-        usesExistingMessage: true,
-        hasStartedThinking: false,
+      const body = {
+        session_id: sessionId,
+        call_id: permission.callId,
+        approved,
       }
 
-      setIsProcessing(true)
-
-      const thinkingStartTime = Date.now()
-      dispatchChatHistory(chatPageActions.setMessageStreamingState(loadingMessageId, true, false))
-      onRequestStarted?.()
-
-      const outcome = await runStrategistStream({
-        endpoint: '/agents/tool-permissions/resolve/sse',
-        body: {
-          session_id: sessionId,
-          call_id: permission.callId,
-          approved,
-        },
-        requestId,
-        controller,
-        loadingMessageId,
-        thinkingStartTime,
-        commitErrorToMessage: false,
-      })
-      if (outcome === 'error') {
-        dispatchChatHistory(
-          chatPageActions.upsertToolPermission(messageId, {
-            ...permission,
-            decision: 'ask',
-            status: 'pending',
-          })
-        )
+      try {
+        const ack = await resolveToolPermission(body)
+        if (ack.status === 'live_waiter_notified') {
+          return
+        }
+        const outcome = await startToolPermissionContinuation({ messageId, body })
+        if (outcome !== 'error') {
+          return
+        }
+      } catch (error) {
+        console.error('Tool permission resolve failed', error)
       }
+
+      dispatchChatHistory(
+        chatPageActions.upsertToolPermission(messageId, {
+          ...permission,
+          decision: 'ask',
+          status: 'pending',
+        })
+      )
     },
-    [abortActiveStream, dispatchChatHistory, onRequestStarted, runStrategistStream, sessionId]
+    [dispatchChatHistory, sessionId, startToolPermissionContinuation]
   )
 
   const handleAskUserQuestionSubmit = useCallback(
     async (messageId: number, permission: ToolPermissionState, answers: Record<string, string>) => {
-      abortActiveStream({ clearProcessing: false, removeLoadingMessage: true })
-
       const merged: ToolPermissionState = {
         ...permission,
         arguments: { ...permission.arguments, answers },
@@ -963,48 +969,35 @@ export function useAgentAnalyzeStream({
         dispatchChatHistory(chatPageActions.appendThinkingChunks(messageId, [answeredQuestionStep]))
       }
 
-      const requestId = crypto.randomUUID()
-      const controller = new AbortController()
-      const loadingMessageId = messageId
-      activeStreamRef.current = {
-        requestId,
-        controller,
-        loadingMessageId,
-        usesExistingMessage: true,
-        hasStartedThinking: false,
+      const body = {
+        session_id: sessionId,
+        call_id: permission.callId,
+        approved: true,
+        answers,
       }
 
-      setIsProcessing(true)
-
-      const thinkingStartTime = Date.now()
-      dispatchChatHistory(chatPageActions.setMessageStreamingState(loadingMessageId, true, false))
-      onRequestStarted?.()
-
-      const outcome = await runStrategistStream({
-        endpoint: '/agents/tool-permissions/resolve/sse',
-        body: {
-          session_id: sessionId,
-          call_id: permission.callId,
-          approved: true,
-          answers,
-        },
-        requestId,
-        controller,
-        loadingMessageId,
-        thinkingStartTime,
-        commitErrorToMessage: false,
-      })
-      if (outcome === 'error') {
-        dispatchChatHistory(
-          chatPageActions.upsertToolPermission(messageId, {
-            ...permission,
-            decision: 'ask',
-            status: 'pending',
-          })
-        )
+      try {
+        const ack = await resolveToolPermission(body)
+        if (ack.status === 'live_waiter_notified') {
+          return
+        }
+        const outcome = await startToolPermissionContinuation({ messageId, body })
+        if (outcome !== 'error') {
+          return
+        }
+      } catch (error) {
+        console.error('ask_user_question resolve failed', error)
       }
+
+      dispatchChatHistory(
+        chatPageActions.upsertToolPermission(messageId, {
+          ...permission,
+          decision: 'ask',
+          status: 'pending',
+        })
+      )
     },
-    [abortActiveStream, dispatchChatHistory, onRequestStarted, runStrategistStream, sessionId]
+    [dispatchChatHistory, sessionId, startToolPermissionContinuation]
   )
 
   return {

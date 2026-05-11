@@ -2,7 +2,7 @@ from __future__ import annotations
 
 import json
 from collections.abc import AsyncGenerator, Awaitable, Callable
-from dataclasses import dataclass, field
+from dataclasses import dataclass, field, replace
 from typing import Any, Literal
 
 from vestry.infrastructure.clients.responses_types import (
@@ -12,11 +12,16 @@ from vestry.infrastructure.clients.responses_types import (
     ResponseTextDelta,
     ResponseToolCall,
 )
+from vestry.orchestrator.ask_user_question import (
+    ASK_USER_QUESTION_TOOL_NAME,
+    merge_user_answers_into_arguments,
+)
 from vestry.orchestrator.tool_policy import (
     InMemoryToolPermissionStore,
     PendingToolPermission,
     PermissionDecision,
     ToolPermissionContext,
+    ToolPermissionResolution,
     ToolPolicyEngine,
     build_default_tool_policy_engine,
 )
@@ -174,16 +179,32 @@ def _permission_output(
     return payload
 
 
-_TOOL_PERMISSION_WAIT_MESSAGE = (
-    "Please review and approve the pending request before we continue."
-)
+def _find_buffered_call(
+    calls: list[BufferedToolCall],
+    *,
+    call_id: str,
+) -> BufferedToolCall:
+    for call in calls:
+        if call.call_id == call_id:
+            return call
+    raise KeyError(f"Buffered tool call {call_id!r} was not found")
 
 
-def _permission_placeholder_text(
-    _pending_permissions: list[dict[str, Any]],
-) -> str:
-    """User-facing line while execution pauses for policy approval (no raw tool names)."""
-    return _TOOL_PERMISSION_WAIT_MESSAGE
+def _call_with_resolution(
+    call: BufferedToolCall,
+    *,
+    resolution: ToolPermissionResolution,
+) -> BufferedToolCall:
+    if call.tool_name == ASK_USER_QUESTION_TOOL_NAME:
+        arguments = merge_user_answers_into_arguments(
+            dict(call.arguments),
+            resolution.answers or {},
+        )
+    elif resolution.answers:
+        raise ValueError("answers may only be set when resolving ask_user_question")
+    else:
+        arguments = dict(call.arguments)
+    return replace(call, arguments=arguments, permission=None)
 
 
 class ResponsesAgentLoop:
@@ -502,6 +523,52 @@ class ResponsesAgentLoop:
                 pending_permission_requests.extend(turn_result.pending_permission_requests)
 
                 for event in turn_result.events:
+                    if not isinstance(event, SchedulerToolResult):
+                        continue
+                    for fact in event.facts or ():
+                        if isinstance(fact, dict):
+                            accumulated_facts.append(dict(fact))
+
+                if pending_permission_requests:
+                    actor = metadata.get("actor") if metadata is not None else None
+                    provider = metadata.get("provider") if metadata is not None else None
+                    original_query = (
+                        metadata.get("original_query") if metadata is not None else None
+                    )
+                    if not (
+                        self._tool_permission_store is not None
+                        and isinstance(session_id, str)
+                        and session_id.strip()
+                        and isinstance(actor, str)
+                        and actor.strip()
+                        and isinstance(provider, str)
+                        and provider.strip()
+                    ):
+                        raise RuntimeError("Tool permission suspension is not configured")
+
+                    prepared_outputs = tuple(dict(output) for output in pending_tool_outputs)
+                    for pending_permission in pending_permission_requests:
+                        self._tool_permission_store.put(
+                            PendingToolPermission(
+                                session_id=session_id,
+                                actor=actor,
+                                call_id=str(pending_permission["call_id"]),
+                                tool_name=str(pending_permission["tool_name"]),
+                                arguments=dict(pending_permission["arguments"]),
+                                previous_response_id=last_completed.response_id,
+                                provider=provider,
+                                provider_model=model,
+                                prepared_outputs=prepared_outputs,
+                                collected_facts=tuple(accumulated_facts),
+                                original_query=(
+                                    original_query
+                                    if isinstance(original_query, str)
+                                    else None
+                                ),
+                            )
+                        )
+
+                for event in turn_result.events:
                     if isinstance(event, SchedulerPermissionResolved):
                         yield RuntimeToolPermissionResolved(
                             call_id=event.call_id,
@@ -529,10 +596,6 @@ class ResponsesAgentLoop:
                         )
                         continue
                     if isinstance(event, SchedulerToolResult):
-                        for fact in event.facts or ():
-                            if not isinstance(fact, dict):
-                                continue
-                            accumulated_facts.append(dict(fact))
                         yield RuntimeToolEnd(
                             call_id=event.call_id,
                             tool_name=event.tool_name,
@@ -547,50 +610,91 @@ class ResponsesAgentLoop:
             if pending_permission_requests:
                 session_id = metadata.get("session_id") if metadata is not None else None
                 actor = metadata.get("actor") if metadata is not None else None
-                provider = metadata.get("provider") if metadata is not None else None
-                original_query = (
-                    metadata.get("original_query") if metadata is not None else None
-                )
-
-                if (
+                if not (
                     self._tool_permission_store is not None
                     and isinstance(session_id, str)
                     and session_id.strip()
                     and isinstance(actor, str)
                     and actor.strip()
-                    and isinstance(provider, str)
-                    and provider.strip()
                 ):
-                    prepared_outputs = tuple(dict(output) for output in pending_tool_outputs)
-                    for pending_permission in pending_permission_requests:
-                        self._tool_permission_store.put(
-                            PendingToolPermission(
-                                session_id=session_id,
-                                actor=actor,
-                                call_id=str(pending_permission["call_id"]),
-                                tool_name=str(pending_permission["tool_name"]),
-                                arguments=dict(pending_permission["arguments"]),
-                                previous_response_id=last_completed.response_id,
-                                provider=provider,
-                                provider_model=model,
-                                prepared_outputs=prepared_outputs,
-                                collected_facts=tuple(accumulated_facts),
-                                original_query=(
-                                    original_query
-                                    if isinstance(original_query, str)
-                                    else None
-                                ),
+                    raise RuntimeError("Tool permission suspension is not configured")
+
+                pending_permission = pending_permission_requests[0]
+                call_id = str(pending_permission["call_id"])
+                resolution = await self._tool_permission_store.wait_for_resolution(
+                    session_id=session_id,
+                    call_id=call_id,
+                    actor=actor,
+                )
+                pending_call = _find_buffered_call(buffered_tool_calls, call_id=call_id)
+                resolved_reason = (
+                    "User approved the action."
+                    if resolution.approved
+                    else "User denied the action."
+                )
+                yield RuntimeToolPermissionResolved(
+                    call_id=pending_call.call_id,
+                    tool_name=pending_call.tool_name,
+                    decision="allow" if resolution.approved else "deny",
+                    reason=resolved_reason,
+                    matched_rule="user-decision",
+                )
+
+                if resolution.approved:
+                    resolved_call = _call_with_resolution(
+                        pending_call,
+                        resolution=resolution,
+                    )
+                    resolved_turn = await self._tool_scheduler.execute_turn(
+                        (resolved_call,),
+                        session_id=session_id,
+                    )
+                    pending_tool_outputs.extend(resolved_turn.pending_tool_outputs)
+                    for event in resolved_turn.events:
+                        if isinstance(event, SchedulerToolStart):
+                            yield RuntimeToolStart(
+                                call_id=event.call_id,
+                                tool_name=event.tool_name,
+                                is_native=False,
+                                arguments=dict(event.arguments),
                             )
-                        )
-                yield RuntimeTextDelta(
-                    text=_permission_placeholder_text(pending_permission_requests),
-                    visibility="transient",
-                )
-                yield RuntimeCompleted(
-                    response_id=last_completed.response_id,
-                    usage=last_completed.usage,
-                )
-                return
+                            continue
+                        if isinstance(event, SchedulerToolResult):
+                            for fact in event.facts or ():
+                                if isinstance(fact, dict):
+                                    accumulated_facts.append(dict(fact))
+                            yield RuntimeToolEnd(
+                                call_id=event.call_id,
+                                tool_name=event.tool_name,
+                                is_native=False,
+                                summary=event.summary,
+                                output=event.output,
+                                duration_ms=event.duration_ms,
+                                facts=event.facts,
+                            )
+                            continue
+                else:
+                    denial = PermissionDecision.deny(
+                        reason=resolved_reason,
+                        rule_id="user-decision",
+                    )
+                    pending_tool_outputs.append(
+                        {
+                            "type": "function_call_output",
+                            "call_id": pending_call.call_id,
+                            "output": _serialize_tool_output(
+                                _permission_output(
+                                    tool_name=pending_call.tool_name,
+                                    decision=denial,
+                                )
+                            ),
+                        }
+                    )
+
+                current_input = pending_tool_outputs
+                current_previous_response_id = last_completed.response_id
+                turn_index += 1
+                continue
 
             if pending_tool_outputs:
                 current_input = pending_tool_outputs

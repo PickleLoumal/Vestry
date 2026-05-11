@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+import asyncio
 from dataclasses import dataclass
 from typing import Any, Literal
 
@@ -43,9 +44,25 @@ class PendingToolPermission:
             )
 
 
+@dataclass(frozen=True, slots=True)
+class ToolPermissionResolution:
+    approved: bool
+    answers: dict[str, str] | None = None
+
+    def __post_init__(self) -> None:
+        if self.answers is None:
+            return
+        object.__setattr__(
+            self,
+            "answers",
+            {str(key): str(value) for key, value in self.answers.items()},
+        )
+
+
 class InMemoryToolPermissionStore:
     def __init__(self) -> None:
         self._items: dict[tuple[str, str], PendingToolPermission] = {}
+        self._waiters: dict[tuple[str, str], asyncio.Future[ToolPermissionResolution]] = {}
 
     def put(self, pending: PendingToolPermission) -> PendingToolPermission:
         self._items[(pending.session_id, pending.call_id)] = pending
@@ -74,7 +91,48 @@ class InMemoryToolPermissionStore:
     ) -> PendingToolPermission:
         pending = self.get(session_id=session_id, call_id=call_id, actor=actor)
         self._items.pop((session_id, call_id), None)
+        waiter = self._waiters.pop((session_id, call_id), None)
+        if waiter is not None and not waiter.done():
+            waiter.cancel()
         return pending
+
+    async def wait_for_resolution(
+        self,
+        *,
+        session_id: str,
+        call_id: str,
+        actor: str,
+    ) -> ToolPermissionResolution:
+        self.get(session_id=session_id, call_id=call_id, actor=actor)
+        key = (session_id, call_id)
+        waiter = self._waiters.get(key)
+        if waiter is None or waiter.done():
+            waiter = asyncio.get_running_loop().create_future()
+            self._waiters[key] = waiter
+        try:
+            return await waiter
+        except asyncio.CancelledError:
+            if self._waiters.get(key) is waiter:
+                self._waiters.pop(key, None)
+            raise
+
+    def resolve(
+        self,
+        *,
+        session_id: str,
+        call_id: str,
+        actor: str,
+        approved: bool,
+        answers: dict[str, str] | None = None,
+    ) -> bool:
+        self.get(session_id=session_id, call_id=call_id, actor=actor)
+        waiter = self._waiters.get((session_id, call_id))
+        if waiter is None or waiter.done():
+            return False
+        waiter.set_result(
+            ToolPermissionResolution(approved=approved, answers=answers)
+        )
+        return True
 
 
 @dataclass(frozen=True, slots=True)

@@ -12,6 +12,7 @@ from typing import TYPE_CHECKING, Any
 from vestry.agents.ledger import proposal_runtime_context
 from vestry.application.services.facts import FactCollector
 from vestry.infrastructure.rag import Interaction, MemoryService
+from vestry.ledger.tenancy import set_ledger_owner_user_id
 from vestry.logging import get_logger
 from vestry.orchestrator.ask_user_question import merge_user_answers_into_arguments
 from vestry.orchestrator.citation_normalizer import CitationNormalizer
@@ -33,6 +34,7 @@ from vestry.orchestrator.responses_loop import (
     RuntimeToolPermissionResolved,
     RuntimeToolStart,
 )
+from vestry.orchestrator.runtime_context import set_runtime_identity
 from vestry.orchestrator.tool_policy import (
     InMemoryToolPermissionStore,
     PendingToolPermission,
@@ -42,8 +44,11 @@ from vestry.orchestrator.tool_pool import (
     ToolPoolRequest,
     build_langgraph_tool_pool_request,
 )
+from vestry.orchestrator.tool_result_store import (
+    FileToolResultStore,
+    prepare_tool_result,
+)
 from vestry.orchestrator.tool_runtime_handlers import build_runtime_tool_handlers
-from vestry.orchestrator.tool_result_store import FileToolResultStore, prepare_tool_result
 from vestry.orchestrator.tool_runtime_state import (
     ToolRuntimeState,
     merge_tool_runtime_state_payloads,
@@ -69,9 +74,6 @@ from vestry.runtime import (
     ToolResultEvent,
     VerificationEvent,
 )
-from vestry.config import get_settings
-from vestry.ledger.tenancy import set_ledger_owner_user_id
-from vestry.orchestrator.runtime_context import set_runtime_identity
 from vestry.runtime.graph_service import GraphRuntimeService
 from vestry.runtime.skills.context import skill_invocation_scope
 
@@ -86,7 +88,6 @@ logger = get_logger(__name__)
 # (which would create an import cycle at startup since tools.py also
 # imports it). Must match ``REMEMBER_TOOL_NAME`` over there.
 _REMEMBER_TOOL_NAME = "remember"
-_TOOL_PERMISSION_WAIT_MESSAGE = "Please review and approve the pending request before we continue."
 
 _FACT_TOKEN_RE = re.compile(r"\{\{FACT:([^}]+)\}\}")
 _FACT_SOURCE_VALUES = {"quant", "calc", "scout"}
@@ -1238,6 +1239,14 @@ class LangGraphChatService:
                 async for update in self._runtime_service.stream(request):
                     for event in update.events:
                         emitted_events.append(event)
+                        if isinstance(event, ToolPermissionRequestEvent):
+                            await self._persist_pending_interaction(
+                                request,
+                                events=tuple(emitted_events),
+                                parent_interaction_id=_parent_interaction_id,
+                                branch_id=_branch_id,
+                                branch_origin_id=_branch_origin_id,
+                            )
                         yield event
                     if update.result is not None:
                         final_result = update.result
@@ -1294,14 +1303,12 @@ class LangGraphChatService:
 
             stream_events = tuple(emitted_events) if emitted_events else final_result.events
 
-            is_permission_wait_turn = (
-                final_result.output is not None
-                and final_result.output.answer.text.strip() == _TOOL_PERMISSION_WAIT_MESSAGE
-                and any(
-                    isinstance(event, ToolPermissionRequestEvent)
-                    for event in stream_events
+            if final_result.status is GraphRunStatus.COMPLETED:
+                self._clear_resolved_tool_permissions(
+                    stream_events,
+                    session_id=session_id,
+                    actor=actor,
                 )
-            )
             await self._persist_interaction(
                 request,
                 final_result,
@@ -1311,13 +1318,12 @@ class LangGraphChatService:
                 branch_origin_id=_branch_origin_id,
             )
 
-            if not is_permission_wait_turn:
-                self._maybe_schedule_memory_extraction(
-                    user_id=actor,
-                    session_id=session_id,
-                    query=query,
-                    events=stream_events,
-                )
+            self._maybe_schedule_memory_extraction(
+                user_id=actor,
+                session_id=session_id,
+                query=query,
+                events=stream_events,
+            )
 
     async def stream_edit(
         self,
@@ -2102,6 +2108,60 @@ class LangGraphChatService:
                         user_id=data_user_id,
                     )
 
+    async def _persist_pending_interaction(
+        self,
+        request: GraphRunRequest,
+        *,
+        events: tuple[RuntimeStreamEvent, ...],
+        parent_interaction_id: str | None = None,
+        branch_id: str | None = None,
+        branch_origin_id: str | None = None,
+    ) -> None:
+        pending_result = GraphRunResult(
+            request=request,
+            provider=None,
+            status=GraphRunStatus.RUNNING,
+            phase_history=(),
+            events=events,
+            context={},
+            output=None,
+            error=None,
+        )
+        await self._persist_interaction(
+            request,
+            pending_result,
+            events=events,
+            parent_interaction_id=parent_interaction_id,
+            branch_id=branch_id,
+            branch_origin_id=branch_origin_id,
+        )
+
+    def _clear_resolved_tool_permissions(
+        self,
+        events: Iterable[RuntimeStreamEvent],
+        *,
+        session_id: str,
+        actor: str,
+    ) -> None:
+        if self._tool_permission_store is None:
+            return
+        requested: set[str] = set()
+        resolved: set[str] = set()
+        for event in events:
+            if isinstance(event, ToolPermissionRequestEvent):
+                requested.add(event.call_id)
+            elif isinstance(event, ToolPermissionResolvedEvent):
+                resolved.add(event.call_id)
+        for call_id in requested & resolved:
+            try:
+                self._tool_permission_store.pop(
+                    session_id=session_id,
+                    call_id=call_id,
+                    actor=actor,
+                )
+            except KeyError:
+                continue
+
     async def _persist_interaction(
         self,
         request: GraphRunRequest,
@@ -2349,6 +2409,47 @@ class LangGraphChatService:
             return resolver(provider=provider, provider_model=provider_model)
         except TypeError:
             return resolver(provider, provider_model)
+
+    async def resolve_tool_permission(
+        self,
+        *,
+        session_id: str,
+        call_id: str,
+        approved: bool,
+        actor: str,
+        user_id: str | None = None,
+        answers: dict[str, str] | None = None,
+    ) -> dict[str, Any]:
+        if self._tool_permission_store is None:
+            raise RuntimeError("Tool permission resolution is not configured")
+        try:
+            live_waiter_notified = self._tool_permission_store.resolve(
+                session_id=session_id,
+                call_id=call_id,
+                actor=actor,
+                approved=approved,
+                answers=answers,
+            )
+        except KeyError:
+            restored_pending = await self._restore_pending_tool_permission(
+                session_id=session_id,
+                call_id=call_id,
+                actor=actor,
+                user_id=user_id,
+            )
+            if restored_pending is None:
+                raise
+            self._tool_permission_store.put(restored_pending)
+            live_waiter_notified = False
+        return {
+            "status": (
+                "live_waiter_notified"
+                if live_waiter_notified
+                else "continuation_required"
+            ),
+            "session_id": session_id,
+            "call_id": call_id,
+        }
 
 __all__ = ["LangGraphChatService"]
 

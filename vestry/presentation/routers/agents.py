@@ -9,9 +9,11 @@ Chat runtime:
 
 from __future__ import annotations
 
+import asyncio
 import json
 import time
 import uuid
+from collections.abc import AsyncGenerator, AsyncIterable
 from typing import Annotated, Any
 
 from fastapi import APIRouter, Depends, HTTPException
@@ -61,6 +63,7 @@ from vestry.presentation.schemas.agents import (
     ToolExecuteRequest,
     ToolExecuteResponse,
     ToolPermissionDecisionRequest,
+    ToolPermissionDecisionResponse,
     ToolResultMetadata,
 )
 from vestry.presentation.schemas.skills import (
@@ -101,6 +104,42 @@ def _runtime_event_to_sse(event: RuntimeStreamEvent) -> str:
         ensure_ascii=False,
     )
     return f"event: {event.event}\ndata: {payload}\n\n"
+
+
+async def _events_to_sse_with_waiting_heartbeat(
+    events: AsyncIterable[RuntimeStreamEvent],
+    *,
+    heartbeat_seconds: float = 15.0,
+) -> AsyncGenerator[str, None]:
+    queue: asyncio.Queue[RuntimeStreamEvent | BaseException | None] = asyncio.Queue()
+
+    async def pump() -> None:
+        try:
+            async for event in events:
+                await queue.put(event)
+        except Exception as exc:
+            await queue.put(exc)
+        finally:
+            await queue.put(None)
+
+    task = asyncio.create_task(pump())
+    try:
+        while True:
+            try:
+                item = await asyncio.wait_for(
+                    queue.get(),
+                    timeout=heartbeat_seconds,
+                )
+            except asyncio.TimeoutError:
+                yield ": waiting\n\n"
+                continue
+            if item is None:
+                return
+            if isinstance(item, BaseException):
+                raise item
+            yield _runtime_event_to_sse(item)
+    finally:
+        task.cancel()
 
 
 def _resolve_provider_selection(
@@ -273,7 +312,7 @@ async def analyze_sse(
                 session_id=body.session_id,
                 actor=current_user.actor,
             ):
-                async for event in chat_service.stream(
+                stream = chat_service.stream(
                     query=body.query,
                     session_id=body.session_id,
                     provider=resolved_selection.provider,
@@ -288,8 +327,9 @@ async def analyze_sse(
                         mention.model_dump(mode="json", exclude_none=True)
                         for mention in body.mentions
                     ],
-                ):
-                    yield _runtime_event_to_sse(event)
+                )
+                async for chunk in _events_to_sse_with_waiting_heartbeat(stream):
+                    yield chunk
         except Exception as exc:
             logger.exception("langgraph_sse_route_failed", error=str(exc))
             yield _runtime_event_to_sse(
@@ -339,7 +379,7 @@ async def edit_interaction_sse(
     async def generate():
         try:
             with proposal_runtime_context(session_id=session_id, actor=current_user.actor):
-                async for event in chat_service.stream_edit(
+                stream = chat_service.stream_edit(
                     session_id=session_id,
                     interaction_id=interaction_id,
                     query=body.query,
@@ -355,8 +395,9 @@ async def edit_interaction_sse(
                         mention.model_dump(mode="json", exclude_none=True)
                         for mention in body.mentions
                     ],
-                ):
-                    yield _runtime_event_to_sse(event)
+                )
+                async for chunk in _events_to_sse_with_waiting_heartbeat(stream):
+                    yield chunk
         except Exception as exc:
             logger.exception("langgraph_edit_sse_route_failed", error=str(exc))
             yield _runtime_event_to_sse(
@@ -405,7 +446,7 @@ async def regenerate_interaction_sse(
     async def generate():
         try:
             with proposal_runtime_context(session_id=session_id, actor=current_user.actor):
-                async for event in chat_service.stream_regenerate(
+                stream = chat_service.stream_regenerate(
                     session_id=session_id,
                     interaction_id=interaction_id,
                     provider=resolved_selection.provider,
@@ -416,8 +457,9 @@ async def regenerate_interaction_sse(
                     active_ledger_id=body.active_ledger_id,
                     enable_web_search=body.enable_web_search,
                     expected_active_tip_interaction_id=body.expected_active_tip_interaction_id,
-                ):
-                    yield _runtime_event_to_sse(event)
+                )
+                async for chunk in _events_to_sse_with_waiting_heartbeat(stream):
+                    yield chunk
         except Exception as exc:
             logger.exception("langgraph_regenerate_sse_route_failed", error=str(exc))
             yield _runtime_event_to_sse(
@@ -444,6 +486,35 @@ async def regenerate_interaction_sse(
 
 
 @router.post(
+    "/tool-permissions/resolve",
+    response_model=ToolPermissionDecisionResponse,
+)
+async def resolve_tool_permission(
+    chat_service: Annotated[LangGraphChatService, Depends(get_langgraph_chat_service)],
+    body: ToolPermissionDecisionRequest,
+    current_user: Annotated[CurrentUser, Depends(get_current_user)],
+) -> ToolPermissionDecisionResponse:
+    try:
+        result = await chat_service.resolve_tool_permission(
+            session_id=body.session_id,
+            call_id=body.call_id,
+            approved=body.approved,
+            actor=current_user.actor,
+            user_id=current_user.actor,
+            answers=body.answers,
+        )
+    except KeyError as exc:
+        raise HTTPException(status_code=404, detail=str(exc)) from exc
+    except Exception as exc:
+        logger.exception("tool_permission_json_resolution_failed", error=str(exc))
+        raise HTTPException(
+            status_code=500,
+            detail=str(exc).strip() or "Tool permission resolution failed",
+        ) from exc
+    return ToolPermissionDecisionResponse(**result)
+
+
+@router.post(
     "/tool-permissions/resolve/sse",
     response_class=StreamingResponse,
     responses={
@@ -464,15 +535,16 @@ async def resolve_tool_permission_sse(
 ) -> StreamingResponse:
     async def generate():
         try:
-            async for event in chat_service.resolve_tool_permission_stream(
+            stream = chat_service.resolve_tool_permission_stream(
                 session_id=body.session_id,
                 call_id=body.call_id,
                 approved=body.approved,
                 actor=current_user.actor,
                 user_id=current_user.actor,
                 answers=body.answers,
-            ):
-                yield _runtime_event_to_sse(event)
+            )
+            async for chunk in _events_to_sse_with_waiting_heartbeat(stream):
+                yield chunk
         except Exception as exc:
             logger.exception("tool_permission_resolution_failed", error=str(exc))
             yield _runtime_event_to_sse(

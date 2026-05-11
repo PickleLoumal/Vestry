@@ -248,7 +248,7 @@ class ProposalDecisionRequest(BaseModel):
 
 
 class ToolPermissionDecisionRequest(BaseModel):
-    """Request schema for POST /agents/tool-permissions/resolve/sse."""
+    """Request schema for resolving a pending tool permission."""
 
     model_config = ConfigDict(
         strict=True,
@@ -265,6 +265,16 @@ class ToolPermissionDecisionRequest(BaseModel):
             "(multi-select: comma-separated labels). Ignored for other tools."
         ),
     )
+
+
+class ToolPermissionDecisionResponse(BaseModel):
+    """Acknowledgement for non-streaming tool permission resolution."""
+
+    model_config = ConfigDict(strict=True)
+
+    status: Literal["live_waiter_notified", "continuation_required"]
+    session_id: str
+    call_id: str
 
 
 class ToolResultMetadata(BaseModel):
