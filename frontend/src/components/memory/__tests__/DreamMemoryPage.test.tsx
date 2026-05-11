@@ -16,17 +16,47 @@ const USER = {
   is_admin: false,
 }
 
-const PROFILE = {
+const DREAM_PROFILE = {
   id: '22222222-2222-2222-2222-222222222222',
   user_id: USER.id,
-  memory_type: 'user_profile',
-  title: 'Alice profile',
-  body: 'Prefers conservative cash buffers.',
-  source: 'consolidation',
-  source_session_id: null,
-  confidence: 0.86,
-  superseded_by: null,
-  last_referenced_at: null,
+  title: 'Alice financial profile',
+  current_revision_id: 'aaaaaaaa-aaaa-aaaa-aaaa-aaaaaaaaaaaa',
+  exists: true,
+  sections: [
+    {
+      key: 'cashflow_profile',
+      title: 'Cashflow Profile',
+      content: 'Prefers conservative cash buffers.',
+      order: 0,
+    },
+    {
+      key: 'spending_pattern',
+      title: 'Spending Pattern',
+      content: '',
+      order: 1,
+    },
+    {
+      key: 'risk_constraint_profile',
+      title: 'Risk/Constraint Profile',
+      content: '',
+      order: 2,
+    },
+    {
+      key: 'goals_upcoming_events',
+      title: 'Goals & Upcoming Events',
+      content: '',
+      order: 3,
+    },
+    {
+      key: 'evidence_boundary',
+      title: 'Evidence Boundary',
+      content: '',
+      order: 4,
+    },
+  ],
+  rendered_markdown:
+    '## Cashflow Profile\nPrefers conservative cash buffers.\n\n## Spending Pattern\n\n## Risk/Constraint Profile\n\n## Goals & Upcoming Events\n\n## Evidence Boundary\n',
+  source: 'dream_run',
   created_at: '2026-05-01T09:00:00Z',
   updated_at: '2026-05-05T09:00:00Z',
 }
@@ -48,7 +78,7 @@ const RUN = {
   ops_applied: 1,
   deleted_ids: [],
   superseded_ids: [],
-  rewritten_ids: [PROFILE.id],
+  rewritten_ids: [],
   validated_ops: [],
   usage: {},
   error: null,
@@ -119,30 +149,28 @@ describe('DreamMemoryPage', () => {
     globalThis.fetch = ORIGINAL_FETCH
   })
 
-  it('renders the latest user_profile and right-side Dream status', async () => {
+  it('renders the independent Dream profile and right-side Dream status', async () => {
+    const requestedUrls: string[] = []
     globalThis.fetch = makeFetchRouter([
       ...baseRoutes(),
       {
-        match: (url) => url.includes('/memory/curated') && url.includes('memory_type=user_profile'),
-        handler: () =>
-          jsonResponse(200, {
-            user_id: USER.id,
-            memory_type: 'user_profile',
-            count: 1,
-            memories: [PROFILE],
-          }),
+        match: (url) => {
+          requestedUrls.push(url)
+          return url.includes('/memory/dream/profile')
+        },
+        handler: () => jsonResponse(200, DREAM_PROFILE),
       },
     ])
 
     renderPage()
 
-    expect(await screen.findByDisplayValue('Alice profile')).toBeInTheDocument()
+    expect(await screen.findByDisplayValue('Alice financial profile')).toBeInTheDocument()
     await waitFor(() =>
       expect(screen.getByTestId('dream-profile-body')).toHaveTextContent(
         'Prefers conservative cash buffers.'
       )
     )
-    expect(await screen.findByTestId('dream-status-panel')).toHaveTextContent('Pending signals')
+    expect(await screen.findByTestId('dream-status-panel')).toHaveTextContent('New evidence')
     expect(screen.getByTestId('dream-run-history')).toHaveTextContent('Dream')
     expect(screen.queryByText('Memory manager')).not.toBeInTheDocument()
     expect(screen.queryByTestId('dream-profile-save')).not.toBeInTheDocument()
@@ -150,30 +178,27 @@ describe('DreamMemoryPage', () => {
       'href',
       `/memory/dream/runs/${RUN.id}`
     )
+    expect(requestedUrls.some((url) => url.includes('/memory/curated'))).toBe(false)
   })
 
-  it('saves inline edits through supersede', async () => {
+  it('saves inline edits through Dream profile section patches', async () => {
     let patchBody: unknown = null
     globalThis.fetch = makeFetchRouter([
       ...baseRoutes(),
       {
-        match: (url) => url.includes('/memory/curated') && url.includes('memory_type=user_profile'),
-        handler: () =>
-          jsonResponse(200, {
-            user_id: USER.id,
-            memory_type: 'user_profile',
-            count: 1,
-            memories: [PROFILE],
-          }),
+        match: (url, init) =>
+          url.includes('/memory/dream/profile') && (init?.method ?? 'GET') === 'GET',
+        handler: () => jsonResponse(200, DREAM_PROFILE),
       },
       {
         match: (url, init) =>
-          url.includes(`/memory/curated/${PROFILE.id}`) && init?.method === 'PATCH',
+          url.includes('/memory/dream/profile') && init?.method === 'PATCH',
         handler: async (_url, init) => {
           patchBody = JSON.parse(String(init?.body))
           return jsonResponse(200, {
-            old_id: PROFILE.id,
-            new: { ...PROFILE, id: '44444444-4444-4444-4444-444444444444' },
+            ...DREAM_PROFILE,
+            current_revision_id: 'bbbbbbbb-bbbb-bbbb-bbbb-bbbbbbbbbbbb',
+            title: 'Alice Dream profile',
           })
         },
       },
@@ -187,35 +212,39 @@ describe('DreamMemoryPage', () => {
     await waitFor(
       () => {
         expect(patchBody).toMatchObject({
-          new_title: 'Alice Dream profile',
+          base_revision_id: DREAM_PROFILE.current_revision_id,
+          title: 'Alice Dream profile',
         })
-        expect((patchBody as { new_body?: string } | null)?.new_body).toContain(
-          'Prefers conservative cash buffers.'
-        )
+        expect((patchBody as { patches?: Array<{ key: string }> } | null)?.patches).toEqual([])
       },
-      { timeout: 2000 }
+      { timeout: 3500 }
     )
   })
 
-  it('creates a user_profile when none exists', async () => {
+  it('creates an independent Dream profile when none exists', async () => {
     let postBody: unknown = null
+    const emptyProfile = {
+      ...DREAM_PROFILE,
+      id: null,
+      exists: false,
+      current_revision_id: null,
+      title: 'Dream financial profile',
+      sections: DREAM_PROFILE.sections.map((section) => ({ ...section, content: '' })),
+      rendered_markdown:
+        '## Cashflow Profile\n\n## Spending Pattern\n\n## Risk/Constraint Profile\n\n## Goals & Upcoming Events\n\n## Evidence Boundary\n',
+    }
     globalThis.fetch = makeFetchRouter([
       ...baseRoutes(),
       {
-        match: (url) => url.includes('/memory/curated') && url.includes('memory_type=user_profile'),
-        handler: () =>
-          jsonResponse(200, {
-            user_id: USER.id,
-            memory_type: 'user_profile',
-            count: 0,
-            memories: [],
-          }),
+        match: (url, init) =>
+          url.includes('/memory/dream/profile') && (init?.method ?? 'GET') === 'GET',
+        handler: () => jsonResponse(200, emptyProfile),
       },
       {
-        match: (url, init) => url.endsWith('/memory/curated') && init?.method === 'POST',
+        match: (url, init) => url.includes('/memory/dream/profile') && init?.method === 'PATCH',
         handler: async (_url, init) => {
           postBody = JSON.parse(String(init?.body))
-          return jsonResponse(200, { memory: PROFILE })
+          return jsonResponse(200, DREAM_PROFILE)
         },
       },
     ])
@@ -223,19 +252,59 @@ describe('DreamMemoryPage', () => {
     renderPage()
 
     const body = await screen.findByTestId('dream-profile-body')
-    body.textContent = 'Initial profile.'
+    body.textContent =
+      '## Cashflow Profile\nInitial profile.\n\n## Spending Pattern\n\n## Risk/Constraint Profile\n\n## Goals & Upcoming Events\n\n## Evidence Boundary\n'
     fireEvent.input(body)
 
     await waitFor(
       () => {
         expect(postBody).toMatchObject({
-          memory_type: 'user_profile',
-          title: 'User profile',
-          body: 'Initial profile.',
+          base_revision_id: null,
         })
+        expect((postBody as { patches?: Array<{ key: string; content: string }> } | null)?.patches)
+          .toContainEqual(
+            expect.objectContaining({
+              key: 'cashflow_profile',
+              action: 'replace',
+              content: 'Initial profile.',
+            })
+          )
       },
-      { timeout: 2000 }
+      { timeout: 3500 }
     )
+  })
+
+  it('blocks autosave when the edited document cannot be parsed into Dream sections', async () => {
+    let patchCalled = false
+    globalThis.fetch = makeFetchRouter([
+      ...baseRoutes(),
+      {
+        match: (url, init) =>
+          url.includes('/memory/dream/profile') && (init?.method ?? 'GET') === 'GET',
+        handler: () => jsonResponse(200, DREAM_PROFILE),
+      },
+      {
+        match: (url, init) => url.includes('/memory/dream/profile') && init?.method === 'PATCH',
+        handler: () => {
+          patchCalled = true
+          return jsonResponse(200, DREAM_PROFILE)
+        },
+      },
+    ])
+
+    renderPage()
+
+    const body = await screen.findByTestId('dream-profile-body')
+    body.textContent = 'Birthday: June 1'
+    fireEvent.input(body)
+
+    await waitFor(
+      () => {
+        expect(screen.getByText('Not saved')).toBeInTheDocument()
+      },
+      { timeout: 3500 }
+    )
+    expect(patchCalled).toBe(false)
   })
 
   it('starts a forced Dream run from Run now', async () => {
@@ -253,14 +322,8 @@ describe('DreamMemoryPage', () => {
         },
       ]),
       {
-        match: (url) => url.includes('/memory/curated') && url.includes('memory_type=user_profile'),
-        handler: () =>
-          jsonResponse(200, {
-            user_id: USER.id,
-            memory_type: 'user_profile',
-            count: 1,
-            memories: [PROFILE],
-          }),
+        match: (url) => url.includes('/memory/dream/profile'),
+        handler: () => jsonResponse(200, DREAM_PROFILE),
       },
     ])
 
@@ -291,14 +354,8 @@ describe('DreamMemoryPage', () => {
         },
       ]),
       {
-        match: (url) => url.includes('/memory/curated') && url.includes('memory_type=user_profile'),
-        handler: () =>
-          jsonResponse(200, {
-            user_id: USER.id,
-            memory_type: 'user_profile',
-            count: 1,
-            memories: [PROFILE],
-          }),
+        match: (url) => url.includes('/memory/dream/profile'),
+        handler: () => jsonResponse(200, DREAM_PROFILE),
       },
     ])
 

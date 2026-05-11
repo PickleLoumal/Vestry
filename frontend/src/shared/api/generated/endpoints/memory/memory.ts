@@ -31,6 +31,8 @@ import type {
   DeleteCuratedMemoryMemoryCuratedMemoryIdDeleteParams,
   DreamPreferencesUpdateRequest,
   DreamPreferencesUpdateResponse,
+  DreamProfilePatchRequest,
+  DreamProfileResponse,
   DreamRunCancelResponse,
   DreamRunCreateResponse,
   DreamRunEvidenceResponse,
@@ -329,6 +331,283 @@ export const useCreateCuratedMemoryMemoryCuratedPost = <
   TContext
 > => {
   const mutationOptions = getCreateCuratedMemoryMemoryCuratedPostMutationOptions(options)
+
+  return useMutation(mutationOptions, queryClient)
+}
+/**
+ * @summary Get Dream Profile
+ */
+export type getDreamProfileMemoryDreamProfileGetResponse200 = {
+  data: DreamProfileResponse
+  status: 200
+}
+
+export type getDreamProfileMemoryDreamProfileGetResponse422 = {
+  data: HTTPValidationError
+  status: 422
+}
+
+export type getDreamProfileMemoryDreamProfileGetResponseSuccess =
+  getDreamProfileMemoryDreamProfileGetResponse200 & {
+    headers: Headers
+  }
+export type getDreamProfileMemoryDreamProfileGetResponseError =
+  getDreamProfileMemoryDreamProfileGetResponse422 & {
+    headers: Headers
+  }
+
+export type getDreamProfileMemoryDreamProfileGetResponse =
+  | getDreamProfileMemoryDreamProfileGetResponseSuccess
+  | getDreamProfileMemoryDreamProfileGetResponseError
+
+export const getGetDreamProfileMemoryDreamProfileGetUrl = () => {
+  return `/memory/dream/profile`
+}
+
+export const getDreamProfileMemoryDreamProfileGet = async (
+  options?: RequestInit
+): Promise<getDreamProfileMemoryDreamProfileGetResponse> => {
+  return customFetch<getDreamProfileMemoryDreamProfileGetResponse>(
+    getGetDreamProfileMemoryDreamProfileGetUrl(),
+    {
+      ...options,
+      method: 'GET',
+    }
+  )
+}
+
+export const getGetDreamProfileMemoryDreamProfileGetQueryKey = () => {
+  return [`/memory/dream/profile`] as const
+}
+
+export const getGetDreamProfileMemoryDreamProfileGetQueryOptions = <
+  TData = Awaited<ReturnType<typeof getDreamProfileMemoryDreamProfileGet>>,
+  TError = HTTPValidationError,
+>(options?: {
+  query?: Partial<
+    UseQueryOptions<Awaited<ReturnType<typeof getDreamProfileMemoryDreamProfileGet>>, TError, TData>
+  >
+}) => {
+  const { query: queryOptions } = options ?? {}
+
+  const queryKey = queryOptions?.queryKey ?? getGetDreamProfileMemoryDreamProfileGetQueryKey()
+
+  const queryFn: QueryFunction<
+    Awaited<ReturnType<typeof getDreamProfileMemoryDreamProfileGet>>
+  > = ({ signal }) => getDreamProfileMemoryDreamProfileGet(signal)
+
+  return { queryKey, queryFn, ...queryOptions } as UseQueryOptions<
+    Awaited<ReturnType<typeof getDreamProfileMemoryDreamProfileGet>>,
+    TError,
+    TData
+  > & { queryKey: DataTag<QueryKey, TData> }
+}
+
+export type GetDreamProfileMemoryDreamProfileGetQueryResult = NonNullable<
+  Awaited<ReturnType<typeof getDreamProfileMemoryDreamProfileGet>>
+>
+export type GetDreamProfileMemoryDreamProfileGetQueryError = HTTPValidationError
+
+export function useGetDreamProfileMemoryDreamProfileGet<
+  TData = Awaited<ReturnType<typeof getDreamProfileMemoryDreamProfileGet>>,
+  TError = HTTPValidationError,
+>(
+  options: {
+    query: Partial<
+      UseQueryOptions<
+        Awaited<ReturnType<typeof getDreamProfileMemoryDreamProfileGet>>,
+        TError,
+        TData
+      >
+    > &
+      Pick<
+        DefinedInitialDataOptions<
+          Awaited<ReturnType<typeof getDreamProfileMemoryDreamProfileGet>>,
+          TError,
+          Awaited<ReturnType<typeof getDreamProfileMemoryDreamProfileGet>>
+        >,
+        'initialData'
+      >
+  },
+  queryClient?: QueryClient
+): DefinedUseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData> }
+export function useGetDreamProfileMemoryDreamProfileGet<
+  TData = Awaited<ReturnType<typeof getDreamProfileMemoryDreamProfileGet>>,
+  TError = HTTPValidationError,
+>(
+  options?: {
+    query?: Partial<
+      UseQueryOptions<
+        Awaited<ReturnType<typeof getDreamProfileMemoryDreamProfileGet>>,
+        TError,
+        TData
+      >
+    > &
+      Pick<
+        UndefinedInitialDataOptions<
+          Awaited<ReturnType<typeof getDreamProfileMemoryDreamProfileGet>>,
+          TError,
+          Awaited<ReturnType<typeof getDreamProfileMemoryDreamProfileGet>>
+        >,
+        'initialData'
+      >
+  },
+  queryClient?: QueryClient
+): UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData> }
+export function useGetDreamProfileMemoryDreamProfileGet<
+  TData = Awaited<ReturnType<typeof getDreamProfileMemoryDreamProfileGet>>,
+  TError = HTTPValidationError,
+>(
+  options?: {
+    query?: Partial<
+      UseQueryOptions<
+        Awaited<ReturnType<typeof getDreamProfileMemoryDreamProfileGet>>,
+        TError,
+        TData
+      >
+    >
+  },
+  queryClient?: QueryClient
+): UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData> }
+/**
+ * @summary Get Dream Profile
+ */
+
+export function useGetDreamProfileMemoryDreamProfileGet<
+  TData = Awaited<ReturnType<typeof getDreamProfileMemoryDreamProfileGet>>,
+  TError = HTTPValidationError,
+>(
+  options?: {
+    query?: Partial<
+      UseQueryOptions<
+        Awaited<ReturnType<typeof getDreamProfileMemoryDreamProfileGet>>,
+        TError,
+        TData
+      >
+    >
+  },
+  queryClient?: QueryClient
+): UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData> } {
+  const queryOptions = getGetDreamProfileMemoryDreamProfileGetQueryOptions(options)
+
+  const query = useQuery(queryOptions, queryClient) as UseQueryResult<TData, TError> & {
+    queryKey: DataTag<QueryKey, TData>
+  }
+
+  query.queryKey = queryOptions.queryKey
+
+  return query
+}
+
+/**
+ * @summary Patch Dream Profile
+ */
+export type patchDreamProfileMemoryDreamProfilePatchResponse200 = {
+  data: DreamProfileResponse
+  status: 200
+}
+
+export type patchDreamProfileMemoryDreamProfilePatchResponse422 = {
+  data: HTTPValidationError
+  status: 422
+}
+
+export type patchDreamProfileMemoryDreamProfilePatchResponseSuccess =
+  patchDreamProfileMemoryDreamProfilePatchResponse200 & {
+    headers: Headers
+  }
+export type patchDreamProfileMemoryDreamProfilePatchResponseError =
+  patchDreamProfileMemoryDreamProfilePatchResponse422 & {
+    headers: Headers
+  }
+
+export type patchDreamProfileMemoryDreamProfilePatchResponse =
+  | patchDreamProfileMemoryDreamProfilePatchResponseSuccess
+  | patchDreamProfileMemoryDreamProfilePatchResponseError
+
+export const getPatchDreamProfileMemoryDreamProfilePatchUrl = () => {
+  return `/memory/dream/profile`
+}
+
+export const patchDreamProfileMemoryDreamProfilePatch = async (
+  dreamProfilePatchRequest: DreamProfilePatchRequest,
+  options?: RequestInit
+): Promise<patchDreamProfileMemoryDreamProfilePatchResponse> => {
+  return customFetch<patchDreamProfileMemoryDreamProfilePatchResponse>(
+    getPatchDreamProfileMemoryDreamProfilePatchUrl(),
+    {
+      ...options,
+      method: 'PATCH',
+      headers: { 'Content-Type': 'application/json', ...options?.headers },
+      body: JSON.stringify(dreamProfilePatchRequest),
+    }
+  )
+}
+
+export const getPatchDreamProfileMemoryDreamProfilePatchMutationOptions = <
+  TError = HTTPValidationError,
+  TContext = unknown,
+>(options?: {
+  mutation?: UseMutationOptions<
+    Awaited<ReturnType<typeof patchDreamProfileMemoryDreamProfilePatch>>,
+    TError,
+    { data: DreamProfilePatchRequest },
+    TContext
+  >
+}): UseMutationOptions<
+  Awaited<ReturnType<typeof patchDreamProfileMemoryDreamProfilePatch>>,
+  TError,
+  { data: DreamProfilePatchRequest },
+  TContext
+> => {
+  const mutationKey = ['patchDreamProfileMemoryDreamProfilePatch']
+  const { mutation: mutationOptions } = options
+    ? options.mutation && 'mutationKey' in options.mutation && options.mutation.mutationKey
+      ? options
+      : { ...options, mutation: { ...options.mutation, mutationKey } }
+    : { mutation: { mutationKey } }
+
+  const mutationFn: MutationFunction<
+    Awaited<ReturnType<typeof patchDreamProfileMemoryDreamProfilePatch>>,
+    { data: DreamProfilePatchRequest }
+  > = (props) => {
+    const { data } = props ?? {}
+
+    return patchDreamProfileMemoryDreamProfilePatch(data)
+  }
+
+  return { mutationFn, ...mutationOptions }
+}
+
+export type PatchDreamProfileMemoryDreamProfilePatchMutationResult = NonNullable<
+  Awaited<ReturnType<typeof patchDreamProfileMemoryDreamProfilePatch>>
+>
+export type PatchDreamProfileMemoryDreamProfilePatchMutationBody = DreamProfilePatchRequest
+export type PatchDreamProfileMemoryDreamProfilePatchMutationError = HTTPValidationError
+
+/**
+ * @summary Patch Dream Profile
+ */
+export const usePatchDreamProfileMemoryDreamProfilePatch = <
+  TError = HTTPValidationError,
+  TContext = unknown,
+>(
+  options?: {
+    mutation?: UseMutationOptions<
+      Awaited<ReturnType<typeof patchDreamProfileMemoryDreamProfilePatch>>,
+      TError,
+      { data: DreamProfilePatchRequest },
+      TContext
+    >
+  },
+  queryClient?: QueryClient
+): UseMutationResult<
+  Awaited<ReturnType<typeof patchDreamProfileMemoryDreamProfilePatch>>,
+  TError,
+  { data: DreamProfilePatchRequest },
+  TContext
+> => {
+  const mutationOptions = getPatchDreamProfileMemoryDreamProfilePatchMutationOptions(options)
 
   return useMutation(mutationOptions, queryClient)
 }

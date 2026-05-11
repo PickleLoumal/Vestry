@@ -62,11 +62,9 @@ function usageEntries(usage?: Record<string, unknown>): [string, string][] {
     .map(([key, value]) => [key, String(value)])
 }
 
-function affectedMemoryIds(run: DreamRunSummary): string[] {
+function profileRevisionIds(run: DreamRunSummary): string[] {
   return Array.from(
     new Set([
-      ...(run.deleted_ids ?? []),
-      ...(run.superseded_ids ?? []),
       ...(run.rewritten_ids ?? []),
     ])
   )
@@ -249,31 +247,25 @@ function DreamUsage({ usage }: { usage: [string, string][] }) {
   )
 }
 
-function DreamAffectedMemories({
-  memoryIds,
-  onMemoryClick,
+function DreamProfileRevisions({
+  revisionIds,
 }: {
-  memoryIds: string[]
-  onMemoryClick?: (memoryId: string) => void
+  revisionIds: string[]
 }) {
-  if (memoryIds.length === 0) return null
+  if (revisionIds.length === 0) return null
 
   return (
-    <div className="space-y-2" data-testid="dream-affected-memories">
-      <div className="text-[11px] font-medium text-zinc-500">affected memories</div>
+    <div className="space-y-2" data-testid="dream-profile-revisions">
+      <div className="text-[11px] font-medium text-zinc-500">profile revisions</div>
       <div className="flex flex-wrap gap-2">
-        {memoryIds.map((id) => (
-          <Button
+        {revisionIds.map((id) => (
+          <span
             key={id}
-            type="button"
-            variant="link"
-            size="xs"
-            className="h-auto px-0 font-mono text-[11px] text-zinc-600 tracking-tight"
-            onClick={() => onMemoryClick?.(id)}
-            data-testid={`dream-affected-memory-${id}`}
+            className="font-mono text-[11px] tracking-tight text-zinc-600"
+            data-testid={`dream-profile-revision-${id}`}
           >
             {id.slice(0, 8)}
-          </Button>
+          </span>
         ))}
       </div>
     </div>
@@ -302,7 +294,7 @@ export function DreamProgressPanel({
   }, [run])
 
   const usage = useMemo(() => usageEntries(run?.usage), [run?.usage])
-  const memoryIds = useMemo(() => (run ? affectedMemoryIds(run) : []), [run])
+  const revisionIds = useMemo(() => (run ? profileRevisionIds(run) : []), [run])
 
   if (isLoading) {
     return (
@@ -357,10 +349,10 @@ export function DreamProgressPanel({
       ) : null}
 
       <DreamUsage usage={usage} />
-      <DreamAffectedMemories memoryIds={memoryIds} onMemoryClick={onMemoryClick} />
+      <DreamProfileRevisions revisionIds={revisionIds} />
 
       <div className="space-y-2">
-        <div className="text-[11px] font-medium text-zinc-500">validated ops</div>
+        <div className="text-[11px] font-medium text-zinc-500">validated profile patches</div>
         <DreamOpsList ops={run.validated_ops ?? []} onMemoryClick={onMemoryClick} compact />
       </div>
     </section>

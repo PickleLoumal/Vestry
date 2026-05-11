@@ -18,6 +18,7 @@ from vestry.runtime import RetrievalItem
 from .provenance import (
     build_provenance_map,
     curated_memory_to_retrieved_item,
+    dream_profile_sections_to_retrieved_item,
     interaction_to_retrieved_item,
     knowledge_entry_to_retrieved_item,
     memory_entity_to_retrieved_item,
@@ -290,6 +291,12 @@ class LangGraphRetrievalService:
         items: list[RetrievedItem] = []
         for row in memory_context.curated_memories:
             items.append(curated_memory_to_retrieved_item(row))
+        if memory_context.dream_profile_sections:
+            items.append(
+                dream_profile_sections_to_retrieved_item(
+                    memory_context.dream_profile_sections
+                )
+            )
         items.extend(
             interaction_to_retrieved_item(
                 interaction,

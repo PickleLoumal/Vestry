@@ -40,6 +40,11 @@ import asyncpg
 
 from vestry.config import Settings
 from vestry.infrastructure.rag.curated import CuratedMemoryService
+from vestry.infrastructure.rag.dream_profile import (
+    DREAM_PROFILE_ALLOWED_KEYS,
+    DreamProfilePatch,
+    DreamProfileService,
+)
 from vestry.infrastructure.rag.memory import MemoryService
 from vestry.infrastructure.rag.models import CuratedMemory
 from vestry.infrastructure.rag.profile_signals import (
@@ -156,10 +161,10 @@ class _DreamLLMResult:
 @dataclass(frozen=True, slots=True)
 class _ProfileApplyPlan:
     title: str
-    body: str
+    patches: tuple[DreamProfilePatch, ...]
     confidence: float
     evidence_ids: tuple[str, ...]
-    existing_profile_id: UUID | None = None
+    base_revision_id: UUID | None = None
 
 
 @dataclass(frozen=True, slots=True)
@@ -193,6 +198,7 @@ class DreamRunner:
         provider: ProviderName | str | None = None,
         provider_model: str | None = None,
         profile_signals: ProfileSignalService | None = None,
+        dream_profiles: DreamProfileService | None = None,
         transaction_repository: Any | None = None,
     ) -> None:
         self._memory = memory
@@ -211,6 +217,9 @@ class DreamRunner:
             else ProfileSignalService(memory_service=memory)
             if settings.use_curated_memory
             else None
+        )
+        self._dream_profiles = dream_profiles or DreamProfileService(
+            memory_service=memory
         )
         self._transaction_repository = transaction_repository
         # Per-user in-process lock layered on top of the Postgres
@@ -248,9 +257,8 @@ class DreamRunner:
     async def gate_check(self, *, user_id: str) -> DreamGate:
         """Cheap pre-flight: only reads, no LLM, no writes.
 
-        Used by the loop to skip users whose memories are already
-        gardened recently. ``run(force=True)`` bypasses the gate (and
-        only checks ``inventory_size > 0`` itself).
+        Used by the loop to skip users whose Dream financial profile has no
+        new evidence. ``run(force=True)`` bypasses the timing/evidence gate.
         """
         async with self._memory._connection() as conn:
             log_row = await conn.fetchrow(
@@ -261,14 +269,6 @@ class DreamRunner:
                 """,
                 user_id,
             )
-            inventory_size = await conn.fetchval(
-                """
-                SELECT COUNT(*)
-                FROM rag_memory_curated
-                WHERE user_id = $1 AND superseded_by IS NULL
-                """,
-                user_id,
-            )
             sessions_since = await self._sessions_since(
                 conn=conn,
                 user_id=user_id,
@@ -276,15 +276,16 @@ class DreamRunner:
             )
         profile_candidates = await self._profile_candidates_for_dream(user_id=user_id)
         profile_candidate_count = len(profile_candidates)
+        evidence_count = int(sessions_since or 0) + profile_candidate_count
 
         last_at = log_row["last_consolidated_at"] if log_row else None
 
-        if (inventory_size or 0) == 0 and profile_candidate_count == 0:
+        if evidence_count == 0:
             return DreamGate(
-                status="empty_inventory",
+                status="no_new_evidence",
                 last_consolidated_at=last_at,
                 sessions_since_last=sessions_since,
-                inventory_size=int(inventory_size or 0),
+                inventory_size=evidence_count,
                 profile_candidate_count=profile_candidate_count,
             )
 
@@ -297,27 +298,27 @@ class DreamRunner:
                     status="too_soon",
                     last_consolidated_at=last_at,
                     sessions_since_last=sessions_since,
-                    inventory_size=int(inventory_size or 0),
+                    inventory_size=evidence_count,
                     profile_candidate_count=profile_candidate_count,
                     detail=f"elapsed_hours={elapsed_hours:.1f} min={min_hours:.1f}",
                 )
 
-        min_sessions = int(self._settings.dream_min_sessions)
-        if profile_candidate_count == 0 and sessions_since < min_sessions:
+        min_evidence = int(self._settings.dream_min_sessions)
+        if evidence_count < min_evidence:
             return DreamGate(
-                status="too_few_sessions",
+                status="too_little_evidence",
                 last_consolidated_at=last_at,
                 sessions_since_last=sessions_since,
-                inventory_size=int(inventory_size or 0),
+                inventory_size=evidence_count,
                 profile_candidate_count=profile_candidate_count,
-                detail=f"sessions_since={sessions_since} min={min_sessions}",
+                detail=f"evidence_since={evidence_count} min={min_evidence}",
             )
 
         return DreamGate(
             status="ok",
             last_consolidated_at=last_at,
             sessions_since_last=sessions_since,
-            inventory_size=int(inventory_size or 0),
+            inventory_size=evidence_count,
             profile_candidate_count=profile_candidate_count,
         )
 
@@ -529,53 +530,10 @@ class DreamRunner:
                 )
                 return DreamResult(status="skipped", reason="empty_inventory")
 
-            if memories:
-                if await is_cancelled(phase="llm"):
-                    return await cancelled_result(phase="llm")
-                await emit(
-                    "llm_started",
-                    phase="llm",
-                    message="Dream LLM call started",
-                    payload={"model": self.model, "memory_count": len(memories)},
-                )
-                try:
-                    llm_result = await self._invoke_llm(
-                        user_id=user_id,
-                        inventory=self._render_inventory(memories),
-                        recent_session_summary=recent_session_summary,
-                    )
-                except Exception as exc:
-                    logger.warning(
-                        "dream_llm_failed", user_id=user_id, error=str(exc)
-                    )
-                    await self._record_log(
-                        user_id=user_id,
-                        status="error",
-                        ops_applied=0,
-                        failure_reason=str(exc)[:500],
-                        stamp_consolidated=False,
-                    )
-                    await emit(
-                        "run_failed",
-                        phase="llm",
-                        message="Dream LLM call failed",
-                        payload={"error": str(exc)},
-                    )
-                    return DreamResult(status="error", error=str(exc))
-                ops = llm_result.ops
-                await emit(
-                    "llm_completed",
-                    phase="llm",
-                    message="Dream LLM call completed",
-                    payload={
-                        "model": self.model,
-                        "ops_count": len(ops),
-                        "latency_ms": llm_result.latency_ms,
-                        "usage": llm_result.usage,
-                    },
-                )
-            else:
-                ops = []
+            # Dream no longer gardens curated memories. It owns only the
+            # independent financial profile block; memory compaction/gardening
+            # must live outside this runner.
+            ops: list[dict[str, Any]] = []
 
             allowed_ids: set[str] = {str(m.id) for m in memories}
             memory_by_id = {str(memory.id): memory for memory in memories}
@@ -874,12 +832,20 @@ class DreamRunner:
             "candidate_count": len(candidates),
             "planned": True,
             "proposed_title": profile_plan.title,
-            "proposed_body": profile_plan.body,
+            "section_patches": [
+                {
+                    "key": patch.key,
+                    "action": patch.action,
+                    "content": patch.content,
+                    "reason": patch.reason,
+                }
+                for patch in profile_plan.patches
+            ],
             "confidence": profile_plan.confidence,
             "evidence_ids": list(profile_plan.evidence_ids),
-            "target_id": (
-                str(profile_plan.existing_profile_id)
-                if profile_plan.existing_profile_id is not None
+            "base_revision_id": (
+                str(profile_plan.base_revision_id)
+                if profile_plan.base_revision_id is not None
                 else None
             ),
         }
@@ -1091,17 +1057,11 @@ class DreamRunner:
         if not allowed_evidence and not has_context_evidence:
             return None
         try:
-            existing_profiles = await self._curated.list_for_user(
-                user_id=user_id,
-                memory_type="user_profile",
-                limit=1,
-            )
+            existing_profile = await self._dream_profiles.get_current(user_id=user_id)
             payload = await self._invoke_profile_llm(
                 user_id=user_id,
                 candidates=candidates,
-                existing_profile_body=(
-                    existing_profiles[0].body if existing_profiles else None
-                ),
+                existing_profile_body=existing_profile.rendered_markdown,
                 recent_transaction_evidence=recent_transaction_evidence,
                 conversation_style_evidence=conversation_style_evidence,
             )
@@ -1124,22 +1084,27 @@ class DreamRunner:
             return None
 
         title = payload["profile_title"].strip()
-        safe_body = payload["profile_body"].strip()
-        if not safe_body:
+        patches = tuple(payload["section_patches"])
+        if not patches:
             return None
-        body = self._append_profile_audit_footer(
-            body=safe_body,
+        audit_patch = self._profile_audit_patch(
             candidates=candidates,
             evidence_ids=evidence_ids,
             confidence=payload["confidence"],
         )
+        if audit_patch is not None:
+            patches = tuple(
+                patch
+                for patch in patches
+                if patch.key != "evidence_boundary"
+            ) + (audit_patch,)
         confidence = float(payload["confidence"])
         return _ProfileApplyPlan(
             title=title,
-            body=body,
+            patches=patches,
             confidence=confidence,
             evidence_ids=tuple(evidence_ids),
-            existing_profile_id=existing_profiles[0].id if existing_profiles else None,
+            base_revision_id=existing_profile.current_revision_id,
         )
 
     async def _invoke_profile_llm(
@@ -1439,14 +1404,21 @@ class DreamRunner:
         if not isinstance(parsed, dict):
             return None
         title = parsed.get("profile_title")
-        body = parsed.get("profile_body")
+        raw_patches = parsed.get("section_patches")
+        legacy_body = parsed.get("profile_body")
         evidence_ids = parsed.get("evidence_ids")
         confidence = parsed.get("confidence", 0.75)
         if not isinstance(title, str) or not title.strip():
             return None
-        if not isinstance(body, str) or not body.strip():
+        patches = DreamRunner._clean_profile_section_patches(
+            raw_patches,
+            legacy_body=legacy_body,
+        )
+        if not patches:
             return None
-        combined = f"{title}\n{body}".lower()
+        combined = "\n".join(
+            [title, *(patch.content or "" for patch in patches)]
+        ).lower()
         if any(term in combined for term in _PROFILE_FORBIDDEN_TERMS):
             return None
         if not isinstance(evidence_ids, list):
@@ -1462,10 +1434,67 @@ class DreamRunner:
             confidence_float = 0.75
         return {
             "profile_title": title,
-            "profile_body": body,
+            "section_patches": patches,
             "confidence": max(0.0, min(1.0, confidence_float)),
             "evidence_ids": clean_ids,
         }
+
+    @staticmethod
+    def _clean_profile_section_patches(
+        raw_patches: Any,
+        *,
+        legacy_body: Any = None,
+    ) -> list[DreamProfilePatch] | None:
+        if raw_patches is None and isinstance(legacy_body, str) and legacy_body.strip():
+            raw_patches = [
+                {
+                    "key": "cashflow_profile",
+                    "action": "replace",
+                    "content": legacy_body,
+                }
+            ]
+        if not isinstance(raw_patches, list):
+            return None
+        clean: list[DreamProfilePatch] = []
+        seen: set[str] = set()
+        for item in raw_patches:
+            if not isinstance(item, dict):
+                return None
+            key = item.get("key")
+            action = item.get("action")
+            content = item.get("content")
+            reason = item.get("reason")
+            if key not in DREAM_PROFILE_ALLOWED_KEYS:
+                return None
+            if key in seen:
+                return None
+            seen.add(str(key))
+            if action not in {"replace", "clear", "keep"}:
+                return None
+            if action == "replace":
+                if not isinstance(content, str) or not content.strip():
+                    return None
+                clean.append(
+                    DreamProfilePatch(
+                        key=str(key),
+                        action="replace",
+                        content=content.strip(),
+                    )
+                )
+            elif action == "clear":
+                if not isinstance(reason, str) or not reason.strip():
+                    return None
+                clean.append(
+                    DreamProfilePatch(
+                        key=str(key),
+                        action="clear",
+                        content="",
+                        reason=reason.strip(),
+                    )
+                )
+            else:
+                clean.append(DreamProfilePatch(key=str(key), action="keep"))
+        return clean
 
     @staticmethod
     def _render_safe_profile_body(
@@ -1482,21 +1511,25 @@ class DreamRunner:
         return "\n".join(lines)
 
     @staticmethod
-    def _append_profile_audit_footer(
+    def _profile_audit_patch(
         *,
-        body: str,
         candidates: list[ProfileClaimCandidate],
         evidence_ids: list[str],
         confidence: float,
-    ) -> str:
+    ) -> DreamProfilePatch | None:
+        if not evidence_ids:
+            return None
         scopes = sorted({candidate.source_scope for candidate in candidates})
-        footer = (
-            "\n\n"
+        content = (
             f"_Profile evidence: {len(evidence_ids)} signals; "
             f"scope={','.join(scopes)}; confidence={confidence:.2f}; "
             f"evidence_ids={', '.join(evidence_ids[:12])}._"
         )
-        return f"{body}{footer}"
+        return DreamProfilePatch(
+            key="evidence_boundary",
+            action="replace",
+            content=content,
+        )
 
     # ------------------------------------------------------------------
     # Apply transaction
@@ -1635,28 +1668,19 @@ class DreamRunner:
                 if profile_plan is not None:
                     if self._profile_signals is None:
                         raise RuntimeError("profile signal service unavailable")
-                    if profile_plan.existing_profile_id is not None:
-                        new_profile = await self._curated.supersede(
-                            user_id=user_id,
-                            old_id=profile_plan.existing_profile_id,
-                            new_title=profile_plan.title,
-                            new_body=profile_plan.body,
-                            source=_CONSOLIDATION_SOURCE,
-                            confidence=profile_plan.confidence,
-                            conn=conn,
-                        )
-                        outcome.rewritten_ids.append(new_profile.id)
-                    else:
-                        new_profile = await self._curated.write(
-                            user_id=user_id,
-                            memory_type="user_profile",
-                            title=profile_plan.title,
-                            body=profile_plan.body,
-                            source=_CONSOLIDATION_SOURCE,
-                            confidence=profile_plan.confidence,
-                            conn=conn,
-                        )
-                        outcome.superseded_ids.append(new_profile.id)
+                    new_profile = await self._dream_profiles.apply_patches(
+                        user_id=user_id,
+                        title=profile_plan.title,
+                        base_revision_id=profile_plan.base_revision_id,
+                        patches=list(profile_plan.patches),
+                        source=_CONSOLIDATION_SOURCE,
+                        evidence_payload={"evidence_ids": list(profile_plan.evidence_ids)},
+                        model=self.model,
+                        run_id=None,
+                        conn=conn,
+                    )
+                    if new_profile.current_revision_id is not None:
+                        outcome.rewritten_ids.append(new_profile.current_revision_id)
                     if profile_plan.evidence_ids:
                         marked = await self._profile_signals.mark_consolidated(
                             user_id=user_id,

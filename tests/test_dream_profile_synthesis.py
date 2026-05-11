@@ -31,7 +31,13 @@ def _profile_response(*, title: str, body: str, evidence_ids: list[str]) -> dict
     text = json.dumps(
         {
             "profile_title": title,
-            "profile_body": body,
+            "section_patches": [
+                {
+                    "key": "cashflow_profile",
+                    "action": "replace",
+                    "content": body,
+                }
+            ],
             "confidence": 0.82,
             "evidence_ids": evidence_ids,
         }
@@ -46,6 +52,20 @@ def _profile_response(*, title: str, body: str, evidence_ids: list[str]) -> dict
     }
 
 
+def _dream_profiles(*, revision_id=None):
+    service = MagicMock()
+    service.get_current = AsyncMock(
+        return_value=SimpleNamespace(
+            rendered_markdown="",
+            current_revision_id=revision_id,
+        )
+    )
+    service.apply_patches = AsyncMock(
+        return_value=SimpleNamespace(current_revision_id=uuid4())
+    )
+    return service
+
+
 def test_profile_dream_prompt_schema_is_auditable() -> None:
     assert PROFILE_DREAM_SCHEMA["name"] == "vestry_memory_profile_dream_v1"
     prompt = build_profile_dream_user_prompt(
@@ -54,8 +74,10 @@ def test_profile_dream_prompt_schema_is_auditable() -> None:
         signal_inventory="- key=meal:breakfast:mcdonalds evidence_count=3",
     )
     assert "evidence_ids" in prompt
-    assert "敏感" in prompt
-    assert "自控力差" in prompt
+    assert "Cashflow Profile" in prompt
+    assert "Evidence Boundary" in prompt
+    assert "legally sensitive" in prompt
+    assert "section_patches" in json.dumps(PROFILE_DREAM_SCHEMA)
 
 
 @pytest.mark.asyncio
@@ -139,6 +161,7 @@ async def test_profile_dream_includes_transaction_and_conversation_evidence() ->
         provider_registry=registry,
         settings=_settings(),
         profile_signals=profile_signals,
+        dream_profiles=_dream_profiles(),
         transaction_repository=transaction_repository,
     )
 
@@ -222,6 +245,7 @@ async def test_profile_dream_runs_from_transaction_evidence_only() -> None:
         provider_registry=registry,
         settings=_settings(),
         profile_signals=MagicMock(),
+        dream_profiles=_dream_profiles(),
         transaction_repository=transaction_repository,
     )
 
@@ -229,8 +253,9 @@ async def test_profile_dream_runs_from_transaction_evidence_only() -> None:
 
     assert plan is not None
     assert plan.evidence_ids == ()
-    assert "Consumption Level" in plan.body
-    assert "中高价位外食" in plan.body
+    assert plan.patches[0].key == "cashflow_profile"
+    assert "Consumption Level" in (plan.patches[0].content or "")
+    assert "中高价位外食" in (plan.patches[0].content or "")
     transaction_repository.get_page.assert_awaited_once_with(
         page=1, limit=15, user_id="u-1"
     )
@@ -241,7 +266,13 @@ def test_profile_payload_rejects_sensitive_or_moral_inference() -> None:
     payload = DreamRunner._clean_profile_payload(
         {
             "profile_title": "消费画像",
-            "profile_body": "- 用户可能自控力差, 经常冲动消费。",
+            "section_patches": [
+                {
+                    "key": "spending_pattern",
+                    "action": "replace",
+                    "content": "- 用户可能自控力差, 经常冲动消费。",
+                }
+            ],
             "confidence": 0.8,
             "evidence_ids": ["e-1"],
         }
@@ -293,6 +324,7 @@ async def test_dream_profile_synthesis_uses_locked_apply_path() -> None:
         provider_registry=registry,
         settings=_settings(),
         profile_signals=profile_signals,
+        dream_profiles=_dream_profiles(),
     )
     runner._apply_in_txn = AsyncMock(return_value=SimpleNamespace(ops_applied=1))
 
@@ -301,11 +333,110 @@ async def test_dream_profile_synthesis_uses_locked_apply_path() -> None:
     assert applied == 1
     runner._apply_in_txn.assert_awaited_once()
     profile_plan = runner._apply_in_txn.await_args.kwargs["profile_plan"]
-    assert profile_plan.existing_profile_id is None
+    assert profile_plan.base_revision_id is None
     assert str(evidence_id) in profile_plan.evidence_ids
-    assert "麦当劳" in profile_plan.body
+    assert profile_plan.patches[0].key == "cashflow_profile"
+    assert "麦当劳" in (profile_plan.patches[0].content or "")
     curated.write.assert_not_called()
     profile_signals.mark_consolidated.assert_not_called()
+
+
+def test_profile_payload_rejects_invalid_section_patch() -> None:
+    payload = DreamRunner._clean_profile_payload(
+        {
+            "profile_title": "消费画像",
+            "section_patches": [
+                {
+                    "key": "birthday",
+                    "action": "replace",
+                    "content": "Born in June.",
+                }
+            ],
+            "confidence": 0.8,
+            "evidence_ids": [],
+        }
+    )
+
+    assert payload is None
+
+
+@pytest.mark.asyncio
+async def test_dream_profile_apply_uses_llm_section_patches() -> None:
+    evidence_id = str(uuid4())
+    profile_signals = MagicMock()
+    profile_signals.mark_consolidated = AsyncMock(return_value=1)
+
+    class _Txn:
+        async def start(self):
+            return None
+
+        async def commit(self):
+            return None
+
+        async def rollback(self):
+            return None
+
+    class _Conn:
+        def transaction(self):
+            return _Txn()
+
+        async def fetchval(self, *_args):
+            return True
+
+    class _ConnCtx:
+        async def __aenter__(self):
+            return _Conn()
+
+        async def __aexit__(self, exc_type, exc, tb):
+            return None
+
+    memory = MagicMock()
+    memory._connection.return_value = _ConnCtx()
+    curated = MagicMock()
+    dream_profiles = _dream_profiles()
+
+    runner = DreamRunner(
+        memory=memory,
+        curated=curated,
+        provider_registry=MagicMock(),
+        settings=_settings(),
+        profile_signals=profile_signals,
+        dream_profiles=dream_profiles,
+    )
+
+    outcome = await runner._apply_in_txn(
+        user_id="u-1",
+        ops=[],
+        allowed_ids=set(),
+        profile_plan=SimpleNamespace(
+            title="消费画像",
+            patches=[
+                SimpleNamespace(
+                    key="spending_pattern",
+                    action="replace",
+                    content="餐饮消费多次出现。",
+                    reason=None,
+                ),
+                SimpleNamespace(
+                    key="evidence_boundary",
+                    action="replace",
+                    content="Based on recent transactions.",
+                    reason=None,
+                ),
+            ],
+            confidence=0.8,
+            evidence_ids=(evidence_id,),
+            base_revision_id=None,
+        ),
+    )
+
+    assert outcome is not None
+    assert outcome.ops_applied == 1
+    sent_patches = dream_profiles.apply_patches.await_args.kwargs["patches"]
+    assert [patch.key for patch in sent_patches] == [
+        "spending_pattern",
+        "evidence_boundary",
+    ]
 
 
 @pytest.mark.asyncio
@@ -343,6 +474,7 @@ async def test_dream_profile_apply_marks_evidence_with_user_scope() -> None:
     memory._connection.return_value = _ConnCtx()
     curated = MagicMock()
     curated.write = AsyncMock(return_value=SimpleNamespace(id=new_profile_id))
+    dream_profiles = _dream_profiles()
 
     runner = DreamRunner(
         memory=memory,
@@ -350,6 +482,7 @@ async def test_dream_profile_apply_marks_evidence_with_user_scope() -> None:
         provider_registry=MagicMock(),
         settings=_settings(),
         profile_signals=profile_signals,
+        dream_profiles=dream_profiles,
     )
 
     outcome = await runner._apply_in_txn(
@@ -358,15 +491,24 @@ async def test_dream_profile_apply_marks_evidence_with_user_scope() -> None:
         allowed_ids=set(),
         profile_plan=SimpleNamespace(
             title="消费画像",
-            body="## Evidence Boundary\n- scoped",
+            patches=[
+                SimpleNamespace(
+                    key="evidence_boundary",
+                    action="replace",
+                    content="- scoped",
+                    reason=None,
+                )
+            ],
             confidence=0.8,
             evidence_ids=(evidence_id,),
-            existing_profile_id=None,
+            base_revision_id=None,
         ),
     )
 
     assert outcome is not None
     assert outcome.ops_applied == 1
+    dream_profiles.apply_patches.assert_awaited_once()
+    curated.write.assert_not_called()
     profile_signals.mark_consolidated.assert_awaited_once_with(
         user_id="u-1",
         evidence_ids=(evidence_id,),

@@ -81,7 +81,7 @@ export function DreamRunDetailPage() {
                   Dream run audit
                 </h1>
                 <p className="max-w-2xl text-sm leading-6 text-zinc-500">
-                  Transactions, sessions, and memory operations recorded during this Dream run.
+                  Transactions, sessions, and Dream profile changes recorded during this run.
                 </p>
               </section>
 
@@ -169,11 +169,11 @@ export function DreamRunDetailPage() {
                 )}
               </section>
 
-              {run && run.validated_ops.length > 0 ? (
+              {run && (run.validated_ops?.length ?? 0) > 0 ? (
                 <section className="space-y-3" data-testid="dream-run-ops">
-                  <h2 className="text-sm font-medium text-zinc-900">Memory operations</h2>
+                  <h2 className="text-sm font-medium text-zinc-900">Profile patches</h2>
                   <div className="border-y border-zinc-200 py-3">
-                    <DreamOpsList ops={run.validated_ops} compact />
+                    <DreamOpsList ops={run.validated_ops ?? []} compact />
                   </div>
                 </section>
               ) : null}

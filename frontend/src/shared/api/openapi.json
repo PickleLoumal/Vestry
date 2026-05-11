@@ -416,6 +416,112 @@
         }
       }
     },
+    "/memory/dream/profile": {
+      "get": {
+        "tags": [
+          "Memory"
+        ],
+        "summary": "Get Dream Profile",
+        "operationId": "get_dream_profile_memory_dream_profile_get",
+        "parameters": [
+          {
+            "name": "vestry_session",
+            "in": "cookie",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Vestry Session"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/DreamProfileResponse"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      },
+      "patch": {
+        "tags": [
+          "Memory"
+        ],
+        "summary": "Patch Dream Profile",
+        "operationId": "patch_dream_profile_memory_dream_profile_patch",
+        "parameters": [
+          {
+            "name": "vestry_session",
+            "in": "cookie",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Vestry Session"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/DreamProfilePatchRequest"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/DreamProfileResponse"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
     "/memory/curated/{memory_id}": {
       "patch": {
         "tags": [
@@ -7074,6 +7180,65 @@
         }
       }
     },
+    "/agents/tool-permissions/resolve": {
+      "post": {
+        "tags": [
+          "Agents"
+        ],
+        "summary": "Resolve Tool Permission",
+        "operationId": "resolve_tool_permission_agents_tool_permissions_resolve_post",
+        "parameters": [
+          {
+            "name": "vestry_session",
+            "in": "cookie",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Vestry Session"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/ToolPermissionDecisionRequest"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ToolPermissionDecisionResponse"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
     "/agents/tool-permissions/resolve/sse": {
       "post": {
         "tags": [
@@ -11440,6 +11605,207 @@
         "title": "DreamPreferencesUpdateResponse",
         "description": "Current-user Dream preference update response."
       },
+      "DreamProfilePatchItem": {
+        "properties": {
+          "key": {
+            "type": "string",
+            "title": "Key"
+          },
+          "action": {
+            "type": "string",
+            "title": "Action",
+            "description": "One of replace|clear|keep."
+          },
+          "content": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Content"
+          },
+          "reason": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Reason"
+          }
+        },
+        "type": "object",
+        "required": [
+          "key",
+          "action"
+        ],
+        "title": "DreamProfilePatchItem",
+        "description": "Section-level patch for a Dream financial profile block."
+      },
+      "DreamProfilePatchRequest": {
+        "properties": {
+          "base_revision_id": {
+            "anyOf": [
+              {
+                "type": "string",
+                "format": "uuid"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Base Revision Id"
+          },
+          "title": {
+            "type": "string",
+            "maxLength": 200,
+            "minLength": 1,
+            "title": "Title"
+          },
+          "patches": {
+            "items": {
+              "$ref": "#/components/schemas/DreamProfilePatchItem"
+            },
+            "type": "array",
+            "title": "Patches"
+          }
+        },
+        "type": "object",
+        "required": [
+          "title"
+        ],
+        "title": "DreamProfilePatchRequest",
+        "description": "Current-user Dream profile update request."
+      },
+      "DreamProfileResponse": {
+        "properties": {
+          "id": {
+            "anyOf": [
+              {
+                "type": "string",
+                "format": "uuid"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Id"
+          },
+          "user_id": {
+            "type": "string",
+            "title": "User Id"
+          },
+          "title": {
+            "type": "string",
+            "title": "Title"
+          },
+          "current_revision_id": {
+            "anyOf": [
+              {
+                "type": "string",
+                "format": "uuid"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Current Revision Id"
+          },
+          "exists": {
+            "type": "boolean",
+            "title": "Exists",
+            "default": false
+          },
+          "sections": {
+            "items": {
+              "$ref": "#/components/schemas/DreamProfileSectionItem"
+            },
+            "type": "array",
+            "title": "Sections"
+          },
+          "rendered_markdown": {
+            "type": "string",
+            "title": "Rendered Markdown"
+          },
+          "source": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Source"
+          },
+          "created_at": {
+            "anyOf": [
+              {
+                "type": "string",
+                "format": "date-time"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Created At"
+          },
+          "updated_at": {
+            "anyOf": [
+              {
+                "type": "string",
+                "format": "date-time"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Updated At"
+          }
+        },
+        "type": "object",
+        "required": [
+          "user_id",
+          "title",
+          "rendered_markdown"
+        ],
+        "title": "DreamProfileResponse",
+        "description": "Current user's independent Dream financial profile block."
+      },
+      "DreamProfileSectionItem": {
+        "properties": {
+          "key": {
+            "type": "string",
+            "title": "Key"
+          },
+          "title": {
+            "type": "string",
+            "title": "Title"
+          },
+          "content": {
+            "type": "string",
+            "title": "Content",
+            "default": ""
+          },
+          "order": {
+            "type": "integer",
+            "title": "Order",
+            "default": 0
+          }
+        },
+        "type": "object",
+        "required": [
+          "key",
+          "title"
+        ],
+        "title": "DreamProfileSectionItem",
+        "description": "One section in the independent Dream financial profile block."
+      },
       "DreamRunCancelResponse": {
         "properties": {
           "run": {
@@ -15404,7 +15770,7 @@
           "confidence"
         ],
         "title": "ProfileClaimCandidateItem",
-        "description": "Thresholded evidence bundle Dream may write into user_profile."
+        "description": "Thresholded evidence bundle Dream may fold into its financial profile."
       },
       "ProfileSignalAuditItem": {
         "properties": {
@@ -17418,7 +17784,35 @@
           "approved"
         ],
         "title": "ToolPermissionDecisionRequest",
-        "description": "Request schema for POST /agents/tool-permissions/resolve/sse."
+        "description": "Request schema for resolving a pending tool permission."
+      },
+      "ToolPermissionDecisionResponse": {
+        "properties": {
+          "status": {
+            "type": "string",
+            "enum": [
+              "live_waiter_notified",
+              "continuation_required"
+            ],
+            "title": "Status"
+          },
+          "session_id": {
+            "type": "string",
+            "title": "Session Id"
+          },
+          "call_id": {
+            "type": "string",
+            "title": "Call Id"
+          }
+        },
+        "type": "object",
+        "required": [
+          "status",
+          "session_id",
+          "call_id"
+        ],
+        "title": "ToolPermissionDecisionResponse",
+        "description": "Acknowledgement for non-streaming tool permission resolution."
       },
       "ToolResultMetadata": {
         "properties": {

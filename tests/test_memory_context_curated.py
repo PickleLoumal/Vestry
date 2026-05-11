@@ -144,6 +144,35 @@ def test_to_prompt_context_curated_section_precedes_session_section() -> None:
     assert curated_idx < session_idx
 
 
+def test_to_prompt_context_renders_dream_financial_profile_separately() -> None:
+    ctx = MemoryContext(
+        curated_memories=[
+            _make_curated(memory_type="user_profile", title="Birthday in June")
+        ],
+        dream_profile_sections=[
+            {
+                "key": "cashflow_profile",
+                "title": "Cashflow Profile",
+                "content": "Keeps a conservative cash buffer.",
+                "order": 0,
+            },
+            {
+                "key": "evidence_boundary",
+                "title": "Evidence Boundary",
+                "content": "No evidence payload is injected here.",
+                "order": 4,
+            },
+        ],
+    )
+
+    out = ctx.to_prompt_context()
+
+    assert "## Dream Financial Profile:" in out
+    assert "- Cashflow Profile: Keeps a conservative cash buffer." in out
+    assert "- [user_profile] Birthday in June" in out
+    assert "evidence_payload" not in out
+
+
 def test_to_prompt_context_no_curated_section_when_empty() -> None:
     """No empty header when the curated tier is disabled — keeps cold-start
     prompts clean. The other (non-curated) sections still render."""

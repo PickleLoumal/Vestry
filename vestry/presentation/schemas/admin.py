@@ -247,7 +247,7 @@ class ProfileSignalAuditItem(BaseModel):
 
 
 class ProfileClaimCandidateItem(BaseModel):
-    """Thresholded evidence bundle Dream may write into user_profile."""
+    """Thresholded evidence bundle Dream may fold into its financial profile."""
 
     model_config = ConfigDict(strict=False)
 
@@ -270,6 +270,60 @@ class ProfileSignalsAuditResponse(BaseModel):
     user_id: str
     signals: list[ProfileSignalAuditItem]
     candidates: list[ProfileClaimCandidateItem]
+
+
+# ---------------------------------------------------------------------------
+# Dream financial profile block
+# ---------------------------------------------------------------------------
+
+
+class DreamProfileSectionItem(BaseModel):
+    """One section in the independent Dream financial profile block."""
+
+    model_config = ConfigDict(strict=False)
+
+    key: str
+    title: str
+    content: str = ""
+    order: int = 0
+
+
+class DreamProfilePatchItem(BaseModel):
+    """Section-level patch for a Dream financial profile block."""
+
+    model_config = ConfigDict(strict=False)
+
+    key: str
+    action: str = Field(description="One of replace|clear|keep.")
+    content: str | None = None
+    reason: str | None = None
+
+
+class DreamProfileResponse(BaseModel):
+    """Current user's independent Dream financial profile block."""
+
+    model_config = ConfigDict(strict=False)
+
+    id: UUID | None = None
+    user_id: str
+    title: str
+    current_revision_id: UUID | None = None
+    exists: bool = False
+    sections: list[DreamProfileSectionItem] = Field(default_factory=list)
+    rendered_markdown: str
+    source: str | None = None
+    created_at: datetime | None = None
+    updated_at: datetime | None = None
+
+
+class DreamProfilePatchRequest(BaseModel):
+    """Current-user Dream profile update request."""
+
+    model_config = ConfigDict(strict=False)
+
+    base_revision_id: UUID | None = None
+    title: str = Field(min_length=1, max_length=200)
+    patches: list[DreamProfilePatchItem] = Field(default_factory=list)
 
 
 # ---------------------------------------------------------------------------

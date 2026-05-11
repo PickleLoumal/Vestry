@@ -2,10 +2,11 @@ import { AccountsWorkspaceHeader } from '@/components/accounts/AccountsWorkspace
 import { Button } from '@/components/ui/Button'
 import { useUserAuth } from '@/contexts/UserAuthContext'
 import {
+  type DreamProfilePatchItem,
+  type DreamProfileResponse,
   type DreamRunSummary,
-  useCuratedCreate,
-  useCuratedEdit,
-  useCuratedList,
+  useDreamProfile,
+  useDreamProfilePatch,
   useDreamPreferencesUpdate,
   useDreamRunCreate,
   useDreamRuns,
@@ -13,7 +14,6 @@ import {
 } from '@/hooks/useCuratedMemory'
 import { UserApiError } from '@/lib/userClient'
 import { cn } from '@/lib/utils'
-import type { CuratedMemoryItem } from '@/shared/api/generated/model'
 import { format, formatDistanceToNow, parseISO } from 'date-fns'
 import {
   AlertCircle,
@@ -36,7 +36,25 @@ import {
 } from './ChatPage/chatModelSelection'
 
 const TERMINAL_RUN_STATUSES = new Set(['applied', 'no_op', 'skipped', 'error', 'cancelled'])
-const DEFAULT_PROFILE_TITLE = 'User profile'
+const DEFAULT_PROFILE_TITLE = 'Dream financial profile'
+const DEFAULT_DREAM_SECTIONS = [
+  { key: 'cashflow_profile', title: 'Cashflow Profile', content: '', order: 0 },
+  { key: 'spending_pattern', title: 'Spending Pattern', content: '', order: 1 },
+  {
+    key: 'risk_constraint_profile',
+    title: 'Risk/Constraint Profile',
+    content: '',
+    order: 2,
+  },
+  {
+    key: 'goals_upcoming_events',
+    title: 'Goals & Upcoming Events',
+    content: '',
+    order: 3,
+  },
+  { key: 'evidence_boundary', title: 'Evidence Boundary', content: '', order: 4 },
+] as const
+type DreamProfileSection = NonNullable<DreamProfileResponse['sections']>[number]
 
 function parseDate(value?: string | null): Date | null {
   if (!value) return null
@@ -78,10 +96,6 @@ function runIcon(status: string, selected: boolean) {
   return <Circle className={className} />
 }
 
-function latestProfile(memories: CuratedMemoryItem[]): CuratedMemoryItem | null {
-  return memories[0] ?? null
-}
-
 function gateCopy(
   status?: string | null,
   detail?: string | null,
@@ -91,14 +105,15 @@ function gateCopy(
   if (!status) return 'Unknown'
   if (status === 'ok') return 'Eligible now'
   if (status === 'disabled') return 'Disabled'
-  if (status === 'too_few_sessions') {
+  if (status === 'empty_inventory' || status === 'no_new_evidence') return 'No new evidence yet'
+  if (status === 'too_few_sessions' || status === 'too_little_evidence') {
     const remaining =
       typeof sessionsSinceLast === 'number' && typeof minSessions === 'number'
         ? Math.max(0, minSessions - sessionsSinceLast)
         : null
     return remaining && remaining > 0
-      ? `Too few sessions · ${remaining} more needed`
-      : 'Too few sessions'
+      ? `Too little evidence · ${remaining} more needed`
+      : 'Too little evidence'
   }
   return detail ? `${status} · ${detail}` : status
 }
@@ -145,19 +160,76 @@ function PlainTextProfileBodyEditor({
 }
 
 interface ProfileBaseline {
-  id: string | null
+  revisionId: string | null
   title: string
   body: string
-  confidence: number
+  sections: DreamProfileSection[]
 }
 
-function profileBaselineFromMemory(profile: CuratedMemoryItem | null): ProfileBaseline {
+function renderSections(sections: DreamProfileSection[]): string {
+  return [...sections]
+    .sort((a, b) => (a.order ?? 0) - (b.order ?? 0))
+    .map((section) => `## ${section.title}\n${section.content ?? ''}`.trimEnd())
+    .join('\n\n')
+}
+
+function sectionsFromProfile(profile: DreamProfileResponse | null): DreamProfileSection[] {
+  return profile?.sections?.length
+    ? profile.sections
+    : DEFAULT_DREAM_SECTIONS.map((section) => ({ ...section }))
+}
+
+function profileBaselineFromDream(profile: DreamProfileResponse | null): ProfileBaseline {
+  const sections = sectionsFromProfile(profile)
   return {
-    id: profile?.id ?? null,
+    revisionId: profile?.current_revision_id ?? null,
     title: profile?.title || DEFAULT_PROFILE_TITLE,
-    body: profile?.body || '',
-    confidence: profile?.confidence || 0.85,
+    body: profile?.rendered_markdown || renderSections(sections),
+    sections,
   }
+}
+
+function parseEditedDreamDocument(
+  text: string,
+  baselineSections: DreamProfileSection[]
+): DreamProfilePatchItem[] {
+  const normalized = text.replace(/\r\n/g, '\n').trim()
+  if (!normalized) return []
+  const sections = [...baselineSections].sort((a, b) => (a.order ?? 0) - (b.order ?? 0))
+  const headingPattern = /^##\s+(.+?)\s*$/gm
+  const matches = [...normalized.matchAll(headingPattern)]
+  if (matches.length === 0) {
+    throw new Error('Dream profile must use the five stable section headings.')
+  }
+  if (normalized.slice(0, matches[0]?.index ?? 0).trim()) {
+    throw new Error('Dream profile content must sit under a known section heading.')
+  }
+  const patches: DreamProfilePatchItem[] = []
+  const seenKeys = new Set<string>()
+  for (let index = 0; index < matches.length; index += 1) {
+    const match = matches[index]
+    const title = match[1]?.trim()
+    const section = sections.find((item) => item.title === title)
+    if (!section) {
+      throw new Error(`Unknown Dream section heading: ${title}`)
+    }
+    if (seenKeys.has(section.key)) {
+      throw new Error(`Duplicate Dream section heading: ${title}`)
+    }
+    seenKeys.add(section.key)
+    const contentStart = (match.index ?? 0) + match[0].length
+    const contentEnd = matches[index + 1]?.index ?? normalized.length
+    const content = normalized.slice(contentStart, contentEnd).trim()
+    if (content !== (section.content ?? '').trim()) {
+      patches.push({
+        key: section.key,
+        action: content ? 'replace' : 'clear',
+        content,
+        reason: content ? null : 'User cleared this section.',
+      })
+    }
+  }
+  return patches
 }
 
 function ProfileEditor({
@@ -165,35 +237,27 @@ function ProfileEditor({
   isLoading,
   error,
 }: {
-  profile: CuratedMemoryItem | null
+  profile: DreamProfileResponse | null
   isLoading: boolean
   error: unknown
 }) {
-  const createProfile = useCuratedCreate()
-  const editProfile = useCuratedEdit()
+  const patchProfile = useDreamProfilePatch()
   const [title, setTitle] = useState(DEFAULT_PROFILE_TITLE)
   const [body, setBody] = useState('')
-  const [draftProfileId, setDraftProfileId] = useState<string | null>(null)
   const [saveState, setSaveState] = useState<'idle' | 'saving' | 'saved' | 'error'>('idle')
   const [savedProfile, setSavedProfile] = useState<ProfileBaseline>(() =>
-    profileBaselineFromMemory(profile)
+    profileBaselineFromDream(profile)
   )
   const lastAutosavedDraftRef = useRef<string | null>(null)
   const lastSavedProfileRef = useRef<ProfileBaseline | null>(null)
 
   useEffect(() => {
-    const incoming = {
-      id: profile?.id ?? null,
-      title: profile?.title || DEFAULT_PROFILE_TITLE,
-      body: profile?.body || '',
-      confidence: profile?.confidence || 0.85,
-    }
+    const incoming = profileBaselineFromDream(profile)
     const lastSaved = lastSavedProfileRef.current
     const isAutosaveEcho =
       lastSaved !== null && incoming.title === lastSaved.title && incoming.body === lastSaved.body
 
     setSavedProfile(incoming)
-    setDraftProfileId(incoming.id)
 
     if (isAutosaveEcho) return
 
@@ -202,48 +266,29 @@ function ProfileEditor({
     setSaveState('idle')
     lastAutosavedDraftRef.current = null
     lastSavedProfileRef.current = incoming
-  }, [profile?.body, profile?.confidence, profile?.id, profile?.title])
+  }, [profile?.current_revision_id, profile?.rendered_markdown, profile?.title])
 
   const cleanTitle = title.trim()
   const cleanBody = body.trim()
   const dirty = cleanTitle !== savedProfile.title || cleanBody !== savedProfile.body
-  const canSave = cleanTitle.length > 0 && cleanBody.length > 0 && dirty
-  const saving = createProfile.isPending || editProfile.isPending
-  const effectiveProfileId = savedProfile.id ?? draftProfileId
+  const canSave = cleanTitle.length > 0 && dirty
+  const saving = patchProfile.isPending
 
   const save = useCallback(async () => {
     if (!canSave || saving) return
-    const draftKey = `${effectiveProfileId ?? 'new'}:${cleanTitle}\n${cleanBody}`
+    const draftKey = `${savedProfile.revisionId ?? 'new'}:${cleanTitle}\n${cleanBody}`
     if (lastAutosavedDraftRef.current === draftKey) return
     try {
       setSaveState('saving')
-      if (effectiveProfileId) {
-        const response = await editProfile.mutateAsync({
-          memory_id: effectiveProfileId,
-          payload: {
-            new_title: cleanTitle,
-            new_body: cleanBody,
-            confidence: savedProfile.confidence,
-          },
-        })
-        const nextSaved = profileBaselineFromMemory(response.new)
-        setSavedProfile(nextSaved)
-        setDraftProfileId(nextSaved.id)
-        lastSavedProfileRef.current = nextSaved
-      } else {
-        const response = await createProfile.mutateAsync({
-          payload: {
-            memory_type: 'user_profile',
-            title: cleanTitle,
-            body: cleanBody,
-            confidence: 0.85,
-          },
-        })
-        const nextSaved = profileBaselineFromMemory(response.memory)
-        setSavedProfile(nextSaved)
-        setDraftProfileId(nextSaved.id)
-        lastSavedProfileRef.current = nextSaved
-      }
+      const patches = parseEditedDreamDocument(cleanBody, savedProfile.sections)
+      const response = await patchProfile.mutateAsync({
+        base_revision_id: savedProfile.revisionId,
+        title: cleanTitle,
+        patches,
+      })
+      const nextSaved = profileBaselineFromDream(response)
+      setSavedProfile(nextSaved)
+      lastSavedProfileRef.current = nextSaved
       lastAutosavedDraftRef.current = draftKey
       setSaveState('saved')
     } catch (err) {
@@ -255,10 +300,9 @@ function ProfileEditor({
     canSave,
     cleanBody,
     cleanTitle,
-    createProfile,
-    editProfile,
-    effectiveProfileId,
-    savedProfile.confidence,
+    patchProfile,
+    savedProfile.revisionId,
+    savedProfile.sections,
     saving,
   ])
 
@@ -270,7 +314,7 @@ function ProfileEditor({
     if (!canSave || saving) return undefined
     const timer = window.setTimeout(() => {
       void save()
-    }, 700)
+    }, 1700)
     return () => window.clearTimeout(timer)
   }, [canSave, dirty, save, saveState, saving])
 
@@ -308,16 +352,16 @@ function ProfileEditor({
             placeholder={DEFAULT_PROFILE_TITLE}
             data-testid="dream-profile-title"
           />
-          {profile?.updated_at ? (
-            <div className="mt-3 text-xs text-zinc-500">
-              Updated {relativeTime(profile.updated_at)}
-            </div>
-          ) : saveState === 'saving' ? (
+          {saveState === 'saving' ? (
             <div className="mt-3 text-xs text-zinc-500">Saving...</div>
           ) : saveState === 'saved' ? (
             <div className="mt-3 text-xs text-zinc-500">Saved</div>
           ) : saveState === 'error' ? (
             <div className="mt-3 text-xs text-red-600">Autosave failed</div>
+          ) : profile?.updated_at ? (
+            <div className="mt-3 text-xs text-zinc-500">
+              Updated {relativeTime(profile.updated_at)}
+            </div>
           ) : null}
         </div>
         <div className="w-24 shrink-0 text-right text-xs text-zinc-400">
@@ -520,16 +564,16 @@ function DreamStatusPanel({
           label="Interval"
           value={data ? compactInterval(data.loop_interval_seconds) : '—'}
         />
-        <StatusRow label="Minimum sessions" value={data ? String(data.min_sessions) : '—'} />
+        <StatusRow label="Minimum evidence" value={data ? String(data.min_sessions) : '—'} />
         <StatusRow
           label="Model"
           value={<ModelSelectorValue mode={data?.mode} options={data?.mode_options ?? []} />}
         />
         <StatusRow
-          label="Pending signals"
+          label="New evidence"
           value={
             data
-              ? `${data.pending_signal_count} signals · ${data.pending_candidate_count} candidates`
+              ? `${data.sessions_since_last} sessions · ${data.pending_candidate_count} profile signals`
               : '—'
           }
         />
@@ -612,10 +656,7 @@ export function DreamMemoryPage() {
   const userId = me?.id ?? null
   const [selectedRunId, setSelectedRunId] = useState<string | null>(null)
 
-  const profileList = useCuratedList(
-    { memory_type: 'user_profile', limit: 1 },
-    { enabled: Boolean(userId) }
-  )
+  const dreamProfile = useDreamProfile(userId, { enabled: Boolean(userId) })
   const activeRuns = useDreamRuns(
     { limit: 1, status: 'active' },
     { enabled: Boolean(userId), refetchInterval: 10_000 }
@@ -623,7 +664,7 @@ export function DreamMemoryPage() {
   const history = useDreamRuns({ limit: 12 }, { enabled: Boolean(userId), refetchInterval: 15_000 })
   const createRun = useDreamRunCreate()
 
-  const profile = latestProfile(profileList.data?.memories ?? [])
+  const profile = dreamProfile.data ?? null
   const activeRun = activeRuns.data?.runs[0] ?? null
   const runs = history.data?.runs ?? []
   const lastRun = useMemo(
@@ -678,8 +719,8 @@ export function DreamMemoryPage() {
           ) : (
             <ProfileEditor
               profile={profile}
-              isLoading={profileList.isLoading}
-              error={profileList.error}
+              isLoading={dreamProfile.isLoading}
+              error={dreamProfile.error}
             />
           )}
         </main>
@@ -691,7 +732,7 @@ export function DreamMemoryPage() {
               type="button"
               className="inline-flex items-center gap-2 text-xs text-zinc-500 hover:text-zinc-900"
               onClick={() => {
-                void profileList.refetch()
+                void dreamProfile.refetch()
                 void activeRuns.refetch()
                 void history.refetch()
               }}

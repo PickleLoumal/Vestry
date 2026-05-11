@@ -392,6 +392,43 @@ class MemoryService:
                 updated_at TIMESTAMPTZ DEFAULT NOW()
             )
         """)
+        await conn.execute("CREATE EXTENSION IF NOT EXISTS pgcrypto")
+        await conn.execute("""
+            CREATE TABLE IF NOT EXISTS rag_dream_profile_blocks (
+                id UUID PRIMARY KEY DEFAULT gen_random_uuid(),
+                user_id TEXT NOT NULL UNIQUE,
+                title TEXT NOT NULL,
+                current_revision_id UUID,
+                sections JSONB NOT NULL DEFAULT '[]'::jsonb,
+                rendered_markdown TEXT NOT NULL DEFAULT '',
+                source TEXT,
+                last_successful_run_at TIMESTAMPTZ,
+                created_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
+                updated_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
+            )
+        """)
+        await conn.execute("""
+            CREATE TABLE IF NOT EXISTS rag_dream_profile_revisions (
+                id UUID PRIMARY KEY DEFAULT gen_random_uuid(),
+                user_id TEXT NOT NULL,
+                source TEXT NOT NULL,
+                title TEXT NOT NULL,
+                base_revision_id UUID,
+                sections_before JSONB NOT NULL DEFAULT '[]'::jsonb,
+                sections_after JSONB NOT NULL DEFAULT '[]'::jsonb,
+                rendered_before TEXT NOT NULL DEFAULT '',
+                rendered_after TEXT NOT NULL DEFAULT '',
+                patches JSONB NOT NULL DEFAULT '[]'::jsonb,
+                evidence_payload JSONB NOT NULL DEFAULT '{}'::jsonb,
+                model TEXT,
+                run_id UUID,
+                created_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
+            )
+        """)
+        await conn.execute("""
+            CREATE INDEX IF NOT EXISTS idx_dream_profile_revisions_user_created
+            ON rag_dream_profile_revisions (user_id, created_at DESC)
+        """)
 
         await conn.execute("""
             CREATE TABLE IF NOT EXISTS rag_interaction_feedback (
@@ -2495,6 +2532,32 @@ class MemoryService:
 
         return merged
 
+    async def _retrieve_dream_profile_for_context(
+        self,
+        *,
+        user_id: str,
+    ) -> list[dict[str, Any]]:
+        """Fetch current Dream profile sections for prompt context.
+
+        Revisions and evidence payloads intentionally stay out of chat context.
+        """
+        try:
+            from vestry.infrastructure.rag.dream_profile import DreamProfileService
+
+            profile = await DreamProfileService(memory_service=self).get_current(
+                user_id=user_id
+            )
+        except Exception as exc:
+            logger.warning("dream_profile_context_retrieval_failed", error=str(exc))
+            return []
+        if not profile.exists:
+            return []
+        return [
+            dict(section)
+            for section in profile.sections
+            if str(section.get("content") or "").strip()
+        ]
+
     async def retrieve_context_tiered(
         self,
         session_id: str,
@@ -2558,6 +2621,9 @@ class MemoryService:
             user_id=curated_user_id,
             query=query,
         )
+        dream_profile_sections = await self._retrieve_dream_profile_for_context(
+            user_id=curated_user_id
+        )
 
         context = MemoryContext(
             session_interactions=session_history,
@@ -2565,6 +2631,7 @@ class MemoryService:
             session_digests=digests,
             known_entities=entities,
             curated_memories=curated_memories,
+            dream_profile_sections=dream_profile_sections,
         )
 
         logger.info(
@@ -2575,6 +2642,7 @@ class MemoryService:
             entity_count=len(entities),
             similar_count=len(similar_filtered),
             curated_count=len(curated_memories),
+            dream_profile_section_count=len(dream_profile_sections),
             is_empty=context.is_empty,
         )
 

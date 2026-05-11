@@ -50,6 +50,7 @@ import type {
   ToolExecuteRequest,
   ToolExecuteResponse,
   ToolPermissionDecisionRequest,
+  ToolPermissionDecisionResponse,
   UserSkillPreferencesResponse,
   UserSkillPreferencesUpdate,
 } from '../../model'
@@ -473,6 +474,120 @@ export const useRegenerateInteractionSseAgentsSessionsSessionIdInteractionsInter
 
     return useMutation(mutationOptions, queryClient)
   }
+/**
+ * @summary Resolve Tool Permission
+ */
+export type resolveToolPermissionAgentsToolPermissionsResolvePostResponse200 = {
+  data: ToolPermissionDecisionResponse
+  status: 200
+}
+
+export type resolveToolPermissionAgentsToolPermissionsResolvePostResponse422 = {
+  data: HTTPValidationError
+  status: 422
+}
+
+export type resolveToolPermissionAgentsToolPermissionsResolvePostResponseSuccess =
+  resolveToolPermissionAgentsToolPermissionsResolvePostResponse200 & {
+    headers: Headers
+  }
+export type resolveToolPermissionAgentsToolPermissionsResolvePostResponseError =
+  resolveToolPermissionAgentsToolPermissionsResolvePostResponse422 & {
+    headers: Headers
+  }
+
+export type resolveToolPermissionAgentsToolPermissionsResolvePostResponse =
+  | resolveToolPermissionAgentsToolPermissionsResolvePostResponseSuccess
+  | resolveToolPermissionAgentsToolPermissionsResolvePostResponseError
+
+export const getResolveToolPermissionAgentsToolPermissionsResolvePostUrl = () => {
+  return `/agents/tool-permissions/resolve`
+}
+
+export const resolveToolPermissionAgentsToolPermissionsResolvePost = async (
+  toolPermissionDecisionRequest: ToolPermissionDecisionRequest,
+  options?: RequestInit
+): Promise<resolveToolPermissionAgentsToolPermissionsResolvePostResponse> => {
+  return customFetch<resolveToolPermissionAgentsToolPermissionsResolvePostResponse>(
+    getResolveToolPermissionAgentsToolPermissionsResolvePostUrl(),
+    {
+      ...options,
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json', ...options?.headers },
+      body: JSON.stringify(toolPermissionDecisionRequest),
+    }
+  )
+}
+
+export const getResolveToolPermissionAgentsToolPermissionsResolvePostMutationOptions = <
+  TError = HTTPValidationError,
+  TContext = unknown,
+>(options?: {
+  mutation?: UseMutationOptions<
+    Awaited<ReturnType<typeof resolveToolPermissionAgentsToolPermissionsResolvePost>>,
+    TError,
+    { data: ToolPermissionDecisionRequest },
+    TContext
+  >
+}): UseMutationOptions<
+  Awaited<ReturnType<typeof resolveToolPermissionAgentsToolPermissionsResolvePost>>,
+  TError,
+  { data: ToolPermissionDecisionRequest },
+  TContext
+> => {
+  const mutationKey = ['resolveToolPermissionAgentsToolPermissionsResolvePost']
+  const { mutation: mutationOptions } = options
+    ? options.mutation && 'mutationKey' in options.mutation && options.mutation.mutationKey
+      ? options
+      : { ...options, mutation: { ...options.mutation, mutationKey } }
+    : { mutation: { mutationKey } }
+
+  const mutationFn: MutationFunction<
+    Awaited<ReturnType<typeof resolveToolPermissionAgentsToolPermissionsResolvePost>>,
+    { data: ToolPermissionDecisionRequest }
+  > = (props) => {
+    const { data } = props ?? {}
+
+    return resolveToolPermissionAgentsToolPermissionsResolvePost(data)
+  }
+
+  return { mutationFn, ...mutationOptions }
+}
+
+export type ResolveToolPermissionAgentsToolPermissionsResolvePostMutationResult = NonNullable<
+  Awaited<ReturnType<typeof resolveToolPermissionAgentsToolPermissionsResolvePost>>
+>
+export type ResolveToolPermissionAgentsToolPermissionsResolvePostMutationBody =
+  ToolPermissionDecisionRequest
+export type ResolveToolPermissionAgentsToolPermissionsResolvePostMutationError = HTTPValidationError
+
+/**
+ * @summary Resolve Tool Permission
+ */
+export const useResolveToolPermissionAgentsToolPermissionsResolvePost = <
+  TError = HTTPValidationError,
+  TContext = unknown,
+>(
+  options?: {
+    mutation?: UseMutationOptions<
+      Awaited<ReturnType<typeof resolveToolPermissionAgentsToolPermissionsResolvePost>>,
+      TError,
+      { data: ToolPermissionDecisionRequest },
+      TContext
+    >
+  },
+  queryClient?: QueryClient
+): UseMutationResult<
+  Awaited<ReturnType<typeof resolveToolPermissionAgentsToolPermissionsResolvePost>>,
+  TError,
+  { data: ToolPermissionDecisionRequest },
+  TContext
+> => {
+  const mutationOptions =
+    getResolveToolPermissionAgentsToolPermissionsResolvePostMutationOptions(options)
+
+  return useMutation(mutationOptions, queryClient)
+}
 /**
  * @summary Resolve Tool Permission Sse
  */

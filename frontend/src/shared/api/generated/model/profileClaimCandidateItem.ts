@@ -8,7 +8,7 @@
 import type { ProfileClaimCandidateItemMetadata } from './profileClaimCandidateItemMetadata'
 
 /**
- * Thresholded evidence bundle Dream may write into user_profile.
+ * Thresholded evidence bundle Dream may fold into its financial profile.
  */
 export interface ProfileClaimCandidateItem {
   signal_key: string

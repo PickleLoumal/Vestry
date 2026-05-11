@@ -336,6 +336,13 @@ class MemoryContext(BaseModel):
             "frame the current turn."
         ),
     )
+    dream_profile_sections: list[dict[str, Any]] = Field(
+        default_factory=list,
+        description=(
+            "Current independent Dream financial profile sections. This is "
+            "separate from curated memories and excludes revisions/evidence."
+        ),
+    )
 
     @property
     def is_empty(self) -> bool:
@@ -346,6 +353,7 @@ class MemoryContext(BaseModel):
             and not self.session_digests
             and not self.known_entities
             and not self.curated_memories
+            and not self.dream_profile_sections
         )
 
     @property
@@ -402,6 +410,28 @@ class MemoryContext(BaseModel):
             for memory_type in ordered_types:
                 for memory in by_type[memory_type]:
                     lines.append(f"- [{memory_type}] {memory.title}")
+
+        dream_sections = [
+            section
+            for section in sorted(
+                self.dream_profile_sections,
+                key=lambda item: int(item.get("order", 0)),
+            )
+            if str(section.get("content") or "").strip()
+        ]
+        if dream_sections:
+            if lines:
+                lines.append("")
+            lines.append("## Dream Financial Profile:")
+            lines.append(
+                "For financial profile, payments, risk constraints, and goals, "
+                "prefer this Dream profile over curated user_profile memories."
+            )
+            for section in dream_sections:
+                title = str(section.get("title") or section.get("key") or "").strip()
+                content = " ".join(str(section.get("content") or "").split())
+                if title and content:
+                    lines.append(f"- {title}: {content}")
 
         if self.session_interactions:
             if lines:

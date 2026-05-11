@@ -1,4 +1,4 @@
-"""Prompt for Dream's evidence-backed consumer/lifestyle profile synthesis."""
+"""Prompt for Dream's evidence-backed financial profile synthesis."""
 
 from __future__ import annotations
 
@@ -15,14 +15,51 @@ PROFILE_DREAM_SCHEMA: Final[dict[str, Any]] = {
             "profile_title": {
                 "type": "string",
                 "maxLength": 120,
-                "description": "Concise title for the user_profile memory.",
+                "description": "Concise title for the independent Dream profile.",
             },
             "profile_body": {
                 "type": "string",
                 "maxLength": 4000,
+                "deprecated": True,
                 "description": (
-                    "Markdown bullets with cautious, evidence-backed "
-                    "profile claims."
+                    "Legacy fallback. Prefer section_patches."
+                ),
+            },
+            "section_patches": {
+                "type": "array",
+                "maxItems": 5,
+                "items": {
+                    "type": "object",
+                    "additionalProperties": False,
+                    "properties": {
+                        "key": {
+                            "type": "string",
+                            "enum": [
+                                "cashflow_profile",
+                                "spending_pattern",
+                                "risk_constraint_profile",
+                                "goals_upcoming_events",
+                                "evidence_boundary",
+                            ],
+                        },
+                        "action": {
+                            "type": "string",
+                            "enum": ["replace", "clear", "keep"],
+                        },
+                        "content": {
+                            "type": "string",
+                            "maxLength": 2000,
+                        },
+                        "reason": {
+                            "type": "string",
+                            "maxLength": 500,
+                        },
+                    },
+                    "required": ["key", "action"],
+                },
+                "description": (
+                    "Section patches for the independent Dream financial "
+                    "profile. clear requires reason; replace requires content."
                 ),
             },
             "confidence": {
@@ -39,7 +76,7 @@ PROFILE_DREAM_SCHEMA: Final[dict[str, Any]] = {
         },
         "required": [
             "profile_title",
-            "profile_body",
+            "section_patches",
             "confidence",
             "evidence_ids",
         ],
@@ -67,7 +104,7 @@ def build_profile_dream_user_prompt(
     return f"""
 User id: {user_id}
 
-Existing user_profile:
+Existing Dream financial profile:
 {existing}
 
 Audited profile signal inventory:
@@ -80,23 +117,30 @@ Conversation style evidence:
 {style_evidence}
 
 Task:
-Update the user_profile as a compact consumer/lifestyle portrait with fixed sections:
-## Consumption Level
-## Consumer Preferences
-## Merchant And Category Signals
-## Conversation Style
-## Evidence Boundary
+Update the independent Dream financial profile by returning section_patches for
+these fixed sections only:
+- cashflow_profile => Cashflow Profile
+- spending_pattern => Spending Pattern
+- risk_constraint_profile => Risk/Constraint Profile
+- goals_upcoming_events => Goals & Upcoming Events
+- evidence_boundary => Evidence Boundary
 
-Use the recent transaction evidence to infer consumption level, merchant/category
-preferences, and lifestyle signals. Use exact amounts as analysis input, but do
-not preserve single-transaction ledger details verbatim in long-term memory.
-Use conversation style evidence only for communication and bookkeeping style.
+Use the recent transaction evidence to infer cashflow, spending patterns,
+financial constraints, goals, upcoming events, and evidence limits. Use exact
+amounts as analysis input, but do not preserve single-transaction ledger details
+verbatim in the profile body.
+Use conversation evidence only for explicitly stated goals, constraints, and
+bookkeeping/financial preferences.
 Every durable claim should be grounded in evidence_ids from the signal inventory
 or clearly bounded as a recent transaction/chat pattern. If the signal inventory
 is empty but transaction/chat evidence is present, still synthesize the profile.
 Keep useful nuance and human warmth, but do not over-psychologize.
-避免敏感推断和 moral wording; explicitly avoid labels like 自控力差.
+Avoid legally sensitive attributes; financial behavior labels must be grounded in
+observable evidence and phrased as patterns, not moral judgment.
 If the evidence is thin, use cautious language or omit the claim.
+Use action=keep when a section should remain unchanged. Use action=clear only
+when evidence invalidates a previous section, and include a reason; also explain
+the limitation inside evidence_boundary.
 """.strip()
 
 

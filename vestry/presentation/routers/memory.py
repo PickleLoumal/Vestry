@@ -11,6 +11,10 @@ from fastapi import APIRouter, Depends, HTTPException, Query, Request
 from fastapi.responses import StreamingResponse
 from sqlalchemy import select
 
+from vestry.infrastructure.rag.dream_profile import (
+    DreamProfileConflictError,
+    DreamProfileService,
+)
 from vestry.infrastructure.rag.profile_signals import ProfileSignalService
 from vestry.ledger.db import session_scope
 from vestry.ledger.models import (
@@ -42,6 +46,8 @@ from vestry.presentation.schemas.admin import (
     CuratedMemoryListResponse,
     DreamPreferencesUpdateRequest,
     DreamPreferencesUpdateResponse,
+    DreamProfilePatchRequest,
+    DreamProfileResponse,
     DreamRunCancelResponse,
     DreamRunCreateResponse,
     DreamRunEvidenceResponse,
@@ -57,6 +63,21 @@ from vestry.presentation.schemas.admin import (
 from vestry.runtime.dream_jobs import ACTIVE_DREAM_RUN_STATUSES
 
 router = APIRouter(prefix="/memory", tags=["Memory"])
+
+
+def _dream_profile_to_response(profile) -> DreamProfileResponse:
+    return DreamProfileResponse(
+        id=profile.id,
+        user_id=profile.user_id,
+        title=profile.title,
+        current_revision_id=profile.current_revision_id,
+        exists=profile.exists,
+        sections=profile.sections,
+        rendered_markdown=profile.rendered_markdown,
+        source=profile.source,
+        created_at=profile.created_at,
+        updated_at=profile.updated_at,
+    )
 
 
 async def _dream_mode_for_user(memory, actor: str) -> str:
@@ -246,6 +267,39 @@ async def list_curated_memory(
         count=len(rows),
         memories=[_curated_to_item(row) for row in rows],
     )
+
+
+@router.get("/dream/profile", response_model=DreamProfileResponse)
+async def get_dream_profile(
+    current_user: CurrentUser = Depends(get_current_user),
+) -> DreamProfileResponse:
+    _require_curated_enabled()
+    _curated, memory = _require_services()
+    service = DreamProfileService(memory_service=memory)
+    profile = await service.get_current(user_id=current_user.actor)
+    return _dream_profile_to_response(profile)
+
+
+@router.patch("/dream/profile", response_model=DreamProfileResponse)
+async def patch_dream_profile(
+    body: DreamProfilePatchRequest,
+    current_user: CurrentUser = Depends(get_current_user),
+) -> DreamProfileResponse:
+    _require_curated_enabled()
+    _curated, memory = _require_services()
+    service = DreamProfileService(memory_service=memory)
+    try:
+        profile = await service.apply_user_patches(
+            user_id=current_user.actor,
+            title=body.title,
+            base_revision_id=body.base_revision_id,
+            patches=[patch.model_dump() for patch in body.patches],
+        )
+    except DreamProfileConflictError as exc:
+        raise HTTPException(status_code=409, detail=str(exc)) from exc
+    except ValueError as exc:
+        raise HTTPException(status_code=422, detail=str(exc)) from exc
+    return _dream_profile_to_response(profile)
 
 
 @router.post("/curated", response_model=CreateCuratedResponse)

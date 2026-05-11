@@ -8,7 +8,7 @@
 import type { ToolPermissionDecisionRequestAnswers } from './toolPermissionDecisionRequestAnswers'
 
 /**
- * Request schema for POST /agents/tool-permissions/resolve/sse.
+ * Request schema for resolving a pending tool permission.
  */
 export interface ToolPermissionDecisionRequest {
   /** @minLength 1 */

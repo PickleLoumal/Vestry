@@ -114,6 +114,24 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/memory/dream/profile": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Get Dream Profile */
+        get: operations["get_dream_profile_memory_dream_profile_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        /** Patch Dream Profile */
+        patch: operations["patch_dream_profile_memory_dream_profile_patch"];
+        trace?: never;
+    };
     "/memory/curated/{memory_id}": {
         parameters: {
             query?: never;
@@ -1622,6 +1640,23 @@ export interface paths {
         put?: never;
         /** Regenerate Interaction Sse */
         post: operations["regenerate_interaction_sse_agents_sessions__session_id__interactions__interaction_id__regenerate_sse_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/agents/tool-permissions/resolve": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Resolve Tool Permission */
+        post: operations["resolve_tool_permission_agents_tool_permissions_resolve_post"];
         delete?: never;
         options?: never;
         head?: never;
@@ -3375,6 +3410,84 @@ export interface components {
             model: string;
         };
         /**
+         * DreamProfilePatchItem
+         * @description Section-level patch for a Dream financial profile block.
+         */
+        DreamProfilePatchItem: {
+            /** Key */
+            key: string;
+            /**
+             * Action
+             * @description One of replace|clear|keep.
+             */
+            action: string;
+            /** Content */
+            content?: string | null;
+            /** Reason */
+            reason?: string | null;
+        };
+        /**
+         * DreamProfilePatchRequest
+         * @description Current-user Dream profile update request.
+         */
+        DreamProfilePatchRequest: {
+            /** Base Revision Id */
+            base_revision_id?: string | null;
+            /** Title */
+            title: string;
+            /** Patches */
+            patches?: components["schemas"]["DreamProfilePatchItem"][];
+        };
+        /**
+         * DreamProfileResponse
+         * @description Current user's independent Dream financial profile block.
+         */
+        DreamProfileResponse: {
+            /** Id */
+            id?: string | null;
+            /** User Id */
+            user_id: string;
+            /** Title */
+            title: string;
+            /** Current Revision Id */
+            current_revision_id?: string | null;
+            /**
+             * Exists
+             * @default false
+             */
+            exists: boolean;
+            /** Sections */
+            sections?: components["schemas"]["DreamProfileSectionItem"][];
+            /** Rendered Markdown */
+            rendered_markdown: string;
+            /** Source */
+            source?: string | null;
+            /** Created At */
+            created_at?: string | null;
+            /** Updated At */
+            updated_at?: string | null;
+        };
+        /**
+         * DreamProfileSectionItem
+         * @description One section in the independent Dream financial profile block.
+         */
+        DreamProfileSectionItem: {
+            /** Key */
+            key: string;
+            /** Title */
+            title: string;
+            /**
+             * Content
+             * @default
+             */
+            content: string;
+            /**
+             * Order
+             * @default 0
+             */
+            order: number;
+        };
+        /**
          * DreamRunCancelResponse
          * @description Response envelope after requesting Dream run cancellation.
          */
@@ -5039,7 +5152,7 @@ export interface components {
         };
         /**
          * ProfileClaimCandidateItem
-         * @description Thresholded evidence bundle Dream may write into user_profile.
+         * @description Thresholded evidence bundle Dream may fold into its financial profile.
          */
         ProfileClaimCandidateItem: {
             /** Signal Key */
@@ -5890,7 +6003,7 @@ export interface components {
         };
         /**
          * ToolPermissionDecisionRequest
-         * @description Request schema for POST /agents/tool-permissions/resolve/sse.
+         * @description Request schema for resolving a pending tool permission.
          */
         ToolPermissionDecisionRequest: {
             /** Session Id */
@@ -5906,6 +6019,21 @@ export interface components {
             answers?: {
                 [key: string]: string;
             } | null;
+        };
+        /**
+         * ToolPermissionDecisionResponse
+         * @description Acknowledgement for non-streaming tool permission resolution.
+         */
+        ToolPermissionDecisionResponse: {
+            /**
+             * Status
+             * @enum {string}
+             */
+            status: "live_waiter_notified" | "continuation_required";
+            /** Session Id */
+            session_id: string;
+            /** Call Id */
+            call_id: string;
         };
         /**
          * ToolResultMetadata
@@ -7722,6 +7850,72 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["CreateCuratedResponse"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    get_dream_profile_memory_dream_profile_get: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: {
+                vestry_session?: string | null;
+            };
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["DreamProfileResponse"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    patch_dream_profile_memory_dream_profile_patch: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: {
+                vestry_session?: string | null;
+            };
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["DreamProfilePatchRequest"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["DreamProfileResponse"];
                 };
             };
             /** @description Validation Error */
@@ -11068,6 +11262,41 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content?: never;
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    resolve_tool_permission_agents_tool_permissions_resolve_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: {
+                vestry_session?: string | null;
+            };
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["ToolPermissionDecisionRequest"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ToolPermissionDecisionResponse"];
+                };
             };
             /** @description Validation Error */
             422: {

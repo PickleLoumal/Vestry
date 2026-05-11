@@ -11,6 +11,10 @@ import type {
   CreateCuratedRequest,
   CreateCuratedResponse,
   CuratedMemoryListResponse,
+  CuratedMemoryUsersResponse,
+  DreamProfilePatchItem,
+  DreamProfilePatchRequest,
+  DreamProfileResponse,
   EditCuratedRequest,
   EditCuratedResponse,
   SupersedeChainResponse,
@@ -49,6 +53,12 @@ export interface DreamStatusResponse {
   profile_candidate_count: number
   pending_signal_count: number
   pending_candidate_count: number
+}
+
+export type { DreamProfilePatchItem, DreamProfileResponse }
+
+export type DreamProfilePatchArgs = DreamProfilePatchRequest & {
+  patches: DreamProfilePatchItem[]
 }
 
 export interface DreamRunsParams {
@@ -144,8 +154,11 @@ export const curatedKeys = {
   all: ['memory'] as const,
   list: (params: { memory_type?: string | null; limit?: number | null }) =>
     [...curatedKeys.all, 'list', params.memory_type ?? null, params.limit ?? null] as const,
+  users: () => [...curatedKeys.all, 'users'] as const,
   history: (memoryId: string) => [...curatedKeys.all, 'history', memoryId] as const,
   dream: () => [...curatedKeys.all, 'dream'] as const,
+  dreamProfile: (userId?: string | null) =>
+    [...curatedKeys.dream(), 'profile', userId ?? null] as const,
   dreamStatus: (userId?: string | null) =>
     [...curatedKeys.dream(), 'status', userId ?? null] as const,
   dreamRuns: (params: DreamRunsParams) =>
@@ -307,6 +320,15 @@ export function useCuratedList(
   })
 }
 
+export function useCuratedUsers(options?: { enabled?: boolean }) {
+  return useQuery({
+    queryKey: curatedKeys.users(),
+    queryFn: () => userClient.get<CuratedMemoryUsersResponse>('/admin/memory/users'),
+    enabled: options?.enabled ?? true,
+    staleTime: 30_000,
+  })
+}
+
 export function useCuratedHistory(memoryId: string | null, options?: { enabled?: boolean }) {
   return useQuery({
     queryKey: curatedKeys.history(memoryId ?? ''),
@@ -338,6 +360,29 @@ export function useDreamStatus(userId: string | null, options?: { enabled?: bool
     enabled: (options?.enabled ?? true) && Boolean(userId),
     staleTime: 10_000,
     refetchInterval: 30_000,
+  })
+}
+
+export function useDreamProfile(userId: string | null, options?: { enabled?: boolean }) {
+  return useQuery({
+    queryKey: curatedKeys.dreamProfile(userId),
+    queryFn: () => userClient.get<DreamProfileResponse>(`${MEMORY_BASE}/dream/profile`),
+    enabled: (options?.enabled ?? true) && Boolean(userId),
+    staleTime: 10_000,
+  })
+}
+
+export function useDreamProfilePatch() {
+  const qc = useQueryClient()
+  return useMutation({
+    mutationFn: (payload: DreamProfilePatchArgs) =>
+      userFetch<DreamProfileResponse>(`${MEMORY_BASE}/dream/profile`, {
+        method: 'PATCH',
+        body: payload,
+      }),
+    onSuccess: () => {
+      void qc.invalidateQueries({ queryKey: curatedKeys.dream() })
+    },
   })
 }
 

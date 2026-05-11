@@ -203,6 +203,93 @@ export const createCuratedMemoryMemoryCuratedPostResponse = zod
   .describe('Response for ``POST /admin/memory/curated``.')
 
 /**
+ * @summary Get Dream Profile
+ */
+export const getDreamProfileMemoryDreamProfileGetResponseExistsDefault = false
+export const getDreamProfileMemoryDreamProfileGetResponseSectionsItemContentDefault = ''
+export const getDreamProfileMemoryDreamProfileGetResponseSectionsItemOrderDefault = 0
+
+export const getDreamProfileMemoryDreamProfileGetResponse = zod
+  .object({
+    id: zod.union([zod.string().uuid(), zod.null()]).optional(),
+    user_id: zod.string(),
+    title: zod.string(),
+    current_revision_id: zod.union([zod.string().uuid(), zod.null()]).optional(),
+    exists: zod.boolean().optional(),
+    sections: zod
+      .array(
+        zod
+          .object({
+            key: zod.string(),
+            title: zod.string(),
+            content: zod.string().optional(),
+            order: zod.number().optional(),
+          })
+          .describe('One section in the independent Dream financial profile block.')
+      )
+      .optional(),
+    rendered_markdown: zod.string(),
+    source: zod.union([zod.string(), zod.null()]).optional(),
+    created_at: zod.union([zod.string().datetime({}), zod.null()]).optional(),
+    updated_at: zod.union([zod.string().datetime({}), zod.null()]).optional(),
+  })
+  .describe("Current user's independent Dream financial profile block.")
+
+/**
+ * @summary Patch Dream Profile
+ */
+export const patchDreamProfileMemoryDreamProfilePatchBodyTitleMax = 200
+
+export const patchDreamProfileMemoryDreamProfilePatchBody = zod
+  .object({
+    base_revision_id: zod.union([zod.string().uuid(), zod.null()]).optional(),
+    title: zod.string().min(1).max(patchDreamProfileMemoryDreamProfilePatchBodyTitleMax),
+    patches: zod
+      .array(
+        zod
+          .object({
+            key: zod.string(),
+            action: zod.string().describe('One of replace|clear|keep.'),
+            content: zod.union([zod.string(), zod.null()]).optional(),
+            reason: zod.union([zod.string(), zod.null()]).optional(),
+          })
+          .describe('Section-level patch for a Dream financial profile block.')
+      )
+      .optional(),
+  })
+  .describe('Current-user Dream profile update request.')
+
+export const patchDreamProfileMemoryDreamProfilePatchResponseExistsDefault = false
+export const patchDreamProfileMemoryDreamProfilePatchResponseSectionsItemContentDefault = ''
+export const patchDreamProfileMemoryDreamProfilePatchResponseSectionsItemOrderDefault = 0
+
+export const patchDreamProfileMemoryDreamProfilePatchResponse = zod
+  .object({
+    id: zod.union([zod.string().uuid(), zod.null()]).optional(),
+    user_id: zod.string(),
+    title: zod.string(),
+    current_revision_id: zod.union([zod.string().uuid(), zod.null()]).optional(),
+    exists: zod.boolean().optional(),
+    sections: zod
+      .array(
+        zod
+          .object({
+            key: zod.string(),
+            title: zod.string(),
+            content: zod.string().optional(),
+            order: zod.number().optional(),
+          })
+          .describe('One section in the independent Dream financial profile block.')
+      )
+      .optional(),
+    rendered_markdown: zod.string(),
+    source: zod.union([zod.string(), zod.null()]).optional(),
+    created_at: zod.union([zod.string().datetime({}), zod.null()]).optional(),
+    updated_at: zod.union([zod.string().datetime({}), zod.null()]).optional(),
+  })
+  .describe("Current user's independent Dream financial profile block.")
+
+/**
  * @summary Edit Curated Memory
  */
 export const editCuratedMemoryMemoryCuratedMemoryIdPatchParams = zod.object({
@@ -322,7 +409,7 @@ export const listProfileSignalsMemoryProfileSignalsGetResponse = zod
           confidence: zod.number(),
           metadata: zod.record(zod.string(), zod.unknown()).optional(),
         })
-        .describe('Thresholded evidence bundle Dream may write into user_profile.')
+        .describe('Thresholded evidence bundle Dream may fold into its financial profile.')
     ),
   })
   .describe('Response for ``GET /admin/memory/profile-signals``.')
@@ -1091,7 +1178,7 @@ export const adminListProfileSignalsAdminMemoryProfileSignalsGetResponse = zod
           confidence: zod.number(),
           metadata: zod.record(zod.string(), zod.unknown()).optional(),
         })
-        .describe('Thresholded evidence bundle Dream may write into user_profile.')
+        .describe('Thresholded evidence bundle Dream may fold into its financial profile.')
     ),
   })
   .describe('Response for ``GET /admin/memory/profile-signals``.')
@@ -6615,6 +6702,32 @@ export const regenerateInteractionSseAgentsSessionsSessionIdInteractionsInteract
     .describe('Request schema for regenerating a previous assistant turn.')
 
 /**
+ * @summary Resolve Tool Permission
+ */
+
+export const resolveToolPermissionAgentsToolPermissionsResolvePostBody = zod
+  .object({
+    session_id: zod.string().min(1),
+    call_id: zod.string().min(1),
+    approved: zod.boolean(),
+    answers: zod
+      .union([zod.record(zod.string(), zod.string()), zod.null()])
+      .optional()
+      .describe(
+        'For ask_user_question only: map of question text -> selected answer (multi-select: comma-separated labels). Ignored for other tools.'
+      ),
+  })
+  .describe('Request schema for resolving a pending tool permission.')
+
+export const resolveToolPermissionAgentsToolPermissionsResolvePostResponse = zod
+  .object({
+    status: zod.enum(['live_waiter_notified', 'continuation_required']),
+    session_id: zod.string(),
+    call_id: zod.string(),
+  })
+  .describe('Acknowledgement for non-streaming tool permission resolution.')
+
+/**
  * @summary Resolve Tool Permission Sse
  */
 
@@ -6630,7 +6743,7 @@ export const resolveToolPermissionSseAgentsToolPermissionsResolveSsePostBody = z
         'For ask_user_question only: map of question text -> selected answer (multi-select: comma-separated labels). Ignored for other tools.'
       ),
   })
-  .describe('Request schema for POST /agents/tool-permissions/resolve/sse.')
+  .describe('Request schema for resolving a pending tool permission.')
 
 /**
  * Approve or reject a pending ledger proposal.
