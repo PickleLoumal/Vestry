@@ -17,7 +17,7 @@ import { createPortal } from 'react-dom'
 import { $createAccountMentionNode } from './AccountMentionNode'
 import { AccountPreviewCard } from './AccountPreviewCard'
 import { accountPreviewQueryKey, fetchAccountPreview, useAccountPreview } from './accountPreviewApi'
-import { mentionFromAccount } from './types'
+import { type ChatMention, mentionFromAccount } from './types'
 
 type TriggerState = {
   nodeKey: NodeKey
@@ -52,6 +52,37 @@ function findMentionTrigger(
     startOffset: textBeforeCaret.length - (match[2]?.length ?? 0) - 1,
     query: match[2] ?? '',
   }
+}
+
+// Lexical helper naming convention uses a `$` prefix for editor-state mutations.
+// biome-ignore lint/style/useNamingConvention: Match Lexical helper naming.
+export function $insertAccountMentionAtTrigger(
+  trigger: TriggerState,
+  mention: ChatMention
+): boolean {
+  const node = $getNodeByKey(trigger.nodeKey)
+  if (!$isTextNode(node)) {
+    return false
+  }
+
+  const text = node.getTextContent()
+  const before = text.slice(0, trigger.startOffset)
+  const after = text.slice(trigger.endOffset)
+  const mentionNode = $createAccountMentionNode(mention)
+
+  if (before.length > 0) {
+    node.setTextContent(before)
+    node.insertAfter(mentionNode)
+  } else {
+    node.replace(mentionNode)
+  }
+
+  const trailingText = after.length > 0 ? after : ' '
+  const trailingNode = $createTextNode(trailingText)
+  mentionNode.insertAfter(trailingNode)
+  const caretOffset = trailingText.startsWith(' ') ? 1 : 0
+  trailingNode.select(caretOffset, caretOffset)
+  return true
 }
 
 export function AccountMentionPlugin({
@@ -235,15 +266,7 @@ export function AccountMentionPlugin({
       if (!trigger) return
       const mention = mentionFromAccount(account)
       editor.update(() => {
-        const node = $getNodeByKey(trigger.nodeKey)
-        if (!$isTextNode(node)) {
-          return
-        }
-        node.spliceText(trigger.startOffset, trigger.endOffset - trigger.startOffset, '')
-        const mentionNode = $createAccountMentionNode(mention)
-        node.insertAfter(mentionNode)
-        mentionNode.insertAfter($createTextNode(' '))
-        mentionNode.selectNext()
+        $insertAccountMentionAtTrigger(trigger, mention)
       })
       void queryClient.prefetchQuery({
         queryKey: accountPreviewQueryKey(account.id),
