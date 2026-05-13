@@ -354,6 +354,36 @@ type InvoiceSectionSubtotal = {
   currency: string
 }
 
+type InvoiceLineView = {
+  item: ProposalItemView
+  line: InvoiceLineMeta
+}
+
+const groupInvoiceLinesByDirectionalSection = (lines: InvoiceLineView[]): InvoiceLineView[] => {
+  const sectionOrder: Array<'income' | 'expense'> = []
+  const sections: Record<'income' | 'expense', InvoiceLineView[]> = {
+    income: [],
+    expense: [],
+  }
+
+  for (const row of lines) {
+    if (row.line.transactionType !== 'income' && row.line.transactionType !== 'expense') {
+      return lines
+    }
+    const type = row.line.transactionType
+    if (sections[type].length === 0) {
+      sectionOrder.push(type)
+    }
+    sections[type].push(row)
+  }
+
+  if (sectionOrder.length < 2) {
+    return lines
+  }
+
+  return sectionOrder.flatMap((type) => sections[type])
+}
+
 const invoiceTypeBadgeClass = (transactionType: InvoiceLineMeta['transactionType']): string => {
   switch (transactionType) {
     case 'income':
@@ -2099,7 +2129,7 @@ const ProposalGroupCard = ({
       ? new Date(proposalGroup.created_at).toLocaleDateString(undefined, { dateStyle: 'medium' })
       : null
   const invoiceTotals = useMemo(() => {
-    if (items.length === 0) {
+    if (invoiceLines.length === 0) {
       return null
     }
     let sum = 0
@@ -2107,8 +2137,7 @@ const ProposalGroupCard = ({
     let expense = 0
     let currency: string | null = null
     let supportsDirectionalSummary = true
-    for (const item of items) {
-      const line = buildInvoiceLineMeta(item)
+    for (const { line } of invoiceLines) {
       if (line.amountNumeric === null || line.currency === null) {
         return null
       }
@@ -2134,7 +2163,14 @@ const ProposalGroupCard = ({
       currency,
       showDirectionalSummary: supportsDirectionalSummary && income > 0 && expense > 0,
     }
-  }, [items])
+  }, [invoiceLines])
+  const visibleInvoiceLines = useMemo(
+    () =>
+      invoiceTotals?.showDirectionalSummary
+        ? groupInvoiceLinesByDirectionalSection(invoiceLines)
+        : invoiceLines,
+    [invoiceLines, invoiceTotals]
+  )
   const invoiceSectionSubtotals = useMemo(() => {
     const subtotals = new Map<number, InvoiceSectionSubtotal>()
     if (!invoiceTotals?.showDirectionalSummary || !invoiceTotals.currency) {
@@ -2145,7 +2181,7 @@ const ProposalGroupCard = ({
     let income = 0
     let expense = 0
 
-    invoiceLines.forEach(({ line }, index) => {
+    visibleInvoiceLines.forEach(({ line }, index) => {
       if (line.amountNumeric === null) {
         return
       }
@@ -2176,7 +2212,7 @@ const ProposalGroupCard = ({
     }
 
     return subtotals
-  }, [invoiceLines, invoiceTotals])
+  }, [visibleInvoiceLines, invoiceTotals])
 
   const editingItem = useMemo(
     () => (editingItemId ? items.find((i) => i.item_id === editingItemId) ?? null : null),
@@ -2522,7 +2558,7 @@ const ProposalGroupCard = ({
               </tr>
             </thead>
             <tbody>
-              {invoiceLines.map(({ item, line }, index) => {
+              {visibleInvoiceLines.map(({ item, line }, index) => {
                 const rows = buildDisplayRows(item)
                 const isEditing = editingItemId === item.item_id
                 const editableFields = editableFieldsForItem(item)
@@ -2727,7 +2763,7 @@ const ProposalGroupCard = ({
                             </span>
                           </td>
                         </tr>
-                        {index < invoiceLines.length - 1 ? (
+                        {index < visibleInvoiceLines.length - 1 ? (
                           <tr aria-hidden="true">
                             <td colSpan={5} className="p-0 align-middle leading-none">
                               <div data-section-subtotal-gap className="min-h-[1.25rem]" />

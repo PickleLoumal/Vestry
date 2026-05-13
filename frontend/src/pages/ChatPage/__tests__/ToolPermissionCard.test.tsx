@@ -187,6 +187,43 @@ function buildMixedProposalGroup(): ProposalGroupView {
   }
 }
 
+function buildInterleavedMixedProposalGroup(): ProposalGroupView {
+  const group = buildMixedProposalGroup()
+  return {
+    ...group,
+    group_id: 'grp_interleaved_mixed',
+    title: '3 transactions ready',
+    items: [
+      group.items[1],
+      {
+        ...group.items[0],
+        display_order: 2,
+      },
+      {
+        ...group.items[1],
+        item_id: 'itm_expense_2',
+        display_order: 3,
+        legacy_proposal_id: 'prop_expense_2',
+        current_revision: {
+          ...group.items[1].current_revision,
+          revision_id: 'rev_expense_2',
+          summary: 'Coffee',
+          details: {
+            ...group.items[1].current_revision.details,
+            type_display: 'Expense',
+          },
+          payload: {
+            ...group.items[1].current_revision.payload,
+            type: 'expense',
+            amount: 25,
+            description: 'Coffee',
+          },
+        },
+      },
+    ],
+  }
+}
+
 function buildInstallmentProposalGroup(): ProposalGroupView {
   return {
     group_id: 'grp_installment',
@@ -582,6 +619,36 @@ describe('ToolPermissionCard proposal tag requirements', () => {
     expect(normalizedText.indexOf('Subtotal: 2,000 HKD')).toBeLessThan(normalizedText.indexOf('午餐'))
     expect(normalizedText.indexOf('-450 HKD')).toBeLessThan(normalizedText.indexOf('Subtotal: 450 HKD'))
     expect(container.querySelectorAll('[data-section-subtotal-gap]')).toHaveLength(1)
+  })
+
+  it('keeps income and expense rows in separate contiguous invoice sections when backend order is interleaved', () => {
+    const { container } = render(
+      <ToolPermissionCard
+        proposalGroup={buildInterleavedMixedProposalGroup()}
+        messageId={42}
+        canAct
+        onApproveProposalGroup={vi.fn()}
+        onRejectProposalGroup={vi.fn()}
+        onEditProposalGroupItem={vi.fn()}
+      />
+    )
+
+    const normalizedText = (container.textContent ?? '').replace(/\s+/g, ' ')
+    expect(normalizedText.indexOf('午餐')).toBeGreaterThan(-1)
+    expect(normalizedText.indexOf('Coffee')).toBeGreaterThan(-1)
+    expect(normalizedText.indexOf('Subtotal: 475 HKD')).toBeGreaterThan(-1)
+    expect(normalizedText.indexOf('四月工资')).toBeGreaterThan(-1)
+    expect(normalizedText.indexOf('Subtotal: 2,000 HKD')).toBeGreaterThan(-1)
+    expect(normalizedText.indexOf('午餐')).toBeLessThan(normalizedText.indexOf('Coffee'))
+    expect(normalizedText.indexOf('Coffee')).toBeLessThan(
+      normalizedText.indexOf('Subtotal: 475 HKD')
+    )
+    expect(normalizedText.indexOf('Subtotal: 475 HKD')).toBeLessThan(
+      normalizedText.indexOf('四月工资')
+    )
+    expect(normalizedText.indexOf('四月工资')).toBeLessThan(
+      normalizedText.indexOf('Subtotal: 2,000 HKD')
+    )
   })
 
   it('requires a budget plan scope before approving one scenario', () => {
