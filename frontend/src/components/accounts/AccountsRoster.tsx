@@ -1,24 +1,20 @@
+import emvChipUrl from '@/assets/cards/emv-chip.png'
 import mastercardSymbolUrl from '@/assets/cards/mastercard-symbol.svg'
 import visaLogoUrl from '@/assets/cards/visa-logo.svg'
 import { resolveCardNetwork } from '@/components/accounts/CreditCardVisual'
 import { Card, CardContent } from '@/components/ui/Card'
 import { cn, formatCurrency } from '@/lib/utils'
 import type { AccountResponse } from '@/shared/api'
-import {
-  ArrowDownIcon,
-  ArrowUpIcon,
-  CardStackIcon,
-  ChevronRightIcon,
-  LayersIcon,
-} from '@radix-ui/react-icons'
-import { useMemo } from 'react'
+import { ChevronRight } from 'lucide-react'
+import { motion, useReducedMotion } from 'framer-motion'
+import { useEffect, useMemo, useRef, useState } from 'react'
 import { Link } from 'react-router-dom'
 
 const ACCOUNT_TYPE_CONFIG = [
-  { value: 'asset', label: 'Assets', icon: LayersIcon },
-  { value: 'liability', label: 'Liabilities', icon: CardStackIcon },
-  { value: 'income', label: 'Income', icon: ArrowDownIcon },
-  { value: 'expense', label: 'Expenses', icon: ArrowUpIcon },
+  { value: 'asset', label: 'Assets' },
+  { value: 'liability', label: 'Liabilities' },
+  { value: 'income', label: 'Income' },
+  { value: 'expense', label: 'Expenses' },
 ] as const
 
 type AccountTypeKey = (typeof ACCOUNT_TYPE_CONFIG)[number]['value']
@@ -30,8 +26,6 @@ function formatMoney(amount: number, currencyCode: string): string {
   })
 }
 
-/* ────────────────────────── group panel ────────────────────────── */
-
 function accountReportingBalance(account: AccountResponse): number {
   return typeof account.current_balance_reporting === 'number' &&
     Number.isFinite(account.current_balance_reporting)
@@ -39,152 +33,325 @@ function accountReportingBalance(account: AccountResponse): number {
     : account.current_balance
 }
 
-function AccountRow({
+function ContactlessPaymentMark({ className }: { className?: string }) {
+  const stroke = 1.6
+  const cx = 0.75
+  const cy = 12
+  const halfDeg = 36
+  const phi = (halfDeg * Math.PI) / 180
+  const cos = Math.cos(phi)
+  const sin = Math.sin(phi)
+  const radii = [7.1, 11.3, 15.6]
+
+  return (
+    <svg
+      className={className}
+      viewBox="0 0 28 24"
+      fill="none"
+      xmlns="http://www.w3.org/2000/svg"
+      aria-hidden
+    >
+      <title>Contactless payment mark</title>
+      {radii.map((r) => {
+        const x = cx + r * cos
+        const yTop = cy - r * sin
+        const yBot = cy + r * sin
+        return (
+          <path
+            key={r}
+            d={`M ${x.toFixed(2)} ${yTop.toFixed(2)} A ${r} ${r} 0 0 1 ${x.toFixed(2)} ${yBot.toFixed(2)}`}
+            stroke="currentColor"
+            strokeWidth={stroke}
+            strokeLinecap="round"
+          />
+        )
+      })}
+    </svg>
+  )
+}
+
+function accountBadgeLabel(account: AccountResponse): string {
+  if (account.subtype === 'credit_card') return 'Credit card'
+  if (account.subtype) return account.subtype.replaceAll('_', ' ')
+  return account.currency_code
+}
+
+function DetailStyleAccountCard({
+  account,
+  index,
+  isSelected,
+  onSelect,
+  reduceMotion,
+  hasStackShadow,
+  isLifted,
+}: {
+  account: AccountResponse
+  index: number
+  isSelected: boolean
+  onSelect: () => void
+  reduceMotion: boolean
+  hasStackShadow: boolean
+  isLifted: boolean
+}) {
+  const network = resolveCardNetwork(account.card_network, account.name)
+  const y = index * 25
+  const scale = 1 - index * 0.028
+
+  return (
+    <motion.button
+      layout
+      type="button"
+      className={cn(
+        'absolute inset-x-0 top-0 mx-auto aspect-[1.586] w-[244px] max-w-[calc(100%-24px)] overflow-hidden rounded-2xl border border-white/15 bg-gradient-to-br from-[#77bba6]/58 to-[#5a9a88]/42 p-4 text-left text-white backdrop-blur-md focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-zinc-900 focus-visible:ring-offset-2',
+        hasStackShadow && 'shadow-[0_8px_16px_rgba(15,23,42,0.1)]',
+        isSelected ? 'z-30' : 'z-10 hover:brightness-105'
+      )}
+      style={{ zIndex: isLifted ? 80 : 30 - index }}
+      initial={false}
+      animate={{ y, scale }}
+      whileHover={reduceMotion || !isSelected ? undefined : { y: y - 2 }}
+      whileTap={reduceMotion ? undefined : { scale: scale * 0.985, rotateX: isSelected ? 3 : 0 }}
+      transition={{
+        type: 'spring',
+        stiffness: 420,
+        damping: 34,
+        mass: 0.8,
+      }}
+      onClick={onSelect}
+      aria-pressed={isSelected}
+      aria-label={`Select ${account.name}`}
+    >
+      <div
+        aria-hidden
+        className="pointer-events-none absolute inset-0 rounded-2xl bg-gradient-to-tr from-white/15 via-white/[0.04] to-transparent"
+      />
+      <div className="relative z-10 flex h-full flex-col justify-between">
+        <div className="flex items-start justify-between gap-3">
+          <img
+            src={emvChipUrl}
+            alt=""
+            width={82}
+            height={50}
+            draggable={false}
+            className="h-6 w-auto select-none opacity-95 mix-blend-luminosity"
+          />
+          <ContactlessPaymentMark className="size-[18px] shrink-0 text-white opacity-90" />
+        </div>
+
+        <div className="flex items-end justify-between gap-4">
+          <div className="min-w-0">
+            <div className="mb-1 truncate text-[11px] opacity-80">{account.name}</div>
+            <div className="truncate font-mono text-[11px] opacity-80">
+              {accountBadgeLabel(account)}
+            </div>
+          </div>
+          {network === 'visa' ? (
+            <img src={visaLogoUrl} alt="" className="h-3.5 w-auto shrink-0 opacity-90" />
+          ) : network === 'mastercard' ? (
+            <img src={mastercardSymbolUrl} alt="" className="h-7 w-auto shrink-0 opacity-90" />
+          ) : (
+            <div className="flex shrink-0 -space-x-2" aria-hidden>
+              <div className="size-5 rounded-full bg-red-500/80 mix-blend-multiply" />
+              <div className="size-5 rounded-full bg-yellow-500/80 mix-blend-multiply" />
+            </div>
+          )}
+        </div>
+      </div>
+    </motion.button>
+  )
+}
+
+function AccountStack({
+  accounts,
+  selected,
+  onSelect,
+}: {
+  accounts: AccountResponse[]
+  selected: AccountResponse
+  onSelect: (accountId: string) => void
+}) {
+  const shouldReduceMotion = useReducedMotion()
+  const [liftingId, setLiftingId] = useState<string | null>(null)
+  const liftTimerRef = useRef<number | null>(null)
+  const clearLiftTimerRef = useRef<number | null>(null)
+
+  useEffect(() => {
+    return () => {
+      if (liftTimerRef.current != null) window.clearTimeout(liftTimerRef.current)
+      if (clearLiftTimerRef.current != null) window.clearTimeout(clearLiftTimerRef.current)
+    }
+  }, [])
+
+  const ordered = useMemo(() => {
+    const selectedIndex = accounts.findIndex((account) => account.id === selected.id)
+    if (selectedIndex <= 0) return accounts
+    return [
+      accounts[selectedIndex],
+      ...accounts.slice(selectedIndex + 1),
+      ...accounts.slice(0, selectedIndex),
+    ]
+  }, [accounts, selected.id])
+
+  const visibleAccounts = ordered.slice(0, 4)
+  const reduceMotion = Boolean(shouldReduceMotion)
+
+  function handleSelect(accountId: string) {
+    if (accountId === selected.id) return
+    if (reduceMotion) {
+      onSelect(accountId)
+      return
+    }
+    if (liftTimerRef.current != null) window.clearTimeout(liftTimerRef.current)
+    if (clearLiftTimerRef.current != null) window.clearTimeout(clearLiftTimerRef.current)
+    setLiftingId(accountId)
+    liftTimerRef.current = window.setTimeout(() => {
+      onSelect(accountId)
+      clearLiftTimerRef.current = window.setTimeout(() => setLiftingId(null), 360)
+    }, 90)
+  }
+
+  return (
+    <div className="mx-auto h-[238px] w-full max-w-[276px] overflow-hidden px-0 pb-3 pt-2.5">
+      <div className="relative mx-auto h-[224px] w-full">
+        {visibleAccounts
+          .map((account, index) => (
+            <DetailStyleAccountCard
+              key={account.id}
+              account={account}
+              index={index}
+              isSelected={index === 0}
+              onSelect={() => handleSelect(account.id)}
+              reduceMotion={reduceMotion}
+              hasStackShadow={index === visibleAccounts.length - 1}
+              isLifted={liftingId === account.id}
+            />
+          ))
+          .reverse()}
+      </div>
+    </div>
+  )
+}
+
+function SelectedBalancePanel({
   account,
   reportingCurrency,
 }: {
   account: AccountResponse
   reportingCurrency: string
 }) {
-  const network = resolveCardNetwork(account.card_network, account.name)
-  const isVisa = network === 'visa'
-  const isMC = network === 'mastercard'
-  const isCreditCard = account.subtype === 'credit_card'
-  const creditLimit = account.credit_card?.credit_limit
-  const utilizationPct = account.credit_card?.utilization_pct
   const mainBalance = accountReportingBalance(account)
   const originalCurrency = account.currency_code
   const showOriginalBalance = originalCurrency.toUpperCase() !== reportingCurrency.toUpperCase()
 
   return (
-    <Link
-      to={`/accounts/${account.id}`}
-      className="group flex items-center justify-between gap-4 rounded-md px-3 py-3 transition-colors hover:bg-zinc-50"
-    >
-      <div className="flex min-w-0 items-center gap-3">
-        <div className="flex size-10 shrink-0 items-center justify-center rounded-full border border-zinc-200/60 bg-zinc-100/80">
-          {isVisa ? (
-            <img src={visaLogoUrl} alt="Visa" className="w-6 opacity-90" />
-          ) : isMC ? (
-            <img src={mastercardSymbolUrl} alt="Mastercard" className="w-6 opacity-90" />
-          ) : (
-            <span className="text-[10px] font-medium uppercase tracking-wide text-zinc-400">
-              {account.currency_code.slice(0, 3)}
-            </span>
-          )}
-        </div>
-        <div className="flex min-w-0 flex-col">
-          <span className="truncate text-sm font-medium text-zinc-900">{account.name}</span>
-          <div className="flex items-center gap-1.5 text-[11px] text-zinc-500">
-            <span>{account.currency_code}</span>
-            {account.subtype ? (
-              <>
-                <span className="text-zinc-300">·</span>
-                <span className="truncate">{account.subtype.replaceAll('_', ' ')}</span>
-              </>
-            ) : null}
-            {isCreditCard && typeof creditLimit === 'number' ? (
-              <>
-                <span className="text-zinc-300">·</span>
-                <span className="truncate">
-                  Limit {formatMoney(creditLimit, account.currency_code)}
-                </span>
-              </>
-            ) : null}
-            {isCreditCard && typeof utilizationPct === 'number' ? (
-              <>
-                <span className="text-zinc-300">·</span>
-                <span>{utilizationPct.toFixed(0)}% used</span>
-              </>
-            ) : null}
-            {!account.include_net_worth ? (
-              <>
-                <span className="text-zinc-300">·</span>
-                <span>Excluded</span>
-              </>
+    <div className="border-t border-dashed border-zinc-200 px-5 py-4">
+      <div className="flex items-center justify-between gap-4">
+        <div className="min-w-0">
+          <div className="text-[11px] font-medium text-zinc-400">Available</div>
+          <div className="mt-1.5 flex min-w-0 items-baseline gap-2">
+            <div className="truncate text-[23px] font-semibold leading-none tracking-tight text-zinc-900 tabular-nums">
+              {formatMoney(mainBalance, reportingCurrency)}
+            </div>
+            {showOriginalBalance ? (
+              <div className="shrink-0 text-[11px] tabular-nums text-zinc-400">
+                {formatMoney(account.current_balance, originalCurrency)}
+              </div>
             ) : null}
           </div>
         </div>
+
+        <Link
+          to={`/accounts/${account.id}`}
+          className="group inline-flex size-7 shrink-0 items-center justify-center text-zinc-400 transition-colors hover:text-zinc-800 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-zinc-900 focus-visible:ring-offset-2"
+          aria-label={`Open ${account.name}`}
+        >
+          <ChevronRight
+            className="size-4 transition-transform group-hover:translate-x-0.5"
+            strokeWidth={1.25}
+            aria-hidden
+          />
+        </Link>
       </div>
-      <div className="flex shrink-0 items-center gap-3">
-        <div className="flex flex-col items-end">
-          <span className="text-sm font-medium tabular-nums text-zinc-900">
-            {formatMoney(mainBalance, reportingCurrency)}
-          </span>
-          {showOriginalBalance ? (
-            <span className="text-[11px] tabular-nums text-zinc-400">
-              {formatMoney(account.current_balance, originalCurrency)}
-            </span>
-          ) : null}
-        </div>
-        <ChevronRightIcon
-          className="size-4 text-zinc-300 transition-colors group-hover:text-zinc-500"
-          aria-hidden
-        />
-      </div>
-    </Link>
+    </div>
   )
 }
 
 function GroupPanel({
-  type,
   label,
-  Icon,
   group,
   reportingCurrency,
+  className,
 }: {
-  type: AccountTypeKey
   label: string
-  Icon: (typeof ACCOUNT_TYPE_CONFIG)[number]['icon']
   group: AccountResponse[]
   reportingCurrency: string
+  className?: string
 }) {
+  const [selectedId, setSelectedId] = useState<string | null>(group[0]?.id ?? null)
+
+  useEffect(() => {
+    if (group.length === 0) {
+      setSelectedId(null)
+      return
+    }
+    if (!selectedId || !group.some((account) => account.id === selectedId)) {
+      setSelectedId(group[0].id)
+    }
+  }, [group, selectedId])
+
   const subtotal = useMemo(() => {
     return group.reduce((sum, acc) => sum + accountReportingBalance(acc), 0)
-  }, [group, reportingCurrency])
+  }, [group])
+
+  const selectedAccount =
+    group.find((account) => account.id === selectedId) ?? group[0] ?? null
 
   return (
-    <Card className="border-zinc-200/50 bg-[#F7F7F7] px-1.5 pb-1.5 pt-0 text-left shadow-none">
-      <div className="flex h-[29px] w-full items-center justify-between gap-2 px-1">
-        <div className="flex items-center gap-1.5 text-xs text-muted-foreground">
-          <Icon className="size-3.5 text-zinc-400" aria-hidden />
-          <span className="font-medium text-zinc-700">{label}</span>
-          <span className="tabular-nums text-muted-foreground/70">{group.length}</span>
+    <Card
+      className={cn(
+        'mx-auto w-full max-w-[288px] min-w-0 overflow-hidden rounded-[18px] border border-zinc-200/20 bg-[#F7F7F7] px-1.5 pb-1.5 pt-0 text-left shadow-none',
+        className
+      )}
+    >
+      <div className="flex h-[29px] w-full items-center justify-between gap-3 px-1">
+        <div className="flex min-w-0 items-center gap-1.5 text-xs text-muted-foreground">
+          <span className="min-w-0 truncate font-normal text-zinc-700">{label}</span>
+          <span className="shrink-0 tabular-nums text-muted-foreground/70">{group.length}</span>
         </div>
         {group.length > 0 ? (
-          <span className="text-[11px] tabular-nums text-muted-foreground">
+          <span className="shrink-0 text-[11px] tabular-nums text-muted-foreground">
             {formatMoney(subtotal, reportingCurrency)}
           </span>
         ) : null}
       </div>
-      <Card className="border-zinc-200/80 bg-white shadow-sm">
-        <CardContent
-          className={cn(
-            'flex flex-col gap-0.5 p-2',
-            type === 'income' || type === 'expense' ? 'sm:p-2' : 'sm:p-2'
-          )}
-        >
-          {group.map((account) => (
-            <AccountRow key={account.id} account={account} reportingCurrency={reportingCurrency} />
-          ))}
-        </CardContent>
-      </Card>
+      <CardContent className="mx-auto min-w-0 max-w-[276px] overflow-hidden rounded-xl bg-white p-0 ring-1 ring-black/[0.02]">
+        {group.length > 0 && selectedAccount ? (
+          <>
+            <AccountStack
+              accounts={group}
+              selected={selectedAccount}
+              onSelect={setSelectedId}
+            />
+            <SelectedBalancePanel
+              account={selectedAccount}
+              reportingCurrency={reportingCurrency}
+            />
+          </>
+        ) : (
+          <div className="m-4 rounded-xl border border-dashed border-zinc-200 p-6 text-sm text-muted-foreground">
+            No {label.toLowerCase()} configured.
+          </div>
+        )}
+      </CardContent>
     </Card>
   )
 }
-
-/* ────────────────────────── public roster ────────────────────────── */
 
 export interface AccountsRosterProps {
   accounts: AccountResponse[]
   reportingCurrency: string
 }
 
-/**
- * Bottom roster — renders the four account-type panels as a responsive
- * two-column grid (stacking on narrow viewports). Mirrors the "Pricing
- * calculation / Taxable job calculation" two-card row in the reference.
- */
 export function AccountsRoster({ accounts, reportingCurrency }: AccountsRosterProps) {
   const grouped = useMemo(() => {
     const groups: Record<AccountTypeKey, AccountResponse[]> = {
@@ -203,25 +370,45 @@ export function AccountsRoster({ accounts, reportingCurrency }: AccountsRosterPr
     return groups
   }, [accounts])
 
-  const visiblePanels = ACCOUNT_TYPE_CONFIG.filter(({ value }) => grouped[value].length > 0)
+  const mainPanels = ACCOUNT_TYPE_CONFIG.filter(
+    ({ value }) => (value === 'asset' || value === 'liability') && grouped[value].length > 0
+  )
+  const secondaryPanels = ACCOUNT_TYPE_CONFIG.filter(
+    ({ value }) => (value === 'income' || value === 'expense') && grouped[value].length > 0
+  )
 
-  if (visiblePanels.length === 0) return null
+  if (mainPanels.length === 0 && secondaryPanels.length === 0) return null
 
   return (
     <section
       aria-label="Accounts roster"
-      className="grid grid-cols-1 gap-4 lg:grid-cols-2 lg:gap-6"
+      className="flex w-full max-w-[340px] min-w-0 flex-col gap-6 justify-self-center"
     >
-      {visiblePanels.map(({ value, label, icon }) => (
-        <GroupPanel
-          key={value}
-          type={value}
-          label={label}
-          Icon={icon}
-          group={grouped[value]}
-          reportingCurrency={reportingCurrency}
-        />
-      ))}
+      {mainPanels.length > 0 ? (
+        <div className="flex min-w-0 flex-col gap-6">
+          {mainPanels.map(({ value, label }) => (
+            <GroupPanel
+              key={value}
+              label={label}
+              group={grouped[value]}
+              reportingCurrency={reportingCurrency}
+            />
+          ))}
+        </div>
+      ) : null}
+
+      {secondaryPanels.length > 0 ? (
+        <div className="grid-flow-dense grid grid-cols-1 gap-6 lg:grid-cols-2">
+          {secondaryPanels.map(({ value, label }) => (
+            <GroupPanel
+              key={value}
+              label={label}
+              group={grouped[value]}
+              reportingCurrency={reportingCurrency}
+            />
+          ))}
+        </div>
+      ) : null}
     </section>
   )
 }

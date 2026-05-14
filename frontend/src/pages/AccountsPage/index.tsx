@@ -1,5 +1,4 @@
 import { AccountsHeroSection } from '@/components/accounts/AccountsHeroSection'
-import { AccountsLeftRail } from '@/components/accounts/AccountsLeftRail'
 import { AccountsRoster } from '@/components/accounts/AccountsRoster'
 import { AccountsTrajectoryPanel } from '@/components/accounts/AccountsTrajectoryPanel'
 import { AccountsWorkspaceHeader } from '@/components/accounts/AccountsWorkspaceHeader'
@@ -183,7 +182,7 @@ export function AccountsPage() {
 
       <div className="min-h-0 flex-1 overflow-y-auto">
         <main
-          className="flex flex-col gap-8 p-6 lg:p-10 select-none [&_input]:select-text [&_textarea]:select-text"
+          className="flex w-full max-w-full flex-col gap-8 overflow-x-hidden p-4 select-none [&_input]:select-text [&_textarea]:select-text"
           aria-label="Accounts workspace"
         >
           {!canonicalLedger ? (
@@ -214,46 +213,33 @@ export function AccountsPage() {
             </Card>
           ) : (
             <>
-              {/* ───────────── Hero band: title + 3 KPI tiles ───────────── */}
               <AccountsHeroSection
-                ledgerName={canonicalLedger.name}
                 reportingCurrency={heroModel.reportingCurrency}
                 netTotal={netWorth?.net_worth ?? null}
                 assetsTotal={netWorth?.total_assets ?? null}
                 liabilitiesTotal={netWorth?.total_liabilities ?? null}
-                mixedCurrency={heroModel.mixedCurrency}
                 includedMoneyAccounts={heroModel.includedMoneyAccounts}
               />
 
               <Separator className="bg-zinc-200/70" decorative />
 
-              {/* ───────────── Insight grid: left rail + trajectory pane ───────────── */}
               <section
-                aria-label="Accounts insights"
-                className="grid grid-cols-1 gap-4 lg:grid-cols-12 lg:items-stretch lg:gap-6"
+                aria-label="Accounts activity"
+                className="grid min-w-0 grid-cols-1 items-start gap-8 xl:grid-cols-[minmax(0,1fr)_288px]"
               >
-                <div className="lg:col-span-5 lg:flex xl:col-span-4">
-                  <AccountsLeftRail
-                    accounts={accounts}
-                    reportingCurrency={heroModel.reportingCurrency}
-                    assetsTotal={netWorth?.total_assets ?? null}
-                    liabilitiesTotal={netWorth?.total_liabilities ?? null}
-                  />
-                </div>
-                <div className="lg:col-span-7 lg:flex xl:col-span-8">
-                  <AccountsTrajectoryPanel
-                    reportingCurrency={heroModel.reportingCurrency}
-                    netTotal={netWorth?.net_worth ?? null}
-                    momChange={netWorth?.mom_change ?? null}
-                    monthlySnapshots={monthlySnapshots}
-                    isLoading={quantLoading}
-                    isError={quantError}
-                  />
-                </div>
+                <AccountsTrajectoryPanel
+                  reportingCurrency={heroModel.reportingCurrency}
+                  netTotal={netWorth?.net_worth ?? null}
+                  momChange={netWorth?.mom_change ?? null}
+                  monthlySnapshots={monthlySnapshots}
+                  isLoading={quantLoading}
+                  isError={quantError}
+                />
+                <AccountsRoster
+                  accounts={accounts}
+                  reportingCurrency={heroModel.reportingCurrency}
+                />
               </section>
-
-              {/* ───────────── Roster: account groups in 2-col grid ───────────── */}
-              <AccountsRoster accounts={accounts} reportingCurrency={heroModel.reportingCurrency} />
 
               {heroModel.mixedCurrency ? (
                 <p className="text-[11px] leading-relaxed text-zinc-400">

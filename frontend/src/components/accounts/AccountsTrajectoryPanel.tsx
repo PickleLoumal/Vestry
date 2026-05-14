@@ -1,8 +1,8 @@
 import { NetWorthTrendChart, type TrendPeriod } from '@/components/dashboard/NetWorthTrendChart'
 import { Card, CardContent } from '@/components/ui/Card'
+import { Skeleton } from '@/components/ui/skeleton'
 import { cn, formatCurrency } from '@/lib/utils'
 import type { MonthlySnapshot } from '@/shared/api/generated/model'
-import { motion } from 'framer-motion'
 import { useState } from 'react'
 
 const PERIOD_TABS: Array<{ value: TrendPeriod; label: string }> = [
@@ -11,6 +11,43 @@ const PERIOD_TABS: Array<{ value: TrendPeriod; label: string }> = [
   { value: '1y', label: '1Y' },
   { value: 'all', label: 'All' },
 ]
+
+function TrendRangeTabs({
+  value,
+  onChange,
+}: {
+  value: TrendPeriod
+  onChange: (value: TrendPeriod) => void
+}) {
+  return (
+    <div
+      role="tablist"
+      aria-label="Net worth trend range"
+      className="inline-flex w-fit shrink-0 items-center gap-1 rounded-[12px] bg-[#F7F7F7] p-1 shadow-[0_1px_2px_rgba(0,0,0,0.018),0_3px_8px_rgba(0,0,0,0.018)]"
+    >
+      {PERIOD_TABS.map((option) => {
+        const active = value === option.value
+        return (
+          <button
+            key={option.value}
+            type="button"
+            role="tab"
+            aria-selected={active}
+            onClick={() => onChange(option.value)}
+            className={cn(
+              'relative min-h-8 min-w-14 rounded-lg px-3 text-[12px] font-normal transition-[background-color,color,box-shadow,transform] duration-200 active:scale-[0.96] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-zinc-300',
+              active
+                ? 'bg-white text-zinc-900 shadow-[0_1px_2px_rgba(0,0,0,0.03),0_5px_12px_rgba(0,0,0,0.03)]'
+                : 'text-zinc-500 hover:text-zinc-900'
+            )}
+          >
+            {option.label}
+          </button>
+        )
+      })}
+    </div>
+  )
+}
 
 export interface AccountsTrajectoryPanelProps {
   reportingCurrency: string
@@ -21,12 +58,6 @@ export interface AccountsTrajectoryPanelProps {
   isError: boolean
 }
 
-/**
- * Big right-side trajectory pane — analogous to the central chart card in the
- * reference layout. Houses the period tab strip, headline numbers, and the
- * Wealth Trajectory area chart inside the standard gray-shell + white-inner
- * card pattern used by SubscriptionInsights.
- */
 export function AccountsTrajectoryPanel({
   reportingCurrency,
   netTotal,
@@ -41,107 +72,66 @@ export function AccountsTrajectoryPanel({
     value == null
       ? '—'
       : formatCurrency(value, reportingCurrency, {
-          minimumFractionDigits: 0,
-          maximumFractionDigits: 0,
+          minimumFractionDigits: 2,
+          maximumFractionDigits: 2,
         })
 
   const hasMom = momChange != null
   const momPositive = (momChange ?? 0) >= 0
 
   return (
-    <Card className="h-full w-full border-zinc-200/50 bg-[#F7F7F7] px-1.5 pb-1.5 pt-0 text-left shadow-none">
-      <div className="flex h-[29px] w-full items-center justify-between px-1">
-        <span className="text-xs font-normal text-muted-foreground">Wealth trajectory</span>
-        <span className="text-[11px] tabular-nums text-muted-foreground/70">
+    <Card className="rounded-[18px] border border-zinc-200/20 bg-[#F7F7F7] px-1.5 pb-1.5 pt-0 text-left shadow-[0_1px_2px_rgba(0,0,0,0.02),0_4px_12px_rgba(0,0,0,0.025)]">
+      <div className="flex h-[29px] w-full shrink-0 items-center justify-between gap-3 px-1 pr-[30px]">
+        <span className="min-w-0 truncate text-xs font-normal text-muted-foreground">
+          Net worth trend
+        </span>
+        <span className="shrink-0 text-[11px] tabular-nums text-muted-foreground/70">
           Net position · {reportingCurrency}
         </span>
       </div>
-      <Card className="h-full border-zinc-200/80 bg-white shadow-sm" style={{ height: 463 }}>
-        <CardContent
-          className="flex h-full flex-col gap-5 p-5 lg:p-6"
-          style={{ height: 507 }}
-        >
-          <div className="flex flex-col gap-4 sm:flex-row sm:items-start sm:justify-between">
-            <div className="flex flex-col gap-2">
-              <div className="flex items-baseline gap-2">
-                <span className="text-[36px] font-light leading-none tabular-nums tracking-tight text-zinc-900">
+      <Card className="min-w-0 overflow-hidden rounded-xl border border-zinc-200/25 bg-white shadow-[0_1px_2px_rgba(0,0,0,0.04),0_10px_24px_rgba(0,0,0,0.05)] ring-1 ring-black/[0.02]">
+        <CardContent className="min-w-0 p-0">
+          <section className="min-w-0 px-5 py-5 pr-[30px]">
+            <div className="flex flex-col gap-4 sm:flex-row sm:items-start sm:justify-between">
+              <div>
+                <p className="text-[28px] font-light leading-none tabular-nums tracking-tight text-foreground">
                   {formatHeadline(netTotal)}
-                </span>
-                {hasMom ? (
-                  <span
-                    className={cn(
-                      'text-xs font-medium tabular-nums',
-                      momPositive ? 'text-emerald-600' : 'text-rose-600'
-                    )}
-                    aria-label={`Month over month change ${momPositive ? 'up' : 'down'} ${Math.abs(momChange).toFixed(1)} percent`}
-                  >
-                    {momPositive ? '↑ +' : '↓ '}
-                    {Math.abs(momChange).toFixed(1)}% MoM
-                  </span>
-                ) : null}
+                </p>
+                <p className="mt-2 text-sm tabular-nums">
+                  {hasMom ? (
+                    <>
+                      <span className={momPositive ? 'text-emerald-600' : 'text-rose-600'}>
+                        {momPositive ? '↑ +' : '↓ '}
+                        {Math.abs(momChange).toFixed(1)}%
+                      </span>
+                      <span className="ml-2 text-muted-foreground">vs prior month</span>
+                    </>
+                  ) : (
+                    <span className="text-muted-foreground">— MoM</span>
+                  )}
+                </p>
               </div>
-              <p className="text-[11px] uppercase tracking-[0.08em] text-zinc-400">
-                Total balance over time
-              </p>
+              <TrendRangeTabs value={period} onChange={setPeriod} />
             </div>
-
-            {/* Period tab strip — matches Subscriptions filter pill rail */}
-            <div
-              role="tablist"
-              aria-label="Trajectory range"
-              className="inline-flex w-fit shrink-0 items-center gap-1 rounded-lg border border-zinc-200/70 bg-zinc-50/60 p-1"
-            >
-              {PERIOD_TABS.map((option) => {
-                const isActive = period === option.value
-                return (
-                  <button
-                    key={option.value}
-                    role="tab"
-                    type="button"
-                    aria-selected={isActive}
-                    onClick={() => setPeriod(option.value)}
-                    className={cn(
-                      'relative h-7 rounded-md px-3 text-xs font-medium tracking-tight transition-colors',
-                      'focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring',
-                      isActive
-                        ? 'text-foreground'
-                        : 'text-muted-foreground hover:text-foreground'
-                    )}
-                  >
-                    {isActive && (
-                      <motion.span
-                        layoutId="trajectory-period-pill"
-                        className="absolute inset-0 rounded-md bg-white shadow-sm ring-1 ring-zinc-200/70"
-                        transition={{ type: 'spring', stiffness: 320, damping: 28 }}
-                      />
-                    )}
-                    <span className="relative">{option.label}</span>
-                  </button>
-                )
-              })}
-            </div>
-          </div>
-
-          <div className="w-full">
-            {isError ? (
-              <div className="flex h-[300px] items-center justify-center rounded-lg border border-dashed border-zinc-200 bg-zinc-50/50 px-6 text-center text-sm text-zinc-500">
-                Could not load wealth trajectory. Check that the API is reachable.
-              </div>
-            ) : isLoading && !monthlySnapshots?.length ? (
-              <div className="flex h-[300px] items-center justify-center text-sm text-zinc-400">
-                Loading wealth trajectory…
-              </div>
-            ) : (
-              <div className="h-[300px] w-full min-h-[260px]">
+            <div className="mt-5 h-[320px] min-w-0">
+              {isError ? (
+                <div className="flex h-full items-center justify-center rounded-lg border border-dashed border-zinc-200 bg-zinc-50/50 px-6 text-center text-sm text-zinc-500">
+                  Could not load wealth trajectory. Check that the API is reachable.
+                </div>
+              ) : isLoading && !monthlySnapshots?.length ? (
+                <Skeleton className="h-full w-full rounded-lg bg-zinc-100" />
+              ) : (
                 <NetWorthTrendChart
                   data={monthlySnapshots}
                   period={period}
+                  onPeriodChange={setPeriod}
                   showPeriodSelector={false}
-                  reportingCurrency={reportingCurrency}
+                  baseCurrency={reportingCurrency}
+                  variant="overview"
                 />
-              </div>
-            )}
-          </div>
+              )}
+            </div>
+          </section>
         </CardContent>
       </Card>
     </Card>
