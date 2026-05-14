@@ -46,7 +46,7 @@ async def _resolve_base_financials(agent: "QuantAgent") -> dict[str, float | str
     """Query ledger for base financial metrics shared across multiple tools.
 
     Returns a dict with keys: liquid_assets, monthly_income, monthly_expense,
-    net_worth, total_assets, total_liabilities, base_currency.
+    net_worth, total_assets, total_liabilities, reporting_currency.
     """
     cash_flow = await agent.sql_repo.get_monthly_cashflow(months=6)
     avg_expense = (
@@ -67,7 +67,7 @@ async def _resolve_base_financials(agent: "QuantAgent") -> dict[str, float | str
         "net_worth": float(net_worth_data.get("net_worth", 0.0)),
         "total_assets": float(net_worth_data.get("total_assets", 0.0)),
         "total_liabilities": float(net_worth_data.get("total_liabilities", 0.0)),
-        "base_currency": str(net_worth_data.get("base_currency", "HKD")),
+        "reporting_currency": str(net_worth_data.get("reporting_currency", "HKD")),
     }
 
 
@@ -335,7 +335,7 @@ async def quant_get_balance_impl(
         "total_liabilities": net_worth.get("total_liabilities", 0.0),
         "net_worth": net_worth.get("net_worth", 0.0),
         "liquid_assets": financial_structure.get("liquid_assets", 0.0),
-        "currency": net_worth.get("base_currency", "HKD"),
+        "currency": net_worth.get("reporting_currency", "HKD"),
     }
     if include_breakdown:
         balance_summary["assets_breakdown"] = net_worth.get("assets_breakdown", [])

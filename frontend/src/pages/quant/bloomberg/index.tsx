@@ -239,7 +239,7 @@ function NetWorthCommandDeck({
   const snapshots = [...(metrics?.monthly_snapshots ?? [])].sort((a, b) =>
     a.month.localeCompare(b.month)
   )
-  const baseCurrency = netWorth?.base_currency ?? 'HKD'
+  const reportingCurrency = netWorth?.reporting_currency ?? 'HKD'
   const lastCashFlow = cashFlow[cashFlow.length - 1]
   const incomeMtd = metrics?.income_mtd_month?.current_mtd_income
   const expenseMtd = metrics?.expense_mtd_month?.current_mtd_expense
@@ -266,7 +266,7 @@ function NetWorthCommandDeck({
       code: 'NW',
       title: 'Net wealth',
       amount: numberOrZero(netWorth?.net_worth),
-      currency: baseCurrency,
+      currency: reportingCurrency,
       delta: netWorth?.mom_change ?? null,
       sparkline: netSeries,
     },
@@ -274,7 +274,7 @@ function NetWorthCommandDeck({
       code: 'INC',
       title: 'Month income',
       amount: monthIncome,
-      currency: baseCurrency,
+      currency: reportingCurrency,
       delta: incomeDelta,
       sparkline: cashFlow.slice(-12).map((row) => row.income),
     },
@@ -282,7 +282,7 @@ function NetWorthCommandDeck({
       code: 'EXP',
       title: 'Month expense',
       amount: monthExpense,
-      currency: baseCurrency,
+      currency: reportingCurrency,
       delta: expenseDelta,
       favorableWhenPositive: false,
       sparkline: cashFlow.slice(-12).map((row) => row.expense),
@@ -291,7 +291,7 @@ function NetWorthCommandDeck({
       code: 'SVG',
       title: 'Savings vault',
       amount: piggyTotal,
-      currency: baseCurrency,
+      currency: reportingCurrency,
       delta: null,
       sparkline: [piggyTotal * 0.72, piggyTotal * 0.81, piggyTotal * 0.88, piggyTotal],
     },
@@ -313,7 +313,7 @@ function NetWorthCommandDeck({
     <TerminalPanel
       code="OVR"
       title="Command deck"
-      action={<span>Base {baseCurrency}</span>}
+      action={<span>Reporting {reportingCurrency}</span>}
       className="xl:col-span-7"
     >
       <div className="grid grid-flow-dense gap-3 p-3 md:grid-cols-2">
@@ -768,7 +768,9 @@ function BloombergOverviewScreen({
 
   const metrics = quantReport?.metrics as ExtendedQuantMetrics | undefined
   const piggyTotal = useMemo(
-    () => (piggyData?.piggy_banks ?? []).reduce((sum, piggy) => sum + piggy.current_amount, 0),
+    () =>
+      piggyData?.total_current_reporting ??
+      (piggyData?.piggy_banks ?? []).reduce((sum, piggy) => sum + piggy.current_amount, 0),
     [piggyData]
   )
 

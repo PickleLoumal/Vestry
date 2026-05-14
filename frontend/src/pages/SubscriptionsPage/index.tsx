@@ -29,7 +29,8 @@ import {
 import { Separator } from '@/components/ui/separator'
 import { Skeleton } from '@/components/ui/skeleton'
 import { cn } from '@/lib/utils'
-import type { SubscriptionResponse } from '@/shared/api/generated/model'
+import { useListLedgersLedgersGet } from '@/shared/api/generated/endpoints/ledgers/ledgers'
+import type { LedgerResponse, SubscriptionResponse } from '@/shared/api/generated/model'
 import { AnimatePresence, motion, useReducedMotion } from 'framer-motion'
 import { Loader2, Plus, Zap } from 'lucide-react'
 import { useMemo, useState, useTransition } from 'react'
@@ -54,6 +55,32 @@ interface GroupedSubscriptions {
   items: SubscriptionResponse[]
   monthlySubtotal: number
   isPaused: boolean
+}
+
+function extractArray<T>(payload: unknown): T[] {
+  if (Array.isArray(payload)) return payload as T[]
+  if (!payload || typeof payload !== 'object') return []
+
+  const record = payload as Record<string, unknown>
+  if (Array.isArray(record.items)) return record.items as T[]
+  if (Array.isArray(record.data)) return record.data as T[]
+
+  return []
+}
+
+function getLedgerCreatedAtMs(createdAt: string | Date | null | undefined): number {
+  if (!createdAt) return Number.MAX_SAFE_INTEGER
+  const value = new Date(createdAt).getTime()
+  return Number.isFinite(value) ? value : Number.MAX_SAFE_INTEGER
+}
+
+function getCanonicalLedger(ledgers: LedgerResponse[]): LedgerResponse | null {
+  return ledgers.reduce<LedgerResponse | null>((canonical, ledger) => {
+    if (canonical === null) return ledger
+    return getLedgerCreatedAtMs(ledger.created_at) < getLedgerCreatedAtMs(canonical.created_at)
+      ? ledger
+      : canonical
+  }, null)
 }
 
 function groupSubscriptions(
@@ -132,10 +159,13 @@ export function SubscriptionsPage() {
 
   const { data, isLoading, isError } = useSubscriptions(false)
   const { data: accountsData } = useAccountsForType('expense')
+  const { data: ledgersRes } = useListLedgersLedgersGet()
   const deleteSubscription = useDeleteSubscription()
   const runAutoPost = useRunAutoPost()
 
   const subscriptions = useMemo(() => data?.items ?? [], [data])
+  const ledgers = useMemo(() => extractArray<LedgerResponse>(ledgersRes), [ledgersRes])
+  const reportingCurrency = getCanonicalLedger(ledgers)?.reporting_currency ?? 'HKD'
 
   /** Map account_id → display name for the row chips. */
   const accountNameById = useMemo(() => {
@@ -288,19 +318,23 @@ export function SubscriptionsPage() {
               ))}
             </div>
           ) : (
-            <SubscriptionStatRail subscriptions={subscriptions} />
+            <SubscriptionStatRail subscriptions={subscriptions} baseCurrency={reportingCurrency} />
           )}
 
           <Separator className="bg-zinc-200/70" decorative />
 
           {/* ───────────── Forward calendar ───────────── */}
           {!isLoading && !isEmpty && (
-            <UpcomingBillsTimeline subscriptions={subscriptions} windowDays={30} />
+            <UpcomingBillsTimeline
+              subscriptions={subscriptions}
+              windowDays={30}
+              baseCurrency={reportingCurrency}
+            />
           )}
 
           {/* ───────────── Insights (cadence mix · top vendors · 6mo trend) ───────────── */}
           {!isLoading && !isEmpty && (
-            <SubscriptionInsights subscriptions={subscriptions} baseCurrency="HKD" />
+            <SubscriptionInsights subscriptions={subscriptions} baseCurrency={reportingCurrency} />
           )}
 
           {/* ───────────── Roster section (gray shell + white inner) ───────────── */}

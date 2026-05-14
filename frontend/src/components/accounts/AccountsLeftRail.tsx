@@ -71,10 +71,10 @@ function StatTileShell({
 
 function CurrencyMixBars({
   buckets,
-  baseCurrency,
+  reportingCurrency,
 }: {
   buckets: Array<{ code: string; weight: number }>
-  baseCurrency: string
+  reportingCurrency: string
 }) {
   const max = Math.max(0, ...buckets.map((b) => b.weight))
   const titleId = useId()
@@ -90,7 +90,7 @@ function CurrencyMixBars({
       </span>
       {buckets.slice(0, 6).map((bucket) => {
         const heightPct = (bucket.weight / max) * 100
-        const isBase = bucket.code === baseCurrency
+        const isReporting = bucket.code === reportingCurrency
         return (
           <div
             key={bucket.code}
@@ -99,14 +99,14 @@ function CurrencyMixBars({
             <div
               className={cn(
                 'w-full max-w-[18px] rounded-sm',
-                isBase ? 'bg-zinc-900' : 'bg-zinc-300'
+                isReporting ? 'bg-zinc-900' : 'bg-zinc-300'
               )}
               style={{ height: `${Math.max(4, heightPct)}%` }}
             />
             <span
               className={cn(
                 'text-[9px] font-medium tabular-nums tracking-wide uppercase',
-                isBase ? 'text-zinc-700' : 'text-zinc-400'
+                isReporting ? 'text-zinc-700' : 'text-zinc-400'
               )}
             >
               {bucket.code}
@@ -122,8 +122,8 @@ function CurrencyMixBars({
 
 export interface AccountsLeftRailProps {
   accounts: AccountResponse[]
-  baseCurrency: string
-  /** Total assets (already converted to base currency by Quant). */
+  reportingCurrency: string
+  /** Total assets (already converted to reporting currency by Quant). */
   assetsTotal: number | null
   /** Total liabilities — same convention as assetsTotal (positive magnitude). */
   liabilitiesTotal: number | null
@@ -136,7 +136,7 @@ export interface AccountsLeftRailProps {
  */
 export function AccountsLeftRail({
   accounts,
-  baseCurrency,
+  reportingCurrency,
   assetsTotal,
   liabilitiesTotal,
 }: AccountsLeftRailProps) {
@@ -165,7 +165,7 @@ export function AccountsLeftRail({
   }, [moneyAccounts])
 
   const formatMoney = (value: number) =>
-    formatCurrency(value, baseCurrency, { minimumFractionDigits: 0, maximumFractionDigits: 0 })
+    formatCurrency(value, reportingCurrency, { minimumFractionDigits: 0, maximumFractionDigits: 0 })
 
   const grossBase = (assetsTotal ?? 0) + Math.abs(liabilitiesTotal ?? 0)
   const assetSharePct =
@@ -184,7 +184,7 @@ export function AccountsLeftRail({
             <p className="text-[28px] font-light leading-none tabular-nums tracking-tight text-zinc-900">
               {assetsTotal != null ? formatMoney(assetsTotal) : '—'}
             </p>
-            <p className="mt-1.5 text-[11px] text-zinc-500">{baseCurrency} converted</p>
+            <p className="mt-1.5 text-[11px] text-zinc-500">{reportingCurrency} converted</p>
           </div>
           <Ring pct={assetSharePct} tone="asset" />
         </div>
@@ -208,7 +208,7 @@ export function AccountsLeftRail({
         label="Currency mix"
         meta={`${currencyBuckets.length} ${currencyBuckets.length === 1 ? 'currency' : 'currencies'}`}
       >
-        <CurrencyMixBars buckets={currencyBuckets} baseCurrency={baseCurrency} />
+        <CurrencyMixBars buckets={currencyBuckets} reportingCurrency={reportingCurrency} />
       </StatTileShell>
     </div>
   )

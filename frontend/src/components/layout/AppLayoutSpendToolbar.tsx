@@ -55,7 +55,7 @@ export function AppLayoutSpendToolbar({ className }: { className?: string }) {
   const block = useMemo(() => buildExpenseKpiBlock(report ?? null, budgetPlan ?? null), [report, budgetPlan])
 
   const todayCurrency = budgetPlan?.currency ?? block.currency
-  const monthCurrency = report?.metrics?.net_worth?.base_currency ?? todayCurrency
+  const monthCurrency = report?.metrics?.net_worth?.reporting_currency ?? todayCurrency
   const monthIncome = report?.metrics?.income_mtd_month?.current_mtd_income
   const monthExpense = report?.metrics?.expense_mtd_month?.current_mtd_expense
 

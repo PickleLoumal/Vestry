@@ -284,7 +284,11 @@ async def _cmd_book(text: str, ledger_id: str | None, history: FileHistory) -> s
 
     # ── Step 3: Fill missing fields interactively ───────────────────────
     ledger_ccy = next(
-        (l.get("base_currency", "HKD") for l in ledgers if l.get("id") == effective_ledger_id),
+        (
+            l.get("reporting_currency") or l.get("base_currency", "HKD")
+            for l in ledgers
+            if l.get("id") == effective_ledger_id
+        ),
         "HKD",
     )
     # Amount

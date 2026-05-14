@@ -13,7 +13,7 @@ import {
 
 interface InstallmentInsightsProps {
   installments: InstallmentResponse[]
-  /** Display currency for aggregates that mix currencies. Defaults to HKD (ledger base). */
+  /** Display currency for aggregates that mix currencies. Defaults to the ledger reporting currency. */
   baseCurrency?: string
 }
 

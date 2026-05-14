@@ -46,7 +46,7 @@ def _tags_match_untagged_filter(tags: list[str] | None) -> bool:
 
 
 def _empty_account_activity_series(
-    account_id: str, base_currency: str, days_safe: int
+    account_id: str, reporting_currency: str, days_safe: int
 ) -> dict[str, Any]:
     end_d = date.today()
     start_d = end_d - timedelta(days=max(1, days_safe) - 1)
@@ -58,7 +58,7 @@ def _empty_account_activity_series(
         )
         cur += timedelta(days=1)
     return {
-        "base_currency": base_currency,
+        "reporting_currency": reporting_currency,
         "account_id": account_id,
         "days": day_points,
         "period_total_gross": 0.0,
@@ -117,11 +117,11 @@ class LedgerAnalyticsRepository(LedgerRepositoryBase):
         """Resolve the canonical ledger id used for analytics queries."""
         return await self._resolve_ledger_id(session)
 
-    async def _base_currency(self, session, ledger_id) -> str:
+    async def _reporting_currency(self, session, ledger_id) -> str:
         currency = await session.scalar(
-            select(LedgerModel.base_currency).where(LedgerModel.id == ledger_id)
+            select(LedgerModel.reporting_currency).where(LedgerModel.id == ledger_id)
         )
-        return (currency or settings.default_base_currency).upper()
+        return (currency or settings.default_reporting_currency).upper()
 
     async def _convert_to_base(
         self,
@@ -157,7 +157,7 @@ class LedgerAnalyticsRepository(LedgerRepositoryBase):
         session=None,
         ledger_id=None,
     ) -> list[Decimal]:
-        """Convert posted/projection (amount, currency, as_of) to ledger base — same FX path as summaries."""
+        """Convert posted/projection money to ledger reporting currency using the summaries FX path."""
         if not projections:
             return []
         if session is None:
@@ -172,7 +172,7 @@ class LedgerAnalyticsRepository(LedgerRepositoryBase):
                 )
 
         resolved_ledger_id = ledger_id or await self._analytics_ledger_id(session)
-        base_currency = await self._base_currency(session, resolved_ledger_id)
+        base_currency = await self._reporting_currency(session, resolved_ledger_id)
         rate_cache: dict[tuple[str, str, str], Decimal] = {}
         out: list[Decimal] = []
         for amount, currency, as_of in projections:
@@ -410,7 +410,7 @@ class LedgerAnalyticsRepository(LedgerRepositoryBase):
     async def get_net_worth(self, avg_monthly_expense: float = 0.0) -> dict[str, Any]:
         async with session_scope() as session:
             ledger_id = await self._analytics_ledger_id(session)
-            base_currency = await self._base_currency(session, ledger_id)
+            base_currency = await self._reporting_currency(session, ledger_id)
 
             # Accounts are global in this schema, but analytics are computed against
             # the canonical ledger transaction stream.
@@ -556,7 +556,7 @@ class LedgerAnalyticsRepository(LedgerRepositoryBase):
                 "net_worth": float(net_worth),
                 "assets_breakdown": breakdown,
                 "financial_structure": financial_structure,
-                "base_currency": base_currency,
+                "reporting_currency": base_currency,
             }
 
     async def get_monthly_cashflow(
@@ -569,7 +569,7 @@ class LedgerAnalyticsRepository(LedgerRepositoryBase):
 
         async with session_scope() as session:
             ledger_id = await self._analytics_ledger_id(session)
-            base_currency = await self._base_currency(session, ledger_id)
+            base_currency = await self._reporting_currency(session, ledger_id)
             flow_rows = await self._flow_rows(
                 session=session,
                 ledger_id=ledger_id,
@@ -645,7 +645,7 @@ class LedgerAnalyticsRepository(LedgerRepositoryBase):
 
         async with session_scope() as session:
             ledger_id = await self._analytics_ledger_id(session)
-            base_currency = await self._base_currency(session, ledger_id)
+            base_currency = await self._reporting_currency(session, ledger_id)
             flow_rows = await self._flow_rows(
                 session=session,
                 ledger_id=ledger_id,
@@ -756,7 +756,7 @@ class LedgerAnalyticsRepository(LedgerRepositoryBase):
         self, tag: str | None = None, anchor_date: date | None = None
     ) -> dict[str, Any]:
         """
-        Calendar-month daily expense (base currency) with prior-month comparison.
+        Calendar-month daily expense (reporting currency) with prior-month comparison.
 
         Current window: full selected calendar month. Chart prior series uses the same
         calendar day in the previous month. Headline compares the selected month to the
@@ -794,7 +794,7 @@ class LedgerAnalyticsRepository(LedgerRepositoryBase):
 
         async with session_scope() as session:
             ledger_id = await self._analytics_ledger_id(session)
-            base_currency = await self._base_currency(session, ledger_id)
+            base_currency = await self._reporting_currency(session, ledger_id)
             flow_rows = await self._flow_rows(
                 session=session,
                 ledger_id=ledger_id,
@@ -879,7 +879,7 @@ class LedgerAnalyticsRepository(LedgerRepositoryBase):
         respect_ei_exclusion: bool = True,
     ) -> dict[str, Any]:
         """
-        Daily gross activity (inflows + outflows through the account), converted to ledger base.
+        Daily gross activity (inflows + outflows through the account), converted to ledger reporting currency.
 
         Uses journal postings when present; otherwise legacy TransactionModel rows without
         journal_entry_id. Aligns with transaction list account attribution.
@@ -897,7 +897,7 @@ class LedgerAnalyticsRepository(LedgerRepositoryBase):
 
         async with session_scope() as session:
             ledger_id = await self._analytics_ledger_id(session)
-            base_currency = await self._base_currency(session, ledger_id)
+            base_currency = await self._reporting_currency(session, ledger_id)
             acc_row = (
                 await session.execute(
                     select(AccountModel.id).where(
@@ -1036,7 +1036,7 @@ class LedgerAnalyticsRepository(LedgerRepositoryBase):
                     trend = round(((second - first) / first) * 100, 2)
 
             return {
-                "base_currency": base_currency,
+                "reporting_currency": base_currency,
                 "account_id": str(account_uuid),
                 "days": day_points,
                 "period_total_gross": total,
@@ -1052,7 +1052,7 @@ class LedgerAnalyticsRepository(LedgerRepositoryBase):
         tx_type = "income" if account_type.lower().startswith("rev") else "expense"
         async with session_scope() as session:
             ledger_id = await self._analytics_ledger_id(session)
-            currency = await self._base_currency(session, ledger_id)
+            currency = await self._reporting_currency(session, ledger_id)
             flow_rows = await self._flow_rows(
                 session=session,
                 ledger_id=ledger_id,
@@ -1210,7 +1210,7 @@ class LedgerAnalyticsRepository(LedgerRepositoryBase):
         month_labels = self._month_labels(start_bound, end_bound)
         async with session_scope() as session:
             ledger_id = await self._analytics_ledger_id(session)
-            currency = await self._base_currency(session, ledger_id)
+            currency = await self._reporting_currency(session, ledger_id)
             flow_rows = await self._flow_rows(
                 session=session,
                 ledger_id=ledger_id,
@@ -1291,7 +1291,7 @@ class LedgerAnalyticsRepository(LedgerRepositoryBase):
             "liquid_assets": (net_worth.get("financial_structure") or {}).get(
                 "liquid_assets", 0.0
             ),
-            "currency": net_worth.get("base_currency", settings.default_base_currency),
+            "currency": net_worth.get("reporting_currency", settings.default_reporting_currency),
         }
         if include_breakdown:
             result["assets_breakdown"] = net_worth.get("assets_breakdown", [])
@@ -1307,7 +1307,7 @@ class LedgerAnalyticsRepository(LedgerRepositoryBase):
     ) -> dict[str, float | int | str]:
         async with session_scope() as session:
             ledger_id = await self._analytics_ledger_id(session)
-            base_currency = await self._base_currency(session, ledger_id)
+            base_currency = await self._reporting_currency(session, ledger_id)
             flow_rows = await self._flow_rows(
                 session=session,
                 ledger_id=ledger_id,
@@ -1371,7 +1371,7 @@ class LedgerAnalyticsRepository(LedgerRepositoryBase):
     ) -> dict[str, Any]:
         async with session_scope() as session:
             ledger_id = await self._analytics_ledger_id(session)
-            base_currency = await self._base_currency(session, ledger_id)
+            base_currency = await self._reporting_currency(session, ledger_id)
             flow_rows = await self._flow_rows(
                 session=session,
                 ledger_id=ledger_id,
@@ -1465,7 +1465,7 @@ class LedgerAnalyticsRepository(LedgerRepositoryBase):
         )
         async with session_scope() as session:
             ledger_id = await self._analytics_ledger_id(session)
-            currency = await self._base_currency(session, ledger_id)
+            currency = await self._reporting_currency(session, ledger_id)
             flow_rows = await self._flow_rows(
                 session=session,
                 ledger_id=ledger_id,
@@ -1625,7 +1625,7 @@ class LedgerAnalyticsRepository(LedgerRepositoryBase):
         exclude_categories: set[str] | None,
         category_match: str = "exact",
     ) -> float:
-        base_currency = await self._base_currency(session, ledger_id)
+        base_currency = await self._reporting_currency(session, ledger_id)
         flow_rows = await self._flow_rows(
             session=session,
             ledger_id=ledger_id,

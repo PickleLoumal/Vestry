@@ -15,17 +15,34 @@ from vestry.ledger.models import FxRateModel, LedgerModel
 from vestry.ledger.repositories.base import LedgerRepositoryBase
 
 
+class MissingFxRatesError(ValueError):
+    """Raised when exact aggregation cannot continue because FX rates are absent."""
+
+    def __init__(self, missing_fx_rates: list[dict[str, str]]) -> None:
+        self.missing_fx_rates = missing_fx_rates
+        pairs = ", ".join(
+            f"{item['from']}/{item['to']}" for item in missing_fx_rates
+        )
+        super().__init__(f"Missing FX rates: {pairs}")
+
+
+def _new_market_data_engine():
+    from vestry.agents.quant.engines.market_data import MarketDataEngine
+
+    return MarketDataEngine()
+
+
 def resolve_rate_from_snapshot(
     *,
     from_currency: str,
     to_currency: str,
-    ledger_base_currency: str,
+    reporting_currency: str,
     rate_snapshot: dict[tuple[str, str], Decimal],
 ) -> Decimal:
     return _resolve_rate(
         from_currency=from_currency.upper(),
         to_currency=to_currency.upper(),
-        ledger_base_currency=ledger_base_currency.upper(),
+        reporting_currency=reporting_currency.upper(),
         rate_snapshot=rate_snapshot,
         visited=set(),
         allow_alternatives=True,
@@ -36,14 +53,14 @@ def _resolve_rate(
     *,
     from_currency: str,
     to_currency: str,
-    ledger_base_currency: str,
+    reporting_currency: str,
     rate_snapshot: dict[tuple[str, str], Decimal],
     visited: set[str],
     allow_alternatives: bool,
 ) -> Decimal:
     normalized_from = from_currency.upper()
     normalized_to = to_currency.upper()
-    normalized_base = ledger_base_currency.upper()
+    normalized_reporting = reporting_currency.upper()
     if normalized_from == normalized_to:
         return Decimal("1")
 
@@ -59,14 +76,14 @@ def _resolve_rate(
         )
 
     candidates: list[str] = []
-    if normalized_base not in {normalized_from, normalized_to}:
-        candidates.append(normalized_base)
+    if normalized_reporting not in {normalized_from, normalized_to}:
+        candidates.append(normalized_reporting)
     if allow_alternatives:
         all_currencies = {
             currency
             for pair in rate_snapshot.keys()
             for currency in pair
-            if currency not in {normalized_from, normalized_to, normalized_base}
+            if currency not in {normalized_from, normalized_to, normalized_reporting}
         }
         candidates.extend(sorted(all_currencies))
 
@@ -79,7 +96,7 @@ def _resolve_rate(
             left = _resolve_rate(
                 from_currency=normalized_from,
                 to_currency=intermediary,
-                ledger_base_currency=normalized_base,
+                reporting_currency=normalized_reporting,
                 rate_snapshot=rate_snapshot,
                 visited=next_visited,
                 allow_alternatives=False,
@@ -87,7 +104,7 @@ def _resolve_rate(
             right = _resolve_rate(
                 from_currency=intermediary,
                 to_currency=normalized_to,
-                ledger_base_currency=normalized_base,
+                reporting_currency=normalized_reporting,
                 rate_snapshot=rate_snapshot,
                 visited=next_visited | {intermediary},
                 allow_alternatives=False,
@@ -96,7 +113,7 @@ def _resolve_rate(
         except ValueError:
             continue
 
-    raise ValueError(f"Missing FX rate for {normalized_from}/{normalized_to}")
+    raise MissingFxRatesError([{"from": normalized_from, "to": normalized_to}])
 
 
 class LedgerFxService(LedgerRepositoryBase):
@@ -166,10 +183,10 @@ class LedgerFxService(LedgerRepositoryBase):
         to_currency: str,
         as_of: date | datetime | None,
     ) -> Decimal:
-        ledger_base_currency = await session.scalar(
-            select(LedgerModel.base_currency).where(LedgerModel.id == ledger_id)
+        reporting_currency = await session.scalar(
+            select(LedgerModel.reporting_currency).where(LedgerModel.id == ledger_id)
         )
-        if ledger_base_currency is None:
+        if reporting_currency is None:
             raise ValueError("Ledger not found for FX lookup")
 
         snapshot = await self._load_snapshot(
@@ -177,12 +194,42 @@ class LedgerFxService(LedgerRepositoryBase):
             ledger_id=ledger_id,
             as_of=as_of,
         )
-        return resolve_rate_from_snapshot(
-            from_currency=from_currency,
-            to_currency=to_currency,
-            ledger_base_currency=ledger_base_currency,
-            rate_snapshot=snapshot,
-        )
+        normalized_from = from_currency.upper()
+        normalized_to = to_currency.upper()
+        try:
+            return resolve_rate_from_snapshot(
+                from_currency=normalized_from,
+                to_currency=normalized_to,
+                reporting_currency=reporting_currency,
+                rate_snapshot=snapshot,
+            )
+        except MissingFxRatesError:
+            fetched = await _new_market_data_engine().get_fx_pair_rate(
+                normalized_from,
+                normalized_to,
+                allow_fallback=False,
+            )
+            if fetched is None or fetched <= 0:
+                raise MissingFxRatesError(
+                    [{"from": normalized_from, "to": normalized_to}]
+                ) from None
+
+            rate = Decimal(str(fetched)).quantize(
+                Decimal("0.0000000001"),
+                rounding=ROUND_HALF_UP,
+            )
+            session.add(
+                FxRateModel(
+                    ledger_id=ledger_id,
+                    base_currency=normalized_from,
+                    quote_currency=normalized_to,
+                    rate=rate,
+                    as_of=_coerce_as_of(as_of) or datetime.now(timezone.utc),
+                    source="market_data",
+                )
+            )
+            await session.flush()
+            return rate
 
     async def _load_snapshot(
         self,

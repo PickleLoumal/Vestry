@@ -274,9 +274,10 @@ class Settings(BaseSettings):
     # Quant Configuration
     # =====================================================
 
-    default_base_currency: str = Field(
+    default_reporting_currency: str = Field(
         default="HKD",
-        description="Default currency for financial calculations",
+        validation_alias=AliasChoices("default_reporting_currency", "DEFAULT_REPORTING_CURRENCY"),
+        description="Default reporting currency for financial calculations",
     )
     default_rates: dict[str, float] = Field(
         default_factory=lambda: {
@@ -285,7 +286,7 @@ class Settings(BaseSettings):
             "JPY": 0.051,
             "CNY": 1.08,
         },
-        description="Default FX rates to base currency",
+        description="Default FX rates to reporting currency",
     )
 
     # =====================================================
@@ -536,7 +537,7 @@ class Settings(BaseSettings):
     # Validators
     # =====================================================
 
-    @field_validator("default_base_currency")
+    @field_validator("default_reporting_currency")
     @classmethod
     def validate_currency(cls, v: str) -> str:
         """Ensure currency code is uppercase and 3 characters."""

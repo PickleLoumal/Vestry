@@ -31,7 +31,7 @@ export function QuantPage() {
   const cashFlow = quantReport?.metrics?.cash_flow
   const expenseOverview1m = quantReport?.metrics?.expense_overview_1m
   const monthlySnapshots = quantReport?.metrics?.monthly_snapshots
-  const baseCurrency = quantReport?.metrics?.net_worth?.base_currency ?? 'HKD'
+  const reportingCurrency = quantReport?.metrics?.net_worth?.reporting_currency ?? 'HKD'
 
   return (
     <div className="flex min-h-0 w-full flex-1 flex-col bg-white font-sans text-foreground">
@@ -46,6 +46,7 @@ export function QuantPage() {
             report={quantReport}
             isLoading={quantLoading || piggyLoading}
             piggyBanks={piggyData?.piggy_banks}
+            piggySummary={piggyData}
             kpiWindow={kpiWindow}
             onKpiWindowChange={setKpiWindow}
             periodAnchorDate={periodAnchorDate}
@@ -62,7 +63,7 @@ export function QuantPage() {
               expenseOverview1m={expenseOverview1m}
               kpiWindow={kpiWindow}
               periodAnchorDate={periodAnchorDate}
-              baseCurrency={baseCurrency}
+              baseCurrency={reportingCurrency}
             />
             <div className="grid w-full grid-cols-1 gap-8 lg:grid-cols-3 lg:gap-10">
               <div className="min-w-0 lg:col-span-2">

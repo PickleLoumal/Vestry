@@ -11,7 +11,9 @@ from typing import Any
 from fastapi import APIRouter, Depends, HTTPException, Path, Query
 
 from vestry.ledger.repositories.analytics import LedgerAnalyticsRepository
+from vestry.ledger.repositories.fx import MissingFxRatesError
 from vestry.ledger.repositories.ledger import LedgerRepository
+from vestry.presentation.fx_errors import missing_fx_http_exception
 from vestry.presentation.dependencies import CurrentUser, get_current_user
 from vestry.presentation.schemas.ledgers import (
     LedgerCreateRequest,
@@ -44,7 +46,7 @@ async def create_ledger(
 ) -> LedgerResponse:
     repo = LedgerRepository(owner_user_id=current_user.actor)
     created = await repo.create_ledger(
-        name=request.name, base_currency=request.base_currency
+        name=request.name, reporting_currency=request.reporting_currency
     )
     return LedgerResponse.model_validate(created)
 
@@ -79,7 +81,7 @@ async def update_ledger(
     updated = await repo.update_ledger(
         ledger_id,
         name=request.name,
-        base_currency=request.base_currency,
+        reporting_currency=request.reporting_currency,
     )
     if updated is None:
         raise HTTPException(status_code=404, detail="Ledger not found")
@@ -117,7 +119,10 @@ async def get_ledger_net_worth(
     avg_monthly_expense: float = Query(0.0, ge=0),
 ) -> dict[str, Any]:
     repo = LedgerAnalyticsRepository(ledger_id=ledger_id, owner_user_id=current_user.actor)
-    return await repo.get_net_worth(avg_monthly_expense=avg_monthly_expense)
+    try:
+        return await repo.get_net_worth(avg_monthly_expense=avg_monthly_expense)
+    except MissingFxRatesError as exc:
+        raise missing_fx_http_exception(exc) from exc
 
 
 @router.get(
@@ -130,7 +135,10 @@ async def get_ledger_cashflow(
     months: int = Query(12, ge=1, le=60),
 ) -> dict[str, Any]:
     repo = LedgerAnalyticsRepository(ledger_id=ledger_id, owner_user_id=current_user.actor)
-    items = await repo.get_monthly_cashflow(months=months)
+    try:
+        items = await repo.get_monthly_cashflow(months=months)
+    except MissingFxRatesError as exc:
+        raise missing_fx_http_exception(exc) from exc
     return {"items": items, "total": len(items)}
 
 
@@ -144,7 +152,10 @@ async def get_ledger_category_breakdown(
     account_type: str = Query("Expense"),
 ) -> dict[str, Any]:
     repo = LedgerAnalyticsRepository(ledger_id=ledger_id, owner_user_id=current_user.actor)
-    rows = await repo.get_category_breakdown(account_type=account_type)
+    try:
+        rows = await repo.get_category_breakdown(account_type=account_type)
+    except MissingFxRatesError as exc:
+        raise missing_fx_http_exception(exc) from exc
     return {
         "items": [
             {"name": name, "amount_display": amount_display}

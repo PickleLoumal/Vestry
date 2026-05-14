@@ -6,6 +6,8 @@
  * OpenAPI spec version: 0.2.0
  */
 import type { AccountResponseSubtype } from './accountResponseSubtype'
+import type { AccountResponseCurrentBalanceReporting } from './accountResponseCurrentBalanceReporting'
+import type { AccountResponseReportingCurrency } from './accountResponseReportingCurrency'
 import type { AccountResponseAccountRole } from './accountResponseAccountRole'
 import type { AccountResponseNotes } from './accountResponseNotes'
 import type { AccountResponseCardNetwork } from './accountResponseCardNetwork'
@@ -28,6 +30,10 @@ export interface AccountResponse {
   currency_code: string
   /** Current balance. For credit cards, this reflects the current exposure including remaining installment commitments. */
   current_balance: number
+  /** Current balance converted to the ledger reporting currency. */
+  current_balance_reporting?: AccountResponseCurrentBalanceReporting
+  /** Ledger reporting currency used for current_balance_reporting. */
+  reporting_currency?: AccountResponseReportingCurrency
   /** Account role */
   account_role?: AccountResponseAccountRole
   /** Include in net worth */

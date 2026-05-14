@@ -57,7 +57,9 @@ class MarketDataEngine:
             return False
         return datetime.now() - self._cache_timestamp < timedelta(seconds=self._cache_ttl_seconds)
 
-    async def get_fx_rates(self, base_currency: str = "HKD") -> dict[str, float]:
+    async def get_fx_rates(
+        self, base_currency: str = "HKD", *, allow_fallback: bool = True
+    ) -> dict[str, float]:
         """
         Get real-time FX rates from OpenBB/yfinance.
 
@@ -95,7 +97,7 @@ class MarketDataEngine:
             fx_rates = await asyncio.to_thread(self._fetch_fx_yfinance, base_currency)
 
         # Fallback: Hardcoded rates (last resort)
-        if not fx_rates:
+        if allow_fallback and not fx_rates:
             fx_rates = self._get_fallback_rates(base_currency)
 
         # Update cache
@@ -103,6 +105,63 @@ class MarketDataEngine:
         self._cache_timestamp = datetime.now()
 
         return fx_rates
+
+    async def get_fx_pair_rate(
+        self,
+        base_currency: str,
+        quote_currency: str,
+        *,
+        allow_fallback: bool = True,
+    ) -> float | None:
+        """Fetch one FX pair as quote currency units per one base currency unit."""
+        base = base_currency.strip().upper()
+        quote = quote_currency.strip().upper()
+        if base == quote:
+            return 1.0
+
+        if self.scout:
+            try:
+                snapshots = await self.scout.snapshot([f"{base}{quote}"])
+                snapshot = snapshots.get(f"{base}{quote}")
+                if snapshot and snapshot.price > 0:
+                    return float(snapshot.price)
+            except Exception as e:
+                logger.debug("market_data_scout_fx_pair_error", error=str(e))
+
+        if yf:
+            rate = await asyncio.to_thread(self._fetch_fx_pair_yfinance, base, quote)
+            if rate is not None:
+                return rate
+
+        if allow_fallback:
+            rates = await self.get_fx_rates(base, allow_fallback=True)
+            rate = rates.get(quote)
+            if rate is not None and rate > 0:
+                return float(rate)
+        return None
+
+    def _fetch_fx_pair_yfinance(self, base_currency: str, quote_currency: str) -> float | None:
+        """Fetch one FX pair through yfinance, trying inverse when needed."""
+        if not yf:
+            return None
+
+        pairs = (
+            (f"{base_currency}{quote_currency}=X", False),
+            (f"{quote_currency}{base_currency}=X", True),
+        )
+        for pair, invert in pairs:
+            try:
+                ticker = yf.Ticker(pair)
+                hist = ticker.history(period="1d")
+                if hist.empty:
+                    continue
+                close = float(hist["Close"].iloc[-1])
+                if close <= 0:
+                    continue
+                return (1.0 / close) if invert else close
+            except Exception:
+                continue
+        return None
 
     def _fetch_fx_yfinance(self, base_currency: str) -> dict[str, float]:
         """Fetch FX rates using yfinance (sync, runs in thread)."""
@@ -354,4 +413,3 @@ class MarketDataEngine:
         except Exception as e:
             logger.debug("market_data_crisis_error", error=str(e), scenario=f"{start}_to_{end}")
             return pd.DataFrame()
-

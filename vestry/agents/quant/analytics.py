@@ -69,7 +69,7 @@ async def detect_primary_currency(
     rates: dict[str, float] | None = None,
 ) -> str:
     """
-    Detect base currency from ledger analytics summary.
+    Detect reporting currency from ledger analytics summary.
     """
     _ = rates
     try:
@@ -199,7 +199,9 @@ async def query_liquid_assets(
         "liquid_assets": liquid_assets,
         "illiquid_assets": max(0.0, total_assets - liquid_assets),
         "total_assets": total_assets,
-        "base_currency": str(net_worth.get("base_currency", settings.default_base_currency)),
+        "reporting_currency": str(
+            net_worth.get("reporting_currency", settings.default_reporting_currency)
+        ),
     }
 
 
@@ -226,7 +228,9 @@ async def get_financial_snapshot(
     if liquid_assets == 0:
         liquid_assets = float(net_worth_data.get("total_assets", 0.0))
 
-    base_currency = str(net_worth_data.get("base_currency", settings.default_base_currency))
+    reporting_currency = str(
+        net_worth_data.get("reporting_currency", settings.default_reporting_currency)
+    )
     return {
         "net_worth_data": net_worth_data,
         "cash_flow": cash_flow_list,
@@ -234,7 +238,7 @@ async def get_financial_snapshot(
         "avg_expense": avg_expense,
         "avg_net": avg_net,
         "liquid_assets": liquid_assets,
-        "base_currency": base_currency,
+        "reporting_currency": reporting_currency,
     }
 
 

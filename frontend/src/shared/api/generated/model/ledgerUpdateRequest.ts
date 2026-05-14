@@ -6,12 +6,12 @@
  * OpenAPI spec version: 0.2.0
  */
 import type { LedgerUpdateRequestName } from './ledgerUpdateRequestName'
-import type { LedgerUpdateRequestBaseCurrency } from './ledgerUpdateRequestBaseCurrency'
+import type { LedgerUpdateRequestReportingCurrency } from './ledgerUpdateRequestReportingCurrency'
 
 /**
  * Request payload for ledger updates.
  */
 export interface LedgerUpdateRequest {
   name?: LedgerUpdateRequestName
-  base_currency?: LedgerUpdateRequestBaseCurrency
+  reporting_currency?: LedgerUpdateRequestReportingCurrency
 }

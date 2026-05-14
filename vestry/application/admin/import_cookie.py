@@ -272,7 +272,7 @@ async def _ensure_primary_ledger(ledger_repo: LedgerRepository) -> str:
         preferred = next((item for item in items if item.get("name") == "Primary Ledger"), None)
         chosen = preferred or items[-1]
         return chosen["id"]
-    created = await ledger_repo.create_ledger(name="Primary Ledger", base_currency="HKD")
+    created = await ledger_repo.create_ledger(name="Primary Ledger", reporting_currency="HKD")
     return created["id"]
 
 

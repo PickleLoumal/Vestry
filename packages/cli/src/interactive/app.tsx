@@ -10,7 +10,7 @@ import { theme } from "../theme";
 interface LedgerInfo {
   id: string;
   name: string;
-  base_currency?: string;
+  reporting_currency?: string;
 }
 
 interface PendingBooking {
@@ -117,7 +117,7 @@ export function VestryInkApp({ api, initialCommand }: VestryInkAppProps): React.
     (ledger: LedgerInfo) => {
       setLedgerId(ledger.id);
       setLedgerName(ledger.name);
-      setLedgerCurrency(ledger.base_currency ?? "HKD");
+      setLedgerCurrency(ledger.reporting_currency ?? "HKD");
       setNeedLedgerSelect(false);
       appendLine(theme.success(`Using ledger: ${ledger.name}`));
     },
@@ -547,7 +547,7 @@ export function VestryInkApp({ api, initialCommand }: VestryInkAppProps): React.
         >
           <Text>{theme.panelTitle("LEDGER PICKER")}</Text>
           {ledgers.map((ledger, idx) => {
-            const row = `${idx + 1}. ${ledger.name} [${ledger.base_currency ?? "HKD"}]`;
+            const row = `${idx + 1}. ${ledger.name} [${ledger.reporting_currency ?? "HKD"}]`;
             return (
               <Text key={`${ledger.id}-${idx}`}>
                 {idx === ledgerSelectionIndex ? theme.inverse(row) : theme.muted(row)}

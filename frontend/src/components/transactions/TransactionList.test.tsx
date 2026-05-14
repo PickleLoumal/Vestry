@@ -140,3 +140,35 @@ describe('TransactionList — tag filter tabs', () => {
     expect(TAG_FILTER_UNTAGGED).toBe('__untagged__')
   })
 })
+
+describe('TransactionCard — reporting currency display', () => {
+  it('renders reporting-currency amount as primary and original transaction currency as secondary', async () => {
+    const { TransactionCard } = await import('./TransactionCard')
+
+    renderWithClient(
+      <TransactionCard
+        transaction={{
+          id: 'tx-1',
+          type: 'expense',
+          amount: 1000,
+          currency: 'HKD',
+          amount_base: 128.21,
+          reporting_currency: 'USD',
+          original_amount: 1000,
+          original_currency: 'HKD',
+          description: 'Lunch',
+          date: '2026-05-14',
+          source_account: 'HSBC',
+          source_account_id: 'acc-1',
+          destination_account: '',
+          destination_account_id: null,
+          tags: [],
+        }}
+      />
+    )
+
+    expect(screen.getByText(/US\$128\.21/)).toBeInTheDocument()
+    expect(screen.getByText(/Original HK\$1,000\.00/)).toBeInTheDocument()
+    expect(screen.queryByText(/^-HK\$1,000\.00$/)).not.toBeInTheDocument()
+  })
+})

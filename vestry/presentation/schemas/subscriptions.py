@@ -7,7 +7,9 @@ from __future__ import annotations
 from datetime import date
 from typing import Literal
 
-from pydantic import BaseModel, ConfigDict, Field
+from pydantic import BaseModel, ConfigDict, Field, field_validator
+
+from vestry.ledger.currencies import normalize_currency_code
 
 FrequencyType = Literal["weekly", "monthly", "quarterly", "yearly"]
 
@@ -28,6 +30,11 @@ class SubscriptionCreateRequest(BaseModel):
     auto_post: bool = False
     active: bool = True
 
+    @field_validator("currency")
+    @classmethod
+    def validate_currency(cls, value: str) -> str:
+        return normalize_currency_code(value)
+
 
 class SubscriptionUpdateRequest(BaseModel):
     """Request payload for updating a subscription."""
@@ -44,6 +51,13 @@ class SubscriptionUpdateRequest(BaseModel):
     tags: list[str] | None = None
     auto_post: bool | None = None
     active: bool | None = None
+
+    @field_validator("currency")
+    @classmethod
+    def validate_currency(cls, value: str | None) -> str | None:
+        if value is None:
+            return None
+        return normalize_currency_code(value)
 
 
 class SubscriptionResponse(BaseModel):

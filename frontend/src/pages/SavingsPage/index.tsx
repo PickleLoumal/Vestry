@@ -6,6 +6,7 @@ import {
   usePiggyBanks,
 } from '@/components/savings'
 import type { PiggyBank } from '@/components/savings'
+import { formatCurrency } from '@/lib/utils'
 import { AnimatePresence, motion } from 'framer-motion'
 import { PiggyBank as PiggyIcon } from 'lucide-react'
 import { useState } from 'react'
@@ -16,8 +17,11 @@ export function SavingsPage() {
   const { data, isLoading } = usePiggyBanks()
 
   const piggyBanks = data?.piggy_banks || []
-  const totalSaved = piggyBanks.reduce((sum, pb) => sum + pb.current_amount, 0)
-  const totalTarget = piggyBanks.reduce((sum, pb) => sum + (pb.target_amount || 0), 0)
+  const reportingCurrency = data?.reporting_currency ?? 'HKD'
+  const totalSaved =
+    data?.total_current_reporting ?? piggyBanks.reduce((sum, pb) => sum + pb.current_amount, 0)
+  const totalTarget =
+    data?.total_target_reporting ?? piggyBanks.reduce((sum, pb) => sum + (pb.target_amount || 0), 0)
 
   return (
     <div className="flex min-h-0 flex-1 flex-col bg-white font-sans text-zinc-900 selection:bg-zinc-900 selection:text-white">
@@ -42,11 +46,11 @@ export function SavingsPage() {
           <header className="mb-12 animate-slide-up">
             <div className="flex items-baseline gap-4 py-5">
               <span className="text-4xl lg:text-5xl font-light tracking-tighter text-zinc-900">
-                HK$ {totalSaved.toLocaleString()}
+                {formatCurrency(totalSaved, reportingCurrency)}
               </span>
               {totalTarget > 0 && (
                 <span className="text-zinc-300 font-light tracking-tight text-2xl lg:text-3xl">
-                  / {totalTarget.toLocaleString()}
+                  / {formatCurrency(totalTarget, reportingCurrency)}
                 </span>
               )}
             </div>

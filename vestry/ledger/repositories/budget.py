@@ -90,7 +90,7 @@ class LedgerBudgetRepository(LedgerRepositoryBase):
             ledger = await session.get(LedgerModel, ledger_id)
             if ledger is None:
                 raise ValueError("Ledger not found")
-            base_currency = ledger.base_currency.upper()
+            base_currency = ledger.reporting_currency.upper()
 
             root_categories = await self._budgetable_root_categories(
                 session=session,
@@ -143,10 +143,10 @@ class LedgerBudgetRepository(LedgerRepositoryBase):
             ledger = await session.get(LedgerModel, ledger_id)
             if ledger is None:
                 raise ValueError("Ledger not found")
-            base_currency = ledger.base_currency.upper()
+            base_currency = ledger.reporting_currency.upper()
             normalized_currency = currency.upper()
             if normalized_currency != base_currency:
-                raise ValueError("currency must equal the ledger base currency")
+                raise ValueError("currency must equal the ledger reporting currency")
 
             root_categories = await self._budgetable_root_categories(
                 session=session,
@@ -647,7 +647,7 @@ class LedgerBudgetRepository(LedgerRepositoryBase):
         ledger = await session.get(LedgerModel, ledger_id)
         if ledger is None:
             raise ValueError("Ledger not found")
-        base_currency = ledger.base_currency.upper()
+        base_currency = ledger.reporting_currency.upper()
         analytics_repo = LedgerAnalyticsRepository(
             self._ledger_id,
             owner_user_id=self._owner_user_id,
@@ -729,7 +729,7 @@ class LedgerBudgetRepository(LedgerRepositoryBase):
         flow_rows = await analytics_repo._flow_rows(
             session=session,
             ledger_id=ledger_id,
-            base_currency=ledger.base_currency.upper(),
+            base_currency=ledger.reporting_currency.upper(),
             start_bound=start_date,
             end_bound=end_date,
             tx_type="expense",
@@ -826,12 +826,12 @@ class LedgerBudgetRepository(LedgerRepositoryBase):
             )
             fx_service = self._get_fx_service()
             normalized_currency = currency.upper()
-            normalized_base_currency = ledger.base_currency.upper()
+            normalized_base_currency = ledger.reporting_currency.upper()
             normalized_comparison_currency = (
                 comparison_currency or normalized_base_currency
             ).upper()
             if normalized_comparison_currency != normalized_base_currency:
-                raise ValueError("comparison_currency must equal the ledger base currency")
+                raise ValueError("comparison_currency must equal the ledger reporting currency")
             if comparison_amount_base is None:
                 computed_comparison_amount = amount
                 if normalized_currency != normalized_comparison_currency:
@@ -1014,7 +1014,7 @@ class LedgerBudgetRepository(LedgerRepositoryBase):
             ledger = await session.get(LedgerModel, ledger_id)
             if ledger is None:
                 raise ValueError("Ledger not found")
-            base_currency = ledger.base_currency.upper()
+            base_currency = ledger.reporting_currency.upper()
             analytics_repo = LedgerAnalyticsRepository(self._ledger_id)
 
             budgets = await self._load_comparison_budgets(

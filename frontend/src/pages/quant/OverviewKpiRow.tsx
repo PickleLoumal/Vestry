@@ -656,18 +656,35 @@ function clamp01(x: number): number {
   return Math.min(1, Math.max(0, x))
 }
 
-function aggregatePiggyKpi(banks: PiggyBank[] | undefined): {
+function aggregatePiggyKpi(
+  banks: PiggyBank[] | undefined,
+  summary?: {
+    total_current_reporting?: number
+    total_target_reporting?: number
+    percentage_reporting?: number | null
+  }
+): {
   savingsTotal: number
   savingsTargetTotal: number
   tickPiggy: number
 } {
   const list = banks ?? []
-  const savingsTotal = list.reduce((sum, pb) => sum + pb.current_amount, 0)
-  const savingsTargetTotal = list.reduce((sum, pb) => {
-    const t = pb.target_amount
-    if (t == null || !Number.isFinite(t) || t <= 0) return sum
-    return sum + t
-  }, 0)
+  const savingsTotal =
+    summary?.total_current_reporting ?? list.reduce((sum, pb) => sum + pb.current_amount, 0)
+  const savingsTargetTotal =
+    summary?.total_target_reporting ??
+    list.reduce((sum, pb) => {
+      const t = pb.target_amount
+      if (t == null || !Number.isFinite(t) || t <= 0) return sum
+      return sum + t
+    }, 0)
+  if (summary?.percentage_reporting != null && Number.isFinite(summary.percentage_reporting)) {
+    return {
+      savingsTotal,
+      savingsTargetTotal,
+      tickPiggy: summary.percentage_reporting / 100,
+    }
+  }
   const pctSamples = list
     .map((pb) => pb.percentage)
     .filter((p): p is number => p != null && Number.isFinite(p))
@@ -678,7 +695,7 @@ function aggregatePiggyKpi(banks: PiggyBank[] | undefined): {
 
 function expenseBudgetStrip(
   budgetPlan: BudgetPlanResponse | null | undefined,
-  baseCurrency: string,
+  reportingCurrency: string,
   gaugeRatio: number,
   expenseBarRatio: number
 ): {
@@ -687,7 +704,7 @@ function expenseBudgetStrip(
 } {
   const tb = budgetPlan?.total_amount ?? 0
   const ts = budgetPlan?.spent ?? 0
-  const budgetCurrency = budgetPlan?.currency ?? baseCurrency
+  const budgetCurrency = budgetPlan?.currency ?? reportingCurrency
 
   if (budgetPlan && tb > 0) {
     return {
@@ -740,19 +757,19 @@ export function buildExpenseKpiBlock(
     Number.isFinite(priMtd)
       ? momCompare(curMtd, priMtd, true)
       : momCompare(expense, prevExpense, true)
-  const baseCurrency = nw?.base_currency ?? 'HKD'
+  const reportingCurrency = nw?.reporting_currency ?? 'HKD'
   const maxExp = exp6.length ? Math.max(...exp6, 1e-9) : 1
   const gaugeRatio = expense / maxExp
   const expenseHi = exp6.length ? Math.max(...exp6, expense, 1e-9) : Math.max(expense, 1e-9)
   const expenseBarRatio = expenseHi > 0 ? expense / expenseHi : 0
   const { tickExpense, expenseBudgetLine } = expenseBudgetStrip(
     budgetPlan,
-    baseCurrency,
+    reportingCurrency,
     gaugeRatio,
     expenseBarRatio
   )
   return {
-    currency: baseCurrency,
+    currency: reportingCurrency,
     amount: expense,
     momExpense,
     tickExpense,
@@ -1154,6 +1171,7 @@ export function OverviewKpiRow({
   report,
   isLoading,
   piggyBanks,
+  piggySummary,
   kpiWindow,
   onKpiWindowChange,
   periodAnchorDate,
@@ -1163,6 +1181,11 @@ export function OverviewKpiRow({
   isLoading: boolean
   /** From GET /piggy-banks/list — drives Total savings KPI */
   piggyBanks?: PiggyBank[] | undefined
+  piggySummary?: {
+    total_current_reporting?: number
+    total_target_reporting?: number
+    percentage_reporting?: number | null
+  }
   kpiWindow: IncomeKpiWindow
   onKpiWindowChange: (window: IncomeKpiWindow) => void
   periodAnchorDate: Date
@@ -1194,7 +1217,10 @@ export function OverviewKpiRow({
     const nw = metrics?.net_worth
     const cf = metrics?.cash_flow ?? []
     const snaps = [...(metrics?.monthly_snapshots ?? [])].sort(compareMonthlySnapshots)
-    const { savingsTotal, savingsTargetTotal, tickPiggy } = aggregatePiggyKpi(piggyBanks)
+    const { savingsTotal, savingsTargetTotal, tickPiggy } = aggregatePiggyKpi(
+      piggyBanks,
+      piggySummary
+    )
 
     const balance = nw?.net_worth ?? 0
     const prevSnap = snaps[snaps.length - 2]?.net_worth
@@ -1214,14 +1240,14 @@ export function OverviewKpiRow({
     )
     const momSavings: MomDisplay = { mode: 'dash' }
 
-    const baseCurrency = nw?.base_currency ?? 'HKD'
+    const reportingCurrency = nw?.reporting_currency ?? 'HKD'
     const expenseKpiStrip = buildExpenseKpiBlock(report, expenseBudgetPlan)
 
     const totalAssets = nw?.total_assets ?? 0
     const totalLiabilities = nw?.total_liabilities ?? 0
 
     return {
-      currency: baseCurrency,
+      currency: reportingCurrency,
       balance,
       income: incomeKpi.amount,
       incomeTitle: incomeKpi.title,
@@ -1242,7 +1268,7 @@ export function OverviewKpiRow({
       tickExpense: expenseKpiStrip.tickExpense,
       expenseBudgetLine: expenseKpiStrip.expenseBudgetLine,
     }
-  }, [report, piggyBanks, expenseBudgetPlan, kpiWindow, periodAnchorDate])
+  }, [report, piggyBanks, piggySummary, expenseBudgetPlan, kpiWindow, periodAnchorDate])
 
   if (isLoading) {
     return (

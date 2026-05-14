@@ -34,8 +34,10 @@ export interface TransactionResponse {
   type: string
   amount: number
   currency: string
-  /** Ledger base currency magnitude; use for period/day IN+OUT aggregates */
+  /** Ledger reporting currency magnitude; use for period/day IN+OUT aggregates */
   amount_base: number
+  /** Ledger reporting currency for amount_base. */
+  reporting_currency: string
   original_amount?: number | null
   original_currency?: string | null
   settled_amount?: number | null
@@ -89,6 +91,7 @@ export interface TransactionSummaryResponse {
   expense: number
   balance: number
   entries: number
+  currency?: string
 }
 
 export interface TransactionCategoryBreakdownItem {

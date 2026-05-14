@@ -96,7 +96,7 @@ class MacroContext(BaseModel):
     inflation_rate: float | None = Field(None, description="Current inflation rate (CPI)")
     risk_free_rate: float | None = Field(None, description="Risk-free rate (Treasury yield)")
     gdp_growth: float | None = Field(None, description="GDP growth rate")
-    fx_rates: dict[str, float] = Field(default_factory=dict, description="FX rates vs base currency")
+    fx_rates: dict[str, float] = Field(default_factory=dict, description="FX rates vs reporting currency")
 
 
 class AllocationRecommendation(BaseModel):
@@ -130,7 +130,7 @@ class SpendingRiskAssessment(BaseModel):
     model_config = ConfigDict(strict=True)
     
     # === Core Simulation Results ===
-    expense_amount: float = Field(..., description="Expense amount in base currency")
+    expense_amount: float = Field(..., description="Expense amount in reporting currency")
     expense_currency: str = Field(..., description="Original expense currency")
     liquid_assets_pre: float = Field(..., description="Liquid assets before expense")
     liquid_assets_post: float = Field(..., description="Liquid assets after expense")
@@ -298,4 +298,3 @@ class HistoricalDrawdownAnalysis(BaseModel):
     volatility_annualized: float = Field(..., description="Annualized volatility during crisis")
     cvar_95: float | None = Field(None, description="95% CVaR (Conditional Value at Risk)")
     var_95: float | None = Field(None, description="95% VaR (Value at Risk)")
-

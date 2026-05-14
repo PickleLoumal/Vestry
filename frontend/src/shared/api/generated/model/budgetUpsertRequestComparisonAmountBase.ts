@@ -7,6 +7,6 @@
  */
 
 /**
- * Optional explicit comparison amount in ledger base currency
+ * Optional explicit comparison amount in ledger reporting currency
  */
 export type BudgetUpsertRequestComparisonAmountBase = number | null

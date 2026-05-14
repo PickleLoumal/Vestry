@@ -37,13 +37,13 @@ class _DummySession:
 
 
 @pytest.mark.asyncio
-async def test_budget_upsert_rejects_non_base_comparison_currency(monkeypatch) -> None:
+async def test_budget_upsert_rejects_non_reporting_comparison_currency(monkeypatch) -> None:
     ledger_id = uuid4()
     session = _DummySession(
         LedgerModel(
             id=ledger_id,
             name="Primary",
-            base_currency="USD",
+            reporting_currency="USD",
         )
     )
 
@@ -58,7 +58,7 @@ async def test_budget_upsert_rejects_non_base_comparison_currency(monkeypatch) -
     )
     monkeypatch.setattr(repo, "_resolve_ledger_id", AsyncMock(return_value=ledger_id))
 
-    with pytest.raises(ValueError, match="comparison_currency must equal the ledger base currency"):
+    with pytest.raises(ValueError, match="comparison_currency must equal the ledger reporting currency"):
         await repo.upsert(
             period_type="month",
             period_value="2026-03",
@@ -75,7 +75,7 @@ async def test_budget_upsert_rejects_non_month_period_type(monkeypatch) -> None:
         LedgerModel(
             id=ledger_id,
             name="Primary",
-            base_currency="HKD",
+            reporting_currency="HKD",
         )
     )
 
@@ -227,7 +227,7 @@ async def test_save_plan_from_month_removes_same_month_override_before_template_
 
         async def get(self, model, _key):
             if model is LedgerModel:
-                return LedgerModel(id=ledger_id, name="Primary", base_currency="HKD")
+                return LedgerModel(id=ledger_id, name="Primary", reporting_currency="HKD")
             return None
 
         async def execute(self, stmt):
@@ -315,7 +315,7 @@ async def test_budget_vs_spending_respects_budget_exclusion_flag(monkeypatch) ->
     class _DummySession:
         async def get(self, model, _key):
             if model is LedgerModel:
-                return LedgerModel(id=ledger_id, name="Primary", base_currency="HKD")
+                return LedgerModel(id=ledger_id, name="Primary", reporting_currency="HKD")
             return None
 
         async def execute(self, _stmt):
@@ -449,7 +449,7 @@ async def test_budget_upsert_matches_and_persists_scope_identity(monkeypatch) ->
     class _UpsertSession:
         async def get(self, model, _key):
             if model is LedgerModel:
-                return LedgerModel(id=ledger_id, name="Primary", base_currency="HKD")
+                return LedgerModel(id=ledger_id, name="Primary", reporting_currency="HKD")
             return None
 
         async def scalar(self, stmt):
@@ -518,7 +518,7 @@ async def test_budget_vs_spending_allocates_multi_tag_transaction_once_by_priori
     class _DummySession:
         async def get(self, model, _key):
             if model is LedgerModel:
-                return LedgerModel(id=ledger_id, name="Primary", base_currency="HKD")
+                return LedgerModel(id=ledger_id, name="Primary", reporting_currency="HKD")
             return None
 
         async def execute(self, _stmt):
@@ -613,7 +613,7 @@ async def test_budget_vs_spending_matches_budget_aliases_to_real_transaction_tag
     class _DummySession:
         async def get(self, model, _key):
             if model is LedgerModel:
-                return LedgerModel(id=ledger_id, name="Primary", base_currency="HKD")
+                return LedgerModel(id=ledger_id, name="Primary", reporting_currency="HKD")
             return None
 
         async def execute(self, _stmt):
@@ -706,7 +706,7 @@ async def test_budget_vs_spending_derives_week_budget_from_overlapping_months(
     class _DummySession:
         async def get(self, model, _key):
             if model is LedgerModel:
-                return LedgerModel(id=ledger_id, name="Primary", base_currency="HKD")
+                return LedgerModel(id=ledger_id, name="Primary", reporting_currency="HKD")
             return None
 
         async def execute(self, _stmt):
@@ -788,7 +788,7 @@ async def test_budget_vs_spending_surfaces_unmatched_tag_spend_as_unbudgeted(
     class _DummySession:
         async def get(self, model, _key):
             if model is LedgerModel:
-                return LedgerModel(id=ledger_id, name="Primary", base_currency="HKD")
+                return LedgerModel(id=ledger_id, name="Primary", reporting_currency="HKD")
             return None
 
         async def execute(self, _stmt):
@@ -912,7 +912,7 @@ async def test_budget_vs_spending_derives_year_budget_from_monthly_budgets(
     class _DummySession:
         async def get(self, model, _key):
             if model is LedgerModel:
-                return LedgerModel(id=ledger_id, name="Primary", base_currency="HKD")
+                return LedgerModel(id=ledger_id, name="Primary", reporting_currency="HKD")
             return None
 
         async def execute(self, _stmt):
@@ -995,7 +995,7 @@ async def test_budget_vs_spending_derives_quarter_from_template_month(
     class _DummySession:
         async def get(self, model, _key):
             if model is LedgerModel:
-                return LedgerModel(id=ledger_id, name="Primary", base_currency="HKD")
+                return LedgerModel(id=ledger_id, name="Primary", reporting_currency="HKD")
             return None
 
         async def execute(self, _stmt):
@@ -1065,7 +1065,7 @@ async def test_budget_vs_spending_derives_year_from_template_month(
     class _DummySession:
         async def get(self, model, _key):
             if model is LedgerModel:
-                return LedgerModel(id=ledger_id, name="Primary", base_currency="HKD")
+                return LedgerModel(id=ledger_id, name="Primary", reporting_currency="HKD")
             return None
 
         async def execute(self, _stmt):
@@ -1134,7 +1134,7 @@ async def test_budget_vs_spending_derives_day_budget_from_month_budget(
     class _DummySession:
         async def get(self, model, _key):
             if model is LedgerModel:
-                return LedgerModel(id=ledger_id, name="Primary", base_currency="HKD")
+                return LedgerModel(id=ledger_id, name="Primary", reporting_currency="HKD")
             return None
 
         async def execute(self, _stmt):
@@ -1204,7 +1204,7 @@ async def test_budget_vs_spending_summary_totals_do_not_double_count_mixed_scope
     class _DummySession:
         async def get(self, model, _key):
             if model is LedgerModel:
-                return LedgerModel(id=ledger_id, name="Primary", base_currency="HKD")
+                return LedgerModel(id=ledger_id, name="Primary", reporting_currency="HKD")
             return None
 
         async def execute(self, stmt):

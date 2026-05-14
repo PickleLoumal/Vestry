@@ -9,7 +9,9 @@ from __future__ import annotations
 from datetime import date
 from typing import Literal
 
-from pydantic import BaseModel, ConfigDict, Field, model_validator
+from pydantic import BaseModel, ConfigDict, Field, field_validator, model_validator
+
+from vestry.ledger.currencies import normalize_currency_code
 
 CardNetwork = Literal["generic", "visa", "mastercard"]
 AccountSubtype = Literal[
@@ -102,6 +104,13 @@ class AccountUpdateRequest(BaseModel):
         description="Credit-card specific profile metadata",
     )
 
+    @field_validator("currency_code")
+    @classmethod
+    def validate_currency_code(cls, value: str | None) -> str | None:
+        if value is None:
+            return None
+        return normalize_currency_code(value)
+
     @model_validator(mode="after")
     def validate_credit_card_payload(self) -> "AccountUpdateRequest":
         if self.credit_card is not None and self.subtype not in {None, "credit_card"}:
@@ -134,6 +143,11 @@ class AccountCreateRequest(BaseModel):
         description="Credit-card specific profile metadata",
     )
 
+    @field_validator("currency_code")
+    @classmethod
+    def validate_currency_code(cls, value: str) -> str:
+        return normalize_currency_code(value)
+
     @model_validator(mode="after")
     def validate_credit_card_payload(self) -> "AccountCreateRequest":
         if self.credit_card is not None and self.subtype != "credit_card":
@@ -162,6 +176,14 @@ class AccountResponse(BaseModel):
             "Current balance. For credit cards, this reflects the current exposure "
             "including remaining installment commitments."
         ),
+    )
+    current_balance_reporting: float | None = Field(
+        None,
+        description="Current balance converted to the ledger reporting currency.",
+    )
+    reporting_currency: str | None = Field(
+        None,
+        description="Ledger reporting currency used for current_balance_reporting.",
     )
     account_role: str | None = Field(None, description="Account role")
     include_net_worth: bool = Field(..., description="Include in net worth")

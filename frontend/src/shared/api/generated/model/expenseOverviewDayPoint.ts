@@ -8,7 +8,7 @@
 import type { ExpenseOverviewDayCategory } from './expenseOverviewDayCategory'
 
 /**
- * One day in the rolling 30-day expense overview (ledger base currency).
+ * One day in the rolling 30-day expense overview (ledger reporting currency).
  */
 export interface ExpenseOverviewDayPoint {
   /** ISO date YYYY-MM-DD */

@@ -119,7 +119,7 @@ function VestryInkApp({ api, initialCommand }) {
     (ledger) => {
       setLedgerId(ledger.id);
       setLedgerName(ledger.name);
-      setLedgerCurrency(ledger.base_currency ?? "HKD");
+      setLedgerCurrency(ledger.reporting_currency ?? "HKD");
       setNeedLedgerSelect(false);
       appendLine(theme.success(`Using ledger: ${ledger.name}`));
     },
@@ -472,7 +472,7 @@ function VestryInkApp({ api, initialCommand }) {
         children: [
           /* @__PURE__ */ jsx2(Text2, { children: theme.panelTitle("LEDGER PICKER") }),
           ledgers.map((ledger, idx) => {
-            const row = `${idx + 1}. ${ledger.name} [${ledger.base_currency ?? "HKD"}]`;
+            const row = `${idx + 1}. ${ledger.name} [${ledger.reporting_currency ?? "HKD"}]`;
             return /* @__PURE__ */ jsx2(Text2, { children: idx === ledgerSelectionIndex ? theme.inverse(row) : theme.muted(row) }, `${ledger.id}-${idx}`);
           }),
           /* @__PURE__ */ jsx2(Text2, { children: theme.dim("Use \u2191/\u2193 + Enter, or type a number then Enter.") })
@@ -581,6 +581,368 @@ function maskToken(token) {
 // src/api/client.ts
 import fs from "node:fs";
 import createClient from "openapi-fetch";
+var isRecord = (value) => typeof value === "object" && value !== null;
+var requireRecord = (value, event) => {
+  if (!isRecord(value)) {
+    throw new Error(`SSE ${event} payload must be a JSON object`);
+  }
+  return value;
+};
+var requireString = (value, field, event, allowEmpty = false) => {
+  if (typeof value !== "string" || !allowEmpty && value.length === 0) {
+    throw new Error(`SSE ${event} payload missing ${field}`);
+  }
+  return value;
+};
+var requireEnum = (value, allowed, field, event) => {
+  if (typeof value !== "string" || !allowed.includes(value)) {
+    throw new Error(`SSE ${event} payload missing ${field}`);
+  }
+  return value;
+};
+var optionalString = (value) => typeof value === "string" ? value : null;
+var optionalNumber = (value) => typeof value === "number" ? value : null;
+var toJsonObject = (value) => isRecord(value) ? value : {};
+var splitSseFrames = (buffer) => {
+  const frames = [];
+  let normalized = buffer.replace(/\r\n/g, "\n");
+  let separatorIndex = normalized.indexOf("\n\n");
+  while (separatorIndex >= 0) {
+    frames.push(normalized.slice(0, separatorIndex));
+    normalized = normalized.slice(separatorIndex + 2);
+    separatorIndex = normalized.indexOf("\n\n");
+  }
+  return { frames, remaining: normalized };
+};
+var parseSseFrame = (rawFrame) => {
+  const lines = rawFrame.split("\n").map((line) => line.trimEnd()).filter((line) => !line.startsWith(":"));
+  if (lines.length === 0) {
+    return null;
+  }
+  let event = "message";
+  const dataLines = [];
+  for (const line of lines) {
+    if (line.startsWith("event:")) {
+      event = line.slice("event:".length).trim();
+      continue;
+    }
+    if (line.startsWith("data:")) {
+      dataLines.push(line.slice("data:".length).trimStart());
+    }
+  }
+  if (!dataLines.length) {
+    return null;
+  }
+  return { event, data: dataLines.join("\n") };
+};
+var toRuntimeBase = (record, event) => ({
+  event,
+  run_id: requireString(record.run_id, "run_id", event),
+  sequence: typeof record.sequence === "number" ? record.sequence : 0,
+  node: typeof record.node === "string" ? record.node : null
+});
+var toTokenUsage = (value) => {
+  if (!isRecord(value)) {
+    return null;
+  }
+  return {
+    input_tokens: typeof value.input_tokens === "number" ? value.input_tokens : 0,
+    output_tokens: typeof value.output_tokens === "number" ? value.output_tokens : 0,
+    reasoning_tokens: typeof value.reasoning_tokens === "number" ? value.reasoning_tokens : 0
+  };
+};
+var toProvenanceLocator = (value) => {
+  if (!isRecord(value)) {
+    return null;
+  }
+  return {
+    uri: optionalString(value.uri),
+    path: optionalString(value.path),
+    record_key: optionalString(value.record_key),
+    start_char: optionalNumber(value.start_char),
+    end_char: optionalNumber(value.end_char)
+  };
+};
+var toProvenanceRecord = (value) => {
+  if (!isRecord(value)) {
+    return null;
+  }
+  return {
+    provenance_id: requireString(value.provenance_id, "provenance_id", "provenance"),
+    source_kind: requireString(value.source_kind, "source_kind", "provenance"),
+    title: requireString(value.title, "title", "provenance"),
+    snippet: optionalString(value.snippet),
+    locator: toProvenanceLocator(value.locator),
+    metadata: toJsonObject(value.metadata)
+  };
+};
+var toProvenanceRecords = (value) => Array.isArray(value) ? value.flatMap((entry) => {
+  try {
+    const record = toProvenanceRecord(entry);
+    return record ? [record] : [];
+  } catch {
+    return [];
+  }
+}) : [];
+var toEvidenceRecord = (value) => {
+  if (!isRecord(value)) {
+    return null;
+  }
+  return {
+    record_id: requireString(value.record_id, "record_id", "evidence"),
+    kind: requireString(value.kind, "kind", "evidence"),
+    label: requireString(value.label, "label", "evidence"),
+    summary: requireString(value.summary, "summary", "evidence"),
+    value: value.value ?? null,
+    confidence: optionalNumber(value.confidence),
+    provenance_ids: Array.isArray(value.provenance_ids) ? value.provenance_ids.filter((entry) => typeof entry === "string") : [],
+    metadata: toJsonObject(value.metadata)
+  };
+};
+var toEvidenceRecords = (value) => Array.isArray(value) ? value.flatMap((entry) => {
+  try {
+    const record = toEvidenceRecord(entry);
+    return record ? [record] : [];
+  } catch {
+    return [];
+  }
+}) : [];
+var toArtifactPayload = (value) => {
+  if (!isRecord(value)) {
+    return null;
+  }
+  return {
+    artifact_id: requireString(value.artifact_id, "artifact_id", "artifact"),
+    kind: requireString(value.kind, "kind", "artifact"),
+    title: optionalString(value.title),
+    mime_type: requireString(value.mime_type, "mime_type", "artifact"),
+    data: value.data ?? null,
+    provenance_ids: Array.isArray(value.provenance_ids) ? value.provenance_ids.filter((entry) => typeof entry === "string") : [],
+    metadata: toJsonObject(value.metadata)
+  };
+};
+var toArtifactPayloads = (value) => Array.isArray(value) ? value.flatMap((entry) => {
+  try {
+    const payload = toArtifactPayload(entry);
+    return payload ? [payload] : [];
+  } catch {
+    return [];
+  }
+}) : [];
+var toVerificationIssues = (value) => Array.isArray(value) ? value.flatMap((entry) => {
+  if (!isRecord(entry)) {
+    return [];
+  }
+  try {
+    return [
+      {
+        severity: entry.severity === "warning" || entry.severity === "error" ? entry.severity : "info",
+        message: requireString(entry.message, "message", "verification"),
+        evidence_id: optionalString(entry.evidence_id)
+      }
+    ];
+  } catch {
+    return [];
+  }
+}) : [];
+var toRunOutput = (value) => {
+  const record = requireRecord(value, "run_completed");
+  const answer = requireRecord(record.answer, "run_completed");
+  const evidence = isRecord(record.evidence) ? record.evidence : {};
+  return {
+    answer: {
+      format: answer.format === "text" ? "text" : "markdown",
+      text: requireString(answer.text, "output.answer.text", "run_completed", true)
+    },
+    evidence: {
+      records: toEvidenceRecords(evidence.records),
+      provenance: toProvenanceRecords(evidence.provenance)
+    },
+    artifacts: toArtifactPayloads(record.artifacts),
+    usage: toTokenUsage(record.usage),
+    duration_ms: optionalNumber(record.duration_ms)
+  };
+};
+var toAnalysisSseEvent = (event, payload) => {
+  const record = requireRecord(payload, event);
+  switch (event) {
+    case "run_started":
+      return {
+        event: "run_started",
+        data: {
+          ...toRuntimeBase(record, event),
+          graph: requireString(record.graph, "graph", event),
+          input: requireString(record.input, "input", event),
+          thread_id: optionalString(record.thread_id),
+          assistant_id: optionalString(record.assistant_id),
+          metadata: toJsonObject(record.metadata)
+        }
+      };
+    case "phase":
+      return {
+        event: "phase",
+        data: {
+          ...toRuntimeBase(record, event),
+          phase: requireString(record.phase, "phase", event),
+          status: requireEnum(record.status, ["started", "completed", "failed"], "status", event),
+          message: optionalString(record.message),
+          metadata: toJsonObject(record.metadata)
+        }
+      };
+    case "retrieval":
+      return {
+        event: "retrieval",
+        data: {
+          ...toRuntimeBase(record, event),
+          source: requireString(record.source, "source", event),
+          query: requireString(record.query, "query", event),
+          items: Array.isArray(record.items) ? record.items.flatMap((entry) => {
+            if (!isRecord(entry)) {
+              return [];
+            }
+            try {
+              const provenance = toProvenanceRecord(entry.provenance);
+              return provenance ? [
+                {
+                  provenance,
+                  score: optionalNumber(entry.score)
+                }
+              ] : [];
+            } catch {
+              return [];
+            }
+          }) : [],
+          duration_ms: optionalNumber(record.duration_ms)
+        }
+      };
+    case "tool_call":
+      return {
+        event: "tool_call",
+        data: {
+          ...toRuntimeBase(record, event),
+          call_id: requireString(record.call_id, "call_id", event),
+          tool_name: requireString(record.tool_name, "tool_name", event),
+          arguments: toJsonObject(record.arguments)
+        }
+      };
+    case "tool_result":
+      return {
+        event: "tool_result",
+        data: {
+          ...toRuntimeBase(record, event),
+          call_id: requireString(record.call_id, "call_id", event),
+          tool_name: requireString(record.tool_name, "tool_name", event),
+          status: requireEnum(record.status, ["success", "error"], "status", event),
+          summary: optionalString(record.summary),
+          output: record.output ?? null,
+          provenance: toProvenanceRecords(record.provenance),
+          evidence: toEvidenceRecords(record.evidence),
+          artifacts: toArtifactPayloads(record.artifacts),
+          duration_ms: optionalNumber(record.duration_ms)
+        }
+      };
+    case "verification":
+      return {
+        event: "verification",
+        data: {
+          ...toRuntimeBase(record, event),
+          verifier: requireString(record.verifier, "verifier", event),
+          status: requireEnum(record.status, ["passed", "flagged", "failed"], "status", event),
+          summary: requireString(record.summary, "summary", event),
+          provenance: toProvenanceRecords(record.provenance),
+          issues: toVerificationIssues(record.issues),
+          evidence: toEvidenceRecords(record.evidence)
+        }
+      };
+    case "answer_delta":
+      return {
+        event: "answer_delta",
+        data: {
+          ...toRuntimeBase(record, event),
+          format: requireEnum(record.format, ["markdown", "text"], "format", event),
+          delta: requireString(record.delta, "delta", event, true)
+        }
+      };
+    case "artifact": {
+      const artifact = toArtifactPayload(record.artifact);
+      if (!artifact) {
+        throw new Error("SSE artifact payload missing artifact");
+      }
+      return {
+        event: "artifact",
+        data: {
+          ...toRuntimeBase(record, event),
+          provenance: toProvenanceRecords(record.provenance),
+          artifact
+        }
+      };
+    }
+    case "run_completed":
+      return {
+        event: "run_completed",
+        data: {
+          ...toRuntimeBase(record, event),
+          output: toRunOutput(record.output)
+        }
+      };
+    case "run_failed":
+      return {
+        event: "run_failed",
+        data: {
+          ...toRuntimeBase(record, event),
+          error: (() => {
+            const errorRecord = requireRecord(record.error, event);
+            return {
+              code: optionalString(errorRecord.code),
+              message: requireString(errorRecord.message, "message", event),
+              retryable: typeof errorRecord.retryable === "boolean" ? errorRecord.retryable : false,
+              details: toJsonObject(errorRecord.details)
+            };
+          })()
+        }
+      };
+    default:
+      return null;
+  }
+};
+var parseAnalysisSseFrame = (rawFrame) => {
+  const parsedFrame = parseSseFrame(rawFrame);
+  if (!parsedFrame) {
+    return null;
+  }
+  let payload;
+  try {
+    payload = JSON.parse(parsedFrame.data);
+  } catch {
+    return null;
+  }
+  if (!isRecord(payload)) {
+    return null;
+  }
+  const payloadEvent = optionalString(payload.event);
+  if (!payloadEvent) {
+    return null;
+  }
+  if (parsedFrame.event && parsedFrame.event !== payloadEvent) {
+    return null;
+  }
+  try {
+    return toAnalysisSseEvent(payloadEvent, payload);
+  } catch {
+    return null;
+  }
+};
+function parseAnalysisSseFrames(buffer) {
+  const { frames, remaining } = splitSseFrames(buffer);
+  const events = [];
+  for (const frame of frames) {
+    const parsed = parseAnalysisSseFrame(frame);
+    if (parsed) {
+      events.push(parsed);
+    }
+  }
+  return { events, remaining };
+}
 var ApiClientError = class extends Error {
   status;
   payload;
@@ -796,6 +1158,51 @@ var ApiClient = class {
           onChunk(JSON.parse(tail));
         } catch {
           onChunk({ type: "raw", data: tail });
+        }
+      }
+    });
+  }
+  async streamSse(path2, body, onEvent) {
+    this.ensureAuth();
+    await this.execute(async () => {
+      const response = await fetch(`${this.config.apiUrl}${path2}`, {
+        method: "POST",
+        headers: this.buildHeaders({ Accept: "text/event-stream" }),
+        body: JSON.stringify(body)
+      });
+      if (!response.ok) {
+        const payload = await response.text().catch(() => "");
+        throw new ApiClientError(response.status, payload || `API Error ${response.status}`);
+      }
+      if (!response.body) {
+        throw new ApiClientError(500, "Streaming response had no body");
+      }
+      const decoder = new TextDecoder();
+      const reader = response.body.getReader();
+      let buffer = "";
+      while (true) {
+        const { done, value } = await reader.read();
+        if (done) {
+          buffer += decoder.decode();
+          const parsed2 = parseAnalysisSseFrames(buffer);
+          buffer = parsed2.remaining;
+          for (const event of parsed2.events) {
+            onEvent(event);
+          }
+          const tail = buffer.trim();
+          if (tail) {
+            const lastEvent = parseAnalysisSseFrame(tail);
+            if (lastEvent) {
+              onEvent(lastEvent);
+            }
+          }
+          break;
+        }
+        buffer += decoder.decode(value, { stream: true });
+        const parsed = parseAnalysisSseFrames(buffer);
+        buffer = parsed.remaining;
+        for (const event of parsed.events) {
+          onEvent(event);
         }
       }
     });
@@ -1376,7 +1783,7 @@ function registerLedgerCommands(yargs2) {
     "Manage ledgers",
     (cmd) => cmd.positional("action", {
       choices: ["list", "create", "get", "update", "delete"]
-    }).positional("resourceId", { type: "string", describe: "Ledger ID (for get/update/delete)" }).option("id", { type: "string", describe: "Ledger ID" }).option("name", { type: "string", describe: "Ledger name" }).option("base-currency", { type: "string", describe: "Base currency" }).option("yes", { type: "boolean", default: false, describe: "Skip confirmation prompts" }),
+    }).positional("resourceId", { type: "string", describe: "Ledger ID (for get/update/delete)" }).option("id", { type: "string", describe: "Ledger ID" }).option("name", { type: "string", describe: "Ledger name" }).option("reporting-currency", { type: "string", describe: "Reporting currency" }).option("yes", { type: "boolean", default: false, describe: "Skip confirmation prompts" }),
     async (argv) => {
       const api = createApiFromArgv(argv);
       const action = String(argv.action);
@@ -1391,7 +1798,7 @@ function registerLedgerCommands(yargs2) {
           const res2 = await api.post("/ledgers", {
             body: {
               name,
-              base_currency: argv.baseCurrency ?? "HKD"
+              reporting_currency: argv.reportingCurrency ?? "HKD"
             }
           });
           output(argv, res2);
@@ -1411,14 +1818,14 @@ function registerLedgerCommands(yargs2) {
             argv.resourceId ?? argv.id,
             "Missing required ledger ID."
           );
-          if (argv.name === void 0 && argv.baseCurrency === void 0) {
-            throw new Error("No update fields provided. Use --name and/or --base-currency.");
+          if (argv.name === void 0 && argv.reportingCurrency === void 0) {
+            throw new Error("No update fields provided. Use --name and/or --reporting-currency.");
           }
           const res2 = await api.patch("/ledgers/{ledger_id}", {
             path: { ledger_id: ledgerId2 },
             body: {
               name: argv.name,
-              base_currency: argv.baseCurrency
+              reporting_currency: argv.reportingCurrency
             }
           });
           output(argv, res2);
@@ -1443,7 +1850,10 @@ function registerPiggyCommands(yargs2) {
   return yargs2.command(
     "piggy <action> [resourceId]",
     "Manage piggy banks",
-    (cmd) => cmd.positional("action", { choices: ["list", "create", "deposit", "withdraw", "delete"] }).positional("resourceId", { type: "string", describe: "Piggy bank ID (for deposit/withdraw/delete)" }).option("id", { type: "string", describe: "Piggy bank ID" }).option("ledger-id", { type: "string", describe: "Ledger ID" }).option("account-id", { type: "string", describe: "Account ID" }).option("name", { type: "string" }).option("target-amount", { type: "number" }).option("current-amount", { type: "number" }).option("start-date", { type: "string" }).option("target-date", { type: "string" }).option("notes", { type: "string" }).option("group-title", { type: "string" }).option("amount", { type: "number" }).option("yes", { type: "boolean", default: false }),
+    (cmd) => cmd.positional("action", { choices: ["list", "create", "deposit", "withdraw", "delete"] }).positional("resourceId", { type: "string", describe: "Piggy bank ID (for deposit/withdraw/delete)" }).option("id", { type: "string", describe: "Piggy bank ID" }).option("ledger-id", { type: "string", describe: "Ledger ID" }).option("account-id", { type: "string", describe: "Single funding account ID (legacy)" }).option("account-ids", {
+      type: "string",
+      describe: "Comma-separated funding account UUIDs (same currency)"
+    }).option("name", { type: "string" }).option("target-amount", { type: "number" }).option("current-amount", { type: "number" }).option("start-date", { type: "string" }).option("target-date", { type: "string" }).option("notes", { type: "string" }).option("group-title", { type: "string" }).option("amount", { type: "number" }).option("from-account-id", { type: "string", describe: "Transfer source asset account UUID" }).option("to-account-id", { type: "string", describe: "Transfer destination asset account UUID" }).option("yes", { type: "boolean", default: false }),
     async (argv) => {
       const api = createApiFromArgv(argv);
       const action = String(argv.action);
@@ -1461,7 +1871,18 @@ function registerPiggyCommands(yargs2) {
         }
         if (action === "create") {
           const name = requireValue(argv.name, "Missing required option: --name");
-          const accountId = requireValue(argv.accountId, "Missing required option: --account-id");
+          const csv = argv.accountIds?.trim();
+          const single = argv.accountId?.trim();
+          const account_ids = [];
+          if (csv) {
+            account_ids.push(...csv.split(",").map((s) => s.trim()).filter(Boolean));
+          }
+          if (single && !account_ids.includes(single)) {
+            account_ids.unshift(single);
+          }
+          if (account_ids.length === 0) {
+            throw new Error("Missing required option: --account-id or --account-ids.");
+          }
           if (argv.targetAmount !== void 0 && Number(argv.targetAmount) < 0) {
             throw new Error("Target amount cannot be negative.");
           }
@@ -1472,7 +1893,7 @@ function registerPiggyCommands(yargs2) {
             query: { ledger_id: argv.ledgerId },
             body: {
               name,
-              account_id: accountId,
+              account_ids,
               target_amount: argv.targetAmount,
               current_amount: argv.currentAmount,
               start_date: argv.startDate,
@@ -1493,10 +1914,18 @@ function registerPiggyCommands(yargs2) {
           if (!Number.isFinite(amount) || amount <= 0) {
             throw new Error("Amount must be greater than 0.");
           }
+          const fromAccountId = requireValue(
+            argv.fromAccountId,
+            "Missing required option: --from-account-id."
+          );
+          const toAccountId = requireValue(
+            argv.toAccountId,
+            "Missing required option: --to-account-id."
+          );
           const res2 = await api.post("/piggy-banks/{piggy_bank_id}/add", {
             path: { piggy_bank_id: piggyBankId2 },
             query: { ledger_id: argv.ledgerId },
-            body: { amount }
+            body: { amount, from_account_id: fromAccountId, to_account_id: toAccountId }
           });
           output(argv, res2);
           return;
@@ -1510,10 +1939,18 @@ function registerPiggyCommands(yargs2) {
           if (!Number.isFinite(amount) || amount <= 0) {
             throw new Error("Amount must be greater than 0.");
           }
+          const fromAccountId = requireValue(
+            argv.fromAccountId,
+            "Missing required option: --from-account-id."
+          );
+          const toAccountId = requireValue(
+            argv.toAccountId,
+            "Missing required option: --to-account-id."
+          );
           const res2 = await api.post("/piggy-banks/{piggy_bank_id}/remove", {
             path: { piggy_bank_id: piggyBankId2 },
             query: { ledger_id: argv.ledgerId },
-            body: { amount }
+            body: { amount, from_account_id: fromAccountId, to_account_id: toAccountId }
           });
           output(argv, res2);
           return;
@@ -1566,12 +2003,12 @@ function registerResetCommands(yargs2) {
 }
 
 // src/commands/subscription.ts
-var VALID_FREQUENCIES = /* @__PURE__ */ new Set(["weekly", "monthly", "yearly"]);
+var VALID_FREQUENCIES = /* @__PURE__ */ new Set(["weekly", "monthly", "quarterly", "yearly"]);
 function normalizeFrequency(value) {
   if (value === void 0) return void 0;
   const normalized = value.trim().toLowerCase();
   if (!VALID_FREQUENCIES.has(normalized)) {
-    throw new Error("Frequency must be one of: weekly, monthly, yearly.");
+    throw new Error("Frequency must be one of: weekly, monthly, quarterly, yearly.");
   }
   return normalized;
 }
@@ -1824,42 +2261,52 @@ function registerTransactionCommands(yargs2) {
 import { randomUUID } from "node:crypto";
 async function runHeadless(api, opts) {
   const sessionId = opts.sessionId || randomUUID();
-  let finalMarkdown = "";
-  const allChunks = [];
-  let errorMessage = null;
-  await api.streamNdjson(
-    "/agents/analyze/stream",
+  let committedResult = null;
+  let failedResult = null;
+  let streamedAnswer = "";
+  const allEvents = [];
+  await api.streamSse(
+    "/agents/analyze/sse",
     {
       query: opts.query,
       provider: opts.provider,
+      provider_model: opts.providerModel,
       session_id: sessionId
     },
-    (chunk) => {
-      allChunks.push(chunk);
+    (event) => {
+      allEvents.push(event);
       if (opts.outputFormat === "json") {
-        printJson(chunk);
+        printJson(event);
       }
-      if (typeof chunk === "object" && chunk !== null && "type" in chunk) {
-        const typed = chunk;
-        if (typed.type === "result") {
-          finalMarkdown = String(typed.markdown ?? "");
-        }
-        if (typed.type === "error") {
-          errorMessage = String(typed.message ?? typed.error ?? "Headless stream returned error chunk");
-        }
+      if (event.event === "answer_delta") {
+        streamedAnswer += event.data.delta;
+      }
+      if (event.event === "run_completed") {
+        committedResult = event.data;
+      }
+      if (event.event === "run_failed") {
+        failedResult = event.data;
       }
     }
   );
-  if (errorMessage) {
-    throw new Error(errorMessage);
+  const terminalFailure = failedResult;
+  if (terminalFailure !== null) {
+    throw new Error(terminalFailure.error.message);
+  }
+  const terminalResult = committedResult;
+  if (terminalResult === null) {
+    throw new Error("LangGraph stream ended without a terminal event.");
   }
   if (opts.outputFormat === "text") {
-    if (finalMarkdown) {
-      printText(finalMarkdown);
+    const terminalAnswer = terminalResult.output.answer.text;
+    const fallbackAnswer = terminalAnswer.trim().length > 0 ? terminalAnswer : streamedAnswer;
+    if (fallbackAnswer.length > 0) {
+      printText(fallbackAnswer);
       return;
     }
-    const tail = allChunks.at(-1);
-    printText(typeof tail === "string" ? tail : JSON.stringify(tail ?? {}, null, 2));
+    const tail = terminalResult ?? allEvents.at(-1);
+    printText(JSON.stringify(tail ?? {}, null, 2));
+    return;
   }
 }
 
@@ -1885,7 +2332,10 @@ async function main() {
     describe: "Headless prompt mode: run analyze stream and print result"
   }).option("provider", {
     choices: ["xai", "gemini"],
-    describe: "LLM provider for -p"
+    describe: "LLM provider for -p (defaults to xai)"
+  }).option("provider-model", {
+    type: "string",
+    describe: "Provider model ID for -p"
   }).option("session-id", {
     type: "string",
     describe: "Session ID for headless mode"
@@ -1900,6 +2350,7 @@ async function main() {
           await runHeadless(api, {
             query: String(argv.p),
             provider: argv.provider ?? void 0,
+            providerModel: argv.providerModel ?? void 0,
             sessionId: argv.sessionId ?? void 0,
             outputFormat: argv.outputFormat ?? "text"
           });

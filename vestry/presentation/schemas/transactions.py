@@ -12,6 +12,7 @@ from typing import Annotated, Literal
 
 from pydantic import BaseModel, ConfigDict, Field, field_validator
 
+from vestry.ledger.currencies import normalize_currency_code
 from vestry.ledger.tag_query import normalize_transaction_tags_for_write
 
 # =============================================================================
@@ -103,6 +104,18 @@ class TransactionCreateRequest(BaseModel):
         except ValueError as exc:
             raise ValueError(str(exc)) from exc
 
+    @field_validator(
+        "currency",
+        "original_currency",
+        "settled_currency",
+        "fx_fee_currency",
+    )
+    @classmethod
+    def validate_currency_code(cls, value: str | None) -> str | None:
+        if value is None:
+            return None
+        return normalize_currency_code(value)
+
 
 class TransactionParseRequest(BaseModel):
     """Request for AI-powered transaction parsing from natural language."""
@@ -192,7 +205,11 @@ class TransactionResponse(BaseModel):
     currency: str
     amount_base: float = Field(
         ...,
-        description="Absolute flow magnitude in ledger base currency (for consistent E/I aggregates)",
+        description="Absolute flow magnitude in ledger reporting currency (for consistent E/I aggregates)",
+    )
+    reporting_currency: str = Field(
+        ...,
+        description="Ledger reporting currency used for amount_base.",
     )
     entry_kind: str | None = None
     original_amount: float | None = None

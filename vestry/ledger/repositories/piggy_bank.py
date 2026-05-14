@@ -16,11 +16,13 @@ from vestry.domain.entities import PiggyBank, PiggyBankEvent, PiggyBankLinkedAcc
 from vestry.ledger.db import session_scope
 from vestry.ledger.models import (
     AccountModel,
+    LedgerModel,
     PiggyBankEventModel,
     PiggyBankLinkedAccountModel,
     PiggyBankModel,
 )
 from vestry.ledger.repositories.base import LedgerRepositoryBase
+from vestry.ledger.repositories.fx import LedgerFxService
 from vestry.ledger.services.account_balance import compute_single_account_balance
 
 
@@ -248,6 +250,70 @@ class LedgerPiggyBankRepository(LedgerRepositoryBase):
                 )
             ).scalars().all()
             return [await self._map_piggy_bank(session, row) for row in rows]
+
+    async def get_reporting_summary(
+        self,
+        piggy_banks: list[PiggyBank],
+    ) -> dict[str, float | str | None]:
+        async with session_scope() as session:
+            ledger_id = await self._resolve_ledger_id(session)
+            reporting_currency = (
+                await session.scalar(
+                    select(LedgerModel.reporting_currency).where(
+                        LedgerModel.id == ledger_id
+                    )
+                )
+                or "HKD"
+            ).upper()
+            fx_service = LedgerFxService(self._ledger_id)
+            today = date.today()
+            rate_cache: dict[tuple[str, str], Decimal] = {}
+
+            async def convert(amount: Decimal, currency: str | None) -> Decimal:
+                source_currency = (currency or reporting_currency).upper()
+                if source_currency == reporting_currency:
+                    return amount
+                cache_key = (source_currency, reporting_currency)
+                rate = rate_cache.get(cache_key)
+                if rate is None:
+                    rate = await fx_service.get_rate(
+                        source_currency,
+                        reporting_currency,
+                        as_of=today,
+                        session=session,
+                        ledger_id=ledger_id,
+                    )
+                    rate_cache[cache_key] = rate
+                return amount * rate
+
+            total_current = Decimal("0")
+            total_target = Decimal("0")
+            for piggy_bank in piggy_banks:
+                total_current += await convert(
+                    Decimal(str(piggy_bank.current_amount or 0)),
+                    piggy_bank.currency_code,
+                )
+                if piggy_bank.target_amount is not None:
+                    total_target += await convert(
+                        Decimal(str(piggy_bank.target_amount)),
+                        piggy_bank.target_currency or piggy_bank.currency_code,
+                    )
+
+            percentage = (
+                float((total_current / total_target) * Decimal("100"))
+                if total_target > 0
+                else None
+            )
+            return {
+                "reporting_currency": reporting_currency,
+                "total_current_reporting": float(
+                    total_current.quantize(Decimal("0.01"))
+                ),
+                "total_target_reporting": float(
+                    total_target.quantize(Decimal("0.01"))
+                ),
+                "percentage_reporting": percentage,
+            }
 
     async def create(
         self,

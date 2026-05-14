@@ -311,7 +311,7 @@ class VestryApp(App[None]):
     async def _prepare_booking(self, *, text: str, ledger: dict[str, Any]) -> None:
         ledger_id = str(ledger.get("id"))
         ledger_name = str(ledger.get("name") or "Default")
-        ledger_currency = str(ledger.get("base_currency") or "HKD")
+        ledger_currency = str(ledger.get("reporting_currency") or ledger.get("base_currency") or "HKD")
         self._set_active_ledger(ledger_id=ledger_id, ledger_name=ledger_name, currency=ledger_currency)
 
         repo = LedgerTransactionRepository(ledger_id=ledger_id)
@@ -477,7 +477,7 @@ class VestryApp(App[None]):
 
         for index, ledger in enumerate(ledgers):
             name = str(ledger.get("name") or "Unnamed")
-            currency = str(ledger.get("base_currency") or "HKD")
+            currency = str(ledger.get("reporting_currency") or ledger.get("base_currency") or "HKD")
             picker.add_option(f"{name} [{currency}]")
             self._ledger_index_map[index] = ledger
 

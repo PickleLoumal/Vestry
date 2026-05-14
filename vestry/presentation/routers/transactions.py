@@ -13,9 +13,15 @@ from fastapi import APIRouter, Depends, HTTPException, Query
 
 from vestry.application.services.transaction_write import TransactionWriteService
 from vestry.ledger.repositories.analytics import LedgerAnalyticsRepository
+from vestry.ledger.repositories.fx import MissingFxRatesError
 from vestry.ledger.repositories.transaction import LedgerTransactionRepository
-from vestry.ledger.tag_query import CANONICAL_LEDGER_TAGS, TAG_QUERY_UNTAGGED, normalize_tags_for_api
+from vestry.ledger.tag_query import (
+    CANONICAL_LEDGER_TAGS,
+    TAG_QUERY_UNTAGGED,
+    normalize_tags_for_api,
+)
 from vestry.presentation.dependencies import get_current_user
+from vestry.presentation.fx_errors import missing_fx_http_exception
 from vestry.presentation.schemas.transactions import (
     AccountsForTypeResponse,
     AllAccountsResponse,
@@ -86,6 +92,8 @@ async def list_business_tags() -> BusinessTagsResponse:
             ),
         )
     except Exception as exc:
+        if isinstance(exc, MissingFxRatesError):
+            raise missing_fx_http_exception(exc) from exc
         raise HTTPException(status_code=502, detail=str(exc)) from exc
 
 
@@ -108,6 +116,8 @@ async def transactions_raw(
         repo = _get_repo()
         return await repo.get_raw_page(page=page, limit=limit)
     except Exception as exc:
+        if isinstance(exc, MissingFxRatesError):
+            raise missing_fx_http_exception(exc) from exc
         raise HTTPException(status_code=502, detail=str(exc)) from exc
 
 
@@ -164,6 +174,7 @@ async def list_transactions(
         amounts_base = await analytics.convert_projection_amounts_to_base(
             [(tx.amount, tx.currency, tx.date) for tx in transactions]
         )
+        reporting_currency = await repo.get_reporting_currency()
 
         return TransactionListResponse(
             transactions=[
@@ -173,6 +184,7 @@ async def list_transactions(
                     amount=float(tx.amount),
                     currency=tx.currency,
                     amount_base=float(ab),
+                    reporting_currency=reporting_currency,
                     journal_entry_id=tx.journal_entry_id,
                     entry_kind=tx.entry_kind,
                     original_amount=float(tx.original_amount) if tx.original_amount is not None else None,
@@ -205,6 +217,8 @@ async def list_transactions(
             limit=limit,
         )
     except Exception as exc:
+        if isinstance(exc, MissingFxRatesError):
+            raise missing_fx_http_exception(exc) from exc
         raise HTTPException(status_code=502, detail=str(exc)) from exc
 
 
@@ -231,6 +245,8 @@ async def transaction_summary(
         )
         return TransactionSummaryResponse(**summary)
     except Exception as exc:
+        if isinstance(exc, MissingFxRatesError):
+            raise missing_fx_http_exception(exc) from exc
         raise HTTPException(status_code=502, detail=str(exc)) from exc
 
 

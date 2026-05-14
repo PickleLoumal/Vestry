@@ -152,7 +152,7 @@ export interface MonthlyBurnPoint {
   month: string
   /** Compact display label like `Apr` (current year) or `Apr ’25` (prior years). */
   label: string
-  /** Sum of subscription charges in the ledger's base currency magnitude that month. */
+  /** Sum of subscription charges in the ledger's reporting currency magnitude that month. */
   amount: number
   /** Number of distinct charges that month. */
   count: number
@@ -179,7 +179,7 @@ function shortMonthLabel(d: Date, currentYear: number): string {
 
 /**
  * Aggregate subscription-like charges into the last `months` calendar buckets.
- * Uses `amount_base` (ledger base currency) when available so cross-currency subscriptions
+ * Uses `amount_base` (ledger reporting currency) when available so cross-currency subscriptions
  * can be summed; falls back to `amount`.
  */
 export function computeMonthlyBurnSeries(

@@ -24,14 +24,14 @@ def list_ledgers() -> None:
 @app.command("create")
 def create_ledger(
     name: str = typer.Option(..., "--name", help="Ledger name."),
-    base_currency: str = typer.Option(
-        "HKD", "--base-currency", help="Three-letter base currency."
+    reporting_currency: str = typer.Option(
+        "HKD", "--reporting-currency", help="Three-letter reporting currency."
     ),
 ) -> None:
     """Create a new ledger."""
     try:
         created = run(
-            LedgerRepository().create_ledger(name=name, base_currency=base_currency)
+            LedgerRepository().create_ledger(name=name, reporting_currency=reporting_currency)
         )
         echo_json(created)
     except Exception as exc:
@@ -58,12 +58,12 @@ def get_ledger(
 def update_ledger(
     ledger_id: str = typer.Argument(..., help="Ledger ID."),
     name: str | None = typer.Option(None, "--name", help="New ledger name."),
-    base_currency: str | None = typer.Option(
-        None, "--base-currency", help="New three-letter base currency."
+    reporting_currency: str | None = typer.Option(
+        None, "--reporting-currency", help="New three-letter reporting currency."
     ),
 ) -> None:
     """Update ledger fields."""
-    if name is None and base_currency is None:
+    if name is None and reporting_currency is None:
         fail("No update fields provided.")
 
     try:
@@ -71,7 +71,7 @@ def update_ledger(
             LedgerRepository().update_ledger(
                 ledger_id=ledger_id,
                 name=name,
-                base_currency=base_currency,
+                reporting_currency=reporting_currency,
             )
         )
         if updated is None:

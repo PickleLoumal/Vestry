@@ -15,7 +15,7 @@ class AssetClass(BaseModel):
     model_config = ConfigDict(strict=True)
 
     name: str = Field(..., description="Asset class name (e.g., 'Equities', 'Bonds')")
-    value: float = Field(..., description="Total value in base currency")
+    value: float = Field(..., description="Total value in reporting currency")
     allocation: float = Field(
         ...,
         ge=0,
@@ -134,7 +134,7 @@ class RebalancingTarget(BaseModel):
         description="Recommended action: 'Buy', 'Sell', or 'Hold'",
         pattern=r"^(Buy|Sell|Hold)$",
     )
-    amount: float = Field(..., description="Amount to buy/sell in base currency")
+    amount: float = Field(..., description="Amount to buy/sell in reporting currency")
 
 
 class Rebalancing(BaseModel):
@@ -386,7 +386,7 @@ class QuantDeepScanRequest(BaseModel):
     )
     account_id: str | None = Field(
         default=None,
-        description="When set, response metrics include account_activity (daily gross in base currency).",
+        description="When set, response metrics include account_activity (daily gross in reporting currency).",
     )
     account_activity_days: int = Field(
         default=30,

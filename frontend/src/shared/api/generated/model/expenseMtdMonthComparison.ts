@@ -10,7 +10,7 @@
  * Current calendar month-to-date expense vs same day-range in the previous month.
  */
 export interface ExpenseMtdMonthComparison {
-  /** Sum of expenses from month-start through today (base currency) */
+  /** Sum of expenses from month-start through today (reporting currency) */
   current_mtd_expense?: number
   /** Sum of expenses from prior month 1st through the matching calendar day (clamped to that month's length) */
   prior_mtd_expense?: number

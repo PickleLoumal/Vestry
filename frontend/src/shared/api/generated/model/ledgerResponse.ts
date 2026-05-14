@@ -13,6 +13,6 @@ import type { LedgerResponseCreatedAt } from './ledgerResponseCreatedAt'
 export interface LedgerResponse {
   id: string
   name: string
-  base_currency: string
+  reporting_currency: string
   created_at?: LedgerResponseCreatedAt
 }

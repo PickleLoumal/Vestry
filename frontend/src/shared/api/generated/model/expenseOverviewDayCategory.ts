@@ -14,7 +14,7 @@ import type { ExpenseOverviewDayCategoryIconKey } from './expenseOverviewDayCate
 export interface ExpenseOverviewDayCategory {
   /** Ledger category path; used client-side for icon / label */
   category_path: string
-  /** Amount in base currency that day */
+  /** Amount in reporting currency that day */
   amount: number
   /** Ledger category UUID when known; aligns breakdown with transaction rows */
   category_id?: ExpenseOverviewDayCategoryCategoryId

@@ -80,7 +80,7 @@ class LedgerRepositoryBase:
 
         default_ledger = LedgerModel(
             name="Primary Ledger",
-            base_currency=settings.default_base_currency,
+            reporting_currency=settings.default_reporting_currency,
             owner_user_id=self._owner_user_id,
         )
         session.add(default_ledger)

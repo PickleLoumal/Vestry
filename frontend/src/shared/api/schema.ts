@@ -2100,7 +2100,7 @@ export interface components {
     schemas: {
         /**
          * AccountActivityDayPoint
-         * @description One calendar day of gross flow through a single ledger account (base currency).
+         * @description One calendar day of gross flow through a single ledger account (reporting currency).
          */
         AccountActivityDayPoint: {
             /**
@@ -2110,7 +2110,7 @@ export interface components {
             date: string;
             /**
              * Gross Flow Base
-             * @description Total gross activity through the account that day in ledger base currency
+             * @description Total gross activity through the account that day in reporting currency
              */
             gross_flow_base: number;
             /**
@@ -2124,8 +2124,8 @@ export interface components {
          * @description Daily activity series for account detail; computed in LedgerAnalyticsRepository / Quant SQL path.
          */
         AccountActivitySeries: {
-            /** Base Currency */
-            base_currency: string;
+            /** Reporting Currency */
+            reporting_currency: string;
             /** Account Id */
             account_id: string;
             /** Days */
@@ -2760,12 +2760,12 @@ export interface components {
             currency: string;
             /**
              * Comparison Amount Base
-             * @description Optional explicit comparison amount in ledger base currency
+             * @description Optional explicit comparison amount in ledger reporting currency
              */
             comparison_amount_base?: number | null;
             /**
              * Comparison Currency
-             * @description Comparison/reporting currency. Must equal ledger.base_currency when provided.
+             * @description Comparison/reporting currency. Must equal ledger.reporting_currency when provided.
              */
             comparison_currency?: string | null;
             /**
@@ -3828,7 +3828,7 @@ export interface components {
         ExpenseMtdMonthComparison: {
             /**
              * Current Mtd Expense
-             * @description Sum of expenses from month-start through today (base currency)
+             * @description Sum of expenses from month-start through today (reporting currency)
              * @default 0
              */
             current_mtd_expense: number;
@@ -3851,7 +3851,7 @@ export interface components {
             category_path: string;
             /**
              * Amount
-             * @description Amount in base currency that day
+             * @description Amount in reporting currency that day
              */
             amount: number;
             /**
@@ -3867,7 +3867,7 @@ export interface components {
         };
         /**
          * ExpenseOverviewDayPoint
-         * @description One day in the rolling 30-day expense overview (ledger base currency).
+         * @description One day in the rolling 30-day expense overview (ledger reporting currency).
          */
         ExpenseOverviewDayPoint: {
             /**
@@ -4102,7 +4102,7 @@ export interface components {
         IncomeMtdMonthComparison: {
             /**
              * Current Mtd Income
-             * @description Sum of income from month-start through today (base currency)
+             * @description Sum of income from month-start through today (reporting currency)
              * @default 0
              */
             current_mtd_income: number;
@@ -4115,7 +4115,7 @@ export interface components {
         };
         /**
          * IncomeOverviewDayPoint
-         * @description One day in the rolling 30-day income overview (ledger base currency).
+         * @description One day in the rolling 30-day income overview (ledger reporting currency).
          */
         IncomeOverviewDayPoint: {
             /**
@@ -4758,10 +4758,10 @@ export interface components {
             /** Name */
             name: string;
             /**
-             * Base Currency
+             * Reporting Currency
              * @default HKD
              */
-            base_currency: string;
+            reporting_currency: string;
         };
         /**
          * LedgerDeleteResponse
@@ -4792,8 +4792,8 @@ export interface components {
             id: string;
             /** Name */
             name: string;
-            /** Base Currency */
-            base_currency: string;
+            /** Reporting Currency */
+            reporting_currency: string;
             /** Created At */
             created_at?: string | null;
         };
@@ -4804,8 +4804,8 @@ export interface components {
         LedgerUpdateRequest: {
             /** Name */
             name?: string | null;
-            /** Base Currency */
-            base_currency?: string | null;
+            /** Reporting Currency */
+            reporting_currency?: string | null;
         };
         /**
          * LoginRequest
@@ -4888,10 +4888,10 @@ export interface components {
             /** Net Worth */
             net_worth: number;
             /**
-             * Base Currency
+             * Reporting Currency
              * @default HKD
              */
-            base_currency: string;
+            reporting_currency: string;
             /** Mom Change */
             mom_change?: number | null;
             /** Assets Breakdown */
@@ -5400,7 +5400,7 @@ export interface components {
             } | null;
             /**
              * Account Id
-             * @description When set, response metrics include account_activity (daily gross in base currency).
+             * @description When set, response metrics include account_activity (daily gross in reporting currency).
              */
             account_id?: string | null;
             /**
@@ -6294,7 +6294,7 @@ export interface components {
             currency: string;
             /**
              * Amount Base
-             * @description Absolute flow magnitude in ledger base currency (for consistent E/I aggregates)
+             * @description Absolute flow magnitude in ledger reporting currency (for consistent E/I aggregates)
              */
             amount_base: number;
             /** Entry Kind */

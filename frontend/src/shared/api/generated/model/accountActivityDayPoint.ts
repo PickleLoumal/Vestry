@@ -7,12 +7,12 @@
  */
 
 /**
- * One calendar day of gross flow through a single ledger account (base currency).
+ * One calendar day of gross flow through a single ledger account (reporting currency).
  */
 export interface AccountActivityDayPoint {
   /** ISO date YYYY-MM-DD */
   date: string
-  /** Total gross activity through the account that day in ledger base currency */
+  /** Total gross activity through the account that day in reporting currency */
   gross_flow_base: number
   /**
    * Distinct journal entries or legacy transactions counted that day
