@@ -63,7 +63,7 @@ export function QuantPage() {
               expenseOverview1m={expenseOverview1m}
               kpiWindow={kpiWindow}
               periodAnchorDate={periodAnchorDate}
-              reportingCurrency={reportingCurrency}
+              baseCurrency={reportingCurrency}
             />
             <div className="grid w-full grid-cols-1 gap-8 lg:grid-cols-3 lg:gap-10">
               <div className="min-w-0 lg:col-span-2">
