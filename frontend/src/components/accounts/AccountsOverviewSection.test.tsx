@@ -23,7 +23,7 @@ describe('AccountsOverviewSection', () => {
             net_worth: 58345.55829,
             total_assets: 69615.23189,
             total_liabilities: 11269.6736,
-            base_currency: 'HKD',
+            reporting_currency: 'HKD',
             mom_change: -13.5429,
             assets_breakdown: [],
           },
@@ -40,7 +40,7 @@ describe('AccountsOverviewSection', () => {
 
     render(
       <AccountsOverviewSection
-        ledger={{ name: 'Primary Ledger', base_currency: 'HKD' } as never}
+        ledger={{ name: 'Primary Ledger', reporting_currency: 'HKD' } as never}
         accounts={[]}
       />
     )

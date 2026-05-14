@@ -1926,16 +1926,17 @@ class MemoryService:
             rows = await conn.fetch(
                 """
                 WITH RECURSIVE active_chain AS (
-                    SELECT c.*, 0 AS depth
+                    SELECT c.*, 0 AS depth, ARRAY[c.id] AS path
                     FROM rag_conversations AS c
                     WHERE c.session_id = $1 AND c.id = $2 AND COALESCE(c.user_id, $4) = $4
                     UNION ALL
-                    SELECT parent.*, active_chain.depth + 1 AS depth
+                    SELECT parent.*, active_chain.depth + 1 AS depth, active_chain.path || parent.id
                     FROM rag_conversations AS parent
                     JOIN active_chain
                         ON parent.id = active_chain.parent_interaction_id
                        AND parent.session_id = $1
                        AND COALESCE(parent.user_id, $4) = $4
+                    WHERE NOT parent.id = ANY(active_chain.path)
                 )
                 SELECT c.*, f.vote AS feedback_vote
                 FROM active_chain AS c

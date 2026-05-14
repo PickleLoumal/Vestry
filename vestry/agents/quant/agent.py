@@ -828,7 +828,7 @@ class QuantAgent:
             fallback_value: Value to return if no liquid assets found
         
         Returns:
-            Liquid assets amount in base currency
+            Liquid assets amount in reporting currency
         """
         if not net_worth or not isinstance(net_worth, dict):
             return fallback_value
@@ -1342,7 +1342,7 @@ class QuantAgent:
                             max(7, min(365, int(account_activity_days))),
                         )
                         account_activity_model = AccountActivitySeries(
-                            base_currency=raw_act["base_currency"],
+                            reporting_currency=raw_act["reporting_currency"],
                             account_id=raw_act["account_id"],
                             days=[
                                 AccountActivityDayPoint(**pt) for pt in raw_act["days"]
@@ -1448,7 +1448,7 @@ class QuantAgent:
         Args:
             expense_amount: Amount of the expense
             expense_currency: Currency of the expense
-            fx_rate: Exchange rate to base currency
+            fx_rate: Exchange rate to reporting currency
             safety_margin_pct: Safety margin percentage
             source: Data source - "sql" (fast) or "api" (fallback, deprecated)
         
@@ -1603,7 +1603,7 @@ class QuantAgent:
         sim_result = SimulationResult(
             expense_original=expense_amount,
             expense_currency=expense_currency,
-            reporting_currency=snapshot.get("base_currency", expense_currency),
+            reporting_currency=snapshot.get("reporting_currency", expense_currency),
             fx_rate_used=fx_rate,
             expense_reporting_amount=risk_assessment.expense_amount,
             expense_buffered_reporting_amount=risk_assessment.expense_amount,

@@ -8624,7 +8624,7 @@
           "gross_flow_base": {
             "type": "number",
             "title": "Gross Flow Base",
-            "description": "Total gross activity through the account that day in ledger base currency"
+            "description": "Total gross activity through the account that day in reporting currency"
           },
           "transaction_count": {
             "type": "integer",
@@ -8640,13 +8640,13 @@
           "transaction_count"
         ],
         "title": "AccountActivityDayPoint",
-        "description": "One calendar day of gross flow through a single ledger account (base currency)."
+        "description": "One calendar day of gross flow through a single ledger account (reporting currency)."
       },
       "AccountActivitySeries": {
         "properties": {
-          "base_currency": {
+          "reporting_currency": {
             "type": "string",
-            "title": "Base Currency"
+            "title": "Reporting Currency"
           },
           "account_id": {
             "type": "string",
@@ -8681,7 +8681,7 @@
         },
         "type": "object",
         "required": [
-          "base_currency",
+          "reporting_currency",
           "account_id",
           "days",
           "period_total_gross",
@@ -10079,7 +10079,7 @@
               }
             ],
             "title": "Comparison Amount Base",
-            "description": "Optional explicit comparison amount in ledger base currency"
+            "description": "Optional explicit comparison amount in ledger reporting currency"
           },
           "comparison_currency": {
             "anyOf": [
@@ -10093,7 +10093,7 @@
               }
             ],
             "title": "Comparison Currency",
-            "description": "Comparison/reporting currency. Must equal ledger.base_currency when provided."
+            "description": "Comparison/reporting currency. Must equal ledger.reporting_currency when provided."
           },
           "comparison_policy": {
             "type": "string",
@@ -12590,7 +12590,7 @@
           "current_mtd_expense": {
             "type": "number",
             "title": "Current Mtd Expense",
-            "description": "Sum of expenses from month-start through today (base currency)",
+            "description": "Sum of expenses from month-start through today (reporting currency)",
             "default": 0.0
           },
           "prior_mtd_expense": {
@@ -12614,7 +12614,7 @@
           "amount": {
             "type": "number",
             "title": "Amount",
-            "description": "Amount in base currency that day"
+            "description": "Amount in reporting currency that day"
           },
           "category_id": {
             "anyOf": [
@@ -12690,7 +12690,7 @@
           "prior_period_expense"
         ],
         "title": "ExpenseOverviewDayPoint",
-        "description": "One day in the rolling 30-day expense overview (ledger base currency)."
+        "description": "One day in the rolling 30-day expense overview (ledger reporting currency)."
       },
       "ExpenseOverviewOneMonth": {
         "properties": {
@@ -13041,7 +13041,7 @@
           "current_mtd_income": {
             "type": "number",
             "title": "Current Mtd Income",
-            "description": "Sum of income from month-start through today (base currency)",
+            "description": "Sum of income from month-start through today (reporting currency)",
             "default": 0.0
           },
           "prior_mtd_income": {
@@ -13096,7 +13096,7 @@
           "prior_period_income"
         ],
         "title": "IncomeOverviewDayPoint",
-        "description": "One day in the rolling 30-day income overview (ledger base currency)."
+        "description": "One day in the rolling 30-day income overview (ledger reporting currency)."
       },
       "IncomeOverviewOneMonth": {
         "properties": {
@@ -14682,14 +14682,15 @@
             "minLength": 1,
             "title": "Name"
           },
-          "base_currency": {
+          "reporting_currency": {
             "type": "string",
             "maxLength": 3,
             "minLength": 3,
-            "title": "Base Currency",
+            "title": "Reporting Currency",
             "default": "HKD"
           }
         },
+        "additionalProperties": false,
         "type": "object",
         "required": [
           "name"
@@ -14748,9 +14749,9 @@
             "type": "string",
             "title": "Name"
           },
-          "base_currency": {
+          "reporting_currency": {
             "type": "string",
-            "title": "Base Currency"
+            "title": "Reporting Currency"
           },
           "created_at": {
             "anyOf": [
@@ -14769,7 +14770,7 @@
         "required": [
           "id",
           "name",
-          "base_currency"
+          "reporting_currency"
         ],
         "title": "LedgerResponse",
         "description": "Ledger response model."
@@ -14789,7 +14790,7 @@
             ],
             "title": "Name"
           },
-          "base_currency": {
+          "reporting_currency": {
             "anyOf": [
               {
                 "type": "string",
@@ -14800,9 +14801,10 @@
                 "type": "null"
               }
             ],
-            "title": "Base Currency"
+            "title": "Reporting Currency"
           }
         },
+        "additionalProperties": false,
         "type": "object",
         "title": "LedgerUpdateRequest",
         "description": "Request payload for ledger updates."
@@ -14987,9 +14989,9 @@
             "type": "number",
             "title": "Net Worth"
           },
-          "base_currency": {
+          "reporting_currency": {
             "type": "string",
-            "title": "Base Currency",
+            "title": "Reporting Currency",
             "default": "HKD"
           },
           "mom_change": {
@@ -16225,7 +16227,7 @@
               }
             ],
             "title": "Account Id",
-            "description": "When set, response metrics include account_activity (daily gross in base currency)."
+            "description": "When set, response metrics include account_activity (daily gross in reporting currency)."
           },
           "account_activity_days": {
             "type": "integer",
@@ -18475,7 +18477,7 @@
           "amount_base": {
             "type": "number",
             "title": "Amount Base",
-            "description": "Absolute flow magnitude in ledger base currency (for consistent E/I aggregates)"
+            "description": "Absolute flow magnitude in ledger reporting currency (for consistent E/I aggregates)"
           },
           "entry_kind": {
             "anyOf": [

@@ -123,7 +123,7 @@ async def test_transaction_summary_uses_reporting_currency_and_hybrid_flow_rows(
 
     monkeypatch.setattr("vestry.ledger.repositories.analytics.session_scope", _fake_session_scope)
     monkeypatch.setattr(repo, "_analytics_ledger_id", AsyncMock(return_value="ledger-1"))
-    monkeypatch.setattr(repo, "_base_currency", AsyncMock(return_value="USD"))
+    monkeypatch.setattr(repo, "_reporting_currency", AsyncMock(return_value="USD"))
     monkeypatch.setattr(repo, "_flow_rows", flow_rows_mock)
 
     summary = await repo.get_transaction_summary()
@@ -184,7 +184,7 @@ async def test_transaction_category_breakdown_uses_reporting_currency(monkeypatc
 
     monkeypatch.setattr("vestry.ledger.repositories.analytics.session_scope", _fake_session_scope)
     monkeypatch.setattr(repo, "_analytics_ledger_id", AsyncMock(return_value="ledger-1"))
-    monkeypatch.setattr(repo, "_base_currency", AsyncMock(return_value="HKD"))
+    monkeypatch.setattr(repo, "_reporting_currency", AsyncMock(return_value="HKD"))
     monkeypatch.setattr(repo, "_flow_rows", flow_rows_mock)
 
     breakdown = await repo.get_transaction_category_breakdown()
@@ -241,7 +241,7 @@ async def test_transaction_category_breakdown_keeps_same_leaf_name_in_separate_b
 
     monkeypatch.setattr("vestry.ledger.repositories.analytics.session_scope", _fake_session_scope)
     monkeypatch.setattr(repo, "_analytics_ledger_id", AsyncMock(return_value="ledger-1"))
-    monkeypatch.setattr(repo, "_base_currency", AsyncMock(return_value="HKD"))
+    monkeypatch.setattr(repo, "_reporting_currency", AsyncMock(return_value="HKD"))
     monkeypatch.setattr(repo, "_flow_rows", flow_rows_mock)
 
     breakdown = await repo.get_transaction_category_breakdown()
@@ -306,7 +306,7 @@ async def test_expenses_by_period_root_category_match_includes_descendants(
         "_analytics_ledger_id",
         AsyncMock(return_value="ledger-1"),
     )
-    monkeypatch.setattr(repo, "_base_currency", AsyncMock(return_value="HKD"))
+    monkeypatch.setattr(repo, "_reporting_currency", AsyncMock(return_value="HKD"))
     monkeypatch.setattr(repo, "_flow_rows", flow_rows_mock)
 
     result = await repo.get_expenses_by_period(

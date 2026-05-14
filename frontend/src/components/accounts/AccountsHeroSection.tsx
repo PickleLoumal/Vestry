@@ -89,11 +89,11 @@ function HeroKpiTile({
 export interface AccountsHeroSectionProps {
   /** Display name of the active ledger (rendered as a soft subtitle). */
   ledgerName: string
-  baseCurrency: string
+  reportingCurrency: string
   netTotal: number | null
   assetsTotal: number | null
   liabilitiesTotal: number | null
-  /** True when at least one asset/liability account is denominated in a non-base currency. */
+  /** True when at least one asset/liability account is denominated outside reporting currency. */
   mixedCurrency: boolean
   /** Number of asset/liability accounts that contribute to the totals shown above. */
   includedMoneyAccounts: number
@@ -109,7 +109,7 @@ export interface AccountsHeroSectionProps {
  */
 export function AccountsHeroSection({
   ledgerName,
-  baseCurrency,
+  reportingCurrency,
   netTotal,
   assetsTotal,
   liabilitiesTotal,
@@ -127,7 +127,7 @@ export function AccountsHeroSection({
 
   const gross = (assetsTotal ?? 0) + Math.abs(liabilitiesTotal ?? 0)
   const formatMoney = (value: number) =>
-    formatCurrency(value, baseCurrency, { minimumFractionDigits: 0, maximumFractionDigits: 0 })
+    formatCurrency(value, reportingCurrency, { minimumFractionDigits: 0, maximumFractionDigits: 0 })
 
   return (
     <section
@@ -141,7 +141,7 @@ export function AccountsHeroSection({
         <p className="mt-3 text-xs text-zinc-500">
           {ledgerName}
           <span className="text-zinc-300"> · </span>
-          Base {baseCurrency}
+          Reporting {reportingCurrency}
           <span className="text-zinc-300"> · </span>
           {includedMoneyAccounts} in totals
           {mixedCurrency ? (
@@ -157,13 +157,13 @@ export function AccountsHeroSection({
         <HeroKpiTile
           label="Net position"
           value={hasNet ? formatMoney(netTotal) : '—'}
-          currencyCode={baseCurrency}
+          currencyCode={reportingCurrency}
           tone={netTone}
         />
         <HeroKpiTile
           label="Assets"
           value={assetsTotal != null ? formatMoney(assetsTotal) : '—'}
-          currencyCode={baseCurrency}
+          currencyCode={reportingCurrency}
           progress={
             assetsTotal != null && gross > 0
               ? {
@@ -178,7 +178,7 @@ export function AccountsHeroSection({
         <HeroKpiTile
           label="Liabilities"
           value={liabilitiesTotal != null ? formatMoney(Math.abs(liabilitiesTotal)) : '—'}
-          currencyCode={baseCurrency}
+          currencyCode={reportingCurrency}
           tone={liabilitiesTotal && liabilitiesTotal !== 0 ? 'negative' : 'neutral'}
           progress={
             liabilitiesTotal != null && gross > 0

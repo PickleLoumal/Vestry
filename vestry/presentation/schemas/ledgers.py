@@ -6,25 +6,39 @@ from __future__ import annotations
 
 from datetime import datetime
 
-from pydantic import BaseModel, ConfigDict, Field
+from pydantic import BaseModel, ConfigDict, Field, field_validator
+
+from vestry.ledger.currencies import normalize_currency_code
 
 
 class LedgerCreateRequest(BaseModel):
     """Request payload for ledger creation."""
 
-    model_config = ConfigDict(strict=False)
+    model_config = ConfigDict(strict=False, extra="forbid")
 
     name: str = Field(..., min_length=1, max_length=255)
-    base_currency: str = Field(default="HKD", min_length=3, max_length=3)
+    reporting_currency: str = Field(default="HKD", min_length=3, max_length=3)
+
+    @field_validator("reporting_currency")
+    @classmethod
+    def validate_reporting_currency(cls, value: str) -> str:
+        return normalize_currency_code(value)
 
 
 class LedgerUpdateRequest(BaseModel):
     """Request payload for ledger updates."""
 
-    model_config = ConfigDict(strict=False)
+    model_config = ConfigDict(strict=False, extra="forbid")
 
     name: str | None = Field(default=None, min_length=1, max_length=255)
-    base_currency: str | None = Field(default=None, min_length=3, max_length=3)
+    reporting_currency: str | None = Field(default=None, min_length=3, max_length=3)
+
+    @field_validator("reporting_currency")
+    @classmethod
+    def validate_reporting_currency(cls, value: str | None) -> str | None:
+        if value is None:
+            return None
+        return normalize_currency_code(value)
 
 
 class LedgerResponse(BaseModel):
@@ -34,7 +48,7 @@ class LedgerResponse(BaseModel):
 
     id: str
     name: str
-    base_currency: str
+    reporting_currency: str
     created_at: datetime | None = None
 
 

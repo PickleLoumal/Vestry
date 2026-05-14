@@ -19,7 +19,9 @@ from vestry.agents.quant.models import QuantReport
 from vestry.domain.interfaces import IQuantAgent
 from vestry.logging import get_logger
 from vestry.ledger.repositories.analytics import LedgerAnalyticsRepository
+from vestry.ledger.repositories.fx import MissingFxRatesError
 from vestry.presentation.dependencies import CurrentUser, get_quant_agent, get_current_user
+from vestry.presentation.fx_errors import missing_fx_http_exception
 from vestry.presentation.schemas.quant import QuantDeepScanRequest
 
 logger = get_logger(__name__)
@@ -71,6 +73,8 @@ async def quant_deepscan(
             overview_anchor_date=body.overview_anchor_date,
         )
 
+    except MissingFxRatesError as exc:
+        raise missing_fx_http_exception(exc) from exc
     except Exception as exc:
         logger.exception(
             "quant_deep_scan_error",

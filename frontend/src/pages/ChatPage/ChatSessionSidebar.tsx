@@ -70,11 +70,6 @@ interface SessionInfo {
   createdAt?: string
 }
 
-interface SessionHistoryPreviewItem {
-  query?: string
-  created_at?: string
-}
-
 interface ChatSessionSidebarProps {
   currentSessionId: string
   onSessionSelect: (sessionId: string) => void | Promise<void>
@@ -143,44 +138,6 @@ export function ChatSessionSidebar({
         }))
         setSessions(fallbackSessions)
         setIsLoading(false)
-
-        const sessionsWithPreviews = await Promise.all(
-          sessionIds.map(async (id) => {
-            try {
-              const history = await customFetch<SessionHistoryPreviewItem[]>(
-                `/agents/sessions/${id}/history?limit=1`,
-                {},
-                controller.signal
-              )
-              return {
-                id,
-                preview: history[0]?.query?.slice(0, 200) || 'Empty session',
-                customTitle: titleMap[id],
-                messageCount: history.length,
-                createdAt: history[0]?.created_at,
-              }
-            } catch {
-              // Ignore preview fetch errors
-            }
-            return {
-              id,
-              preview: `Session ${id.slice(0, 8)}`,
-              customTitle: titleMap[id],
-            }
-          })
-        )
-        if (cancelled) {
-          return
-        }
-
-        const sortedSessions = sessionsWithPreviews.sort((a, b) => {
-          if (!a.createdAt && !b.createdAt) return 0
-          if (!a.createdAt) return 1
-          if (!b.createdAt) return -1
-          return new Date(b.createdAt).getTime() - new Date(a.createdAt).getTime()
-        })
-
-        setSessions(sortedSessions)
       } catch (error) {
         if (!controller.signal.aborted) {
           console.error('Failed to fetch sessions:', error)

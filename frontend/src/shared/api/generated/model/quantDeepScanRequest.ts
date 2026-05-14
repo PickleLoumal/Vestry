@@ -46,7 +46,7 @@ export interface QuantDeepScanRequest {
   shock_expense_increase_pct?: number
   /** Custom FX rates (currency -> HKD rate) */
   fx_rates?: QuantDeepScanRequestFxRates
-  /** When set, response metrics include account_activity (daily gross in base currency). */
+  /** When set, response metrics include account_activity (daily gross in reporting currency). */
   account_id?: QuantDeepScanRequestAccountId
   /**
    * Calendar days of daily account_activity when account_id is set

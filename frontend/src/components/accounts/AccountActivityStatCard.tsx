@@ -294,7 +294,7 @@ function ActivitySummarySrOnly({
   isLoading,
   activity,
   totalGross,
-  baseCurrency,
+  reportingCurrency,
   rangeLabel,
   totalTxCount,
   trendPct,
@@ -303,7 +303,7 @@ function ActivitySummarySrOnly({
   isLoading: boolean
   activity: AccountActivitySeries | null | undefined
   totalGross: number
-  baseCurrency: string
+  reportingCurrency: string
   rangeLabel: string
   totalTxCount: number
   trendPct: number | null
@@ -311,7 +311,7 @@ function ActivitySummarySrOnly({
 }) {
   if (isLoading || !activity) return null
   const parts = [
-    `Total activity ${formatCurrency(totalGross, baseCurrency, { maximumFractionDigits: 2 })} over ${rangeLabel.toLowerCase()}.`,
+    `Total activity ${formatCurrency(totalGross, reportingCurrency, { maximumFractionDigits: 2 })} over ${rangeLabel.toLowerCase()}.`,
     `${totalTxCount} transactions.`,
     trendPct != null
       ? `Trend vs prior half of range: ${trendPositive ? '+' : ''}${trendPct.toFixed(1)}%.`
@@ -332,13 +332,13 @@ function ActivityErrorLine({ error }: { error: unknown }) {
 }
 
 function ActivityAmountBlock({
-  baseCurrency,
+  reportingCurrency,
   totalGross,
   periodDelta,
   deltaLabel,
   granularity,
 }: {
-  baseCurrency: string
+  reportingCurrency: string
   totalGross: number
   periodDelta: number
   deltaLabel: string
@@ -349,7 +349,7 @@ function ActivityAmountBlock({
   return (
     <>
       <div className="mt-4 text-3xl font-semibold tabular-nums tracking-tight text-zinc-900 sm:text-4xl">
-        {formatCurrency(totalGross, baseCurrency, {
+        {formatCurrency(totalGross, reportingCurrency, {
           minimumFractionDigits: 0,
           maximumFractionDigits: 0,
         })}
@@ -362,7 +362,7 @@ function ActivityAmountBlock({
           )}
         >
           {todayPositive ? '+' : ''}
-          {formatCurrency(periodDelta, baseCurrency, {
+          {formatCurrency(periodDelta, reportingCurrency, {
             minimumFractionDigits: 0,
             maximumFractionDigits: 0,
           })}{' '}
@@ -375,7 +375,7 @@ function ActivityAmountBlock({
 
 function ActivityLeftColumn({
   accountCurrencyCode,
-  baseCurrency,
+  reportingCurrency,
   activity,
   isLoading,
   error,
@@ -384,7 +384,7 @@ function ActivityLeftColumn({
   processed,
 }: {
   accountCurrencyCode: string
-  baseCurrency: string
+  reportingCurrency: string
   activity: AccountActivitySeries | null | undefined
   isLoading: boolean
   error: unknown
@@ -398,8 +398,8 @@ function ActivityLeftColumn({
   const granularity = period === '1m' ? 'daily' : 'monthly'
 
   const baseNote =
-    activity && activity.base_currency !== accountCurrencyCode
-      ? `Amounts in ledger base (${activity.base_currency}).`
+    activity && activity.reporting_currency !== accountCurrencyCode
+      ? `Amounts in reporting currency (${activity.reporting_currency}).`
       : null
 
   const totalGross = processed?.totalGross ?? 0
@@ -462,7 +462,7 @@ function ActivityLeftColumn({
         </div>
       ) : (
         <ActivityAmountBlock
-          baseCurrency={baseCurrency}
+          reportingCurrency={reportingCurrency}
           totalGross={totalGross}
           periodDelta={periodDelta}
           deltaLabel={deltaLabel}
@@ -478,7 +478,7 @@ function ActivityLeftColumn({
         isLoading={isLoading}
         activity={activity}
         totalGross={totalGross}
-        baseCurrency={baseCurrency}
+        reportingCurrency={reportingCurrency}
         rangeLabel={rangeLabel}
         totalTxCount={totalTxCount}
         trendPct={trendPct}
@@ -493,13 +493,13 @@ function ActivityRightColumn({
   error,
   activity,
   processed,
-  baseCurrency,
+  reportingCurrency,
 }: {
   isLoading: boolean
   error: unknown
   activity: AccountActivitySeries | null | undefined
   processed: ReturnType<typeof processActivityDisplay>
-  baseCurrency: string
+  reportingCurrency: string
 }) {
   if (isLoading) {
     return (
@@ -512,7 +512,7 @@ function ActivityRightColumn({
       <ActivityLineChart
         labels={processed.labels}
         gross={processed.gross}
-        currencyCode={baseCurrency}
+        currencyCode={reportingCurrency}
       />
     )
   }
@@ -544,7 +544,7 @@ export function AccountActivityStatCard({
   period,
   onPeriodChange,
 }: AccountActivityStatCardProps) {
-  const baseCurrency = activity?.base_currency ?? accountCurrencyCode
+  const reportingCurrency = activity?.reporting_currency ?? accountCurrencyCode
 
   const processed = useMemo(() => processActivityDisplay(activity, period), [activity, period])
 
@@ -566,7 +566,7 @@ export function AccountActivityStatCard({
       <div className="relative flex flex-col gap-5 lg:flex-row lg:items-stretch lg:gap-8">
         <ActivityLeftColumn
           accountCurrencyCode={accountCurrencyCode}
-          baseCurrency={baseCurrency}
+          reportingCurrency={reportingCurrency}
           activity={activity}
           isLoading={isLoading}
           error={error}
@@ -579,7 +579,7 @@ export function AccountActivityStatCard({
           error={error}
           activity={activity}
           processed={processed}
-          baseCurrency={baseCurrency}
+          reportingCurrency={reportingCurrency}
         />
       </div>
     </section>

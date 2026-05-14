@@ -49,6 +49,10 @@ export function accountIdsReservedByOtherGoals(
 export interface PiggyBankListResponse {
   piggy_banks: PiggyBank[]
   total: number
+  reporting_currency?: string
+  total_current_reporting?: number
+  total_target_reporting?: number
+  percentage_reporting?: number | null
 }
 
 export interface PiggyBankCreateResponse {

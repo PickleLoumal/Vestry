@@ -118,7 +118,7 @@ async def _month_summary(year: int, month: int) -> None:
             t_cur.add_row(tx_type, currency, str(cnt), f"{float(total or 0):,.2f}")
         console.print(t_cur)
 
-        # ── 4. Quant SSOT comparison (FX-converted to base currency) ──
+        # ── 4. Quant SSOT comparison (FX-converted to reporting currency) ──
         quant_summary = await LedgerAnalyticsRepository().get_transaction_summary(
             start_date=start,
             end_date=end - timedelta(days=1),

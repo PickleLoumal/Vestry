@@ -38,7 +38,7 @@ async def test_category_list_excludes_internal_fx_fee(monkeypatch) -> None:
     class _Session:
         async def get(self, model, _key):
             if model is LedgerModel:
-                return LedgerModel(id=ledger_id, name="Primary", base_currency="HKD")
+                return LedgerModel(id=ledger_id, name="Primary", reporting_currency="HKD")
             return None
 
         async def execute(self, _stmt):

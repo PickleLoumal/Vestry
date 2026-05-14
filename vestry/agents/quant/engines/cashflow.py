@@ -705,7 +705,7 @@ class CashFlowEngine:
             financial_snapshot: From analytics.get_financial_snapshot()
             expense_amount: Expense amount in original currency
             expense_currency: Currency of the expense
-            fx_rate: Exchange rate to base currency
+            fx_rate: Exchange rate to reporting currency
             safety_margin_pct: FX volatility buffer
             investment_return_rate: Annual return assumption for opportunity cost
             projection_years: Years for opportunity cost projection
@@ -972,4 +972,3 @@ class CashFlowEngine:
             bear_factors=bear_factors,
             recommendation=recommendation,
         )
-

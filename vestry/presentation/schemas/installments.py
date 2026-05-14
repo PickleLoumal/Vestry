@@ -7,12 +7,13 @@ from __future__ import annotations
 from datetime import date
 from typing import Any, Literal
 
-from pydantic import BaseModel, ConfigDict, Field, model_validator
+from pydantic import BaseModel, ConfigDict, Field, field_validator, model_validator
 
 from vestry.application.services.installment_policy import (
     derive_fee_inputs,
     validate_installment_tenor,
 )
+from vestry.ledger.currencies import normalize_currency_code
 
 InstallmentStatus = Literal["active", "completed", "cancelled"]
 InstallmentFrequency = Literal["weekly", "monthly", "yearly"]
@@ -71,6 +72,11 @@ class InstallmentCreateRequest(BaseModel):
     exclude_from_ei: bool = Field(default=False)
     notes: str | None = None
 
+    @field_validator("currency")
+    @classmethod
+    def validate_currency(cls, value: str) -> str:
+        return normalize_currency_code(value)
+
     @model_validator(mode="after")
     def validate_policy(self) -> "InstallmentCreateRequest":
         validate_installment_tenor(self.installments_total)
@@ -106,6 +112,13 @@ class InstallmentUpdateRequest(BaseModel):
     exclude_from_budget: bool | None = None
     exclude_from_ei: bool | None = None
     notes: str | None = None
+
+    @field_validator("currency")
+    @classmethod
+    def validate_currency(cls, value: str | None) -> str | None:
+        if value is None:
+            return None
+        return normalize_currency_code(value)
 
     @model_validator(mode="after")
     def validate_policy(self) -> "InstallmentUpdateRequest":

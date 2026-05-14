@@ -213,7 +213,7 @@ async def test_list_budgets_scope_family_tag_filters_to_tag_rows(monkeypatch) ->
     tag_row = _make_budget_row("tag", "日常")
 
     session = _FakeSession(
-        LedgerModel(id=ledger_id, name="Primary", base_currency="HKD")
+        LedgerModel(id=ledger_id, name="Primary", reporting_currency="HKD")
     )
     session._execute_result = [tag_row]  # only tag row returned by filtered query
 
@@ -237,7 +237,7 @@ async def test_list_budgets_scope_family_category_filters_to_category_rows(
     cat_row = _make_budget_row("category")
 
     session = _FakeSession(
-        LedgerModel(id=ledger_id, name="Primary", base_currency="HKD")
+        LedgerModel(id=ledger_id, name="Primary", reporting_currency="HKD")
     )
     session._execute_result = [cat_row]
 
@@ -257,7 +257,7 @@ async def test_list_budgets_scope_family_category_filters_to_category_rows(
 async def test_get_budget_vs_spending_rejects_invalid_scope_family(monkeypatch) -> None:
     ledger_id = uuid4()
     session = _FakeSession(
-        LedgerModel(id=ledger_id, name="Primary", base_currency="HKD")
+        LedgerModel(id=ledger_id, name="Primary", reporting_currency="HKD")
     )
 
     @asynccontextmanager

@@ -31,6 +31,7 @@ import {
 import { Separator } from '@/components/ui/separator'
 import { Switch } from '@/components/ui/switch'
 import type { SubscriptionResponse } from '@/shared/api/generated/model'
+import currencyCodes from '@/shared/currency-codes.json'
 import { Loader2 } from 'lucide-react'
 import { type FormEvent, useEffect, useMemo, useState } from 'react'
 import { useCreateSubscription, useUpdateSubscription } from './api'
@@ -42,13 +43,7 @@ const FREQUENCIES = [
   { value: 'yearly', label: 'Yearly' },
 ] as const
 
-const CURRENCIES = [
-  { value: 'HKD', label: 'HK$' },
-  { value: 'USD', label: 'US$' },
-  { value: 'CNY', label: '¥' },
-  { value: 'EUR', label: '€' },
-  { value: 'GBP', label: '£' },
-] as const
+const CURRENCIES = currencyCodes as string[]
 
 type FieldErrors = {
   name?: string
@@ -240,8 +235,8 @@ export function SubscriptionForm({ open, editing, onClose, onSuccess }: Subscrip
                     <SelectContent>
                       <SelectGroup>
                         {CURRENCIES.map((item) => (
-                          <SelectItem key={item.value} value={item.value}>
-                            {item.label}
+                          <SelectItem key={item} value={item}>
+                            {item}
                           </SelectItem>
                         ))}
                       </SelectGroup>

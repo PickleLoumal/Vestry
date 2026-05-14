@@ -1,9 +1,38 @@
 import { Button } from '@/components/ui/Button'
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from '@/components/ui/Card'
+import { Combobox, type ComboboxOption } from '@/components/ui/Combobox'
 import { Input } from '@/components/ui/Input'
+import { invalidateLedgerDerivedQueries } from '@/components/transactions/api'
 import { UserApiError } from '@/lib/userClient'
 import { useUserAuth } from '@/contexts/UserAuthContext'
-import { type ChangeEvent, type FormEvent, useEffect, useRef, useState } from 'react'
+import {
+  useListLedgersLedgersGet,
+  useUpdateLedgerLedgersLedgerIdPatch,
+  type LedgerResponse,
+} from '@/shared/api'
+import currencyCodes from '@/shared/currency-codes.json'
+import { useQueryClient } from '@tanstack/react-query'
+import { type ChangeEvent, type FormEvent, useEffect, useMemo, useRef, useState } from 'react'
+
+const ISO_CURRENCY_CODES = currencyCodes as string[]
+
+function getLedgerCreatedAtMs(createdAt: string | null | undefined): number {
+  const timestamp = Date.parse(createdAt ?? '')
+  return Number.isNaN(timestamp) ? Number.POSITIVE_INFINITY : timestamp
+}
+
+function getCanonicalLedger(ledgers: LedgerResponse[]): LedgerResponse | null {
+  return ledgers.reduce<LedgerResponse | null>((canonical, ledger) => {
+    if (canonical === null) return ledger
+    return getLedgerCreatedAtMs(ledger.created_at) < getLedgerCreatedAtMs(canonical.created_at)
+      ? ledger
+      : canonical
+  }, null)
+}
+
+function normalizeCurrencyCode(value: string): string {
+  return value.trim().toUpperCase()
+}
 
 function AvatarPreview({
   avatarUrl,
@@ -50,20 +79,35 @@ function AvatarPreview({
 
 export function ProfilePage() {
   const { me, updateProfile, uploadAvatar } = useUserAuth()
+  const queryClient = useQueryClient()
   const fileInputRef = useRef<HTMLInputElement>(null)
   const [username, setUsername] = useState('')
   const [displayName, setDisplayName] = useState('')
   const [avatarUrl, setAvatarUrl] = useState('')
+  const [reportingCurrency, setReportingCurrency] = useState('HKD')
   const [saving, setSaving] = useState(false)
+  const [savingFinancialPreferences, setSavingFinancialPreferences] = useState(false)
   const [uploadingAvatar, setUploadingAvatar] = useState(false)
   const [message, setMessage] = useState<string | null>(null)
+  const [financialMessage, setFinancialMessage] = useState<string | null>(null)
   const [error, setError] = useState<string | null>(null)
+  const [financialError, setFinancialError] = useState<string | null>(null)
+
+  const { data: ledgersRes } = useListLedgersLedgersGet()
+  const updateLedger = useUpdateLedgerLedgersLedgerIdPatch()
+  const ledgers: LedgerResponse[] =
+    ledgersRes && 'items' in ledgersRes && Array.isArray(ledgersRes.items) ? ledgersRes.items : []
+  const canonicalLedger = useMemo(() => getCanonicalLedger(ledgers), [ledgers])
 
   useEffect(() => {
     setUsername(me?.username ?? '')
     setDisplayName(me?.displayName ?? '')
     setAvatarUrl(me?.avatarUrl ?? '')
   }, [me?.username, me?.displayName, me?.avatarUrl])
+
+  useEffect(() => {
+    setReportingCurrency(canonicalLedger?.reporting_currency ?? 'HKD')
+  }, [canonicalLedger?.reporting_currency])
 
   async function handleSubmit(event: FormEvent<HTMLFormElement>) {
     event.preventDefault()
@@ -113,6 +157,47 @@ export function ProfilePage() {
       setUploadingAvatar(false)
     }
   }
+
+  async function handleFinancialPreferencesSubmit(event: FormEvent<HTMLFormElement>) {
+    event.preventDefault()
+    if (!canonicalLedger) return
+    const normalized = normalizeCurrencyCode(reportingCurrency)
+    setSavingFinancialPreferences(true)
+    setFinancialMessage(null)
+    setFinancialError(null)
+    try {
+      await updateLedger.mutateAsync({
+        ledgerId: canonicalLedger.id,
+        data: { reporting_currency: normalized },
+      })
+      setReportingCurrency(normalized)
+      await Promise.all([
+        queryClient.invalidateQueries({ queryKey: ['/ledgers'] }),
+        invalidateLedgerDerivedQueries(queryClient),
+        queryClient.invalidateQueries({ queryKey: ['piggy-banks'] }),
+      ])
+      setFinancialMessage('Financial preferences updated.')
+    } catch (err) {
+      const detail =
+        err instanceof Error && err.message.trim()
+          ? err.message
+          : 'Failed to update financial preferences.'
+      setFinancialError(detail)
+    } finally {
+      setSavingFinancialPreferences(false)
+    }
+  }
+
+  const normalizedReportingCurrency = normalizeCurrencyCode(reportingCurrency)
+  const reportingCurrencySupported = ISO_CURRENCY_CODES.includes(normalizedReportingCurrency)
+  const currencyOptions = useMemo<ComboboxOption[]>(
+    () =>
+      ISO_CURRENCY_CODES.map((code) => ({
+        value: code,
+        label: code,
+      })),
+    []
+  )
 
   return (
     <div className="flex min-h-0 flex-1 flex-col overflow-y-auto bg-zinc-50/40 px-6 py-6">
@@ -209,6 +294,61 @@ export function ProfilePage() {
               <div className="flex items-center justify-end gap-2">
                 <Button type="submit" disabled={saving || !username.trim()}>
                   {saving ? 'Saving...' : 'Save profile'}
+                </Button>
+              </div>
+            </form>
+          </CardContent>
+        </Card>
+
+        <Card className="border-zinc-200 bg-white shadow-none">
+          <CardHeader>
+            <CardTitle className="text-base tracking-[-0.02em]">Financial preferences</CardTitle>
+            <CardDescription>
+              Reporting currency controls aggregate balances, Quant metrics, and summaries. Accounts and transactions keep their original currencies.
+            </CardDescription>
+          </CardHeader>
+          <CardContent>
+            <form className="flex flex-col gap-5" onSubmit={handleFinancialPreferencesSubmit}>
+              <div className="grid gap-2">
+                <label className="text-sm font-medium text-zinc-900" htmlFor="profile-reporting-currency">
+                  Reporting currency
+                </label>
+                <Combobox
+                  id="profile-reporting-currency"
+                  options={currencyOptions}
+                  value={reportingCurrency}
+                  onValueChange={(value) => setReportingCurrency(normalizeCurrencyCode(value))}
+                  placeholder="Select reporting currency"
+                  searchPlaceholder="Search ISO currency code..."
+                  emptyText="No matching ISO currency."
+                  disabled={!canonicalLedger}
+                  triggerClassName="h-11 justify-between rounded-md border border-input bg-background px-3 py-2 text-base font-normal hover:bg-background md:text-sm"
+                />
+                {!canonicalLedger ? (
+                  <p className="text-xs leading-5 text-zinc-500">
+                    Initialize a ledger before changing financial preferences.
+                  </p>
+                ) : !reportingCurrencySupported ? (
+                  <p className="text-xs leading-5 text-red-600">
+                    Enter a supported ISO 4217 currency code.
+                  </p>
+                ) : null}
+              </div>
+
+              {financialMessage ? <p className="text-sm text-zinc-700">{financialMessage}</p> : null}
+              {financialError ? <p className="text-sm text-red-600">{financialError}</p> : null}
+
+              <div className="flex items-center justify-end gap-2">
+                <Button
+                  type="submit"
+                  disabled={
+                    savingFinancialPreferences ||
+                    !canonicalLedger ||
+                    !reportingCurrencySupported ||
+                    normalizedReportingCurrency === canonicalLedger.reporting_currency
+                  }
+                >
+                  {savingFinancialPreferences ? 'Saving...' : 'Save financial preferences'}
                 </Button>
               </div>
             </form>

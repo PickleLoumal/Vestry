@@ -32,8 +32,10 @@ export interface TransactionResponse {
   type: string
   amount: number
   currency: string
-  /** Absolute flow magnitude in ledger base currency (for consistent E/I aggregates) */
+  /** Absolute flow magnitude in ledger reporting currency (for consistent E/I aggregates) */
   amount_base: number
+  /** Ledger reporting currency used for amount_base. */
+  reporting_currency: string
   entry_kind?: TransactionResponseEntryKind
   original_amount?: TransactionResponseOriginalAmount
   original_currency?: TransactionResponseOriginalCurrency

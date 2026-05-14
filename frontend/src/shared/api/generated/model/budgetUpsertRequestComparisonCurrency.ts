@@ -7,6 +7,6 @@
  */
 
 /**
- * Comparison/reporting currency. Must equal ledger.base_currency when provided.
+ * Comparison/reporting currency. Must equal ledger.reporting_currency when provided.
  */
 export type BudgetUpsertRequestComparisonCurrency = string | null

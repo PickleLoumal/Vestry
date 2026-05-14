@@ -6,6 +6,7 @@ Requires PostgreSQL RAG (settings.rag_dsn) with pgvector; skipped when unreachab
 
 from __future__ import annotations
 
+import asyncio
 import dataclasses
 import hashlib
 import json
@@ -1128,6 +1129,48 @@ async def test_retrieve_session_history_backfills_legacy_document_into_parts(mem
     assert row is not None
     stored_parts = json.loads(row["parts"]) if isinstance(row["parts"], str) else row["parts"]
     assert stored_parts == rows[0].parts
+
+
+@pytest.mark.asyncio
+async def test_active_session_history_stops_on_parent_cycle(memory_service: MemoryService):
+    session_id = f"test-cycle-{uuid.uuid4().hex[:12]}"
+    user_id = f"user-{uuid.uuid4().hex[:12]}"
+    interaction_id = str(uuid.uuid4())
+
+    async with memory_service._connection() as conn:
+        await conn.execute(
+            """
+            INSERT INTO rag_conversations
+            (id, session_id, query, response_summary, tools_used, output_schema,
+             parent_interaction_id, user_id, embedding, success, created_at)
+            VALUES ($1, $2, $3, $4, $5, $6, $1, $7, NULL, TRUE, NOW())
+            """,
+            interaction_id,
+            session_id,
+            "cycle q",
+            "cycle answer",
+            [],
+            "general_advice",
+            user_id,
+        )
+        await conn.execute(
+            """
+            INSERT INTO rag_session_meta
+            (session_id, user_id, title, active_tip_interaction_id, updated_at)
+            VALUES ($1, $2, $3, $4, NOW())
+            """,
+            session_id,
+            user_id,
+            "Cycle test",
+            interaction_id,
+        )
+
+    rows = await asyncio.wait_for(
+        memory_service.get_active_session_history(session_id, limit=5, user_id=user_id),
+        timeout=2,
+    )
+
+    assert [row.interaction_id for row in rows] == [interaction_id]
 
 
 def _parse_sse_frame(frame: str) -> tuple[str, dict[str, Any]]:

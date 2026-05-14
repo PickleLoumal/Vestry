@@ -12,7 +12,7 @@ import type { AccountActivitySeriesHalfOverHalfTrendPct } from './accountActivit
  * Daily activity series for account detail; computed in LedgerAnalyticsRepository / Quant SQL path.
  */
 export interface AccountActivitySeries {
-  base_currency: string
+  reporting_currency: string
   account_id: string
   days: AccountActivityDayPoint[]
   period_total_gross: number

@@ -475,7 +475,7 @@ def extract_quant_facts(payload: dict[str, Any]) -> list[dict[str, Any]]:
         )
         nw = metrics.get("net_worth")
         if isinstance(nw, dict):
-            base = str(nw.get("base_currency") or "HKD")
+            base = str(nw.get("reporting_currency") or "HKD")
             base_currency_hint = base
             # Balance facts (Net Worth, Total Assets, Total Liabilities, Liquidity
             # Coverage, Debt Quality Score) are now emitted exclusively by

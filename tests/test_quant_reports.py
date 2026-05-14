@@ -35,7 +35,7 @@ def test_build_report_uses_latest_cash_flow_month_for_mom_change() -> None:
             "total_liabilities": 11269.6736,
             "net_worth": 58345.55829,
             "assets_breakdown": [],
-            "base_currency": "HKD",
+            "reporting_currency": "HKD",
         },
     )
 

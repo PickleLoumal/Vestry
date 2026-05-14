@@ -8,6 +8,7 @@ from typing import Any
 
 from sqlalchemy import func, select
 
+from vestry.ledger.currencies import normalize_currency_code
 from vestry.ledger.db import session_scope
 from vestry.ledger.models import LedgerModel
 from vestry.ledger.repositories.base import LedgerRepositoryBase
@@ -46,12 +47,12 @@ class LedgerRepository(LedgerRepositoryBase):
         self,
         *,
         name: str,
-        base_currency: str = "HKD",
+        reporting_currency: str = "HKD",
     ) -> dict[str, Any]:
         async with session_scope() as session:
             row = LedgerModel(
                 name=name,
-                base_currency=base_currency.upper(),
+                reporting_currency=normalize_currency_code(reporting_currency),
                 owner_user_id=self._owner_user_id,
             )
             session.add(row)
@@ -63,7 +64,7 @@ class LedgerRepository(LedgerRepositoryBase):
         ledger_id: str,
         *,
         name: str | None = None,
-        base_currency: str | None = None,
+        reporting_currency: str | None = None,
     ) -> dict[str, Any] | None:
         async with session_scope() as session:
             row = await session.get(LedgerModel, self._coerce_uuid(ledger_id))
@@ -73,8 +74,8 @@ class LedgerRepository(LedgerRepositoryBase):
                 return None
             if name is not None:
                 row.name = name
-            if base_currency is not None:
-                row.base_currency = base_currency.upper()
+            if reporting_currency is not None:
+                row.reporting_currency = normalize_currency_code(reporting_currency)
             await session.flush()
             return self._to_dict(row)
 
@@ -98,7 +99,7 @@ class LedgerRepository(LedgerRepositoryBase):
         return {
             "id": self._uuid_str(row.id),
             "name": row.name,
-            "base_currency": row.base_currency,
+            "reporting_currency": row.reporting_currency,
             "owner_user_id": row.owner_user_id,
             "created_at": row.created_at.isoformat() if row.created_at else None,
         }

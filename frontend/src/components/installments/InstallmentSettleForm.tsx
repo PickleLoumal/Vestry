@@ -30,6 +30,7 @@ import {
 } from '@/components/ui/field'
 import { Switch } from '@/components/ui/switch'
 import type { AccountResponse, CategoryResponse } from '@/shared/api/generated/model'
+import currencyCodes from '@/shared/currency-codes.json'
 
 import type { InstallmentSettleRequestInput } from './api'
 import {
@@ -77,13 +78,7 @@ const FEE_MODE_OPTIONS = [
   { value: 'fee_per_period', label: 'Fee per period' },
 ] as const
 
-const CURRENCIES = [
-  { value: 'HKD', label: 'HK$' },
-  { value: 'USD', label: 'US$' },
-  { value: 'CNY', label: '¥' },
-  { value: 'EUR', label: '€' },
-  { value: 'GBP', label: '£' },
-] as const
+const CURRENCIES = currencyCodes as string[]
 
 const NO_CATEGORY_VALUE = '__none__'
 
@@ -422,8 +417,8 @@ export function InstallmentSettleForm({
                       </SelectTrigger>
                       <SelectContent>
                         {CURRENCIES.map((currency) => (
-                          <SelectItem key={currency.value} value={currency.value}>
-                            {currency.label}
+                          <SelectItem key={currency} value={currency}>
+                            {currency}
                           </SelectItem>
                         ))}
                       </SelectContent>

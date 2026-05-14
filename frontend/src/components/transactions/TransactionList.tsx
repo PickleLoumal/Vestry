@@ -67,12 +67,14 @@ function getPeriodDates(
   }
 }
 
-/** Matches `formatCurrency(..., 'HKD', { min/max 2 })` for summary NumberFlow. */
-const SUMMARY_HKD_FORMAT: Format = {
-  style: 'currency',
-  currency: 'HKD',
-  minimumFractionDigits: 2,
-  maximumFractionDigits: 2,
+function summaryMoneyFormat(currency: string, signDisplay?: Format['signDisplay']): Format {
+  return {
+    style: 'currency',
+    currency,
+    minimumFractionDigits: 2,
+    maximumFractionDigits: 2,
+    ...(signDisplay ? { signDisplay } : {}),
+  }
 }
 
 const DELTA_PCT_FORMAT: Format = {
@@ -80,11 +82,6 @@ const DELTA_PCT_FORMAT: Format = {
   maximumFractionDigits: 1,
   minimumFractionDigits: 0,
   signDisplay: 'never',
-}
-
-const BALANCE_SUMMARY_FORMAT: Format = {
-  ...SUMMARY_HKD_FORMAT,
-  signDisplay: 'always',
 }
 
 const DELTA_TONE = {
@@ -348,6 +345,13 @@ export function TransactionList({
   }, [period, selectedTag, monthCursor.year, monthCursor.monthIndex])
 
   const summary = summaryData ?? { income: 0, expense: 0, balance: 0, entries: 0 }
+  const summaryCurrency =
+    summaryData?.currency ??
+    priorSummaryData?.currency ??
+    data?.transactions?.[0]?.reporting_currency ??
+    'HKD'
+  const summaryValueFormat = summaryMoneyFormat(summaryCurrency)
+  const balanceSummaryFormat = summaryMoneyFormat(summaryCurrency, 'always')
   const entryCount = summaryData?.entries ?? data?.total ?? 0
 
   // Group transactions by date
@@ -480,7 +484,7 @@ export function TransactionList({
             kind="expense"
             current={summary.expense}
             prior={priorExpense}
-            valueFormat={SUMMARY_HKD_FORMAT}
+            valueFormat={summaryValueFormat}
             mainClassName="text-zinc-900"
             summarySkeleton={summarySkeleton}
             showComparison={showComparison}
@@ -491,7 +495,7 @@ export function TransactionList({
             kind="income"
             current={summary.income}
             prior={priorIncome}
-            valueFormat={SUMMARY_HKD_FORMAT}
+            valueFormat={summaryValueFormat}
             mainClassName="text-emerald-600"
             summarySkeleton={summarySkeleton}
             showComparison={showComparison}
@@ -502,7 +506,7 @@ export function TransactionList({
             kind="balance"
             current={summary.balance}
             prior={priorBalance}
-            valueFormat={BALANCE_SUMMARY_FORMAT}
+            valueFormat={balanceSummaryFormat}
             mainClassName={
               summarySkeleton ? '' : summary.balance >= 0 ? 'text-zinc-900' : 'text-red-600'
             }

@@ -6,6 +6,7 @@
  * OpenAPI spec version: 0.2.0
  */
 import type { PiggyBankResponse } from './piggyBankResponse'
+import type { PiggyBankListResponsePercentageReporting } from './piggyBankListResponsePercentageReporting'
 
 /**
  * Response schema for piggy bank list.
@@ -13,4 +14,8 @@ import type { PiggyBankResponse } from './piggyBankResponse'
 export interface PiggyBankListResponse {
   piggy_banks: PiggyBankResponse[]
   total: number
+  reporting_currency?: string
+  total_current_reporting?: number
+  total_target_reporting?: number
+  percentage_reporting?: PiggyBankListResponsePercentageReporting
 }

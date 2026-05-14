@@ -15,7 +15,7 @@ export function registerLedgerCommands(yargs: Argv): Argv {
         .positional("resourceId", { type: "string", describe: "Ledger ID (for get/update/delete)" })
         .option("id", { type: "string", describe: "Ledger ID" })
         .option("name", { type: "string", describe: "Ledger name" })
-        .option("base-currency", { type: "string", describe: "Base currency" })
+        .option("reporting-currency", { type: "string", describe: "Reporting currency" })
         .option("yes", { type: "boolean", default: false, describe: "Skip confirmation prompts" }),
     async (argv) => {
       const api = createApiFromArgv(argv);
@@ -31,7 +31,7 @@ export function registerLedgerCommands(yargs: Argv): Argv {
           const res = await api.post("/ledgers", {
             body: {
               name,
-              base_currency: argv.baseCurrency ?? "HKD"
+              reporting_currency: argv.reportingCurrency ?? "HKD"
             }
           });
           output(argv, res);
@@ -51,15 +51,15 @@ export function registerLedgerCommands(yargs: Argv): Argv {
             (argv.resourceId as string | undefined) ?? (argv.id as string | undefined),
             "Missing required ledger ID."
           );
-          if (argv.name === undefined && argv.baseCurrency === undefined) {
-            throw new Error("No update fields provided. Use --name and/or --base-currency.");
+          if (argv.name === undefined && argv.reportingCurrency === undefined) {
+            throw new Error("No update fields provided. Use --name and/or --reporting-currency.");
           }
           const res = await api.patch("/ledgers/{ledger_id}", {
-            path: { ledger_id: ledgerId },
-            body: {
-              name: argv.name,
-              base_currency: argv.baseCurrency
-            }
+              path: { ledger_id: ledgerId },
+              body: {
+                name: argv.name,
+                reporting_currency: argv.reportingCurrency
+              }
           });
           output(argv, res);
           return;

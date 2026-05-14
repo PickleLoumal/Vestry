@@ -13,7 +13,7 @@ const PERIOD_TABS: Array<{ value: TrendPeriod; label: string }> = [
 ]
 
 export interface AccountsTrajectoryPanelProps {
-  baseCurrency: string
+  reportingCurrency: string
   netTotal: number | null
   momChange: number | null
   monthlySnapshots: MonthlySnapshot[] | null | undefined
@@ -28,7 +28,7 @@ export interface AccountsTrajectoryPanelProps {
  * card pattern used by SubscriptionInsights.
  */
 export function AccountsTrajectoryPanel({
-  baseCurrency,
+  reportingCurrency,
   netTotal,
   momChange,
   monthlySnapshots,
@@ -40,7 +40,7 @@ export function AccountsTrajectoryPanel({
   const formatHeadline = (value: number | null) =>
     value == null
       ? '—'
-      : formatCurrency(value, baseCurrency, {
+      : formatCurrency(value, reportingCurrency, {
           minimumFractionDigits: 0,
           maximumFractionDigits: 0,
         })
@@ -53,7 +53,7 @@ export function AccountsTrajectoryPanel({
       <div className="flex h-[29px] w-full items-center justify-between px-1">
         <span className="text-xs font-normal text-muted-foreground">Wealth trajectory</span>
         <span className="text-[11px] tabular-nums text-muted-foreground/70">
-          Net position · {baseCurrency}
+          Net position · {reportingCurrency}
         </span>
       </div>
       <Card className="h-full border-zinc-200/80 bg-white shadow-sm" style={{ height: 463 }}>
@@ -137,7 +137,7 @@ export function AccountsTrajectoryPanel({
                   data={monthlySnapshots}
                   period={period}
                   showPeriodSelector={false}
-                  baseCurrency={baseCurrency}
+                  reportingCurrency={reportingCurrency}
                 />
               </div>
             )}

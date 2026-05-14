@@ -508,7 +508,7 @@ export function ChatPageSummary() {
     const todaySummaryCurrency = (todaySummary as { currency?: string } | null | undefined)?.currency
     const currency =
       todaySummaryCurrency ??
-      netWorth?.base_currency ??
+      netWorth?.reporting_currency ??
       budgetPlan?.currency ??
       'HKD'
 

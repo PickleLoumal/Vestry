@@ -79,21 +79,21 @@ function useAccountsOverviewModel(
   netWorth: NetWorth | null | undefined
 ) {
   return useMemo(() => {
-    const baseCurrency = netWorth?.base_currency ?? ledger.base_currency
+    const reportingCurrency = netWorth?.reporting_currency ?? ledger.reporting_currency
     const assetOrLiability = accounts.filter((a) => a.type === 'asset' || a.type === 'liability')
     const assetAccountCount = accounts.filter((a) => a.type === 'asset').length
     const liabilityAccountCount = accounts.filter((a) => a.type === 'liability').length
-    const mixedCurrency = assetOrLiability.some((a) => a.currency_code !== baseCurrency)
+    const mixedCurrency = assetOrLiability.some((a) => a.currency_code !== reportingCurrency)
     let includedMoneyAccounts = 0
 
     for (const a of assetOrLiability) {
       if (!a.include_net_worth) continue
-      if (a.currency_code !== baseCurrency) continue
+      if (a.currency_code !== reportingCurrency) continue
       includedMoneyAccounts += 1
     }
 
     return {
-      baseCurrency,
+      reportingCurrency,
       accountCount: accounts.length,
       assetAccountCount,
       liabilityAccountCount,
@@ -155,7 +155,7 @@ export function AccountsOverviewSection({ ledger, accounts }: AccountsOverviewSe
               <p className="mt-1 text-sm text-zinc-500">
                 {ledger.name}
                 <span className="text-zinc-400"> · </span>
-                Base {m.baseCurrency}
+                Reporting {m.reportingCurrency}
                 <span className="text-zinc-400"> · </span>
                 {m.includedMoneyAccounts} in net-worth totals
                 {!m.hasQuantSummary ? (
@@ -175,12 +175,12 @@ export function AccountsOverviewSection({ ledger, accounts }: AccountsOverviewSe
 
             <div className="sm:text-right">
               <div className="mb-1 text-[11px] font-medium text-zinc-500">
-                Net position ({m.baseCurrency})
+                Net position ({m.reportingCurrency})
               </div>
               <div className={cn('text-3xl font-semibold tabular-nums tracking-tight', netTone)}>
                 {netTotal == null
                   ? '—'
-                  : formatCurrency(netTotal, m.baseCurrency, {
+                  : formatCurrency(netTotal, m.reportingCurrency, {
                       minimumFractionDigits: 2,
                       maximumFractionDigits: 2,
                     })}
@@ -192,12 +192,12 @@ export function AccountsOverviewSection({ ledger, accounts }: AccountsOverviewSe
             <div className="mb-5 flex flex-col gap-8 sm:flex-row sm:justify-between">
               <div className="sm:flex-1">
                 <div className="text-[11px] font-medium text-zinc-500">
-                  Assets ({m.baseCurrency})
+                  Assets ({m.reportingCurrency})
                 </div>
                 <div className="mt-1 truncate tabular-nums text-3xl font-semibold tracking-tight text-zinc-900 sm:text-4xl">
                   {assetsTotal == null
                     ? '—'
-                    : formatCurrency(assetsTotal, m.baseCurrency, {
+                    : formatCurrency(assetsTotal, m.reportingCurrency, {
                         minimumFractionDigits: 2,
                         maximumFractionDigits: 2,
                       })}
@@ -209,12 +209,12 @@ export function AccountsOverviewSection({ ledger, accounts }: AccountsOverviewSe
 
               <div className="sm:min-w-[240px]">
                 <div className="text-[11px] font-medium text-zinc-500">
-                  Liabilities ({m.baseCurrency})
+                  Liabilities ({m.reportingCurrency})
                 </div>
                 <div className="mt-1 truncate tabular-nums text-3xl font-semibold tracking-tight text-zinc-900 sm:text-4xl">
                   {liabilitiesTotal == null
                     ? '—'
-                    : formatCurrency(liabilitiesTotal, m.baseCurrency, {
+                    : formatCurrency(liabilitiesTotal, m.reportingCurrency, {
                         minimumFractionDigits: 2,
                         maximumFractionDigits: 2,
                       })}
@@ -241,7 +241,7 @@ export function AccountsOverviewSection({ ledger, accounts }: AccountsOverviewSe
               <span className="text-2xl font-semibold tabular-nums tracking-tight text-zinc-900">
                 {trajectorySummaryNet == null
                   ? '—'
-                  : formatCurrency(trajectorySummaryNet, m.baseCurrency, {
+                  : formatCurrency(trajectorySummaryNet, m.reportingCurrency, {
                       minimumFractionDigits: 2,
                       maximumFractionDigits: 2,
                     })}
@@ -283,7 +283,7 @@ export function AccountsOverviewSection({ ledger, accounts }: AccountsOverviewSe
 
         <p className="sr-only" id="accounts-net-wealth-chart-summary">
           Net worth at the end of the trajectory series:{' '}
-          {formatCurrency(trajectorySummaryNet, m.baseCurrency, {
+          {formatCurrency(trajectorySummaryNet, m.reportingCurrency, {
             minimumFractionDigits: 2,
             maximumFractionDigits: 2,
           })}
@@ -308,7 +308,7 @@ export function AccountsOverviewSection({ ledger, accounts }: AccountsOverviewSe
               data={monthlySnapshots}
               period={period}
               showPeriodSelector={false}
-              baseCurrency={m.baseCurrency}
+              reportingCurrency={m.reportingCurrency}
             />
           </div>
         )}
@@ -317,7 +317,7 @@ export function AccountsOverviewSection({ ledger, accounts }: AccountsOverviewSe
       {m.mixedCurrency ? (
         <div className="border-t border-zinc-100 px-5 py-4 sm:px-7 lg:px-8">
           <p className="text-xs leading-relaxed text-zinc-500">
-            Asset and liability totals above include only accounts denominated in {m.baseCurrency}.
+            Asset and liability totals above include only accounts denominated in {m.reportingCurrency}.
             Other currencies appear on individual cards but are not converted here.
           </p>
         </div>

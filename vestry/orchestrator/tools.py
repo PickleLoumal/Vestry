@@ -555,7 +555,7 @@ _QUANT_TOOLS: list[dict[str, Any]] = [
                     "additionalProperties": {"type": "number"},
                     "description": (
                         "Optional FX conversion map for multi-currency context during the scan "
-                        "(currency code or pair key → rate vs ledger base)."
+                        "(currency code or pair key → rate vs ledger reporting currency)."
                     ),
                 },
             },
@@ -566,7 +566,7 @@ _QUANT_TOOLS: list[dict[str, Any]] = [
         name="quant_get_balance",
         description=(
             "Point-in-time net worth, total assets, total liabilities, and liquid assets "
-            "from the PostgreSQL ledger, in the ledger base currency. Use this—not "
+            "from the PostgreSQL ledger, in the ledger reporting currency. Use this—not "
             "quant_deep_scan—as the canonical source for balance-sheet figures."
         ),
         parameters={
@@ -762,7 +762,7 @@ _QUANT_TOOLS: list[dict[str, Any]] = [
                 "fx_rate": {
                     "type": "number",
                     "default": 1.0,
-                    "description": "Multiply amount by this to reach ledger base currency (1.0 if already base).",
+                    "description": "Multiply amount by this to reach ledger reporting currency (1.0 if already reporting currency).",
                 },
                 "safety_margin_pct": {
                     "type": "number",

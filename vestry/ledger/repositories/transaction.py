@@ -325,9 +325,21 @@ class LedgerTransactionRepository(LedgerRepositoryBase):
                 )
             ).scalars().all()
             return [
-                {"id": self._uuid_str(l.id), "name": l.name, "base_currency": l.base_currency}
+                {
+                    "id": self._uuid_str(l.id),
+                    "name": l.name,
+                    "reporting_currency": l.reporting_currency,
+                }
                 for l in rows
             ]
+
+    async def get_reporting_currency(self) -> str:
+        async with session_scope() as session:
+            ledger_id = await self._resolve_ledger_id(session)
+            currency = await session.scalar(
+                select(LedgerModel.reporting_currency).where(LedgerModel.id == ledger_id)
+            )
+            return (currency or "HKD").upper()
 
     async def get_all_accounts(self) -> list[dict[str, Any]]:
         repo = LedgerAccountRepository(ledger_id=self._ledger_id)

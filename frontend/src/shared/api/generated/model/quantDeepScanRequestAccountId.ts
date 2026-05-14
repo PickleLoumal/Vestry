@@ -7,6 +7,6 @@
  */
 
 /**
- * When set, response metrics include account_activity (daily gross in base currency).
+ * When set, response metrics include account_activity (daily gross in reporting currency).
  */
 export type QuantDeepScanRequestAccountId = string | null

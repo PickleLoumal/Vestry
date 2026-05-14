@@ -29,11 +29,13 @@ import { Skeleton } from '@/components/ui/skeleton'
 import { cn } from '@/lib/utils'
 import { useListAccountsAccountsGet } from '@/shared/api/generated/endpoints/accounts/accounts'
 import { useListCategoriesCategoriesGet } from '@/shared/api/generated/endpoints/categories/categories'
+import { useListLedgersLedgersGet } from '@/shared/api/generated/endpoints/ledgers/ledgers'
 import type {
   AccountResponse,
   CategoryResponse,
   InstallmentResponse,
   InstallmentUpdateRequest,
+  LedgerResponse,
 } from '@/shared/api/generated/model'
 import { AnimatePresence, motion, useReducedMotion } from 'framer-motion'
 import { Loader2, Plus, Zap } from 'lucide-react'
@@ -57,6 +59,21 @@ function extractArray<T>(payload: unknown): T[] {
   if (Array.isArray(record.data)) return record.data as T[]
 
   return []
+}
+
+function getLedgerCreatedAtMs(createdAt: string | Date | null | undefined): number {
+  if (!createdAt) return Number.MAX_SAFE_INTEGER
+  const value = new Date(createdAt).getTime()
+  return Number.isFinite(value) ? value : Number.MAX_SAFE_INTEGER
+}
+
+function getCanonicalLedger(ledgers: LedgerResponse[]): LedgerResponse | null {
+  return ledgers.reduce<LedgerResponse | null>((canonical, ledger) => {
+    if (canonical === null) return ledger
+    return getLedgerCreatedAtMs(ledger.created_at) < getLedgerCreatedAtMs(canonical.created_at)
+      ? ledger
+      : canonical
+  }, null)
 }
 
 interface InstallmentGroup {
@@ -146,6 +163,7 @@ export function InstallmentsPage() {
   const { data, isLoading, isError } = useInstallments(false)
   const { data: accountsRes } = useListAccountsAccountsGet()
   const { data: categoriesRes } = useListCategoriesCategoriesGet()
+  const { data: ledgersRes } = useListLedgersLedgersGet()
   const previewInstallment = usePreviewInstallmentSettle()
   const settleInstallment = useSettleInstallment()
   const updateInstallment = useUpdateInstallment()
@@ -153,6 +171,8 @@ export function InstallmentsPage() {
 
   const accounts = useMemo(() => extractArray<AccountResponse>(accountsRes), [accountsRes])
   const categories = useMemo(() => extractArray<CategoryResponse>(categoriesRes), [categoriesRes])
+  const ledgers = useMemo(() => extractArray<LedgerResponse>(ledgersRes), [ledgersRes])
+  const reportingCurrency = getCanonicalLedger(ledgers)?.reporting_currency ?? 'HKD'
 
   const accountsById = useMemo(
     () => new Map(accounts.map((account) => [account.id, account])),
@@ -376,14 +396,14 @@ export function InstallmentsPage() {
               ))}
             </div>
           ) : (
-            <InstallmentStatRail installments={installments} />
+            <InstallmentStatRail installments={installments} baseCurrency={reportingCurrency} />
           )}
 
           <Separator className="bg-zinc-200/70" decorative />
 
           {/* ───────────── Insights (payoff schedule) ───────────── */}
           {!isLoading && !isEmpty && (
-            <InstallmentInsights installments={installments} baseCurrency="HKD" />
+            <InstallmentInsights installments={installments} baseCurrency={reportingCurrency} />
           )}
 
           {/* ───────────── Standing plans (Cards list) ───────────── */}

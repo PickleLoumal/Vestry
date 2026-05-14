@@ -47,6 +47,12 @@ def _account_response_from_dict(account_data: dict[str, Any]) -> AccountResponse
         subtype=account_data.get("subtype"),
         currency_code=account_data.get("currency_code", "HKD"),
         current_balance=float(account_data.get("current_balance", 0) or 0),
+        current_balance_reporting=(
+            float(account_data["current_balance_reporting"])
+            if account_data.get("current_balance_reporting") is not None
+            else None
+        ),
+        reporting_currency=account_data.get("reporting_currency"),
         account_role=account_data.get("account_role"),
         include_net_worth=account_data.get("include_net_worth", True),
         notes=account_data.get("notes"),

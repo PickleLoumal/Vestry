@@ -121,7 +121,7 @@ async def month_summary(year: int, month: int) -> dict[str, Any]:
         "per_ledger": per_ledger,
         "per_currency": per_currency,
         "quant_ssot": {
-            "base_currency": str(quant_summary["currency"]),
+            "reporting_currency": str(quant_summary["currency"]),
             "income": quant_income,
             "expense": quant_expense,
             "net": quant_income - quant_expense,

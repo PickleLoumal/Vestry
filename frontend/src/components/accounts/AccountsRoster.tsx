@@ -32,13 +32,29 @@ function formatMoney(amount: number, currencyCode: string): string {
 
 /* ────────────────────────── group panel ────────────────────────── */
 
-function AccountRow({ account }: { account: AccountResponse }) {
+function accountReportingBalance(account: AccountResponse): number {
+  return typeof account.current_balance_reporting === 'number' &&
+    Number.isFinite(account.current_balance_reporting)
+    ? account.current_balance_reporting
+    : account.current_balance
+}
+
+function AccountRow({
+  account,
+  reportingCurrency,
+}: {
+  account: AccountResponse
+  reportingCurrency: string
+}) {
   const network = resolveCardNetwork(account.card_network, account.name)
   const isVisa = network === 'visa'
   const isMC = network === 'mastercard'
   const isCreditCard = account.subtype === 'credit_card'
   const creditLimit = account.credit_card?.credit_limit
   const utilizationPct = account.credit_card?.utilization_pct
+  const mainBalance = accountReportingBalance(account)
+  const originalCurrency = account.currency_code
+  const showOriginalBalance = originalCurrency.toUpperCase() !== reportingCurrency.toUpperCase()
 
   return (
     <Link
@@ -91,9 +107,16 @@ function AccountRow({ account }: { account: AccountResponse }) {
         </div>
       </div>
       <div className="flex shrink-0 items-center gap-3">
-        <span className="text-sm font-medium tabular-nums text-zinc-900">
-          {formatMoney(account.current_balance, account.currency_code)}
-        </span>
+        <div className="flex flex-col items-end">
+          <span className="text-sm font-medium tabular-nums text-zinc-900">
+            {formatMoney(mainBalance, reportingCurrency)}
+          </span>
+          {showOriginalBalance ? (
+            <span className="text-[11px] tabular-nums text-zinc-400">
+              {formatMoney(account.current_balance, originalCurrency)}
+            </span>
+          ) : null}
+        </div>
         <ChevronRightIcon
           className="size-4 text-zinc-300 transition-colors group-hover:text-zinc-500"
           aria-hidden
@@ -108,26 +131,17 @@ function GroupPanel({
   label,
   Icon,
   group,
-  baseCurrency,
+  reportingCurrency,
 }: {
   type: AccountTypeKey
   label: string
   Icon: (typeof ACCOUNT_TYPE_CONFIG)[number]['icon']
   group: AccountResponse[]
-  baseCurrency: string
+  reportingCurrency: string
 }) {
-  /** Sum balances per currency so mixed-currency groups remain mathematically honest. */
-  const subtotals = useMemo(() => {
-    const map = new Map<string, number>()
-    for (const acc of group) {
-      map.set(acc.currency_code, (map.get(acc.currency_code) ?? 0) + acc.current_balance)
-    }
-    return Array.from(map.entries()).sort(([a], [b]) => {
-      if (a === baseCurrency) return -1
-      if (b === baseCurrency) return 1
-      return a.localeCompare(b)
-    })
-  }, [group, baseCurrency])
+  const subtotal = useMemo(() => {
+    return group.reduce((sum, acc) => sum + accountReportingBalance(acc), 0)
+  }, [group, reportingCurrency])
 
   return (
     <Card className="border-zinc-200/50 bg-[#F7F7F7] px-1.5 pb-1.5 pt-0 text-left shadow-none">
@@ -137,13 +151,9 @@ function GroupPanel({
           <span className="font-medium text-zinc-700">{label}</span>
           <span className="tabular-nums text-muted-foreground/70">{group.length}</span>
         </div>
-        {subtotals.length > 0 ? (
+        {group.length > 0 ? (
           <span className="text-[11px] tabular-nums text-muted-foreground">
-            {subtotals
-              .slice(0, 2)
-              .map(([code, total]) => formatMoney(total, code))
-              .join(' · ')}
-            {subtotals.length > 2 ? ' · …' : ''}
+            {formatMoney(subtotal, reportingCurrency)}
           </span>
         ) : null}
       </div>
@@ -155,7 +165,7 @@ function GroupPanel({
           )}
         >
           {group.map((account) => (
-            <AccountRow key={account.id} account={account} />
+            <AccountRow key={account.id} account={account} reportingCurrency={reportingCurrency} />
           ))}
         </CardContent>
       </Card>
@@ -167,7 +177,7 @@ function GroupPanel({
 
 export interface AccountsRosterProps {
   accounts: AccountResponse[]
-  baseCurrency: string
+  reportingCurrency: string
 }
 
 /**
@@ -175,7 +185,7 @@ export interface AccountsRosterProps {
  * two-column grid (stacking on narrow viewports). Mirrors the "Pricing
  * calculation / Taxable job calculation" two-card row in the reference.
  */
-export function AccountsRoster({ accounts, baseCurrency }: AccountsRosterProps) {
+export function AccountsRoster({ accounts, reportingCurrency }: AccountsRosterProps) {
   const grouped = useMemo(() => {
     const groups: Record<AccountTypeKey, AccountResponse[]> = {
       asset: [],
@@ -209,7 +219,7 @@ export function AccountsRoster({ accounts, baseCurrency }: AccountsRosterProps) 
           label={label}
           Icon={icon}
           group={grouped[value]}
-          baseCurrency={baseCurrency}
+          reportingCurrency={reportingCurrency}
         />
       ))}
     </section>

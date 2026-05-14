@@ -9,9 +9,11 @@ from __future__ import annotations
 
 from fastapi import APIRouter, Depends, HTTPException
 
+from vestry.ledger.repositories.fx import MissingFxRatesError
 from vestry.ledger.repositories.piggy_bank import LedgerPiggyBankRepository
 from vestry.logging import get_logger
 from vestry.presentation.dependencies import get_current_user
+from vestry.presentation.fx_errors import missing_fx_http_exception
 from vestry.presentation.schemas.piggy_banks import (
     PiggyBankCreateRequest,
     PiggyBankCreateResponse,
@@ -84,11 +86,15 @@ async def list_piggy_banks():
 
     try:
         piggy_banks = await repo.get_all()
+        summary = await repo.get_reporting_summary(piggy_banks)
         return PiggyBankListResponse(
             piggy_banks=[_map_to_response(pb) for pb in piggy_banks],
             total=len(piggy_banks),
+            **summary,
         )
     except Exception as e:
+        if isinstance(e, MissingFxRatesError):
+            raise missing_fx_http_exception(e) from e
         logger.exception("piggy_banks_list_error", error=str(e))
         raise HTTPException(status_code=500, detail="Failed to fetch piggy banks") from e
 
@@ -125,11 +131,15 @@ async def get_piggy_banks_for_account(
 
     try:
         piggy_banks = await repo.get_by_account(account_id)
+        summary = await repo.get_reporting_summary(piggy_banks)
         return PiggyBankListResponse(
             piggy_banks=[_map_to_response(pb) for pb in piggy_banks],
             total=len(piggy_banks),
+            **summary,
         )
     except Exception as e:
+        if isinstance(e, MissingFxRatesError):
+            raise missing_fx_http_exception(e) from e
         logger.exception("piggy_banks_by_account_error", error=str(e), account_id=account_id)
         raise HTTPException(status_code=500, detail="Failed to fetch piggy banks") from e
 

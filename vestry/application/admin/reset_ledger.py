@@ -349,7 +349,7 @@ async def reset_from_cookie_csv(csv_path: Path, *, apply: bool) -> dict[str, Any
     async with session_scope() as session:
         deleted_counts = await _nuke_all(session)
 
-        ledger = LedgerModel(name=PRIMARY_LEDGER_NAME, base_currency="HKD")
+        ledger = LedgerModel(name=PRIMARY_LEDGER_NAME, reporting_currency="HKD")
         session.add(ledger)
         await session.flush()
         ledger_id = ledger.id

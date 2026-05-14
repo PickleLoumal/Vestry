@@ -13,7 +13,7 @@ export interface NetWorth {
   total_assets: number
   total_liabilities: number
   net_worth: number
-  base_currency?: string
+  reporting_currency?: string
   mom_change?: NetWorthMomChange
   assets_breakdown: AssetBreakdownItem[]
   financial_structure?: NetWorthFinancialStructure

@@ -61,7 +61,7 @@ class ExpenseOverviewDayCategory(BaseModel):
         ...,
         description="Ledger category path; used client-side for icon / label",
     )
-    amount: float = Field(..., description="Amount in base currency that day")
+    amount: float = Field(..., description="Amount in reporting currency that day")
     category_id: str | None = Field(
         default=None,
         description="Ledger category UUID when known; aligns breakdown with transaction rows",
@@ -73,7 +73,7 @@ class ExpenseOverviewDayCategory(BaseModel):
 
 
 class ExpenseOverviewDayPoint(BaseModel):
-    """One day in the rolling 30-day expense overview (ledger base currency)."""
+    """One day in the rolling 30-day expense overview (ledger reporting currency)."""
 
     date: str = Field(..., description="ISO date YYYY-MM-DD")
     expense: float = Field(..., description="Expense on this calendar day")
@@ -110,7 +110,7 @@ class ExpenseOverviewOneMonth(BaseModel):
 
 
 class IncomeOverviewDayPoint(BaseModel):
-    """One day in the rolling 30-day income overview (ledger base currency)."""
+    """One day in the rolling 30-day income overview (ledger reporting currency)."""
 
     date: str = Field(..., description="ISO date YYYY-MM-DD")
     income: float = Field(..., description="Income on this calendar day")
@@ -151,7 +151,7 @@ class ExpenseMtdMonthComparison(BaseModel):
 
     current_mtd_expense: float = Field(
         default=0.0,
-        description="Sum of expenses from month-start through today (base currency)",
+        description="Sum of expenses from month-start through today (reporting currency)",
     )
     prior_mtd_expense: float = Field(
         default=0.0,
@@ -167,7 +167,7 @@ class IncomeMtdMonthComparison(BaseModel):
 
     current_mtd_income: float = Field(
         default=0.0,
-        description="Sum of income from month-start through today (base currency)",
+        description="Sum of income from month-start through today (reporting currency)",
     )
     prior_mtd_income: float = Field(
         default=0.0,
@@ -270,7 +270,7 @@ class NetWorth(BaseModel):
     total_assets: float
     total_liabilities: float
     net_worth: float
-    base_currency: str = "HKD"
+    reporting_currency: str = "HKD"
     mom_change: float | None = None  # Month-over-month change percentage
     assets_breakdown: list[AssetBreakdownItem]
     financial_structure: FinancialStructure | None = None
@@ -347,12 +347,12 @@ class MonthlySnapshot(BaseModel):
 
 
 class AccountActivityDayPoint(BaseModel):
-    """One calendar day of gross flow through a single ledger account (base currency)."""
+    """One calendar day of gross flow through a single ledger account (reporting currency)."""
 
     date: str = Field(..., description="ISO date YYYY-MM-DD")
     gross_flow_base: float = Field(
         ...,
-        description="Total gross activity through the account that day in ledger base currency",
+        description="Total gross activity through the account that day in reporting currency",
     )
     transaction_count: int = Field(
         ...,
@@ -364,7 +364,7 @@ class AccountActivityDayPoint(BaseModel):
 class AccountActivitySeries(BaseModel):
     """Daily activity series for account detail; computed in LedgerAnalyticsRepository / Quant SQL path."""
 
-    base_currency: str
+    reporting_currency: str
     account_id: str
     days: list[AccountActivityDayPoint]
     period_total_gross: float

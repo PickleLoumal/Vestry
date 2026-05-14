@@ -45,19 +45,25 @@ export function TransactionCard({ transaction, onEdit, className }: TransactionC
     }
   }
 
+  const reportingCurrency = transaction.reporting_currency ?? transaction.currency
+  const reportingAmount =
+    typeof transaction.amount_base === 'number' && Number.isFinite(transaction.amount_base)
+      ? transaction.amount_base
+      : transaction.amount
+  const originalAmount = transaction.original_amount ?? transaction.amount
+  const originalCurrency = transaction.original_currency ?? transaction.currency
+
   // Format amount with sign (journal list: always 2 decimal places)
   const displayAmount =
     type === 'expense'
-      ? `-${formatCurrency(transaction.amount, transaction.currency, TX_LIST_DECIMALS)}`
+      ? `-${formatCurrency(reportingAmount, reportingCurrency, TX_LIST_DECIMALS)}`
       : type === 'income'
-        ? `+${formatCurrency(transaction.amount, transaction.currency, TX_LIST_DECIMALS)}`
-        : formatCurrency(transaction.amount, transaction.currency, TX_LIST_DECIMALS)
+        ? `+${formatCurrency(reportingAmount, reportingCurrency, TX_LIST_DECIMALS)}`
+        : formatCurrency(reportingAmount, reportingCurrency, TX_LIST_DECIMALS)
   const shouldShowOriginalAmount =
-    transaction.original_amount != null &&
-    transaction.original_currency != null &&
-    transaction.original_currency.toUpperCase() !== transaction.currency.toUpperCase()
+    originalCurrency.toUpperCase() !== reportingCurrency.toUpperCase()
   const originalAmountDisplay = shouldShowOriginalAmount
-    ? formatCurrency(transaction.original_amount!, transaction.original_currency!, TX_LIST_DECIMALS)
+    ? formatCurrency(originalAmount, originalCurrency, TX_LIST_DECIMALS)
     : null
 
   const amountColor = readOnly

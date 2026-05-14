@@ -10,7 +10,7 @@
  * Current calendar month-to-date income vs same day-range in the previous month.
  */
 export interface IncomeMtdMonthComparison {
-  /** Sum of income from month-start through today (base currency) */
+  /** Sum of income from month-start through today (reporting currency) */
   current_mtd_income?: number
   /** Sum of income from prior month 1st through the matching calendar day (clamped to that month's length) */
   prior_mtd_income?: number

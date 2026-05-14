@@ -211,6 +211,10 @@ class PiggyBankListResponse(BaseModel):
 
     piggy_banks: list[PiggyBankResponse]
     total: int
+    reporting_currency: str = "HKD"
+    total_current_reporting: float = 0.0
+    total_target_reporting: float = 0.0
+    percentage_reporting: float | None = None
 
 
 class PiggyBankCreateResponse(BaseModel):

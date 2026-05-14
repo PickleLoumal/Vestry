@@ -37,6 +37,7 @@ import {
   useUpdateAccountAccountsAccountIdPut,
 } from '@/shared/api'
 import type { AccountResponse, LedgerResponse } from '@/shared/api'
+import currencyCodes from '@/shared/currency-codes.json'
 import { CardStackIcon, PlusIcon, TokensIcon } from '@radix-ui/react-icons'
 import { useQueryClient } from '@tanstack/react-query'
 import { useId, useMemo, useState } from 'react'
@@ -44,7 +45,7 @@ import { useId, useMemo, useState } from 'react'
 /** Months of cash-flow history requested for the trajectory chart (API max 60). */
 const ACCOUNTS_TRAJECTORY_CASHFLOW_MONTHS = 60
 
-const CURRENCIES = ['HKD', 'USD', 'CNY', 'JPY', 'EUR', 'GBP'] as const
+const CURRENCIES = currencyCodes as string[]
 type AccountSubtype = 'checking' | 'savings' | 'cash' | 'credit_card' | 'loan' | 'line_of_credit'
 
 const ACCOUNT_TYPE_OPTIONS = [
@@ -133,7 +134,7 @@ export function AccountsPage() {
   const handleInitializeSystem = async () => {
     try {
       await createLedger.mutateAsync({
-        data: { name: 'My Ledger', base_currency: 'HKD' },
+        data: { name: 'My Ledger', reporting_currency: 'HKD' },
       })
       queryClient.invalidateQueries({ queryKey: ['/ledgers'] })
     } catch (error) {
@@ -145,14 +146,15 @@ export function AccountsPage() {
 
   /** Hero band model — derived from accounts + Quant deepscan totals. */
   const heroModel = useMemo(() => {
-    const baseCurrency = quantReport?.metrics?.net_worth?.base_currency ?? canonicalLedger?.base_currency ?? 'HKD'
+    const reportingCurrency =
+      quantReport?.metrics?.net_worth?.reporting_currency ??
+      canonicalLedger?.reporting_currency ??
+      'HKD'
     const moneyAccounts = accounts.filter((a) => a.type === 'asset' || a.type === 'liability')
-    const mixedCurrency = moneyAccounts.some((a) => a.currency_code !== baseCurrency)
-    const includedMoneyAccounts = moneyAccounts.filter(
-      (a) => a.include_net_worth && a.currency_code === baseCurrency
-    ).length
+    const mixedCurrency = moneyAccounts.some((a) => a.currency_code !== reportingCurrency)
+    const includedMoneyAccounts = moneyAccounts.filter((a) => a.include_net_worth).length
     return {
-      baseCurrency,
+      reportingCurrency,
       mixedCurrency,
       includedMoneyAccounts,
     }
@@ -215,7 +217,7 @@ export function AccountsPage() {
               {/* ───────────── Hero band: title + 3 KPI tiles ───────────── */}
               <AccountsHeroSection
                 ledgerName={canonicalLedger.name}
-                baseCurrency={heroModel.baseCurrency}
+                reportingCurrency={heroModel.reportingCurrency}
                 netTotal={netWorth?.net_worth ?? null}
                 assetsTotal={netWorth?.total_assets ?? null}
                 liabilitiesTotal={netWorth?.total_liabilities ?? null}
@@ -233,14 +235,14 @@ export function AccountsPage() {
                 <div className="lg:col-span-5 lg:flex xl:col-span-4">
                   <AccountsLeftRail
                     accounts={accounts}
-                    baseCurrency={heroModel.baseCurrency}
+                    reportingCurrency={heroModel.reportingCurrency}
                     assetsTotal={netWorth?.total_assets ?? null}
                     liabilitiesTotal={netWorth?.total_liabilities ?? null}
                   />
                 </div>
                 <div className="lg:col-span-7 lg:flex xl:col-span-8">
                   <AccountsTrajectoryPanel
-                    baseCurrency={heroModel.baseCurrency}
+                    reportingCurrency={heroModel.reportingCurrency}
                     netTotal={netWorth?.net_worth ?? null}
                     momChange={netWorth?.mom_change ?? null}
                     monthlySnapshots={monthlySnapshots}
@@ -251,13 +253,12 @@ export function AccountsPage() {
               </section>
 
               {/* ───────────── Roster: account groups in 2-col grid ───────────── */}
-              <AccountsRoster accounts={accounts} baseCurrency={heroModel.baseCurrency} />
+              <AccountsRoster accounts={accounts} reportingCurrency={heroModel.reportingCurrency} />
 
               {heroModel.mixedCurrency ? (
                 <p className="text-[11px] leading-relaxed text-zinc-400">
-                  Asset and liability totals shown above include only accounts denominated in{' '}
-                  {heroModel.baseCurrency}. Other currencies appear on individual rows but are not
-                  converted here.
+                  Asset and liability totals are converted to {heroModel.reportingCurrency}. Row
+                  details keep original account currencies for reconciliation.
                 </p>
               ) : null}
             </>

@@ -5,7 +5,7 @@ import { type DayButton, DayPicker, getDefaultClassNames } from 'react-day-picke
 import { Button, buttonVariants } from '@/components/ui/Button'
 import { cn } from '@/lib/utils'
 
-/** YYYY-MM-DD → income / expense in base currency */
+/** YYYY-MM-DD -> income / expense in reporting currency */
 export type CalendarDayBalance = {
   income: number
   expense: number

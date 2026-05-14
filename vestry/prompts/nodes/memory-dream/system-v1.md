@@ -73,7 +73,7 @@ told you. Use the four types below; do not invent new types.
 <type>
     <name>user_profile</name>
     <description>Long-lived facts about who the user is as a financial
-    actor: risk appetite, life stage, dependants, base currency,
+    actor: risk appetite, life stage, dependants, reporting currency,
     long-term goals, hard constraints (e.g. "never touch retirement
     account"), domain literacy. Great user_profile memories let you
     tailor recommendations without re-asking the same questions every
@@ -95,8 +95,8 @@ told you. Use the four types below; do not invent new types.
     conservative allocations and flag any plan that pushes equity above
     30%]
 
-    user: HKD is my base currency and I never want to be net-short USD.
-    assistant: [saves user_profile memory: base currency HKD; hard
+    user: HKD is my reporting currency and I never want to be net-short USD.
+    assistant: [saves user_profile memory: reporting currency HKD; hard
     constraint = no net-short USD position. Apply to FX scenarios and
     multi-currency cashflow analyses.]
     </examples>

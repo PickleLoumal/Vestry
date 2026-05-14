@@ -1722,8 +1722,11 @@ export const listTransactionsTransactionsListGetResponse = zod
           amount_base: zod
             .number()
             .describe(
-              'Absolute flow magnitude in ledger base currency (for consistent E/I aggregates)'
+              'Absolute flow magnitude in ledger reporting currency (for consistent E/I aggregates)'
             ),
+          reporting_currency: zod
+            .string()
+            .describe('Ledger reporting currency used for amount_base.'),
           entry_kind: zod.union([zod.string(), zod.null()]).optional(),
           original_amount: zod.union([zod.number(), zod.null()]).optional(),
           original_currency: zod.union([zod.string(), zod.null()]).optional(),
@@ -2056,8 +2059,11 @@ export const createTransactionTransactionsPostResponse = zod
             amount_base: zod
               .number()
               .describe(
-                'Absolute flow magnitude in ledger base currency (for consistent E/I aggregates)'
+                'Absolute flow magnitude in ledger reporting currency (for consistent E/I aggregates)'
               ),
+            reporting_currency: zod
+              .string()
+              .describe('Ledger reporting currency used for amount_base.'),
             entry_kind: zod.union([zod.string(), zod.null()]).optional(),
             original_amount: zod.union([zod.number(), zod.null()]).optional(),
             original_currency: zod.union([zod.string(), zod.null()]).optional(),
@@ -2257,8 +2263,11 @@ export const updateTransactionTransactionsTransactionIdPutResponse = zod
             amount_base: zod
               .number()
               .describe(
-                'Absolute flow magnitude in ledger base currency (for consistent E/I aggregates)'
+                'Absolute flow magnitude in ledger reporting currency (for consistent E/I aggregates)'
               ),
+            reporting_currency: zod
+              .string()
+              .describe('Ledger reporting currency used for amount_base.'),
             entry_kind: zod.union([zod.string(), zod.null()]).optional(),
             original_amount: zod.union([zod.number(), zod.null()]).optional(),
             original_currency: zod.union([zod.string(), zod.null()]).optional(),
@@ -2555,6 +2564,14 @@ export const getAccountPreviewAccountsAccountIdPreviewGetResponse = zod
           .describe(
             'Current balance. For credit cards, this reflects the current exposure including remaining installment commitments.'
           ),
+        current_balance_reporting: zod
+          .union([zod.number(), zod.null()])
+          .optional()
+          .describe('Current balance converted to the ledger reporting currency.'),
+        reporting_currency: zod
+          .union([zod.string(), zod.null()])
+          .optional()
+          .describe('Ledger reporting currency used for current_balance_reporting.'),
         account_role: zod.union([zod.string(), zod.null()]).optional().describe('Account role'),
         include_net_worth: zod.boolean().describe('Include in net worth'),
         notes: zod.union([zod.string(), zod.null()]).optional().describe('Account notes'),
@@ -2754,6 +2771,14 @@ export const getAccountAccountsAccountIdGetResponse = zod
       .describe(
         'Current balance. For credit cards, this reflects the current exposure including remaining installment commitments.'
       ),
+    current_balance_reporting: zod
+      .union([zod.number(), zod.null()])
+      .optional()
+      .describe('Current balance converted to the ledger reporting currency.'),
+    reporting_currency: zod
+      .union([zod.string(), zod.null()])
+      .optional()
+      .describe('Ledger reporting currency used for current_balance_reporting.'),
     account_role: zod.union([zod.string(), zod.null()]).optional().describe('Account role'),
     include_net_worth: zod.boolean().describe('Include in net worth'),
     notes: zod.union([zod.string(), zod.null()]).optional().describe('Account notes'),
@@ -3031,6 +3056,14 @@ export const updateAccountAccountsAccountIdPutResponse = zod
               .describe(
                 'Current balance. For credit cards, this reflects the current exposure including remaining installment commitments.'
               ),
+            current_balance_reporting: zod
+              .union([zod.number(), zod.null()])
+              .optional()
+              .describe('Current balance converted to the ledger reporting currency.'),
+            reporting_currency: zod
+              .union([zod.string(), zod.null()])
+              .optional()
+              .describe('Ledger reporting currency used for current_balance_reporting.'),
             account_role: zod.union([zod.string(), zod.null()]).optional().describe('Account role'),
             include_net_worth: zod.boolean().describe('Include in net worth'),
             notes: zod.union([zod.string(), zod.null()]).optional().describe('Account notes'),
@@ -3360,6 +3393,14 @@ export const createAccountAccountsPostResponse = zod
               .describe(
                 'Current balance. For credit cards, this reflects the current exposure including remaining installment commitments.'
               ),
+            current_balance_reporting: zod
+              .union([zod.number(), zod.null()])
+              .optional()
+              .describe('Current balance converted to the ledger reporting currency.'),
+            reporting_currency: zod
+              .union([zod.string(), zod.null()])
+              .optional()
+              .describe('Ledger reporting currency used for current_balance_reporting.'),
             account_role: zod.union([zod.string(), zod.null()]).optional().describe('Account role'),
             include_net_worth: zod.boolean().describe('Include in net worth'),
             notes: zod.union([zod.string(), zod.null()]).optional().describe('Account notes'),
@@ -3668,6 +3709,9 @@ Returns all virtual savings goals with their current progress.
 export const listPiggyBanksPiggyBanksListGetResponsePiggyBanksItemLinkedAccountsItemIncludeLedgerBalanceDefault = false
 export const listPiggyBanksPiggyBanksListGetResponsePiggyBanksItemActiveDefault = true
 export const listPiggyBanksPiggyBanksListGetResponsePiggyBanksItemOrderDefault = 0
+export const listPiggyBanksPiggyBanksListGetResponseReportingCurrencyDefault = 'HKD'
+export const listPiggyBanksPiggyBanksListGetResponseTotalCurrentReportingDefault = 0
+export const listPiggyBanksPiggyBanksListGetResponseTotalTargetReportingDefault = 0
 
 export const listPiggyBanksPiggyBanksListGetResponse = zod
   .object({
@@ -3709,6 +3753,12 @@ export const listPiggyBanksPiggyBanksListGetResponse = zod
         .describe('Response schema for a single piggy bank.')
     ),
     total: zod.number(),
+    reporting_currency: zod
+      .string()
+      .default(listPiggyBanksPiggyBanksListGetResponseReportingCurrencyDefault),
+    total_current_reporting: zod.number().optional(),
+    total_target_reporting: zod.number().optional(),
+    percentage_reporting: zod.union([zod.number(), zod.null()]).optional(),
   })
   .describe('Response schema for piggy bank list.')
 
@@ -3916,6 +3966,10 @@ export const getPiggyBanksForAccountPiggyBanksAccountAccountIdGetParams = zod.ob
 export const getPiggyBanksForAccountPiggyBanksAccountAccountIdGetResponsePiggyBanksItemLinkedAccountsItemIncludeLedgerBalanceDefault = false
 export const getPiggyBanksForAccountPiggyBanksAccountAccountIdGetResponsePiggyBanksItemActiveDefault = true
 export const getPiggyBanksForAccountPiggyBanksAccountAccountIdGetResponsePiggyBanksItemOrderDefault = 0
+export const getPiggyBanksForAccountPiggyBanksAccountAccountIdGetResponseReportingCurrencyDefault =
+  'HKD'
+export const getPiggyBanksForAccountPiggyBanksAccountAccountIdGetResponseTotalCurrentReportingDefault = 0
+export const getPiggyBanksForAccountPiggyBanksAccountAccountIdGetResponseTotalTargetReportingDefault = 0
 
 export const getPiggyBanksForAccountPiggyBanksAccountAccountIdGetResponse = zod
   .object({
@@ -3959,6 +4013,14 @@ export const getPiggyBanksForAccountPiggyBanksAccountAccountIdGetResponse = zod
         .describe('Response schema for a single piggy bank.')
     ),
     total: zod.number(),
+    reporting_currency: zod
+      .string()
+      .default(
+        getPiggyBanksForAccountPiggyBanksAccountAccountIdGetResponseReportingCurrencyDefault
+      ),
+    total_current_reporting: zod.number().optional(),
+    total_target_reporting: zod.number().optional(),
+    percentage_reporting: zod.union([zod.number(), zod.null()]).optional(),
   })
   .describe('Response schema for piggy bank list.')
 
@@ -4317,7 +4379,7 @@ export const listLedgersLedgersGetResponse = zod
         .object({
           id: zod.string(),
           name: zod.string(),
-          base_currency: zod.string(),
+          reporting_currency: zod.string(),
           created_at: zod.union([zod.string().datetime({}), zod.null()]).optional(),
         })
         .describe('Ledger response model.')
@@ -4331,18 +4393,18 @@ export const listLedgersLedgersGetResponse = zod
  */
 export const createLedgerLedgersPostBodyNameMax = 255
 
-export const createLedgerLedgersPostBodyBaseCurrencyDefault = 'HKD'
-export const createLedgerLedgersPostBodyBaseCurrencyMin = 3
-export const createLedgerLedgersPostBodyBaseCurrencyMax = 3
+export const createLedgerLedgersPostBodyReportingCurrencyDefault = 'HKD'
+export const createLedgerLedgersPostBodyReportingCurrencyMin = 3
+export const createLedgerLedgersPostBodyReportingCurrencyMax = 3
 
 export const createLedgerLedgersPostBody = zod
   .object({
     name: zod.string().min(1).max(createLedgerLedgersPostBodyNameMax),
-    base_currency: zod
+    reporting_currency: zod
       .string()
-      .min(createLedgerLedgersPostBodyBaseCurrencyMin)
-      .max(createLedgerLedgersPostBodyBaseCurrencyMax)
-      .default(createLedgerLedgersPostBodyBaseCurrencyDefault),
+      .min(createLedgerLedgersPostBodyReportingCurrencyMin)
+      .max(createLedgerLedgersPostBodyReportingCurrencyMax)
+      .default(createLedgerLedgersPostBodyReportingCurrencyDefault),
   })
   .describe('Request payload for ledger creation.')
 
@@ -4350,7 +4412,7 @@ export const createLedgerLedgersPostResponse = zod
   .object({
     id: zod.string(),
     name: zod.string(),
-    base_currency: zod.string(),
+    reporting_currency: zod.string(),
     created_at: zod.union([zod.string().datetime({}), zod.null()]).optional(),
   })
   .describe('Ledger response model.')
@@ -4366,7 +4428,7 @@ export const getLedgerLedgersLedgerIdGetResponse = zod
   .object({
     id: zod.string(),
     name: zod.string(),
-    base_currency: zod.string(),
+    reporting_currency: zod.string(),
     created_at: zod.union([zod.string().datetime({}), zod.null()]).optional(),
   })
   .describe('Ledger response model.')
@@ -4380,20 +4442,20 @@ export const updateLedgerLedgersLedgerIdPatchParams = zod.object({
 
 export const updateLedgerLedgersLedgerIdPatchBodyNameMaxOne = 255
 
-export const updateLedgerLedgersLedgerIdPatchBodyBaseCurrencyMinOne = 3
-export const updateLedgerLedgersLedgerIdPatchBodyBaseCurrencyMaxOne = 3
+export const updateLedgerLedgersLedgerIdPatchBodyReportingCurrencyMinOne = 3
+export const updateLedgerLedgersLedgerIdPatchBodyReportingCurrencyMaxOne = 3
 
 export const updateLedgerLedgersLedgerIdPatchBody = zod
   .object({
     name: zod
       .union([zod.string().min(1).max(updateLedgerLedgersLedgerIdPatchBodyNameMaxOne), zod.null()])
       .optional(),
-    base_currency: zod
+    reporting_currency: zod
       .union([
         zod
           .string()
-          .min(updateLedgerLedgersLedgerIdPatchBodyBaseCurrencyMinOne)
-          .max(updateLedgerLedgersLedgerIdPatchBodyBaseCurrencyMaxOne),
+          .min(updateLedgerLedgersLedgerIdPatchBodyReportingCurrencyMinOne)
+          .max(updateLedgerLedgersLedgerIdPatchBodyReportingCurrencyMaxOne),
         zod.null(),
       ])
       .optional(),
@@ -4404,7 +4466,7 @@ export const updateLedgerLedgersLedgerIdPatchResponse = zod
   .object({
     id: zod.string(),
     name: zod.string(),
-    base_currency: zod.string(),
+    reporting_currency: zod.string(),
     created_at: zod.union([zod.string().datetime({}), zod.null()]).optional(),
   })
   .describe('Ledger response model.')
@@ -4564,7 +4626,7 @@ export const upsertBudgetBudgetsPutBody = zod
     comparison_amount_base: zod
       .union([zod.number(), zod.null()])
       .optional()
-      .describe('Optional explicit comparison amount in ledger base currency'),
+      .describe('Optional explicit comparison amount in ledger reporting currency'),
     comparison_currency: zod
       .union([
         zod
@@ -4574,7 +4636,9 @@ export const upsertBudgetBudgetsPutBody = zod
         zod.null(),
       ])
       .optional()
-      .describe('Comparison/reporting currency. Must equal ledger.base_currency when provided.'),
+      .describe(
+        'Comparison/reporting currency. Must equal ledger.reporting_currency when provided.'
+      ),
     comparison_policy: zod
       .literal('fixed_at_create')
       .default(upsertBudgetBudgetsPutBodyComparisonPolicyDefault),
@@ -5738,7 +5802,7 @@ export const quantDeepscanQuantDeepscanPostBody = zod
       .union([zod.string(), zod.null()])
       .optional()
       .describe(
-        'When set, response metrics include account_activity (daily gross in base currency).'
+        'When set, response metrics include account_activity (daily gross in reporting currency).'
       ),
     account_activity_days: zod
       .number()
@@ -5766,7 +5830,7 @@ export const quantDeepscanQuantDeepscanPostResponseMetricsBurnRateMadDefault = 0
 export const quantDeepscanQuantDeepscanPostResponseMetricsBurnRateVolatilityDefault = 'Unknown'
 export const quantDeepscanQuantDeepscanPostResponseMetricsSurvivalRunwayRecommendationDefault = ''
 export const quantDeepscanQuantDeepscanPostResponseMetricsShockCaseRecoveryMonthsDefault = 0
-export const quantDeepscanQuantDeepscanPostResponseMetricsNetWorthBaseCurrencyDefault = 'HKD'
+export const quantDeepscanQuantDeepscanPostResponseMetricsNetWorthReportingCurrencyDefault = 'HKD'
 export const quantDeepscanQuantDeepscanPostResponseMetricsHistoricalDrawdownRecoveredDefault = false
 export const quantDeepscanQuantDeepscanPostResponseMetricsAccountActivityDaysItemTransactionCountMin = 0
 
@@ -5852,9 +5916,11 @@ export const quantDeepscanQuantDeepscanPostResponse = zod
               total_assets: zod.number(),
               total_liabilities: zod.number(),
               net_worth: zod.number(),
-              base_currency: zod
+              reporting_currency: zod
                 .string()
-                .default(quantDeepscanQuantDeepscanPostResponseMetricsNetWorthBaseCurrencyDefault),
+                .default(
+                  quantDeepscanQuantDeepscanPostResponseMetricsNetWorthReportingCurrencyDefault
+                ),
               mom_change: zod.union([zod.number(), zod.null()]).optional(),
               assets_breakdown: zod.array(
                 zod.object({
@@ -6034,7 +6100,7 @@ export const quantDeepscanQuantDeepscanPostResponse = zod
           .union([
             zod
               .object({
-                base_currency: zod.string(),
+                reporting_currency: zod.string(),
                 account_id: zod.string(),
                 days: zod.array(
                   zod
@@ -6043,7 +6109,7 @@ export const quantDeepscanQuantDeepscanPostResponse = zod
                       gross_flow_base: zod
                         .number()
                         .describe(
-                          'Total gross activity through the account that day in ledger base currency'
+                          'Total gross activity through the account that day in reporting currency'
                         ),
                       transaction_count: zod
                         .number()
@@ -6055,7 +6121,7 @@ export const quantDeepscanQuantDeepscanPostResponse = zod
                         ),
                     })
                     .describe(
-                      'One calendar day of gross flow through a single ledger account (base currency).'
+                      'One calendar day of gross flow through a single ledger account (reporting currency).'
                     )
                 ),
                 period_total_gross: zod.number(),
@@ -6092,7 +6158,9 @@ export const quantDeepscanQuantDeepscanPostResponse = zod
                                   .describe(
                                     'Ledger category path; used client-side for icon / label'
                                   ),
-                                amount: zod.number().describe('Amount in base currency that day'),
+                                amount: zod
+                                  .number()
+                                  .describe('Amount in reporting currency that day'),
                                 category_id: zod
                                   .union([zod.string(), zod.null()])
                                   .optional()
@@ -6121,7 +6189,9 @@ export const quantDeepscanQuantDeepscanPostResponse = zod
                                   .describe(
                                     'Ledger category path; used client-side for icon / label'
                                   ),
-                                amount: zod.number().describe('Amount in base currency that day'),
+                                amount: zod
+                                  .number()
+                                  .describe('Amount in reporting currency that day'),
                                 category_id: zod
                                   .union([zod.string(), zod.null()])
                                   .optional()
@@ -6145,7 +6215,7 @@ export const quantDeepscanQuantDeepscanPostResponse = zod
                           ),
                       })
                       .describe(
-                        'One day in the rolling 30-day expense overview (ledger base currency).'
+                        'One day in the rolling 30-day expense overview (ledger reporting currency).'
                       )
                   )
                   .optional(),
@@ -6192,7 +6262,9 @@ export const quantDeepscanQuantDeepscanPostResponse = zod
                                   .describe(
                                     'Ledger category path; used client-side for icon / label'
                                   ),
-                                amount: zod.number().describe('Amount in base currency that day'),
+                                amount: zod
+                                  .number()
+                                  .describe('Amount in reporting currency that day'),
                                 category_id: zod
                                   .union([zod.string(), zod.null()])
                                   .optional()
@@ -6221,7 +6293,9 @@ export const quantDeepscanQuantDeepscanPostResponse = zod
                                   .describe(
                                     'Ledger category path; used client-side for icon / label'
                                   ),
-                                amount: zod.number().describe('Amount in base currency that day'),
+                                amount: zod
+                                  .number()
+                                  .describe('Amount in reporting currency that day'),
                                 category_id: zod
                                   .union([zod.string(), zod.null()])
                                   .optional()
@@ -6245,7 +6319,7 @@ export const quantDeepscanQuantDeepscanPostResponse = zod
                           ),
                       })
                       .describe(
-                        'One day in the rolling 30-day income overview (ledger base currency).'
+                        'One day in the rolling 30-day income overview (ledger reporting currency).'
                       )
                   )
                   .optional(),
@@ -6306,7 +6380,7 @@ export const quantDeepscanQuantDeepscanPostResponse = zod
                 current_mtd_expense: zod
                   .number()
                   .optional()
-                  .describe('Sum of expenses from month-start through today (base currency)'),
+                  .describe('Sum of expenses from month-start through today (reporting currency)'),
                 prior_mtd_expense: zod
                   .number()
                   .optional()
@@ -6327,7 +6401,7 @@ export const quantDeepscanQuantDeepscanPostResponse = zod
                 current_mtd_income: zod
                   .number()
                   .optional()
-                  .describe('Sum of income from month-start through today (base currency)'),
+                  .describe('Sum of income from month-start through today (reporting currency)'),
                 prior_mtd_income: zod
                   .number()
                   .optional()

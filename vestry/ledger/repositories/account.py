@@ -564,6 +564,18 @@ class LedgerAccountRepository(LedgerRepositoryBase):
             )
             rows = (await session.execute(stmt)).scalars().all()
 
+            ledger_id = await self._resolve_ledger_id(session)
+            reporting_currency = (
+                await session.scalar(
+                    select(LedgerModel.reporting_currency).where(
+                        LedgerModel.id == ledger_id
+                    )
+                )
+                or "HKD"
+            ).upper()
+            fx_service = LedgerFxService(self._ledger_id)
+            today = date.today()
+            rate_cache: dict[tuple[str, str], Decimal] = {}
             balances = await self._balance_for_accounts_batch(session, list(rows))
             installment_exposures = await self._installment_exposure_for_accounts_batch(
                 session, list(rows)
@@ -577,17 +589,35 @@ class LedgerAccountRepository(LedgerRepositoryBase):
             out: list[dict[str, Any]] = []
             for account in rows:
                 bal = balances.get(account.id, Decimal("0"))
-                out.append(
-                    self._to_account_dict(
-                        account,
-                        float(bal),
-                        installment_outstanding_amount=float(
-                            installment_exposures.get(account.id, Decimal("0"))
-                        ),
-                        statement_summary=statement_summaries.get(account.id),
-                        last_activity_date=activity_by_id.get(account.id),
-                    )
+                account_payload = self._to_account_dict(
+                    account,
+                    float(bal),
+                    installment_outstanding_amount=float(
+                        installment_exposures.get(account.id, Decimal("0"))
+                    ),
+                    statement_summary=statement_summaries.get(account.id),
+                    last_activity_date=activity_by_id.get(account.id),
                 )
+                reporting_balance = Decimal(str(account_payload["current_balance"]))
+                account_currency = (account.currency or reporting_currency).upper()
+                if account_currency != reporting_currency:
+                    cache_key = (account_currency, reporting_currency)
+                    rate = rate_cache.get(cache_key)
+                    if rate is None:
+                        rate = await fx_service.get_rate(
+                            account_currency,
+                            reporting_currency,
+                            as_of=today,
+                            session=session,
+                            ledger_id=ledger_id,
+                        )
+                        rate_cache[cache_key] = rate
+                    reporting_balance *= rate
+                account_payload["current_balance_reporting"] = float(
+                    reporting_balance.quantize(Decimal("0.01"))
+                )
+                account_payload["reporting_currency"] = reporting_currency
+                out.append(account_payload)
             return out
 
     async def delete_account(self, account_id: str) -> bool:

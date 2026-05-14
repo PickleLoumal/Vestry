@@ -413,7 +413,7 @@ async def _run_reset(csv_path: Path, apply: bool) -> None:
 
         # ── Phase 5: Create canonical ledger ────────────────────────
         console.print("\n[bold cyan]Phase 5:[/] Creating canonical ledger…")
-        ledger = LedgerModel(name=PRIMARY_LEDGER_NAME, base_currency="HKD")
+        ledger = LedgerModel(name=PRIMARY_LEDGER_NAME, reporting_currency="HKD")
         session.add(ledger)
         await session.flush()
         ledger_id = ledger.id
