@@ -196,6 +196,40 @@ docker-restart service:
 db-cli:
     docker exec -it vestry-ledger-db psql -U vestry -d vestry_ledger
 
+# Connect to RAG / pgvector DB CLI
+db-cli-rag:
+    docker exec -it vestry-pgvector psql -U vestry -d vestry_rag
+
+# Snapshot both DBs (ledger + rag) to data-snapshots/<UTC ts>/ + update 'latest' symlink
+db-snapshot:
+    bash scripts/db-snapshot.sh
+
+# Restore both DBs from data-snapshots/latest/ (or pass an explicit snapshot dir)
+# Will prompt before overwriting non-empty databases unless FORCE=1.
+db-restore *args:
+    bash scripts/db-restore.sh {{args}}
+
+# =====================================================
+# Relocate (move SSD to another machine)
+# =====================================================
+
+# Run BEFORE unmounting the SSD: snapshot both DBs to SSD, then stop containers.
+# After this completes, you can `docker compose down` and safely eject.
+relocate: db-snapshot
+    @echo ""
+    @echo "✅ Snapshot written to data-snapshots/latest/"
+    @echo "   Next: 'docker compose down' (or 'just docker-stop'), then eject the SSD."
+
+# Run on the NEW machine: pull/start all images, then restore data from snapshot.
+# Idempotent: safe to re-run; will prompt before overwriting non-empty DBs.
+unpack:
+    docker compose up -d ledger_db pgvector_db jaeger
+    @echo "⏳ Waiting for databases to become healthy..."
+    sleep 5
+    bash scripts/db-restore.sh
+    @echo ""
+    @echo "✅ Unpack complete. Bring up the rest with 'docker compose up -d' if needed."
+
 # Reset database (WARNING: destroys all data)
 db-reset:
     docker-compose down -v
