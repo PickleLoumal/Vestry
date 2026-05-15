@@ -463,6 +463,7 @@ async def travel_budget_affordability_table_impl(
             "table_kind": "travel_budget_affordability",
         },
     }
+    answer_token = f"{{{{ARTIFACT:{artifact['artifact_id']}}}}}"
     return {
         "table_kind": "travel_budget_affordability",
         "currency": currency,
@@ -472,6 +473,15 @@ async def travel_budget_affordability_table_impl(
         "rows": rows,
         "artifact": artifact,
         "_artifacts": [artifact],
+        "answer_part": {
+            "type": "artifact_ref",
+            "artifact_id": artifact["artifact_id"],
+        },
+        "answer_token": answer_token,
+        "render_contract": (
+            "Place answer_token exactly once in the final answer where this GenUI "
+            "table should appear. Do not recreate these rows as a Markdown table."
+        ),
     }
 
 

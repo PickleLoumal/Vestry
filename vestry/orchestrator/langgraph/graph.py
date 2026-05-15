@@ -1,8 +1,7 @@
 from __future__ import annotations
 
-import re
 import time
-from collections.abc import Mapping, Sequence
+from collections.abc import Sequence
 from dataclasses import dataclass
 from typing import Any, TypeVar
 
@@ -44,37 +43,6 @@ from .types import (
 )
 
 _T = TypeVar("_T")
-def _inline_artifact_ids(artifacts: Sequence[Any]) -> list[str]:
-    ids: list[str] = []
-    for artifact in artifacts:
-        metadata = getattr(artifact, "metadata", {}) or {}
-        if (
-            getattr(artifact, "kind", None) == "table"
-            and isinstance(metadata, Mapping)
-            and metadata.get("inline") is True
-        ):
-            artifact_id = str(getattr(artifact, "artifact_id", "")).strip()
-            if artifact_id:
-                ids.append(artifact_id)
-    return ids
-
-
-def _insert_inline_artifact_tokens(answer_text: str, artifacts: Sequence[Any]) -> str:
-    artifact_ids = [
-        artifact_id
-        for artifact_id in _inline_artifact_ids(artifacts)
-        if f"{{{{ARTIFACT:{artifact_id}}}}}" not in answer_text
-    ]
-    if not artifact_ids:
-        return answer_text
-
-    token_block = "\n\n" + "\n\n".join(
-        f"{{{{ARTIFACT:{artifact_id}}}}}" for artifact_id in artifact_ids
-    ) + "\n\n"
-    paragraphs = re.split(r"(\n\s*\n)", answer_text, maxsplit=1)
-    if len(paragraphs) >= 3:
-        return "".join([paragraphs[0], token_block, *paragraphs[1:]])
-    return answer_text.rstrip() + token_block
 
 
 @dataclass(frozen=True, slots=True)
@@ -327,7 +295,8 @@ class LangGraphApp:
                     answer = AnswerPayload(format="markdown", text=answer_text)
                 else:
                     raise ValueError(
-                        "LangGraph synthesis phase must provide a final answer or answer chunks"
+                        "LangGraph synthesis phase must provide a final answer "
+                        "or answer chunks"
                     )
 
             provenance = self._unique_by(
@@ -341,11 +310,6 @@ class LangGraphApp:
             artifacts = self._unique_by(
                 state["artifacts"],
                 key=lambda artifact: artifact.artifact_id,
-            )
-            answer = AnswerPayload(
-                format=answer.format,
-                text=_insert_inline_artifact_tokens(answer.text, artifacts),
-                visibility=answer.visibility,
             )
 
             output = RunOutput(
@@ -437,7 +401,9 @@ class LangGraphApp:
             message="LangGraph runtime failed.",
             retryable=False,
             details={
-                "phase": current_phase.value if current_phase is not None else "unknown",
+                "phase": (
+                    current_phase.value if current_phase is not None else "unknown"
+                ),
                 "exception_type": "RuntimeError",
             },
         )
@@ -623,7 +589,14 @@ class LangGraphApp:
             merged_context = thaw_json_object(state["context"])
             merged_context.update(thaw_json_object(result.state_updates))
             phase_verified_claims = self._unique_by(
-                [*result.verified_claims, *(result.verification.claims if result.verification is not None else ())],
+                [
+                    *result.verified_claims,
+                    *(
+                        result.verification.claims
+                        if result.verification is not None
+                        else ()
+                    ),
+                ],
                 key=lambda claim: claim.fact_id,
             )
             merged_collected_facts = self._unique_by(
@@ -653,13 +626,17 @@ class LangGraphApp:
                 "duration_ms": state["duration_ms"],
             }
             if result.pending_answer_chunks is not None:
-                phase_state["pending_answer_chunks"] = list(result.pending_answer_chunks)
+                phase_state["pending_answer_chunks"] = list(
+                    result.pending_answer_chunks
+                )
             if result.revise_count is not None:
                 phase_state["revise_count"] = int(result.revise_count)
             if result.critic_feedback is not None:
                 phase_state["critic_feedback"] = result.critic_feedback
             if result.critic_directive is not None:
-                phase_state["critic_directive"] = thaw_json_object(result.critic_directive)
+                phase_state["critic_directive"] = thaw_json_object(
+                    result.critic_directive
+                )
             return phase_state
         except Exception as exc:
             phase_error = self._build_phase_error(phase, exc)

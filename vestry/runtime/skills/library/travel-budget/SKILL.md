@@ -14,6 +14,7 @@ allowed_tools:
   - travel_recovery_plan
   - quant_get_balance
   - quant_get_cashflow
+  - quant_get_budget_diagnostics
   - quant_simulate_spending
   - cashflow_project_runway
   - cashflow_bankruptcy_prob
@@ -65,9 +66,9 @@ For user-facing travel financial advice, follow this chain unless the user expli
 4. **Build candidate budgets** with `travel_budget_builder`: always include the user's original budget as one scenario, plus the destination `minimum`, `economy`, and `comfortable` scenarios.
 5. **Check posture** with `quant_get_balance` and `quant_get_cashflow` or `quant_deep_scan` when affordability is being judged.
 6. **Simulate impact** with `quant_simulate_spending` for the user budget and each destination scenario that will be recommended or compared.
-7. **Build the inline comparison table** with `travel_budget_affordability_table` after you have the user budget, destination minimum/economy/comfortable totals, liquid assets, and recovery capacity. Pass only the fixed four scenario totals and a short per-row verdict; the backend fills all numeric impact columns. Do not write a Markdown comparison table yourself.
+7. **Build the inline comparison table** with `travel_budget_affordability_table` after you have the user budget, destination minimum/economy/comfortable totals, liquid assets, and recovery capacity. Pass only the fixed four scenario totals and a short per-row verdict; the backend fills all numeric impact columns and returns an `answer_token` such as `{{ARTIFACT:...}}`. Put that token exactly once in the final answer where the GenUI table belongs. Do not write a Markdown comparison table yourself.
 8. **Compare/recover** with `travel_scenario_compare` and `travel_recovery_plan` when you need recommendation eligibility, cash-buffer restoration, or debt payoff details beyond the table.
-9. **Answer** with a short intro, the inline table artifact, then analysis of whether the user's budget is enough, which scenario to choose, asset/runway impact, recovery path, and next actions.
+9. **Answer** with a short intro, the single inline table artifact token from `travel_budget_affordability_table`, then analysis of whether the user's budget is enough, which scenario to choose, asset/runway impact, recovery path, and next actions.
 
 If rough total budget bands are missing and cannot be supported by available evidence, disclose that the destination-cost layer is unverified and ask for cost assumptions instead of inventing fallback budgets.
 

@@ -1477,7 +1477,9 @@ _TRAVEL_TOOLS: list[dict[str, Any]] = [
             "Build a deterministic inline table artifact for travel affordability. "
             "Pass only fixed scenario totals and short per-row verdict text; the backend "
             "fills remaining-to-pay, post-trip assets, spend ratio, recovery months, "
-            "and threshold status."
+            "and threshold status. The result includes `answer_token`; include that "
+            "token exactly once in the final answer where the GenUI table belongs, "
+            "and do not recreate the rows as a Markdown table."
         ),
         parameters={
             "type": "object",
@@ -1592,6 +1594,9 @@ def _fact_spec_for_tool(tool_name: str) -> ToolFactSpec:
     )
 
 
+_INLINE_ARTIFACT_TOOL_NAMES = frozenset({"travel_budget_affordability_table"})
+
+
 def _custom_tool_def(
     tool_schema: dict[str, Any],
     *,
@@ -1609,8 +1614,14 @@ def _custom_tool_def(
             user_facing_name=_tool_display_name(name),
             group=group,
             search_hint=description,
+            result_kind="table" if name in _INLINE_ARTIFACT_TOOL_NAMES else "text",
         ),
         facts=_fact_spec_for_tool(name),
+        results=(
+            ToolResultSpec(never_persist=True)
+            if name in _INLINE_ARTIFACT_TOOL_NAMES
+            else ToolResultSpec()
+        ),
     )
 
 

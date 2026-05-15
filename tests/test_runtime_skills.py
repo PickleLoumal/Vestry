@@ -70,6 +70,7 @@ async def test_skill_tool_loads_travel_budget() -> None:
     assert result["protocol_markdown"].startswith("Base directory for this skill:")
     assert "travel" in result["protocol_markdown"].lower()
     assert "travel_destination_cost_search" not in result["allowed_tools"]
+    assert "quant_get_budget_diagnostics" in result["allowed_tools"]
     assert "native web-search evidence" in result["protocol_markdown"]
     assert "travel_recovery_plan" in result["protocol_markdown"]
     assert "user-provided travel budget" in result["protocol_markdown"]

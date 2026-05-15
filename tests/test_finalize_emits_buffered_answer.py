@@ -10,6 +10,7 @@ import pytest
 from vestry.runtime import (
     AnswerDeltaEvent,
     AnswerPayload,
+    ArtifactPayload,
     RunCompletedEvent,
     VerificationEvent,
 )
@@ -224,3 +225,70 @@ async def test_finalize_falls_back_to_final_answer_when_no_pending_chunks() -> N
     assert answer_deltas == []
     assert len(completed) == 1
     assert completed[0].output.answer.text == "Already complete."
+
+
+@pytest.mark.asyncio
+async def test_finalize_does_not_inject_inline_artifact_tokens() -> None:
+    from vestry.orchestrator.langgraph.graph import GraphNodeServices
+    from vestry.orchestrator.langgraph.providers.base import (
+        ProviderDefaults,
+        ProviderRegistry,
+    )
+    from vestry.orchestrator.langgraph.types import GraphNodeResult, ProviderName
+    from vestry.runtime.graph_service import GraphRunRequest, GraphRuntimeService
+
+    async def _empty_node(_context):
+        return GraphNodeResult()
+
+    artifact = ArtifactPayload(
+        artifact_id="travel_table",
+        kind="table",
+        title="Travel budget affordability",
+        mime_type="application/vnd.vestry.table+json",
+        data={"columns": [], "rows": []},
+        provenance_ids=(),
+        metadata={"inline": True},
+    )
+
+    async def _synthesis(_context):
+        return GraphNodeResult(
+            final_answer=AnswerPayload(
+                format="markdown",
+                text="Use the recommended travel cap.",
+            ),
+            artifacts=(artifact,),
+        )
+
+    runtime = GraphRuntimeService(
+        node_services=GraphNodeServices(
+            planning=_empty_node,
+            retrieval=_empty_node,
+            tool_execution=_empty_node,
+            synthesis=_synthesis,
+            verification=_empty_node,
+        ),
+        provider_registry=ProviderRegistry(
+            defaults=ProviderDefaults(
+                default_provider=ProviderName.XAI,
+                xai_model="grok-test",
+                gemini_model="gemini-test",
+            ),
+            xai_factory=lambda: _DummyClient(),
+            gemini_factory=lambda: _DummyClient(),
+        ),
+    )
+
+    result = await runtime.invoke(
+        GraphRunRequest(
+            run_id="run_artifact_not_injected",
+            query="plan trip",
+            provider=ProviderName.XAI,
+        )
+    )
+
+    completed = [e for e in result.events if isinstance(e, RunCompletedEvent)]
+
+    assert len(completed) == 1
+    assert completed[0].output.answer.text == "Use the recommended travel cap."
+    assert "{{ARTIFACT:travel_table}}" not in completed[0].output.answer.text
+    assert completed[0].output.artifacts[0].artifact_id == "travel_table"

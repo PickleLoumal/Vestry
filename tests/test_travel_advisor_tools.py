@@ -56,8 +56,46 @@ def test_registry_exposes_travel_tools() -> None:
     assert "travel_destination_cost_search" not in tool_names
     assert exposed_expected <= set(registry.custom_tool_handlers)
     assert "travel_destination_cost_search" not in registry.custom_tool_handlers
+    affordability_tool = registry.get_tool_def("travel_budget_affordability_table")
+    assert affordability_tool is not None
+    assert affordability_tool.results.never_persist is True
+    assert affordability_tool.display.result_kind == "table"
     expected = exposed_expected | {"travel_destination_cost_search"}
     assert expected <= set(TOOL_FACT_CONFIGS)
+
+
+def test_travel_affordability_artifact_survives_tool_result_fetch_output() -> None:
+    from vestry.orchestrator.langgraph.nodes import _artifact_payloads_from_tool_output
+
+    artifact = {
+        "artifact_id": "travel_budget_affordability_london_rome",
+        "kind": "table",
+        "title": "Travel budget affordability",
+        "mime_type": "application/vnd.vestry.table+json",
+        "data": {
+            "columns": [{"key": "label", "label": "Scenario"}],
+            "rows": [{"scenario_id": "economy", "label": "Base"}],
+        },
+        "provenance_ids": [],
+        "metadata": {"inline": True, "table_kind": "travel_budget_affordability"},
+    }
+
+    artifacts = _artifact_payloads_from_tool_output(
+        {
+            "kind": "tool_result_fetch_result",
+            "reference_id": "tr_table",
+            "tool_name": "travel_budget_affordability_table",
+            "view": "full",
+            "value": {
+                "summary": "Building travel affordability table",
+                "_artifacts": [artifact],
+            },
+        }
+    )
+
+    assert len(artifacts) == 1
+    assert artifacts[0].artifact_id == "travel_budget_affordability_london_rome"
+    assert artifacts[0].metadata["inline"] is True
 
 
 @pytest.mark.asyncio
@@ -231,6 +269,14 @@ async def test_travel_budget_affordability_table_fills_backend_columns() -> None
     assert comfortable["is_within_threshold"] is False
     assert "spend_ratio_exceeds_threshold" in comfortable["warnings"]
     assert result["_artifacts"][0]["artifact_id"] == result["artifact"]["artifact_id"]
+    assert result["answer_part"] == {
+        "type": "artifact_ref",
+        "artifact_id": result["artifact"]["artifact_id"],
+    }
+    assert result["answer_token"] == (
+        f"{{{{ARTIFACT:{result['artifact']['artifact_id']}}}}}"
+    )
+    assert "Do not recreate" in result["render_contract"]
 
 
 @pytest.mark.asyncio

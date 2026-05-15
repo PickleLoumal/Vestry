@@ -105,17 +105,30 @@ def _mentioned_account_ids_from_metadata(request_metadata: Mapping[str, Any]) ->
 def _artifact_payloads_from_tool_output(output: Any) -> tuple[ArtifactPayload, ...]:
     if not isinstance(output, Mapping):
         return ()
-    raw_artifacts = output.get(_TOOL_OUTPUT_ARTIFACTS_KEY)
-    if not isinstance(raw_artifacts, list):
-        return ()
+
+    candidates: list[Mapping[str, Any]] = [output]
+    if output.get("kind") == "tool_result_fetch_result":
+        value = output.get("value")
+        if isinstance(value, Mapping):
+            candidates.append(value)
+
     artifacts: list[ArtifactPayload] = []
-    for raw in raw_artifacts:
-        if not isinstance(raw, Mapping):
+    seen: set[str] = set()
+    for candidate in candidates:
+        raw_artifacts = candidate.get(_TOOL_OUTPUT_ARTIFACTS_KEY)
+        if not isinstance(raw_artifacts, list):
             continue
-        try:
-            artifacts.append(ArtifactPayload.model_validate(dict(raw)))
-        except Exception:
-            continue
+        for raw in raw_artifacts:
+            if not isinstance(raw, Mapping):
+                continue
+            try:
+                artifact = ArtifactPayload.model_validate(dict(raw))
+            except Exception:
+                continue
+            if artifact.artifact_id in seen:
+                continue
+            seen.add(artifact.artifact_id)
+            artifacts.append(artifact)
     return tuple(artifacts)
 
 

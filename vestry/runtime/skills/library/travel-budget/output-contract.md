@@ -14,20 +14,20 @@ The verdict must state the financial reason, not just a mood label.
 
 ## Decision scorecard
 
-Include a compact scorecard when the answer compares scenarios:
+When `travel_budget_affordability_table` has been called, the decision
+scorecard is the GenUI artifact returned by that tool. Place the returned
+`answer_token` exactly once in the final answer where the table should appear.
+Do not recreate the same scenario rows as a Markdown table.
 
-| Scenario | Trip budget | Post-trip posture | Recovery | Verdict |
-|---|---:|---|---|---|
-| User budget | `[ref:...]` | `[ref:...]` | `[ref:...]` | Enough / Short / Excess |
-| Minimum | `[ref:...]` | `[ref:...]` | `[ref:...]` | Go / Modify / Delay |
-| Economy | `[ref:...]` | `[ref:...]` | `[ref:...]` | Go / Modify / Delay |
-| Comfortable | `[ref:...]` | `[ref:...]` | `[ref:...]` | Go / Modify / Delay |
+Only write a compact prose fallback if the table tool was unavailable or
+returned `missing_inputs`.
 
 Rules:
 
 - Every currency amount or months figure from tools must be cited with `[ref:...]`.
 - If a scenario lacks a computed recovery plan, write `uncomputed` and explain the missing input.
 - Do not mix raw numbers and citations for the same metric.
+- Do not output both a GenUI artifact table and a Markdown scenario table.
 
 ## Tested budget
 

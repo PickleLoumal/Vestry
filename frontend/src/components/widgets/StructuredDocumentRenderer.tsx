@@ -76,62 +76,63 @@ const InlineTableArtifact = ({ artifact }: { artifact: ArtifactPayload }) => {
   if (artifact.kind !== 'table' || !isRecord(artifact.data)) {
     return null
   }
-  const columns = Array.isArray(artifact.data.columns)
-    ? artifact.data.columns.filter(isRecord)
-    : []
-  const rows = Array.isArray(artifact.data.rows)
-    ? artifact.data.rows.filter(isRecord)
-    : []
+  const columns = Array.isArray(artifact.data.columns) ? artifact.data.columns.filter(isRecord) : []
+  const rows = Array.isArray(artifact.data.rows) ? artifact.data.rows.filter(isRecord) : []
   if (columns.length === 0 || rows.length === 0) {
     return null
   }
 
   return (
-    <div className="my-6 w-full overflow-x-auto rounded-lg border border-zinc-200 bg-white">
+    <div className="my-6 w-full overflow-hidden rounded-[18px] border border-transparent bg-card shadow-[0_0_0_1px_rgba(0,0,0,0.025),0_10px_24px_rgba(0,0,0,0.04)]">
       {artifact.title ? (
-        <div className="border-b border-zinc-100 px-4 py-3 text-[13px] font-medium text-zinc-600">
+        <div className="border-b border-border/55 px-6 pb-4 pt-5 text-[13px] font-medium text-foreground">
           {artifact.title}
         </div>
       ) : null}
-      <table className="min-w-full border-collapse text-left">
-        <thead>
-          <tr className="border-b border-zinc-100 bg-zinc-50">
-            {columns.map((column) => {
-              const key = String(column.key ?? '')
-              return (
-                <th
-                  key={key}
-                  scope="col"
-                  className="px-4 py-2.5 text-[11px] font-medium uppercase tracking-normal text-zinc-500"
-                >
-                  {String(column.label ?? key)}
-                </th>
-              )
-            })}
-          </tr>
-        </thead>
-        <tbody>
-          {rows.map((row, rowIndex) => (
-            <tr key={String(row.scenario_id ?? rowIndex)} className="border-b border-zinc-100 last:border-0">
+      <div className="w-full overflow-x-auto">
+        <table className="min-w-full border-collapse text-left">
+          <thead>
+            <tr className="border-b border-border/55 bg-muted/25">
               {columns.map((column) => {
                 const key = String(column.key ?? '')
-                const source = String(column.source ?? '')
                 return (
-                  <td
+                  <th
                     key={key}
-                    className={[
-                      'px-4 py-3 align-top text-[13px] leading-5 text-zinc-800',
-                      source === 'backend' ? 'tabular-nums' : '',
-                    ].join(' ')}
+                    scope="col"
+                    className="px-6 py-3 text-[11px] font-medium uppercase tracking-normal text-muted-foreground"
                   >
-                    {displayValueForColumn(row, key)}
-                  </td>
+                    {String(column.label ?? key)}
+                  </th>
                 )
               })}
             </tr>
-          ))}
-        </tbody>
-      </table>
+          </thead>
+          <tbody>
+            {rows.map((row, rowIndex) => (
+              <tr
+                key={String(row.scenario_id ?? rowIndex)}
+                className="border-b border-border/45 last:border-0"
+              >
+                {columns.map((column) => {
+                  const key = String(column.key ?? '')
+                  const source = String(column.source ?? '')
+                  return (
+                    <td
+                      key={key}
+                      className={[
+                        'px-6 py-3.5 align-top text-[13px] leading-5 text-foreground',
+                        source === 'backend' ? 'tabular-nums' : '',
+                      ].join(' ')}
+                    >
+                      {displayValueForColumn(row, key)}
+                    </td>
+                  )
+                })}
+              </tr>
+            ))}
+          </tbody>
+        </table>
+      </div>
     </div>
   )
 }
@@ -164,8 +165,7 @@ const renderFactString = (
         const trailing = text.slice(tokenIndex + match[0].length)
         const { trimmedBefore, swallowCloseBracketChars } =
           normalizeCitationAdjacentToResolvedFactToken({
-            chunkBeforeToken:
-              cursor < tokenIndex ? text.slice(cursor, tokenIndex) : '',
+            chunkBeforeToken: cursor < tokenIndex ? text.slice(cursor, tokenIndex) : '',
             textAfterFactTokenMatch: trailing,
           })
         if (cursor < tokenIndex) {
