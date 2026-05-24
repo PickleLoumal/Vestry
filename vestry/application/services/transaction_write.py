@@ -836,6 +836,10 @@ class TransactionWriteService(LedgerRepositoryBase):
             ledger_id=tx_row.ledger_id,
         )
         amount_base = float(amounts_base[0]) if amounts_base else float(tx_row.amount)
+        reporting_currency = await analytics._reporting_currency(
+            session,
+            tx_row.ledger_id,
+        )
         category_name = category.name if category is not None else None
         category_path = (
             await self._category_path(session, category)
@@ -850,6 +854,7 @@ class TransactionWriteService(LedgerRepositoryBase):
             "amount": float(tx_row.amount),
             "currency": tx_row.currency,
             "amount_base": amount_base,
+            "reporting_currency": reporting_currency,
             "entry_kind": journal_row.entry_kind if journal_row is not None else tx_row.type,
             "original_amount": float(fx_row.original_amount) if fx_row is not None else None,
             "original_currency": fx_row.original_currency if fx_row is not None else None,

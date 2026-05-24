@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 from contextlib import asynccontextmanager
+from datetime import date
 from decimal import Decimal
 from types import SimpleNamespace
 from unittest.mock import AsyncMock
@@ -10,6 +11,7 @@ import pytest
 
 from vestry.application.services.transaction_write import TransactionWriteService
 from vestry.ledger.models import CategoryModel, TransactionModel
+from vestry.presentation.schemas.transactions import TransactionCreateResponse
 
 
 class _DummyTransactionRow:
@@ -29,6 +31,68 @@ class _FakeFxService:
         assert from_currency == "USD"
         assert to_currency == "HKD"
         return Decimal("7.8")
+
+
+@pytest.mark.asyncio
+async def test_build_response_includes_reporting_currency_for_api_contract(
+    monkeypatch,
+) -> None:
+    ledger_id = uuid4()
+    account_id = uuid4()
+    tx_id = uuid4()
+
+    class _FakeAnalytics:
+        def __init__(self, ledger_id=None):
+            self.ledger_id = ledger_id
+
+        async def convert_projection_amounts_to_base(self, _projections, **kwargs):
+            assert kwargs["ledger_id"] == ledger_id
+            return [Decimal("128.21")]
+
+        async def _reporting_currency(self, _session, resolved_ledger_id):
+            assert resolved_ledger_id == ledger_id
+            return "USD"
+
+    class _Session:
+        async def get(self, model, key):
+            if model.__name__ == "AccountModel" and key == account_id:
+                return SimpleNamespace(name="HSBC")
+            return None
+
+        async def scalar(self, _stmt):
+            return None
+
+    monkeypatch.setattr(
+        "vestry.application.services.transaction_write.LedgerAnalyticsRepository",
+        _FakeAnalytics,
+    )
+
+    service = TransactionWriteService()
+    payload = await service._build_response(
+        _Session(),
+        SimpleNamespace(
+            id=tx_id,
+            ledger_id=ledger_id,
+            account_id=account_id,
+            counter_account_id=None,
+            category_id=None,
+            journal_entry_id=None,
+            amount=Decimal("1000.00"),
+            currency="HKD",
+            type="expense",
+            date=date(2026, 5, 24),
+            description="Lunch",
+            tags=[],
+            exclude_from_budget=False,
+            exclude_from_ei=False,
+        ),
+    )
+
+    response = TransactionCreateResponse.model_validate(payload, strict=False)
+
+    assert response.transaction is not None
+    assert response.transaction.amount_base == 128.21
+    assert response.transaction.reporting_currency == "USD"
 
 
 @pytest.mark.asyncio
