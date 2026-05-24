@@ -21,6 +21,11 @@ interface MarkdownProps {
   references?: DataReference[]
 }
 
+const QUOTED_STRONG_REGEX = /\*\*([“"「『《‘'])([^*\n]+?)([”"」』》’'])\*\*/g
+
+const normalizeQuotedStrongMarkdown = (markdown: string): string =>
+  markdown.replace(QUOTED_STRONG_REGEX, '$1**$2**$3')
+
 /** Humanize formula names: opportunity_cost_10yr → Opportunity Cost (10yr) */
 const humanizeFormulaName = (name: string): string => {
   return name
@@ -49,32 +54,34 @@ export const Markdown: React.FC<MarkdownProps> = ({
   )
 
   // Pre-process content to fix common formatting issues from LLM output
-  const processedContent = content
-    // CRITICAL: Convert literal \n (backslash-n) to actual newlines
-    // This happens when JSON contains \\n which becomes \n in the string
-    .replace(/\\n/g, '\n')
-    // Normalize legacy Grok inline citation tags into simple reference markers.
-    .replace(
-      /<grok:render\s+type="render_inline_citation">\s*<argument\s+name="citation_id">(\d+)<\/argument>\s*<\/grok:render>/gi,
-      '[$1]'
-    )
-    // CRITICAL: Escape $ signs used for currency BEFORE remarkMath processes them.
-    // Without this, "$1 trillion" opens an unclosed LaTeX scope that corrupts all subsequent
-    // content including [[citations]]. remarkMath treats $...$ as inline math.
-    // Strategy: Convert currency-$ to "USD" prefix. Only targets $ followed by digits.
-    // Order matters: handle compound patterns first, then simple $NUMBER.
-    .replace(/US\$\s*(\d)/g, 'USD $1') // US$500 → USD 500
-    .replace(
-      /\$(\d[\d,]*\.?\d*)\s*(trillion|billion|million|thousand|T|B|M|K|bn|mn)\b/gi, // $1 trillion → USD 1 trillion
-      'USD $1 $2'
-    )
-    .replace(/\$(\d[\d,]*\.?\d*)/g, 'USD $1') // $500 → USD 500
-    // Ensure **I. Section** headers have proper line breaks after them
-    .replace(/(\*\*[IVX]+\.\s[^*]+\*\*)\s*(?=\S)/g, '$1\n\n')
-    // Ensure **Tactical Options:** has proper line breaks
-    .replace(/(\*\*Tactical Options:?\*\*)\s*(?=\S)/g, '$1\n\n')
-    // Normalize multiple newlines
-    .replace(/\n{3,}/g, '\n\n')
+  const processedContent = normalizeQuotedStrongMarkdown(
+    content
+      // CRITICAL: Convert literal \n (backslash-n) to actual newlines
+      // This happens when JSON contains \\n which becomes \n in the string
+      .replace(/\\n/g, '\n')
+      // Normalize legacy Grok inline citation tags into simple reference markers.
+      .replace(
+        /<grok:render\s+type="render_inline_citation">\s*<argument\s+name="citation_id">(\d+)<\/argument>\s*<\/grok:render>/gi,
+        '[$1]'
+      )
+      // CRITICAL: Escape $ signs used for currency BEFORE remarkMath processes them.
+      // Without this, "$1 trillion" opens an unclosed LaTeX scope that corrupts all subsequent
+      // content including [[citations]]. remarkMath treats $...$ as inline math.
+      // Strategy: Convert currency-$ to "USD" prefix. Only targets $ followed by digits.
+      // Order matters: handle compound patterns first, then simple $NUMBER.
+      .replace(/US\$\s*(\d)/g, 'USD $1') // US$500 → USD 500
+      .replace(
+        /\$(\d[\d,]*\.?\d*)\s*(trillion|billion|million|thousand|T|B|M|K|bn|mn)\b/gi, // $1 trillion → USD 1 trillion
+        'USD $1 $2'
+      )
+      .replace(/\$(\d[\d,]*\.?\d*)/g, 'USD $1') // $500 → USD 500
+      // Ensure **I. Section** headers have proper line breaks after them
+      .replace(/(\*\*[IVX]+\.\s[^*]+\*\*)\s*(?=\S)/g, '$1\n\n')
+      // Ensure **Tactical Options:** has proper line breaks
+      .replace(/(\*\*Tactical Options:?\*\*)\s*(?=\S)/g, '$1\n\n')
+      // Normalize multiple newlines
+      .replace(/\n{3,}/g, '\n\n')
+  )
 
   return (
     <div className="w-full">
@@ -305,10 +312,12 @@ export const FormulaAccordion: React.FC<{ formulas: Record<string, string> }> = 
   return (
     <div className="mt-6 border-t border-zinc-100 pt-4">
       <button
+        type="button"
         onClick={() => setIsOpen(!isOpen)}
         className="flex items-center gap-2 text-[11px] text-zinc-400 hover:text-zinc-600 transition-colors"
       >
         <svg
+          aria-hidden="true"
           className={cn('w-3 h-3 transition-transform', isOpen && 'rotate-90')}
           fill="none"
           stroke="currentColor"

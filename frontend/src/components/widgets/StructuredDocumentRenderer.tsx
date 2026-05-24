@@ -27,6 +27,10 @@ interface FactRenderContext {
 }
 
 const FACT_TOKEN_REGEX = /\{\{FACT:([^}]+)\}\}/g
+const QUOTED_STRONG_REGEX = /\*\*([“"「『《‘'])([^*\n]+?)([”"」』》’'])\*\*/g
+
+const normalizeQuotedStrongMarkdown = (markdown: string): string =>
+  markdown.replace(QUOTED_STRONG_REGEX, '$1**$2**$3')
 
 /**
  * Resolved FACT cites often leak legacy `[`/`［`; models may omit closing `]` when punctuation follows (`[-9.3% ,`).
@@ -158,50 +162,76 @@ const renderFactString = (
 
     let advancePastToken = match[0].length
     let leadChunk = tokenIndex > cursor ? text.slice(cursor, tokenIndex) : ''
+    let trailingAfterToken = text.slice(tokenIndex + match[0].length)
 
     if (factId) {
       const resolved = Boolean(context.factLookup.get(factId))
       if (resolved) {
-        const trailing = text.slice(tokenIndex + match[0].length)
         const { trimmedBefore, swallowCloseBracketChars } =
           normalizeCitationAdjacentToResolvedFactToken({
             chunkBeforeToken: cursor < tokenIndex ? text.slice(cursor, tokenIndex) : '',
-            textAfterFactTokenMatch: trailing,
+            textAfterFactTokenMatch: trailingAfterToken,
           })
         if (cursor < tokenIndex) {
           leadChunk = trimmedBefore
         }
         advancePastToken += swallowCloseBracketChars
+        trailingAfterToken = trailingAfterToken.slice(swallowCloseBracketChars)
       }
-    }
-
-    if (leadChunk.length > 0) {
-      nodes.push(leadChunk)
     }
 
     if (factId) {
       const fact = context.factLookup.get(factId)
-      if (fact) {
-        nodes.push(
+      const renderFactNode = (className?: string): ReactNode =>
+        fact ? (
           <FactSpan
             key={`${keyPrefix}-fact-${index}-${factId}`}
             fact={fact}
             verification={context.claimLookup.get(factId) ?? null}
             selected={context.selectedFactId === fact.id}
             onSelect={context.onFactSelect}
+            className={className}
           />
-        )
-      } else {
-        nodes.push(
+        ) : (
           <span
             key={`${keyPrefix}-missing-${index}-${factId}`}
             data-fact-id={factId}
-            className="text-zinc-400"
+            className={['text-zinc-400', className].filter(Boolean).join(' ')}
           >
             [{factId}]
           </span>
         )
+      const strongCloseIndex = trailingAfterToken.indexOf('**')
+      if (leadChunk.endsWith('**') && strongCloseIndex >= 0) {
+        const beforeStrong = leadChunk.slice(0, -2)
+        const strongTail = trailingAfterToken.slice(0, strongCloseIndex)
+        if (beforeStrong.length > 0) {
+          nodes.push(beforeStrong)
+        }
+        nodes.push(
+          <strong
+            key={`${keyPrefix}-strong-fact-${index}-${factId}`}
+            className="font-semibold text-zinc-900"
+          >
+            {renderFactNode('font-semibold')}
+            {strongTail}
+          </strong>
+        )
+        advancePastToken += strongCloseIndex + 2
+        cursor = tokenIndex + advancePastToken
+        continue
       }
+
+      if (leadChunk.length > 0) {
+        nodes.push(leadChunk)
+      }
+      if (fact) {
+        nodes.push(renderFactNode())
+      } else {
+        nodes.push(renderFactNode())
+      }
+    } else if (leadChunk.length > 0) {
+      nodes.push(leadChunk)
     }
 
     cursor = tokenIndex + advancePastToken
@@ -394,7 +424,7 @@ export const StructuredDocumentRenderer = ({
         ),
       }}
     >
-      {document}
+      {normalizeQuotedStrongMarkdown(document)}
     </ReactMarkdown>
   )
 

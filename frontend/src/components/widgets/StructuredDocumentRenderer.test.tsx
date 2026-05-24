@@ -129,9 +129,7 @@ describe('StructuredDocumentRenderer', () => {
     )
 
     const p = container.querySelector('p')
-    expect(p?.textContent?.replace(/\s+/g, ' ').trim()).toBe(
-      '负 -9.3% , list continues.'
-    )
+    expect(p?.textContent?.replace(/\s+/g, ' ').trim()).toBe('负 -9.3% , list continues.')
     expect(screen.getByRole('button', { name: '-9.3%' })).toBeInTheDocument()
   })
 
@@ -149,6 +147,45 @@ describe('StructuredDocumentRenderer', () => {
 
     expect(screen.getByText('[fact_missing]')).toBeInTheDocument()
     expect(screen.getByText(/should stay visible\./)).toBeInTheDocument()
+  })
+
+  it('keeps Chinese emphasized phrases in a strong node', () => {
+    const { container } = render(
+      <StructuredDocumentRenderer
+        parts={[
+          {
+            type: 'text',
+            text: '这属于**“受控的长期价值投入”**，不是短期开销。',
+          },
+        ]}
+      />
+    )
+
+    const strong = container.querySelector('strong')
+    expect(container.querySelector('p')).toHaveTextContent(
+      '这属于“受控的长期价值投入”，不是短期开销。'
+    )
+    expect(strong).toHaveTextContent('受控的长期价值投入')
+    expect(strong).toHaveClass('font-semibold')
+  })
+
+  it('repairs raw strong markers around cited values and their suffix text', () => {
+    render(
+      <StructuredDocumentRenderer
+        parts={[
+          { type: 'text', text: '寿命将变为**' },
+          { type: 'ref', fact_id: 'fact_0001' },
+          { type: 'text', text: '个月**（压力很低）。' },
+        ]}
+        facts={[buildFact({ display_value: '9999.0' })]}
+      />
+    )
+
+    const citedValue = screen.getByRole('button', { name: '9999.0' })
+    expect(screen.getByText(/寿命将变为/)).not.toHaveTextContent('**')
+    expect(citedValue.closest('strong')).toHaveTextContent('9999.0个月')
+    expect(citedValue.closest('strong')).toHaveClass('font-semibold')
+    expect(citedValue).toHaveClass('font-semibold')
   })
 
   it('renders table artifacts inline between markdown text blocks', () => {
