@@ -17,8 +17,8 @@ from vestry.agents.ledger.tools import (
     create_ledger_proposal_tools,
 )
 from vestry.agents.quant.engine_facts import (
-    extract_allocation_facts,
     extract_account_snapshot_facts,
+    extract_allocation_facts,
     extract_anomaly_facts,
     extract_balance_facts,
     extract_bankruptcy_prob_facts,
@@ -44,8 +44,8 @@ from vestry.agents.quant.tools import (
     market_fx_rates_impl,
     market_historical_returns_impl,
     market_macro_indicators_impl,
-    quant_analyze_drawdown_impl,
     quant_account_snapshot_impl,
+    quant_analyze_drawdown_impl,
     quant_deep_scan_impl,
     quant_eval_formula_impl,
     quant_get_accounts_impl,
@@ -95,6 +95,7 @@ from vestry.orchestrator.tool_pool import (
     assemble_tool_pool,
 )
 from vestry.orchestrator.tool_search import (
+    apply_deferred_tool_semantics,
     build_tool_search_handler,
 )
 from vestry.orchestrator.tools_remember import (
@@ -2157,7 +2158,9 @@ def create_tool_registry(
         result = await travel_scenario_compare_impl(**arguments)
         return _attach_facts("travel_scenario_compare", result)
 
-    async def travel_budget_affordability_table(arguments: dict[str, Any]) -> dict[str, Any]:
+    async def travel_budget_affordability_table(
+        arguments: dict[str, Any],
+    ) -> dict[str, Any]:
         result = await travel_budget_affordability_table_impl(**arguments)
         return _attach_facts("travel_budget_affordability_table", result)
 
@@ -2291,7 +2294,8 @@ def create_tool_registry(
             remember_handler = make_remember_handler(curated)
             custom_tool_handlers[REMEMBER_TOOL_NAME] = remember_handler
             tool_defs.append(_remember_tool_def(handler=remember_handler))
-    base_registry = ToolRegistry(tool_defs=tool_defs)
+    tool_defs = list(apply_deferred_tool_semantics(tool_defs))
+    base_registry = ToolRegistry(tool_defs=tuple(tool_defs))
     tool_search_handler = build_tool_search_handler(base_registry)
     return ToolRegistry(
         tool_defs=(*tool_defs, _tool_search_def(handler=tool_search_handler))

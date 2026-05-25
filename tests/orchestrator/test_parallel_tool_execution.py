@@ -28,7 +28,9 @@ class _FakeResponsesClient:
 
 
 @pytest.mark.asyncio
-async def test_responses_agent_loop_buffers_full_turn_before_starting_execution() -> None:
+async def test_responses_agent_loop_buffers_full_turn_before_starting_execution() -> (
+    None
+):
     from vestry.orchestrator.responses_loop import ResponsesAgentLoop
 
     handler_calls: list[str] = []
@@ -58,7 +60,11 @@ async def test_responses_agent_loop_buffers_full_turn_before_starting_execution(
                     assert handler_calls == []
                     yield ResponseCompleted(
                         response_id="resp_1",
-                        usage={"input_tokens": 10, "output_tokens": 8, "reasoning_tokens": 0},
+                        usage={
+                            "input_tokens": 10,
+                            "output_tokens": 8,
+                            "reasoning_tokens": 0,
+                        },
                         sources=[],
                     )
                     return
@@ -66,7 +72,11 @@ async def test_responses_agent_loop_buffers_full_turn_before_starting_execution(
                 yield ResponseTextDelta(text="Buffered turn executed.")
                 yield ResponseCompleted(
                     response_id="resp_2",
-                    usage={"input_tokens": 4, "output_tokens": 3, "reasoning_tokens": 0},
+                    usage={
+                        "input_tokens": 4,
+                        "output_tokens": 3,
+                        "reasoning_tokens": 0,
+                    },
                     sources=[],
                 )
 
@@ -102,13 +112,12 @@ async def test_responses_agent_loop_buffers_full_turn_before_starting_execution(
 
 
 @pytest.mark.asyncio
-async def test_responses_agent_loop_runs_concurrent_safe_tools_in_parallel_with_deterministic_events() -> None:
+async def test_responses_loop_parallel_tools_emit_deterministic_events() -> None:
     from vestry.orchestrator.responses_loop import (
         ResponsesAgentLoop,
         RuntimeCompleted,
         RuntimeTextDelta,
         RuntimeToolEnd,
-        RuntimeToolStart,
     )
     from vestry.orchestrator.tool_contract import ToolDef, ToolSemanticsSpec
     from vestry.orchestrator.tool_pool import build_orchestrator_tool_pool_request
@@ -121,7 +130,11 @@ async def test_responses_agent_loop_runs_concurrent_safe_tools_in_parallel_with_
                 ResponseToolCall(call_id="call_2", tool_name="tool_b", arguments="{}"),
                 ResponseCompleted(
                     response_id="resp_1",
-                    usage={"input_tokens": 10, "output_tokens": 8, "reasoning_tokens": 0},
+                    usage={
+                        "input_tokens": 10,
+                        "output_tokens": 8,
+                        "reasoning_tokens": 0,
+                    },
                     sources=[],
                 ),
             ],
@@ -129,7 +142,11 @@ async def test_responses_agent_loop_runs_concurrent_safe_tools_in_parallel_with_
                 ResponseTextDelta(text="Parallel tools completed."),
                 ResponseCompleted(
                     response_id="resp_2",
-                    usage={"input_tokens": 4, "output_tokens": 3, "reasoning_tokens": 0},
+                    usage={
+                        "input_tokens": 4,
+                        "output_tokens": 3,
+                        "reasoning_tokens": 0,
+                    },
                     sources=[],
                 ),
             ],
@@ -163,14 +180,22 @@ async def test_responses_agent_loop_runs_concurrent_safe_tools_in_parallel_with_
                 "type": "function",
                 "name": "tool_a",
                 "description": "Run tool a.",
-                "parameters": {"type": "object", "properties": {}, "additionalProperties": False},
+                "parameters": {
+                    "type": "object",
+                    "properties": {},
+                    "additionalProperties": False,
+                },
                 "strict": False,
             },
             {
                 "type": "function",
                 "name": "tool_b",
                 "description": "Run tool b.",
-                "parameters": {"type": "object", "properties": {}, "additionalProperties": False},
+                "parameters": {
+                    "type": "object",
+                    "properties": {},
+                    "additionalProperties": False,
+                },
                 "strict": False,
             },
         ],
@@ -178,20 +203,30 @@ async def test_responses_agent_loop_runs_concurrent_safe_tools_in_parallel_with_
         tool_defs=(
             ToolDef(
                 name="tool_a",
-                input_schema={"type": "object", "properties": {}, "additionalProperties": False},
+                input_schema={
+                    "type": "object",
+                    "properties": {},
+                    "additionalProperties": False,
+                },
                 handler=_tool_a,
                 description_builder="Run tool a.",
                 semantics=ToolSemanticsSpec(is_concurrent_safe=lambda _request: True),
             ),
             ToolDef(
                 name="tool_b",
-                input_schema={"type": "object", "properties": {}, "additionalProperties": False},
+                input_schema={
+                    "type": "object",
+                    "properties": {},
+                    "additionalProperties": False,
+                },
                 handler=_tool_b,
                 description_builder="Run tool b.",
                 semantics=ToolSemanticsSpec(is_concurrent_safe=lambda _request: True),
             ),
         ),
-        request_ctx=build_orchestrator_tool_pool_request(provider="xai", model="grok-test"),
+        request_ctx=build_orchestrator_tool_pool_request(
+            provider="xai", model="grok-test"
+        ),
     )
 
     loop = ResponsesAgentLoop(
@@ -223,7 +258,9 @@ async def test_responses_agent_loop_runs_concurrent_safe_tools_in_parallel_with_
     ]
     assert [event.call_id for event in non_reasoning_events[:2]] == ["call_1", "call_2"]
     assert [
-        event.call_id for event in non_reasoning_events[2:4] if isinstance(event, RuntimeToolEnd)
+        event.call_id
+        for event in non_reasoning_events[2:4]
+        if isinstance(event, RuntimeToolEnd)
     ] == ["call_1", "call_2"]
     assert non_reasoning_events[4] == RuntimeTextDelta(text="Parallel tools completed.")
     assert non_reasoning_events[5] == RuntimeCompleted(
@@ -233,28 +270,39 @@ async def test_responses_agent_loop_runs_concurrent_safe_tools_in_parallel_with_
 
 
 @pytest.mark.asyncio
-async def test_responses_agent_loop_does_not_execute_calls_after_permission_pause() -> None:
+async def test_responses_agent_loop_does_not_execute_calls_after_permission_pause() -> (
+    None
+):
     from vestry.orchestrator.responses_loop import (
         ResponsesAgentLoop,
-        RuntimeCompleted,
-        RuntimeTextDelta,
         RuntimeToolEnd,
         RuntimeToolPermissionRequest,
         RuntimeToolStart,
     )
     from vestry.orchestrator.tool_contract import ToolDef, ToolSemanticsSpec
+    from vestry.orchestrator.tool_policy import InMemoryToolPermissionStore
     from vestry.orchestrator.tool_pool import build_orchestrator_tool_pool_request
     from vestry.orchestrator.tools import ResponseToolRegistry
 
     client = _FakeResponsesClient(
         streams=[
             [
-                ResponseToolCall(call_id="call_ready_1", tool_name="tool_a", arguments="{}"),
-                ResponseToolCall(call_id="call_ask_1", tool_name="approval_tool", arguments="{}"),
-                ResponseToolCall(call_id="call_ready_2", tool_name="tool_b", arguments="{}"),
+                ResponseToolCall(
+                    call_id="call_ready_1", tool_name="tool_a", arguments="{}"
+                ),
+                ResponseToolCall(
+                    call_id="call_ask_1", tool_name="approval_tool", arguments="{}"
+                ),
+                ResponseToolCall(
+                    call_id="call_ready_2", tool_name="tool_b", arguments="{}"
+                ),
                 ResponseCompleted(
                     response_id="resp_1",
-                    usage={"input_tokens": 10, "output_tokens": 8, "reasoning_tokens": 0},
+                    usage={
+                        "input_tokens": 10,
+                        "output_tokens": 8,
+                        "reasoning_tokens": 0,
+                    },
                     sources=[],
                 ),
             ]
@@ -282,21 +330,33 @@ async def test_responses_agent_loop_does_not_execute_calls_after_permission_paus
                 "type": "function",
                 "name": "tool_a",
                 "description": "Run tool a.",
-                "parameters": {"type": "object", "properties": {}, "additionalProperties": False},
+                "parameters": {
+                    "type": "object",
+                    "properties": {},
+                    "additionalProperties": False,
+                },
                 "strict": False,
             },
             {
                 "type": "function",
                 "name": "approval_tool",
                 "description": "Approval-gated tool.",
-                "parameters": {"type": "object", "properties": {}, "additionalProperties": False},
+                "parameters": {
+                    "type": "object",
+                    "properties": {},
+                    "additionalProperties": False,
+                },
                 "strict": False,
             },
             {
                 "type": "function",
                 "name": "tool_b",
                 "description": "Run tool b.",
-                "parameters": {"type": "object", "properties": {}, "additionalProperties": False},
+                "parameters": {
+                    "type": "object",
+                    "properties": {},
+                    "additionalProperties": False,
+                },
                 "strict": False,
             },
         ],
@@ -308,58 +368,80 @@ async def test_responses_agent_loop_does_not_execute_calls_after_permission_paus
         tool_defs=(
             ToolDef(
                 name="tool_a",
-                input_schema={"type": "object", "properties": {}, "additionalProperties": False},
+                input_schema={
+                    "type": "object",
+                    "properties": {},
+                    "additionalProperties": False,
+                },
                 handler=_tool_a,
                 description_builder="Run tool a.",
                 semantics=ToolSemanticsSpec(is_concurrent_safe=lambda _request: True),
             ),
             ToolDef(
                 name="approval_tool",
-                input_schema={"type": "object", "properties": {}, "additionalProperties": False},
+                input_schema={
+                    "type": "object",
+                    "properties": {},
+                    "additionalProperties": False,
+                },
                 handler=_approval_tool,
                 description_builder="Approval-gated tool.",
                 semantics=ToolSemanticsSpec(requires_user_interaction=True),
             ),
             ToolDef(
                 name="tool_b",
-                input_schema={"type": "object", "properties": {}, "additionalProperties": False},
+                input_schema={
+                    "type": "object",
+                    "properties": {},
+                    "additionalProperties": False,
+                },
                 handler=_tool_b,
                 description_builder="Run tool b.",
                 semantics=ToolSemanticsSpec(is_concurrent_safe=lambda _request: True),
             ),
         ),
-        request_ctx=build_orchestrator_tool_pool_request(provider="xai", model="grok-test"),
+        request_ctx=build_orchestrator_tool_pool_request(
+            provider="xai", model="grok-test"
+        ),
     )
 
     loop = ResponsesAgentLoop(
         client=client,
         tool_registry=registry,
+        tool_permission_store=InMemoryToolPermissionStore(),
     )
 
-    events = [
-        event
-        async for event in loop.run(
-            model="grok-test",
-            input=[{"role": "user", "content": "Run tool a, then request approval, then tool b"}],
-            tools=registry.tools,
-            metadata={
-                "session_id": "sess-1",
-                "actor": "tester",
-                "provider": "xai",
-            },
-        )
-    ]
-    non_reasoning_events = [
-        event for event in events if type(event).__name__ != "RuntimeReasoning"
-    ]
+    stream = loop.run(
+        model="grok-test",
+        input=[
+            {
+                "role": "user",
+                "content": "Run tool a, then request approval, then tool b",
+            }
+        ],
+        tools=registry.tools,
+        metadata={
+            "session_id": "sess-1",
+            "actor": "tester",
+            "provider": "xai",
+        },
+    )
+    non_reasoning_events = []
+    try:
+        async for event in stream:
+            if type(event).__name__ == "RuntimeReasoning":
+                continue
+            non_reasoning_events.append(event)
+            if isinstance(event, RuntimeToolPermissionRequest):
+                break
+    finally:
+        await stream.aclose()
 
     assert executed == ["tool_a"]
     assert [type(event).__name__ for event in non_reasoning_events] == [
         "RuntimeToolStart",
         "RuntimeToolEnd",
         "RuntimeToolPermissionRequest",
-        "RuntimeTextDelta",
-        "RuntimeCompleted",
     ]
     assert non_reasoning_events[0] == RuntimeToolStart(
         call_id="call_ready_1",
@@ -373,11 +455,4 @@ async def test_responses_agent_loop_does_not_execute_calls_after_permission_paus
         arguments={},
         reason="This tool requires explicit user interaction before it can run.",
         matched_rule="requires-user-interaction",
-    )
-    assert non_reasoning_events[3] == RuntimeTextDelta(
-        text="Please review and approve the pending request before we continue."
-    )
-    assert non_reasoning_events[4] == RuntimeCompleted(
-        response_id="resp_1",
-        usage={"input_tokens": 10, "output_tokens": 8, "reasoning_tokens": 0},
     )
