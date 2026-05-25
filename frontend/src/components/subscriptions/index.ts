@@ -2,6 +2,7 @@ export { SubscriptionCard } from './SubscriptionCard'
 export { SubscriptionForm } from './SubscriptionForm'
 export { SubscriptionBrandMark } from './SubscriptionBrandMark'
 export { SubscriptionStatRail } from './SubscriptionStatRail'
+export { SubscriptionCalendarView } from './SubscriptionCalendarView'
 export { UpcomingBillsTimeline } from './UpcomingBillsTimeline'
 export {
   useSubscriptions,
