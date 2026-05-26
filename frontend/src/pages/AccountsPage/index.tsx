@@ -225,7 +225,7 @@ export function AccountsPage() {
 
               <section
                 aria-label="Accounts activity"
-                className="grid min-w-0 grid-cols-1 items-start gap-8 xl:grid-cols-[minmax(0,1fr)_288px]"
+                className="flex min-w-0 flex-col gap-6"
               >
                 <AccountsTrajectoryPanel
                   reportingCurrency={heroModel.reportingCurrency}

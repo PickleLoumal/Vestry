@@ -2766,7 +2766,7 @@ export const useSetInteractionFeedbackAgentsSessionsSessionIdInteractionsInterac
     return useMutation(mutationOptions, queryClient)
   }
 /**
- * List built-in skills with effective enablement for this actor (no filesystem paths).
+ * List built-in skills with effective enablement for this actor.
  * @summary Get Skills Catalog
  */
 export type getSkillsCatalogAgentsSkillsCatalogGetResponse200 = {

@@ -7178,7 +7178,7 @@ export const setInteractionFeedbackAgentsSessionsSessionIdInteractionsInteractio
     .describe('Persisted feedback state for one interaction.')
 
 /**
- * List built-in skills with effective enablement for this actor (no filesystem paths).
+ * List built-in skills with effective enablement for this actor.
  * @summary Get Skills Catalog
  */
 
