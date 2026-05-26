@@ -68,8 +68,8 @@ export function startOfDay(date: Date): Date {
   return next
 }
 
-export function daysUntil(targetISO: string): number {
-  const today = startOfDay(new Date())
+export function daysUntil(targetISO: string, todayDate = new Date()): number {
+  const today = startOfDay(todayDate)
   const target = startOfDay(new Date(`${targetISO}T00:00:00`))
   const diffMs = target.getTime() - today.getTime()
   return Math.round(diffMs / (1000 * 60 * 60 * 24))
@@ -144,52 +144,28 @@ export interface UpcomingBill {
  * Project the next billing date forward to land within the [today, today+windowDays] window.
  * Returns null if the projected date falls outside the window.
  */
-function projectBillForward(sub: SubscriptionResponse, windowDays: number): UpcomingBill | null {
-  const baseDays = daysUntil(sub.next_billing_date)
-  if (baseDays >= 0 && baseDays <= windowDays) {
-    return { subscription: sub, dueDateISO: sub.next_billing_date, daysFromToday: baseDays }
+function projectBillForward(
+  sub: SubscriptionResponse,
+  windowDays: number,
+  todayDate: Date
+): UpcomingBill | null {
+  const baseDays = daysUntil(sub.next_due_date, todayDate)
+  if (baseDays <= windowDays) {
+    return { subscription: sub, dueDateISO: sub.next_due_date, daysFromToday: baseDays }
   }
 
-  if (baseDays >= 0) return null
-
-  // Overdue: roll forward by frequency until it lands within the window
-  const stepDays =
-    sub.frequency === 'weekly'
-      ? 7
-      : sub.frequency === 'monthly'
-        ? 30
-        : sub.frequency === 'quarterly'
-          ? 91
-          : 365
-
-  let candidate = baseDays
-  let cursor = new Date(`${sub.next_billing_date}T00:00:00`)
-  for (let i = 0; i < 12 && candidate < 0; i += 1) {
-    cursor = new Date(cursor)
-    cursor.setDate(cursor.getDate() + stepDays)
-    candidate += stepDays
-  }
-
-  if (candidate < 0 || candidate > windowDays) return null
-
-  const yyyy = cursor.getFullYear()
-  const mm = String(cursor.getMonth() + 1).padStart(2, '0')
-  const dd = String(cursor.getDate()).padStart(2, '0')
-  return {
-    subscription: sub,
-    dueDateISO: `${yyyy}-${mm}-${dd}`,
-    daysFromToday: candidate,
-  }
+  return null
 }
 
 export function collectUpcomingBills(
   subscriptions: SubscriptionResponse[],
-  windowDays = 30
+  windowDays = 30,
+  todayDate = new Date()
 ): UpcomingBill[] {
   const bills: UpcomingBill[] = []
   for (const sub of subscriptions) {
     if (!sub.active) continue
-    const projected = projectBillForward(sub, windowDays)
+    const projected = projectBillForward(sub, windowDays, todayDate)
     if (projected) bills.push(projected)
   }
   return bills.sort((a, b) => a.daysFromToday - b.daysFromToday)

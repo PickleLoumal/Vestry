@@ -9,7 +9,7 @@ import type { SubscriptionUpdateRequestName } from './subscriptionUpdateRequestN
 import type { SubscriptionUpdateRequestAmount } from './subscriptionUpdateRequestAmount'
 import type { SubscriptionUpdateRequestCurrency } from './subscriptionUpdateRequestCurrency'
 import type { SubscriptionUpdateRequestFrequency } from './subscriptionUpdateRequestFrequency'
-import type { SubscriptionUpdateRequestNextBillingDate } from './subscriptionUpdateRequestNextBillingDate'
+import type { SubscriptionUpdateRequestBillingAnchorDate } from './subscriptionUpdateRequestBillingAnchorDate'
 import type { SubscriptionUpdateRequestCategoryId } from './subscriptionUpdateRequestCategoryId'
 import type { SubscriptionUpdateRequestAccountId } from './subscriptionUpdateRequestAccountId'
 import type { SubscriptionUpdateRequestTags } from './subscriptionUpdateRequestTags'
@@ -24,7 +24,7 @@ export interface SubscriptionUpdateRequest {
   amount?: SubscriptionUpdateRequestAmount
   currency?: SubscriptionUpdateRequestCurrency
   frequency?: SubscriptionUpdateRequestFrequency
-  next_billing_date?: SubscriptionUpdateRequestNextBillingDate
+  billing_anchor_date?: SubscriptionUpdateRequestBillingAnchorDate
   category_id?: SubscriptionUpdateRequestCategoryId
   account_id?: SubscriptionUpdateRequestAccountId
   tags?: SubscriptionUpdateRequestTags

@@ -104,7 +104,7 @@ function groupSubscriptions(
     if (filter === 'due-soon') {
       if (!sub.active) return false
       const days = Math.round(
-        (new Date(`${sub.next_billing_date}T00:00:00`).setHours(0, 0, 0, 0) - today) / 86_400_000
+        (new Date(`${sub.next_due_date}T00:00:00`).setHours(0, 0, 0, 0) - today) / 86_400_000
       )
       return days <= 7
     }
@@ -112,7 +112,7 @@ function groupSubscriptions(
   })
 
   const sortByDue = (a: SubscriptionResponse, b: SubscriptionResponse) => {
-    return daysUntil(a.next_billing_date) - daysUntil(b.next_billing_date)
+    return daysUntil(a.next_due_date) - daysUntil(b.next_due_date)
   }
 
   const buckets = new Map<string, SubscriptionResponse[]>()
@@ -196,7 +196,7 @@ export function SubscriptionsPage() {
 
   const overdueCount = useMemo(() => {
     return subscriptions.filter(
-      (sub) => sub.active && classifyDue(daysUntil(sub.next_billing_date)) === 'overdue'
+      (sub) => sub.active && classifyDue(daysUntil(sub.next_due_date)) === 'overdue'
     ).length
   }, [subscriptions])
 
@@ -301,8 +301,8 @@ export function SubscriptionsPage() {
                 {overdueCount} overdue {overdueCount === 1 ? 'subscription' : 'subscriptions'}
               </AlertTitle>
               <AlertDescription className="text-xs text-amber-800/80">
-                Some recurring bills are past due. Run auto-post or update each next-billing date
-                from the row.
+                Some recurring bills are past due. Run auto-post or update the billing anchor from
+                the row.
               </AlertDescription>
             </Alert>
           )}

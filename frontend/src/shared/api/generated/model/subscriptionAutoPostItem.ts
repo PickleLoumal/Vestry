@@ -16,5 +16,5 @@ export interface SubscriptionAutoPostItem {
   amount: number
   currency: string
   posted_date: string
-  next_billing_date: string
+  next_due_date: string
 }

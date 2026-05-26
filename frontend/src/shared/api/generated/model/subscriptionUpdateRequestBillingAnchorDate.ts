@@ -6,4 +6,4 @@
  * OpenAPI spec version: 0.2.0
  */
 
-export type SubscriptionUpdateRequestNextBillingDate = string | null
+export type SubscriptionUpdateRequestBillingAnchorDate = string | null

@@ -5764,8 +5764,8 @@ export interface components {
             currency: string;
             /** Posted Date */
             posted_date: string;
-            /** Next Billing Date */
-            next_billing_date: string;
+            /** Next Due Date */
+            next_due_date: string;
         };
         /**
          * SubscriptionAutoPostResponse
@@ -5811,10 +5811,10 @@ export interface components {
              */
             frequency: "weekly" | "monthly" | "quarterly" | "yearly";
             /**
-             * Next Billing Date
+             * Billing Anchor Date
              * Format: date
              */
-            next_billing_date: string;
+            billing_anchor_date: string;
             /** Category Id */
             category_id?: string | null;
             /** Account Id */
@@ -5867,8 +5867,14 @@ export interface components {
             currency: string;
             /** Frequency */
             frequency: string;
-            /** Next Billing Date */
-            next_billing_date: string;
+            /** Billing Anchor Date */
+            billing_anchor_date: string;
+            /** Next Due Date */
+            next_due_date: string;
+            /** Created At */
+            created_at: string;
+            /** Paid Occurrence Dates */
+            paid_occurrence_dates: string[];
             /** Category Id */
             category_id?: string | null;
             /** Account Id */
@@ -5893,8 +5899,8 @@ export interface components {
             currency?: string | null;
             /** Frequency */
             frequency?: ("weekly" | "monthly" | "quarterly" | "yearly") | null;
-            /** Next Billing Date */
-            next_billing_date?: string | null;
+            /** Billing Anchor Date */
+            billing_anchor_date?: string | null;
             /** Category Id */
             category_id?: string | null;
             /** Account Id */

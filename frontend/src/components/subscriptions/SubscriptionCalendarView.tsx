@@ -11,7 +11,7 @@ import {
   normalizeCurrencyCode,
   summarizeConvertedMoney,
 } from './currency'
-import { FREQUENCY_SHORT, classifyDue, formatMoney, getCurrencySymbol, getDueText } from './utils'
+import { FREQUENCY_SHORT, formatMoney, getCurrencySymbol } from './utils'
 
 interface SubscriptionCalendarViewProps {
   subscriptions: SubscriptionResponse[]
@@ -26,6 +26,7 @@ interface CalendarBill {
   dueDate: Date
   dueDateISO: string
   daysFromToday: number
+  status: 'overdue' | 'paid' | 'pending'
 }
 
 interface CalendarCell {
@@ -55,6 +56,10 @@ function parseISODate(iso: string): Date {
   return new Date(year, (month ?? 1) - 1, day ?? 1)
 }
 
+function parseISODatePrefix(iso: string): Date {
+  return parseISODate(iso.slice(0, 10))
+}
+
 function addMonthsClamped(date: Date, months: number): Date {
   const day = date.getDate()
   const next = new Date(date.getFullYear(), date.getMonth() + months, 1)
@@ -77,6 +82,42 @@ function addFrequency(date: Date, frequency: string): Date {
   if (frequency === 'quarterly') return addMonthsClamped(date, 3)
   if (frequency === 'yearly') return addMonthsClamped(date, 12)
   return addMonthsClamped(date, 1)
+}
+
+function clampedDate(year: number, monthIndex: number, day: number): Date {
+  const lastDay = new Date(year, monthIndex + 1, 0).getDate()
+  return new Date(year, monthIndex, Math.min(day, lastDay))
+}
+
+function nextOccurrenceOnOrAfter(anchor: Date, frequency: string, start: Date): Date {
+  const normalized = frequency.toLowerCase().trim()
+
+  if (normalized === 'weekly') {
+    const daysUntilAnchor = (anchor.getDay() - start.getDay() + 7) % 7
+    const next = new Date(start)
+    next.setDate(start.getDate() + daysUntilAnchor)
+    return next
+  }
+
+  if (normalized === 'yearly') {
+    let candidate = clampedDate(start.getFullYear(), anchor.getMonth(), anchor.getDate())
+    if (candidate.getTime() < start.getTime()) {
+      candidate = clampedDate(start.getFullYear() + 1, anchor.getMonth(), anchor.getDate())
+    }
+    return candidate
+  }
+
+  const monthStep = normalized === 'quarterly' ? 3 : 1
+  for (let monthOffset = 0; monthOffset < monthStep + 12; monthOffset += 1) {
+    const monthIndex = start.getMonth() + monthOffset
+    const year = start.getFullYear() + Math.floor(monthIndex / 12)
+    const month = monthIndex % 12
+    if (normalized === 'quarterly' && (month - anchor.getMonth()) % 3 !== 0) continue
+    const candidate = clampedDate(year, month, anchor.getDate())
+    if (candidate.getTime() >= start.getTime()) return candidate
+  }
+
+  return clampedDate(start.getFullYear(), start.getMonth(), anchor.getDate())
 }
 
 function daysBetween(from: Date, to: Date): number {
@@ -109,18 +150,33 @@ function collectBillsForRange(
 
   for (const subscription of subscriptions) {
     if (!subscription.active) continue
-    let cursor = parseISODate(subscription.next_billing_date)
+    const anchor = parseISODate(subscription.billing_anchor_date)
+    const createdAt = parseISODatePrefix(subscription.created_at)
+    const lowerBoundMs = Math.max(startMs, startOfLocalDay(createdAt).getTime())
+    let cursor = nextOccurrenceOnOrAfter(
+      anchor,
+      subscription.frequency,
+      new Date(lowerBoundMs)
+    )
 
-    for (let guard = 0; guard < 160 && cursor.getTime() < startMs; guard += 1) {
+    for (let guard = 0; guard < 160 && cursor.getTime() < lowerBoundMs; guard += 1) {
       cursor = addFrequency(cursor, subscription.frequency)
     }
 
+    const paidOccurrenceDates = new Set(subscription.paid_occurrence_dates)
     for (let guard = 0; guard < 24 && cursor.getTime() <= endMs; guard += 1) {
+      const dueDateISO = toISODate(cursor)
+      const daysFromToday = daysBetween(today, cursor)
       bills.push({
         subscription,
         dueDate: cursor,
-        dueDateISO: toISODate(cursor),
-        daysFromToday: daysBetween(today, cursor),
+        dueDateISO,
+        daysFromToday,
+        status: paidOccurrenceDates.has(dueDateISO)
+          ? 'paid'
+          : daysFromToday < 0
+            ? 'overdue'
+            : 'pending',
       })
       cursor = addFrequency(cursor, subscription.frequency)
     }
@@ -175,6 +231,18 @@ function formatSelectedDate(date: Date): string {
     month: 'short',
     day: 'numeric',
   }).format(date)
+}
+
+function getStatusLabel(status: CalendarBill['status']): string {
+  if (status === 'paid') return 'Paid'
+  if (status === 'overdue') return 'Overdue'
+  return 'Pending'
+}
+
+function getStatusTone(status: CalendarBill['status']): string {
+  if (status === 'paid') return 'bg-emerald-500'
+  if (status === 'overdue') return 'bg-rose-500'
+  return 'bg-zinc-900'
 }
 
 function isFullyConverted(summary: ConvertedMoneySummary): boolean {
@@ -375,10 +443,7 @@ export function SubscriptionCalendarView({
                           key={`${bill.subscription.id}-${bill.dueDateISO}`}
                           className={cn(
                             'h-1.5 flex-1 rounded-full',
-                            classifyDue(bill.daysFromToday) === 'overdue' ||
-                              classifyDue(bill.daysFromToday) === 'today'
-                              ? 'bg-rose-500'
-                              : 'bg-zinc-900',
+                            getStatusTone(bill.status),
                             cell.isSelected && 'bg-white'
                           )}
                           aria-hidden
@@ -442,7 +507,6 @@ export function SubscriptionCalendarView({
                 <ul className="flex flex-col gap-2">
                   {selectedBills.map((bill) => {
                     const sub = bill.subscription
-                    const dueState = classifyDue(bill.daysFromToday)
                     const cadence =
                       FREQUENCY_SHORT[sub.frequency] ?? sub.frequency.slice(0, 2).toUpperCase()
                     const convertedAmount = convertMoneyAmount(
@@ -469,17 +533,11 @@ export function SubscriptionCalendarView({
                               <p
                                 className={cn(
                                   'mt-0.5 text-xs tabular-nums text-muted-foreground',
-                                  (dueState === 'overdue' || dueState === 'today') &&
-                                    'text-rose-600'
+                                  bill.status === 'overdue' && 'text-rose-600',
+                                  bill.status === 'paid' && 'text-emerald-600'
                                 )}
                               >
-                                {getDueText(
-                                  bill.daysFromToday,
-                                  new Intl.DateTimeFormat('en-HK', {
-                                    month: 'short',
-                                    day: 'numeric',
-                                  }).format(bill.dueDate)
-                                )}
+                                {getStatusLabel(bill.status)}
                               </p>
                             </div>
                           </div>

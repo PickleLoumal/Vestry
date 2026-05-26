@@ -23,7 +23,7 @@ class SubscriptionCreateRequest(BaseModel):
     amount: float = Field(..., gt=0)
     currency: str = Field(default="HKD", min_length=3, max_length=3)
     frequency: FrequencyType = Field(default="monthly")
-    next_billing_date: date
+    billing_anchor_date: date
     category_id: str | None = None
     account_id: str
     tags: list[str] = Field(default_factory=list)
@@ -45,7 +45,7 @@ class SubscriptionUpdateRequest(BaseModel):
     amount: float | None = Field(default=None, gt=0)
     currency: str | None = Field(default=None, min_length=3, max_length=3)
     frequency: FrequencyType | None = None
-    next_billing_date: date | None = None
+    billing_anchor_date: date | None = None
     category_id: str | None = None
     account_id: str | None = None
     tags: list[str] | None = None
@@ -70,7 +70,10 @@ class SubscriptionResponse(BaseModel):
     amount: float
     currency: str
     frequency: str
-    next_billing_date: str
+    billing_anchor_date: str
+    next_due_date: str
+    created_at: str
+    paid_occurrence_dates: list[str]
     category_id: str | None = None
     account_id: str
     tags: list[str]
@@ -108,7 +111,7 @@ class SubscriptionAutoPostItem(BaseModel):
     amount: float
     currency: str
     posted_date: str
-    next_billing_date: str
+    next_due_date: str
 
 
 class SubscriptionAutoPostResponse(BaseModel):

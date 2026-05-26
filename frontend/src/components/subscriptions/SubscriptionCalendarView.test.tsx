@@ -10,7 +10,10 @@ function buildSubscription(overrides: Partial<SubscriptionResponse> = {}): Subsc
     amount: 128,
     currency: 'HKD',
     frequency: 'monthly',
-    next_billing_date: '2026-05-24',
+    billing_anchor_date: '2026-05-24',
+    next_due_date: '2026-05-24',
+    created_at: '2026-05-01T00:00:00Z',
+    paid_occurrence_dates: [],
     category_id: null,
     account_id: 'acct_1',
     tags: [],
@@ -36,7 +39,8 @@ describe('SubscriptionCalendarView', () => {
             name: 'iCloud',
             amount: 78,
             frequency: 'weekly',
-            next_billing_date: '2026-05-03',
+            billing_anchor_date: '2026-05-03',
+            next_due_date: '2026-05-24',
             auto_post: false,
           }),
           buildSubscription({
@@ -76,14 +80,16 @@ describe('SubscriptionCalendarView', () => {
             name: 'Codex',
             amount: 20,
             currency: 'USD',
-            next_billing_date: '2026-06-03',
+            billing_anchor_date: '2026-05-03',
+            next_due_date: '2026-06-03',
           }),
           buildSubscription({
             id: 'sub_google',
             name: 'Google One',
             amount: 19.99,
             currency: 'USD',
-            next_billing_date: '2026-06-03',
+            billing_anchor_date: '2026-05-03',
+            next_due_date: '2026-06-03',
           }),
         ]}
       />
@@ -92,5 +98,104 @@ describe('SubscriptionCalendarView', () => {
     expect(screen.getAllByText('HK$312').length).toBeGreaterThan(0)
     expect(screen.getByText('2 charges clearing HK$312 converted to HKD.')).toBeInTheDocument()
     expect(screen.getAllByText('US$')).toHaveLength(2)
+  })
+
+  it('projects calendar marks from the billing anchor instead of the computed next due date', () => {
+    render(
+      <SubscriptionCalendarView
+        today={new Date('2026-06-01T00:00:00')}
+        baseCurrency="HKD"
+        onEdit={vi.fn()}
+        subscriptions={[
+          buildSubscription({
+            id: 'sub_anchor',
+            name: 'Anchor Service',
+            billing_anchor_date: '2026-05-03',
+            next_due_date: '2026-06-10',
+          }),
+        ]}
+      />
+    )
+
+    fireEvent.click(screen.getByRole('button', { name: /3 Jun, 1 charge/ }))
+
+    expect(screen.getByText('Anchor Service')).toBeInTheDocument()
+  })
+
+  it('uses a future anchor as recurrence phase for earlier visible months', () => {
+    render(
+      <SubscriptionCalendarView
+        today={new Date('2026-05-27T00:00:00')}
+        baseCurrency="HKD"
+        onEdit={vi.fn()}
+        subscriptions={[
+          buildSubscription({
+            id: 'sub_future_anchor',
+            name: 'Future Anchor',
+            billing_anchor_date: '2026-06-03',
+            next_due_date: '2026-06-03',
+            created_at: '2026-03-20T00:00:00Z',
+          }),
+        ]}
+      />
+    )
+
+    fireEvent.click(screen.getByRole('button', { name: /3 May, 1 charge/ }))
+
+    expect(screen.getByText('Future Anchor')).toBeInTheDocument()
+  })
+
+  it('renders occurrence status from matched paid dates', () => {
+    render(
+      <SubscriptionCalendarView
+        today={new Date('2026-05-27T00:00:00')}
+        baseCurrency="HKD"
+        onEdit={vi.fn()}
+        subscriptions={[
+          buildSubscription({
+            id: 'sub_paid',
+            name: 'Paid Service',
+            billing_anchor_date: '2026-06-08',
+            next_due_date: '2026-06-08',
+            created_at: '2026-03-20T00:00:00Z',
+            paid_occurrence_dates: ['2026-05-08'],
+          }),
+          buildSubscription({
+            id: 'sub_overdue',
+            name: 'Overdue Service',
+            billing_anchor_date: '2026-06-10',
+            next_due_date: '2026-05-10',
+            created_at: '2026-03-20T00:00:00Z',
+          }),
+        ]}
+      />
+    )
+
+    fireEvent.click(screen.getByRole('button', { name: /8 May, 1 charge/ }))
+    expect(screen.getByText('Paid')).toBeInTheDocument()
+
+    fireEvent.click(screen.getByRole('button', { name: /10 May, 1 charge/ }))
+    expect(screen.getByText('Overdue')).toBeInTheDocument()
+  })
+
+  it('does not render anchor occurrences before the subscription was created', () => {
+    render(
+      <SubscriptionCalendarView
+        today={new Date('2026-06-01T00:00:00')}
+        baseCurrency="HKD"
+        onEdit={vi.fn()}
+        subscriptions={[
+          buildSubscription({
+            id: 'sub_new',
+            name: 'New Service',
+            billing_anchor_date: '2026-05-03',
+            next_due_date: '2026-07-03',
+            created_at: '2026-06-10T00:00:00Z',
+          }),
+        ]}
+      />
+    )
+
+    expect(screen.queryByRole('button', { name: /3 Jun, 1 charge/ })).not.toBeInTheDocument()
   })
 })
