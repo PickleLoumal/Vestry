@@ -364,11 +364,49 @@ class AnalysisService:
         """Delete session data in RAG memory."""
         return await self._history.delete_session(session_id, user_id=user_id)
 
-    async def set_session_title(self, session_id: str, title: str, *, user_id: str | None = None) -> None:
+    async def set_session_title(
+        self,
+        session_id: str,
+        title: str,
+        *,
+        user_id: str | None = None,
+    ) -> None:
         await self._history.set_session_title(session_id, title, user_id=user_id)
 
-    async def get_session_titles(self, session_ids: list[str], *, user_id: str | None = None) -> dict[str, str]:
+    async def get_session_titles(
+        self,
+        session_ids: list[str],
+        *,
+        user_id: str | None = None,
+    ) -> dict[str, str]:
         return await self._history.get_session_titles(session_ids, user_id=user_id)
+
+    async def get_session_title_statuses(
+        self,
+        session_ids: list[str],
+        *,
+        user_id: str | None = None,
+    ) -> dict[str, dict[str, str | None]]:
+        return await self._history.get_session_title_statuses(
+            session_ids,
+            user_id=user_id,
+        )
+
+    async def get_session_title_lookup(
+        self,
+        session_ids: list[str],
+        *,
+        user_id: str | None = None,
+    ) -> tuple[dict[str, str], dict[str, dict[str, str | None]]]:
+        lookup = getattr(self._history, "get_session_title_lookup", None)
+        if callable(lookup):
+            return await lookup(session_ids, user_id=user_id)
+        titles = await self.get_session_titles(session_ids, user_id=user_id)
+        statuses = await self.get_session_title_statuses(
+            session_ids,
+            user_id=user_id,
+        )
+        return titles, statuses
 
 
 # =====================================================

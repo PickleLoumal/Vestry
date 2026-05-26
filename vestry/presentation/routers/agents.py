@@ -914,11 +914,11 @@ async def lookup_session_titles(
     current_user: Annotated[CurrentUser, Depends(get_current_user)],
 ) -> SessionTitleLookupResponse:
     """Return persisted custom titles for the requested session ids."""
-    titles = await service.get_session_titles(
+    titles, statuses = await service.get_session_title_lookup(
         body.session_ids,
         user_id=current_user.actor,
     )
-    return SessionTitleLookupResponse(titles=titles)
+    return SessionTitleLookupResponse(titles=titles, statuses=statuses)
 
 
 @router.patch(

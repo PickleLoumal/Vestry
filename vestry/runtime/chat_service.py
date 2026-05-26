@@ -11,6 +11,7 @@ from datetime import datetime, timezone
 from typing import TYPE_CHECKING, Any
 
 from vestry.application.services.facts import FactCollector
+from vestry.application.services.session_titles import SessionTitleService
 from vestry.infrastructure.rag import Interaction, MemoryService
 from vestry.logging import get_logger
 from vestry.orchestrator.ask_user_question import merge_user_answers_into_arguments
@@ -993,6 +994,7 @@ class LangGraphChatService:
             | None
         ) = None,
         memory_extractor: MemoryExtractorNodeService | None = None,
+        session_title_service: SessionTitleService | None = None,
         background_tasks: set[asyncio.Task[Any]] | None = None,
     ) -> None:
         self._runtime_service = runtime_service
@@ -1006,6 +1008,7 @@ class LangGraphChatService:
         self._tool_registry_factory = tool_registry_factory
         self._provider_resolver = provider_resolver
         self._memory_extractor = memory_extractor
+        self._session_title_service = session_title_service
         # Caller-provided set so app shutdown can drain in-flight tasks
         # before exiting. ``None`` means "we'll keep our own private set"
         # which keeps unit tests + scripts working without extra wiring.
@@ -1999,7 +2002,15 @@ class LangGraphChatService:
         interaction_metadata: dict[str, Any] = {}
         if isinstance(raw_tool_runtime_state, dict) and raw_tool_runtime_state:
             interaction_metadata["tool_runtime_state"] = raw_tool_runtime_state
-        turn_context = RuntimeTurnContext.from_graph_request(request)
+        try:
+            turn_context = RuntimeTurnContext.from_graph_request(request)
+        except TypeError:
+            turn_context = RuntimeTurnContext(
+                run_id=request.run_id,
+                query=request.query,
+                provider=ProviderName.XAI.value,
+                session_id=request.thread_id or request.run_id,
+            )
         if turn_context.user_id is not None:
             interaction_metadata["user_id"] = turn_context.user_id
         if turn_context.actor is not None and turn_context.session_id is not None:
@@ -2057,6 +2068,110 @@ class LangGraphChatService:
             await self._memory_service.store_interaction(interaction)
         except Exception as exc:
             logger.warning("langgraph_chat_persist_failed", error=str(exc))
+            return
+
+        if success:
+            await self._maybe_schedule_session_title_generation(
+                session_id=interaction.session_id,
+                user_id=turn_context.user_id or turn_context.actor,
+                first_user_query=interaction.query,
+                assistant_response_excerpt=response_markdown or markdown,
+            )
+
+    async def _maybe_schedule_session_title_generation(
+        self,
+        *,
+        session_id: str,
+        user_id: str | None,
+        first_user_query: str,
+        assistant_response_excerpt: str,
+    ) -> None:
+        title_service = self._session_title_service
+        memory = self._memory_service
+        if title_service is None or memory is None:
+            return
+        if not session_id or not first_user_query.strip():
+            return
+        prepare = getattr(memory, "prepare_session_title_generation", None)
+        complete = getattr(memory, "complete_session_title_generation", None)
+        if not callable(prepare) or not callable(complete):
+            return
+
+        try:
+            eligible = await memory.prepare_session_title_generation(
+                session_id,
+                user_id=user_id,
+            )
+        except Exception as exc:
+            logger.warning(
+                "session_title_pending_failed",
+                session_id=session_id,
+                error=str(exc),
+            )
+            return
+        if not eligible:
+            return
+
+        try:
+            loop = asyncio.get_running_loop()
+        except RuntimeError:
+            logger.warning("session_title_not_scheduled_no_loop")
+            return
+
+        task = loop.create_task(
+            self._safe_session_title_generation(
+                session_id=session_id,
+                user_id=user_id,
+                first_user_query=first_user_query,
+                assistant_response_excerpt=assistant_response_excerpt,
+            ),
+            name=f"session-title-{session_id}",
+        )
+        self._background_tasks.add(task)
+        task.add_done_callback(self._background_tasks.discard)
+
+    async def _safe_session_title_generation(
+        self,
+        *,
+        session_id: str,
+        user_id: str | None,
+        first_user_query: str,
+        assistant_response_excerpt: str,
+    ) -> None:
+        title_service = self._session_title_service
+        memory = self._memory_service
+        if title_service is None or memory is None:
+            return
+
+        try:
+            result = await title_service.generate_title(
+                first_user_query=first_user_query,
+                assistant_response_excerpt=_summarize_markdown(
+                    assistant_response_excerpt
+                ),
+            )
+            await memory.complete_session_title_generation(
+                session_id,
+                title=result.title,
+                title_status=result.status,
+                title_source=result.source,
+                title_error=result.error,
+                user_id=user_id,
+            )
+        except Exception as exc:
+            logger.warning(
+                "session_title_generation_failed",
+                session_id=session_id,
+                error=str(exc),
+            )
+            fail = getattr(memory, "fail_session_title_generation", None)
+            if callable(fail):
+                with suppress(Exception):
+                    await fail(
+                        session_id,
+                        title_error=str(exc),
+                        user_id=user_id,
+                    )
 
     async def _persist_tool_permission_interaction(
         self,

@@ -1964,7 +1964,7 @@ export interface paths {
         };
         /**
          * Get Skills Catalog
-         * @description List built-in skills with effective enablement for this actor (no filesystem paths).
+         * @description List built-in skills with effective enablement for this actor.
          */
         get: operations["get_skills_catalog_agents_skills_catalog_get"];
         put?: never;
@@ -2313,6 +2313,16 @@ export interface components {
              * @description Current balance. For credit cards, this reflects the current exposure including remaining installment commitments.
              */
             current_balance: number;
+            /**
+             * Current Balance Reporting
+             * @description Current balance converted to the ledger reporting currency.
+             */
+            current_balance_reporting?: number | null;
+            /**
+             * Reporting Currency
+             * @description Ledger reporting currency used for current_balance_reporting.
+             */
+            reporting_currency?: string | null;
             /**
              * Account Role
              * @description Account role
@@ -5039,6 +5049,23 @@ export interface components {
             piggy_banks: components["schemas"]["PiggyBankResponse"][];
             /** Total */
             total: number;
+            /**
+             * Reporting Currency
+             * @default HKD
+             */
+            reporting_currency: string;
+            /**
+             * Total Current Reporting
+             * @default 0
+             */
+            total_current_reporting: number;
+            /**
+             * Total Target Reporting
+             * @default 0
+             */
+            total_target_reporting: number;
+            /** Percentage Reporting */
+            percentage_reporting?: number | null;
         };
         /**
          * PiggyBankMoneyRequest
@@ -5624,6 +5651,30 @@ export interface components {
             titles?: {
                 [key: string]: string;
             };
+            /** Statuses */
+            statuses?: {
+                [key: string]: components["schemas"]["SessionTitleStatus"];
+            };
+        };
+        /**
+         * SessionTitleStatus
+         * @description Title generation metadata for a chat session.
+         */
+        SessionTitleStatus: {
+            /**
+             * Title Status
+             * @enum {string}
+             */
+            title_status: "pending" | "ready" | "failed";
+            /**
+             * Title Source
+             * @enum {string}
+             */
+            title_source: "auto" | "fallback" | "manual";
+            /** Title Error */
+            title_error?: string | null;
+            /** Title Updated At */
+            title_updated_at?: string | null;
         };
         /**
          * SessionTitleUpdate
@@ -6297,6 +6348,11 @@ export interface components {
              * @description Absolute flow magnitude in ledger reporting currency (for consistent E/I aggregates)
              */
             amount_base: number;
+            /**
+             * Reporting Currency
+             * @description Ledger reporting currency used for amount_base.
+             */
+            reporting_currency: string;
             /** Entry Kind */
             entry_kind?: string | null;
             /** Original Amount */

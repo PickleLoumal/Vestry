@@ -15,7 +15,12 @@ logger = get_logger(__name__)
 
 
 class SessionHistoryBackend(Protocol):
-    async def get_sessions(self, limit: int = 100, *, user_id: str | None = None) -> list[str]:
+    async def get_sessions(
+        self,
+        limit: int = 100,
+        *,
+        user_id: str | None = None,
+    ) -> list[str]:
         ...
 
     async def get_session_history(
@@ -27,13 +32,45 @@ class SessionHistoryBackend(Protocol):
     ) -> list[dict[str, Any]]:
         ...
 
-    async def delete_session(self, session_id: str, *, user_id: str | None = None) -> int:
+    async def delete_session(
+        self,
+        session_id: str,
+        *,
+        user_id: str | None = None,
+    ) -> int:
         ...
 
-    async def set_session_title(self, session_id: str, title: str, *, user_id: str | None = None) -> None:
+    async def set_session_title(
+        self,
+        session_id: str,
+        title: str,
+        *,
+        user_id: str | None = None,
+    ) -> None:
         ...
 
-    async def get_session_titles(self, session_ids: list[str], *, user_id: str | None = None) -> dict[str, str]:
+    async def get_session_titles(
+        self,
+        session_ids: list[str],
+        *,
+        user_id: str | None = None,
+    ) -> dict[str, str]:
+        ...
+
+    async def get_session_title_statuses(
+        self,
+        session_ids: list[str],
+        *,
+        user_id: str | None = None,
+    ) -> dict[str, dict[str, str | None]]:
+        ...
+
+    async def get_session_title_lookup(
+        self,
+        session_ids: list[str],
+        *,
+        user_id: str | None = None,
+    ) -> tuple[dict[str, str], dict[str, dict[str, str | None]]]:
         ...
 
 
@@ -75,7 +112,12 @@ class MemorySessionHistoryBackend:
     def __init__(self, memory_service: MemoryService | None) -> None:
         self._memory = memory_service
 
-    async def get_sessions(self, limit: int = 100, *, user_id: str | None = None) -> list[str]:
+    async def get_sessions(
+        self,
+        limit: int = 100,
+        *,
+        user_id: str | None = None,
+    ) -> list[str]:
         if self._memory is None:
             return []
 
@@ -111,35 +153,114 @@ class MemorySessionHistoryBackend:
                 for interaction in reversed(interactions)
             ]
         except Exception as exc:
-            logger.warning("session_history_failed", error=str(exc), session_id=session_id)
+            logger.warning(
+                "session_history_failed",
+                error=str(exc),
+                session_id=session_id,
+            )
             return []
 
-    async def delete_session(self, session_id: str, *, user_id: str | None = None) -> int:
+    async def delete_session(
+        self,
+        session_id: str,
+        *,
+        user_id: str | None = None,
+    ) -> int:
         if self._memory is None:
             return 0
 
         try:
             return await self._memory.delete_session(session_id, user_id=user_id)
         except Exception as exc:
-            logger.warning("session_delete_failed", error=str(exc), session_id=session_id)
+            logger.warning(
+                "session_delete_failed",
+                error=str(exc),
+                session_id=session_id,
+            )
             return 0
 
-    async def set_session_title(self, session_id: str, title: str, *, user_id: str | None = None) -> None:
+    async def set_session_title(
+        self,
+        session_id: str,
+        title: str,
+        *,
+        user_id: str | None = None,
+    ) -> None:
         if self._memory is None:
             return
 
         try:
-            await self._memory.upsert_session_title(session_id, title, user_id=user_id)
+            await self._memory.upsert_session_title(
+                session_id,
+                title,
+                user_id=user_id,
+                title_status="ready",
+                title_source="manual",
+                title_error=None,
+            )
         except Exception as exc:
-            logger.warning("session_title_failed", error=str(exc), session_id=session_id)
+            logger.warning(
+                "session_title_failed",
+                error=str(exc),
+                session_id=session_id,
+            )
             raise
 
-    async def get_session_titles(self, session_ids: list[str], *, user_id: str | None = None) -> dict[str, str]:
+    async def get_session_titles(
+        self,
+        session_ids: list[str],
+        *,
+        user_id: str | None = None,
+    ) -> dict[str, str]:
         if self._memory is None:
             return {}
 
         try:
-            return await self._memory.get_session_titles_for_ids(session_ids, user_id=user_id)
+            return await self._memory.get_session_titles_for_ids(
+                session_ids,
+                user_id=user_id,
+            )
         except Exception as exc:
             logger.warning("session_titles_lookup_failed", error=str(exc))
             return {}
+
+    async def get_session_title_statuses(
+        self,
+        session_ids: list[str],
+        *,
+        user_id: str | None = None,
+    ) -> dict[str, dict[str, str | None]]:
+        if self._memory is None:
+            return {}
+
+        try:
+            return await self._memory.get_session_title_statuses_for_ids(
+                session_ids,
+                user_id=user_id,
+            )
+        except Exception as exc:
+            logger.warning("session_title_statuses_lookup_failed", error=str(exc))
+            return {}
+
+    async def get_session_title_lookup(
+        self,
+        session_ids: list[str],
+        *,
+        user_id: str | None = None,
+    ) -> tuple[dict[str, str], dict[str, dict[str, str | None]]]:
+        if self._memory is None:
+            return {}, {}
+
+        try:
+            lookup = getattr(self._memory, "get_session_title_lookup_for_ids", None)
+            if callable(lookup):
+                return await lookup(session_ids, user_id=user_id)
+            titles = await self.get_session_titles(session_ids, user_id=user_id)
+            statuses = await self.get_session_title_statuses(
+                session_ids,
+                user_id=user_id,
+            )
+            return titles, statuses
+        except Exception as exc:
+            logger.warning("session_title_lookup_failed", error=str(exc))
+            return {}, {}

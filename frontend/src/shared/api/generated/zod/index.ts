@@ -7080,6 +7080,19 @@ export const lookupSessionTitlesAgentsSessionTitlesPostBody = zod
 export const lookupSessionTitlesAgentsSessionTitlesPostResponse = zod
   .object({
     titles: zod.record(zod.string(), zod.string()).optional(),
+    statuses: zod
+      .record(
+        zod.string(),
+        zod
+          .object({
+            title_status: zod.enum(['pending', 'ready', 'failed']),
+            title_source: zod.enum(['auto', 'fallback', 'manual']),
+            title_error: zod.union([zod.string(), zod.null()]).optional(),
+            title_updated_at: zod.union([zod.string(), zod.null()]).optional(),
+          })
+          .describe('Title generation metadata for a chat session.')
+      )
+      .optional(),
   })
   .describe('Custom titles keyed by session_id.')
 

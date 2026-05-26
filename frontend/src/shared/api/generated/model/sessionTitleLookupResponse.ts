@@ -5,6 +5,7 @@
  * AI-powered personal finance intelligence API
  * OpenAPI spec version: 0.2.0
  */
+import type { SessionTitleLookupResponseStatuses } from './sessionTitleLookupResponseStatuses'
 import type { SessionTitleLookupResponseTitles } from './sessionTitleLookupResponseTitles'
 
 /**
@@ -12,4 +13,5 @@ import type { SessionTitleLookupResponseTitles } from './sessionTitleLookupRespo
  */
 export interface SessionTitleLookupResponse {
   titles?: SessionTitleLookupResponseTitles
+  statuses?: SessionTitleLookupResponseStatuses
 }

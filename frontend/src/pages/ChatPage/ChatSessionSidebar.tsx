@@ -3,6 +3,7 @@ import { Input } from '@/components/ui/Input'
 import { Skeleton } from '@/components/ui/skeleton'
 import { cn } from '@/lib/utils'
 import { customFetch } from '@/shared/api'
+import type { SessionTitleStatus } from '@/shared/api/generated/model'
 import { Pencil, Trash2 } from 'lucide-react'
 import type { ReactNode } from 'react'
 import { useCallback, useEffect, useMemo, useState } from 'react'
@@ -38,6 +39,7 @@ const formatRelativeTime = (dateString: string | undefined): string => {
 }
 
 const RECENT_WINDOW_MS = 7 * 86400000
+const TITLE_STATUS_POLL_INTERVAL_MS = 2000
 
 function parseSessionDate(dateString: string | undefined): Date | null {
   if (!dateString) return null
@@ -62,10 +64,19 @@ function displayLabel(session: SessionInfo): string {
   return session.preview ?? ''
 }
 
+function isPendingTitleStatus(status: SessionTitleStatus | undefined): boolean {
+  return status?.title_status === 'pending'
+}
+
+function isPendingTitle(session: SessionInfo): boolean {
+  return !session.customTitle?.trim() && isPendingTitleStatus(session.titleStatus)
+}
+
 interface SessionInfo {
   id: string
   preview?: string
   customTitle?: string
+  titleStatus?: SessionTitleStatus
   messageCount?: number
   createdAt?: string
 }
@@ -112,9 +123,13 @@ export function ChatSessionSidebar({
         }
 
         let titleMap: Record<string, string> = {}
+        let statusMap: Record<string, SessionTitleStatus | undefined> = {}
         if (sessionIds.length > 0) {
           try {
-            const titleRes = await customFetch<{ titles: Record<string, string> }>(
+            const titleRes = await customFetch<{
+              titles?: Record<string, string>
+              statuses?: Record<string, SessionTitleStatus | undefined>
+            }>(
               '/agents/session-titles',
               {
                 method: 'POST',
@@ -123,6 +138,7 @@ export function ChatSessionSidebar({
               controller.signal
             )
             titleMap = titleRes.titles ?? {}
+            statusMap = titleRes.statuses ?? {}
           } catch {
             // non-fatal
           }
@@ -135,6 +151,7 @@ export function ChatSessionSidebar({
           id,
           preview: `Session ${id.slice(0, 8)}`,
           customTitle: titleMap[id],
+          titleStatus: statusMap[id],
         }))
         setSessions(fallbackSessions)
         setIsLoading(false)
@@ -156,6 +173,71 @@ export function ChatSessionSidebar({
       controller.abort()
     }
   }, [currentSessionId, refreshTrigger])
+
+  const pendingTitleSessionIds = useMemo(
+    () => sessions.filter(isPendingTitle).map((session) => session.id),
+    [sessions]
+  )
+  const pendingTitleSessionKey = pendingTitleSessionIds.join('\u0000')
+
+  useEffect(() => {
+    if (!pendingTitleSessionKey) {
+      return
+    }
+
+    const sessionIds = pendingTitleSessionKey.split('\u0000')
+    const controller = new AbortController()
+    let cancelled = false
+
+    const refreshPendingTitles = async () => {
+      try {
+        const titleRes = await customFetch<{
+          titles?: Record<string, string>
+          statuses?: Record<string, SessionTitleStatus | undefined>
+        }>(
+          '/agents/session-titles',
+          {
+            method: 'POST',
+            body: { session_ids: sessionIds },
+          },
+          controller.signal
+        )
+        if (cancelled) {
+          return
+        }
+        const titleMap = titleRes.titles ?? {}
+        const statusMap = titleRes.statuses ?? {}
+        setSessions((prev) =>
+          prev.map((session) => {
+            const nextTitle = titleMap[session.id]
+            const nextStatus = statusMap[session.id]
+            if (nextTitle === undefined && nextStatus === undefined) {
+              return session
+            }
+            return {
+              ...session,
+              customTitle: nextTitle ?? session.customTitle,
+              titleStatus: nextStatus ?? session.titleStatus,
+            }
+          })
+        )
+      } catch {
+        // Non-fatal: the next interval or page reload can catch up.
+      }
+    }
+
+    void refreshPendingTitles()
+
+    const intervalId = window.setInterval(() => {
+      void refreshPendingTitles()
+    }, TITLE_STATUS_POLL_INTERVAL_MS)
+
+    return () => {
+      cancelled = true
+      controller.abort()
+      window.clearInterval(intervalId)
+    }
+  }, [pendingTitleSessionKey])
 
   const beginRename = useCallback((session: SessionInfo) => {
     setEditingSessionId(session.id)
@@ -208,7 +290,7 @@ export function ChatSessionSidebar({
   const filteredSessions = sessions.filter((s) => {
     const q = searchQuery.toLowerCase()
     return (
-      displayLabel(s).toLowerCase().includes(q) ||
+      s.customTitle?.toLowerCase().includes(q) ||
       s.preview?.toLowerCase().includes(q) ||
       s.id.toLowerCase().includes(q)
     )
@@ -227,6 +309,7 @@ export function ChatSessionSidebar({
   const renderSessionRow = (session: SessionInfo) => {
     const isEditing = editingSessionId === session.id
     const isActive = session.id === currentSessionId
+    const pendingTitle = isPendingTitle(session)
 
     return (
       <div key={session.id} className="group relative flex min-h-[48px] items-stretch">
@@ -234,7 +317,11 @@ export function ChatSessionSidebar({
           aria-hidden
           className={cn(
             'pointer-events-none absolute inset-x-4 inset-y-1.5 rounded-md transition-colors',
-            isActive ? 'bg-zinc-200/50' : 'bg-transparent group-hover:bg-zinc-200/30'
+            pendingTitle
+              ? 'animate-pulse bg-zinc-100'
+              : isActive
+                ? 'bg-zinc-200/50'
+                : 'bg-transparent group-hover:bg-zinc-200/30'
           )}
         />
         {isEditing ? (
@@ -264,26 +351,36 @@ export function ChatSessionSidebar({
             onClick={() => onSessionSelect(session.id)}
             className="relative z-10 flex min-w-0 flex-1 select-none items-center px-6 text-left transition-colors duration-200"
           >
-            <div className="flex w-full items-baseline justify-between gap-3">
-              <p
-                className={cn(
-                  'flex-1 truncate text-[13px] font-medium leading-snug tracking-[-0.01em] transition-colors',
-                  isActive ? 'text-zinc-900' : 'text-zinc-600 group-hover:text-zinc-900'
-                )}
+            {pendingTitle ? (
+              <div
+                aria-hidden
+                data-testid={`session-title-shimmer-${session.id}`}
+                className="flex w-full items-center justify-between gap-3"
               >
-                {displayLabel(session)}
-              </p>
+                <span className="h-4 flex-1 rounded-sm bg-zinc-200/80" />
+                <span className="h-3 w-11 shrink-0 rounded-sm bg-zinc-200/70" />
+              </div>
+            ) : (
+              <div className="flex w-full items-baseline justify-between gap-3">
+                <p
+                  className={cn(
+                    'flex-1 truncate text-[13px] font-medium leading-snug tracking-[-0.01em] transition-colors',
+                    isActive ? 'text-zinc-900' : 'text-zinc-600 group-hover:text-zinc-900'
+                  )}
+                >
+                  {displayLabel(session)}
+                </p>
 
-              <span
-                className={cn(
-                  'shrink-0 text-[10px] tracking-tight transition-colors',
-                  isActive ? 'text-zinc-400' : 'text-zinc-400 group-hover:text-zinc-500'
-                )}
-              >
-                {formatRelativeTime(session.createdAt)}
-              </span>
-            </div>
-
+                <span
+                  className={cn(
+                    'shrink-0 text-[10px] tracking-tight transition-colors',
+                    isActive ? 'text-zinc-400' : 'text-zinc-400 group-hover:text-zinc-500'
+                  )}
+                >
+                  {formatRelativeTime(session.createdAt)}
+                </span>
+              </div>
+            )}
           </button>
         )}
         {!isEditing ? (
@@ -347,7 +444,6 @@ export function ChatSessionSidebar({
             New Chat
           </Button>
         )}
-
       </div>
 
       {/* Session List */}

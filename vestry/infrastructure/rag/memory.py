@@ -376,6 +376,22 @@ class MemoryService:
             ALTER TABLE rag_session_meta
             ADD COLUMN IF NOT EXISTS active_tip_interaction_id TEXT
         """)
+        await conn.execute("""
+            ALTER TABLE rag_session_meta
+            ADD COLUMN IF NOT EXISTS title_status TEXT
+        """)
+        await conn.execute("""
+            ALTER TABLE rag_session_meta
+            ADD COLUMN IF NOT EXISTS title_source TEXT
+        """)
+        await conn.execute("""
+            ALTER TABLE rag_session_meta
+            ADD COLUMN IF NOT EXISTS title_error TEXT
+        """)
+        await conn.execute("""
+            ALTER TABLE rag_session_meta
+            ADD COLUMN IF NOT EXISTS title_updated_at TIMESTAMPTZ
+        """)
 
         await conn.execute("""
             CREATE TABLE IF NOT EXISTS rag_user_skill_preferences (
@@ -2801,22 +2817,37 @@ class MemoryService:
         title: str,
         *,
         user_id: str | None = None,
+        title_status: str = "ready",
+        title_source: str = "manual",
+        title_error: str | None = None,
     ) -> None:
         """Set or update the user-visible title for a session."""
         async with self._connection() as conn:
             owner = user_id or self._default_user_id
             await conn.execute(
                 """
-                INSERT INTO rag_session_meta (session_id, user_id, title, updated_at)
-                VALUES ($1, $2, $3, NOW())
+                INSERT INTO rag_session_meta (
+                    session_id, user_id, title, title_status, title_source,
+                    title_error, title_updated_at, updated_at
+                )
+                VALUES ($1, $2, $3, $4, $5, $6, NOW(), NOW())
                 ON CONFLICT (session_id) DO UPDATE SET
                     user_id = COALESCE(rag_session_meta.user_id, EXCLUDED.user_id),
                     title = EXCLUDED.title,
+                    title_status = EXCLUDED.title_status,
+                    title_source = EXCLUDED.title_source,
+                    title_error = EXCLUDED.title_error,
+                    title_updated_at = NOW(),
                     updated_at = NOW()
+                WHERE COALESCE(rag_session_meta.user_id, EXCLUDED.user_id)
+                    = EXCLUDED.user_id
                 """,
                 session_id,
                 owner,
                 title,
+                title_status,
+                title_source,
+                title_error,
             )
         logger.info("session_title_upserted", session_id=session_id)
 
@@ -2841,6 +2872,278 @@ class MemoryService:
                 owner,
             )
         return {row["session_id"]: row["title"] for row in rows}
+
+    async def get_session_title_lookup_for_ids(
+        self,
+        session_ids: list[str],
+        *,
+        user_id: str | None = None,
+    ) -> tuple[dict[str, str], dict[str, dict[str, str | None]]]:
+        """Return titles and metadata from one DB snapshot."""
+        if not session_ids:
+            return {}, {}
+        async with self._connection() as conn:
+            owner = user_id or self._default_user_id
+            rows = await conn.fetch(
+                """
+                SELECT
+                    session_id,
+                    title,
+                    COALESCE(title_status, 'ready') AS title_status,
+                    COALESCE(title_source, 'manual') AS title_source,
+                    title_error,
+                    title_updated_at
+                FROM rag_session_meta
+                WHERE session_id = ANY($1::text[]) AND COALESCE(user_id, $2) = $2
+                """,
+                session_ids,
+                owner,
+            )
+        titles: dict[str, str] = {}
+        statuses: dict[str, dict[str, str | None]] = {}
+        for row in rows:
+            session_id = row["session_id"]
+            title = row["title"]
+            if isinstance(title, str) and title.strip():
+                titles[session_id] = title
+            updated_at = row["title_updated_at"]
+            statuses[session_id] = {
+                "title_status": row["title_status"],
+                "title_source": row["title_source"],
+                "title_error": row["title_error"],
+                "title_updated_at": (
+                    updated_at.isoformat() if updated_at is not None else None
+                ),
+            }
+        return titles, statuses
+
+    async def get_session_title_statuses_for_ids(
+        self,
+        session_ids: list[str],
+        *,
+        user_id: str | None = None,
+    ) -> dict[str, dict[str, str | None]]:
+        """Return title metadata for the given session ids."""
+        if not session_ids:
+            return {}
+        async with self._connection() as conn:
+            owner = user_id or self._default_user_id
+            rows = await conn.fetch(
+                """
+                SELECT
+                    session_id,
+                    COALESCE(title_status, 'ready') AS title_status,
+                    COALESCE(title_source, 'manual') AS title_source,
+                    title_error,
+                    title_updated_at
+                FROM rag_session_meta
+                WHERE session_id = ANY($1::text[]) AND COALESCE(user_id, $2) = $2
+                """,
+                session_ids,
+                owner,
+            )
+        statuses: dict[str, dict[str, str | None]] = {}
+        for row in rows:
+            updated_at = row["title_updated_at"]
+            statuses[row["session_id"]] = {
+                "title_status": row["title_status"],
+                "title_source": row["title_source"],
+                "title_error": row["title_error"],
+                "title_updated_at": (
+                    updated_at.isoformat() if updated_at is not None else None
+                ),
+            }
+        return statuses
+
+    async def prepare_session_title_generation(
+        self,
+        session_id: str,
+        *,
+        user_id: str | None = None,
+    ) -> bool:
+        """Mark an eligible first-turn session as pending title generation."""
+        async with self._connection() as conn:
+            owner = user_id or self._default_user_id
+            row = await conn.fetchrow(
+                """
+                WITH completed_turns AS (
+                    SELECT COUNT(*) AS cnt
+                    FROM rag_conversations
+                    WHERE session_id = $1
+                      AND COALESCE(user_id, $2) = $2
+                      AND COALESCE(interaction_kind, 'chat_turn') = 'chat_turn'
+                      AND success IS TRUE
+                ),
+                updated AS (
+                    UPDATE rag_session_meta
+                    SET
+                        title_status = 'pending',
+                        title_source = 'auto',
+                        title_error = NULL,
+                        title_updated_at = NOW(),
+                        updated_at = NOW()
+                    WHERE session_id = $1
+                      AND COALESCE(user_id, $2) = $2
+                      AND (SELECT cnt FROM completed_turns) = 1
+                      AND COALESCE(title_source, '') <> 'manual'
+                      AND (
+                        COALESCE(title, '') = ''
+                        OR COALESCE(title_status, '') IN ('', 'pending', 'failed')
+                      )
+                    RETURNING 1
+                )
+                SELECT EXISTS(SELECT 1 FROM updated) AS did_update
+                """,
+                session_id,
+                owner,
+            )
+        return bool(row and row["did_update"])
+
+    async def complete_session_title_generation(
+        self,
+        session_id: str,
+        *,
+        title: str,
+        title_status: str,
+        title_source: str,
+        title_error: str | None,
+        user_id: str | None = None,
+    ) -> bool:
+        """Write generated title output unless a manual title won the race."""
+        async with self._connection() as conn:
+            owner = user_id or self._default_user_id
+            row = await conn.fetchrow(
+                """
+                INSERT INTO rag_session_meta (
+                    session_id, user_id, title, title_status, title_source,
+                    title_error, title_updated_at, updated_at
+                )
+                VALUES ($1, $2, $3, $4, $5, $6, NOW(), NOW())
+                ON CONFLICT (session_id) DO UPDATE SET
+                    user_id = COALESCE(rag_session_meta.user_id, EXCLUDED.user_id),
+                    title = EXCLUDED.title,
+                    title_status = EXCLUDED.title_status,
+                    title_source = EXCLUDED.title_source,
+                    title_error = EXCLUDED.title_error,
+                    title_updated_at = NOW(),
+                    updated_at = NOW()
+                WHERE COALESCE(rag_session_meta.user_id, EXCLUDED.user_id)
+                    = EXCLUDED.user_id
+                  AND COALESCE(rag_session_meta.title_source, '') <> 'manual'
+                  AND (
+                    COALESCE(rag_session_meta.title, '') = ''
+                    OR COALESCE(rag_session_meta.title_status, '') IN ('pending', 'failed')
+                  )
+                RETURNING 1 AS did_write
+                """,
+                session_id,
+                owner,
+                title,
+                title_status,
+                title_source,
+                title_error,
+            )
+        return bool(row and row["did_write"])
+
+    async def fail_session_title_generation(
+        self,
+        session_id: str,
+        *,
+        title_error: str,
+        user_id: str | None = None,
+    ) -> bool:
+        """Mark a pending auto title as failed so the UI stops showing pending."""
+        async with self._connection() as conn:
+            owner = user_id or self._default_user_id
+            row = await conn.fetchrow(
+                """
+                UPDATE rag_session_meta
+                SET
+                    title_status = 'failed',
+                    title_source = 'fallback',
+                    title_error = $3,
+                    title_updated_at = NOW(),
+                    updated_at = NOW()
+                WHERE session_id = $1
+                  AND COALESCE(user_id, $2) = $2
+                  AND COALESCE(title_source, '') <> 'manual'
+                  AND COALESCE(title_status, '') = 'pending'
+                RETURNING 1 AS did_write
+                """,
+                session_id,
+                owner,
+                title_error,
+            )
+        return bool(row and row["did_write"])
+
+    async def list_session_title_backfill_candidates(
+        self,
+        *,
+        limit: int,
+        user_id: str | None = None,
+    ) -> list[dict[str, str]]:
+        """Return recent sessions whose titles can be safely auto-backfilled."""
+        if limit <= 0:
+            limit = 100
+        async with self._connection() as conn:
+            owner = user_id or self._default_user_id
+            rows = await conn.fetch(
+                """
+                WITH ranked_sessions AS (
+                    SELECT
+                        c.session_id,
+                        MAX(c.created_at) AS last_activity
+                    FROM rag_conversations AS c
+                    LEFT JOIN rag_session_meta AS m
+                        ON m.session_id = c.session_id
+                    WHERE COALESCE(c.user_id, $2) = $2
+                      AND COALESCE(c.interaction_kind, 'chat_turn') = 'chat_turn'
+                      AND c.success IS TRUE
+                      AND COALESCE(m.title_source, '') <> 'manual'
+                      AND COALESCE(m.title, '') = ''
+                    GROUP BY c.session_id
+                    ORDER BY last_activity DESC
+                    LIMIT $1
+                ),
+                first_turn AS (
+                    SELECT DISTINCT ON (c.session_id)
+                        c.session_id,
+                        c.query AS first_user_query,
+                        COALESCE(
+                            c.response_summary,
+                            c.markdown,
+                            ''
+                        ) AS assistant_response_excerpt
+                    FROM rag_conversations AS c
+                    JOIN ranked_sessions AS r
+                        ON r.session_id = c.session_id
+                    WHERE COALESCE(c.user_id, $2) = $2
+                      AND COALESCE(c.interaction_kind, 'chat_turn') = 'chat_turn'
+                      AND c.success IS TRUE
+                    ORDER BY c.session_id, c.created_at ASC
+                )
+                SELECT
+                    f.session_id,
+                    f.first_user_query,
+                    f.assistant_response_excerpt
+                FROM first_turn AS f
+                JOIN ranked_sessions AS r
+                    ON r.session_id = f.session_id
+                ORDER BY r.last_activity DESC
+                """,
+                limit,
+                owner,
+            )
+        return [
+            {
+                "session_id": str(row["session_id"]),
+                "first_user_query": str(row["first_user_query"] or ""),
+                "assistant_response_excerpt": str(
+                    row["assistant_response_excerpt"] or ""
+                ),
+            }
+            for row in rows
+        ]
 
     async def count_interactions(self, session_id: str | None = None) -> int:
         """

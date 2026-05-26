@@ -325,3 +325,11 @@ class IPipelineService(Protocol):
     async def get_session_titles(self, session_ids: list[str]) -> dict[str, str]:
         """Map session_id to custom title for ids that have one."""
         ...
+
+    @abstractmethod
+    async def get_session_title_statuses(
+        self,
+        session_ids: list[str],
+    ) -> dict[str, dict[str, str | None]]:
+        """Map session_id to title metadata for ids that have one."""
+        ...
