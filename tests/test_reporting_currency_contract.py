@@ -49,7 +49,7 @@ def test_money_request_schemas_reject_unknown_iso_codes() -> None:
             name="Service",
             amount=10,
             currency="ZZZ",
-            next_billing_date="2026-05-14",
+            billing_anchor_date="2026-05-14",
             account_id=str(uuid4()),
         )
 

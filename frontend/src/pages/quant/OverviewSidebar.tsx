@@ -10,7 +10,7 @@ import { useMemo } from 'react'
 function upcomingSubscriptions(items: SubscriptionResponse[]) {
   return [...items]
     .filter((s) => s.active)
-    .sort((a, b) => a.next_billing_date.localeCompare(b.next_billing_date))
+    .sort((a, b) => a.next_due_date.localeCompare(b.next_due_date))
     .slice(0, 6)
 }
 
@@ -51,9 +51,9 @@ export function OverviewSidebar({ className }: OverviewSidebarProps) {
                       <span>
                         {(() => {
                           try {
-                            return format(parseISO(s.next_billing_date), 'MMM d, yyyy')
+                            return format(parseISO(s.next_due_date), 'MMM d, yyyy')
                           } catch {
-                            return s.next_billing_date
+                            return s.next_due_date
                           }
                         })()}
                       </span>

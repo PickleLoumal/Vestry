@@ -1,0 +1,178 @@
+from __future__ import annotations
+
+import inspect
+from contextlib import asynccontextmanager
+from datetime import date, datetime, timezone
+from decimal import Decimal
+from types import SimpleNamespace
+from unittest.mock import AsyncMock
+from uuid import uuid4
+
+import pytest
+
+from vestry.ledger.models import AccountModel
+from vestry.ledger.repositories.subscription import LedgerSubscriptionRepository
+
+
+class _FakeScalarResult:
+    def __init__(self, values: list[object]) -> None:
+        self._values = values
+
+    def all(self) -> list[object]:
+        return self._values
+
+
+class _FakeExecuteResult:
+    def __init__(self, values: list[object]) -> None:
+        self._values = values
+
+    def scalars(self) -> _FakeScalarResult:
+        return _FakeScalarResult(self._values)
+
+
+class _NestedTransaction:
+    async def __aenter__(self) -> None:
+        return None
+
+    async def __aexit__(self, *_exc_info: object) -> None:
+        return None
+
+
+class _AutoPostSession:
+    def __init__(
+        self,
+        *,
+        subscription: SimpleNamespace,
+        account: SimpleNamespace,
+        existing_external_refs: list[str],
+    ) -> None:
+        self._subscription = subscription
+        self._account = account
+        self._existing_external_refs = existing_external_refs
+        self._execute_calls = 0
+
+    async def execute(self, _stmt: object) -> _FakeExecuteResult:
+        self._execute_calls += 1
+        if self._execute_calls == 1:
+            return _FakeExecuteResult([self._subscription])
+        return _FakeExecuteResult(self._existing_external_refs)
+
+    async def get(self, model: object, key: object) -> SimpleNamespace | None:
+        if model is AccountModel and key == self._account.id:
+            return self._account
+        return None
+
+    def begin_nested(self) -> _NestedTransaction:
+        return _NestedTransaction()
+
+
+class _CapturingWriteService:
+    def __init__(self) -> None:
+        self.payloads: list[dict[str, object]] = []
+
+    async def create_transaction(self, payload, **_kwargs):
+        self.payloads.append(payload)
+        return {"transaction": {"id": str(uuid4())}}
+
+
+def test_subscription_repository_create_signature_rejects_stale_alias() -> None:
+    params = inspect.signature(LedgerSubscriptionRepository.create).parameters
+
+    assert "billing_anchor_date" in params
+    assert "next_billing_date" not in params
+
+
+@pytest.mark.asyncio
+async def test_subscription_repository_create_rejects_next_billing_date_alias() -> None:
+    repo = LedgerSubscriptionRepository()
+
+    with pytest.raises(TypeError, match="next_billing_date"):
+        await repo.create(
+            name="Netflix",
+            amount=Decimal("18.00"),
+            currency="HKD",
+            frequency="monthly",
+            next_billing_date=date(2026, 5, 3),
+            category_id=None,
+            account_id=str(uuid4()),
+        )
+
+
+@pytest.mark.asyncio
+async def test_subscription_repository_update_rejects_next_billing_date_alias(
+    monkeypatch,
+) -> None:
+    @asynccontextmanager
+    async def _fake_session_scope():
+        yield SimpleNamespace(get=AsyncMock(return_value=None))
+
+    repo = LedgerSubscriptionRepository()
+    monkeypatch.setattr(
+        "vestry.ledger.repositories.subscription.session_scope",
+        _fake_session_scope,
+    )
+    monkeypatch.setattr(repo, "_resolve_ledger_id", AsyncMock(return_value=uuid4()))
+
+    with pytest.raises(TypeError, match="next_billing_date"):
+        await repo.update(str(uuid4()), next_billing_date=date(2026, 5, 3))
+
+
+@pytest.mark.asyncio
+async def test_auto_post_backfills_unposted_anchor_occurrences_and_skips_existing(
+    monkeypatch,
+) -> None:
+    ledger_id = uuid4()
+    subscription_id = uuid4()
+    account_id = uuid4()
+    existing_ref = f"subscription:{subscription_id}:2026-04-03"
+    subscription = SimpleNamespace(
+        id=subscription_id,
+        ledger_id=ledger_id,
+        name="Netflix",
+        amount=Decimal("18.00"),
+        currency="HKD",
+        frequency="monthly",
+        billing_anchor_date=date(2026, 5, 3),
+        category_id=None,
+        account_id=account_id,
+        tags=[],
+        auto_post=True,
+        active=True,
+        created_at=datetime(2026, 2, 20, tzinfo=timezone.utc),
+    )
+    account = SimpleNamespace(id=account_id, currency="HKD")
+    session = _AutoPostSession(
+        subscription=subscription,
+        account=account,
+        existing_external_refs=[existing_ref],
+    )
+    write_service = _CapturingWriteService()
+
+    @asynccontextmanager
+    async def _fake_session_scope():
+        yield session
+
+    repo = LedgerSubscriptionRepository()
+    monkeypatch.setattr(
+        "vestry.ledger.repositories.subscription.session_scope",
+        _fake_session_scope,
+    )
+    monkeypatch.setattr(repo, "_resolve_ledger_id", AsyncMock(return_value=ledger_id))
+    monkeypatch.setattr(repo, "_get_write_service", lambda: write_service)
+
+    result = await repo.run_auto_post(as_of=date(2026, 5, 27))
+
+    posted_dates = [payload["date"] for payload in write_service.payloads]
+    external_refs = [payload["external_ref"] for payload in write_service.payloads]
+
+    assert posted_dates == ["2026-03-03", "2026-05-03"]
+    assert external_refs == [
+        f"subscription:{subscription_id}:2026-03-03",
+        f"subscription:{subscription_id}:2026-05-03",
+    ]
+    assert result["posted_count"] == 2
+    assert [item["posted_date"] for item in result["posted"]] == [
+        "2026-03-03",
+        "2026-05-03",
+    ]
+    assert result["posted"][-1]["next_due_date"] == "2026-06-03"

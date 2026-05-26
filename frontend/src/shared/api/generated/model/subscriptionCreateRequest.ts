@@ -25,7 +25,7 @@ export interface SubscriptionCreateRequest {
    */
   currency?: string
   frequency?: SubscriptionCreateRequestFrequency
-  next_billing_date: string
+  billing_anchor_date: string
   category_id?: SubscriptionCreateRequestCategoryId
   account_id: string
   tags?: string[]

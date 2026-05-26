@@ -480,7 +480,7 @@ PROPOSAL_EDITABLE_FIELDS: dict[str, tuple[str, ...]] = {
         "amount",
         "currency",
         "frequency",
-        "next_billing_date",
+        "billing_anchor_date",
         "category_id",
         "account_id",
         "tags",
@@ -793,7 +793,7 @@ async def _subscription_revision_content(
             "name": str(payload.get("name") or ""),
             "currency": str(payload.get("currency") or "HKD"),
             "frequency": str(payload.get("frequency") or "monthly"),
-            "next_billing_date": str(payload.get("next_billing_date") or ""),
+            "billing_anchor_date": str(payload.get("billing_anchor_date") or ""),
             "account_id": str(payload.get("account_id") or ""),
             "category_id": str(payload.get("category_id") or ""),
         },
@@ -913,7 +913,13 @@ async def _normalize_subscription_payload(payload: dict[str, Any]) -> dict[str, 
     await _assert_account_exists(str(payload.get("account_id") or ""))
     if payload.get("category_id"):
         await _assert_category_exists(str(payload["category_id"]))
-    date.fromisoformat(str(payload["next_billing_date"]))
+    if "next_billing_date" in payload:
+        raise ValueError(
+            "legacy billing date field is no longer accepted; use billing_anchor_date"
+        )
+    if not payload.get("billing_anchor_date"):
+        raise ValueError("billing_anchor_date is required")
+    date.fromisoformat(str(payload["billing_anchor_date"]))
     normalized = dict(payload)
     normalized["tags"] = (
         payload["tags"] if isinstance(payload.get("tags"), list) else []
@@ -1015,7 +1021,7 @@ def create_default_proposal_service() -> ProposalService:
             amount=Decimal(str(payload["amount"])),
             currency=str(payload.get("currency") or "HKD"),
             frequency=str(payload.get("frequency") or "monthly"),
-            next_billing_date=date.fromisoformat(str(payload["next_billing_date"])),
+            billing_anchor_date=date.fromisoformat(str(payload["billing_anchor_date"])),
             category_id=(
                 str(payload["category_id"])
                 if payload.get("category_id") is not None
@@ -1215,7 +1221,7 @@ def create_ledger_proposal_tools(
                     "memo": {
                         "type": "string",
                         "description": (
-                            "1–3 short English sentences for the proposal card Memo (CFO-style): "
+                            "1-3 short English sentences for the proposal card Memo (CFO-style): "
                             "what this batch does, assumptions, budget-tag rationale, or what to verify. "
                             "Do not repeat the line-item table; the UI shows rows separately."
                         ),
@@ -1305,7 +1311,7 @@ def create_ledger_proposal_tools(
                     "memo": {
                         "type": "string",
                         "description": (
-                            "1–3 short English sentences for the proposal card Memo (CFO-style): "
+                            "1-3 short English sentences for the proposal card Memo (CFO-style): "
                             "what this entry does, assumptions, budget-tag rationale, or what to verify. "
                             "Do not repeat the line-item table."
                         ),
@@ -1420,9 +1426,9 @@ def create_ledger_proposal_tools(
                     "currency": {"type": "string", "default": "HKD"},
                     "frequency": {
                         "type": "string",
-                        "enum": ["weekly", "monthly", "yearly"],
+                        "enum": ["weekly", "monthly", "quarterly", "yearly"],
                     },
-                    "next_billing_date": {"type": "string"},
+                    "billing_anchor_date": {"type": "string"},
                     "category_id": {"type": "string"},
                     "account_id": {"type": "string"},
                     "tags": {
@@ -1433,7 +1439,7 @@ def create_ledger_proposal_tools(
                     "auto_post": {"type": "boolean", "default": False},
                     "active": {"type": "boolean", "default": True},
                 },
-                "required": ["name", "amount", "next_billing_date", "account_id"],
+                "required": ["name", "amount", "billing_anchor_date", "account_id"],
                 "additionalProperties": False,
             },
         ),
@@ -1781,7 +1787,13 @@ def create_ledger_proposal_tools(
         await _assert_account_exists(str(arguments.get("account_id") or ""))
         if arguments.get("category_id"):
             await _assert_category_exists(str(arguments["category_id"]))
-        date.fromisoformat(str(arguments["next_billing_date"]))
+        if "next_billing_date" in arguments:
+            raise ValueError(
+                "legacy billing date field is no longer accepted; use billing_anchor_date"
+            )
+        if not arguments.get("billing_anchor_date"):
+            raise ValueError("billing_anchor_date is required")
+        date.fromisoformat(str(arguments["billing_anchor_date"]))
         return await _grouped_single_item_result(
             context=context,
             action_type="create_subscription",
@@ -1795,7 +1807,7 @@ def create_ledger_proposal_tools(
                 "name": str(arguments.get("name") or ""),
                 "currency": str(arguments.get("currency") or "HKD"),
                 "frequency": str(arguments.get("frequency") or "monthly"),
-                "next_billing_date": str(arguments.get("next_billing_date") or ""),
+                "billing_anchor_date": str(arguments.get("billing_anchor_date") or ""),
                 "account_id": str(arguments.get("account_id") or ""),
                 "category_id": str(arguments.get("category_id") or ""),
             },

@@ -79,9 +79,9 @@ export function SubscriptionsTable({
       </TableHeader>
       <TableBody>
         {subscriptions.map((sub) => {
-          const days = daysUntil(sub.next_billing_date)
+          const days = daysUntil(sub.next_due_date)
           const dueState = classifyDue(days)
-          const dueText = getDueText(days, formatDateLabel(sub.next_billing_date))
+          const dueText = getDueText(days, formatDateLabel(sub.next_due_date))
           const cadence = FREQUENCY_SHORT[sub.frequency] ?? sub.frequency.slice(0, 2).toUpperCase()
           const symbol = getCurrencySymbol(sub.currency)
           const accountName = accountNameById.get(sub.account_id) ?? '—'

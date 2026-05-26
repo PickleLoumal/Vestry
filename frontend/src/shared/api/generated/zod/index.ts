@@ -4911,7 +4911,9 @@ export const listSubscriptionsSubscriptionsGetResponse = zod
           amount: zod.number(),
           currency: zod.string(),
           frequency: zod.string(),
-          next_billing_date: zod.string(),
+          billing_anchor_date: zod.string(),
+          next_due_date: zod.string(),
+          created_at: zod.string(),
           category_id: zod.union([zod.string(), zod.null()]).optional(),
           account_id: zod.string(),
           tags: zod.array(zod.string()),
@@ -4949,7 +4951,7 @@ export const createSubscriptionSubscriptionsPostBody = zod
     frequency: zod
       .enum(['weekly', 'monthly', 'quarterly', 'yearly'])
       .default(createSubscriptionSubscriptionsPostBodyFrequencyDefault),
-    next_billing_date: zod.string().date(),
+    billing_anchor_date: zod.string().date(),
     category_id: zod.union([zod.string(), zod.null()]).optional(),
     account_id: zod.string(),
     tags: zod.array(zod.string()).optional(),
@@ -4965,7 +4967,9 @@ export const createSubscriptionSubscriptionsPostResponse = zod
     amount: zod.number(),
     currency: zod.string(),
     frequency: zod.string(),
-    next_billing_date: zod.string(),
+    billing_anchor_date: zod.string(),
+    next_due_date: zod.string(),
+    created_at: zod.string(),
     category_id: zod.union([zod.string(), zod.null()]).optional(),
     account_id: zod.string(),
     tags: zod.array(zod.string()),
@@ -5007,7 +5011,7 @@ export const updateSubscriptionSubscriptionsSubscriptionIdPatchBody = zod
     frequency: zod
       .union([zod.enum(['weekly', 'monthly', 'quarterly', 'yearly']), zod.null()])
       .optional(),
-    next_billing_date: zod.union([zod.string().date(), zod.null()]).optional(),
+    billing_anchor_date: zod.union([zod.string().date(), zod.null()]).optional(),
     category_id: zod.union([zod.string(), zod.null()]).optional(),
     account_id: zod.union([zod.string(), zod.null()]).optional(),
     tags: zod.union([zod.array(zod.string()), zod.null()]).optional(),
@@ -5023,7 +5027,9 @@ export const updateSubscriptionSubscriptionsSubscriptionIdPatchResponse = zod
     amount: zod.number(),
     currency: zod.string(),
     frequency: zod.string(),
-    next_billing_date: zod.string(),
+    billing_anchor_date: zod.string(),
+    next_due_date: zod.string(),
+    created_at: zod.string(),
     category_id: zod.union([zod.string(), zod.null()]).optional(),
     account_id: zod.string(),
     tags: zod.array(zod.string()),
@@ -5071,7 +5077,7 @@ export const runSubscriptionAutoPostSubscriptionsAutoPostRunPostResponse = zod
           amount: zod.number(),
           currency: zod.string(),
           posted_date: zod.string(),
-          next_billing_date: zod.string(),
+          next_due_date: zod.string(),
         })
         .describe('Single posted subscription event.')
     ),

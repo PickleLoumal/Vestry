@@ -17161,9 +17161,9 @@
             "type": "string",
             "title": "Posted Date"
           },
-          "next_billing_date": {
+          "next_due_date": {
             "type": "string",
-            "title": "Next Billing Date"
+            "title": "Next Due Date"
           }
         },
         "type": "object",
@@ -17174,7 +17174,7 @@
           "amount",
           "currency",
           "posted_date",
-          "next_billing_date"
+          "next_due_date"
         ],
         "title": "SubscriptionAutoPostItem",
         "description": "Single posted subscription event."
@@ -17257,10 +17257,10 @@
             "title": "Frequency",
             "default": "monthly"
           },
-          "next_billing_date": {
+          "billing_anchor_date": {
             "type": "string",
             "format": "date",
-            "title": "Next Billing Date"
+            "title": "Billing Anchor Date"
           },
           "category_id": {
             "anyOf": [
@@ -17299,7 +17299,7 @@
         "required": [
           "name",
           "amount",
-          "next_billing_date",
+          "billing_anchor_date",
           "account_id"
         ],
         "title": "SubscriptionCreateRequest",
@@ -17368,9 +17368,17 @@
             "type": "string",
             "title": "Frequency"
           },
-          "next_billing_date": {
+          "billing_anchor_date": {
             "type": "string",
-            "title": "Next Billing Date"
+            "title": "Billing Anchor Date"
+          },
+          "next_due_date": {
+            "type": "string",
+            "title": "Next Due Date"
+          },
+          "created_at": {
+            "type": "string",
+            "title": "Created At"
           },
           "category_id": {
             "anyOf": [
@@ -17410,7 +17418,9 @@
           "amount",
           "currency",
           "frequency",
-          "next_billing_date",
+          "billing_anchor_date",
+          "next_due_date",
+          "created_at",
           "account_id",
           "tags",
           "auto_post",
@@ -17476,7 +17486,7 @@
             ],
             "title": "Frequency"
           },
-          "next_billing_date": {
+          "billing_anchor_date": {
             "anyOf": [
               {
                 "type": "string",
@@ -17486,7 +17496,7 @@
                 "type": "null"
               }
             ],
-            "title": "Next Billing Date"
+            "title": "Billing Anchor Date"
           },
           "category_id": {
             "anyOf": [

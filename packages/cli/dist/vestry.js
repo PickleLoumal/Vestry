@@ -2016,7 +2016,7 @@ function registerSubscriptionCommands(yargs2) {
   return yargs2.command(
     "sub <action> [resourceId]",
     "Manage subscriptions",
-    (cmd) => cmd.positional("action", { choices: ["list", "create", "update", "delete", "auto-post"] }).positional("resourceId", { type: "string", describe: "Subscription ID (for update/delete)" }).option("id", { type: "string", describe: "Subscription ID" }).option("ledger-id", { type: "string", describe: "Ledger ID" }).option("active-only", { type: "boolean", default: true }).option("name", { type: "string" }).option("amount", { type: "number" }).option("currency", { type: "string" }).option("frequency", { type: "string" }).option("next-billing-date", { type: "string" }).option("category-id", { type: "string" }).option("account-id", { type: "string" }).option("auto-post", { type: "boolean" }).option("active", { type: "boolean" }).option("as-of", { type: "string", describe: "YYYY-MM-DD" }).option("yes", { type: "boolean", default: false }),
+    (cmd) => cmd.positional("action", { choices: ["list", "create", "update", "delete", "auto-post"] }).positional("resourceId", { type: "string", describe: "Subscription ID (for update/delete)" }).option("id", { type: "string", describe: "Subscription ID" }).option("ledger-id", { type: "string", describe: "Ledger ID" }).option("active-only", { type: "boolean", default: true }).option("name", { type: "string" }).option("amount", { type: "number" }).option("currency", { type: "string" }).option("frequency", { type: "string" }).option("billing-anchor-date", { type: "string" }).option("category-id", { type: "string" }).option("account-id", { type: "string" }).option("auto-post", { type: "boolean" }).option("active", { type: "boolean" }).option("as-of", { type: "string", describe: "YYYY-MM-DD" }).option("yes", { type: "boolean", default: false }),
     async (argv) => {
       const api = createApiFromArgv(argv);
       const action = String(argv.action);
@@ -2033,9 +2033,9 @@ function registerSubscriptionCommands(yargs2) {
           const ledgerId2 = await resolveLedgerId(api, argv.ledgerId);
           const name = requireValue(argv.name, "Missing required option: --name");
           const accountId = requireValue(argv.accountId, "Missing required option: --account-id");
-          const nextBillingDate = requireValue(
-            argv.nextBillingDate,
-            "Missing required option: --next-billing-date"
+          const billingAnchorDate = requireValue(
+            argv.billingAnchorDate,
+            "Missing required option: --billing-anchor-date"
           );
           const amount = Number(argv.amount ?? NaN);
           if (!Number.isFinite(amount) || amount <= 0) {
@@ -2049,7 +2049,7 @@ function registerSubscriptionCommands(yargs2) {
               amount,
               currency: argv.currency ?? "HKD",
               frequency,
-              next_billing_date: nextBillingDate,
+              billing_anchor_date: billingAnchorDate,
               category_id: argv.categoryId,
               account_id: accountId,
               auto_post: argv.autoPost ?? false,
@@ -2072,7 +2072,7 @@ function registerSubscriptionCommands(yargs2) {
               throw new Error("Amount must be greater than 0.");
             }
           }
-          const hasAnyUpdate = argv.name !== void 0 || argv.amount !== void 0 || argv.currency !== void 0 || frequency !== void 0 || argv.nextBillingDate !== void 0 || argv.categoryId !== void 0 || argv.accountId !== void 0 || argv.autoPost !== void 0 || argv.active !== void 0;
+          const hasAnyUpdate = argv.name !== void 0 || argv.amount !== void 0 || argv.currency !== void 0 || frequency !== void 0 || argv.billingAnchorDate !== void 0 || argv.categoryId !== void 0 || argv.accountId !== void 0 || argv.autoPost !== void 0 || argv.active !== void 0;
           if (!hasAnyUpdate) {
             throw new Error("No update fields provided.");
           }
@@ -2084,7 +2084,7 @@ function registerSubscriptionCommands(yargs2) {
               amount: argv.amount,
               currency: argv.currency,
               frequency,
-              next_billing_date: argv.nextBillingDate,
+              billing_anchor_date: argv.billingAnchorDate,
               category_id: argv.categoryId,
               account_id: argv.accountId,
               auto_post: argv.autoPost,

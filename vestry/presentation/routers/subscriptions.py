@@ -56,7 +56,7 @@ async def create_subscription(
             amount=request.amount,
             currency=request.currency,
             frequency=request.frequency,
-            next_billing_date=request.next_billing_date,
+            billing_anchor_date=request.billing_anchor_date,
             category_id=request.category_id,
             account_id=request.account_id,
             tags=request.tags,
@@ -79,7 +79,10 @@ async def update_subscription(
 ) -> SubscriptionResponse:
     repo = _repo()
     try:
-        row = await repo.update(subscription_id, **request.model_dump(exclude_none=True))
+        row = await repo.update(
+            subscription_id,
+            **request.model_dump(exclude_none=True),
+        )
     except ValueError as exc:
         raise HTTPException(status_code=400, detail=str(exc)) from exc
     if row is None:

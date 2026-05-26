@@ -651,7 +651,7 @@ function ActivityTape({ rows }: { rows: TransactionResponse[] }) {
 function PaymentRadar({ subscriptions }: { subscriptions: SubscriptionResponse[] }) {
   const upcoming = [...subscriptions]
     .filter((subscription) => subscription.active)
-    .sort((a, b) => a.next_billing_date.localeCompare(b.next_billing_date))
+    .sort((a, b) => a.next_due_date.localeCompare(b.next_due_date))
     .slice(0, 6)
 
   return (
@@ -673,7 +673,7 @@ function PaymentRadar({ subscriptions }: { subscriptions: SubscriptionResponse[]
                 </span>
               </div>
               <div className="mt-2 flex items-center justify-between gap-3 text-[10px] uppercase tracking-[0.14em] text-[#6e7681]">
-                <span>{safeDateLabel(subscription.next_billing_date)}</span>
+                <span>{safeDateLabel(subscription.next_due_date)}</span>
                 <span>{subscription.frequency}</span>
               </div>
             </div>

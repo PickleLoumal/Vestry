@@ -55,6 +55,10 @@ function parseISODate(iso: string): Date {
   return new Date(year, (month ?? 1) - 1, day ?? 1)
 }
 
+function parseISODatePrefix(iso: string): Date {
+  return parseISODate(iso.slice(0, 10))
+}
+
 function addMonthsClamped(date: Date, months: number): Date {
   const day = date.getDate()
   const next = new Date(date.getFullYear(), date.getMonth() + months, 1)
@@ -109,9 +113,11 @@ function collectBillsForRange(
 
   for (const subscription of subscriptions) {
     if (!subscription.active) continue
-    let cursor = parseISODate(subscription.next_billing_date)
+    let cursor = parseISODate(subscription.billing_anchor_date)
+    const createdAt = parseISODatePrefix(subscription.created_at)
+    const lowerBoundMs = Math.max(startMs, startOfLocalDay(createdAt).getTime())
 
-    for (let guard = 0; guard < 160 && cursor.getTime() < startMs; guard += 1) {
+    for (let guard = 0; guard < 160 && cursor.getTime() < lowerBoundMs; guard += 1) {
       cursor = addFrequency(cursor, subscription.frequency)
     }
 

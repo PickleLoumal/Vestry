@@ -16,7 +16,9 @@ export interface SubscriptionResponse {
   amount: number
   currency: string
   frequency: string
-  next_billing_date: string
+  billing_anchor_date: string
+  next_due_date: string
+  created_at: string
   category_id?: SubscriptionResponseCategoryId
   account_id: string
   tags: string[]

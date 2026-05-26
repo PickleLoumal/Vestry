@@ -1,8 +1,155 @@
 from __future__ import annotations
 
+from datetime import date
+from decimal import Decimal
 from types import SimpleNamespace
 
 import pytest
+
+
+def test_propose_subscription_tool_contract_uses_billing_anchor_date() -> None:
+    from vestry.agents.ledger import tools as ledger_tools
+    from vestry.application.services.proposals import ProposalService
+    from vestry.application.services.proposals_store import InMemoryProposalStore
+
+    tools, _handlers = ledger_tools.create_ledger_proposal_tools(
+        ProposalService(store=InMemoryProposalStore(), executors={})
+    )
+
+    propose_subscription_tool = next(
+        tool for tool in tools if tool["name"] == "propose_subscription"
+    )
+    parameters = propose_subscription_tool["parameters"]
+    properties = parameters["properties"]
+    required = set(parameters["required"])
+
+    assert "billing_anchor_date" in properties
+    assert "quarterly" in properties["frequency"]["enum"]
+    assert "next_billing_date" not in properties
+    assert "billing_anchor_date" in required
+    assert "next_billing_date" not in required
+    assert "billing_anchor_date" in ledger_tools.PROPOSAL_EDITABLE_FIELDS[
+        "create_subscription"
+    ]
+    assert "next_billing_date" not in ledger_tools.PROPOSAL_EDITABLE_FIELDS[
+        "create_subscription"
+    ]
+
+
+@pytest.mark.asyncio
+async def test_propose_subscription_payload_uses_billing_anchor_date(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    from vestry.agents.ledger import tools as ledger_tools
+    from vestry.application.services.proposals import ProposalService
+    from vestry.application.services.proposals_store import InMemoryProposalStore
+
+    async def _noop(*_args, **_kwargs) -> None:
+        return None
+
+    monkeypatch.setattr(ledger_tools, "_assert_account_exists", _noop)
+    monkeypatch.setattr(ledger_tools, "_assert_category_exists", _noop)
+    proposal_service = ProposalService(store=InMemoryProposalStore(), executors={})
+    _tools, handlers = ledger_tools.create_ledger_proposal_tools(proposal_service)
+
+    result = await handlers["propose_subscription"](
+        {
+            "name": "Netflix",
+            "amount": 18,
+            "currency": "HKD",
+            "frequency": "monthly",
+            "billing_anchor_date": "2026-05-03",
+            "account_id": "aaaaaaaa-bbbb-cccc-dddd-eeeeeeeeeeee",
+            "tags": [],
+        },
+        session_id="sess-1",
+        actor="dev-token",
+    )
+
+    item = result["proposal_group"]["items"][0]
+    payload = item["current_revision"]["payload"]
+    details = item["current_revision"]["details"]
+
+    assert payload["billing_anchor_date"] == "2026-05-03"
+    assert "next_billing_date" not in payload
+    assert details["billing_anchor_date"] == "2026-05-03"
+    assert "next_billing_date" not in details
+
+
+@pytest.mark.asyncio
+async def test_subscription_proposal_executor_passes_billing_anchor_date(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    from vestry.agents.ledger import tools as ledger_tools
+
+    calls: list[dict[str, object]] = []
+
+    class FakeSubscriptionRepo:
+        async def create(self, **kwargs: object) -> dict[str, object]:
+            calls.append(dict(kwargs))
+            return {"ok": True}
+
+    async def _noop(*_args, **_kwargs) -> None:
+        return None
+
+    monkeypatch.setattr(
+        ledger_tools,
+        "LedgerSubscriptionRepository",
+        FakeSubscriptionRepo,
+    )
+    monkeypatch.setattr(ledger_tools, "_assert_account_exists", _noop)
+    monkeypatch.setattr(ledger_tools, "_assert_category_exists", _noop)
+    monkeypatch.setattr(ledger_tools.settings, "proposal_store_backend", "memory")
+
+    service = ledger_tools.create_default_proposal_service()
+    doc = await service.create_group(
+        session_id="sess-1",
+        actor="dev-token",
+        kind="create_subscription",
+        title="Subscription",
+        summary="Review",
+        entries=[
+            {
+                "action_type": "create_subscription",
+                "payload": {
+                    "name": "Netflix",
+                    "amount": 18,
+                    "currency": "HKD",
+                    "frequency": "monthly",
+                    "billing_anchor_date": "2026-05-03",
+                    "category_id": None,
+                    "account_id": "aaaaaaaa-bbbb-cccc-dddd-eeeeeeeeeeee",
+                    "tags": [],
+                    "auto_post": False,
+                    "active": True,
+                },
+                "impact_snapshot": {},
+                "summary": "Netflix",
+                "details": {},
+            }
+        ],
+    )
+
+    await service.approve_all(
+        doc.group_id,
+        actor="dev-token",
+        expected_version=doc.version,
+    )
+
+    assert calls == [
+        {
+            "name": "Netflix",
+            "amount": Decimal("18"),
+            "currency": "HKD",
+            "frequency": "monthly",
+            "billing_anchor_date": date(2026, 5, 3),
+            "category_id": None,
+            "account_id": "aaaaaaaa-bbbb-cccc-dddd-eeeeeeeeeeee",
+            "tags": [],
+            "auto_post": False,
+            "active": True,
+        }
+    ]
 
 
 @pytest.mark.asyncio
@@ -180,7 +327,9 @@ async def test_propose_budget_plan_creates_independent_complete_scenarios() -> N
         result = await registry.custom_tool_handlers["propose_budget_plan"](
             {
                 "month": "2026-05",
-                "memo": "Dining needs a higher cap. Review the trade-off before posting.",
+                "memo": (
+                    "Dining needs a higher cap. Review the trade-off before posting."
+                ),
                 "scenarios": [
                     {
                         "title": "Raise global budget",
@@ -326,7 +475,7 @@ async def test_propose_budget_plan_completes_mixed_partial_scenarios_from_curren
 
 
 @pytest.mark.asyncio
-async def test_budget_plan_revision_content_preserves_baseline_after_scope_patch() -> None:
+async def test_budget_plan_revision_content_preserves_baseline_after_scope_patch() -> None:  # noqa: E501
     from datetime import UTC, datetime
 
     from vestry.agents.ledger.tools import _budget_plan_revision_content
@@ -346,7 +495,9 @@ async def test_budget_plan_revision_content_preserves_baseline_after_scope_patch
         },
         details={
             "previous_total_amount": 20000.0,
-            "previous_category_allocations": [{"category_id": "dining", "amount": 2800.0}],
+            "previous_category_allocations": [
+                {"category_id": "dining", "amount": 2800.0}
+            ],
             "previous_tag_allocations": [{"tag": "日常开支", "amount": 6800.0}],
         },
         impact_snapshot={},

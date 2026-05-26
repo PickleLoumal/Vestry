@@ -39,10 +39,10 @@ export function SubscriptionCard({
 }: SubscriptionCardProps) {
   const reduceMotion = useReducedMotion()
   const currencySymbol = getCurrencySymbol(sub.currency)
-  const days = daysUntil(sub.next_billing_date)
+  const days = daysUntil(sub.next_due_date)
   const dueState = classifyDue(days)
   const dueStyle = DUE_STYLES[dueState]
-  const dateLabel = formatDateLabel(sub.next_billing_date)
+  const dateLabel = formatDateLabel(sub.next_due_date)
   const cadence = FREQUENCY_SHORT[sub.frequency] ?? sub.frequency.slice(0, 2).toUpperCase()
 
   return (

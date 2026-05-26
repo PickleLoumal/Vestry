@@ -44,17 +44,24 @@ const FREQUENCIES = [
 ] as const
 
 const CURRENCIES = currencyCodes as string[]
+type SubscriptionFrequency = (typeof FREQUENCIES)[number]['value']
 
 type FieldErrors = {
   name?: string
   amount?: string
   account?: string
+  billingAnchorDate?: string
 }
 
-function getNextMonthISO(): string {
+function getTodayISO(): string {
   const now = new Date()
-  now.setMonth(now.getMonth() + 1)
   return `${now.getFullYear()}-${String(now.getMonth() + 1).padStart(2, '0')}-${String(now.getDate()).padStart(2, '0')}`
+}
+
+function normalizeFrequency(value: string | undefined): SubscriptionFrequency {
+  return FREQUENCIES.some((frequency) => frequency.value === value)
+    ? (value as SubscriptionFrequency)
+    : 'monthly'
 }
 
 interface SubscriptionFormProps {
@@ -70,9 +77,11 @@ export function SubscriptionForm({ open, editing, onClose, onSuccess }: Subscrip
   const [name, setName] = useState(editing?.name ?? '')
   const [amount, setAmount] = useState(editing?.amount ? String(editing.amount) : '')
   const [currency, setCurrency] = useState(editing?.currency ?? 'HKD')
-  const [frequency, setFrequency] = useState(editing?.frequency ?? 'monthly')
-  const [nextBillingDate, setNextBillingDate] = useState(
-    editing?.next_billing_date ?? getNextMonthISO()
+  const [frequency, setFrequency] = useState<SubscriptionFrequency>(
+    normalizeFrequency(editing?.frequency)
+  )
+  const [billingAnchorDate, setBillingAnchorDate] = useState(
+    editing?.billing_anchor_date ?? getTodayISO()
   )
   const [accountId, setAccountId] = useState(editing?.account_id ?? '')
   const [autoPost, setAutoPost] = useState(editing?.auto_post ?? true)
@@ -106,8 +115,8 @@ export function SubscriptionForm({ open, editing, onClose, onSuccess }: Subscrip
       setName(editing?.name ?? '')
       setAmount(editing?.amount ? String(editing.amount) : '')
       setCurrency(editing?.currency ?? 'HKD')
-      setFrequency(editing?.frequency ?? 'monthly')
-      setNextBillingDate(editing?.next_billing_date ?? getNextMonthISO())
+      setFrequency(normalizeFrequency(editing?.frequency))
+      setBillingAnchorDate(editing?.billing_anchor_date ?? getTodayISO())
       setAccountId(editing?.account_id ?? '')
       setAutoPost(editing?.auto_post ?? true)
       setActive(editing?.active ?? true)
@@ -136,6 +145,7 @@ export function SubscriptionForm({ open, editing, onClose, onSuccess }: Subscrip
     if (!name.trim()) nextErrors.name = 'Name is required.'
     if (!amount.trim()) nextErrors.amount = 'Amount is required.'
     if (!effectiveAccountId) nextErrors.account = 'Select an expense account.'
+    if (!billingAnchorDate) nextErrors.billingAnchorDate = 'Billing anchor date is required.'
 
     if (Object.keys(nextErrors).length > 0) {
       setFieldErrors(nextErrors)
@@ -151,7 +161,7 @@ export function SubscriptionForm({ open, editing, onClose, onSuccess }: Subscrip
           amount: Number.parseFloat(amount),
           currency,
           frequency,
-          next_billing_date: nextBillingDate,
+          billing_anchor_date: billingAnchorDate,
           account_id: effectiveAccountId,
           auto_post: autoPost,
           active,
@@ -162,7 +172,7 @@ export function SubscriptionForm({ open, editing, onClose, onSuccess }: Subscrip
           amount: Number.parseFloat(amount),
           currency,
           frequency,
-          next_billing_date: nextBillingDate,
+          billing_anchor_date: billingAnchorDate,
           account_id: effectiveAccountId,
           auto_post: autoPost,
           active,
@@ -276,7 +286,10 @@ export function SubscriptionForm({ open, editing, onClose, onSuccess }: Subscrip
               <Field>
                 <FieldLabel htmlFor="subscription-frequency">Frequency</FieldLabel>
                 <FieldContent>
-                  <Select value={frequency} onValueChange={setFrequency}>
+                  <Select
+                    value={frequency}
+                    onValueChange={(value) => setFrequency(normalizeFrequency(value))}
+                  >
                     <SelectTrigger id="subscription-frequency" className="w-full">
                       <SelectValue placeholder="Select frequency" />
                     </SelectTrigger>
@@ -293,21 +306,26 @@ export function SubscriptionForm({ open, editing, onClose, onSuccess }: Subscrip
                 </FieldContent>
               </Field>
 
-              <Field>
-                <FieldLabel htmlFor="subscription-next-billing-date">
-                  Next billing date <span className="text-destructive">*</span>
+              <Field data-invalid={fieldErrors.billingAnchorDate ? 'true' : undefined}>
+                <FieldLabel htmlFor="subscription-billing-anchor-date">
+                  Billing anchor date <span className="text-destructive">*</span>
                 </FieldLabel>
                 <FieldContent>
                   <Input
-                    id="subscription-next-billing-date"
+                    id="subscription-billing-anchor-date"
                     type="date"
-                    name="nextBillingDate"
-                    value={nextBillingDate}
-                    onChange={(event) => setNextBillingDate(event.target.value)}
+                    name="billingAnchorDate"
+                    value={billingAnchorDate}
+                    onChange={(event) => {
+                      setBillingAnchorDate(event.target.value)
+                      clearFieldError('billingAnchorDate')
+                    }}
                     required
                     aria-required={true}
+                    aria-invalid={fieldErrors.billingAnchorDate ? true : undefined}
                     className="tabular-nums"
                   />
+                  <FieldError>{fieldErrors.billingAnchorDate}</FieldError>
                 </FieldContent>
               </Field>
             </div>

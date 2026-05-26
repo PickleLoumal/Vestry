@@ -29,7 +29,7 @@ export function registerSubscriptionCommands(yargs: Argv): Argv {
         .option("amount", { type: "number" })
         .option("currency", { type: "string" })
         .option("frequency", { type: "string" })
-        .option("next-billing-date", { type: "string" })
+        .option("billing-anchor-date", { type: "string" })
         .option("category-id", { type: "string" })
         .option("account-id", { type: "string" })
         .option("auto-post", { type: "boolean" })
@@ -53,9 +53,9 @@ export function registerSubscriptionCommands(yargs: Argv): Argv {
           const ledgerId = await resolveLedgerId(api, argv.ledgerId as string | undefined);
           const name = requireValue(argv.name as string | undefined, "Missing required option: --name");
           const accountId = requireValue(argv.accountId as string | undefined, "Missing required option: --account-id");
-          const nextBillingDate = requireValue(
-            argv.nextBillingDate as string | undefined,
-            "Missing required option: --next-billing-date"
+          const billingAnchorDate = requireValue(
+            argv.billingAnchorDate as string | undefined,
+            "Missing required option: --billing-anchor-date"
           );
           const amount = Number(argv.amount ?? NaN);
           if (!Number.isFinite(amount) || amount <= 0) {
@@ -69,7 +69,7 @@ export function registerSubscriptionCommands(yargs: Argv): Argv {
               amount,
               currency: argv.currency ?? "HKD",
               frequency,
-              next_billing_date: nextBillingDate,
+              billing_anchor_date: billingAnchorDate,
               category_id: argv.categoryId,
               account_id: accountId,
               auto_post: argv.autoPost ?? false,
@@ -98,7 +98,7 @@ export function registerSubscriptionCommands(yargs: Argv): Argv {
             argv.amount !== undefined ||
             argv.currency !== undefined ||
             frequency !== undefined ||
-            argv.nextBillingDate !== undefined ||
+            argv.billingAnchorDate !== undefined ||
             argv.categoryId !== undefined ||
             argv.accountId !== undefined ||
             argv.autoPost !== undefined ||
@@ -114,7 +114,7 @@ export function registerSubscriptionCommands(yargs: Argv): Argv {
               amount: argv.amount,
               currency: argv.currency,
               frequency,
-              next_billing_date: argv.nextBillingDate,
+              billing_anchor_date: argv.billingAnchorDate,
               category_id: argv.categoryId,
               account_id: argv.accountId,
               auto_post: argv.autoPost,

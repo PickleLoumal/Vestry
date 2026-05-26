@@ -348,7 +348,7 @@ export function SubscriptionDetailPage() {
   const symbol = getCurrencySymbol(subscription.currency)
   const monthly = normalizeMonthlyAmount(subscription)
   const yearly = normalizeYearlyAmount(subscription)
-  const days = daysUntil(subscription.next_billing_date)
+  const days = daysUntil(subscription.next_due_date)
   const dueState = classifyDue(days)
   const isOverdue = dueState === 'overdue'
   const isDueSoon = dueState === 'today' || dueState === 'soon'
@@ -497,8 +497,8 @@ export function SubscriptionDetailPage() {
                 {Math.abs(days)} {Math.abs(days) === 1 ? 'day' : 'days'} overdue
               </AlertTitle>
               <AlertDescription className="text-xs text-rose-800/80">
-                Next charge was due {formatAbsoluteDate(subscription.next_billing_date)}. Run
-                auto-post or edit the next billing date to bring this current.
+                Next charge was due {formatAbsoluteDate(subscription.next_due_date)}. Run auto-post
+                or edit the billing anchor to bring this current.
               </AlertDescription>
             </Alert>
           )}
@@ -551,7 +551,7 @@ export function SubscriptionDetailPage() {
               index={2}
               label="Next charge"
               value={isOverdue ? `${Math.abs(days)}d` : days === 0 ? 'Today' : `${days}d`}
-              meta={`${formatAbsoluteDate(subscription.next_billing_date)} · ${formatRelativeDate(subscription.next_billing_date)}`}
+              meta={`${formatAbsoluteDate(subscription.next_due_date)} · ${formatRelativeDate(subscription.next_due_date)}`}
               emphasize={isOverdue ? 'negative' : isDueSoon ? 'warning' : null}
             />
             <KpiTile
@@ -801,7 +801,7 @@ function ChargeHistory({
           <p className="text-sm font-medium text-foreground">No matched charges yet</p>
           <p className="max-w-sm text-xs text-muted-foreground">
             {subscription.auto_post
-              ? `When auto-post runs on ${formatAbsoluteDate(subscription.next_billing_date)}, the resulting transaction will appear here.`
+              ? `When auto-post runs on ${formatAbsoluteDate(subscription.next_due_date)}, the resulting transaction will appear here.`
               : `Enable auto-post to automatically link charges, or add a transaction with the description "${subscription.name}" to match it.`}
           </p>
         </div>

@@ -156,7 +156,7 @@ const EDITABLE_FIELDS_BY_ACTION: Record<string, readonly ProposalFieldConfig[]> 
       kind: 'select',
       options: ['weekly', 'monthly', 'quarterly', 'yearly'],
     },
-    { key: 'next_billing_date', label: 'Next Billing Date', kind: 'date' },
+    { key: 'billing_anchor_date', label: 'Billing Anchor Date', kind: 'date' },
     { key: 'category_id', label: 'Category', kind: 'text' },
     { key: 'account_id', label: 'Account', kind: 'text' },
     { key: 'auto_post', label: 'Auto Post', kind: 'boolean' },

@@ -37,7 +37,11 @@ def _normalize_frequency(frequency: str) -> str:
 
 @app.command("list")
 def list_subscriptions(
-    ledger_id: str | None = typer.Option(None, "--ledger-id", help="Optional ledger ID."),
+    ledger_id: str | None = typer.Option(
+        None,
+        "--ledger-id",
+        help="Optional ledger ID.",
+    ),
     active_only: bool = typer.Option(
         True,
         "--active-only/--all",
@@ -56,10 +60,17 @@ def create_subscription(
     name: str = typer.Option(..., "--name", help="Subscription name."),
     amount: str = typer.Option(..., "--amount", help="Recurring amount."),
     account_id: str = typer.Option(..., "--account-id", help="Posting account ID."),
-    next_billing_date: date = typer.Option(
-        ..., "--next-billing-date", click_type=DATE_TYPE, help="Next billing date (YYYY-MM-DD)."
+    billing_anchor_date: date = typer.Option(
+        ...,
+        "--billing-anchor-date",
+        click_type=DATE_TYPE,
+        help="Billing anchor date (YYYY-MM-DD).",
     ),
-    ledger_id: str | None = typer.Option(None, "--ledger-id", help="Optional ledger ID."),
+    ledger_id: str | None = typer.Option(
+        None,
+        "--ledger-id",
+        help="Optional ledger ID.",
+    ),
     currency: str = typer.Option("HKD", "--currency", help="Currency code."),
     frequency: str = typer.Option(
         "monthly", "--frequency", help="weekly|monthly|quarterly|yearly."
@@ -90,7 +101,7 @@ def create_subscription(
                 amount=amount_decimal,
                 currency=currency,
                 frequency=_normalize_frequency(frequency),
-                next_billing_date=next_billing_date,
+                billing_anchor_date=billing_anchor_date,
                 category_id=category_id,
                 account_id=account_id,
                 auto_post=auto_post,
@@ -107,15 +118,22 @@ def create_subscription(
 @app.command("update")
 def update_subscription(
     subscription_id: str = typer.Argument(..., help="Subscription ID."),
-    ledger_id: str | None = typer.Option(None, "--ledger-id", help="Optional ledger ID."),
+    ledger_id: str | None = typer.Option(
+        None,
+        "--ledger-id",
+        help="Optional ledger ID.",
+    ),
     name: str | None = typer.Option(None, "--name", help="Updated name."),
     amount: str | None = typer.Option(None, "--amount", help="Updated amount."),
     currency: str | None = typer.Option(None, "--currency", help="Updated currency."),
     frequency: str | None = typer.Option(
         None, "--frequency", help="Updated frequency: weekly|monthly|quarterly|yearly."
     ),
-    next_billing_date: date | None = typer.Option(
-        None, "--next-billing-date", click_type=DATE_TYPE, help="Updated next billing date."
+    billing_anchor_date: date | None = typer.Option(
+        None,
+        "--billing-anchor-date",
+        click_type=DATE_TYPE,
+        help="Updated billing anchor date.",
     ),
     category_id: str | None = typer.Option(
         None, "--category-id", help="Updated category ID."
@@ -148,7 +166,7 @@ def update_subscription(
         and amount_decimal is None
         and currency is None
         and normalized_frequency is None
-        and next_billing_date is None
+        and billing_anchor_date is None
         and category_id is None
         and account_id is None
         and auto_post is None
@@ -164,7 +182,7 @@ def update_subscription(
                 amount=amount_decimal,
                 currency=currency,
                 frequency=normalized_frequency,
-                next_billing_date=next_billing_date,
+                billing_anchor_date=billing_anchor_date,
                 category_id=category_id,
                 account_id=account_id,
                 auto_post=auto_post,
@@ -183,7 +201,11 @@ def update_subscription(
 @app.command("delete")
 def delete_subscription(
     subscription_id: str = typer.Argument(..., help="Subscription ID."),
-    ledger_id: str | None = typer.Option(None, "--ledger-id", help="Optional ledger ID."),
+    ledger_id: str | None = typer.Option(
+        None,
+        "--ledger-id",
+        help="Optional ledger ID.",
+    ),
     yes: bool = typer.Option(
         False, "--yes", help="Skip confirmation prompt for delete."
     ),
@@ -204,9 +226,16 @@ def delete_subscription(
 
 @app.command("auto-post")
 def auto_post_subscriptions(
-    ledger_id: str | None = typer.Option(None, "--ledger-id", help="Optional ledger ID."),
+    ledger_id: str | None = typer.Option(
+        None,
+        "--ledger-id",
+        help="Optional ledger ID.",
+    ),
     as_of: date | None = typer.Option(
-        None, "--as-of", click_type=DATE_TYPE, help="Post due subscriptions up to this date."
+        None,
+        "--as-of",
+        click_type=DATE_TYPE,
+        help="Post due subscriptions up to this date.",
     ),
 ) -> None:
     """Run subscription auto-posting."""

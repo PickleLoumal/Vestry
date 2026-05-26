@@ -657,7 +657,7 @@ class SubscriptionModel(Base):
     frequency: Mapped[str] = mapped_column(
         String(16), nullable=False, default="monthly"
     )
-    next_billing_date: Mapped[date] = mapped_column(Date, nullable=False)
+    billing_anchor_date: Mapped[date] = mapped_column(Date, nullable=False)
     category_id: Mapped[uuid.UUID | None] = mapped_column(
         UUID(as_uuid=True),
         ForeignKey("categories.id", ondelete="SET NULL"),

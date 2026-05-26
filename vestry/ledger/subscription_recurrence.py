@@ -1,0 +1,162 @@
+"""
+Recurrence helpers for subscription billing anchors.
+"""
+
+from __future__ import annotations
+
+import calendar
+from collections.abc import Iterable
+from datetime import date, datetime, timedelta
+
+
+def due_unposted_occurrences(
+    *,
+    subscription_id: str,
+    billing_anchor_date: date,
+    frequency: str,
+    created_at: datetime | date,
+    existing_external_refs: Iterable[str],
+    as_of: date,
+) -> list[date]:
+    """Return due occurrences through as_of that have not already been posted."""
+    posted_refs = set(existing_external_refs)
+    return [
+        occurrence
+        for occurrence in occurrences_through(
+            billing_anchor_date=billing_anchor_date,
+            frequency=frequency,
+            created_at=created_at,
+            as_of=as_of,
+        )
+        if _external_ref(subscription_id, occurrence) not in posted_refs
+    ]
+
+
+def compute_next_due_date(
+    *,
+    subscription_id: str,
+    billing_anchor_date: date,
+    frequency: str,
+    created_at: datetime | date,
+    existing_external_refs: Iterable[str],
+    as_of: date,
+) -> date:
+    due = due_unposted_occurrences(
+        subscription_id=subscription_id,
+        billing_anchor_date=billing_anchor_date,
+        frequency=frequency,
+        created_at=created_at,
+        existing_external_refs=existing_external_refs,
+        as_of=as_of,
+    )
+    if due:
+        return due[0]
+
+    candidate = next_occurrence_on_or_after(
+        billing_anchor_date=billing_anchor_date,
+        frequency=frequency,
+        start=as_of + timedelta(days=1),
+    )
+    posted_refs = set(existing_external_refs)
+    while _external_ref(subscription_id, candidate) in posted_refs:
+        candidate = _advance(candidate, billing_anchor_date, frequency)
+    return candidate
+
+
+def occurrences_through(
+    *,
+    billing_anchor_date: date,
+    frequency: str,
+    created_at: datetime | date,
+    as_of: date,
+) -> list[date]:
+    start = _created_date(created_at)
+    first = next_occurrence_on_or_after(
+        billing_anchor_date=billing_anchor_date,
+        frequency=frequency,
+        start=start,
+    )
+    occurrences: list[date] = []
+    current = first
+    while current <= as_of:
+        occurrences.append(current)
+        current = _advance(current, billing_anchor_date, frequency)
+    return occurrences
+
+
+def next_occurrence_on_or_after(
+    *,
+    billing_anchor_date: date,
+    frequency: str,
+    start: date,
+) -> date:
+    normalized = _normalize_frequency(frequency)
+    if normalized == "weekly":
+        days_until_anchor = (billing_anchor_date.weekday() - start.weekday()) % 7
+        return start + timedelta(days=days_until_anchor)
+
+    if normalized == "yearly":
+        candidate = _clamped_date(
+            start.year,
+            billing_anchor_date.month,
+            billing_anchor_date.day,
+        )
+        if candidate < start:
+            candidate = _clamped_date(
+                start.year + 1,
+                billing_anchor_date.month,
+                billing_anchor_date.day,
+            )
+        return candidate
+
+    month_step = 3 if normalized == "quarterly" else 1
+    for month_offset in range(0, month_step + 12):
+        month_index = start.month - 1 + month_offset
+        year = start.year + month_index // 12
+        month = month_index % 12 + 1
+        if normalized == "quarterly" and (month - billing_anchor_date.month) % 3 != 0:
+            continue
+        candidate = _clamped_date(year, month, billing_anchor_date.day)
+        if candidate >= start:
+            return candidate
+
+    raise RuntimeError("Unable to compute next subscription occurrence")
+
+
+def _advance(current: date, billing_anchor_date: date, frequency: str) -> date:
+    normalized = _normalize_frequency(frequency)
+    if normalized == "weekly":
+        return current + timedelta(days=7)
+    if normalized == "quarterly":
+        return _add_months(current, 3, billing_anchor_date.day)
+    if normalized == "yearly":
+        return _add_months(current, 12, billing_anchor_date.day)
+    return _add_months(current, 1, billing_anchor_date.day)
+
+
+def _add_months(current: date, months: int, anchor_day: int) -> date:
+    month_index = current.month - 1 + months
+    year = current.year + month_index // 12
+    month = month_index % 12 + 1
+    return _clamped_date(year, month, anchor_day)
+
+
+def _clamped_date(year: int, month: int, day: int) -> date:
+    return date(year, month, min(day, calendar.monthrange(year, month)[1]))
+
+
+def _created_date(value: datetime | date) -> date:
+    if isinstance(value, datetime):
+        return value.date()
+    return value
+
+
+def _external_ref(subscription_id: str, occurrence: date) -> str:
+    return f"subscription:{subscription_id}:{occurrence.isoformat()}"
+
+
+def _normalize_frequency(frequency: str) -> str:
+    normalized = (frequency or "monthly").lower().strip()
+    if normalized in {"weekly", "monthly", "quarterly", "yearly"}:
+        return normalized
+    return "monthly"
