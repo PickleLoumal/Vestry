@@ -2,16 +2,21 @@ from __future__ import annotations
 
 import asyncio
 import time
+from collections.abc import Callable
 from dataclasses import dataclass
-from typing import Any, Callable, Literal
+from typing import Any, Literal
 
 from vestry.orchestrator.ask_user_question import (
     ASK_USER_QUESTION_TOOL_NAME,
     normalize_ask_user_question_arguments,
 )
 from vestry.orchestrator.tool_contract import ToolDef, ToolHandler
+from vestry.orchestrator.tool_outcome import ToolOutcomeAdapter
 from vestry.orchestrator.tool_policy import PermissionDecision
-from vestry.orchestrator.tool_result_store import FileToolResultStore, prepare_tool_result
+from vestry.orchestrator.tool_result_store import (
+    FileToolResultStore,
+    prepare_tool_result,
+)
 from vestry.orchestrator.tool_runtime_context import (
     reset_active_tool_runtime_state,
     set_active_tool_runtime_state,
@@ -151,16 +156,15 @@ class ToolSchedulerV2:
                         matched_rule=permission.rule_id,
                     )
                 )
-                pending_output_map[call.call_id] = {
-                    "type": "function_call_output",
-                    "call_id": call.call_id,
-                    "output": _serialize_tool_output(
-                        _permission_output(
+                pending_output_map[call.call_id] = (
+                    ToolOutcomeAdapter.function_call_output(
+                        call_id=call.call_id,
+                        output=ToolOutcomeAdapter.permission_payload(
                             tool_name=call.tool_name,
                             decision=permission,
-                        )
-                    ),
-                }
+                        ),
+                    )
+                )
                 index += 1
                 continue
 
@@ -213,7 +217,10 @@ class ToolSchedulerV2:
             while index < len(calls):
                 next_call = calls[index]
                 next_permission = next_call.permission
-                if next_permission is not None and next_permission.decision in {"ask", "deny"}:
+                if next_permission is not None and next_permission.decision in {
+                    "ask",
+                    "deny",
+                }:
                     break
                 if _is_concurrent_safe(next_call) != current_is_concurrent_safe:
                     break
@@ -224,7 +231,11 @@ class ToolSchedulerV2:
             has_upcoming_ask = (
                 next_permission is not None and next_permission.decision == "ask"
             )
-            group_events, group_outputs, turn_result_chars = await self._execute_ready_group(
+            (
+                group_events,
+                group_outputs,
+                turn_result_chars,
+            ) = await self._execute_ready_group(
                 tuple(group),
                 session_id=session_id,
                 current_turn_chars=turn_result_chars,
@@ -314,8 +325,7 @@ class ToolSchedulerV2:
             raw_result = await self._execute_call(
                 call,
                 cancel_on_interrupt=(
-                    has_permission_interrupt
-                    and _interrupt_behavior(call) == "cancel"
+                    has_permission_interrupt and _interrupt_behavior(call) == "cancel"
                 ),
             )
             current_turn_chars = self._record_raw_result(
@@ -341,8 +351,11 @@ class ToolSchedulerV2:
         if self._record_discovered_tool_names is not None:
             self._record_discovered_tool_names(output)
 
-        summary = _tool_summary(raw_result.call.tool_name, raw_result.output)
-        facts = _tool_facts(raw_result.output)
+        summary = ToolOutcomeAdapter.summary(
+            raw_result.call.tool_name,
+            raw_result.output,
+        )
+        facts = ToolOutcomeAdapter.facts(raw_result.output)
         prepared_output = prepare_tool_result(
             call_id=raw_result.call.call_id,
             tool_name=raw_result.call.tool_name,
@@ -367,11 +380,10 @@ class ToolSchedulerV2:
                 facts=facts,
             )
         )
-        output_map[raw_result.call.call_id] = {
-            "type": "function_call_output",
-            "call_id": raw_result.call.call_id,
-            "output": _serialize_tool_output(prepared_output.model_output),
-        }
+        output_map[raw_result.call.call_id] = ToolOutcomeAdapter.function_call_output(
+            call_id=raw_result.call.call_id,
+            output=prepared_output.model_output,
+        )
         return next_turn_chars
 
     async def _execute_parallel_group(
@@ -495,51 +507,6 @@ class ToolSchedulerV2:
             ),
             duration_ms=duration_ms,
         )
-def _tool_summary(tool_name: str, output: Any) -> str:
-    if isinstance(output, dict):
-        summary = output.get("summary")
-        if isinstance(summary, str) and summary.strip():
-            return summary.strip()
-    return f"Completed {tool_name}"
-
-
-def _tool_facts(output: Any) -> list[dict[str, Any]] | None:
-    if not isinstance(output, dict):
-        return None
-    facts = output.get("facts")
-    if not isinstance(facts, list):
-        return None
-    return [fact for fact in facts if isinstance(fact, dict)]
-
-
-def _serialize_tool_output(output: Any) -> str:
-    import json
-
-    return json.dumps(
-        output,
-        ensure_ascii=False,
-        separators=(",", ":"),
-        default=str,
-    )
-
-
-def _permission_output(
-    *,
-    tool_name: str,
-    decision: PermissionDecision,
-) -> dict[str, Any]:
-    status = "pending" if decision.decision == "ask" else "resolved"
-    payload: dict[str, Any] = {
-        "kind": "tool_permission",
-        "tool_name": tool_name,
-        "decision": decision.decision,
-        "status": status,
-    }
-    if decision.reason:
-        payload["reason"] = decision.reason
-    if decision.rule_id:
-        payload["matched_rule"] = decision.rule_id
-    return payload
 
 
 def _timeout_output(tool_name: str, deadline_seconds: float | None) -> dict[str, Any]:
@@ -607,7 +574,10 @@ def _should_defer_proposal_until_after_ask(
 ) -> bool:
     if not _is_proposal_call(call):
         return False
-    return any(candidate.tool_name == ASK_USER_QUESTION_TOOL_NAME for candidate in remaining_calls)
+    return any(
+        candidate.tool_name == ASK_USER_QUESTION_TOOL_NAME
+        for candidate in remaining_calls
+    )
 
 
 def _is_proposal_call(call: BufferedToolCall) -> bool:

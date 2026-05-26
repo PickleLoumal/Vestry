@@ -6,10 +6,12 @@ import pytest
 
 from vestry.orchestrator.langgraph.nodes import _request_scoped_tool_registry
 from vestry.orchestrator.tools import ResponseToolRegistry
+from vestry.runtime.turn_context import RuntimeTurnContext
 
 
 @pytest.mark.asyncio
-async def test_request_scoped_registry_defaults_account_snapshot_to_mentioned_account() -> None:
+async def test_request_scoped_registry_defaults_account_snapshot_to_mentioned_account(
+) -> None:
     calls: list[dict[str, object]] = []
 
     async def handler(arguments: dict[str, object]) -> dict[str, object]:
@@ -29,6 +31,44 @@ async def test_request_scoped_registry_defaults_account_snapshot_to_mentioned_ac
 
     assert result == {"ok": True, "account_id": "acc-1"}
     assert calls == [{"account_id": "acc-1"}]
+
+
+@pytest.mark.asyncio
+async def test_runtime_turn_context_metadata_scopes_mentioned_account() -> None:
+    calls: list[dict[str, object]] = []
+
+    async def handler(arguments: dict[str, object]) -> dict[str, object]:
+        calls.append(arguments)
+        return {"ok": True, "account_id": arguments.get("account_id")}
+
+    registry = ResponseToolRegistry(
+        tools=[],
+        custom_tool_handlers={"quant_account_snapshot": handler},
+    )
+    turn_context = RuntimeTurnContext.from_chat_stream(
+        run_id="run-mentions-1",
+        query="Review @HSBC One",
+        session_id="sess-mentions-1",
+        provider="xai",
+        provider_model="grok-test",
+        actor="dev-token",
+        mentions=[
+            {
+                "type": "account",
+                "id": "acc-ctx-1",
+                "label_snapshot": "HSBC One",
+            }
+        ],
+    )
+
+    scoped = _request_scoped_tool_registry(
+        registry,
+        request_metadata=turn_context.to_graph_metadata(),
+    )
+    result = await scoped.custom_tool_handlers["quant_account_snapshot"]({})
+
+    assert result == {"ok": True, "account_id": "acc-ctx-1"}
+    assert calls == [{"account_id": "acc-ctx-1"}]
 
 
 @pytest.mark.asyncio
@@ -58,7 +98,9 @@ async def test_request_scoped_registry_overrides_invalid_account_display_name() 
 
 
 @pytest.mark.asyncio
-async def test_quant_account_snapshot_returns_single_account_payload(monkeypatch) -> None:
+async def test_quant_account_snapshot_returns_single_account_payload(
+    monkeypatch,
+) -> None:
     from vestry.agents.quant import tools as quant_tools
 
     class _Repo:

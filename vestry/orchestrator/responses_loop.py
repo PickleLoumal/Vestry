@@ -16,6 +16,7 @@ from vestry.orchestrator.ask_user_question import (
     ASK_USER_QUESTION_TOOL_NAME,
     merge_user_answers_into_arguments,
 )
+from vestry.orchestrator.tool_outcome import ToolOutcomeAdapter
 from vestry.orchestrator.tool_policy import (
     InMemoryToolPermissionStore,
     PendingToolPermission,
@@ -134,51 +135,6 @@ def _parse_tool_arguments(arguments: str) -> dict[str, Any]:
     return parsed
 
 
-def _serialize_tool_output(output: Any) -> str:
-    return json.dumps(
-        output,
-        ensure_ascii=False,
-        separators=(",", ":"),
-        default=str,
-    )
-
-
-def _tool_summary(tool_name: str, output: Any) -> str:
-    if isinstance(output, dict):
-        summary = output.get("summary")
-        if isinstance(summary, str) and summary.strip():
-            return summary.strip()
-    return f"Completed {tool_name}"
-
-
-def _tool_facts(output: Any) -> list[dict[str, Any]] | None:
-    if not isinstance(output, dict):
-        return None
-    facts = output.get("facts")
-    if not isinstance(facts, list):
-        return None
-    return [fact for fact in facts if isinstance(fact, dict)]
-
-
-def _permission_output(
-    *,
-    tool_name: str,
-    decision: PermissionDecision,
-) -> dict[str, Any]:
-    status = "pending" if decision.decision == "ask" else "resolved"
-    payload: dict[str, Any] = {
-        "kind": "tool_permission",
-        "tool_name": tool_name,
-        "decision": decision.decision,
-        "status": status,
-    }
-    if decision.reason:
-        payload["reason"] = decision.reason
-    if decision.rule_id:
-        payload["matched_rule"] = decision.rule_id
-    return payload
-
-
 def _find_buffered_call(
     calls: list[BufferedToolCall],
     *,
@@ -227,13 +183,17 @@ class ResponsesAgentLoop:
             tool_registry.custom_tool_handlers if tool_registry is not None else {}
         )
         self._tool_defs_by_name: dict[str, Any] = {}
-        for tool_def in (tool_registry.tool_defs if tool_registry is not None else ()):
+        for tool_def in tool_registry.tool_defs if tool_registry is not None else ():
             self._tool_defs_by_name[tool_def.name] = tool_def
             for alias in tool_def.semantics.aliases:
                 self._tool_defs_by_name[alias] = tool_def
-        self._tool_policy_engine = tool_policy_engine or build_default_tool_policy_engine()
+        self._tool_policy_engine = (
+            tool_policy_engine or build_default_tool_policy_engine()
+        )
         self._request_ctx = (
-            tool_registry.request_ctx if tool_registry is not None else ToolPoolRequest()
+            tool_registry.request_ctx
+            if tool_registry is not None
+            else ToolPoolRequest()
         )
         self._tool_permission_store = tool_permission_store
         self._tool_result_store = tool_result_store
@@ -265,7 +225,9 @@ class ResponsesAgentLoop:
             allow_native_tools=self._request_ctx.allow_native_tools,
         )
 
-    def _resolved_tools(self, fallback_tools: list[dict[str, Any]] | None) -> list[dict[str, Any]] | None:
+    def _resolved_tools(
+        self, fallback_tools: list[dict[str, Any]] | None
+    ) -> list[dict[str, Any]] | None:
         if self._tool_registry is None or not self._tool_registry.tool_defs:
             return fallback_tools
         tool_pool = assemble_tool_pool(
@@ -299,6 +261,7 @@ class ResponsesAgentLoop:
         metadata: dict[str, str] | None,
     ) -> ToolHandler:
         if tool_name == "tool_result_fetch":
+
             async def _fetch_handler(arguments: dict[str, Any]) -> dict[str, Any]:
                 return await self._execute_tool_result_fetch(
                     arguments,
@@ -388,7 +351,11 @@ class ResponsesAgentLoop:
                 "reference_id": reference_id,
             }
         session_id = metadata.get("session_id") if metadata is not None else None
-        if self._tool_result_store is None or not isinstance(session_id, str) or not session_id:
+        if (
+            self._tool_result_store is None
+            or not isinstance(session_id, str)
+            or not session_id
+        ):
             return {
                 "error": True,
                 "summary": "Tool result fetch is not available in this runtime.",
@@ -405,8 +372,7 @@ class ResponsesAgentLoop:
             return {
                 "error": True,
                 "summary": (
-                    "Tool result fetch failed: "
-                    f"{exc.__class__.__name__}: {exc}"
+                    f"Tool result fetch failed: {exc.__class__.__name__}: {exc}"
                 ),
                 "reference_id": reference_id,
             }
@@ -511,16 +477,23 @@ class ResponsesAgentLoop:
                         )
 
             if last_completed is None:
-                raise RuntimeError("Responses stream completed without terminal ResponseCompleted event")
+                raise RuntimeError(
+                    "Responses stream completed without terminal "
+                    "ResponseCompleted event"
+                )
 
             if buffered_tool_calls:
-                session_id = metadata.get("session_id") if metadata is not None else None
+                session_id = (
+                    metadata.get("session_id") if metadata is not None else None
+                )
                 turn_result = await self._tool_scheduler.execute_turn(
                     tuple(buffered_tool_calls),
                     session_id=session_id,
                 )
                 pending_tool_outputs.extend(turn_result.pending_tool_outputs)
-                pending_permission_requests.extend(turn_result.pending_permission_requests)
+                pending_permission_requests.extend(
+                    turn_result.pending_permission_requests
+                )
 
                 for event in turn_result.events:
                     if not isinstance(event, SchedulerToolResult):
@@ -531,7 +504,9 @@ class ResponsesAgentLoop:
 
                 if pending_permission_requests:
                     actor = metadata.get("actor") if metadata is not None else None
-                    provider = metadata.get("provider") if metadata is not None else None
+                    provider = (
+                        metadata.get("provider") if metadata is not None else None
+                    )
                     original_query = (
                         metadata.get("original_query") if metadata is not None else None
                     )
@@ -544,9 +519,13 @@ class ResponsesAgentLoop:
                         and isinstance(provider, str)
                         and provider.strip()
                     ):
-                        raise RuntimeError("Tool permission suspension is not configured")
+                        raise RuntimeError(
+                            "Tool permission suspension is not configured"
+                        )
 
-                    prepared_outputs = tuple(dict(output) for output in pending_tool_outputs)
+                    prepared_outputs = tuple(
+                        dict(output) for output in pending_tool_outputs
+                    )
                     for pending_permission in pending_permission_requests:
                         self._tool_permission_store.put(
                             PendingToolPermission(
@@ -608,7 +587,9 @@ class ResponsesAgentLoop:
                         continue
 
             if pending_permission_requests:
-                session_id = metadata.get("session_id") if metadata is not None else None
+                session_id = (
+                    metadata.get("session_id") if metadata is not None else None
+                )
                 actor = metadata.get("actor") if metadata is not None else None
                 if not (
                     self._tool_permission_store is not None
@@ -679,16 +660,13 @@ class ResponsesAgentLoop:
                         rule_id="user-decision",
                     )
                     pending_tool_outputs.append(
-                        {
-                            "type": "function_call_output",
-                            "call_id": pending_call.call_id,
-                            "output": _serialize_tool_output(
-                                _permission_output(
-                                    tool_name=pending_call.tool_name,
-                                    decision=denial,
-                                )
+                        ToolOutcomeAdapter.function_call_output(
+                            call_id=pending_call.call_id,
+                            output=ToolOutcomeAdapter.permission_payload(
+                                tool_name=pending_call.tool_name,
+                                decision=denial,
                             ),
-                        }
+                        )
                     )
 
                 current_input = pending_tool_outputs

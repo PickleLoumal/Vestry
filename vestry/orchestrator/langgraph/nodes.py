@@ -67,6 +67,22 @@ from vestry.runtime.skills.catalog_formatter import (
 )
 from vestry.runtime.skills.preferences import load_user_skill_preferences
 from vestry.runtime.skills.registry import get_skill_registry
+from vestry.runtime.turn_context import RuntimeTurnContext
+
+from .graph import GraphNodeServices
+from .providers.base import ProviderRegistry
+from .retrieval import LangGraphRetrievalService, RetrievalRequest, RetrievalState
+from .types import (
+    CriticDirective,
+    GraphNodeContext,
+    GraphNodeResult,
+    GraphNodeService,
+    ProviderName,
+    ToolCallRecord,
+    ToolResultRecord,
+    VerificationRecord,
+    thaw_json_object,
+)
 
 _RAW_REF_MARKER_RE = re.compile(r"\s*\[ref:[A-Za-z0-9_:-]+\]")
 _FACT_SEQUENCE_RE = re.compile(r"_(\d+)$")
@@ -84,7 +100,9 @@ _MENTION_SCOPED_ACCOUNT_TOOL_NAMES = frozenset({"quant_account_snapshot"})
 _TOOL_OUTPUT_ARTIFACTS_KEY = "_artifacts"
 
 
-def _mentioned_account_ids_from_metadata(request_metadata: Mapping[str, Any]) -> list[str]:
+def _mentioned_account_ids_from_metadata(
+    request_metadata: Mapping[str, Any],
+) -> list[str]:
     raw_ids = request_metadata.get("mentioned_account_ids")
     if not isinstance(raw_ids, (list, tuple)):
         return []
@@ -254,9 +272,7 @@ def _format_fact_rows_for_revise(facts: Any) -> str:
             unit_part = f" {currency}"
         elif unit:
             unit_part = f" {unit}"
-        lines.append(
-            f"- [ref:{fact_id}] {label}: {display_value}{unit_part}"
-        )
+        lines.append(f"- [ref:{fact_id}] {label}: {display_value}{unit_part}")
     return "\n".join(lines)
 
 
@@ -267,22 +283,6 @@ def _finalize_answer_text(answer_text: str, *, known_fact_ids: set[str]) -> str:
     sanitized = re.sub(r"\s+([,.;:!?])", r"\1", sanitized)
     sanitized = re.sub(r" {2,}", " ", sanitized).strip()
     return sanitized
-
-from .graph import GraphNodeServices
-from .providers.base import ProviderRegistry
-from .retrieval import LangGraphRetrievalService, RetrievalRequest, RetrievalState
-from .types import (
-    CriticDirective,
-    GraphNodeContext,
-    GraphNodeResult,
-    GraphNodeService,
-    ProviderName,
-    ToolCallRecord,
-    ToolResultRecord,
-    VerificationRecord,
-    thaw_json_object,
-)
-
 
 def _truncate(value: str, *, limit: int) -> str:
     if len(value) <= limit:
@@ -321,7 +321,9 @@ def _tool_result_status(output: Any) -> str:
 def _string_list(value: Any) -> list[str] | None:
     if not isinstance(value, list | tuple):
         return None
-    normalized = [item.strip() for item in value if isinstance(item, str) and item.strip()]
+    normalized = [
+        item.strip() for item in value if isinstance(item, str) and item.strip()
+    ]
     return normalized or None
 
 
@@ -483,35 +485,38 @@ def _evidence_from_fact_rows(
             api_endpoint=api_endpoint,
         )
         provenance_records.append(provenance)
-        evidence_records.append(EvidenceRecord(
-            record_id=record_id,
-            kind=_evidence_kind_from_fact_kind(fact_kind),
-            label=label,
-            summary=summary_text or label,
-            value=value,
-            confidence=fact.confidence,
-            provenance_ids=(provenance.provenance_id,),
-            metadata={
-                key: item for key, item in {
-                    "tool_name": tool_name,
-                    "display_value": display_value,
-                    "unit": fact.unit,
-                    "currency": fact.currency,
-                    "query_timestamp": fact.query_timestamp,
-                    "api_endpoint": api_endpoint,
-                    "field_path": field_path,
-                    "raw_fields": fact.raw_fields,
-                    "url": url,
-                    "calculation_method": fact.calculation_method,
-                    "source": fact_source,
-                    "fact_kind": fact_kind,
-                    "fact_scope": fact.fact_scope,
-                    "group": fact.group,
-                    "display_order": fact.display_order,
-                }.items()
-                if item is not None
-            },
-        ))
+        evidence_records.append(
+            EvidenceRecord(
+                record_id=record_id,
+                kind=_evidence_kind_from_fact_kind(fact_kind),
+                label=label,
+                summary=summary_text or label,
+                value=value,
+                confidence=fact.confidence,
+                provenance_ids=(provenance.provenance_id,),
+                metadata={
+                    key: item
+                    for key, item in {
+                        "tool_name": tool_name,
+                        "display_value": display_value,
+                        "unit": fact.unit,
+                        "currency": fact.currency,
+                        "query_timestamp": fact.query_timestamp,
+                        "api_endpoint": api_endpoint,
+                        "field_path": field_path,
+                        "raw_fields": fact.raw_fields,
+                        "url": url,
+                        "calculation_method": fact.calculation_method,
+                        "source": fact_source,
+                        "fact_kind": fact_kind,
+                        "fact_scope": fact.fact_scope,
+                        "group": fact.group,
+                        "display_order": fact.display_order,
+                    }.items()
+                    if item is not None
+                },
+            )
+        )
     return tuple(evidence_records), tuple(provenance_records)
 
 
@@ -563,12 +568,15 @@ class AvailableSourceRetrievalQueryRewriter:
         enabled_sources = request.enabled_sources.model_copy(
             update={
                 "memory": request.enabled_sources.memory and self._memory_enabled,
-                "knowledge": request.enabled_sources.knowledge and self._knowledge_enabled,
+                "knowledge": request.enabled_sources.knowledge
+                and self._knowledge_enabled,
                 "success_cases": (
-                    request.enabled_sources.success_cases and self._success_cases_enabled
+                    request.enabled_sources.success_cases
+                    and self._success_cases_enabled
                 ),
                 "domain_knowledge": (
-                    request.enabled_sources.domain_knowledge and self._domain_knowledge_enabled
+                    request.enabled_sources.domain_knowledge
+                    and self._domain_knowledge_enabled
                 ),
             }
         )
@@ -592,11 +600,13 @@ class PlanningNodeService:
 
 
 class ToolExecutionNodeService:
-    """Pass-through node — real tool execution now happens inside SynthesisNodeService."""
+    """Pass-through node; execution happens inside SynthesisNodeService."""
 
     async def __call__(self, context: GraphNodeContext) -> GraphNodeResult:
         retrieval_state = _retrieval_state_from_context(context)
-        selected_items = retrieval_state.selected_item_count if retrieval_state is not None else 0
+        selected_items = (
+            retrieval_state.selected_item_count if retrieval_state is not None else 0
+        )
         sources = (
             list(retrieval_state.selected_context.sources)
             if retrieval_state is not None
@@ -671,12 +681,13 @@ class SynthesisNodeService:
             critic_feedback=critic_feedback or None,
         )
 
-        request_metadata = thaw_json_object(context.request.metadata)
+        turn_context = RuntimeTurnContext.from_graph_request(context.request)
+        request_metadata = turn_context.to_graph_metadata()
         tool_registry = _request_scoped_tool_registry(
             self._tool_registry,
             request_metadata=request_metadata,
         )
-        resume_payload = request_metadata.get("tool_permission_resume")
+        resume_payload = turn_context.tool_permission_resume
         resume_fact_rows = (
             _coerce_resume_fact_rows(
                 resume_payload.get("collected_facts_before_permission")
@@ -692,9 +703,11 @@ class SynthesisNodeService:
             custom_tool_handlers=tool_registry.custom_tool_handlers,
             fact_collector=fact_collector,
         )
-        raw_tool_runtime_state = thaw_json_object(context.context).get("tool_runtime_state")
+        raw_tool_runtime_state = thaw_json_object(context.context).get(
+            "tool_runtime_state"
+        )
         if not isinstance(raw_tool_runtime_state, dict):
-            metadata_tool_runtime_state = request_metadata.get("tool_runtime_state")
+            metadata_tool_runtime_state = turn_context.tool_runtime_state
             raw_tool_runtime_state = (
                 metadata_tool_runtime_state
                 if isinstance(metadata_tool_runtime_state, dict)
@@ -749,7 +762,9 @@ class SynthesisNodeService:
                     if not _user_q or not _assistant_a:
                         continue
                     _meta = _hist_item.metadata or {}
-                    _canonical = _meta.get("canonical") if isinstance(_meta, dict) else None
+                    _canonical = (
+                        _meta.get("canonical") if isinstance(_meta, dict) else None
+                    )
                     _created_iso = ""
                     if isinstance(_canonical, dict):
                         _raw_created = _canonical.get("created_at")
@@ -769,9 +784,7 @@ class SynthesisNodeService:
             # original synthesis collected. Inject those facts + the prior
             # draft directly into the input so the LLM can revise minimally
             # rather than hallucinate a brand-new answer from scratch.
-            prior_facts_block = _format_fact_rows_for_revise(
-                context.collected_facts
-            )
+            prior_facts_block = _format_fact_rows_for_revise(context.collected_facts)
             prior_draft_text = ""
             if context.final_answer is not None and context.final_answer.text:
                 prior_draft_text = context.final_answer.text.strip()
@@ -784,7 +797,8 @@ class SynthesisNodeService:
                 "month count, or other ledger-derived number without an "
                 "accompanying `[ref:<id>]`.\n\n"
                 f"{prior_facts_block or '(no fact rows available)'}\n\n"
-                "## YOUR PREVIOUS DRAFT (revise THIS — do NOT regenerate from scratch)\n"
+                "## YOUR PREVIOUS DRAFT "
+                "(revise THIS — do NOT regenerate from scratch)\n"
                 f"{prior_draft_text or '(empty draft)'}\n"
             )
             loop_input.append({"role": "system", "content": revise_context_block})
@@ -805,14 +819,9 @@ class SynthesisNodeService:
             loop_kwargs["previous_response_id"] = resume_previous_response_id
         if context.provider.capabilities.supports_reasoning_encryption:
             loop_kwargs["include"] = ["reasoning.encrypted_content"]
-        metadata = {
-            key: value
-            for key, value in thaw_json_object(context.request.metadata).items()
-            if isinstance(value, str)
-        }
-        metadata.setdefault("surface", "chat")
-        metadata["provider"] = context.provider.name.value
-        metadata.setdefault("original_query", context.request.query)
+        metadata = turn_context.to_provider_metadata(
+            provider=context.provider.name.value,
+        )
         loop_kwargs["metadata"] = metadata
 
         answer_chunks: list[str] = []
@@ -866,13 +875,15 @@ class SynthesisNodeService:
                     elapsed_ms = int(
                         (time.perf_counter() - reasoning_window_start_perf) * 1000
                     )
-                    writer(ReasoningDeltaEvent(
-                        run_id=run_id,
-                        sequence=sequence,
-                        node=phase_node,
-                        delta=event.text,
-                        elapsed_ms=elapsed_ms,
-                    ))
+                    writer(
+                        ReasoningDeltaEvent(
+                            run_id=run_id,
+                            sequence=sequence,
+                            node=phase_node,
+                            delta=event.text,
+                            elapsed_ms=elapsed_ms,
+                        )
+                    )
                     sequence += 1
                     continue
 
@@ -884,12 +895,14 @@ class SynthesisNodeService:
                     # rows in the UI.
                     if event.reasoning_tokens == 0:
                         continue
-                    writer(ReasoningEvent(
-                        run_id=run_id,
-                        sequence=sequence,
-                        node=phase_node,
-                        reasoning_tokens=event.reasoning_tokens,
-                    ))
+                    writer(
+                        ReasoningEvent(
+                            run_id=run_id,
+                            sequence=sequence,
+                            node=phase_node,
+                            reasoning_tokens=event.reasoning_tokens,
+                        )
+                    )
                     sequence += 1
                     continue
 
@@ -909,10 +922,12 @@ class SynthesisNodeService:
                             arguments=event.arguments,
                         ),
                     )
-                    tool_calls.append(ToolCallRecord(
-                        call_id=event.call_id,
-                        tool_name=event.tool_name,
-                    ))
+                    tool_calls.append(
+                        ToolCallRecord(
+                            call_id=event.call_id,
+                            tool_name=event.tool_name,
+                        )
+                    )
                     writer(call_event)
                     sequence += 1
                     continue
@@ -983,14 +998,22 @@ class SynthesisNodeService:
                         if not isinstance(fact, dict):
                             continue
                         record_id = fact.get("id") or str(uuid.uuid4())[:8]
-                        label = str(fact.get("label", fact.get("tool_name", event.tool_name)))
+                        label = str(
+                            fact.get("label", fact.get("tool_name", event.tool_name))
+                        )
                         display_value = fact.get("display_value", "")
                         summary_text = _normalized_string(fact.get("summary")) or str(
                             display_value
                         )
                         numeric_value = fact.get("numeric_value")
-                        value: Any = numeric_value if numeric_value is not None else display_value
-                        tool_name = _normalized_string(fact.get("tool_name")) or event.tool_name
+                        value: Any = (
+                            numeric_value
+                            if numeric_value is not None
+                            else display_value
+                        )
+                        tool_name = (
+                            _normalized_string(fact.get("tool_name")) or event.tool_name
+                        )
                         url = _normalized_string(fact.get("url"))
                         field_path = _normalized_string(fact.get("field_path"))
                         api_endpoint = _normalized_string(fact.get("api_endpoint"))
@@ -1010,38 +1033,46 @@ class SynthesisNodeService:
                         )
                         provenance_records.append(provenance)
 
-                        evidence_records.append(EvidenceRecord(
-                            record_id=str(record_id),
-                            kind=_evidence_kind_from_fact_kind(fact_kind),
-                            label=label,
-                            summary=summary_text or label,
-                            value=value,
-                            confidence=fact.get("confidence"),
-                            provenance_ids=(provenance.provenance_id,),
-                            metadata={
-                                k: v for k, v in {
-                                    "tool_name": tool_name,
-                                    "display_value": str(display_value) if display_value else None,
-                                    "unit": fact.get("unit"),
-                                    "currency": fact.get("currency"),
-                                    "query_timestamp": _normalized_string(
-                                        fact.get("query_timestamp")
-                                    ),
-                                    "api_endpoint": api_endpoint,
-                                    "field_path": field_path,
-                                    "raw_fields": _string_list(fact.get("raw_fields")),
-                                    "url": url,
-                                    "calculation_method": _normalized_string(
-                                        fact.get("calculation_method")
-                                    ),
-                                    "source": fact_source,
-                                    "fact_kind": fact_kind,
-                                    "fact_scope": fact_scope,
-                                    "group": fact.get("group"),
-                                    "display_order": fact.get("display_order"),
-                                }.items() if v is not None
-                            },
-                        ))
+                        evidence_records.append(
+                            EvidenceRecord(
+                                record_id=str(record_id),
+                                kind=_evidence_kind_from_fact_kind(fact_kind),
+                                label=label,
+                                summary=summary_text or label,
+                                value=value,
+                                confidence=fact.get("confidence"),
+                                provenance_ids=(provenance.provenance_id,),
+                                metadata={
+                                    k: v
+                                    for k, v in {
+                                        "tool_name": tool_name,
+                                        "display_value": str(display_value)
+                                        if display_value
+                                        else None,
+                                        "unit": fact.get("unit"),
+                                        "currency": fact.get("currency"),
+                                        "query_timestamp": _normalized_string(
+                                            fact.get("query_timestamp")
+                                        ),
+                                        "api_endpoint": api_endpoint,
+                                        "field_path": field_path,
+                                        "raw_fields": _string_list(
+                                            fact.get("raw_fields")
+                                        ),
+                                        "url": url,
+                                        "calculation_method": _normalized_string(
+                                            fact.get("calculation_method")
+                                        ),
+                                        "source": fact_source,
+                                        "fact_kind": fact_kind,
+                                        "fact_scope": fact_scope,
+                                        "group": fact.get("group"),
+                                        "display_order": fact.get("display_order"),
+                                    }.items()
+                                    if v is not None
+                                },
+                            )
+                        )
 
                     result_event = ToolResultEvent(
                         run_id=run_id,
@@ -1064,17 +1095,19 @@ class SynthesisNodeService:
                             status=result_status,
                         ),
                     )
-                    tool_results.append(ToolResultRecord(
-                        call_id=event.call_id,
-                        tool_name=event.tool_name,
-                        status=result_status,
-                        summary=event.summary,
-                        output=event.output,
-                        provenance=tuple(provenance_records),
-                        evidence=tuple(evidence_records),
-                        artifacts=artifacts,
-                        duration_ms=event.duration_ms,
-                    ))
+                    tool_results.append(
+                        ToolResultRecord(
+                            call_id=event.call_id,
+                            tool_name=event.tool_name,
+                            status=result_status,
+                            summary=event.summary,
+                            output=event.output,
+                            provenance=tuple(provenance_records),
+                            evidence=tuple(evidence_records),
+                            artifacts=artifacts,
+                            duration_ms=event.duration_ms,
+                        )
+                    )
                     collected_evidence.extend(evidence_records)
                     collected_provenance.extend(provenance_records)
                     collected_artifacts.extend(artifacts)
@@ -1142,7 +1175,9 @@ class SynthesisNodeService:
             answer_chunks=(),
             pending_answer_chunks=tuple(answer_chunks),
             collected_facts=(
-                () if is_revise else (*resume_fact_rows, *tuple(fact_collector.get_facts()))
+                ()
+                if is_revise
+                else (*resume_fact_rows, *tuple(fact_collector.get_facts()))
             ),
             final_answer=AnswerPayload(
                 format="markdown",
@@ -1188,15 +1223,10 @@ class SynthesisNodeService:
                     else:
                         success_text += "\n\n" + item.content
 
-        request_meta = thaw_json_object(context.request.metadata)
-        actor_raw = request_meta.get("actor")
-        actor = str(actor_raw).strip() if isinstance(actor_raw, str) else ""
+        turn_context = RuntimeTurnContext.from_graph_request(context.request)
+        actor = turn_context.actor or ""
         prefs = await load_user_skill_preferences(self._memory_service, actor=actor)
-        activation_ctx = {
-            "current_route": request_meta.get("current_route"),
-            "active_ledger_id": request_meta.get("active_ledger_id"),
-            "actor_role": request_meta.get("actor_role"),
-        }
+        activation_ctx = turn_context.skill_activation_context()
         catalog_md = format_skill_catalog_markdown(
             get_skill_registry(),
             prefs,
@@ -1217,7 +1247,8 @@ class SynthesisNodeService:
             revise_block = (
                 "\n\n## REVISION REQUIRED — AI critic feedback\n"
                 "Your previous attempt did NOT pass verification. Rewrite the answer "
-                "using ONLY the fact rows already collected during the prior tool calls. "
+                "using ONLY the fact rows already collected during the prior "
+                "tool calls. "
                 "Do NOT invoke any tools again. Replace any unsupported numbers with "
                 "qualitative description or `[ref:<id>]` citations to known facts.\n\n"
                 "Critic feedback:\n"
@@ -1229,6 +1260,7 @@ class SynthesisNodeService:
 
         return final_prompt
 
+
 class VerificationNodeService:
     def __init__(
         self,
@@ -1239,7 +1271,9 @@ class VerificationNodeService:
 
     async def __call__(self, context: GraphNodeContext) -> GraphNodeResult:
         retrieval_state = _retrieval_state_from_context(context)
-        selected_items = retrieval_state.selected_item_count if retrieval_state is not None else 0
+        selected_items = (
+            retrieval_state.selected_item_count if retrieval_state is not None else 0
+        )
         answer_text = (
             context.final_answer.text
             if context.final_answer is not None
@@ -1264,7 +1298,10 @@ class VerificationNodeService:
             issues = (
                 VerificationIssue(
                     severity="warning",
-                    message="No collected facts were available for deterministic verification.",
+                    message=(
+                        "No collected facts were available for deterministic "
+                        "verification."
+                    ),
                 ),
             )
             return GraphNodeResult(
@@ -1272,7 +1309,8 @@ class VerificationNodeService:
                     status="flagged",
                     summary=(
                         "No fact rows were available for deterministic verification; "
-                        f"answer was synthesized from {selected_items} retrieved context items."
+                        f"answer was synthesized from {selected_items} retrieved "
+                        "context items."
                     ),
                     issues=issues,
                 )
@@ -1293,7 +1331,8 @@ class VerificationNodeService:
 
         if issues:
             summary = (
-                f"Verified {len(claims)} fact-backed claim(s) with {len(issues)} issue(s) "
+                f"Verified {len(claims)} fact-backed claim(s) with "
+                f"{len(issues)} issue(s) "
                 f"across {len(context.collected_facts)} collected fact row(s)."
             )
         else:
@@ -1309,7 +1348,7 @@ class VerificationNodeService:
                 summary=summary,
                 claims=claims,
                 issues=issues,
-            )
+            ),
         )
 
 
@@ -1368,7 +1407,10 @@ class AiCriticNodeService:
                 verification=VerificationRecord(
                     verifier="ai_critic",
                     status="failed",
-                    summary="AI critic could not run because the draft answer was empty.",
+                    summary=(
+                        "AI critic could not run because the draft answer was "
+                        "empty."
+                    ),
                     issues=(
                         VerificationIssue(
                             severity="error",
@@ -1478,7 +1520,10 @@ class AiCriticNodeService:
                 should_revise=False,
                 feedback=(
                     revise_directive_text
-                    or "Revision needed but budget would be exceeded; passing as flagged."
+                    or (
+                        "Revision needed but budget would be exceeded; "
+                        "passing as flagged."
+                    )
                 ),
                 unsupported_numbers=unsupported_numbers,
             )
@@ -1491,8 +1536,8 @@ class AiCriticNodeService:
                         "AI critic flagged the answer but the revision budget "
                         "is exhausted; passing through."
                     ),
-                    issues=issues
-                    + (
+                    issues=(
+                        *issues,
                         VerificationIssue(
                             severity="warning",
                             message="Revision skipped: max_revisions reached.",
@@ -1592,7 +1637,9 @@ class AiCriticNodeService:
             display_value = getattr(fact, "display_value", "")
             source = getattr(fact, "source", "")
             numeric_part = (
-                f"numeric_value={numeric_value!r}" if numeric_value is not None else "numeric_value=null"
+                f"numeric_value={numeric_value!r}"
+                if numeric_value is not None
+                else "numeric_value=null"
             )
             unit_part = f" unit={unit!r}" if unit else ""
             lines.append(
@@ -1610,14 +1657,13 @@ class AiCriticNodeService:
         if issues:
             parts.append(
                 "; ".join(
-                    f"[{getattr(issue, 'severity', 'info')}] {getattr(issue, 'message', '')}"
+                    f"[{getattr(issue, 'severity', 'info')}] "
+                    f"{getattr(issue, 'message', '')}"
                     for issue in issues
                 )
             )
         if unsupported_numbers:
-            parts.append(
-                f"Unsupported numbers: {', '.join(unsupported_numbers)}"
-            )
+            parts.append(f"Unsupported numbers: {', '.join(unsupported_numbers)}")
         return " | ".join(parts) or "Revision required by AI critic."
 
     async def _invoke_critic_llm(

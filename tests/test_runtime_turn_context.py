@@ -1,0 +1,244 @@
+from __future__ import annotations
+
+import pytest
+
+from vestry.ledger.tenancy import (
+    get_ledger_owner_user_id,
+    set_ledger_owner_user_id,
+)
+from vestry.orchestrator.langgraph.types import (
+    GraphRunRequest,
+    ProviderName,
+    thaw_json_value,
+)
+from vestry.orchestrator.tool_pool import ToolPoolRequest
+from vestry.runtime.turn_context import RuntimeTurnContext
+
+
+def test_chat_stream_context_round_trips_graph_metadata_shape() -> None:
+    mentions = [
+        {
+            "type": "account",
+            "id": "acc-1",
+            "label_snapshot": "HSBC One",
+            "account_type": "asset",
+            "subtype": "checking",
+            "currency_code": "HKD",
+        },
+        {
+            "type": "unsupported",
+            "id": "ignored",
+            "label_snapshot": "Ignored",
+        },
+    ]
+    tool_runtime_state = {
+        "discovered_tool_names": ["tool_search"],
+        "permission_overrides": {"call-1": "allow"},
+    }
+
+    context = RuntimeTurnContext.from_chat_stream(
+        run_id="run-1",
+        query="Review @HSBC One spending",
+        session_id="sess-1",
+        provider=ProviderName.GEMINI,
+        provider_model="gemini-test",
+        actor="dev-token",
+        user_id="tenant-1",
+        current_route=" /budgets/2026-04 ",
+        active_ledger_id=" demo ",
+        enable_web_search=True,
+        mentions=mentions,
+        surface="agents.analyze.sse",
+        parent_interaction_id="parent-1",
+        branch_id="branch-1",
+        branch_origin_id="origin-1",
+        tool_runtime_state=tool_runtime_state,
+    )
+
+    metadata = context.to_graph_metadata()
+    assert metadata == {
+        "session_id": "sess-1",
+        "actor": "dev-token",
+        "user_id": "tenant-1",
+        "surface": "agents.analyze.sse",
+        "branch_id": "branch-1",
+        "parent_interaction_id": "parent-1",
+        "branch_origin_id": "origin-1",
+        "mentions": [
+            {
+                "type": "account",
+                "id": "acc-1",
+                "label_snapshot": "HSBC One",
+                "account_type": "asset",
+                "subtype": "checking",
+                "currency_code": "HKD",
+            }
+        ],
+        "mentioned_account_ids": ["acc-1"],
+        "current_route": "/budgets/2026-04",
+        "active_ledger_id": "demo",
+        "native_web_search_enabled": True,
+        "tool_runtime_state": tool_runtime_state,
+    }
+
+    request = context.to_graph_request()
+    restored = RuntimeTurnContext.from_graph_request(request)
+
+    assert restored.run_id == "run-1"
+    assert restored.query == "Review @HSBC One spending"
+    assert restored.provider == "gemini"
+    assert restored.provider_model == "gemini-test"
+    assert restored.session_id == "sess-1"
+    assert restored.actor == "dev-token"
+    assert restored.user_id == "tenant-1"
+    assert restored.mentioned_account_ids == ("acc-1",)
+    assert restored.to_graph_metadata() == metadata
+    assert restored.to_provider_metadata(provider="gemini") == {
+        "session_id": "sess-1",
+        "actor": "dev-token",
+        "user_id": "tenant-1",
+        "surface": "agents.analyze.sse",
+        "branch_id": "branch-1",
+        "parent_interaction_id": "parent-1",
+        "branch_origin_id": "origin-1",
+        "current_route": "/budgets/2026-04",
+        "active_ledger_id": "demo",
+        "provider": "gemini",
+        "original_query": "Review @HSBC One spending",
+    }
+
+
+def test_graph_request_adapter_preserves_metadata_shape_when_using_fallbacks() -> None:
+    request = GraphRunRequest(
+        run_id="run-2",
+        query="Hello",
+        provider=ProviderName.XAI,
+        thread_id="thread-fallback",
+        metadata={"surface": "test"},
+    )
+
+    context = RuntimeTurnContext.from_graph_request(request)
+
+    assert context.session_id == "thread-fallback"
+    assert context.retrieval_session_id() == "thread-fallback"
+    assert context.to_graph_metadata() == {"surface": "test"}
+
+
+def test_permission_resume_context_preserves_resume_payload_and_runtime_state() -> None:
+    tool_runtime_state = {
+        "discovered_tool_names": ["tool_search"],
+        "content_replacements": [
+            {
+                "call_id": "call-heavy",
+                "tool_name": "heavy_tool",
+                "reference_id": "ref-1",
+                "original_char_count": 5000,
+                "model_char_count": 1000,
+            }
+        ],
+    }
+    resume_payload = {
+        "call_id": "call-ask",
+        "tool_name": "propose_transaction",
+        "approved": True,
+        "previous_response_id": "resp-1",
+        "prepared_outputs": [
+            {
+                "type": "function_call_output",
+                "call_id": "call-before",
+                "output": '{"ok": true}',
+            }
+        ],
+        "collected_facts_before_permission": [
+            {"id": "q001", "label": "Cash", "display_value": "HKD 100"}
+        ],
+    }
+
+    context = RuntimeTurnContext.from_tool_permission_resume(
+        run_id="run-resume",
+        query="Continue after approval",
+        session_id="sess-resume",
+        provider="xai",
+        provider_model="grok-test",
+        actor="dev-token",
+        user_id="tenant-1",
+        tool_runtime_state=tool_runtime_state,
+        tool_permission_resume=resume_payload,
+    )
+
+    metadata = context.to_graph_metadata()
+
+    assert metadata["session_id"] == "sess-resume"
+    assert metadata["actor"] == "dev-token"
+    assert metadata["user_id"] == "tenant-1"
+    assert metadata["surface"] == "agents.tool-permissions.resolve.sse"
+    assert metadata["provider"] == "xai"
+    assert "native_web_search_enabled" not in metadata
+    assert thaw_json_value(metadata["tool_runtime_state"]) == tool_runtime_state
+    assert thaw_json_value(metadata["tool_permission_resume"]) == resume_payload
+
+    restored = RuntimeTurnContext.from_graph_request(context.to_graph_request())
+    assert restored.tool_runtime_state == tool_runtime_state
+    assert restored.tool_permission_resume == resume_payload
+    assert restored.to_provider_metadata(
+        provider="xai",
+        include_original_query=False,
+    ) == {
+        "session_id": "sess-resume",
+        "actor": "dev-token",
+        "user_id": "tenant-1",
+        "surface": "agents.tool-permissions.resolve.sse",
+        "provider": "xai",
+    }
+
+
+def test_turn_context_helpers_build_tool_pool_and_skill_activation_scope() -> None:
+    context = RuntimeTurnContext.from_chat_stream(
+        run_id="run-3",
+        query="Budget help",
+        session_id="sess-3",
+        provider="gemini",
+        provider_model="gemini-test",
+        actor="dev-token",
+        current_route="/budgets/2026-04",
+        active_ledger_id="demo",
+    )
+
+    assert context.tool_pool_request(
+        discovered_tool_names=frozenset({"risk_optimize_allocation"}),
+    ) == ToolPoolRequest(
+        provider="gemini",
+        model="gemini-test",
+        route="langgraph",
+        mode="chat",
+        discovered_tool_names=frozenset({"risk_optimize_allocation"}),
+    )
+    assert context.skill_activation_context() == {
+        "current_route": "/budgets/2026-04",
+        "active_ledger_id": "demo",
+        "actor_role": None,
+    }
+
+
+def test_runtime_scope_resets_ledger_owner_after_exception() -> None:
+    set_ledger_owner_user_id("outer-user")
+    context = RuntimeTurnContext.from_chat_stream(
+        run_id="run-4",
+        query="Remember this",
+        session_id="sess-4",
+        provider="xai",
+        provider_model=None,
+        actor="dev-token",
+        user_id="tenant-4",
+    )
+
+    try:
+        with (
+            pytest.raises(RuntimeError, match="boom"),
+            context.install_runtime_scopes(memory_service=None),
+        ):
+            assert get_ledger_owner_user_id() == "tenant-4"
+            raise RuntimeError("boom")
+        assert get_ledger_owner_user_id() == "outer-user"
+    finally:
+        set_ledger_owner_user_id(None)

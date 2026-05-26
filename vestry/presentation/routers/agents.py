@@ -28,6 +28,7 @@ from vestry.infrastructure.rag.memory import MemoryService
 from vestry.logging import get_logger
 from vestry.orchestrator.tool_contract import ToolDef
 from vestry.orchestrator.tool_display import build_tool_result_display
+from vestry.orchestrator.tool_outcome import ToolOutcomeAdapter
 from vestry.orchestrator.tool_pool import ToolPoolRequest, ToolRegistry
 from vestry.presentation.dependencies import (
     CurrentUser,
@@ -153,7 +154,11 @@ def _resolve_provider_selection(
         resolved_provider = _DEFAULT_RUNTIME_PROVIDER
         default_model = settings.xai_reasoning_model
 
-    resolved_model = provider_model.strip() if isinstance(provider_model, str) and provider_model.strip() else default_model
+    resolved_model = (
+        provider_model.strip()
+        if isinstance(provider_model, str) and provider_model.strip()
+        else default_model
+    )
     return ProviderSelectionResponse(
         provider=resolved_provider,
         provider_model=resolved_model,
@@ -208,14 +213,6 @@ def _tool_disabled_reason(tool_def: ToolDef) -> str | None:
     return None
 
 
-def _tool_summary(tool_name: str, output: Any) -> str:
-    if isinstance(output, dict):
-        summary = output.get("summary")
-        if isinstance(summary, str) and summary.strip():
-            return summary.strip()
-    return f"Completed {tool_name}"
-
-
 def _tool_status(output: Any) -> str:
     if isinstance(output, dict):
         if output.get("error") is True:
@@ -223,15 +220,6 @@ def _tool_status(output: Any) -> str:
         if output.get("kind") in {"tool_error", "tool_cancelled", "tool_timeout"}:
             return "error"
     return "success"
-
-
-def _tool_facts(output: Any) -> list[dict[str, Any]]:
-    if not isinstance(output, dict):
-        return []
-    facts = output.get("facts")
-    if not isinstance(facts, list):
-        return []
-    return [fact for fact in facts if isinstance(fact, dict)]
 
 
 def _tool_result_metadata(tool_def: ToolDef) -> ToolResultMetadata:
@@ -254,7 +242,9 @@ def _tool_catalog_item(tool_def: ToolDef) -> ToolCatalogItem:
         name=tool_def.name,
         aliases=list(tool_def.semantics.aliases),
         description=tool_def.render_description(_TOOL_PLAYGROUND_REQUEST),
-        input_schema=dict(tool_def.input_schema or {"type": "object", "properties": {}}),
+        input_schema=dict(
+            tool_def.input_schema or {"type": "object", "properties": {}}
+        ),
         group=tool_def.display.group,
         user_facing_name=tool_def.display.user_facing_name or tool_def.name,
         collapse_kind=tool_def.display.collapse_kind,
@@ -378,7 +368,10 @@ async def edit_interaction_sse(
 
     async def generate():
         try:
-            with proposal_runtime_context(session_id=session_id, actor=current_user.actor):
+            with proposal_runtime_context(
+                session_id=session_id,
+                actor=current_user.actor,
+            ):
                 stream = chat_service.stream_edit(
                     session_id=session_id,
                     interaction_id=interaction_id,
@@ -445,7 +438,10 @@ async def regenerate_interaction_sse(
 
     async def generate():
         try:
-            with proposal_runtime_context(session_id=session_id, actor=current_user.actor):
+            with proposal_runtime_context(
+                session_id=session_id,
+                actor=current_user.actor,
+            ):
                 stream = chat_service.stream_regenerate(
                     session_id=session_id,
                     interaction_id=interaction_id,
@@ -468,7 +464,10 @@ async def regenerate_interaction_sse(
                     sequence=0,
                     error=RunError(
                         code="ROUTER_STREAM_FAILED",
-                        message=str(exc).strip() or "LangGraph regenerate stream failed",
+                        message=(
+                            str(exc).strip()
+                            or "LangGraph regenerate stream failed"
+                        ),
                         retryable=True,
                     ),
                 )
@@ -868,7 +867,7 @@ async def execute_tool_playground(
             "summary": f"Tool failed: {exc.__class__.__name__}: {exc}",
         }
     duration_ms = int((time.perf_counter() - started_at) * 1000)
-    summary = _tool_summary(tool_def.name, output)
+    summary = ToolOutcomeAdapter.summary(tool_def.name, output)
     status = _tool_status(output)
     return ToolExecuteResponse(
         tool_name=tool_def.name,
@@ -883,7 +882,7 @@ async def execute_tool_playground(
             output=output,
             status=status,
         ),
-        facts=_tool_facts(output),
+        facts=ToolOutcomeAdapter.facts(output) or [],
     )
 
 
@@ -915,7 +914,10 @@ async def lookup_session_titles(
     current_user: Annotated[CurrentUser, Depends(get_current_user)],
 ) -> SessionTitleLookupResponse:
     """Return persisted custom titles for the requested session ids."""
-    titles = await service.get_session_titles(body.session_ids, user_id=current_user.actor)
+    titles = await service.get_session_titles(
+        body.session_ids,
+        user_id=current_user.actor,
+    )
     return SessionTitleLookupResponse(titles=titles)
 
 
@@ -929,7 +931,11 @@ async def patch_session(
     current_user: Annotated[CurrentUser, Depends(get_current_user)],
 ) -> dict[str, str]:
     """Set the user-visible title for a chat session."""
-    await service.set_session_title(session_id, body.title.strip(), user_id=current_user.actor)
+    await service.set_session_title(
+        session_id,
+        body.title.strip(),
+        user_id=current_user.actor,
+    )
     return {"status": "ok"}
 
 
@@ -1033,7 +1039,7 @@ async def get_skills_catalog(
     current_user: Annotated[CurrentUser, Depends(get_current_user)],
     memory_service: Annotated[MemoryService | None, Depends(get_memory_service)],
 ) -> SkillCatalogResponse:
-    """List built-in skills with effective enablement for this actor (no filesystem paths)."""
+    """List built-in skills with effective enablement for this actor."""
     registry = get_skill_registry()
     prefs = await load_user_skill_preferences(memory_service, actor=current_user.actor)
     items: list[SkillCatalogItem] = []
@@ -1085,7 +1091,11 @@ async def put_skills_preferences(
         disabled_ids=frozenset(body.disabled_ids),
         version=1,
     )
-    await save_user_skill_preferences(memory_service, actor=current_user.actor, prefs=prefs)
+    await save_user_skill_preferences(
+        memory_service,
+        actor=current_user.actor,
+        prefs=prefs,
+    )
     return UserSkillPreferencesResponse(
         disabled_ids=sorted(prefs.disabled_ids),
         version=prefs.version,

@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import asyncio
+import json
 
 import pytest
 
@@ -30,7 +31,11 @@ def _buffered_call(
         arguments={} if arguments is None else arguments,
         tool_def=ToolDef(
             name=tool_name,
-            input_schema={"type": "object", "properties": {}, "additionalProperties": False},
+            input_schema={
+                "type": "object",
+                "properties": {},
+                "additionalProperties": False,
+            },
             handler=handler,
             description_builder=f"Run {tool_name}.",
             semantics=ToolSemanticsSpec(
@@ -45,7 +50,7 @@ def _buffered_call(
 
 
 @pytest.mark.asyncio
-async def test_tool_scheduler_runs_concurrent_safe_batches_with_cap_and_stable_order() -> None:
+async def test_scheduler_runs_safe_batches_with_cap_and_stable_order() -> None:
     from vestry.orchestrator.tool_scheduler import (
         SchedulerToolResult,
         SchedulerToolStart,
@@ -105,15 +110,21 @@ async def test_tool_scheduler_runs_concurrent_safe_batches_with_cap_and_stable_o
         "SchedulerToolResult",
     ]
     assert [
-        event.call_id for event in result.events if isinstance(event, SchedulerToolStart)
+        event.call_id
+        for event in result.events
+        if isinstance(event, SchedulerToolStart)
     ] == ["call_1", "call_2", "call_3"]
     assert [
-        event.call_id for event in result.events if isinstance(event, SchedulerToolResult)
+        event.call_id
+        for event in result.events
+        if isinstance(event, SchedulerToolResult)
     ] == ["call_1", "call_2", "call_3"]
 
 
 @pytest.mark.asyncio
-async def test_tool_scheduler_enforces_deadlines_with_structured_timeout_output() -> None:
+async def test_tool_scheduler_enforces_deadlines_with_structured_timeout_output() -> (
+    None
+):
     from vestry.orchestrator.tool_scheduler import SchedulerToolResult, ToolSchedulerV2
 
     async def _slow_handler(arguments: dict[str, object]) -> dict[str, object]:
@@ -144,7 +155,7 @@ async def test_tool_scheduler_enforces_deadlines_with_structured_timeout_output(
 
 
 @pytest.mark.asyncio
-async def test_tool_scheduler_cancels_cancelable_tools_when_permission_interrupt_exists() -> None:
+async def test_scheduler_cancels_cancelable_tools_before_permission_pause() -> None:
     from vestry.orchestrator.tool_scheduler import (
         SchedulerToolResult,
         ToolSchedulerV2,
@@ -205,7 +216,7 @@ async def test_tool_scheduler_cancels_cancelable_tools_when_permission_interrupt
 
 
 @pytest.mark.asyncio
-async def test_tool_scheduler_allows_blocking_tools_to_finish_before_permission_pause() -> None:
+async def test_scheduler_allows_blocking_tools_before_permission_pause() -> None:
     from vestry.orchestrator.tool_scheduler import (
         SchedulerToolResult,
         ToolSchedulerV2,
@@ -263,7 +274,7 @@ async def test_tool_scheduler_allows_blocking_tools_to_finish_before_permission_
 
 
 @pytest.mark.asyncio
-async def test_tool_scheduler_stops_execution_after_first_permission_request_boundary() -> None:
+async def test_scheduler_stops_execution_after_first_permission_request() -> None:
     from vestry.orchestrator.tool_scheduler import (
         SchedulerPermissionRequest,
         SchedulerToolResult,
@@ -328,7 +339,9 @@ async def test_tool_scheduler_stops_execution_after_first_permission_request_bou
 
 
 @pytest.mark.asyncio
-async def test_tool_scheduler_emits_passthrough_resolution_before_running_tool() -> None:
+async def test_tool_scheduler_emits_passthrough_resolution_before_running_tool() -> (
+    None
+):
     from vestry.orchestrator.tool_scheduler import (
         SchedulerPermissionResolved,
         SchedulerToolStart,
@@ -358,7 +371,68 @@ async def test_tool_scheduler_emits_passthrough_resolution_before_running_tool()
 
 
 @pytest.mark.asyncio
-async def test_tool_scheduler_keeps_fast_cancelable_result_when_interrupt_arrives_too_late() -> None:
+async def test_tool_scheduler_uses_shared_permission_output_for_denials() -> None:
+    from vestry.orchestrator.tool_scheduler import (
+        SchedulerPermissionResolved,
+        ToolSchedulerV2,
+    )
+
+    handler_called = False
+
+    async def _handler(arguments: dict[str, object]) -> dict[str, object]:
+        nonlocal handler_called
+        handler_called = True
+        return {"arguments": arguments}
+
+    scheduler = ToolSchedulerV2(tool_runtime_state=ToolRuntimeState())
+    result = await scheduler.execute_turn(
+        (
+            _buffered_call(
+                index=0,
+                call_id="call_deny_1",
+                tool_name="approval_tool",
+                handler=_handler,
+                permission=PermissionDecision.deny(
+                    reason="User denied.",
+                    rule_id="user-decision",
+                ),
+            ),
+        ),
+        session_id=None,
+    )
+
+    assert handler_called is False
+    assert result.events == (
+        SchedulerPermissionResolved(
+            call_id="call_deny_1",
+            tool_name="approval_tool",
+            decision="deny",
+            reason="User denied.",
+            matched_rule="user-decision",
+        ),
+    )
+    assert result.pending_tool_outputs == (
+        {
+            "type": "function_call_output",
+            "call_id": "call_deny_1",
+            "output": json.dumps(
+                {
+                    "kind": "tool_permission",
+                    "tool_name": "approval_tool",
+                    "decision": "deny",
+                    "status": "resolved",
+                    "reason": "User denied.",
+                    "matched_rule": "user-decision",
+                },
+                ensure_ascii=False,
+                separators=(",", ":"),
+            ),
+        },
+    )
+
+
+@pytest.mark.asyncio
+async def test_scheduler_keeps_fast_cancelable_result_after_late_interrupt() -> None:
     from vestry.orchestrator.tool_scheduler import SchedulerToolResult, ToolSchedulerV2
 
     async def _fast_handler(arguments: dict[str, object]) -> dict[str, object]:
@@ -401,7 +475,9 @@ async def test_tool_scheduler_keeps_fast_cancelable_result_when_interrupt_arrive
 
 
 @pytest.mark.asyncio
-async def test_tool_scheduler_emits_serial_start_and_result_in_execution_order() -> None:
+async def test_tool_scheduler_emits_serial_start_and_result_in_execution_order() -> (
+    None
+):
     from vestry.orchestrator.tool_scheduler import (
         SchedulerToolResult,
         SchedulerToolStart,

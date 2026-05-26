@@ -18,15 +18,16 @@ from vestry.orchestrator.langgraph.types import (
     ResolvedProvider,
     thaw_json_value,
 )
-from vestry.presentation.schemas.streaming import FactRow
+from vestry.presentation.dependencies import CurrentUser, get_current_user
 from vestry.presentation.dependencies.providers import get_langgraph_chat_service
 from vestry.presentation.routers import agents
+from vestry.presentation.schemas.streaming import FactRow
 from vestry.runtime import (
     AnswerDeltaEvent,
     AnswerPayload,
+    ArtifactPayload,
     EvidencePayload,
     EvidenceRecord,
-    ArtifactPayload,
     ProvenanceLocator,
     ProvenanceRecord,
     RunCompletedEvent,
@@ -45,6 +46,13 @@ from vestry.runtime.graph_service import GraphStreamUpdate
 
 def _agents_app() -> FastAPI:
     app = FastAPI()
+    app.dependency_overrides[get_current_user] = lambda: CurrentUser(
+        id="dev-token",  # type: ignore[arg-type]
+        username="dev-token",
+        display_name=None,
+        avatar_url=None,
+        is_admin=True,
+    )
     app.include_router(agents.router, prefix="/agents")
     return app
 
@@ -1069,6 +1077,7 @@ def test_agents_analyze_sse_route_streams_runtime_events_from_chat_service() -> 
             enable_web_search: bool = False,
             expected_active_tip_interaction_id: str | None = None,
             mentions: list[dict[str, object]] | None = None,
+            **_extra: object,
         ):
             self.calls.append(
                 {
@@ -1169,6 +1178,7 @@ def test_agents_analyze_sse_forwards_current_route_and_active_ledger_id() -> Non
             enable_web_search: bool = False,
             expected_active_tip_interaction_id: str | None = None,
             mentions: list[dict[str, object]] | None = None,
+            **_extra: object,
         ):
             self.calls.append(
                 {
@@ -1245,6 +1255,7 @@ def test_agents_analyze_sse_forwards_chat_mentions() -> None:
             enable_web_search: bool = False,
             expected_active_tip_interaction_id: str | None = None,
             mentions: list[dict[str, object]] | None = None,
+            **_extra: object,
         ):
             self.calls.append(
                 {
@@ -1327,6 +1338,7 @@ def test_agents_analyze_sse_forwards_manual_web_search_toggle() -> None:
             enable_web_search: bool = False,
             expected_active_tip_interaction_id: str | None = None,
             mentions: list[dict[str, object]] | None = None,
+            **_extra: object,
         ):
             self.calls.append(
                 {
@@ -1403,6 +1415,7 @@ def test_agents_edit_sse_forwards_expected_active_tip() -> None:
             enable_web_search: bool = False,
             mentions: list[dict[str, object]] | None = None,
             expected_active_tip_interaction_id: str | None = None,
+            **_extra: object,
         ):
             self.calls.append(
                 {
@@ -3450,6 +3463,7 @@ def test_agents_analyze_sse_route_streams_run_failed_terminal_events() -> None:
             enable_web_search: bool = False,
             expected_active_tip_interaction_id: str | None = None,
             mentions: list[dict[str, object]] | None = None,
+            **_extra: object,
         ):
             yield RunStartedEvent(
                 run_id="run_route_fail_1",
@@ -3541,6 +3555,7 @@ def test_agents_analyze_sse_defaults_to_supported_xai_provider_when_missing(
             enable_web_search: bool = False,
             expected_active_tip_interaction_id: str | None = None,
             mentions: list[dict[str, object]] | None = None,
+            **_extra: object,
         ):
             self.calls.append(
                 {
@@ -3616,6 +3631,7 @@ def test_agents_analyze_sse_treats_null_provider_as_xai_and_keeps_model_override
             enable_web_search: bool = False,
             expected_active_tip_interaction_id: str | None = None,
             mentions: list[dict[str, object]] | None = None,
+            **_extra: object,
         ):
             self.calls.append(
                 {

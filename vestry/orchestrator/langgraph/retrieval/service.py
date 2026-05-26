@@ -14,6 +14,7 @@ from vestry.orchestrator.langgraph.types import (
     thaw_json_object,
 )
 from vestry.runtime import RetrievalItem
+from vestry.runtime.turn_context import RuntimeTurnContext
 
 from .provenance import (
     build_provenance_map,
@@ -211,7 +212,9 @@ class LangGraphRetrievalService:
         override = context.context.get("retrieval_request")
         if override is not None:
             if not isinstance(override, Mapping):
-                raise TypeError("retrieval_request context override must be a JSON object")
+                raise TypeError(
+                    "retrieval_request context override must be a JSON object"
+                )
             merged = self._deep_merge(
                 request.model_dump(mode="json", exclude_none=True),
                 thaw_json_object(override),
@@ -238,16 +241,10 @@ class LangGraphRetrievalService:
                 collection_name=DEFAULT_COLLECTIONS.domain_knowledge,
             ),
         )
-        source_results = [
-            result
-            for result in retrieval_results
-            if result is not None
-        ]
+        source_results = [result for result in retrieval_results if result is not None]
 
         retrieved_items = tuple(
-            item
-            for source_result in source_results
-            for item in source_result.items
+            item for source_result in source_results for item in source_result.items
         )
         reranked_items = await self._reranker.rerank(retrieved_items, request=request)
         selected_items = (
@@ -278,7 +275,9 @@ class LangGraphRetrievalService:
         if session_id is None:
             return None
         if self.memory_service is None:
-            raise RuntimeError("Memory retrieval is enabled but no memory_service is configured")
+            raise RuntimeError(
+                "Memory retrieval is enabled but no memory_service is configured"
+            )
 
         started_at = self._perf_counter()
         memory_context = await self.memory_service.retrieve_context(
@@ -337,7 +336,9 @@ class LangGraphRetrievalService:
         if request.knowledge.k == 0:
             return None
         if self.knowledge_store is None:
-            raise RuntimeError("Knowledge retrieval is enabled but no knowledge_store is configured")
+            raise RuntimeError(
+                "Knowledge retrieval is enabled but no knowledge_store is configured"
+            )
 
         started_at = self._perf_counter()
         results = await self.knowledge_store.search(
@@ -375,7 +376,9 @@ class LangGraphRetrievalService:
         if config.n_results == 0:
             return None
         if self.rag_store is None:
-            raise RuntimeError(f"{source} retrieval is enabled but no rag_store is configured")
+            raise RuntimeError(
+                f"{source} retrieval is enabled but no rag_store is configured"
+            )
 
         started_at = self._perf_counter()
         rows = await self.rag_store.query(
@@ -398,10 +401,9 @@ class LangGraphRetrievalService:
 
     @staticmethod
     def _default_session_id(context: GraphNodeContext) -> str | None:
-        metadata_session_id = context.request.metadata.get("session_id")
-        if isinstance(metadata_session_id, str) and metadata_session_id.strip():
-            return metadata_session_id.strip()
-        return context.request.thread_id
+        return RuntimeTurnContext.from_graph_request(
+            context.request,
+        ).retrieval_session_id()
 
     @staticmethod
     def _deep_merge(
@@ -449,7 +451,9 @@ class LangGraphRetrievalService:
             )
             for source_result in result.source_results
         )
-        retrieved_item_count = sum(len(source_result.items) for source_result in result.source_results)
+        retrieved_item_count = sum(
+            len(source_result.items) for source_result in result.source_results
+        )
         return RetrievalState(
             selected_context=result.selected_context,
             source_results=source_summaries,

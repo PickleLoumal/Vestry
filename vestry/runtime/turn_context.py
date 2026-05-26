@@ -1,0 +1,427 @@
+from __future__ import annotations
+
+from collections.abc import Iterable, Iterator, Mapping
+from contextlib import contextmanager
+from dataclasses import dataclass, field, replace
+from typing import TYPE_CHECKING, Any
+
+from vestry.ledger.tenancy import ledger_owner_scope
+from vestry.orchestrator.langgraph.types import (
+    GraphRunRequest,
+    JsonValue,
+    ProviderName,
+    freeze_json_object,
+    thaw_json_object,
+    thaw_json_value,
+)
+from vestry.orchestrator.runtime_context import set_runtime_identity
+from vestry.orchestrator.tool_pool import (
+    ToolPoolRequest,
+    build_langgraph_tool_pool_request,
+)
+from vestry.runtime.skills.context import skill_invocation_scope
+
+if TYPE_CHECKING:
+    from vestry.infrastructure.rag.memory import MemoryService
+
+
+_GRAPH_PROVIDER_METADATA_KEYS = frozenset(
+    {
+        "provider",
+        "provider_model",
+    }
+)
+
+
+def _normalize_optional_str(value: object) -> str | None:
+    if not isinstance(value, str):
+        return None
+    normalized = value.strip()
+    return normalized or None
+
+
+def _normalize_bool(value: object) -> bool:
+    return value is True
+
+
+def _sanitize_chat_mentions(
+    mentions: Iterable[Mapping[str, Any]] | None,
+) -> tuple[dict[str, JsonValue], ...]:
+    out: list[dict[str, JsonValue]] = []
+    if mentions is None:
+        return ()
+    for raw in mentions:
+        if not isinstance(raw, Mapping):
+            continue
+        if raw.get("type") != "account":
+            continue
+        mention_id = _normalize_optional_str(raw.get("id"))
+        label_snapshot = _normalize_optional_str(raw.get("label_snapshot"))
+        if mention_id is None or label_snapshot is None:
+            continue
+        mention: dict[str, JsonValue] = {
+            "type": "account",
+            "id": mention_id,
+            "label_snapshot": label_snapshot,
+        }
+        for key in ("account_type", "subtype", "currency_code"):
+            value = _normalize_optional_str(raw.get(key))
+            if value is not None:
+                mention[key] = value
+        out.append(mention)
+    return tuple(out)
+
+
+def _mentioned_account_ids(
+    mentions: Iterable[Mapping[str, object]],
+) -> tuple[str, ...]:
+    seen: set[str] = set()
+    ids: list[str] = []
+    for mention in mentions:
+        if mention.get("type") != "account":
+            continue
+        account_id = _normalize_optional_str(mention.get("id"))
+        if account_id is None or account_id in seen:
+            continue
+        seen.add(account_id)
+        ids.append(account_id)
+    return tuple(ids)
+
+
+def _coerce_string_tuple(value: object) -> tuple[str, ...]:
+    if not isinstance(value, (list, tuple)):
+        return ()
+    seen: set[str] = set()
+    out: list[str] = []
+    for item in value:
+        normalized = _normalize_optional_str(item)
+        if normalized is None or normalized in seen:
+            continue
+        seen.add(normalized)
+        out.append(normalized)
+    return tuple(out)
+
+
+def _coerce_json_object(value: object) -> dict[str, JsonValue] | None:
+    if not isinstance(value, Mapping):
+        return None
+    return thaw_json_object(freeze_json_object(value))
+
+
+def _provider_to_str(provider: ProviderName | str | None) -> str | None:
+    if isinstance(provider, ProviderName):
+        return provider.value
+    return _normalize_optional_str(provider)
+
+
+@dataclass(frozen=True, slots=True)
+class RuntimeTurnContext:
+    run_id: str
+    query: str
+    provider: str
+    provider_model: str | None = None
+    session_id: str | None = None
+    actor: str | None = None
+    user_id: str | None = None
+    surface: str | None = None
+    current_route: str | None = None
+    active_ledger_id: str | None = None
+    mentions: tuple[dict[str, JsonValue], ...] = ()
+    mentioned_account_ids: tuple[str, ...] = ()
+    branch_id: str | None = None
+    parent_interaction_id: str | None = None
+    branch_origin_id: str | None = None
+    native_web_search_enabled: bool = False
+    tool_runtime_state: dict[str, JsonValue] | None = None
+    tool_permission_resume: dict[str, JsonValue] | None = None
+    include_native_web_search_enabled: bool = False
+    include_provider_in_graph_metadata: bool = False
+    graph_metadata_provider: str | None = None
+    graph_metadata_keys: frozenset[str] | None = None
+    extra_metadata: dict[str, JsonValue] = field(default_factory=dict)
+
+    @classmethod
+    def from_chat_stream(
+        cls,
+        *,
+        run_id: str,
+        query: str,
+        session_id: str,
+        provider: ProviderName | str,
+        provider_model: str | None,
+        actor: str,
+        user_id: str | None = None,
+        current_route: str | None = None,
+        active_ledger_id: str | None = None,
+        enable_web_search: bool = False,
+        mentions: Iterable[Mapping[str, Any]] | None = None,
+        surface: str = "agents.analyze.sse",
+        parent_interaction_id: str | None = None,
+        branch_id: str | None = None,
+        branch_origin_id: str | None = None,
+        tool_runtime_state: Mapping[str, Any] | None = None,
+    ) -> RuntimeTurnContext:
+        sanitized_mentions = _sanitize_chat_mentions(mentions)
+        return cls(
+            run_id=run_id,
+            query=query,
+            provider=_provider_to_str(provider) or ProviderName.XAI.value,
+            provider_model=_normalize_optional_str(provider_model),
+            session_id=session_id,
+            actor=actor,
+            user_id=user_id or actor,
+            surface=surface,
+            current_route=_normalize_optional_str(current_route),
+            active_ledger_id=_normalize_optional_str(active_ledger_id),
+            mentions=sanitized_mentions,
+            mentioned_account_ids=_mentioned_account_ids(sanitized_mentions),
+            branch_id=_normalize_optional_str(branch_id),
+            parent_interaction_id=_normalize_optional_str(parent_interaction_id),
+            branch_origin_id=_normalize_optional_str(branch_origin_id),
+            native_web_search_enabled=bool(enable_web_search),
+            tool_runtime_state=_coerce_json_object(tool_runtime_state),
+            include_native_web_search_enabled=True,
+        )
+
+    @classmethod
+    def from_tool_permission_resume(
+        cls,
+        *,
+        run_id: str,
+        query: str,
+        session_id: str,
+        provider: ProviderName | str,
+        provider_model: str | None,
+        actor: str,
+        user_id: str | None = None,
+        surface: str = "agents.tool-permissions.resolve.sse",
+        tool_runtime_state: Mapping[str, Any] | None = None,
+        tool_permission_resume: Mapping[str, Any] | None = None,
+    ) -> RuntimeTurnContext:
+        return cls(
+            run_id=run_id,
+            query=query,
+            provider=_provider_to_str(provider) or ProviderName.XAI.value,
+            provider_model=_normalize_optional_str(provider_model),
+            session_id=session_id,
+            actor=actor,
+            user_id=user_id or actor,
+            surface=surface,
+            tool_runtime_state=_coerce_json_object(tool_runtime_state),
+            tool_permission_resume=_coerce_json_object(tool_permission_resume),
+            include_provider_in_graph_metadata=True,
+            graph_metadata_provider=_provider_to_str(provider)
+            or ProviderName.XAI.value,
+        )
+
+    @classmethod
+    def from_graph_request(cls, request: GraphRunRequest) -> RuntimeTurnContext:
+        metadata = thaw_json_object(request.metadata)
+        raw_mentions = metadata.get("mentions")
+        sanitized_mentions = (
+            _sanitize_chat_mentions(raw_mentions)
+            if isinstance(raw_mentions, (list, tuple))
+            else ()
+        )
+        mentioned_account_ids = _coerce_string_tuple(
+            metadata.get("mentioned_account_ids")
+        ) or _mentioned_account_ids(sanitized_mentions)
+        known_keys = {
+            "session_id",
+            "actor",
+            "user_id",
+            "surface",
+            "provider",
+            "current_route",
+            "active_ledger_id",
+            "mentions",
+            "mentioned_account_ids",
+            "branch_id",
+            "parent_interaction_id",
+            "branch_origin_id",
+            "native_web_search_enabled",
+            "tool_runtime_state",
+            "tool_permission_resume",
+        }
+        extra_metadata = {
+            key: value for key, value in metadata.items() if key not in known_keys
+        }
+        metadata_provider = _provider_to_str(metadata.get("provider"))
+        return cls(
+            run_id=request.run_id,
+            query=request.query,
+            provider=_provider_to_str(request.provider) or ProviderName.XAI.value,
+            provider_model=request.provider_model,
+            session_id=_normalize_optional_str(metadata.get("session_id"))
+            or request.thread_id,
+            actor=_normalize_optional_str(metadata.get("actor")),
+            user_id=_normalize_optional_str(metadata.get("user_id")),
+            surface=_normalize_optional_str(metadata.get("surface")),
+            current_route=_normalize_optional_str(metadata.get("current_route")),
+            active_ledger_id=_normalize_optional_str(metadata.get("active_ledger_id")),
+            mentions=sanitized_mentions,
+            mentioned_account_ids=mentioned_account_ids,
+            branch_id=_normalize_optional_str(metadata.get("branch_id")),
+            parent_interaction_id=_normalize_optional_str(
+                metadata.get("parent_interaction_id")
+            ),
+            branch_origin_id=_normalize_optional_str(metadata.get("branch_origin_id")),
+            native_web_search_enabled=_normalize_bool(
+                metadata.get("native_web_search_enabled")
+            ),
+            tool_runtime_state=_coerce_json_object(metadata.get("tool_runtime_state")),
+            tool_permission_resume=_coerce_json_object(
+                metadata.get("tool_permission_resume")
+            ),
+            include_native_web_search_enabled="native_web_search_enabled" in metadata,
+            include_provider_in_graph_metadata=metadata_provider is not None,
+            graph_metadata_provider=metadata_provider,
+            graph_metadata_keys=frozenset(metadata.keys()),
+            extra_metadata=extra_metadata,
+        )
+
+    def with_tool_permission_resume(
+        self,
+        payload: Mapping[str, Any],
+        *,
+        tool_runtime_state: Mapping[str, Any] | None = None,
+    ) -> RuntimeTurnContext:
+        return replace(
+            self,
+            tool_runtime_state=_coerce_json_object(tool_runtime_state)
+            if tool_runtime_state is not None
+            else self.tool_runtime_state,
+            tool_permission_resume=_coerce_json_object(payload),
+            include_provider_in_graph_metadata=True,
+            graph_metadata_provider=self.graph_metadata_provider or self.provider,
+            graph_metadata_keys=None,
+        )
+
+    def to_graph_metadata(self) -> dict[str, JsonValue]:
+        metadata: dict[str, JsonValue] = dict(self.extra_metadata)
+        self._set_if_present(metadata, "session_id", self.session_id)
+        self._set_if_present(metadata, "actor", self.actor)
+        self._set_if_present(metadata, "user_id", self.user_id)
+        self._set_if_present(metadata, "surface", self.surface)
+        if self.include_provider_in_graph_metadata:
+            self._set_if_present(
+                metadata,
+                "provider",
+                self.graph_metadata_provider or self.provider,
+            )
+        self._set_if_present(metadata, "branch_id", self.branch_id)
+        self._set_if_present(
+            metadata,
+            "parent_interaction_id",
+            self.parent_interaction_id,
+        )
+        self._set_if_present(metadata, "branch_origin_id", self.branch_origin_id)
+        if self.mentions and self._metadata_key_allowed("mentions"):
+            metadata["mentions"] = [dict(mention) for mention in self.mentions]
+        if self.mentioned_account_ids and self._metadata_key_allowed(
+            "mentioned_account_ids"
+        ):
+            metadata["mentioned_account_ids"] = list(self.mentioned_account_ids)
+        self._set_if_present(metadata, "current_route", self.current_route)
+        self._set_if_present(metadata, "active_ledger_id", self.active_ledger_id)
+        if self.include_native_web_search_enabled:
+            metadata["native_web_search_enabled"] = self.native_web_search_enabled
+        if self.tool_runtime_state is not None:
+            metadata["tool_runtime_state"] = thaw_json_value(self.tool_runtime_state)
+        if self.tool_permission_resume is not None:
+            metadata["tool_permission_resume"] = thaw_json_value(
+                self.tool_permission_resume
+            )
+        return metadata
+
+    def to_graph_request(self) -> GraphRunRequest:
+        return GraphRunRequest(
+            run_id=self.run_id,
+            query=self.query,
+            provider=self.provider,
+            provider_model=self.provider_model,
+            thread_id=self.session_id,
+            metadata=self.to_graph_metadata(),
+        )
+
+    def to_provider_metadata(
+        self,
+        *,
+        provider: str | None = None,
+        include_original_query: bool = True,
+    ) -> dict[str, str]:
+        metadata = {
+            key: value
+            for key, value in self.to_graph_metadata().items()
+            if isinstance(value, str) and key not in _GRAPH_PROVIDER_METADATA_KEYS
+        }
+        metadata.setdefault("surface", "chat")
+        metadata["provider"] = provider or self.provider
+        if include_original_query:
+            metadata.setdefault("original_query", self.query)
+        return metadata
+
+    def skill_activation_context(self) -> dict[str, JsonValue | None]:
+        return {
+            "current_route": self.current_route,
+            "active_ledger_id": self.active_ledger_id,
+            "actor_role": self.extra_metadata.get("actor_role"),
+        }
+
+    def tool_pool_request(
+        self,
+        *,
+        discovered_tool_names: frozenset[str] | None = None,
+    ) -> ToolPoolRequest:
+        return build_langgraph_tool_pool_request(
+            provider=self.provider,
+            model=self.provider_model,
+            discovered_tool_names=discovered_tool_names,
+        )
+
+    def retrieval_session_id(self) -> str | None:
+        return self.session_id
+
+    @contextmanager
+    def install_runtime_scopes(
+        self,
+        *,
+        memory_service: MemoryService | None,
+        include_proposal_context: bool = False,
+    ) -> Iterator[None]:
+        with (
+            set_runtime_identity(
+                user_id=self.user_id,
+                session_id=self.session_id,
+            ),
+            skill_invocation_scope(
+                actor=self.actor or "anonymous",
+                memory_service=memory_service,
+            ),
+            ledger_owner_scope(self.user_id),
+        ):
+            if include_proposal_context:
+                from vestry.agents.ledger import proposal_runtime_context
+
+                with proposal_runtime_context(
+                    session_id=self.session_id or "",
+                    actor=self.actor or "anonymous",
+                ):
+                    yield
+                return
+            yield
+
+    def _metadata_key_allowed(self, key: str) -> bool:
+        return self.graph_metadata_keys is None or key in self.graph_metadata_keys
+
+    def _set_if_present(
+        self,
+        metadata: dict[str, JsonValue],
+        key: str,
+        value: str | None,
+    ) -> None:
+        if not self._metadata_key_allowed(key):
+            return
+        normalized = _normalize_optional_str(value)
+        if normalized is not None:
+            metadata[key] = normalized
