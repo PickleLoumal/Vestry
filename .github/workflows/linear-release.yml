@@ -5,9 +5,19 @@ on:
     branches:
       - main
   workflow_dispatch:
+    inputs:
+      release_level:
+        description: Version segment to increment
+        required: true
+        default: patch
+        type: choice
+        options:
+          - patch
+          - minor
+          - major
 
 permissions:
-  contents: read
+  contents: write
 
 jobs:
   linear-release:
@@ -20,7 +30,68 @@ jobs:
         with:
           fetch-depth: 0
 
+      - name: Calculate release version
+        id: release_version
+        shell: bash
+        env:
+          RELEASE_LEVEL: ${{ github.event.inputs.release_level || 'patch' }}
+        run: |
+          set -euo pipefail
+
+          current_tag="$(git tag --points-at HEAD --list 'v[0-9]*.[0-9]*.[0-9]*' | sort -V | tail -n 1)"
+          if [[ "${GITHUB_EVENT_NAME}" == "push" && -n "$current_tag" ]]; then
+            version="${current_tag#v}"
+          else
+            latest_tag="$(git tag --list 'v[0-9]*.[0-9]*.[0-9]*' | sort -V | tail -n 1)"
+            if [[ -z "$latest_tag" ]]; then
+              if [[ "$RELEASE_LEVEL" == "major" ]]; then
+                version="1.0.0"
+              else
+                version="0.1.0"
+              fi
+            else
+              latest_version="${latest_tag#v}"
+              IFS=. read -r major minor patch <<< "$latest_version"
+              case "$RELEASE_LEVEL" in
+                major)
+                  version="$((major + 1)).0.0"
+                  ;;
+                minor)
+                  version="${major}.$((minor + 1)).0"
+                  ;;
+                patch)
+                  version="${major}.${minor}.$((patch + 1))"
+                  ;;
+                *)
+                  echo "Unsupported release level: $RELEASE_LEVEL" >&2
+                  exit 1
+                  ;;
+              esac
+            fi
+          fi
+
+          echo "version=$version" >> "$GITHUB_OUTPUT"
+          echo "tag=v$version" >> "$GITHUB_OUTPUT"
+
+      - name: Tag release version
+        shell: bash
+        run: |
+          set -euo pipefail
+
+          tag="${{ steps.release_version.outputs.tag }}"
+          if git rev-parse "$tag" >/dev/null 2>&1; then
+            echo "Tag $tag already exists; reusing it."
+            exit 0
+          fi
+
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git tag "$tag"
+          git push origin "$tag"
+
       - name: Create Linear continuous release
         uses: linear/linear-release-action@v0
         with:
           access_key: ${{ secrets.LINEAR_ACCESS_KEY }}
+          name: Release ${{ steps.release_version.outputs.version }}
+          version: ${{ steps.release_version.outputs.version }}
