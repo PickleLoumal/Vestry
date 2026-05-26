@@ -520,19 +520,38 @@ def get_langgraph_chat_service() -> LangGraphChatService:
     """
     Get the LangGraph-backed chat runtime service.
     """
+    from vestry.application.services.session_titles import (
+        ProviderSessionTitleGenerator,
+        SessionTitleService,
+    )
+    from vestry.orchestrator.chat_model_modes import resolve_chat_model_mode
     from vestry.runtime.chat_service import LangGraphChatService
+
+    title_mode = resolve_chat_model_mode("fast")
+
+    def provider_resolver(*, provider, provider_model):
+        return get_langgraph_provider_registry().resolve(
+            provider=provider,
+            provider_model=provider_model,
+        )
 
     return LangGraphChatService(
         runtime_service=get_graph_runtime_service(),
         memory_service=get_memory_service(),
         tool_permission_store=get_tool_permission_store(),
         tool_result_store=get_tool_result_store(),
-        tool_registry_factory=lambda request_ctx: _get_tool_registry(request_ctx=request_ctx),
-        provider_resolver=lambda *, provider, provider_model: get_langgraph_provider_registry().resolve(
-            provider=provider,
-            provider_model=provider_model,
+        tool_registry_factory=lambda request_ctx: _get_tool_registry(
+            request_ctx=request_ctx
         ),
+        provider_resolver=provider_resolver,
         memory_extractor=get_memory_extractor(),
+        session_title_service=SessionTitleService(
+            generator=ProviderSessionTitleGenerator(
+                provider_resolver=provider_resolver,
+                provider=title_mode.provider.value,
+                provider_model=title_mode.provider_model,
+            )
+        ),
     )
 
 

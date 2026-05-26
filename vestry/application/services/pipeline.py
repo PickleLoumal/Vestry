@@ -649,7 +649,13 @@ class PipelineService:
         if not self._memory:
             return
         try:
-            await self._memory.upsert_session_title(session_id, title)
+            await self._memory.upsert_session_title(
+                session_id,
+                title,
+                title_status="ready",
+                title_source="manual",
+                title_error=None,
+            )
         except Exception as e:
             logger.warning("session_title_failed", error=str(e), session_id=session_id)
             raise
@@ -661,6 +667,18 @@ class PipelineService:
             return await self._memory.get_session_titles_for_ids(session_ids)
         except Exception as e:
             logger.warning("session_titles_lookup_failed", error=str(e))
+            return {}
+
+    async def get_session_title_statuses(
+        self,
+        session_ids: list[str],
+    ) -> dict[str, dict[str, str | None]]:
+        if not self._memory:
+            return {}
+        try:
+            return await self._memory.get_session_title_statuses_for_ids(session_ids)
+        except Exception as e:
+            logger.warning("session_title_statuses_lookup_failed", error=str(e))
             return {}
 
     async def _store_interaction(

@@ -533,12 +533,24 @@ class SessionTitleLookupRequest(BaseModel):
     session_ids: list[str] = Field(..., max_length=2000)
 
 
+class SessionTitleStatus(BaseModel):
+    """Title generation metadata for a chat session."""
+
+    model_config = ConfigDict(strict=True)
+
+    title_status: Literal["pending", "ready", "failed"]
+    title_source: Literal["auto", "fallback", "manual"]
+    title_error: str | None = None
+    title_updated_at: str | None = None
+
+
 class SessionTitleLookupResponse(BaseModel):
     """Custom titles keyed by session_id."""
 
     model_config = ConfigDict(strict=True)
 
     titles: dict[str, str] = Field(default_factory=dict)
+    statuses: dict[str, SessionTitleStatus] = Field(default_factory=dict)
 
 
 class SessionTitleUpdate(BaseModel):

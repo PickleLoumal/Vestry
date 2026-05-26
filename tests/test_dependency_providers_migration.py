@@ -141,6 +141,8 @@ def test_get_langgraph_chat_service_wires_runtime_and_memory_services():
             tool_result_store=ANY,
             tool_registry_factory=ANY,
             provider_resolver=ANY,
+            memory_extractor=ANY,
+            session_title_service=ANY,
         )
     finally:
         _clear_provider_caches()
@@ -245,13 +247,20 @@ def test_get_session_history_service_wraps_memory_service():
 
 def test_get_analysis_service_uses_session_history_backend():
     history_service = SimpleNamespace(name="session-history-service")
+    proposal_service = SimpleNamespace(name="proposal-service")
     analysis_service = SimpleNamespace(name="analysis-service")
 
     with patch(
         "vestry.application.services.analysis.AnalysisService",
         return_value=analysis_service,
     ) as mock_analysis_cls:
-        service = providers.get_analysis_service(history_service=history_service)
+        service = providers.get_analysis_service(
+            history_service=history_service,
+            proposal_service=proposal_service,
+        )
 
     assert service is analysis_service
-    mock_analysis_cls.assert_called_once_with(history_service=history_service)
+    mock_analysis_cls.assert_called_once_with(
+        history_service=history_service,
+        proposal_service=proposal_service,
+    )

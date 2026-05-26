@@ -8288,7 +8288,7 @@
           "Agents"
         ],
         "summary": "Get Skills Catalog",
-        "description": "List built-in skills with effective enablement for this actor (no filesystem paths).",
+        "description": "List built-in skills with effective enablement for this actor.",
         "operationId": "get_skills_catalog_agents_skills_catalog_get",
         "parameters": [
           {
@@ -9012,6 +9012,30 @@
             "type": "number",
             "title": "Current Balance",
             "description": "Current balance. For credit cards, this reflects the current exposure including remaining installment commitments."
+          },
+          "current_balance_reporting": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Current Balance Reporting",
+            "description": "Current balance converted to the ledger reporting currency."
+          },
+          "reporting_currency": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Reporting Currency",
+            "description": "Ledger reporting currency used for current_balance_reporting."
           },
           "account_role": {
             "anyOf": [
@@ -15348,6 +15372,32 @@
           "total": {
             "type": "integer",
             "title": "Total"
+          },
+          "reporting_currency": {
+            "type": "string",
+            "title": "Reporting Currency",
+            "default": "HKD"
+          },
+          "total_current_reporting": {
+            "type": "number",
+            "title": "Total Current Reporting",
+            "default": 0.0
+          },
+          "total_target_reporting": {
+            "type": "number",
+            "title": "Total Target Reporting",
+            "default": 0.0
+          },
+          "percentage_reporting": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Percentage Reporting"
           }
         },
         "type": "object",
@@ -16881,11 +16931,69 @@
             },
             "type": "object",
             "title": "Titles"
+          },
+          "statuses": {
+            "additionalProperties": {
+              "$ref": "#/components/schemas/SessionTitleStatus"
+            },
+            "type": "object",
+            "title": "Statuses"
           }
         },
         "type": "object",
         "title": "SessionTitleLookupResponse",
         "description": "Custom titles keyed by session_id."
+      },
+      "SessionTitleStatus": {
+        "properties": {
+          "title_status": {
+            "type": "string",
+            "enum": [
+              "pending",
+              "ready",
+              "failed"
+            ],
+            "title": "Title Status"
+          },
+          "title_source": {
+            "type": "string",
+            "enum": [
+              "auto",
+              "fallback",
+              "manual"
+            ],
+            "title": "Title Source"
+          },
+          "title_error": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Title Error"
+          },
+          "title_updated_at": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Title Updated At"
+          }
+        },
+        "type": "object",
+        "required": [
+          "title_status",
+          "title_source"
+        ],
+        "title": "SessionTitleStatus",
+        "description": "Title generation metadata for a chat session."
       },
       "SessionTitleUpdate": {
         "properties": {
@@ -18479,6 +18587,11 @@
             "title": "Amount Base",
             "description": "Absolute flow magnitude in ledger reporting currency (for consistent E/I aggregates)"
           },
+          "reporting_currency": {
+            "type": "string",
+            "title": "Reporting Currency",
+            "description": "Ledger reporting currency used for amount_base."
+          },
           "entry_kind": {
             "anyOf": [
               {
@@ -18697,6 +18810,7 @@
           "amount",
           "currency",
           "amount_base",
+          "reporting_currency",
           "description",
           "date",
           "source_account",
