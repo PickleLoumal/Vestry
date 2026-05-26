@@ -159,6 +159,7 @@ Types land at `frontend/src/shared/api/schema.ts`.
 ### Git
 - Separate commits by concern: backend fixes and frontend changes in distinct commits
 - Prefer minimal targeted fixes over large rewrites
+- For Linear/GitHub-synced work, keep the relevant Linear issue key (`VES-123`) in a release-scannable location: branch name, PR title/body, and especially the squash/merge commit title. Commit subjects can stay Conventional Commits-style, but release-tracked work should preserve the `VES-xxx` reference somewhere Linear's continuous release scan can see it.
 
 ### Debugging
 - Trace the full data flow (frontend → backend → prompt → data) before proposing a fix
