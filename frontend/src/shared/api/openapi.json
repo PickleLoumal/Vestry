@@ -17380,6 +17380,13 @@
             "type": "string",
             "title": "Created At"
           },
+          "paid_occurrence_dates": {
+            "items": {
+              "type": "string"
+            },
+            "type": "array",
+            "title": "Paid Occurrence Dates"
+          },
           "category_id": {
             "anyOf": [
               {
@@ -17421,6 +17428,7 @@
           "billing_anchor_date",
           "next_due_date",
           "created_at",
+          "paid_occurrence_dates",
           "account_id",
           "tags",
           "auto_post",

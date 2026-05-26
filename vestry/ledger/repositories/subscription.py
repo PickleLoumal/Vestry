@@ -4,7 +4,7 @@ Subscription repository for recurring app subscriptions.
 
 from __future__ import annotations
 
-from datetime import date
+from datetime import date, datetime
 from decimal import Decimal
 from typing import Any
 
@@ -35,6 +35,8 @@ from vestry.logging import get_logger
 
 logger = get_logger(__name__)
 
+SUBSCRIPTION_CHARGE_ENTRY_KIND = "subscription_charge"
+
 
 class LedgerSubscriptionRepository(LedgerRepositoryBase):
     """CRUD operations for recurring subscriptions."""
@@ -62,17 +64,14 @@ class LedgerSubscriptionRepository(LedgerRepositoryBase):
                 .scalars()
                 .all()
             )
-            results = [
-                self._to_dict(
-                    row,
-                    existing_external_refs=await self._load_subscription_external_refs(
-                        session=session,
-                        ledger_id=ledger_id,
-                        subscription_id=self._uuid_str(row.id) or "",
-                    ),
+            results = []
+            for row in rows:
+                paid_dates = await self._load_subscription_paid_occurrence_dates(
+                    session=session,
+                    ledger_id=ledger_id,
+                    row=row,
                 )
-                for row in rows
-            ]
+                results.append(self._to_dict(row, paid_occurrence_dates=paid_dates))
             return sorted(results, key=lambda item: item["next_due_date"])
 
     async def get_by_id(self, subscription_id: str) -> dict[str, Any] | None:
@@ -83,13 +82,14 @@ class LedgerSubscriptionRepository(LedgerRepositoryBase):
             )
             if row is None or row.ledger_id != ledger_id:
                 return None
+            paid_dates = await self._load_subscription_paid_occurrence_dates(
+                session=session,
+                ledger_id=ledger_id,
+                row=row,
+            )
             return self._to_dict(
                 row,
-                existing_external_refs=await self._load_subscription_external_refs(
-                    session=session,
-                    ledger_id=ledger_id,
-                    subscription_id=self._uuid_str(row.id) or "",
-                ),
+                paid_occurrence_dates=paid_dates,
             )
 
     async def create(
@@ -131,7 +131,7 @@ class LedgerSubscriptionRepository(LedgerRepositoryBase):
             )
             session.add(row)
             await session.flush()
-            return self._to_dict(row, existing_external_refs=set())
+            return self._to_dict(row, paid_occurrence_dates=set())
 
     async def update(
         self,
@@ -179,13 +179,14 @@ class LedgerSubscriptionRepository(LedgerRepositoryBase):
                     setattr(row, key, bool(value))
 
             await session.flush()
+            paid_dates = await self._load_subscription_paid_occurrence_dates(
+                session=session,
+                ledger_id=ledger_id,
+                row=row,
+            )
             return self._to_dict(
                 row,
-                existing_external_refs=await self._load_subscription_external_refs(
-                    session=session,
-                    ledger_id=ledger_id,
-                    subscription_id=self._uuid_str(row.id) or "",
-                ),
+                paid_occurrence_dates=paid_dates,
             )
 
     async def delete(self, subscription_id: str) -> bool:
@@ -228,10 +229,15 @@ class LedgerSubscriptionRepository(LedgerRepositoryBase):
                 if account is None:
                     continue
                 subscription_id = self._uuid_str(row.id) or ""
-                existing_external_refs = await self._load_subscription_external_refs(
-                    session=session,
-                    ledger_id=ledger_id,
-                    subscription_id=subscription_id,
+                paid_occurrence_dates = (
+                    await self._load_subscription_paid_occurrence_dates(
+                        session=session,
+                        ledger_id=ledger_id,
+                        row=row,
+                    )
+                )
+                existing_external_refs = self._external_refs_from_paid_dates(
+                    subscription_id, paid_occurrence_dates
                 )
                 due_dates = due_unposted_occurrences(
                     subscription_id=subscription_id,
@@ -283,7 +289,12 @@ class LedgerSubscriptionRepository(LedgerRepositoryBase):
                                 session=session,
                                 ledger_id=ledger_id,
                             )
-                            existing_external_refs.add(str(payload["external_ref"]))
+                            paid_occurrence_dates.add(posted_date)
+                            existing_external_refs = (
+                                self._external_refs_from_paid_dates(
+                                    subscription_id, paid_occurrence_dates
+                                )
+                            )
                             next_due_date = compute_next_due_date(
                                 subscription_id=subscription_id,
                                 billing_anchor_date=row.billing_anchor_date,
@@ -323,11 +334,14 @@ class LedgerSubscriptionRepository(LedgerRepositoryBase):
         self,
         row: SubscriptionModel,
         *,
-        existing_external_refs: set[str],
+        paid_occurrence_dates: set[date],
         as_of: date | None = None,
     ) -> dict[str, Any]:
         subscription_id = self._uuid_str(row.id) or ""
         run_date = as_of or date.today()
+        existing_external_refs = self._external_refs_from_paid_dates(
+            subscription_id, paid_occurrence_dates
+        )
         next_due_date = compute_next_due_date(
             subscription_id=subscription_id,
             billing_anchor_date=row.billing_anchor_date,
@@ -345,6 +359,9 @@ class LedgerSubscriptionRepository(LedgerRepositoryBase):
             "billing_anchor_date": row.billing_anchor_date.isoformat(),
             "next_due_date": next_due_date.isoformat(),
             "created_at": row.created_at.isoformat(),
+            "paid_occurrence_dates": [
+                occurrence.isoformat() for occurrence in sorted(paid_occurrence_dates)
+            ],
             "category_id": self._uuid_str(row.category_id),
             "account_id": self._uuid_str(row.account_id),
             "tags": normalize_tags_for_api(row.tags),
@@ -370,3 +387,112 @@ class LedgerSubscriptionRepository(LedgerRepositoryBase):
             )
             refs.update(str(ref) for ref in result.scalars().all() if ref)
         return refs
+
+    async def _load_subscription_paid_occurrence_dates(
+        self,
+        *,
+        session: Any,
+        ledger_id: Any,
+        row: SubscriptionModel,
+    ) -> set[date]:
+        subscription_id = self._uuid_str(row.id) or ""
+        refs = await self._load_subscription_external_refs(
+            session=session,
+            ledger_id=ledger_id,
+            subscription_id=subscription_id,
+        )
+        paid_dates = self._paid_dates_from_external_refs(subscription_id, refs)
+        created_date = (
+            row.created_at.date()
+            if isinstance(row.created_at, datetime)
+            else row.created_at
+        )
+
+        result = await session.execute(
+            select(
+                TransactionModel.date,
+                TransactionModel.description,
+                TransactionModel.amount,
+                TransactionModel.external_ref,
+                JournalEntryModel.entry_kind,
+            )
+            .outerjoin(
+                JournalEntryModel,
+                TransactionModel.journal_entry_id == JournalEntryModel.id,
+            )
+            .where(
+                TransactionModel.ledger_id == ledger_id,
+                TransactionModel.account_id == row.account_id,
+                TransactionModel.currency == row.currency,
+                TransactionModel.date >= created_date,
+            )
+        )
+        for tx_date, description, amount, external_ref, entry_kind in result.all():
+            parsed = self._paid_date_from_external_ref(subscription_id, external_ref)
+            if parsed is not None:
+                paid_dates.add(parsed)
+                continue
+
+            if not self._transaction_matches_subscription(
+                row=row,
+                description=str(description or ""),
+                amount=Decimal(str(amount)),
+                entry_kind=str(entry_kind or ""),
+            ):
+                continue
+            paid_dates.add(tx_date)
+
+        return paid_dates
+
+    def _transaction_matches_subscription(
+        self,
+        *,
+        row: SubscriptionModel,
+        description: str,
+        amount: Decimal,
+        entry_kind: str,
+    ) -> bool:
+        normalized_description = description.strip().lower()
+        expected_name = str(row.name).strip().lower()
+        legacy_expected = f"subscription: {row.name}".strip().lower()
+        description_matches = (
+            normalized_description == expected_name
+            or normalized_description.startswith(legacy_expected)
+        )
+        if not description_matches:
+            return False
+
+        if entry_kind == SUBSCRIPTION_CHARGE_ENTRY_KIND:
+            return True
+
+        return abs(amount) == row.amount
+
+    def _paid_dates_from_external_refs(
+        self, subscription_id: str, refs: set[str]
+    ) -> set[date]:
+        paid_dates: set[date] = set()
+        for ref in refs:
+            parsed = self._paid_date_from_external_ref(subscription_id, ref)
+            if parsed is not None:
+                paid_dates.add(parsed)
+        return paid_dates
+
+    def _paid_date_from_external_ref(
+        self, subscription_id: str, ref: object | None
+    ) -> date | None:
+        prefix = f"subscription:{subscription_id}:"
+        value = str(ref or "")
+        if not value.startswith(prefix):
+            return None
+        try:
+            return date.fromisoformat(value.removeprefix(prefix))
+        except ValueError:
+            return None
+
+    def _external_refs_from_paid_dates(
+        self, subscription_id: str, paid_dates: set[date]
+    ) -> set[str]:
+        return {
+            f"subscription:{subscription_id}:{occurrence.isoformat()}"
+            for occurrence in paid_dates
+        }

@@ -73,6 +73,7 @@ class SubscriptionResponse(BaseModel):
     billing_anchor_date: str
     next_due_date: str
     created_at: str
+    paid_occurrence_dates: list[str]
     category_id: str | None = None
     account_id: str
     tags: list[str]

@@ -29,6 +29,9 @@ class _FakeExecuteResult:
     def scalars(self) -> _FakeScalarResult:
         return _FakeScalarResult(self._values)
 
+    def all(self) -> list[object]:
+        return self._values
+
 
 class _NestedTransaction:
     async def __aenter__(self) -> None:
@@ -55,7 +58,9 @@ class _AutoPostSession:
         self._execute_calls += 1
         if self._execute_calls == 1:
             return _FakeExecuteResult([self._subscription])
-        return _FakeExecuteResult(self._existing_external_refs)
+        if self._execute_calls in {2, 3}:
+            return _FakeExecuteResult(self._existing_external_refs)
+        return _FakeExecuteResult([])
 
     async def get(self, model: object, key: object) -> SimpleNamespace | None:
         if model is AccountModel and key == self._account.id:
@@ -64,6 +69,26 @@ class _AutoPostSession:
 
     def begin_nested(self) -> _NestedTransaction:
         return _NestedTransaction()
+
+
+class _PaidHistorySession:
+    def __init__(
+        self,
+        *,
+        external_refs: list[str],
+        transactions: list[tuple[date, str, Decimal, str | None, str | None]],
+    ) -> None:
+        self._external_refs = external_refs
+        self._transactions = transactions
+        self._execute_calls = 0
+
+    async def execute(self, _stmt: object) -> _FakeExecuteResult:
+        self._execute_calls += 1
+        if self._execute_calls == 1:
+            return _FakeExecuteResult(self._external_refs)
+        if self._execute_calls == 2:
+            return _FakeExecuteResult([])
+        return _FakeExecuteResult(self._transactions)
 
 
 class _CapturingWriteService:
@@ -176,3 +201,74 @@ async def test_auto_post_backfills_unposted_anchor_occurrences_and_skips_existin
         "2026-05-03",
     ]
     assert result["posted"][-1]["next_due_date"] == "2026-06-03"
+
+
+@pytest.mark.asyncio
+async def test_paid_occurrence_dates_match_historical_transactions() -> None:
+    subscription_id = uuid4()
+    account_id = uuid4()
+    row = SimpleNamespace(
+        id=subscription_id,
+        name="Readwise",
+        amount=Decimal("6.50"),
+        currency="USD",
+        account_id=account_id,
+        created_at=datetime(2026, 3, 20, tzinfo=timezone.utc),
+    )
+    session = _PaidHistorySession(
+        external_refs=[f"subscription:{subscription_id}:2026-04-08"],
+        transactions=[
+            (date(2026, 5, 8), "Readwise", Decimal("-6.50"), None, None),
+            (date(2026, 5, 9), "Readwise", Decimal("-5.00"), None, None),
+            (date(2026, 5, 10), "Other", Decimal("-6.50"), None, None),
+            (
+                date(2026, 5, 11),
+                "Subscription: Readwise",
+                Decimal("-1.00"),
+                None,
+                "subscription_charge",
+            ),
+        ],
+    )
+
+    repo = LedgerSubscriptionRepository()
+    paid_dates = await repo._load_subscription_paid_occurrence_dates(
+        session=session,
+        ledger_id=uuid4(),
+        row=row,
+    )
+
+    assert paid_dates == {
+        date(2026, 4, 8),
+        date(2026, 5, 8),
+        date(2026, 5, 11),
+    }
+
+
+def test_subscription_dict_exposes_paid_occurrence_dates_from_matched_tx() -> None:
+    subscription_id = uuid4()
+    account_id = uuid4()
+    repo = LedgerSubscriptionRepository()
+    row = SimpleNamespace(
+        id=subscription_id,
+        name="Readwise",
+        amount=Decimal("6.50"),
+        currency="USD",
+        frequency="monthly",
+        billing_anchor_date=date(2026, 6, 8),
+        category_id=None,
+        account_id=account_id,
+        tags=[],
+        auto_post=True,
+        active=True,
+        created_at=datetime(2026, 3, 20, tzinfo=timezone.utc),
+    )
+
+    payload = repo._to_dict(
+        row,
+        paid_occurrence_dates={date(2026, 4, 8), date(2026, 5, 8)},
+        as_of=date(2026, 5, 27),
+    )
+
+    assert payload["paid_occurrence_dates"] == ["2026-04-08", "2026-05-08"]
+    assert payload["next_due_date"] == "2026-06-08"

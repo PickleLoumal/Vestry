@@ -5873,6 +5873,8 @@ export interface components {
             next_due_date: string;
             /** Created At */
             created_at: string;
+            /** Paid Occurrence Dates */
+            paid_occurrence_dates: string[];
             /** Category Id */
             category_id?: string | null;
             /** Account Id */

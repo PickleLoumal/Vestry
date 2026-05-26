@@ -13,6 +13,7 @@ function buildSubscription(overrides: Partial<SubscriptionResponse> = {}): Subsc
     billing_anchor_date: '2026-05-24',
     next_due_date: '2026-05-24',
     created_at: '2026-05-01T00:00:00Z',
+    paid_occurrence_dates: [],
     category_id: null,
     account_id: 'acct_1',
     tags: [],
@@ -119,6 +120,62 @@ describe('SubscriptionCalendarView', () => {
     fireEvent.click(screen.getByRole('button', { name: /3 Jun, 1 charge/ }))
 
     expect(screen.getByText('Anchor Service')).toBeInTheDocument()
+  })
+
+  it('uses a future anchor as recurrence phase for earlier visible months', () => {
+    render(
+      <SubscriptionCalendarView
+        today={new Date('2026-05-27T00:00:00')}
+        baseCurrency="HKD"
+        onEdit={vi.fn()}
+        subscriptions={[
+          buildSubscription({
+            id: 'sub_future_anchor',
+            name: 'Future Anchor',
+            billing_anchor_date: '2026-06-03',
+            next_due_date: '2026-06-03',
+            created_at: '2026-03-20T00:00:00Z',
+          }),
+        ]}
+      />
+    )
+
+    fireEvent.click(screen.getByRole('button', { name: /3 May, 1 charge/ }))
+
+    expect(screen.getByText('Future Anchor')).toBeInTheDocument()
+  })
+
+  it('renders occurrence status from matched paid dates', () => {
+    render(
+      <SubscriptionCalendarView
+        today={new Date('2026-05-27T00:00:00')}
+        baseCurrency="HKD"
+        onEdit={vi.fn()}
+        subscriptions={[
+          buildSubscription({
+            id: 'sub_paid',
+            name: 'Paid Service',
+            billing_anchor_date: '2026-06-08',
+            next_due_date: '2026-06-08',
+            created_at: '2026-03-20T00:00:00Z',
+            paid_occurrence_dates: ['2026-05-08'],
+          }),
+          buildSubscription({
+            id: 'sub_overdue',
+            name: 'Overdue Service',
+            billing_anchor_date: '2026-06-10',
+            next_due_date: '2026-05-10',
+            created_at: '2026-03-20T00:00:00Z',
+          }),
+        ]}
+      />
+    )
+
+    fireEvent.click(screen.getByRole('button', { name: /8 May, 1 charge/ }))
+    expect(screen.getByText('Paid')).toBeInTheDocument()
+
+    fireEvent.click(screen.getByRole('button', { name: /10 May, 1 charge/ }))
+    expect(screen.getByText('Overdue')).toBeInTheDocument()
   })
 
   it('does not render anchor occurrences before the subscription was created', () => {

@@ -21,6 +21,7 @@ function buildSubscription(overrides: Partial<SubscriptionResponse> = {}): Subsc
     billing_anchor_date: '2026-05-03',
     next_due_date: '2026-06-03',
     created_at: '2026-05-01T00:00:00Z',
+    paid_occurrence_dates: [],
     category_id: null,
     account_id: 'acct_1',
     tags: [],

@@ -35,6 +35,7 @@ def test_subscription_response_exposes_anchor_and_computed_next_due_date() -> No
             "billing_anchor_date": "2026-05-03",
             "next_due_date": "2026-06-03",
             "created_at": "2026-05-01T00:00:00+00:00",
+            "paid_occurrence_dates": ["2026-05-03"],
             "category_id": None,
             "account_id": str(uuid4()),
             "tags": [],
@@ -48,4 +49,5 @@ def test_subscription_response_exposes_anchor_and_computed_next_due_date() -> No
     assert payload["billing_anchor_date"] == "2026-05-03"
     assert payload["next_due_date"] == "2026-06-03"
     assert payload["created_at"] == "2026-05-01T00:00:00+00:00"
+    assert payload["paid_occurrence_dates"] == ["2026-05-03"]
     assert "next_billing_date" not in payload
