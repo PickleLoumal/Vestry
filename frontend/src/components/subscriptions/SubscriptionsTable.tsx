@@ -154,7 +154,7 @@ export function SubscriptionsTable({
               {/* Amount */}
               <TableCell className="px-2 py-2.5 pr-1 text-right">
                 <span className="tabular-nums text-foreground">
-                  <span className="text-muted-foreground/70">{symbol} </span>
+                  <span className="text-muted-foreground/70">{symbol}</span>
                   {sub.amount.toLocaleString()}
                 </span>
               </TableCell>

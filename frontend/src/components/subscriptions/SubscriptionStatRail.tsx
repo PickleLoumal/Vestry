@@ -1,17 +1,19 @@
 import { Card, CardContent } from '@/components/ui/Card'
 import { cn } from '@/lib/utils'
-import type { SubscriptionResponse } from '@/shared/api/generated/model'
+import type { MarketQuote, SubscriptionResponse } from '@/shared/api/generated/model'
 import { motion, useReducedMotion } from 'framer-motion'
 import {
-  collectUpcomingBills,
-  formatMoney,
-  normalizeMonthlyAmount,
-  normalizeYearlyAmount,
-} from './utils'
+  type ConvertedMoneySummary,
+  summarizeConvertedMoney,
+  summarizeConvertedSubscriptionPeriod,
+} from './currency'
+import { collectUpcomingBills, formatMoney } from './utils'
 
 interface SubscriptionStatRailProps {
   subscriptions: SubscriptionResponse[]
   baseCurrency?: string
+  fxRates?: MarketQuote[]
+  layout?: 'grid' | 'vertical'
 }
 
 interface KpiCardProps {
@@ -19,9 +21,10 @@ interface KpiCardProps {
   value: string
   meta: string
   index: number
+  compact?: boolean
 }
 
-function KpiCard({ label, value, meta, index }: KpiCardProps) {
+function KpiCard({ label, value, meta, index, compact = false }: KpiCardProps) {
   const reduceMotion = useReducedMotion()
 
   return (
@@ -36,7 +39,7 @@ function KpiCard({ label, value, meta, index }: KpiCardProps) {
     >
       <Card
         className={cn(
-          'border-zinc-200/50 bg-[#F7F7F7] px-1.5 pb-1.5 pt-0 text-left shadow-none'
+          'w-full rounded-[18px] border border-zinc-200/20 bg-[#F7F7F7] px-1.5 pb-1.5 pt-0 text-left shadow-[0_1px_2px_rgba(0,0,0,0.02),0_4px_12px_rgba(0,0,0,0.025)]'
         )}
       >
         <div className="flex flex-col">
@@ -45,9 +48,19 @@ function KpiCard({ label, value, meta, index }: KpiCardProps) {
               {label}
             </span>
           </div>
-          <Card className="border-zinc-200/80 bg-white shadow-sm">
-            <CardContent className="flex h-[130px] flex-col justify-between p-4">
-              <p className="text-4xl font-light tabular-nums tracking-tight text-foreground">
+          <Card className="rounded-xl border border-zinc-200/25 bg-white shadow-[0_1px_2px_rgba(0,0,0,0.025),0_5px_14px_rgba(0,0,0,0.03)] ring-1 ring-black/[0.02]">
+            <CardContent
+              className={cn(
+                'flex flex-col justify-between p-4',
+                compact ? 'h-[102px]' : 'h-[130px]'
+              )}
+            >
+              <p
+                className={cn(
+                  'font-light tabular-nums tracking-tight text-foreground',
+                  compact ? 'text-3xl' : 'text-4xl'
+                )}
+              >
                 {value}
               </p>
               <p className="text-xs leading-snug text-muted-foreground">{meta}</p>
@@ -59,16 +72,40 @@ function KpiCard({ label, value, meta, index }: KpiCardProps) {
   )
 }
 
+function formatSummaryAmount(summary: ConvertedMoneySummary, currency: string): string {
+  if (summary.totalCount > 0 && summary.convertedCount === 0) return 'FX pending'
+  const suffix = summary.convertedCount === summary.totalCount ? '' : '+'
+  return `${formatMoney(summary.amount, currency)}${suffix}`
+}
+
+function appendFxPending(meta: string, summary: ConvertedMoneySummary): string {
+  if (summary.missingCurrencies.length === 0) return meta
+  return `${meta} · ${summary.missingCurrencies.join('/')} FX pending`
+}
+
 export function SubscriptionStatRail({
   subscriptions,
   baseCurrency = 'HKD',
+  fxRates,
+  layout = 'grid',
 }: SubscriptionStatRailProps) {
   const active = subscriptions.filter((sub) => sub.active)
 
-  const monthlyBurn = active.reduce((sum, sub) => sum + normalizeMonthlyAmount(sub), 0)
-  const yearlyCommitment = active.reduce((sum, sub) => sum + normalizeYearlyAmount(sub), 0)
+  const monthlyBurn = summarizeConvertedSubscriptionPeriod(active, baseCurrency, fxRates, 'monthly')
+  const yearlyCommitment = summarizeConvertedSubscriptionPeriod(
+    active,
+    baseCurrency,
+    fxRates,
+    'yearly'
+  )
   const upcoming7d = collectUpcomingBills(active, 7)
-  const upcoming7dTotal = upcoming7d.reduce((sum, bill) => sum + bill.subscription.amount, 0)
+  const upcoming7dTotal = summarizeConvertedMoney(
+    upcoming7d,
+    baseCurrency,
+    fxRates,
+    (bill) => bill.subscription.amount,
+    (bill) => bill.subscription.currency
+  )
 
   const inactiveCount = subscriptions.length - active.length
   const activeMeta =
@@ -79,36 +116,45 @@ export function SubscriptionStatRail({
   const dueMeta =
     upcoming7d.length === 0
       ? 'Calm week ahead · no bills'
-      : `${formatMoney(upcoming7dTotal, baseCurrency)} clearing`
+      : `${formatSummaryAmount(upcoming7dTotal, baseCurrency)} clearing`
 
   return (
     <section
       aria-label="Subscription overview"
-      className="grid items-start gap-4 sm:grid-cols-2 xl:grid-cols-4"
+      className={cn(
+        'w-full',
+        layout === 'vertical'
+          ? 'flex flex-col items-stretch gap-2'
+          : 'grid items-start gap-4 sm:grid-cols-2 xl:grid-cols-4'
+      )}
     >
       <KpiCard
         index={0}
         label="Monthly burn"
-        value={formatMoney(monthlyBurn, baseCurrency)}
-        meta="Normalized across all cadences"
+        value={formatSummaryAmount(monthlyBurn, baseCurrency)}
+        meta={appendFxPending('Normalized across all cadences', monthlyBurn)}
+        compact={layout === 'vertical'}
       />
       <KpiCard
         index={1}
         label="Annualized"
-        value={formatMoney(yearlyCommitment, baseCurrency)}
-        meta="12-month forward commitment"
+        value={formatSummaryAmount(yearlyCommitment, baseCurrency)}
+        meta={appendFxPending('12-month forward commitment', yearlyCommitment)}
+        compact={layout === 'vertical'}
       />
       <KpiCard
         index={2}
         label="Active roster"
         value={String(active.length)}
         meta={activeMeta}
+        compact={layout === 'vertical'}
       />
       <KpiCard
         index={3}
         label="Due in 7 days"
         value={String(upcoming7d.length)}
         meta={dueMeta}
+        compact={layout === 'vertical'}
       />
     </section>
   )

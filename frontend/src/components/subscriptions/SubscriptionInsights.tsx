@@ -1,8 +1,9 @@
 import { Card, CardContent } from '@/components/ui/Card'
 import { Skeleton } from '@/components/ui/skeleton'
 import { cn } from '@/lib/utils'
-import type { SubscriptionResponse } from '@/shared/api/generated/model'
+import type { MarketQuote, SubscriptionResponse } from '@/shared/api/generated/model'
 import { useMemo } from 'react'
+import { convertMoneyAmount } from './currency'
 import { type MonthlyBurnPoint, useMonthlyBurnSeries } from './ledger'
 import { FREQUENCY_LABEL, formatMoney, normalizeMonthlyAmount } from './utils'
 
@@ -10,6 +11,7 @@ interface SubscriptionInsightsProps {
   subscriptions: SubscriptionResponse[]
   /** Display currency for aggregates that mix currencies. Defaults to the ledger reporting currency. */
   baseCurrency?: string
+  fxRates?: MarketQuote[]
 }
 
 /* ────────────────────────── shared chart shell ────────────────────────── */
@@ -24,12 +26,12 @@ function PanelShell({
   children: React.ReactNode
 }) {
   return (
-    <Card className="border-zinc-200/50 bg-[#F7F7F7] px-1.5 pb-1.5 pt-0 text-left shadow-none">
+    <Card className="rounded-[18px] border border-zinc-200/20 bg-[#F7F7F7] px-1.5 pb-1.5 pt-0 text-left shadow-[0_1px_2px_rgba(0,0,0,0.02),0_4px_12px_rgba(0,0,0,0.025)]">
       <div className="flex h-[29px] w-full items-center justify-between px-1">
         <span className="text-xs font-normal text-muted-foreground">{label}</span>
         {meta && <span className="text-[11px] tabular-nums text-muted-foreground/70">{meta}</span>}
       </div>
-      <Card className="overflow-hidden border-zinc-200/80 bg-white shadow-sm">
+      <Card className="overflow-hidden rounded-xl border border-zinc-200/25 bg-white shadow-[0_1px_2px_rgba(0,0,0,0.04),0_10px_24px_rgba(0,0,0,0.05)] ring-1 ring-black/[0.02]">
         <CardContent className="flex h-[280px] min-h-0 flex-col p-5">{children}</CardContent>
       </Card>
     </Card>
@@ -47,6 +49,12 @@ interface CadenceSlice {
   color: string
 }
 
+interface CadenceMixResult {
+  activeCount: number
+  missingCurrencies: string[]
+  slices: CadenceSlice[]
+}
+
 const CADENCE_PALETTE: Record<string, string> = {
   monthly: '#18181b', // zinc-900
   quarterly: '#71717a', // zinc-500
@@ -56,13 +64,24 @@ const CADENCE_PALETTE: Record<string, string> = {
 
 const CADENCE_FALLBACK = '#a1a1aa' // zinc-400
 
-function buildCadenceMix(subs: SubscriptionResponse[]): CadenceSlice[] {
+function buildCadenceMix(
+  subs: SubscriptionResponse[],
+  baseCurrency: string,
+  fxRates: MarketQuote[] | undefined
+): CadenceMixResult {
   const buckets = new Map<string, { amount: number; count: number }>()
+  const missingCurrencies = new Set<string>()
+  let activeCount = 0
   let total = 0
 
   for (const sub of subs) {
     if (!sub.active) continue
-    const m = normalizeMonthlyAmount(sub)
+    activeCount += 1
+    const m = convertMoneyAmount(normalizeMonthlyAmount(sub), sub.currency, baseCurrency, fxRates)
+    if (m === null) {
+      missingCurrencies.add(sub.currency)
+      continue
+    }
     total += m
     const b = buckets.get(sub.frequency) ?? { amount: 0, count: 0 }
     b.amount += m
@@ -70,41 +89,66 @@ function buildCadenceMix(subs: SubscriptionResponse[]): CadenceSlice[] {
     buckets.set(sub.frequency, b)
   }
 
-  if (total === 0) return []
+  if (total === 0) {
+    return {
+      activeCount,
+      missingCurrencies: Array.from(missingCurrencies).sort(),
+      slices: [],
+    }
+  }
 
-  return Array.from(buckets.entries())
-    .map(([freq, b]) => ({
-      frequency: freq,
-      label: FREQUENCY_LABEL[freq] ?? freq,
-      amount: b.amount,
-      pct: b.amount / total,
-      count: b.count,
-      color: CADENCE_PALETTE[freq] ?? CADENCE_FALLBACK,
-    }))
-    .sort((a, b) => b.amount - a.amount)
+  return {
+    activeCount,
+    missingCurrencies: Array.from(missingCurrencies).sort(),
+    slices: Array.from(buckets.entries())
+      .map(([freq, b]) => ({
+        frequency: freq,
+        label: FREQUENCY_LABEL[freq] ?? freq,
+        amount: b.amount,
+        pct: b.amount / total,
+        count: b.count,
+        color: CADENCE_PALETTE[freq] ?? CADENCE_FALLBACK,
+      }))
+      .sort((a, b) => b.amount - a.amount),
+  }
 }
 
 function CadenceMixPanel({
   subscriptions,
   baseCurrency,
+  fxRates,
 }: {
   subscriptions: SubscriptionResponse[]
   baseCurrency: string
+  fxRates?: MarketQuote[]
 }) {
-  const slices = useMemo(() => buildCadenceMix(subscriptions), [subscriptions])
+  const { activeCount, missingCurrencies, slices } = useMemo(
+    () => buildCadenceMix(subscriptions, baseCurrency, fxRates),
+    [subscriptions, baseCurrency, fxRates]
+  )
   const totalMonthly = slices.reduce((sum, s) => sum + s.amount, 0)
   const totalCount = slices.reduce((sum, s) => sum + s.count, 0)
+  const meta =
+    missingCurrencies.length > 0
+      ? `${activeCount} active · ${missingCurrencies.join('/')} FX pending`
+      : `${totalCount} active`
 
   if (slices.length === 0) {
     return (
       <PanelShell label="Cadence mix">
-        <EmptyChart copy="No active subscriptions to chart." />
+        <EmptyChart
+          copy={
+            activeCount > 0
+              ? 'FX rates are still pending for active subscriptions.'
+              : 'No active subscriptions to chart.'
+          }
+        />
       </PanelShell>
     )
   }
 
   return (
-    <PanelShell label="Cadence mix" meta={`${totalCount} active`}>
+    <PanelShell label="Cadence mix" meta={meta}>
       <div className="flex flex-1 items-center gap-6">
         {/* Donut */}
         <div className="relative shrink-0">
@@ -361,10 +405,15 @@ function EmptyChart({ copy }: { copy: string }) {
 export function SubscriptionInsights({
   subscriptions,
   baseCurrency = 'HKD',
+  fxRates,
 }: SubscriptionInsightsProps) {
   return (
     <section aria-label="Subscription insights" className="grid items-start gap-4 lg:grid-cols-2">
-      <CadenceMixPanel subscriptions={subscriptions} baseCurrency={baseCurrency} />
+      <CadenceMixPanel
+        subscriptions={subscriptions}
+        baseCurrency={baseCurrency}
+        fxRates={fxRates}
+      />
       <MonthlyTrendPanel baseCurrency={baseCurrency} />
     </section>
   )

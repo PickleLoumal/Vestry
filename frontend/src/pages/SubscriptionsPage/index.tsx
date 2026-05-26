@@ -1,5 +1,7 @@
 import { AccountsWorkspaceHeader } from '@/components/accounts/AccountsWorkspaceHeader'
+import type { AppLayoutChatOutletContext } from '@/components/layout/appLayoutChatOutletContext'
 import {
+  type ConvertedMoneySummary,
   FREQUENCY_LABEL,
   FREQUENCY_ORDER,
   SubscriptionCalendarView,
@@ -11,6 +13,7 @@ import {
   daysUntil,
   formatMoney,
   normalizeMonthlyAmount,
+  summarizeConvertedSubscriptionPeriod,
   useDeleteSubscription,
   useRunAutoPost,
   useSubscriptions,
@@ -28,16 +31,16 @@ import {
 } from '@/components/ui/alert-dialog'
 import { Separator } from '@/components/ui/separator'
 import { Skeleton } from '@/components/ui/skeleton'
+import { ToggleGroup, ToggleGroupItem } from '@/components/ui/toggle-group'
 import { cn } from '@/lib/utils'
 import { useListLedgersLedgersGet } from '@/shared/api/generated/endpoints/ledgers/ledgers'
 import type { LedgerResponse, SubscriptionResponse } from '@/shared/api/generated/model'
-import { Tabs as BaseTabs } from '@base-ui/react/tabs'
 import { AnimatePresence, motion, useReducedMotion } from 'framer-motion'
-import { CalendarDays, List, Loader2, Plus, Zap } from 'lucide-react'
-import { useMemo, useState, useTransition } from 'react'
+import { Loader2, Plus, Zap } from 'lucide-react'
+import { useMemo, useState } from 'react'
+import { useOutletContext } from 'react-router-dom'
 
 type FilterMode = 'all' | 'active' | 'due-soon' | 'paused'
-type ScheduleView = 'calendar' | 'list'
 
 const FILTERS: Array<{ value: FilterMode; label: string }> = [
   { value: 'active', label: 'Active' },
@@ -45,6 +48,10 @@ const FILTERS: Array<{ value: FilterMode; label: string }> = [
   { value: 'paused', label: 'Paused' },
   { value: 'all', label: 'All' },
 ]
+
+function isFilterMode(value: string): value is FilterMode {
+  return FILTERS.some((option) => option.value === value)
+}
 
 function getTodayISO(): string {
   const now = new Date()
@@ -150,25 +157,31 @@ function groupSubscriptions(
   return groups
 }
 
+function formatConvertedSubtotal(summary: ConvertedMoneySummary, currency: string): string {
+  if (summary.totalCount > 0 && summary.convertedCount === 0) return 'FX pending'
+  const suffix = summary.convertedCount === summary.totalCount ? '' : '+'
+  return `${formatMoney(summary.amount, currency)}${suffix}`
+}
+
 export function SubscriptionsPage() {
   const reduceMotion = useReducedMotion()
   const [isFormOpen, setIsFormOpen] = useState(false)
   const [editing, setEditing] = useState<SubscriptionResponse | null>(null)
   const [deleteTarget, setDeleteTarget] = useState<SubscriptionResponse | null>(null)
   const [filter, setFilter] = useState<FilterMode>('active')
-  const [scheduleView, setScheduleView] = useState<ScheduleView>('calendar')
   const [actionError, setActionError] = useState<string | null>(null)
-  const [, startTransition] = useTransition()
 
   const { data, isLoading, isError } = useSubscriptions(false)
   const { data: accountsData } = useAccountsForType('expense')
   const { data: ledgersRes } = useListLedgersLedgersGet()
   const deleteSubscription = useDeleteSubscription()
   const runAutoPost = useRunAutoPost()
+  const layoutContext = useOutletContext<AppLayoutChatOutletContext | null>()
 
   const subscriptions = useMemo(() => data?.items ?? [], [data])
   const ledgers = useMemo(() => extractArray<LedgerResponse>(ledgersRes), [ledgersRes])
   const reportingCurrency = getCanonicalLedger(ledgers)?.reporting_currency ?? 'HKD'
+  const fxRates = layoutContext?.marketData?.fx_rates
 
   /** Map account_id → display name for the row chips. */
   const accountNameById = useMemo(() => {
@@ -188,6 +201,7 @@ export function SubscriptionsPage() {
   }, [subscriptions])
 
   const totalShown = groups.reduce((sum, group) => sum + group.items.length, 0)
+  const isEmpty = subscriptions.length === 0
 
   const openCreate = () => {
     setActionError(null)
@@ -224,8 +238,6 @@ export function SubscriptionsPage() {
       setActionError('Auto-post failed. Please try again.')
     }
   }
-
-  const isEmpty = subscriptions.length === 0
 
   /** Header actions: matches Overview's right-aligned action chips on the breadcrumb bar. */
   const headerActions = (
@@ -295,215 +307,203 @@ export function SubscriptionsPage() {
             </Alert>
           )}
 
-          {/* ───────────── KPI rail ───────────── */}
-          {isLoading ? (
-            <div className="grid items-start gap-4 sm:grid-cols-2 xl:grid-cols-4">
-              {[0, 1, 2, 3].map((index) => (
-                <Card
-                  key={index}
-                  className="border-zinc-200/50 bg-[#F7F7F7] px-1.5 pb-1.5 pt-0 text-left shadow-none"
-                >
-                  <div className="flex flex-col">
-                    <div className="flex h-[29px] items-center px-1">
-                      <Skeleton className="h-3 w-24 rounded-md bg-zinc-200/80" />
+          {/* ───────────── Calendar workspace + KPI stack ───────────── */}
+          <section className="grid items-start gap-4 xl:grid-cols-[minmax(0,1fr)_320px]">
+            {isLoading ? (
+              <Card className="rounded-[18px] border border-zinc-200/20 bg-[#F7F7F7] p-1.5 text-left shadow-[0_1px_2px_rgba(0,0,0,0.02),0_4px_12px_rgba(0,0,0,0.025)]">
+                <div className="flex h-[29px] items-center justify-between px-1">
+                  <Skeleton className="h-3 w-28 rounded-md bg-zinc-200/80" />
+                  <Skeleton className="h-3 w-36 rounded-md bg-zinc-200/80" />
+                </div>
+                <Card className="overflow-hidden rounded-xl border border-zinc-200/25 bg-white shadow-[0_1px_2px_rgba(0,0,0,0.04),0_10px_24px_rgba(0,0,0,0.05)] ring-1 ring-black/[0.02]">
+                  <CardContent className="flex min-h-[520px] flex-col gap-4 p-4 lg:p-5">
+                    <div className="flex items-center justify-between">
+                      <Skeleton className="h-7 w-44 rounded-lg" />
+                      <Skeleton className="h-7 w-16 rounded-lg" />
                     </div>
-                    <Card className="border-zinc-200/80 bg-white shadow-sm">
-                      <CardContent className="flex h-[130px] flex-col justify-between p-4">
-                        <Skeleton className="h-9 w-32 rounded-lg" />
-                        <Skeleton className="h-3 w-40 rounded" />
-                      </CardContent>
-                    </Card>
-                  </div>
+                    <Skeleton className="min-h-[430px] rounded-lg bg-zinc-100" />
+                  </CardContent>
                 </Card>
-              ))}
-            </div>
-          ) : (
-            <SubscriptionStatRail subscriptions={subscriptions} baseCurrency={reportingCurrency} />
-          )}
+              </Card>
+            ) : (
+              <SubscriptionCalendarView
+                subscriptions={subscriptions}
+                baseCurrency={reportingCurrency}
+                fxRates={fxRates}
+                onEdit={openEdit}
+              />
+            )}
+
+            {isLoading ? (
+              <div className="flex flex-col gap-2">
+                {[0, 1, 2, 3].map((index) => (
+                  <Card
+                    key={index}
+                    className="rounded-[18px] border border-zinc-200/20 bg-[#F7F7F7] px-1.5 pb-1.5 pt-0 text-left shadow-[0_1px_2px_rgba(0,0,0,0.02),0_4px_12px_rgba(0,0,0,0.025)]"
+                  >
+                    <div className="flex flex-col">
+                      <div className="flex h-[29px] items-center px-1">
+                        <Skeleton className="h-3 w-24 rounded-md bg-zinc-200/80" />
+                      </div>
+                      <Card className="rounded-xl border border-zinc-200/25 bg-white shadow-[0_1px_2px_rgba(0,0,0,0.025),0_5px_14px_rgba(0,0,0,0.03)] ring-1 ring-black/[0.02]">
+                        <CardContent className="flex h-[102px] flex-col justify-between p-4">
+                          <Skeleton className="h-8 w-28 rounded-lg" />
+                          <Skeleton className="h-3 w-36 rounded" />
+                        </CardContent>
+                      </Card>
+                    </div>
+                  </Card>
+                ))}
+              </div>
+            ) : (
+              <SubscriptionStatRail
+                subscriptions={subscriptions}
+                baseCurrency={reportingCurrency}
+                fxRates={fxRates}
+                layout="vertical"
+              />
+            )}
+          </section>
 
           <Separator className="bg-zinc-200/70" decorative />
 
           {/* ───────────── Insights (cadence mix · top vendors · 6mo trend) ───────────── */}
           {!isLoading && !isEmpty && (
-            <SubscriptionInsights subscriptions={subscriptions} baseCurrency={reportingCurrency} />
+            <SubscriptionInsights
+              subscriptions={subscriptions}
+              baseCurrency={reportingCurrency}
+              fxRates={fxRates}
+            />
           )}
 
-          <BaseTabs.Root
-            value={isEmpty ? 'list' : scheduleView}
-            onValueChange={(value) => {
-              if (value === 'calendar' || value === 'list') {
-                setScheduleView(value)
-              }
-            }}
-            className="flex flex-col gap-4"
-          >
-            <div className="flex flex-wrap items-center justify-between gap-3">
-              <div className="flex flex-col gap-1">
-                <h2 className="text-sm font-medium text-foreground">Subscription schedule</h2>
-                <p className="text-xs text-muted-foreground">
-                  Calendar-first planning for recurring charges and standing orders.
-                </p>
-              </div>
-              <BaseTabs.List
-                activateOnFocus
-                className="relative inline-flex h-9 items-center gap-1 rounded-lg border border-zinc-200/70 bg-zinc-50/80 p-1"
-                aria-label="Subscription schedule views"
-              >
-                <BaseTabs.Tab
-                  value="calendar"
-                  disabled={isEmpty}
-                  className="inline-flex h-7 items-center gap-1.5 rounded-md px-3 text-xs font-medium text-muted-foreground transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring data-[active]:bg-white data-[active]:text-foreground data-[active]:shadow-sm disabled:pointer-events-none disabled:opacity-50"
-                >
-                  <CalendarDays data-icon="inline-start" className="size-3.5" />
-                  Calendar
-                </BaseTabs.Tab>
-                <BaseTabs.Tab
-                  value="list"
-                  className="inline-flex h-7 items-center gap-1.5 rounded-md px-3 text-xs font-medium text-muted-foreground transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring data-[active]:bg-white data-[active]:text-foreground data-[active]:shadow-sm"
-                >
-                  <List data-icon="inline-start" className="size-3.5" />
-                  List
-                </BaseTabs.Tab>
-              </BaseTabs.List>
+          <section className="flex flex-col gap-4">
+            <div className="flex flex-col gap-1">
+              <h2 className="text-sm font-medium text-foreground">Standing charges</h2>
+              <p className="text-xs text-muted-foreground">
+                Filter recurring charges by status and cadence.
+              </p>
             </div>
 
-            <BaseTabs.Panel value="calendar" className="focus-visible:outline-none">
-              {!isLoading && !isEmpty && (
-                <SubscriptionCalendarView
-                  subscriptions={subscriptions}
-                  baseCurrency={reportingCurrency}
-                  onEdit={openEdit}
-                />
-              )}
-            </BaseTabs.Panel>
+            <Card className="rounded-[18px] border border-zinc-200/20 bg-[#F7F7F7] px-1.5 pb-1.5 pt-0 text-left shadow-[0_1px_2px_rgba(0,0,0,0.02),0_4px_12px_rgba(0,0,0,0.025)]">
+              <div className="flex min-w-0 flex-col">
+                <div className="flex h-[29px] w-full shrink-0 items-center justify-between px-1">
+                  <span className="text-xs font-normal text-muted-foreground">
+                    Standing charges
+                  </span>
+                  <span className="text-[11px] tabular-nums text-muted-foreground">
+                    {totalShown} of {subscriptions.length} shown
+                  </span>
+                </div>
+                <Card className="min-w-0 overflow-hidden rounded-xl border border-zinc-200/25 bg-white shadow-[0_1px_2px_rgba(0,0,0,0.04),0_10px_24px_rgba(0,0,0,0.05)] ring-1 ring-black/[0.02]">
+                  <CardContent className="flex flex-col gap-5 p-4 lg:p-5">
+                    <ToggleGroup
+                      type="single"
+                      value={filter}
+                      onValueChange={(value) => {
+                        if (isFilterMode(value)) {
+                          setFilter(value)
+                        }
+                      }}
+                      aria-label="Filter subscriptions"
+                      className="w-fit rounded-[12px] bg-[#F7F7F7] p-1 shadow-[0_1px_2px_rgba(0,0,0,0.018),0_3px_8px_rgba(0,0,0,0.018)]"
+                    >
+                      {FILTERS.map((option) => (
+                        <ToggleGroupItem
+                          key={option.value}
+                          value={option.value}
+                          size="sm"
+                          className={cn(
+                            'h-8 rounded-lg px-3 text-[12px] font-normal tracking-normal text-zinc-500 shadow-none transition-colors duration-200 ease-[cubic-bezier(0.2,0,0,1)]',
+                            'data-[state=on]:bg-white data-[state=on]:text-zinc-900 data-[state=on]:shadow-[0_1px_2px_rgba(0,0,0,0.03),0_5px_12px_rgba(0,0,0,0.03)]'
+                          )}
+                        >
+                          {option.label}
+                        </ToggleGroupItem>
+                      ))}
+                    </ToggleGroup>
 
-            <BaseTabs.Panel value="list" className="focus-visible:outline-none">
-              <Card className="border-zinc-200/50 bg-[#F7F7F7] px-1.5 pb-1.5 pt-0 text-left shadow-none">
-                <div className="flex min-w-0 flex-col">
-                  <div className="flex h-[29px] w-full shrink-0 items-center justify-between px-1">
-                    <span className="text-xs font-normal text-muted-foreground">
-                      Standing charges
-                    </span>
-                    <span className="text-[11px] tabular-nums text-muted-foreground">
-                      {totalShown} of {subscriptions.length} shown
-                    </span>
-                  </div>
-                  <Card className="min-w-0 overflow-hidden border-zinc-200/80 bg-white shadow-sm">
-                    <CardContent className="flex flex-col gap-5 p-4 lg:p-5">
-                      <div
-                        role="tablist"
-                        aria-label="Filter subscriptions"
-                        className="inline-flex w-fit items-center gap-1 rounded-lg border border-zinc-200/70 bg-zinc-50/60 p-1"
-                      >
-                        {FILTERS.map((option) => {
-                          const isActive = filter === option.value
-                          return (
-                            <button
-                              key={option.value}
-                              role="tab"
-                              type="button"
-                              aria-selected={isActive}
-                              onClick={() => startTransition(() => setFilter(option.value))}
-                              className={cn(
-                                'relative h-7 rounded-md px-3 text-xs font-medium tracking-tight transition-colors',
-                                'focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring',
-                                isActive
-                                  ? 'text-foreground'
-                                  : 'text-muted-foreground hover:text-foreground'
-                              )}
+                    <AnimatePresence mode="wait">
+                      {isLoading ? (
+                        <motion.div
+                          key="loading"
+                          initial={reduceMotion ? undefined : { opacity: 0 }}
+                          animate={reduceMotion ? undefined : { opacity: 1 }}
+                          exit={reduceMotion ? undefined : { opacity: 0 }}
+                          className="flex flex-col gap-1"
+                        >
+                          {[1, 2, 3, 4, 5, 6].map((index) => (
+                            <div
+                              key={index}
+                              className="flex items-center gap-3 border-b border-zinc-100 px-2 py-2.5"
                             >
-                              {isActive && (
-                                <motion.span
-                                  layoutId="filter-pill"
-                                  className="absolute inset-0 rounded-md bg-white shadow-sm ring-1 ring-zinc-200/70"
-                                  transition={
-                                    reduceMotion
-                                      ? { duration: 0 }
-                                      : { type: 'spring', stiffness: 320, damping: 28 }
-                                  }
-                                />
-                              )}
-                              <span className="relative">{option.label}</span>
-                            </button>
-                          )
-                        })}
-                      </div>
-
-                      <AnimatePresence mode="wait">
-                        {isLoading ? (
-                          <motion.div
-                            key="loading"
-                            initial={reduceMotion ? undefined : { opacity: 0 }}
-                            animate={reduceMotion ? undefined : { opacity: 1 }}
-                            exit={reduceMotion ? undefined : { opacity: 0 }}
-                            className="flex flex-col gap-1"
-                          >
-                            {[1, 2, 3, 4, 5, 6].map((index) => (
-                              <div
-                                key={index}
-                                className="flex items-center gap-3 border-b border-zinc-100 px-2 py-2.5"
-                              >
-                                <Skeleton className="h-7 w-7 rounded-md bg-zinc-100" />
-                                <Skeleton className="h-3 w-2/5 bg-zinc-100" />
-                                <Skeleton className="ml-auto h-3 w-16 bg-zinc-100" />
-                              </div>
-                            ))}
-                          </motion.div>
-                        ) : isEmpty ? (
-                          <motion.div
-                            key="empty"
-                            initial={reduceMotion ? undefined : { opacity: 0, y: 18 }}
-                            animate={reduceMotion ? undefined : { opacity: 1, y: 0 }}
-                            exit={reduceMotion ? undefined : { opacity: 0, y: -8 }}
-                            className="flex flex-col items-center gap-5 py-20 text-center"
-                          >
-                            <div className="flex h-12 w-12 items-center justify-center rounded-xl bg-zinc-50 ring-1 ring-zinc-200/70">
-                              <Plus className="size-5 text-muted-foreground" />
+                              <Skeleton className="h-7 w-7 rounded-md bg-zinc-100" />
+                              <Skeleton className="h-3 w-2/5 bg-zinc-100" />
+                              <Skeleton className="ml-auto h-3 w-16 bg-zinc-100" />
                             </div>
-                            <div className="flex max-w-md flex-col gap-1.5">
-                              <p className="text-base font-medium text-foreground">
-                                No subscriptions yet
-                              </p>
-                              <p className="text-sm text-muted-foreground">
-                                Add your first recurring expense to start tracking standing charges.
-                              </p>
-                            </div>
-                            <Button
-                              type="button"
-                              size="sm"
-                              onClick={openCreate}
-                              className="h-8 px-2.5 text-[13px] shadow-none"
-                            >
-                              <Plus data-icon="inline-start" className="size-3.5" />
-                              Add subscription
-                            </Button>
-                          </motion.div>
-                        ) : groups.length === 0 ? (
-                          <motion.div
-                            key="filter-empty"
-                            initial={reduceMotion ? undefined : { opacity: 0 }}
-                            animate={reduceMotion ? undefined : { opacity: 1 }}
-                            exit={reduceMotion ? undefined : { opacity: 0 }}
-                            className="flex flex-col items-center gap-2 py-16 text-center"
-                          >
-                            <p className="text-sm font-medium text-foreground">
-                              Nothing matches this filter
+                          ))}
+                        </motion.div>
+                      ) : isEmpty ? (
+                        <motion.div
+                          key="empty"
+                          initial={reduceMotion ? undefined : { opacity: 0, y: 18 }}
+                          animate={reduceMotion ? undefined : { opacity: 1, y: 0 }}
+                          exit={reduceMotion ? undefined : { opacity: 0, y: -8 }}
+                          className="flex flex-col items-center gap-5 py-20 text-center"
+                        >
+                          <div className="flex h-12 w-12 items-center justify-center rounded-xl bg-zinc-50 ring-1 ring-zinc-200/70">
+                            <Plus className="size-5 text-muted-foreground" />
+                          </div>
+                          <div className="flex max-w-md flex-col gap-1.5">
+                            <p className="text-base font-medium text-foreground">
+                              No subscriptions yet
                             </p>
-                            <p className="max-w-md text-xs text-muted-foreground">
-                              Try a different filter or add a subscription that fits.
+                            <p className="text-sm text-muted-foreground">
+                              Add your first recurring expense to start tracking standing charges.
                             </p>
-                          </motion.div>
-                        ) : (
-                          <motion.div
-                            key="list"
-                            layout
-                            initial={reduceMotion ? undefined : { opacity: 0, y: 12 }}
-                            animate={reduceMotion ? undefined : { opacity: 1, y: 0 }}
-                            exit={reduceMotion ? undefined : { opacity: 0, y: -8 }}
-                            transition={reduceMotion ? { duration: 0 } : { duration: 0.28 }}
-                            className="flex flex-col gap-7"
+                          </div>
+                          <Button
+                            type="button"
+                            size="sm"
+                            onClick={openCreate}
+                            className="h-8 px-2.5 text-[13px] shadow-none"
                           >
-                            {groups.map((group) => (
+                            <Plus data-icon="inline-start" className="size-3.5" />
+                            Add subscription
+                          </Button>
+                        </motion.div>
+                      ) : groups.length === 0 ? (
+                        <motion.div
+                          key="filter-empty"
+                          initial={reduceMotion ? undefined : { opacity: 0 }}
+                          animate={reduceMotion ? undefined : { opacity: 1 }}
+                          exit={reduceMotion ? undefined : { opacity: 0 }}
+                          className="flex flex-col items-center gap-2 py-16 text-center"
+                        >
+                          <p className="text-sm font-medium text-foreground">
+                            Nothing matches this filter
+                          </p>
+                          <p className="max-w-md text-xs text-muted-foreground">
+                            Try a different filter or add a subscription that fits.
+                          </p>
+                        </motion.div>
+                      ) : (
+                        <motion.div
+                          key="list"
+                          layout
+                          initial={reduceMotion ? undefined : { opacity: 0, y: 12 }}
+                          animate={reduceMotion ? undefined : { opacity: 1, y: 0 }}
+                          exit={reduceMotion ? undefined : { opacity: 0, y: -8 }}
+                          transition={reduceMotion ? { duration: 0 } : { duration: 0.28 }}
+                          className="flex flex-col gap-7"
+                        >
+                          {groups.map((group) => {
+                            const monthlySubtotal = summarizeConvertedSubscriptionPeriod(
+                              group.items,
+                              reportingCurrency,
+                              fxRates,
+                              'monthly'
+                            )
+                            return (
                               <section
                                 key={group.frequency}
                                 aria-label={`${group.label} subscriptions`}
@@ -518,9 +518,9 @@ export function SubscriptionsPage() {
                                       {group.items.length === 1 ? 'item' : 'items'}
                                     </span>
                                   </div>
-                                  {!group.isPaused && group.monthlySubtotal > 0 && (
+                                  {!group.isPaused && monthlySubtotal.convertedCount > 0 && (
                                     <p className="text-[11px] tabular-nums text-muted-foreground">
-                                      {formatMoney(group.monthlySubtotal, 'HKD')}
+                                      {formatConvertedSubtotal(monthlySubtotal, reportingCurrency)}
                                       <span className="ml-1 text-muted-foreground/70">
                                         /mo equiv.
                                       </span>
@@ -535,16 +535,16 @@ export function SubscriptionsPage() {
                                   onDelete={handleDelete}
                                 />
                               </section>
-                            ))}
-                          </motion.div>
-                        )}
-                      </AnimatePresence>
-                    </CardContent>
-                  </Card>
-                </div>
-              </Card>
-            </BaseTabs.Panel>
-          </BaseTabs.Root>
+                            )
+                          })}
+                        </motion.div>
+                      )}
+                    </AnimatePresence>
+                  </CardContent>
+                </Card>
+              </div>
+            </Card>
+          </section>
         </main>
       </div>
 

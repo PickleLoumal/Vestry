@@ -15,12 +15,14 @@ export const subscriptionKeys = {
   list: (activeOnly?: boolean) => [...subscriptionKeys.all, 'list', activeOnly] as const,
 }
 
-export function useSubscriptions(activeOnly = false) {
+export function getSubscriptionsListUrl(activeOnly = false): string {
   const params = new URLSearchParams()
-  if (activeOnly) {
-    params.set('active_only', 'true')
-  }
-  const url = params.toString() ? `/subscriptions?${params.toString()}` : '/subscriptions'
+  params.set('active_only', activeOnly ? 'true' : 'false')
+  return `/subscriptions?${params.toString()}`
+}
+
+export function useSubscriptions(activeOnly = false) {
+  const url = getSubscriptionsListUrl(activeOnly)
 
   return useQuery({
     queryKey: subscriptionKeys.list(activeOnly),

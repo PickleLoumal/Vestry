@@ -1,3 +1,4 @@
+import type { MarketDataResponse } from '@/shared/api/generated/model'
 import type { Dispatch, SetStateAction } from 'react'
 
 export type ChatSessionPanelApi = {
@@ -10,4 +11,6 @@ export type ChatSessionPanelApi = {
 
 export type AppLayoutChatOutletContext = {
   setChatSessionApi: Dispatch<SetStateAction<ChatSessionPanelApi | null>>
+  marketData?: MarketDataResponse | null
+  marketLoading?: boolean
 }

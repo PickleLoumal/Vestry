@@ -5,9 +5,9 @@
  * AI-powered personal finance intelligence API
  * OpenAPI spec version: 0.2.0
  */
-import type { SessionTitleStatusTitleError } from './sessionTitleStatusTitleError'
-import type { SessionTitleStatusTitleSource } from './sessionTitleStatusTitleSource'
 import type { SessionTitleStatusTitleStatus } from './sessionTitleStatusTitleStatus'
+import type { SessionTitleStatusTitleSource } from './sessionTitleStatusTitleSource'
+import type { SessionTitleStatusTitleError } from './sessionTitleStatusTitleError'
 import type { SessionTitleStatusTitleUpdatedAt } from './sessionTitleStatusTitleUpdatedAt'
 
 /**

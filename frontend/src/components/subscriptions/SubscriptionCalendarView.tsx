@@ -1,15 +1,22 @@
 import { Button } from '@/components/ui/Button'
 import { Card, CardContent } from '@/components/ui/Card'
 import { cn } from '@/lib/utils'
-import type { SubscriptionResponse } from '@/shared/api/generated/model'
+import type { MarketQuote, SubscriptionResponse } from '@/shared/api/generated/model'
 import { ChevronLeft, ChevronRight } from 'lucide-react'
 import { useMemo, useState } from 'react'
 import { SubscriptionBrandMark } from './SubscriptionBrandMark'
+import {
+  type ConvertedMoneySummary,
+  convertMoneyAmount,
+  normalizeCurrencyCode,
+  summarizeConvertedMoney,
+} from './currency'
 import { FREQUENCY_SHORT, classifyDue, formatMoney, getCurrencySymbol, getDueText } from './utils'
 
 interface SubscriptionCalendarViewProps {
   subscriptions: SubscriptionResponse[]
   baseCurrency?: string
+  fxRates?: MarketQuote[]
   today?: Date
   onEdit: (sub: SubscriptionResponse) => void
 }
@@ -170,13 +177,55 @@ function formatSelectedDate(date: Date): string {
   }).format(date)
 }
 
-function getDayTotal(bills: CalendarBill[]): number {
-  return bills.reduce((sum, bill) => sum + bill.subscription.amount, 0)
+function isFullyConverted(summary: ConvertedMoneySummary): boolean {
+  return summary.convertedCount === summary.totalCount
+}
+
+function hasForeignCurrency(summary: ConvertedMoneySummary): boolean {
+  return summary.sourceCurrencies.some((currency) => currency !== summary.targetCurrency)
+}
+
+function formatConvertedTotal(summary: ConvertedMoneySummary, currency: string): string {
+  if (summary.totalCount > 0 && summary.convertedCount === 0) return 'FX pending'
+  const suffix = isFullyConverted(summary) ? '' : '+'
+  return `${formatMoney(summary.amount, currency)}${suffix}`
+}
+
+function formatSelectedDayCopy(summary: ConvertedMoneySummary, currency: string): string {
+  const chargeLabel = summary.totalCount === 1 ? 'charge' : 'charges'
+
+  if (summary.totalCount === 0) return 'No recurring charges scheduled.'
+
+  if (isFullyConverted(summary)) {
+    const conversionCopy = hasForeignCurrency(summary) ? ` converted to ${currency}` : ''
+    return `${summary.totalCount} ${chargeLabel} clearing ${formatMoney(summary.amount, currency)}${conversionCopy}.`
+  }
+
+  if (summary.convertedCount > 0) {
+    return `${summary.convertedCount} of ${summary.totalCount} ${chargeLabel} converted to ${formatMoney(summary.amount, currency)}; ${summary.missingCurrencies.join('/')} FX pending.`
+  }
+
+  return `FX rate pending for ${summary.missingCurrencies.join('/')} ${chargeLabel}.`
+}
+
+function summarizeBills(
+  bills: CalendarBill[],
+  baseCurrency: string,
+  fxRates: MarketQuote[] | undefined
+): ConvertedMoneySummary {
+  return summarizeConvertedMoney(
+    bills,
+    baseCurrency,
+    fxRates,
+    (bill) => bill.subscription.amount,
+    (bill) => bill.subscription.currency
+  )
 }
 
 export function SubscriptionCalendarView({
   subscriptions,
   baseCurrency = 'HKD',
+  fxRates,
   today: todayProp,
   onEdit,
 }: SubscriptionCalendarViewProps) {
@@ -198,20 +247,9 @@ export function SubscriptionCalendarView({
 
   const selectedDate = parseISODate(selectedISO)
   const selectedBills = bills.filter((bill) => bill.dueDateISO === selectedISO)
+  const selectedDaySummary = summarizeBills(selectedBills, baseCurrency, fxRates)
   const monthBills = bills.filter((bill) => bill.dueDate.getMonth() === visibleMonth.getMonth())
-  const monthTotal = monthBills.reduce((sum, bill) => sum + bill.subscription.amount, 0)
-  const activeCount = subscriptions.filter((sub) => sub.active).length
-  const busiestCell = cells.reduce<CalendarCell | null>((winner, cell) => {
-    if (!cell.inMonth || cell.bills.length === 0) return winner
-    if (winner === null || cell.bills.length > winner.bills.length) return cell
-    if (
-      cell.bills.length === winner.bills.length &&
-      getDayTotal(cell.bills) > getDayTotal(winner.bills)
-    ) {
-      return cell
-    }
-    return winner
-  }, null)
+  const monthSummary = summarizeBills(monthBills, baseCurrency, fxRates)
 
   const moveMonth = (delta: number) => {
     const nextMonth = addMonthsClamped(visibleMonth, delta)
@@ -222,18 +260,19 @@ export function SubscriptionCalendarView({
 
   return (
     <section
-      className="rounded-lg border border-zinc-200/70 bg-[#F7F7F7] p-1.5"
+      className="rounded-[18px] border border-zinc-200/20 bg-[#F7F7F7] p-1.5 shadow-[0_1px_2px_rgba(0,0,0,0.02),0_4px_12px_rgba(0,0,0,0.025)]"
       aria-label="Subscription billing calendar"
     >
       <div className="flex h-[29px] items-center justify-between px-1">
         <span className="text-xs font-normal text-muted-foreground">Billing calendar</span>
         <span className="text-[11px] tabular-nums text-muted-foreground/70">
-          {monthBills.length} charges · {formatMoney(monthTotal, baseCurrency)} face value
+          {monthBills.length} charges · {formatConvertedTotal(monthSummary, baseCurrency)}
+          {isFullyConverted(monthSummary) ? ' converted' : ''}
         </span>
       </div>
 
       <div className="grid gap-1.5 lg:grid-cols-[minmax(0,1fr)_320px]">
-        <Card className="overflow-hidden border-zinc-200/80 bg-white shadow-sm">
+        <Card className="overflow-hidden rounded-xl border border-zinc-200/25 bg-white shadow-[0_1px_2px_rgba(0,0,0,0.04),0_10px_24px_rgba(0,0,0,0.05)] ring-1 ring-black/[0.02]">
           <CardContent className="flex min-h-[520px] flex-col gap-4 p-4 lg:p-5">
             <div className="flex flex-wrap items-center justify-between gap-3">
               <div className="flex items-center gap-2">
@@ -285,7 +324,7 @@ export function SubscriptionCalendarView({
               ))}
 
               {cells.map((cell) => {
-                const total = getDayTotal(cell.bills)
+                const total = summarizeBills(cell.bills, baseCurrency, fxRates)
                 const hasBills = cell.bills.length > 0
 
                 return (
@@ -354,7 +393,7 @@ export function SubscriptionCalendarView({
                           cell.isSelected && 'text-white/70'
                         )}
                       >
-                        {formatMoney(total, baseCurrency)}
+                        {formatConvertedTotal(total, baseCurrency)}
                       </span>
                     )}
                   </button>
@@ -364,19 +403,19 @@ export function SubscriptionCalendarView({
           </CardContent>
         </Card>
 
-        <Card className="border-zinc-200/80 bg-white shadow-sm">
+        <Card className="rounded-xl border border-zinc-200/25 bg-white shadow-[0_1px_2px_rgba(0,0,0,0.04),0_10px_24px_rgba(0,0,0,0.05)] ring-1 ring-black/[0.02]">
           <CardContent className="flex min-h-[520px] flex-col gap-5 p-4 lg:p-5">
             <div className="grid grid-cols-2 gap-3">
               <div>
-                <p className="text-[11px] text-muted-foreground">Active roster</p>
+                <p className="text-[11px] text-muted-foreground">Selected total</p>
                 <p className="mt-1 text-2xl font-light tabular-nums text-foreground">
-                  {activeCount}
+                  {formatConvertedTotal(selectedDaySummary, baseCurrency)}
                 </p>
               </div>
               <div>
-                <p className="text-[11px] text-muted-foreground">Peak day</p>
+                <p className="text-[11px] text-muted-foreground">Charges</p>
                 <p className="mt-1 text-2xl font-light tabular-nums text-foreground">
-                  {busiestCell ? busiestCell.bills.length : 0}
+                  {selectedBills.length}
                 </p>
               </div>
             </div>
@@ -387,9 +426,7 @@ export function SubscriptionCalendarView({
                 {formatSelectedDate(selectedDate)}
               </h3>
               <p className="mt-1 text-xs text-muted-foreground">
-                {selectedBills.length === 0
-                  ? 'No recurring charges scheduled.'
-                  : `${selectedBills.length} ${selectedBills.length === 1 ? 'charge' : 'charges'} clearing ${formatMoney(getDayTotal(selectedBills), baseCurrency)} face value.`}
+                {formatSelectedDayCopy(selectedDaySummary, baseCurrency)}
               </p>
             </div>
 
@@ -408,10 +445,19 @@ export function SubscriptionCalendarView({
                     const dueState = classifyDue(bill.daysFromToday)
                     const cadence =
                       FREQUENCY_SHORT[sub.frequency] ?? sub.frequency.slice(0, 2).toUpperCase()
+                    const convertedAmount = convertMoneyAmount(
+                      sub.amount,
+                      sub.currency,
+                      baseCurrency,
+                      fxRates
+                    )
+                    const showConvertedAmount =
+                      convertedAmount !== null &&
+                      normalizeCurrencyCode(sub.currency) !== normalizeCurrencyCode(baseCurrency)
                     return (
                       <li
                         key={`${sub.id}-${bill.dueDateISO}`}
-                        className="rounded-lg border border-zinc-200/70 bg-white p-3 shadow-sm shadow-zinc-900/[0.02]"
+                        className="rounded-xl border border-zinc-200/25 bg-white p-3 shadow-[0_1px_2px_rgba(0,0,0,0.025),0_5px_14px_rgba(0,0,0,0.03)] ring-1 ring-black/[0.02]"
                       >
                         <div className="flex items-start justify-between gap-3">
                           <div className="flex min-w-0 items-center gap-2.5">
@@ -440,13 +486,18 @@ export function SubscriptionCalendarView({
                           <div className="shrink-0 text-right">
                             <p className="text-sm tabular-nums text-foreground">
                               <span className="text-muted-foreground/70">
-                                {getCurrencySymbol(sub.currency)}{' '}
+                                {getCurrencySymbol(sub.currency)}
                               </span>
                               {sub.amount.toLocaleString()}
                             </p>
                             <p className="mt-0.5 text-[10px] uppercase text-muted-foreground/70">
                               {cadence}
                             </p>
+                            {showConvertedAmount && (
+                              <p className="mt-0.5 text-[10px] tabular-nums text-muted-foreground/70">
+                                {formatMoney(convertedAmount, baseCurrency)} equiv.
+                              </p>
+                            )}
                           </div>
                         </div>
                         <div className="mt-3 flex items-center justify-between gap-2 border-t border-zinc-100 pt-2">

@@ -33,7 +33,7 @@ export function formatMoney(amount: number, currency: string, decimals = 0): str
   const symbol = getCurrencySymbol(currency)
   const fixed = amount.toFixed(decimals)
   const grouped = fixed.replace(/\B(?=(\d{3})+(?!\d))/g, ',')
-  return `${symbol} ${grouped}`
+  return `${symbol}${grouped}`
 }
 
 export function normalizeMonthlyAmount(sub: SubscriptionResponse): number {
@@ -105,9 +105,7 @@ export function classifyDue(daysUntilBilling: number): DueState {
  * keeps the first 2 letter-like chars (e.g. "Adobe Creative Cloud" -> "AC").
  */
 export function getMonogram(name: string): string {
-  const cleaned = name
-    .replace(/[^A-Za-z0-9\u4e00-\u9fff\s]/g, '')
-    .trim()
+  const cleaned = name.replace(/[^A-Za-z0-9\u4e00-\u9fff\s]/g, '').trim()
   if (!cleaned) return '#'
 
   const words = cleaned.split(/\s+/).filter(Boolean)
@@ -146,10 +144,7 @@ export interface UpcomingBill {
  * Project the next billing date forward to land within the [today, today+windowDays] window.
  * Returns null if the projected date falls outside the window.
  */
-function projectBillForward(
-  sub: SubscriptionResponse,
-  windowDays: number
-): UpcomingBill | null {
+function projectBillForward(sub: SubscriptionResponse, windowDays: number): UpcomingBill | null {
   const baseDays = daysUntil(sub.next_billing_date)
   if (baseDays >= 0 && baseDays <= windowDays) {
     return { subscription: sub, dueDateISO: sub.next_billing_date, daysFromToday: baseDays }

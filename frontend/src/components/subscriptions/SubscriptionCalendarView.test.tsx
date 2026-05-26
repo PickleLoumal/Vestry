@@ -1,4 +1,4 @@
-import type { SubscriptionResponse } from '@/shared/api/generated/model'
+import type { MarketQuote, SubscriptionResponse } from '@/shared/api/generated/model'
 import { fireEvent, render, screen } from '@testing-library/react'
 import { describe, expect, it, vi } from 'vitest'
 import { SubscriptionCalendarView } from './SubscriptionCalendarView'
@@ -57,5 +57,40 @@ describe('SubscriptionCalendarView', () => {
     fireEvent.click(screen.getAllByRole('button', { name: 'Edit' })[0])
 
     expect(onEdit).toHaveBeenCalledWith(expect.objectContaining({ name: 'Netflix' }))
+  })
+
+  it('converts selected-day totals to the reporting currency while preserving row currencies', () => {
+    const fxRates: MarketQuote[] = [
+      { symbol: 'HKD=X', label: 'USD/HKD', price: 7.8, change_percent: 0, trend: 'flat' },
+    ]
+
+    render(
+      <SubscriptionCalendarView
+        today={new Date('2026-06-03T00:00:00')}
+        baseCurrency="HKD"
+        fxRates={fxRates}
+        onEdit={vi.fn()}
+        subscriptions={[
+          buildSubscription({
+            id: 'sub_codex',
+            name: 'Codex',
+            amount: 20,
+            currency: 'USD',
+            next_billing_date: '2026-06-03',
+          }),
+          buildSubscription({
+            id: 'sub_google',
+            name: 'Google One',
+            amount: 19.99,
+            currency: 'USD',
+            next_billing_date: '2026-06-03',
+          }),
+        ]}
+      />
+    )
+
+    expect(screen.getAllByText('HK$312').length).toBeGreaterThan(0)
+    expect(screen.getByText('2 charges clearing HK$312 converted to HKD.')).toBeInTheDocument()
+    expect(screen.getAllByText('US$')).toHaveLength(2)
   })
 })

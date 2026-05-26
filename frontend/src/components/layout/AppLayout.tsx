@@ -14,9 +14,9 @@ import {
   CreditCardChangeIcon,
   File02Icon,
   Home03Icon,
+  Layers02Icon,
   LayoutAlignLeftIcon,
   LayoutAlignRightIcon,
-  Layers02Icon,
   LeftToRightListBulletIcon,
   Menu01Icon,
   MoreHorizontalIcon,
@@ -239,13 +239,18 @@ function SidebarProfileFooter({
         to="/profile"
         title="Profile"
         aria-label={`Profile (${primary})`}
-        className={cn(avatarFrameClass, 'outline-none ring-offset-[#F7F7F7] focus-visible:ring-2 focus-visible:ring-zinc-400')}
+        className={cn(
+          avatarFrameClass,
+          'outline-none ring-offset-[#F7F7F7] focus-visible:ring-2 focus-visible:ring-zinc-400'
+        )}
         onClick={onNavigate}
       >
         {avatarBody}
       </Link>
       <div className="min-w-0 flex-1">
-        <p className="truncate text-[13px] font-semibold tracking-[-0.02em] text-zinc-900">{primary}</p>
+        <p className="truncate text-[13px] font-semibold tracking-[-0.02em] text-zinc-900">
+          {primary}
+        </p>
         {subtitle ? (
           <p className="truncate text-xs tracking-[-0.01em] text-zinc-500">{subtitle}</p>
         ) : null}
@@ -283,10 +288,7 @@ function NavIcon({
 }) {
   if (badge) {
     return (
-      <span
-        className="relative flex size-4 shrink-0 items-center justify-center"
-        aria-hidden
-      >
+      <span className="relative flex size-4 shrink-0 items-center justify-center" aria-hidden>
         <span
           className={cn(
             'absolute left-1/2 top-1/2 flex size-5 -translate-x-1/2 -translate-y-1/2 items-center justify-center rounded-full',
@@ -355,8 +357,7 @@ function SidebarNavSections({
                     className={cn(
                       'flex min-h-9 select-none items-center gap-2.5 rounded-[12px] py-1.5 text-[13px] font-normal transition-colors duration-150',
                       !collapsed && '-ml-0.5 pr-2 pl-2.5',
-                      collapsed &&
-                        'absolute -left-0.5 size-9 justify-center gap-0 px-0 py-0',
+                      collapsed && 'absolute -left-0.5 size-9 justify-center gap-0 px-0 py-0',
                       isActive
                         ? 'bg-zinc-200/50 text-zinc-900'
                         : 'text-zinc-600 hover:bg-zinc-200/30 hover:text-zinc-900',
@@ -372,7 +373,11 @@ function SidebarNavSections({
                       badge={item.iconBadge}
                       active={isActive}
                       className={cn(
-                        isActive ? 'text-zinc-900' : item.iconBadge ? 'text-zinc-400' : 'text-zinc-600',
+                        isActive
+                          ? 'text-zinc-900'
+                          : item.iconBadge
+                            ? 'text-zinc-400'
+                            : 'text-zinc-600',
                         item.comingSoon && 'text-zinc-500'
                       )}
                     />
@@ -594,9 +599,11 @@ export function AppLayout({ marketData, marketLoading = false }: AppLayoutProps)
 
   const layoutOutletContext = useMemo<AppLayoutChatOutletContext>(
     () => ({
+      marketData,
+      marketLoading,
       setChatSessionApi,
     }),
-    [setChatSessionApi]
+    [marketData, marketLoading, setChatSessionApi]
   )
 
   const toggleSidebarCollapsed = useCallback(() => {
@@ -652,10 +659,7 @@ export function AppLayout({ marketData, marketLoading = false }: AppLayoutProps)
               sections={sidebarSections}
               collapsed={sidebarCollapsed}
             />
-            <SidebarProfileFooter
-              collapsed={sidebarCollapsed}
-              onNavigate={closeMobileMenu}
-            />
+            <SidebarProfileFooter collapsed={sidebarCollapsed} onNavigate={closeMobileMenu} />
           </div>
         </aside>
 

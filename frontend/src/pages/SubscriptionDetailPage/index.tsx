@@ -192,7 +192,7 @@ function ChargeRow({
 
       <div className="flex w-28 flex-col items-end gap-0.5">
         <span className="text-[14px] font-medium tabular-nums tracking-tight text-foreground">
-          {symbol}{' '}
+          {symbol}
           {charge.amount.toLocaleString(undefined, {
             minimumFractionDigits: 2,
             maximumFractionDigits: 2,
@@ -478,7 +478,8 @@ export function SubscriptionDetailPage() {
 
                 <div className="flex flex-col items-start gap-1 lg:items-end">
                   <p className="text-[44px] font-light leading-none tabular-nums tracking-tight text-foreground">
-                    {symbol} {subscription.amount.toLocaleString()}
+                    {symbol}
+                    {subscription.amount.toLocaleString()}
                   </p>
                   <p className="text-[11px] uppercase tracking-[0.18em] text-muted-foreground/70">
                     {subscription.currency} per {subscription.frequency.replace(/ly$/, '')}
@@ -511,12 +512,14 @@ export function SubscriptionDetailPage() {
               <AlertDescription className="text-xs text-amber-800/80">
                 Last charge on {formatAbsoluteDate(stats.lastCharge.date)} was{' '}
                 <span className="font-medium tabular-nums">
-                  {symbol} {stats.lastCharge.amount.toLocaleString()}
+                  {symbol}
+                  {stats.lastCharge.amount.toLocaleString()}
                 </span>{' '}
                 — {(Math.abs(stats.lastCharge.driftPct) * 100).toFixed(1)}%{' '}
                 {stats.lastCharge.drift > 0 ? 'above' : 'below'} the expected{' '}
                 <span className="font-medium tabular-nums">
-                  {symbol} {subscription.amount.toLocaleString()}
+                  {symbol}
+                  {subscription.amount.toLocaleString()}
                 </span>
                 . Consider updating the recurring amount.
               </AlertDescription>
@@ -531,7 +534,7 @@ export function SubscriptionDetailPage() {
             <KpiTile
               index={0}
               label="Per charge"
-              value={`${symbol} ${subscription.amount.toLocaleString()}`}
+              value={`${symbol}${subscription.amount.toLocaleString()}`}
               meta={`${cadenceLabel} cadence`}
             />
             <KpiTile

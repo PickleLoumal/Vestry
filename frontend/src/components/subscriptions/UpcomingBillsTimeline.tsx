@@ -3,12 +3,7 @@ import { cn } from '@/lib/utils'
 import type { SubscriptionResponse } from '@/shared/api/generated/model'
 import { useMemo } from 'react'
 import { SubscriptionBrandMark } from './SubscriptionBrandMark'
-import {
-  collectUpcomingBills,
-  formatMoney,
-  getCurrencySymbol,
-  type UpcomingBill,
-} from './utils'
+import { type UpcomingBill, collectUpcomingBills, formatMoney, getCurrencySymbol } from './utils'
 
 interface UpcomingBillsTimelineProps {
   subscriptions: SubscriptionResponse[]
@@ -82,7 +77,7 @@ export function UpcomingBillsTimeline({
 
   return (
     <Card
-      className="border-zinc-200/50 bg-[#F7F7F7] px-1.5 pb-1.5 pt-0 text-left shadow-none"
+      className="rounded-[18px] border border-zinc-200/20 bg-[#F7F7F7] px-1.5 pb-1.5 pt-0 text-left shadow-[0_1px_2px_rgba(0,0,0,0.02),0_4px_12px_rgba(0,0,0,0.025)]"
       aria-label={`Upcoming bills in the next ${windowDays} days`}
     >
       <div className="flex min-w-0 flex-col">
@@ -96,13 +91,12 @@ export function UpcomingBillsTimeline({
               Bill
             </span>
             <span className="inline-flex items-center gap-1.5">
-              <span className="h-1.5 w-1.5 rounded-full bg-rose-500" aria-hidden />
-              ≤ 3d
+              <span className="h-1.5 w-1.5 rounded-full bg-rose-500" aria-hidden />≤ 3d
             </span>
           </div>
         </div>
 
-        <Card className="min-w-0 overflow-visible border-zinc-200/80 bg-white shadow-sm">
+        <Card className="min-w-0 overflow-visible rounded-xl border border-zinc-200/25 bg-white shadow-[0_1px_2px_rgba(0,0,0,0.04),0_10px_24px_rgba(0,0,0,0.05)] ring-1 ring-black/[0.02]">
           <CardContent className="flex flex-col gap-5 px-5 py-5 lg:px-6">
             {/* Summary line */}
             <p className="text-sm text-muted-foreground">
@@ -251,7 +245,7 @@ export function UpcomingBillsTimeline({
                                     </span>
                                   </span>
                                   <span className="shrink-0 tabular-nums text-foreground">
-                                    {getCurrencySymbol(bill.subscription.currency)}{' '}
+                                    {getCurrencySymbol(bill.subscription.currency)}
                                     {bill.subscription.amount.toLocaleString()}
                                   </span>
                                 </li>

@@ -125,7 +125,8 @@ export function SubscriptionCard({
       {/* Amount column (right-aligned, tabular) */}
       <div className="pointer-events-none flex flex-col items-end gap-0.5">
         <p className="text-[17px] font-light leading-none tabular-nums tracking-tight text-foreground">
-          {currencySymbol} {sub.amount.toLocaleString()}
+          {currencySymbol}
+          {sub.amount.toLocaleString()}
         </p>
         <p className="text-[10px] uppercase tracking-[0.14em] text-muted-foreground/70">
           {sub.currency}
