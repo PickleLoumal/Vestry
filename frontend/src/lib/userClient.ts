@@ -1,3 +1,6 @@
+import { getApiBaseUrl } from '@/shared/api/runtime'
+import { getSupabaseAccessToken } from './supabaseClient'
+
 const USER_UNAUTHORIZED_EVENT = 'user:unauthorized' as const
 
 export interface UserUnauthorizedDetail {
@@ -50,10 +53,16 @@ type UserFetchOptions = Omit<RequestInit, 'body'> & { body?: unknown; silentOn40
 
 export async function userFetch<T>(url: string, options: UserFetchOptions = {}) {
   const { body, headers: customHeaders, silentOn401, ...rest } = options
+  const fullUrl =
+    url.startsWith('http://') || url.startsWith('https://') ? url : `${getApiBaseUrl()}${url}`
   const headers = new Headers(customHeaders)
   const isFormData = typeof FormData !== 'undefined' && body instanceof FormData
   if (body !== undefined && body !== null && !isFormData && !headers.has('Content-Type')) {
     headers.set('Content-Type', 'application/json')
+  }
+  const accessToken = await getSupabaseAccessToken()
+  if (accessToken && !headers.has('Authorization')) {
+    headers.set('Authorization', `Bearer ${accessToken}`)
   }
   if (rest.method && rest.method !== 'GET' && !headers.has('X-Vestry-User')) {
     headers.set('X-Vestry-User', '1')
@@ -61,13 +70,13 @@ export async function userFetch<T>(url: string, options: UserFetchOptions = {}) 
 
   const resolvedBody = serializeUserFetchBody(body)
 
-  const response = await fetch(url, {
+  const response = await fetch(fullUrl, {
     ...rest,
     headers,
-    credentials: 'include',
+    credentials: rest.credentials ?? 'omit',
     ...(resolvedBody !== undefined && { body: resolvedBody }),
   })
-  if (response.status === 401 && !silentOn401) dispatchUserUnauthorized(url)
+  if (response.status === 401 && !silentOn401) dispatchUserUnauthorized(fullUrl)
   if (!response.ok) {
     const errorBody = await parseError(response)
     throw new UserApiError(response.status, messageFromBody(response.status, errorBody), errorBody)

@@ -26,6 +26,7 @@ from vestry.ledger import (
     initialize_ledger_engine,
 )
 from vestry.ledger.repositories.subscription import LedgerSubscriptionRepository
+from vestry.ledger.tenancy import ledger_owner_scope
 from vestry.logging import configure_logging, get_logger
 from vestry.presentation.routers import (
     accounts,
@@ -81,11 +82,72 @@ logger = get_logger(__name__)
 AUTO_POST_INTERVAL_SECONDS = 3600
 
 
+async def _run_subscription_auto_post_once() -> dict[str, object]:
+    owner_user_ids = tuple(settings.subscription_auto_post_owner_user_ids)
+    if settings.supabase_url and not owner_user_ids:
+        logger.info(
+            "subscription_auto_post_skipped",
+            reason="owner_user_ids_not_configured_for_supabase_rls",
+        )
+        return {"posted_count": 0, "owners_processed": 0, "owners": []}
+
+    if not owner_user_ids:
+        result = await LedgerSubscriptionRepository().run_auto_post()
+        return {
+            "posted_count": int(result.get("posted_count", 0) or 0),
+            "owners_processed": 1,
+            "owners": [{"owner_user_id": None, "result": result}],
+        }
+
+    posted_count = 0
+    owner_results: list[dict[str, object]] = []
+    for owner_user_id in owner_user_ids:
+        try:
+            with ledger_owner_scope(owner_user_id):
+                result = await LedgerSubscriptionRepository(
+                    owner_user_id=owner_user_id,
+                ).run_auto_post()
+            owner_posted_count = int(result.get("posted_count", 0) or 0)
+            posted_count += owner_posted_count
+            owner_results.append(
+                {
+                    "owner_user_id": owner_user_id,
+                    "posted_count": owner_posted_count,
+                    "result": result,
+                }
+            )
+            if owner_posted_count > 0:
+                logger.info(
+                    "subscription_auto_post_owner_applied",
+                    owner_user_id=owner_user_id,
+                    posted_count=owner_posted_count,
+                )
+        except Exception as exc:
+            logger.warning(
+                "subscription_auto_post_owner_failed",
+                owner_user_id=owner_user_id,
+                error=str(exc),
+            )
+            owner_results.append(
+                {
+                    "owner_user_id": owner_user_id,
+                    "posted_count": 0,
+                    "error": str(exc),
+                }
+            )
+
+    return {
+        "posted_count": posted_count,
+        "owners_processed": len(owner_user_ids),
+        "owners": owner_results,
+    }
+
+
 async def _subscription_auto_post_loop() -> None:
     """Periodically auto-post due subscriptions on canonical ledger."""
     while True:
         try:
-            result = await LedgerSubscriptionRepository().run_auto_post()
+            result = await _run_subscription_auto_post_once()
             if result.get("posted_count", 0) > 0:
                 logger.info(
                     "subscription_auto_post_applied",
@@ -180,7 +242,7 @@ def create_app() -> FastAPI:
 
         chat_service = get_langgraph_chat_service()
         chat_service._background_tasks = app.state.background_tasks
-    except Exception as exc:  # noqa: BLE001 - non-fatal wiring
+    except Exception as exc:
         logger.warning("background_tasks_wiring_failed", error=str(exc))
 
     @app.on_event("startup")
@@ -190,9 +252,12 @@ def create_app() -> FastAPI:
         try:
             await initialize_ledger_engine()
             db_ok = await health_check_ledger_db()
-            app.state.subscription_auto_post_task = asyncio.create_task(
-                _subscription_auto_post_loop()
-            )
+            if settings.subscription_auto_post_enabled:
+                app.state.subscription_auto_post_task = asyncio.create_task(
+                    _subscription_auto_post_loop()
+                )
+            else:
+                logger.info("subscription_auto_post_skipped", reason="disabled")
             if settings.use_curated_memory and settings.dream_enabled:
                 from vestry.presentation.dependencies.providers import (
                     get_curated_memory_service,

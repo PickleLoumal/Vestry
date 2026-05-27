@@ -5,9 +5,13 @@ from pathlib import Path
 from uuid import uuid4
 
 import pytest
+from fastapi import HTTPException, Response
 
+from vestry.application.services.profiles import UserProfile
 from vestry.application.services.users import AppUser, UserService
-
+from vestry.presentation.dependencies.auth import USER_WRITE_HEADER_VALUE, CurrentUser
+from vestry.presentation.routers import auth as auth_router
+from vestry.presentation.schemas.auth import UserLoginRequest, UserProfileUpdateRequest
 
 ROOT = Path(__file__).resolve().parents[1]
 
@@ -71,3 +75,228 @@ def test_normalize_avatar_rejects_path_traversal_upload_path() -> None:
     uid = uuid4()
     with pytest.raises(ValueError):
         UserService._normalize_avatar_url(f"/uploads/avatars/../{uid}.jpg")
+
+
+@pytest.mark.asyncio
+async def test_avatar_persist_uses_supabase_storage(monkeypatch) -> None:
+    uid = uuid4()
+    seen: dict[str, object] = {}
+
+    class FakeSupabaseStorageService:
+        def __init__(self, *, supabase_url: str, secret_key: str, bucket: str) -> None:
+            seen["supabase_url"] = supabase_url
+            seen["secret_key"] = secret_key
+            seen["bucket"] = bucket
+
+        async def upload_avatar(self, *, auth_user_id, raw, extension, content_type):
+            seen["auth_user_id"] = auth_user_id
+            seen["raw"] = raw
+            seen["extension"] = extension
+            seen["content_type"] = content_type
+            return (
+                "https://project.supabase.co/storage/v1/object/public/"
+                "avatars/avatar.png"
+            )
+
+    monkeypatch.setattr(
+        auth_router.settings,
+        "supabase_url",
+        "https://project.supabase.co",
+    )
+    monkeypatch.setattr(auth_router.settings, "supabase_secret_key", "server-secret")
+    monkeypatch.setattr(
+        auth_router.settings,
+        "supabase_storage_avatar_bucket",
+        "avatars",
+    )
+    monkeypatch.setattr(
+        auth_router,
+        "SupabaseStorageService",
+        FakeSupabaseStorageService,
+    )
+
+    public_url = await auth_router._persist_user_avatar(
+        user_id=uid,
+        raw=b"\x89PNG\r\n\x1a\navatar",
+    )
+
+    assert public_url == (
+        "https://project.supabase.co/storage/v1/object/public/avatars/avatar.png"
+    )
+    assert seen == {
+        "supabase_url": "https://project.supabase.co",
+        "secret_key": "server-secret",
+        "bucket": "avatars",
+        "auth_user_id": uid,
+        "raw": b"\x89PNG\r\n\x1a\navatar",
+        "extension": "png",
+        "content_type": "image/png",
+    }
+
+
+@pytest.mark.asyncio
+async def test_legacy_product_login_is_disabled_with_supabase(monkeypatch) -> None:
+    monkeypatch.setattr(
+        auth_router.settings,
+        "supabase_url",
+        "https://project.supabase.co",
+    )
+
+    with pytest.raises(HTTPException) as exc_info:
+        await auth_router.user_login(
+            body=UserLoginRequest(username="legacy", password="password123"),
+            request=object(),
+            response=Response(),
+            memory=None,
+        )
+
+    assert exc_info.value.status_code == 410
+    assert exc_info.value.detail == "Product login is handled by Supabase Auth"
+
+
+@pytest.mark.asyncio
+async def test_profile_update_writes_supabase_user_profiles(monkeypatch) -> None:
+    auth_user_id = uuid4()
+    seen: dict[str, object] = {}
+
+    class FakeProfileService:
+        async def update_profile(
+            self,
+            *,
+            auth_user_id,
+            username,
+            display_name,
+            avatar_url,
+        ):
+            seen.update(
+                {
+                    "auth_user_id": auth_user_id,
+                    "username": username,
+                    "display_name": display_name,
+                    "avatar_url": avatar_url,
+                }
+            )
+            return UserProfile(
+                id=uuid4(),
+                auth_user_id=auth_user_id,
+                username=username,
+                display_name=display_name,
+                avatar_url=avatar_url,
+                is_admin=False,
+                is_active=True,
+                legacy_app_user_id=None,
+                created_at=datetime.now(timezone.utc),
+                updated_at=datetime.now(timezone.utc),
+            )
+
+    monkeypatch.setattr(
+        auth_router.settings,
+        "supabase_url",
+        "https://project.supabase.co",
+    )
+    monkeypatch.setattr(auth_router, "ProfileService", FakeProfileService)
+
+    response = await auth_router.update_user_me(
+        body=UserProfileUpdateRequest(
+            username="jjj",
+            display_name="J",
+            avatar_url=(
+                "https://project.supabase.co/storage/v1/object/public/"
+                "avatars/a/avatar.png"
+            ),
+        ),
+        user_write_header=USER_WRITE_HEADER_VALUE,
+        user=CurrentUser(
+            id=auth_user_id,
+            username="old",
+            display_name=None,
+            avatar_url=None,
+            is_admin=False,
+        ),
+        memory=None,
+    )
+
+    assert response.id == str(auth_user_id)
+    assert response.username == "jjj"
+    assert response.display_name == "J"
+    assert seen == {
+        "auth_user_id": auth_user_id,
+        "username": "jjj",
+        "display_name": "J",
+        "avatar_url": (
+            "https://project.supabase.co/storage/v1/object/public/"
+            "avatars/a/avatar.png"
+        ),
+    }
+
+
+@pytest.mark.asyncio
+async def test_avatar_upload_updates_supabase_user_profile(monkeypatch) -> None:
+    auth_user_id = uuid4()
+    seen: dict[str, object] = {}
+
+    class FakeProfileService:
+        async def update_avatar_only(self, *, auth_user_id, avatar_url):
+            seen.update({"auth_user_id": auth_user_id, "avatar_url": avatar_url})
+            return UserProfile(
+                id=uuid4(),
+                auth_user_id=auth_user_id,
+                username="jjj",
+                display_name="J",
+                avatar_url=avatar_url,
+                is_admin=False,
+                is_active=True,
+                legacy_app_user_id=None,
+                created_at=datetime.now(timezone.utc),
+                updated_at=datetime.now(timezone.utc),
+            )
+
+    class FakeUploadFile:
+        async def read(self) -> bytes:
+            return b"\x89PNG\r\n\x1a\navatar"
+
+    async def fake_persist_user_avatar(*, user_id, raw):
+        seen["persist_user_id"] = user_id
+        seen["raw"] = raw
+        return (
+            "https://project.supabase.co/storage/v1/object/public/avatars/a/avatar.png"
+        )
+
+    monkeypatch.setattr(
+        auth_router.settings,
+        "supabase_url",
+        "https://project.supabase.co",
+    )
+    monkeypatch.setattr(auth_router, "ProfileService", FakeProfileService)
+    monkeypatch.setattr(
+        auth_router,
+        "_persist_user_avatar",
+        fake_persist_user_avatar,
+    )
+
+    response = await auth_router.upload_user_avatar(
+        user_write_header=USER_WRITE_HEADER_VALUE,
+        user=CurrentUser(
+            id=auth_user_id,
+            username="jjj",
+            display_name="J",
+            avatar_url=None,
+            is_admin=False,
+        ),
+        memory=None,
+        file=FakeUploadFile(),
+    )
+
+    assert response.id == str(auth_user_id)
+    assert response.avatar_url == (
+        "https://project.supabase.co/storage/v1/object/public/avatars/a/avatar.png"
+    )
+    assert seen == {
+        "persist_user_id": auth_user_id,
+        "raw": b"\x89PNG\r\n\x1a\navatar",
+        "auth_user_id": auth_user_id,
+        "avatar_url": (
+            "https://project.supabase.co/storage/v1/object/public/"
+            "avatars/a/avatar.png"
+        ),
+    }

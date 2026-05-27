@@ -4,11 +4,11 @@
  * Typed fetch wrapper for Vestry Brain API.
  */
 
-import { config } from '@/shared/config'
+import { getSupabaseAccessToken } from '@/lib/supabaseClient'
+import { getApiBaseUrl } from './runtime'
 
 export interface ApiClientConfig {
   baseUrl: string
-  token: string
 }
 
 export class ApiClient {
@@ -16,14 +16,12 @@ export class ApiClient {
 
   constructor() {
     this.config = {
-      baseUrl: config.api.baseUrl,
-      token: localStorage.getItem('vestry_api_token') || '',
+      baseUrl: getApiBaseUrl(),
     }
   }
 
-  setToken(token: string) {
-    this.config.token = token
-    localStorage.setItem('vestry_api_token', token)
+  setToken(_token: string) {
+    // Kept for older call sites; product auth now comes from Supabase Auth.
   }
 
   setBaseUrl(url: string) {
@@ -37,16 +35,20 @@ export class ApiClient {
 
   private async request<T>(endpoint: string, options: RequestInit = {}): Promise<T> {
     const url = `${this.config.baseUrl}${endpoint}`
+    const headers = new Headers(options.headers)
+    const accessToken = await getSupabaseAccessToken()
 
-    const headers: HeadersInit = {
-      'Content-Type': 'application/json',
-      ...(this.config.token && { Authorization: `Bearer ${this.config.token}` }),
-      ...options.headers,
+    if (!headers.has('Content-Type')) {
+      headers.set('Content-Type', 'application/json')
+    }
+    if (accessToken && !headers.has('Authorization')) {
+      headers.set('Authorization', `Bearer ${accessToken}`)
     }
 
     const response = await fetch(url, {
       ...options,
       headers,
+      credentials: options.credentials ?? 'omit',
     })
 
     if (!response.ok) {

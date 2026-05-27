@@ -5,12 +5,18 @@ import type { PropsWithChildren } from 'react'
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import {
   subscribeDreamRunEvents,
-  useCuratedList,
   useActiveDreamRun,
+  useCuratedList,
   useDreamRunCancel,
   useDreamRunCreate,
   useDreamRuns,
 } from '../useCuratedMemory'
+
+const getSupabaseAccessTokenMock = vi.hoisted(() => vi.fn())
+
+vi.mock('@/lib/supabaseClient', () => ({
+  getSupabaseAccessToken: getSupabaseAccessTokenMock,
+}))
 
 const ORIGINAL_FETCH = globalThis.fetch
 const encoder = new TextEncoder()
@@ -100,10 +106,9 @@ describe('useCuratedMemory Dream hooks', () => {
       return jsonResponse({ user_id: 'alice', count: 1, runs: [dreamRun()] })
     }) as typeof globalThis.fetch
 
-    const { result } = renderHook(
-      () => useDreamRuns({ limit: 3, status: 'completed' }),
-      { wrapper }
-    )
+    const { result } = renderHook(() => useDreamRuns({ limit: 3, status: 'completed' }), {
+      wrapper,
+    })
 
     await waitFor(() => expect(result.current.data?.runs).toHaveLength(1))
     expect(calls[0]).toBe('/memory/dream/runs?limit=3&status=completed')
@@ -130,11 +135,11 @@ describe('useCuratedMemory Dream hooks', () => {
       url: '/memory/dream/runs?force=true&retry_of_run_id=run-0',
     })
     expect(calls[0].init?.method).toBe('POST')
-    expect(calls[0].init?.credentials).toBe('include')
+    expect(calls[0].init?.credentials).toBe('omit')
     expect((calls[0].init?.headers as Headers).get('X-Vestry-Admin')).toBeNull()
     expect(calls[1].url).toBe('/memory/dream/runs/run-1/cancel?reason=operator+stop')
     expect(calls[1].init?.method).toBe('POST')
-    expect(calls[1].init?.credentials).toBe('include')
+    expect(calls[1].init?.credentials).toBe('omit')
     expect((calls[1].init?.headers as Headers).get('X-Vestry-Admin')).toBeNull()
   })
 
@@ -176,10 +181,7 @@ describe('useCuratedMemory Dream hooks', () => {
       return jsonResponse({ user_id: 'alice', count: 0, memories: [] })
     }) as typeof globalThis.fetch
 
-    const { result } = renderHook(
-      () => useCuratedList({ memory_type: 'preference' }),
-      { wrapper }
-    )
+    const { result } = renderHook(() => useCuratedList({ memory_type: 'preference' }), { wrapper })
 
     await waitFor(() => expect(result.current.data?.memories).toHaveLength(0))
     expect(calls).toEqual(['/memory/curated?memory_type=preference'])
@@ -189,19 +191,30 @@ describe('useCuratedMemory Dream hooks', () => {
 describe('subscribeDreamRunEvents', () => {
   afterEach(() => {
     globalThis.fetch = ORIGINAL_FETCH
+    vi.unstubAllGlobals()
+    getSupabaseAccessTokenMock.mockReset()
     vi.unstubAllEnvs()
   })
 
   it('parses chunked dream_run_event frames and replays from after_seq', async () => {
     const events: Array<{ seq: number; event: string }> = []
+    vi.stubGlobal('localStorage', {
+      getItem: vi.fn((key: string) => (key === 'vestry_api_url' ? 'https://railway.test/' : null)),
+      setItem: vi.fn(),
+      removeItem: vi.fn(),
+      clear: vi.fn(),
+    })
+    getSupabaseAccessTokenMock.mockResolvedValue('supabase-access-token')
     const frame =
       'event: dream_run_event\n' +
       'data: {"run_id":"run-1","seq":2,"event":"gate_checked","phase":"gate","message":"Gate checked","payload":{},"created_at":"2026-05-03T00:00:00Z"}\n\n'
     globalThis.fetch = (async (input: RequestInfo | URL, init?: RequestInit) => {
       expect(typeof input === 'string' ? input : input.toString()).toBe(
-        '/memory/dream/runs/run-1/events?after_seq=1'
+        'https://railway.test/memory/dream/runs/run-1/events?after_seq=1'
       )
-      expect(init?.credentials).toBe('include')
+      expect(init?.credentials).toBe('omit')
+      const headers = new Headers(init?.headers)
+      expect(headers.get('Authorization')).toBe('Bearer supabase-access-token')
       return streamResponse([frame], 20)
     }) as typeof globalThis.fetch
 
@@ -271,7 +284,7 @@ describe('subscribeDreamRunEvents', () => {
     external.abort()
 
     await expect(subscription.done).rejects.toThrow('Aborted')
-    expect(fetchSignal?.aborted).toBe(true)
+    expect(fetchSignal).toBeUndefined()
     Object.defineProperty(AbortSignal, 'any', {
       configurable: true,
       value: originalAny,

@@ -25,6 +25,7 @@ from vestry.infrastructure.rag.models import (
     MemoryEntity,
     SessionDigest,
 )
+from vestry.ledger.tenancy import get_ledger_owner_user_id
 from vestry.logging import get_logger
 
 if TYPE_CHECKING:
@@ -139,7 +140,7 @@ class MemoryService:
         use_voyage_embeddings: bool = True,
         use_tiered_memory: bool | None = None,
         *,
-        curated: "CuratedMemoryService | None" = None,
+        curated: CuratedMemoryService | None = None,
         use_curated_memory: bool | None = None,
         default_user_id: str = "default",
     ) -> None:
@@ -176,6 +177,7 @@ class MemoryService:
         self._curated = curated
         self._profile_signals = None
         self._default_user_id = default_user_id
+        self._schema_bootstrap_enabled = settings.memory_schema_bootstrap_enabled
 
         if use_voyage_embeddings and settings.voyage_api_key:
             self._embedder = VoyageEmbeddingFunction()
@@ -891,6 +893,9 @@ class MemoryService:
     async def _connection(self) -> AsyncGenerator[asyncpg.Connection, None]:
         """Get a connection from the pool, ensuring table exists on first use."""
         await self._ensure_pool()
+        if not self._schema_bootstrap_enabled:
+            self._table_ensured = True
+            self._tiered_tables_ensured = True
         if not self._table_ensured:
             async with self._pool.acquire() as conn:  # type: ignore[union-attr]
                 await self._create_table_if_needed(conn)
@@ -900,7 +905,16 @@ class MemoryService:
                 await self._create_tiered_tables_if_needed(conn)
             self._tiered_tables_ensured = True
         async with self._pool.acquire() as conn:  # type: ignore[union-attr]
-            yield conn
+            owner_user_id = get_ledger_owner_user_id()
+            if owner_user_id:
+                async with conn.transaction():
+                    await conn.execute(
+                        "SELECT set_config('app.current_user_id', $1, true)",
+                        owner_user_id,
+                    )
+                    yield conn
+            else:
+                yield conn
 
     async def _ensure_pool(self) -> None:
         """Ensure connection pool is created."""
@@ -1212,14 +1226,17 @@ class MemoryService:
         Store an interaction. Dual-write mode when tiered memory is enabled:
         writes to both rag_memory_short and rag_conversations for backward compat.
         """
+        user_id = self._memory_owner_user_id(interaction)
         if self._use_tiered:
-            await self.store_interaction_tiered(interaction)
-        user_id = self._interaction_user_id(interaction)
+            await self.store_interaction_tiered(interaction, user_id=user_id)
         await self._store_to_conversations(interaction, user_id=user_id)
         await self._record_session_profile_signals_best_effort(
             interaction,
             user_id=user_id,
         )
+
+    def _memory_owner_user_id(self, interaction: Interaction) -> str:
+        return get_ledger_owner_user_id() or self._interaction_user_id(interaction)
 
     def _interaction_user_id(self, interaction: Interaction) -> str:
         metadata = interaction.interaction_metadata
@@ -1549,11 +1566,17 @@ class MemoryService:
     # Tiered Write Methods
     # ------------------------------------------------------------------
 
-    async def store_interaction_tiered(self, interaction: Interaction) -> None:
+    async def store_interaction_tiered(
+        self,
+        interaction: Interaction,
+        *,
+        user_id: str | None = None,
+    ) -> None:
         """Write an interaction to rag_memory_short with importance_weight and TTL."""
         import json as json_lib
 
         emb_str = await self._generate_embedding(interaction.query)
+        owner = user_id or self._memory_owner_user_id(interaction)
 
         thinking_steps_json = (
             json_lib.dumps(interaction.thinking_steps)
@@ -1609,6 +1632,15 @@ class MemoryService:
         )
 
         async with self._connection() as conn:
+            await conn.execute(
+                """
+                INSERT INTO rag_session_meta (session_id, user_id, title, updated_at)
+                VALUES ($1, $2, '', NOW())
+                ON CONFLICT (session_id) DO NOTHING
+                """,
+                interaction.session_id,
+                owner,
+            )
             await conn.execute(
                 """
                 INSERT INTO rag_memory_short
@@ -2503,7 +2535,7 @@ class MemoryService:
         query: str,
         similar_k: int = 5,
         profile_k: int = 3,
-    ) -> "list[CuratedMemory]":  # type: ignore[name-defined]
+    ) -> list[CuratedMemory]:  # type: ignore[name-defined]
         """Fetch curated memories for ``MemoryContext`` and mark them touched.
 
         Combines two reads:
@@ -2536,7 +2568,7 @@ class MemoryService:
         similar, profile = await asyncio.gather(similar_task, profile_task)
 
         seen_ids: set = set()
-        merged: "list[CuratedMemory]" = []  # type: ignore[name-defined]
+        merged: list[CuratedMemory] = []  # type: ignore[name-defined]
         # similar comes first so query-relevance wins ordering ties.
         for memory in (*similar, *profile):
             if memory.id in seen_ids:

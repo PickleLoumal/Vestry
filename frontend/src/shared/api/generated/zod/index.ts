@@ -41,6 +41,10 @@ export const userLoginAuthLoginPostResponse = zod.object({
 /**
  * @summary User Me
  */
+export const userMeAuthMeGetHeader = zod.object({
+  authorization: zod.union([zod.string(), zod.null()]).optional(),
+})
+
 export const userMeAuthMeGetResponse = zod.object({
   authenticated: zod.boolean(),
   id: zod.string(),
@@ -56,6 +60,7 @@ export const userMeAuthMeGetResponse = zod.object({
  */
 export const updateUserMeAuthMePatchHeader = zod.object({
   'x-vestry-user': zod.union([zod.string(), zod.null()]).optional(),
+  authorization: zod.union([zod.string(), zod.null()]).optional(),
 })
 
 export const updateUserMeAuthMePatchBodyUsernameMax = 80
@@ -89,6 +94,7 @@ export const updateUserMeAuthMePatchResponse = zod.object({
  */
 export const uploadUserAvatarAuthMeAvatarPostHeader = zod.object({
   'x-vestry-user': zod.union([zod.string(), zod.null()]).optional(),
+  authorization: zod.union([zod.string(), zod.null()]).optional(),
 })
 
 export const uploadUserAvatarAuthMeAvatarPostBody = zod.object({
@@ -118,6 +124,10 @@ export const listCuratedMemoryMemoryCuratedGetQueryParams = zod.object({
     .min(1)
     .max(listCuratedMemoryMemoryCuratedGetQueryLimitMax)
     .default(listCuratedMemoryMemoryCuratedGetQueryLimitDefault),
+})
+
+export const listCuratedMemoryMemoryCuratedGetHeader = zod.object({
+  authorization: zod.union([zod.string(), zod.null()]).optional(),
 })
 
 export const listCuratedMemoryMemoryCuratedGetResponse = zod
@@ -151,6 +161,10 @@ export const listCuratedMemoryMemoryCuratedGetResponse = zod
 /**
  * @summary Create Curated Memory
  */
+export const createCuratedMemoryMemoryCuratedPostHeader = zod.object({
+  authorization: zod.union([zod.string(), zod.null()]).optional(),
+})
+
 export const createCuratedMemoryMemoryCuratedPostBodyTitleMax = 200
 
 export const createCuratedMemoryMemoryCuratedPostBodyConfidenceDefault = 0.7
@@ -205,6 +219,10 @@ export const createCuratedMemoryMemoryCuratedPostResponse = zod
 /**
  * @summary Get Dream Profile
  */
+export const getDreamProfileMemoryDreamProfileGetHeader = zod.object({
+  authorization: zod.union([zod.string(), zod.null()]).optional(),
+})
+
 export const getDreamProfileMemoryDreamProfileGetResponseExistsDefault = false
 export const getDreamProfileMemoryDreamProfileGetResponseSectionsItemContentDefault = ''
 export const getDreamProfileMemoryDreamProfileGetResponseSectionsItemOrderDefault = 0
@@ -238,6 +256,10 @@ export const getDreamProfileMemoryDreamProfileGetResponse = zod
 /**
  * @summary Patch Dream Profile
  */
+export const patchDreamProfileMemoryDreamProfilePatchHeader = zod.object({
+  authorization: zod.union([zod.string(), zod.null()]).optional(),
+})
+
 export const patchDreamProfileMemoryDreamProfilePatchBodyTitleMax = 200
 
 export const patchDreamProfileMemoryDreamProfilePatchBody = zod
@@ -294,6 +316,10 @@ export const patchDreamProfileMemoryDreamProfilePatchResponse = zod
  */
 export const editCuratedMemoryMemoryCuratedMemoryIdPatchParams = zod.object({
   memory_id: zod.string().uuid(),
+})
+
+export const editCuratedMemoryMemoryCuratedMemoryIdPatchHeader = zod.object({
+  authorization: zod.union([zod.string(), zod.null()]).optional(),
 })
 
 export const editCuratedMemoryMemoryCuratedMemoryIdPatchBodyNewTitleMax = 200
@@ -356,6 +382,10 @@ export const deleteCuratedMemoryMemoryCuratedMemoryIdDeleteQueryParams = zod.obj
   force: zod.boolean().optional(),
 })
 
+export const deleteCuratedMemoryMemoryCuratedMemoryIdDeleteHeader = zod.object({
+  authorization: zod.union([zod.string(), zod.null()]).optional(),
+})
+
 export const deleteCuratedMemoryMemoryCuratedMemoryIdDeleteResponse = zod.record(
   zod.string(),
   zod.unknown()
@@ -373,6 +403,10 @@ export const listProfileSignalsMemoryProfileSignalsGetQueryParams = zod.object({
     .min(1)
     .max(listProfileSignalsMemoryProfileSignalsGetQueryLimitMax)
     .default(listProfileSignalsMemoryProfileSignalsGetQueryLimitDefault),
+})
+
+export const listProfileSignalsMemoryProfileSignalsGetHeader = zod.object({
+  authorization: zod.union([zod.string(), zod.null()]).optional(),
 })
 
 export const listProfileSignalsMemoryProfileSignalsGetResponse = zod
@@ -422,6 +456,10 @@ be enabled. The UI can render a disabled state without treating disabled
 Dream as an exceptional condition.
  * @summary Get Dream Status
  */
+export const getDreamStatusMemoryDreamStatusGetHeader = zod.object({
+  authorization: zod.union([zod.string(), zod.null()]).optional(),
+})
+
 export const getDreamStatusMemoryDreamStatusGetResponseSessionsSinceLastDefault = 0
 export const getDreamStatusMemoryDreamStatusGetResponseInventorySizeDefault = 0
 export const getDreamStatusMemoryDreamStatusGetResponseProfileCandidateCountDefault = 0
@@ -455,6 +493,10 @@ export const getDreamStatusMemoryDreamStatusGetResponse = zod
 /**
  * @summary Update Dream Preferences
  */
+export const updateDreamPreferencesMemoryDreamStatusPatchHeader = zod.object({
+  authorization: zod.union([zod.string(), zod.null()]).optional(),
+})
+
 export const updateDreamPreferencesMemoryDreamStatusPatchBody = zod
   .object({
     mode: zod.union([zod.string(), zod.null()]).optional(),
@@ -481,6 +523,10 @@ export const createDreamRunMemoryDreamRunsPostQueryForceDefault = false
 export const createDreamRunMemoryDreamRunsPostQueryParams = zod.object({
   force: zod.boolean().optional(),
   retry_of_run_id: zod.union([zod.string().uuid(), zod.null()]).optional(),
+})
+
+export const createDreamRunMemoryDreamRunsPostHeader = zod.object({
+  authorization: zod.union([zod.string(), zod.null()]).optional(),
 })
 
 export const createDreamRunMemoryDreamRunsPostResponseRunForceDefault = false
@@ -540,6 +586,10 @@ export const listDreamRunsMemoryDreamRunsGetQueryParams = zod.object({
   status: zod.union([zod.string(), zod.null()]).optional(),
 })
 
+export const listDreamRunsMemoryDreamRunsGetHeader = zod.object({
+  authorization: zod.union([zod.string(), zod.null()]).optional(),
+})
+
 export const listDreamRunsMemoryDreamRunsGetResponseRunsItemForceDefault = false
 export const listDreamRunsMemoryDreamRunsGetResponseRunsItemSessionsSinceLastDefault = 0
 export const listDreamRunsMemoryDreamRunsGetResponseRunsItemInventorySizeDefault = 0
@@ -593,6 +643,10 @@ export const getDreamRunMemoryDreamRunsRunIdGetParams = zod.object({
   run_id: zod.string().uuid(),
 })
 
+export const getDreamRunMemoryDreamRunsRunIdGetHeader = zod.object({
+  authorization: zod.union([zod.string(), zod.null()]).optional(),
+})
+
 export const getDreamRunMemoryDreamRunsRunIdGetResponseRunForceDefault = false
 export const getDreamRunMemoryDreamRunsRunIdGetResponseRunSessionsSinceLastDefault = 0
 export const getDreamRunMemoryDreamRunsRunIdGetResponseRunInventorySizeDefault = 0
@@ -640,6 +694,10 @@ export const getDreamRunMemoryDreamRunsRunIdGetResponse = zod
  */
 export const getDreamRunEvidenceMemoryDreamRunsRunIdEvidenceGetParams = zod.object({
   run_id: zod.string().uuid(),
+})
+
+export const getDreamRunEvidenceMemoryDreamRunsRunIdEvidenceGetHeader = zod.object({
+  authorization: zod.union([zod.string(), zod.null()]).optional(),
 })
 
 export const getDreamRunEvidenceMemoryDreamRunsRunIdEvidenceGetResponseRunForceDefault = false
@@ -763,6 +821,10 @@ export const cancelDreamRunMemoryDreamRunsRunIdCancelPostQueryParams = zod.objec
   reason: zod.union([zod.string(), zod.null()]).optional(),
 })
 
+export const cancelDreamRunMemoryDreamRunsRunIdCancelPostHeader = zod.object({
+  authorization: zod.union([zod.string(), zod.null()]).optional(),
+})
+
 export const cancelDreamRunMemoryDreamRunsRunIdCancelPostResponseRunForceDefault = false
 export const cancelDreamRunMemoryDreamRunsRunIdCancelPostResponseRunSessionsSinceLastDefault = 0
 export const cancelDreamRunMemoryDreamRunsRunIdCancelPostResponseRunInventorySizeDefault = 0
@@ -820,6 +882,10 @@ export const streamDreamRunEventsMemoryDreamRunsRunIdEventsGetQueryParams = zod.
     .number()
     .min(streamDreamRunEventsMemoryDreamRunsRunIdEventsGetQueryAfterSeqMin)
     .optional(),
+})
+
+export const streamDreamRunEventsMemoryDreamRunsRunIdEventsGetHeader = zod.object({
+  authorization: zod.union([zod.string(), zod.null()]).optional(),
 })
 
 /**
@@ -1617,6 +1683,10 @@ export const adminStreamDreamRunEventsAdminMemoryDreamRunsRunIdEventsGetHeader =
  * Distinct business budget tags from stored transactions, with counts.
  * @summary List Business Tags
  */
+export const listBusinessTagsTransactionsBusinessTagsGetHeader = zod.object({
+  authorization: zod.union([zod.string(), zod.null()]).optional(),
+})
+
 export const listBusinessTagsTransactionsBusinessTagsGetResponse = zod
   .object({
     tags: zod.array(
@@ -1659,6 +1729,10 @@ export const transactionsRawTransactionsRawGetQueryParams = zod.object({
     .max(transactionsRawTransactionsRawGetQueryLimitMax)
     .default(transactionsRawTransactionsRawGetQueryLimitDefault)
     .describe('Records per page'),
+})
+
+export const transactionsRawTransactionsRawGetHeader = zod.object({
+  authorization: zod.union([zod.string(), zod.null()]).optional(),
 })
 
 export const transactionsRawTransactionsRawGetResponse = zod.record(zod.string(), zod.unknown())
@@ -1704,6 +1778,10 @@ export const listTransactionsTransactionsListGetQueryParams = zod.object({
     .describe(
       'Filter transactions by historical ledger tag. Use `__untagged__` for rows without any of: Fixed Expenses, Daily Expenses, Unexpected Expenses.'
     ),
+})
+
+export const listTransactionsTransactionsListGetHeader = zod.object({
+  authorization: zod.union([zod.string(), zod.null()]).optional(),
 })
 
 export const listTransactionsTransactionsListGetResponseTransactionsItemExcludeFromBudgetDefault = false
@@ -1777,6 +1855,10 @@ export const transactionSummaryTransactionsSummaryGetQueryParams = zod.object({
     ),
 })
 
+export const transactionSummaryTransactionsSummaryGetHeader = zod.object({
+  authorization: zod.union([zod.string(), zod.null()]).optional(),
+})
+
 export const transactionSummaryTransactionsSummaryGetResponseCurrencyDefault = 'HKD'
 
 export const transactionSummaryTransactionsSummaryGetResponse = zod
@@ -1805,6 +1887,10 @@ export const transactionCategoryBreakdownTransactionsCategoryBreakdownGetQueryPa
     .describe(
       'Filter breakdown by historical ledger tag. Use `__untagged__` for rows without any of: Fixed Expenses, Daily Expenses, Unexpected Expenses.'
     ),
+})
+
+export const transactionCategoryBreakdownTransactionsCategoryBreakdownGetHeader = zod.object({
+  authorization: zod.union([zod.string(), zod.null()]).optional(),
 })
 
 export const transactionCategoryBreakdownTransactionsCategoryBreakdownGetResponseCurrencyDefault =
@@ -1840,6 +1926,10 @@ Resolves account from the canonical account list.
 Output is ready for create_transaction when source_account_id is set.
  * @summary Parse Transaction
  */
+export const parseTransactionTransactionsParsePostHeader = zod.object({
+  authorization: zod.union([zod.string(), zod.null()]).optional(),
+})
+
 export const parseTransactionTransactionsParsePostBodyTextMax = 200
 
 export const parseTransactionTransactionsParsePostBody = zod
@@ -1886,6 +1976,10 @@ Returns:
     Created transaction with success status.
  * @summary Create Transaction
  */
+export const createTransactionTransactionsPostHeader = zod.object({
+  authorization: zod.union([zod.string(), zod.null()]).optional(),
+})
+
 export const createTransactionTransactionsPostBodyAmountRegExpTwo = new RegExp(
   '^(?!^[-+.]*$)[+-]?0*\\d*\\.?\\d*$'
 )
@@ -2111,6 +2205,10 @@ export const updateTransactionTransactionsTransactionIdPutParams = zod.object({
   transaction_id: zod.string(),
 })
 
+export const updateTransactionTransactionsTransactionIdPutHeader = zod.object({
+  authorization: zod.union([zod.string(), zod.null()]).optional(),
+})
+
 export const updateTransactionTransactionsTransactionIdPutBodyAmountRegExpTwo = new RegExp(
   '^(?!^[-+.]*$)[+-]?0*\\d*\\.?\\d*$'
 )
@@ -2314,6 +2412,10 @@ export const deleteTransactionTransactionsTransactionIdDeleteParams = zod.object
   transaction_id: zod.string(),
 })
 
+export const deleteTransactionTransactionsTransactionIdDeleteHeader = zod.object({
+  authorization: zod.union([zod.string(), zod.null()]).optional(),
+})
+
 export const deleteTransactionTransactionsTransactionIdDeleteResponse = zod
   .object({
     success: zod.boolean(),
@@ -2339,6 +2441,10 @@ export const getAccountsForTypeTransactionsAccountsForTypeGetQueryParams = zod.o
   transaction_type: zod
     .enum(['expense', 'income', 'transfer'])
     .describe('Transaction type to get accounts for'),
+})
+
+export const getAccountsForTypeTransactionsAccountsForTypeGetHeader = zod.object({
+  authorization: zod.union([zod.string(), zod.null()]).optional(),
 })
 
 export const getAccountsForTypeTransactionsAccountsForTypeGetResponse = zod
@@ -2375,6 +2481,10 @@ Returns:
     List of all accounts.
  * @summary Get All Accounts
  */
+export const getAllAccountsTransactionsAccountsAllGetHeader = zod.object({
+  authorization: zod.union([zod.string(), zod.null()]).optional(),
+})
+
 export const getAllAccountsTransactionsAccountsAllGetResponse = zod
   .object({
     accounts: zod.array(
@@ -2397,6 +2507,11 @@ export const getAllAccountsTransactionsAccountsAllGetResponse = zod
 export const reconcileAccountTargetBalanceAccountsAccountIdReconciliationsTargetBalancePostParams =
   zod.object({
     account_id: zod.string().describe('Ledger account ID'),
+  })
+
+export const reconcileAccountTargetBalanceAccountsAccountIdReconciliationsTargetBalancePostHeader =
+  zod.object({
+    authorization: zod.union([zod.string(), zod.null()]).optional(),
   })
 
 export const reconcileAccountTargetBalanceAccountsAccountIdReconciliationsTargetBalancePostBodyCurrencyMin = 3
@@ -2473,6 +2588,10 @@ export const listAccountReconciliationsAccountsAccountIdReconciliationsGetParams
   account_id: zod.string().describe('Ledger account ID'),
 })
 
+export const listAccountReconciliationsAccountsAccountIdReconciliationsGetHeader = zod.object({
+  authorization: zod.union([zod.string(), zod.null()]).optional(),
+})
+
 export const listAccountReconciliationsAccountsAccountIdReconciliationsGetResponseItem = zod.object(
   {
     id: zod.string(),
@@ -2502,6 +2621,11 @@ export const getAccountReconciliationAccountsAccountIdReconciliationsReconciliat
     reconciliation_id: zod.string().describe('Reconciliation row ID'),
   })
 
+export const getAccountReconciliationAccountsAccountIdReconciliationsReconciliationIdGetHeader =
+  zod.object({
+    authorization: zod.union([zod.string(), zod.null()]).optional(),
+  })
+
 export const getAccountReconciliationAccountsAccountIdReconciliationsReconciliationIdGetResponse =
   zod.object({
     id: zod.string(),
@@ -2524,6 +2648,10 @@ export const getAccountReconciliationAccountsAccountIdReconciliationsReconciliat
  */
 export const getAccountPreviewAccountsAccountIdPreviewGetParams = zod.object({
   account_id: zod.string().describe('Ledger account ID'),
+})
+
+export const getAccountPreviewAccountsAccountIdPreviewGetHeader = zod.object({
+  authorization: zod.union([zod.string(), zod.null()]).optional(),
 })
 
 export const getAccountPreviewAccountsAccountIdPreviewGetResponseAccountCreditCardIssuerMaxOne = 255
@@ -2740,6 +2868,10 @@ export const getAccountAccountsAccountIdGetParams = zod.object({
   account_id: zod.string().describe('Ledger account ID'),
 })
 
+export const getAccountAccountsAccountIdGetHeader = zod.object({
+  authorization: zod.union([zod.string(), zod.null()]).optional(),
+})
+
 export const getAccountAccountsAccountIdGetResponseCreditCardIssuerMaxOne = 255
 
 export const getAccountAccountsAccountIdGetResponseCreditCardCreditLimitMinOne = 0
@@ -2906,6 +3038,10 @@ Returns:
  */
 export const updateAccountAccountsAccountIdPutParams = zod.object({
   account_id: zod.string().describe('Ledger account ID'),
+})
+
+export const updateAccountAccountsAccountIdPutHeader = zod.object({
+  authorization: zod.union([zod.string(), zod.null()]).optional(),
 })
 
 export const updateAccountAccountsAccountIdPutBodyCreditCardIssuerMaxOne = 255
@@ -3213,6 +3349,10 @@ export const deleteAccountAccountsAccountIdDeleteParams = zod.object({
   account_id: zod.string().describe('Ledger account ID'),
 })
 
+export const deleteAccountAccountsAccountIdDeleteHeader = zod.object({
+  authorization: zod.union([zod.string(), zod.null()]).optional(),
+})
+
 export const deleteAccountAccountsAccountIdDeleteResponse = zod
   .object({
     success: zod.boolean().describe('Whether delete succeeded'),
@@ -3234,12 +3374,20 @@ export const listAccountsAccountsGetQueryParams = zod.object({
   account_type: zod.union([zod.string(), zod.null()]).optional(),
 })
 
+export const listAccountsAccountsGetHeader = zod.object({
+  authorization: zod.union([zod.string(), zod.null()]).optional(),
+})
+
 export const listAccountsAccountsGetResponse = zod.record(zod.string(), zod.unknown())
 
 /**
  * Create a ledger account.
  * @summary Create Account
  */
+export const createAccountAccountsPostHeader = zod.object({
+  authorization: zod.union([zod.string(), zod.null()]).optional(),
+})
+
 export const createAccountAccountsPostBodyNameMax = 255
 
 export const createAccountAccountsPostBodyAccountTypeDefault = 'asset'
@@ -3541,6 +3689,10 @@ Returns:
     List of categories for dropdown selection.
  * @summary List Categories
  */
+export const listCategoriesCategoriesGetHeader = zod.object({
+  authorization: zod.union([zod.string(), zod.null()]).optional(),
+})
+
 export const listCategoriesCategoriesGetResponseItemsItemIsBudgetableDefault = true
 
 export const listCategoriesCategoriesGetResponse = zod
@@ -3571,6 +3723,10 @@ export const listCategoriesCategoriesGetResponse = zod
  * Create a category or subcategory.
  * @summary Create Category
  */
+export const createCategoryCategoriesPostHeader = zod.object({
+  authorization: zod.union([zod.string(), zod.null()]).optional(),
+})
+
 export const createCategoryCategoriesPostBodyNameMax = 255
 
 export const createCategoryCategoriesPostBodyCategoryTypeDefault = 'expense'
@@ -3615,6 +3771,10 @@ export const getCategoryCategoriesCategoryIdGetParams = zod.object({
   category_id: zod.string().describe('Category ID'),
 })
 
+export const getCategoryCategoriesCategoryIdGetHeader = zod.object({
+  authorization: zod.union([zod.string(), zod.null()]).optional(),
+})
+
 export const getCategoryCategoriesCategoryIdGetResponseIsBudgetableDefault = true
 
 export const getCategoryCategoriesCategoryIdGetResponse = zod
@@ -3640,6 +3800,10 @@ export const getCategoryCategoriesCategoryIdGetResponse = zod
  */
 export const updateCategoryCategoriesCategoryIdPatchParams = zod.object({
   category_id: zod.string().describe('Category ID'),
+})
+
+export const updateCategoryCategoriesCategoryIdPatchHeader = zod.object({
+  authorization: zod.union([zod.string(), zod.null()]).optional(),
 })
 
 export const updateCategoryCategoriesCategoryIdPatchBodyNameMaxOne = 255
@@ -3693,6 +3857,10 @@ export const deleteCategoryCategoriesCategoryIdDeleteParams = zod.object({
   category_id: zod.string().describe('Category ID'),
 })
 
+export const deleteCategoryCategoriesCategoryIdDeleteHeader = zod.object({
+  authorization: zod.union([zod.string(), zod.null()]).optional(),
+})
+
 export const deleteCategoryCategoriesCategoryIdDeleteResponse = zod
   .object({
     success: zod.boolean(),
@@ -3706,6 +3874,10 @@ export const deleteCategoryCategoriesCategoryIdDeleteResponse = zod
 Returns all virtual savings goals with their current progress.
  * @summary List Piggy Banks
  */
+export const listPiggyBanksPiggyBanksListGetHeader = zod.object({
+  authorization: zod.union([zod.string(), zod.null()]).optional(),
+})
+
 export const listPiggyBanksPiggyBanksListGetResponsePiggyBanksItemLinkedAccountsItemIncludeLedgerBalanceDefault = false
 export const listPiggyBanksPiggyBanksListGetResponsePiggyBanksItemActiveDefault = true
 export const listPiggyBanksPiggyBanksListGetResponsePiggyBanksItemOrderDefault = 0
@@ -3770,6 +3942,10 @@ export const getPiggyBankPiggyBanksPiggyBankIdGetParams = zod.object({
   piggy_bank_id: zod.string(),
 })
 
+export const getPiggyBankPiggyBanksPiggyBankIdGetHeader = zod.object({
+  authorization: zod.union([zod.string(), zod.null()]).optional(),
+})
+
 export const getPiggyBankPiggyBanksPiggyBankIdGetResponseLinkedAccountsItemIncludeLedgerBalanceDefault = false
 export const getPiggyBankPiggyBanksPiggyBankIdGetResponseActiveDefault = true
 export const getPiggyBankPiggyBanksPiggyBankIdGetResponseOrderDefault = 0
@@ -3816,6 +3992,10 @@ Only provided fields will be updated.
  */
 export const updatePiggyBankPiggyBanksPiggyBankIdPutParams = zod.object({
   piggy_bank_id: zod.string(),
+})
+
+export const updatePiggyBankPiggyBanksPiggyBankIdPutHeader = zod.object({
+  authorization: zod.union([zod.string(), zod.null()]).optional(),
 })
 
 export const updatePiggyBankPiggyBanksPiggyBankIdPutBodyNameMaxOne = 255
@@ -3948,6 +4128,10 @@ export const deletePiggyBankPiggyBanksPiggyBankIdDeleteParams = zod.object({
   piggy_bank_id: zod.string(),
 })
 
+export const deletePiggyBankPiggyBanksPiggyBankIdDeleteHeader = zod.object({
+  authorization: zod.union([zod.string(), zod.null()]).optional(),
+})
+
 export const deletePiggyBankPiggyBanksPiggyBankIdDeleteResponse = zod
   .object({
     success: zod.boolean(),
@@ -3961,6 +4145,10 @@ export const deletePiggyBankPiggyBanksPiggyBankIdDeleteResponse = zod
  */
 export const getPiggyBanksForAccountPiggyBanksAccountAccountIdGetParams = zod.object({
   account_id: zod.string(),
+})
+
+export const getPiggyBanksForAccountPiggyBanksAccountAccountIdGetHeader = zod.object({
+  authorization: zod.union([zod.string(), zod.null()]).optional(),
 })
 
 export const getPiggyBanksForAccountPiggyBanksAccountAccountIdGetResponsePiggyBanksItemLinkedAccountsItemIncludeLedgerBalanceDefault = false
@@ -4034,6 +4222,10 @@ export const getPiggyBankEventsPiggyBanksPiggyBankIdEventsGetParams = zod.object
   piggy_bank_id: zod.string(),
 })
 
+export const getPiggyBankEventsPiggyBanksPiggyBankIdEventsGetHeader = zod.object({
+  authorization: zod.union([zod.string(), zod.null()]).optional(),
+})
+
 export const getPiggyBankEventsPiggyBanksPiggyBankIdEventsGetResponse = zod
   .object({
     events: zod.array(
@@ -4060,6 +4252,10 @@ The piggy bank will be linked to the specified asset account.
 Initial amount defaults to 0 if not specified.
  * @summary Create Piggy Bank
  */
+export const createPiggyBankPiggyBanksPostHeader = zod.object({
+  authorization: zod.union([zod.string(), zod.null()]).optional(),
+})
+
 export const createPiggyBankPiggyBanksPostBodyNameMax = 255
 
 export const createPiggyBankPiggyBanksPostBodyTargetAmountMinOne = 0
@@ -4213,6 +4409,10 @@ export const addMoneyToPiggyBankPiggyBanksPiggyBankIdAddPostParams = zod.object(
   piggy_bank_id: zod.string(),
 })
 
+export const addMoneyToPiggyBankPiggyBanksPiggyBankIdAddPostHeader = zod.object({
+  authorization: zod.union([zod.string(), zod.null()]).optional(),
+})
+
 export const addMoneyToPiggyBankPiggyBanksPiggyBankIdAddPostBodyAmountRegExpTwo = new RegExp(
   '^(?!^[-+.]*$)[+-]?0*\\d*\\.?\\d*$'
 )
@@ -4295,6 +4495,10 @@ export const removeMoneyFromPiggyBankPiggyBanksPiggyBankIdRemovePostParams = zod
   piggy_bank_id: zod.string(),
 })
 
+export const removeMoneyFromPiggyBankPiggyBanksPiggyBankIdRemovePostHeader = zod.object({
+  authorization: zod.union([zod.string(), zod.null()]).optional(),
+})
+
 export const removeMoneyFromPiggyBankPiggyBanksPiggyBankIdRemovePostBodyAmountRegExpTwo =
   new RegExp('^(?!^[-+.]*$)[+-]?0*\\d*\\.?\\d*$')
 
@@ -4372,6 +4576,10 @@ export const removeMoneyFromPiggyBankPiggyBanksPiggyBankIdRemovePostResponse = z
 /**
  * @summary List Ledgers
  */
+export const listLedgersLedgersGetHeader = zod.object({
+  authorization: zod.union([zod.string(), zod.null()]).optional(),
+})
+
 export const listLedgersLedgersGetResponse = zod
   .object({
     items: zod.array(
@@ -4391,6 +4599,10 @@ export const listLedgersLedgersGetResponse = zod
 /**
  * @summary Create Ledger
  */
+export const createLedgerLedgersPostHeader = zod.object({
+  authorization: zod.union([zod.string(), zod.null()]).optional(),
+})
+
 export const createLedgerLedgersPostBodyNameMax = 255
 
 export const createLedgerLedgersPostBodyReportingCurrencyDefault = 'HKD'
@@ -4424,6 +4636,10 @@ export const getLedgerLedgersLedgerIdGetParams = zod.object({
   ledger_id: zod.string().describe('Ledger ID'),
 })
 
+export const getLedgerLedgersLedgerIdGetHeader = zod.object({
+  authorization: zod.union([zod.string(), zod.null()]).optional(),
+})
+
 export const getLedgerLedgersLedgerIdGetResponse = zod
   .object({
     id: zod.string(),
@@ -4438,6 +4654,10 @@ export const getLedgerLedgersLedgerIdGetResponse = zod
  */
 export const updateLedgerLedgersLedgerIdPatchParams = zod.object({
   ledger_id: zod.string().describe('Ledger ID'),
+})
+
+export const updateLedgerLedgersLedgerIdPatchHeader = zod.object({
+  authorization: zod.union([zod.string(), zod.null()]).optional(),
 })
 
 export const updateLedgerLedgersLedgerIdPatchBodyNameMaxOne = 255
@@ -4478,6 +4698,10 @@ export const deleteLedgerLedgersLedgerIdDeleteParams = zod.object({
   ledger_id: zod.string().describe('Ledger ID'),
 })
 
+export const deleteLedgerLedgersLedgerIdDeleteHeader = zod.object({
+  authorization: zod.union([zod.string(), zod.null()]).optional(),
+})
+
 export const deleteLedgerLedgersLedgerIdDeleteResponse = zod
   .object({
     success: zod.boolean(),
@@ -4502,6 +4726,10 @@ export const getLedgerNetWorthLedgersLedgerIdAnalyticsNetWorthGetQueryParams = z
     .optional(),
 })
 
+export const getLedgerNetWorthLedgersLedgerIdAnalyticsNetWorthGetHeader = zod.object({
+  authorization: zod.union([zod.string(), zod.null()]).optional(),
+})
+
 export const getLedgerNetWorthLedgersLedgerIdAnalyticsNetWorthGetResponse = zod.record(
   zod.string(),
   zod.unknown()
@@ -4523,6 +4751,10 @@ export const getLedgerCashflowLedgersLedgerIdAnalyticsCashflowGetQueryParams = z
     .min(1)
     .max(getLedgerCashflowLedgersLedgerIdAnalyticsCashflowGetQueryMonthsMax)
     .default(getLedgerCashflowLedgersLedgerIdAnalyticsCashflowGetQueryMonthsDefault),
+})
+
+export const getLedgerCashflowLedgersLedgerIdAnalyticsCashflowGetHeader = zod.object({
+  authorization: zod.union([zod.string(), zod.null()]).optional(),
 })
 
 export const getLedgerCashflowLedgersLedgerIdAnalyticsCashflowGetResponse = zod.record(
@@ -4550,6 +4782,11 @@ export const getLedgerCategoryBreakdownLedgersLedgerIdAnalyticsCategoryBreakdown
       ),
   })
 
+export const getLedgerCategoryBreakdownLedgersLedgerIdAnalyticsCategoryBreakdownGetHeader =
+  zod.object({
+    authorization: zod.union([zod.string(), zod.null()]).optional(),
+  })
+
 export const getLedgerCategoryBreakdownLedgersLedgerIdAnalyticsCategoryBreakdownGetResponse =
   zod.record(zod.string(), zod.unknown())
 
@@ -4562,6 +4799,10 @@ export const listBudgetsBudgetsGetQueryParams = zod.object({
     .union([zod.string(), zod.null()])
     .optional()
     .describe("Filter by scope family: 'category' | 'tag' | 'all' (default: all)"),
+})
+
+export const listBudgetsBudgetsGetHeader = zod.object({
+  authorization: zod.union([zod.string(), zod.null()]).optional(),
 })
 
 export const listBudgetsBudgetsGetResponseItemsItemScopeTypeDefault = 'total'
@@ -4597,6 +4838,10 @@ export const listBudgetsBudgetsGetResponse = zod
 /**
  * @summary Upsert Budget
  */
+export const upsertBudgetBudgetsPutHeader = zod.object({
+  authorization: zod.union([zod.string(), zod.null()]).optional(),
+})
+
 export const upsertBudgetBudgetsPutBodyPeriodValueMin = 4
 export const upsertBudgetBudgetsPutBodyPeriodValueMax = 16
 
@@ -4690,6 +4935,10 @@ export const getBudgetPlanBudgetsPlanGetQueryParams = zod.object({
   month: zod.string().describe('Budget month in YYYY-MM format'),
 })
 
+export const getBudgetPlanBudgetsPlanGetHeader = zod.object({
+  authorization: zod.union([zod.string(), zod.null()]).optional(),
+})
+
 export const getBudgetPlanBudgetsPlanGetResponseTagAllocatedAmountDefault = 0
 
 export const getBudgetPlanBudgetsPlanGetResponse = zod
@@ -4736,6 +4985,10 @@ export const getBudgetPlanBudgetsPlanGetResponse = zod
 /**
  * @summary Save Budget Plan
  */
+export const saveBudgetPlanBudgetsPlanPutHeader = zod.object({
+  authorization: zod.union([zod.string(), zod.null()]).optional(),
+})
+
 export const saveBudgetPlanBudgetsPlanPutBodyMonthMin = 7
 export const saveBudgetPlanBudgetsPlanPutBodyMonthMax = 7
 
@@ -4846,6 +5099,10 @@ export const budgetComparisonBudgetsComparisonGetQueryParams = zod.object({
     .describe("Filter comparison to a scope family: 'category' | 'tag' | 'all'"),
 })
 
+export const budgetComparisonBudgetsComparisonGetHeader = zod.object({
+  authorization: zod.union([zod.string(), zod.null()]).optional(),
+})
+
 export const budgetComparisonBudgetsComparisonGetResponseItemsItemScopeTypeDefault = 'total'
 
 export const budgetComparisonBudgetsComparisonGetResponse = zod
@@ -4885,6 +5142,10 @@ export const deleteBudgetBudgetsBudgetIdDeleteParams = zod.object({
   budget_id: zod.string().describe('Budget ID'),
 })
 
+export const deleteBudgetBudgetsBudgetIdDeleteHeader = zod.object({
+  authorization: zod.union([zod.string(), zod.null()]).optional(),
+})
+
 export const deleteBudgetBudgetsBudgetIdDeleteResponse = zod
   .object({
     success: zod.boolean(),
@@ -4899,6 +5160,10 @@ export const listSubscriptionsSubscriptionsGetQueryActiveOnlyDefault = true
 
 export const listSubscriptionsSubscriptionsGetQueryParams = zod.object({
   active_only: zod.boolean().default(listSubscriptionsSubscriptionsGetQueryActiveOnlyDefault),
+})
+
+export const listSubscriptionsSubscriptionsGetHeader = zod.object({
+  authorization: zod.union([zod.string(), zod.null()]).optional(),
 })
 
 export const listSubscriptionsSubscriptionsGetResponse = zod
@@ -4934,6 +5199,10 @@ export const listSubscriptionsSubscriptionsGetResponse = zod
 /**
  * @summary Create Subscription
  */
+export const createSubscriptionSubscriptionsPostHeader = zod.object({
+  authorization: zod.union([zod.string(), zod.null()]).optional(),
+})
+
 export const createSubscriptionSubscriptionsPostBodyNameMax = 255
 
 export const createSubscriptionSubscriptionsPostBodySourceUrlMaxOne = 2000
@@ -5014,6 +5283,10 @@ export const lookupSubscriptionAppStoreUrlSubscriptionsAppStoreLookupGetQueryPar
     .default(lookupSubscriptionAppStoreUrlSubscriptionsAppStoreLookupGetQueryCountryDefault),
 })
 
+export const lookupSubscriptionAppStoreUrlSubscriptionsAppStoreLookupGetHeader = zod.object({
+  authorization: zod.union([zod.string(), zod.null()]).optional(),
+})
+
 export const lookupSubscriptionAppStoreUrlSubscriptionsAppStoreLookupGetResponse = zod
   .object({
     app_id: zod.string(),
@@ -5029,6 +5302,10 @@ export const lookupSubscriptionAppStoreUrlSubscriptionsAppStoreLookupGetResponse
  */
 export const updateSubscriptionSubscriptionsSubscriptionIdPatchParams = zod.object({
   subscription_id: zod.string().describe('Subscription ID'),
+})
+
+export const updateSubscriptionSubscriptionsSubscriptionIdPatchHeader = zod.object({
+  authorization: zod.union([zod.string(), zod.null()]).optional(),
 })
 
 export const updateSubscriptionSubscriptionsSubscriptionIdPatchBodyNameMaxOne = 255
@@ -5104,6 +5381,10 @@ export const deleteSubscriptionSubscriptionsSubscriptionIdDeleteParams = zod.obj
   subscription_id: zod.string().describe('Subscription ID'),
 })
 
+export const deleteSubscriptionSubscriptionsSubscriptionIdDeleteHeader = zod.object({
+  authorization: zod.union([zod.string(), zod.null()]).optional(),
+})
+
 export const deleteSubscriptionSubscriptionsSubscriptionIdDeleteResponse = zod
   .object({
     success: zod.boolean(),
@@ -5114,6 +5395,10 @@ export const deleteSubscriptionSubscriptionsSubscriptionIdDeleteResponse = zod
 /**
  * @summary Run Subscription Auto Post
  */
+export const runSubscriptionAutoPostSubscriptionsAutoPostRunPostHeader = zod.object({
+  authorization: zod.union([zod.string(), zod.null()]).optional(),
+})
+
 export const runSubscriptionAutoPostSubscriptionsAutoPostRunPostBody = zod
   .object({
     as_of: zod
@@ -5150,6 +5435,10 @@ export const listInstallmentsInstallmentsGetQueryActiveOnlyDefault = false
 
 export const listInstallmentsInstallmentsGetQueryParams = zod.object({
   active_only: zod.boolean().optional().describe('Only return active plans'),
+})
+
+export const listInstallmentsInstallmentsGetHeader = zod.object({
+  authorization: zod.union([zod.string(), zod.null()]).optional(),
 })
 
 export const listInstallmentsInstallmentsGetResponseItemsItemFrequencyDefault = 'monthly'
@@ -5203,6 +5492,10 @@ export const listInstallmentsInstallmentsGetResponse = zod
 /**
  * @summary Create Installment
  */
+export const createInstallmentInstallmentsPostHeader = zod.object({
+  authorization: zod.union([zod.string(), zod.null()]).optional(),
+})
+
 export const createInstallmentInstallmentsPostBodyNameMax = 255
 
 export const createInstallmentInstallmentsPostBodyCurrencyDefault = 'HKD'
@@ -5307,6 +5600,10 @@ export const createInstallmentInstallmentsPostResponse = zod
 /**
  * @summary Preview Installment Settle
  */
+export const previewInstallmentSettleInstallmentsSettlePreviewPostHeader = zod.object({
+  authorization: zod.union([zod.string(), zod.null()]).optional(),
+})
+
 export const previewInstallmentSettleInstallmentsSettlePreviewPostBodyNameMax = 255
 
 export const previewInstallmentSettleInstallmentsSettlePreviewPostBodyCurrencyDefault = 'HKD'
@@ -5436,6 +5733,10 @@ export const previewInstallmentSettleInstallmentsSettlePreviewPostResponse = zod
 /**
  * @summary Settle Installment
  */
+export const settleInstallmentInstallmentsSettlePostHeader = zod.object({
+  authorization: zod.union([zod.string(), zod.null()]).optional(),
+})
+
 export const settleInstallmentInstallmentsSettlePostBodyNameMax = 255
 
 export const settleInstallmentInstallmentsSettlePostBodyCurrencyDefault = 'HKD'
@@ -5571,6 +5872,10 @@ export const updateInstallmentInstallmentsInstallmentIdPatchParams = zod.object(
   installment_id: zod.string().describe('Installment ID'),
 })
 
+export const updateInstallmentInstallmentsInstallmentIdPatchHeader = zod.object({
+  authorization: zod.union([zod.string(), zod.null()]).optional(),
+})
+
 export const updateInstallmentInstallmentsInstallmentIdPatchBodyNameMaxOne = 255
 
 export const updateInstallmentInstallmentsInstallmentIdPatchBodyCurrencyMinOne = 3
@@ -5684,6 +5989,10 @@ export const deleteInstallmentInstallmentsInstallmentIdDeleteParams = zod.object
   installment_id: zod.string().describe('Installment ID'),
 })
 
+export const deleteInstallmentInstallmentsInstallmentIdDeleteHeader = zod.object({
+  authorization: zod.union([zod.string(), zod.null()]).optional(),
+})
+
 export const deleteInstallmentInstallmentsInstallmentIdDeleteResponse = zod
   .object({
     success: zod.boolean(),
@@ -5696,6 +6005,10 @@ export const deleteInstallmentInstallmentsInstallmentIdDeleteResponse = zod
  */
 export const payInstallmentInstallmentsInstallmentIdPayPostParams = zod.object({
   installment_id: zod.string().describe('Installment ID'),
+})
+
+export const payInstallmentInstallmentsInstallmentIdPayPostHeader = zod.object({
+  authorization: zod.union([zod.string(), zod.null()]).optional(),
 })
 
 export const payInstallmentInstallmentsInstallmentIdPayPostBody = zod
@@ -5766,6 +6079,10 @@ export const payInstallmentInstallmentsInstallmentIdPayPostResponse = zod
 /**
  * @summary Run Installment Auto Post
  */
+export const runInstallmentAutoPostInstallmentsAutoPostPostHeader = zod.object({
+  authorization: zod.union([zod.string(), zod.null()]).optional(),
+})
+
 export const runInstallmentAutoPostInstallmentsAutoPostPostResponse = zod
   .object({
     as_of: zod.string(),
@@ -5806,6 +6123,10 @@ Note:
     but not used - SQL fast path doesn't require pagination.
  * @summary Quant Deepscan
  */
+export const quantDeepscanQuantDeepscanPostHeader = zod.object({
+  authorization: zod.union([zod.string(), zod.null()]).optional(),
+})
+
 export const quantDeepscanQuantDeepscanPostBodyLimitDefault = 500
 export const quantDeepscanQuantDeepscanPostBodyLimitMax = 1000
 
@@ -6496,6 +6817,10 @@ export const quantDeepscanQuantDeepscanPostResponse = zod
  * LangGraph-native SSE analysis stream.
  * @summary Analyze Sse
  */
+export const analyzeSseAgentsAnalyzeSsePostHeader = zod.object({
+  authorization: zod.union([zod.string(), zod.null()]).optional(),
+})
+
 export const analyzeSseAgentsAnalyzeSsePostBodyQueryMax = 4000
 
 export const analyzeSseAgentsAnalyzeSsePostBodyEnableWebSearchDefault = false
@@ -6619,6 +6944,11 @@ export const editInteractionSseAgentsSessionsSessionIdInteractionsInteractionIdE
   zod.object({
     session_id: zod.string(),
     interaction_id: zod.string(),
+  })
+
+export const editInteractionSseAgentsSessionsSessionIdInteractionsInteractionIdEditSsePostHeader =
+  zod.object({
+    authorization: zod.union([zod.string(), zod.null()]).optional(),
   })
 
 export const editInteractionSseAgentsSessionsSessionIdInteractionsInteractionIdEditSsePostBodyQueryMax = 4000
@@ -6784,6 +7114,11 @@ export const regenerateInteractionSseAgentsSessionsSessionIdInteractionsInteract
     interaction_id: zod.string(),
   })
 
+export const regenerateInteractionSseAgentsSessionsSessionIdInteractionsInteractionIdRegenerateSsePostHeader =
+  zod.object({
+    authorization: zod.union([zod.string(), zod.null()]).optional(),
+  })
+
 export const regenerateInteractionSseAgentsSessionsSessionIdInteractionsInteractionIdRegenerateSsePostBodyEnableWebSearchDefault = false
 export const regenerateInteractionSseAgentsSessionsSessionIdInteractionsInteractionIdRegenerateSsePostBodyCurrentRouteMaxOne = 512
 
@@ -6843,6 +7178,9 @@ export const regenerateInteractionSseAgentsSessionsSessionIdInteractionsInteract
 /**
  * @summary Resolve Tool Permission
  */
+export const resolveToolPermissionAgentsToolPermissionsResolvePostHeader = zod.object({
+  authorization: zod.union([zod.string(), zod.null()]).optional(),
+})
 
 export const resolveToolPermissionAgentsToolPermissionsResolvePostBody = zod
   .object({
@@ -6869,6 +7207,9 @@ export const resolveToolPermissionAgentsToolPermissionsResolvePostResponse = zod
 /**
  * @summary Resolve Tool Permission Sse
  */
+export const resolveToolPermissionSseAgentsToolPermissionsResolveSsePostHeader = zod.object({
+  authorization: zod.union([zod.string(), zod.null()]).optional(),
+})
 
 export const resolveToolPermissionSseAgentsToolPermissionsResolveSsePostBody = zod
   .object({
@@ -6888,6 +7229,9 @@ export const resolveToolPermissionSseAgentsToolPermissionsResolveSsePostBody = z
  * Approve or reject a pending ledger proposal.
  * @summary Approve Proposal
  */
+export const approveProposalAgentsApprovePostHeader = zod.object({
+  authorization: zod.union([zod.string(), zod.null()]).optional(),
+})
 
 export const approveProposalAgentsApprovePostBody = zod
   .object({
@@ -6927,6 +7271,10 @@ export const getProposalGroupAgentsProposalGroupsGroupIdGetParams = zod.object({
   group_id: zod.string(),
 })
 
+export const getProposalGroupAgentsProposalGroupsGroupIdGetHeader = zod.object({
+  authorization: zod.union([zod.string(), zod.null()]).optional(),
+})
+
 export const getProposalGroupAgentsProposalGroupsGroupIdGetResponse = zod
   .object({
     proposal_group: zod.record(zod.string(), zod.unknown()),
@@ -6938,6 +7286,10 @@ export const getProposalGroupAgentsProposalGroupsGroupIdGetResponse = zod
  */
 export const approveAllProposalGroupAgentsProposalGroupsGroupIdApproveAllPostParams = zod.object({
   group_id: zod.string(),
+})
+
+export const approveAllProposalGroupAgentsProposalGroupsGroupIdApproveAllPostHeader = zod.object({
+  authorization: zod.union([zod.string(), zod.null()]).optional(),
 })
 
 export const approveAllProposalGroupAgentsProposalGroupsGroupIdApproveAllPostBody = zod
@@ -6959,6 +7311,10 @@ export const rejectAllProposalGroupAgentsProposalGroupsGroupIdRejectAllPostParam
   group_id: zod.string(),
 })
 
+export const rejectAllProposalGroupAgentsProposalGroupsGroupIdRejectAllPostHeader = zod.object({
+  authorization: zod.union([zod.string(), zod.null()]).optional(),
+})
+
 export const rejectAllProposalGroupAgentsProposalGroupsGroupIdRejectAllPostBody = zod
   .object({
     expected_version: zod.number(),
@@ -6978,6 +7334,11 @@ export const approveProposalGroupItemAgentsProposalGroupsGroupIdItemsItemIdAppro
   zod.object({
     group_id: zod.string(),
     item_id: zod.string(),
+  })
+
+export const approveProposalGroupItemAgentsProposalGroupsGroupIdItemsItemIdApprovePostHeader =
+  zod.object({
+    authorization: zod.union([zod.string(), zod.null()]).optional(),
   })
 
 export const approveProposalGroupItemAgentsProposalGroupsGroupIdItemsItemIdApprovePostBodySupersedePendingSiblingsDefault = false
@@ -7004,6 +7365,10 @@ export const editProposalGroupItemAgentsProposalGroupsGroupIdItemsItemIdPatchPar
   item_id: zod.string(),
 })
 
+export const editProposalGroupItemAgentsProposalGroupsGroupIdItemsItemIdPatchHeader = zod.object({
+  authorization: zod.union([zod.string(), zod.null()]).optional(),
+})
+
 export const editProposalGroupItemAgentsProposalGroupsGroupIdItemsItemIdPatchBody = zod
   .object({
     expected_version: zod.number(),
@@ -7021,6 +7386,10 @@ export const editProposalGroupItemAgentsProposalGroupsGroupIdItemsItemIdPatchRes
  * Resolve provider + provider-native model for the LangGraph chat runtime.
  * @summary Switch Provider
  */
+export const switchProviderAgentsProviderPostHeader = zod.object({
+  authorization: zod.union([zod.string(), zod.null()]).optional(),
+})
+
 export const switchProviderAgentsProviderPostBody = zod
   .object({
     provider: zod.union([zod.enum(['xai', 'gemini']), zod.null()]).optional(),
@@ -7042,6 +7411,10 @@ export const switchProviderAgentsProviderPostResponse = zod
  * List all registered runtime tools for the authenticated actor.
  * @summary Get Tools Catalog
  */
+export const getToolsCatalogAgentsToolsCatalogGetHeader = zod.object({
+  authorization: zod.union([zod.string(), zod.null()]).optional(),
+})
+
 export const getToolsCatalogAgentsToolsCatalogGetResponse = zod
   .object({
     items: zod.array(
@@ -7088,6 +7461,9 @@ export const getToolsCatalogAgentsToolsCatalogGetResponse = zod
  * Execute a registered read-only local tool outside the model runtime.
  * @summary Execute Tool Playground
  */
+export const executeToolPlaygroundAgentsToolsExecutePostHeader = zod.object({
+  authorization: zod.union([zod.string(), zod.null()]).optional(),
+})
 
 export const executeToolPlaygroundAgentsToolsExecutePostBody = zod
   .object({
@@ -7123,6 +7499,10 @@ export const getSessionsAgentsSessionsGetQueryParams = zod.object({
   limit: zod.number().default(getSessionsAgentsSessionsGetQueryLimitDefault),
 })
 
+export const getSessionsAgentsSessionsGetHeader = zod.object({
+  authorization: zod.union([zod.string(), zod.null()]).optional(),
+})
+
 export const getSessionsAgentsSessionsGetResponseItem = zod.string()
 export const getSessionsAgentsSessionsGetResponse = zod.array(
   getSessionsAgentsSessionsGetResponseItem
@@ -7132,6 +7512,10 @@ export const getSessionsAgentsSessionsGetResponse = zod.array(
  * Return persisted custom titles for the requested session ids.
  * @summary Lookup Session Titles
  */
+export const lookupSessionTitlesAgentsSessionTitlesPostHeader = zod.object({
+  authorization: zod.union([zod.string(), zod.null()]).optional(),
+})
+
 export const lookupSessionTitlesAgentsSessionTitlesPostBodySessionIdsMax = 2000
 
 export const lookupSessionTitlesAgentsSessionTitlesPostBody = zod
@@ -7169,6 +7553,10 @@ export const patchSessionAgentsSessionsSessionIdPatchParams = zod.object({
   session_id: zod.string(),
 })
 
+export const patchSessionAgentsSessionsSessionIdPatchHeader = zod.object({
+  authorization: zod.union([zod.string(), zod.null()]).optional(),
+})
+
 export const patchSessionAgentsSessionsSessionIdPatchBodyTitleMax = 200
 
 export const patchSessionAgentsSessionsSessionIdPatchBody = zod
@@ -7188,6 +7576,10 @@ export const patchSessionAgentsSessionsSessionIdPatchResponse = zod.record(
  */
 export const deleteSessionAgentsSessionsSessionIdDeleteParams = zod.object({
   session_id: zod.string(),
+})
+
+export const deleteSessionAgentsSessionsSessionIdDeleteHeader = zod.object({
+  authorization: zod.union([zod.string(), zod.null()]).optional(),
 })
 
 export const deleteSessionAgentsSessionsSessionIdDeleteResponseDeletedMin = 0
@@ -7218,6 +7610,10 @@ export const getSessionHistoryAgentsSessionsSessionIdHistoryGetQueryParams = zod
   limit: zod.number().default(getSessionHistoryAgentsSessionsSessionIdHistoryGetQueryLimitDefault),
 })
 
+export const getSessionHistoryAgentsSessionsSessionIdHistoryGetHeader = zod.object({
+  authorization: zod.union([zod.string(), zod.null()]).optional(),
+})
+
 export const getSessionHistoryAgentsSessionsSessionIdHistoryGetResponseItem = zod.record(
   zod.string(),
   zod.unknown()
@@ -7234,6 +7630,11 @@ export const setInteractionFeedbackAgentsSessionsSessionIdInteractionsInteractio
   zod.object({
     session_id: zod.string(),
     interaction_id: zod.string(),
+  })
+
+export const setInteractionFeedbackAgentsSessionsSessionIdInteractionsInteractionIdFeedbackPutHeader =
+  zod.object({
+    authorization: zod.union([zod.string(), zod.null()]).optional(),
   })
 
 export const setInteractionFeedbackAgentsSessionsSessionIdInteractionsInteractionIdFeedbackPutBody =
@@ -7259,6 +7660,9 @@ export const setInteractionFeedbackAgentsSessionsSessionIdInteractionsInteractio
  * List built-in skills with effective enablement for this actor.
  * @summary Get Skills Catalog
  */
+export const getSkillsCatalogAgentsSkillsCatalogGetHeader = zod.object({
+  authorization: zod.union([zod.string(), zod.null()]).optional(),
+})
 
 export const getSkillsCatalogAgentsSkillsCatalogGetResponseItemsItemDescriptionDefault = ''
 export const getSkillsCatalogAgentsSkillsCatalogGetResponseItemsItemWhenToUseDefault = ''
@@ -7286,6 +7690,10 @@ export const getSkillsCatalogAgentsSkillsCatalogGetResponse = zod.object({
 /**
  * @summary Get Skills Preferences
  */
+export const getSkillsPreferencesAgentsSkillsPreferencesGetHeader = zod.object({
+  authorization: zod.union([zod.string(), zod.null()]).optional(),
+})
+
 export const getSkillsPreferencesAgentsSkillsPreferencesGetResponseVersionDefault = 1
 
 export const getSkillsPreferencesAgentsSkillsPreferencesGetResponse = zod.object({
@@ -7298,6 +7706,10 @@ export const getSkillsPreferencesAgentsSkillsPreferencesGetResponse = zod.object
 /**
  * @summary Put Skills Preferences
  */
+export const putSkillsPreferencesAgentsSkillsPreferencesPutHeader = zod.object({
+  authorization: zod.union([zod.string(), zod.null()]).optional(),
+})
+
 export const putSkillsPreferencesAgentsSkillsPreferencesPutBody = zod.object({
   disabled_ids: zod.array(zod.string()).optional(),
 })
@@ -7438,4 +7850,8 @@ export const getMultipleQuotesMarketQuotesPostResponse = zod.array(
 Weather fetched from Open-Meteo (free, no API key). Cached for 5 min.
  * @summary Get Environment
  */
+export const getEnvironmentContextEnvironmentGetHeader = zod.object({
+  authorization: zod.union([zod.string(), zod.null()]).optional(),
+})
+
 export const getEnvironmentContextEnvironmentGetResponse = zod.record(zod.string(), zod.unknown())

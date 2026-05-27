@@ -4,6 +4,7 @@
 
 import { z } from 'zod'
 
+import { getSupabaseAccessToken } from '@/lib/supabaseClient'
 import { getApiBaseUrl } from './runtime'
 import type { SseParserOptions } from './sse'
 
@@ -229,17 +230,22 @@ export async function createStreamRequest(
   options: StreamRequestOptions = {}
 ): Promise<Response> {
   const { baseUrl = '', headers = {}, signal, accept = 'text/event-stream' } = options
+  const resolvedHeaders = new Headers({
+    'Content-Type': 'application/json',
+    Accept: accept,
+    ...headers,
+  })
+  const accessToken = await getSupabaseAccessToken()
+  if (accessToken && !resolvedHeaders.has('Authorization')) {
+    resolvedHeaders.set('Authorization', `Bearer ${accessToken}`)
+  }
 
   return fetch(`${baseUrl}${endpoint}`, {
     method: 'POST',
-    headers: {
-      'Content-Type': 'application/json',
-      Accept: accept,
-      ...headers,
-    },
+    headers: resolvedHeaders,
     body: JSON.stringify(body),
     signal,
-    credentials: 'include',
+    credentials: 'omit',
   })
 }
 

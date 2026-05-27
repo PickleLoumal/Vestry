@@ -1,3 +1,4 @@
+import { getSupabaseClient } from '@/lib/supabaseClient'
 import { UserApiError, onUserUnauthorized, userClient } from '@/lib/userClient'
 import {
   type ReactNode,
@@ -54,7 +55,7 @@ interface UserAuthContextValue {
   status: UserAuthStatus
   me: UserMe | null
   error: string | null
-  login: (username: string, password: string) => Promise<void>
+  login: (email: string, password: string) => Promise<void>
   logout: () => Promise<void>
   updateProfile: (profile: UserProfileUpdate) => Promise<UserMe>
   uploadAvatar: (file: File) => Promise<UserMe>
@@ -101,6 +102,30 @@ export function UserAuthProvider({ children }: { children: ReactNode }) {
   }, [refresh])
 
   useEffect(() => {
+    let unsubscribe: (() => void) | undefined
+    try {
+      const { data } = getSupabaseClient().auth.onAuthStateChange((event) => {
+        if (!mountedRef.current) return
+        if (event === 'SIGNED_OUT') {
+          setMe(null)
+          setStatus('unauthed')
+          setError(null)
+          return
+        }
+        if (event === 'SIGNED_IN' || event === 'TOKEN_REFRESHED') {
+          void refresh()
+        }
+      })
+      unsubscribe = () => data.subscription.unsubscribe()
+    } catch {
+      unsubscribe = undefined
+    }
+    return () => {
+      unsubscribe?.()
+    }
+  }, [refresh])
+
+  useEffect(() => {
     return onUserUnauthorized(() => {
       if (!mountedRef.current) return
       setMe(null)
@@ -109,17 +134,21 @@ export function UserAuthProvider({ children }: { children: ReactNode }) {
   }, [])
 
   const login = useCallback(
-    async (username: string, password: string) => {
+    async (email: string, password: string) => {
       setError(null)
       try {
-        await userClient.post('/auth/login', { username, password }, { silentOn401: true })
+        const { error: authError } = await getSupabaseClient().auth.signInWithPassword({
+          email,
+          password,
+        })
+        if (authError) throw authError
         await refresh()
       } catch (err) {
         if (!mountedRef.current) return
         const message =
           err instanceof UserApiError
             ? err.status === 401
-              ? 'Invalid username or password.'
+              ? 'Invalid email or password.'
               : err.status === 429
                 ? 'Too many login attempts. Try again in a minute.'
                 : err.message
@@ -135,7 +164,7 @@ export function UserAuthProvider({ children }: { children: ReactNode }) {
 
   const logout = useCallback(async () => {
     try {
-      await userClient.post('/auth/logout', undefined, { silentOn401: true })
+      await getSupabaseClient().auth.signOut()
     } catch {}
     if (!mountedRef.current) return
     setMe(null)

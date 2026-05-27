@@ -1,0 +1,61 @@
+from __future__ import annotations
+
+import pytest
+
+from vestry.ledger import db as ledger_db
+from vestry.ledger.tenancy import set_ledger_owner_user_id
+
+
+def test_ledger_dsn_normalizer_maps_sslmode_for_sqlalchemy_asyncpg() -> None:
+    normalized = ledger_db._normalize_ledger_dsn(
+        "postgresql://user:pass@example.test:5432/postgres?sslmode=require"
+    )
+
+    assert normalized == (
+        "postgresql+asyncpg://user:pass@example.test:5432/postgres?ssl=require"
+    )
+
+
+class _FakeSession:
+    def __init__(self) -> None:
+        self.executed: list[tuple[str, dict[str, str] | None]] = []
+        self.committed = False
+        self.rolled_back = False
+
+    async def __aenter__(self) -> _FakeSession:
+        return self
+
+    async def __aexit__(self, exc_type, exc, tb) -> None:
+        return None
+
+    async def execute(self, statement, params=None):
+        self.executed.append((str(statement), params))
+
+    async def commit(self) -> None:
+        self.committed = True
+
+    async def rollback(self) -> None:
+        self.rolled_back = True
+
+
+@pytest.mark.asyncio
+async def test_session_scope_sets_transaction_local_rls_user_context(
+    monkeypatch,
+) -> None:
+    session = _FakeSession()
+
+    async def _initialize() -> object:
+        return object()
+
+    monkeypatch.setattr(ledger_db, "initialize_ledger_engine", _initialize)
+    monkeypatch.setattr(ledger_db, "get_async_session_factory", lambda: lambda: session)
+    set_ledger_owner_user_id("auth-user-1")
+
+    async with ledger_db.session_scope() as yielded:
+        assert yielded is session
+
+    assert (
+        "SELECT set_config('app.current_user_id', :user_id, true)",
+        {"user_id": "auth-user-1"},
+    ) in session.executed
+    assert session.committed is True

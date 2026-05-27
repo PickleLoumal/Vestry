@@ -1,0 +1,138 @@
+"""Supabase Auth JWT verification."""
+
+from __future__ import annotations
+
+import inspect
+import time
+from collections.abc import Callable
+from dataclasses import dataclass
+from typing import Any
+
+import httpx
+import jwt
+
+
+class SupabaseJwtError(ValueError):
+    """Raised when a Supabase access token cannot be trusted."""
+
+
+@dataclass(frozen=True, slots=True)
+class SupabaseJwtClaims:
+    subject: str
+    role: str | None
+    email: str | None
+    issuer: str
+    audience: str
+    payload: dict[str, Any]
+
+
+class SupabaseJwtVerifier:
+    """Verify Supabase Auth access tokens against the project JWKS endpoint."""
+
+    def __init__(
+        self,
+        *,
+        supabase_url: str,
+        audience: str = "authenticated",
+        issuer: str | None = None,
+        jwks_url: str | None = None,
+        jwks_fetcher: Callable[[], Any] | None = None,
+        cache_ttl_seconds: int = 300,
+    ) -> None:
+        self._supabase_url = supabase_url.rstrip("/")
+        self._audience = audience
+        self._issuer = issuer or f"{self._supabase_url}/auth/v1"
+        self._jwks_url = jwks_url or f"{self._issuer}/.well-known/jwks.json"
+        self._jwks_fetcher = jwks_fetcher
+        self._cache_ttl_seconds = cache_ttl_seconds
+        self._cached_jwks: dict[str, Any] | None = None
+        self._cached_at = 0.0
+
+    async def verify(self, token: str) -> SupabaseJwtClaims:
+        header = self._unverified_header(token)
+        kid = header.get("kid")
+        alg = header.get("alg")
+        if not isinstance(kid, str) or not kid:
+            raise SupabaseJwtError("Supabase JWT is missing a signing key id")
+        if alg not in {"ES256", "RS256"}:
+            raise SupabaseJwtError("Unsupported Supabase JWT signing algorithm")
+
+        jwk = await self._find_jwk(kid)
+        key = jwt.PyJWK(jwk).key
+        try:
+            payload = jwt.decode(
+                token,
+                key=key,
+                algorithms=[alg],
+                audience=self._audience,
+                issuer=self._issuer,
+            )
+        except jwt.InvalidAudienceError as exc:
+            raise SupabaseJwtError("Invalid audience") from exc
+        except jwt.InvalidIssuerError as exc:
+            raise SupabaseJwtError("Invalid issuer") from exc
+        except jwt.ExpiredSignatureError as exc:
+            raise SupabaseJwtError("Supabase JWT has expired") from exc
+        except jwt.InvalidTokenError as exc:
+            raise SupabaseJwtError("Invalid Supabase JWT") from exc
+
+        subject = payload.get("sub")
+        if not isinstance(subject, str) or not subject:
+            raise SupabaseJwtError("Supabase JWT is missing subject")
+
+        audience = payload.get("aud")
+        if isinstance(audience, list):
+            audience_value = ",".join(str(item) for item in audience)
+        else:
+            audience_value = str(audience)
+
+        role = payload.get("role")
+        email = payload.get("email")
+        return SupabaseJwtClaims(
+            subject=subject,
+            role=role if isinstance(role, str) else None,
+            email=email if isinstance(email, str) else None,
+            issuer=str(payload.get("iss")),
+            audience=audience_value,
+            payload=dict(payload),
+        )
+
+    @staticmethod
+    def _unverified_header(token: str) -> dict[str, Any]:
+        try:
+            return jwt.get_unverified_header(token)
+        except jwt.InvalidTokenError as exc:
+            raise SupabaseJwtError("Invalid Supabase JWT header") from exc
+
+    async def _find_jwk(self, kid: str) -> dict[str, Any]:
+        jwks = await self._get_jwks()
+        keys = jwks.get("keys")
+        if not isinstance(keys, list):
+            raise SupabaseJwtError("Supabase JWKS response is malformed")
+        for key in keys:
+            if isinstance(key, dict) and key.get("kid") == kid:
+                return key
+        raise SupabaseJwtError("Unknown Supabase JWT signing key")
+
+    async def _get_jwks(self) -> dict[str, Any]:
+        now = time.monotonic()
+        if (
+            self._cached_jwks is not None
+            and now - self._cached_at < self._cache_ttl_seconds
+        ):
+            return self._cached_jwks
+
+        if self._jwks_fetcher is not None:
+            raw = self._jwks_fetcher()
+            jwks = await raw if inspect.isawaitable(raw) else raw
+        else:
+            async with httpx.AsyncClient(timeout=5.0) as client:
+                response = await client.get(self._jwks_url)
+                response.raise_for_status()
+                jwks = response.json()
+
+        if not isinstance(jwks, dict):
+            raise SupabaseJwtError("Supabase JWKS response is malformed")
+        self._cached_jwks = jwks
+        self._cached_at = now
+        return jwks

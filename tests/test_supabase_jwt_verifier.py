@@ -1,0 +1,119 @@
+from __future__ import annotations
+
+import time
+from uuid import uuid4
+
+import jwt
+import pytest
+from cryptography.hazmat.primitives.asymmetric import ec
+
+from vestry.infrastructure.auth.supabase import SupabaseJwtError, SupabaseJwtVerifier
+
+
+def _ec_private_key():
+    return ec.generate_private_key(ec.SECP256R1())
+
+
+def _public_jwk(private_key, *, kid: str) -> dict[str, object]:
+    jwk = jwt.algorithms.ECAlgorithm.to_jwk(private_key.public_key(), as_dict=True)
+    jwk.update({"kid": kid, "alg": "ES256", "use": "sig"})
+    return jwk
+
+
+def _access_token(
+    private_key,
+    *,
+    kid: str,
+    subject: str,
+    issuer: str,
+    audience: str = "authenticated",
+    expires_at: int | None = None,
+) -> str:
+    now = int(time.time())
+    return jwt.encode(
+        {
+            "sub": subject,
+            "iss": issuer,
+            "aud": audience,
+            "role": "authenticated",
+            "email": "j@example.test",
+            "exp": expires_at if expires_at is not None else now + 300,
+            "iat": now - 5,
+        },
+        private_key,
+        algorithm="ES256",
+        headers={"kid": kid, "typ": "JWT"},
+    )
+
+
+@pytest.mark.asyncio
+async def test_supabase_jwt_verifier_accepts_valid_es256_access_token() -> None:
+    issuer = "https://project-ref.supabase.co/auth/v1"
+    key = _ec_private_key()
+    user_id = str(uuid4())
+    token = _access_token(key, kid="kid-1", subject=user_id, issuer=issuer)
+
+    verifier = SupabaseJwtVerifier(
+        supabase_url="https://project-ref.supabase.co",
+        jwks_fetcher=lambda: {"keys": [_public_jwk(key, kid="kid-1")]},
+    )
+
+    claims = await verifier.verify(token)
+
+    assert claims.subject == user_id
+    assert claims.role == "authenticated"
+    assert claims.email == "j@example.test"
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize(
+    ("audience", "kid", "issuer_override", "expires_at", "expected"),
+    [
+        ("wrong-audience", "kid-1", None, None, "Invalid audience"),
+        (
+            "authenticated",
+            "unknown-kid",
+            None,
+            None,
+            "Unknown Supabase JWT signing key",
+        ),
+        (
+            "authenticated",
+            "kid-1",
+            "https://evil.example/auth/v1",
+            None,
+            "Invalid issuer",
+        ),
+        (
+            "authenticated",
+            "kid-1",
+            None,
+            int(time.time()) - 30,
+            "Supabase JWT has expired",
+        ),
+    ],
+)
+async def test_supabase_jwt_verifier_rejects_invalid_access_tokens(
+    audience: str,
+    kid: str,
+    issuer_override: str | None,
+    expires_at: int | None,
+    expected: str,
+) -> None:
+    issuer = "https://project-ref.supabase.co/auth/v1"
+    key = _ec_private_key()
+    token = _access_token(
+        key,
+        kid=kid,
+        subject=str(uuid4()),
+        issuer=issuer_override or issuer,
+        audience=audience,
+        expires_at=expires_at,
+    )
+    verifier = SupabaseJwtVerifier(
+        supabase_url="https://project-ref.supabase.co",
+        jwks_fetcher=lambda: {"keys": [_public_jwk(key, kid="kid-1")]},
+    )
+
+    with pytest.raises(SupabaseJwtError, match=expected):
+        await verifier.verify(token)

@@ -1,5 +1,5 @@
 # Vestry Brain (FastAPI) container
-FROM python:3.11-slim
+FROM python:3.13-slim
 
 ENV PYTHONDONTWRITEBYTECODE=1 \
     PYTHONUNBUFFERED=1
@@ -13,4 +13,4 @@ COPY alembic.ini /app/alembic.ini
 COPY alembic /app/alembic
 COPY vestry /app/vestry
 
-CMD ["uvicorn", "vestry.presentation.app:app", "--host", "0.0.0.0", "--port", "8000"]
+CMD uvicorn vestry.presentation.app:app --host 0.0.0.0 --port ${PORT:-8000}
