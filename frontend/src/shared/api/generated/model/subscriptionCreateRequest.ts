@@ -5,6 +5,7 @@
  * AI-powered personal finance intelligence API
  * OpenAPI spec version: 0.2.0
  */
+import type { SubscriptionCreateRequestSourceUrl } from './subscriptionCreateRequestSourceUrl'
 import type { SubscriptionCreateRequestFrequency } from './subscriptionCreateRequestFrequency'
 import type { SubscriptionCreateRequestCategoryId } from './subscriptionCreateRequestCategoryId'
 
@@ -17,6 +18,7 @@ export interface SubscriptionCreateRequest {
    * @maxLength 255
    */
   name: string
+  source_url?: SubscriptionCreateRequestSourceUrl
   /** */
   amount: number
   /**

@@ -5,6 +5,10 @@
  * AI-powered personal finance intelligence API
  * OpenAPI spec version: 0.2.0
  */
+import type { SubscriptionResponseSourceUrl } from './subscriptionResponseSourceUrl'
+import type { SubscriptionResponseIconSource } from './subscriptionResponseIconSource'
+import type { SubscriptionResponseIconKey } from './subscriptionResponseIconKey'
+import type { SubscriptionResponseIconUrl } from './subscriptionResponseIconUrl'
 import type { SubscriptionResponseCategoryId } from './subscriptionResponseCategoryId'
 
 /**
@@ -13,6 +17,10 @@ import type { SubscriptionResponseCategoryId } from './subscriptionResponseCateg
 export interface SubscriptionResponse {
   id: string
   name: string
+  source_url?: SubscriptionResponseSourceUrl
+  icon_source?: SubscriptionResponseIconSource
+  icon_key?: SubscriptionResponseIconKey
+  icon_url?: SubscriptionResponseIconUrl
   amount: number
   currency: string
   frequency: string

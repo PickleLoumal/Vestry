@@ -4908,6 +4908,10 @@ export const listSubscriptionsSubscriptionsGetResponse = zod
         .object({
           id: zod.string(),
           name: zod.string(),
+          source_url: zod.union([zod.string(), zod.null()]).optional(),
+          icon_source: zod.union([zod.string(), zod.null()]).optional(),
+          icon_key: zod.union([zod.string(), zod.null()]).optional(),
+          icon_url: zod.union([zod.string(), zod.null()]).optional(),
           amount: zod.number(),
           currency: zod.string(),
           frequency: zod.string(),
@@ -4932,6 +4936,8 @@ export const listSubscriptionsSubscriptionsGetResponse = zod
  */
 export const createSubscriptionSubscriptionsPostBodyNameMax = 255
 
+export const createSubscriptionSubscriptionsPostBodySourceUrlMaxOne = 2000
+
 export const createSubscriptionSubscriptionsPostBodyCurrencyDefault = 'HKD'
 export const createSubscriptionSubscriptionsPostBodyCurrencyMin = 3
 export const createSubscriptionSubscriptionsPostBodyCurrencyMax = 3
@@ -4943,6 +4949,9 @@ export const createSubscriptionSubscriptionsPostBodyActiveDefault = true
 export const createSubscriptionSubscriptionsPostBody = zod
   .object({
     name: zod.string().min(1).max(createSubscriptionSubscriptionsPostBodyNameMax),
+    source_url: zod
+      .union([zod.string().max(createSubscriptionSubscriptionsPostBodySourceUrlMaxOne), zod.null()])
+      .optional(),
     amount: zod.number(),
     currency: zod
       .string()
@@ -4965,6 +4974,10 @@ export const createSubscriptionSubscriptionsPostResponse = zod
   .object({
     id: zod.string(),
     name: zod.string(),
+    source_url: zod.union([zod.string(), zod.null()]).optional(),
+    icon_source: zod.union([zod.string(), zod.null()]).optional(),
+    icon_key: zod.union([zod.string(), zod.null()]).optional(),
+    icon_url: zod.union([zod.string(), zod.null()]).optional(),
     amount: zod.number(),
     currency: zod.string(),
     frequency: zod.string(),
@@ -4981,6 +4994,37 @@ export const createSubscriptionSubscriptionsPostResponse = zod
   .describe('Subscription response payload.')
 
 /**
+ * @summary Lookup Subscription App Store Url
+ */
+export const lookupSubscriptionAppStoreUrlSubscriptionsAppStoreLookupGetQueryUrlMax = 2000
+
+export const lookupSubscriptionAppStoreUrlSubscriptionsAppStoreLookupGetQueryCountryDefault = 'us'
+export const lookupSubscriptionAppStoreUrlSubscriptionsAppStoreLookupGetQueryCountryMin = 2
+export const lookupSubscriptionAppStoreUrlSubscriptionsAppStoreLookupGetQueryCountryMax = 2
+
+export const lookupSubscriptionAppStoreUrlSubscriptionsAppStoreLookupGetQueryParams = zod.object({
+  url: zod
+    .string()
+    .min(1)
+    .max(lookupSubscriptionAppStoreUrlSubscriptionsAppStoreLookupGetQueryUrlMax),
+  country: zod
+    .string()
+    .min(lookupSubscriptionAppStoreUrlSubscriptionsAppStoreLookupGetQueryCountryMin)
+    .max(lookupSubscriptionAppStoreUrlSubscriptionsAppStoreLookupGetQueryCountryMax)
+    .default(lookupSubscriptionAppStoreUrlSubscriptionsAppStoreLookupGetQueryCountryDefault),
+})
+
+export const lookupSubscriptionAppStoreUrlSubscriptionsAppStoreLookupGetResponse = zod
+  .object({
+    app_id: zod.string(),
+    name: zod.string(),
+    artwork_url: zod.union([zod.string(), zod.null()]).optional(),
+    bundle_id: zod.union([zod.string(), zod.null()]).optional(),
+    source_url: zod.string(),
+  })
+  .describe('Resolved App Store metadata for a subscription source URL.')
+
+/**
  * @summary Update Subscription
  */
 export const updateSubscriptionSubscriptionsSubscriptionIdPatchParams = zod.object({
@@ -4988,6 +5032,8 @@ export const updateSubscriptionSubscriptionsSubscriptionIdPatchParams = zod.obje
 })
 
 export const updateSubscriptionSubscriptionsSubscriptionIdPatchBodyNameMaxOne = 255
+
+export const updateSubscriptionSubscriptionsSubscriptionIdPatchBodySourceUrlMaxOne = 2000
 
 export const updateSubscriptionSubscriptionsSubscriptionIdPatchBodyCurrencyMinOne = 3
 export const updateSubscriptionSubscriptionsSubscriptionIdPatchBodyCurrencyMaxOne = 3
@@ -4997,6 +5043,12 @@ export const updateSubscriptionSubscriptionsSubscriptionIdPatchBody = zod
     name: zod
       .union([
         zod.string().min(1).max(updateSubscriptionSubscriptionsSubscriptionIdPatchBodyNameMaxOne),
+        zod.null(),
+      ])
+      .optional(),
+    source_url: zod
+      .union([
+        zod.string().max(updateSubscriptionSubscriptionsSubscriptionIdPatchBodySourceUrlMaxOne),
         zod.null(),
       ])
       .optional(),
@@ -5026,6 +5078,10 @@ export const updateSubscriptionSubscriptionsSubscriptionIdPatchResponse = zod
   .object({
     id: zod.string(),
     name: zod.string(),
+    source_url: zod.union([zod.string(), zod.null()]).optional(),
+    icon_source: zod.union([zod.string(), zod.null()]).optional(),
+    icon_key: zod.union([zod.string(), zod.null()]).optional(),
+    icon_url: zod.union([zod.string(), zod.null()]).optional(),
     amount: zod.number(),
     currency: zod.string(),
     frequency: zod.string(),

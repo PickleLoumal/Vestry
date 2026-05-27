@@ -1419,6 +1419,23 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/subscriptions/app-store/lookup": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Lookup Subscription App Store Url */
+        get: operations["lookup_subscription_app_store_url_subscriptions_app_store_lookup_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/subscriptions/{subscription_id}": {
         parameters: {
             query?: never;
@@ -5748,6 +5765,22 @@ export interface components {
             items: components["schemas"]["SkillCatalogItem"][];
         };
         /**
+         * SubscriptionAppStoreLookupResponse
+         * @description Resolved App Store metadata for a subscription source URL.
+         */
+        SubscriptionAppStoreLookupResponse: {
+            /** App Id */
+            app_id: string;
+            /** Name */
+            name: string;
+            /** Artwork Url */
+            artwork_url?: string | null;
+            /** Bundle Id */
+            bundle_id?: string | null;
+            /** Source Url */
+            source_url: string;
+        };
+        /**
          * SubscriptionAutoPostItem
          * @description Single posted subscription event.
          */
@@ -5797,6 +5830,8 @@ export interface components {
         SubscriptionCreateRequest: {
             /** Name */
             name: string;
+            /** Source Url */
+            source_url?: string | null;
             /** Amount */
             amount: number;
             /**
@@ -5861,6 +5896,14 @@ export interface components {
             id: string;
             /** Name */
             name: string;
+            /** Source Url */
+            source_url?: string | null;
+            /** Icon Source */
+            icon_source?: string | null;
+            /** Icon Key */
+            icon_key?: string | null;
+            /** Icon Url */
+            icon_url?: string | null;
             /** Amount */
             amount: number;
             /** Currency */
@@ -5893,6 +5936,8 @@ export interface components {
         SubscriptionUpdateRequest: {
             /** Name */
             name?: string | null;
+            /** Source Url */
+            source_url?: string | null;
             /** Amount */
             amount?: number | null;
             /** Currency */
@@ -10794,6 +10839,40 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["SubscriptionResponse"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    lookup_subscription_app_store_url_subscriptions_app_store_lookup_get: {
+        parameters: {
+            query: {
+                url: string;
+                country?: string;
+            };
+            header?: never;
+            path?: never;
+            cookie?: {
+                vestry_session?: string | null;
+            };
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["SubscriptionAppStoreLookupResponse"];
                 };
             };
             /** @description Validation Error */

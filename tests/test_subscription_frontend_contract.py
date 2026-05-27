@@ -23,3 +23,6 @@ def test_frontend_subscription_response_exposes_created_at() -> None:
     source = SUBSCRIPTION_RESPONSE_MODEL.read_text()
 
     assert "created_at: string" in source
+    assert "source_url?" in source
+    assert "icon_key?" in source
+    assert "icon_url?" in source

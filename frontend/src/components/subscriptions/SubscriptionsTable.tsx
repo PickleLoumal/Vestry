@@ -36,13 +36,6 @@ const DUE_CLASSES: Record<string, string> = {
   normal: 'text-muted-foreground',
 }
 
-const DUE_DOT: Record<string, string> = {
-  overdue: 'bg-rose-500',
-  today: 'bg-rose-500',
-  soon: 'bg-amber-500',
-  normal: 'bg-zinc-300',
-}
-
 /**
  * Compact, dense schedule view of all subscriptions in a group.
  * Row click navigates to the detail page; action buttons stop propagation.
@@ -106,18 +99,14 @@ export function SubscriptionsTable({
               {/* Vendor */}
               <TableCell className="px-2 py-2.5">
                 <div className="flex min-w-0 items-center gap-2.5">
-                  <span className="relative shrink-0">
-                    <SubscriptionBrandMark name={sub.name} size="sm" dimmed={!sub.active} />
-                    {sub.active && (
-                      <span
-                        aria-hidden="true"
-                        className={cn(
-                          'absolute -right-0.5 -top-0.5 h-1.5 w-1.5 rounded-full ring-2 ring-white',
-                          DUE_DOT[dueState]
-                        )}
-                      />
-                    )}
-                  </span>
+                  <SubscriptionBrandMark
+                    name={sub.name}
+                    sourceUrl={sub.source_url}
+                    iconKey={sub.icon_key}
+                    iconUrl={sub.icon_url}
+                    size="sm"
+                    dimmed={!sub.active}
+                  />
                   <div className="flex min-w-0 items-center gap-1.5">
                     <span className="truncate font-medium text-foreground">{sub.name}</span>
                     {sub.auto_post && (

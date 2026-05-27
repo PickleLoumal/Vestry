@@ -6,9 +6,15 @@ interface BrandDefinition {
 const BRAND_DEFINITIONS: BrandDefinition[] = [
   { domain: 'one.google.com', aliases: ['google one', 'googleone', 'google 1'] },
   { domain: 'workspace.google.com', aliases: ['google workspace', 'g suite', 'gsuite'] },
+  { domain: 'drive.google.com', aliases: ['google drive', 'google storage'] },
+  { domain: 'meet.google.com', aliases: ['google meet'] },
+  { domain: 'cloud.google.com', aliases: ['google cloud', 'gcp'] },
   { domain: 'youtube.com', aliases: ['youtube premium', 'youtube music', 'youtube tv', 'youtube'] },
   { domain: 'chatgpt.com', aliases: ['chatgpt', 'chat gpt'] },
-  { domain: 'openai.com', aliases: ['openai', 'open ai', 'codex', 'openai api', 'openai credits'] },
+  {
+    domain: 'openai.com',
+    aliases: ['openai', 'open ai', 'codex', 'openai codex', 'openai api', 'openai credits'],
+  },
   { domain: 'anthropic.com', aliases: ['anthropic'] },
   { domain: 'claude.ai', aliases: ['claude', 'claude ai', 'claude pro', 'claude max'] },
   { domain: 'gemini.google.com', aliases: ['gemini', 'gemini advanced', 'google gemini'] },
@@ -26,9 +32,12 @@ const BRAND_DEFINITIONS: BrandDefinition[] = [
   { domain: 'zoom.us', aliases: ['zoom'] },
   { domain: 'telegram.org', aliases: ['telegram'] },
   { domain: 'linkedin.com', aliases: ['linkedin', 'linked in', 'linkedin premium'] },
-  { domain: 'microsoft.com', aliases: ['microsoft', 'microsoft 365', 'office 365', 'onedrive'] },
-  { domain: 'apple.com', aliases: ['apple', 'apple one', 'apple tv', 'apple tv+', 'apple music'] },
-  { domain: 'icloud.com', aliases: ['icloud', 'i cloud', 'icloud storage'] },
+  { domain: 'microsoft.com', aliases: ['microsoft', 'microsoft 365', 'office 365'] },
+  { domain: 'onedrive.live.com', aliases: ['onedrive', 'one drive'] },
+  { domain: 'apple.com', aliases: ['apple', 'apple one'] },
+  { domain: 'music.apple.com', aliases: ['apple music'] },
+  { domain: 'tv.apple.com', aliases: ['apple tv', 'apple tv+'] },
+  { domain: 'icloud.com', aliases: ['icloud', 'i cloud', 'icloud storage', 'apple icloud'] },
   { domain: 'adobe.com', aliases: ['adobe', 'creative cloud', 'adobe creative cloud'] },
   { domain: 'dropbox.com', aliases: ['dropbox'] },
   { domain: '1password.com', aliases: ['1password', 'onepassword', 'one password'] },
@@ -41,7 +50,8 @@ const BRAND_DEFINITIONS: BrandDefinition[] = [
   { domain: 'spotify.com', aliases: ['spotify', 'spotify premium'] },
   { domain: 'hulu.com', aliases: ['hulu'] },
   { domain: 'disneyplus.com', aliases: ['disney plus', 'disney+', 'disney'] },
-  { domain: 'max.com', aliases: ['hbo max', 'max'] },
+  { domain: 'hbomax.com', aliases: ['hbo max', 'hbomax', 'hbo'] },
+  { domain: 'max.com', aliases: ['max'] },
   { domain: 'primevideo.com', aliases: ['prime video', 'amazon prime video'] },
   { domain: 'amazon.com', aliases: ['amazon prime'] },
   { domain: 'patreon.com', aliases: ['patreon'] },
@@ -55,7 +65,6 @@ const BRAND_DEFINITIONS: BrandDefinition[] = [
   { domain: 'udemy.com', aliases: ['udemy'] },
   { domain: 'grammarly.com', aliases: ['grammarly'] },
   { domain: 'tradingview.com', aliases: ['tradingview', 'trading view'] },
-  { domain: 'icloud.com', aliases: ['apple icloud'] },
   { domain: 'nordvpn.com', aliases: ['nordvpn', 'nord vpn'] },
   { domain: 'expressvpn.com', aliases: ['expressvpn', 'express vpn'] },
   { domain: 'surfshark.com', aliases: ['surfshark'] },
@@ -74,8 +83,29 @@ function normalizeHost(host: string): string {
 function getDomainFromText(value: string): string | null {
   const match = value.match(DOMAIN_PATTERN)
   if (!match?.[1]) return null
-
   return normalizeHost(match[1])
+}
+
+export function getAppStoreAppId(sourceUrl: string | null | undefined): string | null {
+  if (!sourceUrl?.trim()) return null
+
+  let parsed: URL
+  try {
+    parsed = new URL(sourceUrl.trim())
+  } catch {
+    return null
+  }
+
+  const host = normalizeHost(parsed.hostname)
+  if (host !== 'apps.apple.com' && host !== 'itunes.apple.com') return null
+
+  const pathId = parsed.pathname
+    .split('/')
+    .find((segment) => segment.startsWith('id') && /^\d+$/.test(segment.slice(2)))
+  if (pathId) return pathId.slice(2)
+
+  const queryId = parsed.searchParams.get('id')
+  return queryId && /^\d+$/.test(queryId) ? queryId : null
 }
 
 function normalizeAlias(value: string): string {
@@ -108,8 +138,8 @@ function escapeRegExp(value: string): string {
   return value.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')
 }
 
-export function getSubscriptionBrandDomain(name: string): string | null {
-  const directDomain = getDomainFromText(name)
+export function getSubscriptionBrandDomain(name: string, sourceUrl?: string | null): string | null {
+  const directDomain = getDomainFromText(sourceUrl || name)
   if (directDomain) return directDomain
 
   const normalizedName = normalizeAlias(name)
@@ -123,8 +153,13 @@ export function getSubscriptionBrandDomain(name: string): string | null {
   return match?.domain ?? null
 }
 
-export function getSubscriptionBrandIconUrl(name: string): string | null {
-  const domain = getSubscriptionBrandDomain(name)
+export function getSubscriptionBrandIconUrl(
+  name: string,
+  sourceUrl?: string | null
+): string | null {
+  if (getAppStoreAppId(sourceUrl)) return null
+
+  const domain = getSubscriptionBrandDomain(name, sourceUrl)
   if (!domain) return null
   return `https://www.google.com/s2/favicons?domain=${encodeURIComponent(domain)}&sz=64`
 }

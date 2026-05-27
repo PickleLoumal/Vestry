@@ -238,6 +238,9 @@ export function UpcomingBillsTimeline({
                                   <span className="flex min-w-0 items-center gap-2">
                                     <SubscriptionBrandMark
                                       name={bill.subscription.name}
+                                      sourceUrl={bill.subscription.source_url}
+                                      iconKey={bill.subscription.icon_key}
+                                      iconUrl={bill.subscription.icon_url}
                                       size="sm"
                                     />
                                     <span className="truncate font-medium text-foreground">

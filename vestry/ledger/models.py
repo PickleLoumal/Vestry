@@ -652,6 +652,10 @@ class SubscriptionModel(Base):
         index=True,
     )
     name: Mapped[str] = mapped_column(String(255), nullable=False)
+    source_url: Mapped[str | None] = mapped_column(String(2000), nullable=True)
+    icon_source: Mapped[str | None] = mapped_column(String(32), nullable=True)
+    icon_key: Mapped[str | None] = mapped_column(String(96), nullable=True)
+    icon_url: Mapped[str | None] = mapped_column(String(2000), nullable=True)
     amount: Mapped[Decimal] = mapped_column(Numeric(18, 2), nullable=False)
     currency: Mapped[str] = mapped_column(String(3), nullable=False, default="HKD")
     frequency: Mapped[str] = mapped_column(

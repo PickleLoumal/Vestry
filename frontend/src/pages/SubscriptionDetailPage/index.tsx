@@ -434,6 +434,9 @@ export function SubscriptionDetailPage() {
                 <div className="flex items-center gap-5">
                   <SubscriptionBrandMark
                     name={subscription.name}
+                    sourceUrl={subscription.source_url}
+                    iconKey={subscription.icon_key}
+                    iconUrl={subscription.icon_url}
                     size="lg"
                     dimmed={!subscription.active}
                   />

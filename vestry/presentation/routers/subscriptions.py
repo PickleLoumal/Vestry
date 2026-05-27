@@ -8,9 +8,12 @@ from __future__ import annotations
 
 from fastapi import APIRouter, Depends, HTTPException, Path, Query
 
+from vestry.application.services.app_store import lookup_app_store_metadata
+from vestry.application.services.subscription_icons import resolve_subscription_icon
 from vestry.ledger.repositories.subscription import LedgerSubscriptionRepository
 from vestry.presentation.dependencies import get_current_user
 from vestry.presentation.schemas.subscriptions import (
+    SubscriptionAppStoreLookupResponse,
     SubscriptionAutoPostResponse,
     SubscriptionAutoPostRunRequest,
     SubscriptionCreateRequest,
@@ -50,9 +53,14 @@ async def create_subscription(
     request: SubscriptionCreateRequest,
 ) -> SubscriptionResponse:
     repo = _repo()
+    icon_identity = await resolve_subscription_icon(request.name, request.source_url)
     try:
         row = await repo.create(
             name=request.name,
+            source_url=request.source_url,
+            icon_source=icon_identity.icon_source,
+            icon_key=icon_identity.icon_key,
+            icon_url=icon_identity.icon_url,
             amount=request.amount,
             currency=request.currency,
             frequency=request.frequency,
@@ -68,6 +76,33 @@ async def create_subscription(
     return SubscriptionResponse.model_validate(row)
 
 
+@router.get(
+    "/app-store/lookup",
+    response_model=SubscriptionAppStoreLookupResponse,
+    dependencies=[Depends(get_current_user)],
+)
+async def lookup_subscription_app_store_url(
+    url: str = Query(..., min_length=1, max_length=2000),
+    country: str = Query("us", min_length=2, max_length=2),
+) -> SubscriptionAppStoreLookupResponse:
+    try:
+        metadata = await lookup_app_store_metadata(url, country=country.lower())
+    except ValueError as exc:
+        raise HTTPException(status_code=400, detail=str(exc)) from exc
+    except LookupError as exc:
+        raise HTTPException(status_code=404, detail=str(exc)) from exc
+    except Exception as exc:
+        raise HTTPException(status_code=502, detail="App Store lookup failed") from exc
+
+    return SubscriptionAppStoreLookupResponse(
+        app_id=metadata.app_id,
+        name=metadata.name,
+        artwork_url=metadata.artwork_url,
+        bundle_id=metadata.bundle_id,
+        source_url=metadata.source_url or url,
+    )
+
+
 @router.patch(
     "/{subscription_id}",
     response_model=SubscriptionResponse,
@@ -78,10 +113,26 @@ async def update_subscription(
     subscription_id: str = Path(..., description="Subscription ID"),
 ) -> SubscriptionResponse:
     repo = _repo()
+    changes = request.model_dump(exclude_unset=True)
+    if "name" in changes or "source_url" in changes:
+        existing = await repo.get_by_id(subscription_id)
+        if existing is None:
+            raise HTTPException(status_code=404, detail="Subscription not found")
+        icon_identity = await resolve_subscription_icon(
+            changes.get("name") or existing["name"],
+            changes.get("source_url", existing.get("source_url")),
+        )
+        changes.update(
+            {
+                "icon_source": icon_identity.icon_source,
+                "icon_key": icon_identity.icon_key,
+                "icon_url": icon_identity.icon_url,
+            }
+        )
     try:
         row = await repo.update(
             subscription_id,
-            **request.model_dump(exclude_none=True),
+            **changes,
         )
     except ValueError as exc:
         raise HTTPException(status_code=400, detail=str(exc)) from exc
