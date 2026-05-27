@@ -1,59 +1,126 @@
-const BRAND_DOMAINS: Record<string, string> = {
-  adobe: 'adobe.com',
-  anthropic: 'anthropic.com',
-  apple: 'apple.com',
-  aws: 'aws.amazon.com',
-  canva: 'canva.com',
-  chatgpt: 'chatgpt.com',
-  claude: 'claude.ai',
-  codex: 'openai.com',
-  cursor: 'cursor.com',
-  discord: 'discord.com',
-  dropbox: 'dropbox.com',
-  figma: 'figma.com',
-  gemini: 'gemini.google.com',
-  github: 'github.com',
-  google: 'google.com',
-  googleone: 'one.google.com',
-  googleworkspace: 'workspace.google.com',
-  icloud: 'icloud.com',
-  lastpass: 'lastpass.com',
-  linear: 'linear.app',
-  linkedin: 'linkedin.com',
-  microsoft: 'microsoft.com',
-  midjourney: 'midjourney.com',
-  netflix: 'netflix.com',
-  notion: 'notion.so',
-  onepassword: '1password.com',
-  openai: 'openai.com',
-  perplexity: 'perplexity.ai',
-  proton: 'proton.me',
-  slack: 'slack.com',
-  spotify: 'spotify.com',
-  supabase: 'supabase.com',
-  telegram: 'telegram.org',
-  vercel: 'vercel.com',
-  xai: 'x.ai',
-  youtube: 'youtube.com',
-  youtubepremium: 'youtube.com',
-  zoom: 'zoom.us',
+interface BrandDefinition {
+  domain: string
+  aliases: string[]
 }
 
-function normalizeBrandName(name: string): string {
-  return name
+const BRAND_DEFINITIONS: BrandDefinition[] = [
+  { domain: 'one.google.com', aliases: ['google one', 'googleone', 'google 1'] },
+  { domain: 'workspace.google.com', aliases: ['google workspace', 'g suite', 'gsuite'] },
+  { domain: 'youtube.com', aliases: ['youtube premium', 'youtube music', 'youtube tv', 'youtube'] },
+  { domain: 'chatgpt.com', aliases: ['chatgpt', 'chat gpt'] },
+  { domain: 'openai.com', aliases: ['openai', 'open ai', 'codex', 'openai api', 'openai credits'] },
+  { domain: 'anthropic.com', aliases: ['anthropic'] },
+  { domain: 'claude.ai', aliases: ['claude', 'claude ai', 'claude pro', 'claude max'] },
+  { domain: 'gemini.google.com', aliases: ['gemini', 'gemini advanced', 'google gemini'] },
+  { domain: 'x.ai', aliases: ['xai', 'x ai', 'grok', 'grok ai'] },
+  { domain: 'perplexity.ai', aliases: ['perplexity', 'perplexity ai', 'perplexity pro'] },
+  { domain: 'midjourney.com', aliases: ['midjourney', 'mid journey'] },
+  { domain: 'cursor.com', aliases: ['cursor', 'cursor ai', 'cursor pro'] },
+  { domain: 'github.com', aliases: ['github', 'github copilot', 'copilot'] },
+  { domain: 'figma.com', aliases: ['figma', 'figma professional', 'figma pro'] },
+  { domain: 'canva.com', aliases: ['canva', 'canva pro'] },
+  { domain: 'notion.so', aliases: ['notion', 'notion ai'] },
+  { domain: 'linear.app', aliases: ['linear'] },
+  { domain: 'slack.com', aliases: ['slack'] },
+  { domain: 'discord.com', aliases: ['discord', 'discord nitro'] },
+  { domain: 'zoom.us', aliases: ['zoom'] },
+  { domain: 'telegram.org', aliases: ['telegram'] },
+  { domain: 'linkedin.com', aliases: ['linkedin', 'linked in', 'linkedin premium'] },
+  { domain: 'microsoft.com', aliases: ['microsoft', 'microsoft 365', 'office 365', 'onedrive'] },
+  { domain: 'apple.com', aliases: ['apple', 'apple one', 'apple tv', 'apple tv+', 'apple music'] },
+  { domain: 'icloud.com', aliases: ['icloud', 'i cloud', 'icloud storage'] },
+  { domain: 'adobe.com', aliases: ['adobe', 'creative cloud', 'adobe creative cloud'] },
+  { domain: 'dropbox.com', aliases: ['dropbox'] },
+  { domain: '1password.com', aliases: ['1password', 'onepassword', 'one password'] },
+  { domain: 'lastpass.com', aliases: ['lastpass', 'last pass'] },
+  { domain: 'proton.me', aliases: ['proton', 'proton mail', 'protonmail', 'proton vpn'] },
+  { domain: 'aws.amazon.com', aliases: ['aws', 'amazon web services'] },
+  { domain: 'vercel.com', aliases: ['vercel'] },
+  { domain: 'supabase.com', aliases: ['supabase'] },
+  { domain: 'netflix.com', aliases: ['netflix'] },
+  { domain: 'spotify.com', aliases: ['spotify', 'spotify premium'] },
+  { domain: 'hulu.com', aliases: ['hulu'] },
+  { domain: 'disneyplus.com', aliases: ['disney plus', 'disney+', 'disney'] },
+  { domain: 'max.com', aliases: ['hbo max', 'max'] },
+  { domain: 'primevideo.com', aliases: ['prime video', 'amazon prime video'] },
+  { domain: 'amazon.com', aliases: ['amazon prime'] },
+  { domain: 'patreon.com', aliases: ['patreon'] },
+  { domain: 'twitch.tv', aliases: ['twitch', 'twitch turbo'] },
+  { domain: 'playstation.com', aliases: ['playstation plus', 'ps plus', 'psn'] },
+  { domain: 'xbox.com', aliases: ['xbox game pass', 'game pass', 'xbox'] },
+  { domain: 'nintendo.com', aliases: ['nintendo switch online', 'nintendo online', 'nintendo'] },
+  { domain: 'strava.com', aliases: ['strava'] },
+  { domain: 'duolingo.com', aliases: ['duolingo', 'super duolingo'] },
+  { domain: 'coursera.org', aliases: ['coursera'] },
+  { domain: 'udemy.com', aliases: ['udemy'] },
+  { domain: 'grammarly.com', aliases: ['grammarly'] },
+  { domain: 'tradingview.com', aliases: ['tradingview', 'trading view'] },
+  { domain: 'icloud.com', aliases: ['apple icloud'] },
+  { domain: 'nordvpn.com', aliases: ['nordvpn', 'nord vpn'] },
+  { domain: 'expressvpn.com', aliases: ['expressvpn', 'express vpn'] },
+  { domain: 'surfshark.com', aliases: ['surfshark'] },
+]
+
+const DOMAIN_PATTERN =
+  /\b(?:https?:\/\/)?(?:www\.)?([a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?(?:\.[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?)+)(?:\/[^\s]*)?/i
+
+function normalizeHost(host: string): string {
+  return host
     .toLowerCase()
-    .replace(/&/g, 'and')
-    .replace(/[^a-z0-9]+/g, '')
+    .replace(/^www\./, '')
+    .replace(/\.$/, '')
+}
+
+function getDomainFromText(value: string): string | null {
+  const match = value.match(DOMAIN_PATTERN)
+  if (!match?.[1]) return null
+
+  return normalizeHost(match[1])
+}
+
+function normalizeAlias(value: string): string {
+  return value
+    .toLowerCase()
+    .replace(/&/g, ' and ')
+    .replace(/\+/g, ' plus ')
+    .replace(/[^a-z0-9]+/g, ' ')
+    .trim()
+    .replace(/\s+/g, ' ')
+}
+
+function compactAlias(value: string): string {
+  return normalizeAlias(value).replace(/\s+/g, '')
+}
+
+function hasAliasTokenMatch(normalizedName: string, compactName: string, alias: string): boolean {
+  const normalizedAlias = normalizeAlias(alias)
+  if (!normalizedAlias) return false
+
+  if (normalizedAlias.includes(' ')) {
+    const phrasePattern = new RegExp(`(?:^|\\s)${escapeRegExp(normalizedAlias)}(?:\\s|$)`)
+    return phrasePattern.test(normalizedName) || compactName.includes(compactAlias(normalizedAlias))
+  }
+
+  return new RegExp(`(?:^|\\s)${escapeRegExp(normalizedAlias)}(?:\\s|$)`).test(normalizedName)
+}
+
+function escapeRegExp(value: string): string {
+  return value.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')
 }
 
 export function getSubscriptionBrandDomain(name: string): string | null {
-  const normalized = normalizeBrandName(name)
-  if (!normalized) return null
+  const directDomain = getDomainFromText(name)
+  if (directDomain) return directDomain
 
-  if (BRAND_DOMAINS[normalized]) return BRAND_DOMAINS[normalized]
+  const normalizedName = normalizeAlias(name)
+  if (!normalizedName) return null
 
-  const match = Object.entries(BRAND_DOMAINS).find(([key]) => normalized.includes(key))
-  return match?.[1] ?? null
+  const compactName = compactAlias(name)
+  const match = BRAND_DEFINITIONS.find((brand) =>
+    brand.aliases.some((alias) => hasAliasTokenMatch(normalizedName, compactName, alias))
+  )
+
+  return match?.domain ?? null
 }
 
 export function getSubscriptionBrandIconUrl(name: string): string | null {
