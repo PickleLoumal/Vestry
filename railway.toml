@@ -1,0 +1,10 @@
+[build]
+builder = "DOCKERFILE"
+dockerfilePath = "Dockerfile.brain"
+
+[deploy]
+healthcheckPath = "/health"
+healthcheckTimeout = 300
+preDeployCommand = "sh -c 'LEDGER_DB_DSN=\"$LEDGER_MIGRATION_DB_DSN\" LEDGER_DB_SCHEMA=app alembic upgrade head'"
+restartPolicyType = "ON_FAILURE"
+restartPolicyMaxRetries = 3
