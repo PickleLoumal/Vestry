@@ -234,6 +234,63 @@ class Settings(BaseSettings):
         validation_alias=AliasChoices("ledger_db_dsn", "LEDGER_DB_DSN"),
         description="PostgreSQL DSN for self-hosted ledger",
     )
+    ledger_db_schema: str | None = Field(
+        default=None,
+        validation_alias=AliasChoices("ledger_db_schema", "LEDGER_DB_SCHEMA"),
+        description=(
+            "Optional schema search path for ledger migrations. Leave unset for "
+            "local development; set to app for Supabase deployments."
+        ),
+    )
+    ledger_db_pool_size: int = Field(
+        default=4,
+        ge=1,
+        validation_alias=AliasChoices("ledger_db_pool_size", "LEDGER_DB_POOL_SIZE"),
+        description=(
+            "Base SQLAlchemy connection pool size for ledger DB. Keep conservative "
+            "for Supabase session pooler, which enforces a small client cap."
+        ),
+    )
+    ledger_db_max_overflow: int = Field(
+        default=2,
+        ge=0,
+        validation_alias=AliasChoices(
+            "ledger_db_max_overflow",
+            "LEDGER_DB_MAX_OVERFLOW",
+        ),
+        description="Additional ledger DB connections allowed above pool_size.",
+    )
+    ledger_db_pool_timeout: int = Field(
+        default=10,
+        ge=1,
+        validation_alias=AliasChoices(
+            "ledger_db_pool_timeout",
+            "LEDGER_DB_POOL_TIMEOUT",
+        ),
+        description="Seconds to wait for an available ledger DB pooled connection.",
+    )
+    subscription_auto_post_enabled: bool = Field(
+        default=True,
+        validation_alias=AliasChoices(
+            "subscription_auto_post_enabled",
+            "SUBSCRIPTION_AUTO_POST_ENABLED",
+        ),
+        description=(
+            "Run the periodic subscription auto-post background loop in this "
+            "backend process. Enable this in only one stage per database."
+        ),
+    )
+    subscription_auto_post_owner_user_ids: list[str] = Field(
+        default_factory=list,
+        validation_alias=AliasChoices(
+            "subscription_auto_post_owner_user_ids",
+            "SUBSCRIPTION_AUTO_POST_OWNER_USER_IDS",
+        ),
+        description=(
+            "Comma-separated Supabase auth user IDs whose ledgers should be "
+            "processed by the background subscription auto-post loop."
+        ),
+    )
 
     user_avatar_upload_root: str = Field(
         default="data/user_uploads",
@@ -256,6 +313,46 @@ class Settings(BaseSettings):
         description=(
             "Ledger proposal persistence: postgres (tables on ledger DB) or "
             "memory (process-local; for tests without DB)."
+        ),
+    )
+
+    supabase_url: str | None = Field(
+        default=None,
+        validation_alias=AliasChoices("supabase_url", "SUPABASE_URL", "VITE_SUPABASE_URL"),
+        description="Supabase project URL used to verify product-user access tokens.",
+    )
+    supabase_jwt_audience: str = Field(
+        default="authenticated",
+        validation_alias=AliasChoices("supabase_jwt_audience", "SUPABASE_JWT_AUDIENCE"),
+        description="Expected audience for Supabase Auth access tokens.",
+    )
+    supabase_jwks_url: str | None = Field(
+        default=None,
+        validation_alias=AliasChoices("supabase_jwks_url", "SUPABASE_JWKS_URL"),
+        description="Optional override for the Supabase Auth JWKS endpoint.",
+    )
+    supabase_secret_key: str | None = Field(
+        default=None,
+        validation_alias=AliasChoices("supabase_secret_key", "SUPABASE_SECRET_KEY"),
+        description="Server-only Supabase secret key for Storage writes and maintenance tasks.",
+    )
+    supabase_storage_avatar_bucket: str = Field(
+        default="avatars",
+        validation_alias=AliasChoices(
+            "supabase_storage_avatar_bucket",
+            "SUPABASE_STORAGE_AVATAR_BUCKET",
+        ),
+        description="Supabase Storage bucket for public user avatars.",
+    )
+    memory_schema_bootstrap_enabled: bool = Field(
+        default=True,
+        validation_alias=AliasChoices(
+            "memory_schema_bootstrap_enabled",
+            "MEMORY_SCHEMA_BOOTSTRAP_ENABLED",
+        ),
+        description=(
+            "Allow MemoryService to create/alter RAG tables at startup. "
+            "Disable in Supabase/Railway after running supabase/bootstrap/002_memory_schema.sql."
         ),
     )
 
@@ -512,6 +609,13 @@ class Settings(BaseSettings):
     @field_validator("cors_allowed_origins", mode="before")
     @classmethod
     def _split_cors_origins(cls, value: object) -> object:
+        if isinstance(value, str):
+            return [item.strip() for item in value.split(",") if item.strip()]
+        return value
+
+    @field_validator("subscription_auto_post_owner_user_ids", mode="before")
+    @classmethod
+    def _split_subscription_auto_post_owner_user_ids(cls, value: object) -> object:
         if isinstance(value, str):
             return [item.strip() for item in value.split(",") if item.strip()]
         return value

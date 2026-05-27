@@ -1,5 +1,6 @@
+import { getSupabaseAccessToken } from '@/lib/supabaseClient'
 import { streamAgentChat } from '@/shared/api'
-import { getApiBaseUrl, getAuthToken } from '@/shared/api/runtime'
+import { getApiBaseUrl } from '@/shared/api/runtime'
 import type { RuntimeStreamEvent } from '@/shared/api/streaming'
 import { type Dispatch, type SetStateAction, useCallback, useEffect, useRef, useState } from 'react'
 import { getModelById } from './chatModelSelection'
@@ -153,15 +154,18 @@ const resolveToolPermission = async (body: {
   approved: boolean
   answers?: Record<string, string>
 }): Promise<ToolPermissionResolveAck> => {
+  const accessToken = await getSupabaseAccessToken()
+  const headers = new Headers({
+    'Content-Type': 'application/json',
+    Accept: 'application/json',
+  })
+  if (accessToken) headers.set('Authorization', `Bearer ${accessToken}`)
+
   const response = await fetch(`${getApiBaseUrl()}/agents/tool-permissions/resolve`, {
     method: 'POST',
-    headers: {
-      'Content-Type': 'application/json',
-      Accept: 'application/json',
-      Authorization: `Bearer ${getAuthToken()}`,
-    },
+    headers,
     body: JSON.stringify(body),
-    credentials: 'include',
+    credentials: 'omit',
   })
 
   if (!response.ok) {

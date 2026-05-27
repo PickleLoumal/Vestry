@@ -5,8 +5,9 @@ Async PostgreSQL database management for self-hosted ledger.
 from __future__ import annotations
 
 import asyncio
+from collections.abc import AsyncGenerator
 from contextlib import asynccontextmanager
-from typing import AsyncGenerator
+from urllib.parse import parse_qsl, urlencode, urlsplit, urlunsplit
 
 from sqlalchemy import text
 from sqlalchemy.ext.asyncio import (
@@ -17,6 +18,7 @@ from sqlalchemy.ext.asyncio import (
 )
 
 from vestry.config import settings
+from vestry.ledger.tenancy import get_ledger_owner_user_id
 from vestry.logging import get_logger
 
 logger = get_logger(__name__)
@@ -29,11 +31,33 @@ _engine_lock = asyncio.Lock()
 def _normalize_ledger_dsn(raw_dsn: str) -> str:
     """Ensure DSN uses SQLAlchemy asyncpg dialect."""
     dsn = raw_dsn.strip()
+    dsn = _normalize_asyncpg_query_params(dsn)
     if dsn.startswith("postgresql://"):
         return dsn.replace("postgresql://", "postgresql+asyncpg://", 1)
     if dsn.startswith("postgres://"):
         return dsn.replace("postgres://", "postgresql+asyncpg://", 1)
     return dsn
+
+
+def _normalize_asyncpg_query_params(dsn: str) -> str:
+    parsed = urlsplit(dsn)
+    if not parsed.query:
+        return dsn
+
+    params = parse_qsl(parsed.query, keep_blank_values=True)
+    normalized: list[tuple[str, str]] = []
+    has_ssl = any(key == "ssl" for key, _value in params)
+    for key, value in params:
+        if key != "sslmode":
+            normalized.append((key, value))
+            continue
+        sslmode = value.lower()
+        if sslmode == "disable" or has_ssl:
+            continue
+        normalized.append(("ssl", "require"))
+        has_ssl = True
+
+    return urlunsplit(parsed._replace(query=urlencode(normalized)))
 
 
 async def initialize_ledger_engine() -> AsyncEngine:
@@ -51,8 +75,9 @@ async def initialize_ledger_engine() -> AsyncEngine:
         _engine = create_async_engine(
             dsn,
             pool_pre_ping=True,
-            pool_size=5,
-            max_overflow=10,
+            pool_size=settings.ledger_db_pool_size,
+            max_overflow=settings.ledger_db_max_overflow,
+            pool_timeout=settings.ledger_db_pool_timeout,
         )
         _session_factory = async_sessionmaker(
             bind=_engine,
@@ -73,6 +98,15 @@ def get_async_session_factory() -> async_sessionmaker[AsyncSession]:
     return _session_factory
 
 
+async def _apply_rls_context(session: AsyncSession) -> None:
+    owner_user_id = get_ledger_owner_user_id()
+    if owner_user_id:
+        await session.execute(
+            text("SELECT set_config('app.current_user_id', :user_id, true)"),
+            {"user_id": owner_user_id},
+        )
+
+
 @asynccontextmanager
 async def session_scope() -> AsyncGenerator[AsyncSession, None]:
     """
@@ -82,6 +116,7 @@ async def session_scope() -> AsyncGenerator[AsyncSession, None]:
     session_factory = get_async_session_factory()
     async with session_factory() as session:
         try:
+            await _apply_rls_context(session)
             yield session
             await session.commit()
         except Exception:
@@ -96,6 +131,7 @@ async def get_ledger_session() -> AsyncGenerator[AsyncSession, None]:
     await initialize_ledger_engine()
     session_factory = get_async_session_factory()
     async with session_factory() as session:
+        await _apply_rls_context(session)
         yield session
 
 

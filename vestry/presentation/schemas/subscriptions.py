@@ -20,6 +20,7 @@ class SubscriptionCreateRequest(BaseModel):
     model_config = ConfigDict(strict=False)
 
     name: str = Field(..., min_length=1, max_length=255)
+    source_url: str | None = Field(default=None, max_length=2000)
     amount: float = Field(..., gt=0)
     currency: str = Field(default="HKD", min_length=3, max_length=3)
     frequency: FrequencyType = Field(default="monthly")
@@ -35,6 +36,14 @@ class SubscriptionCreateRequest(BaseModel):
     def validate_currency(cls, value: str) -> str:
         return normalize_currency_code(value)
 
+    @field_validator("source_url")
+    @classmethod
+    def normalize_source_url(cls, value: str | None) -> str | None:
+        if value is None:
+            return None
+        normalized = value.strip()
+        return normalized or None
+
 
 class SubscriptionUpdateRequest(BaseModel):
     """Request payload for updating a subscription."""
@@ -42,6 +51,7 @@ class SubscriptionUpdateRequest(BaseModel):
     model_config = ConfigDict(strict=False)
 
     name: str | None = Field(default=None, min_length=1, max_length=255)
+    source_url: str | None = Field(default=None, max_length=2000)
     amount: float | None = Field(default=None, gt=0)
     currency: str | None = Field(default=None, min_length=3, max_length=3)
     frequency: FrequencyType | None = None
@@ -59,6 +69,14 @@ class SubscriptionUpdateRequest(BaseModel):
             return None
         return normalize_currency_code(value)
 
+    @field_validator("source_url")
+    @classmethod
+    def normalize_source_url(cls, value: str | None) -> str | None:
+        if value is None:
+            return None
+        normalized = value.strip()
+        return normalized or None
+
 
 class SubscriptionResponse(BaseModel):
     """Subscription response payload."""
@@ -67,6 +85,10 @@ class SubscriptionResponse(BaseModel):
 
     id: str
     name: str
+    source_url: str | None = None
+    icon_source: str | None = None
+    icon_key: str | None = None
+    icon_url: str | None = None
     amount: float
     currency: str
     frequency: str
@@ -88,6 +110,18 @@ class SubscriptionListResponse(BaseModel):
 
     items: list[SubscriptionResponse]
     total: int
+
+
+class SubscriptionAppStoreLookupResponse(BaseModel):
+    """Resolved App Store metadata for a subscription source URL."""
+
+    model_config = ConfigDict(strict=True)
+
+    app_id: str
+    name: str
+    artwork_url: str | None = None
+    bundle_id: str | None = None
+    source_url: str
 
 
 class SubscriptionAutoPostRunRequest(BaseModel):

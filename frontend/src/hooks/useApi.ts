@@ -1,3 +1,4 @@
+import { getSupabaseAccessToken } from '@/lib/supabaseClient'
 import { getApiBaseUrl } from '@/shared/api/runtime'
 import type { HealthResponse, QuantReport } from '@/shared/api/types'
 import { useCallback, useState } from 'react'
@@ -23,6 +24,15 @@ function setStorageItem(key: string, value: string): void {
   }
 }
 
+async function authHeaders(headers?: HeadersInit): Promise<Headers> {
+  const nextHeaders = new Headers(headers)
+  const accessToken = await getSupabaseAccessToken()
+  if (accessToken && !nextHeaders.has('Authorization')) {
+    nextHeaders.set('Authorization', `Bearer ${accessToken}`)
+  }
+  return nextHeaders
+}
+
 export function useApi() {
   const [config, setConfig] = useState<ApiConfig>(() => ({
     url: getStorageItem('vestry_api_url', getApiBaseUrl()),
@@ -38,7 +48,8 @@ export function useApi() {
 
   const healthCheck = useCallback(async (): Promise<HealthResponse> => {
     const res = await fetch(`${config.url.replace(/\/$/, '')}/health`, {
-      credentials: 'include',
+      headers: await authHeaders(),
+      credentials: 'omit',
     })
     if (!res.ok) throw new Error(`HTTP ${res.status}`)
     return res.json()
@@ -47,10 +58,10 @@ export function useApi() {
   const deepScan = useCallback(async (): Promise<QuantReport> => {
     const res = await fetch(`${config.url.replace(/\/$/, '')}/quant/deepscan`, {
       method: 'POST',
-      headers: {
+      headers: await authHeaders({
         'Content-Type': 'application/json',
-      },
-      credentials: 'include',
+      }),
+      credentials: 'omit',
       body: JSON.stringify({
         limit: 500,
         max_pages: 10,

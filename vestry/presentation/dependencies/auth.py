@@ -24,15 +24,19 @@ from __future__ import annotations
 import hmac
 import os
 import time
-from uuid import UUID
 from collections import deque
 from dataclasses import dataclass
+from functools import lru_cache
 from threading import Lock
 from typing import Literal
+from uuid import UUID
 
 from fastapi import Cookie, Header, HTTPException, Request
 from itsdangerous import BadSignature, SignatureExpired, URLSafeTimedSerializer
 
+from vestry.application.services.profiles import ProfileService
+from vestry.config import get_settings
+from vestry.infrastructure.auth.supabase import SupabaseJwtError, SupabaseJwtVerifier
 from vestry.logging import get_logger
 
 logger = get_logger(__name__)
@@ -241,9 +245,85 @@ def _verify_user_session_cookie(value: str | None) -> UUID | None:
         return None
 
 
+def _supabase_auth_enabled() -> bool:
+    return bool(get_settings().supabase_url)
+
+
+@lru_cache(maxsize=1)
+def _get_supabase_verifier() -> SupabaseJwtVerifier:
+    settings = get_settings()
+    if not settings.supabase_url:
+        raise RuntimeError("Supabase auth is not configured")
+    return SupabaseJwtVerifier(
+        supabase_url=settings.supabase_url,
+        audience=settings.supabase_jwt_audience,
+        jwks_url=settings.supabase_jwks_url,
+    )
+
+
+async def _get_current_user_from_supabase(authorization: str | None) -> CurrentUser:
+    if authorization is None:
+        raise HTTPException(status_code=401, detail="Missing Supabase access token")
+    token = _extract_bearer_token(authorization)
+    try:
+        claims = await _get_supabase_verifier().verify(token)
+    except SupabaseJwtError as exc:
+        raise HTTPException(status_code=401, detail=str(exc)) from exc
+
+    if claims.role != "authenticated":
+        raise HTTPException(
+            status_code=401,
+            detail="Supabase token is not an authenticated user token",
+        )
+
+    try:
+        auth_user_id = UUID(claims.subject)
+    except ValueError as exc:
+        raise HTTPException(
+            status_code=401,
+            detail="Supabase token subject is not a UUID",
+        ) from exc
+
+    from vestry.ledger.tenancy import set_ledger_owner_user_id
+
+    set_ledger_owner_user_id(str(auth_user_id))
+    profile = await ProfileService().get_by_auth_user_id(claims.subject)
+    if profile is None or not profile.is_active:
+        set_ledger_owner_user_id(None)
+        raise HTTPException(
+            status_code=401,
+            detail="Supabase user profile is not active",
+        )
+
+    return CurrentUser(
+        id=profile.auth_user_id,
+        username=profile.username,
+        display_name=profile.display_name,
+        avatar_url=profile.avatar_url,
+        is_admin=profile.is_admin,
+    )
+
+
 async def get_current_user(
+    authorization: str | None = Header(default=None),
     session_cookie: str | None = Cookie(default=None, alias=USER_SESSION_COOKIE_NAME),
 ) -> CurrentUser:
+    if _supabase_auth_enabled():
+        return await _get_current_user_from_supabase(authorization)
+
+    if authorization is not None:
+        token = await verify_bearer_token(authorization=authorization)
+        from vestry.ledger.tenancy import set_ledger_owner_user_id
+
+        set_ledger_owner_user_id(token)
+        return CurrentUser(
+            id=token,  # type: ignore[arg-type]
+            username=token,
+            display_name=None,
+            avatar_url=None,
+            is_admin=False,
+        )
+
     user_id = _verify_user_session_cookie(session_cookie)
     if user_id is None:
         raise HTTPException(status_code=401, detail="Missing or invalid user session")
@@ -269,7 +349,7 @@ async def get_current_user(
 
 
 async def verify_admin_principal(
-    request: Request,
+    _request: Request,
     authorization: str | None = Header(default=None),
     session_cookie: str | None = Cookie(default=None, alias=SESSION_COOKIE_NAME),
 ) -> AdminPrincipal:

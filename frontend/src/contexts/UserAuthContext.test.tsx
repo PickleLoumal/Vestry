@@ -1,0 +1,117 @@
+import { act, render, screen, waitFor } from '@testing-library/react'
+import { beforeEach, describe, expect, it, vi } from 'vitest'
+import { UserAuthProvider, useUserAuth } from './UserAuthContext'
+
+const supabaseAuthMocks = vi.hoisted(() => ({
+  signInWithPassword: vi.fn(),
+  signOut: vi.fn(),
+  onAuthStateChange: vi.fn(),
+}))
+
+const userClientMocks = vi.hoisted(() => ({
+  get: vi.fn(),
+  post: vi.fn(),
+  patch: vi.fn(),
+  postForm: vi.fn(),
+  onUserUnauthorized: vi.fn(() => () => undefined),
+}))
+
+vi.mock('@/lib/supabaseClient', () => ({
+  getSupabaseClient: () => ({ auth: supabaseAuthMocks }),
+}))
+
+vi.mock('@/lib/userClient', async () => {
+  const actual = await vi.importActual<typeof import('@/lib/userClient')>('@/lib/userClient')
+  return {
+    UserApiError: actual.UserApiError,
+    userClient: userClientMocks,
+    onUserUnauthorized: userClientMocks.onUserUnauthorized,
+  }
+})
+
+function Harness() {
+  const auth = useUserAuth()
+  return (
+    <div>
+      <span data-testid="status">{auth.status}</span>
+      <span data-testid="email">{auth.me?.username ?? ''}</span>
+      <button type="button" onClick={() => auth.login('j@example.test', 'secret-password')}>
+        login
+      </button>
+      <button type="button" onClick={() => auth.logout()}>
+        logout
+      </button>
+    </div>
+  )
+}
+
+function meResponse() {
+  return {
+    authenticated: true,
+    id: 'auth-user-1',
+    username: 'j@example.test',
+    display_name: 'J',
+    avatar_url: null,
+    is_admin: false,
+    expires_in_seconds: null,
+  }
+}
+
+describe('UserAuthContext Supabase auth', () => {
+  beforeEach(() => {
+    vi.clearAllMocks()
+    supabaseAuthMocks.signInWithPassword.mockResolvedValue({ data: {}, error: null })
+    supabaseAuthMocks.signOut.mockResolvedValue({ error: null })
+    supabaseAuthMocks.onAuthStateChange.mockReturnValue({
+      data: { subscription: { unsubscribe: vi.fn() } },
+    })
+    userClientMocks.get.mockResolvedValue(meResponse())
+  })
+
+  it('signs in with Supabase email/password then hydrates the Railway profile', async () => {
+    render(
+      <UserAuthProvider>
+        <Harness />
+      </UserAuthProvider>
+    )
+
+    await waitFor(() => expect(screen.getByTestId('status').textContent).toBe('authed'))
+
+    await act(async () => {
+      screen.getByText('login').click()
+    })
+
+    expect(supabaseAuthMocks.signInWithPassword).toHaveBeenCalledWith({
+      email: 'j@example.test',
+      password: 'secret-password',
+    })
+    expect(userClientMocks.post).not.toHaveBeenCalledWith(
+      '/auth/login',
+      expect.anything(),
+      expect.anything()
+    )
+    expect(screen.getByTestId('email').textContent).toBe('j@example.test')
+  })
+
+  it('signs out through Supabase without calling the legacy cookie logout route', async () => {
+    render(
+      <UserAuthProvider>
+        <Harness />
+      </UserAuthProvider>
+    )
+
+    await waitFor(() => expect(screen.getByTestId('status').textContent).toBe('authed'))
+
+    await act(async () => {
+      screen.getByText('logout').click()
+    })
+
+    expect(supabaseAuthMocks.signOut).toHaveBeenCalled()
+    expect(userClientMocks.post).not.toHaveBeenCalledWith(
+      '/auth/logout',
+      undefined,
+      expect.anything()
+    )
+    expect(screen.getByTestId('status').textContent).toBe('unauthed')
+  })
+})

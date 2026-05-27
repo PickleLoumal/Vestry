@@ -105,6 +105,10 @@ class LedgerSubscriptionRepository(LedgerRepositoryBase):
         tags: list[str] | None = None,
         auto_post: bool = False,
         active: bool = True,
+        source_url: str | None = None,
+        icon_source: str | None = None,
+        icon_key: str | None = None,
+        icon_url: str | None = None,
     ) -> dict[str, Any]:
         async with session_scope() as session:
             ledger_id = await self._resolve_ledger_id(session)
@@ -119,6 +123,10 @@ class LedgerSubscriptionRepository(LedgerRepositoryBase):
             row = SubscriptionModel(
                 ledger_id=ledger_id,
                 name=name,
+                source_url=source_url,
+                icon_source=icon_source,
+                icon_key=icon_key,
+                icon_url=icon_url,
                 amount=amount,
                 currency=currency.upper(),
                 frequency=frequency,
@@ -154,6 +162,14 @@ class LedgerSubscriptionRepository(LedgerRepositoryBase):
             for key, value in changes.items():
                 if key in {"name", "frequency"} and value is not None:
                     setattr(row, key, value)
+                elif key == "source_url":
+                    row.source_url = str(value).strip() if value else None
+                elif key == "icon_source":
+                    row.icon_source = str(value).strip() if value else None
+                elif key == "icon_key":
+                    row.icon_key = str(value).strip() if value else None
+                elif key == "icon_url":
+                    row.icon_url = str(value).strip() if value else None
                 elif key in {"amount"} and value is not None:
                     row.amount = Decimal(str(value))
                 elif key in {"currency"} and value is not None:
@@ -353,6 +369,10 @@ class LedgerSubscriptionRepository(LedgerRepositoryBase):
         return {
             "id": subscription_id,
             "name": row.name,
+            "source_url": getattr(row, "source_url", None),
+            "icon_source": getattr(row, "icon_source", None),
+            "icon_key": getattr(row, "icon_key", None),
+            "icon_url": getattr(row, "icon_url", None),
             "amount": float(row.amount),
             "currency": row.currency,
             "frequency": row.frequency,

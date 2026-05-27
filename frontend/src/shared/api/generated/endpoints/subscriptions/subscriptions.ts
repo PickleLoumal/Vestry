@@ -24,6 +24,8 @@ import type {
 import type {
   HTTPValidationError,
   ListSubscriptionsSubscriptionsGetParams,
+  LookupSubscriptionAppStoreUrlSubscriptionsAppStoreLookupGetParams,
+  SubscriptionAppStoreLookupResponse,
   SubscriptionAutoPostResponse,
   SubscriptionAutoPostRunRequest,
   SubscriptionCreateRequest,
@@ -318,6 +320,205 @@ export const useCreateSubscriptionSubscriptionsPost = <
 
   return useMutation(mutationOptions, queryClient)
 }
+/**
+ * @summary Lookup Subscription App Store Url
+ */
+export type lookupSubscriptionAppStoreUrlSubscriptionsAppStoreLookupGetResponse200 = {
+  data: SubscriptionAppStoreLookupResponse
+  status: 200
+}
+
+export type lookupSubscriptionAppStoreUrlSubscriptionsAppStoreLookupGetResponse422 = {
+  data: HTTPValidationError
+  status: 422
+}
+
+export type lookupSubscriptionAppStoreUrlSubscriptionsAppStoreLookupGetResponseSuccess =
+  lookupSubscriptionAppStoreUrlSubscriptionsAppStoreLookupGetResponse200 & {
+    headers: Headers
+  }
+export type lookupSubscriptionAppStoreUrlSubscriptionsAppStoreLookupGetResponseError =
+  lookupSubscriptionAppStoreUrlSubscriptionsAppStoreLookupGetResponse422 & {
+    headers: Headers
+  }
+
+export type lookupSubscriptionAppStoreUrlSubscriptionsAppStoreLookupGetResponse =
+  | lookupSubscriptionAppStoreUrlSubscriptionsAppStoreLookupGetResponseSuccess
+  | lookupSubscriptionAppStoreUrlSubscriptionsAppStoreLookupGetResponseError
+
+export const getLookupSubscriptionAppStoreUrlSubscriptionsAppStoreLookupGetUrl = (
+  params: LookupSubscriptionAppStoreUrlSubscriptionsAppStoreLookupGetParams
+) => {
+  const normalizedParams = new URLSearchParams()
+
+  Object.entries(params || {}).forEach(([key, value]) => {
+    if (value !== undefined) {
+      normalizedParams.append(key, value === null ? 'null' : value.toString())
+    }
+  })
+
+  const stringifiedParams = normalizedParams.toString()
+
+  return stringifiedParams.length > 0
+    ? `/subscriptions/app-store/lookup?${stringifiedParams}`
+    : `/subscriptions/app-store/lookup`
+}
+
+export const lookupSubscriptionAppStoreUrlSubscriptionsAppStoreLookupGet = async (
+  params: LookupSubscriptionAppStoreUrlSubscriptionsAppStoreLookupGetParams,
+  options?: RequestInit
+): Promise<lookupSubscriptionAppStoreUrlSubscriptionsAppStoreLookupGetResponse> => {
+  return customFetch<lookupSubscriptionAppStoreUrlSubscriptionsAppStoreLookupGetResponse>(
+    getLookupSubscriptionAppStoreUrlSubscriptionsAppStoreLookupGetUrl(params),
+    {
+      ...options,
+      method: 'GET',
+    }
+  )
+}
+
+export const getLookupSubscriptionAppStoreUrlSubscriptionsAppStoreLookupGetQueryKey = (
+  params?: LookupSubscriptionAppStoreUrlSubscriptionsAppStoreLookupGetParams
+) => {
+  return [`/subscriptions/app-store/lookup`, ...(params ? [params] : [])] as const
+}
+
+export const getLookupSubscriptionAppStoreUrlSubscriptionsAppStoreLookupGetQueryOptions = <
+  TData = Awaited<ReturnType<typeof lookupSubscriptionAppStoreUrlSubscriptionsAppStoreLookupGet>>,
+  TError = HTTPValidationError,
+>(
+  params: LookupSubscriptionAppStoreUrlSubscriptionsAppStoreLookupGetParams,
+  options?: {
+    query?: Partial<
+      UseQueryOptions<
+        Awaited<ReturnType<typeof lookupSubscriptionAppStoreUrlSubscriptionsAppStoreLookupGet>>,
+        TError,
+        TData
+      >
+    >
+  }
+) => {
+  const { query: queryOptions } = options ?? {}
+
+  const queryKey =
+    queryOptions?.queryKey ??
+    getLookupSubscriptionAppStoreUrlSubscriptionsAppStoreLookupGetQueryKey(params)
+
+  const queryFn: QueryFunction<
+    Awaited<ReturnType<typeof lookupSubscriptionAppStoreUrlSubscriptionsAppStoreLookupGet>>
+  > = ({ signal }) => lookupSubscriptionAppStoreUrlSubscriptionsAppStoreLookupGet(params, signal)
+
+  return { queryKey, queryFn, ...queryOptions } as UseQueryOptions<
+    Awaited<ReturnType<typeof lookupSubscriptionAppStoreUrlSubscriptionsAppStoreLookupGet>>,
+    TError,
+    TData
+  > & { queryKey: DataTag<QueryKey, TData> }
+}
+
+export type LookupSubscriptionAppStoreUrlSubscriptionsAppStoreLookupGetQueryResult = NonNullable<
+  Awaited<ReturnType<typeof lookupSubscriptionAppStoreUrlSubscriptionsAppStoreLookupGet>>
+>
+export type LookupSubscriptionAppStoreUrlSubscriptionsAppStoreLookupGetQueryError =
+  HTTPValidationError
+
+export function useLookupSubscriptionAppStoreUrlSubscriptionsAppStoreLookupGet<
+  TData = Awaited<ReturnType<typeof lookupSubscriptionAppStoreUrlSubscriptionsAppStoreLookupGet>>,
+  TError = HTTPValidationError,
+>(
+  params: LookupSubscriptionAppStoreUrlSubscriptionsAppStoreLookupGetParams,
+  options: {
+    query: Partial<
+      UseQueryOptions<
+        Awaited<ReturnType<typeof lookupSubscriptionAppStoreUrlSubscriptionsAppStoreLookupGet>>,
+        TError,
+        TData
+      >
+    > &
+      Pick<
+        DefinedInitialDataOptions<
+          Awaited<ReturnType<typeof lookupSubscriptionAppStoreUrlSubscriptionsAppStoreLookupGet>>,
+          TError,
+          Awaited<ReturnType<typeof lookupSubscriptionAppStoreUrlSubscriptionsAppStoreLookupGet>>
+        >,
+        'initialData'
+      >
+  },
+  queryClient?: QueryClient
+): DefinedUseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData> }
+export function useLookupSubscriptionAppStoreUrlSubscriptionsAppStoreLookupGet<
+  TData = Awaited<ReturnType<typeof lookupSubscriptionAppStoreUrlSubscriptionsAppStoreLookupGet>>,
+  TError = HTTPValidationError,
+>(
+  params: LookupSubscriptionAppStoreUrlSubscriptionsAppStoreLookupGetParams,
+  options?: {
+    query?: Partial<
+      UseQueryOptions<
+        Awaited<ReturnType<typeof lookupSubscriptionAppStoreUrlSubscriptionsAppStoreLookupGet>>,
+        TError,
+        TData
+      >
+    > &
+      Pick<
+        UndefinedInitialDataOptions<
+          Awaited<ReturnType<typeof lookupSubscriptionAppStoreUrlSubscriptionsAppStoreLookupGet>>,
+          TError,
+          Awaited<ReturnType<typeof lookupSubscriptionAppStoreUrlSubscriptionsAppStoreLookupGet>>
+        >,
+        'initialData'
+      >
+  },
+  queryClient?: QueryClient
+): UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData> }
+export function useLookupSubscriptionAppStoreUrlSubscriptionsAppStoreLookupGet<
+  TData = Awaited<ReturnType<typeof lookupSubscriptionAppStoreUrlSubscriptionsAppStoreLookupGet>>,
+  TError = HTTPValidationError,
+>(
+  params: LookupSubscriptionAppStoreUrlSubscriptionsAppStoreLookupGetParams,
+  options?: {
+    query?: Partial<
+      UseQueryOptions<
+        Awaited<ReturnType<typeof lookupSubscriptionAppStoreUrlSubscriptionsAppStoreLookupGet>>,
+        TError,
+        TData
+      >
+    >
+  },
+  queryClient?: QueryClient
+): UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData> }
+/**
+ * @summary Lookup Subscription App Store Url
+ */
+
+export function useLookupSubscriptionAppStoreUrlSubscriptionsAppStoreLookupGet<
+  TData = Awaited<ReturnType<typeof lookupSubscriptionAppStoreUrlSubscriptionsAppStoreLookupGet>>,
+  TError = HTTPValidationError,
+>(
+  params: LookupSubscriptionAppStoreUrlSubscriptionsAppStoreLookupGetParams,
+  options?: {
+    query?: Partial<
+      UseQueryOptions<
+        Awaited<ReturnType<typeof lookupSubscriptionAppStoreUrlSubscriptionsAppStoreLookupGet>>,
+        TError,
+        TData
+      >
+    >
+  },
+  queryClient?: QueryClient
+): UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData> } {
+  const queryOptions = getLookupSubscriptionAppStoreUrlSubscriptionsAppStoreLookupGetQueryOptions(
+    params,
+    options
+  )
+
+  const query = useQuery(queryOptions, queryClient) as UseQueryResult<TData, TError> & {
+    queryKey: DataTag<QueryKey, TData>
+  }
+
+  query.queryKey = queryOptions.queryKey
+
+  return query
+}
+
 /**
  * @summary Update Subscription
  */

@@ -23,11 +23,11 @@ interface SubscriptionCardProps {
   onDelete: (sub: SubscriptionResponse) => void
 }
 
-const DUE_STYLES: Record<string, { dot: string; text: string }> = {
-  overdue: { dot: 'bg-rose-500', text: 'text-rose-600' },
-  today: { dot: 'bg-rose-500', text: 'text-foreground font-medium' },
-  soon: { dot: 'bg-amber-500', text: 'text-foreground' },
-  normal: { dot: 'bg-zinc-300', text: 'text-muted-foreground' },
+const DUE_TEXT: Record<string, string> = {
+  overdue: 'text-rose-600',
+  today: 'text-foreground font-medium',
+  soon: 'text-foreground',
+  normal: 'text-muted-foreground',
 }
 
 export function SubscriptionCard({
@@ -41,7 +41,7 @@ export function SubscriptionCard({
   const currencySymbol = getCurrencySymbol(sub.currency)
   const days = daysUntil(sub.next_due_date)
   const dueState = classifyDue(days)
-  const dueStyle = DUE_STYLES[dueState]
+  const dueTextClass = DUE_TEXT[dueState]
   const dateLabel = formatDateLabel(sub.next_due_date)
   const cadence = FREQUENCY_SHORT[sub.frequency] ?? sub.frequency.slice(0, 2).toUpperCase()
 
@@ -71,18 +71,16 @@ export function SubscriptionCard({
         )}
       />
 
-      {/* Left rail: brand mark + due dot */}
+      {/* Left rail: brand mark */}
       <div className="pointer-events-none relative">
-        <SubscriptionBrandMark name={sub.name} size="md" dimmed={!sub.active} />
-        {sub.active && (
-          <span
-            aria-hidden="true"
-            className={cn(
-              'absolute -right-0.5 -top-0.5 h-2 w-2 rounded-full ring-2 ring-white',
-              dueStyle.dot
-            )}
-          />
-        )}
+        <SubscriptionBrandMark
+          name={sub.name}
+          sourceUrl={sub.source_url}
+          iconKey={sub.icon_key}
+          iconUrl={sub.icon_url}
+          size="md"
+          dimmed={!sub.active}
+        />
       </div>
 
       {/* Identity column */}
@@ -103,7 +101,7 @@ export function SubscriptionCard({
           )}
         </div>
         <div className="flex items-center gap-2 text-xs">
-          <span className={cn('tabular-nums', dueStyle.text)}>{getDueText(days, dateLabel)}</span>
+          <span className={cn('tabular-nums', dueTextClass)}>{getDueText(days, dateLabel)}</span>
           {accountName && (
             <>
               <span className="text-muted-foreground/40" aria-hidden>

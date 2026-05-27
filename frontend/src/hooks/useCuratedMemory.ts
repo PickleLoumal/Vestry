@@ -2,10 +2,11 @@
  * Current-user Memory hooks.
  *
  * This module intentionally talks to `/memory/*`, not `/admin/memory/*`.
- * The server derives ownership from the HttpOnly user session cookie, so
+ * The server derives ownership from the Supabase access token, so
  * callers must not pass a switchable `user_id`.
  */
 
+import { getSupabaseAccessToken } from '@/lib/supabaseClient'
 import { dispatchUserUnauthorized, userClient, userFetch } from '@/lib/userClient'
 import type {
   CreateCuratedRequest,
@@ -19,6 +20,7 @@ import type {
   EditCuratedResponse,
   SupersedeChainResponse,
 } from '@/shared/api/generated/model'
+import { getApiBaseUrl } from '@/shared/api/runtime'
 import type { components } from '@/shared/api/schema'
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 
@@ -558,15 +560,21 @@ export function subscribeDreamRunEvents(
   const url = `${DREAM_RUNS_BASE}/${encodeURIComponent(runId)}/events${buildQuery({
     after_seq: options.afterSeq,
   })}`
+  const fullUrl = `${getApiBaseUrl()}${url}`
   const done = (async () => {
-    const response = await fetch(url, {
+    const headers = new Headers({ Accept: 'text/event-stream' })
+    const accessToken = await getSupabaseAccessToken()
+    if (accessToken) headers.set('Authorization', `Bearer ${accessToken}`)
+    if (signal?.aborted) throw new DOMException('Aborted', 'AbortError')
+
+    const response = await fetch(fullUrl, {
       method: 'GET',
-      headers: { Accept: 'text/event-stream' },
-      credentials: 'include',
+      headers,
+      credentials: 'omit',
       signal,
     })
     if (!response.ok) {
-      if (response.status === 401) dispatchUserUnauthorized(url)
+      if (response.status === 401) dispatchUserUnauthorized(fullUrl)
       throw new Error(`Dream run event stream failed with ${response.status}`)
     }
     await readDreamEventStream(response, handlers)

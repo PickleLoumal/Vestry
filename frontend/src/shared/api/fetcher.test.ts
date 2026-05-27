@@ -1,0 +1,81 @@
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
+
+const getSupabaseAccessTokenMock = vi.hoisted(() => vi.fn())
+
+vi.mock('@/lib/supabaseClient', () => ({
+  getSupabaseAccessToken: getSupabaseAccessTokenMock,
+}))
+
+import { customFetch } from './fetcher'
+
+const ORIGINAL_FETCH = globalThis.fetch
+
+interface FetchCallSpy {
+  url: string
+  init: RequestInit
+}
+
+function makeJsonResponse(status: number, body: unknown): Response {
+  return new Response(JSON.stringify(body), {
+    status,
+    headers: { 'content-type': 'application/json' },
+  })
+}
+
+function captureFetch(impl: (url: string, init: RequestInit) => Promise<Response>) {
+  const calls: FetchCallSpy[] = []
+  const fn = vi.fn(async (input: RequestInfo | URL, init: RequestInit = {}) => {
+    const url = typeof input === 'string' ? input : input.toString()
+    calls.push({ url, init })
+    return impl(url, init)
+  })
+  globalThis.fetch = fn as unknown as typeof globalThis.fetch
+  return { calls }
+}
+
+describe('customFetch', () => {
+  let storage: Map<string, string>
+
+  beforeEach(() => {
+    globalThis.fetch = ORIGINAL_FETCH
+    storage = new Map([['vestry_api_url', 'https://railway.test/']])
+    vi.stubGlobal('localStorage', {
+      getItem: vi.fn((key: string) => storage.get(key) ?? null),
+      setItem: vi.fn((key: string, value: string) => storage.set(key, value)),
+      removeItem: vi.fn((key: string) => storage.delete(key)),
+      clear: vi.fn(() => storage.clear()),
+    })
+    getSupabaseAccessTokenMock.mockResolvedValue('supabase-access-token')
+  })
+
+  afterEach(() => {
+    globalThis.fetch = ORIGINAL_FETCH
+    vi.unstubAllGlobals()
+    getSupabaseAccessTokenMock.mockReset()
+  })
+
+  it('adds Supabase bearer auth to generated REST calls', async () => {
+    const { calls } = captureFetch(async () => makeJsonResponse(200, { ok: true }))
+
+    await customFetch('/quant/deepscan', { method: 'POST', body: { horizon: 12 } })
+
+    expect(calls[0]?.url).toBe('https://railway.test/quant/deepscan')
+    const headers = new Headers(calls[0]?.init.headers)
+    expect(headers.get('Authorization')).toBe('Bearer supabase-access-token')
+    expect(headers.get('Content-Type')).toBe('application/json')
+    expect(calls[0]?.init.credentials).toBe('omit')
+  })
+
+  it('does not force JSON content-type for FormData uploads', async () => {
+    const { calls } = captureFetch(async () => makeJsonResponse(200, { ok: true }))
+    const body = new FormData()
+    body.append('file', new Blob(['avatar']), 'avatar.png')
+
+    await customFetch('/auth/me/avatar', { method: 'POST', body })
+
+    const headers = new Headers(calls[0]?.init.headers)
+    expect(headers.get('Authorization')).toBe('Bearer supabase-access-token')
+    expect(headers.get('Content-Type')).toBeNull()
+    expect(calls[0]?.init.body).toBe(body)
+  })
+})

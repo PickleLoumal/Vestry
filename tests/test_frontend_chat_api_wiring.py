@@ -1,6 +1,5 @@
 from pathlib import Path
 
-
 ROOT = Path(__file__).resolve().parents[1]
 
 CHAT_PAGE = ROOT / "frontend/src/pages/ChatPage/ChatPage.tsx"
@@ -11,6 +10,7 @@ USE_API = ROOT / "frontend/src/hooks/useApi.ts"
 FETCHER = ROOT / "frontend/src/shared/api/fetcher.ts"
 RUNTIME = ROOT / "frontend/src/shared/api/runtime.ts"
 STREAMING = ROOT / "frontend/src/shared/api/streaming.ts"
+SUPABASE_CLIENT = ROOT / "frontend/src/lib/supabaseClient.ts"
 
 FORBIDDEN_LITERALS = (
     "http://127.0.0.1:8000",
@@ -43,8 +43,7 @@ def test_chat_files_do_not_hardcode_api_url_or_dev_token() -> None:
 def test_chat_page_uses_shared_stream_and_rest_clients() -> None:
     source = _read(CHAT_PAGE)
 
-    assert "streamAgentChat(" in source
-    assert _uses_custom_fetch(source)
+    assert "useChatPageController" in source
     assert "fetch(" not in source
 
 
@@ -63,16 +62,21 @@ def test_shared_api_runtime_is_reused_and_storage_safe() -> None:
     assert "function getStorageItem" in runtime_source
     assert "try" in runtime_source and "catch" in runtime_source
     assert "localStorage.getItem" in runtime_source
+    assert "vestry-dev-token" not in runtime_source
+    assert "getAuthToken" not in runtime_source
 
     assert "from './runtime'" in fetcher_source
     assert "getApiBaseUrl" in fetcher_source
-    assert "getAuthToken" in fetcher_source
+    assert "getSupabaseAccessToken" in fetcher_source
     assert "new Headers" in fetcher_source
     assert "headers.set('Authorization'" in fetcher_source
 
     assert "from './runtime'" in streaming_source
     assert "getApiBaseUrl" in streaming_source
-    assert "getAuthToken" in streaming_source
+    assert "getSupabaseAccessToken" in streaming_source
+
+    assert "getAuthToken" not in fetcher_source
+    assert "getAuthToken" not in streaming_source
 
 
 def test_use_api_uses_shared_runtime_helpers() -> None:
@@ -80,4 +84,22 @@ def test_use_api_uses_shared_runtime_helpers() -> None:
 
     assert "@/shared/api/runtime" in source
     assert "getApiBaseUrl()" in source
-    assert "getAuthToken()" in source
+    assert "getSupabaseAccessToken" in source
+    assert "credentials: 'include'" not in source
+    assert "getAuthToken()" not in source
+
+
+def test_dev_bearer_fallback_is_scoped_to_missing_supabase_config() -> None:
+    source = _read(SUPABASE_CLIENT)
+
+    assert "vestry-dev-token" in source
+    assert "import.meta.env.DEV" in source
+    assert "if (!supabase)" in source
+
+
+def test_chat_tool_permission_resolve_uses_supabase_bearer_provider() -> None:
+    source = _read(ROOT / "frontend/src/pages/ChatPage/useAgentAnalyzeStream.ts")
+
+    assert "getSupabaseAccessToken" in source
+    assert "getAuthToken" not in source
+    assert "credentials: 'include'" not in source

@@ -6,6 +6,7 @@
  * OpenAPI spec version: 0.2.0
  */
 import type { SubscriptionUpdateRequestName } from './subscriptionUpdateRequestName'
+import type { SubscriptionUpdateRequestSourceUrl } from './subscriptionUpdateRequestSourceUrl'
 import type { SubscriptionUpdateRequestAmount } from './subscriptionUpdateRequestAmount'
 import type { SubscriptionUpdateRequestCurrency } from './subscriptionUpdateRequestCurrency'
 import type { SubscriptionUpdateRequestFrequency } from './subscriptionUpdateRequestFrequency'
@@ -21,6 +22,7 @@ import type { SubscriptionUpdateRequestActive } from './subscriptionUpdateReques
  */
 export interface SubscriptionUpdateRequest {
   name?: SubscriptionUpdateRequestName
+  source_url?: SubscriptionUpdateRequestSourceUrl
   amount?: SubscriptionUpdateRequestAmount
   currency?: SubscriptionUpdateRequestCurrency
   frequency?: SubscriptionUpdateRequestFrequency

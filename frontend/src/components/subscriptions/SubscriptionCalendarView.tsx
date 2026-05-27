@@ -153,11 +153,7 @@ function collectBillsForRange(
     const anchor = parseISODate(subscription.billing_anchor_date)
     const createdAt = parseISODatePrefix(subscription.created_at)
     const lowerBoundMs = Math.max(startMs, startOfLocalDay(createdAt).getTime())
-    let cursor = nextOccurrenceOnOrAfter(
-      anchor,
-      subscription.frequency,
-      new Date(lowerBoundMs)
-    )
+    let cursor = nextOccurrenceOnOrAfter(anchor, subscription.frequency, new Date(lowerBoundMs))
 
     for (let guard = 0; guard < 160 && cursor.getTime() < lowerBoundMs; guard += 1) {
       cursor = addFrequency(cursor, subscription.frequency)
@@ -239,41 +235,14 @@ function getStatusLabel(status: CalendarBill['status']): string {
   return 'Pending'
 }
 
-function getStatusTone(status: CalendarBill['status']): string {
-  if (status === 'paid') return 'bg-emerald-500'
-  if (status === 'overdue') return 'bg-rose-500'
-  return 'bg-zinc-900'
-}
-
 function isFullyConverted(summary: ConvertedMoneySummary): boolean {
   return summary.convertedCount === summary.totalCount
-}
-
-function hasForeignCurrency(summary: ConvertedMoneySummary): boolean {
-  return summary.sourceCurrencies.some((currency) => currency !== summary.targetCurrency)
 }
 
 function formatConvertedTotal(summary: ConvertedMoneySummary, currency: string): string {
   if (summary.totalCount > 0 && summary.convertedCount === 0) return 'FX pending'
   const suffix = isFullyConverted(summary) ? '' : '+'
   return `${formatMoney(summary.amount, currency)}${suffix}`
-}
-
-function formatSelectedDayCopy(summary: ConvertedMoneySummary, currency: string): string {
-  const chargeLabel = summary.totalCount === 1 ? 'charge' : 'charges'
-
-  if (summary.totalCount === 0) return 'No recurring charges scheduled.'
-
-  if (isFullyConverted(summary)) {
-    const conversionCopy = hasForeignCurrency(summary) ? ` converted to ${currency}` : ''
-    return `${summary.totalCount} ${chargeLabel} clearing ${formatMoney(summary.amount, currency)}${conversionCopy}.`
-  }
-
-  if (summary.convertedCount > 0) {
-    return `${summary.convertedCount} of ${summary.totalCount} ${chargeLabel} converted to ${formatMoney(summary.amount, currency)}; ${summary.missingCurrencies.join('/')} FX pending.`
-  }
-
-  return `FX rate pending for ${summary.missingCurrencies.join('/')} ${chargeLabel}.`
 }
 
 function summarizeBills(
@@ -287,6 +256,57 @@ function summarizeBills(
     fxRates,
     (bill) => bill.subscription.amount,
     (bill) => bill.subscription.currency
+  )
+}
+
+function CalendarBillIconStack({
+  bills,
+  selected,
+}: {
+  bills: CalendarBill[]
+  selected: boolean
+}) {
+  const visibleBills = bills.slice(0, 4)
+  const hiddenCount = bills.length - visibleBills.length
+  const stackWidth = visibleBills.length > 0 ? 24 + (visibleBills.length - 1) * 15 : 0
+  const totalWidth = hiddenCount > 0 ? stackWidth + 22 : stackWidth
+
+  if (bills.length === 0) return <span className="h-6" aria-hidden="true" />
+
+  return (
+    <span
+      className="relative block h-6 leading-none"
+      style={{ width: totalWidth }}
+      aria-hidden="true"
+    >
+      {visibleBills.map((bill, index) => (
+        <span
+          key={`${bill.subscription.id}-${bill.dueDateISO}`}
+          className="absolute top-0 block h-6 w-6"
+          style={{ left: index * 15, zIndex: 10 - index }}
+        >
+          <SubscriptionBrandMark
+            name={bill.subscription.name}
+            sourceUrl={bill.subscription.source_url}
+            iconKey={bill.subscription.icon_key}
+            iconUrl={bill.subscription.icon_url}
+            size="sm"
+            dimmed={!bill.subscription.active}
+          />
+        </span>
+      ))}
+      {hiddenCount > 0 && (
+        <span
+          className={cn(
+            'absolute top-0 flex h-6 min-w-6 items-center justify-center rounded-md bg-zinc-100 px-1 text-[9px] font-medium tabular-nums text-zinc-600',
+            selected && 'bg-white/15 text-white'
+          )}
+          style={{ left: stackWidth - 1 }}
+        >
+          +{hiddenCount}
+        </span>
+      )}
+    </span>
   )
 }
 
@@ -328,7 +348,7 @@ export function SubscriptionCalendarView({
 
   return (
     <section
-      className="rounded-[18px] border border-zinc-200/20 bg-[#F7F7F7] p-1.5 shadow-[0_1px_2px_rgba(0,0,0,0.02),0_4px_12px_rgba(0,0,0,0.025)]"
+      className="rounded-[18px] bg-[#F7F7F7] p-1.5 shadow-[0_1px_2px_rgba(0,0,0,0.02),0_4px_12px_rgba(0,0,0,0.025)]"
       aria-label="Subscription billing calendar"
     >
       <div className="flex h-[29px] items-center justify-between px-1">
@@ -340,7 +360,7 @@ export function SubscriptionCalendarView({
       </div>
 
       <div className="grid gap-1.5 lg:grid-cols-[minmax(0,1fr)_320px]">
-        <Card className="overflow-hidden rounded-xl border border-zinc-200/25 bg-white shadow-[0_1px_2px_rgba(0,0,0,0.04),0_10px_24px_rgba(0,0,0,0.05)] ring-1 ring-black/[0.02]">
+        <Card className="overflow-hidden rounded-xl border-0 bg-white shadow-sm">
           <CardContent className="flex min-h-[520px] flex-col gap-4 p-4 lg:p-5">
             <div className="flex flex-wrap items-center justify-between gap-3">
               <div className="flex items-center gap-2">
@@ -381,94 +401,88 @@ export function SubscriptionCalendarView({
               </Button>
             </div>
 
-            <div className="grid grid-cols-7 gap-px rounded-lg border border-zinc-200/80 bg-zinc-200/80 p-px">
-              {WEEKDAY_LABELS.map((weekday) => (
-                <div
-                  key={weekday}
-                  className="bg-zinc-50 px-2 py-2 text-[10px] font-medium uppercase text-muted-foreground/70"
-                >
-                  {weekday}
-                </div>
-              ))}
-
-              {cells.map((cell) => {
-                const total = summarizeBills(cell.bills, baseCurrency, fxRates)
-                const hasBills = cell.bills.length > 0
-
-                return (
-                  <button
-                    key={cell.iso}
-                    type="button"
-                    aria-pressed={cell.isSelected}
-                    aria-label={`${formatSelectedDate(cell.date)}${
-                      hasBills
-                        ? `, ${cell.bills.length} ${cell.bills.length === 1 ? 'charge' : 'charges'}`
-                        : ', no charges'
-                    }`}
-                    onClick={() => setSelectedISO(cell.iso)}
-                    className={cn(
-                      'group flex min-h-[86px] flex-col items-start gap-2 bg-white p-2 text-left transition-colors',
-                      'focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-ring',
-                      !cell.inMonth && 'bg-zinc-50/80 text-muted-foreground/50',
-                      cell.isSelected && 'bg-zinc-950 text-white',
-                      !cell.isSelected && hasBills && 'hover:bg-zinc-50',
-                      !cell.isSelected && !hasBills && 'hover:bg-zinc-50/60'
-                    )}
+            <div className="flex flex-col gap-1.5">
+              <div className="grid grid-cols-7 gap-px overflow-hidden rounded-lg bg-zinc-100">
+                {WEEKDAY_LABELS.map((weekday) => (
+                  <div
+                    key={weekday}
+                    className="bg-zinc-50 px-2 py-2 text-[10px] font-medium uppercase text-muted-foreground/70"
                   >
-                    <span className="flex w-full items-center justify-between gap-2">
-                      <span
-                        className={cn(
-                          'flex size-6 items-center justify-center rounded-md text-xs tabular-nums',
-                          cell.isToday && !cell.isSelected && 'bg-zinc-100 text-foreground',
-                          cell.isToday && cell.isSelected && 'bg-white/15 text-white'
+                    {weekday}
+                  </div>
+                ))}
+              </div>
+
+              <div className="grid grid-cols-7 gap-px overflow-hidden rounded-lg bg-zinc-100">
+                {cells.map((cell) => {
+                  const total = summarizeBills(cell.bills, baseCurrency, fxRates)
+                  const hasBills = cell.bills.length > 0
+
+                  return (
+                    <button
+                      key={cell.iso}
+                      type="button"
+                      aria-pressed={cell.isSelected}
+                      aria-label={`${formatSelectedDate(cell.date)}${
+                        hasBills
+                          ? `, ${cell.bills.length} ${cell.bills.length === 1 ? 'charge' : 'charges'}`
+                          : ', no charges'
+                      }`}
+                      onClick={() => setSelectedISO(cell.iso)}
+                      className={cn(
+                        'group flex min-h-[86px] flex-col items-start gap-2 bg-white p-2 text-left transition-colors',
+                        'focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-ring',
+                        !cell.inMonth && 'bg-zinc-50/80 text-muted-foreground/50',
+                        cell.isSelected && 'bg-zinc-800 text-white',
+                        !cell.isSelected && hasBills && 'hover:bg-zinc-50',
+                        !cell.isSelected && !hasBills && 'hover:bg-zinc-50/60'
+                      )}
+                    >
+                      <span className="flex w-full items-center justify-between gap-2">
+                        <span
+                          className={cn(
+                            'flex size-6 items-center justify-center rounded-md text-xs tabular-nums',
+                            cell.isToday && !cell.isSelected && 'bg-zinc-100 text-foreground',
+                            cell.isToday && cell.isSelected && 'bg-white/15 text-white'
+                          )}
+                        >
+                          {cell.date.getDate()}
+                        </span>
+                        {hasBills && (
+                          <span
+                            className={cn(
+                              'text-[10px] tabular-nums text-muted-foreground',
+                              cell.isSelected && 'text-white/70'
+                            )}
+                          >
+                            {cell.bills.length}
+                          </span>
                         )}
-                      >
-                        {cell.date.getDate()}
                       </span>
+
+                      <span className="flex min-h-6 w-full items-center overflow-hidden">
+                        <CalendarBillIconStack bills={cell.bills} selected={cell.isSelected} />
+                      </span>
+
                       {hasBills && (
                         <span
                           className={cn(
-                            'text-[10px] tabular-nums text-muted-foreground',
+                            'mt-auto text-[11px] tabular-nums text-muted-foreground',
                             cell.isSelected && 'text-white/70'
                           )}
                         >
-                          {cell.bills.length}
+                          {formatConvertedTotal(total, baseCurrency)}
                         </span>
                       )}
-                    </span>
-
-                    <span className="flex min-h-5 w-full items-center gap-1">
-                      {cell.bills.slice(0, 4).map((bill) => (
-                        <span
-                          key={`${bill.subscription.id}-${bill.dueDateISO}`}
-                          className={cn(
-                            'h-1.5 flex-1 rounded-full',
-                            getStatusTone(bill.status),
-                            cell.isSelected && 'bg-white'
-                          )}
-                          aria-hidden
-                        />
-                      ))}
-                    </span>
-
-                    {hasBills && (
-                      <span
-                        className={cn(
-                          'mt-auto text-[11px] tabular-nums text-muted-foreground',
-                          cell.isSelected && 'text-white/70'
-                        )}
-                      >
-                        {formatConvertedTotal(total, baseCurrency)}
-                      </span>
-                    )}
-                  </button>
-                )
-              })}
+                    </button>
+                  )
+                })}
+              </div>
             </div>
           </CardContent>
         </Card>
 
-        <Card className="rounded-xl border border-zinc-200/25 bg-white shadow-[0_1px_2px_rgba(0,0,0,0.04),0_10px_24px_rgba(0,0,0,0.05)] ring-1 ring-black/[0.02]">
+        <Card className="rounded-xl border-0 bg-white shadow-sm">
           <CardContent className="flex min-h-[520px] flex-col gap-5 p-4 lg:p-5">
             <div className="grid grid-cols-2 gap-3">
               <div>
@@ -490,12 +504,9 @@ export function SubscriptionCalendarView({
               <h3 className="mt-1 text-base font-medium text-foreground">
                 {formatSelectedDate(selectedDate)}
               </h3>
-              <p className="mt-1 text-xs text-muted-foreground">
-                {formatSelectedDayCopy(selectedDaySummary, baseCurrency)}
-              </p>
             </div>
 
-            <div className="min-h-0 flex-1 overflow-y-auto pr-1">
+            <div className="-m-2 min-h-0 flex-1 overflow-y-auto p-2">
               {selectedBills.length === 0 ? (
                 <div className="flex h-full min-h-[240px] flex-col items-center justify-center rounded-lg border border-dashed border-zinc-200 bg-zinc-50/50 px-6 text-center">
                   <p className="text-sm font-medium text-foreground">No bills on this date</p>
@@ -525,7 +536,14 @@ export function SubscriptionCalendarView({
                       >
                         <div className="flex items-start justify-between gap-3">
                           <div className="flex min-w-0 items-center gap-2.5">
-                            <SubscriptionBrandMark name={sub.name} size="sm" dimmed={!sub.active} />
+                            <SubscriptionBrandMark
+                              name={sub.name}
+                              sourceUrl={sub.source_url}
+                              iconKey={sub.icon_key}
+                              iconUrl={sub.icon_url}
+                              size="sm"
+                              dimmed={!sub.active}
+                            />
                             <div className="min-w-0">
                               <p className="truncate text-sm font-medium text-foreground">
                                 {sub.name}

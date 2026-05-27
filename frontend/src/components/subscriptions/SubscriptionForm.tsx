@@ -32,8 +32,9 @@ import { Separator } from '@/components/ui/separator'
 import { Switch } from '@/components/ui/switch'
 import type { SubscriptionResponse } from '@/shared/api/generated/model'
 import currencyCodes from '@/shared/currency-codes.json'
-import { Loader2 } from 'lucide-react'
+import { Link2, Loader2 } from 'lucide-react'
 import { type FormEvent, useEffect, useMemo, useState } from 'react'
+import { SubscriptionBrandMark } from './SubscriptionBrandMark'
 import { useCreateSubscription, useUpdateSubscription } from './api'
 
 const FREQUENCIES = [
@@ -48,6 +49,7 @@ type SubscriptionFrequency = (typeof FREQUENCIES)[number]['value']
 
 type FieldErrors = {
   name?: string
+  sourceUrl?: string
   amount?: string
   account?: string
   billingAnchorDate?: string
@@ -64,6 +66,25 @@ function normalizeFrequency(value: string | undefined): SubscriptionFrequency {
     : 'monthly'
 }
 
+function normalizeOptionalUrl(value: string): string | null {
+  const trimmed = value.trim()
+  if (!trimmed) return null
+
+  try {
+    return new URL(trimmed).toString()
+  } catch {
+    return null
+  }
+}
+
+function getUrlHost(value: string): string | null {
+  try {
+    return new URL(value).hostname.replace(/^www\./, '')
+  } catch {
+    return null
+  }
+}
+
 interface SubscriptionFormProps {
   open: boolean
   editing?: SubscriptionResponse | null
@@ -75,6 +96,7 @@ export function SubscriptionForm({ open, editing, onClose, onSuccess }: Subscrip
   const isEdit = Boolean(editing)
 
   const [name, setName] = useState(editing?.name ?? '')
+  const [sourceUrl, setSourceUrl] = useState(editing?.source_url ?? '')
   const [amount, setAmount] = useState(editing?.amount ? String(editing.amount) : '')
   const [currency, setCurrency] = useState(editing?.currency ?? 'HKD')
   const [frequency, setFrequency] = useState<SubscriptionFrequency>(
@@ -113,6 +135,7 @@ export function SubscriptionForm({ open, editing, onClose, onSuccess }: Subscrip
   useEffect(() => {
     if (open) {
       setName(editing?.name ?? '')
+      setSourceUrl(editing?.source_url ?? '')
       setAmount(editing?.amount ? String(editing.amount) : '')
       setCurrency(editing?.currency ?? 'HKD')
       setFrequency(normalizeFrequency(editing?.frequency))
@@ -128,6 +151,8 @@ export function SubscriptionForm({ open, editing, onClose, onSuccess }: Subscrip
   const createSubscription = useCreateSubscription()
   const updateSubscription = useUpdateSubscription()
   const isPending = createSubscription.isPending || updateSubscription.isPending
+  const previewUsesStoredIcon =
+    editing != null && name === editing.name && sourceUrl === (editing.source_url ?? '')
 
   const clearFieldError = (key: keyof FieldErrors) => {
     setFieldErrors((prev) => {
@@ -142,7 +167,11 @@ export function SubscriptionForm({ open, editing, onClose, onSuccess }: Subscrip
     setServerError(null)
 
     const nextErrors: FieldErrors = {}
+    const normalizedSourceUrl = sourceUrl.trim() ? normalizeOptionalUrl(sourceUrl) : null
     if (!name.trim()) nextErrors.name = 'Name is required.'
+    if (sourceUrl.trim() && !normalizedSourceUrl) {
+      nextErrors.sourceUrl = 'Enter a valid URL, including https://.'
+    }
     if (!amount.trim()) nextErrors.amount = 'Amount is required.'
     if (!effectiveAccountId) nextErrors.account = 'Select an expense account.'
     if (!billingAnchorDate) nextErrors.billingAnchorDate = 'Billing anchor date is required.'
@@ -158,6 +187,7 @@ export function SubscriptionForm({ open, editing, onClose, onSuccess }: Subscrip
         await updateSubscription.mutateAsync({
           id: editing.id,
           name,
+          source_url: normalizedSourceUrl,
           amount: Number.parseFloat(amount),
           currency,
           frequency,
@@ -169,6 +199,7 @@ export function SubscriptionForm({ open, editing, onClose, onSuccess }: Subscrip
       } else {
         await createSubscription.mutateAsync({
           name,
+          source_url: normalizedSourceUrl,
           amount: Number.parseFloat(amount),
           currency,
           frequency,
@@ -193,11 +224,11 @@ export function SubscriptionForm({ open, editing, onClose, onSuccess }: Subscrip
         if (!isOpen) onClose()
       }}
     >
-      <DialogContent className="max-h-[92vh] max-w-2xl overflow-y-auto border-0 shadow-xl sm:max-w-2xl">
+      <DialogContent className="max-h-[92vh] max-w-3xl overflow-y-auto border-0 shadow-xl sm:max-w-3xl">
         <DialogHeader className="flex flex-col gap-1.5 text-left">
           <DialogTitle>{isEdit ? 'Edit subscription' : 'Create subscription'}</DialogTitle>
           <DialogDescription>
-            Configure recurring charges and optional automatic posting.
+            Configure the service identity, billing cadence, and optional automatic posting.
           </DialogDescription>
         </DialogHeader>
 
@@ -210,29 +241,75 @@ export function SubscriptionForm({ open, editing, onClose, onSuccess }: Subscrip
               </Alert>
             ) : null}
 
-            <Field data-invalid={fieldErrors.name ? 'true' : undefined}>
-              <FieldLabel htmlFor="subscription-name">
-                Name <span className="text-destructive">*</span>
-              </FieldLabel>
-              <FieldContent>
-                <Input
-                  id="subscription-name"
-                  value={name}
-                  onChange={(event) => {
-                    setName(event.target.value)
-                    clearFieldError('name')
-                  }}
-                  name="subscriptionName"
-                  autoComplete="off"
-                  placeholder="Netflix, Figma, AWS…"
-                  required
-                  aria-required={true}
-                  aria-invalid={fieldErrors.name ? true : undefined}
-                  autoFocus
-                />
-                <FieldError>{fieldErrors.name}</FieldError>
-              </FieldContent>
-            </Field>
+            <div className="rounded-lg border border-zinc-200/70 bg-zinc-50/70 p-3">
+              <div className="grid gap-4 md:grid-cols-[72px_minmax(0,1fr)]">
+                <div className="flex items-start justify-center md:pt-6">
+                  <SubscriptionBrandMark
+                    name={name || 'Subscription'}
+                    sourceUrl={sourceUrl}
+                    iconKey={previewUsesStoredIcon ? editing.icon_key : undefined}
+                    iconUrl={previewUsesStoredIcon ? editing.icon_url : undefined}
+                    size="lg"
+                  />
+                </div>
+                <div className="grid gap-4">
+                  <Field data-invalid={fieldErrors.name ? 'true' : undefined}>
+                    <FieldLabel htmlFor="subscription-name">
+                      Name <span className="text-destructive">*</span>
+                    </FieldLabel>
+                    <FieldContent>
+                      <Input
+                        id="subscription-name"
+                        value={name}
+                        onChange={(event) => {
+                          setName(event.target.value)
+                          clearFieldError('name')
+                        }}
+                        name="subscriptionName"
+                        autoComplete="off"
+                        placeholder="Netflix, Figma, AWS…"
+                        required
+                        aria-required={true}
+                        aria-invalid={fieldErrors.name ? true : undefined}
+                        autoFocus
+                      />
+                      <FieldError>{fieldErrors.name}</FieldError>
+                    </FieldContent>
+                  </Field>
+
+                  <Field data-invalid={fieldErrors.sourceUrl ? 'true' : undefined}>
+                    <FieldLabel htmlFor="subscription-source-url">Link</FieldLabel>
+                    <FieldContent>
+                      <div className="relative">
+                        <Link2
+                          aria-hidden="true"
+                          className="pointer-events-none absolute left-3 top-1/2 size-4 -translate-y-1/2 text-muted-foreground"
+                        />
+                        <Input
+                          id="subscription-source-url"
+                          value={sourceUrl}
+                          onChange={(event) => {
+                            setSourceUrl(event.target.value)
+                            clearFieldError('sourceUrl')
+                          }}
+                          name="sourceUrl"
+                          autoComplete="url"
+                          placeholder="https://example.com or https://apps.apple.com/…"
+                          aria-invalid={fieldErrors.sourceUrl ? true : undefined}
+                          className="pl-9"
+                        />
+                      </div>
+                      <div className="min-h-4 text-[11px] text-muted-foreground">
+                        {sourceUrl.trim()
+                          ? (getUrlHost(sourceUrl) ?? 'URL will be validated before saving.')
+                          : 'Any service link can provide a favicon; App Store links can resolve the app artwork.'}
+                      </div>
+                      <FieldError>{fieldErrors.sourceUrl}</FieldError>
+                    </FieldContent>
+                  </Field>
+                </div>
+              </div>
+            </div>
 
             <div className="grid grid-cols-1 gap-5 md:grid-cols-[minmax(0,140px)_1fr]">
               <Field>

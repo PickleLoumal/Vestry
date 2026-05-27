@@ -96,7 +96,9 @@ describe('SubscriptionCalendarView', () => {
     )
 
     expect(screen.getAllByText('HK$312').length).toBeGreaterThan(0)
-    expect(screen.getByText('2 charges clearing HK$312 converted to HKD.')).toBeInTheDocument()
+    expect(
+      screen.queryByText('2 charges clearing HK$312 converted to HKD.')
+    ).not.toBeInTheDocument()
     expect(screen.getAllByText('US$')).toHaveLength(2)
   })
 
