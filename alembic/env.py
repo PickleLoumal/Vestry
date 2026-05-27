@@ -19,11 +19,31 @@ target_metadata = Base.metadata
 
 
 def _normalize_ledger_dsn(raw_dsn: str) -> str:
+    """Rewrite a libpq-style DSN for the asyncpg SQLAlchemy dialect.
+
+    * Swaps the scheme to ``postgresql+asyncpg://``.
+    * Converts the ``sslmode`` query parameter (libpq) to ``ssl``
+      (asyncpg).  ``sslmode=disable`` removes the param entirely;
+      any other value becomes ``ssl=require``.
+    """
+    from urllib.parse import parse_qs, urlencode, urlparse, urlunparse
+
     dsn = raw_dsn.strip()
     if dsn.startswith("postgresql://"):
-        return dsn.replace("postgresql://", "postgresql+asyncpg://", 1)
-    if dsn.startswith("postgres://"):
-        return dsn.replace("postgres://", "postgresql+asyncpg://", 1)
+        dsn = dsn.replace("postgresql://", "postgresql+asyncpg://", 1)
+    elif dsn.startswith("postgres://"):
+        dsn = dsn.replace("postgres://", "postgresql+asyncpg://", 1)
+
+    parsed = urlparse(dsn)
+    params = parse_qs(parsed.query)
+
+    if "sslmode" in params:
+        sslmode = params.pop("sslmode")[0].lower()
+        if sslmode != "disable":
+            params["ssl"] = ["require"]
+        new_query = urlencode(params, doseq=True)
+        dsn = urlunparse(parsed._replace(query=new_query))
+
     return dsn
 
 
