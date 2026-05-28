@@ -106,18 +106,51 @@ check_docker_status() {
     if pg_isready -h localhost -p $RAG_PORT -q 2>/dev/null; then
         echo -e "${GREEN}[RAG DB]${NC} PostgreSQL+pgvector is running on port $RAG_PORT ✓"
     else
-        echo ""
-        echo -e "${RED}[RAG DB]${NC} PostgreSQL+pgvector NOT running on port $RAG_PORT"
-        echo -e "${YELLOW}[RAG DB]${NC} Session history, CFO knowledge, and success-case learning will be disabled."
-        echo -e "${YELLOW}[RAG DB]${NC} To fix, start your pgvector container:"
-        echo -e "${YELLOW}         ${NC} docker start vestry-rag-db   ${BLUE}# if container exists${NC}"
-        echo -e "${YELLOW}         ${NC} # or: docker run -d --name vestry-rag-db -p 5433:5432 \\"
-        echo -e "${YELLOW}         ${NC}   -e POSTGRES_DB=vestry_rag -e POSTGRES_USER=vestry \\"
-        echo -e "${YELLOW}         ${NC}   -e POSTGRES_PASSWORD=vestry_password pgvector/pgvector:pg16"
-        echo ""
+        echo -e "${YELLOW}[RAG DB]${NC} Starting PostgreSQL+pgvector..."
+        if docker-compose up -d pgvector_db >/dev/null 2>&1; then
+            echo -e "${YELLOW}[RAG DB]${NC} Waiting for PostgreSQL+pgvector to be ready (up to 30s)..."
+            for i in {1..30}; do
+                if docker exec vestry-pgvector pg_isready -U vestry -d vestry_rag >/dev/null 2>&1; then
+                    echo -e "${GREEN}[RAG DB]${NC} PostgreSQL+pgvector is ready ✓"
+                    break
+                fi
+                sleep 1
+            done
+        else
+            echo ""
+            echo -e "${RED}[RAG DB]${NC} Failed to start PostgreSQL+pgvector"
+            echo -e "${YELLOW}[RAG DB]${NC} Session history, CFO knowledge, and success-case learning will be disabled."
+            echo -e "${YELLOW}[RAG DB]${NC} To fix manually, run:"
+            echo -e "${YELLOW}         ${NC} docker-compose up -d pgvector_db"
+            echo ""
+        fi
     fi
 
     echo ""
+}
+
+load_frontend_supabase_env() {
+    local frontend_env="$PROJECT_ROOT/frontend/.env.local"
+
+    if [ -n "${SUPABASE_URL:-}" ] || [ ! -f "$frontend_env" ]; then
+        return 0
+    fi
+
+    local vite_supabase_url
+    vite_supabase_url=$(grep -E '^VITE_SUPABASE_URL=' "$frontend_env" 2>/dev/null | tail -1 | cut -d= -f2- | tr -d '\r')
+    vite_supabase_url="${vite_supabase_url%\"}"
+    vite_supabase_url="${vite_supabase_url#\"}"
+
+    if [ -n "$vite_supabase_url" ]; then
+        export SUPABASE_URL="$vite_supabase_url"
+        echo -e "${GREEN}[Backend]${NC} Using Supabase auth URL from frontend/.env.local ✓"
+    fi
+}
+
+run_backend_migrations() {
+    echo -e "${GREEN}[Backend]${NC} Applying database migrations..."
+    alembic upgrade head
+    echo -e "${GREEN}[Backend]${NC} Database migrations applied ✓"
 }
 
 start_backend() {
@@ -149,6 +182,8 @@ start_backend() {
     fi
     
     source venv/bin/activate
+    load_frontend_supabase_env
+    run_backend_migrations
     uvicorn vestry.presentation.app:app --reload --host 0.0.0.0 --port $BACKEND_PORT &
     BACKEND_PID=$!
     echo -e "${GREEN}[Backend]${NC} Started with PID: $BACKEND_PID"
@@ -326,4 +361,3 @@ case "${1:-all}" in
         exit 1
         ;;
 esac
-

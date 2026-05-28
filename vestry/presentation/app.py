@@ -51,6 +51,19 @@ from vestry.presentation.routers import (
 # Schema Registry - imports streaming schemas to trigger @agent_event registration
 from vestry.presentation.schemas import inject_schemas_to_openapi
 
+
+def _try_rag_dsn_configured(settings_obj) -> bool:
+    """Resolve rag_dsn defensively for the startup banner.
+
+    ``settings.rag_dsn`` raises when ``rag_db_mode=cloud`` but no cloud DSN is
+    configured; reporting the misconfiguration in the startup log is more useful
+    than crashing the application factory.
+    """
+    try:
+        return bool(settings_obj.rag_dsn)
+    except Exception:
+        return False
+
 # OpenTelemetry Imports
 try:
     from opentelemetry import trace
@@ -332,7 +345,11 @@ def create_app() -> FastAPI:
             "llm_provider": settings.llm_provider,
             "is_llm_configured": settings.is_llm_configured,
             "is_search_configured": settings.is_search_configured,
+            "ledger_db_mode": settings.ledger_db_mode,
             "ledger_db_dsn_configured": bool(settings.ledger_db_dsn),
+            "rag_db_mode": settings.rag_db_mode,
+            "rag_db_dsn_configured": _try_rag_dsn_configured(settings),
+            "memory_schema_bootstrap_enabled": settings.memory_schema_bootstrap_enabled,
             "otel_configured": settings.is_otel_configured,
             "debug": settings.debug,
             "log_level": settings.log_level,

@@ -69,6 +69,11 @@ export function UserAuthProvider({ children }: { children: ReactNode }) {
   const [me, setMe] = useState<UserMe | null>(null)
   const [error, setError] = useState<string | null>(null)
   const mountedRef = useRef(true)
+  // De-duplicates concurrent /auth/me calls so React StrictMode double-mounts,
+  // multiple effects, and Supabase auth events all share a single in-flight
+  // request. Across a high-RTT link (us-west-2) this collapses ~10 redundant
+  // round-trips on first load into one.
+  const inflightRef = useRef<Promise<void> | null>(null)
 
   useEffect(() => {
     mountedRef.current = true
@@ -78,22 +83,33 @@ export function UserAuthProvider({ children }: { children: ReactNode }) {
   }, [])
 
   const refresh = useCallback(async () => {
-    try {
-      const data = toUserMe(await userClient.get<UserMeResponse>('/auth/me', { silentOn401: true }))
-      if (!mountedRef.current) return
-      setMe(data)
-      setStatus(data.authenticated ? 'authed' : 'unauthed')
-      setError(null)
-    } catch (err) {
-      if (!mountedRef.current) return
-      if (err instanceof UserApiError && err.status === 401) {
-        setMe(null)
-        setStatus('unauthed')
+    if (inflightRef.current) return inflightRef.current
+    const promise = (async () => {
+      try {
+        const data = toUserMe(
+          await userClient.get<UserMeResponse>('/auth/me', { silentOn401: true })
+        )
+        if (!mountedRef.current) return
+        setMe(data)
+        setStatus(data.authenticated ? 'authed' : 'unauthed')
         setError(null)
-        return
+      } catch (err) {
+        if (!mountedRef.current) return
+        if (err instanceof UserApiError && err.status === 401) {
+          setMe(null)
+          setStatus('unauthed')
+          setError(null)
+          return
+        }
+        setStatus((current) => (current === 'loading' ? 'unauthed' : current))
+        setError(err instanceof Error ? err.message : 'Failed to load user session')
       }
-      setStatus((current) => (current === 'loading' ? 'unauthed' : current))
-      setError(err instanceof Error ? err.message : 'Failed to load user session')
+    })()
+    inflightRef.current = promise
+    try {
+      await promise
+    } finally {
+      inflightRef.current = null
     }
   }, [])
 
@@ -112,7 +128,14 @@ export function UserAuthProvider({ children }: { children: ReactNode }) {
           setError(null)
           return
         }
-        if (event === 'SIGNED_IN' || event === 'TOKEN_REFRESHED') {
+        // SIGNED_IN: cross-tab login or initial auth — re-fetch /auth/me to pick
+        //   up the freshly-authenticated user.
+        // TOKEN_REFRESHED is intentionally NOT handled here: the new token is
+        //   already picked up by subsequent fetches via getSupabaseAccessToken,
+        //   and the /auth/me payload (id, username, isAdmin) doesn't change
+        //   across token refreshes. Re-fetching on every silent rotation was
+        //   one of the sources of duplicate /auth/me calls.
+        if (event === 'SIGNED_IN') {
           void refresh()
         }
       })

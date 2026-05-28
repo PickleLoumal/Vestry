@@ -72,12 +72,20 @@ async def initialize_ledger_engine() -> AsyncEngine:
             return _engine
 
         dsn = _normalize_ledger_dsn(settings.ledger_db_dsn)
+        connect_args: dict[str, int] = {}
+        statement_cache_size = settings.ledger_db_statement_cache_size
+        if statement_cache_size is not None:
+            # Supabase's transaction-mode pooler rotates physical PG connections per
+            # transaction, so cloud mode disables asyncpg's prepared-statement cache.
+            # Local mode leaves asyncpg's default cache enabled.
+            connect_args["statement_cache_size"] = statement_cache_size
         _engine = create_async_engine(
             dsn,
-            pool_pre_ping=True,
+            pool_pre_ping=settings.ledger_db_pool_pre_ping,
             pool_size=settings.ledger_db_pool_size,
             max_overflow=settings.ledger_db_max_overflow,
             pool_timeout=settings.ledger_db_pool_timeout,
+            connect_args=connect_args,
         )
         _session_factory = async_sessionmaker(
             bind=_engine,
@@ -86,7 +94,14 @@ async def initialize_ledger_engine() -> AsyncEngine:
             autoflush=False,
         )
 
-        logger.info("ledger_engine_initialized")
+        logger.info(
+            "ledger_engine_initialized",
+            mode=settings.ledger_db_mode,
+            pool_pre_ping=settings.ledger_db_pool_pre_ping,
+            pool_size=settings.ledger_db_pool_size,
+            max_overflow=settings.ledger_db_max_overflow,
+            statement_cache_size=statement_cache_size,
+        )
         return _engine
 
 

@@ -126,14 +126,6 @@ export async function customFetch<TResponse>(
     ...(requestBody !== undefined && { body: requestBody }),
   }
 
-  // Log in development
-  if (import.meta.env.DEV) {
-    console.debug(`[API] ${options.method || 'GET'} ${url}`, {
-      body,
-    })
-  }
-
-  // Execute request
   const response = await fetch(`${baseUrl}${url}`, requestInit)
 
   // Handle errors
@@ -160,11 +152,6 @@ export async function customFetch<TResponse>(
   }
 
   const data = await response.json()
-
-  // Log in development
-  if (import.meta.env.DEV) {
-    console.debug('[API] Response:', data)
-  }
 
   // =========================================================================
   // Zod Runtime Validation (Phase 3)

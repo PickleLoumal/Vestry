@@ -73,13 +73,23 @@ class KnowledgeStore:
             yield conn
 
     async def _ensure_pool(self) -> None:
-        """Ensure connection pool is created."""
+        """Ensure connection pool is created.
+
+        See vestry/infrastructure/rag/memory.py for the rationale behind
+        ``settings.rag_statement_cache_size`` — cloud (Supabase txn-mode
+        pooler) must use 0, local can use asyncpg's default.
+        """
         if self._pool is None:
+            pool_kwargs: dict[str, int | None] = {}
+            cache_size = get_settings().rag_statement_cache_size
+            if cache_size is not None:
+                pool_kwargs["statement_cache_size"] = cache_size
             self._pool = await asyncpg.create_pool(
                 self._dsn,
                 min_size=1,
                 max_size=5,
                 command_timeout=30,
+                **pool_kwargs,
             )
 
     async def _create_table_if_needed(self, conn: asyncpg.Connection) -> None:
