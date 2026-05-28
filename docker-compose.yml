@@ -28,12 +28,18 @@ services:
     depends_on:
       ledger_db:
         condition: service_healthy
+      pgvector_db:
+        condition: service_healthy
       jaeger:
         condition: service_started
     env_file:
       - ./config/.env.local
     environment:
-      LEDGER_DB_DSN: postgresql://vestry:vestry_password@ledger_db:5432/vestry_ledger
+      LEDGER_DB_MODE: local
+      LEDGER_DB_LOCAL_DSN: postgresql://vestry:vestry_password@ledger_db:5432/vestry_ledger
+      RAG_DB_MODE: local
+      RAG_DB_LOCAL_DSN: postgresql://vestry:vestry_password@pgvector_db:5432/vestry_rag
+      RAG_DB_LOCAL_SCHEMA_BOOTSTRAP: "true"
       # OpenTelemetry Configuration (for Docker network)
       OTEL_EXPORTER_OTLP_ENDPOINT: http://jaeger:4317
       OTEL_EXPORTER_OTLP_PROTOCOL: grpc

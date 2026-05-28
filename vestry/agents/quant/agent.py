@@ -1094,23 +1094,29 @@ class QuantAgent:
                     if overview_anchor_date
                     else None
                 )
-                cash_flow_task = repo.get_monthly_cashflow(
-                    cash_flow_months, tag=tag_norm
-                )
-                expenses_task = repo.get_category_breakdown(
-                    "Expense", tag=tag_norm
-                )
-                incomes_task = repo.get_category_breakdown(
-                    "Revenue", tag=tag_norm
-                )
-                expense_1m_task = repo.get_expense_daily_windows_1m(
-                    tag_norm, anchor_date=overview_anchor
-                )
-                expense_mtd_task = repo.get_expense_mtd_vs_prior_mtd(tag_norm)
-                income_1m_task = repo.get_income_daily_windows_1m(
-                    tag_norm, anchor_date=overview_anchor
-                )
-                income_mtd_task = repo.get_income_mtd_vs_prior_mtd(tag_norm)
+
+                # Per-query timing wrapper. Wraps each repo coroutine so we can see
+                # where the 35s elapsed budget actually goes. The asyncio.gather
+                # concurrency is preserved — each task still races independently
+                # and logs only when its own coroutine resolves. Strip after
+                # diagnosis lands (see Linear-perf investigation 2026-05-28).
+                async def _timed(name: str, coro):
+                    t0 = time.time()
+                    try:
+                        result = await coro
+                        logger.info(
+                            "quant_subquery_complete",
+                            query=name,
+                            elapsed_ms=int((time.time() - t0) * 1000),
+                        )
+                        return result
+                    except Exception:
+                        logger.exception(
+                            "quant_subquery_failed",
+                            query=name,
+                            elapsed_ms=int((time.time() - t0) * 1000),
+                        )
+                        raise
 
                 (
                     cash_flow,
@@ -1121,14 +1127,16 @@ class QuantAgent:
                     income_1m_raw,
                     income_mtd_raw,
                 ) = await asyncio.gather(
-                    cash_flow_task,
-                    expenses_task,
-                    incomes_task,
-                    expense_1m_task,
-                    expense_mtd_task,
-                    income_1m_task,
-                    income_mtd_task,
+                    _timed("monthly_cashflow", repo.get_monthly_cashflow(cash_flow_months, tag=tag_norm)),
+                    _timed("category_breakdown_expense", repo.get_category_breakdown("Expense", tag=tag_norm)),
+                    _timed("category_breakdown_revenue", repo.get_category_breakdown("Revenue", tag=tag_norm)),
+                    _timed("expense_daily_windows_1m", repo.get_expense_daily_windows_1m(tag_norm, anchor_date=overview_anchor)),
+                    _timed("expense_mtd_vs_prior", repo.get_expense_mtd_vs_prior_mtd(tag_norm)),
+                    _timed("income_daily_windows_1m", repo.get_income_daily_windows_1m(tag_norm, anchor_date=overview_anchor)),
+                    _timed("income_mtd_vs_prior", repo.get_income_mtd_vs_prior_mtd(tag_norm)),
                 )
+                parallel_elapsed_ms = int((time.time() - query_start) * 1000)
+                logger.info("quant_parallel_block_complete", elapsed_ms=parallel_elapsed_ms)
 
                 # Calculate avg_expense for net_worth calculation
                 count = len(cash_flow)
@@ -1136,9 +1144,15 @@ class QuantAgent:
                     avg_expense = sum(cf["expense"] for cf in cash_flow) / count
                 else:
                     avg_expense = 0.0
-                
+
                 # Now fetch net_worth with avg_expense for financial_structure calculation
+                net_worth_start = time.time()
                 net_worth = await repo.get_net_worth(avg_monthly_expense=avg_expense)
+                logger.info(
+                    "quant_subquery_complete",
+                    query="net_worth",
+                    elapsed_ms=int((time.time() - net_worth_start) * 1000),
+                )
                 
                 query_elapsed_ms = int((time.time() - query_start)*1000)
                 total_elapsed_s = time.time() - sql_start

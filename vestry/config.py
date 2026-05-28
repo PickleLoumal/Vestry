@@ -229,45 +229,180 @@ class Settings(BaseSettings):
     # Ledger PostgreSQL Configuration
     # =====================================================
 
-    ledger_db_dsn: str = Field(
-        default="postgresql://vestry:vestry_password@localhost:5434/vestry_ledger",
-        validation_alias=AliasChoices("ledger_db_dsn", "LEDGER_DB_DSN"),
-        description="PostgreSQL DSN for self-hosted ledger",
+    ledger_db_mode: Literal["local", "cloud", "custom"] = Field(
+        default="custom",
+        validation_alias=AliasChoices(
+            "ledger_db_mode",
+            "LEDGER_DB_MODE",
+            "VESTRY_LEDGER_DB_MODE",
+        ),
+        description=(
+            "Ledger database profile. local uses LEDGER_DB_LOCAL_DSN, cloud uses "
+            "LEDGER_DB_CLOUD_DSN, custom preserves the legacy LEDGER_DB_DSN override."
+        ),
     )
-    ledger_db_schema: str | None = Field(
+    ledger_db_dsn_override: str | None = Field(
+        default=None,
+        validation_alias=AliasChoices("ledger_db_dsn", "LEDGER_DB_DSN"),
+        description="Legacy/custom PostgreSQL DSN override for the ledger database.",
+    )
+    ledger_db_local_dsn: str = Field(
+        default="postgresql://vestry:vestry_password@localhost:5434/vestry_ledger",
+        validation_alias=AliasChoices("ledger_db_local_dsn", "LEDGER_DB_LOCAL_DSN"),
+        description="Local PostgreSQL DSN for the ledger database.",
+    )
+    ledger_db_cloud_dsn: str | None = Field(
+        default=None,
+        validation_alias=AliasChoices("ledger_db_cloud_dsn", "LEDGER_DB_CLOUD_DSN"),
+        description="Cloud PostgreSQL DSN for the ledger database.",
+    )
+    ledger_db_schema_override: str | None = Field(
         default=None,
         validation_alias=AliasChoices("ledger_db_schema", "LEDGER_DB_SCHEMA"),
+        description="Legacy/custom schema search path for the ledger database.",
+    )
+    ledger_db_local_schema: str | None = Field(
+        default=None,
+        validation_alias=AliasChoices(
+            "ledger_db_local_schema",
+            "LEDGER_DB_LOCAL_SCHEMA",
+        ),
+        description="Schema search path for the local ledger database.",
+    )
+    ledger_db_cloud_schema: str | None = Field(
+        default="app",
+        validation_alias=AliasChoices(
+            "ledger_db_cloud_schema",
+            "LEDGER_DB_CLOUD_SCHEMA",
+        ),
         description=(
-            "Optional schema search path for ledger migrations. Leave unset for "
-            "local development; set to app for Supabase deployments."
+            "Schema search path for the cloud ledger database. Supabase uses app."
         ),
     )
-    ledger_db_pool_size: int = Field(
-        default=4,
+    ledger_db_pool_size_override: int | None = Field(
+        default=None,
         ge=1,
         validation_alias=AliasChoices("ledger_db_pool_size", "LEDGER_DB_POOL_SIZE"),
+        description="Legacy/custom SQLAlchemy ledger DB base pool size override.",
+    )
+    ledger_db_local_pool_size: int = Field(
+        default=4,
+        ge=1,
+        validation_alias=AliasChoices(
+            "ledger_db_local_pool_size",
+            "LEDGER_DB_LOCAL_POOL_SIZE",
+        ),
+        description="Base SQLAlchemy connection pool size for local ledger DB.",
+    )
+    ledger_db_cloud_pool_size: int = Field(
+        default=20,
+        ge=1,
+        validation_alias=AliasChoices(
+            "ledger_db_cloud_pool_size",
+            "LEDGER_DB_CLOUD_POOL_SIZE",
+        ),
         description=(
-            "Base SQLAlchemy connection pool size for ledger DB. Keep conservative "
-            "for Supabase session pooler, which enforces a small client cap."
+            "Base SQLAlchemy connection pool size for cloud ledger DB."
         ),
     )
-    ledger_db_max_overflow: int = Field(
-        default=2,
+    ledger_db_max_overflow_override: int | None = Field(
+        default=None,
         ge=0,
         validation_alias=AliasChoices(
             "ledger_db_max_overflow",
             "LEDGER_DB_MAX_OVERFLOW",
         ),
-        description="Additional ledger DB connections allowed above pool_size.",
+        description="Legacy/custom ledger DB max_overflow override.",
     )
-    ledger_db_pool_timeout: int = Field(
+    ledger_db_local_max_overflow: int = Field(
+        default=2,
+        ge=0,
+        validation_alias=AliasChoices(
+            "ledger_db_local_max_overflow",
+            "LEDGER_DB_LOCAL_MAX_OVERFLOW",
+        ),
+        description="Additional local ledger DB connections allowed above pool_size.",
+    )
+    ledger_db_cloud_max_overflow: int = Field(
         default=10,
+        ge=0,
+        validation_alias=AliasChoices(
+            "ledger_db_cloud_max_overflow",
+            "LEDGER_DB_CLOUD_MAX_OVERFLOW",
+        ),
+        description="Additional cloud ledger DB connections allowed above pool_size.",
+    )
+    ledger_db_pool_timeout_override: int | None = Field(
+        default=None,
         ge=1,
         validation_alias=AliasChoices(
             "ledger_db_pool_timeout",
             "LEDGER_DB_POOL_TIMEOUT",
         ),
-        description="Seconds to wait for an available ledger DB pooled connection.",
+        description="Legacy/custom ledger DB pool timeout override.",
+    )
+    ledger_db_local_pool_timeout: int = Field(
+        default=10,
+        ge=1,
+        validation_alias=AliasChoices(
+            "ledger_db_local_pool_timeout",
+            "LEDGER_DB_LOCAL_POOL_TIMEOUT",
+        ),
+        description="Seconds to wait for an available local ledger DB connection.",
+    )
+    ledger_db_cloud_pool_timeout: int = Field(
+        default=20,
+        ge=1,
+        validation_alias=AliasChoices(
+            "ledger_db_cloud_pool_timeout",
+            "LEDGER_DB_CLOUD_POOL_TIMEOUT",
+        ),
+        description="Seconds to wait for an available cloud ledger DB connection.",
+    )
+    ledger_db_pool_pre_ping_override: bool | None = Field(
+        default=None,
+        validation_alias=AliasChoices(
+            "ledger_db_pool_pre_ping",
+            "LEDGER_DB_POOL_PRE_PING",
+        ),
+        description="Legacy/custom SQLAlchemy pool_pre_ping override.",
+    )
+    ledger_db_local_pool_pre_ping: bool = Field(
+        default=False,
+        validation_alias=AliasChoices(
+            "ledger_db_local_pool_pre_ping",
+            "LEDGER_DB_LOCAL_POOL_PRE_PING",
+        ),
+        description="Whether local ledger DB pool checkouts should pre-ping.",
+    )
+    ledger_db_cloud_pool_pre_ping: bool = Field(
+        default=True,
+        validation_alias=AliasChoices(
+            "ledger_db_cloud_pool_pre_ping",
+            "LEDGER_DB_CLOUD_POOL_PRE_PING",
+        ),
+        description="Whether cloud ledger DB pool checkouts should pre-ping.",
+    )
+    ledger_db_statement_cache_size_override: int | None = Field(
+        default=None,
+        ge=0,
+        validation_alias=AliasChoices(
+            "ledger_db_statement_cache_size",
+            "LEDGER_DB_STATEMENT_CACHE_SIZE",
+        ),
+        description="Legacy/custom asyncpg statement cache size override.",
+    )
+    ledger_db_cloud_statement_cache_size: int | None = Field(
+        default=0,
+        ge=0,
+        validation_alias=AliasChoices(
+            "ledger_db_cloud_statement_cache_size",
+            "LEDGER_DB_CLOUD_STATEMENT_CACHE_SIZE",
+        ),
+        description=(
+            "asyncpg statement cache size for cloud ledger DB. Supabase "
+            "transaction-mode pooler requires 0."
+        ),
     )
     subscription_auto_post_enabled: bool = Field(
         default=True,
@@ -344,15 +479,15 @@ class Settings(BaseSettings):
         ),
         description="Supabase Storage bucket for public user avatars.",
     )
-    memory_schema_bootstrap_enabled: bool = Field(
-        default=True,
+    memory_schema_bootstrap_override: bool | None = Field(
+        default=None,
         validation_alias=AliasChoices(
             "memory_schema_bootstrap_enabled",
             "MEMORY_SCHEMA_BOOTSTRAP_ENABLED",
         ),
         description=(
-            "Allow MemoryService to create/alter RAG tables at startup. "
-            "Disable in Supabase/Railway after running supabase/bootstrap/002_memory_schema.sql."
+            "Legacy/custom override for MemoryService startup table bootstrap. "
+            "When None, resolves from rag_db_mode (local=True, cloud=False, custom=True)."
         ),
     )
 
@@ -403,29 +538,119 @@ class Settings(BaseSettings):
     # RAG Configuration (PostgreSQL + pgvector)
     # =====================================================
 
-    rag_postgres_dsn: str | None = Field(
-        default=None,
-        description="PostgreSQL connection string for RAG (e.g., postgresql://user:pass@host:5432/db)",
+    # =====================================================
+    # RAG / Memory PostgreSQL Configuration (mirrors Ledger profile)
+    # =====================================================
+
+    rag_db_mode: Literal["local", "cloud", "custom"] = Field(
+        default="custom",
+        validation_alias=AliasChoices(
+            "rag_db_mode",
+            "RAG_DB_MODE",
+            "VESTRY_RAG_DB_MODE",
+        ),
+        description=(
+            "RAG/memory database profile. local uses RAG_DB_LOCAL_DSN, cloud uses "
+            "RAG_DB_CLOUD_DSN, custom preserves the legacy RAG_POSTGRES_DSN / "
+            "RAG_POSTGRES_HOST style overrides."
+        ),
     )
+    rag_db_dsn_override: str | None = Field(
+        default=None,
+        validation_alias=AliasChoices(
+            "rag_db_dsn_override",
+            "rag_postgres_dsn",
+            "RAG_POSTGRES_DSN",
+            "RAG_DB_DSN",
+        ),
+        description=(
+            "Legacy/custom PostgreSQL DSN override for RAG/memory. Active only "
+            "when rag_db_mode=custom."
+        ),
+    )
+    rag_db_local_dsn: str = Field(
+        default="postgresql://vestry:vestry_password@localhost:5433/vestry_rag",
+        validation_alias=AliasChoices("rag_db_local_dsn", "RAG_DB_LOCAL_DSN"),
+        description=(
+            "Local PostgreSQL DSN for the RAG/memory database "
+            "(pgvector container)."
+        ),
+    )
+    rag_db_cloud_dsn: str | None = Field(
+        default=None,
+        validation_alias=AliasChoices("rag_db_cloud_dsn", "RAG_DB_CLOUD_DSN"),
+        description=(
+            "Cloud PostgreSQL DSN for the RAG/memory database. Typically Supabase's "
+            "transaction-mode pooler (port 6543) connecting as vestry_memory."
+        ),
+    )
+    rag_db_local_schema_bootstrap: bool = Field(
+        default=True,
+        validation_alias=AliasChoices(
+            "rag_db_local_schema_bootstrap",
+            "RAG_DB_LOCAL_SCHEMA_BOOTSTRAP",
+        ),
+        description=(
+            "Whether MemoryService should create/alter RAG tables at startup in "
+            "local mode. Local Docker uses the vestry superuser, so True is safe."
+        ),
+    )
+    rag_db_cloud_schema_bootstrap: bool = Field(
+        default=False,
+        validation_alias=AliasChoices(
+            "rag_db_cloud_schema_bootstrap",
+            "RAG_DB_CLOUD_SCHEMA_BOOTSTRAP",
+        ),
+        description=(
+            "Whether MemoryService should create/alter RAG tables at startup in "
+            "cloud mode. Supabase's vestry_memory has no CREATE rights; keep False."
+        ),
+    )
+    rag_db_statement_cache_size_override: int | None = Field(
+        default=None,
+        ge=0,
+        validation_alias=AliasChoices(
+            "rag_db_statement_cache_size",
+            "RAG_DB_STATEMENT_CACHE_SIZE",
+        ),
+        description=(
+            "Legacy/custom asyncpg statement cache size override for RAG pools."
+        ),
+    )
+    rag_db_cloud_statement_cache_size: int = Field(
+        default=0,
+        ge=0,
+        validation_alias=AliasChoices(
+            "rag_db_cloud_statement_cache_size",
+            "RAG_DB_CLOUD_STATEMENT_CACHE_SIZE",
+        ),
+        description=(
+            "asyncpg statement cache size for the cloud RAG pool. Supabase's "
+            "transaction-mode pooler requires 0."
+        ),
+    )
+
+    # Custom-mode fallback fields (legacy RAG_POSTGRES_HOST / PORT / USER / ... shape).
+    # Only consulted when rag_db_mode=custom AND rag_db_dsn_override is unset.
     rag_postgres_host: str = Field(
         default="localhost",
-        description="PostgreSQL host for RAG",
+        description="PostgreSQL host for RAG (custom-mode fallback)",
     )
     rag_postgres_port: int = Field(
         default=5432,
-        description="PostgreSQL port for RAG",
+        description="PostgreSQL port for RAG (custom-mode fallback)",
     )
     rag_postgres_user: str = Field(
         default="vestry",
-        description="PostgreSQL user for RAG",
+        description="PostgreSQL user for RAG (custom-mode fallback)",
     )
     rag_postgres_password: str = Field(
         default="vestry_password",
-        description="PostgreSQL password for RAG",
+        description="PostgreSQL password for RAG (custom-mode fallback)",
     )
     rag_postgres_database: str = Field(
         default="vestry_rag",
-        description="PostgreSQL database name for RAG",
+        description="PostgreSQL database name for RAG (custom-mode fallback)",
     )
     rag_retrieval_k: int = Field(
         default=12,
@@ -702,14 +927,124 @@ class Settings(BaseSettings):
         return bool(self.otel_exporter_otlp_endpoint)
 
     @property
+    def ledger_db_dsn(self) -> str:
+        """Resolve the active ledger DSN from the selected DB profile."""
+        if self.ledger_db_mode == "local":
+            return self.ledger_db_local_dsn
+        if self.ledger_db_mode == "cloud":
+            if not self.ledger_db_cloud_dsn:
+                raise ValueError("LEDGER_DB_MODE=cloud requires LEDGER_DB_CLOUD_DSN")
+            return self.ledger_db_cloud_dsn
+        return self.ledger_db_dsn_override or self.ledger_db_local_dsn
+
+    @property
+    def ledger_db_schema(self) -> str | None:
+        """Resolve the active ledger schema for migrations and runtime search path."""
+        if self.ledger_db_mode == "local":
+            return self.ledger_db_local_schema
+        if self.ledger_db_mode == "cloud":
+            return self.ledger_db_cloud_schema
+        return self.ledger_db_schema_override
+
+    @property
+    def ledger_db_pool_size(self) -> int:
+        """Resolve SQLAlchemy pool size from the active ledger DB profile."""
+        if self.ledger_db_pool_size_override is not None:
+            return self.ledger_db_pool_size_override
+        if self.ledger_db_mode == "cloud":
+            return self.ledger_db_cloud_pool_size
+        return self.ledger_db_local_pool_size
+
+    @property
+    def ledger_db_max_overflow(self) -> int:
+        """Resolve SQLAlchemy max_overflow from the active ledger DB profile."""
+        if self.ledger_db_max_overflow_override is not None:
+            return self.ledger_db_max_overflow_override
+        if self.ledger_db_mode == "cloud":
+            return self.ledger_db_cloud_max_overflow
+        return self.ledger_db_local_max_overflow
+
+    @property
+    def ledger_db_pool_timeout(self) -> int:
+        """Resolve SQLAlchemy pool timeout from the active ledger DB profile."""
+        if self.ledger_db_pool_timeout_override is not None:
+            return self.ledger_db_pool_timeout_override
+        if self.ledger_db_mode == "cloud":
+            return self.ledger_db_cloud_pool_timeout
+        return self.ledger_db_local_pool_timeout
+
+    @property
+    def ledger_db_pool_pre_ping(self) -> bool:
+        """Resolve SQLAlchemy pool_pre_ping from the active ledger DB profile."""
+        if self.ledger_db_pool_pre_ping_override is not None:
+            return self.ledger_db_pool_pre_ping_override
+        if self.ledger_db_mode == "cloud":
+            return self.ledger_db_cloud_pool_pre_ping
+        return self.ledger_db_local_pool_pre_ping
+
+    @property
+    def ledger_db_statement_cache_size(self) -> int | None:
+        """Resolve asyncpg statement cache size for the active ledger DB profile."""
+        if self.ledger_db_statement_cache_size_override is not None:
+            return self.ledger_db_statement_cache_size_override
+        if self.ledger_db_mode == "cloud":
+            return self.ledger_db_cloud_statement_cache_size
+        return None
+
+    @property
     def rag_dsn(self) -> str:
-        """Get PostgreSQL DSN for RAG, either from explicit DSN or composed from parts."""
-        if self.rag_postgres_dsn:
-            return self.rag_postgres_dsn
+        """Resolve the active RAG/memory DSN from the selected DB profile.
+
+        - local: ``rag_db_local_dsn`` (Docker pgvector on port 5433 by default).
+        - cloud: ``rag_db_cloud_dsn`` (Supabase pooler); required when chosen.
+        - custom: ``rag_db_dsn_override`` if set, else composed from the legacy
+          ``RAG_POSTGRES_HOST``/``PORT``/``USER``/``PASSWORD``/``DATABASE`` block.
+        """
+        if self.rag_db_mode == "local":
+            return self.rag_db_local_dsn
+        if self.rag_db_mode == "cloud":
+            if not self.rag_db_cloud_dsn:
+                raise ValueError("RAG_DB_MODE=cloud requires RAG_DB_CLOUD_DSN")
+            return self.rag_db_cloud_dsn
+        if self.rag_db_dsn_override:
+            return self.rag_db_dsn_override
         return (
             f"postgresql://{self.rag_postgres_user}:{self.rag_postgres_password}"
             f"@{self.rag_postgres_host}:{self.rag_postgres_port}/{self.rag_postgres_database}"
         )
+
+    @property
+    def memory_schema_bootstrap_enabled(self) -> bool:
+        """Resolve whether MemoryService may CREATE/ALTER RAG tables at startup.
+
+        Cloud mode defaults to False because ``vestry_memory`` has no CREATE
+        rights on Supabase. Local and custom modes default to True so the
+        first-run experience on Docker keeps the table-bootstrap convenience.
+        """
+        if self.memory_schema_bootstrap_override is not None:
+            return self.memory_schema_bootstrap_override
+        if self.rag_db_mode == "cloud":
+            return self.rag_db_cloud_schema_bootstrap
+        if self.rag_db_mode == "local":
+            return self.rag_db_local_schema_bootstrap
+        return True
+
+    @property
+    def rag_statement_cache_size(self) -> int | None:
+        """Resolve asyncpg statement cache size for RAG pools.
+
+        Local mode returns None (asyncpg default; prepared statements are fine
+        against a normal PG connection). Cloud mode returns 0 because Supabase's
+        transaction-mode pooler rotates physical connections per txn. Custom
+        mode also defaults to 0 to preserve the pre-profile hardcoded behavior.
+        """
+        if self.rag_db_statement_cache_size_override is not None:
+            return self.rag_db_statement_cache_size_override
+        if self.rag_db_mode == "cloud":
+            return self.rag_db_cloud_statement_cache_size
+        if self.rag_db_mode == "local":
+            return None
+        return 0
 
     def gemini_openai_compatible_base(self) -> str:
         """OpenAI SDK base for `llm_provider=gemini` (Google AI Studio vs Vertex openapi)."""

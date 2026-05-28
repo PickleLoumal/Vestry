@@ -1,6 +1,6 @@
 ---
 name: vestry-workflow
-description: Enforces Vestry-specific work boundaries, validation, closeout, and commit hygiene. Use when working in the Vestry repo, especially for bug fixes, chat/SSE/orchestrator changes, generated API updates, preparing commits, reviewing dirty work, or wrapping up a session.
+description: Enforces Vestry-specific work boundaries, validation, closeout, commit hygiene, and Linear release handoff. Use when working in the Vestry repo, especially for bug fixes, chat/SSE/orchestrator changes, generated API updates, preparing commits, creating PRs, merging release-tracked work, reviewing dirty work, or wrapping up a session.
 ---
 
 # Vestry Workflow
@@ -134,3 +134,76 @@ If a fix follows from a recent regression, include:
 ```text
 - Regression from: <commit hash or feature name>
 ```
+
+## Linear Release Flow
+
+Use this when the user asks to commit, push, create a PR, merge, or prepare release-tracked work. Vestry uses `.github/workflows/linear-release.yml`: pushes to `main` create a patch Linear release and tag the merge commit as `vX.Y.Z`; manual runs may choose patch, minor, or major.
+
+Release attribution depends on Linear seeing the issue key. Keep the relevant key, such as `VES-149`, in all stable surfaces:
+- Branch name: `codex/ves-149-short-scope`
+- Commit subject: `fix(scope): imperative summary (VES-149)`
+- PR title: same issue key in the title
+- PR body: `Fixes VES-149` or `Closes VES-149`
+- Merge commit title: preserve the PR title when possible
+
+If the issue is newly discovered during implementation, create or update the Linear issue before committing. Use the Product project and Vestry team unless the user says otherwise. Labels should reflect the work type, for example `Bug`, `Improvement`, `Feature`, and `PickleLoumal/Vestry`. If the user says the issue should be a sub-issue, respect that relationship; otherwise create it as an independent issue.
+
+### Commit Shape
+
+Use the user's preferred message style:
+
+```text
+fix(subscriptions): derive calendar status from ledger history (VES-149)
+
+- Expose paid subscription occurrence dates from the repository response so calendar status is owned by ledger facts instead of UI date guesses.
+
+- Match paid occurrences from subscription external refs, historical transactions, matching service descriptions, amounts, currencies, accounts, and subscription charge journal entries.
+
+- Regenerate frontend and package CLI API contracts, and add backend plus Vitest coverage for the status contract.
+
+- References #77.
+```
+
+Keep bullets as readable prose. Include GitHub issue references such as `Closes #77` or `References #77` when relevant, but do not rely on GitHub issue numbers for Linear release attribution; the `VES-xxx` key is required.
+
+### PR Flow
+
+After validation passes:
+
+```bash
+git status --short --branch
+git switch -c codex/ves-149-short-scope
+git push -u origin codex/ves-149-short-scope
+gh pr create --base main --head codex/ves-149-short-scope
+```
+
+PR body should contain:
+- Summary bullets focused on user-visible and contract-level changes.
+- `Linear / Release` section with `Fixes VES-xxx`.
+- GitHub references when relevant.
+- Exact validation commands that passed.
+
+If the branch already exists or was pushed earlier, do not create duplicates. Reuse the current branch and update the existing PR.
+
+### Merge And Sync
+
+Before merging, inspect the PR:
+
+```bash
+gh pr view <number> --json state,mergeable,reviewDecision,statusCheckRollup,baseRefName,headRefName,url,title
+```
+
+If the PR is already merged, do not merge again. Sync local main:
+
+```bash
+git fetch origin
+git switch main
+git pull --ff-only
+git status --short --branch
+git log -3 --pretty=format:'%h %s'
+```
+
+If merging manually, prefer the repository's configured merge strategy. After merge, confirm:
+- `origin/main` advanced.
+- A Linear release workflow/tag appeared when expected.
+- Local `main` is clean and aligned with `origin/main`.

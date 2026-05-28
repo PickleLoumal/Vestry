@@ -917,13 +917,27 @@ class MemoryService:
                 yield conn
 
     async def _ensure_pool(self) -> None:
-        """Ensure connection pool is created."""
+        """Ensure connection pool is created.
+
+        ``statement_cache_size`` is resolved from the active RAG profile
+        (``settings.rag_statement_cache_size``). Cloud mode → 0 (Supabase
+        transaction-mode pooler rotates physical PG connections per
+        transaction, so cached prepared statements silently break the next
+        call). Local mode → None (asyncpg default; safe against a normal
+        Postgres connection). Custom mode → 0 to preserve the pre-profile
+        behavior unless ``RAG_DB_STATEMENT_CACHE_SIZE`` overrides it.
+        """
         if self._pool is None:
+            pool_kwargs: dict[str, int | None] = {}
+            cache_size = get_settings().rag_statement_cache_size
+            if cache_size is not None:
+                pool_kwargs["statement_cache_size"] = cache_size
             self._pool = await asyncpg.create_pool(
                 self._dsn,
                 min_size=1,
                 max_size=5,
                 command_timeout=30,
+                **pool_kwargs,
             )
 
     @staticmethod

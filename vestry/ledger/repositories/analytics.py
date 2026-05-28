@@ -206,6 +206,18 @@ class LedgerAnalyticsRepository(LedgerRepositoryBase):
         rows: list[dict[str, Any]] = []
         category_cache: dict[tuple[str | None, str], dict[str, Any]] = {}
 
+        # Eager-load all categories for this ledger in ONE round-trip so the
+        # per-row category resolution below is pure Python (in-memory map
+        # walk) instead of N+1 async session.get() + recursive parent fetch.
+        # On a high-RTT link (Supabase us-west-2 ~200ms per round-trip) this
+        # is the difference between sub-second and 30-40s per deepscan query.
+        category_rows = (
+            await session.execute(
+                select(CategoryModel).where(CategoryModel.ledger_id == ledger_id)
+            )
+        ).scalars().all()
+        cat_map: dict[Any, CategoryModel] = {c.id: c for c in category_rows}
+
         legacy_stmt = (
             select(
                 TransactionModel.id,
@@ -263,10 +275,10 @@ class LedgerAnalyticsRepository(LedgerRepositoryBase):
                 ledger_id=ledger_id,
                 rate_cache=rate_cache,
             )
-            category_snapshot = await self._category_snapshot(
-                session=session,
+            category_snapshot = self._category_snapshot_from_map(
                 category_id=row.category_id,
                 fallback_name=row.category_name or "Uncategorized",
+                cat_map=cat_map,
                 cache=category_cache,
             )
             rows.append(
@@ -361,12 +373,12 @@ class LedgerAnalyticsRepository(LedgerRepositoryBase):
                 ledger_id=ledger_id,
                 rate_cache=rate_cache,
             )
-            category_snapshot = await self._category_snapshot(
-                session=session,
+            category_snapshot = self._category_snapshot_from_map(
                 category_id=row.category_id or row.primary_category_id,
                 fallback_name=row.posting_category_name
                 or row.primary_category_name
                 or "Uncategorized",
+                cat_map=cat_map,
                 cache=category_cache,
             )
             rows.append(
@@ -1838,6 +1850,52 @@ class LedgerAnalyticsRepository(LedgerRepositoryBase):
         if mode == "month":
             return f"{tx_date.year}-{tx_date.month:02d}"
         return category_name
+
+    def _category_snapshot_from_map(
+        self,
+        *,
+        category_id,
+        fallback_name: str,
+        cat_map: dict[Any, CategoryModel],
+        cache: dict[tuple[str | None, str], dict[str, Any]],
+    ) -> dict[str, Any]:
+        """In-memory variant of ``_category_snapshot`` — resolves category id +
+        full path against an eager-loaded ``cat_map`` without touching the DB.
+
+        Used by ``_flow_rows`` to avoid the N+1 round-trip pattern where each
+        transaction/posting would trigger ``session.get()`` + recursive
+        parent fetches over a high-RTT (~200ms) Supabase link.
+        """
+        cache_key = (self._uuid_str(category_id), str(fallback_name))
+        cached = cache.get(cache_key)
+        if cached is not None:
+            return cached
+
+        label = str(fallback_name or "Uncategorized")
+        if category_id is None:
+            snapshot = {"id": None, "name": label, "path": label, "icon_key": None}
+            cache[cache_key] = snapshot
+            return snapshot
+
+        category = cat_map.get(category_id)
+        if category is None:
+            snapshot = {
+                "id": self._uuid_str(category_id),
+                "name": label,
+                "path": label,
+                "icon_key": None,
+            }
+            cache[cache_key] = snapshot
+            return snapshot
+
+        snapshot = {
+            "id": self._uuid_str(category.id),
+            "name": category.name,
+            "path": self._category_path_from_map(category, cat_map),
+            "icon_key": category.icon_key,
+        }
+        cache[cache_key] = snapshot
+        return snapshot
 
     async def _category_snapshot(
         self,
