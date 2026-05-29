@@ -9,7 +9,7 @@
     "propose_budget_plan",
     "propose_installment",
     "propose_savings_transfer",
-    "propose_subscription",
+    "propose_subscription_change",
     "propose_transaction",
     "propose_transactions",
     "quant_account_snapshot",
@@ -22,6 +22,7 @@
     "quant_get_income",
     "quant_simulate_spending",
     "scoring_burn_stats",
+    "subscription_search",
     "tool_result_fetch",
     "tool_search",
     "travel_budget_affordability_table",
@@ -292,7 +293,7 @@
     "propose_budget_plan",
     "propose_installment",
     "propose_savings_transfer",
-    "propose_subscription",
+    "propose_subscription_change",
     "propose_transaction",
     "propose_transactions",
     "quant_account_snapshot",
@@ -312,6 +313,7 @@
     "risk_stress_test",
     "scoring_anomaly_detection",
     "scoring_burn_stats",
+    "subscription_search",
     "tool_result_fetch",
     "tool_search",
     "travel_budget_affordability_table",
@@ -337,7 +339,7 @@
     "propose_budget_plan",
     "propose_installment",
     "propose_savings_transfer",
-    "propose_subscription",
+    "propose_subscription_change",
     "propose_transaction",
     "propose_transactions",
     "quant_account_snapshot",
@@ -357,6 +359,7 @@
     "risk_stress_test",
     "scoring_anomaly_detection",
     "scoring_burn_stats",
+    "subscription_search",
     "tool_result_fetch",
     "tool_search",
     "travel_budget_affordability_table",
@@ -1433,7 +1436,7 @@
         "collapse_kind": "default",
         "group": "proposal",
         "result_kind": "approval",
-        "user_facing_name": "Propose Subscription"
+        "user_facing_name": "Propose Subscription Change"
       },
       "facts": {
         "default_summary": "",
@@ -1441,7 +1444,7 @@
         "fact_source_override": null
       },
       "is_native": false,
-      "name": "propose_subscription",
+      "name": "propose_subscription_change",
       "permission": {
         "decision": "allow",
         "reason": null,
@@ -1455,60 +1458,88 @@
         "reference_kind": "json_ref"
       },
       "spec": {
-        "description": "Prepare a recurring subscription proposal that requires explicit user approval before execution.",
-        "name": "propose_subscription",
+        "description": "Prepare subscription create/update/pause/resume/delete proposals that require explicit user approval before execution.",
+        "name": "propose_subscription_change",
         "parameters": {
           "additionalProperties": false,
           "properties": {
-            "account_id": {
-              "type": "string"
-            },
-            "active": {
-              "default": true,
-              "type": "boolean"
-            },
-            "amount": {
-              "type": "number"
-            },
-            "auto_post": {
-              "default": false,
-              "type": "boolean"
-            },
-            "billing_anchor_date": {
-              "type": "string"
-            },
-            "category_id": {
-              "type": "string"
-            },
-            "currency": {
-              "default": "HKD",
-              "type": "string"
-            },
-            "frequency": {
-              "enum": [
-                "weekly",
-                "monthly",
-                "quarterly",
-                "yearly"
-              ],
-              "type": "string"
-            },
-            "name": {
-              "type": "string"
-            },
-            "tags": {
-              "default": [],
+            "changes": {
               "items": {
-                "type": "string"
+                "additionalProperties": false,
+                "properties": {
+                  "account_id": {
+                    "type": "string"
+                  },
+                  "action": {
+                    "enum": [
+                      "create",
+                      "update",
+                      "pause",
+                      "resume",
+                      "delete"
+                    ],
+                    "type": "string"
+                  },
+                  "active": {
+                    "type": "boolean"
+                  },
+                  "amount": {
+                    "type": "number"
+                  },
+                  "auto_post": {
+                    "type": "boolean"
+                  },
+                  "billing_anchor_date": {
+                    "type": "string"
+                  },
+                  "category_id": {
+                    "type": "string"
+                  },
+                  "currency": {
+                    "type": "string"
+                  },
+                  "frequency": {
+                    "enum": [
+                      "weekly",
+                      "monthly",
+                      "quarterly",
+                      "yearly"
+                    ],
+                    "type": "string"
+                  },
+                  "name": {
+                    "type": "string"
+                  },
+                  "patch": {
+                    "description": "Fields to update for an existing subscription.",
+                    "type": "object"
+                  },
+                  "source_url": {
+                    "maxLength": 2000,
+                    "type": "string"
+                  },
+                  "subscription_id": {
+                    "type": "string"
+                  },
+                  "tags": {
+                    "items": {
+                      "type": "string"
+                    },
+                    "type": "array"
+                  }
+                },
+                "required": [
+                  "action"
+                ],
+                "type": "object"
               },
+              "maxItems": 10,
+              "minItems": 1,
               "type": "array"
             }
           },
           "required": [
-            "name",
-            "amount",
-            "billing_anchor_date",
-            "account_id"
+            "changes"
           ],
           "type": "object"
         },
@@ -2724,6 +2755,56 @@
               "type": "integer"
             }
           },
+          "type": "object"
+        },
+        "strict": false,
+        "type": "function"
+      }
+    },
+    {
+      "aliases": [],
+      "display": {
+        "collapse_kind": "default",
+        "group": "proposal",
+        "result_kind": "approval",
+        "user_facing_name": "Subscription Search"
+      },
+      "facts": {
+        "default_summary": "",
+        "extractors": [],
+        "fact_source_override": null
+      },
+      "is_native": false,
+      "name": "subscription_search",
+      "permission": {
+        "decision": "allow",
+        "reason": null,
+        "rule_id": null
+      },
+      "results": {
+        "fetch_tool_name": "tool_result_fetch",
+        "max_result_chars": 30000,
+        "never_persist": false,
+        "persist_above_chars": 12000,
+        "reference_kind": "json_ref"
+      },
+      "spec": {
+        "description": "Search existing recurring subscriptions before proposing a subscription change.",
+        "name": "subscription_search",
+        "parameters": {
+          "additionalProperties": false,
+          "properties": {
+            "active_only": {
+              "default": true,
+              "description": "When true, return only active subscriptions.",
+              "type": "boolean"
+            },
+            "query": {
+              "description": "Optional case-insensitive subscription name/source_url filter.",
+              "type": "string"
+            }
+          },
+          "required": [],
           "type": "object"
         },
         "strict": false,
