@@ -695,9 +695,26 @@ async def test_propose_subscription_change_create_validates_source_url_before_pe
             self.saved_group_count += 1
             await super().save_group(document)
 
+    class FakeTransactionRepo:
+        async def get_all_accounts(self) -> list[dict[str, object]]:
+            return [{"id": "aaaaaaaa-bbbb-cccc-dddd-eeeeeeeeeeee", "name": "信用卡"}]
+
+        async def get_categories(self) -> list[dict[str, object]]:
+            return [
+                {
+                    "id": "11111111-2222-3333-4444-555555555555",
+                    "name": "Software",
+                    "full_path": "Software",
+                    "type": "expense",
+                }
+            ]
+
     async def _noop(*_args, **_kwargs) -> None:
         return None
 
+    monkeypatch.setattr(
+        ledger_tools, "LedgerTransactionRepository", FakeTransactionRepo
+    )
     monkeypatch.setattr(ledger_tools, "_assert_account_exists", _noop)
     monkeypatch.setattr(ledger_tools, "_assert_category_exists", _noop)
     store = RecordingProposalStore()
@@ -804,9 +821,26 @@ async def test_create_subscription_revision_rebuild_preserves_source_url_details
     from vestry.application.services.proposals import ProposalService
     from vestry.application.services.proposals_store import InMemoryProposalStore
 
+    class FakeTransactionRepo:
+        async def get_all_accounts(self) -> list[dict[str, object]]:
+            return [{"id": "aaaaaaaa-bbbb-cccc-dddd-eeeeeeeeeeee", "name": "信用卡"}]
+
+        async def get_categories(self) -> list[dict[str, object]]:
+            return [
+                {
+                    "id": "11111111-2222-3333-4444-555555555555",
+                    "name": "Software",
+                    "full_path": "Software",
+                    "type": "expense",
+                }
+            ]
+
     async def _noop(*_args, **_kwargs) -> None:
         return None
 
+    monkeypatch.setattr(
+        ledger_tools, "LedgerTransactionRepository", FakeTransactionRepo
+    )
     monkeypatch.setattr(ledger_tools, "_assert_account_exists", _noop)
     monkeypatch.setattr(ledger_tools, "_assert_category_exists", _noop)
     proposal_service = ProposalService(
@@ -1139,13 +1173,77 @@ async def test_propose_subscription_change_actions_require_identity_and_patch(
 
 
 @pytest.mark.asyncio
+@pytest.mark.parametrize("action", ["pause", "resume", "update", "delete"])
+async def test_propose_subscription_change_rejects_non_uuid_subscription_id(
+    monkeypatch: pytest.MonkeyPatch,
+    action: str,
+) -> None:
+    """A subscription NAME passed as subscription_id must fail fast with an
+    actionable message — not the cryptic ``badly formed hexadecimal UUID
+    string`` coercion error — and before any repository lookup runs (so the
+    guard works without a database)."""
+
+    import uuid as _uuid
+
+    from vestry.agents.ledger import tools as ledger_tools
+    from vestry.application.services.proposals import ProposalService
+    from vestry.application.services.proposals_store import InMemoryProposalStore
+
+    get_by_id_calls: list[str] = []
+
+    class FakeSubscriptionRepo:
+        async def get_by_id(self, subscription_id: str) -> dict[str, object] | None:
+            get_by_id_calls.append(subscription_id)
+            # Mirror the real repository, which coerces the id to a UUID before
+            # any row lookup — this is the origin of the cryptic ValueError.
+            _uuid.UUID(str(subscription_id))
+            return {"id": subscription_id, "name": "App", "active": True}
+
+    class FakeTransactionRepo:
+        async def get_all_accounts(self) -> list[dict[str, object]]:
+            return []
+
+        async def get_categories(self) -> list[dict[str, object]]:
+            return []
+
+    monkeypatch.setattr(
+        ledger_tools, "LedgerSubscriptionRepository", FakeSubscriptionRepo
+    )
+    monkeypatch.setattr(
+        ledger_tools, "LedgerTransactionRepository", FakeTransactionRepo
+    )
+
+    proposal_service = ProposalService(store=InMemoryProposalStore(), executors={})
+    _tools, handlers = ledger_tools.create_ledger_proposal_tools(proposal_service)
+
+    change: dict[str, object] = {"action": action, "subscription_id": "Netflix"}
+    if action == "update":
+        change["patch"] = {"amount": 20}
+
+    with pytest.raises(
+        ValueError,
+        match=r"subscription_id must be a subscription UUID from subscription_search",
+    ) as excinfo:
+        await handlers["propose_subscription_change"](
+            {"changes": [change]},
+            session_id="sess-1",
+            actor="dev-token",
+        )
+
+    # The guard must fire before any repository call and must NOT surface the
+    # cryptic hexadecimal coercion error.
+    assert "badly formed hexadecimal UUID string" not in str(excinfo.value)
+    assert get_by_id_calls == []
+
+
+@pytest.mark.asyncio
 @pytest.mark.parametrize(
     ("patch", "expected_error"),
     [
         ({}, "patch must be non-empty"),
         ({"notes": "legacy field"}, "Unsupported update fields"),
         ({"frequency": "daily"}, "frequency must be one of"),
-        ({"active": "false"}, "active must be a boolean"),
+        ({"active": False}, "active changes must use pause/resume"),
         ({"billing_anchor_date": None}, "billing_anchor_date is required"),
         ({"name": None}, "name is required"),
         ({"currency": None}, "currency is required"),
@@ -1213,6 +1311,127 @@ async def test_propose_subscription_change_update_rejects_invalid_patch_before_p
         )
 
     assert store.saved_group_count == 0
+
+
+@pytest.mark.asyncio
+async def test_propose_subscription_change_update_rejects_active_patch(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """`update` must not toggle `active`; pause/resume own that transition."""
+
+    from vestry.agents.ledger import tools as ledger_tools
+    from vestry.application.services.proposals import ProposalService
+    from vestry.application.services.proposals_store import InMemoryProposalStore
+
+    class RecordingProposalStore(InMemoryProposalStore):
+        def __init__(self) -> None:
+            super().__init__()
+            self.saved_group_count = 0
+
+        async def save_group(self, document: dict[str, object]) -> None:
+            self.saved_group_count += 1
+            await super().save_group(document)
+
+    class FakeSubscriptionRepo:
+        async def get_by_id(self, subscription_id: str) -> dict[str, object] | None:
+            return {
+                "id": subscription_id,
+                "name": "Old App",
+                "amount": "99.00",
+                "currency": "HKD",
+                "frequency": "monthly",
+                "active": True,
+            }
+
+    monkeypatch.setattr(
+        ledger_tools,
+        "LedgerSubscriptionRepository",
+        FakeSubscriptionRepo,
+    )
+    store = RecordingProposalStore()
+    proposal_service = ProposalService(store=store, executors={})
+    _tools, handlers = ledger_tools.create_ledger_proposal_tools(proposal_service)
+
+    with pytest.raises(ValueError, match="active changes must use pause/resume"):
+        await handlers["propose_subscription_change"](
+            {
+                "changes": [
+                    {
+                        "action": "update",
+                        "subscription_id": "sub_update",
+                        "patch": {"active": False},
+                    }
+                ]
+            },
+            session_id="sess-1",
+            actor="dev-token",
+        )
+
+    assert store.saved_group_count == 0
+
+
+@pytest.mark.asyncio
+async def test_propose_subscription_change_create_still_accepts_active(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """`active` remains a valid CREATE field even though UPDATE rejects it."""
+
+    from vestry.agents.ledger import tools as ledger_tools
+    from vestry.application.services.proposals import ProposalService
+    from vestry.application.services.proposals_store import InMemoryProposalStore
+
+    account_uuid = "aaaaaaaa-bbbb-cccc-dddd-eeeeeeeeeeee"
+    category_uuid = "11111111-2222-3333-4444-555555555555"
+
+    class FakeTransactionRepo:
+        async def get_all_accounts(self) -> list[dict[str, object]]:
+            return [{"id": account_uuid, "name": "信用卡"}]
+
+        async def get_categories(self) -> list[dict[str, object]]:
+            return [
+                {
+                    "id": category_uuid,
+                    "name": "Software",
+                    "full_path": "Software",
+                    "type": "expense",
+                }
+            ]
+
+    async def _noop(*_args, **_kwargs) -> None:
+        return None
+
+    monkeypatch.setattr(
+        ledger_tools, "LedgerTransactionRepository", FakeTransactionRepo
+    )
+    monkeypatch.setattr(ledger_tools, "_assert_account_exists", _noop)
+    monkeypatch.setattr(ledger_tools, "_assert_category_exists", _noop)
+    proposal_service = ProposalService(store=InMemoryProposalStore(), executors={})
+    _tools, handlers = ledger_tools.create_ledger_proposal_tools(proposal_service)
+
+    result = await handlers["propose_subscription_change"](
+        {
+            "changes": [
+                {
+                    "action": "create",
+                    "name": "Netflix",
+                    "amount": 18,
+                    "currency": "HKD",
+                    "frequency": "monthly",
+                    "billing_anchor_date": "2026-05-03",
+                    "account_id": account_uuid,
+                    "category_id": category_uuid,
+                    "tags": [],
+                    "auto_post": False,
+                    "active": True,
+                }
+            ]
+        },
+        session_id="sess-1",
+        actor="dev-token",
+    )
+
+    payload = result["proposal_group"]["items"][0]["current_revision"]["payload"]
+    assert payload["active"] is True
 
 
 @pytest.mark.asyncio
@@ -1355,7 +1574,7 @@ async def test_propose_subscription_change_update_details_use_normalized_patch(
             "changes": [
                 {
                     "action": "update",
-                    "subscription_id": "sub_update",
+                    "subscription_id": "11111111-1111-4111-8111-111111111111",
                     "patch": {
                         "amount": "109.00",
                         "currency": "usd",
@@ -1397,8 +1616,8 @@ async def test_propose_subscription_change_batch_details_include_diff_and_guardr
     from vestry.application.services.proposals_store import InMemoryProposalStore
 
     rows = {
-        "sub_update": {
-            "id": "sub_update",
+        "11111111-1111-4111-8111-111111111111": {
+            "id": "11111111-1111-4111-8111-111111111111",
             "name": "Old App",
             "amount": "99.00",
             "currency": "HKD",
@@ -1410,24 +1629,24 @@ async def test_propose_subscription_change_batch_details_include_diff_and_guardr
             "auto_post": True,
             "active": True,
         },
-        "sub_pause": {
-            "id": "sub_pause",
+        "22222222-2222-4222-8222-222222222222": {
+            "id": "22222222-2222-4222-8222-222222222222",
             "name": "Gym",
             "amount": "500.00",
             "currency": "HKD",
             "frequency": "monthly",
             "active": True,
         },
-        "sub_resume": {
-            "id": "sub_resume",
+        "33333333-3333-4333-8333-333333333333": {
+            "id": "33333333-3333-4333-8333-333333333333",
             "name": "Music",
             "amount": "88.00",
             "currency": "HKD",
             "frequency": "monthly",
             "active": False,
         },
-        "sub_delete": {
-            "id": "sub_delete",
+        "44444444-4444-4444-8444-444444444444": {
+            "id": "44444444-4444-4444-8444-444444444444",
             "name": "Archive Plan",
             "amount": "42.00",
             "currency": "HKD",
@@ -1445,10 +1664,26 @@ async def test_propose_subscription_change_batch_details_include_diff_and_guardr
         async def get_by_id(self, subscription_id: str) -> dict[str, object] | None:
             return rows.get(subscription_id)
 
+    class FakeTransactionRepo:
+        async def get_all_accounts(self) -> list[dict[str, object]]:
+            return [
+                {"id": "account_1", "name": "汇丰One"},
+                {"id": "account_2", "name": "信用卡"},
+            ]
+
+        async def get_categories(self) -> list[dict[str, object]]:
+            return [
+                {"id": "category_1", "name": "App", "full_path": "订阅 / App"},
+                {"id": "category_2", "name": "Archive", "full_path": "归档"},
+            ]
+
     monkeypatch.setattr(
         ledger_tools,
         "LedgerSubscriptionRepository",
         FakeSubscriptionRepo,
+    )
+    monkeypatch.setattr(
+        ledger_tools, "LedgerTransactionRepository", FakeTransactionRepo
     )
     proposal_service = ProposalService(store=InMemoryProposalStore(), executors={})
     _tools, handlers = ledger_tools.create_ledger_proposal_tools(proposal_service)
@@ -1458,12 +1693,21 @@ async def test_propose_subscription_change_batch_details_include_diff_and_guardr
             "changes": [
                 {
                     "action": "update",
-                    "subscription_id": "sub_update",
+                    "subscription_id": "11111111-1111-4111-8111-111111111111",
                     "patch": {"amount": "109.00", "tags": ["legacy", "work"]},
                 },
-                {"action": "pause", "subscription_id": "sub_pause"},
-                {"action": "resume", "subscription_id": "sub_resume"},
-                {"action": "delete", "subscription_id": "sub_delete"},
+                {
+                    "action": "pause",
+                    "subscription_id": "22222222-2222-4222-8222-222222222222",
+                },
+                {
+                    "action": "resume",
+                    "subscription_id": "33333333-3333-4333-8333-333333333333",
+                },
+                {
+                    "action": "delete",
+                    "subscription_id": "44444444-4444-4444-8444-444444444444",
+                },
             ]
         },
         session_id="sess-1",
@@ -2759,3 +3003,224 @@ async def test_habit_does_not_override_ai_account_hint(
 
     # Habit must not stomp AI hint; name resolution still uses original arguments.
     assert resolved["source_account_id"] == "Citi"
+
+
+@pytest.mark.asyncio
+async def test_propose_subscription_change_create_details_include_display_names(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """Create entry details carry resolved account/category names, not raw UUIDs."""
+
+    from vestry.agents.ledger import tools as ledger_tools
+    from vestry.application.services.proposals import ProposalService
+    from vestry.application.services.proposals_store import InMemoryProposalStore
+
+    account_uuid = "aaaaaaaa-bbbb-cccc-dddd-eeeeeeeeeeee"
+    category_uuid = "11111111-2222-3333-4444-555555555555"
+
+    class FakeTransactionRepo:
+        async def get_all_accounts(self) -> list[dict[str, object]]:
+            return [{"id": account_uuid, "name": "信用卡"}]
+
+        async def get_categories(self) -> list[dict[str, object]]:
+            return [
+                {
+                    "id": category_uuid,
+                    "name": "Software",
+                    "full_path": "订阅 / Software",
+                    "type": "expense",
+                }
+            ]
+
+    async def _noop(*_args, **_kwargs) -> None:
+        return None
+
+    monkeypatch.setattr(
+        ledger_tools, "LedgerTransactionRepository", FakeTransactionRepo
+    )
+    monkeypatch.setattr(ledger_tools, "_assert_account_exists", _noop)
+    monkeypatch.setattr(ledger_tools, "_assert_category_exists", _noop)
+    proposal_service = ProposalService(store=InMemoryProposalStore(), executors={})
+    _tools, handlers = ledger_tools.create_ledger_proposal_tools(proposal_service)
+
+    result = await handlers["propose_subscription_change"](
+        {
+            "changes": [
+                {
+                    "action": "create",
+                    "name": "XGPU",
+                    "amount": 76.77,
+                    "currency": "HKD",
+                    "frequency": "monthly",
+                    "billing_anchor_date": "2026-05-29",
+                    "account_id": "信用卡",
+                    "category_id": "Software",
+                    "tags": [],
+                    "auto_post": False,
+                    "active": True,
+                }
+            ]
+        },
+        session_id="sess-1",
+        actor="dev-token",
+    )
+
+    details = result["proposal_group"]["items"][0]["current_revision"]["details"]
+    assert details["account_display"] == "信用卡"
+    assert details["category_display"] == "订阅 / Software"
+    assert details["account_id"] == account_uuid
+    assert details["category_id"] == category_uuid
+
+
+@pytest.mark.asyncio
+async def test_propose_subscription_change_update_details_include_display_names(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """Update before/after/current carry account/category names for changed refs."""
+
+    from vestry.agents.ledger import tools as ledger_tools
+    from vestry.application.services.proposals import ProposalService
+    from vestry.application.services.proposals_store import InMemoryProposalStore
+
+    old_account = "aaaaaaaa-0000-0000-0000-000000000001"
+    new_account = "aaaaaaaa-0000-0000-0000-000000000002"
+    old_category = "cccccccc-0000-0000-0000-000000000001"
+    new_category = "cccccccc-0000-0000-0000-000000000002"
+
+    class FakeSubscriptionRepo:
+        async def get_by_id(self, subscription_id: str) -> dict[str, object] | None:
+            return {
+                "id": subscription_id,
+                "name": "Netflix",
+                "amount": "18.00",
+                "currency": "HKD",
+                "frequency": "monthly",
+                "account_id": old_account,
+                "category_id": old_category,
+                "active": True,
+            }
+
+    class FakeTransactionRepo:
+        async def get_all_accounts(self) -> list[dict[str, object]]:
+            return [
+                {"id": old_account, "name": "汇丰One"},
+                {"id": new_account, "name": "信用卡"},
+            ]
+
+        async def get_categories(self) -> list[dict[str, object]]:
+            return [
+                {"id": old_category, "name": "App", "full_path": "订阅 / App"},
+                {"id": new_category, "name": "Travel", "full_path": "旅行"},
+            ]
+
+    async def _noop(*_args, **_kwargs) -> None:
+        return None
+
+    monkeypatch.setattr(
+        ledger_tools, "LedgerSubscriptionRepository", FakeSubscriptionRepo
+    )
+    monkeypatch.setattr(
+        ledger_tools, "LedgerTransactionRepository", FakeTransactionRepo
+    )
+    monkeypatch.setattr(ledger_tools, "_assert_account_exists", _noop)
+    monkeypatch.setattr(ledger_tools, "_assert_category_exists", _noop)
+    proposal_service = ProposalService(store=InMemoryProposalStore(), executors={})
+    _tools, handlers = ledger_tools.create_ledger_proposal_tools(proposal_service)
+
+    result = await handlers["propose_subscription_change"](
+        {
+            "changes": [
+                {
+                    "action": "update",
+                    "subscription_id": "55555555-5555-4555-8555-555555555555",
+                    "patch": {
+                        "account_id": new_account,
+                        "category_id": new_category,
+                    },
+                }
+            ]
+        },
+        session_id="sess-1",
+        actor="dev-token",
+    )
+
+    details = result["proposal_group"]["items"][0]["current_revision"]["details"]
+    assert details["current_subscription"]["account_display"] == "汇丰One"
+    assert details["current_subscription"]["category_display"] == "订阅 / App"
+    assert details["before"]["account_display"] == "汇丰One"
+    assert details["before"]["category_display"] == "订阅 / App"
+    assert details["after"]["account_display"] == "信用卡"
+    assert details["after"]["category_display"] == "旅行"
+
+
+@pytest.mark.asyncio
+async def test_propose_subscription_change_create_details_resolve_uuid_inputs(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """Create entry resolves display names even when account/category are UUIDs.
+
+    The AI usually supplies already-resolved UUIDs (the tool's "not found" error
+    tells it to look up a valid account_id first). The card must still show names,
+    not raw UUIDs — mirroring the transaction proposal precedent which always
+    loads the account/category rows for display.
+    """
+
+    from vestry.agents.ledger import tools as ledger_tools
+    from vestry.application.services.proposals import ProposalService
+    from vestry.application.services.proposals_store import InMemoryProposalStore
+
+    account_uuid = "aaaaaaaa-bbbb-cccc-dddd-eeeeeeeeeeee"
+    category_uuid = "11111111-2222-3333-4444-555555555555"
+
+    class FakeTransactionRepo:
+        async def get_all_accounts(self) -> list[dict[str, object]]:
+            return [{"id": account_uuid, "name": "信用卡"}]
+
+        async def get_categories(self) -> list[dict[str, object]]:
+            return [
+                {
+                    "id": category_uuid,
+                    "name": "Software",
+                    "full_path": "订阅 / Software",
+                    "type": "expense",
+                }
+            ]
+
+    async def _noop(*_args, **_kwargs) -> None:
+        return None
+
+    monkeypatch.setattr(
+        ledger_tools, "LedgerTransactionRepository", FakeTransactionRepo
+    )
+    monkeypatch.setattr(ledger_tools, "_assert_account_exists", _noop)
+    monkeypatch.setattr(ledger_tools, "_assert_category_exists", _noop)
+    proposal_service = ProposalService(store=InMemoryProposalStore(), executors={})
+    _tools, handlers = ledger_tools.create_ledger_proposal_tools(proposal_service)
+
+    result = await handlers["propose_subscription_change"](
+        {
+            "changes": [
+                {
+                    "action": "create",
+                    "name": "XGPU",
+                    "amount": 76.77,
+                    "currency": "HKD",
+                    "frequency": "monthly",
+                    "billing_anchor_date": "2026-05-29",
+                    "account_id": account_uuid,
+                    "category_id": category_uuid,
+                    "tags": [],
+                    "auto_post": False,
+                    "active": True,
+                }
+            ]
+        },
+        session_id="sess-1",
+        actor="dev-token",
+    )
+
+    details = result["proposal_group"]["items"][0]["current_revision"]["details"]
+    assert details["account_display"] == "信用卡"
+    assert details["category_display"] == "订阅 / Software"
+    assert details["account_id"] == account_uuid
+    assert details["category_id"] == category_uuid

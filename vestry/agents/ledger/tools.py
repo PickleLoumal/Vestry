@@ -461,13 +461,16 @@ async def _resolve_installment_references(
 
 async def _resolve_subscription_references(
     arguments: dict[str, Any],
-) -> dict[str, Any]:
+) -> tuple[dict[str, Any], list[dict[str, Any]], list[dict[str, Any]]]:
     """Resolve account/category name references on a subscription payload or patch.
 
     Subscriptions are expenses, so category references are matched against expense
     categories. UUID references are left untouched. Unresolved names are also left
     untouched so downstream validation raises a clear "not found" error rather than
     a raw UUID-parse failure.
+
+    Returns the resolved arguments plus any account/category rows that were loaded
+    (lazily) so callers can build human-readable display names without re-querying.
     """
 
     resolved_arguments = dict(arguments)
@@ -493,7 +496,7 @@ async def _resolve_subscription_references(
         if matched_category is not None and matched_category.get("id"):
             resolved_arguments["category_id"] = str(matched_category["id"])
 
-    return resolved_arguments
+    return resolved_arguments, accounts, categories
 
 
 def _proposal_output(record, *, summary: str) -> dict[str, Any]:
@@ -1085,6 +1088,8 @@ def _validate_subscription_update_patch(raw_patch: Any) -> dict[str, Any]:
     patch = dict(raw_patch)
     if not patch:
         raise ValueError("patch must be non-empty")
+    if "active" in patch:
+        raise ValueError("active changes must use pause/resume")
     unknown = sorted(key for key in patch if key not in SUBSCRIPTION_EDITABLE_FIELDS)
     if unknown:
         raise ValueError(f"Unsupported update fields: {', '.join(unknown)}")
@@ -1135,7 +1140,7 @@ def _validate_subscription_update_patch(raw_patch: Any) -> dict[str, Any]:
         if not isinstance(patch.get("tags"), list):
             raise ValueError("tags must be an array")
         patch["tags"] = list(patch.get("tags") or [])
-    for field in ("active", "auto_post"):
+    for field in ("auto_post",):
         if field in patch and not isinstance(patch[field], bool):
             raise ValueError(f"{field} must be a boolean")
     return patch
@@ -2277,22 +2282,55 @@ def create_ledger_proposal_tools(
             if current is None:
                 raise ValueError("Subscription not found")
 
-            current_summary = _subscription_current_summary(current)
+            # Resolve account/category UUIDs to names so the approval card renders
+            # human-readable values (mirrors transaction/installment proposals). Only
+            # touch the ledger when there is actually a reference to resolve.
+            patch_dict = patch or {}
+            needs_rows = bool(
+                str(current.get("account_id") or "").strip()
+                or str(current.get("category_id") or "").strip()
+                or "account_id" in patch_dict
+                or "category_id" in patch_dict
+            )
+            accounts: list[dict[str, Any]] = []
+            categories: list[dict[str, Any]] = []
+            if needs_rows:
+                repo = LedgerTransactionRepository()
+                accounts = await repo.get_all_accounts()
+                categories = await repo.get_categories()
+
+            def _augment(values: dict[str, Any]) -> dict[str, Any]:
+                enriched = dict(values)
+                if needs_rows and "account_id" in values:
+                    enriched["account_display"] = _account_display_name(
+                        str(values.get("account_id") or ""), accounts
+                    )
+                if needs_rows and "category_id" in values:
+                    enriched["category_display"] = _category_display_name(
+                        str(values.get("category_id") or ""), categories
+                    )
+                return enriched
+
+            current_summary = _augment(_subscription_current_summary(current))
             details: dict[str, Any] = {
                 "subscription_id": subscription_id,
                 "current_subscription": current_summary,
             }
             if action == "update":
-                changed_keys = tuple((patch or {}).keys())
-                details["before"] = {
-                    key: _subscription_json_safe_value(current.get(key))
-                    for key in changed_keys
-                }
-                merged = {**current, **(patch or {})}
-                details["after"] = {
-                    key: _subscription_json_safe_value(merged.get(key))
-                    for key in changed_keys
-                }
+                changed_keys = tuple(patch_dict.keys())
+                details["before"] = _augment(
+                    {
+                        key: _subscription_json_safe_value(current.get(key))
+                        for key in changed_keys
+                    }
+                )
+                merged = {**current, **patch_dict}
+                details["after"] = _augment(
+                    {
+                        key: _subscription_json_safe_value(merged.get(key))
+                        for key in changed_keys
+                    }
+                )
             elif action in {"pause", "resume"}:
                 target_active = action == "resume"
                 details["before"] = (
@@ -2324,8 +2362,8 @@ def create_ledger_proposal_tools(
                 normalized_patch = _validate_subscription_update_patch(
                     change.get("patch")
                 )
-                normalized_patch = await _resolve_subscription_references(
-                    normalized_patch
+                normalized_patch, _patch_accounts, _patch_categories = (
+                    await _resolve_subscription_references(normalized_patch)
                 )
                 await _validate_subscription_update_patch_references(normalized_patch)
             payload = {
@@ -2335,6 +2373,16 @@ def create_ledger_proposal_tools(
             }
             if normalized_patch is not None:
                 payload["patch"] = normalized_patch
+            # Fail fast on a subscription NAME (a known model failure mode)
+            # before the get_by_id lookup, which coerces the id to a UUID and
+            # would otherwise raise the cryptic "badly formed hexadecimal UUID
+            # string". (Update patch-reference checks above may already touch the
+            # DB, so this is not the first DB access — only the first id coercion.)
+            if not _is_uuid_reference(subscription_id):
+                raise ValueError(
+                    "subscription_id must be a subscription UUID from "
+                    "subscription_search, not a name"
+                )
             summary = f"{action.title()} subscription {subscription_id}"
             details = await _existing_subscription_details(
                 action=action,
@@ -2349,8 +2397,20 @@ def create_ledger_proposal_tools(
                 "details": details,
             }
         payload = {key: value for key, value in change.items() if key != "action"}
-        payload = await _resolve_subscription_references(payload)
+        payload, accounts, categories = await _resolve_subscription_references(payload)
         normalized = await _normalize_subscription_payload(payload)
+        account_id = str(normalized.get("account_id") or "")
+        category_id = str(normalized.get("category_id") or "")
+        # _resolve_subscription_references only loads reference rows when it has to
+        # match a name; UUID inputs (the common case) leave them empty. Load on
+        # demand so the approval card renders names, not raw UUIDs — mirroring the
+        # transaction proposal precedent which always resolves display names.
+        if (account_id and not accounts) or (category_id and not categories):
+            display_repo = LedgerTransactionRepository()
+            if account_id and not accounts:
+                accounts = await display_repo.get_all_accounts()
+            if category_id and not categories:
+                categories = await display_repo.get_categories()
         return {
             "action_type": "create_subscription",
             "payload": normalized,
@@ -2364,8 +2424,10 @@ def create_ledger_proposal_tools(
                 "billing_anchor_date": str(
                     normalized.get("billing_anchor_date") or ""
                 ),
-                "account_id": str(normalized.get("account_id") or ""),
-                "category_id": str(normalized.get("category_id") or ""),
+                "account_id": account_id,
+                "account_display": _account_display_name(account_id, accounts),
+                "category_id": category_id,
+                "category_display": _category_display_name(category_id, categories),
                 "source_url": normalized.get("source_url"),
             },
         }
