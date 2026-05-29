@@ -500,7 +500,14 @@ class ProposalService:
 
         for key in editable_fields:
             if key in patch:
-                new_payload[key] = patch[key]
+                if (
+                    key == "patch"
+                    and isinstance(new_payload.get(key), dict)
+                    and isinstance(patch[key], dict)
+                ):
+                    new_payload[key] = {**new_payload[key], **patch[key]}
+                else:
+                    new_payload[key] = patch[key]
         new_payload = await self._normalize_payload_for(
             action_type=item.action_type,
             payload=new_payload,
