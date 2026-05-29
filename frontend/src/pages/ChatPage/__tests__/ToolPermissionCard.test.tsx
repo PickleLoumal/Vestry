@@ -450,6 +450,70 @@ function buildSubscriptionChangeProposalGroup(): ProposalGroupView {
   }
 }
 
+function buildSubscriptionRefChangeProposalGroup(): ProposalGroupView {
+  return {
+    group_id: 'grp_subscription_refs',
+    kind: 'subscription_change',
+    status: 'pending',
+    title: '1 subscription change ready',
+    summary: 'Review and approve the subscription change below.',
+    version: 2,
+    created_at: '2026-05-01T00:00:00Z',
+    approved_at: null,
+    executed_at: null,
+    expires_at: null,
+    items: [
+      {
+        item_id: 'itm_update_subscription_refs',
+        display_order: 1,
+        action_type: 'update_subscription',
+        status: 'pending',
+        execution_result: null,
+        legacy_proposal_id: null,
+        current_revision: {
+          revision_id: 'rev_update_subscription_refs',
+          supersedes_revision_id: null,
+          summary: 'Update subscription sub_netflix',
+          details: {
+            subscription_id: 'sub_netflix',
+            current_subscription: {
+              id: 'sub_netflix',
+              name: 'Netflix',
+              account_id: 'aaaaaaaa-1111-1111-1111-111111111111',
+              account_display: '汇丰One',
+              category_id: 'cccccccc-1111-1111-1111-111111111111',
+              category_display: '订阅 / App',
+              active: true,
+            },
+            before: {
+              account_id: 'aaaaaaaa-1111-1111-1111-111111111111',
+              account_display: '汇丰One',
+              category_id: 'cccccccc-1111-1111-1111-111111111111',
+              category_display: '订阅 / App',
+            },
+            after: {
+              account_id: 'aaaaaaaa-2222-2222-2222-222222222222',
+              account_display: '信用卡',
+              category_id: 'cccccccc-2222-2222-2222-222222222222',
+              category_display: '旅行',
+            },
+          },
+          impact_snapshot: {},
+          payload: {
+            subscription_id: 'sub_netflix',
+            patch: {
+              account_id: 'aaaaaaaa-2222-2222-2222-222222222222',
+              category_id: 'cccccccc-2222-2222-2222-222222222222',
+            },
+          },
+          status: 'pending',
+          created_at: '2026-05-01T00:00:00Z',
+        },
+      },
+    ],
+  }
+}
+
 function buildBudgetPlanProposalGroup(): ProposalGroupView {
   return {
     group_id: 'grp_budget',
@@ -1084,6 +1148,34 @@ describe('ToolPermissionCard proposal tag requirements', () => {
     )
   })
 
+  it('does not offer an Active editable field on update subscription edits', () => {
+    // Even when an `active` change is present in the revision (legacy payloads),
+    // the update card must not surface an Active editing control — pause/resume
+    // own the active toggle (VES-171).
+    const group = buildSubscriptionChangeProposalGroup()
+    const updateItem = group.items[1]
+    const updatePayload = updateItem.current_revision.payload as Record<string, unknown>
+    const updateDetails = updateItem.current_revision.details as Record<string, unknown>
+    updatePayload.patch = { ...(updatePayload.patch as object), active: false }
+    updateDetails.after = { ...(updateDetails.after as object), active: false }
+
+    render(
+      <ToolPermissionCard
+        proposalGroup={group}
+        messageId={42}
+        canAct
+        onApproveProposalGroup={vi.fn()}
+        onRejectProposalGroup={vi.fn()}
+        onEditProposalGroupItem={vi.fn()}
+      />
+    )
+
+    fireEvent.click(screen.getAllByRole('button', { name: 'Edit line item' })[1])
+
+    expect(screen.queryByText('Active')).not.toBeInTheDocument()
+    expect(screen.queryByRole('button', { name: 'Active' })).not.toBeInTheDocument()
+  })
+
   it('preserves untouched update subscription patch fields when editing one field', () => {
     const onEditProposalGroupItem = vi.fn()
     render(
@@ -1115,6 +1207,29 @@ describe('ToolPermissionCard proposal tag requirements', () => {
         },
       }
     )
+  })
+
+  it('renders subscription account and category as names, not raw UUIDs', () => {
+    const { container } = render(
+      <ToolPermissionCard
+        proposalGroup={buildSubscriptionRefChangeProposalGroup()}
+        messageId={42}
+        canAct
+        onApproveProposalGroup={vi.fn()}
+        onRejectProposalGroup={vi.fn()}
+        onEditProposalGroupItem={vi.fn()}
+      />
+    )
+
+    const normalizedText = (container.textContent ?? '').replace(/\s+/g, ' ')
+    expect(normalizedText).toContain('汇丰One')
+    expect(normalizedText).toContain('信用卡')
+    expect(normalizedText).toContain('订阅 / App')
+    expect(normalizedText).toContain('旅行')
+    expect(normalizedText).not.toContain('aaaaaaaa-1111-1111-1111-111111111111')
+    expect(normalizedText).not.toContain('aaaaaaaa-2222-2222-2222-222222222222')
+    expect(normalizedText).not.toContain('cccccccc-1111-1111-1111-111111111111')
+    expect(normalizedText).not.toContain('cccccccc-2222-2222-2222-222222222222')
   })
 
   it('renders subscription update diffs and delete guardrails', () => {
