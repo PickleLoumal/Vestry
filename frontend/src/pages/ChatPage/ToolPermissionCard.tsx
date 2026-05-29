@@ -1,8 +1,10 @@
 import { Fragment, type ReactNode, useEffect, useMemo, useState } from 'react'
 
 import type { VariantProps } from 'class-variance-authority'
-import { Pencil } from 'lucide-react'
+import { Pencil, Trash2 } from 'lucide-react'
 
+import { SubscriptionBrandMark } from '@/components/subscriptions/SubscriptionBrandMark'
+import { daysUntil } from '@/components/subscriptions/utils'
 import { useAccountsForType } from '@/components/transactions/api'
 import { buildCategoryTree } from '@/components/transactions/categoryUi'
 import type {
@@ -493,6 +495,354 @@ const subscriptionActionLabel = (actionType: string): string => {
   if (actionType === 'resume_subscription') return 'Resume'
   if (actionType === 'delete_subscription') return 'Delete'
   return humanizeKey(actionType)
+}
+
+/** Resolve the human-readable subscription name (never the raw UUID summary). */
+const subscriptionDisplayName = (item: ProposalItemView): string => {
+  const details = asRecord(item.current_revision.details)
+  const current = asRecord(details.current_subscription)
+  const candidates = [current.name, item.current_revision.payload.name, details.name]
+  for (const candidate of candidates) {
+    if (typeof candidate === 'string' && candidate.trim().length > 0) {
+      return candidate.trim()
+    }
+  }
+  return itemPrimarySummary(item)
+}
+
+/** Source URL used to resolve the subscription brand icon (favicon / App Store). */
+const subscriptionSourceUrl = (item: ProposalItemView): string | null => {
+  const details = asRecord(item.current_revision.details)
+  const current = asRecord(details.current_subscription)
+  const candidates = [current.source_url, item.current_revision.payload.source_url, details.source_url]
+  for (const candidate of candidates) {
+    if (typeof candidate === 'string' && candidate.trim().length > 0) {
+      return candidate.trim()
+    }
+  }
+  return null
+}
+
+const subscriptionStoredIconUrl = (item: ProposalItemView): string | null => {
+  const details = asRecord(item.current_revision.details)
+  const current = asRecord(details.current_subscription)
+  const candidates = [current.icon_url, item.current_revision.payload.icon_url, details.icon_url]
+  for (const candidate of candidates) {
+    if (typeof candidate === 'string' && candidate.trim().length > 0) {
+      return candidate.trim()
+    }
+  }
+  return null
+}
+
+const SUBSCRIPTION_DIFF_FIELD_LABEL: Record<string, string> = {
+  name: 'Name',
+  amount: 'Amount',
+  currency: 'Currency',
+  frequency: 'Billing cycle',
+  billing_anchor_date: 'Billing date',
+  account_id: 'Account',
+  category_id: 'Category',
+  tags: 'Tags',
+  auto_post: 'Auto-post',
+  active: 'Status',
+  source_url: 'Source',
+}
+
+/** Keys that are display helpers or internal markers — never shown as their own diff row. */
+const SUBSCRIPTION_DIFF_HIDDEN_KEYS = new Set([
+  'id',
+  'account_display',
+  'category_display',
+  'deleted',
+])
+
+const subscriptionDetailCurrency = (item: ProposalItemView): string => {
+  const details = asRecord(item.current_revision.details)
+  const current = asRecord(details.current_subscription)
+  const after = asRecord(details.after)
+  const before = asRecord(details.before)
+  for (const source of [current, after, before]) {
+    if (typeof source.currency === 'string' && source.currency.trim().length > 0) {
+      return source.currency.trim()
+    }
+  }
+  const payloadCurrency = item.current_revision.payload.currency
+  return typeof payloadCurrency === 'string' && payloadCurrency.trim().length > 0
+    ? payloadCurrency.trim()
+    : ''
+}
+
+/** Format a single subscription field for display, resolving UUIDs to names. */
+const subscriptionFieldDisplayValue = (
+  key: string,
+  record: Record<string, unknown>,
+  currency: string
+): string | null => {
+  if (key === 'active') {
+    const value = record[key]
+    if (value === null || value === undefined) return null
+    return value ? 'Active' : 'Paused'
+  }
+  if (key === 'account_id' || key === 'category_id') {
+    const display = record[`${key.replace('_id', '')}_display`]
+    if (typeof display === 'string' && display.trim().length > 0) {
+      return display.trim()
+    }
+  }
+  const value = record[key]
+  if (value === null || value === undefined || value === '') return null
+  if (key === 'amount') {
+    return `${formatCellValue('amount', value)}${currency ? ` ${currency}` : ''}`
+  }
+  if (key === 'frequency' && typeof value === 'string' && value.trim().length > 0) {
+    return value.charAt(0).toUpperCase() + value.slice(1)
+  }
+  return formatCellValue(key, value)
+}
+
+type SubscriptionDiffRow = {
+  key: string
+  label: string
+  before: string | null
+  after: string | null
+}
+
+/** Short cadence suffix for the amount line (monthly → /month). */
+const subscriptionCadenceSuffix = (frequency: unknown): string => {
+  const raw = typeof frequency === 'string' ? frequency.trim().toLowerCase() : ''
+  const map: Record<string, string> = {
+    weekly: '/week',
+    monthly: '/month',
+    quarterly: '/quarter',
+    yearly: '/year',
+  }
+  return map[raw] ?? (raw ? `/${raw}` : '')
+}
+
+/** Resulting (post-change) value for a field, with after → current → payload fallback. */
+const subscriptionResultingRaw = (item: ProposalItemView, key: string): unknown => {
+  const details = asRecord(item.current_revision.details)
+  const after = asRecord(details.after)
+  const current = asRecord(details.current_subscription)
+  const payload = asRecord(item.current_revision.payload)
+  for (const source of [after, current, payload, details]) {
+    if (Object.prototype.hasOwnProperty.call(source, key) && source[key] !== undefined) {
+      return source[key]
+    }
+  }
+  return undefined
+}
+
+const subscriptionResultingDisplay = (item: ProposalItemView, key: string): string | null => {
+  const details = asRecord(item.current_revision.details)
+  const after = asRecord(details.after)
+  const current = asRecord(details.current_subscription)
+  const displayKey = `${key.replace('_id', '')}_display`
+  for (const source of [after, current, details]) {
+    const display = source[displayKey]
+    if (typeof display === 'string' && display.trim().length > 0) {
+      return display.trim()
+    }
+  }
+  return null
+}
+
+/** Hero amount line: old value (struck) when amount changed, plus the resulting value. */
+const subscriptionHeroAmount = (
+  item: ProposalItemView
+): { before: string | null; after: string | null; cadence: string } => {
+  const details = asRecord(item.current_revision.details)
+  const before = asRecord(details.before)
+  const after = asRecord(details.after)
+  const currency = subscriptionDetailCurrency(item)
+  const cadence = subscriptionCadenceSuffix(subscriptionResultingRaw(item, 'frequency'))
+  const fmt = (value: unknown): string | null =>
+    typeof value === 'number'
+      ? `${formatCellValue('amount', value)}${currency ? ` ${currency}` : ''}`
+      : null
+  const resulting = fmt(subscriptionResultingRaw(item, 'amount'))
+  const amountChanged =
+    item.action_type === 'update_subscription' &&
+    Object.prototype.hasOwnProperty.call(after, 'amount')
+  return {
+    before: amountChanged ? fmt(before.amount) : null,
+    after: resulting,
+    cadence,
+  }
+}
+
+/** Three-line date chip values from the resulting billing anchor date. */
+const subscriptionBillingDate = (
+  item: ProposalItemView
+): { month: string; day: string; weekday: string } | null => {
+  const raw = subscriptionResultingRaw(item, 'billing_anchor_date')
+  if (typeof raw !== 'string' || raw.trim().length === 0) {
+    return null
+  }
+  const parsed = new Date(raw)
+  if (Number.isNaN(parsed.getTime())) {
+    return null
+  }
+  return {
+    month: parsed.toLocaleDateString('en-US', { month: 'short' }).toUpperCase(),
+    day: String(parsed.getUTCDate()),
+    weekday: parsed.toLocaleDateString('en-US', { weekday: 'short', timeZone: 'UTC' }),
+  }
+}
+
+/** Fields rendered as badges — never duplicated as a bottom diff row. */
+const SUBSCRIPTION_BADGE_KEYS = new Set(['frequency', 'auto_post', 'category_id'])
+
+type SubscriptionBadgeState = 'none' | 'new' | 'changed'
+type SubscriptionBadge = { key: string; label: string; state: SubscriptionBadgeState }
+
+/** Whether a badge field is newly set (green) or modified (amber) in this update. */
+const subscriptionBadgeState = (item: ProposalItemView, key: string): SubscriptionBadgeState => {
+  if (item.action_type !== 'update_subscription') {
+    return 'none'
+  }
+  const details = asRecord(item.current_revision.details)
+  const after = asRecord(details.after)
+  if (!Object.prototype.hasOwnProperty.call(after, key)) {
+    return 'none'
+  }
+  const before = asRecord(details.before)
+  return before[key] ? 'changed' : 'new'
+}
+
+/** Conditional context badges: frequency, auto-post, category, plus a status transition. */
+const subscriptionBadges = (item: ProposalItemView): SubscriptionBadge[] => {
+  const badges: SubscriptionBadge[] = []
+  const frequency = subscriptionResultingRaw(item, 'frequency')
+  if (typeof frequency === 'string' && frequency.trim().length > 0) {
+    badges.push({
+      key: 'frequency',
+      label: frequency.charAt(0).toUpperCase() + frequency.slice(1),
+      state: subscriptionBadgeState(item, 'frequency'),
+    })
+  }
+  if (subscriptionResultingRaw(item, 'auto_post') === true) {
+    badges.push({ key: 'auto_post', label: 'Auto-post', state: subscriptionBadgeState(item, 'auto_post') })
+  }
+  const category = subscriptionResultingDisplay(item, 'category_id')
+  if (category) {
+    badges.push({ key: 'category', label: category, state: subscriptionBadgeState(item, 'category_id') })
+  }
+  if (item.action_type === 'pause_subscription') {
+    badges.push({ key: 'status', label: 'Active → Paused', state: 'none' })
+  } else if (item.action_type === 'resume_subscription') {
+    badges.push({ key: 'status', label: 'Paused → Active', state: 'none' })
+  }
+  return badges
+}
+
+/** Changed-field rows (old → new) for an update; badge fields and the hero/status are excluded. */
+const buildSubscriptionChangedRows = (item: ProposalItemView): SubscriptionDiffRow[] => {
+  if (item.action_type !== 'update_subscription') {
+    return []
+  }
+  const details = asRecord(item.current_revision.details)
+  const before = asRecord(details.before)
+  const after = asRecord(details.after)
+  const currency = subscriptionDetailCurrency(item)
+  const keys = [...new Set([...Object.keys(before), ...Object.keys(after)])].filter(
+    (key) =>
+      !SUBSCRIPTION_DIFF_HIDDEN_KEYS.has(key) &&
+      key !== 'amount' &&
+      key !== 'active' &&
+      !SUBSCRIPTION_BADGE_KEYS.has(key)
+  )
+  return keys
+    .map((key) => {
+      const beforeValue = subscriptionFieldDisplayValue(key, before, currency)
+      return {
+        key,
+        label: SUBSCRIPTION_DIFF_FIELD_LABEL[key] ?? humanizeKey(key),
+        // An explicit change from an empty field reads "None" (struck), not a dash.
+        before: beforeValue && beforeValue !== '—' ? beforeValue : 'None',
+        after: subscriptionFieldDisplayValue(key, after, currency),
+      }
+    })
+    .filter((row) => row.after !== null || row.before !== 'None')
+}
+
+/** Human relative label for a due date (e.g. "Today", "In 5 days", "2 weeks ago"). */
+const formatRelativeDueDate = (iso: string): string => {
+  const days = daysUntil(iso.slice(0, 10))
+  if (days === 0) return 'Today'
+  if (days === 1) return 'Tomorrow'
+  if (days === -1) return 'Yesterday'
+  const abs = Math.abs(days)
+  const span =
+    abs < 14
+      ? `${abs} days`
+      : abs < 60
+        ? `${Math.round(abs / 7)} weeks`
+        : abs < 365
+          ? `${Math.round(abs / 30)} months`
+          : `${Math.round(abs / 365)} years`
+  return days > 0 ? `In ${span}` : `${span} ago`
+}
+
+/** Static current-value facts (account · tags) for fields that did not change. */
+const buildSubscriptionFactRows = (item: ProposalItemView): SubscriptionDiffRow[] => {
+  const details = asRecord(item.current_revision.details)
+  const before = asRecord(details.before)
+  const after = asRecord(details.after)
+  const changed = new Set([...Object.keys(before), ...Object.keys(after)])
+  const currency = subscriptionDetailCurrency(item)
+  const source =
+    item.action_type === 'create_subscription'
+      ? { ...asRecord(item.current_revision.payload), ...details }
+      : asRecord(details.current_subscription)
+  const rows: SubscriptionDiffRow[] = []
+  if (item.action_type !== 'delete_subscription' && item.action_type !== 'pause_subscription') {
+    const dueRaw =
+      subscriptionResultingRaw(item, 'next_due_date') ??
+      subscriptionResultingRaw(item, 'billing_anchor_date')
+    if (typeof dueRaw === 'string' && dueRaw.trim().length > 0) {
+      const parsed = new Date(dueRaw)
+      if (!Number.isNaN(parsed.getTime())) {
+        rows.push({
+          key: 'next_due_date',
+          label: 'Next due',
+          before: null,
+          after: formatRelativeDueDate(dueRaw),
+        })
+      }
+    }
+  }
+  for (const key of ['account_id', 'tags']) {
+    if (item.action_type === 'update_subscription' && changed.has(key)) {
+      continue
+    }
+    if (key === 'account_id') {
+      const display = subscriptionResultingDisplay(item, 'account_id')
+      if (!display) {
+        continue
+      }
+      rows.push({ key, label: 'Account', before: null, after: display })
+      continue
+    }
+    const value = subscriptionFieldDisplayValue(key, source, currency)
+    if (value) {
+      rows.push({
+        key,
+        label: SUBSCRIPTION_DIFF_FIELD_LABEL[key] ?? humanizeKey(key),
+        before: null,
+        after: value,
+      })
+    }
+  }
+  return rows
+}
+
+const subscriptionGuardrailNote = (item: ProposalItemView): string | null => {
+  const details = asRecord(item.current_revision.details)
+  return typeof details.guardrail === 'string' && details.guardrail.trim().length > 0
+    ? details.guardrail.trim()
+    : null
 }
 
 const buildInvoiceLineMeta = (item: ProposalItemView): InvoiceLineMeta => {
@@ -1201,6 +1551,234 @@ const renderInstallmentCard = (
             {typeof conversionContext.statement_note === 'string' ? <span className="text-zinc-700 font-medium">{conversionContext.statement_note}</span> : ''}
             {typeof conversionContext.statement_amount === 'number' ? <span className="tabular-nums bg-zinc-100 px-1.5 py-0.5 rounded text-zinc-600">{formatCellValue('amount', conversionContext.statement_amount)}</span> : ''}
           </p>
+        </div>
+      )}
+    </div>
+  )
+}
+
+const renderSubscriptionCard = (
+  item: ProposalItemView,
+  isEditing: boolean,
+  editableFields: readonly ProposalFieldConfig[],
+  draftValues: Record<string, DraftValue>,
+  setDraftValues: React.Dispatch<React.SetStateAction<Record<string, DraftValue>>>,
+  startEdit: (item: ProposalItemView) => void,
+  cancelEdit: () => void,
+  saveEdit: (item: ProposalItemView) => Promise<void>,
+  savingEdit: boolean,
+  canEdit: boolean,
+  ledger: ProposalLedgerDraftCtx,
+  missingRequiredTag: boolean
+) => {
+  const name = subscriptionDisplayName(item)
+  const sourceUrl = subscriptionSourceUrl(item)
+  const storedIconUrl = subscriptionStoredIconUrl(item)
+  const isDelete = item.action_type === 'delete_subscription'
+  const editable = editableFields.length > 0
+  const hero = subscriptionHeroAmount(item)
+  const billing = subscriptionBillingDate(item)
+  const badges = subscriptionBadges(item)
+  const bottomRowOrder: Record<string, number> = { next_due_date: 0, account_id: 1, tags: 2 }
+  const bottomRows = [
+    ...buildSubscriptionChangedRows(item),
+    ...buildSubscriptionFactRows(item),
+  ].sort((a, b) => (bottomRowOrder[a.key] ?? 3) - (bottomRowOrder[b.key] ?? 3))
+  const guardrail = subscriptionGuardrailNote(item)
+  const showBottom = bottomRows.length > 0 || (isDelete && Boolean(guardrail))
+
+  return (
+    <div className="flex flex-col gap-[1.5cm] pt-1">
+      {/* Top row — brand icon (left) · date chip + status (right) */}
+      <div className="flex items-start justify-between gap-4">
+        <SubscriptionBrandMark
+          name={name}
+          sourceUrl={sourceUrl}
+          iconUrl={storedIconUrl}
+          size="lg"
+          dimmed={isDelete}
+          className="size-12 rounded-2xl text-[13px]"
+        />
+        <div className="flex shrink-0 flex-col items-end gap-1.5">
+          <div className="flex items-start gap-1.5">
+            {/* Edit icon temporarily hidden (flip `false` to re-enable). */}
+            {false && item.status === 'pending' && canEdit && editable && !isEditing ? (
+              <Button
+                type="button"
+                variant="ghost"
+                size="icon-xs"
+                className="size-6 shrink-0 rounded-md text-muted-foreground hover:text-foreground [&_svg]:size-3"
+                aria-label="Edit subscription"
+                onClick={() => startEdit(item)}
+              >
+                <Pencil />
+              </Button>
+            ) : null}
+            {billing ? (
+              <span className="flex h-12 flex-col items-center justify-center text-center">
+                <span className="rounded-md bg-zinc-900 px-1.5 py-0.5 text-[9px] font-medium leading-none tracking-wide text-white shadow-sm">
+                  {billing.month}
+                </span>
+                <span className="mt-1 text-sm font-semibold leading-none tabular-nums text-zinc-900">
+                  {billing.day}
+                </span>
+                <span className="mt-1.5 text-[8px] leading-none text-zinc-400">
+                  {billing.weekday}
+                </span>
+              </span>
+            ) : null}
+          </div>
+        </div>
+      </div>
+
+      {!isEditing ? (
+        <div className="flex flex-col">
+          {/* Middle — name, amount, badges */}
+          <div className="flex flex-col gap-3">
+          {/* Line 1 (name) + Line 2 (amount hero) */}
+          <div className="flex flex-col gap-1.5">
+            <h3
+              className={cn(
+                'truncate text-[13px] font-medium leading-snug text-zinc-500',
+                isDelete && 'text-zinc-400 line-through decoration-zinc-300'
+              )}
+            >
+              {name}
+            </h3>
+            <div className="flex flex-wrap items-baseline gap-x-2.5 gap-y-1">
+              {hero.before ? (
+                <span className="text-base tabular-nums text-zinc-400 line-through decoration-zinc-300">
+                  {hero.before}
+                </span>
+              ) : null}
+              <span
+                className={cn(
+                  'text-[28px] font-semibold leading-none tracking-tight tabular-nums text-zinc-900',
+                  isDelete && 'text-zinc-400 line-through decoration-zinc-300'
+                )}
+              >
+                {hero.after ?? '—'}
+              </span>
+              {hero.cadence && hero.after ? (
+                <span className="text-sm text-zinc-400">{hero.cadence}</span>
+              ) : null}
+            </div>
+          </div>
+
+          {/* Line 3 — context badges */}
+          {badges.length > 0 ? (
+            <div className="flex flex-wrap items-center gap-1.5">
+              {badges.map((badge) => (
+                <Badge
+                  key={badge.key}
+                  variant="muted"
+                  size="sm"
+                  className={cn(
+                    'rounded-md px-2 py-0.5 text-[11px] font-normal',
+                    badge.state === 'new' && 'bg-emerald-50 text-emerald-700',
+                    badge.state === 'changed' && 'bg-amber-50 text-amber-700'
+                  )}
+                >
+                  {badge.label}
+                </Badge>
+              ))}
+            </div>
+          ) : null}
+          </div>
+
+          {/* Bottom meta — set 1.5cm below the middle; no divider of its own */}
+          {showBottom ? (
+            <div className="mt-[1.5cm] flex flex-col gap-2.5">
+              {bottomRows.map((row) => (
+                <div
+                  key={row.key}
+                  className="flex items-center gap-3 border-b border-zinc-100 pb-2.5"
+                >
+                  <span className="w-20 shrink-0 text-[12px] font-medium text-zinc-400 sm:w-24">
+                    {row.label}
+                  </span>
+                  <div className="flex min-w-0 flex-1 items-center justify-end gap-2 text-right">
+                    {row.before ? (
+                      <span className="truncate text-[13px] text-zinc-400 line-through decoration-zinc-300">
+                        {row.before}
+                      </span>
+                    ) : null}
+                    <span className="truncate text-[13px] font-medium text-zinc-700">
+                      {row.after ?? '—'}
+                    </span>
+                  </div>
+                </div>
+              ))}
+              {isDelete ? (
+                <div className="flex items-start gap-2 text-[12px] leading-relaxed text-zinc-500">
+                  <Trash2 className="mt-0.5 size-3.5 shrink-0 text-zinc-400" aria-hidden="true" />
+                  <span>
+                    {guardrail ??
+                      'Approval removes this subscription plan. Past transactions and journal entries are kept.'}
+                  </span>
+                </div>
+              ) : null}
+            </div>
+          ) : null}
+        </div>
+      ) : (
+        <div className="mt-1 flex flex-col gap-6 border-t border-zinc-100 pt-6">
+          <div className="grid grid-cols-1 gap-x-8 gap-y-6 sm:grid-cols-2">
+            {buildDisplayRows(item).map((row) => {
+              const isEditableRow = editableFields.some((field) => field.key === row.key)
+              const draftValue = draftValues[row.key]
+              return (
+                <div key={row.key} className="flex flex-col gap-2">
+                  <label className="text-[13px] font-medium text-zinc-700">{row.label}</label>
+                  {isEditableRow ? (
+                    renderSubscriptionDraftControl(
+                      row,
+                      draftValue ?? initialDraftValueForField(item, row),
+                      (next) =>
+                        setDraftValues((current) => ({
+                          ...current,
+                          [row.key]: next,
+                        })),
+                      savingEdit,
+                      ledger
+                    )
+                  ) : (
+                    <div className="flex h-10 w-full items-center rounded-md border border-zinc-200 bg-zinc-50 px-3 text-sm text-zinc-500 shadow-sm">
+                      {row.value}
+                    </div>
+                  )}
+                </div>
+              )
+            })}
+          </div>
+          <div className="mt-2 flex flex-wrap items-center justify-between gap-4 border-t border-zinc-100 pt-6">
+            <div className="text-[13px] font-medium text-rose-500">
+              {missingRequiredTag ? 'Please select a tag before saving.' : ''}
+            </div>
+            <div className="flex flex-wrap items-center justify-end gap-1.5">
+              <Button
+                type="button"
+                variant="ghost"
+                size="sm"
+                className="h-7 gap-1.5 px-1.5 text-[12px] font-normal text-zinc-500 hover:text-zinc-800"
+                disabled={savingEdit}
+                onClick={cancelEdit}
+              >
+                Cancel
+              </Button>
+              <Button
+                type="button"
+                variant="default"
+                size="sm"
+                className="h-7 gap-1 rounded-md px-2.5 text-[12px] font-medium"
+                disabled={savingEdit || missingRequiredTag}
+                aria-busy={savingEdit}
+                onClick={() => void saveEdit(item)}
+              >
+                {savingEdit ? 'Saving…' : 'Save'}
+              </Button>
+            </div>
+          </div>
         </div>
       )}
     </div>
@@ -2193,6 +2771,8 @@ const ProposalGroupCard = ({
   const isPendingGroup = proposalGroup.status === 'pending'
   const isInstallmentGroup = proposalGroup.kind === 'create_installment' || proposalGroup.kind === 'settle_installment'
   const isBudgetPlanGroup = proposalGroup.kind === 'budget_plan'
+  const isSubscriptionGroup =
+    proposalGroup.kind === 'subscription_change' || proposalGroup.kind === 'create_subscription'
   const activeBudgetItem = useMemo(() => {
     if (!isBudgetPlanGroup || items.length === 0) {
       return null
@@ -2614,24 +3194,26 @@ const ProposalGroupCard = ({
 
   return (
     <Card className="overflow-hidden rounded-[18px] border-transparent bg-card shadow-[0_0_0_1px_rgba(0,0,0,0.025),0_10px_24px_rgba(0,0,0,0.04)]">
-      <CardHeader className="flex flex-col gap-0 p-0">
-        <div className="flex items-start justify-between gap-4 px-6 pb-5 pt-6">
-          <div className="flex min-w-0 flex-col gap-1">
-            <CardTitle className="text-balance text-lg font-semibold leading-snug tracking-tight text-foreground">
-              Proposal
-            </CardTitle>
+      {!isSubscriptionGroup ? (
+        <CardHeader className="flex flex-col gap-0 p-0">
+          <div className="flex items-start justify-between gap-4 px-6 pb-5 pt-6">
+            <div className="flex min-w-0 flex-col gap-1">
+              <CardTitle className="text-balance text-lg font-semibold leading-snug tracking-tight text-foreground">
+                Proposal
+              </CardTitle>
+            </div>
+            <Badge
+              variant={proposalStatusBadgeVariant(proposalGroup.status)}
+              size="sm"
+              className="shrink-0"
+            >
+              {proposalStatusLabel(proposalGroup.status)}
+            </Badge>
           </div>
-          <Badge
-            variant={proposalStatusBadgeVariant(proposalGroup.status)}
-            size="sm"
-            className="shrink-0"
-          >
-            {proposalStatusLabel(proposalGroup.status)}
-          </Badge>
-        </div>
-      </CardHeader>
+        </CardHeader>
+      ) : null}
 
-      {showProposalFooter ? (
+      {showProposalFooter && !isSubscriptionGroup ? (
         <CardFooter className="flex flex-col items-stretch gap-2 bg-background p-0 px-6 pb-[22px] pt-0 text-[11px] text-zinc-500">
           <div className="flex min-w-0 flex-1 flex-col gap-0.5">
             {proposalGroup.summary ? (
@@ -2656,7 +3238,7 @@ const ProposalGroupCard = ({
       ) : null}
 
       <CardContent className="flex flex-col gap-0 p-0">
-        <div className="overflow-x-auto px-6 pb-5">
+        <div className={cn('overflow-x-auto px-6 pb-5', isSubscriptionGroup && 'pb-30 pt-5')}>
           {isBudgetPlanGroup ? (
             <div className="flex flex-col gap-4">
               {items.length > 1 ? (
@@ -2738,6 +3320,28 @@ const ProposalGroupCard = ({
                           void toggleInstallmentPolicyField(item, fieldKey)
                         }
                       : undefined
+                  )}
+                </Fragment>
+              ))}
+            </div>
+          ) : isSubscriptionGroup ? (
+            <div className="flex flex-col">
+              {items.map((item, index) => (
+                <Fragment key={item.item_id}>
+                  {index > 0 ? <Separator className="my-5 bg-zinc-100" decorative /> : null}
+                  {renderSubscriptionCard(
+                    item,
+                    editingItemId === item.item_id,
+                    editableFieldsForItem(item),
+                    draftValues,
+                    setDraftValues,
+                    startEdit,
+                    cancelEdit,
+                    saveEdit,
+                    savingEdit,
+                    canEdit,
+                    proposalLedgerDraftCtx,
+                    editingItemId === item.item_id && editingItemMissingRequiredTag
                   )}
                 </Fragment>
               ))}
@@ -3106,6 +3710,16 @@ const ProposalGroupCard = ({
               {pendingAction === 'approve' ? 'Approving…' : groupApproveLabel}
             </Button>
           ) : null}
+        </div>
+      ) : !isPendingGroup && isSubscriptionGroup ? (
+        <div className="flex items-center justify-end bg-background px-6 pb-[22px] pt-2">
+          <Badge
+            variant={proposalStatusBadgeVariant(proposalGroup.status)}
+            size="sm"
+            className="shrink-0"
+          >
+            {proposalStatusLabel(proposalGroup.status)}
+          </Badge>
         </div>
       ) : null}
     </Card>
