@@ -276,6 +276,180 @@ function buildInstallmentProposalGroup(): ProposalGroupView {
   }
 }
 
+function buildSubscriptionChangeProposalGroup(): ProposalGroupView {
+  return {
+    group_id: 'grp_subscription',
+    kind: 'subscription_change',
+    status: 'pending',
+    title: '5 subscription changes ready',
+    summary: 'Review and approve subscription changes.',
+    version: 7,
+    created_at: '2026-05-01T00:00:00Z',
+    approved_at: null,
+    executed_at: null,
+    expires_at: null,
+    items: [
+      {
+        item_id: 'itm_create_subscription',
+        display_order: 1,
+        action_type: 'create_subscription',
+        status: 'pending',
+        execution_result: null,
+        legacy_proposal_id: null,
+        current_revision: {
+          revision_id: 'rev_create_subscription',
+          supersedes_revision_id: null,
+          summary: 'Disney+',
+          details: {
+            name: 'Disney+',
+            source_url: 'https://www.disneyplus.com',
+            currency: 'HKD',
+            frequency: 'monthly',
+            billing_anchor_date: '2026-05-03',
+            account_id: 'acct_1',
+            category_id: 'cat_app',
+          },
+          impact_snapshot: {},
+          payload: {
+            name: 'Disney+',
+            source_url: 'https://www.disneyplus.com',
+            amount: 73,
+            currency: 'HKD',
+            frequency: 'monthly',
+            billing_anchor_date: '2026-05-03',
+            account_id: 'acct_1',
+            category_id: 'cat_app',
+            tags: ['固定支出'],
+            auto_post: false,
+            active: true,
+          },
+          status: 'pending',
+          created_at: '2026-05-01T00:00:00Z',
+        },
+      },
+      {
+        item_id: 'itm_update_subscription',
+        display_order: 2,
+        action_type: 'update_subscription',
+        status: 'pending',
+        execution_result: null,
+        legacy_proposal_id: null,
+        current_revision: {
+          revision_id: 'rev_update_subscription',
+          supersedes_revision_id: null,
+          summary: 'Update subscription sub_netflix',
+          details: {
+            subscription_id: 'sub_netflix',
+            current_subscription: {
+              id: 'sub_netflix',
+              name: 'Netflix',
+              amount: 18,
+              currency: 'HKD',
+              frequency: 'monthly',
+              billing_anchor_date: '2026-04-15',
+              active: true,
+            },
+            before: {
+              amount: 18,
+              billing_anchor_date: '2026-04-15',
+            },
+            after: {
+              amount: 25,
+              billing_anchor_date: '2026-05-15',
+            },
+          },
+          impact_snapshot: {},
+          payload: {
+            subscription_id: 'sub_netflix',
+            patch: {
+              amount: 25,
+              billing_anchor_date: '2026-05-15',
+            },
+          },
+          status: 'pending',
+          created_at: '2026-05-01T00:00:00Z',
+        },
+      },
+      {
+        item_id: 'itm_pause_subscription',
+        display_order: 3,
+        action_type: 'pause_subscription',
+        status: 'pending',
+        execution_result: null,
+        legacy_proposal_id: null,
+        current_revision: {
+          revision_id: 'rev_pause_subscription',
+          supersedes_revision_id: null,
+          summary: 'Pause subscription sub_spotify',
+          details: {
+            subscription_id: 'sub_spotify',
+            current_subscription: { id: 'sub_spotify', name: 'Spotify', active: true },
+            before: { active: true },
+            after: { active: false },
+          },
+          impact_snapshot: {},
+          payload: { subscription_id: 'sub_spotify' },
+          status: 'pending',
+          created_at: '2026-05-01T00:00:00Z',
+        },
+      },
+      {
+        item_id: 'itm_resume_subscription',
+        display_order: 4,
+        action_type: 'resume_subscription',
+        status: 'pending',
+        execution_result: null,
+        legacy_proposal_id: null,
+        current_revision: {
+          revision_id: 'rev_resume_subscription',
+          supersedes_revision_id: null,
+          summary: 'Resume subscription sub_icloud',
+          details: {
+            subscription_id: 'sub_icloud',
+            current_subscription: { id: 'sub_icloud', name: 'iCloud', active: false },
+            before: { active: false },
+            after: { active: true },
+          },
+          impact_snapshot: {},
+          payload: { subscription_id: 'sub_icloud' },
+          status: 'pending',
+          created_at: '2026-05-01T00:00:00Z',
+        },
+      },
+      {
+        item_id: 'itm_delete_subscription',
+        display_order: 5,
+        action_type: 'delete_subscription',
+        status: 'pending',
+        execution_result: null,
+        legacy_proposal_id: null,
+        current_revision: {
+          revision_id: 'rev_delete_subscription',
+          supersedes_revision_id: null,
+          summary: 'Delete subscription sub_old',
+          details: {
+            subscription_id: 'sub_old',
+            current_subscription: {
+              id: 'sub_old',
+              name: 'Old app',
+              amount: 12,
+              currency: 'HKD',
+            },
+            before: { name: 'Old app', amount: 12, currency: 'HKD' },
+            after: { deleted: true },
+            guardrail:
+              'Approval deletes only the subscription plan. It does not delete historical transactions or journal entries.',
+          },
+          impact_snapshot: {},
+          payload: { subscription_id: 'sub_old' },
+          status: 'pending',
+          created_at: '2026-05-01T00:00:00Z',
+        },
+      },
+    ],
+  }
+}
+
 function buildBudgetPlanProposalGroup(): ProposalGroupView {
   return {
     group_id: 'grp_budget',
@@ -807,5 +981,160 @@ describe('ToolPermissionCard proposal tag requirements', () => {
     expect(screen.queryByDisplayValue('aaaaaaaa-bbbb-cccc-dddd-eeeeeeeeeeee')).not.toBeInTheDocument()
     expect(screen.queryByDisplayValue('购物 / 学习')).not.toBeInTheDocument()
     expect(screen.queryByDisplayValue('固定支出')).not.toBeInTheDocument()
+  })
+
+  it('labels subscription change proposal groups without the humanized fallback', () => {
+    render(
+      <ToolPermissionCard
+        proposalGroup={buildSubscriptionChangeProposalGroup()}
+        messageId={42}
+        canAct
+        onApproveProposalGroup={vi.fn()}
+        onRejectProposalGroup={vi.fn()}
+        onEditProposalGroupItem={vi.fn()}
+      />
+    )
+
+    expect(screen.getByText('Subscription changes line items')).toBeInTheDocument()
+    expect(screen.queryByText('Subscription Change line items')).not.toBeInTheDocument()
+  })
+
+  it('offers edit controls only for create and update subscription changes', () => {
+    render(
+      <ToolPermissionCard
+        proposalGroup={buildSubscriptionChangeProposalGroup()}
+        messageId={42}
+        canAct
+        onApproveProposalGroup={vi.fn()}
+        onRejectProposalGroup={vi.fn()}
+        onEditProposalGroupItem={vi.fn()}
+      />
+    )
+
+    expect(screen.getAllByRole('button', { name: 'Edit line item' })).toHaveLength(2)
+    expect(screen.getByText('Pause subscription sub_spotify')).toBeInTheDocument()
+    expect(screen.getByText('Resume subscription sub_icloud')).toBeInTheDocument()
+    expect(screen.getByText('Delete subscription sub_old')).toBeInTheDocument()
+  })
+
+  it('lets create subscription edits save source URL and tags', () => {
+    const onEditProposalGroupItem = vi.fn()
+    render(
+      <ToolPermissionCard
+        proposalGroup={buildSubscriptionChangeProposalGroup()}
+        messageId={42}
+        canAct
+        onApproveProposalGroup={vi.fn()}
+        onRejectProposalGroup={vi.fn()}
+        onEditProposalGroupItem={onEditProposalGroupItem}
+      />
+    )
+
+    fireEvent.click(screen.getAllByRole('button', { name: 'Edit line item' })[0])
+    fireEvent.change(screen.getByDisplayValue('https://www.disneyplus.com'), {
+      target: { value: 'https://www.disneyplus.com/hk' },
+    })
+    fireEvent.change(screen.getByDisplayValue('固定支出'), {
+      target: { value: '固定支出,流媒体' },
+    })
+    fireEvent.click(screen.getByRole('button', { name: 'Save' }))
+
+    expect(onEditProposalGroupItem).toHaveBeenCalledWith(
+      42,
+      'grp_subscription',
+      'itm_create_subscription',
+      7,
+      {
+        source_url: 'https://www.disneyplus.com/hk',
+        tags: ['固定支出', '流媒体'],
+      }
+    )
+  })
+
+  it('sends update subscription edits as a nested backend patch', () => {
+    const onEditProposalGroupItem = vi.fn()
+    render(
+      <ToolPermissionCard
+        proposalGroup={buildSubscriptionChangeProposalGroup()}
+        messageId={42}
+        canAct
+        onApproveProposalGroup={vi.fn()}
+        onRejectProposalGroup={vi.fn()}
+        onEditProposalGroupItem={onEditProposalGroupItem}
+      />
+    )
+
+    fireEvent.click(screen.getAllByRole('button', { name: 'Edit line item' })[1])
+    fireEvent.change(screen.getByDisplayValue('25'), {
+      target: { value: '30' },
+    })
+    fireEvent.click(screen.getByRole('button', { name: 'Save' }))
+
+    expect(onEditProposalGroupItem).toHaveBeenCalledWith(
+      42,
+      'grp_subscription',
+      'itm_update_subscription',
+      7,
+      {
+        patch: {
+          amount: 30,
+          billing_anchor_date: '2026-05-15',
+        },
+      }
+    )
+  })
+
+  it('preserves untouched update subscription patch fields when editing one field', () => {
+    const onEditProposalGroupItem = vi.fn()
+    render(
+      <ToolPermissionCard
+        proposalGroup={buildSubscriptionChangeProposalGroup()}
+        messageId={42}
+        canAct
+        onApproveProposalGroup={vi.fn()}
+        onRejectProposalGroup={vi.fn()}
+        onEditProposalGroupItem={onEditProposalGroupItem}
+      />
+    )
+
+    fireEvent.click(screen.getAllByRole('button', { name: 'Edit line item' })[1])
+    fireEvent.change(screen.getByDisplayValue('25'), {
+      target: { value: '30' },
+    })
+    fireEvent.click(screen.getByRole('button', { name: 'Save' }))
+
+    expect(onEditProposalGroupItem).toHaveBeenCalledWith(
+      42,
+      'grp_subscription',
+      'itm_update_subscription',
+      7,
+      {
+        patch: {
+          amount: 30,
+          billing_anchor_date: '2026-05-15',
+        },
+      }
+    )
+  })
+
+  it('renders subscription update diffs and delete guardrails', () => {
+    const { container } = render(
+      <ToolPermissionCard
+        proposalGroup={buildSubscriptionChangeProposalGroup()}
+        messageId={42}
+        canAct
+        onApproveProposalGroup={vi.fn()}
+        onRejectProposalGroup={vi.fn()}
+        onEditProposalGroupItem={vi.fn()}
+      />
+    )
+
+    const normalizedText = (container.textContent ?? '').replace(/\s+/g, ' ')
+    expect(normalizedText).toContain('Current: Netflix')
+    expect(normalizedText).toContain('Before: Amount 18')
+    expect(normalizedText).toContain('After: Amount 25')
+    expect(normalizedText).toContain(
+      'It does not delete historical transactions or journal entries.'
+    )
   })
 })

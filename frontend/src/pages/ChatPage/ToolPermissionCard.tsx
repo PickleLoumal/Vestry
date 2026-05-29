@@ -157,8 +157,28 @@ const EDITABLE_FIELDS_BY_ACTION: Record<string, readonly ProposalFieldConfig[]> 
       options: ['weekly', 'monthly', 'quarterly', 'yearly'],
     },
     { key: 'billing_anchor_date', label: 'Billing Anchor Date', kind: 'date' },
+    { key: 'account_id', label: 'Account', kind: 'text' },
+    { key: 'category_id', label: 'Category', kind: 'text' },
+    { key: 'tags', label: 'Tags', kind: 'tags' },
+    { key: 'auto_post', label: 'Auto Post', kind: 'boolean' },
+    { key: 'active', label: 'Active', kind: 'boolean' },
+    { key: 'source_url', label: 'Source URL', kind: 'text' },
+  ],
+  update_subscription: [
+    { key: 'name', label: 'Name', kind: 'text' },
+    { key: 'source_url', label: 'Source URL', kind: 'text' },
+    { key: 'amount', label: 'Amount', kind: 'number' },
+    { key: 'currency', label: 'Currency', kind: 'text' },
+    {
+      key: 'frequency',
+      label: 'Frequency',
+      kind: 'select',
+      options: ['weekly', 'monthly', 'quarterly', 'yearly'],
+    },
+    { key: 'billing_anchor_date', label: 'Billing Anchor Date', kind: 'date' },
     { key: 'category_id', label: 'Category', kind: 'text' },
     { key: 'account_id', label: 'Account', kind: 'text' },
+    { key: 'tags', label: 'Tags', kind: 'tags' },
     { key: 'auto_post', label: 'Auto Post', kind: 'boolean' },
     { key: 'active', label: 'Active', kind: 'boolean' },
   ],
@@ -301,6 +321,7 @@ const proposalKindLabel = (group: ProposalGroupView): string => {
   }
   if (group.kind === 'budget_plan') return 'Budget plan'
   if (group.kind === 'create_subscription') return 'Subscription proposal'
+  if (group.kind === 'subscription_change') return 'Subscription changes'
   if (group.kind === 'create_installment') return 'Installment proposal'
   if (group.kind === 'savings_transfer') return 'Savings transfer proposal'
   return humanizeKey(group.kind)
@@ -312,6 +333,9 @@ const transactionCategoryBucket = (txnType: string): 'income' | 'expense' =>
 
 const editableFieldsForItem = (item: ProposalItemView): readonly ProposalFieldConfig[] =>
   EDITABLE_FIELDS_BY_ACTION[item.action_type] ?? []
+
+const asRecord = (value: unknown): Record<string, unknown> =>
+  value && typeof value === 'object' && !Array.isArray(value) ? (value as Record<string, unknown>) : {}
 
 const itemPrimarySummary = (item: ProposalItemView): string => {
   const payload = item.current_revision.payload
@@ -413,6 +437,47 @@ const signedAmountDisplay = (amount: number, currency: string, transactionType: 
   return `${sign}${formatCellValue('amount', amount)} ${currency}`
 }
 
+const formatSubscriptionDetailFields = (value: unknown): string => {
+  const entries = Object.entries(asRecord(value)).filter(([key]) => key !== 'id')
+  return entries
+    .map(([key, fieldValue]) => `${humanizeKey(key)} ${formatCellValue(key, fieldValue)}`)
+    .join(' · ')
+}
+
+const subscriptionChangeDescriptionNote = (item: ProposalItemView): string | undefined => {
+  const details = item.current_revision.details as Record<string, unknown>
+  const current = asRecord(details.current_subscription)
+  const parts: string[] = []
+  const currentName = typeof current.name === 'string' && current.name.trim() ? current.name.trim() : ''
+  const currentFields = formatSubscriptionDetailFields(current)
+  if (currentName) {
+    parts.push(`Current: ${currentName}`)
+  } else if (currentFields) {
+    parts.push(`Current: ${currentFields}`)
+  }
+  const before = formatSubscriptionDetailFields(details.before)
+  if (before) {
+    parts.push(`Before: ${before}`)
+  }
+  const after = formatSubscriptionDetailFields(details.after)
+  if (after) {
+    parts.push(`After: ${after}`)
+  }
+  if (typeof details.guardrail === 'string' && details.guardrail.trim()) {
+    parts.push(details.guardrail.trim())
+  }
+  return parts.length > 0 ? parts.join(' · ') : undefined
+}
+
+const subscriptionActionLabel = (actionType: string): string => {
+  if (actionType === 'create_subscription') return 'Create'
+  if (actionType === 'update_subscription') return 'Update'
+  if (actionType === 'pause_subscription') return 'Pause'
+  if (actionType === 'resume_subscription') return 'Resume'
+  if (actionType === 'delete_subscription') return 'Delete'
+  return humanizeKey(actionType)
+}
+
 const buildInvoiceLineMeta = (item: ProposalItemView): InvoiceLineMeta => {
   const payload = item.current_revision.payload as Record<string, unknown>
   if (item.action_type === 'create_transaction') {
@@ -446,6 +511,48 @@ const buildInvoiceLineMeta = (item: ProposalItemView): InvoiceLineMeta => {
         txnType === 'income' || txnType === 'expense' || txnType === 'transfer' ? txnType : 'other',
     }
   }
+  if (item.action_type.endsWith('_subscription')) {
+    const details = item.current_revision.details as Record<string, unknown>
+    const current = asRecord(details.current_subscription)
+    const after = asRecord(details.after)
+    const patch = asRecord(payload.patch)
+    const currency =
+      typeof payload.currency === 'string'
+        ? payload.currency
+        : typeof after.currency === 'string'
+          ? after.currency
+          : typeof current.currency === 'string'
+            ? current.currency
+            : 'HKD'
+    const amount =
+      typeof payload.amount === 'number'
+        ? payload.amount
+        : typeof after.amount === 'number'
+          ? after.amount
+          : typeof patch.amount === 'number'
+            ? patch.amount
+            : null
+    const dateLabel =
+      typeof payload.billing_anchor_date === 'string'
+        ? payload.billing_anchor_date
+        : typeof after.billing_anchor_date === 'string'
+          ? after.billing_anchor_date
+          : typeof patch.billing_anchor_date === 'string'
+            ? patch.billing_anchor_date
+            : '—'
+    return {
+      description: item.action_type === 'create_subscription' ? itemPrimarySummary(item) : item.current_revision.summary,
+      descriptionNote: subscriptionChangeDescriptionNote(item),
+      tagLabels: [],
+      tagsApplicable: false,
+      typeLabel: subscriptionActionLabel(item.action_type),
+      dateLabel,
+      amountDisplay: amount !== null ? `${formatCellValue('amount', amount)} ${currency}` : '—',
+      amountNumeric: amount,
+      currency,
+      transactionType: 'other',
+    }
+  }
   const fallback = itemAmountSummary(item)
   return {
     description: itemPrimarySummary(item),
@@ -466,6 +573,25 @@ const initialDraftValueForField = (
 ): DraftValue => {
   const payload = item.current_revision.payload
   const details = item.current_revision.details
+  if (item.action_type === 'update_subscription') {
+    const patch = asRecord(payload.patch)
+    const after = asRecord(details.after)
+    const value = Object.prototype.hasOwnProperty.call(patch, field.key)
+      ? patch[field.key]
+      : after[field.key]
+    if (field.kind === 'boolean') {
+      return Boolean(value)
+    }
+    if (field.kind === 'tags') {
+      return Array.isArray(value)
+        ? value.map((entry) => String(entry).trim()).filter(Boolean).join(', ')
+        : ''
+    }
+    if (typeof value === 'number') {
+      return String(value)
+    }
+    return value === null || value === undefined ? '' : String(value)
+  }
   if (field.kind === 'boolean') {
     return Boolean(payload[field.key])
   }
@@ -547,6 +673,11 @@ const buildEditPatch = (
       continue
     }
     patch[field.key] = parseDraftValue(field, draftValues[field.key])
+  }
+  if (item.action_type === 'update_subscription') {
+    return Object.keys(patch).length > 0
+      ? { patch: { ...asRecord(item.current_revision.payload.patch), ...patch } }
+      : null
   }
   return Object.keys(patch).length > 0 ? patch : null
 }
@@ -1113,6 +1244,19 @@ const buildDisplayRows = (item: ProposalItemView): ProposalFieldRow[] => {
       },
       { key: 'tags', label: 'Tags', kind: 'tags', value: meta.tagsDisplay },
     ]
+  }
+  if (item.action_type === 'update_subscription') {
+    const patch = asRecord(payload.patch)
+    const after = asRecord(item.current_revision.details.after)
+    const changedKeys = new Set([...Object.keys(patch), ...Object.keys(after)])
+    const fields = editableFieldsForItem(item).filter((field) => changedKeys.has(field.key))
+    return fields.map((field) => ({
+      ...field,
+      value: formatCellValue(
+        field.key,
+        Object.prototype.hasOwnProperty.call(patch, field.key) ? patch[field.key] : after[field.key]
+      ),
+    }))
   }
 
   return editableFieldsForItem(item).map((field) => ({
