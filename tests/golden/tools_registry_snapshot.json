@@ -1,0 +1,3559 @@
+{
+  "exposed_tool_names": [
+    "Skill",
+    "ask_user_question",
+    "bookkeeping_suggest_defaults",
+    "budget_get_plan",
+    "cashflow_project_runway",
+    "market_snapshot",
+    "propose_budget_plan",
+    "propose_installment",
+    "propose_savings_transfer",
+    "propose_subscription_change",
+    "propose_transaction",
+    "propose_transactions",
+    "quant_account_snapshot",
+    "quant_analyze_drawdown",
+    "quant_deep_scan",
+    "quant_get_balance",
+    "quant_get_budget_diagnostics",
+    "quant_get_cashflow",
+    "quant_get_expenses",
+    "quant_get_income",
+    "quant_simulate_spending",
+    "scoring_burn_stats",
+    "subscription_search",
+    "tool_result_fetch",
+    "tool_search",
+    "travel_budget_affordability_table",
+    "travel_budget_builder",
+    "travel_recovery_plan",
+    "travel_scenario_compare"
+  ],
+  "fact_configs": {
+    "Skill": {
+      "extractors": [
+        "extract_no_facts"
+      ],
+      "fact_source_override": null,
+      "summary": "Learning skill"
+    },
+    "ask_user_question": {
+      "extractors": [
+        "extract_no_facts"
+      ],
+      "fact_source_override": null,
+      "summary": "Ask user question"
+    },
+    "cashflow_bankruptcy_prob": {
+      "extractors": [
+        "extract_bankruptcy_prob_facts"
+      ],
+      "fact_source_override": "calc",
+      "summary": "Bankruptcy Monte Carlo"
+    },
+    "cashflow_project_runway": {
+      "extractors": [
+        "extract_runway_projection_facts"
+      ],
+      "fact_source_override": "calc",
+      "summary": "Runway projection"
+    },
+    "cashflow_simulate_life_event": {
+      "extractors": [
+        "extract_life_event_facts"
+      ],
+      "fact_source_override": "calc",
+      "summary": "Life event simulation"
+    },
+    "market_fx_rates": {
+      "extractors": [
+        "extract_fx_rate_facts"
+      ],
+      "fact_source_override": "scout",
+      "summary": "FX rates"
+    },
+    "market_historical_returns": {
+      "extractors": [
+        "extract_no_facts"
+      ],
+      "fact_source_override": "scout",
+      "summary": "Historical return data"
+    },
+    "market_macro_indicators": {
+      "extractors": [
+        "extract_macro_facts"
+      ],
+      "fact_source_override": "scout",
+      "summary": "Macro indicators"
+    },
+    "market_snapshot": {
+      "extractors": [
+        "extract_market_facts",
+        "extract_scout_facts"
+      ],
+      "fact_source_override": "scout",
+      "summary": "Live market snapshot"
+    },
+    "quant_account_snapshot": {
+      "extractors": [
+        "extract_account_snapshot_facts"
+      ],
+      "fact_source_override": "quant",
+      "summary": "Account snapshot"
+    },
+    "quant_analyze_drawdown": {
+      "extractors": [
+        "extract_drawdown_facts"
+      ],
+      "fact_source_override": "calc",
+      "summary": "Drawdown analysis"
+    },
+    "quant_deep_scan": {
+      "extractors": [
+        "extract_quant_facts"
+      ],
+      "fact_source_override": null,
+      "summary": "Analyzing financials"
+    },
+    "quant_eval_formula": {
+      "extractors": [
+        "extract_formula_facts"
+      ],
+      "fact_source_override": "calc",
+      "summary": "Formula evaluation"
+    },
+    "quant_get_accounts": {
+      "extractors": [
+        "extract_no_facts"
+      ],
+      "fact_source_override": null,
+      "summary": "Account schema"
+    },
+    "quant_get_balance": {
+      "extractors": [
+        "extract_balance_facts"
+      ],
+      "fact_source_override": "quant",
+      "summary": "Checking balance"
+    },
+    "quant_get_budget_diagnostics": {
+      "extractors": [
+        "extract_quant_facts"
+      ],
+      "fact_source_override": null,
+      "summary": "Budget diagnostics"
+    },
+    "quant_get_cashflow": {
+      "extractors": [
+        "extract_quant_facts"
+      ],
+      "fact_source_override": null,
+      "summary": "Cash flow analysis"
+    },
+    "quant_get_expenses": {
+      "extractors": [
+        "extract_quant_facts"
+      ],
+      "fact_source_override": null,
+      "summary": "Expense breakdown"
+    },
+    "quant_get_income": {
+      "extractors": [
+        "extract_quant_facts"
+      ],
+      "fact_source_override": null,
+      "summary": "Income breakdown"
+    },
+    "quant_simulate_spending": {
+      "extractors": [
+        "extract_quant_facts"
+      ],
+      "fact_source_override": null,
+      "summary": "Spending simulation"
+    },
+    "risk_analyze_drawdown": {
+      "extractors": [
+        "extract_drawdown_facts"
+      ],
+      "fact_source_override": "calc",
+      "summary": "Portfolio drawdown analysis"
+    },
+    "risk_optimize_allocation": {
+      "extractors": [
+        "extract_allocation_facts"
+      ],
+      "fact_source_override": "calc",
+      "summary": "Allocation optimization"
+    },
+    "risk_portfolio_analysis": {
+      "extractors": [
+        "extract_portfolio_risk_facts"
+      ],
+      "fact_source_override": "calc",
+      "summary": "Portfolio risk metrics"
+    },
+    "risk_stress_test": {
+      "extractors": [
+        "extract_stress_test_facts"
+      ],
+      "fact_source_override": "calc",
+      "summary": "Stress test"
+    },
+    "scoring_anomaly_detection": {
+      "extractors": [
+        "extract_anomaly_facts"
+      ],
+      "fact_source_override": "calc",
+      "summary": "Anomaly detection"
+    },
+    "scoring_burn_stats": {
+      "extractors": [
+        "extract_burn_stats_facts"
+      ],
+      "fact_source_override": "quant",
+      "summary": "Burn rate statistics"
+    },
+    "tool_result_fetch": {
+      "extractors": [
+        "extract_no_facts"
+      ],
+      "fact_source_override": null,
+      "summary": "Fetch persisted tool result"
+    },
+    "tool_search": {
+      "extractors": [
+        "extract_no_facts"
+      ],
+      "fact_source_override": null,
+      "summary": "Tool search"
+    },
+    "travel_budget_affordability_table": {
+      "extractors": [
+        "extract_travel_facts"
+      ],
+      "fact_source_override": "calc",
+      "summary": "Building travel affordability table"
+    },
+    "travel_budget_builder": {
+      "extractors": [
+        "extract_travel_facts"
+      ],
+      "fact_source_override": "calc",
+      "summary": "Building travel budget"
+    },
+    "travel_destination_cost_search": {
+      "extractors": [
+        "extract_travel_facts"
+      ],
+      "fact_source_override": "scout",
+      "summary": "Researching destination costs"
+    },
+    "travel_recovery_plan": {
+      "extractors": [
+        "extract_travel_facts"
+      ],
+      "fact_source_override": "calc",
+      "summary": "Calculating travel recovery plan"
+    },
+    "travel_scenario_compare": {
+      "extractors": [
+        "extract_travel_facts"
+      ],
+      "fact_source_override": "calc",
+      "summary": "Comparing travel scenarios"
+    },
+    "valuation_debt_score": {
+      "extractors": [
+        "extract_debt_score_facts"
+      ],
+      "fact_source_override": "calc",
+      "summary": "Debt quality score"
+    },
+    "valuation_prepay_vs_invest": {
+      "extractors": [
+        "extract_prepay_vs_invest_facts"
+      ],
+      "fact_source_override": "calc",
+      "summary": "Prepay vs invest comparison"
+    }
+  },
+  "handler_keys": [
+    "Skill",
+    "ask_user_question",
+    "bookkeeping_suggest_defaults",
+    "budget_get_plan",
+    "cashflow_bankruptcy_prob",
+    "cashflow_project_runway",
+    "cashflow_simulate_life_event",
+    "market_fx_rates",
+    "market_historical_returns",
+    "market_macro_indicators",
+    "market_snapshot",
+    "propose_budget_plan",
+    "propose_installment",
+    "propose_savings_transfer",
+    "propose_subscription_change",
+    "propose_transaction",
+    "propose_transactions",
+    "quant_account_snapshot",
+    "quant_analyze_drawdown",
+    "quant_deep_scan",
+    "quant_eval_formula",
+    "quant_get_accounts",
+    "quant_get_balance",
+    "quant_get_budget_diagnostics",
+    "quant_get_cashflow",
+    "quant_get_expenses",
+    "quant_get_income",
+    "quant_simulate_spending",
+    "risk_analyze_drawdown",
+    "risk_optimize_allocation",
+    "risk_portfolio_analysis",
+    "risk_stress_test",
+    "scoring_anomaly_detection",
+    "scoring_burn_stats",
+    "subscription_search",
+    "tool_result_fetch",
+    "tool_search",
+    "travel_budget_affordability_table",
+    "travel_budget_builder",
+    "travel_recovery_plan",
+    "travel_scenario_compare",
+    "valuation_debt_score",
+    "valuation_prepay_vs_invest"
+  ],
+  "tool_names": [
+    "Skill",
+    "ask_user_question",
+    "bookkeeping_suggest_defaults",
+    "budget_get_plan",
+    "cashflow_bankruptcy_prob",
+    "cashflow_project_runway",
+    "cashflow_simulate_life_event",
+    "code_interpreter",
+    "market_fx_rates",
+    "market_historical_returns",
+    "market_macro_indicators",
+    "market_snapshot",
+    "propose_budget_plan",
+    "propose_installment",
+    "propose_savings_transfer",
+    "propose_subscription_change",
+    "propose_transaction",
+    "propose_transactions",
+    "quant_account_snapshot",
+    "quant_analyze_drawdown",
+    "quant_deep_scan",
+    "quant_eval_formula",
+    "quant_get_accounts",
+    "quant_get_balance",
+    "quant_get_budget_diagnostics",
+    "quant_get_cashflow",
+    "quant_get_expenses",
+    "quant_get_income",
+    "quant_simulate_spending",
+    "risk_analyze_drawdown",
+    "risk_optimize_allocation",
+    "risk_portfolio_analysis",
+    "risk_stress_test",
+    "scoring_anomaly_detection",
+    "scoring_burn_stats",
+    "subscription_search",
+    "tool_result_fetch",
+    "tool_search",
+    "travel_budget_affordability_table",
+    "travel_budget_builder",
+    "travel_recovery_plan",
+    "travel_scenario_compare",
+    "valuation_debt_score",
+    "valuation_prepay_vs_invest",
+    "web_search",
+    "x_search"
+  ],
+  "tools": [
+    {
+      "aliases": [],
+      "display": {
+        "collapse_kind": "read",
+        "group": "skills",
+        "result_kind": "document",
+        "user_facing_name": "Skill"
+      },
+      "facts": {
+        "default_summary": "Learning skill",
+        "extractors": [
+          "extract_no_facts"
+        ],
+        "fact_source_override": null
+      },
+      "is_native": false,
+      "name": "Skill",
+      "permission": {
+        "decision": "allow",
+        "reason": null,
+        "rule_id": null
+      },
+      "results": {
+        "fetch_tool_name": "tool_result_fetch",
+        "max_result_chars": 72000,
+        "never_persist": false,
+        "persist_above_chars": 24000,
+        "reference_kind": "json_ref"
+      },
+      "spec": {
+        "description": "Load a Vestry runtime Skill protocol by id (same discovery/inline pattern as Claude Code). Call this before applying a skill-specific workflow; full instructions arrive in the tool result, not in the system discovery list.",
+        "name": "Skill",
+        "parameters": {
+          "additionalProperties": false,
+          "properties": {
+            "args": {
+              "description": "Optional opaque args for the skill (often empty).",
+              "type": "string"
+            },
+            "skill": {
+              "description": "Skill id from the discovery list (e.g. travel-budget).",
+              "type": "string"
+            }
+          },
+          "required": [
+            "skill"
+          ],
+          "type": "object"
+        },
+        "strict": false,
+        "type": "function"
+      }
+    },
+    {
+      "aliases": [],
+      "display": {
+        "collapse_kind": "default",
+        "group": "chat",
+        "result_kind": "text",
+        "user_facing_name": "Clarification"
+      },
+      "facts": {
+        "default_summary": "Ask user question",
+        "extractors": [
+          "extract_no_facts"
+        ],
+        "fact_source_override": null
+      },
+      "is_native": false,
+      "name": "ask_user_question",
+      "permission": {
+        "decision": "ask",
+        "reason": "This tool requires explicit user interaction before it can run.",
+        "rule_id": "requires-user-interaction"
+      },
+      "results": {
+        "fetch_tool_name": "tool_result_fetch",
+        "max_result_chars": 30000,
+        "never_persist": true,
+        "persist_above_chars": 12000,
+        "reference_kind": "json_ref"
+      },
+      "spec": {
+        "description": "Ask the user one or more multiple-choice questions and wait for their picks before continuing. Use for finite clarifications (e.g. which account, which category) instead of asking them to type free-form replies only. For bookkeeping requests with multiple independent transactions, ask each transaction separately by default unless the user already made the field shared across the full batch. Each `question` string must scope to a single transaction/line item: do not enumerate multiple user-mentioned spends or amounts inside one question (use separate questions, or a true pairwise A-vs-B clarification only). Do not add an 'Other' option in `options`; the UI offers custom input. End each `question` with a question mark. Put the recommended choice first and append (Recommended) to its label when applicable.",
+        "name": "ask_user_question",
+        "parameters": {
+          "additionalProperties": false,
+          "properties": {
+            "annotations": {
+              "additionalProperties": {
+                "additionalProperties": false,
+                "properties": {
+                  "notes": {
+                    "type": "string"
+                  },
+                  "preview": {
+                    "type": "string"
+                  }
+                },
+                "type": "object"
+              },
+              "description": "Optional per-question user annotations keyed by question text.",
+              "type": "object"
+            },
+            "answers": {
+              "additionalProperties": {
+                "type": "string"
+              },
+              "description": "Filled by the app after the user selects; omit on the initial call.",
+              "type": "object"
+            },
+            "metadata": {
+              "additionalProperties": false,
+              "description": "Optional metadata for tracking and analytics.",
+              "properties": {
+                "source": {
+                  "description": "Optional analytics source identifier.",
+                  "type": "string"
+                }
+              },
+              "type": "object"
+            },
+            "questions": {
+              "description": "Questions to present (1-4). Question strings must be unique. Each question must ask exactly one decision only; split account, category, amount, date, or similar ambiguities into separate questions. Never bundle multiple transactions or multiple user-mentioned amounts into one question text.",
+              "items": {
+                "additionalProperties": false,
+                "properties": {
+                  "header": {
+                    "description": "Short chip label (e.g. Account, Category).",
+                    "type": "string"
+                  },
+                  "multiSelect": {
+                    "default": false,
+                    "description": "Allow multiple options; answers are comma-separated labels.",
+                    "type": "boolean"
+                  },
+                  "options": {
+                    "items": {
+                      "additionalProperties": false,
+                      "properties": {
+                        "description": {
+                          "description": "Longer hint for the choice.",
+                          "type": "string"
+                        },
+                        "label": {
+                          "description": "Short label on the button (1-5 words).",
+                          "type": "string"
+                        },
+                        "preview": {
+                          "description": "Optional preview content for the option.",
+                          "type": "string"
+                        }
+                      },
+                      "required": [
+                        "label",
+                        "description"
+                      ],
+                      "type": "object"
+                    },
+                    "maxItems": 4,
+                    "minItems": 2,
+                    "type": "array"
+                  },
+                  "question": {
+                    "description": "Full question text; used as key for answers. Ask exactly one thing per question. Never combine account + category or any other two decisions in the same question. Scope each question to a single transaction/line item; do not list multiple spends/amounts in one prompt unless it is a pairwise A-vs-B choice.",
+                    "type": "string"
+                  }
+                },
+                "required": [
+                  "question",
+                  "header",
+                  "options"
+                ],
+                "type": "object"
+              },
+              "maxItems": 4,
+              "minItems": 1,
+              "type": "array"
+            }
+          },
+          "required": [
+            "questions"
+          ],
+          "type": "object"
+        },
+        "strict": false,
+        "type": "function"
+      }
+    },
+    {
+      "aliases": [],
+      "display": {
+        "collapse_kind": "default",
+        "group": "proposal",
+        "result_kind": "text",
+        "user_facing_name": "Transaction Match"
+      },
+      "facts": {
+        "default_summary": "",
+        "extractors": [],
+        "fact_source_override": null
+      },
+      "is_native": false,
+      "name": "bookkeeping_suggest_defaults",
+      "permission": {
+        "decision": "allow",
+        "reason": null,
+        "rule_id": null
+      },
+      "results": {
+        "fetch_tool_name": "tool_result_fetch",
+        "max_result_chars": 30000,
+        "never_persist": true,
+        "persist_above_chars": 12000,
+        "reference_kind": "json_ref"
+      },
+      "spec": {
+        "description": "Read-only: infer likely source account, category, and tags from the last ~200 ledger rows that resemble the user's bookkeeping text. Call this before `propose_transaction` when the user did not name a payment account or category. Use returned `top_account.id` / `top_category.id` in the proposal when confidence is high or medium. Does not write to the ledger. If the user lists several spends in one message (e.g. comma-separated clauses with different amounts), call this **once per line**: pass only that segment as `query` and that line's numeric `amount`—not the entire message—so category signals stay accurate per row.",
+        "name": "bookkeeping_suggest_defaults",
+        "parameters": {
+          "additionalProperties": false,
+          "properties": {
+            "amount": {
+              "description": "Optional. Parsed amount to narrow matches when present.",
+              "type": "number"
+            },
+            "query": {
+              "description": "Raw user message for this booking, e.g. 记账:晚餓58麦当劳 (include amounts and merchant text as written).",
+              "type": "string"
+            },
+            "tags": {
+              "description": "Optional tag hints to narrow matches.",
+              "items": {
+                "type": "string"
+              },
+              "type": "array"
+            },
+            "type": {
+              "description": "Transaction kind filter; default is no filter beyond history.",
+              "enum": [
+                "expense",
+                "income",
+                "transfer"
+              ],
+              "type": "string"
+            }
+          },
+          "required": [
+            "query"
+          ],
+          "type": "object"
+        },
+        "strict": false,
+        "type": "function"
+      }
+    },
+    {
+      "aliases": [],
+      "display": {
+        "collapse_kind": "default",
+        "group": "proposal",
+        "result_kind": "approval",
+        "user_facing_name": "Budget Get Plan"
+      },
+      "facts": {
+        "default_summary": "",
+        "extractors": [],
+        "fact_source_override": null
+      },
+      "is_native": false,
+      "name": "budget_get_plan",
+      "permission": {
+        "decision": "allow",
+        "reason": null,
+        "rule_id": null
+      },
+      "results": {
+        "fetch_tool_name": "tool_result_fetch",
+        "max_result_chars": 30000,
+        "never_persist": false,
+        "persist_above_chars": 12000,
+        "reference_kind": "json_ref"
+      },
+      "spec": {
+        "description": "Read-only: fetch the effective monthly global budget plan before proposing any budget change. Returns total, category allocations, required budget-tag allocations, spent, remaining, source type, effective source month, and fixed_category_suggestions. Use this to build complete target snapshots. If fixed_category_suggestions contains housing/住房, treat that category as fixed and use its suggested_amount directly in scenarios unless the user explicitly asks to change housing.",
+        "name": "budget_get_plan",
+        "parameters": {
+          "additionalProperties": false,
+          "properties": {
+            "month": {
+              "description": "Target month in YYYY-MM format.",
+              "type": "string"
+            }
+          },
+          "required": [
+            "month"
+          ],
+          "type": "object"
+        },
+        "strict": false,
+        "type": "function"
+      }
+    },
+    {
+      "aliases": [],
+      "display": {
+        "collapse_kind": "default",
+        "group": "cashflow",
+        "result_kind": "text",
+        "user_facing_name": "Cashflow Bankruptcy Prob"
+      },
+      "facts": {
+        "default_summary": "Bankruptcy Monte Carlo",
+        "extractors": [
+          "extract_bankruptcy_prob_facts"
+        ],
+        "fact_source_override": "calc"
+      },
+      "is_native": false,
+      "name": "cashflow_bankruptcy_prob",
+      "permission": {
+        "decision": "allow",
+        "reason": null,
+        "rule_id": null
+      },
+      "results": {
+        "fetch_tool_name": "tool_result_fetch",
+        "max_result_chars": 30000,
+        "never_persist": false,
+        "persist_above_chars": 12000,
+        "reference_kind": "json_ref"
+      },
+      "spec": {
+        "description": "Monte Carlo estimate of running out of liquid assets within the horizon under stochastic cashflow assumptions. Inputs default from the ledger when omitted. Illustrative model output—not a credit rating, legal insolvency forecast, or investment advice.",
+        "name": "cashflow_bankruptcy_prob",
+        "parameters": {
+          "additionalProperties": false,
+          "properties": {
+            "liquid_assets": {
+              "description": "Override starting liquid assets.",
+              "type": "number"
+            },
+            "monthly_expense": {
+              "description": "Override expense level used in simulation.",
+              "type": "number"
+            },
+            "monthly_income": {
+              "description": "Override mean or path driver for income.",
+              "type": "number"
+            },
+            "months": {
+              "default": 120,
+              "description": "Projection horizon in months.",
+              "type": "integer"
+            },
+            "num_simulations": {
+              "default": 10000,
+              "description": "Monte Carlo sample size (higher = smoother estimate, more CPU).",
+              "type": "integer"
+            }
+          },
+          "type": "object"
+        },
+        "strict": false,
+        "type": "function"
+      }
+    },
+    {
+      "aliases": [],
+      "display": {
+        "collapse_kind": "default",
+        "group": "cashflow",
+        "result_kind": "text",
+        "user_facing_name": "Cashflow Project Runway"
+      },
+      "facts": {
+        "default_summary": "Runway projection",
+        "extractors": [
+          "extract_runway_projection_facts"
+        ],
+        "fact_source_override": "calc"
+      },
+      "is_native": false,
+      "name": "cashflow_project_runway",
+      "permission": {
+        "decision": "allow",
+        "reason": null,
+        "rule_id": null
+      },
+      "results": {
+        "fetch_tool_name": "tool_result_fetch",
+        "max_result_chars": 30000,
+        "never_persist": false,
+        "persist_above_chars": 12000,
+        "reference_kind": "json_ref"
+      },
+      "spec": {
+        "description": "Deterministic runway projection (base / optimistic / pessimistic paths) via the Cashflower engine. Omit numeric inputs to pull liquid assets, income, and expenses from the ledger; pass overrides only when the user gives explicit figures.",
+        "name": "cashflow_project_runway",
+        "parameters": {
+          "additionalProperties": false,
+          "properties": {
+            "liquid_assets": {
+              "description": "Override: current liquid assets in HKD.",
+              "type": "number"
+            },
+            "monthly_burn": {
+              "description": "Optional: override burn rate if different from expense.",
+              "type": "number"
+            },
+            "monthly_expense": {
+              "description": "Override: avg monthly expense.",
+              "type": "number"
+            },
+            "monthly_income": {
+              "description": "Override: avg monthly income.",
+              "type": "number"
+            },
+            "scenarios": {
+              "description": "Additional what-if scenarios.",
+              "items": {
+                "type": "object"
+              },
+              "type": "array"
+            }
+          },
+          "type": "object"
+        },
+        "strict": false,
+        "type": "function"
+      }
+    },
+    {
+      "aliases": [],
+      "display": {
+        "collapse_kind": "default",
+        "group": "cashflow",
+        "result_kind": "text",
+        "user_facing_name": "Cashflow Simulate Life Event"
+      },
+      "facts": {
+        "default_summary": "Life event simulation",
+        "extractors": [
+          "extract_life_event_facts"
+        ],
+        "fact_source_override": "calc"
+      },
+      "is_native": false,
+      "name": "cashflow_simulate_life_event",
+      "permission": {
+        "decision": "allow",
+        "reason": null,
+        "rule_id": null
+      },
+      "results": {
+        "fetch_tool_name": "tool_result_fetch",
+        "max_result_chars": 30000,
+        "never_persist": false,
+        "persist_above_chars": 12000,
+        "reference_kind": "json_ref"
+      },
+      "spec": {
+        "description": "Stress-test runway after a discrete life event (job_loss, medical, relocation, baby, sabbatical, …): event-specific deltas combine with ledger-resolved starting balances when overrides are not supplied.",
+        "name": "cashflow_simulate_life_event",
+        "parameters": {
+          "additionalProperties": false,
+          "properties": {
+            "event_params": {
+              "description": "Event-specific parameters (e.g. cost, duration).",
+              "type": "object"
+            },
+            "event_type": {
+              "description": "Event type: job_loss, medical, relocation, baby, sabbatical, etc.",
+              "type": "string"
+            },
+            "liquid_assets": {
+              "type": "number"
+            },
+            "monthly_expense": {
+              "type": "number"
+            },
+            "monthly_income": {
+              "type": "number"
+            }
+          },
+          "required": [
+            "event_type"
+          ],
+          "type": "object"
+        },
+        "strict": false,
+        "type": "function"
+      }
+    },
+    {
+      "aliases": [],
+      "display": {
+        "collapse_kind": "default",
+        "group": "native",
+        "result_kind": "text",
+        "user_facing_name": "Code Interpreter"
+      },
+      "facts": {
+        "default_summary": "",
+        "extractors": [],
+        "fact_source_override": null
+      },
+      "is_native": true,
+      "name": "code_interpreter",
+      "permission": {
+        "decision": "ask",
+        "reason": "This tool can modify state and requires approval before execution.",
+        "rule_id": "mutating-tool"
+      },
+      "results": {
+        "fetch_tool_name": "tool_result_fetch",
+        "max_result_chars": 30000,
+        "never_persist": false,
+        "persist_above_chars": 12000,
+        "reference_kind": "json_ref"
+      },
+      "spec": {
+        "type": "code_interpreter"
+      }
+    },
+    {
+      "aliases": [],
+      "display": {
+        "collapse_kind": "default",
+        "group": "market",
+        "result_kind": "text",
+        "user_facing_name": "Market Fx Rates"
+      },
+      "facts": {
+        "default_summary": "FX rates",
+        "extractors": [
+          "extract_fx_rate_facts"
+        ],
+        "fact_source_override": "scout"
+      },
+      "is_native": false,
+      "name": "market_fx_rates",
+      "permission": {
+        "decision": "allow",
+        "reason": null,
+        "rule_id": null
+      },
+      "results": {
+        "fetch_tool_name": "tool_result_fetch",
+        "max_result_chars": 30000,
+        "never_persist": false,
+        "persist_above_chars": 12000,
+        "reference_kind": "json_ref"
+      },
+      "spec": {
+        "description": "FX cross-rates anchored to base_currency (default HKD): each key reports a pair rate and the reciprocal for convenience. Use for conversion context in queries and tools.",
+        "name": "market_fx_rates",
+        "parameters": {
+          "additionalProperties": false,
+          "properties": {
+            "base_currency": {
+              "default": "HKD",
+              "description": "ISO currency treated as '1 unit' in the returned table (quote currency per pair).",
+              "type": "string"
+            }
+          },
+          "type": "object"
+        },
+        "strict": false,
+        "type": "function"
+      }
+    },
+    {
+      "aliases": [],
+      "display": {
+        "collapse_kind": "default",
+        "group": "market",
+        "result_kind": "text",
+        "user_facing_name": "Market Historical Returns"
+      },
+      "facts": {
+        "default_summary": "Historical return data",
+        "extractors": [
+          "extract_no_facts"
+        ],
+        "fact_source_override": "scout"
+      },
+      "is_native": false,
+      "name": "market_historical_returns",
+      "permission": {
+        "decision": "allow",
+        "reason": null,
+        "rule_id": null
+      },
+      "results": {
+        "fetch_tool_name": "tool_result_fetch",
+        "max_result_chars": 30000,
+        "never_persist": false,
+        "persist_above_chars": 12000,
+        "reference_kind": "json_ref"
+      },
+      "spec": {
+        "description": "Historical total-return or price-return series for risk and charting. Risk tools call this automatically; invoke directly when you need the raw window for explanation or visualization.",
+        "name": "market_historical_returns",
+        "parameters": {
+          "additionalProperties": false,
+          "properties": {
+            "period": {
+              "default": "5y",
+              "description": "Lookback token: 1y, 2y, 5y, 10y, max (provider-dependent).",
+              "type": "string"
+            },
+            "tickers": {
+              "description": "Symbols consistent with the market data provider (e.g. SPY, AAPL).",
+              "items": {
+                "type": "string"
+              },
+              "type": "array"
+            }
+          },
+          "required": [
+            "tickers"
+          ],
+          "type": "object"
+        },
+        "strict": false,
+        "type": "function"
+      }
+    },
+    {
+      "aliases": [],
+      "display": {
+        "collapse_kind": "default",
+        "group": "market",
+        "result_kind": "text",
+        "user_facing_name": "Market Macro Indicators"
+      },
+      "facts": {
+        "default_summary": "Macro indicators",
+        "extractors": [
+          "extract_macro_facts"
+        ],
+        "fact_source_override": "scout"
+      },
+      "is_native": false,
+      "name": "market_macro_indicators",
+      "permission": {
+        "decision": "allow",
+        "reason": null,
+        "rule_id": null
+      },
+      "results": {
+        "fetch_tool_name": "tool_result_fetch",
+        "max_result_chars": 30000,
+        "never_persist": false,
+        "persist_above_chars": 12000,
+        "reference_kind": "json_ref"
+      },
+      "spec": {
+        "description": "Macro context bundle (e.g. inflation, risk-free proxy, GDP growth) resolved via the market-data stack (Scout/OpenBB when available, else configured defaults). Values may be modelled or cached—state freshness when reporting to end users.",
+        "name": "market_macro_indicators",
+        "parameters": {
+          "additionalProperties": false,
+          "properties": {},
+          "type": "object"
+        },
+        "strict": false,
+        "type": "function"
+      }
+    },
+    {
+      "aliases": [],
+      "display": {
+        "collapse_kind": "default",
+        "group": "market",
+        "result_kind": "text",
+        "user_facing_name": "Market Snapshot"
+      },
+      "facts": {
+        "default_summary": "Live market snapshot",
+        "extractors": [
+          "extract_market_facts",
+          "extract_scout_facts"
+        ],
+        "fact_source_override": "scout"
+      },
+      "is_native": false,
+      "name": "market_snapshot",
+      "permission": {
+        "decision": "allow",
+        "reason": null,
+        "rule_id": null
+      },
+      "results": {
+        "fetch_tool_name": "tool_result_fetch",
+        "max_result_chars": 30000,
+        "never_persist": false,
+        "persist_above_chars": 12000,
+        "reference_kind": "json_ref"
+      },
+      "spec": {
+        "description": "Latest tradable quote snapshot for one or more tickers (equities/ETFs). Treat as market-data delayed snapshots suitable for modeling, not a guaranteed live order price.",
+        "name": "market_snapshot",
+        "parameters": {
+          "additionalProperties": false,
+          "properties": {
+            "tickers": {
+              "description": "Ticker symbols (e.g. [\"TSLA\", \"NVDA\"]).",
+              "items": {
+                "type": "string"
+              },
+              "type": "array"
+            }
+          },
+          "required": [
+            "tickers"
+          ],
+          "type": "object"
+        },
+        "strict": false,
+        "type": "function"
+      }
+    },
+    {
+      "aliases": [],
+      "display": {
+        "collapse_kind": "default",
+        "group": "proposal",
+        "result_kind": "approval",
+        "user_facing_name": "Propose Budget Plan"
+      },
+      "facts": {
+        "default_summary": "",
+        "extractors": [],
+        "fact_source_override": null
+      },
+      "is_native": false,
+      "name": "propose_budget_plan",
+      "permission": {
+        "decision": "allow",
+        "reason": null,
+        "rule_id": null
+      },
+      "results": {
+        "fetch_tool_name": "tool_result_fetch",
+        "max_result_chars": 30000,
+        "never_persist": false,
+        "persist_above_chars": 12000,
+        "reference_kind": "json_ref"
+      },
+      "spec": {
+        "description": "Prepare 1-3 complete budget plan scenarios that require explicit user approval before execution. Call budget_get_plan first, then submit each scenario as a full target snapshot: total_amount, complete root-category allocations, and complete required budget-tag allocations. Do not ask the user whether the change applies only this month or from this month onward; the approval card forces that scope choice before posting. Category allocations and tag allocations are independent caps: each sum must be <= total_amount, but they do not need to equal each other. Category-only changes should preserve tag_allocations unless the user explicitly asks to change tags. For relative category adjustments like moving budget from shopping to dining, preserve every current category allocation returned by budget_get_plan except the explicitly named source/target categories; never set untargeted categories to 0. Housing/住房 is a fixed category: when budget_get_plan returns fixed_category_suggestions for it, copy that suggested_amount into every scenario instead of re-estimating or reducing housing.",
+        "name": "propose_budget_plan",
+        "parameters": {
+          "additionalProperties": false,
+          "properties": {
+            "memo": {
+              "description": "Short rationale for the proposal group memo.",
+              "type": "string"
+            },
+            "month": {
+              "description": "Target month in YYYY-MM format.",
+              "type": "string"
+            },
+            "scenarios": {
+              "items": {
+                "additionalProperties": false,
+                "properties": {
+                  "allocations": {
+                    "items": {
+                      "additionalProperties": false,
+                      "properties": {
+                        "amount": {
+                          "type": "number"
+                        },
+                        "category_id": {
+                          "type": "string"
+                        }
+                      },
+                      "required": [
+                        "category_id",
+                        "amount"
+                      ],
+                      "type": "object"
+                    },
+                    "type": "array"
+                  },
+                  "currency": {
+                    "default": "HKD",
+                    "type": "string"
+                  },
+                  "rationale": {
+                    "type": "string"
+                  },
+                  "tag_allocations": {
+                    "items": {
+                      "additionalProperties": false,
+                      "properties": {
+                        "amount": {
+                          "type": "number"
+                        },
+                        "tag": {
+                          "type": "string"
+                        }
+                      },
+                      "required": [
+                        "tag",
+                        "amount"
+                      ],
+                      "type": "object"
+                    },
+                    "type": "array"
+                  },
+                  "title": {
+                    "type": "string"
+                  },
+                  "total_amount": {
+                    "type": "number"
+                  }
+                },
+                "required": [
+                  "title",
+                  "total_amount",
+                  "allocations",
+                  "tag_allocations"
+                ],
+                "type": "object"
+              },
+              "maxItems": 3,
+              "minItems": 1,
+              "type": "array"
+            }
+          },
+          "required": [
+            "month",
+            "scenarios"
+          ],
+          "type": "object"
+        },
+        "strict": false,
+        "type": "function"
+      }
+    },
+    {
+      "aliases": [],
+      "display": {
+        "collapse_kind": "default",
+        "group": "proposal",
+        "result_kind": "approval",
+        "user_facing_name": "Propose Installment"
+      },
+      "facts": {
+        "default_summary": "",
+        "extractors": [],
+        "fact_source_override": null
+      },
+      "is_native": false,
+      "name": "propose_installment",
+      "permission": {
+        "decision": "allow",
+        "reason": null,
+        "rule_id": null
+      },
+      "results": {
+        "fetch_tool_name": "tool_result_fetch",
+        "max_result_chars": 30000,
+        "never_persist": false,
+        "persist_above_chars": 12000,
+        "reference_kind": "json_ref"
+      },
+      "spec": {
+        "description": "Prepare an installment plan proposal (installment / 分期 / 分期付款; users may typo this as installation in finance chat) that requires explicit user approval before execution. Support both manual plan creation and statement-level conversion. Manual setup needs `name`, `total_amount`, `currency`, `frequency`, `installments_total`, `installment_amount`, `start_date`, `account_id`, `category_id`, and `tags`. Do not default currency/frequency/category/tags; ask first. `next_due_date` is derived from start_date + frequency; do not ask the user for it. Statement conversion should carry `conversion_context` plus `settle_date` and `first_due_date`; `first_payment_date` is optional. Use bank-style preset tenors only: 3 / 6 / 12 / 24. When details are missing, use ask_user_question for every missing installment intake field, including name, computed amount/date options, and finite account/category/tag choices. For name, offer sensible title suggestions and rely on the UI custom input for free-form names. Never ask installment intake fields in a plain-text reply.",
+        "name": "propose_installment",
+        "parameters": {
+          "additionalProperties": false,
+          "properties": {
+            "account_id": {
+              "type": "string"
+            },
+            "auto_post": {
+              "default": false,
+              "type": "boolean"
+            },
+            "category_id": {
+              "type": "string"
+            },
+            "conversion_context": {
+              "properties": {
+                "statement_amount": {
+                  "type": "number"
+                },
+                "statement_note": {
+                  "type": "string"
+                },
+                "statement_period_end": {
+                  "type": "string"
+                },
+                "statement_period_start": {
+                  "type": "string"
+                }
+              },
+              "type": "object"
+            },
+            "currency": {
+              "default": "HKD",
+              "type": "string"
+            },
+            "exclude_from_budget": {
+              "default": false,
+              "type": "boolean"
+            },
+            "exclude_from_ei": {
+              "default": false,
+              "type": "boolean"
+            },
+            "fee_per_period": {
+              "type": "number"
+            },
+            "fee_total": {
+              "type": "number"
+            },
+            "first_due_date": {
+              "type": "string"
+            },
+            "first_payment_date": {
+              "type": "string"
+            },
+            "frequency": {
+              "enum": [
+                "weekly",
+                "monthly",
+                "quarterly",
+                "yearly"
+              ],
+              "type": "string"
+            },
+            "installment_amount": {
+              "type": "number"
+            },
+            "installments_total": {
+              "description": "Installment tenor in months. Must be one of the bank preset values: 3, 6, 12, 24.",
+              "type": "integer"
+            },
+            "name": {
+              "type": "string"
+            },
+            "next_due_date": {
+              "type": "string"
+            },
+            "notes": {
+              "type": "string"
+            },
+            "original_amount": {
+              "type": "number"
+            },
+            "settle_date": {
+              "type": "string"
+            },
+            "source_transaction_id": {
+              "type": "string"
+            },
+            "start_date": {
+              "type": "string"
+            },
+            "tags": {
+              "items": {
+                "type": "string"
+              },
+              "type": "array"
+            },
+            "total_amount": {
+              "type": "number"
+            }
+          },
+          "required": [
+            "name",
+            "total_amount",
+            "currency",
+            "frequency",
+            "installments_total",
+            "installment_amount",
+            "start_date",
+            "account_id",
+            "category_id",
+            "tags"
+          ],
+          "type": "object"
+        },
+        "strict": false,
+        "type": "function"
+      }
+    },
+    {
+      "aliases": [],
+      "display": {
+        "collapse_kind": "default",
+        "group": "proposal",
+        "result_kind": "approval",
+        "user_facing_name": "Propose Savings Transfer"
+      },
+      "facts": {
+        "default_summary": "",
+        "extractors": [],
+        "fact_source_override": null
+      },
+      "is_native": false,
+      "name": "propose_savings_transfer",
+      "permission": {
+        "decision": "allow",
+        "reason": null,
+        "rule_id": null
+      },
+      "results": {
+        "fetch_tool_name": "tool_result_fetch",
+        "max_result_chars": 30000,
+        "never_persist": false,
+        "persist_above_chars": 12000,
+        "reference_kind": "json_ref"
+      },
+      "spec": {
+        "description": "Prepare a savings goal deposit/withdrawal proposal. Always books a ledger transfer: for add, from_account_id is debited and to_account_id must be a goal-linked account; for remove, from_account_id must be linked and to_account_id receives funds.",
+        "name": "propose_savings_transfer",
+        "parameters": {
+          "additionalProperties": false,
+          "properties": {
+            "amount": {
+              "type": "number"
+            },
+            "direction": {
+              "default": "add",
+              "enum": [
+                "add",
+                "remove"
+              ],
+              "type": "string"
+            },
+            "from_account_id": {
+              "type": "string"
+            },
+            "piggy_bank_id": {
+              "type": "string"
+            },
+            "to_account_id": {
+              "type": "string"
+            }
+          },
+          "required": [
+            "piggy_bank_id",
+            "amount",
+            "from_account_id",
+            "to_account_id"
+          ],
+          "type": "object"
+        },
+        "strict": false,
+        "type": "function"
+      }
+    },
+    {
+      "aliases": [],
+      "display": {
+        "collapse_kind": "default",
+        "group": "proposal",
+        "result_kind": "approval",
+        "user_facing_name": "Propose Subscription Change"
+      },
+      "facts": {
+        "default_summary": "",
+        "extractors": [],
+        "fact_source_override": null
+      },
+      "is_native": false,
+      "name": "propose_subscription_change",
+      "permission": {
+        "decision": "allow",
+        "reason": null,
+        "rule_id": null
+      },
+      "results": {
+        "fetch_tool_name": "tool_result_fetch",
+        "max_result_chars": 30000,
+        "never_persist": false,
+        "persist_above_chars": 12000,
+        "reference_kind": "json_ref"
+      },
+      "spec": {
+        "description": "Prepare subscription create/update/pause/resume/delete proposals that require explicit user approval before execution.",
+        "name": "propose_subscription_change",
+        "parameters": {
+          "additionalProperties": false,
+          "properties": {
+            "changes": {
+              "items": {
+                "additionalProperties": false,
+                "properties": {
+                  "account_id": {
+                    "type": "string"
+                  },
+                  "action": {
+                    "enum": [
+                      "create",
+                      "update",
+                      "pause",
+                      "resume",
+                      "delete"
+                    ],
+                    "type": "string"
+                  },
+                  "active": {
+                    "type": "boolean"
+                  },
+                  "amount": {
+                    "type": "number"
+                  },
+                  "auto_post": {
+                    "type": "boolean"
+                  },
+                  "billing_anchor_date": {
+                    "type": "string"
+                  },
+                  "category_id": {
+                    "type": "string"
+                  },
+                  "currency": {
+                    "type": "string"
+                  },
+                  "frequency": {
+                    "enum": [
+                      "weekly",
+                      "monthly",
+                      "quarterly",
+                      "yearly"
+                    ],
+                    "type": "string"
+                  },
+                  "name": {
+                    "type": "string"
+                  },
+                  "patch": {
+                    "description": "Fields to update for an existing subscription.",
+                    "type": "object"
+                  },
+                  "source_url": {
+                    "maxLength": 2000,
+                    "type": "string"
+                  },
+                  "subscription_id": {
+                    "type": "string"
+                  },
+                  "tags": {
+                    "items": {
+                      "type": "string"
+                    },
+                    "type": "array"
+                  }
+                },
+                "required": [
+                  "action"
+                ],
+                "type": "object"
+              },
+              "maxItems": 10,
+              "minItems": 1,
+              "type": "array"
+            }
+          },
+          "required": [
+            "changes"
+          ],
+          "type": "object"
+        },
+        "strict": false,
+        "type": "function"
+      }
+    },
+    {
+      "aliases": [],
+      "display": {
+        "collapse_kind": "default",
+        "group": "proposal",
+        "result_kind": "approval",
+        "user_facing_name": "Propose Transaction"
+      },
+      "facts": {
+        "default_summary": "",
+        "extractors": [],
+        "fact_source_override": null
+      },
+      "is_native": false,
+      "name": "propose_transaction",
+      "permission": {
+        "decision": "allow",
+        "reason": null,
+        "rule_id": null
+      },
+      "results": {
+        "fetch_tool_name": "tool_result_fetch",
+        "max_result_chars": 30000,
+        "never_persist": false,
+        "persist_above_chars": 12000,
+        "reference_kind": "json_ref"
+      },
+      "spec": {
+        "description": "Prepare a transaction write proposal that requires explicit user approval before execution. After success, do not repeat row details in prose—one short line directing the user to the proposal UI is enough.",
+        "name": "propose_transaction",
+        "parameters": {
+          "additionalProperties": true,
+          "properties": {
+            "amount": {
+              "type": "number"
+            },
+            "category_id": {
+              "description": "Canonical category id, or the exact ledger category path/name shown in the bookkeeping schema.",
+              "type": "string"
+            },
+            "currency": {
+              "default": "HKD",
+              "type": "string"
+            },
+            "date": {
+              "type": "string"
+            },
+            "description": {
+              "type": "string"
+            },
+            "destination_account_id": {
+              "description": "Canonical destination account id, or the exact ledger account name shown in the bookkeeping schema.",
+              "type": "string"
+            },
+            "memo": {
+              "description": "1-3 short English sentences for the proposal card Memo (CFO-style): what this entry does, assumptions, budget-tag rationale, or what to verify. Do not repeat the line-item table.",
+              "type": "string"
+            },
+            "source_account_id": {
+              "description": "Canonical source account id, or the exact ledger account name shown in the bookkeeping schema.",
+              "type": "string"
+            },
+            "tags": {
+              "description": "Required for expense or income proposals. Include exactly one budget tag: Fixed Expenses, Daily Expenses, or Unexpected Expenses (aliases: fixed, daily, exceptional; legacy Chinese labels accepted). Extra strings are allowed as free-form labels.",
+              "items": {
+                "type": "string"
+              },
+              "type": "array"
+            },
+            "type": {
+              "enum": [
+                "expense",
+                "income",
+                "transfer"
+              ],
+              "type": "string"
+            }
+          },
+          "required": [
+            "type",
+            "amount",
+            "description",
+            "date",
+            "source_account_id"
+          ],
+          "type": "object"
+        },
+        "strict": false,
+        "type": "function"
+      }
+    },
+    {
+      "aliases": [],
+      "display": {
+        "collapse_kind": "default",
+        "group": "proposal",
+        "result_kind": "approval",
+        "user_facing_name": "Propose Transactions"
+      },
+      "facts": {
+        "default_summary": "",
+        "extractors": [],
+        "fact_source_override": null
+      },
+      "is_native": false,
+      "name": "propose_transactions",
+      "permission": {
+        "decision": "allow",
+        "reason": null,
+        "rule_id": null
+      },
+      "results": {
+        "fetch_tool_name": "tool_result_fetch",
+        "max_result_chars": 30000,
+        "never_persist": false,
+        "persist_above_chars": 12000,
+        "reference_kind": "json_ref"
+      },
+      "spec": {
+        "description": "Prepare one or more transaction write proposals in a single batch. Requires one user approval gate to commit all rows atomically. After success, do not narrate each row in the assistant message—the UI shows the table; give only a one-line pointer to review/approve below.",
+        "name": "propose_transactions",
+        "parameters": {
+          "additionalProperties": false,
+          "properties": {
+            "items": {
+              "items": {
+                "additionalProperties": true,
+                "properties": {
+                  "amount": {
+                    "type": "number"
+                  },
+                  "category_id": {
+                    "type": "string"
+                  },
+                  "currency": {
+                    "default": "HKD",
+                    "type": "string"
+                  },
+                  "date": {
+                    "type": "string"
+                  },
+                  "description": {
+                    "type": "string"
+                  },
+                  "destination_account_id": {
+                    "type": "string"
+                  },
+                  "source_account_id": {
+                    "type": "string"
+                  },
+                  "tags": {
+                    "description": "Required for expense or income rows. Include exactly one budget tag: Fixed Expenses, Daily Expenses, or Unexpected Expenses (aliases: fixed, daily, exceptional; legacy Chinese labels accepted). Extra strings are allowed as free-form labels.",
+                    "items": {
+                      "type": "string"
+                    },
+                    "type": "array"
+                  },
+                  "type": {
+                    "enum": [
+                      "expense",
+                      "income",
+                      "transfer"
+                    ],
+                    "type": "string"
+                  }
+                },
+                "required": [
+                  "type",
+                  "amount",
+                  "description",
+                  "date",
+                  "source_account_id"
+                ],
+                "type": "object"
+              },
+              "minItems": 1,
+              "type": "array"
+            },
+            "memo": {
+              "description": "1-3 short English sentences for the proposal card Memo (CFO-style): what this batch does, assumptions, budget-tag rationale, or what to verify. Do not repeat the line-item table; the UI shows rows separately.",
+              "type": "string"
+            }
+          },
+          "required": [
+            "items"
+          ],
+          "type": "object"
+        },
+        "strict": false,
+        "type": "function"
+      }
+    },
+    {
+      "aliases": [],
+      "display": {
+        "collapse_kind": "default",
+        "group": "quant",
+        "result_kind": "text",
+        "user_facing_name": "Quant Account Snapshot"
+      },
+      "facts": {
+        "default_summary": "Account snapshot",
+        "extractors": [
+          "extract_account_snapshot_facts"
+        ],
+        "fact_source_override": "quant"
+      },
+      "is_native": false,
+      "name": "quant_account_snapshot",
+      "permission": {
+        "decision": "allow",
+        "reason": null,
+        "rule_id": null
+      },
+      "results": {
+        "fetch_tool_name": "tool_result_fetch",
+        "max_result_chars": 30000,
+        "never_persist": false,
+        "persist_above_chars": 12000,
+        "reference_kind": "json_ref"
+      },
+      "spec": {
+        "description": "Single-account snapshot: current balance, account type/currency, and recent transactions for one ledger account. Use this whenever the user asks about a specific @mentioned account's balance/assets/holdings. If exactly one account was @mentioned, omit account_id and the runtime will use that account.",
+        "name": "quant_account_snapshot",
+        "parameters": {
+          "additionalProperties": false,
+          "properties": {
+            "account_id": {
+              "description": "Ledger account UUID. Optional when the user selected exactly one @account mention in the chat composer.",
+              "type": "string"
+            }
+          },
+          "type": "object"
+        },
+        "strict": false,
+        "type": "function"
+      }
+    },
+    {
+      "aliases": [],
+      "display": {
+        "collapse_kind": "default",
+        "group": "quant",
+        "result_kind": "text",
+        "user_facing_name": "Quant Analyze Drawdown"
+      },
+      "facts": {
+        "default_summary": "Drawdown analysis",
+        "extractors": [
+          "extract_drawdown_facts"
+        ],
+        "fact_source_override": "calc"
+      },
+      "is_native": false,
+      "name": "quant_analyze_drawdown",
+      "permission": {
+        "decision": "allow",
+        "reason": null,
+        "rule_id": null
+      },
+      "results": {
+        "fetch_tool_name": "tool_result_fetch",
+        "max_result_chars": 30000,
+        "never_persist": false,
+        "persist_above_chars": 12000,
+        "reference_kind": "json_ref"
+      },
+      "spec": {
+        "description": "Historical crisis drawdown (peak-to-trough loss, worst month, liquidity impact) using the risk engine: net worth and liquid assets load from the ledger, and portfolio weights are inferred from the ledger snapshot—no holdings argument. Prefer risk_analyze_drawdown when you have explicit {ticker: weight} allocations to analyze; use this for a fast, ledger-default stress path.",
+        "name": "quant_analyze_drawdown",
+        "parameters": {
+          "additionalProperties": false,
+          "properties": {
+            "scenario": {
+              "default": "2020_covid",
+              "description": "Built-in crisis scenario identifier (e.g. 2020_covid, 2008_gfc).",
+              "type": "string"
+            }
+          },
+          "type": "object"
+        },
+        "strict": false,
+        "type": "function"
+      }
+    },
+    {
+      "aliases": [],
+      "display": {
+        "collapse_kind": "default",
+        "group": "quant",
+        "result_kind": "text",
+        "user_facing_name": "Quant Deep Scan"
+      },
+      "facts": {
+        "default_summary": "Analyzing financials",
+        "extractors": [
+          "extract_quant_facts"
+        ],
+        "fact_source_override": null
+      },
+      "is_native": false,
+      "name": "quant_deep_scan",
+      "permission": {
+        "decision": "allow",
+        "reason": null,
+        "rule_id": null
+      },
+      "results": {
+        "fetch_tool_name": "tool_result_fetch",
+        "max_result_chars": 30000,
+        "never_persist": false,
+        "persist_above_chars": 12000,
+        "reference_kind": "json_ref"
+      },
+      "spec": {
+        "description": "Ledger-driven financial health scan: burn rate, runway, savings rate, expense/income patterning, and an income/expense shock stress case. Derives cash-flow behavior from recorded activity—not a substitute for point-in-time net worth. For net worth, assets, liabilities, and liquid balances, call quant_get_balance.",
+        "name": "quant_deep_scan",
+        "parameters": {
+          "additionalProperties": false,
+          "properties": {
+            "cash_flow_months": {
+              "default": "3",
+              "description": "Look-back window (months) for cash-flow and trend inputs.",
+              "enum": [
+                "3",
+                "6",
+                "12"
+              ],
+              "type": "string"
+            },
+            "fx_rates": {
+              "additionalProperties": {
+                "type": "number"
+              },
+              "description": "Optional FX conversion map for multi-currency context during the scan (currency code or pair key → rate vs ledger reporting currency).",
+              "type": "object"
+            },
+            "shock_expense_increase_pct": {
+              "description": "Fractional expense increase in the shock case (0-1; e.g. 0.15 = 15%). Values greater than 1 are treated as percent and divided by 100.",
+              "maximum": 1,
+              "minimum": 0,
+              "type": "number"
+            },
+            "shock_income_drop_pct": {
+              "description": "Fractional income reduction in the shock case (0-1; e.g. 0.2 = 20%). Values greater than 1 are treated as percent and divided by 100.",
+              "maximum": 1,
+              "minimum": 0,
+              "type": "number"
+            },
+            "shock_profile": {
+              "description": "Optional preset that sets default shock magnitudes when shock_income_drop_pct / shock_expense_increase_pct are omitted.",
+              "enum": [
+                "mild",
+                "standard",
+                "severe"
+              ],
+              "type": "string"
+            }
+          },
+          "type": "object"
+        },
+        "strict": false,
+        "type": "function"
+      }
+    },
+    {
+      "aliases": [],
+      "display": {
+        "collapse_kind": "default",
+        "group": "quant",
+        "result_kind": "text",
+        "user_facing_name": "Quant Eval Formula"
+      },
+      "facts": {
+        "default_summary": "Formula evaluation",
+        "extractors": [
+          "extract_formula_facts"
+        ],
+        "fact_source_override": "calc"
+      },
+      "is_native": false,
+      "name": "quant_eval_formula",
+      "permission": {
+        "decision": "allow",
+        "reason": null,
+        "rule_id": null
+      },
+      "results": {
+        "fetch_tool_name": "tool_result_fetch",
+        "max_result_chars": 30000,
+        "never_persist": false,
+        "persist_above_chars": 12000,
+        "reference_kind": "json_ref"
+      },
+      "spec": {
+        "description": "Safe arithmetic expressions over the live ledger snapshot: variables include net_worth, liquid_assets, total_assets, total_liabilities, and other keys injected from the current financial context. Use for bespoke ratios or checks without inventing numbers. Optional per-formula expected values enable sanity / regression comparison against a reference number—not user goals.",
+        "name": "quant_eval_formula",
+        "parameters": {
+          "additionalProperties": false,
+          "properties": {
+            "extra_context": {
+              "additionalProperties": {
+                "type": "number"
+              },
+              "description": "Optional numeric overrides or ad hoc variables merged into the evaluation context.",
+              "type": "object"
+            },
+            "formulas": {
+              "description": "One or more independent expressions evaluated in the same context.",
+              "items": {
+                "additionalProperties": false,
+                "properties": {
+                  "expected": {
+                    "description": "Optional reference value; if set, response includes relative error and match flag (tolerance ~2%). Omit for normal use.",
+                    "type": "number"
+                  },
+                  "formula": {
+                    "description": "Expression using + - * / parentheses and named variables from context (e.g. liquid_assets / net_worth).",
+                    "type": "string"
+                  },
+                  "label": {
+                    "description": "Optional display name for the result row.",
+                    "type": "string"
+                  }
+                },
+                "required": [
+                  "formula"
+                ],
+                "type": "object"
+              },
+              "type": "array"
+            }
+          },
+          "required": [
+            "formulas"
+          ],
+          "type": "object"
+        },
+        "strict": false,
+        "type": "function"
+      }
+    },
+    {
+      "aliases": [],
+      "display": {
+        "collapse_kind": "default",
+        "group": "quant",
+        "result_kind": "text",
+        "user_facing_name": "Quant Get Accounts"
+      },
+      "facts": {
+        "default_summary": "Account schema",
+        "extractors": [
+          "extract_no_facts"
+        ],
+        "fact_source_override": null
+      },
+      "is_native": false,
+      "name": "quant_get_accounts",
+      "permission": {
+        "decision": "allow",
+        "reason": null,
+        "rule_id": null
+      },
+      "results": {
+        "fetch_tool_name": "tool_result_fetch",
+        "max_result_chars": 30000,
+        "never_persist": false,
+        "persist_above_chars": 12000,
+        "reference_kind": "json_ref"
+      },
+      "spec": {
+        "description": "Structural chart of accounts: account names, types, and hierarchy markers from the ledger—no balances or transaction totals (use quant_get_balance / flow tools for money).",
+        "name": "quant_get_accounts",
+        "parameters": {
+          "additionalProperties": false,
+          "properties": {},
+          "type": "object"
+        },
+        "strict": false,
+        "type": "function"
+      }
+    },
+    {
+      "aliases": [],
+      "display": {
+        "collapse_kind": "default",
+        "group": "quant",
+        "result_kind": "text",
+        "user_facing_name": "Quant Get Balance"
+      },
+      "facts": {
+        "default_summary": "Checking balance",
+        "extractors": [
+          "extract_balance_facts"
+        ],
+        "fact_source_override": "quant"
+      },
+      "is_native": false,
+      "name": "quant_get_balance",
+      "permission": {
+        "decision": "allow",
+        "reason": null,
+        "rule_id": null
+      },
+      "results": {
+        "fetch_tool_name": "tool_result_fetch",
+        "max_result_chars": 30000,
+        "never_persist": false,
+        "persist_above_chars": 12000,
+        "reference_kind": "json_ref"
+      },
+      "spec": {
+        "description": "Point-in-time net worth, total assets, total liabilities, and liquid assets from the PostgreSQL ledger, in the ledger reporting currency. Use this—not quant_deep_scan—as the canonical source for balance-sheet figures.",
+        "name": "quant_get_balance",
+        "parameters": {
+          "additionalProperties": false,
+          "properties": {
+            "include_breakdown": {
+              "default": false,
+              "description": "Include per-account asset/liability breakdown.",
+              "type": "boolean"
+            }
+          },
+          "type": "object"
+        },
+        "strict": false,
+        "type": "function"
+      }
+    },
+    {
+      "aliases": [],
+      "display": {
+        "collapse_kind": "default",
+        "group": "quant",
+        "result_kind": "text",
+        "user_facing_name": "Quant Get Budget Diagnostics"
+      },
+      "facts": {
+        "default_summary": "Budget diagnostics",
+        "extractors": [
+          "extract_quant_facts"
+        ],
+        "fact_source_override": null
+      },
+      "is_native": false,
+      "name": "quant_get_budget_diagnostics",
+      "permission": {
+        "decision": "allow",
+        "reason": null,
+        "rule_id": null
+      },
+      "results": {
+        "fetch_tool_name": "tool_result_fetch",
+        "max_result_chars": 30000,
+        "never_persist": false,
+        "persist_above_chars": 12000,
+        "reference_kind": "json_ref"
+      },
+      "spec": {
+        "description": "Budget-fit diagnostics for recent complete months. Returns root-category monthly amounts, average, median, max, active/zero months, volatility, sparse flags, data-driven category type, confirmation requirements, cash-flow summary, savings rate, fixed-candidate share, and liquidity coverage. Use before proposing budget reallocations.",
+        "name": "quant_get_budget_diagnostics",
+        "parameters": {
+          "additionalProperties": false,
+          "properties": {
+            "months": {
+              "default": 3,
+              "description": "Number of recent complete calendar months to diagnose. Default 3; excludes the current partial month.",
+              "maximum": 12,
+              "minimum": 1,
+              "type": "integer"
+            }
+          },
+          "type": "object"
+        },
+        "strict": false,
+        "type": "function"
+      }
+    },
+    {
+      "aliases": [],
+      "display": {
+        "collapse_kind": "default",
+        "group": "quant",
+        "result_kind": "text",
+        "user_facing_name": "Quant Get Cashflow"
+      },
+      "facts": {
+        "default_summary": "Cash flow analysis",
+        "extractors": [
+          "extract_quant_facts"
+        ],
+        "fact_source_override": null
+      },
+      "is_native": false,
+      "name": "quant_get_cashflow",
+      "permission": {
+        "decision": "allow",
+        "reason": null,
+        "rule_id": null
+      },
+      "results": {
+        "fetch_tool_name": "tool_result_fetch",
+        "max_result_chars": 30000,
+        "never_persist": false,
+        "persist_above_chars": 12000,
+        "reference_kind": "json_ref"
+      },
+      "spec": {
+        "description": "Consecutive monthly income, expense, and net series from the ledger for burn trend, savings cadence, and runway-style intuition.",
+        "name": "quant_get_cashflow",
+        "parameters": {
+          "additionalProperties": false,
+          "properties": {
+            "months": {
+              "default": 6,
+              "description": "Number of recent calendar months to include (most recent first in series).",
+              "maximum": 36,
+              "minimum": 1,
+              "type": "integer"
+            }
+          },
+          "type": "object"
+        },
+        "strict": false,
+        "type": "function"
+      }
+    },
+    {
+      "aliases": [],
+      "display": {
+        "collapse_kind": "default",
+        "group": "quant",
+        "result_kind": "text",
+        "user_facing_name": "Quant Get Expenses"
+      },
+      "facts": {
+        "default_summary": "Expense breakdown",
+        "extractors": [
+          "extract_quant_facts"
+        ],
+        "fact_source_override": null
+      },
+      "is_native": false,
+      "name": "quant_get_expenses",
+      "permission": {
+        "decision": "allow",
+        "reason": null,
+        "rule_id": null
+      },
+      "results": {
+        "fetch_tool_name": "tool_result_fetch",
+        "max_result_chars": 30000,
+        "never_persist": false,
+        "persist_above_chars": 12000,
+        "reference_kind": "json_ref"
+      },
+      "spec": {
+        "description": "Expense aggregation from the ledger: totals, category (or time-bucket) breakdown, optional period-over-period comparison, and optional transaction samples. Use group_by day/week/month for spend trends; category for ranking.",
+        "name": "quant_get_expenses",
+        "parameters": {
+          "additionalProperties": false,
+          "properties": {
+            "categories": {
+              "description": "Include only these category names or root category paths (case-insensitive).",
+              "items": {
+                "type": "string"
+              },
+              "type": "array"
+            },
+            "category_match": {
+              "default": "exact",
+              "description": "exact matches a full category path; root includes descendants when categories contains a root category path.",
+              "enum": [
+                "exact",
+                "root"
+              ],
+              "type": "string"
+            },
+            "compare_to": {
+              "description": "Comparison baseline: yoy (prior-year same window) or omit for prior period of equal length immediately before the main window.",
+              "type": "string"
+            },
+            "end_date": {
+              "description": "Inclusive range end (YYYY-MM-DD).",
+              "type": "string"
+            },
+            "exclude_categories": {
+              "description": "Exclude these category names (case-insensitive).",
+              "items": {
+                "type": "string"
+              },
+              "type": "array"
+            },
+            "group_by": {
+              "default": "category",
+              "description": "category | day | week | month. Time buckets populate trend; category returns top_n ranks.",
+              "type": "string"
+            },
+            "include_transactions": {
+              "default": false,
+              "description": "If true, include up to 100 sampled line items in the response.",
+              "type": "boolean"
+            },
+            "period": {
+              "default": "last_month",
+              "description": "Relative window when start_date/end_date are omitted: last_month, this_month, ytd, last_3_months, last_N_complete_months (for example last_3_complete_months), last_year, or all_time.",
+              "type": "string"
+            },
+            "sort_by": {
+              "default": "amount",
+              "description": "amount (descending) or name (alphabetical).",
+              "type": "string"
+            },
+            "start_date": {
+              "description": "Inclusive range start (YYYY-MM-DD); overrides relative period when paired.",
+              "type": "string"
+            },
+            "top_n": {
+              "default": 10,
+              "description": "Cap for ranked categories. Use 0 to return all categories. Ignored for pure time-series group_by.",
+              "maximum": 50,
+              "minimum": 0,
+              "type": "integer"
+            }
+          },
+          "type": "object"
+        },
+        "strict": false,
+        "type": "function"
+      }
+    },
+    {
+      "aliases": [],
+      "display": {
+        "collapse_kind": "default",
+        "group": "quant",
+        "result_kind": "text",
+        "user_facing_name": "Quant Get Income"
+      },
+      "facts": {
+        "default_summary": "Income breakdown",
+        "extractors": [
+          "extract_quant_facts"
+        ],
+        "fact_source_override": null
+      },
+      "is_native": false,
+      "name": "quant_get_income",
+      "permission": {
+        "decision": "allow",
+        "reason": null,
+        "rule_id": null
+      },
+      "results": {
+        "fetch_tool_name": "tool_result_fetch",
+        "max_result_chars": 30000,
+        "never_persist": false,
+        "persist_above_chars": 12000,
+        "reference_kind": "json_ref"
+      },
+      "spec": {
+        "description": "Income aggregation from the ledger by source/category for a chosen window, with ranked top contributors. Same period tokens as quant_get_expenses.",
+        "name": "quant_get_income",
+        "parameters": {
+          "additionalProperties": false,
+          "properties": {
+            "period": {
+              "default": "last_month",
+              "description": "Relative window: last_month, this_month, ytd, last_3_months, last_year, all_time (matching quant_get_expenses).",
+              "type": "string"
+            },
+            "top_n": {
+              "default": 10,
+              "description": "Maximum number of income sources to return, by amount.",
+              "maximum": 50,
+              "minimum": 1,
+              "type": "integer"
+            }
+          },
+          "type": "object"
+        },
+        "strict": false,
+        "type": "function"
+      }
+    },
+    {
+      "aliases": [],
+      "display": {
+        "collapse_kind": "default",
+        "group": "quant",
+        "result_kind": "text",
+        "user_facing_name": "Quant Simulate Spending"
+      },
+      "facts": {
+        "default_summary": "Spending simulation",
+        "extractors": [
+          "extract_quant_facts"
+        ],
+        "fact_source_override": null
+      },
+      "is_native": false,
+      "name": "quant_simulate_spending",
+      "permission": {
+        "decision": "allow",
+        "reason": null,
+        "rule_id": null
+      },
+      "results": {
+        "fetch_tool_name": "tool_result_fetch",
+        "max_result_chars": 30000,
+        "never_persist": false,
+        "persist_above_chars": 12000,
+        "reference_kind": "json_ref"
+      },
+      "spec": {
+        "description": "What-if for a one-off expense: converts to ledger currency if needed, then estimates runway impact and affordability against current burn/context. Does not post a transaction.",
+        "name": "quant_simulate_spending",
+        "parameters": {
+          "additionalProperties": false,
+          "properties": {
+            "expense_amount": {
+              "description": "Purchase amount in expense_currency.",
+              "type": "number"
+            },
+            "expense_currency": {
+              "default": "HKD",
+              "description": "ISO currency code for expense_amount.",
+              "type": "string"
+            },
+            "fx_rate": {
+              "default": 1.0,
+              "description": "Multiply amount by this to reach ledger reporting currency (1.0 if already reporting currency).",
+              "type": "number"
+            },
+            "safety_margin_pct": {
+              "default": 0.05,
+              "description": "Extra buffer fraction (e.g. 0.05 = 5%) applied in affordability logic.",
+              "type": "number"
+            }
+          },
+          "required": [
+            "expense_amount"
+          ],
+          "type": "object"
+        },
+        "strict": false,
+        "type": "function"
+      }
+    },
+    {
+      "aliases": [],
+      "display": {
+        "collapse_kind": "default",
+        "group": "risk",
+        "result_kind": "text",
+        "user_facing_name": "Risk Analyze Drawdown"
+      },
+      "facts": {
+        "default_summary": "Portfolio drawdown analysis",
+        "extractors": [
+          "extract_drawdown_facts"
+        ],
+        "fact_source_override": "calc"
+      },
+      "is_native": false,
+      "name": "risk_analyze_drawdown",
+      "permission": {
+        "decision": "allow",
+        "reason": null,
+        "rule_id": null
+      },
+      "results": {
+        "fetch_tool_name": "tool_result_fetch",
+        "max_result_chars": 30000,
+        "never_persist": false,
+        "persist_above_chars": 12000,
+        "reference_kind": "json_ref"
+      },
+      "spec": {
+        "description": "Full historical drawdown study with explicit holdings: peak-to-trough loss, worst month, liquidity impact, recovery hints. Requires portfolio_holdings {ticker: weight}; net worth and liquid assets default from the ledger. Contrast quant_analyze_drawdown, which infers weights from the ledger only and takes no holdings argument.",
+        "name": "risk_analyze_drawdown",
+        "parameters": {
+          "additionalProperties": false,
+          "properties": {
+            "current_liquid_assets": {
+              "description": "Optional override; otherwise derived from ledger liquidity breakdown.",
+              "type": "number"
+            },
+            "current_net_worth": {
+              "description": "Optional override; otherwise loaded from ledger net worth.",
+              "type": "number"
+            },
+            "portfolio_holdings": {
+              "additionalProperties": {
+                "type": "number"
+              },
+              "description": "Required allocation fractions per tradable symbol in the scenario set.",
+              "type": "object"
+            },
+            "scenario": {
+              "default": "2020_covid",
+              "description": "Historical stress id (same naming as quant_analyze_drawdown).",
+              "type": "string"
+            }
+          },
+          "required": [
+            "portfolio_holdings"
+          ],
+          "type": "object"
+        },
+        "strict": false,
+        "type": "function"
+      }
+    },
+    {
+      "aliases": [],
+      "display": {
+        "collapse_kind": "default",
+        "group": "risk",
+        "result_kind": "text",
+        "user_facing_name": "Risk Optimize Allocation"
+      },
+      "facts": {
+        "default_summary": "Allocation optimization",
+        "extractors": [
+          "extract_allocation_facts"
+        ],
+        "fact_source_override": "calc"
+      },
+      "is_native": false,
+      "name": "risk_optimize_allocation",
+      "permission": {
+        "decision": "allow",
+        "reason": null,
+        "rule_id": null
+      },
+      "results": {
+        "fetch_tool_name": "tool_result_fetch",
+        "max_result_chars": 30000,
+        "never_persist": false,
+        "persist_above_chars": 12000,
+        "reference_kind": "json_ref"
+      },
+      "spec": {
+        "description": "Rebalance suggestion via Riskfolio-Lib from current weights and history: risk_parity (equal risk contribution), min_variance, or max_sharpe. Supply historical_returns only if you already fetched it; otherwise the engine loads data.",
+        "name": "risk_optimize_allocation",
+        "parameters": {
+          "additionalProperties": false,
+          "properties": {
+            "historical_returns": {
+              "description": "Optional returns payload; omit to fetch by ticker from market data.",
+              "type": "object"
+            },
+            "holdings": {
+              "additionalProperties": {
+                "type": "number"
+              },
+              "description": "Starting weights as fractions (≥0, typically sum to ~1).",
+              "type": "object"
+            },
+            "objective": {
+              "default": "risk_parity",
+              "description": "Optimization objective (Riskfolio-Lib).",
+              "enum": [
+                "risk_parity",
+                "min_variance",
+                "max_sharpe"
+              ],
+              "type": "string"
+            }
+          },
+          "required": [
+            "holdings"
+          ],
+          "type": "object"
+        },
+        "strict": false,
+        "type": "function"
+      }
+    },
+    {
+      "aliases": [],
+      "display": {
+        "collapse_kind": "default",
+        "group": "risk",
+        "result_kind": "text",
+        "user_facing_name": "Risk Portfolio Analysis"
+      },
+      "facts": {
+        "default_summary": "Portfolio risk metrics",
+        "extractors": [
+          "extract_portfolio_risk_facts"
+        ],
+        "fact_source_override": "calc"
+      },
+      "is_native": false,
+      "name": "risk_portfolio_analysis",
+      "permission": {
+        "decision": "allow",
+        "reason": null,
+        "rule_id": null
+      },
+      "results": {
+        "fetch_tool_name": "tool_result_fetch",
+        "max_result_chars": 30000,
+        "never_persist": false,
+        "persist_above_chars": 12000,
+        "reference_kind": "json_ref"
+      },
+      "spec": {
+        "description": "Portfolio risk analytics from historical returns: CVaR, VaR, Sharpe, volatility, and max drawdown. Pass holdings as {ticker: weight} fractions (non-negative, sum ~1). Return series are fetched from market data when historical_returns is omitted.",
+        "name": "risk_portfolio_analysis",
+        "parameters": {
+          "additionalProperties": false,
+          "properties": {
+            "historical_returns": {
+              "description": "Optional pre-built return matrix keyed like internal risk helpers; omit for auto-fetch.",
+              "type": "object"
+            },
+            "holdings": {
+              "additionalProperties": {
+                "type": "number"
+              },
+              "description": "Portfolio weights as allocation fractions (non-negative, typically sum to 1.0), e.g. {\"SPY\": 0.6, \"AGG\": 0.4}.",
+              "type": "object"
+            }
+          },
+          "required": [
+            "holdings"
+          ],
+          "type": "object"
+        },
+        "strict": false,
+        "type": "function"
+      }
+    },
+    {
+      "aliases": [],
+      "display": {
+        "collapse_kind": "default",
+        "group": "risk",
+        "result_kind": "text",
+        "user_facing_name": "Risk Stress Test"
+      },
+      "facts": {
+        "default_summary": "Stress test",
+        "extractors": [
+          "extract_stress_test_facts"
+        ],
+        "fact_source_override": "calc"
+      },
+      "is_native": false,
+      "name": "risk_stress_test",
+      "permission": {
+        "decision": "allow",
+        "reason": null,
+        "rule_id": null
+      },
+      "results": {
+        "fetch_tool_name": "tool_result_fetch",
+        "max_result_chars": 30000,
+        "never_persist": false,
+        "persist_above_chars": 12000,
+        "reference_kind": "json_ref"
+      },
+      "spec": {
+        "description": "Apply a named historical shock template (e.g. 2020_covid, 2008_gfc, 2022_rates) to the given weight vector and return scenario-specific loss estimates.",
+        "name": "risk_stress_test",
+        "parameters": {
+          "additionalProperties": false,
+          "properties": {
+            "holdings": {
+              "additionalProperties": {
+                "type": "number"
+              },
+              "description": "Portfolio weights as fractions (non-negative; typical sum ~1).",
+              "type": "object"
+            },
+            "scenario": {
+              "description": "Scenario id aligned with the risk template catalog (e.g. 2020_covid, 2008_gfc).",
+              "type": "string"
+            }
+          },
+          "required": [
+            "holdings",
+            "scenario"
+          ],
+          "type": "object"
+        },
+        "strict": false,
+        "type": "function"
+      }
+    },
+    {
+      "aliases": [],
+      "display": {
+        "collapse_kind": "default",
+        "group": "scoring",
+        "result_kind": "text",
+        "user_facing_name": "Scoring Anomaly Detection"
+      },
+      "facts": {
+        "default_summary": "Anomaly detection",
+        "extractors": [
+          "extract_anomaly_facts"
+        ],
+        "fact_source_override": "calc"
+      },
+      "is_native": false,
+      "name": "scoring_anomaly_detection",
+      "permission": {
+        "decision": "allow",
+        "reason": null,
+        "rule_id": null
+      },
+      "results": {
+        "fetch_tool_name": "tool_result_fetch",
+        "max_result_chars": 30000,
+        "never_persist": false,
+        "persist_above_chars": 12000,
+        "reference_kind": "json_ref"
+      },
+      "spec": {
+        "description": "Flag outlier months in expense levels using z-scores vs the series mean. When values is omitted, monthly expense totals load from the ledger for the last months window.",
+        "name": "scoring_anomaly_detection",
+        "parameters": {
+          "additionalProperties": false,
+          "properties": {
+            "labels": {
+              "description": "Optional parallel labels (e.g. YYYY-MM) for output rows; auto from ledger if omitted.",
+              "items": {
+                "type": "string"
+              },
+              "type": "array"
+            },
+            "months": {
+              "default": 12,
+              "description": "Ledger lookback length when values is not provided.",
+              "type": "integer"
+            },
+            "values": {
+              "description": "Optional explicit series (e.g. monthly spend); omit to use ledger expenses.",
+              "items": {
+                "type": "number"
+              },
+              "type": "array"
+            },
+            "z_threshold": {
+              "default": 2.5,
+              "description": "Standard-deviation multiple beyond which a point is flagged (typical 2-3).",
+              "type": "number"
+            }
+          },
+          "type": "object"
+        },
+        "strict": false,
+        "type": "function"
+      }
+    },
+    {
+      "aliases": [],
+      "display": {
+        "collapse_kind": "default",
+        "group": "scoring",
+        "result_kind": "text",
+        "user_facing_name": "Scoring Burn Stats"
+      },
+      "facts": {
+        "default_summary": "Burn rate statistics",
+        "extractors": [
+          "extract_burn_stats_facts"
+        ],
+        "fact_source_override": "quant"
+      },
+      "is_native": false,
+      "name": "scoring_burn_stats",
+      "permission": {
+        "decision": "allow",
+        "reason": null,
+        "rule_id": null
+      },
+      "results": {
+        "fetch_tool_name": "tool_result_fetch",
+        "max_result_chars": 30000,
+        "never_persist": false,
+        "persist_above_chars": 12000,
+        "reference_kind": "json_ref"
+      },
+      "spec": {
+        "description": "Descriptive stats on monthly burn (positive net outflow): mean, dispersion, and volatility proxy. burn_series defaults from ledger cashflow when missing.",
+        "name": "scoring_burn_stats",
+        "parameters": {
+          "additionalProperties": false,
+          "properties": {
+            "burn_series": {
+              "description": "Optional explicit burn per month; omit to derive from ledger net cashflow.",
+              "items": {
+                "type": "number"
+              },
+              "type": "array"
+            },
+            "months": {
+              "default": 12,
+              "description": "Months of ledger history when burn_series is omitted.",
+              "type": "integer"
+            }
+          },
+          "type": "object"
+        },
+        "strict": false,
+        "type": "function"
+      }
+    },
+    {
+      "aliases": [],
+      "display": {
+        "collapse_kind": "default",
+        "group": "proposal",
+        "result_kind": "approval",
+        "user_facing_name": "Subscription Search"
+      },
+      "facts": {
+        "default_summary": "",
+        "extractors": [],
+        "fact_source_override": null
+      },
+      "is_native": false,
+      "name": "subscription_search",
+      "permission": {
+        "decision": "allow",
+        "reason": null,
+        "rule_id": null
+      },
+      "results": {
+        "fetch_tool_name": "tool_result_fetch",
+        "max_result_chars": 30000,
+        "never_persist": false,
+        "persist_above_chars": 12000,
+        "reference_kind": "json_ref"
+      },
+      "spec": {
+        "description": "Search existing recurring subscriptions before proposing a subscription change.",
+        "name": "subscription_search",
+        "parameters": {
+          "additionalProperties": false,
+          "properties": {
+            "active_only": {
+              "default": true,
+              "description": "When true, return only active subscriptions.",
+              "type": "boolean"
+            },
+            "query": {
+              "description": "Optional case-insensitive subscription name/source_url filter.",
+              "type": "string"
+            }
+          },
+          "required": [],
+          "type": "object"
+        },
+        "strict": false,
+        "type": "function"
+      }
+    },
+    {
+      "aliases": [],
+      "display": {
+        "collapse_kind": "default",
+        "group": "runtime",
+        "result_kind": "artifact_ref",
+        "user_facing_name": "Tool Result Fetch"
+      },
+      "facts": {
+        "default_summary": "",
+        "extractors": [],
+        "fact_source_override": null
+      },
+      "is_native": false,
+      "name": "tool_result_fetch",
+      "permission": {
+        "decision": "allow",
+        "reason": null,
+        "rule_id": null
+      },
+      "results": {
+        "fetch_tool_name": null,
+        "max_result_chars": 30000,
+        "never_persist": true,
+        "persist_above_chars": null,
+        "reference_kind": "json_ref"
+      },
+      "spec": {
+        "description": "Fetch a persisted tool result reference.",
+        "name": "tool_result_fetch",
+        "parameters": {
+          "additionalProperties": false,
+          "properties": {
+            "reference_id": {
+              "description": "Reference id from a prior tool_result_reference payload.",
+              "type": "string"
+            },
+            "select_path": {
+              "description": "Optional dotted path selector for narrowing a nested object inside the full payload.",
+              "type": "string"
+            },
+            "view": {
+              "default": "preview",
+              "description": "Return the preview, full value, or persisted file path.",
+              "enum": [
+                "preview",
+                "full",
+                "path"
+              ],
+              "type": "string"
+            }
+          },
+          "required": [
+            "reference_id"
+          ],
+          "type": "object"
+        },
+        "strict": false,
+        "type": "function"
+      }
+    },
+    {
+      "aliases": [],
+      "display": {
+        "collapse_kind": "search",
+        "group": "runtime",
+        "result_kind": "text",
+        "user_facing_name": "Tool Search"
+      },
+      "facts": {
+        "default_summary": "",
+        "extractors": [],
+        "fact_source_override": null
+      },
+      "is_native": false,
+      "name": "tool_search",
+      "permission": {
+        "decision": "allow",
+        "reason": null,
+        "rule_id": null
+      },
+      "results": {
+        "fetch_tool_name": "tool_result_fetch",
+        "max_result_chars": 30000,
+        "never_persist": true,
+        "persist_above_chars": null,
+        "reference_kind": "json_ref"
+      },
+      "spec": {
+        "description": "Search the deferred tool catalog and optionally discover selected tools.",
+        "name": "tool_search",
+        "parameters": {
+          "additionalProperties": false,
+          "properties": {
+            "limit": {
+              "default": 5,
+              "description": "Maximum number of deferred tool matches to return.",
+              "maximum": 10,
+              "minimum": 1,
+              "type": "integer"
+            },
+            "query": {
+              "description": "Search deferred tools by capability, name, or description.",
+              "type": "string"
+            },
+            "select_names": {
+              "description": "Optional tool names or aliases to mark as discovered and load for later tool turns.",
+              "items": {
+                "type": "string"
+              },
+              "type": "array"
+            }
+          },
+          "required": [
+            "query"
+          ],
+          "type": "object"
+        },
+        "strict": false,
+        "type": "function"
+      }
+    },
+    {
+      "aliases": [],
+      "display": {
+        "collapse_kind": "default",
+        "group": "travel",
+        "result_kind": "table",
+        "user_facing_name": "Travel Budget Affordability Table"
+      },
+      "facts": {
+        "default_summary": "Building travel affordability table",
+        "extractors": [
+          "extract_travel_facts"
+        ],
+        "fact_source_override": "calc"
+      },
+      "is_native": false,
+      "name": "travel_budget_affordability_table",
+      "permission": {
+        "decision": "allow",
+        "reason": null,
+        "rule_id": null
+      },
+      "results": {
+        "fetch_tool_name": "tool_result_fetch",
+        "max_result_chars": 30000,
+        "never_persist": true,
+        "persist_above_chars": 12000,
+        "reference_kind": "json_ref"
+      },
+      "spec": {
+        "description": "Build a deterministic inline table artifact for travel affordability. Pass only fixed scenario totals and short per-row verdict text; the backend fills remaining-to-pay, post-trip assets, spend ratio, recovery months, and threshold status. The result includes `answer_token`; include that token exactly once in the final answer where the GenUI table belongs, and do not recreate the rows as a Markdown table.",
+        "name": "travel_budget_affordability_table",
+        "parameters": {
+          "additionalProperties": false,
+          "properties": {
+            "currency": {
+              "default": "HKD",
+              "type": "string"
+            },
+            "destination": {
+              "type": "string"
+            },
+            "liquid_assets": {
+              "minimum": 0,
+              "type": "number"
+            },
+            "max_recovery_months": {
+              "minimum": 0,
+              "type": "integer"
+            },
+            "max_spend_to_liquid_assets_ratio": {
+              "minimum": 0,
+              "type": "number"
+            },
+            "monthly_recovery_capacity": {
+              "minimum": 0,
+              "type": "number"
+            },
+            "prepaid_amount": {
+              "default": 0,
+              "minimum": 0,
+              "type": "number"
+            },
+            "scenarios": {
+              "description": "Exactly four rows: user_budget, minimum, economy, comfortable.",
+              "items": {
+                "additionalProperties": false,
+                "properties": {
+                  "label": {
+                    "type": "string"
+                  },
+                  "scenario_id": {
+                    "enum": [
+                      "user_budget",
+                      "minimum",
+                      "economy",
+                      "comfortable"
+                    ],
+                    "type": "string"
+                  },
+                  "source": {
+                    "type": "string"
+                  },
+                  "trip_total": {
+                    "minimum": 0,
+                    "type": "number"
+                  },
+                  "verdict": {
+                    "description": "Short row verdict only; no long explanation.",
+                    "type": "string"
+                  }
+                },
+                "required": [
+                  "scenario_id",
+                  "trip_total"
+                ],
+                "type": "object"
+              },
+              "type": "array"
+            }
+          },
+          "required": [
+            "scenarios",
+            "liquid_assets"
+          ],
+          "type": "object"
+        },
+        "strict": false,
+        "type": "function"
+      }
+    },
+    {
+      "aliases": [],
+      "display": {
+        "collapse_kind": "default",
+        "group": "travel",
+        "result_kind": "text",
+        "user_facing_name": "Travel Budget Builder"
+      },
+      "facts": {
+        "default_summary": "Building travel budget",
+        "extractors": [
+          "extract_travel_facts"
+        ],
+        "fact_source_override": "calc"
+      },
+      "is_native": false,
+      "name": "travel_budget_builder",
+      "permission": {
+        "decision": "allow",
+        "reason": null,
+        "rule_id": null
+      },
+      "results": {
+        "fetch_tool_name": "tool_result_fetch",
+        "max_result_chars": 30000,
+        "never_persist": false,
+        "persist_above_chars": 12000,
+        "reference_kind": "json_ref"
+      },
+      "spec": {
+        "description": "Build category-level travel budget scenarios from researched or user-provided cost assumptions. Includes fixed transport, lodging, daily variable spend, activities, hidden costs, contingency, and remaining-to-pay.",
+        "name": "travel_budget_builder",
+        "parameters": {
+          "additionalProperties": false,
+          "properties": {
+            "currency": {
+              "default": "HKD",
+              "type": "string"
+            },
+            "scenarios": {
+              "items": {
+                "additionalProperties": false,
+                "properties": {
+                  "activities": {
+                    "default": 0,
+                    "minimum": 0,
+                    "type": "number"
+                  },
+                  "contingency_pct": {
+                    "default": 0,
+                    "minimum": 0,
+                    "type": "number"
+                  },
+                  "currency": {
+                    "type": "string"
+                  },
+                  "daily_food_per_person": {
+                    "default": 0,
+                    "minimum": 0,
+                    "type": "number"
+                  },
+                  "daily_local_transport_per_person": {
+                    "default": 0,
+                    "minimum": 0,
+                    "type": "number"
+                  },
+                  "duration_days": {
+                    "default": 0,
+                    "minimum": 0,
+                    "type": "integer"
+                  },
+                  "fixed_transport": {
+                    "default": 0,
+                    "minimum": 0,
+                    "type": "number"
+                  },
+                  "hidden_costs": {
+                    "default": 0,
+                    "minimum": 0,
+                    "type": "number"
+                  },
+                  "lodging_taxes_and_fees": {
+                    "default": 0,
+                    "minimum": 0,
+                    "type": "number"
+                  },
+                  "nightly_lodging": {
+                    "default": 0,
+                    "minimum": 0,
+                    "type": "number"
+                  },
+                  "nights": {
+                    "default": 0,
+                    "minimum": 0,
+                    "type": "integer"
+                  },
+                  "party_size": {
+                    "default": 1,
+                    "minimum": 1,
+                    "type": "integer"
+                  },
+                  "payer_share": {
+                    "default": 1,
+                    "maximum": 1,
+                    "minimum": 0,
+                    "type": "number"
+                  },
+                  "pre_trip_costs": {
+                    "default": 0,
+                    "minimum": 0,
+                    "type": "number"
+                  },
+                  "prepaid_amount": {
+                    "default": 0,
+                    "minimum": 0,
+                    "type": "number"
+                  },
+                  "rooms": {
+                    "default": 1,
+                    "minimum": 1,
+                    "type": "integer"
+                  },
+                  "scenario_name": {
+                    "type": "string"
+                  }
+                },
+                "required": [
+                  "scenario_name",
+                  "currency"
+                ],
+                "type": "object"
+              },
+              "type": "array"
+            }
+          },
+          "required": [
+            "scenarios"
+          ],
+          "type": "object"
+        },
+        "strict": false,
+        "type": "function"
+      }
+    },
+    {
+      "aliases": [],
+      "display": {
+        "collapse_kind": "default",
+        "group": "travel",
+        "result_kind": "text",
+        "user_facing_name": "Travel Recovery Plan"
+      },
+      "facts": {
+        "default_summary": "Calculating travel recovery plan",
+        "extractors": [
+          "extract_travel_facts"
+        ],
+        "fact_source_override": "calc"
+      },
+      "is_native": false,
+      "name": "travel_recovery_plan",
+      "permission": {
+        "decision": "allow",
+        "reason": null,
+        "rule_id": null
+      },
+      "results": {
+        "fetch_tool_name": "tool_result_fetch",
+        "max_result_chars": 30000,
+        "never_persist": false,
+        "persist_above_chars": 12000,
+        "reference_kind": "json_ref"
+      },
+      "spec": {
+        "description": "Calculate post-trip cash buffer recovery months and optional travel debt payoff months from income, expenses, minimum debt payments, APR, and available recovery capacity.",
+        "name": "travel_recovery_plan",
+        "parameters": {
+          "additionalProperties": false,
+          "properties": {
+            "currency": {
+              "default": "HKD",
+              "type": "string"
+            },
+            "extra_debt_payment_capacity": {
+              "minimum": 0,
+              "type": "number"
+            },
+            "minimum_debt_payments": {
+              "default": 0,
+              "minimum": 0,
+              "type": "number"
+            },
+            "monthly_expense": {
+              "minimum": 0,
+              "type": "number"
+            },
+            "monthly_income": {
+              "minimum": 0,
+              "type": "number"
+            },
+            "post_trip_liquid_assets": {
+              "minimum": 0,
+              "type": "number"
+            },
+            "target_cash_buffer": {
+              "minimum": 0,
+              "type": "number"
+            },
+            "travel_debt_apr": {
+              "description": "Annual percentage rate as decimal or percent (0.24 or 24 for 24%).",
+              "minimum": 0,
+              "type": "number"
+            },
+            "travel_debt_principal": {
+              "default": 0,
+              "minimum": 0,
+              "type": "number"
+            },
+            "trip_spend": {
+              "minimum": 0,
+              "type": "number"
+            }
+          },
+          "required": [
+            "trip_spend",
+            "post_trip_liquid_assets",
+            "target_cash_buffer",
+            "monthly_income",
+            "monthly_expense"
+          ],
+          "type": "object"
+        },
+        "strict": false,
+        "type": "function"
+      }
+    },
+    {
+      "aliases": [],
+      "display": {
+        "collapse_kind": "default",
+        "group": "travel",
+        "result_kind": "text",
+        "user_facing_name": "Travel Scenario Compare"
+      },
+      "facts": {
+        "default_summary": "Comparing travel scenarios",
+        "extractors": [
+          "extract_travel_facts"
+        ],
+        "fact_source_override": "calc"
+      },
+      "is_native": false,
+      "name": "travel_scenario_compare",
+      "permission": {
+        "decision": "allow",
+        "reason": null,
+        "rule_id": null
+      },
+      "results": {
+        "fetch_tool_name": "tool_result_fetch",
+        "max_result_chars": 30000,
+        "never_persist": false,
+        "persist_above_chars": 12000,
+        "reference_kind": "json_ref"
+      },
+      "spec": {
+        "description": "Compare lean/base/comfort/splurge trip scenarios against recovery and liquidity thresholds, then recommend the largest scenario inside thresholds.",
+        "name": "travel_scenario_compare",
+        "parameters": {
+          "additionalProperties": false,
+          "properties": {
+            "liquid_assets": {
+              "minimum": 0,
+              "type": "number"
+            },
+            "max_recovery_months": {
+              "minimum": 0,
+              "type": "integer"
+            },
+            "max_spend_to_liquid_assets_ratio": {
+              "minimum": 0,
+              "type": "number"
+            },
+            "scenarios": {
+              "items": {
+                "additionalProperties": false,
+                "properties": {
+                  "name": {
+                    "type": "string"
+                  },
+                  "recovery_months": {
+                    "minimum": 0,
+                    "type": "integer"
+                  },
+                  "trip_total": {
+                    "minimum": 0,
+                    "type": "number"
+                  }
+                },
+                "required": [
+                  "name",
+                  "trip_total"
+                ],
+                "type": "object"
+              },
+              "type": "array"
+            }
+          },
+          "required": [
+            "scenarios"
+          ],
+          "type": "object"
+        },
+        "strict": false,
+        "type": "function"
+      }
+    },
+    {
+      "aliases": [],
+      "display": {
+        "collapse_kind": "default",
+        "group": "valuation",
+        "result_kind": "text",
+        "user_facing_name": "Valuation Debt Score"
+      },
+      "facts": {
+        "default_summary": "Debt quality score",
+        "extractors": [
+          "extract_debt_score_facts"
+        ],
+        "fact_source_override": "calc"
+      },
+      "is_native": false,
+      "name": "valuation_debt_score",
+      "permission": {
+        "decision": "allow",
+        "reason": null,
+        "rule_id": null
+      },
+      "results": {
+        "fetch_tool_name": "tool_result_fetch",
+        "max_result_chars": 30000,
+        "never_persist": false,
+        "persist_above_chars": 12000,
+        "reference_kind": "json_ref"
+      },
+      "spec": {
+        "description": "Mortgage + other debt service quality: DSCR-style coverage, 0-100 debt score, and amortization detail via numpy-financial conventions. Monthly income defaults from the ledger when not passed. mortgage_rate is annual percent APR, not decimal.",
+        "name": "valuation_debt_score",
+        "parameters": {
+          "additionalProperties": false,
+          "properties": {
+            "monthly_income": {
+              "description": "Override: auto-resolves from ledger.",
+              "type": "number"
+            },
+            "mortgage_principal": {
+              "description": "Loan principal in account currency.",
+              "type": "number"
+            },
+            "mortgage_rate": {
+              "description": "Annual note rate in percent (e.g. 3.5 means 3.5% APR), matching numpy-financial pmt().",
+              "type": "number"
+            },
+            "mortgage_term_years": {
+              "description": "Loan term in years.",
+              "type": "integer"
+            },
+            "other_debt_monthly": {
+              "default": 0,
+              "description": "Other monthly debt payments.",
+              "type": "number"
+            }
+          },
+          "required": [
+            "mortgage_principal",
+            "mortgage_rate",
+            "mortgage_term_years"
+          ],
+          "type": "object"
+        },
+        "strict": false,
+        "type": "function"
+      }
+    },
+    {
+      "aliases": [],
+      "display": {
+        "collapse_kind": "default",
+        "group": "valuation",
+        "result_kind": "text",
+        "user_facing_name": "Valuation Prepay Vs Invest"
+      },
+      "facts": {
+        "default_summary": "Prepay vs invest comparison",
+        "extractors": [
+          "extract_prepay_vs_invest_facts"
+        ],
+        "fact_source_override": "calc"
+      },
+      "is_native": false,
+      "name": "valuation_prepay_vs_invest",
+      "permission": {
+        "decision": "allow",
+        "reason": null,
+        "rule_id": null
+      },
+      "results": {
+        "fetch_tool_name": "tool_result_fetch",
+        "max_result_chars": 30000,
+        "never_persist": false,
+        "persist_above_chars": 12000,
+        "reference_kind": "json_ref"
+      },
+      "spec": {
+        "description": "Compare allocating a lump sum to mortgage prepayment versus investing it at an assumed return (numpy-financial NPV-style framing). mortgage_rate: annual percent (same as valuation_debt_score). expected_return: annual return as decimal (0.08 = 8%). horizon fixed in whole years.",
+        "name": "valuation_prepay_vs_invest",
+        "parameters": {
+          "additionalProperties": false,
+          "properties": {
+            "expected_return": {
+              "description": "Expected annual investment return as decimal (0.07 = 7% per year).",
+              "type": "number"
+            },
+            "mortgage_rate": {
+              "description": "Annual mortgage rate in percent (e.g. 4.0 for 4% APR).",
+              "type": "number"
+            },
+            "prepay_amount": {
+              "description": "Lump sum in account currency.",
+              "type": "number"
+            },
+            "years": {
+              "description": "Horizon in whole years.",
+              "type": "integer"
+            }
+          },
+          "required": [
+            "prepay_amount",
+            "mortgage_rate",
+            "expected_return",
+            "years"
+          ],
+          "type": "object"
+        },
+        "strict": false,
+        "type": "function"
+      }
+    },
+    {
+      "aliases": [],
+      "display": {
+        "collapse_kind": "search",
+        "group": "native",
+        "result_kind": "text",
+        "user_facing_name": "Web Search"
+      },
+      "facts": {
+        "default_summary": "",
+        "extractors": [],
+        "fact_source_override": null
+      },
+      "is_native": true,
+      "name": "web_search",
+      "permission": {
+        "decision": "allow",
+        "reason": null,
+        "rule_id": null
+      },
+      "results": {
+        "fetch_tool_name": "tool_result_fetch",
+        "max_result_chars": 30000,
+        "never_persist": false,
+        "persist_above_chars": 12000,
+        "reference_kind": "json_ref"
+      },
+      "spec": {
+        "type": "web_search"
+      }
+    },
+    {
+      "aliases": [],
+      "display": {
+        "collapse_kind": "search",
+        "group": "native",
+        "result_kind": "text",
+        "user_facing_name": "X Search"
+      },
+      "facts": {
+        "default_summary": "",
+        "extractors": [],
+        "fact_source_override": null
+      },
+      "is_native": true,
+      "name": "x_search",
+      "permission": {
+        "decision": "allow",
+        "reason": null,
+        "rule_id": null
+      },
+      "results": {
+        "fetch_tool_name": "tool_result_fetch",
+        "max_result_chars": 30000,
+        "never_persist": false,
+        "persist_above_chars": 12000,
+        "reference_kind": "json_ref"
+      },
+      "spec": {
+        "type": "x_search"
+      }
+    }
+  ]
+}

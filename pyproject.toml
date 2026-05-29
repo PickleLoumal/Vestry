@@ -133,7 +133,7 @@ line-ending = "auto"
 
 [tool.ruff.lint.per-file-ignores]
 # LLM tool JSON-schema blobs: verbose descriptions are intentional for model routing.
-"vestry/orchestrator/tools.py" = ["E501"]
+"vestry/orchestrator/tools/*.py" = ["E501"]
 "vestry/agents/ledger/tools.py" = ["E501"]
 # Alembic migrations: table definitions are intentionally wide.
 "alembic/**/*.py" = ["E501"]

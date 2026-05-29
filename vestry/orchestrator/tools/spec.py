@@ -1,322 +1,33 @@
-"""
-Responses-native tool registry for the unified analysis agent.
+"""Tool JSON schemas (Responses API) and ``ToolDef`` builders.
 
-Every custom tool declares a ToolFactConfig that maps its output to the correct
-fact extractor(s).  ``_attach_facts`` replaces the former ``_attach_quant_facts``
-and uses the per-tool config for source attribution and fact extraction.
+Schema literals plus the per-shape ``*_tool_def`` constructors. Depends only on
+``facts`` (for fact specs / display names); never imports handlers or registry.
 """
 
 from __future__ import annotations
 
 from collections.abc import Awaitable, Callable
-from dataclasses import dataclass, replace
-from typing import TYPE_CHECKING, Any, Literal
+from typing import Any
 
-from vestry.agents.ledger.tools import (
-    create_default_proposal_service,
-    create_ledger_proposal_tools,
-)
-from vestry.agents.quant.engine_facts import (
-    extract_account_snapshot_facts,
-    extract_allocation_facts,
-    extract_anomaly_facts,
-    extract_balance_facts,
-    extract_bankruptcy_prob_facts,
-    extract_burn_stats_facts,
-    extract_debt_score_facts,
-    extract_drawdown_facts,
-    extract_formula_facts,
-    extract_fx_rate_facts,
-    extract_life_event_facts,
-    extract_macro_facts,
-    extract_market_facts,
-    extract_no_facts,
-    extract_portfolio_risk_facts,
-    extract_prepay_vs_invest_facts,
-    extract_runway_projection_facts,
-    extract_stress_test_facts,
-)
-from vestry.agents.quant.facts import extract_quant_facts
-from vestry.agents.quant.tools import (
-    cashflow_bankruptcy_prob_impl,
-    cashflow_project_runway_impl,
-    cashflow_simulate_life_event_impl,
-    market_fx_rates_impl,
-    market_historical_returns_impl,
-    market_macro_indicators_impl,
-    quant_account_snapshot_impl,
-    quant_analyze_drawdown_impl,
-    quant_deep_scan_impl,
-    quant_eval_formula_impl,
-    quant_get_accounts_impl,
-    quant_get_balance_impl,
-    quant_get_budget_diagnostics_impl,
-    quant_get_cashflow_impl,
-    quant_get_expenses_impl,
-    quant_get_income_impl,
-    quant_simulate_spending_impl,
-    risk_analyze_drawdown_impl,
-    risk_optimize_allocation_impl,
-    risk_portfolio_analysis_impl,
-    risk_stress_test_impl,
-    scoring_anomaly_detection_impl,
-    scoring_burn_stats_impl,
-    valuation_debt_score_impl,
-    valuation_prepay_vs_invest_impl,
-)
-from vestry.agents.scout.facts import extract_scout_facts
-from vestry.agents.scout.tools import scout_market_snapshot_impl
-from vestry.agents.travel.facts import extract_travel_facts
-from vestry.agents.travel.tools import (
-    travel_budget_affordability_table_impl,
-    travel_budget_builder_impl,
-    travel_destination_cost_search_impl,
-    travel_recovery_plan_impl,
-    travel_scenario_compare_impl,
-)
-from vestry.orchestrator.ask_user_question import (
-    ASK_USER_QUESTION_TOOL_NAME,
-    ask_user_question_handler,
-)
+from vestry.orchestrator.ask_user_question import ASK_USER_QUESTION_TOOL_NAME
 from vestry.orchestrator.tool_contract import (
     NativeToolAdapter,
     ToolDef,
     ToolDisplaySpec,
-    ToolFactSpec,
     ToolPermissionSpec,
     ToolResultSpec,
     ToolSemanticsSpec,
 )
 from vestry.orchestrator.tool_policy import PermissionDecision
-from vestry.orchestrator.tool_pool import (
-    RequestScopedToolPool,
-    ToolPoolRequest,
-    ToolRegistry,
-    assemble_tool_pool,
-)
-from vestry.orchestrator.tool_search import (
-    apply_deferred_tool_semantics,
-    build_tool_search_handler,
-)
+from vestry.orchestrator.tools.facts import _fact_spec_for_tool, _tool_display_name
 from vestry.orchestrator.tools_remember import (
     REMEMBER_TOOL_NAME,
     REMEMBER_TOOL_SCHEMA,
-    make_remember_handler,
     render_remember_tool_description,
 )
 from vestry.runtime.skills.constants import SKILL_TOOL_NAME
-from vestry.runtime.skills.skill_tool import skill_tool_handler
 
-if TYPE_CHECKING:
-    from vestry.agents.quant import QuantAgent
-    from vestry.agents.scout import ScoutAgent
-    from vestry.infrastructure.rag.curated import CuratedMemoryService
-
-ToolHandler = Callable[..., Awaitable[dict[str, Any]]]
-FactExtractor = Callable[[dict[str, Any]], list[dict[str, Any]]]
-FactSource = Literal["quant", "calc", "scout"]
-
-
-@dataclass(frozen=True, slots=True)
-class ToolFactConfig:
-    extractors: tuple[FactExtractor, ...]
-    summary: str = ""
-    fact_source_override: FactSource | None = None
-
-
-@dataclass(frozen=True, slots=True)
-class ResponseToolRegistry:
-    tools: list[dict[str, Any]]
-    custom_tool_handlers: dict[str, ToolHandler]
-    tool_defs: tuple[ToolDef, ...] = ()
-    request_ctx: ToolPoolRequest | None = None
-
-    def get_tool_def(self, name: str) -> ToolDef | None:
-        for tool_def in self.tool_defs:
-            if tool_def.matches_name(name):
-                return tool_def
-        return None
-
-
-def _all_custom_tool_handlers(registry: ToolRegistry) -> dict[str, ToolHandler]:
-    handlers: dict[str, ToolHandler] = {}
-    for tool_def in registry.tool_defs:
-        handler = tool_def.custom_handler
-        if handler is not None:
-            handlers[tool_def.name] = handler
-    return handlers
-
-
-# ---------------------------------------------------------------------------
-# Per-tool fact configs
-# ---------------------------------------------------------------------------
-
-TOOL_FACT_CONFIGS: dict[str, ToolFactConfig] = {
-    "quant_deep_scan": ToolFactConfig(
-        extractors=(extract_quant_facts,),
-        summary="Analyzing financials",
-    ),
-    "quant_get_balance": ToolFactConfig(
-        extractors=(extract_balance_facts,),
-        summary="Checking balance",
-        fact_source_override="quant",
-    ),
-    "quant_get_expenses": ToolFactConfig(
-        extractors=(extract_quant_facts,),
-        summary="Expense breakdown",
-    ),
-    "quant_get_income": ToolFactConfig(
-        extractors=(extract_quant_facts,),
-        summary="Income breakdown",
-    ),
-    "quant_get_cashflow": ToolFactConfig(
-        extractors=(extract_quant_facts,),
-        summary="Cash flow analysis",
-    ),
-    "quant_get_budget_diagnostics": ToolFactConfig(
-        extractors=(extract_quant_facts,),
-        summary="Budget diagnostics",
-    ),
-    "quant_simulate_spending": ToolFactConfig(
-        extractors=(extract_quant_facts,),
-        summary="Spending simulation",
-    ),
-    "quant_analyze_drawdown": ToolFactConfig(
-        extractors=(extract_drawdown_facts,),
-        summary="Drawdown analysis",
-        fact_source_override="calc",
-    ),
-    "quant_get_accounts": ToolFactConfig(
-        extractors=(extract_no_facts,),
-        summary="Account schema",
-    ),
-    "quant_account_snapshot": ToolFactConfig(
-        extractors=(extract_account_snapshot_facts,),
-        summary="Account snapshot",
-        fact_source_override="quant",
-    ),
-    "quant_eval_formula": ToolFactConfig(
-        extractors=(extract_formula_facts,),
-        summary="Formula evaluation",
-        fact_source_override="calc",
-    ),
-    "market_snapshot": ToolFactConfig(
-        extractors=(extract_market_facts, extract_scout_facts),
-        summary="Live market snapshot",
-        fact_source_override="scout",
-    ),
-    "market_fx_rates": ToolFactConfig(
-        extractors=(extract_fx_rate_facts,),
-        summary="FX rates",
-        fact_source_override="scout",
-    ),
-    "market_macro_indicators": ToolFactConfig(
-        extractors=(extract_macro_facts,),
-        summary="Macro indicators",
-        fact_source_override="scout",
-    ),
-    "market_historical_returns": ToolFactConfig(
-        extractors=(extract_no_facts,),
-        summary="Historical return data",
-        fact_source_override="scout",
-    ),
-    "cashflow_project_runway": ToolFactConfig(
-        extractors=(extract_runway_projection_facts,),
-        summary="Runway projection",
-        fact_source_override="calc",
-    ),
-    "cashflow_simulate_life_event": ToolFactConfig(
-        extractors=(extract_life_event_facts,),
-        summary="Life event simulation",
-        fact_source_override="calc",
-    ),
-    "cashflow_bankruptcy_prob": ToolFactConfig(
-        extractors=(extract_bankruptcy_prob_facts,),
-        summary="Bankruptcy Monte Carlo",
-        fact_source_override="calc",
-    ),
-    "risk_portfolio_analysis": ToolFactConfig(
-        extractors=(extract_portfolio_risk_facts,),
-        summary="Portfolio risk metrics",
-        fact_source_override="calc",
-    ),
-    "risk_optimize_allocation": ToolFactConfig(
-        extractors=(extract_allocation_facts,),
-        summary="Allocation optimization",
-        fact_source_override="calc",
-    ),
-    "risk_stress_test": ToolFactConfig(
-        extractors=(extract_stress_test_facts,),
-        summary="Stress test",
-        fact_source_override="calc",
-    ),
-    "risk_analyze_drawdown": ToolFactConfig(
-        extractors=(extract_drawdown_facts,),
-        summary="Portfolio drawdown analysis",
-        fact_source_override="calc",
-    ),
-    "valuation_debt_score": ToolFactConfig(
-        extractors=(extract_debt_score_facts,),
-        summary="Debt quality score",
-        fact_source_override="calc",
-    ),
-    "valuation_prepay_vs_invest": ToolFactConfig(
-        extractors=(extract_prepay_vs_invest_facts,),
-        summary="Prepay vs invest comparison",
-        fact_source_override="calc",
-    ),
-    "scoring_anomaly_detection": ToolFactConfig(
-        extractors=(extract_anomaly_facts,),
-        summary="Anomaly detection",
-        fact_source_override="calc",
-    ),
-    "scoring_burn_stats": ToolFactConfig(
-        extractors=(extract_burn_stats_facts,),
-        summary="Burn rate statistics",
-        fact_source_override="quant",
-    ),
-    "travel_destination_cost_search": ToolFactConfig(
-        extractors=(extract_travel_facts,),
-        summary="Researching destination costs",
-        fact_source_override="scout",
-    ),
-    "travel_budget_builder": ToolFactConfig(
-        extractors=(extract_travel_facts,),
-        summary="Building travel budget",
-        fact_source_override="calc",
-    ),
-    "travel_scenario_compare": ToolFactConfig(
-        extractors=(extract_travel_facts,),
-        summary="Comparing travel scenarios",
-        fact_source_override="calc",
-    ),
-    "travel_budget_affordability_table": ToolFactConfig(
-        extractors=(extract_travel_facts,),
-        summary="Building travel affordability table",
-        fact_source_override="calc",
-    ),
-    "travel_recovery_plan": ToolFactConfig(
-        extractors=(extract_travel_facts,),
-        summary="Calculating travel recovery plan",
-        fact_source_override="calc",
-    ),
-    "tool_result_fetch": ToolFactConfig(
-        extractors=(extract_no_facts,),
-        summary="Fetch persisted tool result",
-    ),
-    "tool_search": ToolFactConfig(
-        extractors=(extract_no_facts,),
-        summary="Tool search",
-    ),
-    ASK_USER_QUESTION_TOOL_NAME: ToolFactConfig(
-        extractors=(extract_no_facts,),
-        summary="Ask user question",
-    ),
-    SKILL_TOOL_NAME: ToolFactConfig(
-        extractors=(extract_no_facts,),
-        summary="Learning skill",
-    ),
-}
+ToolHandler = Callable[..., Awaitable[Any]]
 
 
 def _function_tool(
@@ -454,6 +165,7 @@ _ASK_USER_QUESTION_TOOL: dict[str, Any] = _function_tool(
     },
 )
 
+
 _SKILL_TOOL: dict[str, Any] = _function_tool(
     name=SKILL_TOOL_NAME,
     description=(
@@ -478,33 +190,6 @@ _SKILL_TOOL: dict[str, Any] = _function_tool(
     },
 )
 
-
-def _attach_facts(
-    tool_name: str,
-    payload: dict[str, Any],
-) -> dict[str, Any]:
-    """Enrich a tool output dict with extracted facts using per-tool config."""
-    config = TOOL_FACT_CONFIGS.get(tool_name)
-    enriched = dict(payload)
-    if config:
-        facts: list[dict[str, Any]] = []
-        for extractor in config.extractors:
-            facts.extend(extractor(enriched))
-        if config.fact_source_override is not None:
-            for fact in facts:
-                if isinstance(fact, dict):
-                    fact["source"] = config.fact_source_override
-        if facts:
-            enriched["facts"] = facts
-        if config.summary and not enriched.get("summary"):
-            enriched["summary"] = config.summary
-    enriched.setdefault("tool_name", tool_name)
-    return enriched
-
-
-# ---------------------------------------------------------------------------
-# Tool definitions (JSON Schema for Responses API)
-# ---------------------------------------------------------------------------
 
 _QUANT_TOOLS: list[dict[str, Any]] = [
     _function_tool(
@@ -883,6 +568,7 @@ _QUANT_TOOLS: list[dict[str, Any]] = [
     ),
 ]
 
+
 _CASHFLOW_TOOLS: list[dict[str, Any]] = [
     _function_tool(
         name="cashflow_project_runway",
@@ -984,6 +670,7 @@ _CASHFLOW_TOOLS: list[dict[str, Any]] = [
         },
     ),
 ]
+
 
 _RISK_TOOLS: list[dict[str, Any]] = [
     _function_tool(
@@ -1104,6 +791,7 @@ _RISK_TOOLS: list[dict[str, Any]] = [
     ),
 ]
 
+
 _VALUATION_TOOLS: list[dict[str, Any]] = [
     _function_tool(
         name="valuation_debt_score",
@@ -1171,6 +859,7 @@ _VALUATION_TOOLS: list[dict[str, Any]] = [
         },
     ),
 ]
+
 
 _MARKET_TOOLS: list[dict[str, Any]] = [
     _function_tool(
@@ -1252,6 +941,7 @@ _MARKET_TOOLS: list[dict[str, Any]] = [
     ),
 ]
 
+
 _SCORING_TOOLS: list[dict[str, Any]] = [
     _function_tool(
         name="scoring_anomaly_detection",
@@ -1312,6 +1002,7 @@ _SCORING_TOOLS: list[dict[str, Any]] = [
     ),
 ]
 
+
 _TRAVEL_DESTINATION_COST_SEARCH_TOOL = _function_tool(
     name="travel_destination_cost_search",
     description=(
@@ -1338,6 +1029,7 @@ _TRAVEL_DESTINATION_COST_SEARCH_TOOL = _function_tool(
         "additionalProperties": False,
     },
 )
+
 
 _TRAVEL_TOOLS: list[dict[str, Any]] = [
     # Temporarily hidden from the model surface. Keep the schema and handler in
@@ -1578,21 +1270,6 @@ _TRAVEL_TOOLS: list[dict[str, Any]] = [
 # ---------------------------------------------------------------------------
 # create_all_tools
 # ---------------------------------------------------------------------------
-
-
-def _tool_display_name(name: str) -> str:
-    return name.replace("_", " ").title()
-
-
-def _fact_spec_for_tool(tool_name: str) -> ToolFactSpec:
-    config = TOOL_FACT_CONFIGS.get(tool_name)
-    if config is None:
-        return ToolFactSpec()
-    return ToolFactSpec(
-        extractors=config.extractors,
-        fact_source_override=config.fact_source_override,
-        default_summary=config.summary,
-    )
 
 
 _INLINE_ARTIFACT_TOOL_NAMES = frozenset({"travel_budget_affordability_table"})
@@ -1973,370 +1650,4 @@ def _native_tool_defs() -> tuple[ToolDef, ...]:
                 group="native",
             ),
         ),
-    )
-
-
-def create_tool_registry(
-    quant_agent: QuantAgent,
-    scout_agent: ScoutAgent,
-    proposal_service: Any | None = None,
-    *,
-    include_runtime_skill_tool: bool = True,
-    curated: CuratedMemoryService | None = None,
-) -> ToolRegistry:
-    resolved_proposal_service = proposal_service or create_default_proposal_service()
-
-    # -- Quant handlers -------------------------------------------------------
-
-    async def quant_deep_scan(arguments: dict[str, Any]) -> dict[str, Any]:
-        if "cash_flow_months" in arguments:
-            arguments["cash_flow_months"] = int(arguments["cash_flow_months"])
-        result = await quant_deep_scan_impl(agent=quant_agent, **arguments)
-        return _attach_facts("quant_deep_scan", result)
-
-    async def quant_get_balance(arguments: dict[str, Any]) -> dict[str, Any]:
-        result = await quant_get_balance_impl(agent=quant_agent, **arguments)
-        return _attach_facts("quant_get_balance", result)
-
-    async def quant_get_expenses(arguments: dict[str, Any]) -> dict[str, Any]:
-        result = await quant_get_expenses_impl(agent=quant_agent, **arguments)
-        return _attach_facts("quant_get_expenses", result)
-
-    async def quant_get_income(arguments: dict[str, Any]) -> dict[str, Any]:
-        result = await quant_get_income_impl(agent=quant_agent, **arguments)
-        return _attach_facts("quant_get_income", result)
-
-    async def quant_get_cashflow(arguments: dict[str, Any]) -> dict[str, Any]:
-        result = await quant_get_cashflow_impl(agent=quant_agent, **arguments)
-        return _attach_facts("quant_get_cashflow", result)
-
-    async def quant_get_budget_diagnostics(
-        arguments: dict[str, Any],
-    ) -> dict[str, Any]:
-        result = await quant_get_budget_diagnostics_impl(
-            agent=quant_agent,
-            **arguments,
-        )
-        return _attach_facts("quant_get_budget_diagnostics", result)
-
-    async def quant_simulate_spending(arguments: dict[str, Any]) -> dict[str, Any]:
-        result = await quant_simulate_spending_impl(agent=quant_agent, **arguments)
-        return _attach_facts("quant_simulate_spending", result)
-
-    async def quant_analyze_drawdown(arguments: dict[str, Any]) -> dict[str, Any]:
-        result = await quant_analyze_drawdown_impl(agent=quant_agent, **arguments)
-        if not isinstance(result, dict):
-            result = {"result": result}
-        return _attach_facts("quant_analyze_drawdown", result)
-
-    async def quant_get_accounts(_arguments: dict[str, Any]) -> dict[str, Any]:
-        result = await quant_get_accounts_impl(agent=quant_agent)
-        return _attach_facts("quant_get_accounts", result)
-
-    async def quant_account_snapshot(arguments: dict[str, Any]) -> dict[str, Any]:
-        result = await quant_account_snapshot_impl(agent=quant_agent, **arguments)
-        return _attach_facts("quant_account_snapshot", result)
-
-    async def quant_eval_formula(arguments: dict[str, Any]) -> dict[str, Any]:
-        result = await quant_eval_formula_impl(agent=quant_agent, **arguments)
-        return _attach_facts("quant_eval_formula", result)
-
-    # -- Cashflow handlers ----------------------------------------------------
-
-    async def cashflow_project_runway(arguments: dict[str, Any]) -> dict[str, Any]:
-        result = await cashflow_project_runway_impl(agent=quant_agent, **arguments)
-        if not isinstance(result, dict):
-            result = {"result": result}
-        return _attach_facts("cashflow_project_runway", result)
-
-    async def cashflow_simulate_life_event(arguments: dict[str, Any]) -> dict[str, Any]:
-        result = await cashflow_simulate_life_event_impl(agent=quant_agent, **arguments)
-        if not isinstance(result, dict):
-            result = {"result": result}
-        return _attach_facts("cashflow_simulate_life_event", result)
-
-    async def cashflow_bankruptcy_prob(arguments: dict[str, Any]) -> dict[str, Any]:
-        result = await cashflow_bankruptcy_prob_impl(agent=quant_agent, **arguments)
-        if not isinstance(result, dict):
-            result = {"result": result}
-        return _attach_facts("cashflow_bankruptcy_prob", result)
-
-    # -- Risk handlers --------------------------------------------------------
-
-    async def risk_portfolio_analysis(arguments: dict[str, Any]) -> dict[str, Any]:
-        result = await risk_portfolio_analysis_impl(agent=quant_agent, **arguments)
-        if not isinstance(result, dict):
-            result = {"result": result}
-        return _attach_facts("risk_portfolio_analysis", result)
-
-    async def risk_optimize_allocation(arguments: dict[str, Any]) -> dict[str, Any]:
-        result = await risk_optimize_allocation_impl(agent=quant_agent, **arguments)
-        if not isinstance(result, dict):
-            result = {"result": result}
-        return _attach_facts("risk_optimize_allocation", result)
-
-    async def risk_stress_test(arguments: dict[str, Any]) -> dict[str, Any]:
-        result = await risk_stress_test_impl(agent=quant_agent, **arguments)
-        if not isinstance(result, dict):
-            result = {"result": result}
-        return _attach_facts("risk_stress_test", result)
-
-    async def risk_analyze_drawdown(arguments: dict[str, Any]) -> dict[str, Any]:
-        result = await risk_analyze_drawdown_impl(agent=quant_agent, **arguments)
-        if not isinstance(result, dict):
-            result = {"result": result}
-        return _attach_facts("risk_analyze_drawdown", result)
-
-    # -- Valuation handlers ---------------------------------------------------
-
-    async def valuation_debt_score(arguments: dict[str, Any]) -> dict[str, Any]:
-        result = await valuation_debt_score_impl(agent=quant_agent, **arguments)
-        if not isinstance(result, dict):
-            result = {"result": result}
-        return _attach_facts("valuation_debt_score", result)
-
-    async def valuation_prepay_vs_invest(arguments: dict[str, Any]) -> dict[str, Any]:
-        result = await valuation_prepay_vs_invest_impl(agent=quant_agent, **arguments)
-        if not isinstance(result, dict):
-            result = {"result": result}
-        return _attach_facts("valuation_prepay_vs_invest", result)
-
-    # -- Market handlers ------------------------------------------------------
-
-    async def market_snapshot(arguments: dict[str, Any]) -> dict[str, Any]:
-        result = await scout_market_snapshot_impl(agent=scout_agent, **arguments)
-        if not isinstance(result, dict):
-            result = {"market_data": result}
-        return _attach_facts("market_snapshot", result)
-
-    async def market_fx_rates(arguments: dict[str, Any]) -> dict[str, Any]:
-        result = await market_fx_rates_impl(agent=quant_agent, **arguments)
-        return _attach_facts("market_fx_rates", result)
-
-    async def market_macro_indicators(_arguments: dict[str, Any]) -> dict[str, Any]:
-        result = await market_macro_indicators_impl(agent=quant_agent)
-        if not isinstance(result, dict):
-            result = {"result": result}
-        return _attach_facts("market_macro_indicators", result)
-
-    async def market_historical_returns(arguments: dict[str, Any]) -> dict[str, Any]:
-        result = await market_historical_returns_impl(agent=quant_agent, **arguments)
-        if not isinstance(result, dict):
-            result = {"data": result}
-        return _attach_facts("market_historical_returns", result)
-
-    # -- Scoring handlers -----------------------------------------------------
-
-    async def scoring_anomaly_detection(arguments: dict[str, Any]) -> dict[str, Any]:
-        result = await scoring_anomaly_detection_impl(agent=quant_agent, **arguments)
-        if not isinstance(result, dict):
-            result = {"anomalies": result}
-        return _attach_facts("scoring_anomaly_detection", result)
-
-    async def scoring_burn_stats(arguments: dict[str, Any]) -> dict[str, Any]:
-        result = await scoring_burn_stats_impl(agent=quant_agent, **arguments)
-        if not isinstance(result, dict):
-            result = {"result": result}
-        return _attach_facts("scoring_burn_stats", result)
-
-    # -- Travel handlers ------------------------------------------------------
-
-    async def travel_destination_cost_search(
-        arguments: dict[str, Any],
-    ) -> dict[str, Any]:
-        result = await travel_destination_cost_search_impl(
-            scout_agent=scout_agent,
-            **arguments,
-        )
-        return _attach_facts("travel_destination_cost_search", result)
-
-    async def travel_budget_builder(arguments: dict[str, Any]) -> dict[str, Any]:
-        result = await travel_budget_builder_impl(**arguments)
-        return _attach_facts("travel_budget_builder", result)
-
-    async def travel_scenario_compare(arguments: dict[str, Any]) -> dict[str, Any]:
-        result = await travel_scenario_compare_impl(**arguments)
-        return _attach_facts("travel_scenario_compare", result)
-
-    async def travel_budget_affordability_table(
-        arguments: dict[str, Any],
-    ) -> dict[str, Any]:
-        result = await travel_budget_affordability_table_impl(**arguments)
-        return _attach_facts("travel_budget_affordability_table", result)
-
-    async def travel_recovery_plan(arguments: dict[str, Any]) -> dict[str, Any]:
-        result = await travel_recovery_plan_impl(**arguments)
-        return _attach_facts("travel_recovery_plan", result)
-
-    # -- Assemble registry ----------------------------------------------------
-
-    proposal_tools, proposal_handlers = create_ledger_proposal_tools(
-        resolved_proposal_service
-    )
-
-    custom_tool_handlers: dict[str, ToolHandler] = {
-        "tool_result_fetch": _tool_result_fetch_unavailable,
-        "quant_deep_scan": quant_deep_scan,
-        "quant_get_balance": quant_get_balance,
-        "quant_get_expenses": quant_get_expenses,
-        "quant_get_income": quant_get_income,
-        "quant_get_cashflow": quant_get_cashflow,
-        "quant_get_budget_diagnostics": quant_get_budget_diagnostics,
-        "quant_simulate_spending": quant_simulate_spending,
-        "quant_analyze_drawdown": quant_analyze_drawdown,
-        "quant_get_accounts": quant_get_accounts,
-        "quant_account_snapshot": quant_account_snapshot,
-        "quant_eval_formula": quant_eval_formula,
-        "cashflow_project_runway": cashflow_project_runway,
-        "cashflow_simulate_life_event": cashflow_simulate_life_event,
-        "cashflow_bankruptcy_prob": cashflow_bankruptcy_prob,
-        "risk_portfolio_analysis": risk_portfolio_analysis,
-        "risk_optimize_allocation": risk_optimize_allocation,
-        "risk_stress_test": risk_stress_test,
-        "risk_analyze_drawdown": risk_analyze_drawdown,
-        "valuation_debt_score": valuation_debt_score,
-        "valuation_prepay_vs_invest": valuation_prepay_vs_invest,
-        "market_snapshot": market_snapshot,
-        "market_fx_rates": market_fx_rates,
-        "market_macro_indicators": market_macro_indicators,
-        "market_historical_returns": market_historical_returns,
-        "scoring_anomaly_detection": scoring_anomaly_detection,
-        "scoring_burn_stats": scoring_burn_stats,
-        "travel_destination_cost_search": travel_destination_cost_search,
-        "travel_budget_builder": travel_budget_builder,
-        "travel_scenario_compare": travel_scenario_compare,
-        "travel_budget_affordability_table": travel_budget_affordability_table,
-        "travel_recovery_plan": travel_recovery_plan,
-        ASK_USER_QUESTION_TOOL_NAME: ask_user_question_handler,
-        **proposal_handlers,
-    }
-
-    custom_tool_groups = (
-        ("quant", _QUANT_TOOLS),
-        ("cashflow", _CASHFLOW_TOOLS),
-        ("risk", _RISK_TOOLS),
-        ("valuation", _VALUATION_TOOLS),
-        ("market", _MARKET_TOOLS),
-        ("scoring", _SCORING_TOOLS),
-        ("travel", _TRAVEL_TOOLS),
-    )
-
-    tool_defs: list[ToolDef] = [*_native_tool_defs(), _tool_result_fetch_def()]
-    if include_runtime_skill_tool:
-
-        async def skill_tool(arguments: dict[str, Any]) -> dict[str, Any]:
-            result = await skill_tool_handler(arguments)
-            return _attach_facts(SKILL_TOOL_NAME, result)
-
-        custom_tool_handlers[SKILL_TOOL_NAME] = skill_tool
-        _skill_tool_base = _custom_tool_def(
-            _SKILL_TOOL,
-            handler=skill_tool,
-            group="skills",
-        )
-        tool_defs.append(
-            replace(
-                _skill_tool_base,
-                results=ToolResultSpec(
-                    max_result_chars=72_000,
-                    persist_above_chars=24_000,
-                ),
-                display=replace(
-                    _skill_tool_base.display,
-                    user_facing_name="Skill",
-                    collapse_kind="read",
-                    result_kind="document",
-                ),
-            )
-        )
-    for group, tool_group in custom_tool_groups:
-        for tool_schema in tool_group:
-            name = str(tool_schema["name"])
-            tool_defs.append(
-                _custom_tool_def(
-                    tool_schema,
-                    handler=custom_tool_handlers[name],
-                    group=group,
-                )
-            )
-
-    for tool_schema in proposal_tools:
-        name = str(tool_schema["name"])
-        if name == "bookkeeping_suggest_defaults":
-            tool_defs.append(
-                _bookkeeping_suggest_tool_def(
-                    tool_schema,
-                    handler=proposal_handlers[name],
-                )
-            )
-        else:
-            tool_defs.append(
-                _proposal_tool_def(
-                    tool_schema,
-                    handler=proposal_handlers[name],
-                )
-            )
-
-    tool_defs.append(
-        _ask_user_question_tool_def(
-            _ASK_USER_QUESTION_TOOL,
-            handler=ask_user_question_handler,
-        )
-    )
-
-    if curated is not None:
-        # Resolve flag late so test fixtures can construct the registry
-        # with curated injected even when the global ``settings``
-        # singleton has the flag off.
-        from vestry.config import get_settings
-
-        if get_settings().use_curated_memory:
-            remember_handler = make_remember_handler(curated)
-            custom_tool_handlers[REMEMBER_TOOL_NAME] = remember_handler
-            tool_defs.append(_remember_tool_def(handler=remember_handler))
-    tool_defs = list(apply_deferred_tool_semantics(tool_defs))
-    base_registry = ToolRegistry(tool_defs=tuple(tool_defs))
-    tool_search_handler = build_tool_search_handler(base_registry)
-    return ToolRegistry(
-        tool_defs=(*tool_defs, _tool_search_def(handler=tool_search_handler))
-    )
-
-
-def create_request_tool_pool(
-    quant_agent: QuantAgent,
-    scout_agent: ScoutAgent,
-    proposal_service: Any | None = None,
-    request_ctx: ToolPoolRequest | None = None,
-    *,
-    include_runtime_skill_tool: bool = True,
-) -> RequestScopedToolPool:
-    registry = create_tool_registry(
-        quant_agent=quant_agent,
-        scout_agent=scout_agent,
-        proposal_service=proposal_service,
-        include_runtime_skill_tool=include_runtime_skill_tool,
-    )
-    return assemble_tool_pool(registry, request_ctx)
-
-
-def create_all_tools(
-    quant_agent: QuantAgent,
-    scout_agent: ScoutAgent,
-    proposal_service: Any | None = None,
-    request_ctx: ToolPoolRequest | None = None,
-    *,
-    include_runtime_skill_tool: bool = True,
-) -> ResponseToolRegistry:
-    registry = create_tool_registry(
-        quant_agent=quant_agent,
-        scout_agent=scout_agent,
-        proposal_service=proposal_service,
-        include_runtime_skill_tool=include_runtime_skill_tool,
-    )
-    tool_pool = assemble_tool_pool(registry, request_ctx)
-    return ResponseToolRegistry(
-        tools=list(tool_pool.rendered_tools),
-        custom_tool_handlers=_all_custom_tool_handlers(registry),
-        tool_defs=registry.tool_defs,
-        request_ctx=tool_pool.request,
     )

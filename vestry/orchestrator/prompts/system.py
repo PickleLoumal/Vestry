@@ -4,18 +4,17 @@ Unified system prompt for the Responses-native analysis agent.
 
 from __future__ import annotations
 
+from typing import TYPE_CHECKING
+
 from vestry.orchestrator.prompts.memory_taxonomy import MEMORY_HYGIENE_SECTION
-from vestry.prompts.date_header import get_date_header
 from vestry.prompts.registry import get_prompt
 
-TOOL_CALLING_SCHEMA = ""
-
-# Sentinel returned by ``MemoryContext.to_prompt_context`` when no curated /
-# tiered / session memory is available. We treat it as "empty" so the
-# hygiene section is not injected on cold starts (avoids spending tokens on
-# rules that can't apply yet).
-_EMPTY_MEMORY_SENTINEL = "No conversation history available."
-ANALYSIS_DEPTH_GUIDANCE = ""
+if TYPE_CHECKING:
+    from vestry.infrastructure.rag.models import CuratedMemory
+    from vestry.orchestrator.prompts.fragments.base import (
+        PermissionSummary,
+        SessionEnvironment,
+    )
 
 UNIFIED_AGENT_SYSTEM_PROMPT = get_prompt("strategist/unified-system-v1")
 
@@ -50,34 +49,27 @@ def build_unified_system_prompt(
     success_case_section: str | None = None,
     account_schema: list[str] | None = None,
     skill_runtime_section: str | None = None,
+    permissions: PermissionSummary | None = None,
+    environment: SessionEnvironment | None = None,
+    user_instructions: tuple[CuratedMemory, ...] = (),
 ) -> str:
-    sections = [
-        get_date_header(),
-        UNIFIED_AGENT_SYSTEM_PROMPT,
-    ]
+    from vestry.orchestrator.prompts.fragments import (
+        SystemPromptInputs,
+        assemble_system_prompt,
+    )
 
-    if skill_runtime_section:
-        sections.append(skill_runtime_section)
-
-    if cfo_knowledge:
-        sections.append(CFO_KNOWLEDGE_SECTION.format(cfo_knowledge=cfo_knowledge))
-    if memory_context:
-        sections.append(MEMORY_CONTEXT_SECTION.format(memory_context=memory_context))
-        # Only inject the hygiene block when there is real memory content to
-        # discipline — the sentinel string means the retrieval layer found
-        # nothing, so the rules have nothing to bind to.
-        if memory_context.strip() != _EMPTY_MEMORY_SENTINEL:
-            sections.append(MEMORY_HYGIENE_PROMPT_SECTION)
-    if success_case_section:
-        sections.append(
-            SUCCESS_CASE_SECTION.format(success_case_section=success_case_section),
+    return assemble_system_prompt(
+        SystemPromptInputs(
+            memory_context=memory_context,
+            cfo_knowledge=cfo_knowledge,
+            success_case_section=success_case_section,
+            account_schema=tuple(account_schema) if account_schema else None,
+            skill_runtime_section=skill_runtime_section,
+            permissions=permissions,
+            environment=environment,
+            user_instructions=user_instructions,
         )
-    if account_schema:
-        sections.append(
-            ACCOUNT_SCHEMA_SECTION.format(account_schema="\n".join(account_schema[:120])),
-        )
-
-    return "\n\n".join(section for section in sections if section)
+    )
 
 
 def build_orchestrator_system_prompt(
@@ -95,6 +87,4 @@ def build_orchestrator_system_prompt(
 
 TOOL_PLANNER_SYSTEM = UNIFIED_AGENT_SYSTEM_PROMPT
 OUTPUT_PLANNER_SYSTEM = UNIFIED_AGENT_SYSTEM_PROMPT
-TOOL_PLANNER_SCHEMA = TOOL_CALLING_SCHEMA
-OUTPUT_PLANNER_SCHEMA = TOOL_CALLING_SCHEMA
 ORCHESTRATOR_SYSTEM_PROMPT = UNIFIED_AGENT_SYSTEM_PROMPT

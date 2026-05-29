@@ -2542,6 +2542,20 @@ class MemoryService:
         )
         return entities
 
+    async def fetch_user_instructions(self, *, user_id: str) -> list[CuratedMemory]:
+        """Always-on active curated user_profile + playbook for the fragment."""
+        if self._curated is None:
+            return []
+        profile, playbook = await asyncio.gather(
+            self._curated.list_for_user(
+                user_id=user_id, memory_type="user_profile", limit=10
+            ),
+            self._curated.list_for_user(
+                user_id=user_id, memory_type="playbook", limit=10
+            ),
+        )
+        return [*profile, *playbook]
+
     async def _retrieve_curated_for_context(
         self,
         *,

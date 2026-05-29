@@ -8,18 +8,17 @@ from pydantic import BaseModel, Field
 
 from vestry.runtime import VerificationIssue, VerifiedClaim
 
+# `ExtractedNumber` now lives in an import-light leaf module shared with test
+# harnesses. Re-exported here to preserve the historical import path
+# (`vestry.agents.guardian.verification.ExtractedNumber`).
+from vestry.utils.number_extraction import ExtractedNumber
 
-class ExtractedNumber(BaseModel):
-    """A number extracted from normalized answer text."""
-
-    text: str = Field(description="Exact substring in source text, e.g. '245 万'")
-    value: float = Field(description="Normalized numeric value, e.g. 2_450_000.0")
-    unit: str | None = Field(
-        default=None,
-        description="Detected unit: 'HKD', 'USD', '%', 'months', etc.",
-    )
-    start: int = Field(description="Char offset (start) in source text")
-    end: int = Field(description="Char offset (end) in source text")
+__all__ = [
+    "ExtractedNumber",
+    "GroundTruthEntry",
+    "VerificationMap",
+    "VerifiedClaim",
+]
 
 
 class GroundTruthEntry(BaseModel):
