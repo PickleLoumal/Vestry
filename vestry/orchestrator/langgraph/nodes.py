@@ -14,6 +14,14 @@ from langgraph.config import get_stream_writer
 from vestry.application.services.facts import FactCollector
 from vestry.infrastructure.rag.memory import MemoryService
 from vestry.orchestrator.citation_normalizer import CitationNormalizer
+from vestry.orchestrator.context_manager import (
+    ContextManager,
+    RagRetrievalTranscriptStore,
+)
+from vestry.orchestrator.prompts.fragments import (
+    PermissionSummary,
+    SessionEnvironment,
+)
 from vestry.orchestrator.responses_loop import (
     ResponsesAgentLoop,
     RuntimeCompleted,
@@ -34,7 +42,11 @@ from vestry.orchestrator.tool_display import (
     build_tool_permission_resolved_display,
     build_tool_result_display,
 )
-from vestry.orchestrator.tool_policy import InMemoryToolPermissionStore
+from vestry.orchestrator.tool_policy import (
+    InMemoryToolPermissionStore,
+    ToolPermissionContext,
+    build_default_tool_policy_engine,
+)
 from vestry.orchestrator.tool_pool import (
     ToolPoolRequest,
     ToolRegistry,
@@ -203,6 +215,69 @@ def _account_scope_handlers(
 
         scoped[tool_name] = _wrapped
     return scoped
+
+
+def _derive_permission_summary(
+    tool_registry: ResponseToolRegistry | None,
+    turn_context: RuntimeTurnContext,
+) -> PermissionSummary | None:
+    """Coarse per-tool policy snapshot for the system-prompt fragment.
+
+    Evaluates every tool def with empty arguments and a default request ctx;
+    this is an intentionally coarse summary (no live call args). Per-tool
+    failures are skipped defensively so prompt assembly never crashes.
+    """
+    if tool_registry is None or not tool_registry.tool_defs:
+        return None
+    engine = build_default_tool_policy_engine()
+    req = turn_context.tool_pool_request()
+    ask: list[str] = []
+    for td in tool_registry.tool_defs:
+        try:
+            decision = engine.evaluate(
+                ToolPermissionContext(
+                    call_id="",
+                    tool_name=td.name,
+                    arguments={},
+                    tool_def=td,
+                    request_ctx=req,
+                )
+            )
+        except Exception:
+            continue
+        if decision.decision == "ask":
+            ask.append(td.name)
+    return PermissionSummary(
+        ask_gated_tools=tuple(ask),
+        has_propose_tools=any(n.startswith("propose_") for n in ask),
+    )
+
+
+def _derive_session_environment(
+    turn_context: RuntimeTurnContext,
+) -> SessionEnvironment:
+    """Structured route/ledger/actor/mentions snapshot for the prompt fragment.
+
+    Date is intentionally omitted (already emitted by the date fragment). Mention
+    keys are translated to the fragment's contract: label_snapshot→label,
+    currency_code→currency.
+    """
+    mentions: list[dict[str, str]] = []
+    for m in turn_context.mentions:
+        label = m.get("label_snapshot")
+        if not label:
+            continue
+        mention: dict[str, str] = {"label": label}
+        currency = m.get("currency_code")
+        if currency:
+            mention["currency"] = currency
+        mentions.append(mention)
+    return SessionEnvironment(
+        current_route=turn_context.current_route,
+        active_ledger_id=turn_context.active_ledger_id,
+        actor_role=turn_context.extra_metadata.get("actor_role"),
+        mentions=tuple(mentions),
+    )
 
 
 def _request_scoped_tool_registry(
@@ -670,24 +745,31 @@ class SynthesisNodeService:
         is_revise = context.revise_count > 0
         critic_feedback = (context.critic_feedback or "").strip() if is_revise else ""
 
-        retrieved_context = _format_selected_context(context)
-        bookkeeping_schema: list[str] | None = None
-        if self._bookkeeping_schema_provider is not None:
-            bookkeeping_schema = await self._bookkeeping_schema_provider()
-        system_prompt = await self._build_system_prompt(
-            context,
-            retrieved_context,
-            account_schema=bookkeeping_schema,
-            critic_feedback=critic_feedback or None,
-        )
-
         turn_context = RuntimeTurnContext.from_graph_request(context.request)
+        resume_payload = turn_context.tool_permission_resume
+        is_resume = isinstance(resume_payload, Mapping)
+
+        retrieved_context = _format_selected_context(context)
+        if is_resume:
+            # Resume builds loop_input solely from prepared_outputs; the system
+            # prompt is never read, so skip the DB-backed prompt build entirely.
+            system_prompt = ""
+        else:
+            bookkeeping_schema: list[str] | None = None
+            if self._bookkeeping_schema_provider is not None:
+                bookkeeping_schema = await self._bookkeeping_schema_provider()
+            system_prompt = await self._build_system_prompt(
+                context,
+                retrieved_context,
+                account_schema=bookkeeping_schema,
+                critic_feedback=critic_feedback or None,
+            )
+
         request_metadata = turn_context.to_graph_metadata()
         tool_registry = _request_scoped_tool_registry(
             self._tool_registry,
             request_metadata=request_metadata,
         )
-        resume_payload = turn_context.tool_permission_resume
         resume_fact_rows = (
             _coerce_resume_fact_rows(
                 resume_payload.get("collected_facts_before_permission")
@@ -726,64 +808,14 @@ class SynthesisNodeService:
         )
 
         resume_previous_response_id: str | None = None
-        if isinstance(resume_payload, Mapping):
-            raw_prepared_outputs = resume_payload.get("prepared_outputs")
-            loop_input = [
-                dict(item)
-                for item in raw_prepared_outputs
-                if isinstance(raw_prepared_outputs, list) and isinstance(item, Mapping)
-            ]
-            raw_previous_response_id = resume_payload.get("previous_response_id")
-            resume_previous_response_id = (
-                raw_previous_response_id.strip()
-                if isinstance(raw_previous_response_id, str)
-                and raw_previous_response_id.strip()
-                else None
-            )
-        else:
-            loop_input = [
-                {"role": "system", "content": system_prompt},
-            ]
 
-        # Inject prior session conversation as real user/assistant message
-        # pairs so the LLM sees a true multi-turn dialog, not a flat blob of
-        # RAG-style memory text inside the system prompt.
-        if not is_revise and not isinstance(resume_payload, Mapping):
-            session_turns: list[tuple[str, str, str]] = []
-            retrieval_state_for_history = _retrieval_state_from_context(context)
-            if retrieval_state_for_history is not None:
-                for _hist_item in retrieval_state_for_history.selected_context.items:
-                    if _hist_item.source != "memory":
-                        continue
-                    if _hist_item.item_kind != "session_interaction":
-                        continue
-                    _user_q = (_hist_item.title or "").strip()
-                    _assistant_a = (_hist_item.content or "").strip()
-                    if not _user_q or not _assistant_a:
-                        continue
-                    _meta = _hist_item.metadata or {}
-                    _canonical = (
-                        _meta.get("canonical") if isinstance(_meta, dict) else None
-                    )
-                    _created_iso = ""
-                    if isinstance(_canonical, dict):
-                        _raw_created = _canonical.get("created_at")
-                        if isinstance(_raw_created, str):
-                            _created_iso = _raw_created
-                    session_turns.append((_created_iso, _user_q, _assistant_a))
-            session_turns.sort(key=lambda t: t[0])
-            for _ts_iso, _u_q, _a_a in session_turns:
-                loop_input.append({"role": "user", "content": _u_q})
-                loop_input.append({"role": "assistant", "content": _a_a})
-
-        if not isinstance(resume_payload, Mapping):
-            loop_input.append({"role": "user", "content": context.request.query})
-
+        # Build the revise context block up-front; both the resume and the
+        # non-resume branch append/forward it when revising. Re-entry must
+        # AUDIT the prior draft using the same fact rows the original synthesis
+        # collected, so the LLM can revise minimally rather than hallucinate a
+        # brand-new answer from scratch.
+        revise_context_block: str | None = None
         if is_revise:
-            # Re-entry must AUDIT the prior draft using the same fact rows the
-            # original synthesis collected. Inject those facts + the prior
-            # draft directly into the input so the LLM can revise minimally
-            # rather than hallucinate a brand-new answer from scratch.
             prior_facts_block = _format_fact_rows_for_revise(context.collected_facts)
             prior_draft_text = ""
             if context.final_answer is not None and context.final_answer.text:
@@ -801,7 +833,50 @@ class SynthesisNodeService:
                 "(revise THIS — do NOT regenerate from scratch)\n"
                 f"{prior_draft_text or '(empty draft)'}\n"
             )
-            loop_input.append({"role": "system", "content": revise_context_block})
+
+        if isinstance(resume_payload, Mapping):
+            raw_prepared_outputs = resume_payload.get("prepared_outputs")
+            loop_input = [
+                dict(item)
+                for item in raw_prepared_outputs
+                if isinstance(raw_prepared_outputs, list) and isinstance(item, Mapping)
+            ]
+            raw_previous_response_id = resume_payload.get("previous_response_id")
+            resume_previous_response_id = (
+                raw_previous_response_id.strip()
+                if isinstance(raw_previous_response_id, str)
+                and raw_previous_response_id.strip()
+                else None
+            )
+            # Preserve current behavior: resume + revise still appends the
+            # revise block after the prepared outputs.
+            if is_revise and revise_context_block:
+                loop_input.append(
+                    {"role": "system", "content": revise_context_block}
+                )
+        else:
+            # Non-resume path: ContextManager owns loop_input assembly. It
+            # injects prior session conversation as real user/assistant message
+            # pairs (so the LLM sees a true multi-turn dialog, not a flat blob
+            # of RAG-style memory text in the system prompt), skips those pairs
+            # on revise, and appends the revise block when revising.
+            retrieval_state_for_history = _retrieval_state_from_context(context)
+            selected_items = (
+                tuple(retrieval_state_for_history.selected_context.items)
+                if retrieval_state_for_history is not None
+                else ()
+            )
+            cm = ContextManager(
+                system_prompt=system_prompt,
+                query=context.request.query,
+                transcript_store=RagRetrievalTranscriptStore(
+                    selected_items=selected_items
+                ),
+            )
+            loop_input = cm.build_loop_input(
+                is_revise=is_revise,
+                revise_block=revise_context_block,
+            )
 
         loop_kwargs: dict[str, Any] = {
             "model": context.provider.model,
@@ -1208,6 +1283,20 @@ class SynthesisNodeService:
         if retrieval_state is not None:
             for item in retrieval_state.selected_context.items:
                 if item.source == "memory" and item.content:
+                    if getattr(item, "item_kind", None) == "session_interaction":
+                        continue  # history flows only via loop_input pairs
+                    if getattr(item, "item_kind", None) == "curated_memory":
+                        _meta = getattr(item, "metadata", None) or {}
+                        _canonical = (
+                            _meta.get("canonical") if isinstance(_meta, dict) else None
+                        )
+                        _mt = (
+                            _canonical.get("memory_type")
+                            if isinstance(_canonical, dict)
+                            else None
+                        )
+                        if _mt in ("user_profile", "playbook"):
+                            continue  # flows via the user_instructions fragment
                     if memory_text is None:
                         memory_text = item.content
                     else:
@@ -1235,12 +1324,22 @@ class SynthesisNodeService:
         )
         skill_block = build_skill_runtime_section(catalog_markdown=catalog_md)
 
+        uid = turn_context.user_id
+        user_instructions = (
+            tuple(await self._memory_service.fetch_user_instructions(user_id=uid))
+            if (self._memory_service is not None and uid)
+            else ()
+        )
+
         base_prompt = self._system_prompt_builder(
             memory_context=memory_text,
             cfo_knowledge=cfo_text,
             success_case_section=success_text,
             account_schema=account_schema,
             skill_runtime_section=skill_block,
+            permissions=_derive_permission_summary(self._tool_registry, turn_context),
+            environment=_derive_session_environment(turn_context),
+            user_instructions=user_instructions,
         )
 
         if critic_feedback:

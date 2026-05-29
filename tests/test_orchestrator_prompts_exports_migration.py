@@ -9,7 +9,6 @@ import vestry.orchestrator.prompts as prompts
 
 def test_prompts_exports_include_current_public_symbols():
     expected = {
-        "ANALYSIS_DEPTH_GUIDANCE",
         "CFO_KNOWLEDGE_SECTION",
         "DREAM_GUARDRAILS_SECTION",
         "DREAM_OP_SCHEMA",
@@ -24,7 +23,6 @@ def test_prompts_exports_include_current_public_symbols():
         "PROFILE_DREAM_SCHEMA",
         "PROFILE_DREAM_SYSTEM_PROMPT",
         "REMEMBER_TOOL_USAGE_NUDGE",
-        "TOOL_CALLING_SCHEMA",
         "TRUSTING_RECALL_SECTION",
         "WHAT_NOT_TO_SAVE_SECTION",
         "build_dream_user_prompt",
