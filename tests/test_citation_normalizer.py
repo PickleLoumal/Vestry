@@ -4,6 +4,8 @@ import importlib.util
 
 import pytest
 
+from tests.support.citation_harness import CitationScenario, run_citation_scenario
+
 
 def _resolved_provider():
     from vestry.orchestrator.langgraph.types import (
@@ -97,75 +99,54 @@ def test_citation_normalizer_buffers_open_bracket_before_streamed_ref() -> None:
 
 
 @pytest.mark.asyncio
-async def test_synthesis_node_service_normalizes_streamed_citations(monkeypatch: pytest.MonkeyPatch) -> None:
+async def test_synthesis_node_service_normalizes_streamed_citations(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
     assert importlib.util.find_spec("vestry.orchestrator.citation_normalizer") is not None
 
-    from vestry.orchestrator.langgraph.nodes import SynthesisNodeService
-    from vestry.orchestrator.responses_loop import (
-        RuntimeCompleted,
-        RuntimeTextDelta,
-        RuntimeToolEnd,
-    )
+    from vestry.presentation.schemas.streaming import FactRow
     from vestry.runtime import AnswerDeltaEvent
 
-    written_events = []
-
-    def _writer(event) -> None:
-        written_events.append(event)
-
-    class _FakeResponsesAgentLoop:
-        def __init__(self, *, client, custom_tool_handlers, tool_registry=None, **kwargs):
-            del client, custom_tool_handlers, tool_registry, kwargs
-
-        async def run(self, **kwargs):
-            del kwargs
-            yield RuntimeToolEnd(
-                call_id="call_1",
-                tool_name="quant_get_balance",
-                is_native=False,
-                summary="Balance ready",
-                output={},
-                duration_ms=5,
-                facts=[
-                    {
-                        "id": "q_001",
-                        "source": "quant",
-                        "label": "Runway",
-                        "display_value": "4.0 months",
-                        "numeric_value": 4.0,
-                    },
-                    {
-                        "id": "q_002",
-                        "source": "scout",
-                        "label": "USDHKD",
-                        "display_value": "7.80",
-                        "numeric_value": 7.8,
-                    },
-                ],
-            )
-            yield RuntimeTextDelta(text="Runway [ref:q_001] and hedge ref：q_002.")
-            yield RuntimeCompleted(
-                response_id="resp_1",
-                usage={"input_tokens": 1, "output_tokens": 1, "reasoning_tokens": 0},
-            )
-
-    monkeypatch.setattr("vestry.orchestrator.langgraph.nodes.get_stream_writer", lambda: _writer)
-    monkeypatch.setattr("vestry.orchestrator.langgraph.nodes.ResponsesAgentLoop", _FakeResponsesAgentLoop)
-
-    service = SynthesisNodeService(
-        tool_registry=_empty_tool_registry(),
-        system_prompt_builder=lambda **_: "You are helpful.",
+    expected = "Runway {{FACT:q_001}} and hedge {{FACT:q_002}}."
+    scenario = CitationScenario(
+        facts=(
+            FactRow(
+                id="q_001",
+                source="quant",
+                kind="metric",
+                label="Runway",
+                numeric_value=4.0,
+                display_value="4.0 months",
+                query_timestamp="2026-05-29T00:00:00Z",
+                fact_scope="derived",
+                display_order=1,
+            ),
+            FactRow(
+                id="q_002",
+                source="scout",
+                kind="price",
+                label="USDHKD",
+                numeric_value=7.8,
+                display_value="7.80",
+                query_timestamp="2026-05-29T00:00:00Z",
+                fact_scope="external_market",
+                display_order=2,
+            ),
+        ),
+        streamed_model_chunks=("Runway [ref:q_001] and hedge ref：q_002.",),
+        expected_answer_text=expected,
     )
 
-    result = await service(_graph_context())
+    result = await run_citation_scenario(monkeypatch, scenario)
 
-    assert result.answer_chunks == ()
-    assert result.pending_answer_chunks == (
-        "Runway {{FACT:q_001}} and hedge {{FACT:q_002}}.",
+    # Answer text is buffered (not streamed as deltas) and citation refs are
+    # normalized to FACT tokens against the deterministically assigned ids.
+    assert result.final_answer_text == expected
+    assert result.answer_deltas == (expected,)
+    assert result.graph_result.answer_chunks == ()
+    assert not any(
+        isinstance(event, AnswerDeltaEvent) for event in result.runtime_events
     )
-    assert result.final_answer is not None
-    assert result.final_answer.text == "Runway {{FACT:q_001}} and hedge {{FACT:q_002}}."
-    assert not any(isinstance(event, AnswerDeltaEvent) for event in written_events)
 
 
 @pytest.mark.asyncio
@@ -339,62 +320,32 @@ async def test_synthesis_node_service_finalizes_late_known_raw_refs(
 async def test_synthesis_node_service_strips_unknown_raw_refs_from_final_answer(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
-    from vestry.orchestrator.langgraph.nodes import SynthesisNodeService
-    from vestry.orchestrator.responses_loop import (
-        RuntimeCompleted,
-        RuntimeTextDelta,
-        RuntimeToolEnd,
+    from vestry.presentation.schemas.streaming import FactRow
+
+    scenario = CitationScenario(
+        facts=(
+            FactRow(
+                id="q_001",
+                source="quant",
+                kind="metric",
+                label="Travel",
+                numeric_value=14981.67,
+                display_value="14,981.67 HKD",
+                query_timestamp="2026-05-29T00:00:00Z",
+                fact_scope="user_financial",
+                display_order=1,
+            ),
+        ),
+        # The model cites an id that was never emitted (q_013); finalize must
+        # strip the unknown raw ref instead of leaking it to the client.
+        streamed_model_chunks=("Travel total is [ref:q_013].",),
+        expected_answer_text="Travel total is.",
     )
 
-    class _FakeResponsesAgentLoop:
-        def __init__(self, *, client, custom_tool_handlers, tool_registry=None, **kwargs):
-            del client, custom_tool_handlers, tool_registry, kwargs
+    result = await run_citation_scenario(monkeypatch, scenario)
 
-        async def run(self, **kwargs):
-            del kwargs
-            yield RuntimeToolEnd(
-                call_id="call_known_fact_1",
-                tool_name="quant_get_expenses",
-                is_native=False,
-                summary="Expenses ready",
-                output={},
-                duration_ms=5,
-                facts=[
-                    {
-                        "id": "q_001",
-                        "source": "quant",
-                        "kind": "metric",
-                        "label": "Travel",
-                        "display_value": "14,981.67 HKD",
-                        "numeric_value": 14981.67,
-                    }
-                ],
-            )
-            yield RuntimeTextDelta(text="Travel total is [ref:q_013].")
-            yield RuntimeCompleted(
-                response_id="resp_unknown_fact_1",
-                usage={"input_tokens": 1, "output_tokens": 1, "reasoning_tokens": 0},
-            )
-
-    monkeypatch.setattr(
-        "vestry.orchestrator.langgraph.nodes.get_stream_writer",
-        lambda: (lambda _event: None),
-    )
-    monkeypatch.setattr(
-        "vestry.orchestrator.langgraph.nodes.ResponsesAgentLoop",
-        _FakeResponsesAgentLoop,
-    )
-
-    service = SynthesisNodeService(
-        tool_registry=_empty_tool_registry(),
-        system_prompt_builder=lambda **_: "You are helpful.",
-    )
-
-    result = await service(_graph_context())
-
-    assert result.final_answer is not None
-    assert "[ref:" not in result.final_answer.text
-    assert result.final_answer.text == "Travel total is."
+    assert "[ref:" not in result.final_answer_text
+    assert result.final_answer_text == "Travel total is."
 
 
 @pytest.mark.asyncio

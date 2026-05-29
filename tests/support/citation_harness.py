@@ -8,20 +8,18 @@ from typing import Any
 
 import pytest
 
-_FACT_TOKEN_RE = re.compile(r"\{\{FACT:[^}]+\}\}")
-_CORE_NUMBER = r"(?:\d{1,3}(?:,\d{3})+|\d+)(?:\.\d+)?"
-_UNIT_VALUES = {"MONTHS", "YEARS", "DAYS", "WEEKS", "%"}
-# Keep this extractor intentionally narrow. Importing
-# `vestry.agents.guardian.normalizer` through the normal package path triggers
-# `vestry.agents.__init__`, which eagerly imports Quant/Scout and optional
-# runtime packages such as chromadb. The harness still mirrors the Guardian
-# number/unit cases needed for citation-contract tests, but avoids making a
-# test-only helper depend on the full agent stack.
-_NUMBER_EXPR = re.compile(
-    r"(?P<number>" + _CORE_NUMBER + r")\s*"
-    r"(?P<suffix>%|months?|years?|days?|weeks?|个月|個月|年|天|周|週)?",
-    re.IGNORECASE,
+# Number extraction and markdown stripping are shared with the Guardian
+# verification path (`vestry.agents.guardian.normalizer` re-exports these).
+# `vestry.utils.number_extraction` is import-light (stdlib only), so there is a
+# single source of truth and no drift between the harness and production.
+from vestry.utils.number_extraction import (
+    ExtractedNumber,
+    extract_numbers,
+    strip_markdown,
 )
+
+_FACT_TOKEN_RE = re.compile(r"\{\{FACT:[^}]+\}\}")
+_UNIT_VALUES = {"MONTHS", "YEARS", "DAYS", "WEEKS", "%"}
 
 
 @dataclass(frozen=True, slots=True)
@@ -49,13 +47,6 @@ class BareFactNumberViolation:
     number_text: str
     number_value: float
     fact_value: float
-
-
-@dataclass(frozen=True, slots=True)
-class _ExtractedNumber:
-    text: str
-    value: float
-    unit: str | None
 
 
 async def run_citation_scenario(
@@ -152,7 +143,7 @@ def find_bare_fact_number_violations(
     facts: Sequence[Any],
 ) -> list[BareFactNumberViolation]:
     uncited_text = _FACT_TOKEN_RE.sub(" ", answer_text)
-    numbers = _extract_numbers(_strip_markdown(uncited_text))
+    numbers = extract_numbers(strip_markdown(uncited_text))
     violations: list[BareFactNumberViolation] = []
 
     for number in numbers:
@@ -226,7 +217,7 @@ def _resolved_provider() -> object:
 
 
 def _matching_fact(
-    number: _ExtractedNumber,
+    number: ExtractedNumber,
     facts: Sequence[Any],
 ) -> Any | None:
     for fact in facts:
@@ -257,58 +248,3 @@ def _units_compatible(extracted_unit: str | None, truth_unit: str | None) -> boo
         return extracted == truth
 
     return True
-
-
-def _extract_numbers(text: str) -> list[_ExtractedNumber]:
-    numbers: list[_ExtractedNumber] = []
-    for match in _NUMBER_EXPR.finditer(text):
-        raw_text = match.group(0).strip()
-        if not raw_text:
-            continue
-        try:
-            value = float(match.group("number").replace(",", ""))
-        except ValueError:
-            continue
-        numbers.append(
-            _ExtractedNumber(
-                text=raw_text,
-                value=value,
-                unit=_normalize_unit(match.group("suffix")),
-            )
-        )
-    return numbers
-
-
-def _normalize_unit(unit: str | None) -> str | None:
-    if unit is None:
-        return None
-    normalized = unit.lower()
-    if normalized in {"month", "months", "个月", "個月"}:
-        return "MONTHS"
-    if normalized in {"year", "years", "年"}:
-        return "YEARS"
-    if normalized in {"day", "days", "天"}:
-        return "DAYS"
-    if normalized in {"week", "weeks", "周", "週"}:
-        return "WEEKS"
-    if normalized == "%":
-        return "%"
-    return normalized.upper()
-
-
-def _strip_markdown(markdown: str) -> str:
-    text = re.sub(r"```[\s\S]*?```", " ", markdown)
-    text = re.sub(r"`([^`]+)`", r"\1", text)
-    text = re.sub(r"!\[[^\]]*\]\([^)]*\)", "", text)
-    text = re.sub(r"\[([^\]]+)\]\([^)]*\)", r"\1", text)
-    text = re.sub(r"\*{1,3}([^*]+)\*{1,3}", r"\1", text)
-    text = re.sub(r"_{1,3}([^_]+)_{1,3}", r"\1", text)
-    text = re.sub(r"^#{1,6}\s+", "", text, flags=re.MULTILINE)
-    text = re.sub(r"^>\s+", "", text, flags=re.MULTILINE)
-    text = re.sub(r"^[-*_]{3,}\s*$", "", text, flags=re.MULTILINE)
-    text = re.sub(r"\|", " ", text)
-    text = re.sub(r"^[\s]*[-*+]\s+", "", text, flags=re.MULTILINE)
-    text = re.sub(r"^[\s]*\d+\.\s+", "", text, flags=re.MULTILINE)
-    text = re.sub(r"[ \t]+", " ", text)
-    text = re.sub(r"\n{3,}", "\n\n", text)
-    return text.strip()
