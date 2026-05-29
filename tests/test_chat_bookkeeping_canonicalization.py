@@ -248,6 +248,41 @@ def test_unified_prompt_forbids_fake_installment_recording_claims() -> None:
     assert "start_date" in UNIFIED_AGENT_SYSTEM_PROMPT
 
 
+def test_unified_prompt_instructs_subscription_editor_contract() -> None:
+    from vestry.orchestrator.prompts.system import UNIFIED_AGENT_SYSTEM_PROMPT
+
+    assert "subscription_search" in UNIFIED_AGENT_SYSTEM_PROMPT
+    assert "propose_subscription_change" in UNIFIED_AGENT_SYSTEM_PROMPT
+    assert "`propose_subscription`" not in UNIFIED_AGENT_SYSTEM_PROMPT
+    assert (
+        "search existing subscriptions by name/source_url"
+        in UNIFIED_AGENT_SYSTEM_PROMPT
+    )
+    assert "only a unique strong match" in UNIFIED_AGENT_SYSTEM_PROMPT
+    assert "Multiple or weak subscription matches require `ask_user_question`" in (
+        UNIFIED_AGENT_SYSTEM_PROMPT
+    )
+    assert (
+        "Missing required subscription fields for create/update/pause/resume/delete"
+        in UNIFIED_AGENT_SYSTEM_PROMPT
+    )
+    assert "Prefer pause over delete" in UNIFIED_AGENT_SYSTEM_PROMPT
+    assert "delete only removes the subscription plan, not history" in (
+        UNIFIED_AGENT_SYSTEM_PROMPT
+    )
+    assert (
+        "Create requires explicit `name`, `amount`, `currency`, `frequency`, "
+        "`billing_anchor_date`, `account_id`, `category_id`, `tags`, `auto_post`, "
+        "and `active`"
+    ) in UNIFIED_AGENT_SYSTEM_PROMPT
+    assert "no agent-side defaulting" in UNIFIED_AGENT_SYSTEM_PROMPT
+    assert "Update uses `subscription_id` plus `patch`" in UNIFIED_AGENT_SYSTEM_PROMPT
+    assert "pause/resume/delete only target `subscription_id`" in (
+        UNIFIED_AGENT_SYSTEM_PROMPT
+    )
+    assert "no inline edits" in UNIFIED_AGENT_SYSTEM_PROMPT
+
+
 @pytest.mark.asyncio
 async def test_propose_transaction_resolves_labels_to_canonical_ids_before_store(
     monkeypatch: pytest.MonkeyPatch,

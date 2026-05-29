@@ -11,6 +11,7 @@ from contextvars import ContextVar
 from dataclasses import dataclass
 from datetime import date
 from decimal import Decimal
+from difflib import SequenceMatcher
 from typing import Any
 
 from vestry.application.services.bookkeeping_defaults import BookkeepingDefaultsService
@@ -27,6 +28,7 @@ from vestry.application.services.proposals import (
     ProposalService,
 )
 from vestry.application.services.proposals_store import InMemoryProposalStore
+from vestry.application.services.subscription_icons import resolve_subscription_icon
 from vestry.application.services.transaction_write import TransactionWriteService
 from vestry.config import settings
 from vestry.ledger.db import session_scope
@@ -98,7 +100,10 @@ async def _assert_account_exists(account_id: str) -> None:
     try:
         account_uuid = TransactionWriteService()._coerce_uuid(account_id)
     except ValueError:
-        raise
+        raise ValueError(
+            f"Account not found: {account_id!r} is not a known account name or id. "
+            "Use subscription_search or an account lookup to obtain a valid account_id."
+        ) from None
     async with session_scope() as session:
         row = await session.get(AccountModel, account_uuid)
         if row is None:
@@ -109,7 +114,10 @@ async def _assert_category_exists(category_id: str) -> None:
     try:
         category_uuid = TransactionWriteService()._coerce_uuid(category_id)
     except ValueError:
-        raise
+        raise ValueError(
+            f"Category not found: {category_id!r} is not a known category name or id. "
+            "Resolve the category to a valid category_id before proposing the change."
+        ) from None
     async with session_scope() as session:
         row = await session.get(CategoryModel, category_uuid)
         if row is None:
@@ -451,6 +459,43 @@ async def _resolve_installment_references(
     return resolved_arguments, accounts, categories
 
 
+async def _resolve_subscription_references(
+    arguments: dict[str, Any],
+) -> dict[str, Any]:
+    """Resolve account/category name references on a subscription payload or patch.
+
+    Subscriptions are expenses, so category references are matched against expense
+    categories. UUID references are left untouched. Unresolved names are also left
+    untouched so downstream validation raises a clear "not found" error rather than
+    a raw UUID-parse failure.
+    """
+
+    resolved_arguments = dict(arguments)
+    repo = LedgerTransactionRepository()
+    accounts: list[dict[str, Any]] = []
+    categories: list[dict[str, Any]] = []
+
+    account_reference = str(arguments.get("account_id") or "").strip()
+    if account_reference and not _is_uuid_reference(account_reference):
+        accounts = await repo.get_all_accounts()
+        matched_account = _match_account_reference(account_reference, accounts)
+        if matched_account is not None and matched_account.get("id"):
+            resolved_arguments["account_id"] = str(matched_account["id"])
+
+    category_reference = str(arguments.get("category_id") or "").strip()
+    if category_reference and not _is_uuid_reference(category_reference):
+        categories = await repo.get_categories()
+        matched_category = _match_category_reference(
+            category_reference,
+            categories,
+            transaction_type="expense",
+        )
+        if matched_category is not None and matched_category.get("id"):
+            resolved_arguments["category_id"] = str(matched_category["id"])
+
+    return resolved_arguments
+
+
 def _proposal_output(record, *, summary: str) -> dict[str, Any]:
     payload = record.model_dump(mode="json")
     return {
@@ -472,21 +517,41 @@ TRANSACTION_EDITABLE_FIELDS: tuple[str, ...] = (
     "tags",
 )
 
+SUBSCRIPTION_EDITABLE_FIELDS: tuple[str, ...] = (
+    "name",
+    "source_url",
+    "amount",
+    "currency",
+    "frequency",
+    "billing_anchor_date",
+    "category_id",
+    "account_id",
+    "tags",
+    "auto_post",
+    "active",
+)
+SUBSCRIPTION_FREQUENCIES: tuple[str, ...] = (
+    "weekly",
+    "monthly",
+    "quarterly",
+    "yearly",
+)
+SUBSCRIPTION_SOURCE_URL_MAX_LENGTH = 2000
+SUBSCRIPTION_MIN_TOKEN_MATCH_LENGTH = 4
+SUBSCRIPTION_MIN_FUZZY_MATCH_LENGTH = 6
+# CJK / non-latin scripts pack meaning into far fewer characters than latin, so the
+# latin length thresholds above would never trigger; allow short substring matches.
+SUBSCRIPTION_MIN_CJK_MATCH_LENGTH = 2
+SUBSCRIPTION_FUZZY_RATIO = 0.82
+_SUBSCRIPTION_CJK_PATTERN = re.compile(
+    r"[\u3040-\u30ff\u3400-\u4dbf\u4e00-\u9fff\uac00-\ud7af\uff66-\uff9f]"
+)
+
 PROPOSAL_EDITABLE_FIELDS: dict[str, tuple[str, ...]] = {
     "create_transaction": TRANSACTION_EDITABLE_FIELDS,
     "save_budget_plan": ("scope",),
-    "create_subscription": (
-        "name",
-        "amount",
-        "currency",
-        "frequency",
-        "billing_anchor_date",
-        "category_id",
-        "account_id",
-        "tags",
-        "auto_post",
-        "active",
-    ),
+    "create_subscription": SUBSCRIPTION_EDITABLE_FIELDS,
+    "update_subscription": ("patch",),
     "create_installment": (
         "name",
         "total_amount",
@@ -796,8 +861,54 @@ async def _subscription_revision_content(
             "billing_anchor_date": str(payload.get("billing_anchor_date") or ""),
             "account_id": str(payload.get("account_id") or ""),
             "category_id": str(payload.get("category_id") or ""),
+            "source_url": payload.get("source_url"),
         },
         impact_snapshot={"monthly_commitment": payload.get("amount")},
+    )
+
+
+async def _subscription_update_revision_content(
+    payload: dict[str, Any],
+    previous_revision,
+) -> ProposalRevisionContent:
+    previous_details = dict(getattr(previous_revision, "details", {}) or {})
+    current = (
+        dict(previous_details.get("current_subscription") or {})
+        if isinstance(previous_details.get("current_subscription"), dict)
+        else {}
+    )
+    previous_before = (
+        dict(previous_details.get("before") or {})
+        if isinstance(previous_details.get("before"), dict)
+        else {}
+    )
+    patch = dict(payload.get("patch") or {})
+    changed_keys = tuple(patch.keys())
+    before = {
+        key: _subscription_json_safe_value(previous_before.get(key, current.get(key)))
+        for key in changed_keys
+    }
+    after = {
+        key: _subscription_json_safe_value(patch.get(key))
+        for key in changed_keys
+    }
+    subscription_id = str(payload.get("subscription_id") or "").strip()
+    details = dict(previous_details)
+    details.update(
+        {
+            "subscription_id": subscription_id,
+            "current_subscription": _subscription_json_safe_value(current),
+            "before": before,
+            "after": after,
+        }
+    )
+    return ProposalRevisionContent(
+        summary=str(
+            previous_revision.summary or f"Update subscription {subscription_id}"
+        ).strip()
+        or f"Update subscription {subscription_id}",
+        details=details,
+        impact_snapshot=dict(getattr(previous_revision, "impact_snapshot", {}) or {}),
     )
 
 
@@ -908,11 +1019,20 @@ async def _normalize_budget_plan_payload(payload: dict[str, Any]) -> dict[str, A
 
 
 async def _normalize_subscription_payload(payload: dict[str, Any]) -> dict[str, Any]:
+    if not str(payload.get("name") or "").strip():
+        raise ValueError("name is required")
     if float(payload.get("amount", 0)) <= 0:
         raise ValueError("amount must be positive")
+    if not str(payload.get("currency") or "").strip():
+        raise ValueError("currency is required")
+    if not str(payload.get("frequency") or "").strip():
+        raise ValueError("frequency is required")
+    if not str(payload.get("account_id") or "").strip():
+        raise ValueError("account_id is required")
     await _assert_account_exists(str(payload.get("account_id") or ""))
-    if payload.get("category_id"):
-        await _assert_category_exists(str(payload["category_id"]))
+    if not str(payload.get("category_id") or "").strip():
+        raise ValueError("category_id is required")
+    await _assert_category_exists(str(payload["category_id"]))
     if "next_billing_date" in payload:
         raise ValueError(
             "legacy billing date field is no longer accepted; use billing_anchor_date"
@@ -920,11 +1040,206 @@ async def _normalize_subscription_payload(payload: dict[str, Any]) -> dict[str, 
     if not payload.get("billing_anchor_date"):
         raise ValueError("billing_anchor_date is required")
     date.fromisoformat(str(payload["billing_anchor_date"]))
+    if "tags" not in payload:
+        raise ValueError("tags is required")
+    if not isinstance(payload.get("tags"), list):
+        raise ValueError("tags must be an array")
+    if "auto_post" not in payload:
+        raise ValueError("auto_post is required")
+    if "active" not in payload:
+        raise ValueError("active is required")
     normalized = dict(payload)
-    normalized["tags"] = (
-        payload["tags"] if isinstance(payload.get("tags"), list) else []
-    )
+    if "source_url" in normalized:
+        normalized["source_url"] = _normalize_subscription_source_url(
+            normalized["source_url"]
+        )
     return normalized
+
+
+async def _normalize_update_subscription_payload(payload: dict[str, Any]) -> dict[str, Any]:
+    subscription_id = str(payload.get("subscription_id") or "").strip()
+    if not subscription_id:
+        raise ValueError("subscription_id is required")
+    patch = _validate_subscription_update_patch(payload.get("patch"))
+    await _validate_subscription_update_patch_references(patch)
+    return {
+        "subscription_id": subscription_id,
+        "patch": patch,
+    }
+
+
+def _normalize_subscription_source_url(value: Any) -> str | None:
+    if value is not None and not isinstance(value, str):
+        raise ValueError("source_url must be a string or null")
+    source_url = value.strip() if isinstance(value, str) else None
+    if not source_url:
+        return None
+    if len(source_url) > SUBSCRIPTION_SOURCE_URL_MAX_LENGTH:
+        raise ValueError("source_url must be at most 2000 characters")
+    return source_url
+
+
+def _validate_subscription_update_patch(raw_patch: Any) -> dict[str, Any]:
+    if not isinstance(raw_patch, dict):
+        raise ValueError("patch is required")
+    patch = dict(raw_patch)
+    if not patch:
+        raise ValueError("patch must be non-empty")
+    unknown = sorted(key for key in patch if key not in SUBSCRIPTION_EDITABLE_FIELDS)
+    if unknown:
+        raise ValueError(f"Unsupported update fields: {', '.join(unknown)}")
+    if "name" in patch:
+        name = str(patch.get("name") or "").strip()
+        if not name:
+            raise ValueError("name is required")
+        patch["name"] = name
+    if "source_url" in patch:
+        patch["source_url"] = _normalize_subscription_source_url(patch["source_url"])
+    if "currency" in patch:
+        currency = str(patch.get("currency") or "").strip().upper()
+        if not currency:
+            raise ValueError("currency is required")
+        patch["currency"] = currency
+    if "frequency" in patch:
+        frequency = str(patch.get("frequency") or "").strip().lower()
+        if frequency not in SUBSCRIPTION_FREQUENCIES:
+            raise ValueError("frequency must be one of weekly, monthly, quarterly, yearly")
+        patch["frequency"] = frequency
+    if "amount" in patch:
+        if patch["amount"] is None:
+            raise ValueError("amount must be positive")
+        amount = Decimal(str(patch["amount"]))
+        if amount <= 0:
+            raise ValueError("amount must be positive")
+        patch["amount"] = float(amount)
+    if "billing_anchor_date" in patch:
+        if patch["billing_anchor_date"] is None:
+            raise ValueError("billing_anchor_date is required")
+        anchor_date = (
+            patch["billing_anchor_date"]
+            if isinstance(patch["billing_anchor_date"], date)
+            else date.fromisoformat(str(patch["billing_anchor_date"]))
+        )
+        patch["billing_anchor_date"] = anchor_date.isoformat()
+    if "account_id" in patch:
+        account_id = str(patch.get("account_id") or "").strip()
+        if not account_id:
+            raise ValueError("account_id cannot be empty")
+        patch["account_id"] = account_id
+    if "category_id" in patch:
+        category_id = str(patch.get("category_id") or "").strip()
+        if not category_id:
+            raise ValueError("category_id cannot be empty")
+        patch["category_id"] = category_id
+    if "tags" in patch:
+        if not isinstance(patch.get("tags"), list):
+            raise ValueError("tags must be an array")
+        patch["tags"] = list(patch.get("tags") or [])
+    for field in ("active", "auto_post"):
+        if field in patch and not isinstance(patch[field], bool):
+            raise ValueError(f"{field} must be a boolean")
+    return patch
+
+
+def _subscription_json_safe_value(value: Any) -> Any:
+    if isinstance(value, Decimal):
+        return float(value)
+    if isinstance(value, date):
+        return value.isoformat()
+    if isinstance(value, list):
+        return [_subscription_json_safe_value(item) for item in value]
+    if isinstance(value, dict):
+        return {
+            str(key): _subscription_json_safe_value(item)
+            for key, item in value.items()
+        }
+    return value
+
+
+def _normalized_subscription_search_text(value: Any) -> str:
+    normalized = str(value or "").strip().casefold()
+    normalized = re.sub(r"^https?://", "", normalized)
+    return re.sub(r"^www\.", "", normalized)
+
+
+def _subscription_search_tokens(value: str) -> list[str]:
+    return re.findall(r"[^\W_]+", value, re.UNICODE)
+
+
+def _subscription_text_matches_query(value: Any, query: str) -> bool:
+    normalized_value = _normalized_subscription_search_text(value)
+    if not query:
+        return True
+    normalized_query = _normalized_subscription_search_text(query)
+
+    compact_query = re.sub(r"[\W_]+", "", normalized_query, flags=re.UNICODE)
+    compact_value = re.sub(r"[\W_]+", "", normalized_value, flags=re.UNICODE)
+    if not compact_query or not compact_value:
+        return False
+
+    if compact_query == compact_value:
+        return True
+
+    # CJK and other non-latin scripts: a 2-3 character name is already highly
+    # specific, so the latin token/fuzzy thresholds below are too strict. Fall back
+    # to a short bidirectional substring match (e.g. "网飞" matches "网飞会员").
+    query_has_cjk = bool(_SUBSCRIPTION_CJK_PATTERN.search(compact_query))
+    value_has_cjk = bool(_SUBSCRIPTION_CJK_PATTERN.search(compact_value))
+    if (
+        (query_has_cjk or value_has_cjk)
+        and len(compact_query) >= SUBSCRIPTION_MIN_CJK_MATCH_LENGTH
+        and (compact_query in compact_value or compact_value in compact_query)
+    ):
+        return True
+
+    query_tokens = _subscription_search_tokens(normalized_query)
+    value_tokens = _subscription_search_tokens(normalized_value)
+    meaningful_query_tokens = [
+        token
+        for token in query_tokens
+        if len(token) >= SUBSCRIPTION_MIN_TOKEN_MATCH_LENGTH
+    ]
+    if meaningful_query_tokens and all(
+        any(
+            query_token == value_token or value_token.startswith(query_token)
+            for value_token in value_tokens
+        )
+        for query_token in meaningful_query_tokens
+    ):
+        return True
+
+    if (
+        len(compact_query) >= SUBSCRIPTION_MIN_TOKEN_MATCH_LENGTH
+        and (
+            normalized_query in normalized_value
+            or compact_query in compact_value
+        )
+    ):
+        return True
+    if len(compact_query) < SUBSCRIPTION_MIN_FUZZY_MATCH_LENGTH:
+        return False
+    if query_tokens and value_tokens:
+        first_query_token = query_tokens[0]
+        first_value_token = value_tokens[0]
+        if (
+            len(first_query_token) >= SUBSCRIPTION_MIN_FUZZY_MATCH_LENGTH
+            and SequenceMatcher(None, first_query_token, first_value_token).ratio()
+            < SUBSCRIPTION_FUZZY_RATIO
+        ):
+            return False
+    return (
+        SequenceMatcher(None, compact_query, compact_value).ratio()
+        >= SUBSCRIPTION_FUZZY_RATIO
+    )
+
+
+async def _validate_subscription_update_patch_references(
+    patch: dict[str, Any],
+) -> None:
+    if "account_id" in patch:
+        await _assert_account_exists(str(patch.get("account_id") or ""))
+    if "category_id" in patch and patch.get("category_id") is not None:
+        await _assert_category_exists(str(patch["category_id"]))
 
 
 async def _normalize_installment_payload(payload: dict[str, Any]) -> dict[str, Any]:
@@ -1016,8 +1331,18 @@ def create_default_proposal_service() -> ProposalService:
 
     async def _create_subscription(payload: dict[str, Any]) -> dict[str, Any]:
         repo = LedgerSubscriptionRepository()
+        source_url = (
+            str(payload["source_url"])
+            if payload.get("source_url") is not None
+            else None
+        )
+        icon_identity = await resolve_subscription_icon(str(payload["name"]), source_url)
         return await repo.create(
             name=str(payload["name"]),
+            source_url=source_url,
+            icon_source=icon_identity.icon_source,
+            icon_key=icon_identity.icon_key,
+            icon_url=icon_identity.icon_url,
             amount=Decimal(str(payload["amount"])),
             currency=str(payload.get("currency") or "HKD"),
             frequency=str(payload.get("frequency") or "monthly"),
@@ -1032,6 +1357,69 @@ def create_default_proposal_service() -> ProposalService:
             auto_post=bool(payload.get("auto_post", False)),
             active=bool(payload.get("active", True)),
         )
+
+    async def _subscription_update_patch(payload: dict[str, Any]) -> dict[str, Any]:
+        patch = _validate_subscription_update_patch(payload.get("patch"))
+        await _validate_subscription_update_patch_references(patch)
+        if "amount" in patch:
+            patch["amount"] = Decimal(str(patch["amount"]))
+        if "billing_anchor_date" in patch:
+            patch["billing_anchor_date"] = date.fromisoformat(
+                str(patch["billing_anchor_date"])
+            )
+        return patch
+
+    async def _update_subscription(payload: dict[str, Any]) -> dict[str, Any]:
+        subscription_id = str(payload["subscription_id"])
+        repo = LedgerSubscriptionRepository()
+        patch = await _subscription_update_patch(payload)
+        if "name" in patch or "source_url" in patch:
+            existing = await repo.get_by_id(subscription_id)
+            if existing is None:
+                raise ValueError("Subscription not found")
+            icon_identity = await resolve_subscription_icon(
+                str(patch.get("name") or existing["name"]),
+                (
+                    str(patch["source_url"])
+                    if patch.get("source_url") is not None
+                    else patch.get("source_url", existing.get("source_url"))
+                ),
+            )
+            patch.update(
+                {
+                    "icon_source": icon_identity.icon_source,
+                    "icon_key": icon_identity.icon_key,
+                    "icon_url": icon_identity.icon_url,
+                }
+            )
+        result = await repo.update(subscription_id, **patch)
+        if result is None:
+            raise ValueError("Subscription not found")
+        return result
+
+    async def _pause_subscription(payload: dict[str, Any]) -> dict[str, Any]:
+        repo = LedgerSubscriptionRepository()
+        subscription_id = str(payload["subscription_id"])
+        result = await repo.update(subscription_id, active=False)
+        if result is None:
+            raise ValueError("Subscription not found")
+        return result
+
+    async def _resume_subscription(payload: dict[str, Any]) -> dict[str, Any]:
+        repo = LedgerSubscriptionRepository()
+        subscription_id = str(payload["subscription_id"])
+        result = await repo.update(subscription_id, active=True)
+        if result is None:
+            raise ValueError("Subscription not found")
+        return result
+
+    async def _delete_subscription(payload: dict[str, Any]) -> dict[str, Any]:
+        repo = LedgerSubscriptionRepository()
+        subscription_id = str(payload["subscription_id"])
+        deleted = await repo.delete(subscription_id)
+        if not deleted:
+            raise ValueError("Subscription not found")
+        return {"success": True}
 
     async def _create_installment(payload: dict[str, Any]) -> dict[str, Any]:
         repo = LedgerInstallmentRepository()
@@ -1121,6 +1509,10 @@ def create_default_proposal_service() -> ProposalService:
             "create_transaction": _create_transaction,
             "save_budget_plan": _save_budget_plan,
             "create_subscription": _create_subscription,
+            "update_subscription": _update_subscription,
+            "pause_subscription": _pause_subscription,
+            "resume_subscription": _resume_subscription,
+            "delete_subscription": _delete_subscription,
             "create_installment": _create_installment,
             "settle_installment": _settle_installment,
             "savings_transfer": _savings_transfer,
@@ -1129,6 +1521,7 @@ def create_default_proposal_service() -> ProposalService:
             "create_transaction": _transaction_revision_content,
             "save_budget_plan": _budget_plan_revision_content,
             "create_subscription": _subscription_revision_content,
+            "update_subscription": _subscription_update_revision_content,
             "create_installment": _installment_revision_content,
             "settle_installment": _installment_settlement_revision_content,
             "savings_transfer": _savings_transfer_revision_content,
@@ -1137,6 +1530,7 @@ def create_default_proposal_service() -> ProposalService:
             "create_transaction": _normalize_transaction_payload,
             "save_budget_plan": _normalize_budget_plan_payload,
             "create_subscription": _normalize_subscription_payload,
+            "update_subscription": _normalize_update_subscription_payload,
             "create_installment": _normalize_installment_payload,
             "settle_installment": _normalize_settle_installment_payload,
             "savings_transfer": _normalize_savings_transfer_payload,
@@ -1416,30 +1810,85 @@ def create_ledger_proposal_tools(
             },
         ),
         _function_tool(
-            name="propose_subscription",
-            description="Prepare a recurring subscription proposal that requires explicit user approval before execution.",
+            name="subscription_search",
+            description="Search existing recurring subscriptions before proposing a subscription change.",
             parameters={
                 "type": "object",
                 "properties": {
-                    "name": {"type": "string"},
-                    "amount": {"type": "number"},
-                    "currency": {"type": "string", "default": "HKD"},
-                    "frequency": {
+                    "query": {
                         "type": "string",
-                        "enum": ["weekly", "monthly", "quarterly", "yearly"],
+                        "description": "Optional case-insensitive subscription name/source_url filter.",
                     },
-                    "billing_anchor_date": {"type": "string"},
-                    "category_id": {"type": "string"},
-                    "account_id": {"type": "string"},
-                    "tags": {
-                        "type": "array",
-                        "items": {"type": "string"},
-                        "default": [],
+                    "active_only": {
+                        "type": "boolean",
+                        "default": True,
+                        "description": "When true, return only active subscriptions.",
                     },
-                    "auto_post": {"type": "boolean", "default": False},
-                    "active": {"type": "boolean", "default": True},
                 },
-                "required": ["name", "amount", "billing_anchor_date", "account_id"],
+                "required": [],
+                "additionalProperties": False,
+            },
+        ),
+        _function_tool(
+            name="propose_subscription_change",
+            description="Prepare subscription create/update/pause/resume/delete proposals that require explicit user approval before execution.",
+            parameters={
+                "type": "object",
+                "properties": {
+                    "changes": {
+                        "type": "array",
+                        "minItems": 1,
+                        "maxItems": 10,
+                        "items": {
+                            "type": "object",
+                            "properties": {
+                                "action": {
+                                    "type": "string",
+                                    "enum": [
+                                        "create",
+                                        "update",
+                                        "pause",
+                                        "resume",
+                                        "delete",
+                                    ],
+                                },
+                                "subscription_id": {"type": "string"},
+                                "patch": {
+                                    "type": "object",
+                                    "description": "Fields to update for an existing subscription.",
+                                },
+                                "name": {"type": "string"},
+                                "amount": {"type": "number"},
+                                "currency": {"type": "string"},
+                                "frequency": {
+                                    "type": "string",
+                                    "enum": [
+                                        "weekly",
+                                        "monthly",
+                                        "quarterly",
+                                        "yearly",
+                                    ],
+                                },
+                                "billing_anchor_date": {"type": "string"},
+                                "source_url": {
+                                    "type": "string",
+                                    "maxLength": SUBSCRIPTION_SOURCE_URL_MAX_LENGTH,
+                                },
+                                "category_id": {"type": "string"},
+                                "account_id": {"type": "string"},
+                                "tags": {
+                                    "type": "array",
+                                    "items": {"type": "string"},
+                                },
+                                "auto_post": {"type": "boolean"},
+                                "active": {"type": "boolean"},
+                            },
+                            "required": ["action"],
+                            "additionalProperties": False,
+                        },
+                    },
+                },
+                "required": ["changes"],
                 "additionalProperties": False,
             },
         ),
@@ -1772,7 +2221,156 @@ def create_ledger_proposal_tools(
             include_legacy_single_proposal=False,
         )
 
-    async def propose_subscription(
+    async def subscription_search(
+        arguments: dict[str, Any],
+        *,
+        session_id: str | None = None,
+        actor: str | None = None,
+    ) -> dict[str, Any]:
+        _ = session_id, actor
+        # Normalization (casefold, scheme/host stripping) happens inside the matcher.
+        query = str(arguments.get("query") or "").strip()
+        active_only = bool(arguments.get("active_only", True))
+        rows = await LedgerSubscriptionRepository().list(active_only=active_only)
+        if active_only:
+            # Defense-in-depth: do not trust the repo to honour active_only.
+            rows = [row for row in rows if row.get("active", True) is not False]
+        if query:
+            rows = [
+                row
+                for row in rows
+                if _subscription_text_matches_query(row.get("name"), query)
+                or _subscription_text_matches_query(row.get("source_url"), query)
+            ]
+        return {"subscriptions": rows, "count": len(rows)}
+
+    async def _validate_and_build_subscription_change_entry(
+        change: dict[str, Any],
+    ) -> dict[str, Any]:
+        def _subscription_current_summary(row: dict[str, Any]) -> dict[str, Any]:
+            summary_fields = (
+                "id",
+                "name",
+                "source_url",
+                "amount",
+                "currency",
+                "frequency",
+                "billing_anchor_date",
+                "category_id",
+                "account_id",
+                "tags",
+                "auto_post",
+                "active",
+            )
+            return {
+                key: _subscription_json_safe_value(row.get(key))
+                for key in summary_fields
+            }
+
+        async def _existing_subscription_details(
+            *,
+            action: str,
+            subscription_id: str,
+            patch: dict[str, Any] | None = None,
+        ) -> dict[str, Any]:
+            current = await LedgerSubscriptionRepository().get_by_id(subscription_id)
+            if current is None:
+                raise ValueError("Subscription not found")
+
+            current_summary = _subscription_current_summary(current)
+            details: dict[str, Any] = {
+                "subscription_id": subscription_id,
+                "current_subscription": current_summary,
+            }
+            if action == "update":
+                changed_keys = tuple((patch or {}).keys())
+                details["before"] = {
+                    key: _subscription_json_safe_value(current.get(key))
+                    for key in changed_keys
+                }
+                merged = {**current, **(patch or {})}
+                details["after"] = {
+                    key: _subscription_json_safe_value(merged.get(key))
+                    for key in changed_keys
+                }
+            elif action in {"pause", "resume"}:
+                target_active = action == "resume"
+                details["before"] = (
+                    {"active": _subscription_json_safe_value(current.get("active"))}
+                    if "active" in current
+                    else {}
+                )
+                details["after"] = {"active": target_active}
+            elif action == "delete":
+                details["before"] = current_summary
+                details["after"] = {"deleted": True}
+                details["guardrail"] = (
+                    "Approval deletes only the subscription plan. It does not delete "
+                    "historical transactions or journal entries."
+                )
+            return details
+
+        action = str(change.get("action") or "").strip()
+        if action not in {"create", "update", "pause", "resume", "delete"}:
+            raise ValueError("action must be one of create, update, pause, resume, delete")
+        if action != "create":
+            subscription_id = str(change.get("subscription_id") or "").strip()
+            if not subscription_id:
+                raise ValueError("subscription_id is required")
+            if action == "update" and not isinstance(change.get("patch"), dict):
+                raise ValueError("patch is required")
+            normalized_patch = None
+            if action == "update":
+                normalized_patch = _validate_subscription_update_patch(
+                    change.get("patch")
+                )
+                normalized_patch = await _resolve_subscription_references(
+                    normalized_patch
+                )
+                await _validate_subscription_update_patch_references(normalized_patch)
+            payload = {
+                key: value
+                for key, value in change.items()
+                if key in {"subscription_id", "patch"}
+            }
+            if normalized_patch is not None:
+                payload["patch"] = normalized_patch
+            summary = f"{action.title()} subscription {subscription_id}"
+            details = await _existing_subscription_details(
+                action=action,
+                subscription_id=subscription_id,
+                patch=payload.get("patch") if isinstance(payload.get("patch"), dict) else None,
+            )
+            return {
+                "action_type": f"{action}_subscription",
+                "payload": payload,
+                "impact_snapshot": {},
+                "summary": summary,
+                "details": details,
+            }
+        payload = {key: value for key, value in change.items() if key != "action"}
+        payload = await _resolve_subscription_references(payload)
+        normalized = await _normalize_subscription_payload(payload)
+        return {
+            "action_type": "create_subscription",
+            "payload": normalized,
+            "impact_snapshot": {"monthly_commitment": normalized.get("amount")},
+            "summary": str(normalized.get("name") or "Subscription").strip()
+            or "Subscription",
+            "details": {
+                "name": str(normalized.get("name") or ""),
+                "currency": str(normalized.get("currency") or "HKD"),
+                "frequency": str(normalized.get("frequency") or "monthly"),
+                "billing_anchor_date": str(
+                    normalized.get("billing_anchor_date") or ""
+                ),
+                "account_id": str(normalized.get("account_id") or ""),
+                "category_id": str(normalized.get("category_id") or ""),
+                "source_url": normalized.get("source_url"),
+            },
+        }
+
+    async def propose_subscription_change(
         arguments: dict[str, Any],
         *,
         session_id: str | None = None,
@@ -1782,36 +2380,39 @@ def create_ledger_proposal_tools(
             session_id=session_id or _current_runtime_context().session_id,
             actor=actor or _current_runtime_context().actor,
         )
-        if float(arguments.get("amount", 0)) <= 0:
-            raise ValueError("amount must be positive")
-        await _assert_account_exists(str(arguments.get("account_id") or ""))
-        if arguments.get("category_id"):
-            await _assert_category_exists(str(arguments["category_id"]))
-        if "next_billing_date" in arguments:
-            raise ValueError(
-                "legacy billing date field is no longer accepted; use billing_anchor_date"
-            )
-        if not arguments.get("billing_anchor_date"):
-            raise ValueError("billing_anchor_date is required")
-        date.fromisoformat(str(arguments["billing_anchor_date"]))
-        return await _grouped_single_item_result(
-            context=context,
-            action_type="create_subscription",
-            kind="create_subscription",
-            title="1 subscription ready",
-            group_summary="Review and approve the subscription below.",
-            item_summary=str(arguments.get("name") or "Subscription").strip() or "Subscription",
-            tool_summary="Create subscription proposal",
-            payload=dict(arguments),
-            details={
-                "name": str(arguments.get("name") or ""),
-                "currency": str(arguments.get("currency") or "HKD"),
-                "frequency": str(arguments.get("frequency") or "monthly"),
-                "billing_anchor_date": str(arguments.get("billing_anchor_date") or ""),
-                "account_id": str(arguments.get("account_id") or ""),
-                "category_id": str(arguments.get("category_id") or ""),
-            },
-            impact_snapshot={"monthly_commitment": arguments.get("amount")},
+        raw_changes = arguments.get("changes")
+        if not isinstance(raw_changes, list) or not raw_changes:
+            raise ValueError("changes must be a non-empty array")
+        if len(raw_changes) > 10:
+            raise ValueError("changes must contain at most 10 items")
+        entries: list[dict[str, Any]] = []
+        for change in raw_changes:
+            if not isinstance(change, dict):
+                raise ValueError("each subscription change must be an object")
+            entries.append(await _validate_and_build_subscription_change_entry(change))
+
+        n = len(entries)
+        doc = await proposal_service.create_group(
+            session_id=context.session_id,
+            actor=context.actor,
+            kind="subscription_change",
+            title=(
+                f"{n} subscription changes ready"
+                if n > 1
+                else "1 subscription change ready"
+            ),
+            summary="Review and approve the subscription changes below.",
+            entries=entries,
+            assign_legacy_ids_for_single_item=False,
+        )
+        return grouped_tool_result(
+            document=doc,
+            summary=(
+                f"Prepared {n} subscription change proposals"
+                if n > 1
+                else "Prepared 1 subscription change proposal"
+            ),
+            include_legacy_single_proposal=False,
         )
 
     async def propose_installment(
@@ -1963,7 +2564,8 @@ def create_ledger_proposal_tools(
         "propose_transactions": propose_transactions,
         "propose_transaction": propose_transaction,
         "propose_budget_plan": propose_budget_plan,
-        "propose_subscription": propose_subscription,
+        "subscription_search": subscription_search,
+        "propose_subscription_change": propose_subscription_change,
         "propose_installment": propose_installment,
         "propose_savings_transfer": propose_savings_transfer,
     }
