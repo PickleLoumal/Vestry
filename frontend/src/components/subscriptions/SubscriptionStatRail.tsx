@@ -57,7 +57,7 @@ function KpiCard({ label, value, meta, index, compact = false }: KpiCardProps) {
             >
               <p
                 className={cn(
-                  'font-light tabular-nums tracking-tight text-foreground',
+                  'min-w-0 truncate font-light leading-none tabular-nums tracking-tight text-foreground',
                   compact ? 'text-3xl' : 'text-4xl'
                 )}
               >
