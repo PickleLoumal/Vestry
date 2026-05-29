@@ -1,7 +1,6 @@
 from __future__ import annotations
 
 import importlib.util
-from types import SimpleNamespace
 
 import pytest
 
@@ -60,6 +59,12 @@ def _graph_context(*, context: dict[str, object] | None = None):
     )
 
 
+def _empty_tool_registry():
+    from vestry.orchestrator.tools import ResponseToolRegistry
+
+    return ResponseToolRegistry(tools=[], custom_tool_handlers={})
+
+
 def test_citation_normalizer_module_exists() -> None:
     assert importlib.util.find_spec("vestry.orchestrator.citation_normalizer") is not None
 
@@ -96,7 +101,11 @@ async def test_synthesis_node_service_normalizes_streamed_citations(monkeypatch:
     assert importlib.util.find_spec("vestry.orchestrator.citation_normalizer") is not None
 
     from vestry.orchestrator.langgraph.nodes import SynthesisNodeService
-    from vestry.orchestrator.responses_loop import RuntimeCompleted, RuntimeTextDelta, RuntimeToolEnd
+    from vestry.orchestrator.responses_loop import (
+        RuntimeCompleted,
+        RuntimeTextDelta,
+        RuntimeToolEnd,
+    )
     from vestry.runtime import AnswerDeltaEvent
 
     written_events = []
@@ -144,18 +153,19 @@ async def test_synthesis_node_service_normalizes_streamed_citations(monkeypatch:
     monkeypatch.setattr("vestry.orchestrator.langgraph.nodes.ResponsesAgentLoop", _FakeResponsesAgentLoop)
 
     service = SynthesisNodeService(
-        tool_registry=SimpleNamespace(tools=[], custom_tool_handlers={}),
+        tool_registry=_empty_tool_registry(),
         system_prompt_builder=lambda **_: "You are helpful.",
     )
 
     result = await service(_graph_context())
 
-    assert result.answer_chunks == ("Runway {{FACT:q_001}} and hedge {{FACT:q_002}}.",)
+    assert result.answer_chunks == ()
+    assert result.pending_answer_chunks == (
+        "Runway {{FACT:q_001}} and hedge {{FACT:q_002}}.",
+    )
     assert result.final_answer is not None
     assert result.final_answer.text == "Runway {{FACT:q_001}} and hedge {{FACT:q_002}}."
-    assert [event.delta for event in written_events if isinstance(event, AnswerDeltaEvent)] == [
-        "Runway {{FACT:q_001}} and hedge {{FACT:q_002}}."
-    ]
+    assert not any(isinstance(event, AnswerDeltaEvent) for event in written_events)
 
 
 @pytest.mark.asyncio
@@ -229,7 +239,7 @@ async def test_synthesis_node_service_preserves_fact_contract_in_tool_evidence(
     )
 
     service = SynthesisNodeService(
-        tool_registry=SimpleNamespace(tools=[], custom_tool_handlers={}),
+        tool_registry=_empty_tool_registry(),
         system_prompt_builder=lambda **_: "You are helpful.",
     )
 
@@ -315,7 +325,7 @@ async def test_synthesis_node_service_finalizes_late_known_raw_refs(
     )
 
     service = SynthesisNodeService(
-        tool_registry=SimpleNamespace(tools=[], custom_tool_handlers={}),
+        tool_registry=_empty_tool_registry(),
         system_prompt_builder=lambda **_: "You are helpful.",
     )
 
@@ -376,7 +386,7 @@ async def test_synthesis_node_service_strips_unknown_raw_refs_from_final_answer(
     )
 
     service = SynthesisNodeService(
-        tool_registry=SimpleNamespace(tools=[], custom_tool_handlers={}),
+        tool_registry=_empty_tool_registry(),
         system_prompt_builder=lambda **_: "You are helpful.",
     )
 
@@ -458,7 +468,7 @@ async def test_synthesis_node_service_rehydrates_tool_runtime_state_from_context
     )
 
     service = SynthesisNodeService(
-        tool_registry=SimpleNamespace(tools=[], custom_tool_handlers={}),
+        tool_registry=_empty_tool_registry(),
         system_prompt_builder=lambda **_: "You are helpful.",
     )
 
@@ -550,7 +560,7 @@ async def test_synthesis_node_service_rehydrates_tool_runtime_state_from_request
     )
 
     service = SynthesisNodeService(
-        tool_registry=SimpleNamespace(tools=[], custom_tool_handlers={}),
+        tool_registry=_empty_tool_registry(),
         system_prompt_builder=lambda **_: "You are helpful.",
     )
 
