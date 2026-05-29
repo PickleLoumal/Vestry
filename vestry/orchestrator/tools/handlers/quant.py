@@ -1,0 +1,93 @@
+"""Quant tool handlers (per-domain factory).
+
+Closures moved verbatim from the former ``create_tool_registry``; only the
+enclosing scope changed (the captured agent is now a factory parameter).
+"""
+
+from __future__ import annotations
+
+from typing import Any
+
+from vestry.agents.quant.tools import (
+    quant_account_snapshot_impl,
+    quant_analyze_drawdown_impl,
+    quant_deep_scan_impl,
+    quant_eval_formula_impl,
+    quant_get_accounts_impl,
+    quant_get_balance_impl,
+    quant_get_budget_diagnostics_impl,
+    quant_get_cashflow_impl,
+    quant_get_expenses_impl,
+    quant_get_income_impl,
+    quant_simulate_spending_impl,
+)
+from vestry.orchestrator.tools.facts import _attach_facts
+
+
+def build_quant_handlers(quant_agent) -> dict[str, Any]:
+    async def quant_deep_scan(arguments: dict[str, Any]) -> dict[str, Any]:
+        if "cash_flow_months" in arguments:
+            arguments["cash_flow_months"] = int(arguments["cash_flow_months"])
+        result = await quant_deep_scan_impl(agent=quant_agent, **arguments)
+        return _attach_facts("quant_deep_scan", result)
+
+    async def quant_get_balance(arguments: dict[str, Any]) -> dict[str, Any]:
+        result = await quant_get_balance_impl(agent=quant_agent, **arguments)
+        return _attach_facts("quant_get_balance", result)
+
+    async def quant_get_expenses(arguments: dict[str, Any]) -> dict[str, Any]:
+        result = await quant_get_expenses_impl(agent=quant_agent, **arguments)
+        return _attach_facts("quant_get_expenses", result)
+
+    async def quant_get_income(arguments: dict[str, Any]) -> dict[str, Any]:
+        result = await quant_get_income_impl(agent=quant_agent, **arguments)
+        return _attach_facts("quant_get_income", result)
+
+    async def quant_get_cashflow(arguments: dict[str, Any]) -> dict[str, Any]:
+        result = await quant_get_cashflow_impl(agent=quant_agent, **arguments)
+        return _attach_facts("quant_get_cashflow", result)
+
+    async def quant_get_budget_diagnostics(
+        arguments: dict[str, Any],
+    ) -> dict[str, Any]:
+        result = await quant_get_budget_diagnostics_impl(
+            agent=quant_agent,
+            **arguments,
+        )
+        return _attach_facts("quant_get_budget_diagnostics", result)
+
+    async def quant_simulate_spending(arguments: dict[str, Any]) -> dict[str, Any]:
+        result = await quant_simulate_spending_impl(agent=quant_agent, **arguments)
+        return _attach_facts("quant_simulate_spending", result)
+
+    async def quant_analyze_drawdown(arguments: dict[str, Any]) -> dict[str, Any]:
+        result = await quant_analyze_drawdown_impl(agent=quant_agent, **arguments)
+        if not isinstance(result, dict):
+            result = {"result": result}
+        return _attach_facts("quant_analyze_drawdown", result)
+
+    async def quant_get_accounts(_arguments: dict[str, Any]) -> dict[str, Any]:
+        result = await quant_get_accounts_impl(agent=quant_agent)
+        return _attach_facts("quant_get_accounts", result)
+
+    async def quant_account_snapshot(arguments: dict[str, Any]) -> dict[str, Any]:
+        result = await quant_account_snapshot_impl(agent=quant_agent, **arguments)
+        return _attach_facts("quant_account_snapshot", result)
+
+    async def quant_eval_formula(arguments: dict[str, Any]) -> dict[str, Any]:
+        result = await quant_eval_formula_impl(agent=quant_agent, **arguments)
+        return _attach_facts("quant_eval_formula", result)
+
+    return {
+        "quant_deep_scan": quant_deep_scan,
+        "quant_get_balance": quant_get_balance,
+        "quant_get_expenses": quant_get_expenses,
+        "quant_get_income": quant_get_income,
+        "quant_get_cashflow": quant_get_cashflow,
+        "quant_get_budget_diagnostics": quant_get_budget_diagnostics,
+        "quant_simulate_spending": quant_simulate_spending,
+        "quant_analyze_drawdown": quant_analyze_drawdown,
+        "quant_get_accounts": quant_get_accounts,
+        "quant_account_snapshot": quant_account_snapshot,
+        "quant_eval_formula": quant_eval_formula,
+    }

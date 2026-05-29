@@ -1,0 +1,46 @@
+"""Risk tool handlers (per-domain factory)."""
+
+from __future__ import annotations
+
+from typing import Any
+
+from vestry.agents.quant.tools import (
+    risk_analyze_drawdown_impl,
+    risk_optimize_allocation_impl,
+    risk_portfolio_analysis_impl,
+    risk_stress_test_impl,
+)
+from vestry.orchestrator.tools.facts import _attach_facts
+
+
+def build_risk_handlers(quant_agent) -> dict[str, Any]:
+    async def risk_portfolio_analysis(arguments: dict[str, Any]) -> dict[str, Any]:
+        result = await risk_portfolio_analysis_impl(agent=quant_agent, **arguments)
+        if not isinstance(result, dict):
+            result = {"result": result}
+        return _attach_facts("risk_portfolio_analysis", result)
+
+    async def risk_optimize_allocation(arguments: dict[str, Any]) -> dict[str, Any]:
+        result = await risk_optimize_allocation_impl(agent=quant_agent, **arguments)
+        if not isinstance(result, dict):
+            result = {"result": result}
+        return _attach_facts("risk_optimize_allocation", result)
+
+    async def risk_stress_test(arguments: dict[str, Any]) -> dict[str, Any]:
+        result = await risk_stress_test_impl(agent=quant_agent, **arguments)
+        if not isinstance(result, dict):
+            result = {"result": result}
+        return _attach_facts("risk_stress_test", result)
+
+    async def risk_analyze_drawdown(arguments: dict[str, Any]) -> dict[str, Any]:
+        result = await risk_analyze_drawdown_impl(agent=quant_agent, **arguments)
+        if not isinstance(result, dict):
+            result = {"result": result}
+        return _attach_facts("risk_analyze_drawdown", result)
+
+    return {
+        "risk_portfolio_analysis": risk_portfolio_analysis,
+        "risk_optimize_allocation": risk_optimize_allocation,
+        "risk_stress_test": risk_stress_test,
+        "risk_analyze_drawdown": risk_analyze_drawdown,
+    }
