@@ -91,9 +91,9 @@ class Settings(BaseSettings):
         description="Google Gemini API key",
     )
     gemini_model: str = Field(
-        default="gemini-3-flash-preview",
+        default="gemini-3.5-flash",
         validation_alias=AliasChoices("gemini_model", "GEMINI_MODEL"),
-        description="Gemini model name (e.g., gemini-3-flash-preview, gemini-2.0-flash)",
+        description="Gemini model name (e.g., gemini-3.5-flash, gemini-3-flash-preview, gemini-2.0-flash)",
     )
     gemini_base_url: str | None = Field(
         default=None,

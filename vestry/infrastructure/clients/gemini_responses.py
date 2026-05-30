@@ -35,6 +35,27 @@ logger = get_logger(__name__)
 
 _GOOGLE_AI_BASE = "https://generativelanguage.googleapis.com/v1beta"
 _NATIVE_GEMINI_SEARCH_TOOL_NAMES = frozenset({"google_search", "googleSearch"})
+_GEMINI_3X_STREAM_MAX_OUTPUT_TOKEN_FLOOR = 16_384
+
+
+def _is_gemini_3x(model: str) -> bool:
+    return "gemini-3" in model.lower()
+
+
+def _should_omit_sampling_params(model: str) -> bool:
+    # Gemini 3.x reasoning models are tuned for default sampling; Google
+    # recommends omitting temperature/top_p/top_k instead of overriding them.
+    return _is_gemini_3x(model)
+
+
+def _stream_max_output_tokens(model: str, requested: int | None) -> int | None:
+    if requested is None:
+        return None
+    if _is_gemini_3x(model):
+        # Gemini counts thinking tokens against maxOutputTokens. The previous
+        # 4k cap left only ~150 answer tokens after a deep thinking pass.
+        return max(requested, _GEMINI_3X_STREAM_MAX_OUTPUT_TOKEN_FLOOR)
+    return requested
 
 
 def _coerce_gemini_usage(usage_meta: dict[str, Any] | None) -> dict[str, int]:
@@ -282,10 +303,17 @@ class GeminiResponsesClient:
     @staticmethod
     def _structured_output_thinking_config(model: str) -> dict[str, Any]:
         normalized = model.lower()
-        if "gemini-3" in normalized:
+        if _is_gemini_3x(normalized):
             level = "minimal" if "flash" in normalized else "low"
             return {"thinkingLevel": level}
         return {"thinkingBudget": 0}
+
+    @staticmethod
+    def _stream_thinking_config(model: str) -> dict[str, Any]:
+        normalized = model.lower()
+        if _is_gemini_3x(normalized):
+            return {"includeThoughts": True, "thinkingLevel": "medium"}
+        return {"includeThoughts": True}
 
     def _tool_outputs_to_gemini(
         self,
@@ -407,7 +435,7 @@ class GeminiResponsesClient:
             body["tools"] = gemini_tools
 
         gen_config: dict[str, Any] = {}
-        if temperature is not None:
+        if temperature is not None and not _should_omit_sampling_params(model):
             gen_config["temperature"] = temperature
         if max_output_tokens is not None:
             gen_config["maxOutputTokens"] = max_output_tokens
@@ -490,15 +518,13 @@ class GeminiResponsesClient:
                 }
 
         gen_config: dict[str, Any] = {
-            "thinkingConfig": {
-                "includeThoughts": True,
-                "thinkingLevel": "high",
-            },
+            "thinkingConfig": self._stream_thinking_config(model),
         }
-        if temperature is not None:
+        if temperature is not None and not _should_omit_sampling_params(model):
             gen_config["temperature"] = temperature
-        if max_output_tokens is not None:
-            gen_config["maxOutputTokens"] = max_output_tokens
+        resolved_max_output_tokens = _stream_max_output_tokens(model, max_output_tokens)
+        if resolved_max_output_tokens is not None:
+            gen_config["maxOutputTokens"] = resolved_max_output_tokens
         body["generationConfig"] = gen_config
 
         if self._use_vertex:
@@ -648,7 +674,7 @@ class GeminiResponsesClient:
                     text = part["text"]
                     if text:
                         results.append(ResponseTextDelta(text=text))
-                    model_parts.append({"text": text})
+                    model_parts.append(dict(part))
 
                 elif "functionCall" in part:
                     fc = part["functionCall"]

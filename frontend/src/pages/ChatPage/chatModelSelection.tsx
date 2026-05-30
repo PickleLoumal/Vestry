@@ -55,12 +55,12 @@ export const CHAT_MODEL_PROVIDERS: {
   },
   {
     provider: 'gemini',
-    label: 'Gemini 3 Flash',
+    label: 'Gemini 3.5 Flash',
     icon: (s) => <BrandIcon src={geminiIconUrl} size={s} />,
     fastId: 'gemini',
-    fastModel: 'gemini-3-flash-preview',
+    fastModel: 'gemini-3.5-flash',
     thinkingId: 'gemini-thinking',
-    thinkingModel: 'gemini-3-flash-preview',
+    thinkingModel: 'gemini-3.5-flash',
   },
 ]
 
