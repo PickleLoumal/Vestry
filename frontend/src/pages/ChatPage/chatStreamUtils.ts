@@ -1330,9 +1330,7 @@ export function createBatchedThrottle<T>(
 }
 
 export const EMPTY_PARTS: AnalysisPart[] = []
-const FACT_TOKEN_RE = /\{\{FACT:([^}]+)\}\}/g
-const ARTIFACT_TOKEN_RE = /\{\{ARTIFACT:([^}]+)\}\}/g
-const INLINE_TOKEN_RE = /\{\{(FACT|ARTIFACT):([^}]+)\}\}/g
+const INLINE_TOKEN_RE = /[\{｛]{2}\s*(FACT|ARTIFACT)\s*:\s*([^}｝]+?)\s*[\}｝]{2}/gi
 const LEGACY_TRANSIENT_ANSWER_TEXTS = new Set([
   'Please review and approve the pending request before we continue.',
   'Please review the proposal below, edit fields there if needed, and approve or reject using those controls.',
@@ -1358,9 +1356,9 @@ export const analysisPartsFromMarkdown = (markdown: string | null | undefined): 
       parts.push({ type: 'text', text: markdown.slice(lastIndex, tokenIndex) })
     }
 
-    if (tokenType === 'FACT' && tokenId) {
+    if (tokenType?.toUpperCase() === 'FACT' && tokenId) {
       parts.push({ type: 'ref', fact_id: tokenId })
-    } else if (tokenType === 'ARTIFACT' && tokenId) {
+    } else if (tokenType?.toUpperCase() === 'ARTIFACT' && tokenId) {
       parts.push({ type: 'artifact_ref', artifact_id: tokenId })
     } else {
       parts.push({ type: 'text', text: match[0] })

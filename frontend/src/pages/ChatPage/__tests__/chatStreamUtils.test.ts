@@ -1307,6 +1307,16 @@ describe('analysis parts and facts', () => {
     ])
   })
 
+  it('analysisPartsFromMarkdown accepts spaced, lowercase, and fullwidth FACT tokens', () => {
+    expect(
+      analysisPartsFromMarkdown('钻石防线（基于历史平均开销 ｛｛ fact : q_007 ｝｝）')
+    ).toEqual([
+      { type: 'text', text: '钻石防线（基于历史平均开销 ' },
+      { type: 'ref', fact_id: 'q_007' },
+      { type: 'text', text: '）' },
+    ])
+  })
+
   it('analysisPartsFromMarkdown splits ARTIFACT tokens into artifact ref parts', () => {
     expect(analysisPartsFromMarkdown('Intro\n\n{{ARTIFACT:table_001}}\n\nAnalysis')).toEqual([
       { type: 'text', text: 'Intro\n\n' },

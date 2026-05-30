@@ -149,6 +149,24 @@ describe('StructuredDocumentRenderer', () => {
     expect(screen.getByText(/should stay visible\./)).toBeInTheDocument()
   })
 
+  it('renders fact tokens inside inline code as facts instead of gray code', () => {
+    const { container } = render(
+      <StructuredDocumentRenderer
+        parts={[
+          {
+            type: 'text',
+            text: '当前流动资产：`HKD {{FACT:q_007}}`；钻石防线（基于历史平均开销 `{{ fact : q_007 }}`）',
+          },
+        ]}
+        facts={[buildFact({ id: 'q_007', display_value: '87,502' })]}
+      />
+    )
+
+    expect(screen.getAllByRole('button', { name: '87,502' })).toHaveLength(2)
+    expect(container.querySelector('code')).not.toBeInTheDocument()
+    expect(container.querySelector('p')).not.toHaveTextContent('{{FACT:q_007}}')
+  })
+
   it('keeps Chinese emphasized phrases in a strong node', () => {
     const { container } = render(
       <StructuredDocumentRenderer
@@ -166,6 +184,29 @@ describe('StructuredDocumentRenderer', () => {
       '这属于“受控的长期价值投入”，不是短期开销。'
     )
     expect(strong).toHaveTextContent('受控的长期价值投入')
+    expect(strong).toHaveClass('font-semibold')
+  })
+
+  it('repairs quoted bold text when a parenthetical follows the closing quote', () => {
+    const { container } = render(
+      <StructuredDocumentRenderer
+        parts={[
+          {
+            type: 'text',
+            text: '这种**“防御性安全垫”（阈值 2：六个月日常生活开销的无风险备用金）**应该加粗。',
+          },
+        ]}
+      />
+    )
+
+    const paragraph = container.querySelector('p')
+    const strong = container.querySelector('strong')
+
+    expect(paragraph).toHaveTextContent(
+      '这种“防御性安全垫”（阈值 2：六个月日常生活开销的无风险备用金）应该加粗。'
+    )
+    expect(paragraph).not.toHaveTextContent('**')
+    expect(strong).toHaveTextContent('防御性安全垫”（阈值 2：六个月日常生活开销的无风险备用金')
     expect(strong).toHaveClass('font-semibold')
   })
 
