@@ -17,5 +17,6 @@ export const RetrievalEventSource = {
   web: 'web',
   market: 'market',
   ledger: 'ledger',
+  skill: 'skill',
   other: 'other',
 } as const

@@ -77,7 +77,6 @@ async def skill_tool_handler(arguments: dict[str, Any]) -> dict[str, Any]:
         "version": manifest.version,
         "invoked_at_ms": int(time.time() * 1000),
         "args": args_str,
-        "allowed_tools": list(manifest.allowed_tools),
     }
     state = get_active_tool_runtime_state()
     if state is not None:
@@ -119,7 +118,6 @@ async def skill_tool_handler(arguments: dict[str, Any]) -> dict[str, Any]:
         "skill_id": skill_id,
         "active_skill_id": skill_id,
         "display_name": manifest.display_name,
-        "allowed_tools": list(manifest.allowed_tools),
         "skill_root": str(skill_dir) if skill_dir is not None else None,
         "protocol_markdown": body,
     }

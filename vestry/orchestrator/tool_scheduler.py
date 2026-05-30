@@ -548,10 +548,7 @@ def _skill_block_output(*, tool_name: str, reason: str | None) -> dict[str, Any]
     summary = (
         reason.strip()
         if isinstance(reason, str) and reason.strip()
-        else (
-            f"`{tool_name}` was blocked by the active skill's "
-            "`allowed_tools` whitelist."
-        )
+        else f"`{tool_name}` was blocked by a skill pre-tool hook."
     )
     return {
         "error": True,

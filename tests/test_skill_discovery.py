@@ -1,0 +1,349 @@
+"""Tests for the Layer 3 background skill-discovery classifier + registry."""
+
+from __future__ import annotations
+
+import asyncio
+import json
+from typing import Any
+
+import pytest
+
+from vestry.orchestrator.langgraph.skill_discovery import (
+    build_skill_retrieval_event,
+    classify_skills,
+    collect_recommendations,
+    discard,
+    pop_task,
+    register_task,
+    start_skill_discovery,
+)
+from vestry.runtime.skills.models import SkillManifest
+
+
+class _Settings:
+    """Minimal settings stub exposing only what the launcher reads."""
+
+    def __init__(
+        self,
+        *,
+        enabled: bool,
+        model: str | None = None,
+        ai_critic_model: str = "grok-critic",
+    ) -> None:
+        self.skill_discovery_enabled = enabled
+        self.skill_discovery_model = model
+        self.ai_critic_model = ai_critic_model
+
+
+class _FakeProviderRegistry:
+    def __init__(self, client: Any) -> None:
+        self._client = client
+        self.resolve_calls: list[Any] = []
+
+    def resolve(self, *, provider: Any, **_kwargs: Any):
+        self.resolve_calls.append(provider)
+        return type("_Resolved", (), {"client": self._client})()
+
+
+class _FakeXaiClient:
+    """xAI-style client returning a pre-canned JSON-encoded payload."""
+
+    def __init__(
+        self,
+        payload: Any,
+        *,
+        enabled: bool = True,
+        raise_exc: BaseException | None = None,
+    ) -> None:
+        self.enabled = enabled
+        self._payload = payload
+        self._raise = raise_exc
+        self.calls: list[dict[str, Any]] = []
+
+    async def create(self, **kwargs: Any) -> dict[str, Any]:
+        self.calls.append(kwargs)
+        if self._raise is not None:
+            raise self._raise
+        text = (
+            self._payload
+            if isinstance(self._payload, str)
+            else json.dumps(self._payload)
+        )
+        return {
+            "output": [
+                {
+                    "type": "message",
+                    "content": [{"type": "output_text", "text": text}],
+                }
+            ]
+        }
+
+
+def _manifests() -> list[SkillManifest]:
+    return [
+        SkillManifest(
+            id="inv-stock-eval",
+            display_name="Stock Eval",
+            description="Evaluate a single stock.",
+            when_to_use="When the user asks to evaluate a stock.",
+        ),
+        SkillManifest(
+            id="fs-dcf-model",
+            display_name="DCF",
+            description="Build a DCF model.",
+            when_to_use="When the user asks for a discounted cash flow valuation.",
+        ),
+        SkillManifest(
+            id="travel-budget",
+            display_name="Travel Budget",
+            description="Plan a trip budget.",
+            when_to_use="When the user plans travel spending.",
+        ),
+    ]
+
+
+@pytest.mark.asyncio
+async def test_classify_skills_happy_path() -> None:
+    client = _FakeXaiClient(["inv-stock-eval", "fs-dcf-model"])
+    out = await classify_skills(
+        "评估一下苹果这只股票",
+        _manifests(),
+        client=client,
+        model="grok-test",
+    )
+    assert out == ["inv-stock-eval", "fs-dcf-model"]
+    assert client.calls, "classifier must call the LLM client"
+
+
+@pytest.mark.asyncio
+async def test_classify_skills_filters_unknown_and_caps() -> None:
+    client = _FakeXaiClient(
+        [
+            "bogus-id",
+            "inv-stock-eval",
+            "inv-stock-eval",
+            "fs-dcf-model",
+            "travel-budget",
+        ]
+    )
+    out = await classify_skills(
+        "q",
+        _manifests(),
+        client=client,
+        model="m",
+        max_recommendations=2,
+    )
+    # Unknown dropped, duplicates collapsed, capped at 2.
+    assert out == ["inv-stock-eval", "fs-dcf-model"]
+
+
+@pytest.mark.asyncio
+async def test_classify_skills_accepts_object_payload() -> None:
+    client = _FakeXaiClient({"skills": ["fs-dcf-model"]})
+    out = await classify_skills("q", _manifests(), client=client, model="m")
+    assert out == ["fs-dcf-model"]
+
+
+@pytest.mark.asyncio
+async def test_classify_skills_invalid_json_degrades_to_empty() -> None:
+    client = _FakeXaiClient("this is not json")
+    out = await classify_skills("q", _manifests(), client=client, model="m")
+    assert out == []
+
+
+@pytest.mark.asyncio
+async def test_classify_skills_client_error_degrades_to_empty() -> None:
+    client = _FakeXaiClient(None, raise_exc=RuntimeError("boom"))
+    out = await classify_skills("q", _manifests(), client=client, model="m")
+    assert out == []
+
+
+@pytest.mark.asyncio
+async def test_classify_skills_disabled_client_degrades_to_empty() -> None:
+    client = _FakeXaiClient(["inv-stock-eval"], enabled=False)
+    out = await classify_skills("q", _manifests(), client=client, model="m")
+    assert out == []
+    assert not client.calls
+
+
+@pytest.mark.asyncio
+async def test_classify_skills_empty_query_or_manifests() -> None:
+    client = _FakeXaiClient(["inv-stock-eval"])
+    assert await classify_skills("", _manifests(), client=client, model="m") == []
+    assert await classify_skills("q", [], client=client, model="m") == []
+
+
+@pytest.mark.asyncio
+async def test_registry_set_pop_isolation() -> None:
+    async def _result(value: list[str]) -> list[str]:
+        return value
+
+    t1 = asyncio.create_task(_result(["a"]))
+    t2 = asyncio.create_task(_result(["b"]))
+    register_task("run-1", t1)
+    register_task("run-2", t2)
+
+    # Popping one run does not affect the other.
+    popped = pop_task("run-1")
+    assert popped is t1
+    assert pop_task("run-1") is None
+    assert await popped == ["a"]
+
+    other = pop_task("run-2")
+    assert other is t2
+    assert await other == ["b"]
+
+
+@pytest.mark.asyncio
+async def test_registry_discard_removes_task() -> None:
+    async def _noop() -> list[str]:
+        return []
+
+    t = asyncio.create_task(_noop())
+    register_task("run-x", t)
+    discard("run-x")
+    assert pop_task("run-x") is None
+    await t  # avoid "never retrieved" warnings
+
+
+@pytest.mark.asyncio
+async def test_collect_recommendations_returns_task_result() -> None:
+    async def _result() -> list[str]:
+        return ["inv-stock-eval"]
+
+    register_task("run-c", asyncio.create_task(_result()))
+    out = await collect_recommendations("run-c", timeout=1.0)
+    assert out == ["inv-stock-eval"]
+    # Collecting consumes (cleans up) the task.
+    assert pop_task("run-c") is None
+
+
+@pytest.mark.asyncio
+async def test_collect_recommendations_missing_run_returns_empty() -> None:
+    assert await collect_recommendations("never-registered", timeout=1.0) == []
+
+
+@pytest.mark.asyncio
+async def test_collect_recommendations_timeout_retreats_to_empty() -> None:
+    async def _slow() -> list[str]:
+        await asyncio.sleep(5)
+        return ["inv-stock-eval"]
+
+    register_task("run-slow", asyncio.create_task(_slow()))
+    out = await collect_recommendations("run-slow", timeout=0.05)
+    assert out == []
+    # Task was popped (consumed) so a later collect finds nothing.
+    assert pop_task("run-slow") is None
+
+
+@pytest.mark.asyncio
+async def test_start_skill_discovery_disabled_returns_none() -> None:
+    client = _FakeXaiClient(["inv-stock-eval"])
+    task = start_skill_discovery(
+        run_id="run-d",
+        query="q",
+        provider_registry=_FakeProviderRegistry(client),
+        settings=_Settings(enabled=False),
+    )
+    assert task is None
+    assert pop_task("run-d") is None
+    assert not client.calls
+
+
+@pytest.mark.asyncio
+async def test_start_skill_discovery_registers_and_classifies() -> None:
+    client = _FakeXaiClient(["inv-stock-eval"])
+    registry = _FakeProviderRegistry(client)
+    task = start_skill_discovery(
+        run_id="run-e",
+        query="评估苹果这只股票",
+        provider_registry=registry,
+        settings=_Settings(enabled=True, model="grok-fast"),
+    )
+    assert task is not None
+    # Registered under run_id, collectable by the synthesis side.
+    out = await collect_recommendations("run-e", timeout=2.0)
+    assert out == ["inv-stock-eval"]
+    # Used the configured discovery model.
+    assert client.calls and client.calls[0]["model"] == "grok-fast"
+
+
+@pytest.mark.asyncio
+async def test_start_skill_discovery_empty_query_returns_none() -> None:
+    client = _FakeXaiClient(["inv-stock-eval"])
+    task = start_skill_discovery(
+        run_id="run-f",
+        query="",
+        provider_registry=_FakeProviderRegistry(client),
+        settings=_Settings(enabled=True),
+    )
+    assert task is None
+
+
+def test_build_skill_retrieval_event_shape() -> None:
+    event = build_skill_retrieval_event(
+        run_id="run-1",
+        sequence=7,
+        query="评估苹果",
+        skill_ids=["inv-stock-eval", "fs-dcf-model"],
+        node="synthesis",
+    )
+    assert event.event == "retrieval"
+    assert event.source == "skill"
+    assert event.run_id == "run-1"
+    assert event.sequence == 7
+    assert event.node == "synthesis"
+    assert len(event.items) == 2
+    titles = [item.provenance.title for item in event.items]
+    assert titles == ["inv-stock-eval", "fs-dcf-model"]
+
+
+def test_build_skill_retrieval_event_blank_query_falls_back() -> None:
+    # RetrievalEvent.query has min_length=1, so an empty query must not crash.
+    event = build_skill_retrieval_event(
+        run_id="run-2",
+        sequence=0,
+        query="   ",
+        skill_ids=["inv-stock-eval"],
+    )
+    assert event.query.strip() != ""
+    assert len(event.items) == 1
+
+
+@pytest.mark.asyncio
+async def test_bootstrap_node_launches_skill_discovery(monkeypatch) -> None:
+    # Wiring check: the bootstrap node fires the (patched) discovery launcher
+    # with the run's id + query, fire-and-forget.
+    from vestry.orchestrator.langgraph import graph as graph_mod
+    from vestry.orchestrator.langgraph.graph import GraphNodeServices, LangGraphApp
+    from vestry.orchestrator.langgraph.types import GraphRunRequest, ProviderName
+
+    calls: list[tuple[str, str]] = []
+
+    def _fake_start(*, run_id: str, query: str, **_kwargs: Any):
+        calls.append((run_id, query))
+        return None
+
+    monkeypatch.setattr(graph_mod, "start_skill_discovery", _fake_start)
+
+    async def _noop(_ctx: Any) -> Any:  # pragma: no cover - never executed here
+        return {}
+
+    services = GraphNodeServices(
+        planning=_noop,
+        retrieval=_noop,
+        tool_execution=_noop,
+        synthesis=_noop,
+        verification=_noop,
+    )
+    app = LangGraphApp(node_services=services)
+    request = GraphRunRequest(
+        run_id="run-boot",
+        query="evaluate AAPL",
+        provider=ProviderName.XAI,
+    )
+    result = await app._bootstrap_node({"request": request, "sequence": 0})
+
+    assert calls == [("run-boot", "evaluate AAPL")]
+    # Bootstrap still returns a healthy running state regardless of discovery.
+    assert result["status"].value == "running"

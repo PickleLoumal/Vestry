@@ -11,7 +11,10 @@ from vestry.orchestrator.tool_runtime_context import (
     set_active_tool_runtime_state,
 )
 from vestry.orchestrator.tool_runtime_state import ToolRuntimeState
-from vestry.runtime.skills.catalog_formatter import format_skill_catalog_markdown
+from vestry.runtime.skills.catalog_formatter import (
+    format_skill_catalog_markdown,
+    skill_runtime_section,
+)
 from vestry.runtime.skills.context import skill_invocation_scope
 from vestry.runtime.skills.models import SkillManifest, UserSkillPreferences
 from vestry.runtime.skills.preferences import (
@@ -69,6 +72,39 @@ def test_format_skill_catalog_names_only_fallback() -> None:
     assert all(": " not in line for line in listed)
 
 
+def test_skill_runtime_section_has_general_blocking_mandate() -> None:
+    # Layer 2: beyond the fact-citation rule, the protocol must carry a
+    # Claude-Code-style general mandate so that matching ANY listed skill is a
+    # blocking requirement before user-visible conclusions.
+    section = skill_runtime_section(catalog_markdown="- `demo`: demo skill")
+    assert "BLOCKING REQUIREMENT" in section
+    assert "user-visible conclusions" in section
+    # The original fact-citation rule (rule 1) must still be present.
+    assert "fact-citation" in section
+    # No recommendations passed -> no "Recommended for this turn" block.
+    assert "Recommended for this turn" not in section
+
+
+def test_skill_runtime_section_injects_recommended_ids() -> None:
+    # Layer 3 injection: when the fast classifier recommends skills, the
+    # protocol surfaces them as a strong (but non-coercive) hint block.
+    section = skill_runtime_section(
+        catalog_markdown="- `demo`: demo skill",
+        recommended_ids=["inv-stock-eval", "fs-dcf-model"],
+    )
+    assert "Recommended for this turn" in section
+    assert "inv-stock-eval" in section
+    assert "fs-dcf-model" in section
+
+
+def test_skill_runtime_section_ignores_empty_recommendations() -> None:
+    section = skill_runtime_section(
+        catalog_markdown="- `demo`: demo skill",
+        recommended_ids=[],
+    )
+    assert "Recommended for this turn" not in section
+
+
 @pytest.mark.asyncio
 async def test_skill_tool_loads_fact_citation() -> None:
     state = ToolRuntimeState()
@@ -98,8 +134,7 @@ async def test_skill_tool_loads_travel_budget() -> None:
     assert "protocol_markdown" in result
     assert result["protocol_markdown"].startswith("Base directory for this skill:")
     assert "travel" in result["protocol_markdown"].lower()
-    assert "travel_destination_cost_search" not in result["allowed_tools"]
-    assert "quant_get_budget_diagnostics" in result["allowed_tools"]
+    assert "allowed_tools" not in result
     assert "native web-search evidence" in result["protocol_markdown"]
     assert "travel_recovery_plan" in result["protocol_markdown"]
     assert "user-provided travel budget" in result["protocol_markdown"]
@@ -126,6 +161,7 @@ async def test_skill_tool_loads_travel_budget() -> None:
     ]
     assert len(state.invoked_skills) == 1
     assert state.invoked_skills[0].get("skill_id") == "travel-budget"
+    assert "allowed_tools" not in state.invoked_skills[0]
 
 
 @pytest.mark.asyncio
@@ -144,7 +180,7 @@ async def test_skill_tool_loads_budget_reallocation() -> None:
     assert "protocol_markdown" in result
     assert result["protocol_markdown"].startswith("Base directory for this skill:")
     assert "Budget Fit Framework" in result["protocol_markdown"]
-    assert "quant_get_budget_diagnostics" in result["allowed_tools"]
+    assert "allowed_tools" not in result
     assert "next tool call must be `ask_user_question`" in result["protocol_markdown"]
     assert "Never ask this in a plain-text chat reply" in result["protocol_markdown"]
     assert "Do not ask these questions in prose" in result["protocol_markdown"]

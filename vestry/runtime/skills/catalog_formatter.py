@@ -128,11 +128,45 @@ def format_skill_catalog_markdown(
     return "\n".join(truncated_lines)
 
 
+def _recommended_block(recommended_ids: list[str] | tuple[str, ...] | None) -> str:
+    """Render the optional fast-classifier recommendation block.
+
+    A background discovery pass (Layer 3) may pre-classify which skills best
+    match this turn. Surface them as a strong hint — the model still decides
+    whether to load each one (it can override when context contradicts).
+    """
+    if not recommended_ids:
+        return ""
+    seen: list[str] = []
+    for sid in recommended_ids:
+        sid = str(sid).strip()
+        if sid and sid not in seen:
+            seen.append(sid)
+    if not seen:
+        return ""
+    ids_csv = ", ".join(f"`{sid}`" for sid in seen)
+    return (
+        "\n### Recommended for this turn\n"
+        "A fast pre-classifier judged these skills most relevant to the current "
+        f"request: {ids_csv}.\n"
+        "Treat this as a strong prior: load the matching skill(s) via `Skill` "
+        "before producing user-visible conclusions unless the request clearly "
+        "does not need them.\n"
+    )
+
+
 def skill_runtime_section(
     *,
     catalog_markdown: str,
+    recommended_ids: list[str] | tuple[str, ...] | None = None,
 ) -> str:
-    """Blocking protocol + catalog (always injected when skills exist)."""
+    """Blocking protocol + catalog (always injected when skills exist).
+
+    ``recommended_ids`` (optional) carries the output of the Layer 3 background
+    skill-discovery classifier. When present, a "Recommended for this turn"
+    hint block is appended after the blocking rules.
+    """
+    recommended_block = _recommended_block(recommended_ids)
     return f"""## Runtime skills (Claude Code protocol)
 
 You have specialized **Skill** protocols shipped as `Skill` tool invocations.
@@ -145,11 +179,11 @@ Full skill text is **not** in this message — you must call the **`Skill`** too
 ### Blocking rules
 
 1. If this turn will call **quant / cashflow / market ledger** tools and your reply will include **numeric** conclusions, **`Skill` with `fact-citation` MUST be your first tool call** (once per turn is enough; skip only for pure chit-chat with no ledger tools). Load **fact-citation** before any other runtime skill when both apply.
-2. When the user’s request matches another skill’s purpose (e.g. travel), call **`Skill`** for that id **after** **fact-citation** when rule 1 applies, then follow that protocol for tool choice.
+2. When the user's request matches **any** listed skill's purpose, invoking that `Skill` is a **BLOCKING REQUIREMENT** before you produce user-visible conclusions. Call **`Skill`** for that id (after **fact-citation** when rule 1 also applies), then follow that protocol for tool choice. Never claim a skill's method or framework without having called `Skill` for its id this turn.
 3. **Never** claim you applied a skill protocol if you did not successfully call `Skill` for that id in this turn.
 4. After each `Skill` returns, follow the loaded protocol; numeric output must still comply with **fact-citation** once you have loaded it.
 5. For affordability / travel / scenario spending: after **fact-citation**, prefer **`travel-budget`** when relevant, then ledger tools as that skill directs (including `cashflow_project_runway` when the user gives explicit income assumptions).
-
+{recommended_block}
 ### Skill tool parameters
 
 - `skill` (string, required): skill id from the list above.

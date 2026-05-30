@@ -871,9 +871,27 @@ export const runtimeEventToThinkingTimeline = (
       ]
     }
 
-    case 'retrieval':
-      // RAG prefetch is noisy in the thinking UI; context is still injected for the model.
+    case 'retrieval': {
+      // Skill discovery (Layer 3) surfaces as a "Loaded N skills" step so the
+      // user sees which specialized protocols were activated this turn. RAG
+      // prefetch stays suppressed (noisy; context is still injected silently).
+      if (event.source === 'skill') {
+        const count = Array.isArray(event.items) ? event.items.length : 0
+        if (count <= 0) {
+          return []
+        }
+        const skillIds = (Array.isArray(event.items) ? event.items : [])
+          .map((item) => item.provenance?.title)
+          .filter((title): title is string => typeof title === 'string')
+        return [
+          buildRuntimeLog(`Loaded ${count} skills`, 'orchestrator', context, {
+            source: 'skill',
+            skills: skillIds,
+          }),
+        ]
+      }
       return []
+    }
 
     case 'tool_call': {
       const display = toolDisplayFromUnknown(event.display)

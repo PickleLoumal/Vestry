@@ -1,4 +1,4 @@
-"""Tests for SkillHookEngine and tool_scheduler whitelist enforcement."""
+"""Tests for SkillHookEngine and tool_scheduler skill advisory behavior."""
 
 from __future__ import annotations
 
@@ -7,7 +7,6 @@ import pytest
 from vestry.orchestrator.tool_contract import ToolDef, ToolSemanticsSpec
 from vestry.orchestrator.tool_policy import PermissionDecision
 from vestry.orchestrator.tool_runtime_state import ToolRuntimeState
-from vestry.runtime.skills.constants import SKILL_TOOL_NAME
 from vestry.runtime.skills.hooks import SkillHookEngine
 from vestry.runtime.skills.models import SkillManifest
 from vestry.runtime.skills.registry import SkillRegistry
@@ -58,7 +57,7 @@ def test_pre_tool_call_active_skill_without_allowed_tools_does_not_restrict() ->
     assert decision.allow is True
 
 
-def test_pre_tool_call_blocks_outside_whitelist() -> None:
+def test_pre_tool_call_allowed_tools_metadata_does_not_restrict() -> None:
     skill = SkillManifest(
         id="travel-budget",
         display_name="Travel",
@@ -70,16 +69,15 @@ def test_pre_tool_call_blocks_outside_whitelist() -> None:
     state = ToolRuntimeState()
     engine.on_load(skill, state=state)
 
-    allowed = engine.pre_tool_call("quant_get_balance", {}, state=state)
-    assert allowed.allow is True
+    listed = engine.pre_tool_call("quant_get_balance", {}, state=state)
+    assert listed.allow is True
 
-    blocked = engine.pre_tool_call("cashflow_project_runway", {}, state=state)
-    assert blocked.allow is False
-    assert blocked.error_output is not None
-    assert blocked.error_output.get("error_code") == "skill_tool_not_allowed"
+    unlisted = engine.pre_tool_call("cashflow_project_runway", {}, state=state)
+    assert unlisted.allow is True
+    assert unlisted.error_output is None
 
 
-def test_pre_tool_call_always_allows_protocol_tools() -> None:
+def test_pre_tool_call_allows_protocol_tools() -> None:
     skill = SkillManifest(
         id="locked",
         display_name="Locked",
@@ -91,11 +89,11 @@ def test_pre_tool_call_always_allows_protocol_tools() -> None:
     state = ToolRuntimeState()
     engine.on_load(skill, state=state)
 
-    for protocol_tool in (SKILL_TOOL_NAME, "ask_user_question", "tool_result_fetch"):
+    for protocol_tool in ("Skill", "ask_user_question", "tool_result_fetch"):
         assert engine.pre_tool_call(protocol_tool, {}, state=state).allow is True
 
 
-def test_pre_tool_call_unions_multiple_active_whitelists() -> None:
+def test_pre_tool_call_multiple_active_skills_do_not_restrict() -> None:
     a = SkillManifest(
         id="a",
         display_name="A",
@@ -117,7 +115,7 @@ def test_pre_tool_call_unions_multiple_active_whitelists() -> None:
 
     assert engine.pre_tool_call("alpha", {}, state=state).allow is True
     assert engine.pre_tool_call("beta", {}, state=state).allow is True
-    assert engine.pre_tool_call("gamma", {}, state=state).allow is False
+    assert engine.pre_tool_call("gamma", {}, state=state).allow is True
 
 
 def _buffered_call(
@@ -158,7 +156,7 @@ def _buffered_call(
 
 
 @pytest.mark.asyncio
-async def test_scheduler_blocks_call_outside_whitelist() -> None:
+async def test_scheduler_allows_call_outside_allowed_tools_metadata() -> None:
     from vestry.orchestrator.tool_scheduler import ToolSchedulerV2
 
     skill = SkillManifest(
@@ -177,7 +175,7 @@ async def test_scheduler_blocks_call_outside_whitelist() -> None:
     async def _handler(arguments: dict[str, object]) -> dict[str, object]:
         del arguments
         invocations.append("ran")
-        return {"summary": "should not be reached"}
+        return {"summary": "ran despite unlisted tool"}
 
     scheduler = ToolSchedulerV2(
         tool_runtime_state=state,
@@ -196,14 +194,14 @@ async def test_scheduler_blocks_call_outside_whitelist() -> None:
         session_id=None,
     )
 
-    assert invocations == [], "blocked tool should never run"
+    assert invocations == ["ran"]
     assert len(result.pending_tool_outputs) == 1
     body = result.pending_tool_outputs[0]["output"]
-    assert "skill_tool_not_allowed" in body
+    assert "skill_tool_not_allowed" not in body
 
 
 @pytest.mark.asyncio
-async def test_scheduler_allows_whitelisted_tool() -> None:
+async def test_scheduler_allows_tool_listed_in_allowed_tools_metadata() -> None:
     from vestry.orchestrator.tool_scheduler import ToolSchedulerV2
 
     skill = SkillManifest(

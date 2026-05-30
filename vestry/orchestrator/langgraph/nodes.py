@@ -12,6 +12,7 @@ from typing import Any, Literal
 from langgraph.config import get_stream_writer
 
 from vestry.application.services.facts import FactCollector
+from vestry.config import get_settings
 from vestry.infrastructure.rag.memory import MemoryService
 from vestry.logging import get_logger
 from vestry.orchestrator.citation_normalizer import CitationNormalizer
@@ -88,6 +89,7 @@ from vestry.runtime.turn_context import RuntimeTurnContext
 from .graph import GraphNodeServices
 from .providers.base import ProviderRegistry
 from .retrieval import LangGraphRetrievalService, RetrievalRequest, RetrievalState
+from .skill_discovery import build_skill_retrieval_event, collect_recommendations
 from .types import (
     CriticDirective,
     GraphNodeContext,
@@ -804,11 +806,17 @@ class SynthesisNodeService:
         is_resume = isinstance(resume_payload, Mapping)
 
         retrieved_context = _format_selected_context(context)
+        # Layer 3 — collect the background skill-discovery recommendations here
+        # (single call site) so we can both inject them into the prompt and
+        # surface a "Loaded N skills" visibility event once sequencing starts.
+        recommended_skill_ids: list[str] = []
         if is_resume:
             # Resume builds loop_input solely from prepared_outputs; the system
             # prompt is never read, so skip the DB-backed prompt build entirely.
             system_prompt = ""
         else:
+            if get_settings().skill_discovery_enabled:
+                recommended_skill_ids = await collect_recommendations(run_id)
             bookkeeping_schema: list[str] | None = None
             if self._bookkeeping_schema_provider is not None:
                 bookkeeping_schema = await self._bookkeeping_schema_provider()
@@ -817,6 +825,7 @@ class SynthesisNodeService:
                 retrieved_context,
                 account_schema=bookkeeping_schema,
                 critic_feedback=critic_feedback or None,
+                recommended_skill_ids=recommended_skill_ids,
             )
 
         request_metadata = turn_context.to_graph_metadata()
@@ -985,6 +994,19 @@ class SynthesisNodeService:
         normalizer = CitationNormalizer(known_fact_ids)
         usage: TokenUsage | None = None
         sequence = context.events[-1].sequence + 1 if context.events else 0
+        # Layer 3 visibility — advertise the loaded discovery skills so the UI
+        # can render "Loaded N skills". Emitted once, before generation starts.
+        if recommended_skill_ids:
+            writer(
+                build_skill_retrieval_event(
+                    run_id=run_id,
+                    sequence=sequence,
+                    query=context.request.query,
+                    skill_ids=recommended_skill_ids,
+                    node=phase_node,
+                )
+            )
+            sequence += 1
         reasoning_window_start_perf: float | None = None
         answer_visibility: Literal["user", "transient"] = "user"
 
@@ -1335,6 +1357,7 @@ class SynthesisNodeService:
         *,
         account_schema: list[str] | None = None,
         critic_feedback: str | None = None,
+        recommended_skill_ids: list[str] | None = None,
     ) -> str:
         retrieval_state = _retrieval_state_from_context(context)
         memory_text: str | None = None
@@ -1383,7 +1406,12 @@ class SynthesisNodeService:
             context_window_tokens=None,
             activation_ctx=activation_ctx,
         )
-        skill_block = build_skill_runtime_section(catalog_markdown=catalog_md)
+        # Layer 3 — inject the background fast-classifier's recommendations
+        # (collected by the caller). Empty list retreats to Layers 1 + 2.
+        skill_block = build_skill_runtime_section(
+            catalog_markdown=catalog_md,
+            recommended_ids=recommended_skill_ids or [],
+        )
 
         uid = turn_context.user_id
         user_instructions = (

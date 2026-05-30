@@ -229,6 +229,7 @@ export const RetrievalEventSchema = RuntimeEventBaseSchema.extend({
     'web',
     'market',
     'ledger',
+    'skill',
     'other',
   ]),
   query: z.string().min(1),

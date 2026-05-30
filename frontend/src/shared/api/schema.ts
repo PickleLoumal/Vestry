@@ -1609,114 +1609,6 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
-    "/agents/analyze/sse": {
-        parameters: {
-            query?: never;
-            header?: never;
-            path?: never;
-            cookie?: never;
-        };
-        get?: never;
-        put?: never;
-        /**
-         * Analyze Sse
-         * @description LangGraph-native SSE analysis stream.
-         */
-        post: operations["analyze_sse_agents_analyze_sse_post"];
-        delete?: never;
-        options?: never;
-        head?: never;
-        patch?: never;
-        trace?: never;
-    };
-    "/agents/sessions/{session_id}/interactions/{interaction_id}/edit/sse": {
-        parameters: {
-            query?: never;
-            header?: never;
-            path?: never;
-            cookie?: never;
-        };
-        get?: never;
-        put?: never;
-        /** Edit Interaction Sse */
-        post: operations["edit_interaction_sse_agents_sessions__session_id__interactions__interaction_id__edit_sse_post"];
-        delete?: never;
-        options?: never;
-        head?: never;
-        patch?: never;
-        trace?: never;
-    };
-    "/agents/sessions/{session_id}/interactions/{interaction_id}/regenerate/sse": {
-        parameters: {
-            query?: never;
-            header?: never;
-            path?: never;
-            cookie?: never;
-        };
-        get?: never;
-        put?: never;
-        /** Regenerate Interaction Sse */
-        post: operations["regenerate_interaction_sse_agents_sessions__session_id__interactions__interaction_id__regenerate_sse_post"];
-        delete?: never;
-        options?: never;
-        head?: never;
-        patch?: never;
-        trace?: never;
-    };
-    "/agents/tool-permissions/resolve": {
-        parameters: {
-            query?: never;
-            header?: never;
-            path?: never;
-            cookie?: never;
-        };
-        get?: never;
-        put?: never;
-        /** Resolve Tool Permission */
-        post: operations["resolve_tool_permission_agents_tool_permissions_resolve_post"];
-        delete?: never;
-        options?: never;
-        head?: never;
-        patch?: never;
-        trace?: never;
-    };
-    "/agents/tool-permissions/resolve/sse": {
-        parameters: {
-            query?: never;
-            header?: never;
-            path?: never;
-            cookie?: never;
-        };
-        get?: never;
-        put?: never;
-        /** Resolve Tool Permission Sse */
-        post: operations["resolve_tool_permission_sse_agents_tool_permissions_resolve_sse_post"];
-        delete?: never;
-        options?: never;
-        head?: never;
-        patch?: never;
-        trace?: never;
-    };
-    "/agents/approve": {
-        parameters: {
-            query?: never;
-            header?: never;
-            path?: never;
-            cookie?: never;
-        };
-        get?: never;
-        put?: never;
-        /**
-         * Approve Proposal
-         * @description Approve or reject a pending ledger proposal.
-         */
-        post: operations["approve_proposal_agents_approve_post"];
-        delete?: never;
-        options?: never;
-        head?: never;
-        patch?: never;
-        trace?: never;
-    };
     "/agents/proposal-groups/{group_id}": {
         parameters: {
             query?: never;
@@ -2986,210 +2878,6 @@ export interface components {
             notes?: string | null;
             /** Icon Key */
             icon_key?: string | null;
-        };
-        /**
-         * ChatBranchEditRequest
-         * @description Request schema for editing a previous user turn and branching from it.
-         * @example {
-         *       "mentions": [
-         *         {
-         *           "account_type": "asset",
-         *           "currency_code": "HKD",
-         *           "id": "11111111-1111-4111-8111-111111111111",
-         *           "label_snapshot": "HSBC One",
-         *           "subtype": "checking",
-         *           "type": "account"
-         *         }
-         *       ],
-         *       "provider": "xai",
-         *       "provider_model": "grok-4",
-         *       "query": "How is my portfolio doing compared to inflation?",
-         *       "session_id": "550e8400-e29b-41d4-a716-446655440000"
-         *     }
-         */
-        ChatBranchEditRequest: {
-            /**
-             * Query
-             * @description User's question or command
-             */
-            query: string;
-            /**
-             * Session Id
-             * @description Ignored; the session id is carried in the route path.
-             */
-            session_id?: string | null;
-            /**
-             * Provider
-             * @description LLM provider for the LangGraph runtime (xAI or Gemini).
-             */
-            provider?: ("xai" | "gemini") | null;
-            /**
-             * Provider Model
-             * @description Optional provider-native model override. When omitted, the backend resolves the default model for the selected provider.
-             */
-            provider_model?: string | null;
-            /**
-             * Enable Web Search
-             * @description Whether this request explicitly enables the provider-native web search tool. Defaults to false so browsing is user-controlled.
-             * @default false
-             */
-            enable_web_search: boolean;
-            /**
-             * Current Route
-             * @description Frontend route the user is on when this request was issued (e.g. `/budgets/2026-04`). Used by the runtime skill catalog to filter skills whose `paths` frontmatter does not match. Optional for backward compatibility.
-             */
-            current_route?: string | null;
-            /**
-             * Active Ledger Id
-             * @description Identifier of the ledger the user is currently viewing. Used by the runtime skill catalog to gate skills whose `paths` frontmatter declares `ledger:<id>`. Optional.
-             */
-            active_ledger_id?: string | null;
-            /**
-             * Expected Active Tip Interaction Id
-             * @description Client-visible active tip when the request started.
-             */
-            expected_active_tip_interaction_id?: string | null;
-            /**
-             * Mentions
-             * @description Structured entity mentions selected in the chat composer.
-             */
-            mentions?: components["schemas"]["ChatMention"][];
-        };
-        /**
-         * ChatBranchRegenerateRequest
-         * @description Request schema for regenerating a previous assistant turn.
-         */
-        ChatBranchRegenerateRequest: {
-            /**
-             * Provider
-             * @description LLM provider for the LangGraph runtime (xAI or Gemini).
-             */
-            provider?: ("xai" | "gemini") | null;
-            /**
-             * Provider Model
-             * @description Optional provider-native model override.
-             */
-            provider_model?: string | null;
-            /**
-             * Enable Web Search
-             * @description Whether this request explicitly enables provider-native web search.
-             * @default false
-             */
-            enable_web_search: boolean;
-            /** Current Route */
-            current_route?: string | null;
-            /** Active Ledger Id */
-            active_ledger_id?: string | null;
-            /**
-             * Expected Active Tip Interaction Id
-             * @description Client-visible active tip when the branch action started.
-             */
-            expected_active_tip_interaction_id?: string | null;
-        };
-        /**
-         * ChatMention
-         * @description Structured entity mention carried alongside the user-visible query.
-         */
-        ChatMention: {
-            /**
-             * Type
-             * @description Mentioned entity type.
-             * @constant
-             */
-            type: "account";
-            /**
-             * Id
-             * @description Stable entity identifier.
-             */
-            id: string;
-            /**
-             * Label Snapshot
-             * @description Human label shown when the mention was inserted.
-             */
-            label_snapshot: string;
-            /**
-             * Account Type
-             * @description Snapshot of the ledger account type, when the mention is an account.
-             */
-            account_type?: string | null;
-            /**
-             * Subtype
-             * @description Snapshot of the account subtype, when available.
-             */
-            subtype?: string | null;
-            /**
-             * Currency Code
-             * @description Snapshot of the account currency, when available.
-             */
-            currency_code?: string | null;
-        };
-        /**
-         * ChatStreamRequest
-         * @description Request schema for SDUI chat streaming.
-         * @example {
-         *       "mentions": [
-         *         {
-         *           "account_type": "asset",
-         *           "currency_code": "HKD",
-         *           "id": "11111111-1111-4111-8111-111111111111",
-         *           "label_snapshot": "HSBC One",
-         *           "subtype": "checking",
-         *           "type": "account"
-         *         }
-         *       ],
-         *       "provider": "xai",
-         *       "provider_model": "grok-4",
-         *       "query": "How is my portfolio doing compared to inflation?",
-         *       "session_id": "550e8400-e29b-41d4-a716-446655440000"
-         *     }
-         */
-        ChatStreamRequest: {
-            /**
-             * Query
-             * @description User's question or command
-             */
-            query: string;
-            /**
-             * Session Id
-             * @description Session identifier for conversation memory. Auto-generated if not provided.
-             */
-            session_id?: string;
-            /**
-             * Provider
-             * @description LLM provider for the LangGraph runtime (xAI or Gemini).
-             */
-            provider?: ("xai" | "gemini") | null;
-            /**
-             * Provider Model
-             * @description Optional provider-native model override. When omitted, the backend resolves the default model for the selected provider.
-             */
-            provider_model?: string | null;
-            /**
-             * Enable Web Search
-             * @description Whether this request explicitly enables the provider-native web search tool. Defaults to false so browsing is user-controlled.
-             * @default false
-             */
-            enable_web_search: boolean;
-            /**
-             * Current Route
-             * @description Frontend route the user is on when this request was issued (e.g. `/budgets/2026-04`). Used by the runtime skill catalog to filter skills whose `paths` frontmatter does not match. Optional for backward compatibility.
-             */
-            current_route?: string | null;
-            /**
-             * Active Ledger Id
-             * @description Identifier of the ledger the user is currently viewing. Used by the runtime skill catalog to gate skills whose `paths` frontmatter declares `ledger:<id>`. Optional.
-             */
-            active_ledger_id?: string | null;
-            /**
-             * Expected Active Tip Interaction Id
-             * @description Client-visible active tip when the request started.
-             */
-            expected_active_tip_interaction_id?: string | null;
-            /**
-             * Mentions
-             * @description Structured entity mentions selected in the chat composer.
-             */
-            mentions?: components["schemas"]["ChatMention"][];
         };
         /**
          * CreateCuratedRequest
@@ -5293,23 +4981,6 @@ export interface components {
             supersede_pending_siblings: boolean;
         };
         /**
-         * ProposalDecisionRequest
-         * @description Request schema for POST /agents/approve.
-         */
-        ProposalDecisionRequest: {
-            /** Proposal Id */
-            proposal_id: string;
-            /** Approved */
-            approved: boolean;
-        };
-        /**
-         * ProposalDecisionResponse
-         * @description Response schema for proposal approve/reject endpoint.
-         */
-        ProposalDecisionResponse: {
-            proposal: components["schemas"]["ProposalResponse"];
-        };
-        /**
          * ProposalEditItemRequest
          * @description Row edit request: patches bookkeeping fields into a new revision.
          */
@@ -5330,46 +5001,6 @@ export interface components {
             proposal_group: {
                 [key: string]: unknown;
             };
-        };
-        /**
-         * ProposalResponse
-         * @description API-safe projection of a proposal record.
-         */
-        ProposalResponse: {
-            /** Proposal Id */
-            proposal_id: string;
-            /** Session Id */
-            session_id: string;
-            /** Actor */
-            actor: string;
-            /** Action Type */
-            action_type: string;
-            /** Summary */
-            summary: string;
-            /** Details */
-            details?: {
-                [key: string]: unknown;
-            };
-            /** Impact Snapshot */
-            impact_snapshot?: {
-                [key: string]: unknown;
-            };
-            /** Payload */
-            payload?: {
-                [key: string]: unknown;
-            };
-            /** Status */
-            status: string;
-            /** Created At */
-            created_at: string;
-            /** Approved At */
-            approved_at?: string | null;
-            /** Executed At */
-            executed_at?: string | null;
-            /** Execution Result */
-            execution_result?: {
-                [key: string]: unknown;
-            } | null;
         };
         /**
          * ProviderSelectionRequest
@@ -6102,40 +5733,6 @@ export interface components {
             facts?: {
                 [key: string]: unknown;
             }[];
-        };
-        /**
-         * ToolPermissionDecisionRequest
-         * @description Request schema for resolving a pending tool permission.
-         */
-        ToolPermissionDecisionRequest: {
-            /** Session Id */
-            session_id: string;
-            /** Call Id */
-            call_id: string;
-            /** Approved */
-            approved: boolean;
-            /**
-             * Answers
-             * @description For ask_user_question only: map of question text -> selected answer (multi-select: comma-separated labels). Ignored for other tools.
-             */
-            answers?: {
-                [key: string]: string;
-            } | null;
-        };
-        /**
-         * ToolPermissionDecisionResponse
-         * @description Acknowledgement for non-streaming tool permission resolution.
-         */
-        ToolPermissionDecisionResponse: {
-            /**
-             * Status
-             * @enum {string}
-             */
-            status: "live_waiter_notified" | "continuation_required";
-            /** Session Id */
-            session_id: string;
-            /** Call Id */
-            call_id: string;
         };
         /**
          * ToolResultMetadata
@@ -7213,7 +6810,7 @@ export interface components {
              * Source
              * @enum {string}
              */
-            source: "memory" | "knowledge" | "success_cases" | "domain_knowledge" | "web" | "market" | "ledger" | "other";
+            source: "memory" | "knowledge" | "success_cases" | "domain_knowledge" | "web" | "market" | "ledger" | "skill" | "other";
             /** Query */
             query: string;
             /** Items */
@@ -7799,7 +7396,9 @@ export interface operations {
     user_me_auth_me_get: {
         parameters: {
             query?: never;
-            header?: never;
+            header?: {
+                authorization?: string | null;
+            };
             path?: never;
             cookie?: {
                 vestry_session?: string | null;
@@ -7832,6 +7431,7 @@ export interface operations {
             query?: never;
             header?: {
                 "x-vestry-user"?: string | null;
+                authorization?: string | null;
             };
             path?: never;
             cookie?: {
@@ -7869,6 +7469,7 @@ export interface operations {
             query?: never;
             header?: {
                 "x-vestry-user"?: string | null;
+                authorization?: string | null;
             };
             path?: never;
             cookie?: {
@@ -7907,7 +7508,9 @@ export interface operations {
                 memory_type?: string | null;
                 limit?: number;
             };
-            header?: never;
+            header?: {
+                authorization?: string | null;
+            };
             path?: never;
             cookie?: {
                 vestry_session?: string | null;
@@ -7938,7 +7541,9 @@ export interface operations {
     create_curated_memory_memory_curated_post: {
         parameters: {
             query?: never;
-            header?: never;
+            header?: {
+                authorization?: string | null;
+            };
             path?: never;
             cookie?: {
                 vestry_session?: string | null;
@@ -7973,7 +7578,9 @@ export interface operations {
     get_dream_profile_memory_dream_profile_get: {
         parameters: {
             query?: never;
-            header?: never;
+            header?: {
+                authorization?: string | null;
+            };
             path?: never;
             cookie?: {
                 vestry_session?: string | null;
@@ -8004,7 +7611,9 @@ export interface operations {
     patch_dream_profile_memory_dream_profile_patch: {
         parameters: {
             query?: never;
-            header?: never;
+            header?: {
+                authorization?: string | null;
+            };
             path?: never;
             cookie?: {
                 vestry_session?: string | null;
@@ -8041,7 +7650,9 @@ export interface operations {
             query?: {
                 force?: boolean;
             };
-            header?: never;
+            header?: {
+                authorization?: string | null;
+            };
             path: {
                 memory_id: string;
             };
@@ -8076,7 +7687,9 @@ export interface operations {
     edit_curated_memory_memory_curated__memory_id__patch: {
         parameters: {
             query?: never;
-            header?: never;
+            header?: {
+                authorization?: string | null;
+            };
             path: {
                 memory_id: string;
             };
@@ -8115,7 +7728,9 @@ export interface operations {
             query?: {
                 limit?: number;
             };
-            header?: never;
+            header?: {
+                authorization?: string | null;
+            };
             path?: never;
             cookie?: {
                 vestry_session?: string | null;
@@ -8146,7 +7761,9 @@ export interface operations {
     get_dream_status_memory_dream_status_get: {
         parameters: {
             query?: never;
-            header?: never;
+            header?: {
+                authorization?: string | null;
+            };
             path?: never;
             cookie?: {
                 vestry_session?: string | null;
@@ -8177,7 +7794,9 @@ export interface operations {
     update_dream_preferences_memory_dream_status_patch: {
         parameters: {
             query?: never;
-            header?: never;
+            header?: {
+                authorization?: string | null;
+            };
             path?: never;
             cookie?: {
                 vestry_session?: string | null;
@@ -8215,7 +7834,9 @@ export interface operations {
                 limit?: number;
                 status?: string | null;
             };
-            header?: never;
+            header?: {
+                authorization?: string | null;
+            };
             path?: never;
             cookie?: {
                 vestry_session?: string | null;
@@ -8249,7 +7870,9 @@ export interface operations {
                 force?: boolean;
                 retry_of_run_id?: string | null;
             };
-            header?: never;
+            header?: {
+                authorization?: string | null;
+            };
             path?: never;
             cookie?: {
                 vestry_session?: string | null;
@@ -8280,7 +7903,9 @@ export interface operations {
     get_dream_run_memory_dream_runs__run_id__get: {
         parameters: {
             query?: never;
-            header?: never;
+            header?: {
+                authorization?: string | null;
+            };
             path: {
                 run_id: string;
             };
@@ -8313,7 +7938,9 @@ export interface operations {
     get_dream_run_evidence_memory_dream_runs__run_id__evidence_get: {
         parameters: {
             query?: never;
-            header?: never;
+            header?: {
+                authorization?: string | null;
+            };
             path: {
                 run_id: string;
             };
@@ -8348,7 +7975,9 @@ export interface operations {
             query?: {
                 reason?: string | null;
             };
-            header?: never;
+            header?: {
+                authorization?: string | null;
+            };
             path: {
                 run_id: string;
             };
@@ -8383,7 +8012,9 @@ export interface operations {
             query?: {
                 after_seq?: number;
             };
-            header?: never;
+            header?: {
+                authorization?: string | null;
+            };
             path: {
                 run_id: string;
             };
@@ -9097,7 +8728,9 @@ export interface operations {
     list_business_tags_transactions_business_tags_get: {
         parameters: {
             query?: never;
-            header?: never;
+            header?: {
+                authorization?: string | null;
+            };
             path?: never;
             cookie?: {
                 vestry_session?: string | null;
@@ -9133,7 +8766,9 @@ export interface operations {
                 /** @description Records per page */
                 limit?: number;
             };
-            header?: never;
+            header?: {
+                authorization?: string | null;
+            };
             path?: never;
             cookie?: {
                 vestry_session?: string | null;
@@ -9177,7 +8812,9 @@ export interface operations {
                 /** @description Filter transactions by historical ledger tag. Use `__untagged__` for rows without any of: Fixed Expenses, Daily Expenses, Unexpected Expenses. */
                 tag?: string | null;
             };
-            header?: never;
+            header?: {
+                authorization?: string | null;
+            };
             path?: never;
             cookie?: {
                 vestry_session?: string | null;
@@ -9215,7 +8852,9 @@ export interface operations {
                 /** @description Filter summary by historical ledger tag. Use `__untagged__` for rows without any of: Fixed Expenses, Daily Expenses, Unexpected Expenses. */
                 tag?: string | null;
             };
-            header?: never;
+            header?: {
+                authorization?: string | null;
+            };
             path?: never;
             cookie?: {
                 vestry_session?: string | null;
@@ -9253,7 +8892,9 @@ export interface operations {
                 /** @description Filter breakdown by historical ledger tag. Use `__untagged__` for rows without any of: Fixed Expenses, Daily Expenses, Unexpected Expenses. */
                 tag?: string | null;
             };
-            header?: never;
+            header?: {
+                authorization?: string | null;
+            };
             path?: never;
             cookie?: {
                 vestry_session?: string | null;
@@ -9284,7 +8925,9 @@ export interface operations {
     parse_transaction_transactions_parse_post: {
         parameters: {
             query?: never;
-            header?: never;
+            header?: {
+                authorization?: string | null;
+            };
             path?: never;
             cookie?: {
                 vestry_session?: string | null;
@@ -9319,7 +8962,9 @@ export interface operations {
     create_transaction_transactions_post: {
         parameters: {
             query?: never;
-            header?: never;
+            header?: {
+                authorization?: string | null;
+            };
             path?: never;
             cookie?: {
                 vestry_session?: string | null;
@@ -9354,7 +8999,9 @@ export interface operations {
     update_transaction_transactions__transaction_id__put: {
         parameters: {
             query?: never;
-            header?: never;
+            header?: {
+                authorization?: string | null;
+            };
             path: {
                 transaction_id: string;
             };
@@ -9391,7 +9038,9 @@ export interface operations {
     delete_transaction_transactions__transaction_id__delete: {
         parameters: {
             query?: never;
-            header?: never;
+            header?: {
+                authorization?: string | null;
+            };
             path: {
                 transaction_id: string;
             };
@@ -9427,7 +9076,9 @@ export interface operations {
                 /** @description Transaction type to get accounts for */
                 transaction_type: "expense" | "income" | "transfer";
             };
-            header?: never;
+            header?: {
+                authorization?: string | null;
+            };
             path?: never;
             cookie?: {
                 vestry_session?: string | null;
@@ -9458,7 +9109,9 @@ export interface operations {
     get_all_accounts_transactions_accounts_all_get: {
         parameters: {
             query?: never;
-            header?: never;
+            header?: {
+                authorization?: string | null;
+            };
             path?: never;
             cookie?: {
                 vestry_session?: string | null;
@@ -9489,7 +9142,9 @@ export interface operations {
     reconcile_account_target_balance_accounts__account_id__reconciliations_target_balance_post: {
         parameters: {
             query?: never;
-            header?: never;
+            header?: {
+                authorization?: string | null;
+            };
             path: {
                 /** @description Ledger account ID */
                 account_id: string;
@@ -9527,7 +9182,9 @@ export interface operations {
     list_account_reconciliations_accounts__account_id__reconciliations_get: {
         parameters: {
             query?: never;
-            header?: never;
+            header?: {
+                authorization?: string | null;
+            };
             path: {
                 /** @description Ledger account ID */
                 account_id: string;
@@ -9561,7 +9218,9 @@ export interface operations {
     get_account_reconciliation_accounts__account_id__reconciliations__reconciliation_id__get: {
         parameters: {
             query?: never;
-            header?: never;
+            header?: {
+                authorization?: string | null;
+            };
             path: {
                 /** @description Ledger account ID */
                 account_id: string;
@@ -9597,7 +9256,9 @@ export interface operations {
     get_account_preview_accounts__account_id__preview_get: {
         parameters: {
             query?: never;
-            header?: never;
+            header?: {
+                authorization?: string | null;
+            };
             path: {
                 /** @description Ledger account ID */
                 account_id: string;
@@ -9631,7 +9292,9 @@ export interface operations {
     get_account_accounts__account_id__get: {
         parameters: {
             query?: never;
-            header?: never;
+            header?: {
+                authorization?: string | null;
+            };
             path: {
                 /** @description Ledger account ID */
                 account_id: string;
@@ -9665,7 +9328,9 @@ export interface operations {
     update_account_accounts__account_id__put: {
         parameters: {
             query?: never;
-            header?: never;
+            header?: {
+                authorization?: string | null;
+            };
             path: {
                 /** @description Ledger account ID */
                 account_id: string;
@@ -9703,7 +9368,9 @@ export interface operations {
     delete_account_accounts__account_id__delete: {
         parameters: {
             query?: never;
-            header?: never;
+            header?: {
+                authorization?: string | null;
+            };
             path: {
                 /** @description Ledger account ID */
                 account_id: string;
@@ -9739,7 +9406,9 @@ export interface operations {
             query?: {
                 account_type?: string | null;
             };
-            header?: never;
+            header?: {
+                authorization?: string | null;
+            };
             path?: never;
             cookie?: {
                 vestry_session?: string | null;
@@ -9772,7 +9441,9 @@ export interface operations {
     create_account_accounts__post: {
         parameters: {
             query?: never;
-            header?: never;
+            header?: {
+                authorization?: string | null;
+            };
             path?: never;
             cookie?: {
                 vestry_session?: string | null;
@@ -9807,7 +9478,9 @@ export interface operations {
     list_categories_categories_get: {
         parameters: {
             query?: never;
-            header?: never;
+            header?: {
+                authorization?: string | null;
+            };
             path?: never;
             cookie?: {
                 vestry_session?: string | null;
@@ -9838,7 +9511,9 @@ export interface operations {
     create_category_categories_post: {
         parameters: {
             query?: never;
-            header?: never;
+            header?: {
+                authorization?: string | null;
+            };
             path?: never;
             cookie?: {
                 vestry_session?: string | null;
@@ -9873,7 +9548,9 @@ export interface operations {
     get_category_categories__category_id__get: {
         parameters: {
             query?: never;
-            header?: never;
+            header?: {
+                authorization?: string | null;
+            };
             path: {
                 /** @description Category ID */
                 category_id: string;
@@ -9907,7 +9584,9 @@ export interface operations {
     delete_category_categories__category_id__delete: {
         parameters: {
             query?: never;
-            header?: never;
+            header?: {
+                authorization?: string | null;
+            };
             path: {
                 /** @description Category ID */
                 category_id: string;
@@ -9941,7 +9620,9 @@ export interface operations {
     update_category_categories__category_id__patch: {
         parameters: {
             query?: never;
-            header?: never;
+            header?: {
+                authorization?: string | null;
+            };
             path: {
                 /** @description Category ID */
                 category_id: string;
@@ -9979,7 +9660,9 @@ export interface operations {
     list_piggy_banks_piggy_banks_list_get: {
         parameters: {
             query?: never;
-            header?: never;
+            header?: {
+                authorization?: string | null;
+            };
             path?: never;
             cookie?: {
                 vestry_session?: string | null;
@@ -10010,7 +9693,9 @@ export interface operations {
     get_piggy_bank_piggy_banks__piggy_bank_id__get: {
         parameters: {
             query?: never;
-            header?: never;
+            header?: {
+                authorization?: string | null;
+            };
             path: {
                 piggy_bank_id: string;
             };
@@ -10043,7 +9728,9 @@ export interface operations {
     update_piggy_bank_piggy_banks__piggy_bank_id__put: {
         parameters: {
             query?: never;
-            header?: never;
+            header?: {
+                authorization?: string | null;
+            };
             path: {
                 piggy_bank_id: string;
             };
@@ -10080,7 +9767,9 @@ export interface operations {
     delete_piggy_bank_piggy_banks__piggy_bank_id__delete: {
         parameters: {
             query?: never;
-            header?: never;
+            header?: {
+                authorization?: string | null;
+            };
             path: {
                 piggy_bank_id: string;
             };
@@ -10113,7 +9802,9 @@ export interface operations {
     get_piggy_banks_for_account_piggy_banks_account__account_id__get: {
         parameters: {
             query?: never;
-            header?: never;
+            header?: {
+                authorization?: string | null;
+            };
             path: {
                 account_id: string;
             };
@@ -10146,7 +9837,9 @@ export interface operations {
     get_piggy_bank_events_piggy_banks__piggy_bank_id__events_get: {
         parameters: {
             query?: never;
-            header?: never;
+            header?: {
+                authorization?: string | null;
+            };
             path: {
                 piggy_bank_id: string;
             };
@@ -10179,7 +9872,9 @@ export interface operations {
     create_piggy_bank_piggy_banks_post: {
         parameters: {
             query?: never;
-            header?: never;
+            header?: {
+                authorization?: string | null;
+            };
             path?: never;
             cookie?: {
                 vestry_session?: string | null;
@@ -10214,7 +9909,9 @@ export interface operations {
     add_money_to_piggy_bank_piggy_banks__piggy_bank_id__add_post: {
         parameters: {
             query?: never;
-            header?: never;
+            header?: {
+                authorization?: string | null;
+            };
             path: {
                 piggy_bank_id: string;
             };
@@ -10251,7 +9948,9 @@ export interface operations {
     remove_money_from_piggy_bank_piggy_banks__piggy_bank_id__remove_post: {
         parameters: {
             query?: never;
-            header?: never;
+            header?: {
+                authorization?: string | null;
+            };
             path: {
                 piggy_bank_id: string;
             };
@@ -10288,7 +9987,9 @@ export interface operations {
     list_ledgers_ledgers_get: {
         parameters: {
             query?: never;
-            header?: never;
+            header?: {
+                authorization?: string | null;
+            };
             path?: never;
             cookie?: {
                 vestry_session?: string | null;
@@ -10319,7 +10020,9 @@ export interface operations {
     create_ledger_ledgers_post: {
         parameters: {
             query?: never;
-            header?: never;
+            header?: {
+                authorization?: string | null;
+            };
             path?: never;
             cookie?: {
                 vestry_session?: string | null;
@@ -10354,7 +10057,9 @@ export interface operations {
     get_ledger_ledgers__ledger_id__get: {
         parameters: {
             query?: never;
-            header?: never;
+            header?: {
+                authorization?: string | null;
+            };
             path: {
                 /** @description Ledger ID */
                 ledger_id: string;
@@ -10388,7 +10093,9 @@ export interface operations {
     delete_ledger_ledgers__ledger_id__delete: {
         parameters: {
             query?: never;
-            header?: never;
+            header?: {
+                authorization?: string | null;
+            };
             path: {
                 /** @description Ledger ID */
                 ledger_id: string;
@@ -10422,7 +10129,9 @@ export interface operations {
     update_ledger_ledgers__ledger_id__patch: {
         parameters: {
             query?: never;
-            header?: never;
+            header?: {
+                authorization?: string | null;
+            };
             path: {
                 /** @description Ledger ID */
                 ledger_id: string;
@@ -10462,7 +10171,9 @@ export interface operations {
             query?: {
                 avg_monthly_expense?: number;
             };
-            header?: never;
+            header?: {
+                authorization?: string | null;
+            };
             path: {
                 /** @description Ledger ID */
                 ledger_id: string;
@@ -10500,7 +10211,9 @@ export interface operations {
             query?: {
                 months?: number;
             };
-            header?: never;
+            header?: {
+                authorization?: string | null;
+            };
             path: {
                 /** @description Ledger ID */
                 ledger_id: string;
@@ -10538,7 +10251,9 @@ export interface operations {
             query?: {
                 account_type?: string;
             };
-            header?: never;
+            header?: {
+                authorization?: string | null;
+            };
             path: {
                 /** @description Ledger ID */
                 ledger_id: string;
@@ -10578,7 +10293,9 @@ export interface operations {
                 /** @description Filter by scope family: 'category' | 'tag' | 'all' (default: all) */
                 scope_family?: string | null;
             };
-            header?: never;
+            header?: {
+                authorization?: string | null;
+            };
             path?: never;
             cookie?: {
                 vestry_session?: string | null;
@@ -10609,7 +10326,9 @@ export interface operations {
     upsert_budget_budgets_put: {
         parameters: {
             query?: never;
-            header?: never;
+            header?: {
+                authorization?: string | null;
+            };
             path?: never;
             cookie?: {
                 vestry_session?: string | null;
@@ -10647,7 +10366,9 @@ export interface operations {
                 /** @description Budget month in YYYY-MM format */
                 month: string;
             };
-            header?: never;
+            header?: {
+                authorization?: string | null;
+            };
             path?: never;
             cookie?: {
                 vestry_session?: string | null;
@@ -10678,7 +10399,9 @@ export interface operations {
     save_budget_plan_budgets_plan_put: {
         parameters: {
             query?: never;
-            header?: never;
+            header?: {
+                authorization?: string | null;
+            };
             path?: never;
             cookie?: {
                 vestry_session?: string | null;
@@ -10722,7 +10445,9 @@ export interface operations {
                 /** @description Filter comparison to a scope family: 'category' | 'tag' | 'all' */
                 scope_family?: string | null;
             };
-            header?: never;
+            header?: {
+                authorization?: string | null;
+            };
             path?: never;
             cookie?: {
                 vestry_session?: string | null;
@@ -10753,7 +10478,9 @@ export interface operations {
     delete_budget_budgets__budget_id__delete: {
         parameters: {
             query?: never;
-            header?: never;
+            header?: {
+                authorization?: string | null;
+            };
             path: {
                 /** @description Budget ID */
                 budget_id: string;
@@ -10789,7 +10516,9 @@ export interface operations {
             query?: {
                 active_only?: boolean;
             };
-            header?: never;
+            header?: {
+                authorization?: string | null;
+            };
             path?: never;
             cookie?: {
                 vestry_session?: string | null;
@@ -10820,7 +10549,9 @@ export interface operations {
     create_subscription_subscriptions_post: {
         parameters: {
             query?: never;
-            header?: never;
+            header?: {
+                authorization?: string | null;
+            };
             path?: never;
             cookie?: {
                 vestry_session?: string | null;
@@ -10858,7 +10589,9 @@ export interface operations {
                 url: string;
                 country?: string;
             };
-            header?: never;
+            header?: {
+                authorization?: string | null;
+            };
             path?: never;
             cookie?: {
                 vestry_session?: string | null;
@@ -10889,7 +10622,9 @@ export interface operations {
     delete_subscription_subscriptions__subscription_id__delete: {
         parameters: {
             query?: never;
-            header?: never;
+            header?: {
+                authorization?: string | null;
+            };
             path: {
                 /** @description Subscription ID */
                 subscription_id: string;
@@ -10923,7 +10658,9 @@ export interface operations {
     update_subscription_subscriptions__subscription_id__patch: {
         parameters: {
             query?: never;
-            header?: never;
+            header?: {
+                authorization?: string | null;
+            };
             path: {
                 /** @description Subscription ID */
                 subscription_id: string;
@@ -10961,7 +10698,9 @@ export interface operations {
     run_subscription_auto_post_subscriptions_auto_post_run_post: {
         parameters: {
             query?: never;
-            header?: never;
+            header?: {
+                authorization?: string | null;
+            };
             path?: never;
             cookie?: {
                 vestry_session?: string | null;
@@ -10999,7 +10738,9 @@ export interface operations {
                 /** @description Only return active plans */
                 active_only?: boolean;
             };
-            header?: never;
+            header?: {
+                authorization?: string | null;
+            };
             path?: never;
             cookie?: {
                 vestry_session?: string | null;
@@ -11030,7 +10771,9 @@ export interface operations {
     create_installment_installments_post: {
         parameters: {
             query?: never;
-            header?: never;
+            header?: {
+                authorization?: string | null;
+            };
             path?: never;
             cookie?: {
                 vestry_session?: string | null;
@@ -11065,7 +10808,9 @@ export interface operations {
     preview_installment_settle_installments_settle_preview_post: {
         parameters: {
             query?: never;
-            header?: never;
+            header?: {
+                authorization?: string | null;
+            };
             path?: never;
             cookie?: {
                 vestry_session?: string | null;
@@ -11100,7 +10845,9 @@ export interface operations {
     settle_installment_installments_settle_post: {
         parameters: {
             query?: never;
-            header?: never;
+            header?: {
+                authorization?: string | null;
+            };
             path?: never;
             cookie?: {
                 vestry_session?: string | null;
@@ -11135,7 +10882,9 @@ export interface operations {
     delete_installment_installments__installment_id__delete: {
         parameters: {
             query?: never;
-            header?: never;
+            header?: {
+                authorization?: string | null;
+            };
             path: {
                 /** @description Installment ID */
                 installment_id: string;
@@ -11169,7 +10918,9 @@ export interface operations {
     update_installment_installments__installment_id__patch: {
         parameters: {
             query?: never;
-            header?: never;
+            header?: {
+                authorization?: string | null;
+            };
             path: {
                 /** @description Installment ID */
                 installment_id: string;
@@ -11207,7 +10958,9 @@ export interface operations {
     pay_installment_installments__installment_id__pay_post: {
         parameters: {
             query?: never;
-            header?: never;
+            header?: {
+                authorization?: string | null;
+            };
             path: {
                 /** @description Installment ID */
                 installment_id: string;
@@ -11245,7 +10998,9 @@ export interface operations {
     run_installment_auto_post_installments_auto_post_post: {
         parameters: {
             query?: never;
-            header?: never;
+            header?: {
+                authorization?: string | null;
+            };
             path?: never;
             cookie?: {
                 vestry_session?: string | null;
@@ -11276,7 +11031,9 @@ export interface operations {
     quant_deepscan_quant_deepscan_post: {
         parameters: {
             query?: never;
-            header?: never;
+            header?: {
+                authorization?: string | null;
+            };
             path?: never;
             cookie?: {
                 vestry_session?: string | null;
@@ -11308,222 +11065,12 @@ export interface operations {
             };
         };
     };
-    analyze_sse_agents_analyze_sse_post: {
-        parameters: {
-            query?: never;
-            header?: never;
-            path?: never;
-            cookie?: {
-                vestry_session?: string | null;
-            };
-        };
-        requestBody: {
-            content: {
-                "application/json": components["schemas"]["ChatStreamRequest"];
-            };
-        };
-        responses: {
-            /** @description Server-sent stream of LangGraph runtime events. */
-            200: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "text/event-stream": components["schemas"]["RuntimeStreamEvent"];
-                };
-            };
-            /** @description Validation Error */
-            422: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["HTTPValidationError"];
-                };
-            };
-        };
-    };
-    edit_interaction_sse_agents_sessions__session_id__interactions__interaction_id__edit_sse_post: {
-        parameters: {
-            query?: never;
-            header?: never;
-            path: {
-                session_id: string;
-                interaction_id: string;
-            };
-            cookie?: {
-                vestry_session?: string | null;
-            };
-        };
-        requestBody: {
-            content: {
-                "application/json": components["schemas"]["ChatBranchEditRequest"];
-            };
-        };
-        responses: {
-            /** @description Successful Response */
-            200: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content?: never;
-            };
-            /** @description Validation Error */
-            422: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["HTTPValidationError"];
-                };
-            };
-        };
-    };
-    regenerate_interaction_sse_agents_sessions__session_id__interactions__interaction_id__regenerate_sse_post: {
-        parameters: {
-            query?: never;
-            header?: never;
-            path: {
-                session_id: string;
-                interaction_id: string;
-            };
-            cookie?: {
-                vestry_session?: string | null;
-            };
-        };
-        requestBody: {
-            content: {
-                "application/json": components["schemas"]["ChatBranchRegenerateRequest"];
-            };
-        };
-        responses: {
-            /** @description Successful Response */
-            200: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content?: never;
-            };
-            /** @description Validation Error */
-            422: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["HTTPValidationError"];
-                };
-            };
-        };
-    };
-    resolve_tool_permission_agents_tool_permissions_resolve_post: {
-        parameters: {
-            query?: never;
-            header?: never;
-            path?: never;
-            cookie?: {
-                vestry_session?: string | null;
-            };
-        };
-        requestBody: {
-            content: {
-                "application/json": components["schemas"]["ToolPermissionDecisionRequest"];
-            };
-        };
-        responses: {
-            /** @description Successful Response */
-            200: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["ToolPermissionDecisionResponse"];
-                };
-            };
-            /** @description Validation Error */
-            422: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["HTTPValidationError"];
-                };
-            };
-        };
-    };
-    resolve_tool_permission_sse_agents_tool_permissions_resolve_sse_post: {
-        parameters: {
-            query?: never;
-            header?: never;
-            path?: never;
-            cookie?: {
-                vestry_session?: string | null;
-            };
-        };
-        requestBody: {
-            content: {
-                "application/json": components["schemas"]["ToolPermissionDecisionRequest"];
-            };
-        };
-        responses: {
-            /** @description Server-sent stream for tool permission continuations. */
-            200: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "text/event-stream": components["schemas"]["RuntimeStreamEvent"];
-                };
-            };
-            /** @description Validation Error */
-            422: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["HTTPValidationError"];
-                };
-            };
-        };
-    };
-    approve_proposal_agents_approve_post: {
-        parameters: {
-            query?: never;
-            header?: never;
-            path?: never;
-            cookie?: {
-                vestry_session?: string | null;
-            };
-        };
-        requestBody: {
-            content: {
-                "application/json": components["schemas"]["ProposalDecisionRequest"];
-            };
-        };
-        responses: {
-            /** @description Successful Response */
-            200: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["ProposalDecisionResponse"];
-                };
-            };
-            /** @description Validation Error */
-            422: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["HTTPValidationError"];
-                };
-            };
-        };
-    };
     get_proposal_group_agents_proposal_groups__group_id__get: {
         parameters: {
             query?: never;
-            header?: never;
+            header?: {
+                authorization?: string | null;
+            };
             path: {
                 group_id: string;
             };
@@ -11556,7 +11103,9 @@ export interface operations {
     approve_all_proposal_group_agents_proposal_groups__group_id__approve_all_post: {
         parameters: {
             query?: never;
-            header?: never;
+            header?: {
+                authorization?: string | null;
+            };
             path: {
                 group_id: string;
             };
@@ -11593,7 +11142,9 @@ export interface operations {
     reject_all_proposal_group_agents_proposal_groups__group_id__reject_all_post: {
         parameters: {
             query?: never;
-            header?: never;
+            header?: {
+                authorization?: string | null;
+            };
             path: {
                 group_id: string;
             };
@@ -11630,7 +11181,9 @@ export interface operations {
     approve_proposal_group_item_agents_proposal_groups__group_id__items__item_id__approve_post: {
         parameters: {
             query?: never;
-            header?: never;
+            header?: {
+                authorization?: string | null;
+            };
             path: {
                 group_id: string;
                 item_id: string;
@@ -11668,7 +11221,9 @@ export interface operations {
     edit_proposal_group_item_agents_proposal_groups__group_id__items__item_id__patch: {
         parameters: {
             query?: never;
-            header?: never;
+            header?: {
+                authorization?: string | null;
+            };
             path: {
                 group_id: string;
                 item_id: string;
@@ -11706,7 +11261,9 @@ export interface operations {
     switch_provider_agents_provider_post: {
         parameters: {
             query?: never;
-            header?: never;
+            header?: {
+                authorization?: string | null;
+            };
             path?: never;
             cookie?: {
                 vestry_session?: string | null;
@@ -11741,7 +11298,9 @@ export interface operations {
     get_tools_catalog_agents_tools_catalog_get: {
         parameters: {
             query?: never;
-            header?: never;
+            header?: {
+                authorization?: string | null;
+            };
             path?: never;
             cookie?: {
                 vestry_session?: string | null;
@@ -11772,7 +11331,9 @@ export interface operations {
     execute_tool_playground_agents_tools_execute_post: {
         parameters: {
             query?: never;
-            header?: never;
+            header?: {
+                authorization?: string | null;
+            };
             path?: never;
             cookie?: {
                 vestry_session?: string | null;
@@ -11809,7 +11370,9 @@ export interface operations {
             query?: {
                 limit?: number;
             };
-            header?: never;
+            header?: {
+                authorization?: string | null;
+            };
             path?: never;
             cookie?: {
                 vestry_session?: string | null;
@@ -11840,7 +11403,9 @@ export interface operations {
     lookup_session_titles_agents_session_titles_post: {
         parameters: {
             query?: never;
-            header?: never;
+            header?: {
+                authorization?: string | null;
+            };
             path?: never;
             cookie?: {
                 vestry_session?: string | null;
@@ -11875,7 +11440,9 @@ export interface operations {
     delete_session_agents_sessions__session_id__delete: {
         parameters: {
             query?: never;
-            header?: never;
+            header?: {
+                authorization?: string | null;
+            };
             path: {
                 session_id: string;
             };
@@ -11908,7 +11475,9 @@ export interface operations {
     patch_session_agents_sessions__session_id__patch: {
         parameters: {
             query?: never;
-            header?: never;
+            header?: {
+                authorization?: string | null;
+            };
             path: {
                 session_id: string;
             };
@@ -11949,7 +11518,9 @@ export interface operations {
             query?: {
                 limit?: number;
             };
-            header?: never;
+            header?: {
+                authorization?: string | null;
+            };
             path: {
                 session_id: string;
             };
@@ -11984,7 +11555,9 @@ export interface operations {
     set_interaction_feedback_agents_sessions__session_id__interactions__interaction_id__feedback_put: {
         parameters: {
             query?: never;
-            header?: never;
+            header?: {
+                authorization?: string | null;
+            };
             path: {
                 session_id: string;
                 interaction_id: string;
@@ -12022,7 +11595,9 @@ export interface operations {
     get_skills_catalog_agents_skills_catalog_get: {
         parameters: {
             query?: never;
-            header?: never;
+            header?: {
+                authorization?: string | null;
+            };
             path?: never;
             cookie?: {
                 vestry_session?: string | null;
@@ -12053,7 +11628,9 @@ export interface operations {
     get_skills_preferences_agents_skills_preferences_get: {
         parameters: {
             query?: never;
-            header?: never;
+            header?: {
+                authorization?: string | null;
+            };
             path?: never;
             cookie?: {
                 vestry_session?: string | null;
@@ -12084,7 +11661,9 @@ export interface operations {
     put_skills_preferences_agents_skills_preferences_put: {
         parameters: {
             query?: never;
-            header?: never;
+            header?: {
+                authorization?: string | null;
+            };
             path?: never;
             cookie?: {
                 vestry_session?: string | null;
@@ -12205,7 +11784,9 @@ export interface operations {
     get_environment_context_environment_get: {
         parameters: {
             query?: never;
-            header?: never;
+            header?: {
+                authorization?: string | null;
+            };
             path?: never;
             cookie?: {
                 vestry_session?: string | null;

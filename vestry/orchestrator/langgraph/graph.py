@@ -7,6 +7,7 @@ from typing import Any, TypeVar
 
 from langgraph.graph import END, START, StateGraph
 
+from vestry.logging import get_logger
 from vestry.runtime import (
     AnswerDeltaEvent,
     AnswerPayload,
@@ -25,6 +26,7 @@ from vestry.runtime import (
 )
 
 from .providers.base import ProviderRegistry
+from .skill_discovery import start_skill_discovery
 from .state import (
     RuntimeGraphState,
     build_initial_state,
@@ -41,6 +43,8 @@ from .types import (
     thaw_json_object,
     thaw_json_value,
 )
+
+logger = get_logger(__name__)
 
 _T = TypeVar("_T")
 
@@ -200,6 +204,25 @@ class LangGraphApp:
                 )
             )
             current_sequence += 1
+            # Layer 3 — kick off the concurrent fast-model skill discovery
+            # pass (Claude Code's startSkillDiscoveryPrefetch equivalent). It
+            # runs alongside planning/retrieval/tool_exec; synthesis awaits it
+            # with a short timeout. Fire-and-forget: the launcher swallows all
+            # errors and returns None when the flag is off, so the run never
+            # depends on it.
+            try:
+                start_skill_discovery(
+                    run_id=request.run_id,
+                    query=request.query,
+                    provider_registry=self._provider_registry,
+                )
+            except Exception as exc:
+                # Never destabilize bootstrap on a discovery launch failure.
+                logger.warning(
+                    "skill_discovery_bootstrap_failed",
+                    run_id=request.run_id,
+                    error=str(exc),
+                )
             return {
                 "status": GraphRunStatus.RUNNING,
                 "current_phase": GraphPhase.BOOTSTRAP,

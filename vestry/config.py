@@ -226,6 +226,34 @@ class Settings(BaseSettings):
     )
 
     # =====================================================
+    # Skill Discovery (Layer 3 — background fast classifier)
+    # =====================================================
+
+    skill_discovery_enabled: bool = Field(
+        default=False,
+        validation_alias=AliasChoices(
+            "skill_discovery_enabled", "SKILL_DISCOVERY_ENABLED"
+        ),
+        description=(
+            "Enable the concurrent fast-model skill discovery pass that runs "
+            "during bootstrap and injects a 'Recommended for this turn' hint "
+            "into the synthesis system prompt. When disabled, skill activation "
+            "falls back to the full catalog + general blocking mandate (Layers "
+            "1 + 2) only."
+        ),
+    )
+    skill_discovery_model: str | None = Field(
+        default=None,
+        validation_alias=AliasChoices(
+            "skill_discovery_model", "SKILL_DISCOVERY_MODEL"
+        ),
+        description=(
+            "Model id for the skill discovery classifier. When None, falls back "
+            "to the AI critic model (cheap, fast, JSON-friendly)."
+        ),
+    )
+
+    # =====================================================
     # Ledger PostgreSQL Configuration
     # =====================================================
 
