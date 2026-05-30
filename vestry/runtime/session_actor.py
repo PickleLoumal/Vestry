@@ -25,7 +25,14 @@ from typing import TYPE_CHECKING, Any, Literal
 
 from vestry.logging import get_logger
 from vestry.runtime.chat_run_events import ChatRunEventStore
-from vestry.runtime.contracts import RunError, RunFailedEvent, RuntimeStreamEvent
+from vestry.runtime.contracts import (
+    RunCompletedEvent,
+    RunError,
+    RunFailedEvent,
+    RunStartedEvent,
+    RuntimeStreamEvent,
+)
+from vestry.runtime.transcript_items import response_item_from_message
 
 if TYPE_CHECKING:
     from vestry.runtime.chat_service import LangGraphChatService
@@ -257,6 +264,7 @@ class SessionActor:
         run_id: str | None = None
         self._next_abort_seq = 0
         turn_seq = 0
+        turn_events: list[RuntimeStreamEvent] = []
         from vestry.agents.ledger import proposal_runtime_context
 
         try:
@@ -277,8 +285,15 @@ class SessionActor:
                         event = event.model_copy(update={"sequence": turn_seq})
                     turn_seq += 1
                     self._next_abort_seq = turn_seq
+                    turn_events.append(event)
                     await self._enqueue_event(event)
                 await self._flush(run_id)
+                if run_id is not None:
+                    await self._append_completed_response_items(
+                        run_id=run_id,
+                        query=op.query,
+                        events=turn_events,
+                    )
         except asyncio.CancelledError:
             if run_id is not None:
                 await self._flush(run_id)
@@ -333,6 +348,63 @@ class SessionActor:
             expected_active_tip_interaction_id=op.expected_active_tip_interaction_id,
             **common,
         )
+
+    async def _append_completed_response_items(
+        self,
+        *,
+        run_id: str,
+        query: str,
+        events: list[RuntimeStreamEvent],
+    ) -> None:
+        completed = next(
+            (
+                event
+                for event in reversed(events)
+                if isinstance(event, RunCompletedEvent)
+            ),
+            None,
+        )
+        if completed is None:
+            return
+        started = next(
+            (
+                event
+                for event in events
+                if isinstance(event, RunStartedEvent)
+            ),
+            None,
+        )
+        provider_visible_query = started.input if started is not None else query
+        answer = completed.output.answer
+        if answer.visibility != "user":
+            return
+        text = answer.text.strip()
+        if not provider_visible_query.strip() or not text:
+            return
+        try:
+            await self._store.append_response_items(
+                run_id=run_id,
+                session_id=self.session_id,
+                items=[
+                    response_item_from_message(
+                        role="user",
+                        content=provider_visible_query,
+                        run_id=run_id,
+                    ),
+                    response_item_from_message(
+                        role="assistant",
+                        content=text,
+                        run_id=run_id,
+                    ),
+                ],
+            )
+        except Exception as exc:
+            logger.warning(
+                "session_actor_response_item_persist_failed",
+                session_id=self.session_id,
+                run_id=run_id,
+                error=str(exc),
+            )
 
     async def _interrupt(self) -> None:
         turn = self._active_turn
