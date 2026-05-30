@@ -9,6 +9,7 @@ from vestry.logging import get_logger
 from vestry.runtime.skills.constants import (
     DEFAULT_SKILL_LISTING_CHAR_BUDGET,
     MAX_LISTING_ENTRY_CHARS,
+    MIN_LISTING_DESC_CHARS,
 )
 from vestry.runtime.skills.models import SkillManifest, UserSkillPreferences
 from vestry.runtime.skills.path_matcher import match_skill_paths
@@ -83,44 +84,89 @@ def format_skill_catalog_markdown(
     if not visible:
         return "(No skills are enabled for your account.)"
 
-    lines: list[str] = []
-    for m in visible:
-        entry = f"- `{m.id}`: {m.listing_line(max_chars=MAX_LISTING_ENTRY_CHARS)}"
-        lines.append(entry)
+    # Adaptive budgeting (mirrors Claude Code formatCommandsWithinBudget):
+    # never drop a skill — shrink per-entry descriptions to fit, and degrade
+    # to a names-only listing only when descriptions can't fit at all. Every
+    # skill therefore stays discoverable regardless of how many are installed.
+    def _full_entry(m: SkillManifest) -> str:
+        return f"- `{m.id}`: {m.listing_line(max_chars=MAX_LISTING_ENTRY_CHARS)}"
 
-    def joined(chunk: list[str]) -> str:
-        return "\n".join(chunk)
+    def _name_only_entry(m: SkillManifest) -> str:
+        return f"- `{m.id}`"
 
-    full = joined(lines)
-    if len(full) <= budget:
-        return full
+    full_lines = [_full_entry(m) for m in visible]
+    # join("\n") adds (n - 1) newline chars for n entries.
+    full_total = sum(len(line) for line in full_lines) + (len(full_lines) - 1)
+    if full_total <= budget:
+        return "\n".join(full_lines)
 
-    # Truncate from the end; keep higher-priority entries first (already sorted)
-    kept: list[str] = []
-    used = 0
-    for line in lines:
-        add = len(line) + (1 if kept else 0)
-        if used + add > budget:
-            break
-        kept.append(line)
-        used += add
-    out = joined(kept)
-    if len(kept) < len(lines):
-        out += "\n- … (additional skills omitted; call Skill with a known id if needed)"
+    # Over budget: compute the max description length each entry can take so all
+    # entries still fit. ``- `{id}`: `` fixed overhead is len(id) + 6 chars.
+    name_overhead = sum(len(m.id) + 6 for m in visible) + (len(visible) - 1)
+    available_for_descs = budget - name_overhead
+    max_desc_len = available_for_descs // len(visible)
+
+    if max_desc_len < MIN_LISTING_DESC_CHARS:
+        logger.info(
+            "skill_catalog_names_only",
+            visible=len(visible),
+            budget=budget,
+            max_desc_len=max_desc_len,
+        )
+        return "\n".join(_name_only_entry(m) for m in visible)
+
+    entry_cap = min(MAX_LISTING_ENTRY_CHARS, max_desc_len)
+    truncated_lines = [
+        f"- `{m.id}`: {m.listing_line(max_chars=entry_cap)}" for m in visible
+    ]
     logger.info(
-        "skill_catalog_truncated",
+        "skill_catalog_descriptions_trimmed",
         visible=len(visible),
-        kept=len(kept),
         budget=budget,
+        max_desc_len=max_desc_len,
     )
-    return out
+    return "\n".join(truncated_lines)
+
+
+def _recommended_block(recommended_ids: list[str] | tuple[str, ...] | None) -> str:
+    """Render the optional fast-classifier recommendation block.
+
+    A background discovery pass (Layer 3) may pre-classify which skills best
+    match this turn. Surface them as a strong hint — the model still decides
+    whether to load each one (it can override when context contradicts).
+    """
+    if not recommended_ids:
+        return ""
+    seen: list[str] = []
+    for sid in recommended_ids:
+        sid = str(sid).strip()
+        if sid and sid not in seen:
+            seen.append(sid)
+    if not seen:
+        return ""
+    ids_csv = ", ".join(f"`{sid}`" for sid in seen)
+    return (
+        "\n### Recommended for this turn\n"
+        "A fast pre-classifier judged these skills most relevant to the current "
+        f"request: {ids_csv}.\n"
+        "Treat this as a strong prior: load the matching skill(s) via `Skill` "
+        "before producing user-visible conclusions unless the request clearly "
+        "does not need them.\n"
+    )
 
 
 def skill_runtime_section(
     *,
     catalog_markdown: str,
+    recommended_ids: list[str] | tuple[str, ...] | None = None,
 ) -> str:
-    """Blocking protocol + catalog (always injected when skills exist)."""
+    """Blocking protocol + catalog (always injected when skills exist).
+
+    ``recommended_ids`` (optional) carries the output of the Layer 3 background
+    skill-discovery classifier. When present, a "Recommended for this turn"
+    hint block is appended after the blocking rules.
+    """
+    recommended_block = _recommended_block(recommended_ids)
     return f"""## Runtime skills (Claude Code protocol)
 
 You have specialized **Skill** protocols shipped as `Skill` tool invocations.
@@ -133,11 +179,11 @@ Full skill text is **not** in this message — you must call the **`Skill`** too
 ### Blocking rules
 
 1. If this turn will call **quant / cashflow / market ledger** tools and your reply will include **numeric** conclusions, **`Skill` with `fact-citation` MUST be your first tool call** (once per turn is enough; skip only for pure chit-chat with no ledger tools). Load **fact-citation** before any other runtime skill when both apply.
-2. When the user’s request matches another skill’s purpose (e.g. travel), call **`Skill`** for that id **after** **fact-citation** when rule 1 applies, then follow that protocol for tool choice.
+2. When the user's request matches **any** listed skill's purpose, invoking that `Skill` is a **BLOCKING REQUIREMENT** before you produce user-visible conclusions. Call **`Skill`** for that id (after **fact-citation** when rule 1 also applies), then follow that protocol for tool choice. Never claim a skill's method or framework without having called `Skill` for its id this turn.
 3. **Never** claim you applied a skill protocol if you did not successfully call `Skill` for that id in this turn.
 4. After each `Skill` returns, follow the loaded protocol; numeric output must still comply with **fact-citation** once you have loaded it.
 5. For affordability / travel / scenario spending: after **fact-citation**, prefer **`travel-budget`** when relevant, then ledger tools as that skill directs (including `cashflow_project_runway` when the user gives explicit income assumptions).
-
+{recommended_block}
 ### Skill tool parameters
 
 - `skill` (string, required): skill id from the list above.

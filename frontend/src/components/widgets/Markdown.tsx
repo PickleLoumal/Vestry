@@ -22,9 +22,14 @@ interface MarkdownProps {
 }
 
 const QUOTED_STRONG_REGEX = /\*\*([“"「『《‘'])([^*\n]+?)([”"」』》’'])\*\*/g
+const OPENING_QUOTE_STRONG_REGEX = /\*\*([“"「『《‘'])([^*\n]+?)\*\*/g
+const TRAILING_PUNCT_STRONG_REGEX = /([)\]}>）】》」』”’])\*\*(?=[A-Za-z0-9_\u3400-\u9FFF])/g
 
 const normalizeQuotedStrongMarkdown = (markdown: string): string =>
-  markdown.replace(QUOTED_STRONG_REGEX, '$1**$2**$3')
+  markdown
+    .replace(QUOTED_STRONG_REGEX, '$1**$2**$3')
+    .replace(OPENING_QUOTE_STRONG_REGEX, '$1**$2**')
+    .replace(TRAILING_PUNCT_STRONG_REGEX, '**$1')
 
 /** Humanize formula names: opportunity_cost_10yr → Opportunity Cost (10yr) */
 const humanizeFormulaName = (name: string): string => {

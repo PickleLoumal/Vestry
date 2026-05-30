@@ -93,6 +93,35 @@ def test_tool_runtime_state_marks_passthrough_replacements_as_resume_state() -> 
     assert state.has_persisted_state is True
 
 
+def test_tool_runtime_state_does_not_persist_active_skills() -> None:
+    from vestry.orchestrator.tool_runtime_state import (
+        ToolRuntimeState,
+        merge_tool_runtime_state_payloads,
+    )
+
+    state = ToolRuntimeState(active_skills=["budget-reallocation"])
+
+    assert state.has_persisted_state is False
+    assert "active_skills" not in state.to_dict()
+
+    restored = merge_tool_runtime_state_payloads(
+        [
+            {
+                "discovered_tool_names": [],
+                "permission_overrides": {},
+                "invoked_skills": [{"skill_id": "budget-reallocation"}],
+                "active_skills": ["budget-reallocation"],
+                "content_replacements": [],
+                "tool_result_refs": [],
+            }
+        ]
+    )
+
+    assert restored is not None
+    assert "active_skills" not in restored
+    assert restored["invoked_skills"] == [{"skill_id": "budget-reallocation"}]
+
+
 @pytest.mark.asyncio
 async def test_langgraph_chat_service_restores_tool_runtime_state_from_latest_digest() -> None:
     digest_state = {

@@ -70,6 +70,7 @@ RetrievalSourceKind = Literal[
     "web",
     "market",
     "ledger",
+    "skill",
     "other",
 ]
 ToolPermissionDecision = Literal["allow", "ask", "deny", "passthrough"]

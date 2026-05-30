@@ -58,7 +58,7 @@ hooks:
 | `version`            |          | string         | `"1"`      | Author-controlled semver-ish tag; surfaced as `(vN)` in the catalog line for debugging.            |
 | `priority`           |          | int            | `50`       | Higher → listed first. Stable tiebreak by id.                                                     |
 | `enabled_by_default` |          | bool           | `true`     | Per-actor preferences override this.                                                              |
-| `allowed_tools`      |          | list[string]   | `[]`       | Tools this skill is allowed to call. When the runtime supports hard whitelisting, calls outside this set are blocked while the skill is active. |
+| `allowed_tools`      |          | list[string]   | `[]`       | Advisory/catalog metadata only. Skill loading must not block calls to tools outside this list. |
 | `paths`              |          | list[string]   | `[]`       | Conditional activation. Glob match against the current frontend route (e.g. `/budgets/**`) and `ledger:<id>` / `actor_role:<role>` keys. Empty → always visible. |
 | `aliases`            |          | list[string]   | `[]`       | Extra ids the LLM may pass to the `Skill` tool. Resolved to the canonical id at lookup time. Must not collide with another skill's `name` or `aliases`. |
 | `context`            |          | enum           | `"inline"` | **Reserved.** `"inline"` runs the skill in the parent context. `"fork"` is parsed but **not yet enforced** — it currently degrades to inline with a warning. |

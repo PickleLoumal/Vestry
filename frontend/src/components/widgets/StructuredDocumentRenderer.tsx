@@ -26,11 +26,36 @@ interface FactRenderContext {
   selectedFactId?: string | null
 }
 
-const FACT_TOKEN_REGEX = /\{\{FACT:([^}]+)\}\}/g
+const FACT_TOKEN_REGEX = /[\{｛]{2}\s*FACT\s*:\s*([^}｝]+?)\s*[\}｝]{2}/gi
 const QUOTED_STRONG_REGEX = /\*\*([“"「『《‘'])([^*\n]+?)([”"」』》’'])\*\*/g
+const OPENING_QUOTE_STRONG_REGEX = /\*\*([“"「『《‘'])([^*\n]+?)\*\*/g
+const TRAILING_PUNCT_STRONG_REGEX = /([)\]}>）】》」』”’])\*\*(?=[A-Za-z0-9_\u3400-\u9FFF])/g
 
 const normalizeQuotedStrongMarkdown = (markdown: string): string =>
-  markdown.replace(QUOTED_STRONG_REGEX, '$1**$2**$3')
+  markdown
+    .replace(QUOTED_STRONG_REGEX, '$1**$2**$3')
+    .replace(OPENING_QUOTE_STRONG_REGEX, '$1**$2**')
+    .replace(TRAILING_PUNCT_STRONG_REGEX, '**$1')
+
+const containsFactToken = (value: string): boolean => {
+  FACT_TOKEN_REGEX.lastIndex = 0
+  return FACT_TOKEN_REGEX.test(value)
+}
+
+const extractTextContent = (node: ReactNode): string => {
+  if (typeof node === 'string') return node
+  if (typeof node === 'number') return String(node)
+  if (Array.isArray(node)) return node.map(extractTextContent).join('')
+  if (isValidElement<{ children?: ReactNode }>(node)) return extractTextContent(node.props.children)
+  return ''
+}
+
+const containsFactNode = (node: ReactNode): boolean => {
+  if (Array.isArray(node)) return node.some(containsFactNode)
+  if (!isValidElement<{ children?: ReactNode }>(node)) return false
+  if (node.type === FactSpan) return true
+  return containsFactNode(node.props.children)
+}
 
 /**
  * Resolved FACT cites often leak legacy `[`/`［`; models may omit closing `]` when punctuation follows (`[-9.3% ,`).
@@ -265,6 +290,10 @@ const replaceFactTokens = (
       return value
     }
 
+    if (value.type === 'code' && containsFactToken(extractTextContent(currentChildren))) {
+      return replaceFactTokens(currentChildren, context, `${keyPrefix}-code`)
+    }
+
     return cloneElement(
       value,
       undefined,
@@ -397,11 +426,18 @@ export const StructuredDocumentRenderer = ({
           ) : (
             <>{withFactTokens(children, `${key}-a`)}</>
           ),
-        code: ({ children }) => (
-          <code className="rounded-sm bg-zinc-100 px-1 py-0.5 font-mono text-[12px] text-zinc-900">
-            {children}
-          </code>
-        ),
+        code: ({ children, className }) => {
+          const text = extractTextContent(children)
+          const isCodeBlock = typeof className === 'string' && className.startsWith('language-')
+          if (!isCodeBlock && (containsFactToken(text) || containsFactNode(children))) {
+            return <>{withFactTokens(children, `${key}-code`)}</>
+          }
+          return (
+            <code className="rounded-sm bg-zinc-100 px-1 py-0.5 font-mono text-[12px] text-zinc-900">
+              {children}
+            </code>
+          )
+        },
         table: ({ children }) => (
           <div className="my-6 overflow-x-auto">
             <table className="min-w-full">{children}</table>

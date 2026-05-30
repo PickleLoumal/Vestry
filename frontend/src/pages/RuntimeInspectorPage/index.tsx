@@ -10,7 +10,7 @@ type EventEntry = {
 const DEFAULT_QUERY = '详细全面分析我的财务状况，采用专业视角'
 
 const modelOptions = {
-  gemini: ['gemini-3-flash-preview'],
+  gemini: ['gemini-3.5-flash'],
   xai: ['grok-4.3-latest'],
 } as const
 
@@ -65,7 +65,7 @@ export function RuntimeInspectorPage() {
   const [query, setQuery] = useState(DEFAULT_QUERY)
   const [sessionId, setSessionId] = useState(() => crypto.randomUUID())
   const [provider, setProvider] = useState<'gemini' | 'xai'>('gemini')
-  const [providerModel, setProviderModel] = useState<string>('gemini-3-flash-preview')
+  const [providerModel, setProviderModel] = useState<string>('gemini-3.5-flash')
   const [events, setEvents] = useState<EventEntry[]>([])
   const [error, setError] = useState<string | null>(null)
   const [isRunning, setIsRunning] = useState(false)

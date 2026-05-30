@@ -91,9 +91,9 @@ class Settings(BaseSettings):
         description="Google Gemini API key",
     )
     gemini_model: str = Field(
-        default="gemini-3-flash-preview",
+        default="gemini-3.5-flash",
         validation_alias=AliasChoices("gemini_model", "GEMINI_MODEL"),
-        description="Gemini model name (e.g., gemini-3-flash-preview, gemini-2.0-flash)",
+        description="Gemini model name (e.g., gemini-3.5-flash, gemini-3-flash-preview, gemini-2.0-flash)",
     )
     gemini_base_url: str | None = Field(
         default=None,
@@ -223,6 +223,34 @@ class Settings(BaseSettings):
             "ai_critic_max_output_tokens", "AI_CRITIC_MAX_OUTPUT_TOKENS"
         ),
         description="Maximum output tokens for the AI critic structured response.",
+    )
+
+    # =====================================================
+    # Skill Discovery (Layer 3 — background fast classifier)
+    # =====================================================
+
+    skill_discovery_enabled: bool = Field(
+        default=False,
+        validation_alias=AliasChoices(
+            "skill_discovery_enabled", "SKILL_DISCOVERY_ENABLED"
+        ),
+        description=(
+            "Enable the concurrent fast-model skill discovery pass that runs "
+            "during bootstrap and injects a 'Recommended for this turn' hint "
+            "into the synthesis system prompt. When disabled, skill activation "
+            "falls back to the full catalog + general blocking mandate (Layers "
+            "1 + 2) only."
+        ),
+    )
+    skill_discovery_model: str | None = Field(
+        default=None,
+        validation_alias=AliasChoices(
+            "skill_discovery_model", "SKILL_DISCOVERY_MODEL"
+        ),
+        description=(
+            "Model id for the skill discovery classifier. When None, falls back "
+            "to the AI critic model (cheap, fast, JSON-friendly)."
+        ),
     )
 
     # =====================================================

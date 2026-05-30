@@ -1307,6 +1307,16 @@ describe('analysis parts and facts', () => {
     ])
   })
 
+  it('analysisPartsFromMarkdown accepts spaced, lowercase, and fullwidth FACT tokens', () => {
+    expect(
+      analysisPartsFromMarkdown('钻石防线（基于历史平均开销 ｛｛ fact : q_007 ｝｝）')
+    ).toEqual([
+      { type: 'text', text: '钻石防线（基于历史平均开销 ' },
+      { type: 'ref', fact_id: 'q_007' },
+      { type: 'text', text: '）' },
+    ])
+  })
+
   it('analysisPartsFromMarkdown splits ARTIFACT tokens into artifact ref parts', () => {
     expect(analysisPartsFromMarkdown('Intro\n\n{{ARTIFACT:table_001}}\n\nAnalysis')).toEqual([
       { type: 'text', text: 'Intro\n\n' },
@@ -1586,6 +1596,61 @@ describe('runtimeEventToThinkingTimeline — reasoning events', () => {
       sequence: 2,
       node: 'synthesis',
       reasoning_tokens: 1024,
+    })
+    expect(steps).toEqual([])
+  })
+})
+
+describe('runtimeEventToThinkingTimeline — skill discovery retrieval', () => {
+  it('renders a skill-source retrieval event as a "Loaded N skills" log step', async () => {
+    const { runtimeEventToThinkingTimeline } = await import('../chatStreamUtils')
+    const steps = runtimeEventToThinkingTimeline(
+      {
+        event: 'retrieval',
+        run_id: 'run-1',
+        sequence: 3,
+        node: 'synthesis',
+        source: 'skill',
+        query: 'evaluate AAPL',
+        items: [
+          { provenance: { provenance_id: 'skill:inv-stock-eval', source_kind: 'system', title: 'inv-stock-eval' } },
+          { provenance: { provenance_id: 'skill:fs-dcf-model', source_kind: 'system', title: 'fs-dcf-model' } },
+        ],
+      },
+      { timestamp: 1000, elapsedMs: 50 }
+    )
+    expect(steps).toHaveLength(1)
+    expect(steps[0]).toMatchObject({
+      type: 'log',
+      agent: 'orchestrator',
+      action: 'Loaded 2 skills',
+    })
+  })
+
+  it('suppresses non-skill (RAG) retrieval events', async () => {
+    const { runtimeEventToThinkingTimeline } = await import('../chatStreamUtils')
+    const steps = runtimeEventToThinkingTimeline({
+      event: 'retrieval',
+      run_id: 'run-1',
+      sequence: 3,
+      node: 'retrieval',
+      source: 'web',
+      query: 'AAPL news',
+      items: [],
+    })
+    expect(steps).toEqual([])
+  })
+
+  it('suppresses a skill retrieval event with no items', async () => {
+    const { runtimeEventToThinkingTimeline } = await import('../chatStreamUtils')
+    const steps = runtimeEventToThinkingTimeline({
+      event: 'retrieval',
+      run_id: 'run-1',
+      sequence: 3,
+      node: 'synthesis',
+      source: 'skill',
+      query: 'hello',
+      items: [],
     })
     expect(steps).toEqual([])
   })

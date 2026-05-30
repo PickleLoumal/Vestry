@@ -1,11 +1,10 @@
 """Backend skill hook engine.
 
 This is the Python-side hook layer that the tool scheduler consults around
-every tool call. It enforces the ``allowed_tools`` whitelist declared by any
-currently active skill and provides ``on_load`` / ``pre_tool_call`` /
-``post_tool_call`` hooks for future expansion (custom user-authored hook
-scripts referenced by ``manifest.hooks`` are *not* yet executed — that is
-deferred to a follow-up plan).
+every tool call. Skills are advisory protocols: they can be marked active for
+UI/telemetry and future hooks, but they must not restrict tool availability.
+Custom user-authored hook scripts referenced by ``manifest.hooks`` are *not*
+yet executed — that is deferred to a follow-up plan.
 
 The engine pulls its "active skill" set from the request-scoped
 ``ToolRuntimeState`` so it survives across tool calls within a turn.
@@ -20,25 +19,10 @@ from typing import Any
 from vestry.logging import get_logger
 from vestry.orchestrator.tool_runtime_context import get_active_tool_runtime_state
 from vestry.orchestrator.tool_runtime_state import ToolRuntimeState
-from vestry.runtime.skills.constants import SKILL_TOOL_NAME
 from vestry.runtime.skills.models import SkillManifest
 from vestry.runtime.skills.registry import SkillRegistry, get_skill_registry
 
 logger = get_logger(__name__)
-
-
-# Tools that must always be callable, even when an active skill declares an
-# `allowed_tools` whitelist. These are protocol-level utilities the LLM needs
-# to keep the conversation moving (load another skill, ask the user, fetch a
-# previously stored tool result).
-_ALWAYS_ALLOWED: frozenset[str] = frozenset(
-    {
-        SKILL_TOOL_NAME,
-        "ask_user_question",
-        "tool_result_fetch",
-    }
-)
-
 
 @dataclass(frozen=True, slots=True)
 class PreToolDecision:
@@ -134,59 +118,16 @@ class SkillHookEngine:
     ) -> PreToolDecision:
         """Inspect a tool call before it runs.
 
-        Implements the ``allowed_tools`` whitelist:
-
-        * If at least one active skill declares ``allowed_tools``, the call is
-          only allowed when ``tool_name`` is in the union of those whitelists
-          (or in :data:`_ALWAYS_ALLOWED`).
-        * If no active skill declares ``allowed_tools``, the call is allowed.
+        ``allowed_tools`` in skill manifests is catalog metadata only. It must
+        never block a runtime tool call: a loaded skill should guide behavior,
+        not reduce the model's available tool surface.
 
         ``arguments`` is currently unused but kept on the signature so future
         hook implementations can rewrite or inspect arguments without a
         breaking signature change.
         """
-        del arguments  # reserved for future arg-inspection hooks
-        if tool_name in _ALWAYS_ALLOWED:
-            return PreToolDecision(allow=True)
-
-        manifests = self.active_manifests(state=state)
-        whitelisted: set[str] = set()
-        contributing: list[str] = []
-        for manifest in manifests:
-            if not manifest.allowed_tools:
-                continue
-            contributing.append(manifest.id)
-            whitelisted.update(manifest.allowed_tools)
-
-        if not contributing:
-            return PreToolDecision(allow=True)
-
-        if tool_name in whitelisted:
-            return PreToolDecision(allow=True)
-
-        reason = (
-            f"{tool_name} is not in the active skill whitelist "
-            f"({', '.join(sorted(contributing))})."
-        )
-        logger.info(
-            "skill_tool_blocked_by_whitelist",
-            tool_name=tool_name,
-            active_skills=contributing,
-            allowed=sorted(whitelisted),
-        )
-        return PreToolDecision(
-            allow=False,
-            reason=reason,
-            error_output={
-                "error": True,
-                "kind": "tool_error",
-                "error_code": "skill_tool_not_allowed",
-                "tool_name": tool_name,
-                "summary": reason,
-                "active_skills": contributing,
-                "allowed_tools": sorted(whitelisted),
-            },
-        )
+        _ = (tool_name, arguments, state)
+        return PreToolDecision(allow=True)
 
     def post_tool_call(
         self,

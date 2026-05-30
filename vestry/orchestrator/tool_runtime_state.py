@@ -126,7 +126,8 @@ class ToolRuntimeState:
     invoked_skills: list[dict[str, Any]] = field(default_factory=list)
     # Canonical skill ids currently "active" (loaded by the LLM via the Skill
     # tool this turn). Distinct from `invoked_skills`, which is the historical
-    # record. The hook engine reads this list to enforce `allowed_tools`.
+    # record. Active skills are turn-scoped telemetry/hook context only; they
+    # must not restrict the available tool surface.
     active_skills: list[str] = field(default_factory=list)
     _content_replacements: dict[str, ContentReplacementRecord] = field(
         default_factory=dict,
@@ -193,7 +194,6 @@ class ToolRuntimeState:
             self.discovered_tool_names
             or self.permission_overrides
             or self.invoked_skills
-            or self.active_skills
             or self._tool_result_refs
             or self._content_replacements
         )
@@ -267,7 +267,6 @@ class ToolRuntimeState:
             "discovered_tool_names": sorted(self.discovered_tool_names),
             "permission_overrides": dict(self.permission_overrides),
             "invoked_skills": [dict(x) for x in self.invoked_skills],
-            "active_skills": list(self.active_skills),
             "content_replacements": [
                 record.to_dict() for record in self._content_replacements.values()
             ],
@@ -321,8 +320,6 @@ def merge_tool_runtime_state_payloads(
     discovered_tool_names: set[str] = set()
     permission_overrides: dict[str, str] = {}
     merged_invoked: list[dict[str, Any]] = []
-    merged_active: list[str] = []
-    seen_active: set[str] = set()
     replacement_records: dict[str, ContentReplacementRecord] = {}
     references_by_id: dict[str, ToolResultRef] = {}
     found_state = False
@@ -339,11 +336,6 @@ def merge_tool_runtime_state_payloads(
         discovered_tool_names.update(next_state.discovered_tool_names)
         permission_overrides.update(next_state.permission_overrides)
         merged_invoked.extend(dict(x) for x in next_state.invoked_skills)
-        for sid in next_state.active_skills:
-            if sid in seen_active:
-                continue
-            seen_active.add(sid)
-            merged_active.append(sid)
 
         for replacement in next_state.content_replacements:
             replacement_records.pop(replacement.call_id, None)
@@ -360,7 +352,6 @@ def merge_tool_runtime_state_payloads(
         discovered_tool_names=discovered_tool_names,
         permission_overrides=permission_overrides,
         invoked_skills=merged_invoked,
-        active_skills=merged_active,
     )
     referenced_ids: set[str] = set()
 

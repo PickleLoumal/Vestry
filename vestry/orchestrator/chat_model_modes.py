@@ -32,15 +32,15 @@ CHAT_MODEL_MODES: tuple[ChatModelMode, ...] = (
     ChatModelMode(
         id="gemini",
         provider=ProviderName.GEMINI,
-        provider_model="gemini-3-flash-preview",
-        label="Gemini 3 Flash",
+        provider_model="gemini-3.5-flash",
+        label="Gemini 3.5 Flash",
         thinking=False,
     ),
     ChatModelMode(
         id="gemini-thinking",
         provider=ProviderName.GEMINI,
-        provider_model="gemini-3-flash-preview",
-        label="Gemini 3 Flash",
+        provider_model="gemini-3.5-flash",
+        label="Gemini 3.5 Flash",
         thinking=True,
     ),
 )

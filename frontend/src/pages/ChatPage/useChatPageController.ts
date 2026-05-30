@@ -144,6 +144,9 @@ export function useChatPageController() {
   // is nothing to load. Gates resume-on-mount so the rebuilt in-flight turn is
   // not clobbered by a late `replaceHistory`. Resets on remount (navigation).
   const [historyReady, setHistoryReady] = useState(false)
+  const [isSessionHistoryLoading, setIsSessionHistoryLoading] = useState(
+    () => Boolean(initialSessionId) && !chatLocationWantsFreshSession(location.search)
+  )
 
   const handleCurrentRequestSettled = useCallback(() => {
     setSessionRefreshTrigger((prev) => prev + 1)
@@ -151,6 +154,7 @@ export function useChatPageController() {
 
   const handleRequestStarted = useCallback(() => {
     invalidateHistoryLoads()
+    setIsSessionHistoryLoading(false)
     setSessionRefreshTrigger((prev) => prev + 1)
     requestStartedHandlerRef.current()
   }, [invalidateHistoryLoads])
@@ -302,6 +306,7 @@ export function useChatPageController() {
     async (id: string) => {
       const requestVersion = historyLoadVersionRef.current + 1
       historyLoadVersionRef.current = requestVersion
+      setIsSessionHistoryLoading(true)
 
       const isStaleRequest = () =>
         historyLoadVersionRef.current !== requestVersion || activeSessionIdRef.current !== id
@@ -316,6 +321,7 @@ export function useChatPageController() {
         if (history.length === 0) {
           dispatchChatHistory(chatPageActions.clearConversation())
           setHistoryReady(true)
+          setIsSessionHistoryLoading(false)
           return
         }
 
@@ -328,6 +334,7 @@ export function useChatPageController() {
 
         dispatchChatHistory(chatPageActions.replaceHistory(restoredHistory))
         setHistoryReady(true)
+        setIsSessionHistoryLoading(false)
         requestScrollToActiveMessage()
       } catch (error) {
         if (isStaleRequest()) {
@@ -337,6 +344,7 @@ export function useChatPageController() {
         console.error('Failed to fetch session history:', error)
         dispatchChatHistory(chatPageActions.clearConversation())
         setHistoryReady(true)
+        setIsSessionHistoryLoading(false)
       }
     },
     [requestScrollToActiveMessage]
@@ -349,10 +357,12 @@ export function useChatPageController() {
   useEffect(() => {
     if (chatLocationWantsFreshSession(location.search)) {
       setHistoryReady(true)
+      setIsSessionHistoryLoading(false)
       return
     }
     if (!initialSessionId) {
       setHistoryReady(true)
+      setIsSessionHistoryLoading(false)
       return
     }
     if (hasRestoredSession.current) {
@@ -382,6 +392,7 @@ export function useChatPageController() {
     const newId = crypto.randomUUID()
     setActiveSession(newId)
     dispatchChatHistory(chatPageActions.clearConversation())
+    setIsSessionHistoryLoading(false)
     setInput('')
     setComposerMentions([])
     setEditingMessageDraft(null)
@@ -407,6 +418,7 @@ export function useChatPageController() {
       const newId = crypto.randomUUID()
       setActiveSession(newId)
       dispatchChatHistory(chatPageActions.clearConversation())
+      setIsSessionHistoryLoading(false)
       setInput('')
       setComposerMentions([])
       setEditingMessageDraft(null)
@@ -695,10 +707,11 @@ export function useChatPageController() {
   )
 
   const isEmptySession =
-    chatHistory.length === 0 ||
-    (chatHistory.length === 1 &&
-      chatHistory[0].role === 'strategist' &&
-      chatHistory[0].ref?.startsWith('SYS-'))
+    !isSessionHistoryLoading &&
+    (chatHistory.length === 0 ||
+      (chatHistory.length === 1 &&
+        chatHistory[0].role === 'strategist' &&
+        chatHistory[0].ref?.startsWith('SYS-')))
 
   return {
     input,

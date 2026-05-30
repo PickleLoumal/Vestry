@@ -444,6 +444,96 @@ async def test_gemini_client_maps_native_web_search_to_google_search_rest_field(
 
 
 @pytest.mark.asyncio
+async def test_gemini_35_stream_uses_default_sampling_and_medium_thinking() -> None:
+    stream = _FakeStreamResponse(text_body=_sse_payload({"candidates": []}))
+    http = _FakeHttpClient(stream_response=stream)
+    client = GeminiResponsesClient(api_key="test-key")
+    client._http = http
+
+    events = [
+        event
+        async for event in await client.create(
+            model="gemini-3.5-flash",
+            input=[{"role": "user", "content": "Analyze my finances."}],
+            stream=True,
+            temperature=0.2,
+        )
+    ]
+
+    assert any(isinstance(event, ResponseCompleted) for event in events)
+    generation_config = http.stream_calls[0]["body"]["generationConfig"]
+    assert "temperature" not in generation_config
+    assert generation_config["thinkingConfig"] == {
+        "includeThoughts": True,
+        "thinkingLevel": "medium",
+    }
+
+
+@pytest.mark.asyncio
+async def test_gemini_35_stream_expands_output_budget_for_thinking_tokens() -> None:
+    stream = _FakeStreamResponse(text_body=_sse_payload({"candidates": []}))
+    http = _FakeHttpClient(stream_response=stream)
+    client = GeminiResponsesClient(api_key="test-key")
+    client._http = http
+
+    events = [
+        event
+        async for event in await client.create(
+            model="gemini-3.5-flash",
+            input=[{"role": "user", "content": "Analyze my finances."}],
+            stream=True,
+            max_output_tokens=4096,
+        )
+    ]
+
+    assert any(isinstance(event, ResponseCompleted) for event in events)
+    generation_config = http.stream_calls[0]["body"]["generationConfig"]
+    assert generation_config["maxOutputTokens"] == 16384
+
+
+@pytest.mark.asyncio
+async def test_gemini_stream_preserves_text_part_thought_signature() -> None:
+    stream = _FakeStreamResponse(
+        text_body=_sse_payload(
+            {
+                "candidates": [
+                    {
+                        "content": {
+                            "parts": [
+                                {
+                                    "text": "Final answer.",
+                                    "thoughtSignature": "sig-final",
+                                }
+                            ]
+                        }
+                    }
+                ]
+            }
+        )
+    )
+    http = _FakeHttpClient(stream_response=stream)
+    client = GeminiResponsesClient(api_key="test-key")
+    client._http = http
+
+    events = [
+        event
+        async for event in await client.create(
+            model="gemini-3.5-flash",
+            input=[{"role": "user", "content": "Analyze my finances."}],
+            stream=True,
+        )
+    ]
+
+    assert any(
+        isinstance(event, ResponseTextDelta) and event.text == "Final answer."
+        for event in events
+    )
+    completed = next(event for event in events if isinstance(event, ResponseCompleted))
+    model_parts = client._conversations[completed.response_id].contents[-1]["parts"]
+    assert model_parts == [{"text": "Final answer.", "thoughtSignature": "sig-final"}]
+
+
+@pytest.mark.asyncio
 async def test_gemini_client_preserves_server_side_tool_context_and_function_id() -> None:
     first_stream = _FakeStreamResponse(
         text_body=_sse_payload(
