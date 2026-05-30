@@ -9,6 +9,7 @@ from vestry.logging import get_logger
 from vestry.runtime.skills.constants import (
     DEFAULT_SKILL_LISTING_CHAR_BUDGET,
     MAX_LISTING_ENTRY_CHARS,
+    MIN_LISTING_DESC_CHARS,
 )
 from vestry.runtime.skills.models import SkillManifest, UserSkillPreferences
 from vestry.runtime.skills.path_matcher import match_skill_paths
@@ -83,37 +84,48 @@ def format_skill_catalog_markdown(
     if not visible:
         return "(No skills are enabled for your account.)"
 
-    lines: list[str] = []
-    for m in visible:
-        entry = f"- `{m.id}`: {m.listing_line(max_chars=MAX_LISTING_ENTRY_CHARS)}"
-        lines.append(entry)
+    # Adaptive budgeting (mirrors Claude Code formatCommandsWithinBudget):
+    # never drop a skill — shrink per-entry descriptions to fit, and degrade
+    # to a names-only listing only when descriptions can't fit at all. Every
+    # skill therefore stays discoverable regardless of how many are installed.
+    def _full_entry(m: SkillManifest) -> str:
+        return f"- `{m.id}`: {m.listing_line(max_chars=MAX_LISTING_ENTRY_CHARS)}"
 
-    def joined(chunk: list[str]) -> str:
-        return "\n".join(chunk)
+    def _name_only_entry(m: SkillManifest) -> str:
+        return f"- `{m.id}`"
 
-    full = joined(lines)
-    if len(full) <= budget:
-        return full
+    full_lines = [_full_entry(m) for m in visible]
+    # join("\n") adds (n - 1) newline chars for n entries.
+    full_total = sum(len(line) for line in full_lines) + (len(full_lines) - 1)
+    if full_total <= budget:
+        return "\n".join(full_lines)
 
-    # Truncate from the end; keep higher-priority entries first (already sorted)
-    kept: list[str] = []
-    used = 0
-    for line in lines:
-        add = len(line) + (1 if kept else 0)
-        if used + add > budget:
-            break
-        kept.append(line)
-        used += add
-    out = joined(kept)
-    if len(kept) < len(lines):
-        out += "\n- … (additional skills omitted; call Skill with a known id if needed)"
+    # Over budget: compute the max description length each entry can take so all
+    # entries still fit. ``- `{id}`: `` fixed overhead is len(id) + 6 chars.
+    name_overhead = sum(len(m.id) + 6 for m in visible) + (len(visible) - 1)
+    available_for_descs = budget - name_overhead
+    max_desc_len = available_for_descs // len(visible)
+
+    if max_desc_len < MIN_LISTING_DESC_CHARS:
+        logger.info(
+            "skill_catalog_names_only",
+            visible=len(visible),
+            budget=budget,
+            max_desc_len=max_desc_len,
+        )
+        return "\n".join(_name_only_entry(m) for m in visible)
+
+    entry_cap = min(MAX_LISTING_ENTRY_CHARS, max_desc_len)
+    truncated_lines = [
+        f"- `{m.id}`: {m.listing_line(max_chars=entry_cap)}" for m in visible
+    ]
     logger.info(
-        "skill_catalog_truncated",
+        "skill_catalog_descriptions_trimmed",
         visible=len(visible),
-        kept=len(kept),
         budget=budget,
+        max_desc_len=max_desc_len,
     )
-    return out
+    return "\n".join(truncated_lines)
 
 
 def skill_runtime_section(

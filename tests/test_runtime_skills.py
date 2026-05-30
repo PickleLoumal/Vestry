@@ -36,8 +36,37 @@ def test_format_skill_catalog_respects_budget() -> None:
     registry = SkillRegistry(manifests)
     prefs = UserSkillPreferences()
     out = format_skill_catalog_markdown(registry, prefs, context_window_tokens=None)
-    assert "…" in out or "(additional skills omitted" in out
+    # Adaptive budgeting trims descriptions but never drops a skill: every id
+    # must still be discoverable (matches Claude Code formatCommandsWithinBudget).
+    for skill_id in manifests:
+        assert f"`{skill_id}`" in out
+    assert "(additional skills omitted" not in out
     assert len(out) <= 9000
+
+
+def test_format_skill_catalog_names_only_fallback() -> None:
+    # Many skills + a tiny budget forces per-entry desc below MIN_LISTING_DESC_CHARS,
+    # so the catalog degrades to names-only — but still lists every skill.
+    manifests = {
+        f"skill-{i:03d}": SkillManifest(
+            id=f"skill-{i:03d}",
+            display_name=f"Skill {i}",
+            description="d" * 200,
+            when_to_use="w" * 200,
+            priority=10,
+        )
+        for i in range(400)
+    }
+    registry = SkillRegistry(manifests)
+    out = format_skill_catalog_markdown(
+        registry, UserSkillPreferences(), context_window_tokens=None
+    )
+    listed = [line for line in out.splitlines() if line.startswith("- ")]
+    assert len(listed) == len(manifests)
+    for skill_id in manifests:
+        assert f"`{skill_id}`" in out
+    # Names-only: no entry carries a description separator.
+    assert all(": " not in line for line in listed)
 
 
 @pytest.mark.asyncio
