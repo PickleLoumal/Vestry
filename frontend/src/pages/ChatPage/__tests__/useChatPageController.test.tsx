@@ -316,6 +316,8 @@ describe('useChatPageController', () => {
     await waitFor(() => {
       expect(result.current.sessionId).toBe('session-b')
     })
+    expect(result.current.isEmptySession).toBe(false)
+    expect(result.current.chatHistory).toEqual([])
 
     await act(async () => {
       sessionBHistory.resolve([
