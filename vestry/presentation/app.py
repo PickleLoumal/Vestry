@@ -295,6 +295,24 @@ def create_app() -> FastAPI:
                         "dream_loop_skipped",
                         reason="curated_memory_unavailable",
                     )
+            # VES-168: start the resident WS session-manager eviction loop.
+            try:
+                from vestry.presentation.dependencies.providers import (
+                    get_session_manager,
+                )
+
+                session_manager = get_session_manager()
+                if session_manager is not None:
+                    app.state.session_manager = session_manager
+                    app.state.session_eviction_task = (
+                        session_manager.start_eviction_loop()
+                    )
+                else:
+                    logger.info(
+                        "session_manager_skipped", reason="event_store_unavailable"
+                    )
+            except Exception as exc:
+                logger.warning("session_manager_start_failed", error=str(exc))
             logger.info("startup_prewarm_complete", ledger_db_ok=db_ok)
         except Exception as e:
             logger.warning("startup_prewarm_failed", error=str(e))
@@ -315,6 +333,11 @@ def create_app() -> FastAPI:
                 dream_task.cancel()
                 with contextlib.suppress(asyncio.CancelledError):
                     await dream_task
+
+            session_manager = getattr(app.state, "session_manager", None)
+            if session_manager is not None:
+                with contextlib.suppress(Exception):
+                    await session_manager.shutdown()
 
             # Drain in-flight chat-service background tasks (post-turn
             # memory extraction etc.) with a hard 30s ceiling so a stuck

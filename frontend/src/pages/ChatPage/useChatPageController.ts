@@ -140,6 +140,10 @@ export function useChatPageController() {
   const [sessionRefreshTrigger, setSessionRefreshTrigger] = useState(0)
   const requestStartedHandlerRef = useRef(INITIAL_REQUEST_STARTED_HANDLER)
   const [chatHistory, dispatchChatHistory] = useReducer(chatPageReducer, [])
+  // One-way latch (per mount): true once the transcript load settles or there
+  // is nothing to load. Gates resume-on-mount so the rebuilt in-flight turn is
+  // not clobbered by a late `replaceHistory`. Resets on remount (navigation).
+  const [historyReady, setHistoryReady] = useState(false)
 
   const handleCurrentRequestSettled = useCallback(() => {
     setSessionRefreshTrigger((prev) => prev + 1)
@@ -147,6 +151,7 @@ export function useChatPageController() {
 
   const handleRequestStarted = useCallback(() => {
     invalidateHistoryLoads()
+    setSessionRefreshTrigger((prev) => prev + 1)
     requestStartedHandlerRef.current()
   }, [invalidateHistoryLoads])
 
@@ -175,6 +180,7 @@ export function useChatPageController() {
     chatHistory,
     getNextMessageId,
     dispatchChatHistory,
+    historyReady,
     onRequestStarted: handleRequestStarted,
     onCurrentRequestSettled: handleCurrentRequestSettled,
     onBranchRequestSettled: handleBranchRequestSettled,
@@ -309,6 +315,7 @@ export function useChatPageController() {
 
         if (history.length === 0) {
           dispatchChatHistory(chatPageActions.clearConversation())
+          setHistoryReady(true)
           return
         }
 
@@ -320,6 +327,7 @@ export function useChatPageController() {
         nextMessageIdRef.current = maxRestoredId + 1
 
         dispatchChatHistory(chatPageActions.replaceHistory(restoredHistory))
+        setHistoryReady(true)
         requestScrollToActiveMessage()
       } catch (error) {
         if (isStaleRequest()) {
@@ -328,6 +336,7 @@ export function useChatPageController() {
 
         console.error('Failed to fetch session history:', error)
         dispatchChatHistory(chatPageActions.clearConversation())
+        setHistoryReady(true)
       }
     },
     [requestScrollToActiveMessage]
@@ -339,9 +348,14 @@ export function useChatPageController() {
 
   useEffect(() => {
     if (chatLocationWantsFreshSession(location.search)) {
+      setHistoryReady(true)
       return
     }
-    if (!initialSessionId || hasRestoredSession.current) {
+    if (!initialSessionId) {
+      setHistoryReady(true)
+      return
+    }
+    if (hasRestoredSession.current) {
       return
     }
 

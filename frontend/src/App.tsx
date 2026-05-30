@@ -1,4 +1,5 @@
 import { RequireUser } from '@/components/auth/RequireUser'
+import { ChatStreamProvider } from '@/components/chat/ChatStreamProvider'
 import { Toaster } from '@/components/ui/sonner'
 import { AdminAuthProvider } from '@/contexts/AdminAuthContext'
 import { UserAuthProvider } from '@/contexts/UserAuthContext'
@@ -88,7 +89,9 @@ function App() {
       <BrowserRouter>
         <AdminAuthProvider>
           <UserAuthProvider>
-            <AppContent />
+            <ChatStreamProvider>
+              <AppContent />
+            </ChatStreamProvider>
             <Toaster />
           </UserAuthProvider>
         </AdminAuthProvider>

@@ -6,16 +6,12 @@ import re
 import uuid
 from collections.abc import AsyncGenerator, Callable, Iterable, Mapping
 from contextlib import suppress
-from dataclasses import replace
 from datetime import datetime, timezone
 from typing import TYPE_CHECKING, Any
 
-from vestry.application.services.facts import FactCollector
 from vestry.application.services.session_titles import SessionTitleService
 from vestry.infrastructure.rag import Interaction, MemoryService
 from vestry.logging import get_logger
-from vestry.orchestrator.ask_user_question import merge_user_answers_into_arguments
-from vestry.orchestrator.citation_normalizer import CitationNormalizer
 from vestry.orchestrator.langgraph.types import (
     GraphRunRequest,
     GraphRunResult,
@@ -25,26 +21,13 @@ from vestry.orchestrator.langgraph.types import (
     thaw_json_object,
     thaw_json_value,
 )
-from vestry.orchestrator.responses_loop import (
-    ResponsesAgentLoop,
-    RuntimeCompleted,
-    RuntimeTextDelta,
-    RuntimeToolEnd,
-    RuntimeToolPermissionRequest,
-    RuntimeToolPermissionResolved,
-    RuntimeToolStart,
-)
-from vestry.orchestrator.tool_outcome import ToolOutcomeAdapter
 from vestry.orchestrator.tool_policy import (
     InMemoryToolPermissionStore,
-    PermissionDecision,
 )
 from vestry.orchestrator.tool_pool import ToolPoolRequest
 from vestry.orchestrator.tool_result_store import (
     FileToolResultStore,
-    prepare_tool_result,
 )
-from vestry.orchestrator.tool_runtime_handlers import build_runtime_tool_handlers
 from vestry.orchestrator.tool_runtime_state import (
     ToolRuntimeState,
     merge_tool_runtime_state_payloads,
@@ -52,9 +35,7 @@ from vestry.orchestrator.tool_runtime_state import (
 from vestry.orchestrator.tools import ResponseToolRegistry
 from vestry.runtime import (
     AnswerDeltaEvent,
-    AnswerPayload,
     ArtifactEvent,
-    EvidencePayload,
     EvidenceRecord,
     ProvenanceRecord,
     ReasoningDeltaEvent,
@@ -62,7 +43,6 @@ from vestry.runtime import (
     RunCompletedEvent,
     RunError,
     RunFailedEvent,
-    RunOutput,
     RuntimeStreamEvent,
     ToolCallEvent,
     ToolPermissionRequestEvent,
@@ -1040,6 +1020,14 @@ class LangGraphChatService:
             expected_active_tip_interaction_id=expected_active_tip_interaction_id,
         )
         data_user_id = user_id or actor
+        if self._memory_service is not None:
+            try:
+                await self._memory_service.register_session(
+                    session_id,
+                    user_id=data_user_id,
+                )
+            except Exception as exc:
+                logger.warning("session_register_failed", error=str(exc))
         restored_tool_runtime_state = await self._restore_tool_runtime_state(
             session_id,
             user_id=data_user_id,
@@ -1469,472 +1457,6 @@ class LangGraphChatService:
         raw_states.append(_tool_runtime_state_from_history(interactions))
         return merge_tool_runtime_state_payloads(raw_states)
 
-    async def resolve_tool_permission_stream(
-        self,
-        *,
-        session_id: str,
-        call_id: str,
-        approved: bool,
-        actor: str,
-        user_id: str | None = None,
-        answers: dict[str, str] | None = None,
-    ) -> AsyncGenerator[RuntimeStreamEvent, None]:
-        if (
-            self._tool_permission_store is None
-            or self._tool_registry_factory is None
-            or self._provider_resolver is None
-        ):
-            raise RuntimeError("Tool permission resumption is not configured")
-
-        pending = await self._permission_session.get_or_restore_pending(
-            session_id=session_id,
-            call_id=call_id,
-            actor=actor,
-            user_id=user_id,
-        )
-        restored_tool_runtime_state = await self._restore_tool_runtime_state(
-            session_id,
-            user_id=user_id or actor,
-        )
-        tool_runtime_state = ToolRuntimeState.from_dict(restored_tool_runtime_state)
-        _merge_discovered_tool_names_from_prepared_outputs(
-            tool_runtime_state,
-            pending.prepared_outputs,
-        )
-        data_user_id = user_id or actor
-        original_query = (
-            pending.original_query
-            or f"Continue the existing run after the user resolved {pending.tool_name}."
-        )
-        turn_context = RuntimeTurnContext.from_tool_permission_resume(
-            run_id=str(uuid.uuid4()),
-            query=original_query,
-            session_id=session_id,
-            provider=_normalize_provider(pending.provider),
-            provider_model=pending.provider_model,
-            actor=actor,
-            user_id=data_user_id,
-            tool_runtime_state=tool_runtime_state.to_dict(),
-        )
-        request_ctx = turn_context.tool_pool_request(
-            discovered_tool_names=frozenset(tool_runtime_state.discovered_tool_names),
-        )
-        tool_registry = self._tool_registry_factory(request_ctx)
-        resolved_provider = self._resolve_provider(
-            provider=pending.provider,
-            provider_model=pending.provider_model,
-        )
-        runtime_handlers = build_runtime_tool_handlers(
-            custom_tool_handlers=tool_registry.custom_tool_handlers,
-            fact_collector=FactCollector(id_prefix="q", pad_width=3),
-        )
-        loop = ResponsesAgentLoop(
-            client=resolved_provider.client,
-            tool_registry=tool_registry,
-            custom_tool_handlers=runtime_handlers,
-            tool_permission_store=self._tool_permission_store,
-            tool_result_store=self._tool_result_store,
-            tool_runtime_state=tool_runtime_state,
-        )
-        loop_input = list(pending.prepared_outputs)
-        runtime_metadata = turn_context.to_provider_metadata(
-            provider=pending.provider,
-            include_original_query=False,
-        )
-        tool_output: Any = None
-        # Mirror stream(): the permission-resume path also has to install
-        # runtime identity, otherwise the remember tool runs with no
-        # runtime user_id and silently returns "no_runtime_identity" while
-        # the LLM tells the user "已记录".
-        with turn_context.install_runtime_scopes(
-            memory_service=self._memory_service,
-            include_proposal_context=True,
-        ):
-            if approved:
-                if not _has_call_output(loop_input, call_id=pending.call_id):
-                    handler = runtime_handlers.get(pending.tool_name)
-                    if handler is None:
-                        raise KeyError(
-                            f"No handler registered for tool {pending.tool_name!r}"
-                        )
-                    exec_arguments = dict(pending.arguments)
-                    if pending.tool_name == "ask_user_question":
-                        exec_arguments = merge_user_answers_into_arguments(
-                            exec_arguments,
-                            answers or {},
-                        )
-                    elif answers:
-                        raise ValueError(
-                            "answers may only be set when resolving ask_user_question"
-                        )
-                    tool_output = await handler(exec_arguments)
-                    prepared_output = prepare_tool_result(
-                        call_id=pending.call_id,
-                        tool_name=pending.tool_name,
-                        output=tool_output,
-                        tool_def=tool_registry.get_tool_def(pending.tool_name),
-                        tool_result_store=self._tool_result_store,
-                        tool_runtime_state=tool_runtime_state,
-                        session_id=session_id,
-                        summary=ToolOutcomeAdapter.summary(
-                            pending.tool_name,
-                            tool_output,
-                        ),
-                    )
-                    loop_input.append(
-                        ToolOutcomeAdapter.function_call_output(
-                            call_id=pending.call_id,
-                            output=prepared_output.model_output,
-                        )
-                    )
-                    pending = replace(pending, prepared_outputs=tuple(loop_input))
-                    self._permission_session.put_pending(pending)
-                decision = "allow"
-                reason = "User approved the action."
-            else:
-                decision = "deny"
-                reason = "User denied the action."
-                loop_input.append(
-                    ToolOutcomeAdapter.function_call_output(
-                        call_id=pending.call_id,
-                        output=ToolOutcomeAdapter.permission_payload(
-                            tool_name=pending.tool_name,
-                            decision=PermissionDecision.deny(
-                                reason=reason,
-                                rule_id="user-decision",
-                            ),
-                        ),
-                    )
-                )
-
-            run_id = turn_context.run_id
-            sequence = 0
-            emitted_events: list[RuntimeStreamEvent] = []
-            initial_resolved_event = ToolPermissionResolvedEvent(
-                run_id=run_id,
-                sequence=sequence,
-                call_id=pending.call_id,
-                tool_name=pending.tool_name,
-                decision=decision,
-                reason=reason,
-                matched_rule="user-decision",
-            )
-            emitted_events.append(initial_resolved_event)
-            yield initial_resolved_event
-            sequence += 1
-
-            # When a proposal tool was just executed, emit an inline ToolResultEvent so
-            # the frontend onToolResult handler receives the proposal payload and can
-            # render the ApprovalCard without waiting for LLM text.
-            if tool_output is not None:
-                inline_result_event = ToolResultEvent(
-                    run_id=run_id,
-                    sequence=sequence,
-                    call_id=pending.call_id,
-                    tool_name=pending.tool_name,
-                    status="success",
-                    summary=ToolOutcomeAdapter.summary(pending.tool_name, tool_output),
-                    output=tool_output,
-                    provenance=(),
-                    evidence=(),
-                    artifacts=(),
-                    duration_ms=None,
-                )
-                emitted_events.append(inline_result_event)
-                yield inline_result_event
-                sequence += 1
-
-            graph_turn_context = turn_context.with_tool_permission_resume(
-                {
-                    "call_id": pending.call_id,
-                    "tool_name": pending.tool_name,
-                    "approved": approved,
-                    "previous_response_id": pending.previous_response_id,
-                    "prepared_outputs": loop_input,
-                    "collected_facts_before_permission": [
-                        dict(fact) for fact in pending.collected_facts
-                    ],
-                },
-                tool_runtime_state=tool_runtime_state.to_dict(),
-            )
-            graph_request = graph_turn_context.to_graph_request()
-            graph_result: GraphRunResult | None = None
-            try:
-                async for update in self._runtime_service.stream(graph_request):
-                    for event in update.events:
-                        emitted_events.append(event)
-                        yield event
-                    if update.result is not None:
-                        graph_result = update.result
-            except Exception as exc:
-                logger.exception("tool_permission_graph_resume_failed", error=str(exc))
-                failure_event = RunFailedEvent(
-                    run_id=run_id,
-                    sequence=_next_sequence(emitted_events),
-                    error=RunError(
-                        code="TOOL_PERMISSION_GRAPH_RESUME_FAILED",
-                        message=str(exc).strip()
-                        or "Tool permission graph resume failed",
-                        retryable=False,
-                    ),
-                )
-                emitted_events.append(failure_event)
-                yield failure_event
-                graph_result = GraphRunResult(
-                    request=graph_request,
-                    provider=None,
-                    status=GraphRunStatus.FAILED,
-                    phase_history=(),
-                    events=tuple(emitted_events),
-                    context={},
-                    output=None,
-                    error=failure_event.error,
-                )
-
-            if graph_result is not None:
-                if graph_result.status is GraphRunStatus.COMPLETED:
-                    self._permission_session.pop_pending(
-                        session_id=session_id,
-                        call_id=call_id,
-                        actor=actor,
-                    )
-                events_tuple = tuple(emitted_events)
-                await self._persist_interaction(
-                    graph_request,
-                    graph_result,
-                    events=events_tuple,
-                )
-                self._maybe_schedule_memory_extraction(
-                    user_id=actor,
-                    session_id=session_id,
-                    query=original_query,
-                    events=events_tuple,
-                )
-                return
-
-            streamed_text_chunks: list[str] = []
-            known_fact_ids: set[str] = set()
-            normalizer = CitationNormalizer(known_fact_ids)
-            collected_evidence: list[EvidenceRecord] = []
-            collected_provenance: list[ProvenanceRecord] = []
-            completed = False
-            answer_visibility = "user"
-
-            async for event in loop.run(
-                model=resolved_provider.model,
-                input=loop_input,
-                tools=tool_registry.tools,
-                include=(
-                    ["reasoning.encrypted_content"]
-                    if resolved_provider.capabilities.supports_reasoning_encryption
-                    else None
-                ),
-                metadata=runtime_metadata,
-                previous_response_id=pending.previous_response_id,
-            ):
-                if isinstance(event, RuntimeToolPermissionResolved):
-                    resolved_event = ToolPermissionResolvedEvent(
-                        run_id=run_id,
-                        sequence=sequence,
-                        call_id=event.call_id,
-                        tool_name=event.tool_name,
-                        decision=event.decision,
-                        reason=event.reason,
-                        matched_rule=event.matched_rule,
-                    )
-                    emitted_events.append(resolved_event)
-                    yield resolved_event
-                    sequence += 1
-                    continue
-                if isinstance(event, RuntimeToolPermissionRequest):
-                    request_event = ToolPermissionRequestEvent(
-                        run_id=run_id,
-                        sequence=sequence,
-                        call_id=event.call_id,
-                        tool_name=event.tool_name,
-                        arguments=event.arguments,
-                        reason=event.reason,
-                        matched_rule=event.matched_rule,
-                    )
-                    emitted_events.append(request_event)
-                    yield request_event
-                    sequence += 1
-                    answer_text = (
-                        "Permission resolution completed. "
-                        "Please review the next tool request to continue."
-                    )
-                    delta_event = AnswerDeltaEvent(
-                        run_id=run_id,
-                        sequence=sequence,
-                        delta=answer_text,
-                        visibility=answer_visibility,
-                    )
-                    emitted_events.append(delta_event)
-                    yield delta_event
-                    sequence += 1
-                    completed_event = RunCompletedEvent(
-                        run_id=run_id,
-                        sequence=sequence,
-                        output=RunOutput(
-                            answer=AnswerPayload(
-                                format="markdown",
-                                text=answer_text,
-                                visibility=answer_visibility,
-                            ),
-                            evidence=EvidencePayload(),
-                            usage=None,
-                            duration_ms=0,
-                        ),
-                    )
-                    emitted_events.append(completed_event)
-                    yield completed_event
-                    with suppress(KeyError):
-                        self._permission_session.pop_pending(
-                            session_id=session_id,
-                            call_id=call_id,
-                            actor=actor,
-                        )
-                    await self._persist_tool_permission_interaction(
-                        interaction_id=run_id,
-                        session_id=session_id,
-                        call_id=pending.call_id,
-                        tool_name=pending.tool_name,
-                        approved=approved,
-                        reason=reason,
-                        matched_rule="user-decision",
-                        markdown=answer_text,
-                        events=tuple(emitted_events),
-                        tool_runtime_state=tool_runtime_state,
-                        actor=actor,
-                        user_id=data_user_id,
-                    )
-                    return
-                if isinstance(event, RuntimeToolStart):
-                    call_event = ToolCallEvent(
-                        run_id=run_id,
-                        sequence=sequence,
-                        call_id=event.call_id,
-                        tool_name=event.tool_name,
-                        arguments={},
-                    )
-                    emitted_events.append(call_event)
-                    yield call_event
-                    sequence += 1
-                    continue
-                if isinstance(event, RuntimeToolEnd):
-                    event_facts = event.facts or []
-                    fresh_ids = {
-                        str(fact.get("id"))
-                        for fact in event_facts
-                        if isinstance(fact, dict) and fact.get("id")
-                    }
-                    if fresh_ids:
-                        known_fact_ids.update(fresh_ids)
-                        normalizer.register_known_ids(fresh_ids)
-                    evidence_records, provenance_records = _evidence_from_runtime_facts(
-                        event_facts,
-                        fallback_tool_name=event.tool_name,
-                    )
-                    collected_evidence.extend(evidence_records)
-                    collected_provenance.extend(provenance_records)
-                    result_event = ToolResultEvent(
-                        run_id=run_id,
-                        sequence=sequence,
-                        call_id=event.call_id,
-                        tool_name=event.tool_name,
-                        status="success",
-                        summary=event.summary,
-                        output=event.output,
-                        provenance=tuple(provenance_records),
-                        evidence=tuple(evidence_records),
-                        artifacts=(),
-                        duration_ms=event.duration_ms,
-                    )
-                    emitted_events.append(result_event)
-                    yield result_event
-                    sequence += 1
-                    continue
-                if isinstance(event, RuntimeTextDelta):
-                    normalized_text = normalizer.feed(event.text)
-                    if not normalized_text:
-                        continue
-                    if event.visibility == "transient" and not streamed_text_chunks:
-                        answer_visibility = "transient"
-                    elif event.visibility == "user":
-                        answer_visibility = "user"
-                    streamed_text_chunks.append(normalized_text)
-                    delta_event = AnswerDeltaEvent(
-                        run_id=run_id,
-                        sequence=sequence,
-                        delta=normalized_text,
-                        visibility=event.visibility,
-                    )
-                    emitted_events.append(delta_event)
-                    yield delta_event
-                    sequence += 1
-                    continue
-                if isinstance(event, RuntimeCompleted):
-                    normalized_tail = normalizer.flush()
-                    if normalized_tail:
-                        streamed_text_chunks.append(normalized_tail)
-                        tail_delta_event = AnswerDeltaEvent(
-                            run_id=run_id,
-                            sequence=sequence,
-                            delta=normalized_tail,
-                            visibility=answer_visibility,
-                        )
-                        emitted_events.append(tail_delta_event)
-                        yield tail_delta_event
-                        sequence += 1
-                    answer_text = (
-                        "".join(streamed_text_chunks).strip()
-                        or "Permission resolution completed."
-                    )
-                    completed_event = RunCompletedEvent(
-                        run_id=run_id,
-                        sequence=sequence,
-                        output=RunOutput(
-                            answer=AnswerPayload(
-                                format="markdown",
-                                text=answer_text,
-                                visibility=answer_visibility,
-                            ),
-                            evidence=EvidencePayload(
-                                records=tuple(collected_evidence),
-                                provenance=tuple(collected_provenance),
-                            ),
-                            usage=event.usage,
-                            duration_ms=0,
-                        ),
-                    )
-                    emitted_events.append(completed_event)
-                    yield completed_event
-                    completed = True
-                    sequence += 1
-                    continue
-
-            if completed:
-                self._permission_session.pop_pending(
-                    session_id=session_id,
-                    call_id=call_id,
-                    actor=actor,
-                )
-                await self._persist_tool_permission_interaction(
-                    interaction_id=run_id,
-                    session_id=session_id,
-                    call_id=pending.call_id,
-                    tool_name=pending.tool_name,
-                    approved=approved,
-                    reason=reason,
-                    matched_rule="user-decision",
-                    markdown="".join(streamed_text_chunks).strip()
-                    or "Permission resolution completed.",
-                    events=tuple(emitted_events),
-                    tool_runtime_state=tool_runtime_state,
-                    actor=actor,
-                    user_id=data_user_id,
-                )
-
     async def _persist_pending_interaction(
         self,
         request: GraphRunRequest,
@@ -2172,84 +1694,6 @@ class LangGraphChatService:
                         title_error=str(exc),
                         user_id=user_id,
                     )
-
-    async def _persist_tool_permission_interaction(
-        self,
-        *,
-        interaction_id: str,
-        session_id: str,
-        call_id: str,
-        tool_name: str,
-        approved: bool,
-        reason: str | None,
-        matched_rule: str | None,
-        markdown: str,
-        events: tuple[RuntimeStreamEvent, ...],
-        tool_runtime_state: ToolRuntimeState | None = None,
-        actor: str | None = None,
-        user_id: str | None = None,
-    ) -> None:
-        if self._memory_service is None:
-            return
-
-        normalized_markdown = markdown.strip() or "Permission resolution completed."
-        interaction_metadata = _tool_permission_interaction_metadata(
-            call_id=call_id,
-            tool_name=tool_name,
-            decision="allow" if approved else "deny",
-            approved=approved,
-            reason=reason,
-            matched_rule=matched_rule,
-        )
-        if tool_runtime_state is not None and tool_runtime_state.has_persisted_state:
-            interaction_metadata["tool_runtime_state"] = tool_runtime_state.to_dict()
-        if isinstance(user_id, str) and user_id.strip():
-            interaction_metadata["user_id"] = user_id.strip()
-        if isinstance(actor, str) and actor.strip():
-            pending_permissions = self._permission_session.pending_snapshots_for_events(
-                events,
-                session_id=session_id,
-                actor=actor,
-            )
-            if pending_permissions:
-                interaction_metadata["pending_tool_permissions"] = pending_permissions
-        if approved:
-            proposal_groups = _proposal_groups_from_events(events)
-            if proposal_groups:
-                interaction_metadata["proposal_groups"] = proposal_groups
-        approval_rows = _proposal_approvals_from_events(events) if approved else None
-        interaction = Interaction(
-            interaction_id=interaction_id,
-            session_id=session_id,
-            query=_tool_permission_history_query(tool_name, approved=approved),
-            response_summary=_summarize_markdown(normalized_markdown),
-            tools_used=[tool_name] if approved else [],
-            output_schema="langgraph_runtime",
-            markdown=normalized_markdown,
-            source_urls=self._collect_source_urls(events),
-            thinking_steps=[
-                event.model_dump(mode="json", exclude_none=True) for event in events
-            ],
-            thinking_start_ms=None,
-            reasoning_text=_reasoning_text_from_events(events),
-            references=None,
-            formulas=None,
-            parts=_analysis_parts_from_markdown(normalized_markdown),
-            facts=None,
-            verified_claims=None,
-            formula_fact_ids=None,
-            interaction_kind="tool_permission_decision",
-            interaction_metadata=interaction_metadata,
-            approvals=approval_rows,
-            tool_permissions=_tool_permissions_from_events(events),
-            stream_version="langgraph_runtime_v1",
-            success=True,
-        )
-
-        try:
-            await self._memory_service.store_interaction(interaction)
-        except Exception as exc:
-            logger.warning("langgraph_chat_persist_failed", error=str(exc))
 
     @staticmethod
     def _markdown_from_result(result: GraphRunResult) -> str:

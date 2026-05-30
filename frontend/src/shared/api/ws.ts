@@ -1,0 +1,327 @@
+/**
+ * WebSocket chat transport (VES-168).
+ *
+ * Replaces the per-request SSE fetch with a single resident WebSocket per
+ * session. The client sends typed ops (SQ) and receives server messages (EQ);
+ * runtime events are validated with the existing Zod schema and dispatched to
+ * handlers. Reconnects resume from the last `global_seq` via `after_seq`.
+ */
+
+import { getSupabaseAccessToken } from '@/lib/supabaseClient'
+import { getApiBaseUrl } from './runtime'
+import {
+  type RuntimeStreamEvent,
+  RuntimeStreamEventSchema,
+  type SseParserOptions,
+} from './sse'
+
+export type ChatClientOp =
+  | { op: 'subscribe'; session_id: string; after_seq?: number }
+  | {
+      op: 'user_turn'
+      query: string
+      provider?: string | null
+      provider_model?: string | null
+      current_route?: string | null
+      active_ledger_id?: string | null
+      enable_web_search?: boolean
+      mentions?: Array<Record<string, unknown>>
+      expected_active_tip_interaction_id?: string | null
+      mode?: 'new' | 'edit' | 'regenerate'
+      interaction_id?: string | null
+    }
+  | { op: 'interrupt' }
+  | { op: 'tool_permission'; call_id: string; approved: boolean; answers?: Record<string, string> }
+  | { op: 'approve' | 'reject'; proposal_id: string }
+
+export interface ProposalDecisionMessage {
+  proposal_id: string
+  status: 'ok' | 'not_found' | 'conflict' | 'error'
+  proposal?: unknown
+  detail?: string
+}
+
+export type ChatWsStatus = 'idle' | 'connecting' | 'open' | 'closed'
+
+export interface ChatWsHandlers extends SseParserOptions {
+  /** Highest persisted seq replayed completed; live tail follows. */
+  onReplayComplete?: (seq: number) => void
+  /** Proposal approve/reject result broadcast by the actor (B4). */
+  onProposalDecision?: (message: ProposalDecisionMessage) => void
+  onServerError?: (detail: string) => void
+  onStatusChange?: (status: ChatWsStatus) => void
+}
+
+const WS_MARKER_SUBPROTOCOL = 'vestry.v1'
+const WS_BEARER_PREFIX = 'bearer.'
+const MAX_BACKOFF_MS = 15_000
+
+const toWsUrl = (httpBase: string): string => {
+  const base = httpBase.startsWith('http') ? httpBase : `${window.location.origin}${httpBase}`
+  return `${base.replace(/^http/, 'ws')}/agents/ws`
+}
+
+const dispatchRuntimeEvent = (event: RuntimeStreamEvent, handlers: ChatWsHandlers): void => {
+  handlers.onEvent?.(event)
+  switch (event.event) {
+    case 'run_started':
+      handlers.onRunStarted?.(event)
+      break
+    case 'phase':
+      handlers.onPhase?.(event)
+      break
+    case 'retrieval':
+      handlers.onRetrieval?.(event)
+      break
+    case 'tool_call':
+      handlers.onToolCall?.(event)
+      break
+    case 'tool_permission_request':
+      handlers.onToolPermissionRequest?.(event)
+      break
+    case 'tool_permission_resolved':
+      handlers.onToolPermissionResolved?.(event)
+      break
+    case 'tool_result':
+      handlers.onToolResult?.(event)
+      break
+    case 'verification':
+      handlers.onVerification?.(event)
+      break
+    case 'reasoning_delta':
+      handlers.onReasoningDelta?.(event)
+      break
+    case 'reasoning':
+      handlers.onReasoning?.(event)
+      break
+    case 'answer_delta':
+      handlers.onAnswerDelta?.(event)
+      break
+    case 'artifact':
+      handlers.onArtifact?.(event)
+      break
+    case 'run_completed':
+      handlers.onRunCompleted?.(event)
+      break
+    case 'run_failed':
+      handlers.onRunFailed?.(event)
+      break
+  }
+}
+
+/**
+ * A resident chat WebSocket bound to a single session. Survives route changes
+ * (the provider keeps one instance) and reconnects with `after_seq` continuity.
+ */
+export class ChatWsClient {
+  private socket: WebSocket | null = null
+  private sessionId: string | null = null
+  private handlers: ChatWsHandlers
+  private lastSeq = 0
+  private lastSeqBySession = new Map<string, number>()
+  private status: ChatWsStatus = 'idle'
+  private reconnectAttempts = 0
+  private reconnectTimer: ReturnType<typeof setTimeout> | null = null
+  private connectEpoch = 0
+  // Guards the async window in `open()` (token fetch) so concurrent connect
+  // calls can't race two sockets onto `this.socket`.
+  private connecting = false
+  private closedByCaller = false
+  private pendingOps: ChatClientOp[] = []
+
+  constructor(handlers: ChatWsHandlers = {}) {
+    this.handlers = handlers
+  }
+
+  setHandlers(handlers: ChatWsHandlers): void {
+    this.handlers = handlers
+  }
+
+  getStatus(): ChatWsStatus {
+    return this.status
+  }
+
+  getLastSeq(): number {
+    return this.lastSeq
+  }
+
+  /** Connect (or re-point) to a session. Replays from `afterSeq`. */
+  async connect(sessionId: string, afterSeq = 0): Promise<void> {
+    const previousSessionId = this.sessionId
+    const isSessionSwitch = previousSessionId !== sessionId
+    if (isSessionSwitch) {
+      this.connectEpoch += 1
+    }
+
+    if (previousSessionId) {
+      this.lastSeqBySession.set(previousSessionId, this.lastSeq)
+    }
+
+    if (isSessionSwitch) {
+      if (this.reconnectTimer) {
+        clearTimeout(this.reconnectTimer)
+        this.reconnectTimer = null
+      }
+      const previousSocket = this.socket
+      this.socket = null
+      previousSocket?.close()
+      this.connecting = false
+      this.reconnectAttempts = 0
+    }
+
+    this.sessionId = sessionId
+    this.lastSeq =
+      this.lastSeqBySession.get(sessionId) ?? (previousSessionId === null ? afterSeq : 0)
+    this.closedByCaller = false
+    await this.open(this.connectEpoch)
+  }
+
+  private async open(epoch = this.connectEpoch): Promise<void> {
+    if (epoch !== this.connectEpoch) return
+    if (!this.sessionId || this.connecting) return
+    if (
+      this.socket &&
+      (this.socket.readyState === WebSocket.OPEN ||
+        this.socket.readyState === WebSocket.CONNECTING)
+    ) {
+      return
+    }
+
+    // Hold the guard across the whole async body — the token fetch yields, and
+    // a re-entrant open() during that yield must not spawn a second socket.
+    this.connecting = true
+    this.setStatus('connecting')
+    try {
+      const token = (await getSupabaseAccessToken()) ?? ''
+      if (epoch !== this.connectEpoch || this.closedByCaller || !this.sessionId) return
+      const protocols = [WS_MARKER_SUBPROTOCOL]
+      if (token) protocols.push(`${WS_BEARER_PREFIX}${token}`)
+
+      const url = toWsUrl(getApiBaseUrl())
+      const socket = new WebSocket(url, protocols)
+      this.socket = socket
+
+      socket.onopen = () => {
+        // Ignore a socket that has since been superseded or torn down.
+        if (this.socket !== socket) return
+        this.reconnectAttempts = 0
+        this.setStatus('open')
+        this.rawSend({
+          op: 'subscribe',
+          session_id: this.sessionId as string,
+          after_seq: this.lastSeq,
+        })
+        for (const op of this.pendingOps.splice(0)) {
+          this.rawSend(op)
+        }
+      }
+      socket.onmessage = (raw) => {
+        if (this.socket !== socket) return
+        this.handleMessage(raw.data)
+      }
+      socket.onerror = () => {
+        /* surfaced via onclose */
+      }
+      socket.onclose = () => {
+        if (this.socket !== socket) return
+        this.socket = null
+        this.setStatus('closed')
+        if (!this.closedByCaller) {
+          this.scheduleReconnect()
+        }
+      }
+    } finally {
+      this.connecting = false
+    }
+  }
+
+  private handleMessage(data: unknown): void {
+    if (typeof data !== 'string') return
+    let message: { type?: string; seq?: number; data?: unknown; [k: string]: unknown }
+    try {
+      message = JSON.parse(data)
+    } catch {
+      return
+    }
+    switch (message.type) {
+      case 'event': {
+        const seq = typeof message.seq === 'number' ? message.seq : 0
+        if (seq <= this.lastSeq) return
+        this.lastSeq = seq
+        if (this.sessionId) {
+          this.lastSeqBySession.set(this.sessionId, this.lastSeq)
+        }
+        const parsed = RuntimeStreamEventSchema.safeParse(message.data)
+        if (!parsed.success) {
+          if (import.meta.env?.DEV) {
+            console.warn('[ChatWs] event validation failed', parsed.error.format(), message.data)
+          }
+          return
+        }
+        dispatchRuntimeEvent(parsed.data, this.handlers)
+        break
+      }
+      case 'replay_complete': {
+        const seq = typeof message.seq === 'number' ? message.seq : this.lastSeq
+        this.lastSeq = Math.max(this.lastSeq, seq)
+        if (this.sessionId) {
+          this.lastSeqBySession.set(this.sessionId, this.lastSeq)
+        }
+        this.handlers.onReplayComplete?.(this.lastSeq)
+        break
+      }
+      case 'proposal_decision':
+        this.handlers.onProposalDecision?.(message as unknown as ProposalDecisionMessage)
+        break
+      case 'error':
+        this.handlers.onServerError?.(String(message.detail ?? 'Unknown error'))
+        break
+    }
+  }
+
+  /** Send an op now if open; otherwise queue until the socket reconnects. */
+  send(op: ChatClientOp): void {
+    if (this.socket && this.socket.readyState === WebSocket.OPEN) {
+      this.rawSend(op)
+      return
+    }
+    if (op.op !== 'subscribe') {
+      this.pendingOps.push(op)
+    }
+    void this.open(this.connectEpoch)
+  }
+
+  private rawSend(op: ChatClientOp): void {
+    if (this.socket?.readyState === WebSocket.OPEN) {
+      this.socket.send(JSON.stringify(op))
+    }
+  }
+
+  private scheduleReconnect(): void {
+    if (this.reconnectTimer) return
+    const delay = Math.min(MAX_BACKOFF_MS, 500 * 2 ** this.reconnectAttempts)
+    this.reconnectAttempts += 1
+    this.reconnectTimer = setTimeout(() => {
+      this.reconnectTimer = null
+      void this.open(this.connectEpoch)
+    }, delay)
+  }
+
+  private setStatus(status: ChatWsStatus): void {
+    if (this.status === status) return
+    this.status = status
+    this.handlers.onStatusChange?.(status)
+  }
+
+  close(): void {
+    this.closedByCaller = true
+    if (this.reconnectTimer) {
+      clearTimeout(this.reconnectTimer)
+      this.reconnectTimer = null
+    }
+    this.pendingOps = []
+    this.socket?.close()
+    this.socket = null
+    this.setStatus('closed')
+  }
+}

@@ -4,22 +4,20 @@ Agents router.
 Handles AI agent pipeline endpoints with Dependency Injection.
 
 Chat runtime:
-- /analyze/sse: Streaming analysis with native SSE
+- /ws: WebSocket session-actor transport (VES-168). User turns, branch
+  edit/regenerate, tool-permission resolution, and proposal approve/reject are
+  typed WS ops; legacy SSE/JSON chat endpoints were removed in the hard cut.
 """
 
 from __future__ import annotations
 
 import asyncio
-import json
 import time
-import uuid
-from collections.abc import AsyncGenerator, AsyncIterable
 from typing import Annotated, Any
 
-from fastapi import APIRouter, Depends, HTTPException
-from fastapi.responses import JSONResponse, StreamingResponse
+from fastapi import APIRouter, Depends, HTTPException, WebSocket, WebSocketDisconnect
+from fastapi.responses import JSONResponse
 
-from vestry.agents.ledger import proposal_runtime_context
 from vestry.application.services.analysis import AnalysisService
 from vestry.application.services.proposal_models import document_to_proposal_group_api
 from vestry.application.services.proposals import ProposalVersionConflictError
@@ -34,22 +32,18 @@ from vestry.presentation.dependencies import (
     CurrentUser,
     get_analysis_service,
     get_current_user,
-    get_langgraph_chat_service,
     get_memory_service,
     get_proposal_service,
     get_rag_store,
+    get_session_manager,
     get_tool_definition_registry,
 )
+from vestry.presentation.dependencies.auth import USER_SESSION_COOKIE_NAME
 from vestry.presentation.schemas.agents import (
-    ChatBranchEditRequest,
-    ChatBranchRegenerateRequest,
-    ChatStreamRequest,
     InteractionFeedbackRequest,
     InteractionFeedbackResponse,
     ProposalApproveAllRequest,
     ProposalApproveItemRequest,
-    ProposalDecisionRequest,
-    ProposalDecisionResponse,
     ProposalEditItemRequest,
     ProposalGroupResponse,
     ProposalResponse,
@@ -63,8 +57,6 @@ from vestry.presentation.schemas.agents import (
     ToolCatalogResponse,
     ToolExecuteRequest,
     ToolExecuteResponse,
-    ToolPermissionDecisionRequest,
-    ToolPermissionDecisionResponse,
     ToolResultMetadata,
 )
 from vestry.presentation.schemas.skills import (
@@ -73,8 +65,14 @@ from vestry.presentation.schemas.skills import (
     UserSkillPreferencesResponse,
     UserSkillPreferencesUpdate,
 )
-from vestry.runtime import RunError, RunFailedEvent, RuntimeStreamEvent
-from vestry.runtime.chat_service import LangGraphChatService
+from vestry.presentation.schemas.ws import (
+    CLIENT_OP_ADAPTER,
+    InterruptOpModel,
+    ProposalDecisionOpModel,
+    SubscribeOp,
+    ToolPermissionOpModel,
+    UserTurnOpModel,
+)
 from vestry.runtime.skills.models import UserSkillPreferences
 from vestry.runtime.skills.preferences import (
     load_user_skill_preferences,
@@ -96,51 +94,6 @@ def _proposal_response(record: object) -> ProposalResponse:
     else:
         raise TypeError("Unsupported proposal payload")
     return ProposalResponse(**payload)
-
-
-def _runtime_event_to_sse(event: RuntimeStreamEvent) -> str:
-    payload = json.dumps(
-        event.model_dump(mode="json", exclude_none=True),
-        separators=(",", ":"),
-        ensure_ascii=False,
-    )
-    return f"event: {event.event}\ndata: {payload}\n\n"
-
-
-async def _events_to_sse_with_waiting_heartbeat(
-    events: AsyncIterable[RuntimeStreamEvent],
-    *,
-    heartbeat_seconds: float = 15.0,
-) -> AsyncGenerator[str, None]:
-    queue: asyncio.Queue[RuntimeStreamEvent | BaseException | None] = asyncio.Queue()
-
-    async def pump() -> None:
-        try:
-            async for event in events:
-                await queue.put(event)
-        except Exception as exc:
-            await queue.put(exc)
-        finally:
-            await queue.put(None)
-
-    task = asyncio.create_task(pump())
-    try:
-        while True:
-            try:
-                item = await asyncio.wait_for(
-                    queue.get(),
-                    timeout=heartbeat_seconds,
-                )
-            except asyncio.TimeoutError:
-                yield ": waiting\n\n"
-                continue
-            if item is None:
-                return
-            if isinstance(item, BaseException):
-                raise item
-            yield _runtime_event_to_sse(item)
-    finally:
-        task.cancel()
 
 
 def _resolve_provider_selection(
@@ -262,342 +215,210 @@ def _tool_catalog_item(tool_def: ToolDef) -> ToolCatalogItem:
 
 
 # =============================================================================
-# Chat endpoints
+# WebSocket session actor endpoint (VES-168)
 # =============================================================================
 
+_WS_BEARER_PREFIX = "bearer."
+_WS_MARKER_SUBPROTOCOL = "vestry.v1"
 
-@router.post(
-    "/analyze/sse",
-    response_class=StreamingResponse,
-    responses={
-        200: {
-            "description": "Server-sent stream of LangGraph runtime events.",
-            "content": {
-                "text/event-stream": {
-                    "schema": {"$ref": "#/components/schemas/RuntimeStreamEvent"}
-                }
-            },
-        }
-    },
-)
-async def analyze_sse(
-    chat_service: Annotated[LangGraphChatService, Depends(get_langgraph_chat_service)],
-    body: ChatStreamRequest,
-    current_user: Annotated[CurrentUser, Depends(get_current_user)],
-) -> StreamingResponse:
+
+def _parse_ws_subprotocols(websocket: WebSocket) -> list[str]:
+    raw = websocket.headers.get("sec-websocket-protocol", "")
+    return [part.strip() for part in raw.split(",") if part.strip()]
+
+
+async def _authorize_ws(websocket: WebSocket) -> tuple[bool, str | None, str]:
+    """Authenticate a WS handshake via the smuggled bearer subprotocol (Q6).
+
+    Browsers cannot set ``Authorization`` on a WebSocket, so the access token
+    rides in ``Sec-WebSocket-Protocol`` as ``bearer.<token>`` alongside a
+    ``vestry.v1`` marker (echoed back to complete the handshake). We reuse the
+    HTTP :func:`get_current_user` path so WS auth matches REST exactly —
+    Supabase JWT when configured, dev bearer / session cookie otherwise — and
+    ``actor`` is the real user id used for ledger tenancy.
+
+    Returns ``(ok, accepted_subprotocol, actor)``.
     """
-    LangGraph-native SSE analysis stream.
-    """
-    resolved_selection = _resolve_provider_selection(body.provider, body.provider_model)
-    logger.info(
-        "sse_request_received",
-        provider=resolved_selection.provider,
-        provider_model=resolved_selection.provider_model,
-        query_preview=body.query[:50],
-    )
+    offered = _parse_ws_subprotocols(websocket)
+    token = ""
+    for proto in offered:
+        if proto.startswith(_WS_BEARER_PREFIX):
+            token = proto[len(_WS_BEARER_PREFIX) :]
+            break
+    accepted = _WS_MARKER_SUBPROTOCOL if _WS_MARKER_SUBPROTOCOL in offered else None
 
-    async def generate():
-        try:
-            with proposal_runtime_context(
-                session_id=body.session_id,
-                actor=current_user.actor,
-            ):
-                stream = chat_service.stream(
-                    query=body.query,
-                    session_id=body.session_id,
-                    provider=resolved_selection.provider,
-                    provider_model=resolved_selection.provider_model,
-                    actor=current_user.actor,
-                    user_id=current_user.actor,
-                    current_route=body.current_route,
-                    active_ledger_id=body.active_ledger_id,
-                    enable_web_search=body.enable_web_search,
-                    expected_active_tip_interaction_id=body.expected_active_tip_interaction_id,
-                    mentions=[
-                        mention.model_dump(mode="json", exclude_none=True)
-                        for mention in body.mentions
-                    ],
-                )
-                async for chunk in _events_to_sse_with_waiting_heartbeat(stream):
-                    yield chunk
-        except Exception as exc:
-            logger.exception("langgraph_sse_route_failed", error=str(exc))
-            yield _runtime_event_to_sse(
-                RunFailedEvent(
-                    run_id=str(uuid.uuid4()),
-                    sequence=0,
-                    error=RunError(
-                        code="ROUTER_STREAM_FAILED",
-                        message=str(exc).strip() or "LangGraph chat stream failed",
-                        retryable=True,
-                    ),
-                )
-            )
-
-    return StreamingResponse(
-        generate(),
-        media_type="text/event-stream",
-        headers={
-            "Cache-Control": "no-cache, no-store, must-revalidate",
-            "X-Accel-Buffering": "no",
-            "Connection": "keep-alive",
-        },
-    )
-
-
-@router.post(
-    "/sessions/{session_id}/interactions/{interaction_id}/edit/sse",
-    response_class=StreamingResponse,
-)
-async def edit_interaction_sse(
-    session_id: str,
-    interaction_id: str,
-    chat_service: Annotated[LangGraphChatService, Depends(get_langgraph_chat_service)],
-    body: ChatBranchEditRequest,
-    current_user: Annotated[CurrentUser, Depends(get_current_user)],
-) -> StreamingResponse:
-    resolved_selection = _resolve_provider_selection(body.provider, body.provider_model)
-    logger.info(
-        "edit_sse_request_received",
-        provider=resolved_selection.provider,
-        provider_model=resolved_selection.provider_model,
-        session_id=session_id,
-        interaction_id=interaction_id,
-        query_preview=body.query[:50],
-    )
-
-    async def generate():
-        try:
-            with proposal_runtime_context(
-                session_id=session_id,
-                actor=current_user.actor,
-            ):
-                stream = chat_service.stream_edit(
-                    session_id=session_id,
-                    interaction_id=interaction_id,
-                    query=body.query,
-                    provider=resolved_selection.provider,
-                    provider_model=resolved_selection.provider_model,
-                    actor=current_user.actor,
-                    user_id=current_user.actor,
-                    current_route=body.current_route,
-                    active_ledger_id=body.active_ledger_id,
-                    enable_web_search=body.enable_web_search,
-                    expected_active_tip_interaction_id=body.expected_active_tip_interaction_id,
-                    mentions=[
-                        mention.model_dump(mode="json", exclude_none=True)
-                        for mention in body.mentions
-                    ],
-                )
-                async for chunk in _events_to_sse_with_waiting_heartbeat(stream):
-                    yield chunk
-        except Exception as exc:
-            logger.exception("langgraph_edit_sse_route_failed", error=str(exc))
-            yield _runtime_event_to_sse(
-                RunFailedEvent(
-                    run_id=str(uuid.uuid4()),
-                    sequence=0,
-                    error=RunError(
-                        code="ROUTER_STREAM_FAILED",
-                        message=str(exc).strip() or "LangGraph edit stream failed",
-                        retryable=True,
-                    ),
-                )
-            )
-
-    return StreamingResponse(
-        generate(),
-        media_type="text/event-stream",
-        headers={
-            "Cache-Control": "no-cache, no-store, must-revalidate",
-            "X-Accel-Buffering": "no",
-            "Connection": "keep-alive",
-        },
-    )
-
-
-@router.post(
-    "/sessions/{session_id}/interactions/{interaction_id}/regenerate/sse",
-    response_class=StreamingResponse,
-)
-async def regenerate_interaction_sse(
-    session_id: str,
-    interaction_id: str,
-    chat_service: Annotated[LangGraphChatService, Depends(get_langgraph_chat_service)],
-    body: ChatBranchRegenerateRequest,
-    current_user: Annotated[CurrentUser, Depends(get_current_user)],
-) -> StreamingResponse:
-    resolved_selection = _resolve_provider_selection(body.provider, body.provider_model)
-    logger.info(
-        "regenerate_sse_request_received",
-        provider=resolved_selection.provider,
-        provider_model=resolved_selection.provider_model,
-        session_id=session_id,
-        interaction_id=interaction_id,
-    )
-
-    async def generate():
-        try:
-            with proposal_runtime_context(
-                session_id=session_id,
-                actor=current_user.actor,
-            ):
-                stream = chat_service.stream_regenerate(
-                    session_id=session_id,
-                    interaction_id=interaction_id,
-                    provider=resolved_selection.provider,
-                    provider_model=resolved_selection.provider_model,
-                    actor=current_user.actor,
-                    user_id=current_user.actor,
-                    current_route=body.current_route,
-                    active_ledger_id=body.active_ledger_id,
-                    enable_web_search=body.enable_web_search,
-                    expected_active_tip_interaction_id=body.expected_active_tip_interaction_id,
-                )
-                async for chunk in _events_to_sse_with_waiting_heartbeat(stream):
-                    yield chunk
-        except Exception as exc:
-            logger.exception("langgraph_regenerate_sse_route_failed", error=str(exc))
-            yield _runtime_event_to_sse(
-                RunFailedEvent(
-                    run_id=str(uuid.uuid4()),
-                    sequence=0,
-                    error=RunError(
-                        code="ROUTER_STREAM_FAILED",
-                        message=(
-                            str(exc).strip()
-                            or "LangGraph regenerate stream failed"
-                        ),
-                        retryable=True,
-                    ),
-                )
-            )
-
-    return StreamingResponse(
-        generate(),
-        media_type="text/event-stream",
-        headers={
-            "Cache-Control": "no-cache, no-store, must-revalidate",
-            "X-Accel-Buffering": "no",
-            "Connection": "keep-alive",
-        },
-    )
-
-
-@router.post(
-    "/tool-permissions/resolve",
-    response_model=ToolPermissionDecisionResponse,
-)
-async def resolve_tool_permission(
-    chat_service: Annotated[LangGraphChatService, Depends(get_langgraph_chat_service)],
-    body: ToolPermissionDecisionRequest,
-    current_user: Annotated[CurrentUser, Depends(get_current_user)],
-) -> ToolPermissionDecisionResponse:
+    authorization = f"Bearer {token}" if token else None
+    session_cookie = websocket.cookies.get(USER_SESSION_COOKIE_NAME)
     try:
-        result = await chat_service.resolve_tool_permission(
-            session_id=body.session_id,
-            call_id=body.call_id,
-            approved=body.approved,
-            actor=current_user.actor,
-            user_id=current_user.actor,
-            answers=body.answers,
+        current_user = await get_current_user(
+            authorization=authorization,
+            session_cookie=session_cookie,
         )
-    except KeyError as exc:
-        raise HTTPException(status_code=404, detail=str(exc)) from exc
+    except HTTPException as exc:
+        logger.info(
+            "agents_ws_auth_rejected",
+            status=exc.status_code,
+            detail=str(exc.detail),
+        )
+        return False, accepted, ""
     except Exception as exc:
-        logger.exception("tool_permission_json_resolution_failed", error=str(exc))
-        raise HTTPException(
-            status_code=500,
-            detail=str(exc).strip() or "Tool permission resolution failed",
-        ) from exc
-    return ToolPermissionDecisionResponse(**result)
+        logger.warning("agents_ws_auth_error", error=str(exc))
+        return False, accepted, ""
+    return True, accepted, current_user.actor
 
 
-@router.post(
-    "/tool-permissions/resolve/sse",
-    response_class=StreamingResponse,
-    responses={
-        200: {
-            "description": "Server-sent stream for tool permission continuations.",
-            "content": {
-                "text/event-stream": {
-                    "schema": {"$ref": "#/components/schemas/RuntimeStreamEvent"}
-                }
-            },
-        }
-    },
-)
-async def resolve_tool_permission_sse(
-    chat_service: Annotated[LangGraphChatService, Depends(get_langgraph_chat_service)],
-    body: ToolPermissionDecisionRequest,
-    current_user: Annotated[CurrentUser, Depends(get_current_user)],
-) -> StreamingResponse:
-    async def generate():
-        try:
-            stream = chat_service.resolve_tool_permission_stream(
-                session_id=body.session_id,
-                call_id=body.call_id,
-                approved=body.approved,
-                actor=current_user.actor,
-                user_id=current_user.actor,
-                answers=body.answers,
+async def _ws_send_loop(websocket: WebSocket, subscriber, *, after_seq: int) -> None:
+    """Drain the subscriber queue to the socket, dedup by global seq."""
+    last_seq = after_seq
+    while True:
+        message = await subscriber.queue.get()
+        if message.get("type") == "event":
+            seq = int(message.get("seq", 0))
+            if seq <= last_seq:
+                continue
+            last_seq = seq
+        await websocket.send_json(message)
+
+
+@router.websocket("/ws")
+async def agents_ws(websocket: WebSocket) -> None:
+    """Single WebSocket per client: typed ops in, runtime events out (VES-168).
+
+    Replaces the chat SSE endpoints. The connection subscribes to a resident
+    :class:`SessionActor`; reconnection replays from ``after_seq``.
+    """
+    ok, accepted, actor = await _authorize_ws(websocket)
+    if not ok:
+        await websocket.close(code=4401)
+        return
+
+    manager = get_session_manager()
+    if manager is None:
+        await websocket.accept(subprotocol=accepted)
+        await websocket.send_json(
+            {"type": "error", "detail": "Chat runtime is unavailable"}
+        )
+        await websocket.close(code=1011)
+        return
+
+    await websocket.accept(subprotocol=accepted)
+
+    actor_handle = None
+    subscriber = None
+    send_task: asyncio.Task[None] | None = None
+    try:
+        # First frame must be `subscribe`; it binds the connection to a session.
+        first_raw = await websocket.receive_text()
+        first_op = CLIENT_OP_ADAPTER.validate_json(first_raw)
+        if not isinstance(first_op, SubscribeOp):
+            await websocket.send_json(
+                {"type": "error", "detail": "First op must be 'subscribe'"}
             )
-            async for chunk in _events_to_sse_with_waiting_heartbeat(stream):
-                yield chunk
-        except Exception as exc:
-            logger.exception("tool_permission_resolution_failed", error=str(exc))
-            yield _runtime_event_to_sse(
-                RunFailedEvent(
-                    run_id=str(uuid.uuid4()),
-                    sequence=0,
-                    error=RunError(
-                        code="TOOL_PERMISSION_RESOLUTION_FAILED",
-                        message=str(exc).strip() or "Tool permission resolution failed",
-                        retryable=True,
-                    ),
+            await websocket.close(code=4400)
+            return
+
+        actor_handle = await manager.get_or_create(first_op.session_id)
+        subscriber = actor_handle.attach()
+
+        # Replay persisted events ahead of the live tail (ordered, deduped).
+        records = await actor_handle.fetch_replay(after_seq=first_op.after_seq)
+        replay_max = first_op.after_seq
+        for record in records:
+            await websocket.send_json(
+                {"type": "event", "seq": record.global_seq, "data": record.event}
+            )
+            replay_max = max(replay_max, record.global_seq)
+        await websocket.send_json({"type": "replay_complete", "seq": replay_max})
+
+        send_task = asyncio.create_task(
+            _ws_send_loop(websocket, subscriber, after_seq=replay_max),
+            name=f"ws-send-{first_op.session_id}",
+        )
+
+        # Read loop: validate + translate ops into actor submissions.
+        while True:
+            raw = await websocket.receive_text()
+            try:
+                op = CLIENT_OP_ADAPTER.validate_json(raw)
+            except Exception as exc:
+                await websocket.send_json(
+                    {"type": "error", "detail": f"Invalid op: {exc}"}
                 )
-            )
+                continue
+            _submit_ws_op(actor_handle, op, actor=actor)
+    except WebSocketDisconnect:
+        pass
+    except Exception as exc:
+        logger.warning("agents_ws_failed", error=str(exc))
+    finally:
+        if send_task is not None and not send_task.done():
+            send_task.cancel()
+        if actor_handle is not None and subscriber is not None:
+            actor_handle.detach(subscriber)
 
-    return StreamingResponse(
-        generate(),
-        media_type="text/event-stream",
-        headers={
-            "Cache-Control": "no-cache, no-store, must-revalidate",
-            "X-Accel-Buffering": "no",
-            "Connection": "keep-alive",
-        },
+
+def _submit_ws_op(actor_handle, op, *, actor: str) -> None:
+    """Translate a validated WS op model into a session-actor op."""
+    from vestry.runtime.session_actor import (
+        InterruptOp,
+        ProposalDecisionOp,
+        ToolPermissionOp,
+        UserTurnOp,
     )
 
-
-@router.post(
-    "/approve",
-    response_model=ProposalDecisionResponse,
-)
-async def approve_proposal(
-    body: ProposalDecisionRequest,
-    current_user: Annotated[CurrentUser, Depends(get_current_user)],
-    proposal_service: Annotated[object, Depends(get_proposal_service)],
-) -> ProposalDecisionResponse:
-    """
-    Approve or reject a pending ledger proposal.
-    """
-    try:
-        if body.approved:
-            proposal = await proposal_service.approve_proposal(
-                body.proposal_id,
-                actor=current_user.actor,
+    if isinstance(op, UserTurnOpModel):
+        actor_handle.submit(
+            UserTurnOp(
+                kind="user_turn",
+                query=op.query,
+                actor=actor,
+                user_id=actor,
+                provider=op.provider,
+                provider_model=op.provider_model,
+                current_route=op.current_route,
+                active_ledger_id=op.active_ledger_id,
+                enable_web_search=op.enable_web_search,
+                mentions=tuple(
+                    m.model_dump(mode="json", exclude_none=True) for m in op.mentions
+                ),
+                expected_active_tip_interaction_id=op.expected_active_tip_interaction_id,
+                mode=op.mode,
+                interaction_id=op.interaction_id,
             )
-        else:
-            proposal = await proposal_service.reject_proposal(
-                body.proposal_id,
-                actor=current_user.actor,
+        )
+    elif isinstance(op, InterruptOpModel):
+        actor_handle.submit(InterruptOp(kind="interrupt"))
+    elif isinstance(op, ToolPermissionOpModel):
+        actor_handle.submit(
+            ToolPermissionOp(
+                kind="tool_permission",
+                call_id=op.call_id,
+                approved=op.approved,
+                actor=actor,
+                user_id=actor,
+                answers=op.answers,
             )
-    except KeyError as exc:
-        raise HTTPException(status_code=404, detail=str(exc)) from exc
-    except ValueError as exc:
-        raise HTTPException(status_code=409, detail=str(exc)) from exc
+        )
+    elif isinstance(op, ProposalDecisionOpModel):
+        actor_handle.submit(
+            ProposalDecisionOp(
+                kind=op.op,
+                proposal_id=op.proposal_id,
+                actor=actor,
+            )
+        )
 
-    return ProposalDecisionResponse(proposal=_proposal_response(proposal))
+
+# =============================================================================
+# Chat endpoints
+# =============================================================================
+# VES-168 hard cut: the chat runtime moved to the `/agents/ws` WebSocket
+# session actor (see above). The legacy SSE endpoints (`/analyze/sse`,
+# `/.../edit/sse`, `/.../regenerate/sse`, `/tool-permissions/resolve[/sse]`)
+# and the single-proposal `/approve` JSON route were removed. User turns,
+# branch edit/regenerate, tool-permission resolution, and proposal
+# approve/reject are now typed WS ops. Proposal *group* endpoints below remain
+# JSON (multi-item approval surface).
 
 
 @router.get(

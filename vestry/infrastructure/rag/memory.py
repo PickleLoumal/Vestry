@@ -473,6 +473,38 @@ class MemoryService:
             ON rag_interaction_feedback (user_id, session_id)
         """)
 
+        # VES-168 unified event-sourced base for the WS session actor.
+        # ``item_kind`` is a superset discriminator (Codex RolloutItem superset):
+        # only ``emitted_event`` is written today; ``response_item`` /
+        # ``context_checkpoint`` are reserved for VES-160 Phase 1.5 and are
+        # neither written nor read here. ``global_seq`` (BIGSERIAL) gives a
+        # session-monotonic cursor for ``after_seq`` replay, while ``seq``
+        # mirrors the run-scoped ``RuntimeEventBase.sequence``.
+        await conn.execute("""
+            CREATE TABLE IF NOT EXISTS chat_run_events (
+                global_seq BIGSERIAL PRIMARY KEY,
+                run_id TEXT NOT NULL,
+                session_id TEXT NOT NULL,
+                seq INTEGER NOT NULL,
+                item_kind TEXT NOT NULL DEFAULT 'emitted_event',
+                event JSONB NOT NULL DEFAULT '{}'::jsonb,
+                created_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
+                UNIQUE (run_id, seq)
+            )
+        """)
+        await conn.execute("""
+            CREATE INDEX IF NOT EXISTS idx_chat_run_events_session_seq
+            ON chat_run_events (session_id, global_seq)
+        """)
+        await conn.execute("""
+            CREATE INDEX IF NOT EXISTS idx_chat_run_events_session_created
+            ON chat_run_events (session_id, created_at)
+        """)
+        await conn.execute("""
+            CREATE INDEX IF NOT EXISTS idx_chat_run_events_run
+            ON chat_run_events (run_id, seq)
+        """)
+
         logger.debug("rag_conversations_table_ensured")
 
     async def _create_tiered_tables_if_needed(self, conn: asyncpg.Connection) -> None:
@@ -3247,9 +3279,16 @@ class MemoryService:
             owner = user_id or self._default_user_id
             rows = await conn.fetch(
                 """
-                SELECT DISTINCT session_id, MAX(created_at) as last_activity
-                FROM rag_conversations
-                WHERE COALESCE(user_id, $2) = $2
+                SELECT session_id, MAX(last_activity) AS last_activity
+                FROM (
+                    SELECT session_id, created_at AS last_activity
+                    FROM rag_conversations
+                    WHERE COALESCE(user_id, $2) = $2
+                    UNION ALL
+                    SELECT session_id, updated_at AS last_activity
+                    FROM rag_session_meta
+                    WHERE COALESCE(user_id, $2) = $2
+                ) AS combined
                 GROUP BY session_id
                 ORDER BY last_activity DESC
                 LIMIT $1
@@ -3258,4 +3297,36 @@ class MemoryService:
                 owner,
             )
 
-        return [row["session_id"] for row in rows]
+        session_ids = [row["session_id"] for row in rows]
+        return session_ids
+
+    async def register_session(
+        self,
+        session_id: str,
+        *,
+        user_id: str | None = None,
+    ) -> None:
+        """Register a session in ``rag_session_meta`` at turn start.
+
+        The history list (``get_session_ids``) unions ``rag_conversations`` and
+        ``rag_session_meta``. Interaction rows are only written when a turn
+        completes, so without an early registration a brand-new or still-running
+        session is invisible in the sidebar until it finishes. Registering the
+        session row here makes it appear immediately.
+
+        Owner resolution mirrors ``store_interaction`` so a running session is
+        scoped to the same user as its eventual completed interaction.
+        """
+        owner = get_ledger_owner_user_id() or user_id or self._default_user_id
+        async with self._connection() as conn:
+            await conn.execute(
+                """
+                INSERT INTO rag_session_meta (session_id, user_id, title, updated_at)
+                VALUES ($1, $2, '', NOW())
+                ON CONFLICT (session_id) DO UPDATE SET
+                    user_id = COALESCE(rag_session_meta.user_id, EXCLUDED.user_id),
+                    updated_at = NOW()
+                """,
+                session_id,
+                owner,
+            )

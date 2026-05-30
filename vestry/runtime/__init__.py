@@ -32,11 +32,18 @@ from .contracts import (
     VerifiedClaim,
     VerificationIssue,
 )
+from .chat_run_events import (
+    ChatRunEventRecord,
+    ChatRunEventStore,
+)
+
 __all__ = [
     "AnswerDeltaEvent",
     "AnswerPayload",
     "ArtifactEvent",
     "ArtifactPayload",
+    "ChatRunEventRecord",
+    "ChatRunEventStore",
     "EvidencePayload",
     "EvidenceRecord",
     "JsonValue",

@@ -15,6 +15,15 @@ const apiProxy = {
   },
 }
 
+// VES-168: the chat runtime is a WebSocket. Proxy the upgrade to FastAPI with
+// `ws: true`; no `bypass` (that index.html shortcut would break the handshake).
+const wsProxy = {
+  target: apiProxyTarget.replace(/^http/, 'ws'),
+  changeOrigin: true,
+  secure: false,
+  ws: true,
+}
+
 // https://vite.dev/config/
 // Test options live in vitest.config.ts so `vite` / `vite build` do not resolve `vitest`.
 export default defineConfig({
@@ -37,6 +46,8 @@ export default defineConfig({
   // if it lives elsewhere.
   server: {
     proxy: {
+      // Must precede '/agents' so the WebSocket upgrade matches the ws proxy.
+      '/agents/ws': wsProxy,
       '/admin': apiProxy,
       '/auth': apiProxy,
       '/memory/curated': apiProxy,

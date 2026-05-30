@@ -1,0 +1,610 @@
+"""Long-lived chat session actor + manager (VES-168).
+
+Codex-style "the agent process owns the session, the UI is just a
+subscriber". Each :class:`SessionActor` owns a single submission loop that
+consumes typed ops (``user_turn`` / ``interrupt`` / ``tool_permission`` /
+``approve`` / ``reject``) and runs at-most-one active turn at a time. Runtime
+events are persisted (``ChatRunEventStore.append_batch``) *before* being
+fanned out to subscribers, so a reconnecting WS client can replay from
+``after_seq`` without gaps (mirrors Codex ``send_event_raw``).
+
+The :class:`SessionManager` keeps actors resident by ``session_id``, lazily
+rebuilds them on cache miss (marking stale RUNNING turns aborted), and evicts
+idle actors after a configurable grace window. Single-process assumption,
+matching the existing ``InMemoryToolPermissionStore``.
+"""
+
+from __future__ import annotations
+
+import asyncio
+import contextlib
+import time
+from collections.abc import AsyncGenerator
+from dataclasses import dataclass, field
+from typing import TYPE_CHECKING, Any, Literal
+
+from vestry.logging import get_logger
+from vestry.runtime.chat_run_events import ChatRunEventStore
+from vestry.runtime.contracts import RunError, RunFailedEvent, RuntimeStreamEvent
+
+if TYPE_CHECKING:
+    from vestry.runtime.chat_service import LangGraphChatService
+
+logger = get_logger(__name__)
+
+# Buffer this many high-frequency delta events before flushing to the store.
+# Structural events (tool calls, permission requests, terminals) always flush
+# immediately so the UI sees them without delay.
+_DELTA_BATCH_SIZE = 8
+_DELTA_EVENT_NAMES = frozenset({"answer_delta", "reasoning_delta"})
+_DEFAULT_GRACE_SECONDS = 30 * 60
+
+
+# ---------------------------------------------------------------------------
+# Ops (EQ → SQ): the WS endpoint validates pydantic, then enqueues these.
+# ---------------------------------------------------------------------------
+
+
+@dataclass(frozen=True, slots=True)
+class UserTurnOp:
+    kind: Literal["user_turn"]
+    query: str
+    actor: str
+    user_id: str | None
+    provider: str | None
+    provider_model: str | None
+    current_route: str | None = None
+    active_ledger_id: str | None = None
+    enable_web_search: bool = False
+    mentions: tuple[dict[str, Any], ...] = ()
+    expected_active_tip_interaction_id: str | None = None
+    # Branch variants reuse the same op with a mode + target interaction.
+    mode: Literal["new", "edit", "regenerate"] = "new"
+    interaction_id: str | None = None
+
+
+@dataclass(frozen=True, slots=True)
+class InterruptOp:
+    kind: Literal["interrupt"]
+
+
+@dataclass(frozen=True, slots=True)
+class ToolPermissionOp:
+    kind: Literal["tool_permission"]
+    call_id: str
+    approved: bool
+    actor: str
+    user_id: str | None = None
+    answers: dict[str, str] | None = None
+
+
+@dataclass(frozen=True, slots=True)
+class ProposalDecisionOp:
+    kind: Literal["approve", "reject"]
+    proposal_id: str
+    actor: str
+
+
+SessionOp = UserTurnOp | InterruptOp | ToolPermissionOp | ProposalDecisionOp
+
+
+# ---------------------------------------------------------------------------
+# Subscribers
+# ---------------------------------------------------------------------------
+
+
+# eq=False keeps identity-based __hash__ so subscribers can live in a set
+# (one entry per connection, deduped by object identity).
+@dataclass(slots=True, eq=False)
+class SessionSubscriber:
+    """A connected client. Live server messages land on ``queue``."""
+
+    queue: asyncio.Queue[dict[str, Any]] = field(
+        default_factory=lambda: asyncio.Queue(maxsize=0)
+    )
+
+    def put(self, message: dict[str, Any]) -> None:
+        # Unbounded queue: a slow consumer backpressures memory, not the
+        # turn loop. WS send-coroutine drains it; on disconnect the actor
+        # drops the subscriber.
+        self.queue.put_nowait(message)
+
+
+class SessionActor:
+    """Owns one chat session: submission loop + active turn + subscribers."""
+
+    def __init__(
+        self,
+        session_id: str,
+        *,
+        chat_service: LangGraphChatService,
+        event_store: ChatRunEventStore,
+        proposal_service: Any | None = None,
+        grace_seconds: float = _DEFAULT_GRACE_SECONDS,
+    ) -> None:
+        self.session_id = session_id
+        self._chat_service = chat_service
+        self._store = event_store
+        self._proposal_service = proposal_service
+        self.grace_seconds = grace_seconds
+
+        self._op_queue: asyncio.Queue[SessionOp] = asyncio.Queue()
+        self._subscribers: set[SessionSubscriber] = set()
+        self._loop_task: asyncio.Task[None] | None = None
+        self._active_turn: asyncio.Task[None] | None = None
+        self._active_run_id: str | None = None
+        self._pending: list[RuntimeStreamEvent] = []
+        self._flush_lock = asyncio.Lock()
+        self._last_seq = 0
+        self._next_abort_seq = 0
+        self.last_active_at = time.monotonic()
+        self._closed = False
+        self._reconciled = False
+
+    # -- lifecycle ------------------------------------------------------
+
+    async def ensure_started(self) -> None:
+        if self._loop_task is None or self._loop_task.done():
+            self._loop_task = asyncio.create_task(
+                self._submission_loop(),
+                name=f"session-actor-{self.session_id}",
+            )
+        if not self._reconciled:
+            self._reconciled = True
+            await self._reconcile_running_turns()
+
+    @property
+    def closed(self) -> bool:
+        return self._closed
+
+    @property
+    def has_active_turn(self) -> bool:
+        return self._active_turn is not None and not self._active_turn.done()
+
+    @property
+    def subscriber_count(self) -> int:
+        return len(self._subscribers)
+
+    def is_evictable(self, *, now: float | None = None) -> bool:
+        if self._closed:
+            return True
+        if self._subscribers or self.has_active_turn:
+            return False
+        reference = now if now is not None else time.monotonic()
+        return (reference - self.last_active_at) >= self.grace_seconds
+
+    async def close(self) -> None:
+        self._closed = True
+        if self._active_turn is not None and not self._active_turn.done():
+            self._active_turn.cancel()
+        if self._loop_task is not None and not self._loop_task.done():
+            self._loop_task.cancel()
+        self._subscribers.clear()
+
+    # -- subscribers ----------------------------------------------------
+
+    def attach(self) -> SessionSubscriber:
+        subscriber = SessionSubscriber()
+        self._subscribers.add(subscriber)
+        self.last_active_at = time.monotonic()
+        return subscriber
+
+    def detach(self, subscriber: SessionSubscriber) -> None:
+        self._subscribers.discard(subscriber)
+        self.last_active_at = time.monotonic()
+
+    async def fetch_replay(self, *, after_seq: int = 0) -> list[Any]:
+        """Return persisted events with ``global_seq > after_seq``, ordered.
+
+        The WS endpoint sends these directly (ahead of the live-tail queue)
+        and dedups subsequent live events by ``global_seq`` to keep ordering
+        correct even if a turn fans out concurrently during replay.
+        """
+        return await self._store.read_session_transcript(
+            self.session_id,
+            after_seq=after_seq,
+        )
+
+    # -- op submission --------------------------------------------------
+
+    def submit(self, op: SessionOp) -> None:
+        self.last_active_at = time.monotonic()
+        self._op_queue.put_nowait(op)
+
+    async def _submission_loop(self) -> None:
+        while not self._closed:
+            try:
+                op = await self._op_queue.get()
+            except asyncio.CancelledError:
+                break
+            try:
+                await self._dispatch(op)
+            except asyncio.CancelledError:
+                break
+            except Exception as exc:
+                logger.warning(
+                    "session_actor_op_failed",
+                    session_id=self.session_id,
+                    op=getattr(op, "kind", "unknown"),
+                    error=str(exc),
+                )
+
+    async def _dispatch(self, op: SessionOp) -> None:
+        if isinstance(op, UserTurnOp):
+            self._start_turn(op)
+        elif isinstance(op, InterruptOp):
+            await self._interrupt()
+        elif isinstance(op, ToolPermissionOp):
+            await self._resolve_tool_permission(op)
+        elif isinstance(op, ProposalDecisionOp):
+            await self._decide_proposal(op)
+
+    # -- turn execution -------------------------------------------------
+
+    def _start_turn(self, op: UserTurnOp) -> None:
+        if self.has_active_turn:
+            logger.info(
+                "session_actor_turn_rejected_active",
+                session_id=self.session_id,
+            )
+            return
+        self._active_turn = asyncio.create_task(
+            self._run_turn(op),
+            name=f"session-turn-{self.session_id}",
+        )
+
+    async def _run_turn(self, op: UserTurnOp) -> None:
+        run_id: str | None = None
+        self._next_abort_seq = 0
+        turn_seq = 0
+        from vestry.agents.ledger import proposal_runtime_context
+
+        try:
+            with proposal_runtime_context(
+                session_id=self.session_id,
+                actor=op.actor,
+            ):
+                async for event in self._open_turn_stream(op):
+                    run_id = event.run_id
+                    # Re-stamp with an actor-assigned, gap-free per-turn
+                    # sequence. The LangGraph runtime can emit colliding
+                    # ``.sequence`` values across parallel branches (a tool
+                    # branch and the synthesis branch reuse numbers); the
+                    # ``(run_id, seq)`` persistence key would then silently drop
+                    # the colliding event — including ``run_completed`` — via
+                    # ``ON CONFLICT DO NOTHING``, stranding the turn as running.
+                    if int(event.sequence) != turn_seq:
+                        event = event.model_copy(update={"sequence": turn_seq})
+                    turn_seq += 1
+                    self._next_abort_seq = turn_seq
+                    await self._enqueue_event(event)
+                await self._flush(run_id)
+        except asyncio.CancelledError:
+            if run_id is not None:
+                await self._flush(run_id)
+                await self._emit_aborted(run_id, reason="interrupted")
+            raise
+        except Exception as exc:
+            logger.warning(
+                "session_actor_turn_failed",
+                session_id=self.session_id,
+                error=str(exc),
+            )
+            if run_id is not None:
+                await self._flush(run_id)
+                await self._emit_failed(run_id, message=str(exc))
+        finally:
+            self._active_turn = None
+            self._active_run_id = None
+            self.last_active_at = time.monotonic()
+
+    def _open_turn_stream(
+        self, op: UserTurnOp
+    ) -> AsyncGenerator[RuntimeStreamEvent, None]:
+        common = {
+            "provider": op.provider,
+            "provider_model": op.provider_model,
+            "actor": op.actor,
+            "user_id": op.user_id,
+            "current_route": op.current_route,
+            "active_ledger_id": op.active_ledger_id,
+            "enable_web_search": op.enable_web_search,
+        }
+        if op.mode == "edit" and op.interaction_id:
+            return self._chat_service.stream_edit(
+                session_id=self.session_id,
+                interaction_id=op.interaction_id,
+                query=op.query,
+                mentions=[dict(m) for m in op.mentions],
+                expected_active_tip_interaction_id=op.expected_active_tip_interaction_id,
+                **common,
+            )
+        if op.mode == "regenerate" and op.interaction_id:
+            return self._chat_service.stream_regenerate(
+                session_id=self.session_id,
+                interaction_id=op.interaction_id,
+                expected_active_tip_interaction_id=op.expected_active_tip_interaction_id,
+                **common,
+            )
+        return self._chat_service.stream(
+            query=op.query,
+            session_id=self.session_id,
+            mentions=[dict(m) for m in op.mentions],
+            expected_active_tip_interaction_id=op.expected_active_tip_interaction_id,
+            **common,
+        )
+
+    async def _interrupt(self) -> None:
+        turn = self._active_turn
+        if turn is None or turn.done():
+            return
+        turn.cancel()
+        with contextlib.suppress(asyncio.CancelledError, Exception):
+            await turn
+
+    async def _resolve_tool_permission(self, op: ToolPermissionOp) -> None:
+        # B4: the run is long-lived, so the in-process ``wait_for_resolution``
+        # future ("live waiter") is always present. Notify it directly and let
+        # the suspended turn stream resume emitting events — no graph re-run.
+        try:
+            await self._chat_service.resolve_tool_permission(
+                session_id=self.session_id,
+                call_id=op.call_id,
+                approved=op.approved,
+                actor=op.actor,
+                user_id=op.user_id,
+                answers=op.answers,
+            )
+        except KeyError:
+            logger.info(
+                "session_actor_permission_missing",
+                session_id=self.session_id,
+                call_id=op.call_id,
+            )
+        except Exception as exc:
+            logger.warning(
+                "session_actor_permission_resolve_failed",
+                session_id=self.session_id,
+                call_id=op.call_id,
+                error=str(exc),
+            )
+
+    async def _decide_proposal(self, op: ProposalDecisionOp) -> None:
+        service = self._proposal_service
+        if service is None:
+            self._broadcast(
+                {
+                    "type": "proposal_decision",
+                    "proposal_id": op.proposal_id,
+                    "status": "error",
+                    "detail": "Proposal service unavailable",
+                }
+            )
+            return
+        try:
+            if op.kind == "approve":
+                proposal = await service.approve_proposal(
+                    op.proposal_id, actor=op.actor
+                )
+            else:
+                proposal = await service.reject_proposal(
+                    op.proposal_id, actor=op.actor
+                )
+        except KeyError:
+            self._broadcast(
+                {
+                    "type": "proposal_decision",
+                    "proposal_id": op.proposal_id,
+                    "status": "not_found",
+                }
+            )
+            return
+        except ValueError as exc:
+            self._broadcast(
+                {
+                    "type": "proposal_decision",
+                    "proposal_id": op.proposal_id,
+                    "status": "conflict",
+                    "detail": str(exc),
+                }
+            )
+            return
+        self._broadcast(
+            {
+                "type": "proposal_decision",
+                "proposal_id": op.proposal_id,
+                "status": "ok",
+                "proposal": self._proposal_payload(proposal),
+            }
+        )
+
+    # -- event persistence + fan-out ------------------------------------
+
+    async def _enqueue_event(self, event: RuntimeStreamEvent) -> None:
+        self._pending.append(event)
+        # Structural events (tool calls, permission requests, terminals) flush
+        # immediately so the UI never lags behind. High-frequency deltas batch
+        # up to ``_DELTA_BATCH_SIZE`` rows to amortise INSERTs, but still flush
+        # often enough that streamed answer text stays live.
+        is_delta = event.event in _DELTA_EVENT_NAMES
+        if not is_delta or len(self._pending) >= _DELTA_BATCH_SIZE:
+            await self._flush(event.run_id)
+
+    async def _flush(self, run_id: str | None) -> None:
+        if run_id is None:
+            return
+        async with self._flush_lock:
+            if not self._pending:
+                return
+            events = self._pending
+            self._pending = []
+            records = await self._store.append_batch(
+                run_id=run_id,
+                session_id=self.session_id,
+                events=events,
+            )
+            for record in records:
+                self._last_seq = max(self._last_seq, record.global_seq)
+                self._broadcast(
+                    {"type": "event", "seq": record.global_seq, "data": record.event}
+                )
+
+    def _broadcast(self, message: dict[str, Any]) -> None:
+        for subscriber in tuple(self._subscribers):
+            try:
+                subscriber.put(message)
+            except Exception:
+                self._subscribers.discard(subscriber)
+
+    async def _emit_synthetic(self, event: RuntimeStreamEvent) -> None:
+        await self._flush(event.run_id)  # ensure buffer ordering
+        self._pending.append(event)
+        await self._flush(event.run_id)
+
+    async def _emit_aborted(self, run_id: str, *, reason: str) -> None:
+        await self._emit_synthetic(
+            RunFailedEvent(
+                run_id=run_id,
+                sequence=self._next_abort_seq,
+                error=RunError(
+                    code="TURN_ABORTED",
+                    message="Turn was interrupted. Ask again to continue.",
+                    retryable=True,
+                    details={"reason": reason},
+                ),
+            )
+        )
+
+    async def _emit_failed(self, run_id: str, *, message: str) -> None:
+        await self._emit_synthetic(
+            RunFailedEvent(
+                run_id=run_id,
+                sequence=self._next_abort_seq,
+                error=RunError(
+                    code="SESSION_TURN_FAILED",
+                    message=message.strip() or "Session turn failed",
+                    retryable=False,
+                ),
+            )
+        )
+
+    async def _reconcile_running_turns(self) -> None:
+        """On cold rebuild/restart, mark never-terminated turns aborted (Q7)."""
+        try:
+            run_ids = await self._store.running_run_ids(self.session_id)
+        except Exception as exc:
+            logger.warning(
+                "session_actor_reconcile_failed",
+                session_id=self.session_id,
+                error=str(exc),
+            )
+            return
+        for run_id in run_ids:
+            self._next_abort_seq = await self._next_seq_for_run(run_id)
+            await self._emit_aborted(run_id, reason="server_restart")
+
+    async def _next_seq_for_run(self, run_id: str) -> int:
+        records = await self._store.list_events(run_id=run_id)
+        last = -1
+        for record in records:
+            last = max(last, record.seq)
+        return last + 1
+
+    @staticmethod
+    def _proposal_payload(record: Any) -> Any:
+        if hasattr(record, "model_dump"):
+            return record.model_dump(mode="json")
+        if isinstance(record, dict):
+            return record
+        return None
+
+
+class SessionManager:
+    """Registry of resident :class:`SessionActor`s keyed by ``session_id``."""
+
+    def __init__(
+        self,
+        *,
+        chat_service: LangGraphChatService,
+        event_store: ChatRunEventStore,
+        proposal_service: Any | None = None,
+        grace_seconds: float = _DEFAULT_GRACE_SECONDS,
+        eviction_interval_seconds: float = 60.0,
+    ) -> None:
+        self._chat_service = chat_service
+        self._event_store = event_store
+        self._proposal_service = proposal_service
+        self._grace_seconds = grace_seconds
+        self._eviction_interval = eviction_interval_seconds
+        self._actors: dict[str, SessionActor] = {}
+        self._lock = asyncio.Lock()
+        self._eviction_task: asyncio.Task[None] | None = None
+
+    async def get_or_create(self, session_id: str) -> SessionActor:
+        async with self._lock:
+            actor = self._actors.get(session_id)
+            if actor is None or actor.closed:
+                actor = SessionActor(
+                    session_id,
+                    chat_service=self._chat_service,
+                    event_store=self._event_store,
+                    proposal_service=self._proposal_service,
+                    grace_seconds=self._grace_seconds,
+                )
+                self._actors[session_id] = actor
+        await actor.ensure_started()
+        return actor
+
+    def start_eviction_loop(self) -> asyncio.Task[None]:
+        if self._eviction_task is None or self._eviction_task.done():
+            self._eviction_task = asyncio.create_task(
+                self._eviction_loop(),
+                name="session-manager-eviction",
+            )
+        return self._eviction_task
+
+    async def _eviction_loop(self) -> None:
+        while True:
+            try:
+                await asyncio.sleep(self._eviction_interval)
+                await self._evict_idle()
+            except asyncio.CancelledError:
+                break
+            except Exception as exc:
+                logger.warning("session_manager_eviction_failed", error=str(exc))
+
+    async def _evict_idle(self) -> None:
+        now = time.monotonic()
+        async with self._lock:
+            evictable = [
+                session_id
+                for session_id, actor in self._actors.items()
+                if actor.is_evictable(now=now)
+            ]
+            for session_id in evictable:
+                actor = self._actors.pop(session_id, None)
+                if actor is not None:
+                    await actor.close()
+        if evictable:
+            logger.info("session_manager_evicted", count=len(evictable))
+
+    async def shutdown(self) -> None:
+        if self._eviction_task is not None and not self._eviction_task.done():
+            self._eviction_task.cancel()
+        async with self._lock:
+            actors = list(self._actors.values())
+            self._actors.clear()
+        for actor in actors:
+            await actor.close()
+
+
+__all__ = [
+    "InterruptOp",
+    "ProposalDecisionOp",
+    "SessionActor",
+    "SessionManager",
+    "SessionOp",
+    "SessionSubscriber",
+    "ToolPermissionOp",
+    "UserTurnOp",
+]

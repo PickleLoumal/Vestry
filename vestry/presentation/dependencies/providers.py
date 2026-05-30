@@ -250,7 +250,7 @@ def get_memory_extractor() -> MemoryExtractorNodeService | None:
         )
         logger.info("memory_extractor_created", model=extractor.model)
         return extractor
-    except Exception as exc:  # noqa: BLE001 - provider boundary
+    except Exception as exc:
         logger.warning("memory_extractor_init_failed", error=str(exc))
         return None
 
@@ -552,6 +552,44 @@ def get_langgraph_chat_service() -> LangGraphChatService:
                 provider_model=title_mode.provider_model,
             )
         ),
+    )
+
+
+@lru_cache(maxsize=1)
+def get_chat_run_event_store():
+    """Provider for the unified ``chat_run_events`` store (VES-168).
+
+    Returns ``None`` when the memory service is unavailable, in which case
+    the WS session-actor path is disabled (the endpoint rejects connections).
+    """
+    from vestry.runtime.chat_run_events import ChatRunEventStore
+
+    memory = get_memory_service()
+    if memory is None:
+        logger.warning("chat_run_event_store_unavailable", reason="memory_service_none")
+        return None
+    return ChatRunEventStore(memory=memory)
+
+
+@lru_cache(maxsize=1)
+def get_session_manager():
+    """Provider for the resident WS :class:`SessionManager` (VES-168).
+
+    Returns ``None`` when the event store is unavailable. The eviction loop
+    is started from the app lifespan, not here.
+    """
+    from vestry.config import get_settings
+    from vestry.runtime.session_actor import SessionManager
+
+    event_store = get_chat_run_event_store()
+    if event_store is None:
+        return None
+    settings = get_settings()
+    return SessionManager(
+        chat_service=get_langgraph_chat_service(),
+        event_store=event_store,
+        proposal_service=get_proposal_service(),
+        grace_seconds=getattr(settings, "ws_session_grace_seconds", 30 * 60),
     )
 
 
