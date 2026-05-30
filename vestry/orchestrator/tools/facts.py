@@ -18,6 +18,7 @@ from vestry.agents.quant.engine_facts import (
     extract_bankruptcy_prob_facts,
     extract_burn_stats_facts,
     extract_debt_score_facts,
+    extract_deep_scan_balance_facts,
     extract_drawdown_facts,
     extract_formula_facts,
     extract_fx_rate_facts,
@@ -50,7 +51,7 @@ class ToolFactConfig:
 
 TOOL_FACT_CONFIGS: dict[str, ToolFactConfig] = {
     "quant_deep_scan": ToolFactConfig(
-        extractors=(extract_quant_facts,),
+        extractors=(extract_quant_facts, extract_deep_scan_balance_facts),
         summary="Analyzing financials",
     ),
     "quant_get_balance": ToolFactConfig(

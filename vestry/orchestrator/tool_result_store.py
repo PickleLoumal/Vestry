@@ -223,6 +223,24 @@ class FileToolResultStore:
         return reference, payload.get("output")
 
 
+def project_model_output(output: Any, model_view: str) -> Any:
+    """Restrict what the model sees. event_output stays full upstream."""
+    if model_view != "facts_only" or not isinstance(output, dict):
+        return output
+    projected: dict[str, Any] = {}
+    tool_name = output.get("tool_name")
+    if tool_name is not None:
+        projected["tool_name"] = tool_name
+    summary_text = output.get("summary_text")
+    projected["summary_text"] = (
+        summary_text if isinstance(summary_text, str) and summary_text.strip() else ""
+    )
+    facts = output.get("facts")
+    if isinstance(facts, list):
+        projected["facts"] = facts
+    return projected
+
+
 def prepare_tool_result(
     *,
     call_id: str,
@@ -269,16 +287,21 @@ def prepare_tool_result(
     persist_above_chars = results.persist_above_chars if results is not None else None
     fetch_tool_name = results.fetch_tool_name if results is not None else "tool_result_fetch"
     reference_kind = results.reference_kind if results is not None else "json_ref"
+    model_view = results.model_view if results is not None else "full"
+
+    model_facing = project_model_output(output, model_view)
+    serialized_model = _serialize_json(model_facing)
+    model_size = len(serialized_model)
 
     should_persist = False
     replacement_reason: str | None = None
     if not never_persist and tool_result_store is not None:
-        if persist_above_chars is not None and original_char_count > persist_above_chars:
+        if persist_above_chars is not None and model_size > persist_above_chars:
             should_persist = True
             replacement_reason = "persist_above_chars"
         elif (
             aggregate_budget_chars is not None
-            and current_turn_chars + original_char_count > aggregate_budget_chars
+            and current_turn_chars + model_size > aggregate_budget_chars
         ):
             should_persist = True
             replacement_reason = "aggregate_budget"
@@ -288,7 +311,7 @@ def prepare_tool_result(
             session_id=session_id or "sessionless",
             call_id=call_id,
             tool_name=tool_name,
-            output=output,
+            output=model_facing,
             summary=summary,
             reference_kind=reference_kind,
             fetch_tool_name=fetch_tool_name,
@@ -305,7 +328,7 @@ def prepare_tool_result(
                 replacement_reason=replacement_reason,
             )
         return PreparedToolResult(
-            event_output=payload,
+            event_output=output,
             model_output=payload,
             original_char_count=original_char_count,
             model_char_count=model_char_count,
@@ -317,13 +340,13 @@ def prepare_tool_result(
             call_id=call_id,
             tool_name=tool_name,
             original_char_count=original_char_count,
-            model_char_count=original_char_count,
+            model_char_count=model_size,
         )
     return PreparedToolResult(
         event_output=output,
-        model_output=output,
+        model_output=model_facing,
         original_char_count=original_char_count,
-        model_char_count=original_char_count,
+        model_char_count=model_size,
     )
 
 
@@ -333,4 +356,5 @@ __all__ = [
     "ToolResultFetchView",
     "build_tool_result_preview",
     "prepare_tool_result",
+    "project_model_output",
 ]

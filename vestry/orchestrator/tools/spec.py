@@ -1274,6 +1274,28 @@ _TRAVEL_TOOLS: list[dict[str, Any]] = [
 
 _INLINE_ARTIFACT_TOOL_NAMES = frozenset({"travel_budget_affordability_table"})
 
+_FACTS_ONLY_TOOL_NAMES = frozenset({
+    "quant_deep_scan",
+    "quant_get_balance",
+    "quant_get_expenses",
+    "quant_get_income",
+    "quant_get_cashflow",
+    "quant_get_budget_diagnostics",
+    "quant_simulate_spending",
+    "market_snapshot",
+    "market_fx_rates",
+    "market_macro_indicators",
+    "market_historical_returns",
+})
+
+
+def _results_spec_for(name: str) -> ToolResultSpec:
+    if name in _INLINE_ARTIFACT_TOOL_NAMES:
+        return ToolResultSpec(never_persist=True)
+    if name in _FACTS_ONLY_TOOL_NAMES:
+        return ToolResultSpec(model_view="facts_only")
+    return ToolResultSpec()
+
 
 def _custom_tool_def(
     tool_schema: dict[str, Any],
@@ -1295,11 +1317,7 @@ def _custom_tool_def(
             result_kind="table" if name in _INLINE_ARTIFACT_TOOL_NAMES else "text",
         ),
         facts=_fact_spec_for_tool(name),
-        results=(
-            ToolResultSpec(never_persist=True)
-            if name in _INLINE_ARTIFACT_TOOL_NAMES
-            else ToolResultSpec()
-        ),
+        results=_results_spec_for(name),
     )
 
 

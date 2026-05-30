@@ -125,6 +125,15 @@ def _extend_bare_number_matches(
         entry, match_type, confidence = match
         claims.append(_claim_from_entry(entry, match_type=match_type, confidence=confidence))
         claimed_fact_ids.add(entry.fact_id)
+        issues.append(
+            VerificationIssue(
+                severity="warning",
+                message=(
+                    f"Fact-backed number written without citation: {number.text} "
+                    f"matches {entry.label} ({entry.fact_id})"
+                ),
+            )
+        )
 
 
 def _match_number(

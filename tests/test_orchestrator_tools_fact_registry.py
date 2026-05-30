@@ -18,6 +18,7 @@ from vestry.agents.quant.engine_facts import (
     extract_bankruptcy_prob_facts,
     extract_burn_stats_facts,
     extract_debt_score_facts,
+    extract_deep_scan_balance_facts,
     extract_drawdown_facts,
     extract_formula_facts,
     extract_fx_rate_facts,
@@ -31,6 +32,7 @@ from vestry.agents.quant.engine_facts import (
     extract_stress_test_facts,
 )
 from vestry.agents.quant.facts import extract_quant_facts
+from vestry.agents.scout.facts import extract_scout_facts
 
 
 def _function_names_from_registry(tools: list[dict]) -> set[str]:
@@ -180,6 +182,36 @@ def test_extract_quant_facts_skips_balance_sheet_when_net_worth_in_metrics() -> 
     assert "Burn Rate" in labels or "Net-Burn Runway (3-mo)" in labels
 
 
+def test_extract_deep_scan_balance_facts_from_report_wrapper() -> None:
+    payload = {
+        "report": {
+            "metrics": {
+                "net_worth": {
+                    "net_worth": 92_214.0,
+                    "total_assets": 95_959.0,
+                    "total_liabilities": 3_745.0,
+                    "reporting_currency": "HKD",
+                    "financial_structure": {
+                        "liquid_assets": 50_000.0,
+                        "liquidity_coverage_months": 2.9,
+                    },
+                },
+            },
+            "meta": {"query_type": "deep_scan"},
+        },
+    }
+    rows = extract_deep_scan_balance_facts(payload)
+    labels = {r["label"] for r in rows}
+
+    assert labels == {"Net Worth", "Total Assets", "Total Liabilities", "Liquid Assets"}
+    assert all(r["source"] == "quant" for r in rows)
+    assert all(r["unit"] == "currency" for r in rows)
+
+    liquid = next(r for r in rows if r["label"] == "Liquid Assets")
+    assert liquid["numeric_value"] == 50_000.0
+    assert liquid["currency"] == "HKD"
+
+
 def test_extract_balance_facts_from_balance_key() -> None:
     rows = extract_balance_facts(
         {
@@ -292,6 +324,122 @@ def test_cashflow_projection_facts_use_explicit_income_assumption_labels() -> No
     assert "Income-Stable Runway" in labels
     assert "Income-Stable Runway (Optimistic Scenario)" not in labels
     assert "Income-Stable Runway (Pessimistic Scenario)" not in labels
+
+
+# ---------------------------------------------------------------------------
+# Phase 3.1 — market structured extractors gain change/PE/vol + units
+# ---------------------------------------------------------------------------
+
+
+def test_extract_market_facts_emits_change_pe_vol_with_units() -> None:
+    rows = extract_market_facts(
+        {
+            "market_data": {
+                "TSLA": {
+                    "price": 361.83,
+                    "currency": "USD",
+                    "change_percent": 1.52,
+                    "pe_ratio": 72.4,
+                    "volatility_30d": 45.1,
+                    "source_url": "https://example.com/tsla",
+                },
+            }
+        }
+    )
+    by_label = {r["label"]: r for r in rows}
+
+    assert "TSLA Price" in by_label
+    assert "TSLA Change %" in by_label
+    assert "TSLA P/E" in by_label
+    assert "TSLA 30d Vol" in by_label
+
+    # Existing Price row now carries a unit reflecting the currency; currency kept.
+    assert by_label["TSLA Price"].get("unit")
+    assert by_label["TSLA Price"]["currency"] == "USD"
+    assert by_label["TSLA Price"]["numeric_value"] == 361.83
+
+    assert by_label["TSLA Change %"]["unit"] == "percent"
+    assert by_label["TSLA Change %"]["numeric_value"] == 1.52
+    assert by_label["TSLA P/E"]["unit"] == "ratio"
+    assert by_label["TSLA P/E"]["numeric_value"] == 72.4
+    assert by_label["TSLA 30d Vol"]["unit"] == "percent"
+    assert by_label["TSLA 30d Vol"]["numeric_value"] == 45.1
+
+    assert all(r["source"] == "scout" for r in rows)
+    assert all(r["fact_scope"] == "external_market" for r in rows)
+
+
+def test_extract_market_facts_skips_missing_optional_fields() -> None:
+    rows = extract_market_facts(
+        {"market_data": {"AAPL": {"price": 200.0, "currency": "USD"}}}
+    )
+    labels = {r["label"] for r in rows}
+    assert labels == {"AAPL Price"}
+
+
+def test_extract_macro_facts_emits_fx_rate_rows() -> None:
+    rows = extract_macro_facts(
+        {
+            "inflation_rate": 2.5,
+            "fx_rates": {"HKD_USD": 0.128, "HKD_EUR": 0.118},
+        }
+    )
+    by_label = {r["label"]: r for r in rows}
+
+    assert "FX HKD_USD" in by_label
+    assert "FX HKD_EUR" in by_label
+    assert by_label["FX HKD_USD"]["unit"] == "rate"
+    assert by_label["FX HKD_USD"]["numeric_value"] == 0.128
+    assert by_label["FX HKD_USD"]["fact_scope"] == "external_market"
+    assert by_label["FX HKD_USD"]["field_path"] == "fx_rates.HKD_USD"
+
+
+def test_extract_fx_rate_facts_carry_rate_unit() -> None:
+    rows = extract_fx_rate_facts(
+        {"base_currency": "HKD", "rates": {"HKD_USD": 0.128}}
+    )
+    assert rows
+    assert all(r["unit"] == "rate" for r in rows)
+
+
+# ---------------------------------------------------------------------------
+# Phase 3.2 — scout extractor also emits price_breakdown component rows
+# ---------------------------------------------------------------------------
+
+
+def test_extract_scout_facts_emits_price_breakdown_rows() -> None:
+    rows = extract_scout_facts(
+        {
+            "extracted_price": 130000.0,
+            "source_urls": ["https://example.com/trip"],
+            "price_breakdown": {"flights": 50000.0, "hotels": 80000.0},
+        }
+    )
+    by_label = {r["label"]: r for r in rows}
+
+    # Existing extracted_price row still present.
+    assert "Extracted Price" in by_label
+    # Component rows added, one per price_breakdown entry.
+    flight_row = next(
+        r for r in rows if r["field_path"] == "price_breakdown.flights"
+    )
+    hotel_row = next(
+        r for r in rows if r["field_path"] == "price_breakdown.hotels"
+    )
+    assert flight_row["numeric_value"] == 50000.0
+    assert hotel_row["numeric_value"] == 80000.0
+    assert flight_row["currency"] == "HKD"
+    assert flight_row["unit"] == "currency"
+    assert flight_row["source"] == "scout"
+    assert flight_row["fact_scope"] == "external_market"
+
+
+def test_extract_scout_facts_without_breakdown_is_unchanged() -> None:
+    rows = extract_scout_facts(
+        {"extracted_price": 100.0, "source_urls": ["https://example.com"]}
+    )
+    assert len(rows) == 1
+    assert rows[0]["label"] == "Extracted Price"
 
 
 def test_life_event_facts_use_explicit_income_assumption_labels() -> None:

@@ -1,0 +1,372 @@
+from __future__ import annotations
+
+import json
+
+import pytest
+
+from vestry.orchestrator.tool_contract import ToolDef, ToolResultSpec
+from vestry.orchestrator.tool_result_store import (
+    FileToolResultStore,
+    prepare_tool_result,
+)
+
+
+def _tool_def(results: ToolResultSpec) -> ToolDef:
+    return ToolDef(name="t", input_schema=None, handler=None, results=results)
+
+
+# ---------------------------------------------------------------------------
+# A. Characterization golden — MUST PASS NOW (default `full` = byte-identical)
+# ---------------------------------------------------------------------------
+
+
+def test_prepare_tool_result_full_is_identity_deep_scan() -> None:
+    output = {
+        "report": {"metrics": {"net_worth": {"net_worth": 163850.0}}},
+        "summary": "x",
+        "facts": [],
+    }
+    prepared = prepare_tool_result(
+        call_id="c1",
+        tool_name="quant_deep_scan",
+        output=output,
+        tool_def=_tool_def(ToolResultSpec()),
+        tool_result_store=None,
+        tool_runtime_state=None,
+        session_id="s",
+        summary="x",
+    )
+    assert prepared.model_output == output
+    assert prepared.event_output == output
+
+
+def test_prepare_tool_result_full_is_identity_market_snapshot() -> None:
+    output = {
+        "market_data": {"TSLA": {"price": 361.83, "currency": "USD"}},
+        "summary": "snap",
+        "facts": [],
+    }
+    prepared = prepare_tool_result(
+        call_id="c2",
+        tool_name="market_snapshot",
+        output=output,
+        tool_def=_tool_def(ToolResultSpec()),
+        tool_result_store=None,
+        tool_runtime_state=None,
+        session_id="s",
+        summary="snap",
+    )
+    assert prepared.model_output == output
+    assert prepared.event_output == output
+
+
+# ---------------------------------------------------------------------------
+# B. RED 0.3a — projection facts_only (function does not exist yet)
+# ---------------------------------------------------------------------------
+
+
+def test_project_model_output_facts_only_drops_bare_numbers() -> None:
+    # Local import so the rest of the module still collects while the
+    # production function is intentionally absent in Phase 0.
+    from vestry.orchestrator.tool_result_store import project_model_output
+
+    output = {
+        "tool_name": "quant_deep_scan",
+        "summary_text": "Liquidity coverage is healthy.",
+        "report": {
+            "metrics": {
+                "net_worth": {
+                    "financial_structure": {"liquid_assets": 163850.0},
+                },
+            },
+        },
+        "facts": [{"label": "Liquid Assets", "id": "q_001"}],
+    }
+
+    result = project_model_output(output, "facts_only")
+
+    assert set(result.keys()) == {"tool_name", "summary_text", "facts"}
+    assert "163850" not in json.dumps(result, default=str)
+
+
+# ---------------------------------------------------------------------------
+# B2. Persist path must not leak bare numbers when model_view="facts_only"
+# ---------------------------------------------------------------------------
+
+
+def test_prepare_tool_result_persist_facts_only_no_bare_number_leak(tmp_path) -> None:
+    store = FileToolResultStore(base_dir=tmp_path)
+    output = {
+        "tool_name": "quant_deep_scan",
+        "summary_text": "Liquidity coverage is healthy.",
+        "report": {
+            "metrics": {
+                "net_worth": {
+                    "financial_structure": {"liquid_assets": 163850.0},
+                },
+            },
+        },
+        "facts": [{"label": "Liquid Assets", "id": "q_001"}],
+    }
+    prepared = prepare_tool_result(
+        call_id="c_persist",
+        tool_name="quant_deep_scan",
+        output=output,
+        tool_def=_tool_def(
+            ToolResultSpec(model_view="facts_only", persist_above_chars=10)
+        ),
+        tool_result_store=store,
+        tool_runtime_state=None,
+        session_id="s",
+        current_turn_chars=0,
+        summary="x",
+    )
+
+    assert prepared.reference is not None
+    assert prepared.event_output == output
+    assert "163850" not in json.dumps(prepared.model_output, default=str)
+    assert "163850" not in json.dumps(prepared.reference.to_payload(), default=str)
+
+
+# ---------------------------------------------------------------------------
+# C. RED 0.3b — Guardian flags uncited fact-backed bare number
+# ---------------------------------------------------------------------------
+
+
+@pytest.mark.asyncio
+async def test_guardian_flags_uncited_fact_backed_number() -> None:
+    from vestry.agents.guardian.agent import GuardianAgent
+    from vestry.presentation.schemas.streaming import FactRow
+
+    fact = FactRow(
+        id="q_001",
+        source="quant",
+        kind="metric",
+        label="Net Worth",
+        numeric_value=163850.0,
+        display_value="HKD 163,850",
+        unit="currency",
+        currency="HKD",
+        query_timestamp="2026-05-30T00:00:00Z",
+        fact_scope="user_financial",
+        display_order=1,
+    )
+
+    result = await GuardianAgent().verify_facts(
+        "Net worth is **163,850 HKD**.",
+        [fact],
+    )
+
+    assert any(
+        issue.severity == "warning" and "without citation" in issue.message.lower()
+        for issue in result.issues
+    )
+
+
+# ---------------------------------------------------------------------------
+# D. RED 0.3c — deep_scan emits a Liquid Assets fact
+# ---------------------------------------------------------------------------
+
+
+def test_deep_scan_emits_liquid_assets_fact() -> None:
+    from vestry.orchestrator.tools.facts import _attach_facts
+
+    payload = {
+        "report": {
+            "metrics": {
+                "net_worth": {
+                    "net_worth": 163850.0,
+                    "total_assets": 170000.0,
+                    "total_liabilities": 6150.0,
+                    "reporting_currency": "HKD",
+                    "financial_structure": {
+                        "liquid_assets": 163850.0,
+                        "liquidity_coverage_months": 2.9,
+                    },
+                },
+                "survival_runway": {
+                    "months": 4.0,
+                    "status": "ok",
+                    "recommendation": "",
+                },
+            },
+            "meta": {"query_type": "deep_scan", "cash_flow_months": 3},
+        },
+    }
+
+    enriched = _attach_facts("quant_deep_scan", payload)
+
+    assert any(f.get("label") == "Liquid Assets" for f in enriched.get("facts", []))
+
+
+# ---------------------------------------------------------------------------
+# E. Task 2.5 — quant tools opt into facts_only model view (Bug 2 end-to-end)
+# ---------------------------------------------------------------------------
+
+
+_QUANT_FACTS_ONLY_TOOL_NAMES = (
+    "quant_deep_scan",
+    "quant_get_balance",
+    "quant_get_expenses",
+    "quant_get_income",
+    "quant_get_cashflow",
+    "quant_get_budget_diagnostics",
+    "quant_simulate_spending",
+)
+
+
+def test_quant_tools_opt_into_facts_only() -> None:
+    from types import SimpleNamespace
+
+    from vestry.orchestrator import tools as ot
+
+    reg = ot.create_all_tools(
+        quant_agent=SimpleNamespace(),
+        scout_agent=SimpleNamespace(),
+        proposal_service=None,
+    )
+    defs_by_name = {td.name: td for td in reg.tool_defs}
+
+    for name in _QUANT_FACTS_ONLY_TOOL_NAMES:
+        tool_def = defs_by_name.get(name)
+        assert tool_def is not None, f"missing tool def: {name}"
+        assert tool_def.results.model_view == "facts_only", name
+
+
+def test_deep_scan_model_view_has_no_bare_liquid_assets() -> None:
+    from vestry.orchestrator.tool_result_store import project_model_output
+    from vestry.orchestrator.tools.facts import _attach_facts
+
+    payload = {
+        "report": {
+            "metrics": {
+                "net_worth": {
+                    "net_worth": 163850.0,
+                    "total_assets": 170000.0,
+                    "total_liabilities": 6150.0,
+                    "reporting_currency": "HKD",
+                    "financial_structure": {
+                        "liquid_assets": 163850.0,
+                        "liquidity_coverage_months": 2.9,
+                    },
+                },
+                "survival_runway": {
+                    "months": 4.0,
+                    "status": "ok",
+                    "recommendation": "",
+                },
+            },
+            "meta": {"query_type": "deep_scan", "cash_flow_months": 3},
+        },
+    }
+
+    enriched = _attach_facts("quant_deep_scan", payload)
+    enriched["summary_text"] = "Full financial health scan completed from ledger data."
+    projected = project_model_output(enriched, "facts_only")
+
+    # The raw `report` blob (the source of the bare-number leak in Bug 2) is gone.
+    assert "report" not in projected
+    assert set(projected.keys()) <= {"tool_name", "summary_text", "facts"}
+    # No bare liquid_assets number survives OUTSIDE the cited facts list. Facts
+    # legitimately carry `numeric_value` so Guardian/critic can attribute them;
+    # the leak being closed is the un-cited report-blob copy.
+    non_fact_blob = {k: v for k, v in projected.items() if k != "facts"}
+    assert "163850" not in json.dumps(non_fact_blob, default=str)
+    assert any(
+        f.get("label") == "Liquid Assets" for f in projected.get("facts", [])
+    )
+
+
+# ---------------------------------------------------------------------------
+# F. Phase 3.2 / 3.3 — market & scout tools opt into facts_only and expose
+# zero bare numbers OUTSIDE facts[].
+# ---------------------------------------------------------------------------
+
+
+_MARKET_FACTS_ONLY_TOOL_NAMES = (
+    "market_snapshot",
+    "market_fx_rates",
+    "market_macro_indicators",
+    "market_historical_returns",
+)
+
+
+def test_market_summary_text_helper_is_number_free() -> None:
+    from vestry.orchestrator.tools.handlers.market import _market_summary_text
+    from vestry.utils.number_extraction import extract_numbers
+
+    for name in _MARKET_FACTS_ONLY_TOOL_NAMES:
+        text = _market_summary_text(name)
+        assert isinstance(text, str) and text.strip(), name
+        assert extract_numbers(text) == [], f"{name}: not number-free -> {text!r}"
+
+
+def test_market_tools_opt_into_facts_only() -> None:
+    from types import SimpleNamespace
+
+    from vestry.orchestrator import tools as ot
+
+    reg = ot.create_all_tools(
+        quant_agent=SimpleNamespace(),
+        scout_agent=SimpleNamespace(),
+        proposal_service=None,
+    )
+    defs_by_name = {td.name: td for td in reg.tool_defs}
+
+    for name in _MARKET_FACTS_ONLY_TOOL_NAMES:
+        tool_def = defs_by_name.get(name)
+        assert tool_def is not None, f"missing tool def: {name}"
+        assert tool_def.results.model_view == "facts_only", name
+
+
+def _market_payloads() -> dict[str, dict]:
+    return {
+        "market_snapshot": {
+            "market_data": {
+                "TSLA": {
+                    "price": 361.83,
+                    "currency": "USD",
+                    "change_percent": 1.52,
+                    "pe_ratio": 72.4,
+                    "volatility_30d": 45.1,
+                    "source_url": "https://example.com/tsla",
+                },
+            },
+            "summary": "TSLA trades at 361.83 with a 72.4 P/E.",
+        },
+        "market_fx_rates": {
+            "base_currency": "HKD",
+            "rates": {"HKD_USD": 0.128, "USD_HKD": 7.8125},
+        },
+        "market_macro_indicators": {
+            "inflation_rate": 2.5,
+            "risk_free_rate": 4.1,
+            "gdp_growth": 2.0,
+            "fx_rates": {"HKD_USD": 0.128},
+        },
+        "market_historical_returns": {
+            "SPY": [0.001, -0.002, 0.0033],
+            "AGG": [0.0001, 0.0002, -0.0001],
+        },
+    }
+
+
+@pytest.mark.parametrize("tool_name", _MARKET_FACTS_ONLY_TOOL_NAMES)
+def test_market_facts_only_has_no_bare_numbers_outside_facts(tool_name: str) -> None:
+    from vestry.orchestrator.tool_result_store import project_model_output
+    from vestry.orchestrator.tools.facts import _attach_facts
+    from vestry.orchestrator.tools.handlers.market import _market_summary_text
+    from vestry.utils.number_extraction import extract_numbers
+
+    payload = _market_payloads()[tool_name]
+    enriched = _attach_facts(tool_name, payload)
+    # Mirror the handler: attach a number-free qualitative summary_text.
+    enriched["summary_text"] = _market_summary_text(tool_name)
+
+    projected = project_model_output(enriched, "facts_only")
+    assert set(projected.keys()) <= {"tool_name", "summary_text", "facts"}
+
+    non_fact_blob = {k: v for k, v in projected.items() if k != "facts"}
+    assert extract_numbers(json.dumps(non_fact_blob, default=str)) == [], (
+        f"{tool_name}: bare numbers leaked outside facts -> {non_fact_blob!r}"
+    )

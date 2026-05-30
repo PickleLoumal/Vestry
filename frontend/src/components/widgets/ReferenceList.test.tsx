@@ -1,0 +1,65 @@
+import { render, screen, within } from '@testing-library/react'
+import { describe, expect, it } from 'vitest'
+
+import type { FactRow } from '@/shared/api/streaming'
+import { ReferenceList } from './ReferenceList'
+
+const fact = (over: Partial<FactRow> & Pick<FactRow, 'id' | 'fact_scope'>): FactRow => ({
+  source: 'quant',
+  kind: 'metric',
+  label: over.id,
+  display_value: 'HKD 1',
+  query_timestamp: '2026-05-30T00:00:00Z',
+  ...over,
+})
+
+describe('ReferenceList grouping by fact_scope', () => {
+  it('renders scope sections in fixed order with counts when scopes are mixed', () => {
+    const facts: FactRow[] = [
+      fact({ id: 'q_001', fact_scope: 'derived', label: 'Net Benefit', display_order: 2 }),
+      fact({ id: 'q_002', fact_scope: 'user_financial', label: 'Net Worth', display_order: 1 }),
+      fact({ id: 'q_003', fact_scope: 'external_market', label: 'TSLA Price', source: 'scout' }),
+      fact({ id: 'q_004', fact_scope: 'user_financial', label: 'Liquid Assets', display_order: 2 }),
+    ]
+
+    render(<ReferenceList layout="page" facts={facts} />)
+
+    const headings = screen.getAllByText(/Your finances|Market data|Derived/)
+    expect(headings.map((n) => n.textContent)).toEqual(['Your finances', 'Market data', 'Derived'])
+
+    const finances = screen.getByTestId('evidence-group-user_financial')
+    expect(within(finances).getByText('(2)')).toBeInTheDocument()
+    expect(screen.getByTestId('evidence-group-external_market')).toBeInTheDocument()
+    expect(screen.getByTestId('evidence-group-derived')).toBeInTheDocument()
+  })
+
+  it('sorts rows inside a group by display_order', () => {
+    const facts: FactRow[] = [
+      fact({ id: 'q_001', fact_scope: 'user_financial', label: 'Second', display_order: 2 }),
+      fact({ id: 'q_002', fact_scope: 'external_market', label: 'Other' }),
+      fact({ id: 'q_003', fact_scope: 'user_financial', label: 'First', display_order: 1 }),
+    ]
+
+    render(<ReferenceList layout="page" facts={facts} />)
+
+    const finances = screen.getByTestId('evidence-group-user_financial')
+    const rendered = within(finances)
+      .getAllByText(/First|Second/)
+      .map((n) => n.textContent)
+    expect(rendered).toEqual(['First', 'Second'])
+  })
+
+  it('stays flat (no section headers) when only one scope is present', () => {
+    const facts: FactRow[] = [
+      fact({ id: 'q_001', fact_scope: 'user_financial', label: 'Net Worth' }),
+      fact({ id: 'q_002', fact_scope: 'user_financial', label: 'Liquid Assets' }),
+    ]
+
+    render(<ReferenceList layout="page" facts={facts} />)
+
+    expect(screen.queryByText('Your finances')).not.toBeInTheDocument()
+    expect(screen.queryByTestId('evidence-group-user_financial')).not.toBeInTheDocument()
+    expect(screen.getByText('Net Worth')).toBeInTheDocument()
+    expect(screen.getByText('Liquid Assets')).toBeInTheDocument()
+  })
+})

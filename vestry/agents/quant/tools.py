@@ -42,6 +42,61 @@ def _health_to_dict(health: DataHealthReport) -> dict[str, Any]:
     return dataclasses.asdict(health)
 
 
+# Fixed, number-free base phrases per tool kind. These become the model-visible
+# summary once these tools are projected to facts-only, so they must contain
+# zero extractable numbers (verified via number_extraction.extract_numbers).
+_SUMMARY_TEXT_BASE: dict[str, str] = {
+    "deep_scan": "Full financial health scan completed from ledger data.",
+    "balance": "Net worth and balance sheet retrieved from the ledger.",
+    "expenses": "Expense breakdown by category retrieved from the ledger.",
+    "income": "Income breakdown by source retrieved from the ledger.",
+    "cashflow": "Monthly cash flow series retrieved from the ledger.",
+    "budget": "Budget-fit diagnostics computed from recent ledger activity.",
+    "simulation": "Spending affordability simulation completed from ledger data.",
+}
+
+
+def _qualitative_status_clause(status: str | None) -> str:
+    """Map a raw status string to a fixed, number-free clause.
+
+    Never echoes the input verbatim, so numeric/percentage statuses can never
+    leak through. Unknown statuses degrade to a generic qualitative clause.
+    """
+    if not status:
+        return ""
+    normalized = str(status).strip().lower()
+    if not normalized:
+        return ""
+    clause_by_keyword: tuple[tuple[tuple[str, ...], str], ...] = (
+        (("critical", "danger", "severe"), " Status reads as critical."),
+        (("warning", "caution", "elevated", "risk"), " Status reads as elevated."),
+        (("healthy", "stable", "good", "strong", "ok"), " Status reads as healthy."),
+        (
+            ("limited", "n/a", "unknown", "insufficient"),
+            " Status is limited or unavailable.",
+        ),
+    )
+    for keywords, clause in clause_by_keyword:
+        if any(word in normalized for word in keywords):
+            return clause
+    return " A qualitative status is available."
+
+
+def _qualitative_summary_text(
+    kind: str,
+    *,
+    status: str | None = None,
+) -> str:
+    """Return a SHORT, qualitative, number-free summary for a quant tool kind.
+
+    Derived only from non-numeric inputs (kind, qualitative status words).
+    Deterministic and never interpolates a numeric field.
+    """
+    base = _SUMMARY_TEXT_BASE.get(kind, "Quant analysis completed from ledger data.")
+    clause = _qualitative_status_clause(status)
+    return (base + clause).strip()
+
+
 async def _resolve_base_financials(agent: "QuantAgent") -> dict[str, float | str]:
     """Query ledger for base financial metrics shared across multiple tools.
 
@@ -296,9 +351,13 @@ async def quant_deep_scan_impl(
             _model_dump_json_safe(report),
             cash_flow_months=cash_flow_months,
         )
+        summary = _extract_deep_scan_summary(report_dict)
         return {
             "report": report_dict,
-            "summary": _extract_deep_scan_summary(report_dict),
+            "summary": summary,
+            "summary_text": _qualitative_summary_text(
+                "deep_scan", status=summary.get("net_burn_runway_status")
+            ),
             "health": _health_to_dict(DataHealthReport.healthy()),
         }
 
@@ -317,9 +376,13 @@ async def quant_deep_scan_impl(
         _model_dump_json_safe(result.report),
         cash_flow_months=cash_flow_months,
     )
+    summary = _extract_deep_scan_summary(report_dict)
     return {
         "report": report_dict,
-        "summary": _extract_deep_scan_summary(report_dict),
+        "summary": summary,
+        "summary_text": _qualitative_summary_text(
+            "deep_scan", status=summary.get("net_burn_runway_status")
+        ),
         "health": _health_to_dict(result.health),
     }
 
@@ -351,6 +414,7 @@ async def quant_get_balance_impl(
         "report": _model_dump_json_safe(report),
         "health": _health_to_dict(DataHealthReport.healthy()),
         "balance": balance_summary,
+        "summary_text": _qualitative_summary_text("balance"),
     }
 
 
@@ -413,6 +477,7 @@ async def quant_get_expenses_impl(
         "report": _model_dump_json_safe(report),
         "health": _health_to_dict(DataHealthReport.healthy()),
         "expense_breakdown": result,
+        "summary_text": _qualitative_summary_text("expenses"),
     }
 
 
@@ -464,6 +529,7 @@ async def quant_get_income_impl(
         "report": _model_dump_json_safe(report),
         "health": _health_to_dict(DataHealthReport.healthy()),
         "income_breakdown": result,
+        "summary_text": _qualitative_summary_text("income"),
     }
 
 
@@ -482,6 +548,7 @@ async def quant_get_cashflow_impl(
         "report": _model_dump_json_safe(report),
         "health": _health_to_dict(DataHealthReport.healthy()),
         "cash_flow": cash_flow,
+        "summary_text": _qualitative_summary_text("cashflow"),
     }
 
 
@@ -542,6 +609,7 @@ async def quant_get_budget_diagnostics_impl(
         "report": _model_dump_json_safe(report),
         "health": _health_to_dict(DataHealthReport.healthy()),
         "budget_diagnostics": enriched,
+        "summary_text": _qualitative_summary_text("budget"),
     }
 
 
@@ -563,6 +631,7 @@ async def quant_simulate_spending_impl(
     return {
         "report": _model_dump_json_safe(report),
         "health": _health_to_dict(DataHealthReport.healthy()),
+        "summary_text": _qualitative_summary_text("simulation"),
     }
 
 

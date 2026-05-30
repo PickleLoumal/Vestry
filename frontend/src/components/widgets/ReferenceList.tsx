@@ -1,7 +1,45 @@
-import { useEffect, useState } from 'react'
+import { useEffect, useMemo, useState } from 'react'
 
 import type { DataReference, FactRow, VerifiedClaim } from '@/shared/api/streaming'
 import { cn } from '../../lib/utils'
+
+/** Scope sections, in display order. Facts carry `fact_scope`; we group by it. */
+const SCOPE_ORDER = ['user_financial', 'external_market', 'derived'] as const
+const SCOPE_LABELS: Record<string, string> = {
+  user_financial: 'Your finances',
+  external_market: 'Market data',
+  derived: 'Derived',
+}
+
+type ScopeGroup = { scope: string; label: string; rows: FactRow[] }
+
+/** Group facts by `fact_scope` in a fixed order; sort each group by `display_order`. */
+const groupFactsByScope = (facts: FactRow[]): ScopeGroup[] => {
+  const byScope = new Map<string, FactRow[]>()
+  for (const fact of facts) {
+    const scope = fact.fact_scope ?? 'derived'
+    const bucket = byScope.get(scope)
+    if (bucket) {
+      bucket.push(fact)
+    } else {
+      byScope.set(scope, [fact])
+    }
+  }
+
+  const orderedScopes = [
+    ...SCOPE_ORDER.filter((s) => byScope.has(s)),
+    ...[...byScope.keys()].filter((s) => !SCOPE_ORDER.includes(s as never)),
+  ]
+
+  return orderedScopes.map((scope) => {
+    const rows = [...(byScope.get(scope) ?? [])].sort((a, b) => {
+      const ao = a.display_order ?? Number.POSITIVE_INFINITY
+      const bo = b.display_order ?? Number.POSITIVE_INFINITY
+      return ao - bo
+    })
+    return { scope, label: SCOPE_LABELS[scope] ?? scope, rows }
+  })
+}
 
 interface ReferenceListProps {
   facts?: FactRow[]
@@ -79,6 +117,7 @@ export const ReferenceList = ({
   layout = 'default',
 }: ReferenceListProps) => {
   const claimLookup = new Map(verifiedClaims.map((c) => [c.fact_id, c]))
+  const factGroups = useMemo(() => groupFactsByScope(facts), [facts])
   const [isOpen, setIsOpen] = useState(defaultOpen || layout === 'page')
   const isPageLayout = layout === 'page'
   const showToggle = !isPageLayout
@@ -131,85 +170,102 @@ export const ReferenceList = ({
     </button>
   )
 
+  const renderFactRow = (fact: FactRow) => {
+    const isSelected = selectedFactId === fact.id
+
+    return (
+      <div
+        key={fact.id}
+        id={getScopedPanelId('fact', fact.id, scopeId)}
+        className={cn(
+          'flex gap-3 text-[12px] leading-relaxed scroll-mt-24',
+          isSelected && 'text-zinc-900'
+        )}
+      >
+        <span className="w-20 shrink-0 font-mono text-[11px] text-zinc-400 tracking-tight">
+          {fact.id}
+        </span>
+
+        <div className="min-w-0 flex-1">
+          <div className="flex items-baseline gap-x-2">
+            <span className="min-w-0 break-words text-zinc-700">{fact.label}</span>
+            <span
+              className={cn(
+                'font-mono text-[11px] tracking-tight',
+                sourceStyles[fact.source] ?? 'text-zinc-500'
+              )}
+            >
+              {fact.source}
+            </span>
+            {verificationBadge(claimLookup.get(fact.id))}
+            <span className="ml-auto shrink-0 pl-3 text-zinc-900 tabular-nums">
+              {fact.display_value}
+            </span>
+          </div>
+
+          <div className="mt-1 flex flex-wrap gap-x-2 gap-y-1 text-[11px] text-zinc-500">
+            {fact.tool_name && (
+              <span className="font-mono tracking-tight">{fact.tool_name}</span>
+            )}
+            {fact.api_endpoint && (
+              <>
+                <span className="text-zinc-300">·</span>
+                <span className="font-mono tracking-tight">{fact.api_endpoint}</span>
+              </>
+            )}
+            {fact.calculation_method && (
+              <>
+                <span className="text-zinc-300">·</span>
+                <span>{fact.calculation_method}</span>
+              </>
+            )}
+            {fact.url && (
+              <>
+                <span className="text-zinc-300">·</span>
+                <a
+                  href={fact.url}
+                  target="_blank"
+                  rel="noopener noreferrer"
+                  className="hover:text-zinc-700 hover:underline"
+                >
+                  {extractDomain(fact.url)}
+                </a>
+              </>
+            )}
+            {fact.query_timestamp && (
+              <>
+                <span className="text-zinc-300">·</span>
+                <span>{formatTimestamp(fact.query_timestamp)}</span>
+              </>
+            )}
+          </div>
+        </div>
+      </div>
+    )
+  }
+
   if (facts.length) {
+    const showSections = factGroups.length > 1
+
     return (
       <div className={shellClass} data-testid="evidence-panel">
         {showToggle ? toggleButton('evidence', facts.length) : null}
-        {listOpen && (
-          <div className="mt-4 space-y-3">
-            {facts.map((fact) => {
-              const isSelected = selectedFactId === fact.id
-
-              return (
-                <div
-                  key={fact.id}
-                  id={getScopedPanelId('fact', fact.id, scopeId)}
-                  className={cn(
-                    'flex gap-3 text-[12px] leading-relaxed scroll-mt-24',
-                    isSelected && 'text-zinc-900'
-                  )}
-                >
-                  <span className="w-20 shrink-0 font-mono text-[11px] text-zinc-400 tracking-tight">
-                    {fact.id}
-                  </span>
-
-                  <div className="min-w-0 flex-1">
-                    <div className="flex flex-wrap items-baseline gap-x-2 gap-y-1">
-                      <span className="text-zinc-700">{fact.label}</span>
-                      <span className="text-zinc-900 tabular-nums">{fact.display_value}</span>
-                      <span
-                        className={cn(
-                          'font-mono text-[11px] tracking-tight',
-                          sourceStyles[fact.source] ?? 'text-zinc-500'
-                        )}
-                      >
-                        {fact.source}
-                      </span>
-                      {verificationBadge(claimLookup.get(fact.id))}
-                    </div>
-
-                    <div className="mt-1 flex flex-wrap gap-x-2 gap-y-1 text-[11px] text-zinc-500">
-                      {fact.tool_name && (
-                        <span className="font-mono tracking-tight">{fact.tool_name}</span>
-                      )}
-                      {fact.api_endpoint && (
-                        <>
-                          <span className="text-zinc-300">·</span>
-                          <span className="font-mono tracking-tight">{fact.api_endpoint}</span>
-                        </>
-                      )}
-                      {fact.calculation_method && (
-                        <>
-                          <span className="text-zinc-300">·</span>
-                          <span>{fact.calculation_method}</span>
-                        </>
-                      )}
-                      {fact.url && (
-                        <>
-                          <span className="text-zinc-300">·</span>
-                          <a
-                            href={fact.url}
-                            target="_blank"
-                            rel="noopener noreferrer"
-                            className="hover:text-zinc-700 hover:underline"
-                          >
-                            {extractDomain(fact.url)}
-                          </a>
-                        </>
-                      )}
-                      {fact.query_timestamp && (
-                        <>
-                          <span className="text-zinc-300">·</span>
-                          <span>{formatTimestamp(fact.query_timestamp)}</span>
-                        </>
-                      )}
-                    </div>
+        {listOpen &&
+          (showSections ? (
+            <div className="mt-4 space-y-6">
+              {factGroups.map((group) => (
+                <section key={group.scope} data-testid={`evidence-group-${group.scope}`}>
+                  <div className="flex items-baseline gap-2 text-[11px] font-medium text-zinc-400 select-none">
+                    <span>{group.label}</span>
+                    <span className="text-zinc-300">({group.rows.length})</span>
                   </div>
-                </div>
-              )
-            })}
-          </div>
-        )}
+                  <div className="mt-3 space-y-3">{group.rows.map(renderFactRow)}</div>
+                </section>
+              ))}
+            </div>
+          ) : (
+            <div className="mt-4 space-y-3">{factGroups[0]?.rows.map(renderFactRow)}</div>
+          ))}
       </div>
     )
   }

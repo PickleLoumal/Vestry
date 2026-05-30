@@ -45,4 +45,24 @@ def extract_scout_facts(payload: dict[str, Any]) -> list[dict[str, Any]]:
                 "url": url,
             }
         )
+
+    breakdown = payload.get("price_breakdown")
+    if isinstance(breakdown, dict):
+        for component, raw_value in breakdown.items():
+            value = _coerce_float(raw_value)
+            if value is None:
+                continue
+            rows.append(
+                {
+                    "source": "scout",
+                    "kind": "price",
+                    "label": f"Price: {component}",
+                    "numeric_value": value,
+                    "display_value": f"HKD {value:,.2f}",
+                    "unit": "currency",
+                    "currency": "HKD",
+                    "fact_scope": "external_market",
+                    "field_path": f"price_breakdown.{component}",
+                }
+            )
     return rows
