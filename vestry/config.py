@@ -226,6 +226,48 @@ class Settings(BaseSettings):
     )
 
     # =====================================================
+    # Chat Context Compaction
+    # =====================================================
+
+    context_compaction_enabled: bool = Field(
+        default=True,
+        validation_alias=AliasChoices(
+            "context_compaction_enabled", "CONTEXT_COMPACTION_ENABLED"
+        ),
+        description=(
+            "Enable explicit session-history compaction using context_checkpoint "
+            "replacement history."
+        ),
+    )
+    context_compaction_max_prompt_tokens: int = Field(
+        default=120_000,
+        ge=1_000,
+        validation_alias=AliasChoices(
+            "context_compaction_max_prompt_tokens",
+            "CONTEXT_COMPACTION_MAX_PROMPT_TOKENS",
+        ),
+        description="Approximate maximum prompt budget used by compaction policy.",
+    )
+    context_compaction_compact_at_tokens: int = Field(
+        default=80_000,
+        ge=1_000,
+        validation_alias=AliasChoices(
+            "context_compaction_compact_at_tokens",
+            "CONTEXT_COMPACTION_COMPACT_AT_TOKENS",
+        ),
+        description="Approximate prompt-token threshold that triggers compaction.",
+    )
+    context_compaction_retained_user_message_tokens: int = Field(
+        default=20_000,
+        ge=0,
+        validation_alias=AliasChoices(
+            "context_compaction_retained_user_message_tokens",
+            "CONTEXT_COMPACTION_RETAINED_USER_MESSAGE_TOKENS",
+        ),
+        description="Budget for recent user messages retained beside the summary.",
+    )
+
+    # =====================================================
     # Skill Discovery (Layer 3 — background fast classifier)
     # =====================================================
 

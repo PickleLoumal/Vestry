@@ -475,9 +475,9 @@ class MemoryService:
 
         # VES-168 unified event-sourced base for the WS session actor.
         # ``item_kind`` is a superset discriminator (Codex RolloutItem superset):
-        # only ``emitted_event`` is written today; ``response_item`` /
-        # ``context_checkpoint`` are reserved for VES-160 Phase 1.5 and are
-        # neither written nor read here. ``global_seq`` (BIGSERIAL) gives a
+        # UI events, model-visible response items, and context checkpoints share
+        # one session-ordered rollout while keeping run-local seq namespaces per
+        # kind. ``global_seq`` (BIGSERIAL) gives a
         # session-monotonic cursor for ``after_seq`` replay, while ``seq``
         # mirrors the run-scoped ``RuntimeEventBase.sequence``.
         await conn.execute("""
@@ -489,8 +489,16 @@ class MemoryService:
                 item_kind TEXT NOT NULL DEFAULT 'emitted_event',
                 event JSONB NOT NULL DEFAULT '{}'::jsonb,
                 created_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
-                UNIQUE (run_id, seq)
+                UNIQUE (run_id, item_kind, seq)
             )
+        """)
+        await conn.execute("""
+            ALTER TABLE chat_run_events
+            DROP CONSTRAINT IF EXISTS chat_run_events_run_id_seq_key
+        """)
+        await conn.execute("""
+            CREATE UNIQUE INDEX IF NOT EXISTS idx_chat_run_events_run_kind_seq
+            ON chat_run_events (run_id, item_kind, seq)
         """)
         await conn.execute("""
             CREATE INDEX IF NOT EXISTS idx_chat_run_events_session_seq
