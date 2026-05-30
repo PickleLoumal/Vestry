@@ -125,3 +125,55 @@ async def test_verification_node_service_runs_guardian_fact_verification() -> No
     assert result.verification is not None
     assert result.verification.status == "passed"
     assert [claim.fact_id for claim in result.verification.claims] == ["q_001"]
+
+
+@pytest.mark.asyncio
+async def test_uncited_fact_backed_number_flags_without_blocking() -> None:
+    """Bug 1 routing-unchanged: an uncited fact-backed number is flagged, not
+    failed. The Guardian warning maps to `flagged` status (never `failed`), so
+    the node does not block finalize or trigger a synthesis revise. The AI
+    critic — the only node that can route back to synthesis — stays default-off.
+    """
+    from vestry.agents.guardian.agent import GuardianAgent
+    from vestry.orchestrator.langgraph.nodes import VerificationNodeService
+
+    fact = FactRow(
+        id="q_001",
+        source="calc",
+        kind="metric",
+        label="Runway",
+        numeric_value=8.4,
+        display_value="8.4 months",
+        unit="months",
+        currency=None,
+        query_timestamp="2026-03-30T00:00:00Z",
+        tool_name="quant_deep_scan",
+        api_endpoint="quant://deep_scan",
+        field_path="metrics.survival_runway.months",
+        raw_fields=["metrics.survival_runway.months"],
+        url=None,
+        calculation_method="cash balance / monthly burn",
+        confidence=1.0,
+        fact_scope="user_financial",
+        group="summary",
+        display_order=1,
+    )
+
+    # Real Guardian: bare "8.4 months" matches the fact but carries no citation.
+    service = VerificationNodeService(guardian_agent=GuardianAgent())
+    context = _graph_context(
+        answer_text="Runway remains 8.4 months after the adjustment.",
+        facts=(fact,),
+    )
+
+    result = await service(context)
+
+    assert result.verification is not None
+    # warning -> flagged, NOT failed (so finalize is never blocked).
+    assert result.verification.status == "flagged"
+    # The matched claim is still recorded; the number is attributable.
+    assert [claim.fact_id for claim in result.verified_claims] == ["q_001"]
+    assert any(
+        issue.severity == "warning" and "without citation" in issue.message.lower()
+        for issue in result.verification.issues
+    )

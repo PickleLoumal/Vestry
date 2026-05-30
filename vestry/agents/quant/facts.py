@@ -46,6 +46,8 @@ def _display_months_cn(months: float) -> str:
 
 
 def _display_runway_months_cn(months: float) -> str:
+    if months >= 9999:
+        return "∞ (收入稳定)"
     return _display_months_cn(months)
 
 
@@ -738,7 +740,7 @@ def extract_quant_facts(payload: dict[str, Any]) -> list[dict[str, Any]]:
                 {
                     "source": "quant",
                     "kind": "metric",
-                    "label": "Liquid Assets",
+                    "label": "Liquid Assets (pre-spend)",
                     "numeric_value": lap,
                     "display_value": f"HKD {lap:,.0f}",
                     "unit": "currency",
@@ -746,6 +748,23 @@ def extract_quant_facts(payload: dict[str, Any]) -> list[dict[str, Any]]:
                     "fact_scope": "user_financial",
                     "field_path": "simulation.liquid_assets_pre",
                     "raw_fields": ["liquid_assets_pre"],
+                    "api_endpoint": "quant_simulate_spending",
+                }
+            )
+        lap_post = _coerce_float(sim.get("liquid_assets_post"))
+        if lap_post is not None:
+            rows.append(
+                {
+                    "source": "quant",
+                    "kind": "metric",
+                    "label": "Liquid Assets (post-spend)",
+                    "numeric_value": lap_post,
+                    "display_value": f"HKD {lap_post:,.0f}",
+                    "unit": "currency",
+                    "currency": "HKD",
+                    "fact_scope": "user_financial",
+                    "field_path": "simulation.liquid_assets_post",
+                    "raw_fields": ["liquid_assets_post"],
                     "api_endpoint": "quant_simulate_spending",
                 }
             )
@@ -918,6 +937,8 @@ def extract_quant_facts(payload: dict[str, Any]) -> list[dict[str, Any]]:
                     "label": "Opportunity Cost",
                     "numeric_value": oc,
                     "display_value": f"HKD {oc:,.0f}",
+                    "unit": "currency",
+                    "currency": "HKD",
                     "fact_scope": "derived",
                     "field_path": "risk_assessment.opportunity_cost_10yr",
                     "calculation_method": (

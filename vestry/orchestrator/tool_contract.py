@@ -53,6 +53,7 @@ class ToolResultSpec:
     never_persist: bool = False
     fetch_tool_name: str | None = "tool_result_fetch"
     reference_kind: Literal["json_ref", "text_ref"] = "json_ref"
+    model_view: Literal["full", "facts_only"] = "full"
 
 
 @dataclass(frozen=True, slots=True)

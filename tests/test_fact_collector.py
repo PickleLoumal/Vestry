@@ -558,9 +558,92 @@ def test_extract_quant_facts_displays_stable_income_runway_months_when_not_deple
         if r["label"] == "Net-Burn Runway (Post-Spend @ HKD 10,500)"
     )
     assert pre["numeric_value"] == pytest.approx(9999.0)
-    assert pre["display_value"] == "9999.0个月"
+    assert pre["display_value"] == "∞ (收入稳定)"
     assert post["numeric_value"] == pytest.approx(9999.0)
-    assert post["display_value"] == "9999.0个月"
+    assert post["display_value"] == "∞ (收入稳定)"
+
+
+def test_fact_collector_dedupes_identical_liquid_assets() -> None:
+    collector = FactCollector()
+    first = collector.add(
+        source="quant",
+        kind="metric",
+        label="Liquid Assets",
+        display_value="HKD 163,850",
+        fact_scope="user_financial",
+        numeric_value=163850.0,
+        unit="currency",
+        currency="HKD",
+    )
+    second = collector.add(
+        source="quant",
+        kind="metric",
+        label="Liquid Assets",
+        display_value="HKD 163,850",
+        fact_scope="user_financial",
+        numeric_value=163850.0,
+        unit="currency",
+        currency="HKD",
+    )
+    facts = collector.get_facts()
+    assert len(facts) == 1
+    assert first.id == second.id
+
+
+def test_fact_collector_keeps_distinct_values_separate() -> None:
+    collector = FactCollector()
+    pre = collector.add(
+        source="quant",
+        kind="metric",
+        label="Liquid Assets",
+        display_value="HKD 163,850",
+        fact_scope="user_financial",
+        numeric_value=163850.0,
+        unit="currency",
+        currency="HKD",
+    )
+    post = collector.add(
+        source="quant",
+        kind="metric",
+        label="Liquid Assets",
+        display_value="HKD 120,000",
+        fact_scope="user_financial",
+        numeric_value=120000.0,
+        unit="currency",
+        currency="HKD",
+    )
+    facts = collector.get_facts()
+    assert len(facts) == 2
+    assert pre.id != post.id
+
+
+def test_fact_collector_dedupes_none_numeric_by_display_value() -> None:
+    collector = FactCollector()
+    first = collector.add(
+        source="scout",
+        kind="metric",
+        label="Market Note",
+        display_value="Stable outlook",
+        fact_scope="external_market",
+    )
+    second = collector.add(
+        source="scout",
+        kind="metric",
+        label="Market Note",
+        display_value="Stable outlook",
+        fact_scope="external_market",
+    )
+    third = collector.add(
+        source="scout",
+        kind="metric",
+        label="Market Note",
+        display_value="Bearish outlook",
+        fact_scope="external_market",
+    )
+    facts = collector.get_facts()
+    assert len(facts) == 2
+    assert first.id == second.id
+    assert third.id != first.id
 
 
 def test_data_references_from_facts_preserves_order_label_source_value() -> None:
@@ -605,3 +688,30 @@ def test_data_references_from_facts_preserves_order_label_source_value() -> None
         assert ref.raw_fields == fact.raw_fields
         assert ref.url == fact.url
         assert ref.confidence == fact.confidence
+
+
+def test_format_fact_rows_for_revise_guards_literal_currency_suffix() -> None:
+    """A row carrying unit="currency" without a currency code must not render
+    a literal " currency" suffix; an explicit currency code still wins."""
+    from vestry.orchestrator.langgraph.nodes import _format_fact_rows_for_revise
+
+    no_code = types.SimpleNamespace(
+        id="f1",
+        label="Opportunity Cost",
+        display_value="HKD 12,345",
+        unit="currency",
+        currency=None,
+    )
+    with_code = types.SimpleNamespace(
+        id="f2",
+        label="Net Worth",
+        display_value="HKD 1,000,000",
+        unit="currency",
+        currency="HKD",
+    )
+
+    rendered = _format_fact_rows_for_revise([no_code, with_code])
+
+    assert "[ref:f1] Opportunity Cost: HKD 12,345" in rendered
+    assert " currency" not in rendered
+    assert "[ref:f2] Net Worth: HKD 1,000,000 HKD" in rendered

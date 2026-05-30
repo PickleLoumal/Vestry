@@ -29,6 +29,7 @@ class FactCollector:
         self._seq = 0
         self._id_prefix = id_prefix
         self._pad_width = pad_width
+        self._by_key: dict[tuple, FactRow] = {}
 
     def add(
         self,
@@ -51,6 +52,13 @@ class FactCollector:
         confidence: float | None = None,
         group: str | None = None,
     ) -> FactRow:
+        if numeric_value is not None:
+            key: tuple = (label, numeric_value, unit, currency)
+        else:
+            key = (label, display_value)
+        existing = self._by_key.get(key)
+        if existing is not None:
+            return existing
         self._seq += 1
         fact_id = f"{self._id_prefix}_{self._seq:0{self._pad_width}d}"
         row = FactRow(
@@ -75,6 +83,7 @@ class FactCollector:
             display_order=self._seq,
         )
         self._facts.append(row)
+        self._by_key[key] = row
         return row
 
     def get_facts(self) -> list[FactRow]:
@@ -87,4 +96,5 @@ class FactCollector:
 
     def clear(self) -> None:
         self._facts.clear()
+        self._by_key.clear()
         self._seq = 0

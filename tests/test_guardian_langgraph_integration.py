@@ -85,7 +85,12 @@ async def test_verify_facts_falls_back_to_bare_number_matching() -> None:
 
     assert [claim.fact_id for claim in result.claims] == ["q_001"]
     assert result.claims[0].match_type == "exact"
-    assert list(result.issues) == []
+    # Bug 1: a fact-backed number written WITHOUT a citation is now flagged
+    # (flag-only warning) even though it still matches a claim.
+    assert any(
+        issue.severity == "warning" and "without citation" in issue.message.lower()
+        for issue in result.issues
+    )
 
 
 @pytest.mark.asyncio

@@ -108,6 +108,59 @@ def extract_balance_facts(payload: dict[str, Any]) -> list[dict[str, Any]]:
     return rows
 
 
+def extract_deep_scan_balance_facts(payload: dict[str, Any]) -> list[dict[str, Any]]:
+    metrics = payload.get("metrics")
+    if not isinstance(metrics, dict):
+        report = payload.get("report")
+        metrics = report.get("metrics") if isinstance(report, dict) else None
+    if not isinstance(metrics, dict):
+        return []
+
+    nw = metrics.get("net_worth")
+    if not isinstance(nw, dict):
+        return []
+
+    currency = str(nw.get("reporting_currency") or "HKD")
+
+    structure = nw.get("financial_structure")
+    liquid_assets = (
+        structure.get("liquid_assets") if isinstance(structure, dict) else None
+    )
+
+    specs = [
+        ("Net Worth", nw.get("net_worth"), "metrics.net_worth.net_worth"),
+        ("Total Assets", nw.get("total_assets"), "metrics.net_worth.total_assets"),
+        (
+            "Total Liabilities",
+            nw.get("total_liabilities"),
+            "metrics.net_worth.total_liabilities",
+        ),
+        (
+            "Liquid Assets",
+            liquid_assets,
+            "metrics.net_worth.financial_structure.liquid_assets",
+        ),
+    ]
+
+    rows: list[dict[str, Any]] = []
+    for label, raw, field_path in specs:
+        value = _coerce_float(raw)
+        if value is None:
+            continue
+        rows.append({
+            "source": "quant", "kind": "metric",
+            "label": label,
+            "numeric_value": value,
+            "display_value": f"{currency} {value:,.0f}",
+            "unit": "currency", "currency": currency,
+            "fact_scope": "user_financial",
+            "field_path": field_path,
+            "api_endpoint": "quant_deep_scan",
+        })
+
+    return rows
+
+
 def extract_account_snapshot_facts(payload: dict[str, Any]) -> list[dict[str, Any]]:
     account = payload.get("account")
     if not isinstance(account, dict):
@@ -162,11 +215,48 @@ def extract_market_facts(payload: dict[str, Any]) -> list[dict[str, Any]]:
             "label": f"{ticker} Price",
             "numeric_value": pvf,
             "display_value": f"{currency} {pvf:,.2f}",
+            "unit": "currency",
             "currency": currency,
             "fact_scope": "external_market",
             "field_path": f"market_data.{ticker}.{price_key}",
             "url": str(src_url),
         })
+
+        change = _coerce_float(raw.get("change_percent"))
+        if change is not None:
+            rows.append({
+                "source": "scout", "kind": "ratio",
+                "label": f"{ticker} Change %",
+                "numeric_value": change,
+                "display_value": _fmt_pct_precise(change),
+                "unit": "percent",
+                "fact_scope": "external_market",
+                "field_path": f"market_data.{ticker}.change_percent",
+            })
+
+        pe = _coerce_float(raw.get("pe_ratio"))
+        if pe is not None:
+            rows.append({
+                "source": "scout", "kind": "ratio",
+                "label": f"{ticker} P/E",
+                "numeric_value": pe,
+                "display_value": f"{pe:.2f}",
+                "unit": "ratio",
+                "fact_scope": "external_market",
+                "field_path": f"market_data.{ticker}.pe_ratio",
+            })
+
+        vol = _coerce_float(raw.get("volatility_30d"))
+        if vol is not None:
+            rows.append({
+                "source": "scout", "kind": "ratio",
+                "label": f"{ticker} 30d Vol",
+                "numeric_value": vol,
+                "display_value": _fmt_pct_precise(vol),
+                "unit": "percent",
+                "fact_scope": "external_market",
+                "field_path": f"market_data.{ticker}.volatility_30d",
+            })
 
     return rows
 
@@ -293,6 +383,7 @@ def extract_bankruptcy_prob_facts(payload: dict[str, Any]) -> list[dict[str, Any
             "label": "Median Final Assets",
             "numeric_value": median,
             "display_value": _fmt_currency(median),
+            "unit": "currency", "currency": "HKD",
             "fact_scope": "derived",
             "field_path": "median_final_assets",
             "calculation_method": "Monte Carlo median outcome",
@@ -305,6 +396,7 @@ def extract_bankruptcy_prob_facts(payload: dict[str, Any]) -> list[dict[str, Any
             "label": "5th Percentile Assets",
             "numeric_value": p5,
             "display_value": _fmt_currency(p5),
+            "unit": "currency", "currency": "HKD",
             "fact_scope": "derived",
             "field_path": "percentile_5",
             "calculation_method": "Monte Carlo P5 (worst case)",
@@ -317,6 +409,7 @@ def extract_bankruptcy_prob_facts(payload: dict[str, Any]) -> list[dict[str, Any
             "label": "95th Percentile Assets",
             "numeric_value": p95,
             "display_value": _fmt_currency(p95),
+            "unit": "currency", "currency": "HKD",
             "fact_scope": "derived",
             "field_path": "percentile_95",
             "calculation_method": "Monte Carlo P95 (best case)",
@@ -385,6 +478,7 @@ def extract_portfolio_risk_facts(payload: dict[str, Any]) -> list[dict[str, Any]
             "label": "Sharpe Ratio",
             "numeric_value": sharpe,
             "display_value": f"{sharpe:.2f}",
+            "unit": "ratio",
             "fact_scope": "derived",
             "field_path": "sharpe_ratio",
         })
@@ -514,6 +608,7 @@ def extract_drawdown_facts(payload: dict[str, Any]) -> list[dict[str, Any]]:
             "label": f"Estimated Loss Amount ({scenario})",
             "numeric_value": loss_amt,
             "display_value": _fmt_currency(loss_amt),
+            "unit": "currency", "currency": "HKD",
             "fact_scope": "derived",
             "field_path": "peak_to_trough_loss_amount",
         })
@@ -579,7 +674,7 @@ def extract_debt_score_facts(payload: dict[str, Any]) -> list[dict[str, Any]]:
             "label": "Monthly Mortgage Payment",
             "numeric_value": mp,
             "display_value": _fmt_currency(mp),
-            "unit": "currency", "fact_scope": "derived",
+            "unit": "currency", "currency": "HKD", "fact_scope": "derived",
             "field_path": "monthly_mortgage_payment",
             "calculation_method": "Amortization schedule",
         })
@@ -591,7 +686,7 @@ def extract_debt_score_facts(payload: dict[str, Any]) -> list[dict[str, Any]]:
             "label": "Total Debt Service",
             "numeric_value": tds,
             "display_value": _fmt_currency(tds) + "/月",
-            "unit": "currency", "fact_scope": "derived",
+            "unit": "currency", "currency": "HKD", "fact_scope": "derived",
             "field_path": "total_debt_service",
         })
 
@@ -602,6 +697,7 @@ def extract_debt_score_facts(payload: dict[str, Any]) -> list[dict[str, Any]]:
             "label": "DSCR",
             "numeric_value": dscr,
             "display_value": f"{dscr:.2f}x",
+            "unit": "ratio",
             "fact_scope": "derived",
             "field_path": "dscr",
             "calculation_method": "Income / Total debt service",
@@ -614,6 +710,7 @@ def extract_debt_score_facts(payload: dict[str, Any]) -> list[dict[str, Any]]:
             "label": "Debt Quality Score",
             "numeric_value": qs,
             "display_value": f"{qs:.0f}/100",
+            "unit": "score",
             "fact_scope": "derived",
             "field_path": "quality_score",
             "calculation_method": "Composite debt quality assessment",
@@ -632,6 +729,7 @@ def extract_prepay_vs_invest_facts(payload: dict[str, Any]) -> list[dict[str, An
             "label": "Prepay NPV",
             "numeric_value": prepay_npv,
             "display_value": _fmt_currency(prepay_npv),
+            "unit": "currency", "currency": "HKD",
             "fact_scope": "derived",
             "field_path": "prepay_npv",
             "calculation_method": "NPV of mortgage interest savings",
@@ -644,6 +742,7 @@ def extract_prepay_vs_invest_facts(payload: dict[str, Any]) -> list[dict[str, An
             "label": "Invest NPV",
             "numeric_value": invest_npv,
             "display_value": _fmt_currency(invest_npv),
+            "unit": "currency", "currency": "HKD",
             "fact_scope": "derived",
             "field_path": "invest_npv",
             "calculation_method": "NPV of investment returns",
@@ -656,6 +755,7 @@ def extract_prepay_vs_invest_facts(payload: dict[str, Any]) -> list[dict[str, An
             "label": "Net Benefit (Invest − Prepay)",
             "numeric_value": diff,
             "display_value": _fmt_currency(diff),
+            "unit": "currency", "currency": "HKD",
             "fact_scope": "derived",
             "field_path": "difference",
         })
@@ -667,6 +767,7 @@ def extract_prepay_vs_invest_facts(payload: dict[str, Any]) -> list[dict[str, An
             "label": "Investment Final Value",
             "numeric_value": inv_final,
             "display_value": _fmt_currency(inv_final),
+            "unit": "currency", "currency": "HKD",
             "fact_scope": "derived",
             "field_path": "investment_final_value",
         })
@@ -714,6 +815,23 @@ def extract_macro_facts(payload: dict[str, Any]) -> list[dict[str, Any]]:
             "field_path": "gdp_growth",
         })
 
+    fx_rates = payload.get("fx_rates")
+    if isinstance(fx_rates, dict):
+        for pair, rate_val in fx_rates.items():
+            r = _coerce_float(rate_val)
+            if r is None:
+                continue
+            rows.append({
+                "source": "scout", "kind": "price",
+                "label": f"FX {pair}",
+                "numeric_value": r,
+                "display_value": f"{r:.6f}",
+                "unit": "rate",
+                "fact_scope": "external_market",
+                "field_path": f"fx_rates.{pair}",
+                "group": "fx_rates",
+            })
+
     return rows
 
 
@@ -733,6 +851,7 @@ def extract_fx_rate_facts(payload: dict[str, Any]) -> list[dict[str, Any]]:
             "label": f"FX {pair}",
             "numeric_value": r,
             "display_value": f"{r:.6f}",
+            "unit": "rate",
             "fact_scope": "external_market",
             "field_path": f"rates.{pair}",
             "group": "fx_rates",
@@ -780,6 +899,7 @@ def extract_burn_stats_facts(payload: dict[str, Any]) -> list[dict[str, Any]]:
             "label": "Burn Volatility (StdDev)",
             "numeric_value": std,
             "display_value": f"HKD {std:,.0f}",
+            "unit": "currency", "currency": "HKD",
             "fact_scope": "derived",
             "field_path": "std",
         })
@@ -798,6 +918,7 @@ def extract_anomaly_facts(payload: dict[str, Any]) -> list[dict[str, Any]]:
         "label": "Anomalies Detected",
         "numeric_value": float(len(anomalies)),
         "display_value": str(len(anomalies)),
+        "unit": "count",
         "fact_scope": "derived",
         "field_path": "anomalies.count",
         "calculation_method": "Z-score anomaly detection",
@@ -864,6 +985,7 @@ __all__ = [
     "extract_bankruptcy_prob_facts",
     "extract_burn_stats_facts",
     "extract_debt_score_facts",
+    "extract_deep_scan_balance_facts",
     "extract_drawdown_facts",
     "extract_formula_facts",
     "extract_fx_rate_facts",
