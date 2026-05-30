@@ -1,16 +1,32 @@
-"""Unified event-sourced store for chat runs (VES-168).
+"""Unified event-sourced store for chat runs (VES-168 + VES-160 Phase 1.5).
 
 This is the shared persistence substrate referenced by both VES-168 (WS
 session actor process-replay) and VES-160 (ContextManager transcript, via
-its Phase 1.5 rollout). The table is a superset (Codex ``RolloutItem``
-superset): ``item_kind`` distinguishes record kinds. This module only ever
-writes/reads ``emitted_event`` (already-emitted UI runtime events). The
-``response_item`` / ``context_checkpoint`` kinds are reserved for VES-160
-Phase 1.5 and are intentionally neither written nor read here.
+its Phase 1.5 rollout). The table is a **Codex ``RolloutItem`` superset**:
+the ``item_kind`` column discriminates the record kinds that make up a
+rollout (see :data:`CODEX_ROLLOUT_ITEM_KINDS`):
+
+* ``emitted_event``     → Codex ``EventMsg``    — already-emitted UI runtime
+  events (the only kind this module *writes* today).
+* ``response_item``     → Codex ``ResponseItem`` — model-visible transcript
+  items. **Reserved** for VES-160 Phase 1.5/③; never written yet, but the
+  rollout read interface already includes it so the seam is ready.
+* ``context_checkpoint`` → Codex ``Compacted``  — compaction checkpoint
+  markers. **Reserved** for VES-160 ③ (token-budget compaction); never
+  written yet. Rollout reconstruction reverse-scans for the newest one.
 
 Persist-before-deliver: the session actor calls :meth:`append_batch` before
 fanning an event out to subscribers, mirroring Codex ``send_event_raw`` so a
 reconnecting client can replay from ``after_seq`` without gaps.
+
+Two read shapes are exposed:
+
+* :meth:`read_session_transcript` — ``emitted_event`` only, used by the
+  VES-168 WS ``after_seq`` replay path (process re-delivery).
+* :meth:`read_session_rollout` — the full RolloutItem superset, used by the
+  VES-160 Phase 1.5 ContextManager transcript adapter (rollout
+  reconstruction). Both order by the session-monotonic ``global_seq`` so the
+  cursor semantics match the resume endpoint.
 """
 
 from __future__ import annotations
@@ -19,7 +35,7 @@ import json
 from collections.abc import Iterable, Sequence
 from dataclasses import dataclass
 from datetime import datetime
-from typing import TYPE_CHECKING, Any
+from typing import TYPE_CHECKING, Any, Final
 
 from vestry.logging import get_logger
 
@@ -29,10 +45,30 @@ if TYPE_CHECKING:
 
 logger = get_logger(__name__)
 
+# Codex RolloutItem superset discriminators (``chat_run_events.item_kind``).
 ITEM_KIND_EMITTED_EVENT = "emitted_event"
-# Reserved for VES-160 Phase 1.5 — not written or read by this module.
+# Reserved for VES-160 Phase 1.5 / ③ — never written by this module yet, but
+# included in the rollout read interface so the transcript seam is ready.
 ITEM_KIND_RESPONSE_ITEM = "response_item"
 ITEM_KIND_CONTEXT_CHECKPOINT = "context_checkpoint"
+
+# Documentation/typing aid: maps the local ``item_kind`` discriminator onto
+# the Codex ``RolloutItem`` variant it mirrors. Keeps the superset contract
+# explicit so future kinds stay aligned with Codex semantics.
+CODEX_ROLLOUT_ITEM_KINDS: Final[dict[str, str]] = {
+    ITEM_KIND_EMITTED_EVENT: "EventMsg",
+    ITEM_KIND_RESPONSE_ITEM: "ResponseItem",
+    ITEM_KIND_CONTEXT_CHECKPOINT: "Compacted",
+}
+
+# Kinds that participate in transcript / rollout reconstruction, in the order
+# a forward replay should consider them. The reconstruction reverse-scans for
+# the newest ``context_checkpoint`` then forward-replays the suffix.
+TRANSCRIPT_ITEM_KINDS: Final[tuple[str, ...]] = (
+    ITEM_KIND_EMITTED_EVENT,
+    ITEM_KIND_RESPONSE_ITEM,
+    ITEM_KIND_CONTEXT_CHECKPOINT,
+)
 
 # Terminal runtime event names used by cold-recovery to detect whether a run
 # reached a terminal state (otherwise it is marked aborted on restart).
@@ -111,6 +147,7 @@ class ChatRunEventStore:
         session_id: str | None = None,
         after_seq: int = 0,
         item_kind: str | None = ITEM_KIND_EMITTED_EVENT,
+        item_kinds: Sequence[str] | None = None,
         limit: int | None = None,
     ) -> list[ChatRunEventRecord]:
         """List events ordered by the session-monotonic ``global_seq``.
@@ -119,6 +156,11 @@ class ChatRunEventStore:
         client can pass back the highest cursor it has already rendered. Pass
         ``run_id`` for run-scoped reads, ``session_id`` for session-scoped
         replay (the session actor's fan-out path).
+
+        Filter by a single ``item_kind`` (default ``emitted_event``) or, for
+        rollout reads spanning the superset, pass ``item_kinds`` (an
+        ``item_kind IN (...)`` match) which takes precedence. Pass
+        ``item_kind=None`` and no ``item_kinds`` to read every kind.
         """
         if run_id is None and session_id is None:
             raise ValueError("list_events requires run_id or session_id")
@@ -130,7 +172,10 @@ class ChatRunEventStore:
         if session_id is not None:
             params.append(session_id)
             conditions.append(f"session_id = ${len(params)}")
-        if item_kind is not None:
+        if item_kinds is not None:
+            params.append(list(item_kinds))
+            conditions.append(f"item_kind = ANY(${len(params)}::text[])")
+        elif item_kind is not None:
             params.append(item_kind)
             conditions.append(f"item_kind = ${len(params)}")
         sql = (
@@ -185,9 +230,7 @@ class ChatRunEventStore:
     #
     # VES-160's ContextManager programs against a ``TranscriptStore`` port and
     # ships an interim RAG adapter. In Phase 1.5 it swaps that adapter to read
-    # from this table without changing ContextManager itself. We provide the
-    # read shape now (``emitted_event`` only); checkpoint/response-item reads
-    # land with Phase 1.5.
+    # from this table without changing ContextManager itself.
     # ------------------------------------------------------------------
 
     async def read_session_transcript(
@@ -196,11 +239,39 @@ class ChatRunEventStore:
         *,
         after_seq: int = 0,
     ) -> list[ChatRunEventRecord]:
-        """TranscriptStore-compatible: ordered transcript events for a session."""
+        """VES-168 WS replay: ordered ``emitted_event`` rows for a session.
+
+        Used by the session actor's ``after_seq`` re-delivery path. This is
+        the *process replay* shape (emitted UI events only), distinct from the
+        rollout shape used to rebuild the model transcript.
+        """
         return await self.list_events(
             session_id=session_id,
             after_seq=after_seq,
             item_kind=ITEM_KIND_EMITTED_EVENT,
+        )
+
+    async def read_session_rollout(
+        self,
+        session_id: str,
+        *,
+        after_seq: int = 0,
+        item_kinds: Sequence[str] = TRANSCRIPT_ITEM_KINDS,
+    ) -> list[ChatRunEventRecord]:
+        """VES-160 Phase 1.5: ordered rollout records (RolloutItem superset).
+
+        Unlike :meth:`read_session_transcript` (``emitted_event`` only), this
+        returns the full superset — emitted events plus the reserved
+        ``response_item`` / ``context_checkpoint`` kinds — so the ContextManager
+        transcript adapter can run rollout reconstruction (reverse-scan the
+        newest checkpoint, then forward-replay the suffix). Ordered by
+        ``global_seq`` and matched against ``after_seq``, aligning the cursor
+        with the VES-168 resume endpoint.
+        """
+        return await self.list_events(
+            session_id=session_id,
+            after_seq=after_seq,
+            item_kinds=item_kinds,
         )
 
     @staticmethod
@@ -234,10 +305,12 @@ class ChatRunEventStore:
 
 
 __all__ = [
+    "CODEX_ROLLOUT_ITEM_KINDS",
     "ITEM_KIND_CONTEXT_CHECKPOINT",
     "ITEM_KIND_EMITTED_EVENT",
     "ITEM_KIND_RESPONSE_ITEM",
     "TERMINAL_RUNTIME_EVENTS",
+    "TRANSCRIPT_ITEM_KINDS",
     "ChatRunEventRecord",
     "ChatRunEventStore",
 ]

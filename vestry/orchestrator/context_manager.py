@@ -1,7 +1,15 @@
 from __future__ import annotations
 
 from dataclasses import dataclass
-from typing import Any, Protocol
+from typing import TYPE_CHECKING, Any, Protocol
+
+from vestry.runtime.chat_run_events import (
+    ITEM_KIND_CONTEXT_CHECKPOINT,
+    ITEM_KIND_EMITTED_EVENT,
+)
+
+if TYPE_CHECKING:
+    from collections.abc import Sequence
 
 
 @dataclass(frozen=True, slots=True)
@@ -84,3 +92,121 @@ class RagRetrievalTranscriptStore:
             rows.append((created_iso, user_q, assistant_a))
         rows.sort(key=lambda t: t[0])
         return [ConversationTurn(user=u, assistant=a) for _, u, a in rows]
+
+
+def _rollout_turns(records: Sequence[Any]) -> list[ConversationTurn]:
+    """Rollout reconstruction over chat_run_events rows (VES-160 Phase 1.5).
+
+    Mirrors Codex rollout replay: **reverse-scan** for the newest
+    ``context_checkpoint`` (Codex ``Compacted``) record, then **forward-replay
+    the suffix** after it. Phase 1.5 reserves but never writes checkpoints, so
+    the scan finds none and this degrades to a full forward replay; the seam is
+    kept ready for ③ compaction without changing this code path.
+
+    Within the replayed suffix, each chat run contributes one
+    ``ConversationTurn``: the ``run_started`` event carries the user input and
+    the matching ``run_completed`` event carries the user-visible assistant
+    answer. Runs are emitted in ``run_started`` (chronological ``global_seq``)
+    order. ``response_item`` rows (Codex ``ResponseItem``) are reserved for ③
+    and intentionally not projected here.
+    """
+    start = 0
+    for index in range(len(records) - 1, -1, -1):
+        if getattr(records[index], "item_kind", None) == ITEM_KIND_CONTEXT_CHECKPOINT:
+            start = index + 1
+            break
+
+    user_by_run: dict[str, str] = {}
+    assistant_by_run: dict[str, str] = {}
+    order: list[str] = []
+    for record in records[start:]:
+        if getattr(record, "item_kind", None) != ITEM_KIND_EMITTED_EVENT:
+            continue
+        event = getattr(record, "event", None)
+        if not isinstance(event, dict):
+            continue
+        run_id = str(getattr(record, "run_id", "") or "")
+        if not run_id:
+            continue
+        name = event.get("event")
+        if name == "run_started":
+            text = (event.get("input") or "").strip()
+            if not text:
+                continue
+            if run_id not in order:
+                order.append(run_id)
+            user_by_run[run_id] = text
+        elif name == "run_completed":
+            output = event.get("output")
+            answer = output.get("answer") if isinstance(output, dict) else None
+            if not isinstance(answer, dict):
+                continue
+            if answer.get("visibility", "user") != "user":
+                continue
+            text = (answer.get("text") or "").strip()
+            if not text:
+                continue
+            if run_id not in order:
+                order.append(run_id)
+            assistant_by_run[run_id] = text
+
+    pairs: list[ConversationTurn] = []
+    for run_id in order:
+        user = user_by_run.get(run_id, "")
+        assistant = assistant_by_run.get(run_id, "")
+        if user and assistant:
+            pairs.append(ConversationTurn(user=user, assistant=assistant))
+    return pairs
+
+
+@dataclass(frozen=True, slots=True)
+class ChatRunEventsTranscriptStore:
+    """chat_run_events-backed ``TranscriptStore`` (VES-168 event source).
+
+    The single transcript truth for ContextManager as of Phase 1.5, replacing
+    the interim :class:`RagRetrievalTranscriptStore`. Holds **pre-fetched**
+    rollout records (duck-typed: each exposes ``run_id`` / ``item_kind`` /
+    ``event``) so :meth:`history_pairs` stays synchronous and ContextManager is
+    zero-change. Construct it with :meth:`from_event_store`, which performs the
+    async fetch and applies rollout reconstruction.
+
+    Coexistence contract (Phase 1.5 decision (a)): ``rag_conversations`` stays
+    the curated final-interaction store (retrieval / UI / memory);
+    ``chat_run_events`` is the event + transcript truth read here. The session
+    actor is the single writer of both, which locks the drift the Phase warns
+    about.
+    """
+
+    records: tuple[Any, ...] = ()
+
+    @classmethod
+    async def from_event_store(
+        cls,
+        event_store: Any,
+        session_id: str | None,
+        *,
+        exclude_run_id: str | None = None,
+        after_seq: int = 0,
+    ) -> ChatRunEventsTranscriptStore:
+        """Fetch the session rollout and wrap it for synchronous projection.
+
+        ``exclude_run_id`` drops the in-flight turn's own rows (its
+        ``run_started`` is persisted before synthesis runs) so the current
+        query is not echoed back into history. ``after_seq`` mirrors the
+        VES-168 resume cursor for partial rehydration.
+        """
+        if not session_id:
+            return cls()
+        records = await event_store.read_session_rollout(
+            session_id, after_seq=after_seq
+        )
+        if exclude_run_id:
+            records = [
+                record
+                for record in records
+                if getattr(record, "run_id", None) != exclude_run_id
+            ]
+        return cls(records=tuple(records))
+
+    def history_pairs(self) -> list[ConversationTurn]:
+        return _rollout_turns(self.records)

@@ -13,10 +13,13 @@ from langgraph.config import get_stream_writer
 
 from vestry.application.services.facts import FactCollector
 from vestry.infrastructure.rag.memory import MemoryService
+from vestry.logging import get_logger
 from vestry.orchestrator.citation_normalizer import CitationNormalizer
 from vestry.orchestrator.context_manager import (
+    ChatRunEventsTranscriptStore,
     ContextManager,
     RagRetrievalTranscriptStore,
+    TranscriptStore,
 )
 from vestry.orchestrator.prompts.fragments import (
     PermissionSummary,
@@ -60,6 +63,7 @@ from vestry.presentation.schemas.streaming import FactRow
 from vestry.runtime import (
     AnswerPayload,
     ArtifactPayload,
+    ChatRunEventStore,
     EvidenceRecord,
     ProvenanceRecord,
     ReasoningDeltaEvent,
@@ -95,6 +99,8 @@ from .types import (
     VerificationRecord,
     thaw_json_object,
 )
+
+logger = get_logger(__name__)
 
 _RAW_REF_MARKER_RE = re.compile(r"\s*\[ref:[A-Za-z0-9_:-]+\]")
 _FACT_SEQUENCE_RE = re.compile(r"_(\d+)$")
@@ -345,7 +351,7 @@ def _format_fact_rows_for_revise(facts: Any) -> str:
         unit_part = ""
         if currency:
             unit_part = f" {currency}"
-        elif unit:
+        elif unit and unit != "currency":
             unit_part = f" {unit}"
         lines.append(f"- [ref:{fact_id}] {label}: {display_value}{unit_part}")
     return "\n".join(lines)
@@ -604,6 +610,54 @@ def _retrieval_state_from_context(context: GraphNodeContext) -> RetrievalState |
     return RetrievalState.model_validate(thaw_json_object(raw))
 
 
+def _rag_interim_transcript_store(
+    context: GraphNodeContext,
+) -> RagRetrievalTranscriptStore:
+    """Phase 1 interim adapter: project history from already-retrieved memory.
+
+    Retained only as the fallback when the chat_run_events event source is
+    unavailable (no MemoryService / no session_id), e.g. legacy or test paths.
+    """
+    retrieval_state = _retrieval_state_from_context(context)
+    selected_items = (
+        tuple(retrieval_state.selected_context.items)
+        if retrieval_state is not None
+        else ()
+    )
+    return RagRetrievalTranscriptStore(selected_items=selected_items)
+
+
+async def _build_transcript_store(
+    *,
+    context: GraphNodeContext,
+    memory_service: MemoryService | None,
+    session_id: str | None,
+    exclude_run_id: str | None,
+) -> TranscriptStore:
+    """Resolve the ContextManager transcript source for a non-resume turn.
+
+    Phase 1.5: ``chat_run_events`` is the single transcript truth — when the
+    event store is reachable (MemoryService + session_id) we read the session
+    rollout from it, even if empty. The interim RAG projection is used only
+    when the event store is genuinely unavailable, so we never read history
+    from two truth sources at once (drift lock, decision (a)).
+    """
+    if memory_service is not None and session_id:
+        try:
+            return await ChatRunEventsTranscriptStore.from_event_store(
+                ChatRunEventStore(memory=memory_service),
+                session_id,
+                exclude_run_id=exclude_run_id,
+            )
+        except Exception as exc:  # pragma: no cover - defensive fallback
+            logger.warning(
+                "chat_run_events_transcript_unavailable",
+                session_id=session_id,
+                error=str(exc),
+            )
+    return _rag_interim_transcript_store(context)
+
+
 def _format_selected_context(context: GraphNodeContext) -> str:
     retrieval_state = _retrieval_state_from_context(context)
     if retrieval_state is None or not retrieval_state.selected_context.items:
@@ -860,18 +914,25 @@ class SynthesisNodeService:
             # pairs (so the LLM sees a true multi-turn dialog, not a flat blob
             # of RAG-style memory text in the system prompt), skips those pairs
             # on revise, and appends the revise block when revising.
-            retrieval_state_for_history = _retrieval_state_from_context(context)
-            selected_items = (
-                tuple(retrieval_state_for_history.selected_context.items)
-                if retrieval_state_for_history is not None
-                else ()
-            )
+            #
+            # Phase 1.5: the transcript is rebuilt from chat_run_events (the
+            # single transcript truth) via rollout reconstruction; the in-flight
+            # run is excluded so the current query is not echoed into history.
+            # Revise turns discard history (build_loop_input skips it), so skip
+            # the rollout DB fetch entirely and use an empty store.
+            if is_revise:
+                transcript_store: TranscriptStore = ChatRunEventsTranscriptStore()
+            else:
+                transcript_store = await _build_transcript_store(
+                    context=context,
+                    memory_service=self._memory_service,
+                    session_id=turn_context.session_id,
+                    exclude_run_id=run_id,
+                )
             cm = ContextManager(
                 system_prompt=system_prompt,
                 query=context.request.query,
-                transcript_store=RagRetrievalTranscriptStore(
-                    selected_items=selected_items
-                ),
+                transcript_store=transcript_store,
             )
             loop_input = cm.build_loop_input(
                 is_revise=is_revise,
