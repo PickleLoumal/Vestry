@@ -26,6 +26,8 @@ from vestry.orchestrator.tools.facts import _attach_facts
 
 def build_quant_handlers(quant_agent) -> dict[str, Any]:
     async def quant_deep_scan(arguments: dict[str, Any]) -> dict[str, Any]:
+        if "cashflow_months" in arguments and "cash_flow_months" not in arguments:
+            arguments["cash_flow_months"] = arguments.pop("cashflow_months")
         if "cash_flow_months" in arguments:
             arguments["cash_flow_months"] = int(arguments["cash_flow_months"])
         result = await quant_deep_scan_impl(agent=quant_agent, **arguments)

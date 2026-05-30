@@ -44,3 +44,25 @@ async def test_build_runtime_tool_handlers_materializes_facts_and_wraps_errors()
         "error_message": "boom",
         "summary": "Tool 'market_snapshot' failed: RuntimeError: boom",
     }
+
+
+@pytest.mark.asyncio
+async def test_quant_deep_scan_handler_accepts_cashflow_months_alias(monkeypatch) -> None:
+    from vestry.orchestrator.tools.handlers import quant as quant_handlers_module
+
+    async def _fake_deep_scan_impl(*, agent, cash_flow_months: int) -> dict[str, object]:
+        return {
+            "agent": agent,
+            "cash_flow_months": cash_flow_months,
+        }
+
+    monkeypatch.setattr(
+        quant_handlers_module,
+        "quant_deep_scan_impl",
+        _fake_deep_scan_impl,
+    )
+
+    handlers = quant_handlers_module.build_quant_handlers(quant_agent="fake-agent")
+    result = await handlers["quant_deep_scan"]({"cashflow_months": "6"})
+
+    assert result["cash_flow_months"] == 6
