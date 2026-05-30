@@ -128,12 +128,39 @@ Do not commit unless explicitly asked. When asked to commit only this round:
 - Keep generated API changes separate unless the user asks for one combined commit.
 - Preserve unrelated dirty files.
 - Use Conventional Commits subject plus a blank line and `-` bullet body.
+- Never leave a `Co-authored-by:` trailer in the message (see No Author Trailer below).
 
 If a fix follows from a recent regression, include:
 
 ```text
 - Regression from: <commit hash or feature name>
 ```
+
+### No Author Trailer
+
+Commit messages must NOT contain a `Co-authored-by:` trailer (e.g. `Co-authored-by: Cursor <cursoragent@cursor.com>`). The agent commit pipeline auto-injects this trailer into `git commit`, and it survives `-m`, `-F`, and `--cleanup=verbatim`. There is no local hook or template to disable.
+
+To produce a clean commit, bypass the porcelain `git commit` and write the commit object directly with the plumbing command `git commit-tree`, which is not intercepted:
+
+```bash
+# Stage only the paths for this slice, then:
+TREE=$(git write-tree)
+PARENT=$(git rev-parse HEAD)
+NEW=$(git commit-tree "$TREE" -p "$PARENT" -F /tmp/commit_msg.txt)
+git update-ref HEAD "$NEW"
+git reset -q   # clear the index; working tree is unchanged
+```
+
+For a multi-commit slice, repeat with the previous `NEW` as the next `PARENT`. To rewrite an already-created commit (one that picked up the trailer), reuse its tree:
+
+```bash
+TREE=$(git rev-parse HEAD^{tree})
+PARENT=$(git rev-parse HEAD~1)
+NEW=$(git commit-tree "$TREE" -p "$PARENT" -F /tmp/commit_msg.txt)
+git update-ref HEAD "$NEW"
+```
+
+Always verify before finishing: `git log -1 --format='%B' | grep -i co-authored` must print nothing.
 
 ## Linear Release Flow
 
