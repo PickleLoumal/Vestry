@@ -13,6 +13,7 @@ import type { CreditCardProfileInputGracePeriodDays } from './creditCardProfileI
 import type { CreditCardProfileInputAutopayMode } from './creditCardProfileInputAutopayMode'
 import type { CreditCardProfileInputMinimumPaymentRule } from './creditCardProfileInputMinimumPaymentRule'
 import type { CreditCardProfileInputMinimumPaymentFixedAmount } from './creditCardProfileInputMinimumPaymentFixedAmount'
+import type { CreditCardProfileInputDefaultFundingAccountId } from './creditCardProfileInputDefaultFundingAccountId'
 
 export interface CreditCardProfileInput {
   issuer?: CreditCardProfileInputIssuer
@@ -23,4 +24,5 @@ export interface CreditCardProfileInput {
   autopay_mode?: CreditCardProfileInputAutopayMode
   minimum_payment_rule?: CreditCardProfileInputMinimumPaymentRule
   minimum_payment_fixed_amount?: CreditCardProfileInputMinimumPaymentFixedAmount
+  default_funding_account_id?: CreditCardProfileInputDefaultFundingAccountId
 }

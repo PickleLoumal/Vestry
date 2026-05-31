@@ -955,6 +955,40 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/accounts/{account_id}/statements": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** List Credit Card Statements */
+        get: operations["list_credit_card_statements_accounts__account_id__statements_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/accounts/{account_id}/statements/{statement_id}/pay": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Pay Credit Card Statement */
+        post: operations["pay_credit_card_statement_accounts__account_id__statements__statement_id__pay_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/accounts/{account_id}": {
         parameters: {
             query?: never;
@@ -2095,6 +2129,8 @@ export interface components {
             card_network: "generic" | "visa" | "mastercard";
             /** @description Credit-card specific profile metadata */
             credit_card?: components["schemas"]["CreditCardProfileInput"] | null;
+            /** @description Optional confirmed previous statement to seed a new credit card */
+            seed_statement?: components["schemas"]["CreditCardSeedStatementInput"] | null;
         };
         /**
          * AccountCreateResponse
@@ -2929,9 +2965,11 @@ export interface components {
             /** Autopay Mode */
             autopay_mode?: ("off" | "minimum_due" | "statement_balance" | "full_balance") | null;
             /** Minimum Payment Rule */
-            minimum_payment_rule?: ("issuer_default" | "fixed_amount" | "percentage_of_balance") | null;
+            minimum_payment_rule?: ("issuer_default" | "fixed_amount") | null;
             /** Minimum Payment Fixed Amount */
             minimum_payment_fixed_amount?: number | null;
+            /** Default Funding Account Id */
+            default_funding_account_id?: string | null;
         };
         /** CreditCardProfileResponse */
         CreditCardProfileResponse: {
@@ -2948,9 +2986,11 @@ export interface components {
             /** Autopay Mode */
             autopay_mode?: ("off" | "minimum_due" | "statement_balance" | "full_balance") | null;
             /** Minimum Payment Rule */
-            minimum_payment_rule?: ("issuer_default" | "fixed_amount" | "percentage_of_balance") | null;
+            minimum_payment_rule?: ("issuer_default" | "fixed_amount") | null;
             /** Minimum Payment Fixed Amount */
             minimum_payment_fixed_amount?: number | null;
+            /** Default Funding Account Id */
+            default_funding_account_id?: string | null;
             /**
              * Installment Outstanding Amount
              * @description Remaining installment commitments not yet posted into the ledger balance
@@ -2977,6 +3017,11 @@ export interface components {
              */
             next_statement_amount?: number | null;
             /**
+             * Next Statement New Charges
+             * @description Open-cycle net new charges (excludes carryover from prior cycles)
+             */
+            next_statement_new_charges?: number | null;
+            /**
              * Next Statement Cycle Start
              * @description Inclusive start date for the open statement cycle
              */
@@ -2986,6 +3031,91 @@ export interface components {
              * @description Statement closing date for the open cycle
              */
             next_statement_cycle_end?: string | null;
+        };
+        /** CreditCardSeedStatementInput */
+        CreditCardSeedStatementInput: {
+            /** Statement Balance */
+            statement_balance: number;
+            /**
+             * Closing Date
+             * Format: date
+             */
+            closing_date: string;
+            /**
+             * Due Date
+             * Format: date
+             */
+            due_date: string;
+            /** Minimum Due */
+            minimum_due: number;
+        };
+        /** CreditCardStatementPaymentRequest */
+        CreditCardStatementPaymentRequest: {
+            /**
+             * Mode
+             * @enum {string}
+             */
+            mode: "minimum" | "full" | "custom";
+            /** Custom Amount */
+            custom_amount?: number | null;
+            /** Funding Account Id */
+            funding_account_id: string;
+            /** Over Under Decision */
+            over_under_decision?: ("carry" | "overpay" | "reconcile") | null;
+        };
+        /** CreditCardStatementPaymentResponse */
+        CreditCardStatementPaymentResponse: {
+            statement: components["schemas"]["CreditCardStatementResponse"];
+            /** Transaction */
+            transaction: {
+                [key: string]: unknown;
+            };
+        };
+        /** CreditCardStatementResponse */
+        CreditCardStatementResponse: {
+            /** Id */
+            id?: string | null;
+            /** Account Id */
+            account_id: string;
+            /** Ledger Id */
+            ledger_id: string;
+            /**
+             * Cycle Start Date
+             * Format: date
+             */
+            cycle_start_date: string;
+            /**
+             * Closing Date
+             * Format: date
+             */
+            closing_date: string;
+            /**
+             * Due Date
+             * Format: date
+             */
+            due_date: string;
+            /** Previous Balance */
+            previous_balance: number;
+            /** New Charges */
+            new_charges: number;
+            /** Payments Credits */
+            payments_credits: number;
+            /** Statement Balance */
+            statement_balance: number;
+            /** Minimum Payment Due */
+            minimum_payment_due: number;
+            /** Paid Amount */
+            paid_amount: number;
+            /** Status */
+            status: string;
+            /** Source */
+            source: string;
+            /** Is Confirmed */
+            is_confirmed: boolean;
+            /** Is Open */
+            is_open: boolean;
+            /** Notes */
+            notes?: string | null;
         };
         /**
          * CuratedMemoryItem
@@ -3326,7 +3456,7 @@ export interface components {
         };
         /**
          * DreamRunSummary
-         * @description Summary row for Dream run history and status endpoints.
+         * @description Summary row for Dream run history and status use cases.
          */
         DreamRunSummary: {
             /**
@@ -9276,6 +9406,84 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["AccountPreviewResponse"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    list_credit_card_statements_accounts__account_id__statements_get: {
+        parameters: {
+            query?: never;
+            header?: {
+                authorization?: string | null;
+            };
+            path: {
+                /** @description Ledger account ID */
+                account_id: string;
+            };
+            cookie?: {
+                vestry_session?: string | null;
+            };
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["CreditCardStatementResponse"][];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    pay_credit_card_statement_accounts__account_id__statements__statement_id__pay_post: {
+        parameters: {
+            query?: never;
+            header?: {
+                authorization?: string | null;
+            };
+            path: {
+                /** @description Ledger account ID */
+                account_id: string;
+                /** @description Credit-card statement ID */
+                statement_id: string;
+            };
+            cookie?: {
+                vestry_session?: string | null;
+            };
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["CreditCardStatementPaymentRequest"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["CreditCardStatementPaymentResponse"];
                 };
             };
             /** @description Validation Error */

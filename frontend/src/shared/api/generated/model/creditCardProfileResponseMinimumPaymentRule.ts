@@ -6,8 +6,4 @@
  * OpenAPI spec version: 0.2.0
  */
 
-export type CreditCardProfileResponseMinimumPaymentRule =
-  | 'issuer_default'
-  | 'fixed_amount'
-  | 'percentage_of_balance'
-  | null
+export type CreditCardProfileResponseMinimumPaymentRule = 'issuer_default' | 'fixed_amount' | null

@@ -13,11 +13,13 @@ import type { CreditCardProfileResponseGracePeriodDays } from './creditCardProfi
 import type { CreditCardProfileResponseAutopayMode } from './creditCardProfileResponseAutopayMode'
 import type { CreditCardProfileResponseMinimumPaymentRule } from './creditCardProfileResponseMinimumPaymentRule'
 import type { CreditCardProfileResponseMinimumPaymentFixedAmount } from './creditCardProfileResponseMinimumPaymentFixedAmount'
+import type { CreditCardProfileResponseDefaultFundingAccountId } from './creditCardProfileResponseDefaultFundingAccountId'
 import type { CreditCardProfileResponseInstallmentOutstandingAmount } from './creditCardProfileResponseInstallmentOutstandingAmount'
 import type { CreditCardProfileResponseTotalExposureAmount } from './creditCardProfileResponseTotalExposureAmount'
 import type { CreditCardProfileResponseAvailableCredit } from './creditCardProfileResponseAvailableCredit'
 import type { CreditCardProfileResponseUtilizationPct } from './creditCardProfileResponseUtilizationPct'
 import type { CreditCardProfileResponseNextStatementAmount } from './creditCardProfileResponseNextStatementAmount'
+import type { CreditCardProfileResponseNextStatementNewCharges } from './creditCardProfileResponseNextStatementNewCharges'
 import type { CreditCardProfileResponseNextStatementCycleStart } from './creditCardProfileResponseNextStatementCycleStart'
 import type { CreditCardProfileResponseNextStatementCycleEnd } from './creditCardProfileResponseNextStatementCycleEnd'
 
@@ -30,6 +32,7 @@ export interface CreditCardProfileResponse {
   autopay_mode?: CreditCardProfileResponseAutopayMode
   minimum_payment_rule?: CreditCardProfileResponseMinimumPaymentRule
   minimum_payment_fixed_amount?: CreditCardProfileResponseMinimumPaymentFixedAmount
+  default_funding_account_id?: CreditCardProfileResponseDefaultFundingAccountId
   /** Remaining installment commitments not yet posted into the ledger balance */
   installment_outstanding_amount?: CreditCardProfileResponseInstallmentOutstandingAmount
   /** Combined card exposure = current owed + unposted installment commitments */
@@ -40,6 +43,8 @@ export interface CreditCardProfileResponse {
   utilization_pct?: CreditCardProfileResponseUtilizationPct
   /** Backend-calculated open-cycle statement amount as of today */
   next_statement_amount?: CreditCardProfileResponseNextStatementAmount
+  /** Open-cycle net new charges (excludes carryover from prior cycles) */
+  next_statement_new_charges?: CreditCardProfileResponseNextStatementNewCharges
   /** Inclusive start date for the open statement cycle */
   next_statement_cycle_start?: CreditCardProfileResponseNextStatementCycleStart
   /** Statement closing date for the open cycle */
