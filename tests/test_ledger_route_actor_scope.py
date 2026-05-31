@@ -1,0 +1,113 @@
+from __future__ import annotations
+
+from uuid import UUID, uuid4
+
+from fastapi import FastAPI
+from fastapi.testclient import TestClient
+
+from vestry.presentation.dependencies import CurrentUser, get_current_user
+from vestry.presentation.dependencies import ledger as ledger_dependencies
+from vestry.presentation.routers import accounts, budgets, categories, subscriptions
+
+
+def _current_user(actor_id: UUID):
+    async def _inner() -> CurrentUser:
+        return CurrentUser(
+            id=actor_id,
+            username="alice",
+            display_name=None,
+            avatar_url=None,
+            is_admin=False,
+        )
+
+    return _inner
+
+
+def _app(actor_id: UUID) -> FastAPI:
+    app = FastAPI()
+    app.include_router(accounts.router, prefix="/accounts")
+    app.include_router(budgets.router, prefix="/budgets")
+    app.include_router(categories.router, prefix="/categories")
+    app.include_router(subscriptions.router, prefix="/subscriptions")
+    app.dependency_overrides[get_current_user] = _current_user(actor_id)
+    return app
+
+
+def test_accounts_route_constructs_actor_scoped_repo(monkeypatch) -> None:
+    actor_id = uuid4()
+    captured: dict[str, str | None] = {}
+
+    class _Repo:
+        def __init__(self, *, owner_user_id: str | None = None) -> None:
+            captured["owner_user_id"] = owner_user_id
+
+        async def list_accounts(self, account_type: str):
+            assert account_type == "asset"
+            return []
+
+    monkeypatch.setattr(ledger_dependencies, "LedgerAccountRepository", _Repo)
+
+    response = TestClient(_app(actor_id)).get("/accounts/?account_type=asset")
+
+    assert response.status_code == 200
+    assert captured["owner_user_id"] == str(actor_id)
+
+
+def test_budgets_route_constructs_actor_scoped_repo(monkeypatch) -> None:
+    actor_id = uuid4()
+    captured: dict[str, str | None] = {}
+
+    class _Repo:
+        def __init__(self, *, owner_user_id: str | None = None) -> None:
+            captured["owner_user_id"] = owner_user_id
+
+        async def list(self, *, period_type=None, scope_family=None):
+            assert period_type is None
+            assert scope_family is None
+            return []
+
+    monkeypatch.setattr(ledger_dependencies, "LedgerBudgetRepository", _Repo)
+
+    response = TestClient(_app(actor_id)).get("/budgets")
+
+    assert response.status_code == 200
+    assert captured["owner_user_id"] == str(actor_id)
+
+
+def test_categories_route_constructs_actor_scoped_repo(monkeypatch) -> None:
+    actor_id = uuid4()
+    captured: dict[str, str | None] = {}
+
+    class _Repo:
+        def __init__(self, *, owner_user_id: str | None = None) -> None:
+            captured["owner_user_id"] = owner_user_id
+
+        async def list_categories(self):
+            return []
+
+    monkeypatch.setattr(ledger_dependencies, "LedgerCategoryRepository", _Repo)
+
+    response = TestClient(_app(actor_id)).get("/categories")
+
+    assert response.status_code == 200
+    assert captured["owner_user_id"] == str(actor_id)
+
+
+def test_subscriptions_route_constructs_actor_scoped_repo(monkeypatch) -> None:
+    actor_id = uuid4()
+    captured: dict[str, str | None] = {}
+
+    class _Repo:
+        def __init__(self, *, owner_user_id: str | None = None) -> None:
+            captured["owner_user_id"] = owner_user_id
+
+        async def list(self, *, active_only: bool):
+            assert active_only is True
+            return []
+
+    monkeypatch.setattr(ledger_dependencies, "LedgerSubscriptionRepository", _Repo)
+
+    response = TestClient(_app(actor_id)).get("/subscriptions")
+
+    assert response.status_code == 200
+    assert captured["owner_user_id"] == str(actor_id)

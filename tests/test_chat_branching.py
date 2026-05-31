@@ -1,13 +1,14 @@
 from __future__ import annotations
 
 import uuid
+from datetime import UTC, datetime, timedelta
 from typing import Any
 from unittest.mock import AsyncMock, MagicMock
 
 import pytest
 
-from vestry.infrastructure.rag.memory import MemoryService
 from vestry.application.services.session_history import MemorySessionHistoryBackend
+from vestry.infrastructure.rag.memory import MemoryService
 from vestry.infrastructure.rag.models import Interaction
 from vestry.orchestrator.langgraph.types import (
     GraphRunRequest,
@@ -15,7 +16,12 @@ from vestry.orchestrator.langgraph.types import (
     GraphRunStatus,
     ProviderName,
 )
-from vestry.runtime import AnswerPayload, EvidencePayload, RunCompletedEvent, RunOutput
+from vestry.runtime import (
+    AnswerPayload,
+    EvidencePayload,
+    RunCompletedEvent,
+    RunOutput,
+)
 from vestry.runtime.chat_service import LangGraphChatService
 from vestry.runtime.graph_service import GraphStreamUpdate
 
@@ -42,7 +48,10 @@ def _interaction(
     )
 
 
-def _completed_result(request: GraphRunRequest, answer: str = "Branched answer.") -> GraphRunResult:
+def _completed_result(
+    request: GraphRunRequest,
+    answer: str = "Branched answer.",
+) -> GraphRunResult:
     completed = RunCompletedEvent(
         run_id=request.run_id,
         sequence=0,
@@ -81,20 +90,65 @@ class _AsyncContext:
         return None
 
 
+def _rag_row(
+    interaction_id: str,
+    *,
+    query: str,
+    parent_interaction_id: str | None,
+    branch_id: str,
+    created_at: datetime,
+) -> dict[str, Any]:
+    return {
+        "id": interaction_id,
+        "session_id": "session-1",
+        "parent_interaction_id": parent_interaction_id,
+        "branch_id": branch_id,
+        "branch_origin_id": None,
+        "query": query,
+        "response_summary": f"Answer for {query}",
+        "tools_used": [],
+        "output_schema": None,
+        "markdown": f"Answer for {query}",
+        "source_urls": [],
+        "thinking_steps": None,
+        "thinking_start_ms": None,
+        "reasoning_text": None,
+        "interaction_kind": "chat_turn",
+        "interaction_metadata": None,
+        "approvals": None,
+        "tool_permissions": None,
+        "references": None,
+        "formulas": None,
+        "parts": [],
+        "document": None,
+        "facts": None,
+        "verified_claims": None,
+        "formula_fact_ids": None,
+        "stream_version": None,
+        "markdown_compat": None,
+        "success": True,
+        "feedback_vote": None,
+        "created_at": created_at,
+    }
+
+
 class _ConversationStoreConn:
     def __init__(self) -> None:
         self.execute_calls: list[tuple[str, tuple[Any, ...]]] = []
+        self.fetchval_calls: list[tuple[str, tuple[Any, ...]]] = []
 
     def transaction(self) -> _AsyncContext:
         return _AsyncContext()
 
     async def fetchrow(self, query: str, *args: Any) -> dict[str, Any]:
+        del query, args
         return {
             "active_branch_id": "branch-main",
             "active_tip_interaction_id": "turn-current",
         }
 
     async def fetchval(self, query: str, *args: Any) -> str:
+        self.fetchval_calls.append((query, args))
         return "branch-main"
 
     async def execute(self, query: str, *args: Any) -> None:
@@ -124,11 +178,81 @@ async def test_session_history_backend_reads_active_branch_chain() -> None:
 
 
 @pytest.mark.asyncio
+async def test_active_history_recovers_branch_rows_when_chain_is_self_cyclic(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    base_time = datetime(2026, 5, 30, tzinfo=UTC)
+    branch_id = "branch-main"
+    all_rows = [
+        _rag_row(
+            "turn-1",
+            query="使用longbridge-behavioral-finance 这个skill 分析我的财务状况",
+            parent_interaction_id=None,
+            branch_id=branch_id,
+            created_at=base_time,
+        ),
+        _rag_row(
+            "turn-2",
+            query="那我最近有点财务焦虑怎么办",
+            parent_interaction_id="turn-1",
+            branch_id=branch_id,
+            created_at=base_time + timedelta(minutes=1),
+        ),
+        _rag_row(
+            "turn-3",
+            query="很好 现在再结合我的真实历史开支 给我一份合理的六月预算",
+            parent_interaction_id="turn-3",
+            branch_id=branch_id,
+            created_at=base_time + timedelta(minutes=2),
+        ),
+        _rag_row(
+            "turn-4",
+            query="我这轮session和你讨论了什么?",
+            parent_interaction_id="turn-3",
+            branch_id=branch_id,
+            created_at=base_time + timedelta(minutes=3),
+        ),
+    ]
+
+    class Connection:
+        async def fetchrow(self, query: str, *args: Any) -> dict[str, Any]:
+            del query, args
+            return {
+                "active_branch_id": branch_id,
+                "active_tip_interaction_id": "turn-4",
+            }
+
+        async def fetch(self, query: str, *_args: Any) -> list[dict[str, Any]]:
+            if "WITH RECURSIVE active_chain" in query:
+                return [all_rows[3], all_rows[2]]
+            return list(reversed(all_rows))
+
+    memory = MemoryService(use_tiered_memory=False, use_voyage_embeddings=False)
+    monkeypatch.setattr(memory, "_connection", lambda: _AsyncContext(Connection()))
+    monkeypatch.setattr(memory, "_maybe_backfill_parts", AsyncMock())
+
+    rows = await memory.get_active_session_history(
+        "session-1",
+        limit=50,
+        user_id="user-1",
+    )
+
+    assert [row.interaction_id for row in rows] == [
+        "turn-4",
+        "turn-3",
+        "turn-2",
+        "turn-1",
+    ]
+
+
+@pytest.mark.asyncio
 async def test_persist_interaction_stores_branch_metadata() -> None:
     run_id = str(uuid.uuid4())
     stored: list[Interaction] = []
     memory = MagicMock()
-    memory.store_interaction = AsyncMock(side_effect=lambda interaction: stored.append(interaction))
+    memory.store_interaction = AsyncMock(
+        side_effect=lambda interaction: stored.append(interaction)
+    )
 
     request = GraphRunRequest(
         run_id=run_id,
@@ -166,7 +290,9 @@ async def test_edit_stream_creates_branch_from_target_parent() -> None:
     memory = MagicMock()
     memory.get_interaction = AsyncMock(return_value=target)
     memory.retrieve_session_history = AsyncMock(return_value=[])
-    memory.store_interaction = AsyncMock(side_effect=lambda interaction: stored.append(interaction))
+    memory.store_interaction = AsyncMock(
+        side_effect=lambda interaction: stored.append(interaction)
+    )
     runtime = _Runtime()
 
     svc = LangGraphChatService(runtime_service=runtime, memory_service=memory)
@@ -239,6 +365,41 @@ async def test_conversation_store_infers_active_tip_for_normal_send(
 
 
 @pytest.mark.asyncio
+async def test_conversation_store_does_not_self_parent_on_retry_upsert(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    class RetryConn(_ConversationStoreConn):
+        async def fetchrow(self, query: str, *args: Any) -> dict[str, Any]:
+            del query, args
+            return {
+                "active_branch_id": "branch-main",
+                "active_tip_interaction_id": "turn-current",
+            }
+
+        async def fetchval(self, query: str, *args: Any) -> str | None:
+            self.fetchval_calls.append((query, args))
+            if "SELECT parent_interaction_id" in query:
+                return "turn-parent"
+            return "branch-main"
+
+    conn = RetryConn()
+    svc = MemoryService(use_tiered_memory=False, use_voyage_embeddings=False)
+    monkeypatch.setattr(svc, "_connection", lambda: _AsyncContext(conn))
+
+    await svc._store_to_conversations(
+        _interaction(
+            "turn-current",
+            query="Retry write",
+            parent_interaction_id=None,
+            branch_id=None,
+        )
+    )
+
+    insert_args = conn.execute_calls[0][1]
+    assert insert_args[2] == "turn-parent"
+
+
+@pytest.mark.asyncio
 async def test_regenerate_stream_reuses_query_and_branches_from_target_parent() -> None:
     target = _interaction(
         "turn-2",
@@ -250,7 +411,9 @@ async def test_regenerate_stream_reuses_query_and_branches_from_target_parent() 
     memory = MagicMock()
     memory.get_interaction = AsyncMock(return_value=target)
     memory.retrieve_session_history = AsyncMock(return_value=[])
-    memory.store_interaction = AsyncMock(side_effect=lambda interaction: stored.append(interaction))
+    memory.store_interaction = AsyncMock(
+        side_effect=lambda interaction: stored.append(interaction)
+    )
     runtime = _Runtime()
 
     svc = LangGraphChatService(runtime_service=runtime, memory_service=memory)

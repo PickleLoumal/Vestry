@@ -8,15 +8,17 @@ from __future__ import annotations
 
 from typing import Any
 
-from fastapi import APIRouter, Depends, HTTPException, Path
+from fastapi import APIRouter, HTTPException, Path
 
 from vestry.application.services.reconciliation import (
-    AccountReconciliationService,
     ReconciliationError,
     ReconciliationStaleBalanceError,
 )
-from vestry.ledger.repositories.account import LedgerAccountRepository, _UNSET
-from vestry.presentation.dependencies import get_current_user
+from vestry.ledger.repositories.account import _UNSET
+from vestry.presentation.dependencies.ledger import (
+    AccountReconciliationServiceDep,
+    AccountRepositoryDep,
+)
 from vestry.presentation.schemas.accounts import (
     AccountCreateRequest,
     AccountCreateResponse,
@@ -33,10 +35,6 @@ from vestry.presentation.schemas.reconciliations import (
 )
 
 router = APIRouter()
-
-
-def _get_repo() -> LedgerAccountRepository:
-    return LedgerAccountRepository()
 
 
 def _account_response_from_dict(account_data: dict[str, Any]) -> AccountResponse:
@@ -64,14 +62,13 @@ def _account_response_from_dict(account_data: dict[str, Any]) -> AccountResponse
 
 @router.post(
     "/{account_id}/reconciliations/target-balance",
-    dependencies=[Depends(get_current_user)],
     response_model=TargetBalanceReconcileResponse,
 )
 async def reconcile_account_target_balance(
     request: TargetBalanceReconcileRequest,
+    svc: AccountReconciliationServiceDep,
     account_id: str = Path(..., description="Ledger account ID"),
 ) -> TargetBalanceReconcileResponse:
-    svc = AccountReconciliationService()
     try:
         raw = await svc.apply_target_balance(
             account_id=account_id,
@@ -104,30 +101,28 @@ async def reconcile_account_target_balance(
 
 @router.get(
     "/{account_id}/reconciliations",
-    dependencies=[Depends(get_current_user)],
     response_model=list[ReconciliationRecordResponse],
 )
 async def list_account_reconciliations(
+    repo: AccountRepositoryDep,
+    svc: AccountReconciliationServiceDep,
     account_id: str = Path(..., description="Ledger account ID"),
 ) -> list[ReconciliationRecordResponse]:
-    repo = _get_repo()
     if not await repo.get_account_by_id(account_id):
         raise HTTPException(status_code=404, detail=f"Account {account_id} not found")
-    svc = AccountReconciliationService()
     rows = await svc.list_reconciliations(account_id=account_id)
     return [ReconciliationRecordResponse.model_validate(r) for r in rows]
 
 
 @router.get(
     "/{account_id}/reconciliations/{reconciliation_id}",
-    dependencies=[Depends(get_current_user)],
     response_model=ReconciliationRecordResponse,
 )
 async def get_account_reconciliation(
+    svc: AccountReconciliationServiceDep,
     account_id: str = Path(..., description="Ledger account ID"),
     reconciliation_id: str = Path(..., description="Reconciliation row ID"),
 ) -> ReconciliationRecordResponse:
-    svc = AccountReconciliationService()
     row = await svc.get_reconciliation(
         account_id=account_id,
         reconciliation_id=reconciliation_id,
@@ -139,15 +134,14 @@ async def get_account_reconciliation(
 
 @router.get(
     "/{account_id}/preview",
-    dependencies=[Depends(get_current_user)],
     response_model=AccountPreviewResponse,
 )
 async def get_account_preview(
+    repo: AccountRepositoryDep,
     account_id: str = Path(..., description="Ledger account ID"),
 ) -> AccountPreviewResponse:
     """Fetch the compact account preview used by chat mention hover cards."""
     try:
-        repo = _get_repo()
         preview = await repo.get_account_preview(account_id)
         if preview is None:
             raise HTTPException(
@@ -162,8 +156,9 @@ async def get_account_preview(
         raise HTTPException(status_code=502, detail=str(exc)) from exc
 
 
-@router.get("/{account_id}", dependencies=[Depends(get_current_user)])
+@router.get("/{account_id}")
 async def get_account(
+    repo: AccountRepositoryDep,
     account_id: str = Path(..., description="Ledger account ID"),
 ) -> AccountResponse:
     """
@@ -176,7 +171,6 @@ async def get_account(
         Account data.
     """
     try:
-        repo = _get_repo()
         account_data = await repo.get_account_by_id(account_id)
 
         if not account_data:
@@ -193,9 +187,10 @@ async def get_account(
         raise HTTPException(status_code=502, detail=str(exc)) from exc
 
 
-@router.put("/{account_id}", dependencies=[Depends(get_current_user)])
+@router.put("/{account_id}")
 async def update_account(
     request: AccountUpdateRequest,
+    repo: AccountRepositoryDep,
     account_id: str = Path(..., description="Ledger account ID"),
 ) -> AccountUpdateResponse:
     """
@@ -209,8 +204,6 @@ async def update_account(
         Update result with updated account data.
     """
     try:
-        repo = _get_repo()
-
         existing_account = await repo.get_account_by_id(account_id)
         if not existing_account:
             raise HTTPException(
@@ -258,8 +251,9 @@ async def update_account(
         raise HTTPException(status_code=502, detail=str(exc)) from exc
 
 
-@router.get("/", dependencies=[Depends(get_current_user)])
+@router.get("/")
 async def list_accounts(
+    repo: AccountRepositoryDep,
     account_type: str | None = None,
 ) -> dict[str, Any]:
     """
@@ -272,8 +266,6 @@ async def list_accounts(
         List of accounts.
     """
     try:
-        repo = _get_repo()
-
         if account_type:
             normalized = "liability" if account_type == "liabilities" else account_type
             accounts = await repo.list_accounts(normalized)
@@ -293,12 +285,13 @@ async def list_accounts(
 @router.post(
     "/",
     response_model=AccountCreateResponse,
-    dependencies=[Depends(get_current_user)],
 )
-async def create_account(request: AccountCreateRequest) -> AccountCreateResponse:
+async def create_account(
+    request: AccountCreateRequest,
+    repo: AccountRepositoryDep,
+) -> AccountCreateResponse:
     """Create a ledger account."""
     try:
-        repo = _get_repo()
         created = await repo.create_account(
             name=request.name,
             account_type=request.account_type,
@@ -327,14 +320,13 @@ async def create_account(request: AccountCreateRequest) -> AccountCreateResponse
 @router.delete(
     "/{account_id}",
     response_model=AccountDeleteResponse,
-    dependencies=[Depends(get_current_user)],
 )
 async def delete_account(
+    repo: AccountRepositoryDep,
     account_id: str = Path(..., description="Ledger account ID"),
 ) -> AccountDeleteResponse:
     """Delete an account."""
     try:
-        repo = _get_repo()
         deleted = await repo.delete_account(account_id)
         if not deleted:
             raise HTTPException(

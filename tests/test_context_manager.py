@@ -15,6 +15,10 @@ from vestry.runtime.chat_run_events import (
     ITEM_KIND_EMITTED_EVENT,
     ITEM_KIND_RESPONSE_ITEM,
 )
+from vestry.runtime.transcript_items import (
+    ContextCheckpointItem,
+    response_item_from_message,
+)
 
 
 class _FakeStore:
@@ -112,6 +116,33 @@ def _rec(run_id, item_kind, event):
     return SimpleNamespace(run_id=run_id, item_kind=item_kind, event=event)
 
 
+def _response_item(run_id: str, role: str, content: str):
+    return _rec(
+        run_id,
+        ITEM_KIND_RESPONSE_ITEM,
+        response_item_from_message(
+            role=role,  # type: ignore[arg-type]
+            content=content,
+            run_id=run_id,
+        ).model_dump(mode="json", exclude_none=True),
+    )
+
+
+def _checkpoint(run_id: str, replacement_history):
+    return _rec(
+        run_id,
+        ITEM_KIND_CONTEXT_CHECKPOINT,
+        ContextCheckpointItem(
+            message="compacted",
+            replacement_history=replacement_history,
+            original_item_count=4,
+            reason="token_budget",
+            trigger="auto",
+            created_for_run_id=run_id,
+        ).model_dump(mode="json", exclude_none=True),
+    )
+
+
 def _started(run_id, text):
     return _rec(
         run_id, ITEM_KIND_EMITTED_EVENT, {"event": "run_started", "input": text}
@@ -163,28 +194,89 @@ def test_chat_run_events_store_drops_incomplete_and_transient():
 
 def test_chat_run_events_store_reverse_scans_checkpoint():
     # Records before the newest context_checkpoint are pruned; only the
-    # forward-replayed suffix after it contributes turns.
+    # replacement history plus forward-replayed suffix contributes turns.
+    replacement = [
+        response_item_from_message(role="user", content="kept-u", run_id="ckpt"),
+        response_item_from_message(role="assistant", content="kept-a", run_id="ckpt"),
+    ]
     store = ChatRunEventsTranscriptStore(
         records=(
             _started("r0", "old-u"),
             _completed("r0", "old-a"),
-            _rec("ckpt", ITEM_KIND_CONTEXT_CHECKPOINT, {"summary": "compacted"}),
+            _checkpoint("ckpt", replacement),
             _started("r1", "u1"),
             _completed("r1", "a1"),
+            _response_item("r1", "user", "u1"),
+            _response_item("r1", "assistant", "a1"),
         )
     )
-    assert store.history_pairs() == [ConversationTurn(user="u1", assistant="a1")]
+    assert store.history_pairs() == [
+        ConversationTurn(user="kept-u", assistant="kept-a"),
+        ConversationTurn(user="u1", assistant="a1"),
+    ]
 
 
-def test_chat_run_events_store_ignores_reserved_response_item():
+def test_chat_run_events_store_prefers_response_item_rollout():
     store = ChatRunEventsTranscriptStore(
         records=(
-            _rec("r1", ITEM_KIND_RESPONSE_ITEM, {"role": "assistant", "text": "x"}),
-            _started("r1", "u1"),
-            _completed("r1", "a1"),
+            _started("r1", "legacy-u"),
+            _completed("r1", "legacy-a"),
+            _response_item("r1", "user", "response-u"),
+            _response_item("r1", "assistant", "response-a"),
         )
     )
-    assert store.history_pairs() == [ConversationTurn(user="u1", assistant="a1")]
+    assert store.history_pairs() == [
+        ConversationTurn(user="response-u", assistant="response-a")
+    ]
+
+
+def test_chat_run_events_store_mixes_legacy_runs_with_response_item_runs():
+    store = ChatRunEventsTranscriptStore(
+        records=(
+            _started("legacy-run", "legacy-u"),
+            _completed("legacy-run", "legacy-a"),
+            _started("new-run", "legacy-new-u"),
+            _completed("new-run", "legacy-new-a"),
+            _response_item("new-run", "user", "response-u"),
+            _response_item("new-run", "assistant", "response-a"),
+        )
+    )
+
+    assert store.history_pairs() == [
+        ConversationTurn(user="legacy-u", assistant="legacy-a"),
+        ConversationTurn(user="response-u", assistant="response-a"),
+    ]
+
+
+def test_context_manager_keeps_financial_anxiety_context_for_budget_follow_up():
+    store = ChatRunEventsTranscriptStore(
+        records=(
+            _response_item("r1", "user", "那我最近有点财务焦虑怎么办"),
+            _response_item(
+                "r1",
+                "assistant",
+                "先把财务焦虑拆成现金流、固定支出、缓冲金和可控消费。",
+            ),
+        )
+    )
+    cm = ContextManager(
+        system_prompt="SYS",
+        query="很好 现在再结合我的真实历史开支 给我一份合理的六月预算",
+        transcript_store=store,
+    )
+
+    assert cm.build_loop_input() == [
+        {"role": "system", "content": "SYS"},
+        {"role": "user", "content": "那我最近有点财务焦虑怎么办"},
+        {
+            "role": "assistant",
+            "content": "先把财务焦虑拆成现金流、固定支出、缓冲金和可控消费。",
+        },
+        {
+            "role": "user",
+            "content": "很好 现在再结合我的真实历史开支 给我一份合理的六月预算",
+        },
+    ]
 
 
 def test_chat_run_events_store_dedups_when_completion_precedes_start():

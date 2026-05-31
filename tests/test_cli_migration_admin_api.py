@@ -8,6 +8,7 @@ from pathlib import Path
 from fastapi import FastAPI
 from fastapi.testclient import TestClient
 
+from vestry.presentation.dependencies.ledger import get_category_repository
 from vestry.presentation.routers import admin, categories
 
 
@@ -141,8 +142,9 @@ def test_categories_get_endpoint_available(monkeypatch):
             return None
 
     monkeypatch.delenv("VESTRY_API_TOKEN", raising=False)
-    monkeypatch.setattr(categories, "_get_repo", lambda _ledger_id=None: _Repo())
-    client = TestClient(_categories_app())
+    app = _categories_app()
+    app.dependency_overrides[get_category_repository] = lambda: _Repo()
+    client = TestClient(app)
 
     response = client.get(
         "/categories/cat-1",
@@ -185,8 +187,9 @@ def test_categories_list_endpoint_returns_hierarchy_fields(monkeypatch):
             ]
 
     monkeypatch.delenv("VESTRY_API_TOKEN", raising=False)
-    monkeypatch.setattr(categories, "_get_repo", lambda _ledger_id=None: _Repo())
-    client = TestClient(_categories_app())
+    app = _categories_app()
+    app.dependency_overrides[get_category_repository] = lambda: _Repo()
+    client = TestClient(app)
 
     response = client.get(
         "/categories",
