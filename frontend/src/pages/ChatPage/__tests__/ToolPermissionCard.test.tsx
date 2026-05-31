@@ -1,9 +1,17 @@
 import { fireEvent, render, screen } from '@testing-library/react'
+import userEvent from '@testing-library/user-event'
 import { beforeEach, describe, expect, it, vi } from 'vitest'
 
 import type { ProposalGroupView } from '../types'
 import { ToolPermissionCard } from '../ToolPermissionCard'
 import type { FactRow } from '@/shared/api/streaming'
+
+if (!HTMLElement.prototype.hasPointerCapture) {
+  Object.defineProperty(HTMLElement.prototype, 'hasPointerCapture', {
+    configurable: true,
+    value: () => false,
+  })
+}
 
 const transactionApiMocks = vi.hoisted(() => ({
   useAccountsForType: vi.fn(),
@@ -854,8 +862,12 @@ describe('ToolPermissionCard proposal tag requirements', () => {
     expect(normalizedText.indexOf('+2,000 HKD')).toBeLessThan(
       normalizedText.indexOf('Subtotal: 2,000 HKD')
     )
-    expect(normalizedText.indexOf('Subtotal: 2,000 HKD')).toBeLessThan(normalizedText.indexOf('午餐'))
-    expect(normalizedText.indexOf('-450 HKD')).toBeLessThan(normalizedText.indexOf('Subtotal: 450 HKD'))
+    expect(normalizedText.indexOf('Subtotal: 2,000 HKD')).toBeLessThan(
+      normalizedText.indexOf('午餐')
+    )
+    expect(normalizedText.indexOf('-450 HKD')).toBeLessThan(
+      normalizedText.indexOf('Subtotal: 450 HKD')
+    )
     expect(container.querySelectorAll('[data-section-subtotal-gap]')).toHaveLength(1)
   })
 
@@ -964,12 +976,8 @@ describe('ToolPermissionCard proposal tag requirements', () => {
     expect(screen.getByText('花呗')).toBeInTheDocument()
     expect(screen.getByText('购物 / 学习')).toBeInTheDocument()
     expect(screen.getByText('固定支出')).toBeInTheDocument()
-    expect(
-      screen.queryByText('aaaaaaaa-bbbb-cccc-dddd-eeeeeeeeeeee')
-    ).not.toBeInTheDocument()
-    expect(
-      screen.queryByText('bbbbbbbb-cccc-dddd-eeee-ffffffffffff')
-    ).not.toBeInTheDocument()
+    expect(screen.queryByText('aaaaaaaa-bbbb-cccc-dddd-eeeeeeeeeeee')).not.toBeInTheDocument()
+    expect(screen.queryByText('bbbbbbbb-cccc-dddd-eeee-ffffffffffff')).not.toBeInTheDocument()
     expect(screen.queryByText('Source Transaction')).not.toBeInTheDocument()
     expect(screen.queryByText('Original Amount')).not.toBeInTheDocument()
     expect(screen.getByText('Auto Post')).toBeInTheDocument()
@@ -1042,7 +1050,9 @@ describe('ToolPermissionCard proposal tag requirements', () => {
     expect(screen.getByText('花呗 (CNY)')).toBeInTheDocument()
     expect(screen.getByText('购物 / 学习')).toBeInTheDocument()
     expect(screen.getByText('固定支出')).toBeInTheDocument()
-    expect(screen.queryByDisplayValue('aaaaaaaa-bbbb-cccc-dddd-eeeeeeeeeeee')).not.toBeInTheDocument()
+    expect(
+      screen.queryByDisplayValue('aaaaaaaa-bbbb-cccc-dddd-eeeeeeeeeeee')
+    ).not.toBeInTheDocument()
     expect(screen.queryByDisplayValue('购物 / 学习')).not.toBeInTheDocument()
     expect(screen.queryByDisplayValue('固定支出')).not.toBeInTheDocument()
   })
@@ -1063,8 +1073,7 @@ describe('ToolPermissionCard proposal tag requirements', () => {
     expect(screen.queryByText('Update subscription sub_netflix')).not.toBeInTheDocument()
   })
 
-  // Skipped while the subscription edit icon is temporarily hidden in the UI.
-  it.skip('offers edit controls only for create and update subscription changes', () => {
+  it('offers edit controls only for create and update subscription changes', () => {
     render(
       <ToolPermissionCard
         proposalGroup={buildSubscriptionChangeProposalGroup()}
@@ -1083,7 +1092,8 @@ describe('ToolPermissionCard proposal tag requirements', () => {
     expect(screen.getByRole('heading', { name: 'Old app' })).toBeInTheDocument()
   })
 
-  it.skip('lets create subscription edits save source URL and tags', () => {
+  it('lets create subscription edits save selected tags without surfacing source URL', async () => {
+    const user = userEvent.setup()
     const onEditProposalGroupItem = vi.fn()
     render(
       <ToolPermissionCard
@@ -1096,14 +1106,16 @@ describe('ToolPermissionCard proposal tag requirements', () => {
       />
     )
 
-    fireEvent.click(screen.getAllByRole('button', { name: 'Edit subscription' })[0])
-    fireEvent.change(screen.getByDisplayValue('https://www.disneyplus.com'), {
-      target: { value: 'https://www.disneyplus.com/hk' },
-    })
-    fireEvent.change(screen.getByDisplayValue('固定支出'), {
-      target: { value: '固定支出,流媒体' },
-    })
-    fireEvent.click(screen.getByRole('button', { name: 'Save' }))
+    await user.click(screen.getAllByRole('button', { name: 'Edit subscription' })[0])
+    expect(screen.queryByDisplayValue('https://www.disneyplus.com')).not.toBeInTheDocument()
+
+    const tagSelect = screen
+      .getAllByRole('combobox')
+      .find((trigger) => trigger.textContent?.includes('固定支出'))
+    expect(tagSelect).toBeDefined()
+    await user.click(tagSelect as HTMLElement)
+    await user.click(await screen.findByRole('option', { name: '日常开支' }))
+    await user.click(screen.getByRole('button', { name: 'Save' }))
 
     expect(onEditProposalGroupItem).toHaveBeenCalledWith(
       42,
@@ -1111,13 +1123,12 @@ describe('ToolPermissionCard proposal tag requirements', () => {
       'itm_create_subscription',
       7,
       {
-        source_url: 'https://www.disneyplus.com/hk',
-        tags: ['固定支出', '流媒体'],
+        tags: ['日常开支'],
       }
     )
   })
 
-  it.skip('sends update subscription edits as a nested backend patch', () => {
+  it('sends update subscription edits as a nested backend patch', () => {
     const onEditProposalGroupItem = vi.fn()
     render(
       <ToolPermissionCard
@@ -1150,7 +1161,7 @@ describe('ToolPermissionCard proposal tag requirements', () => {
     )
   })
 
-  it.skip('does not offer an Active editable field on update subscription edits', () => {
+  it('does not offer an Active editable field on update subscription edits', () => {
     // Even when an `active` change is present in the revision (legacy payloads),
     // the update card must not surface an Active editing control — pause/resume
     // own the active toggle (VES-171).
@@ -1181,7 +1192,7 @@ describe('ToolPermissionCard proposal tag requirements', () => {
     expect(screen.queryByRole('button', { name: 'Active' })).not.toBeInTheDocument()
   })
 
-  it.skip('preserves untouched update subscription patch fields when editing one field', () => {
+  it('preserves untouched update subscription patch fields when editing one field', () => {
     const onEditProposalGroupItem = vi.fn()
     render(
       <ToolPermissionCard

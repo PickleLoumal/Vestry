@@ -217,6 +217,8 @@ const EDITABLE_FIELDS_BY_ACTION: Record<string, readonly ProposalFieldConfig[]> 
   ],
 }
 
+const SUBSCRIPTION_CURRENCY_OPTIONS = ['HKD', 'USD', 'CNY', 'EUR', 'GBP', 'JPY', 'SGD', 'AUD']
+
 const humanizeKey = (key: string): string =>
   key
     .split('_')
@@ -330,13 +332,19 @@ const proposalKindLabel = (group: ProposalGroupView): string => {
 
 /** Same bucket rules as `buildCategoryTree` (transfer → expense categories in UI). */
 const transactionCategoryBucket = (txnType: string): 'income' | 'expense' =>
-  String(txnType ?? '').trim().toLowerCase() === 'income' ? 'income' : 'expense'
+  String(txnType ?? '')
+    .trim()
+    .toLowerCase() === 'income'
+    ? 'income'
+    : 'expense'
 
 const editableFieldsForItem = (item: ProposalItemView): readonly ProposalFieldConfig[] =>
   EDITABLE_FIELDS_BY_ACTION[item.action_type] ?? []
 
 const asRecord = (value: unknown): Record<string, unknown> =>
-  value && typeof value === 'object' && !Array.isArray(value) ? (value as Record<string, unknown>) : {}
+  value && typeof value === 'object' && !Array.isArray(value)
+    ? (value as Record<string, unknown>)
+    : {}
 
 const itemPrimarySummary = (item: ProposalItemView): string => {
   const payload = item.current_revision.payload
@@ -433,7 +441,11 @@ const invoiceAmountClass = (transactionType: InvoiceLineMeta['transactionType'])
   }
 }
 
-const signedAmountDisplay = (amount: number, currency: string, transactionType: TransactionType): string => {
+const signedAmountDisplay = (
+  amount: number,
+  currency: string,
+  transactionType: TransactionType
+): string => {
   const sign = transactionType === 'income' ? '+' : transactionType === 'expense' ? '-' : ''
   return `${sign}${formatCellValue('amount', amount)} ${currency}`
 }
@@ -467,7 +479,8 @@ const subscriptionChangeDescriptionNote = (item: ProposalItemView): string | und
   const details = item.current_revision.details as Record<string, unknown>
   const current = asRecord(details.current_subscription)
   const parts: string[] = []
-  const currentName = typeof current.name === 'string' && current.name.trim() ? current.name.trim() : ''
+  const currentName =
+    typeof current.name === 'string' && current.name.trim() ? current.name.trim() : ''
   const currentFields = formatSubscriptionDetailFields(current)
   if (currentName) {
     parts.push(`Current: ${currentName}`)
@@ -514,7 +527,11 @@ const subscriptionDisplayName = (item: ProposalItemView): string => {
 const subscriptionSourceUrl = (item: ProposalItemView): string | null => {
   const details = asRecord(item.current_revision.details)
   const current = asRecord(details.current_subscription)
-  const candidates = [current.source_url, item.current_revision.payload.source_url, details.source_url]
+  const candidates = [
+    current.source_url,
+    item.current_revision.payload.source_url,
+    details.source_url,
+  ]
   for (const candidate of candidates) {
     if (typeof candidate === 'string' && candidate.trim().length > 0) {
       return candidate.trim()
@@ -723,11 +740,19 @@ const subscriptionBadges = (item: ProposalItemView): SubscriptionBadge[] => {
     })
   }
   if (subscriptionResultingRaw(item, 'auto_post') === true) {
-    badges.push({ key: 'auto_post', label: 'Auto-post', state: subscriptionBadgeState(item, 'auto_post') })
+    badges.push({
+      key: 'auto_post',
+      label: 'Auto-post',
+      state: subscriptionBadgeState(item, 'auto_post'),
+    })
   }
   const category = subscriptionResultingDisplay(item, 'category_id')
   if (category) {
-    badges.push({ key: 'category', label: category, state: subscriptionBadgeState(item, 'category_id') })
+    badges.push({
+      key: 'category',
+      label: category,
+      state: subscriptionBadgeState(item, 'category_id'),
+    })
   }
   if (item.action_type === 'pause_subscription') {
     badges.push({ key: 'status', label: 'Active → Paused', state: 'none' })
@@ -855,7 +880,9 @@ const buildInvoiceLineMeta = (item: ProposalItemView): InvoiceLineMeta => {
         ? payload.currency.trim()
         : 'HKD'
     const noteParts = [meta.categoryDisplay, meta.accountsDisplay].filter((x) => x && x !== '—')
-    const txnType = String(payload.type ?? 'expense').trim().toLowerCase()
+    const txnType = String(payload.type ?? 'expense')
+      .trim()
+      .toLowerCase()
     const tagsApplicable = txnType !== 'transfer'
     let tagLabels: string[] = []
     if (tagsApplicable && meta.tagsDisplay.trim() && meta.tagsDisplay !== '—') {
@@ -908,7 +935,10 @@ const buildInvoiceLineMeta = (item: ProposalItemView): InvoiceLineMeta => {
             ? patch.billing_anchor_date
             : '—'
     return {
-      description: item.action_type === 'create_subscription' ? itemPrimarySummary(item) : item.current_revision.summary,
+      description:
+        item.action_type === 'create_subscription'
+          ? itemPrimarySummary(item)
+          : item.current_revision.summary,
       descriptionNote: subscriptionChangeDescriptionNote(item),
       tagLabels: [],
       tagsApplicable: false,
@@ -943,15 +973,23 @@ const initialDraftValueForField = (
   if (item.action_type === 'update_subscription') {
     const patch = asRecord(payload.patch)
     const after = asRecord(details.after)
+    const current = asRecord(details.current_subscription)
     const value = Object.prototype.hasOwnProperty.call(patch, field.key)
       ? patch[field.key]
-      : after[field.key]
+      : Object.prototype.hasOwnProperty.call(after, field.key)
+        ? after[field.key]
+        : Object.prototype.hasOwnProperty.call(current, field.key)
+          ? current[field.key]
+          : subscriptionResultingRaw(item, field.key)
     if (field.kind === 'boolean') {
       return Boolean(value)
     }
     if (field.kind === 'tags') {
       return Array.isArray(value)
-        ? value.map((entry) => String(entry).trim()).filter(Boolean).join(', ')
+        ? value
+            .map((entry) => String(entry).trim())
+            .filter(Boolean)
+            .join(', ')
         : ''
     }
     if (typeof value === 'number') {
@@ -964,7 +1002,10 @@ const initialDraftValueForField = (
   }
   if (field.kind === 'tags') {
     const tagDraft = Array.isArray(payload.tags)
-      ? payload.tags.map((entry) => String(entry).trim()).filter(Boolean).join(', ')
+      ? payload.tags
+          .map((entry) => String(entry).trim())
+          .filter(Boolean)
+          .join(', ')
       : ''
     return tagDraft
   }
@@ -1001,7 +1042,10 @@ const initialDraftValueForField = (
   return value === null || value === undefined ? '' : String(value)
 }
 
-const comparableDraftValue = (field: ProposalFieldConfig, value: DraftValue | undefined): string => {
+const comparableDraftValue = (
+  field: ProposalFieldConfig,
+  value: DraftValue | undefined
+): string => {
   if (field.kind === 'boolean') {
     return value ? 'true' : 'false'
   }
@@ -1129,7 +1173,9 @@ const itemRequiresBudgetTag = (item: ProposalItemView, tagOptions: string[]): bo
   ) {
     return false
   }
-  const type = String(item.current_revision.payload.type ?? '').trim().toLowerCase()
+  const type = String(item.current_revision.payload.type ?? '')
+    .trim()
+    .toLowerCase()
   if (item.action_type === 'create_transaction' && type === 'transfer') {
     return false
   }
@@ -1161,9 +1207,11 @@ const renderInstallmentCard = (
   const name = typeof payload.name === 'string' ? payload.name : itemPrimarySummary(item)
   const totalAmount = typeof payload.total_amount === 'number' ? payload.total_amount : null
   const currency = typeof payload.currency === 'string' ? payload.currency : 'HKD'
-  const installmentsTotal = typeof payload.installments_total === 'number' ? payload.installments_total : null
+  const installmentsTotal =
+    typeof payload.installments_total === 'number' ? payload.installments_total : null
   const frequency = typeof payload.frequency === 'string' ? payload.frequency : 'monthly'
-  const installmentAmount = typeof payload.installment_amount === 'number' ? payload.installment_amount : null
+  const installmentAmount =
+    typeof payload.installment_amount === 'number' ? payload.installment_amount : null
   const feePerPeriod = typeof payload.fee_per_period === 'number' ? payload.fee_per_period : null
   const startDate = typeof payload.start_date === 'string' ? payload.start_date : null
   const conversionContext = payload.conversion_context as Record<string, unknown> | undefined
@@ -1171,10 +1219,18 @@ const renderInstallmentCard = (
 
   const policyFields = [
     { key: 'auto_post', label: 'Auto Post', tooltip: 'Future due charges post automatically' },
-    { key: 'exclude_from_budget', label: 'Exclude from Budget', tooltip: 'Future installment charges excluded from budget analytics' },
-    { key: 'exclude_from_ei', label: 'Exclude from EI', tooltip: 'Future installment charges excluded from EI analytics' },
+    {
+      key: 'exclude_from_budget',
+      label: 'Exclude from Budget',
+      tooltip: 'Future installment charges excluded from budget analytics',
+    },
+    {
+      key: 'exclude_from_ei',
+      label: 'Exclude from EI',
+      tooltip: 'Future installment charges excluded from EI analytics',
+    },
   ]
-  const policyKeys = policyFields.map(pf => pf.key)
+  const policyKeys = policyFields.map((pf) => pf.key)
 
   return (
     <div className="flex flex-col gap-6 pt-2">
@@ -1186,12 +1242,18 @@ const renderInstallmentCard = (
             {isEditing && (
               <div className="flex flex-wrap items-center gap-2 mt-1">
                 {installmentsTotal && (
-                  <Badge variant="secondary" className="rounded-md bg-zinc-100 text-zinc-600 px-2 py-0.5 text-xs font-normal">
+                  <Badge
+                    variant="secondary"
+                    className="rounded-md bg-zinc-100 text-zinc-600 px-2 py-0.5 text-xs font-normal"
+                  >
                     {installmentsTotal} periods
                   </Badge>
                 )}
                 {frequency && (
-                  <Badge variant="secondary" className="rounded-md bg-zinc-100 text-zinc-600 px-2 py-0.5 text-xs font-normal capitalize">
+                  <Badge
+                    variant="secondary"
+                    className="rounded-md bg-zinc-100 text-zinc-600 px-2 py-0.5 text-xs font-normal capitalize"
+                  >
                     {frequency}
                   </Badge>
                 )}
@@ -1265,10 +1327,7 @@ const renderInstallmentCard = (
             const on = Boolean(payload[pf.key])
             const fieldEditable = editableFields.some((f) => f.key === pf.key)
             const interactive =
-              Boolean(onTogglePolicyField) &&
-              canEdit &&
-              item.status === 'pending' &&
-              fieldEditable
+              Boolean(onTogglePolicyField) && canEdit && item.status === 'pending' && fieldEditable
             const thisItemPolicyBusy =
               policyTogglePending !== null && policyTogglePending.itemId === item.item_id
             const busy = thisItemPolicyBusy || savingEdit
@@ -1337,7 +1396,8 @@ const renderInstallmentCard = (
               <div className="min-w-0 flex-1 flex flex-col gap-1 pb-1">
                 <span className="text-[13px] font-medium text-zinc-900">Period #1</span>
                 <span className="text-[15px] font-medium tabular-nums text-zinc-900">
-                  {installmentAmount ? formatCellValue('amount', installmentAmount) : '—'} {currency}
+                  {installmentAmount ? formatCellValue('amount', installmentAmount) : '—'}{' '}
+                  {currency}
                 </span>
                 {feePerPeriod && feePerPeriod > 0 ? (
                   <span className="text-[11px] text-zinc-500 mt-0.5">
@@ -1345,69 +1405,79 @@ const renderInstallmentCard = (
                   </span>
                 ) : null}
                 <span className="text-xs text-zinc-500 mt-0.5">
-                  {startDate ? new Date(startDate).toLocaleDateString(undefined, { dateStyle: 'medium' }) : '—'}
+                  {startDate
+                    ? new Date(startDate).toLocaleDateString(undefined, { dateStyle: 'medium' })
+                    : '—'}
                 </span>
               </div>
             </div>
 
-              {/* Period #2 to N-1 (if > 2) */}
-              {installmentsTotal && installmentsTotal > 2 ? (
-                <div className="relative z-10 flex items-stretch gap-4">
-                  <div className="relative flex w-5 shrink-0 flex-col items-center">
-                    <div className="h-[6px] shrink-0" />
-                    <div className="relative z-10 flex size-[10px] shrink-0 items-center justify-center rounded-full bg-background ring-4 ring-white border border-zinc-900" />
-                    <div className="absolute top-[16px] -bottom-[38px] flex w-px flex-col">
-                      <div className="min-h-0 flex-1 border-l border-dashed border-zinc-300" />
-                    </div>
-                  </div>
-                  <div className="min-w-0 flex-1 flex flex-col gap-1 pb-1">
-                    <span className="text-[13px] font-medium text-zinc-900">Period #2 to #{installmentsTotal - 1}</span>
-                    <span className="text-[15px] font-medium tabular-nums text-zinc-900">
-                      {installmentAmount ? formatCellValue('amount', installmentAmount) : '—'} {currency}
-                    </span>
-                    {feePerPeriod && feePerPeriod > 0 ? (
-                      <span className="text-[11px] text-zinc-500 mt-0.5">
-                        Includes {formatCellValue('amount', feePerPeriod)} {currency} fee
-                      </span>
-                    ) : null}
-                    <span className="text-xs text-zinc-500 mt-0.5">Regular {frequency ? frequency.replace('ly', '') : 'monthly'} payments</span>
+            {/* Period #2 to N-1 (if > 2) */}
+            {installmentsTotal && installmentsTotal > 2 ? (
+              <div className="relative z-10 flex items-stretch gap-4">
+                <div className="relative flex w-5 shrink-0 flex-col items-center">
+                  <div className="h-[6px] shrink-0" />
+                  <div className="relative z-10 flex size-[10px] shrink-0 items-center justify-center rounded-full bg-background ring-4 ring-white border border-zinc-900" />
+                  <div className="absolute top-[16px] -bottom-[38px] flex w-px flex-col">
+                    <div className="min-h-0 flex-1 border-l border-dashed border-zinc-300" />
                   </div>
                 </div>
-              ) : null}
+                <div className="min-w-0 flex-1 flex flex-col gap-1 pb-1">
+                  <span className="text-[13px] font-medium text-zinc-900">
+                    Period #2 to #{installmentsTotal - 1}
+                  </span>
+                  <span className="text-[15px] font-medium tabular-nums text-zinc-900">
+                    {installmentAmount ? formatCellValue('amount', installmentAmount) : '—'}{' '}
+                    {currency}
+                  </span>
+                  {feePerPeriod && feePerPeriod > 0 ? (
+                    <span className="text-[11px] text-zinc-500 mt-0.5">
+                      Includes {formatCellValue('amount', feePerPeriod)} {currency} fee
+                    </span>
+                  ) : null}
+                  <span className="text-xs text-zinc-500 mt-0.5">
+                    Regular {frequency ? frequency.replace('ly', '') : 'monthly'} payments
+                  </span>
+                </div>
+              </div>
+            ) : null}
 
-              {/* Period #N */}
-              {installmentsTotal && installmentsTotal >= 2 ? (
-                <div className="relative z-10 flex items-start gap-4">
-                  <div className="relative flex w-5 shrink-0 flex-col items-center">
-                    <div className="h-[6px] shrink-0" />
-                    <div
-                      className={cn(
-                        'relative z-10 flex size-[10px] shrink-0 items-center justify-center rounded-full ring-4 ring-white',
-                        installmentsTotal === 2
-                          ? 'bg-background border border-zinc-900'
-                          : 'bg-background border border-dashed border-zinc-300'
-                      )}
-                    />
-                  </div>
-                  <div className="min-w-0 flex-1 flex flex-col gap-1">
-                    <span className="text-[13px] font-medium text-zinc-900">Period #{installmentsTotal}</span>
-                    <span className="text-[11px] text-zinc-500 mb-0.5">
-                      {lastPeriodDue
-                        ? lastPeriodDue.toLocaleDateString(undefined, { dateStyle: 'medium' })
-                        : '—'}
-                    </span>
-                    <span className="text-[15px] font-medium tabular-nums text-zinc-900">
-                      {installmentAmount ? formatCellValue('amount', installmentAmount) : '—'} {currency}
-                    </span>
-                    {feePerPeriod && feePerPeriod > 0 ? (
-                      <span className="text-[11px] text-zinc-500 mt-0.5">
-                        Includes {formatCellValue('amount', feePerPeriod)} {currency} fee
-                      </span>
-                    ) : null}
-                    <span className="text-xs text-zinc-500 mt-0.5">Pending</span>
-                  </div>
+            {/* Period #N */}
+            {installmentsTotal && installmentsTotal >= 2 ? (
+              <div className="relative z-10 flex items-start gap-4">
+                <div className="relative flex w-5 shrink-0 flex-col items-center">
+                  <div className="h-[6px] shrink-0" />
+                  <div
+                    className={cn(
+                      'relative z-10 flex size-[10px] shrink-0 items-center justify-center rounded-full ring-4 ring-white',
+                      installmentsTotal === 2
+                        ? 'bg-background border border-zinc-900'
+                        : 'bg-background border border-dashed border-zinc-300'
+                    )}
+                  />
                 </div>
-              ) : null}
+                <div className="min-w-0 flex-1 flex flex-col gap-1">
+                  <span className="text-[13px] font-medium text-zinc-900">
+                    Period #{installmentsTotal}
+                  </span>
+                  <span className="text-[11px] text-zinc-500 mb-0.5">
+                    {lastPeriodDue
+                      ? lastPeriodDue.toLocaleDateString(undefined, { dateStyle: 'medium' })
+                      : '—'}
+                  </span>
+                  <span className="text-[15px] font-medium tabular-nums text-zinc-900">
+                    {installmentAmount ? formatCellValue('amount', installmentAmount) : '—'}{' '}
+                    {currency}
+                  </span>
+                  {feePerPeriod && feePerPeriod > 0 ? (
+                    <span className="text-[11px] text-zinc-500 mt-0.5">
+                      Includes {formatCellValue('amount', feePerPeriod)} {currency} fee
+                    </span>
+                  ) : null}
+                  <span className="text-xs text-zinc-500 mt-0.5">Pending</span>
+                </div>
+              </div>
+            ) : null}
           </div>
 
           <div className="flex justify-between items-center border-t border-zinc-100 pt-4">
@@ -1510,7 +1580,7 @@ const renderInstallmentCard = (
               </div>
             </div>
           </div>
-          
+
           <div className="flex flex-wrap items-center justify-between gap-4 pt-6 mt-2 border-t border-zinc-100">
             <div className="text-[13px] font-medium text-rose-500">
               {missingRequiredTag ? 'Please select a tag before saving.' : ''}
@@ -1548,8 +1618,18 @@ const renderInstallmentCard = (
           <p className="text-xs text-zinc-500 flex items-center gap-2">
             <span className="size-1.5 rounded-full bg-zinc-300" />
             Converted from statement
-            {typeof conversionContext.statement_note === 'string' ? <span className="text-zinc-700 font-medium">{conversionContext.statement_note}</span> : ''}
-            {typeof conversionContext.statement_amount === 'number' ? <span className="tabular-nums bg-zinc-100 px-1.5 py-0.5 rounded text-zinc-600">{formatCellValue('amount', conversionContext.statement_amount)}</span> : ''}
+            {typeof conversionContext.statement_note === 'string' ? (
+              <span className="text-zinc-700 font-medium">{conversionContext.statement_note}</span>
+            ) : (
+              ''
+            )}
+            {typeof conversionContext.statement_amount === 'number' ? (
+              <span className="tabular-nums bg-zinc-100 px-1.5 py-0.5 rounded text-zinc-600">
+                {formatCellValue('amount', conversionContext.statement_amount)}
+              </span>
+            ) : (
+              ''
+            )}
           </p>
         </div>
       )}
@@ -1585,7 +1665,66 @@ const renderSubscriptionCard = (
     ...buildSubscriptionFactRows(item),
   ].sort((a, b) => (bottomRowOrder[a.key] ?? 3) - (bottomRowOrder[b.key] ?? 3))
   const guardrail = subscriptionGuardrailNote(item)
-  const showBottom = bottomRows.length > 0 || (isDelete && Boolean(guardrail))
+  const editableFieldByKey = new Map(editableFields.map((field) => [field.key, field]))
+  const inlineEditableKeys = new Set([
+    'name',
+    'amount',
+    'currency',
+    'frequency',
+    'account_id',
+    'category_id',
+    'tags',
+    'auto_post',
+  ])
+  const editingExtraFields = isEditing
+    ? editableFields.filter(
+        (field) =>
+          !inlineEditableKeys.has(field.key) &&
+          field.key !== 'source_url' &&
+          field.key !== 'active' &&
+          field.key !== 'billing_anchor_date'
+      )
+    : []
+  const showBottom =
+    bottomRows.length > 0 || editingExtraFields.length > 0 || (isDelete && Boolean(guardrail))
+  const editValue = (field: ProposalFieldConfig) =>
+    draftValues[field.key] ?? initialDraftValueForField(item, field)
+  const updateDraftValue = (field: ProposalFieldConfig, next: DraftValue) =>
+    setDraftValues((current) => ({
+      ...current,
+      [field.key]: next,
+    }))
+  const renderInlineEditControl = (
+    key: string,
+    className?: string,
+    fieldOverride?: ProposalFieldConfig
+  ) => {
+    const field = fieldOverride ?? editableFieldByKey.get(key)
+    if (!isEditing || !field) return null
+    return (
+      <div className={cn('min-w-0', className)}>
+        {renderSubscriptionDraftControl(
+          field,
+          editValue(field),
+          (next) => updateDraftValue(field, next),
+          savingEdit,
+          ledger
+        )}
+      </div>
+    )
+  }
+  const amountEdit = renderInlineEditControl(
+    'amount',
+    'w-32 [&_input]:h-9 [&_input]:py-1 [&_input]:text-[20px] [&_input]:font-semibold'
+  )
+  const currencyEdit = renderInlineEditControl(
+    'currency',
+    'w-24 [&_button]:h-9 [&_button]:text-[13px]'
+  )
+  const nameEdit = renderInlineEditControl(
+    'name',
+    'max-w-[16rem] [&_input]:h-8 [&_input]:py-1 [&_input]:text-[13px]'
+  )
 
   return (
     <div className="flex flex-col gap-[1.5cm] pt-1">
@@ -1601,19 +1740,6 @@ const renderSubscriptionCard = (
         />
         <div className="flex shrink-0 flex-col items-end gap-1.5">
           <div className="flex items-start gap-1.5">
-            {/* Edit icon temporarily hidden (flip `false` to re-enable). */}
-            {false && item.status === 'pending' && canEdit && editable && !isEditing ? (
-              <Button
-                type="button"
-                variant="ghost"
-                size="icon-xs"
-                className="size-6 shrink-0 rounded-md text-muted-foreground hover:text-foreground [&_svg]:size-3"
-                aria-label="Edit subscription"
-                onClick={() => startEdit(item)}
-              >
-                <Pencil />
-              </Button>
-            ) : null}
             {billing ? (
               <span className="flex h-12 flex-col items-center justify-center text-center">
                 <span className="rounded-md bg-zinc-900 px-1.5 py-0.5 text-[9px] font-medium leading-none tracking-wide text-white shadow-sm">
@@ -1631,34 +1757,42 @@ const renderSubscriptionCard = (
         </div>
       </div>
 
-      {!isEditing ? (
-        <div className="flex flex-col">
-          {/* Middle — name, amount, badges */}
-          <div className="flex flex-col gap-3">
+      <div className="flex flex-col">
+        {/* Middle — name, amount, badges */}
+        <div className="flex flex-col gap-3">
           {/* Line 1 (name) + Line 2 (amount hero) */}
           <div className="flex flex-col gap-1.5">
-            <h3
-              className={cn(
-                'truncate text-[13px] font-medium leading-snug text-zinc-500',
-                isDelete && 'text-zinc-400 line-through decoration-zinc-300'
-              )}
-            >
-              {name}
-            </h3>
+            {isEditing && nameEdit ? (
+              nameEdit
+            ) : (
+              <h3
+                className={cn(
+                  'truncate text-[13px] font-medium leading-snug text-zinc-500',
+                  isDelete && 'text-zinc-400 line-through decoration-zinc-300'
+                )}
+              >
+                {name}
+              </h3>
+            )}
             <div className="flex flex-wrap items-baseline gap-x-2.5 gap-y-1">
               {hero.before ? (
                 <span className="text-base tabular-nums text-zinc-400 line-through decoration-zinc-300">
                   {hero.before}
                 </span>
               ) : null}
-              <span
-                className={cn(
-                  'text-[28px] font-semibold leading-none tracking-tight tabular-nums text-zinc-900',
-                  isDelete && 'text-zinc-400 line-through decoration-zinc-300'
-                )}
-              >
-                {hero.after ?? '—'}
-              </span>
+              {isEditing && amountEdit ? (
+                amountEdit
+              ) : (
+                <span
+                  className={cn(
+                    'text-[28px] font-semibold leading-none tracking-tight tabular-nums text-zinc-900',
+                    isDelete && 'text-zinc-400 line-through decoration-zinc-300'
+                  )}
+                >
+                  {hero.after ?? '—'}
+                </span>
+              )}
+              {isEditing && currencyEdit ? currencyEdit : null}
               {hero.cadence && hero.after ? (
                 <span className="text-sm text-zinc-400">{hero.cadence}</span>
               ) : null}
@@ -1668,28 +1802,55 @@ const renderSubscriptionCard = (
           {/* Line 3 — context badges */}
           {badges.length > 0 ? (
             <div className="flex flex-wrap items-center gap-1.5">
-              {badges.map((badge) => (
-                <Badge
-                  key={badge.key}
-                  variant="muted"
-                  size="sm"
-                  className={cn(
-                    'rounded-md px-2 py-0.5 text-[11px] font-normal',
-                    badge.state === 'new' && 'bg-emerald-50 text-emerald-700',
-                    badge.state === 'changed' && 'bg-amber-50 text-amber-700'
-                  )}
-                >
-                  {badge.label}
-                </Badge>
-              ))}
+              {badges.map((badge) => {
+                const badgeFieldKey =
+                  badge.key === 'category'
+                    ? 'category_id'
+                    : badge.key === 'auto_post'
+                      ? 'auto_post'
+                      : badge.key === 'frequency'
+                        ? 'frequency'
+                        : null
+                const badgeEdit = badgeFieldKey
+                  ? renderInlineEditControl(
+                      badgeFieldKey,
+                      badgeFieldKey === 'auto_post'
+                        ? 'rounded-md bg-zinc-50 px-2 py-1 text-[11px]'
+                        : 'w-40 [&_button]:h-7 [&_button]:text-[11px]'
+                    )
+                  : null
+                return badgeEdit ? (
+                  <div key={badge.key}>{badgeEdit}</div>
+                ) : (
+                  <Badge
+                    key={badge.key}
+                    variant="muted"
+                    size="sm"
+                    className={cn(
+                      'rounded-md px-2 py-0.5 text-[11px] font-normal',
+                      badge.state === 'new' && 'bg-emerald-50 text-emerald-700',
+                      badge.state === 'changed' && 'bg-amber-50 text-amber-700'
+                    )}
+                  >
+                    {badge.label}
+                  </Badge>
+                )
+              })}
             </div>
           ) : null}
-          </div>
+        </div>
 
-          {/* Bottom meta — set 1.5cm below the middle; no divider of its own */}
-          {showBottom ? (
-            <div className="mt-[1.5cm] flex flex-col gap-2.5">
-              {bottomRows.map((row) => (
+        {/* Bottom meta — set 1.5cm below the middle; no divider of its own */}
+        {showBottom ? (
+          <div className="mt-[1.5cm] flex flex-col gap-2.5">
+            {bottomRows.map((row) => {
+              const rowEdit = renderInlineEditControl(
+                row.key,
+                row.key === 'tags'
+                  ? 'w-44 [&_button]:h-8 [&_button]:text-[12px]'
+                  : 'w-48 [&_button]:h-8 [&_button]:text-[12px] [&_input]:h-8 [&_input]:py-1 [&_input]:text-[12px]'
+              )
+              return (
                 <div
                   key={row.key}
                   className="flex items-center gap-3 border-b border-zinc-100 pb-2.5"
@@ -1698,60 +1859,52 @@ const renderSubscriptionCard = (
                     {row.label}
                   </span>
                   <div className="flex min-w-0 flex-1 items-center justify-end gap-2 text-right">
-                    {row.before ? (
+                    {row.before && !rowEdit ? (
                       <span className="truncate text-[13px] text-zinc-400 line-through decoration-zinc-300">
                         {row.before}
                       </span>
                     ) : null}
-                    <span className="truncate text-[13px] font-medium text-zinc-700">
-                      {row.after ?? '—'}
-                    </span>
+                    {rowEdit ?? (
+                      <span className="truncate text-[13px] font-medium text-zinc-700">
+                        {row.after ?? '—'}
+                      </span>
+                    )}
                   </div>
-                </div>
-              ))}
-              {isDelete ? (
-                <div className="flex items-start gap-2 text-[12px] leading-relaxed text-zinc-500">
-                  <Trash2 className="mt-0.5 size-3.5 shrink-0 text-zinc-400" aria-hidden="true" />
-                  <span>
-                    {guardrail ??
-                      'Approval removes this subscription plan. Past transactions and journal entries are kept.'}
-                  </span>
-                </div>
-              ) : null}
-            </div>
-          ) : null}
-        </div>
-      ) : (
-        <div className="mt-1 flex flex-col gap-6 border-t border-zinc-100 pt-6">
-          <div className="grid grid-cols-1 gap-x-8 gap-y-6 sm:grid-cols-2">
-            {buildDisplayRows(item).map((row) => {
-              const isEditableRow = editableFields.some((field) => field.key === row.key)
-              const draftValue = draftValues[row.key]
-              return (
-                <div key={row.key} className="flex flex-col gap-2">
-                  <label className="text-[13px] font-medium text-zinc-700">{row.label}</label>
-                  {isEditableRow ? (
-                    renderSubscriptionDraftControl(
-                      row,
-                      draftValue ?? initialDraftValueForField(item, row),
-                      (next) =>
-                        setDraftValues((current) => ({
-                          ...current,
-                          [row.key]: next,
-                        })),
-                      savingEdit,
-                      ledger
-                    )
-                  ) : (
-                    <div className="flex h-10 w-full items-center rounded-md border border-zinc-200 bg-zinc-50 px-3 text-sm text-zinc-500 shadow-sm">
-                      {row.value}
-                    </div>
-                  )}
                 </div>
               )
             })}
+            {editingExtraFields.map((field) => (
+              <div
+                key={field.key}
+                className="flex items-center gap-3 border-b border-zinc-100 pb-2.5"
+              >
+                <span className="w-20 shrink-0 text-[12px] font-medium text-zinc-400 sm:w-24">
+                  {field.label}
+                </span>
+                <div className="flex min-w-0 flex-1 items-center justify-end text-right">
+                  {renderInlineEditControl(
+                    field.key,
+                    field.key === 'source_url'
+                      ? 'w-full max-w-[24rem] [&_input]:h-8 [&_input]:py-1 [&_input]:text-[12px]'
+                      : 'w-48 [&_button]:h-8 [&_button]:text-[12px] [&_input]:h-8 [&_input]:py-1 [&_input]:text-[12px]',
+                    field
+                  )}
+                </div>
+              </div>
+            ))}
+            {isDelete ? (
+              <div className="flex items-start gap-2 text-[12px] leading-relaxed text-zinc-500">
+                <Trash2 className="mt-0.5 size-3.5 shrink-0 text-zinc-400" aria-hidden="true" />
+                <span>
+                  {guardrail ??
+                    'Approval removes this subscription plan. Past transactions and journal entries are kept.'}
+                </span>
+              </div>
+            ) : null}
           </div>
-          <div className="mt-2 flex flex-wrap items-center justify-between gap-4 border-t border-zinc-100 pt-6">
+        ) : null}
+        {isEditing ? (
+          <div className="mt-5 flex flex-wrap items-center justify-between gap-4 border-t border-zinc-100 pt-4">
             <div className="text-[13px] font-medium text-rose-500">
               {missingRequiredTag ? 'Please select a tag before saving.' : ''}
             </div>
@@ -1779,8 +1932,22 @@ const renderSubscriptionCard = (
               </Button>
             </div>
           </div>
-        </div>
-      )}
+        ) : item.status === 'pending' && canEdit && editable ? (
+          <div className="mt-5 flex justify-end">
+            <Button
+              type="button"
+              variant="ghost"
+              size="sm"
+              className="h-7 gap-1.5 rounded-md px-2 text-[12px] font-normal text-zinc-500 hover:bg-zinc-50 hover:text-zinc-900"
+              aria-label="Edit subscription"
+              onClick={() => startEdit(item)}
+            >
+              <Pencil className="size-3" />
+              Edit
+            </Button>
+          </div>
+        ) : null}
+      </div>
     </div>
   )
 }
@@ -1800,7 +1967,12 @@ const buildDisplayRows = (item: ProposalItemView): ProposalFieldRow[] => {
             : item.current_revision.summary,
       },
       { key: 'type', label: 'Type', kind: 'select', value: meta.typeDisplay },
-      { key: 'amount', label: 'Amount', kind: 'number', value: formatCellValue('amount', payload.amount) },
+      {
+        key: 'amount',
+        label: 'Amount',
+        kind: 'number',
+        value: formatCellValue('amount', payload.amount),
+      },
       {
         key: 'currency',
         label: 'Currency',
@@ -1900,7 +2072,8 @@ const buildInstallmentDisplayRows = (
     } else if (field.key === 'category_id') {
       value =
         (typeof details.category_display === 'string' && details.category_display.trim()) ||
-        ledger?.categoryOptions.find((category) => category.id === payload.category_id)?.full_path ||
+        ledger?.categoryOptions.find((category) => category.id === payload.category_id)
+          ?.full_path ||
         ledger?.categoryOptions.find((category) => category.id === payload.category_id)?.name ||
         payload.category_id
     } else if (field.key === 'tags') {
@@ -2000,7 +2173,11 @@ function ProposalDraftSelect(props: {
   const merged = [...options, ...orphan]
 
   const selectedValue =
-    trimmed === '' ? (allowEmpty ? PROPOSAL_SELECT_EMPTY : (merged[0]?.value ?? PROPOSAL_SELECT_EMPTY)) : trimmed
+    trimmed === ''
+      ? allowEmpty
+        ? PROPOSAL_SELECT_EMPTY
+        : (merged[0]?.value ?? PROPOSAL_SELECT_EMPTY)
+      : trimmed
 
   return (
     <Select
@@ -2013,9 +2190,7 @@ function ProposalDraftSelect(props: {
       </SelectTrigger>
       <SelectContent position="popper">
         <SelectGroup>
-          {allowEmpty ? (
-            <SelectItem value={PROPOSAL_SELECT_EMPTY}>{emptyLabel}</SelectItem>
-          ) : null}
+          {allowEmpty ? <SelectItem value={PROPOSAL_SELECT_EMPTY}>{emptyLabel}</SelectItem> : null}
           {merged.map((o) => (
             <SelectItem key={o.value} value={o.value}>
               {o.label}
@@ -2118,7 +2293,11 @@ function renderCreateTransactionDraftControl(
   if (field.key === 'tags') {
     const opts = ledger.tagOptions
     const raw = String(value ?? '').trim()
-    const primary = raw.split(',').map((s) => s.trim()).filter(Boolean)[0] ?? ''
+    const primary =
+      raw
+        .split(',')
+        .map((s) => s.trim())
+        .filter(Boolean)[0] ?? ''
     return (
       <ProposalDraftSelect
         value={primary}
@@ -2183,7 +2362,11 @@ function renderInstallmentDraftControl(
 
   if (field.key === 'tags') {
     const raw = String(value ?? '').trim()
-    const primary = raw.split(',').map((s) => s.trim()).filter(Boolean)[0] ?? ''
+    const primary =
+      raw
+        .split(',')
+        .map((s) => s.trim())
+        .filter(Boolean)[0] ?? ''
     return (
       <ProposalDraftSelect
         value={primary}
@@ -2207,6 +2390,20 @@ function renderSubscriptionDraftControl(
   disabled: boolean,
   ledger: ProposalLedgerDraftCtx
 ) {
+  if (field.key === 'currency') {
+    return (
+      <ProposalDraftSelect
+        value={String(value ?? '')}
+        onChange={onChange}
+        disabled={disabled}
+        options={SUBSCRIPTION_CURRENCY_OPTIONS.map((currency) => ({
+          value: currency,
+          label: currency,
+        }))}
+      />
+    )
+  }
+
   if (field.key === 'account_id') {
     return (
       <ProposalDraftSelect
@@ -2231,6 +2428,25 @@ function renderSubscriptionDraftControl(
           value: c.id,
           label: c.full_path ?? c.name,
         }))}
+      />
+    )
+  }
+
+  if (field.key === 'tags') {
+    const raw = String(value ?? '').trim()
+    const primary =
+      raw
+        .split(',')
+        .map((s) => s.trim())
+        .filter(Boolean)[0] ?? ''
+    return (
+      <ProposalDraftSelect
+        value={primary}
+        onChange={onChange}
+        disabled={disabled}
+        placeholder="Select tag"
+        emptyLabel="Select tag"
+        options={ledger.tagOptions.map((t) => ({ value: t, label: t }))}
       />
     )
   }
@@ -2304,7 +2520,10 @@ const PermissionRequestCard = ({ permission, onDecision }: PermissionCardProps) 
           <TableBody>
             {argumentEntries.length === 0 ? (
               <TableRow className="border-border hover:bg-transparent">
-                <TableCell colSpan={2} className="px-5 py-6 text-center text-sm text-muted-foreground">
+                <TableCell
+                  colSpan={2}
+                  className="px-5 py-6 text-center text-sm text-muted-foreground"
+                >
                   No parameters on this request.
                 </TableCell>
               </TableRow>
@@ -2486,9 +2705,7 @@ const budgetPlanAllocationRows = (
         delta: previousAmount === null ? null : amount - previousAmount,
       }
     })
-    .filter(
-      (row): row is BudgetPlanAllocationRow => row !== null
-    )
+    .filter((row): row is BudgetPlanAllocationRow => row !== null)
 }
 
 const buildBudgetPlanScenarioMeta = (item: ProposalItemView) => {
@@ -2498,7 +2715,9 @@ const buildBudgetPlanScenarioMeta = (item: ProposalItemView) => {
 
   return {
     payload,
-    title: readTrimmedString(payload.title, item.current_revision.summary) || `Scenario ${item.display_order}`,
+    title:
+      readTrimmedString(payload.title, item.current_revision.summary) ||
+      `Scenario ${item.display_order}`,
     rationale: readTrimmedString(payload.rationale, details.rationale),
     totalAmount: readNumber(payload.total_amount) ?? readNumber(details.total_amount),
     currency,
@@ -2619,10 +2838,7 @@ const renderBudgetPlanScenarioCard = (
     details.previous_category_allocations,
     'category_id'
   )
-  const previousTagByKey = budgetPlanPreviousAmountByKey(
-    details.previous_tag_allocations,
-    'tag'
-  )
+  const previousTagByKey = budgetPlanPreviousAmountByKey(details.previous_tag_allocations, 'tag')
   const categoryRows = budgetPlanAllocationRows(
     payload.allocations,
     'category_id',
@@ -2670,7 +2886,8 @@ const renderBudgetPlanScenarioCard = (
           <div className="flex items-center justify-between gap-2 text-[11px] text-muted-foreground">
             <span>Category allocations</span>
             <span className="tabular-nums">
-              Buffer {categoryBuffer !== null ? formatCellValue('amount', categoryBuffer) : '—'} {currency}
+              Buffer {categoryBuffer !== null ? formatCellValue('amount', categoryBuffer) : '—'}{' '}
+              {currency}
             </span>
           </div>
           <div className="overflow-hidden rounded-md border border-border/70">
@@ -2769,7 +2986,8 @@ const ProposalGroupCard = ({
     [items]
   )
   const isPendingGroup = proposalGroup.status === 'pending'
-  const isInstallmentGroup = proposalGroup.kind === 'create_installment' || proposalGroup.kind === 'settle_installment'
+  const isInstallmentGroup =
+    proposalGroup.kind === 'create_installment' || proposalGroup.kind === 'settle_installment'
   const isBudgetPlanGroup = proposalGroup.kind === 'budget_plan'
   const isSubscriptionGroup =
     proposalGroup.kind === 'subscription_change' || proposalGroup.kind === 'create_subscription'
@@ -2799,10 +3017,9 @@ const ProposalGroupCard = ({
   )
 
   const startEdit = (item: ProposalItemView) => {
-    const nextDraftEntries = editableFieldsForItem(item).map((field) => [
-      field.key,
-      initialDraftValueForField(item, field),
-    ] as const)
+    const nextDraftEntries = editableFieldsForItem(item).map(
+      (field) => [field.key, initialDraftValueForField(item, field)] as const
+    )
     const nextDraft = Object.fromEntries(nextDraftEntries)
     setEditingItemId(item.item_id)
     setDraftValues(nextDraft)
@@ -2875,7 +3092,12 @@ const ProposalGroupCard = ({
   }
 
   const handleGroupDecision = async (approved: boolean) => {
-    if (!canAct || pendingAction !== null || savingEdit || installmentPolicyTogglePending !== null) {
+    if (
+      !canAct ||
+      pendingAction !== null ||
+      savingEdit ||
+      installmentPolicyTogglePending !== null
+    ) {
       return
     }
     if (approved && hasMissingRequiredTags) {
@@ -3014,7 +3236,7 @@ const ProposalGroupCard = ({
   }, [visibleInvoiceLines, invoiceTotals])
 
   const editingItem = useMemo(
-    () => (editingItemId ? items.find((i) => i.item_id === editingItemId) ?? null : null),
+    () => (editingItemId ? (items.find((i) => i.item_id === editingItemId) ?? null) : null),
     [items, editingItemId]
   )
 
@@ -3037,12 +3259,16 @@ const ProposalGroupCard = ({
     if (installmentLedgerEditActive || !ledgerEditActive || !editingItem) {
       return 'expense'
     }
-    const fromDraft = String(draftValues.type ?? '').trim().toLowerCase()
+    const fromDraft = String(draftValues.type ?? '')
+      .trim()
+      .toLowerCase()
     if (fromDraft === 'income' || fromDraft === 'transfer' || fromDraft === 'expense') {
       return fromDraft
     }
     const payload = editingItem.current_revision.payload as Record<string, unknown>
-    const fromPayload = String(payload.type ?? 'expense').trim().toLowerCase()
+    const fromPayload = String(payload.type ?? 'expense')
+      .trim()
+      .toLowerCase()
     if (fromPayload === 'income' || fromPayload === 'transfer') {
       return fromPayload
     }
@@ -3085,10 +3311,7 @@ const ProposalGroupCard = ({
     )
   }, [categoryOptions])
 
-  const tagOptions = useMemo(
-    () => resolveBusinessTagOptions(businessTagsData),
-    [businessTagsData]
-  )
+  const tagOptions = useMemo(() => resolveBusinessTagOptions(businessTagsData), [businessTagsData])
   const missingRequiredTagItems = useMemo(
     () => items.filter((item) => itemRequiresBudgetTag(item, tagOptions)),
     [items, tagOptions]
@@ -3348,322 +3571,336 @@ const ProposalGroupCard = ({
             </div>
           ) : (
             <table className="w-full min-w-[36rem] border-separate border-spacing-0 text-sm">
-              <caption className="sr-only">
-                {proposalKindLabel(proposalGroup)} line items
-              </caption>
+              <caption className="sr-only">{proposalKindLabel(proposalGroup)} line items</caption>
               <thead>
-              <tr>
-                <th colSpan={1} className="pb-[50px] pt-[19px] text-left align-top font-normal">
-                  <p className="text-[11px] text-zinc-500">No. of transactions</p>
-                  <p className="mt-0.5 text-[13px] tabular-nums leading-snug text-zinc-900">
-                    {items.length}
-                  </p>
-                </th>
-                <th colSpan={1} className="pb-[50px] pt-[19px] text-left align-top font-normal">
-                  <p className="text-[11px] text-zinc-500">Date</p>
-                  <p className="mt-0.5 text-[13px] tabular-nums leading-snug text-zinc-900">
-                    {invoiceDate ?? '—'}
-                  </p>
-                </th>
-                <th colSpan={3} className="pb-[50px] pt-[19px] text-left align-top font-normal" />
-              </tr>
-              <tr>
-                <th
-                  scope="col"
-                  className="pb-3 pt-0 text-left text-[11px] font-normal text-muted-foreground"
-                >
-                  Item description
-                </th>
-                <th
-                  scope="col"
-                  className="whitespace-nowrap pb-3 pt-0 text-left text-[11px] font-normal text-muted-foreground"
-                >
-                  Type
-                </th>
-                <th
-                  scope="col"
-                  className="whitespace-nowrap pb-3 pt-0 text-left text-[11px] font-normal text-muted-foreground"
-                >
-                  Date
-                </th>
-                <th
-                  scope="col"
-                  className="whitespace-nowrap pb-3 pt-0 text-right text-[11px] font-normal text-muted-foreground"
-                >
-                  Total
-                </th>
-                <th scope="col" className="w-[1%] pb-3 pt-0 whitespace-nowrap text-right">
-                  <span className="sr-only">Actions</span>
-                </th>
-              </tr>
-              <tr aria-hidden="true">
-                <td colSpan={5} className="p-0 pt-1 pb-3 align-middle leading-none">
-                  <div className="h-px w-full bg-border/60" />
-                </td>
-              </tr>
-            </thead>
-            <tbody>
-              {visibleInvoiceLines.map(({ item, line }, index) => {
-                const rows = buildDisplayRows(item)
-                const isEditing = editingItemId === item.item_id
-                const editableFields = editableFieldsForItem(item)
-                const sectionSubtotal = invoiceSectionSubtotals.get(index)
-                return (
-                  <Fragment key={item.item_id}>
-                    <tr className="border-b border-border/60 align-top">
-                      <td className="min-w-[10rem] py-3.5 pr-3">
-                        <div className="flex min-w-0 flex-wrap items-center gap-x-2 gap-y-1">
-                          <span className="min-w-0 font-medium leading-snug text-foreground">
-                            {line.description}
-                          </span>
-                          {line.tagsApplicable ? (
-                            line.tagLabels.length > 0 ? (
-                              line.tagLabels.map((tag) => (
-                                <Badge
-                                  key={tag}
-                                  variant="outline"
-                                  className="shrink-0 rounded-md border-border px-2 py-0 text-[11px] font-normal text-muted-foreground"
-                                >
-                                  {tag}
-                                </Badge>
-                              ))
-                            ) : (
-                              <span className="shrink-0 text-[11px] text-muted-foreground">Not tagged</span>
-                            )
-                          ) : null}
-                        </div>
-                        {line.descriptionNote ? (
-                          <div className="mt-1 text-xs leading-snug text-muted-foreground">
-                            {line.descriptionNote}
+                <tr>
+                  <th colSpan={1} className="pb-[50px] pt-[19px] text-left align-top font-normal">
+                    <p className="text-[11px] text-zinc-500">No. of transactions</p>
+                    <p className="mt-0.5 text-[13px] tabular-nums leading-snug text-zinc-900">
+                      {items.length}
+                    </p>
+                  </th>
+                  <th colSpan={1} className="pb-[50px] pt-[19px] text-left align-top font-normal">
+                    <p className="text-[11px] text-zinc-500">Date</p>
+                    <p className="mt-0.5 text-[13px] tabular-nums leading-snug text-zinc-900">
+                      {invoiceDate ?? '—'}
+                    </p>
+                  </th>
+                  <th colSpan={3} className="pb-[50px] pt-[19px] text-left align-top font-normal" />
+                </tr>
+                <tr>
+                  <th
+                    scope="col"
+                    className="pb-3 pt-0 text-left text-[11px] font-normal text-muted-foreground"
+                  >
+                    Item description
+                  </th>
+                  <th
+                    scope="col"
+                    className="whitespace-nowrap pb-3 pt-0 text-left text-[11px] font-normal text-muted-foreground"
+                  >
+                    Type
+                  </th>
+                  <th
+                    scope="col"
+                    className="whitespace-nowrap pb-3 pt-0 text-left text-[11px] font-normal text-muted-foreground"
+                  >
+                    Date
+                  </th>
+                  <th
+                    scope="col"
+                    className="whitespace-nowrap pb-3 pt-0 text-right text-[11px] font-normal text-muted-foreground"
+                  >
+                    Total
+                  </th>
+                  <th scope="col" className="w-[1%] pb-3 pt-0 whitespace-nowrap text-right">
+                    <span className="sr-only">Actions</span>
+                  </th>
+                </tr>
+                <tr aria-hidden="true">
+                  <td colSpan={5} className="p-0 pt-1 pb-3 align-middle leading-none">
+                    <div className="h-px w-full bg-border/60" />
+                  </td>
+                </tr>
+              </thead>
+              <tbody>
+                {visibleInvoiceLines.map(({ item, line }, index) => {
+                  const rows = buildDisplayRows(item)
+                  const isEditing = editingItemId === item.item_id
+                  const editableFields = editableFieldsForItem(item)
+                  const sectionSubtotal = invoiceSectionSubtotals.get(index)
+                  return (
+                    <Fragment key={item.item_id}>
+                      <tr className="border-b border-border/60 align-top">
+                        <td className="min-w-[10rem] py-3.5 pr-3">
+                          <div className="flex min-w-0 flex-wrap items-center gap-x-2 gap-y-1">
+                            <span className="min-w-0 font-medium leading-snug text-foreground">
+                              {line.description}
+                            </span>
+                            {line.tagsApplicable ? (
+                              line.tagLabels.length > 0 ? (
+                                line.tagLabels.map((tag) => (
+                                  <Badge
+                                    key={tag}
+                                    variant="outline"
+                                    className="shrink-0 rounded-md border-border px-2 py-0 text-[11px] font-normal text-muted-foreground"
+                                  >
+                                    {tag}
+                                  </Badge>
+                                ))
+                              ) : (
+                                <span className="shrink-0 text-[11px] text-muted-foreground">
+                                  Not tagged
+                                </span>
+                              )
+                            ) : null}
                           </div>
-                        ) : null}
-                      </td>
-                      <td className="py-3.5 pr-3">
-                        <Badge
-                          variant="outline"
+                          {line.descriptionNote ? (
+                            <div className="mt-1 text-xs leading-snug text-muted-foreground">
+                              {line.descriptionNote}
+                            </div>
+                          ) : null}
+                        </td>
+                        <td className="py-3.5 pr-3">
+                          <Badge
+                            variant="outline"
+                            className={cn(
+                              'rounded-md px-2 py-0 text-[11px] font-normal',
+                              invoiceTypeBadgeClass(line.transactionType)
+                            )}
+                          >
+                            {line.typeLabel}
+                          </Badge>
+                        </td>
+                        <td className="whitespace-nowrap py-3.5 pr-3 tabular-nums text-muted-foreground">
+                          {line.dateLabel}
+                        </td>
+                        <td
                           className={cn(
-                            'rounded-md px-2 py-0 text-[11px] font-normal',
-                            invoiceTypeBadgeClass(line.transactionType)
+                            'py-3.5 pr-0 text-right tabular-nums font-normal',
+                            invoiceAmountClass(line.transactionType)
                           )}
                         >
-                          {line.typeLabel}
-                        </Badge>
-                      </td>
-                      <td className="whitespace-nowrap py-3.5 pr-3 tabular-nums text-muted-foreground">
-                        {line.dateLabel}
-                      </td>
-                      <td
-                        className={cn(
-                          'py-3.5 pr-0 text-right tabular-nums font-normal',
-                          invoiceAmountClass(line.transactionType)
-                        )}
-                      >
-                        {line.amountDisplay}
-                      </td>
-                      <td className="py-3.5 pr-0 pl-2 text-right align-top">
-                        <div className="flex items-start justify-end">
-                          {item.status === 'pending' && canEdit && editableFields.length > 0 && !isEditing ? (
-                            <Button
-                              type="button"
-                              variant="ghost"
-                              size="icon-xs"
-                              className="size-5 shrink-0 rounded-md text-muted-foreground hover:text-foreground [&_svg]:size-2.5"
-                              aria-label="Edit line item"
-                              onClick={() => startEdit(item)}
-                            >
-                              <Pencil />
-                            </Button>
-                          ) : null}
-                        </div>
-                      </td>
-                    </tr>
-                    {isEditing ? (
-                      <tr>
-                        <td colSpan={5} className="border-b border-border/60 bg-muted/10 px-4 py-4">
-                          <div className="flex flex-col gap-4">
-                            <dl className="grid grid-cols-[minmax(0,9rem)_minmax(0,1fr)] gap-x-4 gap-y-3 text-left">
-                              {rows.map((row) => {
-                                const isEditableRow =
-                                  isEditing &&
-                                  editableFields.some((field) => field.key === row.key)
-                                const draftValue = draftValues[row.key]
-                                return (
-                                  <Fragment key={row.key}>
-                                    <dt className="py-1 text-xs font-medium text-muted-foreground">
-                                      {row.label}
-                                    </dt>
-                                    <dd
-                                      className={cn(
-                                        'min-w-0 break-words py-1 text-sm text-foreground',
-                                        (row.key === 'amount' || row.key.endsWith('_amount')) &&
-                                          'tabular-nums'
-                                      )}
-                                    >
-                                      {isEditableRow
-                                        ? item.action_type === 'create_transaction'
-                                          ? renderCreateTransactionDraftControl(
-                                              row,
-                                              draftValue ?? initialDraftValueForField(item, row),
-                                              (next) => {
-                                                if (row.key === 'type') {
-                                                  setDraftValues((current) => {
-                                                    const prevType = String(current.type ?? '').trim().toLowerCase()
-                                                    const nextType = String(next).trim().toLowerCase()
-                                                    const patch: Record<string, DraftValue> = {
-                                                      ...current,
-                                                      type: next,
-                                                    }
-                                                    if (nextType !== 'transfer') {
-                                                      patch.destination_account_id = ''
-                                                    }
-                                                    if (
-                                                      transactionCategoryBucket(prevType) !==
-                                                      transactionCategoryBucket(nextType)
-                                                    ) {
-                                                      patch.category_id = ''
-                                                    }
-                                                    return patch
-                                                  })
-                                                } else {
-                                                  setDraftValues((current) => ({
-                                                    ...current,
-                                                    [row.key]: next,
-                                                  }))
-                                                }
-                                              },
-                                              savingEdit,
-                                              proposalLedgerDraftCtx
-                                            )
-                                          : item.action_type === 'create_subscription' ||
-                                              item.action_type === 'update_subscription'
-                                            ? renderSubscriptionDraftControl(
-                                                row,
-                                                draftValue ?? initialDraftValueForField(item, row),
-                                                (next) =>
-                                                  setDraftValues((current) => ({
-                                                    ...current,
-                                                    [row.key]: next,
-                                                  })),
-                                                savingEdit,
-                                                proposalLedgerDraftCtx
-                                              )
-                                            : renderDraftInput(
-                                                row,
-                                                draftValue ?? initialDraftValueForField(item, row),
-                                                (next) =>
-                                                  setDraftValues((current) => ({
-                                                    ...current,
-                                                    [row.key]: next,
-                                                  })),
-                                                savingEdit
-                                              )
-                                        : row.value}
-                                    </dd>
-                                  </Fragment>
-                                )
-                              })}
-                            </dl>
-                            {editingItemMissingRequiredTag ? (
-                              <p className="text-xs text-muted-foreground">
-                                Select a tag before saving this transaction.
-                              </p>
-                            ) : null}
-                            <div className="flex flex-wrap justify-end gap-1.5 pt-2">
+                          {line.amountDisplay}
+                        </td>
+                        <td className="py-3.5 pr-0 pl-2 text-right align-top">
+                          <div className="flex items-start justify-end">
+                            {item.status === 'pending' &&
+                            canEdit &&
+                            editableFields.length > 0 &&
+                            !isEditing ? (
                               <Button
                                 type="button"
                                 variant="ghost"
-                                size="sm"
-                                className="h-7 gap-1.5 px-1.5 text-[12px] font-normal text-zinc-500 hover:text-zinc-800"
-                                disabled={savingEdit}
-                                onClick={cancelEdit}
+                                size="icon-xs"
+                                className="size-5 shrink-0 rounded-md text-muted-foreground hover:text-foreground [&_svg]:size-2.5"
+                                aria-label="Edit line item"
+                                onClick={() => startEdit(item)}
                               >
-                                Cancel
+                                <Pencil />
                               </Button>
-                              <Button
-                                type="button"
-                                variant="default"
-                                size="sm"
-                                className="h-7 gap-1 rounded-md px-2.5 text-[12px] font-medium"
-                                disabled={savingEdit || editingItemMissingRequiredTag}
-                                aria-busy={savingEdit}
-                                onClick={() => {
-                                  void saveEdit(item)
-                                }}
-                              >
-                                {savingEdit ? 'Saving…' : 'Save'}
-                              </Button>
-                            </div>
+                            ) : null}
                           </div>
                         </td>
                       </tr>
-                    ) : null}
-                    {sectionSubtotal ? (
-                      <>
-                        <tr aria-hidden="true">
-                          <td colSpan={5} className="p-0 pt-4 pb-3 align-middle leading-none">
-                            <div className="h-px w-full bg-border/60" />
-                          </td>
-                        </tr>
+                      {isEditing ? (
                         <tr>
-                          <td colSpan={3} className="m-0 pt-0" />
-                          <td colSpan={2} className="m-0 pt-0 text-right align-baseline">
-                            <span className="text-[11px] font-normal text-muted-foreground">
-                              Subtotal:{' '}
-                            </span>
-                            <span
-                              className={cn(
-                                'tabular-nums text-base font-normal',
-                                invoiceAmountClass(sectionSubtotal.transactionType)
-                              )}
-                            >
-                              {formatCellValue('amount', sectionSubtotal.amount)}{' '}
-                              {sectionSubtotal.currency}
-                            </span>
+                          <td
+                            colSpan={5}
+                            className="border-b border-border/60 bg-muted/10 px-4 py-4"
+                          >
+                            <div className="flex flex-col gap-4">
+                              <dl className="grid grid-cols-[minmax(0,9rem)_minmax(0,1fr)] gap-x-4 gap-y-3 text-left">
+                                {rows.map((row) => {
+                                  const isEditableRow =
+                                    isEditing &&
+                                    editableFields.some((field) => field.key === row.key)
+                                  const draftValue = draftValues[row.key]
+                                  return (
+                                    <Fragment key={row.key}>
+                                      <dt className="py-1 text-xs font-medium text-muted-foreground">
+                                        {row.label}
+                                      </dt>
+                                      <dd
+                                        className={cn(
+                                          'min-w-0 break-words py-1 text-sm text-foreground',
+                                          (row.key === 'amount' || row.key.endsWith('_amount')) &&
+                                            'tabular-nums'
+                                        )}
+                                      >
+                                        {isEditableRow
+                                          ? item.action_type === 'create_transaction'
+                                            ? renderCreateTransactionDraftControl(
+                                                row,
+                                                draftValue ?? initialDraftValueForField(item, row),
+                                                (next) => {
+                                                  if (row.key === 'type') {
+                                                    setDraftValues((current) => {
+                                                      const prevType = String(current.type ?? '')
+                                                        .trim()
+                                                        .toLowerCase()
+                                                      const nextType = String(next)
+                                                        .trim()
+                                                        .toLowerCase()
+                                                      const patch: Record<string, DraftValue> = {
+                                                        ...current,
+                                                        type: next,
+                                                      }
+                                                      if (nextType !== 'transfer') {
+                                                        patch.destination_account_id = ''
+                                                      }
+                                                      if (
+                                                        transactionCategoryBucket(prevType) !==
+                                                        transactionCategoryBucket(nextType)
+                                                      ) {
+                                                        patch.category_id = ''
+                                                      }
+                                                      return patch
+                                                    })
+                                                  } else {
+                                                    setDraftValues((current) => ({
+                                                      ...current,
+                                                      [row.key]: next,
+                                                    }))
+                                                  }
+                                                },
+                                                savingEdit,
+                                                proposalLedgerDraftCtx
+                                              )
+                                            : item.action_type === 'create_subscription' ||
+                                                item.action_type === 'update_subscription'
+                                              ? renderSubscriptionDraftControl(
+                                                  row,
+                                                  draftValue ??
+                                                    initialDraftValueForField(item, row),
+                                                  (next) =>
+                                                    setDraftValues((current) => ({
+                                                      ...current,
+                                                      [row.key]: next,
+                                                    })),
+                                                  savingEdit,
+                                                  proposalLedgerDraftCtx
+                                                )
+                                              : renderDraftInput(
+                                                  row,
+                                                  draftValue ??
+                                                    initialDraftValueForField(item, row),
+                                                  (next) =>
+                                                    setDraftValues((current) => ({
+                                                      ...current,
+                                                      [row.key]: next,
+                                                    })),
+                                                  savingEdit
+                                                )
+                                          : row.value}
+                                      </dd>
+                                    </Fragment>
+                                  )
+                                })}
+                              </dl>
+                              {editingItemMissingRequiredTag ? (
+                                <p className="text-xs text-muted-foreground">
+                                  Select a tag before saving this transaction.
+                                </p>
+                              ) : null}
+                              <div className="flex flex-wrap justify-end gap-1.5 pt-2">
+                                <Button
+                                  type="button"
+                                  variant="ghost"
+                                  size="sm"
+                                  className="h-7 gap-1.5 px-1.5 text-[12px] font-normal text-zinc-500 hover:text-zinc-800"
+                                  disabled={savingEdit}
+                                  onClick={cancelEdit}
+                                >
+                                  Cancel
+                                </Button>
+                                <Button
+                                  type="button"
+                                  variant="default"
+                                  size="sm"
+                                  className="h-7 gap-1 rounded-md px-2.5 text-[12px] font-medium"
+                                  disabled={savingEdit || editingItemMissingRequiredTag}
+                                  aria-busy={savingEdit}
+                                  onClick={() => {
+                                    void saveEdit(item)
+                                  }}
+                                >
+                                  {savingEdit ? 'Saving…' : 'Save'}
+                                </Button>
+                              </div>
+                            </div>
                           </td>
                         </tr>
-                        {index < visibleInvoiceLines.length - 1 ? (
+                      ) : null}
+                      {sectionSubtotal ? (
+                        <>
                           <tr aria-hidden="true">
-                            <td colSpan={5} className="p-0 align-middle leading-none">
-                              <div data-section-subtotal-gap className="min-h-[1.25rem]" />
+                            <td colSpan={5} className="p-0 pt-4 pb-3 align-middle leading-none">
+                              <div className="h-px w-full bg-border/60" />
                             </td>
                           </tr>
-                        ) : null}
-                      </>
-                    ) : null}
-                  </Fragment>
-                )
-              })}
-            </tbody>
-            <tfoot>
-              {invoiceTotals && !invoiceTotals.showDirectionalSummary ? (
-                <>
-                  <tr aria-hidden="true">
-                    <td colSpan={5} className="p-0 pt-4 pb-3 align-middle leading-none">
-                      <div className="h-px w-full bg-border/60" />
-                    </td>
-                  </tr>
-                  <tr>
-                    <td colSpan={3} className="m-0 pt-0" />
-                    <td colSpan={2} className="m-0 pt-0 text-right align-baseline">
-                      <span className="text-[11px] font-normal text-muted-foreground">Subtotal: </span>
-                      <span className="tabular-nums text-base font-normal text-foreground">
-                        {formatCellValue('amount', invoiceTotals.sum)} {invoiceTotals.currency}
-                      </span>
-                    </td>
-                  </tr>
-                </>
-              ) : null}
-              <tr aria-hidden="true">
-                <td colSpan={5} className="p-0 align-top leading-none">
-                  <div
-                    data-invoice-footer-spacer
-                    className="min-h-[4.5rem] px-6 pt-8 pb-2"
-                    aria-hidden="true"
-                  />
-                </td>
-              </tr>
-            </tfoot>
-          </table>
+                          <tr>
+                            <td colSpan={3} className="m-0 pt-0" />
+                            <td colSpan={2} className="m-0 pt-0 text-right align-baseline">
+                              <span className="text-[11px] font-normal text-muted-foreground">
+                                Subtotal:{' '}
+                              </span>
+                              <span
+                                className={cn(
+                                  'tabular-nums text-base font-normal',
+                                  invoiceAmountClass(sectionSubtotal.transactionType)
+                                )}
+                              >
+                                {formatCellValue('amount', sectionSubtotal.amount)}{' '}
+                                {sectionSubtotal.currency}
+                              </span>
+                            </td>
+                          </tr>
+                          {index < visibleInvoiceLines.length - 1 ? (
+                            <tr aria-hidden="true">
+                              <td colSpan={5} className="p-0 align-middle leading-none">
+                                <div data-section-subtotal-gap className="min-h-[1.25rem]" />
+                              </td>
+                            </tr>
+                          ) : null}
+                        </>
+                      ) : null}
+                    </Fragment>
+                  )
+                })}
+              </tbody>
+              <tfoot>
+                {invoiceTotals && !invoiceTotals.showDirectionalSummary ? (
+                  <>
+                    <tr aria-hidden="true">
+                      <td colSpan={5} className="p-0 pt-4 pb-3 align-middle leading-none">
+                        <div className="h-px w-full bg-border/60" />
+                      </td>
+                    </tr>
+                    <tr>
+                      <td colSpan={3} className="m-0 pt-0" />
+                      <td colSpan={2} className="m-0 pt-0 text-right align-baseline">
+                        <span className="text-[11px] font-normal text-muted-foreground">
+                          Subtotal:{' '}
+                        </span>
+                        <span className="tabular-nums text-base font-normal text-foreground">
+                          {formatCellValue('amount', invoiceTotals.sum)} {invoiceTotals.currency}
+                        </span>
+                      </td>
+                    </tr>
+                  </>
+                ) : null}
+                <tr aria-hidden="true">
+                  <td colSpan={5} className="p-0 align-top leading-none">
+                    <div
+                      data-invoice-footer-spacer
+                      className="min-h-[4.5rem] px-6 pt-8 pb-2"
+                      aria-hidden="true"
+                    />
+                  </td>
+                </tr>
+              </tfoot>
+            </table>
           )}
         </div>
       </CardContent>
@@ -3675,12 +3912,7 @@ const ProposalGroupCard = ({
             variant="ghost"
             size="sm"
             className="h-7 gap-1.5 px-1.5 text-[12px] font-normal text-zinc-500 hover:text-zinc-800"
-            disabled={
-              !canAct ||
-              pendingAction !== null ||
-              savingEdit ||
-              !onRejectProposalGroup
-            }
+            disabled={!canAct || pendingAction !== null || savingEdit || !onRejectProposalGroup}
             aria-disabled={installmentPolicyTogglePending !== null}
             aria-busy={pendingAction === 'reject'}
             onClick={() => {

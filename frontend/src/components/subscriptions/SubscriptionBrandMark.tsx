@@ -18,10 +18,20 @@ interface SubscriptionBrandMarkProps {
 }
 
 const SIZE_MAP = {
-  sm: { box: 'h-6 w-6 text-[8px]', icon: 'h-full w-full', radius: 'rounded-md' },
-  md: { box: 'h-8 w-8 text-[10px]', icon: 'h-full w-full', radius: 'rounded-lg' },
-  lg: { box: 'h-10 w-10 text-[11px]', icon: 'h-full w-full', radius: 'rounded-xl' },
+  sm: { box: 'h-6 w-6 text-[8px]', icon: 'h-full w-full p-[3px]', radius: 'rounded-md' },
+  md: { box: 'h-8 w-8 text-[10px]', icon: 'h-full w-full p-1', radius: 'rounded-lg' },
+  lg: { box: 'h-10 w-10 text-[11px]', icon: 'h-full w-full p-1.5', radius: 'rounded-xl' },
 } as const
+
+const FULL_BLEED_ICON_MARKERS = [
+  '/disney-plus.svg',
+  '@lobehub/icons-static-svg@latest/icons/codex-color.svg',
+]
+
+function shouldRenderFullBleed(iconUrl: string | null): boolean {
+  if (!iconUrl) return false
+  return FULL_BLEED_ICON_MARKERS.some((marker) => iconUrl.includes(marker))
+}
 
 export function SubscriptionBrandMark({
   name,
@@ -42,9 +52,16 @@ export function SubscriptionBrandMark({
   const [cachedAppStoreIconUrl, setCachedAppStoreIconUrl] = useState<string | null>(() =>
     getCachedSubscriptionAppStoreArtwork(appStoreUrl)
   )
-  const iconUrl = storedIconUrl ?? fallbackIconUrl ?? cachedAppStoreIconUrl
+  const curatedIconUrl =
+    fallbackIconUrl?.includes('/dashboard-icons/') || fallbackIconUrl?.includes('@lobehub/')
+      ? fallbackIconUrl
+      : null
+  const iconUrl = curatedIconUrl ?? storedIconUrl ?? fallbackIconUrl ?? cachedAppStoreIconUrl
   const [failedIconUrl, setFailedIconUrl] = useState<string | null>(null)
   const shouldShowIcon = iconUrl !== null && failedIconUrl !== iconUrl
+  const isCuratedIcon =
+    iconUrl?.includes('/dashboard-icons/') || iconUrl?.includes('@lobehub/') || false
+  const fullBleedIcon = shouldRenderFullBleed(iconUrl)
 
   useEffect(() => {
     setCachedAppStoreIconUrl(getCachedSubscriptionAppStoreArtwork(appStoreUrl))
@@ -65,14 +82,14 @@ export function SubscriptionBrandMark({
       aria-hidden="true"
       className={cn(
         'flex shrink-0 select-none items-center justify-center font-medium leading-none tabular-nums',
-        'overflow-hidden tracking-[0.04em] transition-opacity duration-200',
+        'overflow-hidden tracking-[0.04em] shadow-[0_1px_2px_rgba(24,24,27,0.08),0_8px_18px_rgba(24,24,27,0.08),inset_0_0_0_1px_rgba(24,24,27,0.08)] transition-opacity duration-200',
         dims.box,
         dims.radius,
         dimmed && 'opacity-50',
         className
       )}
       style={{
-        backgroundColor: shouldShowIcon ? '#f4f4f5' : tone.bg,
+        backgroundColor: shouldShowIcon ? '#ffffff' : tone.bg,
         color: tone.ink,
       }}
     >
@@ -82,7 +99,13 @@ export function SubscriptionBrandMark({
           alt=""
           loading="lazy"
           decoding="async"
-          className={cn('object-cover', dims.icon)}
+          className={cn(
+            fullBleedIcon
+              ? 'h-full w-full object-cover'
+              : isCuratedIcon
+                ? ['object-contain', dims.icon]
+                : 'h-full w-full object-cover'
+          )}
           onError={() => setFailedIconUrl(iconUrl)}
         />
       ) : (

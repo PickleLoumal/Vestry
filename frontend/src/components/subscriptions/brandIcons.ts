@@ -1,74 +1,184 @@
 interface BrandDefinition {
   domain: string
   aliases: string[]
+  dashboardIconSlug?: string
+  iconUrl?: string
 }
 
 const BRAND_DEFINITIONS: BrandDefinition[] = [
-  { domain: 'one.google.com', aliases: ['google one', 'googleone', 'google 1'] },
+  {
+    domain: 'one.google.com',
+    aliases: ['google one', 'googleone', 'google 1'],
+    dashboardIconSlug: 'google-one',
+  },
   { domain: 'workspace.google.com', aliases: ['google workspace', 'g suite', 'gsuite'] },
-  { domain: 'drive.google.com', aliases: ['google drive', 'google storage'] },
-  { domain: 'meet.google.com', aliases: ['google meet'] },
-  { domain: 'cloud.google.com', aliases: ['google cloud', 'gcp'] },
-  { domain: 'youtube.com', aliases: ['youtube premium', 'youtube music', 'youtube tv', 'youtube'] },
-  { domain: 'chatgpt.com', aliases: ['chatgpt', 'chat gpt'] },
+  {
+    domain: 'drive.google.com',
+    aliases: ['google drive', 'google storage'],
+    dashboardIconSlug: 'google-drive',
+  },
+  { domain: 'meet.google.com', aliases: ['google meet'], dashboardIconSlug: 'google-meet' },
+  {
+    domain: 'cloud.google.com',
+    aliases: ['google cloud', 'gcp'],
+    dashboardIconSlug: 'google-cloud',
+  },
+  {
+    domain: 'youtube.com',
+    aliases: ['youtube premium', 'youtube music', 'youtube tv', 'youtube'],
+    dashboardIconSlug: 'youtube',
+  },
+  { domain: 'chatgpt.com', aliases: ['chatgpt', 'chat gpt'], dashboardIconSlug: 'chatgpt' },
   {
     domain: 'openai.com',
-    aliases: ['openai', 'open ai', 'codex', 'openai codex', 'openai api', 'openai credits'],
+    aliases: ['codex', 'openai codex'],
+    iconUrl: 'https://cdn.jsdelivr.net/npm/@lobehub/icons-static-svg@latest/icons/codex-color.svg',
   },
-  { domain: 'anthropic.com', aliases: ['anthropic'] },
-  { domain: 'claude.ai', aliases: ['claude', 'claude ai', 'claude pro', 'claude max'] },
-  { domain: 'gemini.google.com', aliases: ['gemini', 'gemini advanced', 'google gemini'] },
+  {
+    domain: 'openai.com',
+    aliases: ['openai', 'open ai', 'openai api', 'openai credits'],
+    dashboardIconSlug: 'openai',
+  },
+  { domain: 'anthropic.com', aliases: ['anthropic'], dashboardIconSlug: 'anthropic' },
+  {
+    domain: 'claude.ai',
+    aliases: ['claude', 'claude ai', 'claude pro', 'claude max'],
+    dashboardIconSlug: 'claude-ai',
+  },
+  {
+    domain: 'gemini.google.com',
+    aliases: ['gemini', 'gemini advanced', 'google gemini'],
+    dashboardIconSlug: 'google-gemini',
+  },
   { domain: 'x.ai', aliases: ['xai', 'x ai', 'grok', 'grok ai'] },
-  { domain: 'perplexity.ai', aliases: ['perplexity', 'perplexity ai', 'perplexity pro'] },
-  { domain: 'midjourney.com', aliases: ['midjourney', 'mid journey'] },
+  {
+    domain: 'perplexity.ai',
+    aliases: ['perplexity', 'perplexity ai', 'perplexity pro'],
+    dashboardIconSlug: 'perplexity',
+  },
+  {
+    domain: 'midjourney.com',
+    aliases: ['midjourney', 'mid journey'],
+    dashboardIconSlug: 'midjourney',
+  },
   { domain: 'cursor.com', aliases: ['cursor', 'cursor ai', 'cursor pro'] },
-  { domain: 'github.com', aliases: ['github', 'github copilot', 'copilot'] },
-  { domain: 'figma.com', aliases: ['figma', 'figma professional', 'figma pro'] },
+  {
+    domain: 'github.com',
+    aliases: ['github', 'github copilot', 'copilot'],
+    dashboardIconSlug: 'github',
+  },
+  {
+    domain: 'figma.com',
+    aliases: ['figma', 'figma professional', 'figma pro'],
+    dashboardIconSlug: 'figma',
+  },
   { domain: 'canva.com', aliases: ['canva', 'canva pro'] },
-  { domain: 'notion.so', aliases: ['notion', 'notion ai'] },
-  { domain: 'linear.app', aliases: ['linear'] },
-  { domain: 'slack.com', aliases: ['slack'] },
-  { domain: 'discord.com', aliases: ['discord', 'discord nitro'] },
-  { domain: 'zoom.us', aliases: ['zoom'] },
-  { domain: 'telegram.org', aliases: ['telegram'] },
-  { domain: 'linkedin.com', aliases: ['linkedin', 'linked in', 'linkedin premium'] },
-  { domain: 'microsoft.com', aliases: ['microsoft', 'microsoft 365', 'office 365'] },
-  { domain: 'onedrive.live.com', aliases: ['onedrive', 'one drive'] },
-  { domain: 'apple.com', aliases: ['apple', 'apple one'] },
-  { domain: 'music.apple.com', aliases: ['apple music'] },
-  { domain: 'tv.apple.com', aliases: ['apple tv', 'apple tv+'] },
-  { domain: 'icloud.com', aliases: ['icloud', 'i cloud', 'icloud storage', 'apple icloud'] },
-  { domain: 'adobe.com', aliases: ['adobe', 'creative cloud', 'adobe creative cloud'] },
-  { domain: 'dropbox.com', aliases: ['dropbox'] },
-  { domain: '1password.com', aliases: ['1password', 'onepassword', 'one password'] },
-  { domain: 'lastpass.com', aliases: ['lastpass', 'last pass'] },
-  { domain: 'proton.me', aliases: ['proton', 'proton mail', 'protonmail', 'proton vpn'] },
-  { domain: 'aws.amazon.com', aliases: ['aws', 'amazon web services'] },
-  { domain: 'vercel.com', aliases: ['vercel'] },
-  { domain: 'supabase.com', aliases: ['supabase'] },
-  { domain: 'netflix.com', aliases: ['netflix'] },
-  { domain: 'spotify.com', aliases: ['spotify', 'spotify premium'] },
-  { domain: 'hulu.com', aliases: ['hulu'] },
-  { domain: 'disneyplus.com', aliases: ['disney plus', 'disney+', 'disney'] },
-  { domain: 'hbomax.com', aliases: ['hbo max', 'hbomax', 'hbo'] },
-  { domain: 'max.com', aliases: ['max'] },
-  { domain: 'primevideo.com', aliases: ['prime video', 'amazon prime video'] },
-  { domain: 'amazon.com', aliases: ['amazon prime'] },
-  { domain: 'patreon.com', aliases: ['patreon'] },
-  { domain: 'twitch.tv', aliases: ['twitch', 'twitch turbo'] },
-  { domain: 'playstation.com', aliases: ['playstation plus', 'ps plus', 'psn'] },
-  { domain: 'xbox.com', aliases: ['xbox game pass', 'game pass', 'xbox'] },
-  { domain: 'nintendo.com', aliases: ['nintendo switch online', 'nintendo online', 'nintendo'] },
-  { domain: 'strava.com', aliases: ['strava'] },
-  { domain: 'duolingo.com', aliases: ['duolingo', 'super duolingo'] },
-  { domain: 'coursera.org', aliases: ['coursera'] },
-  { domain: 'udemy.com', aliases: ['udemy'] },
+  { domain: 'notion.so', aliases: ['notion', 'notion ai'], dashboardIconSlug: 'notion' },
+  { domain: 'linear.app', aliases: ['linear'], dashboardIconSlug: 'linear' },
+  { domain: 'slack.com', aliases: ['slack'], dashboardIconSlug: 'slack' },
+  { domain: 'discord.com', aliases: ['discord', 'discord nitro'], dashboardIconSlug: 'discord' },
+  { domain: 'zoom.us', aliases: ['zoom'], dashboardIconSlug: 'zoom' },
+  { domain: 'telegram.org', aliases: ['telegram'], dashboardIconSlug: 'telegram' },
+  {
+    domain: 'linkedin.com',
+    aliases: ['linkedin', 'linked in', 'linkedin premium'],
+    dashboardIconSlug: 'linkedin',
+  },
+  {
+    domain: 'microsoft.com',
+    aliases: ['microsoft', 'microsoft 365', 'office 365'],
+    dashboardIconSlug: 'microsoft',
+  },
+  {
+    domain: 'onedrive.live.com',
+    aliases: ['onedrive', 'one drive'],
+    dashboardIconSlug: 'onedrive',
+  },
+  { domain: 'apple.com', aliases: ['apple', 'apple one'], dashboardIconSlug: 'apple' },
+  { domain: 'music.apple.com', aliases: ['apple music'], dashboardIconSlug: 'apple-music' },
+  {
+    domain: 'tv.apple.com',
+    aliases: ['apple tv', 'apple tv+'],
+    dashboardIconSlug: 'apple-tv-plus',
+  },
+  {
+    domain: 'icloud.com',
+    aliases: ['icloud', 'i cloud', 'icloud storage', 'apple icloud'],
+    dashboardIconSlug: 'icloud',
+  },
+  {
+    domain: 'adobe.com',
+    aliases: ['adobe', 'creative cloud', 'adobe creative cloud'],
+    dashboardIconSlug: 'adobe',
+  },
+  { domain: 'dropbox.com', aliases: ['dropbox'], dashboardIconSlug: 'dropbox' },
+  {
+    domain: '1password.com',
+    aliases: ['1password', 'onepassword', 'one password'],
+    dashboardIconSlug: '1password',
+  },
+  { domain: 'lastpass.com', aliases: ['lastpass', 'last pass'], dashboardIconSlug: 'lastpass' },
+  {
+    domain: 'proton.me',
+    aliases: ['proton', 'proton mail', 'protonmail', 'proton vpn'],
+    dashboardIconSlug: 'proton-mail',
+  },
+  { domain: 'aws.amazon.com', aliases: ['aws', 'amazon web services'], dashboardIconSlug: 'aws' },
+  { domain: 'vercel.com', aliases: ['vercel'], dashboardIconSlug: 'vercel' },
+  { domain: 'supabase.com', aliases: ['supabase'], dashboardIconSlug: 'supabase' },
+  { domain: 'netflix.com', aliases: ['netflix'], dashboardIconSlug: 'netflix' },
+  { domain: 'spotify.com', aliases: ['spotify', 'spotify premium'], dashboardIconSlug: 'spotify' },
+  { domain: 'hulu.com', aliases: ['hulu'], dashboardIconSlug: 'hulu' },
+  {
+    domain: 'disneyplus.com',
+    aliases: ['disney plus', 'disney+', 'disney'],
+    dashboardIconSlug: 'disney-plus',
+  },
+  { domain: 'hbomax.com', aliases: ['hbo max', 'hbomax', 'hbo'], dashboardIconSlug: 'hbo' },
+  { domain: 'max.com', aliases: ['max'], dashboardIconSlug: 'max' },
+  {
+    domain: 'primevideo.com',
+    aliases: ['prime video', 'amazon prime video'],
+    dashboardIconSlug: 'prime-video',
+  },
+  { domain: 'amazon.com', aliases: ['amazon prime'], dashboardIconSlug: 'amazon-prime' },
+  { domain: 'patreon.com', aliases: ['patreon'], dashboardIconSlug: 'patreon' },
+  { domain: 'twitch.tv', aliases: ['twitch', 'twitch turbo'], dashboardIconSlug: 'twitch' },
+  {
+    domain: 'playstation.com',
+    aliases: ['playstation plus', 'ps plus', 'psn'],
+    dashboardIconSlug: 'playstation',
+  },
+  {
+    domain: 'xbox.com',
+    aliases: ['xbox game pass', 'game pass', 'xbox'],
+    dashboardIconSlug: 'xbox',
+  },
+  {
+    domain: 'nintendo.com',
+    aliases: ['nintendo switch online', 'nintendo online', 'nintendo'],
+    dashboardIconSlug: 'nintendo-switch',
+  },
+  { domain: 'strava.com', aliases: ['strava'], dashboardIconSlug: 'strava' },
+  {
+    domain: 'duolingo.com',
+    aliases: ['duolingo', 'super duolingo'],
+    dashboardIconSlug: 'duolingo',
+  },
+  { domain: 'coursera.org', aliases: ['coursera'], dashboardIconSlug: 'coursera' },
+  { domain: 'udemy.com', aliases: ['udemy'], dashboardIconSlug: 'udemy' },
   { domain: 'grammarly.com', aliases: ['grammarly'] },
-  { domain: 'tradingview.com', aliases: ['tradingview', 'trading view'] },
-  { domain: 'nordvpn.com', aliases: ['nordvpn', 'nord vpn'] },
+  {
+    domain: 'tradingview.com',
+    aliases: ['tradingview', 'trading view'],
+    dashboardIconSlug: 'trading-view',
+  },
+  { domain: 'nordvpn.com', aliases: ['nordvpn', 'nord vpn'], dashboardIconSlug: 'nordvpn' },
   { domain: 'expressvpn.com', aliases: ['expressvpn', 'express vpn'] },
-  { domain: 'surfshark.com', aliases: ['surfshark'] },
+  { domain: 'surfshark.com', aliases: ['surfshark'], dashboardIconSlug: 'surfshark' },
 ]
+
+const DASHBOARD_ICON_BASE_URL = 'https://cdn.jsdelivr.net/gh/homarr-labs/dashboard-icons/svg'
 
 const DOMAIN_PATTERN =
   /\b(?:https?:\/\/)?(?:www\.)?([a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?(?:\.[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?)+)(?:\/[^\s]*)?/i
@@ -134,32 +244,76 @@ function hasAliasTokenMatch(normalizedName: string, compactName: string, alias: 
   return new RegExp(`(?:^|\\s)${escapeRegExp(normalizedAlias)}(?:\\s|$)`).test(normalizedName)
 }
 
+function getAliasMatchScore(normalizedName: string, compactName: string, alias: string): number {
+  return hasAliasTokenMatch(normalizedName, compactName, alias) ? compactAlias(alias).length : 0
+}
+
 function escapeRegExp(value: string): string {
   return value.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')
+}
+
+function matchesBrandDomain(domain: string, brandDomain: string): boolean {
+  return domain === brandDomain || domain.endsWith(`.${brandDomain}`)
+}
+
+function getBrandByDomain(domain: string | null): BrandDefinition | null {
+  if (!domain) return null
+  return BRAND_DEFINITIONS.find((brand) => matchesBrandDomain(domain, brand.domain)) ?? null
+}
+
+function getBrandByName(name: string): BrandDefinition | null {
+  const normalizedName = normalizeAlias(name)
+  if (!normalizedName) return null
+
+  const compactName = compactAlias(name)
+  let bestMatch: { brand: BrandDefinition; score: number } | null = null
+
+  for (const brand of BRAND_DEFINITIONS) {
+    const score = Math.max(
+      ...brand.aliases.map((alias) => getAliasMatchScore(normalizedName, compactName, alias))
+    )
+    if (score > (bestMatch?.score ?? 0)) bestMatch = { brand, score }
+  }
+
+  return bestMatch?.brand ?? null
 }
 
 export function getSubscriptionBrandDomain(name: string, sourceUrl?: string | null): string | null {
   const directDomain = getDomainFromText(sourceUrl || name)
   if (directDomain) return directDomain
 
-  const normalizedName = normalizeAlias(name)
-  if (!normalizedName) return null
+  return getBrandByName(name)?.domain ?? null
+}
 
-  const compactName = compactAlias(name)
-  const match = BRAND_DEFINITIONS.find((brand) =>
-    brand.aliases.some((alias) => hasAliasTokenMatch(normalizedName, compactName, alias))
-  )
+function getDashboardIconUrl(slug: string): string {
+  return `${DASHBOARD_ICON_BASE_URL}/${encodeURIComponent(slug)}.svg`
+}
 
-  return match?.domain ?? null
+function getBrandIconUrl(brand: BrandDefinition): string | null {
+  if (brand.iconUrl) return brand.iconUrl
+  if (brand.dashboardIconSlug) return getDashboardIconUrl(brand.dashboardIconSlug)
+  return null
 }
 
 export function getSubscriptionBrandIconUrl(
   name: string,
   sourceUrl?: string | null
 ): string | null {
-  if (getAppStoreAppId(sourceUrl)) return null
+  const namedBrand = getBrandByName(name)
+  if (getAppStoreAppId(sourceUrl)) {
+    return namedBrand ? getBrandIconUrl(namedBrand) : null
+  }
 
-  const domain = getSubscriptionBrandDomain(name, sourceUrl)
+  const directDomain = getDomainFromText(sourceUrl || '')
+  const directBrand = getBrandByDomain(directDomain)
+  const brandIconUrl = namedBrand
+    ? getBrandIconUrl(namedBrand)
+    : directBrand
+      ? getBrandIconUrl(directBrand)
+      : null
+  if (brandIconUrl) return brandIconUrl
+
+  const domain = directDomain ?? namedBrand?.domain ?? getDomainFromText(name)
   if (!domain) return null
   return `https://www.google.com/s2/favicons?domain=${encodeURIComponent(domain)}&sz=64`
 }

@@ -302,7 +302,7 @@ export function SubscriptionForm({ open, editing, onClose, onSuccess }: Subscrip
                       <div className="min-h-4 text-[11px] text-muted-foreground">
                         {sourceUrl.trim()
                           ? (getUrlHost(sourceUrl) ?? 'URL will be validated before saving.')
-                          : 'Any service link can provide a favicon; App Store links can resolve the app artwork.'}
+                          : 'Known services use curated app icons; service links fill in unknown brands.'}
                       </div>
                       <FieldError>{fieldErrors.sourceUrl}</FieldError>
                     </FieldContent>
