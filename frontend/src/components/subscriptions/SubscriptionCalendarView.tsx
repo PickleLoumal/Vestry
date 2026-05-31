@@ -566,7 +566,9 @@ export function SubscriptionCalendarView({
                           </div>
                           <div className="shrink-0 text-right">
                             <p className="whitespace-nowrap text-[13px] tabular-nums text-zinc-900">
-                              <span className="text-zinc-400">{getCurrencySymbol(sub.currency)}</span>
+                              <span className="text-zinc-400">
+                                {getCurrencySymbol(sub.currency)}
+                              </span>
                               {sub.amount.toLocaleString()}
                               <span className="ml-1 text-[10px] text-zinc-400">{cadence}</span>
                             </p>
