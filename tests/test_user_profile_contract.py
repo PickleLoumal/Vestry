@@ -7,8 +7,10 @@ from uuid import uuid4
 import pytest
 from fastapi import HTTPException, Response
 
+from vestry.application.services import product_auth
 from vestry.application.services.profiles import UserProfile
 from vestry.application.services.users import AppUser, UserService
+from vestry.infrastructure.storage import avatars as avatar_storage
 from vestry.presentation.dependencies.auth import USER_WRITE_HEADER_VALUE, CurrentUser
 from vestry.presentation.routers import auth as auth_router
 from vestry.presentation.schemas.auth import UserLoginRequest, UserProfileUpdateRequest
@@ -99,23 +101,23 @@ async def test_avatar_persist_uses_supabase_storage(monkeypatch) -> None:
             )
 
     monkeypatch.setattr(
-        auth_router.settings,
+        avatar_storage.settings,
         "supabase_url",
         "https://project.supabase.co",
     )
-    monkeypatch.setattr(auth_router.settings, "supabase_secret_key", "server-secret")
+    monkeypatch.setattr(avatar_storage.settings, "supabase_secret_key", "server-secret")
     monkeypatch.setattr(
-        auth_router.settings,
+        avatar_storage.settings,
         "supabase_storage_avatar_bucket",
         "avatars",
     )
     monkeypatch.setattr(
-        auth_router,
+        avatar_storage,
         "SupabaseStorageService",
         FakeSupabaseStorageService,
     )
 
-    public_url = await auth_router._persist_user_avatar(
+    public_url = await avatar_storage.build_avatar_storage().upload_user_avatar(
         user_id=uid,
         raw=b"\x89PNG\r\n\x1a\navatar",
     )
@@ -194,7 +196,7 @@ async def test_profile_update_writes_supabase_user_profiles(monkeypatch) -> None
         "supabase_url",
         "https://project.supabase.co",
     )
-    monkeypatch.setattr(auth_router, "ProfileService", FakeProfileService)
+    monkeypatch.setattr(product_auth, "ProfileService", FakeProfileService)
 
     response = await auth_router.update_user_me(
         body=UserProfileUpdateRequest(
@@ -224,8 +226,7 @@ async def test_profile_update_writes_supabase_user_profiles(monkeypatch) -> None
         "username": "jjj",
         "display_name": "J",
         "avatar_url": (
-            "https://project.supabase.co/storage/v1/object/public/"
-            "avatars/a/avatar.png"
+            "https://project.supabase.co/storage/v1/object/public/avatars/a/avatar.png"
         ),
     }
 
@@ -267,11 +268,16 @@ async def test_avatar_upload_updates_supabase_user_profile(monkeypatch) -> None:
         "supabase_url",
         "https://project.supabase.co",
     )
-    monkeypatch.setattr(auth_router, "ProfileService", FakeProfileService)
+    monkeypatch.setattr(product_auth, "ProfileService", FakeProfileService)
+
+    class FakeAvatarStorage:
+        async def upload_user_avatar(self, *, user_id, raw):
+            return await fake_persist_user_avatar(user_id=user_id, raw=raw)
+
     monkeypatch.setattr(
         auth_router,
-        "_persist_user_avatar",
-        fake_persist_user_avatar,
+        "build_avatar_storage",
+        lambda: FakeAvatarStorage(),
     )
 
     response = await auth_router.upload_user_avatar(
@@ -296,7 +302,6 @@ async def test_avatar_upload_updates_supabase_user_profile(monkeypatch) -> None:
         "raw": b"\x89PNG\r\n\x1a\navatar",
         "auth_user_id": auth_user_id,
         "avatar_url": (
-            "https://project.supabase.co/storage/v1/object/public/"
-            "avatars/a/avatar.png"
+            "https://project.supabase.co/storage/v1/object/public/avatars/a/avatar.png"
         ),
     }
