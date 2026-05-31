@@ -7,9 +7,7 @@ from uuid import uuid4
 from fastapi import FastAPI
 from fastapi.testclient import TestClient
 
-from vestry.application.services import memory_dream as memory_dream_service
 from vestry.presentation.dependencies import CurrentUser, get_current_user
-from vestry.presentation.dependencies import memory as memory_dependencies
 from vestry.presentation.routers import memory as memory_router
 
 
@@ -72,13 +70,10 @@ def test_get_dream_profile_is_scoped_to_current_user(monkeypatch) -> None:
 
     service.get_current = get_current
     monkeypatch.setattr(
-        memory_dream_service,
-        "DreamProfileService",
-        lambda **_kwargs: service,
-        raising=False,
+        memory_router, "DreamProfileService", lambda **_kwargs: service, raising=False
     )
     monkeypatch.setattr(
-        memory_dependencies.settings, "use_curated_memory", True, raising=False
+        memory_router._settings, "use_curated_memory", True, raising=False
     )
     from vestry.presentation.dependencies import providers
 
@@ -86,10 +81,7 @@ def test_get_dream_profile_is_scoped_to_current_user(monkeypatch) -> None:
         providers, "get_memory_service", lambda: SimpleNamespace(), raising=False
     )
     monkeypatch.setattr(
-        providers,
-        "get_curated_memory_service",
-        lambda: SimpleNamespace(),
-        raising=False,
+        providers, "get_curated_memory_service", lambda: SimpleNamespace(), raising=False
     )
 
     response = TestClient(_app(user_id)).get("/memory/dream/profile")
@@ -109,9 +101,7 @@ def test_patch_dream_profile_uses_section_patches(monkeypatch) -> None:
     patch_calls = []
     service = SimpleNamespace()
 
-    async def apply_user_patches(
-        *, user_id: str, title: str, base_revision_id, patches
-    ):
+    async def apply_user_patches(*, user_id: str, title: str, base_revision_id, patches):
         patch_calls.append(
             {
                 "user_id": user_id,
@@ -126,13 +116,10 @@ def test_patch_dream_profile_uses_section_patches(monkeypatch) -> None:
 
     service.apply_user_patches = apply_user_patches
     monkeypatch.setattr(
-        memory_dream_service,
-        "DreamProfileService",
-        lambda **_kwargs: service,
-        raising=False,
+        memory_router, "DreamProfileService", lambda **_kwargs: service, raising=False
     )
     monkeypatch.setattr(
-        memory_dependencies.settings, "use_curated_memory", True, raising=False
+        memory_router._settings, "use_curated_memory", True, raising=False
     )
     from vestry.presentation.dependencies import providers
 
@@ -140,10 +127,7 @@ def test_patch_dream_profile_uses_section_patches(monkeypatch) -> None:
         providers, "get_memory_service", lambda: SimpleNamespace(), raising=False
     )
     monkeypatch.setattr(
-        providers,
-        "get_curated_memory_service",
-        lambda: SimpleNamespace(),
-        raising=False,
+        providers, "get_curated_memory_service", lambda: SimpleNamespace(), raising=False
     )
 
     response = TestClient(_app(user_id)).patch(

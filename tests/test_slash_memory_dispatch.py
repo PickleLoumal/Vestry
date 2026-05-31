@@ -23,9 +23,9 @@ from uuid import UUID, uuid4
 
 import pytest
 
-from vestry.application.services.dream_models import DreamRunSummary
 from vestry.cli.slash_memory import cmd_dream, cmd_forget, cmd_memory
 from vestry.infrastructure.rag.models import CuratedMemory
+from vestry.presentation.schemas.admin import DreamRunSummary
 
 
 def _row(
@@ -165,7 +165,9 @@ async def test_forget_user_profile_refused_without_force() -> None:
     target = _row(memory_type="user_profile")
     curated = _curated([target])
 
-    result = await cmd_forget(user_id="u-1", curated=curated, args=str(target.id))
+    result = await cmd_forget(
+        user_id="u-1", curated=curated, args=str(target.id)
+    )
 
     assert result.status == "warn"
     assert "user_profile" in result.message
@@ -254,7 +256,9 @@ async def test_dream_applied_status_includes_op_counters_and_run_id() -> None:
         rewritten=2,
     )
     service = _job_service(run)
-    result = await cmd_dream(user_id="u-1", curated=MagicMock(), job_service=service)
+    result = await cmd_dream(
+        user_id="u-1", curated=MagicMock(), job_service=service
+    )
     assert result.status == "ok"
     assert f"run={str(run.id)[:8]}" in result.message
     assert "applied 3/4" in result.message

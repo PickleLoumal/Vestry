@@ -16,14 +16,9 @@ from vestry.config import get_settings
 from vestry.infrastructure.rag.memory import MemoryService
 from vestry.logging import get_logger
 from vestry.orchestrator.citation_normalizer import CitationNormalizer
-from vestry.orchestrator.context_compaction import (
-    ContextCompactor,
-    policy_from_settings,
-)
 from vestry.orchestrator.context_manager import (
     ChatRunEventsTranscriptStore,
     ContextManager,
-    MessageTranscriptStore,
     RagRetrievalTranscriptStore,
     TranscriptStore,
 )
@@ -943,11 +938,6 @@ class SynthesisNodeService:
                     session_id=turn_context.session_id,
                     exclude_run_id=run_id,
                 )
-                transcript_store = await self._compact_transcript_if_needed(
-                    context=context,
-                    transcript_store=transcript_store,
-                    session_id=turn_context.session_id,
-                )
             cm = ContextManager(
                 system_prompt=system_prompt,
                 query=context.request.query,
@@ -1359,91 +1349,6 @@ class SynthesisNodeService:
             evidence=() if is_revise else tuple(collected_evidence),
             provenance=() if is_revise else tuple(collected_provenance),
         )
-
-    async def _compact_transcript_if_needed(
-        self,
-        *,
-        context: GraphNodeContext,
-        transcript_store: TranscriptStore,
-        session_id: str | None,
-    ) -> TranscriptStore:
-        history_messages = getattr(transcript_store, "history_messages", None)
-        if not callable(history_messages):
-            return transcript_store
-        if self._memory_service is None or not session_id:
-            return transcript_store
-
-        compactor = ContextCompactor(
-            policy=policy_from_settings(get_settings()),
-            summarizer=lambda messages: self._summarize_context_for_compaction(
-                context=context,
-                messages=messages,
-            ),
-        )
-        result = await compactor.compact_if_needed(
-            list(history_messages()),
-            current_query=context.request.query,
-            run_id=context.request.run_id,
-        )
-        if result.checkpoint is None:
-            return transcript_store
-
-        try:
-            event_store = ChatRunEventStore(memory=self._memory_service)
-            await event_store.append_context_checkpoint(
-                run_id=context.request.run_id,
-                session_id=session_id,
-                checkpoint=result.checkpoint,
-            )
-        except Exception as exc:
-            logger.warning(
-                "context_compaction_checkpoint_persist_failed",
-                session_id=session_id,
-                run_id=context.request.run_id,
-                error=str(exc),
-            )
-            return transcript_store
-
-        return MessageTranscriptStore(
-            messages=tuple(dict(message) for message in result.messages)
-        )
-
-    async def _summarize_context_for_compaction(
-        self,
-        *,
-        context: GraphNodeContext,
-        messages: list[dict[str, str]],
-    ) -> str:
-        from vestry.infrastructure.clients.xai_responses import extract_response_text
-
-        transcript = "\n\n".join(
-            f"{message.get('role', 'unknown')}: {message.get('content', '')}"
-            for message in messages
-        )
-        response = await context.provider.client.create(
-            model=context.provider.model,
-            input=[
-                {
-                    "role": "system",
-                    "content": (
-                        "Summarize the conversation history for future turns. "
-                        "Preserve user goals, constraints, decisions, and any "
-                        "financial context. Do not invent numbers."
-                    ),
-                },
-                {"role": "user", "content": transcript},
-            ],
-            stream=False,
-            temperature=0.0,
-            max_output_tokens=min(1024, self._max_output_tokens),
-        )
-        text = extract_response_text(response)
-        if not text and isinstance(response, dict):
-            raw = response.get("output_text")
-            text = raw if isinstance(raw, str) else ""
-        if not text.strip():
-            raise ValueError("Context compaction summarizer returned empty text")
-        return text.strip()
 
     async def _build_system_prompt(
         self,

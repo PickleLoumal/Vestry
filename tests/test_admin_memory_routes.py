@@ -25,10 +25,6 @@ import pytest
 from fastapi import FastAPI
 from fastapi.testclient import TestClient
 
-from vestry.application.services.dream_models import (
-    DreamRunEventItem,
-    DreamRunSummary,
-)
 from vestry.infrastructure.rag.models import CuratedMemory
 from vestry.infrastructure.rag.profile_signals import (
     ProfileClaimCandidate,
@@ -38,8 +34,10 @@ from vestry.presentation.routers import admin
 from vestry.presentation.schemas.admin import (
     DreamRunCancelResponse,
     DreamRunCreateResponse,
+    DreamRunEventItem,
     DreamRunListResponse,
     DreamRunStatusResponse,
+    DreamRunSummary,
 )
 
 
@@ -110,7 +108,9 @@ def _patch_providers(
     monkeypatch.setattr(
         providers, "get_curated_memory_service", lambda: curated, raising=False
     )
-    monkeypatch.setattr(providers, "get_memory_service", lambda: memory, raising=False)
+    monkeypatch.setattr(
+        providers, "get_memory_service", lambda: memory, raising=False
+    )
     monkeypatch.setattr(
         providers, "get_dream_job_service", lambda: dream_jobs, raising=False
     )

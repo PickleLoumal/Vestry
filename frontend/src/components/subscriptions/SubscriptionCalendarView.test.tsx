@@ -58,7 +58,7 @@ describe('SubscriptionCalendarView', () => {
     expect(screen.getByText('iCloud')).toBeInTheDocument()
     expect(screen.queryByText('Paused service')).not.toBeInTheDocument()
 
-    fireEvent.click(screen.getByRole('button', { name: 'Edit Netflix' }))
+    fireEvent.click(screen.getAllByRole('button', { name: 'Edit' })[0])
 
     expect(onEdit).toHaveBeenCalledWith(expect.objectContaining({ name: 'Netflix' }))
   })

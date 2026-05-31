@@ -106,13 +106,9 @@ class PostgresProposalStore:
         async with session_scope() as session:
             await session.merge(row)
 
-    async def get(self, proposal_id: str, *, actor: str) -> dict[str, object] | None:
+    async def get(self, proposal_id: str) -> dict[str, object] | None:
         async with session_scope() as session:
-            stmt = select(ProposalLegacyRecordModel).where(
-                ProposalLegacyRecordModel.proposal_id == proposal_id,
-                ProposalLegacyRecordModel.actor == actor,
-            )
-            row = (await session.execute(stmt)).scalar_one_or_none()
+            row = await session.get(ProposalLegacyRecordModel, proposal_id)
             if row is None:
                 return None
             return _legacy_dict_from_orm(row)
@@ -202,13 +198,9 @@ class PostgresProposalStore:
                 )
                 session.add(rev_row)
 
-    async def get_group(self, group_id: str, *, actor: str) -> dict[str, object] | None:
+    async def get_group(self, group_id: str) -> dict[str, object] | None:
         async with session_scope() as session:
-            stmt = select(ProposalGroupORM).where(
-                ProposalGroupORM.group_id == group_id,
-                ProposalGroupORM.actor == actor,
-            )
-            group = (await session.execute(stmt)).scalar_one_or_none()
+            group = await session.get(ProposalGroupORM, group_id)
             if group is None:
                 return None
 
@@ -276,23 +268,10 @@ class PostgresProposalStore:
                 "revisions": revisions_out,
             }
 
-    async def get_alias_target(
-        self,
-        proposal_id: str,
-        *,
-        actor: str,
-    ) -> tuple[str, str] | None:
+    async def get_alias_target(self, proposal_id: str) -> tuple[str, str] | None:
         async with session_scope() as session:
-            stmt = (
-                select(ProposalItemORM)
-                .join(
-                    ProposalGroupORM,
-                    ProposalGroupORM.group_id == ProposalItemORM.group_id,
-                )
-                .where(
-                    ProposalItemORM.legacy_proposal_id == proposal_id,
-                    ProposalGroupORM.actor == actor,
-                )
+            stmt = select(ProposalItemORM).where(
+                ProposalItemORM.legacy_proposal_id == proposal_id
             )
             row = (await session.execute(stmt)).scalar_one_or_none()
             if row is None:

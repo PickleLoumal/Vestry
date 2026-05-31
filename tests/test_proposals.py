@@ -33,9 +33,7 @@ async def test_proposal_service_approve_executes_once_and_is_idempotent() -> Non
     )
 
     approved = await service.approve_proposal(proposal.proposal_id, actor="dev-token")
-    approved_again = await service.approve_proposal(
-        proposal.proposal_id, actor="dev-token"
-    )
+    approved_again = await service.approve_proposal(proposal.proposal_id, actor="dev-token")
 
     assert len(executions) == 1
     assert approved.proposal_id == proposal.proposal_id
@@ -44,10 +42,7 @@ async def test_proposal_service_approve_executes_once_and_is_idempotent() -> Non
     assert approved.execution_result == {"transaction_id": "tx_123", "success": True}
     assert approved_again.proposal_id == proposal.proposal_id
     assert approved_again.status == "approved"
-    assert approved_again.execution_result == {
-        "transaction_id": "tx_123",
-        "success": True,
-    }
+    assert approved_again.execution_result == {"transaction_id": "tx_123", "success": True}
 
 
 @pytest.mark.asyncio
@@ -103,49 +98,9 @@ async def test_proposal_service_get_proposal_expires_after_ttl() -> None:
 
     expired = await service.get_proposal(
         proposal.proposal_id,
-        actor="dev-token",
         now=datetime(2026, 3, 26, 12, 16, tzinfo=timezone.utc),
     )
 
     assert expired is not None
     assert expired.status == "expired"
     assert expired.executed_at is None
-
-
-@pytest.mark.asyncio
-async def test_legacy_proposal_cross_actor_blocks_executor() -> None:
-    from vestry.application.services.proposals import ProposalService
-    from vestry.application.services.proposals_store import InMemoryProposalStore
-
-    executions: list[dict[str, object]] = []
-
-    async def _executor(payload: dict[str, object]) -> dict[str, object]:
-        executions.append(dict(payload))
-        return {"success": True}
-
-    service = ProposalService(
-        store=InMemoryProposalStore(),
-        executors={"create_transaction": _executor},
-        ttl=timedelta(minutes=15),
-    )
-
-    proposal = await service.create_proposal(
-        session_id="sess-4",
-        actor="owner",
-        action_type="create_transaction",
-        payload={"amount": 88.2, "description": "Tokyo hotel"},
-        impact_snapshot={"cash_delta": -88.2},
-        summary="Record Tokyo hotel expense",
-        details={"currency": "HKD"},
-    )
-
-    with pytest.raises(KeyError):
-        await service.approve_proposal(proposal.proposal_id, actor="other")
-    with pytest.raises(KeyError):
-        await service.reject_proposal(proposal.proposal_id, actor="other")
-
-    assert executions == []
-    unchanged = await service.get_proposal(proposal.proposal_id, actor="owner")
-    assert unchanged is not None
-    assert unchanged.status == "pending"
-    assert unchanged.execution_result is None

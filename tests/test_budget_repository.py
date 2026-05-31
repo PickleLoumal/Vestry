@@ -13,7 +13,6 @@ import pytest
 from vestry.ledger.models import BudgetModel, CategoryModel, LedgerModel
 from vestry.ledger.repositories.budget import LedgerBudgetRepository
 from vestry.presentation.routers.budgets import budget_comparison, upsert_budget
-from vestry.presentation.schemas.budgets import BudgetUpsertRequest
 
 
 def test_period_bounds_quarter_normalizes_case() -> None:
@@ -24,6 +23,7 @@ def test_period_bounds_quarter_normalizes_case() -> None:
     start4, end4 = repo._period_bounds(period_type="quarter", period_value="2026-q4")
     assert start4 == date(2026, 10, 1)
     assert end4 == date(2026, 12, 31)
+from vestry.presentation.schemas.budgets import BudgetUpsertRequest
 
 
 class _DummySession:
@@ -37,9 +37,7 @@ class _DummySession:
 
 
 @pytest.mark.asyncio
-async def test_budget_upsert_rejects_non_reporting_comparison_currency(
-    monkeypatch,
-) -> None:
+async def test_budget_upsert_rejects_non_reporting_comparison_currency(monkeypatch) -> None:
     ledger_id = uuid4()
     session = _DummySession(
         LedgerModel(
@@ -60,9 +58,7 @@ async def test_budget_upsert_rejects_non_reporting_comparison_currency(
     )
     monkeypatch.setattr(repo, "_resolve_ledger_id", AsyncMock(return_value=ledger_id))
 
-    with pytest.raises(
-        ValueError, match="comparison_currency must equal the ledger reporting currency"
-    ):
+    with pytest.raises(ValueError, match="comparison_currency must equal the ledger reporting currency"):
         await repo.upsert(
             period_type="month",
             period_value="2026-03",
@@ -231,9 +227,7 @@ async def test_save_plan_from_month_removes_same_month_override_before_template_
 
         async def get(self, model, _key):
             if model is LedgerModel:
-                return LedgerModel(
-                    id=ledger_id, name="Primary", reporting_currency="HKD"
-                )
+                return LedgerModel(id=ledger_id, name="Primary", reporting_currency="HKD")
             return None
 
         async def execute(self, stmt):
@@ -321,9 +315,7 @@ async def test_budget_vs_spending_respects_budget_exclusion_flag(monkeypatch) ->
     class _DummySession:
         async def get(self, model, _key):
             if model is LedgerModel:
-                return LedgerModel(
-                    id=ledger_id, name="Primary", reporting_currency="HKD"
-                )
+                return LedgerModel(id=ledger_id, name="Primary", reporting_currency="HKD")
             return None
 
         async def execute(self, _stmt):
@@ -360,16 +352,14 @@ async def test_budget_vs_spending_respects_budget_exclusion_flag(monkeypatch) ->
         flow_rows_mock,
     )
 
-    result = await repo.get_budget_vs_spending(
-        period_type="month", period_value="2026-03"
-    )
+    result = await repo.get_budget_vs_spending(period_type="month", period_value="2026-03")
 
     assert result["total_spent"] == 10.0
     assert flow_rows_mock.await_args.kwargs["respect_budget_exclusion"] is True
 
 
 @pytest.mark.asyncio
-async def test_budget_router_passes_scope_fields_to_repo() -> None:
+async def test_budget_router_passes_scope_fields_to_repo(monkeypatch) -> None:
     repo = SimpleNamespace(
         upsert=AsyncMock(
             return_value={
@@ -390,6 +380,8 @@ async def test_budget_router_passes_scope_fields_to_repo() -> None:
             }
         )
     )
+    monkeypatch.setattr("vestry.presentation.routers.budgets._repo", lambda: repo)
+
     response = await upsert_budget(
         BudgetUpsertRequest(
             period_type="month",
@@ -398,8 +390,7 @@ async def test_budget_router_passes_scope_fields_to_repo() -> None:
             currency="HKD",
             scope_type="tag",
             scope_value="固定",
-        ),
-        repo=repo,
+        )
     )
 
     assert response.scope_type == "tag"
@@ -410,7 +401,9 @@ async def test_budget_router_passes_scope_fields_to_repo() -> None:
 
 
 @pytest.mark.asyncio
-async def test_budget_comparison_typed_response_preserves_scope_identity() -> None:
+async def test_budget_comparison_typed_response_preserves_scope_identity(
+    monkeypatch,
+) -> None:
     repo = SimpleNamespace(
         get_budget_vs_spending=AsyncMock(
             return_value={
@@ -438,11 +431,9 @@ async def test_budget_comparison_typed_response_preserves_scope_identity() -> No
             }
         )
     )
-    response = await budget_comparison(
-        repo=repo,
-        period_type="month",
-        period_value="2026-03",
-    )
+    monkeypatch.setattr("vestry.presentation.routers.budgets._repo", lambda: repo)
+
+    response = await budget_comparison(period_type="month", period_value="2026-03")
 
     assert response.items[0].scope_type == "tag"
     assert response.items[0].scope_value == "固定"
@@ -458,9 +449,7 @@ async def test_budget_upsert_matches_and_persists_scope_identity(monkeypatch) ->
     class _UpsertSession:
         async def get(self, model, _key):
             if model is LedgerModel:
-                return LedgerModel(
-                    id=ledger_id, name="Primary", reporting_currency="HKD"
-                )
+                return LedgerModel(id=ledger_id, name="Primary", reporting_currency="HKD")
             return None
 
         async def scalar(self, stmt):
@@ -529,9 +518,7 @@ async def test_budget_vs_spending_allocates_multi_tag_transaction_once_by_priori
     class _DummySession:
         async def get(self, model, _key):
             if model is LedgerModel:
-                return LedgerModel(
-                    id=ledger_id, name="Primary", reporting_currency="HKD"
-                )
+                return LedgerModel(id=ledger_id, name="Primary", reporting_currency="HKD")
             return None
 
         async def execute(self, _stmt):
@@ -597,9 +584,7 @@ async def test_budget_vs_spending_allocates_multi_tag_transaction_once_by_priori
         ),
     )
 
-    result = await repo.get_budget_vs_spending(
-        period_type="month", period_value="2026-03"
-    )
+    result = await repo.get_budget_vs_spending(period_type="month", period_value="2026-03")
     items_by_scope = {item["scope_value"]: item for item in result["items"]}
 
     assert items_by_scope["固定"]["spent"] == 60.0
@@ -628,9 +613,7 @@ async def test_budget_vs_spending_matches_budget_aliases_to_real_transaction_tag
     class _DummySession:
         async def get(self, model, _key):
             if model is LedgerModel:
-                return LedgerModel(
-                    id=ledger_id, name="Primary", reporting_currency="HKD"
-                )
+                return LedgerModel(id=ledger_id, name="Primary", reporting_currency="HKD")
             return None
 
         async def execute(self, _stmt):
@@ -696,9 +679,7 @@ async def test_budget_vs_spending_matches_budget_aliases_to_real_transaction_tag
         ),
     )
 
-    result = await repo.get_budget_vs_spending(
-        period_type="month", period_value="2026-03"
-    )
+    result = await repo.get_budget_vs_spending(period_type="month", period_value="2026-03")
     items_by_scope = {item["scope_value"]: item for item in result["items"]}
 
     assert items_by_scope["固定"]["spent"] == 60.0
@@ -725,9 +706,7 @@ async def test_budget_vs_spending_derives_week_budget_from_overlapping_months(
     class _DummySession:
         async def get(self, model, _key):
             if model is LedgerModel:
-                return LedgerModel(
-                    id=ledger_id, name="Primary", reporting_currency="HKD"
-                )
+                return LedgerModel(id=ledger_id, name="Primary", reporting_currency="HKD")
             return None
 
         async def execute(self, _stmt):
@@ -783,9 +762,7 @@ async def test_budget_vs_spending_derives_week_budget_from_overlapping_months(
         AsyncMock(return_value=[]),
     )
 
-    result = await repo.get_budget_vs_spending(
-        period_type="week", period_value="2026-W05"
-    )
+    result = await repo.get_budget_vs_spending(period_type="week", period_value="2026-W05")
 
     assert result["items"][0]["amount"] == 80.0
     assert result["total_budget"] == 80.0
@@ -811,9 +788,7 @@ async def test_budget_vs_spending_surfaces_unmatched_tag_spend_as_unbudgeted(
     class _DummySession:
         async def get(self, model, _key):
             if model is LedgerModel:
-                return LedgerModel(
-                    id=ledger_id, name="Primary", reporting_currency="HKD"
-                )
+                return LedgerModel(id=ledger_id, name="Primary", reporting_currency="HKD")
             return None
 
         async def execute(self, _stmt):
@@ -863,9 +838,7 @@ async def test_budget_vs_spending_surfaces_unmatched_tag_spend_as_unbudgeted(
         ),
     )
 
-    result = await repo.get_budget_vs_spending(
-        period_type="month", period_value="2026-03"
-    )
+    result = await repo.get_budget_vs_spending(period_type="month", period_value="2026-03")
     items_by_name = {item["category_name"]: item for item in result["items"]}
 
     assert "Unbudgeted" in items_by_name
@@ -939,9 +912,7 @@ async def test_budget_vs_spending_derives_year_budget_from_monthly_budgets(
     class _DummySession:
         async def get(self, model, _key):
             if model is LedgerModel:
-                return LedgerModel(
-                    id=ledger_id, name="Primary", reporting_currency="HKD"
-                )
+                return LedgerModel(id=ledger_id, name="Primary", reporting_currency="HKD")
             return None
 
         async def execute(self, _stmt):
@@ -1024,9 +995,7 @@ async def test_budget_vs_spending_derives_quarter_from_template_month(
     class _DummySession:
         async def get(self, model, _key):
             if model is LedgerModel:
-                return LedgerModel(
-                    id=ledger_id, name="Primary", reporting_currency="HKD"
-                )
+                return LedgerModel(id=ledger_id, name="Primary", reporting_currency="HKD")
             return None
 
         async def execute(self, _stmt):
@@ -1080,7 +1049,7 @@ async def test_budget_vs_spending_derives_quarter_from_template_month(
 async def test_budget_vs_spending_derives_year_from_template_month(
     monkeypatch,
 ) -> None:
-    """Year tab repeats one template month across the full calendar year."""
+    """Year tab repeats one template month across all 12 calendar months in that year."""
     ledger_id = uuid4()
 
     class _Result:
@@ -1096,9 +1065,7 @@ async def test_budget_vs_spending_derives_year_from_template_month(
     class _DummySession:
         async def get(self, model, _key):
             if model is LedgerModel:
-                return LedgerModel(
-                    id=ledger_id, name="Primary", reporting_currency="HKD"
-                )
+                return LedgerModel(id=ledger_id, name="Primary", reporting_currency="HKD")
             return None
 
         async def execute(self, _stmt):
@@ -1167,9 +1134,7 @@ async def test_budget_vs_spending_derives_day_budget_from_month_budget(
     class _DummySession:
         async def get(self, model, _key):
             if model is LedgerModel:
-                return LedgerModel(
-                    id=ledger_id, name="Primary", reporting_currency="HKD"
-                )
+                return LedgerModel(id=ledger_id, name="Primary", reporting_currency="HKD")
             return None
 
         async def execute(self, _stmt):
@@ -1239,9 +1204,7 @@ async def test_budget_vs_spending_summary_totals_do_not_double_count_mixed_scope
     class _DummySession:
         async def get(self, model, _key):
             if model is LedgerModel:
-                return LedgerModel(
-                    id=ledger_id, name="Primary", reporting_currency="HKD"
-                )
+                return LedgerModel(id=ledger_id, name="Primary", reporting_currency="HKD")
             return None
 
         async def execute(self, stmt):
@@ -1311,9 +1274,7 @@ async def test_budget_vs_spending_summary_totals_do_not_double_count_mixed_scope
         ),
     )
 
-    result = await repo.get_budget_vs_spending(
-        period_type="month", period_value="2026-03"
-    )
+    result = await repo.get_budget_vs_spending(period_type="month", period_value="2026-03")
 
     assert result["total_budget"] == 300.0
     assert result["total_spent"] == 50.0

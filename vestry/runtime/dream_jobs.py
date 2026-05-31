@@ -9,10 +9,6 @@ from dataclasses import dataclass, field
 from typing import Any
 from uuid import UUID
 
-from vestry.application.services.dream_models import (
-    DreamRunEventItem,
-    DreamRunSummary,
-)
 from vestry.config import Settings
 from vestry.infrastructure.rag.curated import CuratedMemoryService
 from vestry.infrastructure.rag.dream import DreamResult, DreamRunner
@@ -22,12 +18,15 @@ from vestry.orchestrator.chat_model_modes import (
     resolve_chat_model_mode,
 )
 from vestry.orchestrator.langgraph.providers.base import ProviderRegistry
+from vestry.presentation.schemas.admin import DreamRunEventItem, DreamRunSummary
 
 TERMINAL_DREAM_RUN_STATUSES = frozenset(
     {"applied", "no_op", "skipped", "error", "cancelled"}
 )
 ACTIVE_DREAM_RUN_STATUSES = frozenset({"queued", "running"})
-TERMINAL_DREAM_RUN_EVENTS = frozenset({"run_completed", "run_failed", "run_cancelled"})
+TERMINAL_DREAM_RUN_EVENTS = frozenset(
+    {"run_completed", "run_failed", "run_cancelled"}
+)
 
 
 @dataclass(frozen=True, slots=True)

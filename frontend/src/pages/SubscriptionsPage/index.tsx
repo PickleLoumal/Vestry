@@ -307,64 +307,67 @@ export function SubscriptionsPage() {
             </Alert>
           )}
 
-          {/* ───────────── KPI hero band (full-width, airy opening) ───────────── */}
-          {isLoading ? (
-            <section className="grid items-start gap-4 sm:grid-cols-2 xl:grid-cols-4">
-              {[0, 1, 2, 3].map((index) => (
-                <Card
-                  key={index}
-                  className="rounded-[18px] border border-zinc-200/20 bg-[#F7F7F7] px-1.5 pb-1.5 pt-0 text-left shadow-[0_1px_2px_rgba(0,0,0,0.02),0_4px_12px_rgba(0,0,0,0.025)]"
-                >
-                  <div className="flex h-[29px] items-center px-1">
-                    <Skeleton className="h-3 w-24 rounded-md bg-zinc-200/80" />
-                  </div>
-                  <Card className="rounded-xl border border-zinc-200/25 bg-white shadow-[0_1px_2px_rgba(0,0,0,0.025),0_5px_14px_rgba(0,0,0,0.03)] ring-1 ring-black/[0.02]">
-                    <CardContent className="flex h-[130px] flex-col justify-between p-4">
-                      <Skeleton className="h-9 w-32 rounded-lg" />
-                      <Skeleton className="h-3 w-40 rounded" />
-                    </CardContent>
-                  </Card>
+          {/* ───────────── Calendar workspace + KPI stack ───────────── */}
+          <section className="grid items-start gap-4 xl:grid-cols-[minmax(0,1fr)_320px]">
+            {isLoading ? (
+              <Card className="rounded-[18px] border border-zinc-200/20 bg-[#F7F7F7] p-1.5 text-left shadow-[0_1px_2px_rgba(0,0,0,0.02),0_4px_12px_rgba(0,0,0,0.025)]">
+                <div className="flex h-[29px] items-center justify-between px-1">
+                  <Skeleton className="h-3 w-28 rounded-md bg-zinc-200/80" />
+                  <Skeleton className="h-3 w-36 rounded-md bg-zinc-200/80" />
+                </div>
+                <Card className="overflow-hidden rounded-xl border border-zinc-200/25 bg-white shadow-[0_1px_2px_rgba(0,0,0,0.04),0_10px_24px_rgba(0,0,0,0.05)] ring-1 ring-black/[0.02]">
+                  <CardContent className="flex min-h-[520px] flex-col gap-4 p-4 lg:p-5">
+                    <div className="flex items-center justify-between">
+                      <Skeleton className="h-7 w-44 rounded-lg" />
+                      <Skeleton className="h-7 w-16 rounded-lg" />
+                    </div>
+                    <Skeleton className="min-h-[430px] rounded-lg bg-zinc-100" />
+                  </CardContent>
                 </Card>
-              ))}
-            </section>
-          ) : (
-            <SubscriptionStatRail
-              subscriptions={subscriptions}
-              baseCurrency={reportingCurrency}
-              fxRates={fxRates}
-              layout="grid"
-            />
-          )}
+              </Card>
+            ) : (
+              <SubscriptionCalendarView
+                subscriptions={subscriptions}
+                baseCurrency={reportingCurrency}
+                fxRates={fxRates}
+                onEdit={openEdit}
+              />
+            )}
+
+            {isLoading ? (
+              <div className="flex flex-col gap-2">
+                {[0, 1, 2, 3].map((index) => (
+                  <Card
+                    key={index}
+                    className="rounded-[18px] border border-zinc-200/20 bg-[#F7F7F7] px-1.5 pb-1.5 pt-0 text-left shadow-[0_1px_2px_rgba(0,0,0,0.02),0_4px_12px_rgba(0,0,0,0.025)]"
+                  >
+                    <div className="flex flex-col">
+                      <div className="flex h-[29px] items-center px-1">
+                        <Skeleton className="h-3 w-24 rounded-md bg-zinc-200/80" />
+                      </div>
+                      <Card className="rounded-xl border border-zinc-200/25 bg-white shadow-[0_1px_2px_rgba(0,0,0,0.025),0_5px_14px_rgba(0,0,0,0.03)] ring-1 ring-black/[0.02]">
+                        <CardContent className="flex h-[102px] flex-col justify-between p-4">
+                          <Skeleton className="h-8 w-28 rounded-lg" />
+                          <Skeleton className="h-3 w-36 rounded" />
+                        </CardContent>
+                      </Card>
+                    </div>
+                  </Card>
+                ))}
+              </div>
+            ) : (
+              <SubscriptionStatRail
+                subscriptions={subscriptions}
+                baseCurrency={reportingCurrency}
+                fxRates={fxRates}
+                layout="vertical"
+              />
+            )}
+          </section>
 
           <Separator className="bg-zinc-200/70" decorative />
 
-          {/* ───────────── Billing calendar (full width) ───────────── */}
-          {isLoading ? (
-            <Card className="rounded-[18px] border border-zinc-200/20 bg-[#F7F7F7] p-1.5 text-left shadow-[0_1px_2px_rgba(0,0,0,0.02),0_4px_12px_rgba(0,0,0,0.025)]">
-              <div className="flex h-[29px] items-center justify-between px-1">
-                <Skeleton className="h-3 w-28 rounded-md bg-zinc-200/80" />
-                <Skeleton className="h-3 w-36 rounded-md bg-zinc-200/80" />
-              </div>
-              <Card className="overflow-hidden rounded-xl border border-zinc-200/25 bg-white shadow-[0_1px_2px_rgba(0,0,0,0.04),0_10px_24px_rgba(0,0,0,0.05)] ring-1 ring-black/[0.02]">
-                <CardContent className="flex min-h-[520px] flex-col gap-4 p-4 lg:p-5">
-                  <div className="flex items-center justify-between">
-                    <Skeleton className="h-7 w-44 rounded-lg" />
-                    <Skeleton className="h-7 w-16 rounded-lg" />
-                  </div>
-                  <Skeleton className="min-h-[430px] rounded-lg bg-zinc-100" />
-                </CardContent>
-              </Card>
-            </Card>
-          ) : (
-            <SubscriptionCalendarView
-              subscriptions={subscriptions}
-              baseCurrency={reportingCurrency}
-              fxRates={fxRates}
-              onEdit={openEdit}
-            />
-          )}
-
-          {/* ───────────── Insights (cadence mix · 6mo trend) ───────────── */}
+          {/* ───────────── Insights (cadence mix · top vendors · 6mo trend) ───────────── */}
           {!isLoading && !isEmpty && (
             <SubscriptionInsights
               subscriptions={subscriptions}
@@ -373,9 +376,14 @@ export function SubscriptionsPage() {
             />
           )}
 
-          <Separator className="bg-zinc-200/70" decorative />
-
           <section className="flex flex-col gap-4">
+            <div className="flex flex-col gap-1">
+              <h2 className="text-sm font-medium text-foreground">Standing charges</h2>
+              <p className="text-xs text-muted-foreground">
+                Filter recurring charges by status and cadence.
+              </p>
+            </div>
+
             <Card className="rounded-[18px] border border-zinc-200/20 bg-[#F7F7F7] px-1.5 pb-1.5 pt-0 text-left shadow-[0_1px_2px_rgba(0,0,0,0.02),0_4px_12px_rgba(0,0,0,0.025)]">
               <div className="flex min-w-0 flex-col">
                 <div className="flex h-[29px] w-full shrink-0 items-center justify-between px-1">

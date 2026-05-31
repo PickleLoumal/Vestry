@@ -10,8 +10,8 @@ from fastapi import APIRouter, Depends, HTTPException, Path, Query
 
 from vestry.application.services.app_store import lookup_app_store_metadata
 from vestry.application.services.subscription_icons import resolve_subscription_icon
-from vestry.presentation.dependencies import CurrentUser, get_current_user
-from vestry.presentation.dependencies.ledger import SubscriptionRepositoryDep
+from vestry.ledger.repositories.subscription import LedgerSubscriptionRepository
+from vestry.presentation.dependencies import get_current_user
 from vestry.presentation.schemas.subscriptions import (
     SubscriptionAppStoreLookupResponse,
     SubscriptionAutoPostResponse,
@@ -26,14 +26,19 @@ from vestry.presentation.schemas.subscriptions import (
 router = APIRouter()
 
 
+def _repo() -> LedgerSubscriptionRepository:
+    return LedgerSubscriptionRepository()
+
+
 @router.get(
     "",
     response_model=SubscriptionListResponse,
+    dependencies=[Depends(get_current_user)],
 )
 async def list_subscriptions(
-    repo: SubscriptionRepositoryDep,
     active_only: bool = Query(True),
 ) -> SubscriptionListResponse:
+    repo = _repo()
     rows = await repo.list(active_only=active_only)
     return SubscriptionListResponse(
         items=[SubscriptionResponse.model_validate(row) for row in rows],
@@ -41,11 +46,13 @@ async def list_subscriptions(
     )
 
 
-@router.post("", response_model=SubscriptionResponse)
+@router.post(
+    "", response_model=SubscriptionResponse, dependencies=[Depends(get_current_user)]
+)
 async def create_subscription(
     request: SubscriptionCreateRequest,
-    repo: SubscriptionRepositoryDep,
 ) -> SubscriptionResponse:
+    repo = _repo()
     icon_identity = await resolve_subscription_icon(request.name, request.source_url)
     try:
         row = await repo.create(
@@ -72,9 +79,9 @@ async def create_subscription(
 @router.get(
     "/app-store/lookup",
     response_model=SubscriptionAppStoreLookupResponse,
+    dependencies=[Depends(get_current_user)],
 )
 async def lookup_subscription_app_store_url(
-    _current_user: CurrentUser = Depends(get_current_user),
     url: str = Query(..., min_length=1, max_length=2000),
     country: str = Query("us", min_length=2, max_length=2),
 ) -> SubscriptionAppStoreLookupResponse:
@@ -99,12 +106,13 @@ async def lookup_subscription_app_store_url(
 @router.patch(
     "/{subscription_id}",
     response_model=SubscriptionResponse,
+    dependencies=[Depends(get_current_user)],
 )
 async def update_subscription(
     request: SubscriptionUpdateRequest,
-    repo: SubscriptionRepositoryDep,
     subscription_id: str = Path(..., description="Subscription ID"),
 ) -> SubscriptionResponse:
+    repo = _repo()
     changes = request.model_dump(exclude_unset=True)
     if "name" in changes or "source_url" in changes:
         existing = await repo.get_by_id(subscription_id)
@@ -136,11 +144,12 @@ async def update_subscription(
 @router.delete(
     "/{subscription_id}",
     response_model=SubscriptionDeleteResponse,
+    dependencies=[Depends(get_current_user)],
 )
 async def delete_subscription(
-    repo: SubscriptionRepositoryDep,
     subscription_id: str = Path(..., description="Subscription ID"),
 ) -> SubscriptionDeleteResponse:
+    repo = _repo()
     deleted = await repo.delete(subscription_id)
     if not deleted:
         raise HTTPException(status_code=404, detail="Subscription not found")
@@ -150,10 +159,11 @@ async def delete_subscription(
 @router.post(
     "/auto-post/run",
     response_model=SubscriptionAutoPostResponse,
+    dependencies=[Depends(get_current_user)],
 )
 async def run_subscription_auto_post(
     request: SubscriptionAutoPostRunRequest,
-    repo: SubscriptionRepositoryDep,
 ) -> SubscriptionAutoPostResponse:
+    repo = _repo()
     result = await repo.run_auto_post(as_of=request.as_of)
     return SubscriptionAutoPostResponse.model_validate(result)

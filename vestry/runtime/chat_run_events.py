@@ -42,10 +42,6 @@ from vestry.logging import get_logger
 if TYPE_CHECKING:
     from vestry.infrastructure.rag.memory import MemoryService
     from vestry.runtime.contracts import RuntimeStreamEvent
-    from vestry.runtime.transcript_items import (
-        ContextCheckpointItem,
-        ModelResponseItem,
-    )
 
 logger = get_logger(__name__)
 
@@ -124,85 +120,15 @@ class ChatRunEventStore:
         """
         if not events:
             return []
-        return await self._append_payloads(
-            run_id=run_id,
-            session_id=session_id,
-            item_kind=item_kind,
-            payloads=[self._event_payload(event) for event in events],
-            seqs=[int(getattr(event, "sequence", 0) or 0) for event in events],
-        )
-
-    async def append_response_items(
-        self,
-        *,
-        run_id: str,
-        session_id: str,
-        items: Sequence[ModelResponseItem],
-    ) -> list[ChatRunEventRecord]:
-        """Persist model-visible response items in a kind-scoped seq namespace."""
-
-        if not items:
-            return []
-        start = await self._next_item_kind_seq(
-            run_id=run_id,
-            item_kind=ITEM_KIND_RESPONSE_ITEM,
-        )
-        seqs = list(range(start, start + len(items)))
-        return await self._append_payloads(
-            run_id=run_id,
-            session_id=session_id,
-            item_kind=ITEM_KIND_RESPONSE_ITEM,
-            payloads=[self._event_payload(item) for item in items],
-            seqs=seqs,
-        )
-
-    async def append_context_checkpoint(
-        self,
-        *,
-        run_id: str,
-        session_id: str,
-        checkpoint: ContextCheckpointItem,
-    ) -> list[ChatRunEventRecord]:
-        """Persist a compaction checkpoint with replacement history."""
-
-        start = await self._next_item_kind_seq(
-            run_id=run_id,
-            item_kind=ITEM_KIND_CONTEXT_CHECKPOINT,
-        )
-        return await self._append_payloads(
-            run_id=run_id,
-            session_id=session_id,
-            item_kind=ITEM_KIND_CONTEXT_CHECKPOINT,
-            payloads=[self._event_payload(checkpoint)],
-            seqs=[start],
-        )
-
-    async def _next_item_kind_seq(self, *, run_id: str, item_kind: str) -> int:
-        async with self._memory._connection() as conn:
-            value = await conn.fetchval(
-                "SELECT COALESCE(MAX(seq), -1) FROM chat_run_events "
-                "WHERE run_id = $1 AND item_kind = $2",
-                run_id,
-                item_kind,
-            )
-        return int(value or 0) + 1
-
-    async def _append_payloads(
-        self,
-        *,
-        run_id: str,
-        session_id: str,
-        item_kind: str,
-        payloads: Sequence[dict[str, Any]],
-        seqs: Sequence[int],
-    ) -> list[ChatRunEventRecord]:
+        payloads = [self._event_payload(event) for event in events]
+        seqs = [int(getattr(event, "sequence", 0) or 0) for event in events]
         async with self._memory._connection() as conn:
             rows = await conn.fetch(
                 """
                 INSERT INTO chat_run_events (run_id, session_id, seq, item_kind, event)
                 SELECT $1, $2, batch.seq, $3, batch.event::jsonb
                 FROM UNNEST($4::int[], $5::text[]) AS batch(seq, event)
-                ON CONFLICT (run_id, item_kind, seq) DO NOTHING
+                ON CONFLICT (run_id, seq) DO NOTHING
                 RETURNING
                     global_seq, run_id, session_id, seq, item_kind, event, created_at
                 """,

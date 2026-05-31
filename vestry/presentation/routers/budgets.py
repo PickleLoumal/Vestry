@@ -6,9 +6,10 @@ Week/month/year budget targets and spending comparison.
 
 from __future__ import annotations
 
-from fastapi import APIRouter, HTTPException, Path, Query
+from fastapi import APIRouter, Depends, HTTPException, Path, Query
 
-from vestry.presentation.dependencies.ledger import BudgetRepositoryDep
+from vestry.ledger.repositories.budget import LedgerBudgetRepository
+from vestry.presentation.dependencies import get_current_user
 from vestry.presentation.schemas.budgets import (
     BudgetComparisonResponse,
     BudgetDeleteResponse,
@@ -22,26 +23,32 @@ from vestry.presentation.schemas.budgets import (
 router = APIRouter()
 
 
-@router.get("", response_model=BudgetListResponse)
+def _repo() -> LedgerBudgetRepository:
+    return LedgerBudgetRepository()
+
+
+@router.get(
+    "", response_model=BudgetListResponse, dependencies=[Depends(get_current_user)]
+)
 async def list_budgets(
-    repo: BudgetRepositoryDep,
     period_type: str | None = Query(default=None),
     scope_family: str | None = Query(
         default=None,
         description="Filter by scope family: 'category' | 'tag' | 'all' (default: all)",
     ),
 ) -> BudgetListResponse:
+    repo = _repo()
     rows = await repo.list(period_type=period_type, scope_family=scope_family)
     return BudgetListResponse(
         items=[BudgetResponse.model_validate(row) for row in rows], total=len(rows)
     )
 
 
-@router.put("", response_model=BudgetResponse)
-async def upsert_budget(
-    request: BudgetUpsertRequest,
-    repo: BudgetRepositoryDep,
-) -> BudgetResponse:
+@router.put(
+    "", response_model=BudgetResponse, dependencies=[Depends(get_current_user)]
+)
+async def upsert_budget(request: BudgetUpsertRequest) -> BudgetResponse:
+    repo = _repo()
     try:
         row = await repo.upsert(
             period_type=request.period_type,
@@ -64,11 +71,12 @@ async def upsert_budget(
 @router.get(
     "/plan",
     response_model=BudgetPlanResponse,
+    dependencies=[Depends(get_current_user)],
 )
 async def get_budget_plan(
-    repo: BudgetRepositoryDep,
     month: str = Query(..., description="Budget month in YYYY-MM format"),
 ) -> BudgetPlanResponse:
+    repo = _repo()
     try:
         payload = await repo.get_plan(month=month)
     except ValueError as exc:
@@ -79,11 +87,10 @@ async def get_budget_plan(
 @router.put(
     "/plan",
     response_model=BudgetPlanResponse,
+    dependencies=[Depends(get_current_user)],
 )
-async def save_budget_plan(
-    request: BudgetPlanSaveRequest,
-    repo: BudgetRepositoryDep,
-) -> BudgetPlanResponse:
+async def save_budget_plan(request: BudgetPlanSaveRequest) -> BudgetPlanResponse:
+    repo = _repo()
     try:
         payload = await repo.save_plan(
             scope=request.scope,
@@ -103,9 +110,9 @@ async def save_budget_plan(
 @router.get(
     "/comparison",
     response_model=BudgetComparisonResponse,
+    dependencies=[Depends(get_current_user)],
 )
 async def budget_comparison(
-    repo: BudgetRepositoryDep,
     period_type: str = Query(..., description="week|month|day|year|quarter"),
     period_value: str = Query(
         ...,
@@ -114,9 +121,8 @@ async def budget_comparison(
     template_period_value: str | None = Query(
         None,
         description=(
-            "Optional YYYY-MM: repeat that month's saved budgets across each "
-            "month in the comparison window. Spending still uses the real "
-            "calendar window."
+            "Optional YYYY-MM: repeat that month's saved budgets across each month in the "
+            "comparison window. Spending still uses the real calendar window."
         ),
     ),
     scope_family: str | None = Query(
@@ -124,6 +130,7 @@ async def budget_comparison(
         description="Filter comparison to a scope family: 'category' | 'tag' | 'all'",
     ),
 ) -> BudgetComparisonResponse:
+    repo = _repo()
     try:
         payload = await repo.get_budget_vs_spending(
             period_type=period_type,
@@ -139,11 +146,12 @@ async def budget_comparison(
 @router.delete(
     "/{budget_id}",
     response_model=BudgetDeleteResponse,
+    dependencies=[Depends(get_current_user)],
 )
 async def delete_budget(
-    repo: BudgetRepositoryDep,
     budget_id: str = Path(..., description="Budget ID"),
 ) -> BudgetDeleteResponse:
+    repo = _repo()
     deleted = await repo.delete(budget_id)
     if not deleted:
         raise HTTPException(status_code=404, detail="Budget not found")
