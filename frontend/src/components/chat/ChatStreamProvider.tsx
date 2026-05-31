@@ -37,38 +37,6 @@ export interface ActiveRunSnapshot {
 
 const TERMINAL_RUN_EVENTS = new Set(['run_completed', 'run_failed'])
 
-const startActiveRun = (
-  activeRuns: Map<string, ActiveRunSnapshot>,
-  sessionId: string,
-  event: RuntimeStreamEvent
-) => {
-  const active = { sessionId, runId: event.run_id, events: [event] }
-  activeRuns.set(sessionId, active)
-  return active.runId
-}
-
-const appendActiveRunEvent = (
-  activeRuns: Map<string, ActiveRunSnapshot>,
-  sessionId: string,
-  event: RuntimeStreamEvent
-) => {
-  const active = activeRuns.get(sessionId)
-  if (!active || active.runId !== event.run_id) return null
-  active.events.push(event)
-  if (!TERMINAL_RUN_EVENTS.has(event.event)) return active.runId
-  activeRuns.delete(sessionId)
-  return null
-}
-
-const trackRunEvent = (
-  activeRuns: Map<string, ActiveRunSnapshot>,
-  sessionId: string,
-  event: RuntimeStreamEvent
-) =>
-  event.event === 'run_started'
-    ? startActiveRun(activeRuns, sessionId, event)
-    : appendActiveRunEvent(activeRuns, sessionId, event)
-
 export interface ChatStreamContextValue {
   status: ChatWsStatus
   /** Bind the resident socket to a session and replay from `afterSeq`. */
@@ -103,13 +71,12 @@ export function ChatStreamProvider({ children }: { children: ReactNode }) {
   const [status, setStatus] = useState<ChatWsStatus>('idle')
 
   // Active-turn tracking lives in the resident provider (not the view) so it
-  // survives route changes. Replay events are staged until `replay_complete`;
-  // completed historical runs never become active, but in-flight replayed runs
-  // can still be resumed by a remounting chat view.
+  // survives route changes. Every event — replayed or live — flows through the
+  // delegate's `onEvent`, so the buffer is complete regardless of whether a
+  // chat view is currently mounted. A remounting view reads `getActiveRun()`
+  // and replays it to re-attach to the still-running turn losslessly.
   const activeRunsRef = useRef<Map<string, ActiveRunSnapshot>>(new Map())
   const currentSessionIdRef = useRef<string | null>(null)
-  const replayBuffersRef = useRef<Map<string, ActiveRunSnapshot>>(new Map())
-  const replayingSessionsRef = useRef<Set<string>>(new Set())
   const [activeRunId, setActiveRunId] = useState<string | null>(null)
 
   if (clientRef.current === null) {
@@ -123,14 +90,23 @@ export function ChatStreamProvider({ children }: { children: ReactNode }) {
     const trackActiveRun = (event: RuntimeStreamEvent) => {
       const sessionId = currentSessionIdRef.current
       if (!sessionId) return
-      if (replayingSessionsRef.current.has(sessionId)) {
-        trackRunEvent(replayBuffersRef.current, sessionId, event)
+      const runId = event.run_id
+      if (event.event === 'run_started') {
+        const active = { sessionId, runId, events: [event] }
+        activeRunsRef.current.set(sessionId, active)
+        if (currentSessionIdRef.current === sessionId) {
+          setActiveRunId(runId)
+        }
         return
       }
-
-      const nextRunId = trackRunEvent(activeRunsRef.current, sessionId, event)
-      if (currentSessionIdRef.current === sessionId) {
-        setActiveRunId(nextRunId)
+      const active = activeRunsRef.current.get(sessionId)
+      if (!active || active.runId !== runId) return
+      active.events.push(event)
+      if (TERMINAL_RUN_EVENTS.has(event.event)) {
+        activeRunsRef.current.delete(sessionId)
+        if (currentSessionIdRef.current === sessionId) {
+          setActiveRunId(null)
+        }
       }
     }
 
@@ -155,21 +131,7 @@ export function ChatStreamProvider({ children }: { children: ReactNode }) {
       onArtifact: (e) => runtimeHandlersRef.current?.onArtifact?.(e),
       onRunCompleted: (e) => runtimeHandlersRef.current?.onRunCompleted?.(e),
       onRunFailed: (e) => runtimeHandlersRef.current?.onRunFailed?.(e),
-      onReplayComplete: (seq) => {
-        const sessionId = currentSessionIdRef.current
-        if (sessionId) {
-          replayingSessionsRef.current.delete(sessionId)
-          const active = replayBuffersRef.current.get(sessionId) ?? null
-          replayBuffersRef.current.delete(sessionId)
-          if (active) {
-            activeRunsRef.current.set(sessionId, active)
-          }
-          if (currentSessionIdRef.current === sessionId) {
-            setActiveRunId(active?.runId ?? activeRunsRef.current.get(sessionId)?.runId ?? null)
-          }
-        }
-        runtimeHandlersRef.current?.onReplayComplete?.(seq)
-      },
+      onReplayComplete: (seq) => runtimeHandlersRef.current?.onReplayComplete?.(seq),
       onProposalDecision: (m) => proposalHandlerRef.current?.(m),
       onStatusChange: setStatus,
     }
@@ -181,8 +143,6 @@ export function ChatStreamProvider({ children }: { children: ReactNode }) {
 
   const connect = useCallback((sessionId: string, afterSeq = 0) => {
     currentSessionIdRef.current = sessionId
-    replayBuffersRef.current.delete(sessionId)
-    replayingSessionsRef.current.add(sessionId)
     setActiveRunId(activeRunsRef.current.get(sessionId)?.runId ?? null)
     void clientRef.current?.connect(sessionId, afterSeq)
   }, [])
@@ -210,9 +170,12 @@ export function ChatStreamProvider({ children }: { children: ReactNode }) {
     clientRef.current?.send({ op: 'interrupt' })
   }, [])
 
-  const sendToolPermission = useCallback((op: Extract<ChatClientOp, { op: 'tool_permission' }>) => {
-    clientRef.current?.send(op)
-  }, [])
+  const sendToolPermission = useCallback(
+    (op: Extract<ChatClientOp, { op: 'tool_permission' }>) => {
+      clientRef.current?.send(op)
+    },
+    []
+  )
 
   const sendProposalDecision = useCallback(
     (op: Extract<ChatClientOp, { op: 'approve' | 'reject' }>) => {

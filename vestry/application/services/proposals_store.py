@@ -6,36 +6,26 @@ from __future__ import annotations
 
 import asyncio
 from copy import deepcopy
-from typing import Protocol
+from typing import Any, Protocol
 
 
 class ProposalStore(Protocol):
     async def save(self, proposal: dict[str, object]) -> None: ...
 
-    async def get(
-        self, proposal_id: str, *, actor: str
-    ) -> dict[str, object] | None: ...
+    async def get(self, proposal_id: str) -> dict[str, object] | None: ...
 
     async def save_group(self, document: dict[str, object]) -> None: ...
 
-    async def get_group(
-        self, group_id: str, *, actor: str
-    ) -> dict[str, object] | None: ...
+    async def get_group(self, group_id: str) -> dict[str, object] | None: ...
 
-    async def get_alias_target(
-        self,
-        proposal_id: str,
-        *,
-        actor: str,
-    ) -> tuple[str, str] | None: ...
+    async def get_alias_target(self, proposal_id: str) -> tuple[str, str] | None: ...
 
 
 class InMemoryProposalStore:
     """
     Lightweight process-local proposal store.
 
-    Holds legacy single-proposal rows (`proposal_id`) and grouped documents
-    (`group_id`).
+    Holds legacy single-proposal rows (`proposal_id`) and grouped documents (`group_id`).
     """
 
     def __init__(self) -> None:
@@ -52,11 +42,9 @@ class InMemoryProposalStore:
         async with self._lock:
             self._rows[proposal_id] = deepcopy(proposal)
 
-    async def get(self, proposal_id: str, *, actor: str) -> dict[str, object] | None:
+    async def get(self, proposal_id: str) -> dict[str, object] | None:
         async with self._lock:
             row = self._rows.get(proposal_id)
-            if row is not None and row.get("actor") != actor:
-                return None
             return deepcopy(row) if row is not None else None
 
     async def save_group(self, document: dict[str, object]) -> None:
@@ -77,32 +65,15 @@ class InMemoryProposalStore:
                         continue
                     lid = item_any.get("legacy_proposal_id")
                     iid = item_any.get("item_id")
-                    if (
-                        isinstance(lid, str)
-                        and lid.strip()
-                        and isinstance(iid, str)
-                        and iid.strip()
-                    ):
+                    if isinstance(lid, str) and lid.strip() and isinstance(iid, str) and iid.strip():
                         self._proposal_alias[lid.strip()] = (group_id, iid.strip())
 
-    async def get_group(self, group_id: str, *, actor: str) -> dict[str, object] | None:
+    async def get_group(self, group_id: str) -> dict[str, object] | None:
         async with self._lock:
             row = self._groups.get(group_id)
-            if row is not None and row.get("actor") != actor:
-                return None
             return deepcopy(row) if row is not None else None
 
-    async def get_alias_target(
-        self,
-        proposal_id: str,
-        *,
-        actor: str,
-    ) -> tuple[str, str] | None:
+    async def get_alias_target(self, proposal_id: str) -> tuple[str, str] | None:
         async with self._lock:
             found = self._proposal_alias.get(proposal_id)
-            if not found:
-                return None
-            group = self._groups.get(found[0])
-            if group is None or group.get("actor") != actor:
-                return None
             return tuple(found) if found else None

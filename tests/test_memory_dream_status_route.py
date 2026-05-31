@@ -8,13 +8,11 @@ import pytest
 from fastapi import FastAPI
 from fastapi.testclient import TestClient
 
-from vestry.application.services import memory_dream as memory_dream_service
-from vestry.application.services.dream_models import DreamRunEventItem, DreamRunSummary
 from vestry.infrastructure.rag.dream import DreamGate
 from vestry.infrastructure.rag.profile_signals import ProfileSignal
 from vestry.presentation.dependencies import CurrentUser, get_current_user
-from vestry.presentation.dependencies import memory as memory_dependencies
 from vestry.presentation.routers import memory as memory_router
+from vestry.presentation.schemas.admin import DreamRunEventItem, DreamRunSummary
 
 
 class _AsyncContext:
@@ -67,19 +65,15 @@ def _patch_services(monkeypatch, *, gate: DreamGate, enabled: bool = True) -> No
     service = SimpleNamespace(_build_runner=lambda: runner)
 
     monkeypatch.setattr(
-        memory_dependencies.settings, "use_curated_memory", True, raising=False
+        memory_router._settings, "use_curated_memory", True, raising=False
     )
     monkeypatch.setattr(
-        memory_dependencies.settings, "dream_enabled", enabled, raising=False
+        memory_router._settings, "dream_enabled", enabled, raising=False
     )
+    monkeypatch.setattr(memory_router._settings, "dream_min_hours", 24, raising=False)
+    monkeypatch.setattr(memory_router._settings, "dream_min_sessions", 5, raising=False)
     monkeypatch.setattr(
-        memory_dependencies.settings, "dream_min_hours", 24, raising=False
-    )
-    monkeypatch.setattr(
-        memory_dependencies.settings, "dream_min_sessions", 5, raising=False
-    )
-    monkeypatch.setattr(
-        memory_dependencies.settings,
+        memory_router._settings,
         "dream_loop_interval_seconds",
         3600,
         raising=False,
@@ -170,7 +164,7 @@ def test_dream_preferences_persist_chat_model_mode(
             saved["payload"] = payload
 
     monkeypatch.setattr(
-        memory_dependencies.settings,
+        memory_router._settings,
         "use_curated_memory",
         True,
         raising=False,
@@ -197,13 +191,13 @@ def test_dream_preferences_persist_chat_model_mode(
     body = response.json()
     assert body["mode"] == "gemini-thinking"
     assert body["provider"] == "gemini"
-    assert body["provider_model"] == "gemini-3.5-flash"
+    assert body["provider_model"] == "gemini-3-flash-preview"
     assert saved == {
         "actor": str(actor_id),
         "payload": {
             "mode": "gemini-thinking",
             "provider": "gemini",
-            "provider_model": "gemini-3.5-flash",
+            "provider_model": "gemini-3-flash-preview",
         },
     }
 
@@ -292,14 +286,12 @@ def test_dream_run_evidence_resolves_profile_signals_before_source_hydration(
     )
 
     monkeypatch.setattr(
-        memory_dependencies.settings,
+        memory_router._settings,
         "use_curated_memory",
         True,
         raising=False,
     )
-    monkeypatch.setattr(
-        memory_dependencies.settings, "dream_enabled", True, raising=False
-    )
+    monkeypatch.setattr(memory_router._settings, "dream_enabled", True, raising=False)
     monkeypatch.setattr(
         providers,
         "get_curated_memory_service",
@@ -313,9 +305,9 @@ def test_dream_run_evidence_resolves_profile_signals_before_source_hydration(
         lambda: service,
         raising=False,
     )
-    monkeypatch.setattr(memory_dream_service, "ProfileSignalService", _SignalService)
+    monkeypatch.setattr(memory_router, "ProfileSignalService", _SignalService)
     monkeypatch.setattr(
-        memory_dream_service,
+        memory_router,
         "_dream_transaction_evidence_rows",
         _hydrate_transactions,
     )
@@ -391,11 +383,9 @@ def test_dream_run_evidence_returns_recorded_input_evidence(
         return [event] if requested == run_id else []
 
     service = SimpleNamespace(read_run=_read_run, list_events=_list_events)
+    monkeypatch.setattr(memory_router._settings, "dream_enabled", True, raising=False)
     monkeypatch.setattr(
-        memory_dependencies.settings, "dream_enabled", True, raising=False
-    )
-    monkeypatch.setattr(
-        memory_dependencies.settings,
+        memory_router._settings,
         "use_curated_memory",
         True,
         raising=False,

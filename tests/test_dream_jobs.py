@@ -10,12 +10,12 @@ from unittest.mock import AsyncMock, MagicMock
 import asyncpg
 import pytest
 
-from vestry.application.services.dream_models import DreamRunSummary
 from vestry.config import get_settings
 from vestry.infrastructure.rag.curated import CuratedMemoryService
 from vestry.infrastructure.rag.dream import DreamResult
 from vestry.infrastructure.rag.memory import MemoryService
 from vestry.orchestrator.langgraph.types import ProviderName
+from vestry.presentation.schemas.admin import DreamRunSummary
 
 
 async def _rag_connect_or_skip() -> str:
@@ -78,7 +78,7 @@ async def test_build_runner_for_user_resolves_chat_model_mode_preference() -> No
 
     assert built is runner
     assert captured["provider"] is ProviderName.GEMINI
-    assert captured["provider_model"] == "gemini-3.5-flash"
+    assert captured["provider_model"] == "gemini-3-flash-preview"
 
 
 @pytest.mark.asyncio

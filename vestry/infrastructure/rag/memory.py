@@ -475,9 +475,9 @@ class MemoryService:
 
         # VES-168 unified event-sourced base for the WS session actor.
         # ``item_kind`` is a superset discriminator (Codex RolloutItem superset):
-        # UI events, model-visible response items, and context checkpoints share
-        # one session-ordered rollout while keeping run-local seq namespaces per
-        # kind. ``global_seq`` (BIGSERIAL) gives a
+        # only ``emitted_event`` is written today; ``response_item`` /
+        # ``context_checkpoint`` are reserved for VES-160 Phase 1.5 and are
+        # neither written nor read here. ``global_seq`` (BIGSERIAL) gives a
         # session-monotonic cursor for ``after_seq`` replay, while ``seq``
         # mirrors the run-scoped ``RuntimeEventBase.sequence``.
         await conn.execute("""
@@ -489,16 +489,8 @@ class MemoryService:
                 item_kind TEXT NOT NULL DEFAULT 'emitted_event',
                 event JSONB NOT NULL DEFAULT '{}'::jsonb,
                 created_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
-                UNIQUE (run_id, item_kind, seq)
+                UNIQUE (run_id, seq)
             )
-        """)
-        await conn.execute("""
-            ALTER TABLE chat_run_events
-            DROP CONSTRAINT IF EXISTS chat_run_events_run_id_seq_key
-        """)
-        await conn.execute("""
-            CREATE UNIQUE INDEX IF NOT EXISTS idx_chat_run_events_run_kind_seq
-            ON chat_run_events (run_id, item_kind, seq)
         """)
         await conn.execute("""
             CREATE INDEX IF NOT EXISTS idx_chat_run_events_session_seq
@@ -1510,16 +1502,6 @@ class MemoryService:
                     if interaction.parent_interaction_id is not None or has_explicit_branch
                     else active_tip_interaction_id
                 )
-                if parent_interaction_id == interaction.interaction_id:
-                    parent_interaction_id = await conn.fetchval(
-                        """
-                        SELECT parent_interaction_id
-                        FROM rag_conversations
-                        WHERE session_id = $1 AND id = $2
-                        """,
-                        interaction.session_id,
-                        interaction.interaction_id,
-                    )
                 interaction = interaction.model_copy(
                     update={
                         "parent_interaction_id": parent_interaction_id,
@@ -2019,17 +2001,15 @@ class MemoryService:
         """Return interactions on the active branch chain, newest first."""
         async with self._connection() as conn:
             owner = user_id or self._default_user_id
-            meta = await conn.fetchrow(
+            active_tip = await conn.fetchval(
                 """
-                SELECT active_branch_id, active_tip_interaction_id
+                SELECT active_tip_interaction_id
                 FROM rag_session_meta
                 WHERE session_id = $1 AND COALESCE(user_id, $2) = $2
                 """,
                 session_id,
                 owner,
             )
-            active_branch_id = meta["active_branch_id"] if meta else None
-            active_tip = meta["active_tip_interaction_id"] if meta else None
             if not active_tip:
                 return await self.retrieve_session_history(
                     session_id=session_id,
@@ -2064,41 +2044,6 @@ class MemoryService:
                 limit,
                 owner,
             )
-
-            # Historical bug guard: a retry/upsert could set an interaction's
-            # parent to itself, truncating the recursive active-chain read.
-            # Rows on the active branch are still the visible transcript, so
-            # merge them back in read-time while preserving recursive ancestry
-            # from pre-branch parents.
-            if active_branch_id:
-                branch_rows = await conn.fetch(
-                    """
-                    SELECT c.*, f.vote AS feedback_vote
-                    FROM rag_conversations AS c
-                    LEFT JOIN rag_interaction_feedback AS f
-                        ON f.interaction_id = c.id
-                    WHERE c.session_id = $1
-                      AND c.branch_id = $2
-                      AND COALESCE(c.user_id, $4) = $4
-                      AND c.created_at <= (
-                        SELECT created_at
-                        FROM rag_conversations
-                        WHERE session_id = $1 AND id = $3
-                      )
-                    ORDER BY c.created_at DESC, c.id DESC
-                    LIMIT $5
-                    """,
-                    session_id,
-                    active_branch_id,
-                    active_tip,
-                    owner,
-                    limit,
-                )
-                seen_ids = {row["id"] for row in branch_rows}
-                rows = [
-                    *branch_rows,
-                    *(row for row in rows if row["id"] not in seen_ids),
-                ][:limit]
 
             interactions = []
             for row in rows:
