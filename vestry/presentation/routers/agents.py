@@ -433,7 +433,7 @@ async def get_proposal_group(
     get_doc = getattr(proposal_service, "get_group_document", None)
     if not callable(get_doc):
         raise HTTPException(status_code=503, detail="Proposal groups are not available")
-    doc = await get_doc(group_id)  # type: ignore[misc]
+    doc = await get_doc(group_id, actor=current_user.actor)  # type: ignore[misc]
     if doc is None or getattr(doc, "actor", None) != current_user.actor:
         raise HTTPException(status_code=404, detail="Proposal group not found")
     return ProposalGroupResponse(
@@ -574,6 +574,7 @@ async def edit_proposal_group_item(
         doc = await edit_item(  # type: ignore[misc]
             group_id,
             item_id,
+            actor=current_user.actor,
             patch=body.patch,
             expected_version=body.expected_version,
         )

@@ -208,9 +208,10 @@ class ProposalService:
         self,
         group_id: str,
         *,
+        actor: str,
         now: datetime | None = None,
     ) -> ProposalGroupDocument | None:
-        row = await self._store.get_group(group_id)
+        row = await self._store.get_group(group_id, actor=actor)
         if row is None:
             return None
         doc = ProposalGroupDocument.model_validate(row)
@@ -227,8 +228,7 @@ class ProposalService:
         expected_version: int | None = None,
         now: datetime | None = None,
     ) -> ProposalGroupDocument:
-        _ = actor
-        doc = await self._require_group_pending(group_id, now=now)
+        doc = await self._require_group_pending(group_id, actor=actor, now=now)
         if expected_version is not None and doc.version != expected_version:
             raise ProposalVersionConflictError(
                 (
@@ -265,7 +265,7 @@ class ProposalService:
                     }
                 )
         except Exception:
-            fresh_row = await self._store.get_group(group_id)
+            fresh_row = await self._store.get_group(group_id, actor=actor)
             if fresh_row:
                 fresh_doc = ProposalGroupDocument.model_validate(fresh_row)
                 failed_doc = fresh_doc.model_copy(update={"status": "failed"})
@@ -294,9 +294,7 @@ class ProposalService:
         supersede_pending_siblings: bool = False,
         now: datetime | None = None,
     ) -> ProposalGroupDocument:
-        doc = await self._require_group_pending(group_id, now=now)
-        if doc.actor != actor:
-            raise KeyError(f"Proposal group {group_id} not found")
+        doc = await self._require_group_pending(group_id, actor=actor, now=now)
         if expected_version is not None and doc.version != expected_version:
             raise ProposalVersionConflictError(
                 (
@@ -432,12 +430,15 @@ class ProposalService:
     ) -> ProposalRevisionContent:
         builder = self._revision_builders.get(action_type)
         if builder is None:
-            summary = str(
-                payload.get("description")
-                or payload.get("name")
-                or previous_revision.summary
+            summary = (
+                str(
+                    payload.get("description")
+                    or payload.get("name")
+                    or previous_revision.summary
+                    or action_type
+                ).strip()
                 or action_type
-            ).strip() or action_type
+            )
             return ProposalRevisionContent(
                 summary=summary,
                 details=dict(previous_revision.details),
@@ -461,11 +462,12 @@ class ProposalService:
         group_id: str,
         item_id: str,
         *,
+        actor: str,
         patch: dict[str, Any],
         expected_version: int | None = None,
         now: datetime | None = None,
     ) -> ProposalGroupDocument:
-        doc = await self._require_group_pending(group_id, now=now)
+        doc = await self._require_group_pending(group_id, actor=actor, now=now)
         if expected_version is not None and doc.version != expected_version:
             raise ProposalVersionConflictError(
                 (
@@ -550,8 +552,7 @@ class ProposalService:
         expected_version: int | None = None,
         now: datetime | None = None,
     ) -> ProposalGroupDocument:
-        del actor
-        doc = await self._require_group_pending(group_id, now=now)
+        doc = await self._require_group_pending(group_id, actor=actor, now=now)
         if expected_version is not None and doc.version != expected_version:
             raise ProposalVersionConflictError(
                 (
@@ -608,9 +609,10 @@ class ProposalService:
         self,
         proposal_id: str,
         *,
+        actor: str,
         now: datetime | None = None,
     ) -> ProposalRecord | None:
-        row = await self._store.get(proposal_id)
+        row = await self._store.get(proposal_id, actor=actor)
         if row is not None:
             record = ProposalRecord.model_validate(row)
             if self._is_expired(record, now=now):
@@ -619,11 +621,11 @@ class ProposalService:
                 return expired
             return record
 
-        alias = await self._store.get_alias_target(proposal_id)
+        alias = await self._store.get_alias_target(proposal_id, actor=actor)
         if alias is None:
             return None
         group_id, item_id = alias
-        doc = await self.get_group_document(group_id, now=now)
+        doc = await self.get_group_document(group_id, actor=actor, now=now)
         if doc is None:
             return None
         return self._proposal_record_from_group_item(doc, item_id, proposal_id)
@@ -635,18 +637,18 @@ class ProposalService:
         actor: str,
         now: datetime | None = None,
     ) -> ProposalRecord:
-        row = await self._store.get(proposal_id)
+        row = await self._store.get(proposal_id, actor=actor)
         if row is not None:
-            record = await self._require_pending(proposal_id, now=now)
-            rejected = record.model_copy(update={"actor": actor, "status": "rejected"})
+            record = await self._require_pending(proposal_id, actor=actor, now=now)
+            rejected = record.model_copy(update={"status": "rejected"})
             await self._persist(rejected)
             return rejected
 
-        alias = await self._store.get_alias_target(proposal_id)
+        alias = await self._store.get_alias_target(proposal_id, actor=actor)
         if alias is None:
             raise KeyError(f"Proposal {proposal_id} not found")
         group_id, item_id = alias
-        doc = await self._require_group_pending(group_id, now=now)
+        doc = await self._require_group_pending(group_id, actor=actor, now=now)
         item = self._find_item(doc, item_id)
         if item is None:
             raise KeyError(f"Proposal {proposal_id} not found")
@@ -669,7 +671,7 @@ class ProposalService:
         actor: str,
         now: datetime | None = None,
     ) -> ProposalRecord:
-        existing = await self.get_proposal(proposal_id, now=now)
+        existing = await self.get_proposal(proposal_id, actor=actor, now=now)
         if existing is None:
             raise KeyError(f"Proposal {proposal_id} not found")
         if existing.status == "approved":
@@ -677,15 +679,15 @@ class ProposalService:
         if existing.status != "pending":
             raise ValueError(f"Proposal {proposal_id} is not pending")
 
-        row = await self._store.get(proposal_id)
+        row = await self._store.get(proposal_id, actor=actor)
         if row is not None:
             return await self._approve_legacy_record(proposal_id, actor=actor, now=now)
 
-        alias = await self._store.get_alias_target(proposal_id)
+        alias = await self._store.get_alias_target(proposal_id, actor=actor)
         if alias is None:
             raise KeyError(f"Proposal {proposal_id} not found")
         group_id, item_id = alias
-        doc = await self._require_group_pending(group_id, now=now)
+        doc = await self._require_group_pending(group_id, actor=actor, now=now)
         item = self._find_item(doc, item_id)
         if item is None or item.legacy_proposal_id != proposal_id:
             raise KeyError(f"Proposal {proposal_id} not found")
@@ -740,7 +742,7 @@ class ProposalService:
         actor: str,
         now: datetime | None,
     ) -> ProposalRecord:
-        existing = await self._require_pending(proposal_id, now=now)
+        existing = await self._require_pending(proposal_id, actor=actor, now=now)
         executor = self._executors.get(existing.action_type)
         if executor is None:
             raise KeyError(
@@ -753,7 +755,6 @@ class ProposalService:
         except Exception as exc:
             failed = existing.model_copy(
                 update={
-                    "actor": actor,
                     "status": "failed",
                     "approved_at": approved_at,
                     "execution_result": {"success": False, "error": str(exc)},
@@ -764,7 +765,6 @@ class ProposalService:
 
         approved = existing.model_copy(
             update={
-                "actor": actor,
                 "status": "approved",
                 "approved_at": approved_at,
                 "executed_at": approved_at,
@@ -848,9 +848,10 @@ class ProposalService:
         self,
         group_id: str,
         *,
+        actor: str,
         now: datetime | None = None,
     ) -> ProposalGroupDocument:
-        doc = await self.get_group_document(group_id, now=now)
+        doc = await self.get_group_document(group_id, actor=actor, now=now)
         if doc is None:
             raise KeyError(f"Proposal group {group_id} not found")
         if doc.status in ("expired", "approved", "rejected", "failed"):
@@ -887,9 +888,10 @@ class ProposalService:
         self,
         proposal_id: str,
         *,
+        actor: str,
         now: datetime | None = None,
     ) -> ProposalRecord:
-        record = await self.get_proposal(proposal_id, now=now)
+        record = await self.get_proposal(proposal_id, actor=actor, now=now)
         if record is None:
             raise KeyError(f"Proposal {proposal_id} not found")
         if record.status != "pending":
