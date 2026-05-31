@@ -1,0 +1,203 @@
+from __future__ import annotations
+
+import uuid
+from datetime import date
+from decimal import Decimal
+
+from vestry.ledger.models import CreditCardStatementModel
+from vestry.ledger.repositories.credit_card_statement import (
+    CreditCardStatementRepository,
+)
+from vestry.ledger.services.credit_card_statements import CardCycle, DraftStatement
+
+
+def test_statement_repo_serializes_closed_statement_row() -> None:
+    row = CreditCardStatementModel(
+        id=uuid.uuid4(),
+        account_id=uuid.uuid4(),
+        ledger_id=uuid.uuid4(),
+        cycle_start_date=date(2026, 4, 16),
+        closing_date=date(2026, 5, 16),
+        due_date=date(2026, 6, 8),
+        previous_balance=Decimal("1000.00"),
+        new_charges=Decimal("500.00"),
+        payments_credits=Decimal("0.00"),
+        statement_balance=Decimal("1500.00"),
+        minimum_payment_due=Decimal("400.00"),
+        paid_amount=Decimal("0.00"),
+        status="closed",
+        source="derived",
+        is_confirmed=False,
+    )
+
+    payload = CreditCardStatementRepository()._statement_to_dict(row, is_open=False)
+
+    assert payload["id"] == str(row.id)
+    assert payload["cycle_start_date"] == "2026-04-16"
+    assert payload["closing_date"] == "2026-05-16"
+    assert payload["statement_balance"] == 1500.0
+    assert payload["is_open"] is False
+
+
+def test_statement_repo_serializes_open_row_with_persisted_id() -> None:
+    # The open cycle is now a real persisted row (so it can be paid through the
+    # same pipeline); is_open is derived from the closing date at read time.
+    row = CreditCardStatementModel(
+        id=uuid.uuid4(),
+        account_id=uuid.uuid4(),
+        ledger_id=uuid.uuid4(),
+        cycle_start_date=date(2026, 5, 16),
+        closing_date=date(2026, 6, 16),
+        due_date=date(2026, 7, 8),
+        previous_balance=Decimal("1000.00"),
+        new_charges=Decimal("500.00"),
+        payments_credits=Decimal("0.00"),
+        statement_balance=Decimal("1500.00"),
+        minimum_payment_due=Decimal("400.00"),
+        paid_amount=Decimal("0.00"),
+        status="open",
+        source="derived",
+        is_confirmed=False,
+    )
+
+    payload = CreditCardStatementRepository()._statement_to_dict(row, is_open=True)
+
+    assert payload["id"] == str(row.id)
+    assert payload["status"] == "open"
+    assert payload["is_open"] is True
+    assert payload["statement_balance"] == 1500.0
+
+
+def test_row_is_open_tracks_closing_date_against_as_of() -> None:
+    repo = CreditCardStatementRepository()
+    open_row = _persisted_statement_row(date(2026, 6, 16))
+    closed_row = _persisted_statement_row(date(2026, 5, 16))
+    on_closing = _persisted_statement_row(date(2026, 5, 31))
+    as_of = date(2026, 5, 31)
+    assert repo._row_is_open(open_row, as_of) is True
+    assert repo._row_is_open(closed_row, as_of) is False
+    # closing_date == as_of means the cycle has closed (matches draft is_open).
+    assert repo._row_is_open(on_closing, as_of) is False
+
+
+def test_status_for_draft_open_cycle_is_open() -> None:
+    repo = CreditCardStatementRepository()
+    draft = DraftStatement(
+        cycle=CardCycle(
+            cycle_start=date(2026, 5, 16),
+            closing_date=date(2026, 6, 16),
+            due_date=date(2026, 7, 8),
+        ),
+        previous_balance=Decimal("0.00"),
+        new_charges=Decimal("500.00"),
+        payments_credits=Decimal("0.00"),
+        statement_balance=Decimal("500.00"),
+        minimum_payment_due=Decimal("500.00"),
+        is_open=True,
+        paid_amount=Decimal("0.00"),
+    )
+    assert repo._status_for_draft(draft, date(2026, 5, 31)) == "open"
+
+
+def test_status_for_draft_closed_cycle_delegates_to_derived() -> None:
+    repo = CreditCardStatementRepository()
+    draft = _closed_status_draft(Decimal("1000.00"), Decimal("0.00"))
+    assert repo._status_for_draft(draft, date(2026, 5, 20)) == "unpaid"
+
+
+def _closed_status_draft(
+    statement_balance: Decimal,
+    paid_amount: Decimal,
+    *,
+    due_date: date = date(2026, 6, 8),
+) -> DraftStatement:
+    return DraftStatement(
+        cycle=CardCycle(
+            cycle_start=date(2026, 4, 16),
+            closing_date=date(2026, 5, 16),
+            due_date=due_date,
+        ),
+        previous_balance=Decimal("0.00"),
+        new_charges=statement_balance,
+        payments_credits=paid_amount,
+        statement_balance=statement_balance,
+        minimum_payment_due=Decimal("0.00"),
+        is_open=False,
+        paid_amount=paid_amount,
+    )
+
+
+def test_derived_status_paid_when_remaining_non_positive() -> None:
+    repo = CreditCardStatementRepository()
+    draft = _closed_status_draft(Decimal("1000.00"), Decimal("1000.00"))
+    assert repo._derived_status(draft, date(2026, 5, 20)) == "paid"
+
+
+def test_derived_status_unpaid_when_nothing_paid_before_due() -> None:
+    repo = CreditCardStatementRepository()
+    draft = _closed_status_draft(Decimal("1000.00"), Decimal("0.00"))
+    assert repo._derived_status(draft, date(2026, 5, 20)) == "unpaid"
+
+
+def test_derived_status_partially_paid_before_due() -> None:
+    repo = CreditCardStatementRepository()
+    draft = _closed_status_draft(Decimal("1000.00"), Decimal("400.00"))
+    assert repo._derived_status(draft, date(2026, 5, 20)) == "partially_paid"
+
+
+def test_derived_status_overdue_when_past_due_with_remaining() -> None:
+    repo = CreditCardStatementRepository()
+    draft = _closed_status_draft(
+        Decimal("1000.00"), Decimal("400.00"), due_date=date(2026, 6, 8)
+    )
+    assert repo._derived_status(draft, date(2026, 6, 9)) == "overdue"
+
+
+def _persisted_statement_row(
+    closing_date: date,
+    *,
+    source: str = "derived",
+    is_confirmed: bool = False,
+) -> CreditCardStatementModel:
+    return CreditCardStatementModel(
+        id=uuid.uuid4(),
+        account_id=uuid.uuid4(),
+        ledger_id=uuid.uuid4(),
+        cycle_start_date=closing_date,
+        closing_date=closing_date,
+        due_date=closing_date,
+        previous_balance=Decimal("0.00"),
+        new_charges=Decimal("0.00"),
+        payments_credits=Decimal("0.00"),
+        statement_balance=Decimal("0.00"),
+        minimum_payment_due=Decimal("0.00"),
+        paid_amount=Decimal("0.00"),
+        status="unpaid",
+        source=source,
+        is_confirmed=is_confirmed,
+    )
+
+
+def test_is_stale_derived_flags_old_closing_not_in_current_cycle_set() -> None:
+    # After a statement-day change the old closing date no longer matches any
+    # current cycle -> the derived snapshot is stale and must be pruned.
+    repo = CreditCardStatementRepository()
+    row = _persisted_statement_row(date(2026, 5, 12))
+    current = {date(2026, 5, 16), date(2026, 4, 16)}
+    assert repo._is_stale_derived(row, current) is True
+
+
+def test_is_stale_derived_keeps_current_cycle_row() -> None:
+    repo = CreditCardStatementRepository()
+    row = _persisted_statement_row(date(2026, 5, 16))
+    current = {date(2026, 5, 16)}
+    assert repo._is_stale_derived(row, current) is False
+
+
+def test_is_stale_derived_keeps_confirmed_snapshot_even_when_orphaned() -> None:
+    repo = CreditCardStatementRepository()
+    row = _persisted_statement_row(
+        date(2026, 5, 12), source="reconciled", is_confirmed=True
+    )
+    current = {date(2026, 5, 16)}
+    assert repo._is_stale_derived(row, current) is False
