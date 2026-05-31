@@ -1,6 +1,6 @@
 import { ArrowDownIcon } from '@radix-ui/react-icons'
-import { useQueryClient } from '@tanstack/react-query'
-import { ArrowLeftRight } from 'lucide-react'
+import { useQuery, useQueryClient } from '@tanstack/react-query'
+import { ArrowLeftRight, ChevronRight } from 'lucide-react'
 import { useEffect, useMemo, useRef, useState } from 'react'
 import { useNavigate, useParams } from 'react-router-dom'
 
@@ -11,10 +11,7 @@ import { AccountsWorkspaceHeader } from '@/components/accounts/AccountsWorkspace
 import { resolveCardNetwork } from '@/components/accounts/CreditCardVisual'
 import { MonthlyDayPickerField } from '@/components/accounts/MonthlyDayPickerField'
 import { AccountTransactionEditForm } from '@/components/transactions/AccountTransactionEditForm'
-import {
-  invalidateLedgerDerivedQueries,
-  useTransactionsList,
-} from '@/components/transactions/api'
+import { invalidateLedgerDerivedQueries, useTransactionsList } from '@/components/transactions/api'
 import { resolveCategoryIcon } from '@/components/transactions/categoryResolve'
 import { CATEGORY_ICON_DISPLAY, splitCategoryPath } from '@/components/transactions/categoryUi'
 import {
@@ -57,7 +54,7 @@ import {
   TableRow,
 } from '@/components/ui/table'
 import { cn, formatCurrency } from '@/lib/utils'
-import { ApiError, customFetch } from '@/shared/api'
+import { type AccountUpdateRequest, ApiError, customFetch } from '@/shared/api'
 import { getListAccountsAccountsGetQueryKey } from '@/shared/api/generated/endpoints/accounts/accounts'
 import {
   useListAccountsAccountsGet,
@@ -93,8 +90,32 @@ const AUTOPAY_MODE_OPTIONS = [
 const MINIMUM_PAYMENT_RULE_OPTIONS = [
   { value: 'issuer_default', label: 'Issuer default' },
   { value: 'fixed_amount', label: 'Fixed amount' },
-  { value: 'percentage_of_balance', label: 'Percentage of balance' },
 ] as const
+
+type CreditCardStatement = {
+  id: string | null
+  account_id: string
+  ledger_id: string
+  cycle_start_date: string
+  closing_date: string
+  due_date: string
+  previous_balance: number
+  new_charges: number
+  payments_credits: number
+  statement_balance: number
+  minimum_payment_due: number
+  paid_amount: number
+  status: string
+  source: string
+  is_confirmed: boolean
+  is_open: boolean
+  notes?: string | null
+}
+
+type CreditCardStatementPaymentResponse = {
+  statement: CreditCardStatement
+  transaction: unknown
+}
 
 type CreditCardDetailMetrics = {
   issuer?: string | null
@@ -105,13 +126,37 @@ type CreditCardDetailMetrics = {
   autopay_mode?: string | null
   minimum_payment_rule?: string | null
   minimum_payment_fixed_amount?: number | null
+  default_funding_account_id?: string | null
   available_credit?: number | null
   utilization_pct?: number | null
   installment_outstanding_amount?: number | null
   total_exposure_amount?: number | null
   next_statement_amount?: number | null
+  next_statement_new_charges?: number | null
   next_statement_cycle_start?: string | null
   next_statement_cycle_end?: string | null
+}
+
+type MinimumPaymentRule = 'issuer_default' | 'fixed_amount'
+type PaymentMode = 'minimum' | 'full' | 'custom'
+type OverUnderDecision = 'carry' | 'overpay' | 'reconcile'
+
+type CreditCardProfileUpdatePayload = NonNullable<AccountUpdateRequest['credit_card']> & {
+  default_funding_account_id?: string
+}
+
+type AccountSettingsUpdatePayload = AccountUpdateRequest & {
+  credit_card?: CreditCardProfileUpdatePayload | null
+}
+
+function normalizeMinimumPaymentRule(value: string | null | undefined): MinimumPaymentRule {
+  return value === 'fixed_amount' ? 'fixed_amount' : 'issuer_default'
+}
+
+function resolveOverUnderDecision(diff: number, decision: OverUnderDecision): OverUnderDecision {
+  if (diff > 0.005) return decision === 'reconcile' ? 'reconcile' : 'overpay'
+  if (diff < -0.005) return decision === 'reconcile' ? 'reconcile' : 'carry'
+  return decision
 }
 
 function parseOptionalNumber(value: string): number | undefined {
@@ -181,6 +226,83 @@ function parseTxLocalDate(isoDate: string): Date {
   return new Date(y, m - 1, d)
 }
 
+function isoDateOnly(value: string): string {
+  return value.split('T')[0]
+}
+
+function transactionFallsInStatement(
+  tx: TransactionResponse,
+  statement: CreditCardStatement
+): boolean {
+  const day = isoDateOnly(tx.date)
+  return day >= statement.cycle_start_date && day < statement.closing_date
+}
+
+/** Money flowing INTO the card: a repayment/transfer-in or income booked on the card. */
+function isCardCreditTransaction(tx: TransactionResponse, accountId: string): boolean {
+  const kind = (tx.type || '').toLowerCase()
+  if (kind === 'income') return tx.source_account_id === accountId
+  return tx.destination_account_id === accountId && tx.source_account_id !== accountId
+}
+
+/**
+ * Statement a credit belongs to, mirroring the backend `credit_cycle` allocation:
+ * a payment in the grace window (closing..due) pays the prior statement first,
+ * otherwise it falls into the cycle that contains its date.
+ */
+function creditOwningStatement(
+  tx: TransactionResponse,
+  statements: CreditCardStatement[]
+): CreditCardStatement | null {
+  const day = isoDateOnly(tx.date)
+  for (const statement of statements) {
+    if (day >= statement.closing_date && day <= statement.due_date) return statement
+  }
+  for (const statement of statements) {
+    if (transactionFallsInStatement(tx, statement)) return statement
+  }
+  return null
+}
+
+function statementStatusLabel(statement: CreditCardStatement): string {
+  if (statement.is_open) return 'Open'
+  switch (statement.status) {
+    case 'paid':
+      return 'Paid'
+    case 'partially_paid':
+      return 'Partially paid'
+    case 'overdue':
+      return 'Overdue'
+    case 'unpaid':
+      return 'Unpaid'
+    default:
+      return 'Closed'
+  }
+}
+
+function statementRemainingDue(statement: CreditCardStatement): number {
+  return Math.max(statement.statement_balance - statement.paid_amount, 0)
+}
+
+/**
+ * Signed carry into the next cycle: (previous_balance + this-cycle spend) − paid.
+ * Positive => still owing (欠缴款); negative => overpaid credit (溢缴款).
+ */
+function statementCarryForward(statement: CreditCardStatement): {
+  signed: number
+  magnitude: number
+  kind: 'owing' | 'overpaid' | 'settled'
+} {
+  const billed = statement.previous_balance + statement.new_charges
+  const signed = billed - statement.paid_amount
+  if (Math.abs(signed) < 0.005) return { signed: 0, magnitude: 0, kind: 'settled' }
+  return {
+    signed,
+    magnitude: Math.abs(signed),
+    kind: signed > 0 ? 'owing' : 'overpaid',
+  }
+}
+
 /** Implied balance at start of current calendar month (before this month’s activity). */
 function impliedBalanceAtMonthStart(
   currentBalance: number,
@@ -216,6 +338,7 @@ function ContactlessPaymentMark({ className }: { className?: string }) {
   const radii = [7.1, 11.3, 15.6]
 
   return (
+    // biome-ignore lint/a11y/noSvgWithoutTitle: Decorative contactless mark is hidden from assistive tech.
     <svg
       className={className}
       viewBox="0 0 28 24"
@@ -369,6 +492,155 @@ function TransactionTableRow({
   )
 }
 
+/** Compact, tabular activity date — e.g. "May 16". */
+function formatActivityDate(value: string): string {
+  return parseTxLocalDate(value).toLocaleDateString('en-US', {
+    month: 'short',
+    day: 'numeric',
+  })
+}
+
+/**
+ * One statement-activity line in the proposal/subscription card language:
+ * grayscale, whitespace over borders, tabular numbers, sign carried by the
+ * owning group rather than by colour.
+ */
+function StatementActivityRow({
+  transaction,
+  direction,
+  onEdit,
+}: {
+  transaction: TransactionResponse
+  direction: 'in' | 'out'
+  onEdit?: (transaction: TransactionResponse) => void
+}) {
+  const readOnly = isBalanceReconciliationTransaction(transaction)
+  const canMutate = Boolean(onEdit) && !readOnly
+  const categoryDisplay =
+    transaction.category_path ?? transaction.category_name ?? transaction.category
+  const categoryMeta = splitCategoryPath(categoryDisplay)
+  const categoryLabel = categoryMeta
+    ? [categoryMeta.parent, categoryMeta.child].filter(Boolean).join(' · ')
+    : null
+
+  const magnitude = formatCurrency(transaction.amount, transaction.currency, TX_LIST_DECIMALS)
+  const displayAmount = `${direction === 'in' ? '+' : '−'}${magnitude}`
+
+  const showOriginal =
+    transaction.original_amount != null &&
+    transaction.original_currency != null &&
+    transaction.original_currency.toUpperCase() !== transaction.currency.toUpperCase()
+  const originalDisplay = showOriginal
+    ? formatCurrency(transaction.original_amount!, transaction.original_currency!, TX_LIST_DECIMALS)
+    : null
+
+  return (
+    <div
+      className={cn(
+        'flex items-center gap-4 border-t border-zinc-100 px-5 py-3 transition-colors first:border-t-0',
+        canMutate ? 'cursor-pointer hover:bg-zinc-50/60' : 'cursor-default'
+      )}
+      onClick={() => {
+        if (canMutate) onEdit?.(transaction)
+      }}
+    >
+      <span className="w-12 shrink-0 text-[11px] tabular-nums text-zinc-400">
+        {formatActivityDate(transaction.date)}
+      </span>
+      <div className="min-w-0 flex-1">
+        <div
+          className={cn(
+            'truncate text-[13px] font-medium leading-snug',
+            readOnly ? 'text-zinc-400' : 'text-zinc-800'
+          )}
+        >
+          {transaction.description || (readOnly ? 'Balance reconciliation' : '—')}
+        </div>
+        {categoryLabel ? (
+          <div className="mt-0.5 truncate text-[11px] leading-snug text-zinc-400">
+            {categoryLabel}
+          </div>
+        ) : null}
+      </div>
+      <div className="flex shrink-0 flex-col items-end tabular-nums">
+        <span
+          className={cn(
+            'text-[14px] font-semibold tracking-tight',
+            readOnly ? 'text-zinc-400' : 'text-zinc-900'
+          )}
+        >
+          {displayAmount}
+        </span>
+        {originalDisplay ? (
+          <span className="mt-0.5 text-[10px] text-zinc-400">Original {originalDisplay}</span>
+        ) : null}
+      </div>
+    </div>
+  )
+}
+
+/**
+ * A collapsible activity group (Linear-style section: chevron · label · count,
+ * with a right-aligned subtotal). Form, not colour, separates inflows from spend.
+ */
+function StatementActivityGroup({
+  label,
+  direction,
+  transactions,
+  currencyCode,
+  onEdit,
+  defaultOpen = true,
+}: {
+  label: string
+  direction: 'in' | 'out'
+  transactions: TransactionResponse[]
+  currencyCode: string
+  onEdit?: (transaction: TransactionResponse) => void
+  defaultOpen?: boolean
+}) {
+  const [open, setOpen] = useState(defaultOpen)
+  if (transactions.length === 0) return null
+  const subtotal = transactions.reduce((sum, tx) => sum + Math.abs(tx.amount), 0)
+  const subtotalDisplay = `${direction === 'in' ? '+' : '−'}${formatMoney(subtotal, currencyCode)}`
+
+  return (
+    <div className="border-t border-zinc-100 first:border-t-0">
+      <button
+        type="button"
+        onClick={() => setOpen((value) => !value)}
+        className="flex w-full items-center justify-between gap-3 px-5 py-2.5 text-left transition-colors hover:bg-zinc-50/60"
+        aria-expanded={open}
+      >
+        <span className="flex items-center gap-2">
+          <ChevronRight
+            className={cn(
+              'size-3.5 shrink-0 text-zinc-300 transition-transform',
+              open && 'rotate-90'
+            )}
+            strokeWidth={2}
+            aria-hidden
+          />
+          <span className="text-[11px] font-medium text-zinc-500">{label}</span>
+          <span className="text-[11px] tabular-nums text-zinc-400">{transactions.length}</span>
+        </span>
+        <span className="text-[11px] tabular-nums text-zinc-400">{subtotalDisplay}</span>
+      </button>
+      {open ? (
+        <div className="flex flex-col">
+          {transactions.map((tx) => (
+            <StatementActivityRow
+              key={tx.id}
+              transaction={tx}
+              direction={direction}
+              onEdit={onEdit}
+            />
+          ))}
+        </div>
+      ) : null}
+    </div>
+  )
+}
+
 export function AccountDetailPage() {
   const { id } = useParams<{ id: string }>()
   const navigate = useNavigate()
@@ -398,11 +670,18 @@ export function AccountDetailPage() {
   const [metadataAutopayMode, setMetadataAutopayMode] = useState<
     'off' | 'minimum_due' | 'statement_balance' | 'full_balance'
   >('off')
-  const [metadataMinimumPaymentRule, setMetadataMinimumPaymentRule] = useState<
-    'issuer_default' | 'fixed_amount' | 'percentage_of_balance'
-  >('issuer_default')
+  const [metadataMinimumPaymentRule, setMetadataMinimumPaymentRule] =
+    useState<MinimumPaymentRule>('issuer_default')
   const [metadataMinimumPaymentFixedAmount, setMetadataMinimumPaymentFixedAmount] = useState('')
+  const [metadataDefaultFundingAccountId, setMetadataDefaultFundingAccountId] = useState('none')
   const [transactionToEdit, setTransactionToEdit] = useState<TransactionResponse | null>(null)
+  const [statementToPay, setStatementToPay] = useState<CreditCardStatement | null>(null)
+  const [payMode, setPayMode] = useState<PaymentMode>('minimum')
+  const [payCustomAmount, setPayCustomAmount] = useState('')
+  const [payFundingAccountId, setPayFundingAccountId] = useState('')
+  const [payDecision, setPayDecision] = useState<OverUnderDecision>('carry')
+  const [payBusy, setPayBusy] = useState(false)
+  const [payError, setPayError] = useState<string | null>(null)
 
   const { data: accountsRes } = useListAccountsAccountsGet()
   const updateAccount = useUpdateAccountAccountsAccountIdPut()
@@ -411,6 +690,7 @@ export function AccountDetailPage() {
 
   const account = useMemo(() => accounts.find((a) => a.id === id), [accounts, id])
   const accountId = account?.id ?? null
+  const isCreditCardAccount = account?.subtype === 'credit_card'
 
   const [page, setPage] = useState(1)
   const pageSize = 50
@@ -430,6 +710,59 @@ export function AccountDetailPage() {
         : [],
     [accountId, allTransactions]
   )
+
+  const statementsQueryKey = ['accounts', accountId, 'statements']
+  const { data: statements = [], isLoading: statementsLoading } = useQuery({
+    queryKey: statementsQueryKey,
+    enabled: Boolean(accountId && isCreditCardAccount),
+    queryFn: () => {
+      if (!accountId) throw new Error('Account id is required to load statements.')
+      return customFetch<CreditCardStatement[]>(`/accounts/${accountId}/statements`, {
+        method: 'GET',
+      })
+    },
+  })
+
+  const statementGroups = useMemo(() => {
+    const sorted = statements
+      .slice()
+      .sort(
+        (a, b) =>
+          Number(b.is_open) - Number(a.is_open) || b.closing_date.localeCompare(a.closing_date)
+      )
+    const keyOf = (statement: CreditCardStatement) =>
+      statement.id ?? `${statement.cycle_start_date}-${statement.closing_date}`
+    const buckets = new Map<
+      string,
+      { credits: TransactionResponse[]; charges: TransactionResponse[] }
+    >()
+    for (const statement of sorted) buckets.set(keyOf(statement), { credits: [], charges: [] })
+
+    for (const tx of accountTransactions) {
+      const isCredit = accountId ? isCardCreditTransaction(tx, accountId) : false
+      const owner = isCredit
+        ? (creditOwningStatement(tx, sorted) ??
+          sorted.find((statement) => transactionFallsInStatement(tx, statement)) ??
+          null)
+        : (sorted.find((statement) => transactionFallsInStatement(tx, statement)) ?? null)
+      if (!owner) continue
+      const bucket = buckets.get(keyOf(owner))
+      if (!bucket) continue
+      if (isCredit) bucket.credits.push(tx)
+      else bucket.charges.push(tx)
+    }
+
+    const byDateDesc = (a: TransactionResponse, b: TransactionResponse) =>
+      isoDateOnly(b.date).localeCompare(isoDateOnly(a.date))
+    return sorted.map((statement) => {
+      const bucket = buckets.get(keyOf(statement)) ?? { credits: [], charges: [] }
+      return {
+        statement,
+        credits: bucket.credits.slice().sort(byDateDesc),
+        charges: bucket.charges.slice().sort(byDateDesc),
+      }
+    })
+  }, [accountId, accountTransactions, statements])
 
   const totalPages = Math.ceil(accountTransactions.length / pageSize)
   const paginatedTransactions = useMemo(() => {
@@ -503,8 +836,28 @@ export function AccountDetailPage() {
   const network = resolveCardNetwork(account.card_network, account.name)
   const isCreditCard = account.subtype === 'credit_card'
   const creditCard = account.credit_card as CreditCardDetailMetrics | null | undefined
+  const fundingAccounts = accounts.filter(
+    (candidate) => candidate.type === 'asset' && candidate.id !== account.id
+  )
+  const selectedPayAmount =
+    statementToPay == null
+      ? 0
+      : payMode === 'minimum'
+        ? Math.min(statementToPay.minimum_payment_due, statementRemainingDue(statementToPay))
+        : payMode === 'full'
+          ? statementRemainingDue(statementToPay)
+          : (parseOptionalNumber(payCustomAmount) ?? 0)
+  const selectedPayDiff = statementToPay
+    ? selectedPayAmount - statementRemainingDue(statementToPay)
+    : 0
+  const paymentNeedsDecision = statementToPay ? Math.abs(selectedPayDiff) > 0.005 : false
+  const resolvedPayDecision = paymentNeedsDecision
+    ? resolveOverUnderDecision(selectedPayDiff, payDecision)
+    : payDecision
   const { inflow, outflow } = accountFlowTotals
-  const headlineBalance = account.current_balance
+  const currentCardOwed = isCreditCard ? Math.max(-account.current_balance, 0) : null
+  const cardCreditBalance = isCreditCard ? Math.max(account.current_balance, 0) : null
+  const headlineBalance = isCreditCard ? (currentCardOwed ?? 0) : account.current_balance
 
   const formattedBalanceParts = new Intl.NumberFormat('en-US', {
     style: 'currency',
@@ -526,7 +879,11 @@ export function AccountDetailPage() {
     : account.subtype
       ? account.subtype.replaceAll('_', ' ')
       : account.currency_code
-  const balanceLabel = isCreditCard ? 'Current balance' : 'Balance'
+  const balanceLabel = isCreditCard
+    ? (cardCreditBalance ?? 0) > 0
+      ? 'Card credit balance'
+      : 'Current amount owed'
+    : 'Balance'
   const reconcileButtonLabel = isCreditCard ? 'Adjust current balance' : 'Reconcile balance'
   const reconcileTitle = isCreditCard ? 'Adjust current card balance' : 'Reconcile current balance'
   const reconcileDescription = isCreditCard
@@ -556,12 +913,15 @@ export function AccountDetailPage() {
         : ''
     )
     setMetadataAutopayMode(account.credit_card?.autopay_mode ?? 'off')
-    setMetadataMinimumPaymentRule(account.credit_card?.minimum_payment_rule ?? 'issuer_default')
+    setMetadataMinimumPaymentRule(
+      normalizeMinimumPaymentRule(account.credit_card?.minimum_payment_rule)
+    )
     setMetadataMinimumPaymentFixedAmount(
       account.credit_card?.minimum_payment_fixed_amount != null
         ? String(account.credit_card.minimum_payment_fixed_amount)
         : ''
     )
+    setMetadataDefaultFundingAccountId(creditCard?.default_funding_account_id ?? 'none')
     setSettingsError(null)
     setSettingsFlash(null)
     setSettingsEditOpen(true)
@@ -582,28 +942,33 @@ export function AccountDetailPage() {
       return
     }
     try {
+      const updatePayload: AccountSettingsUpdatePayload = {
+        account_role: cardMode === 'credit_card' ? 'liability' : metadataRole,
+        subtype: cardMode === 'credit_card' ? 'credit_card' : null,
+        card_network: metadataCardNetwork,
+        credit_card:
+          cardMode === 'credit_card'
+            ? {
+                issuer: metadataIssuer.trim() || undefined,
+                credit_limit: parseOptionalNumber(metadataCreditLimit),
+                statement_day: parseOptionalNumber(metadataStatementDay),
+                payment_due_day: parseOptionalNumber(metadataPaymentDueDay),
+                grace_period_days: parseOptionalNumber(metadataGracePeriodDays),
+                autopay_mode: metadataAutopayMode,
+                minimum_payment_rule: metadataMinimumPaymentRule,
+                minimum_payment_fixed_amount: parseOptionalNumber(
+                  metadataMinimumPaymentFixedAmount
+                ),
+                default_funding_account_id:
+                  metadataDefaultFundingAccountId === 'none'
+                    ? undefined
+                    : metadataDefaultFundingAccountId,
+              }
+            : null,
+      }
       await updateAccount.mutateAsync({
         accountId: account.id,
-        data: {
-          account_role: cardMode === 'credit_card' ? 'liability' : metadataRole,
-          subtype: cardMode === 'credit_card' ? 'credit_card' : null,
-          card_network: metadataCardNetwork,
-          credit_card:
-            cardMode === 'credit_card'
-              ? {
-                  issuer: metadataIssuer.trim() || undefined,
-                  credit_limit: parseOptionalNumber(metadataCreditLimit),
-                  statement_day: parseOptionalNumber(metadataStatementDay),
-                  payment_due_day: parseOptionalNumber(metadataPaymentDueDay),
-                  grace_period_days: parseOptionalNumber(metadataGracePeriodDays),
-                  autopay_mode: metadataAutopayMode,
-                  minimum_payment_rule: metadataMinimumPaymentRule,
-                  minimum_payment_fixed_amount: parseOptionalNumber(
-                    metadataMinimumPaymentFixedAmount
-                  ),
-                }
-              : null,
-        },
+        data: updatePayload,
       })
       await queryClient.invalidateQueries({ queryKey: getListAccountsAccountsGetQueryKey() })
       setSettingsFlash('Card settings updated.')
@@ -667,6 +1032,69 @@ export function AccountDetailPage() {
       setReconcileError(e instanceof Error ? e.message : 'Reconcile failed.')
     } finally {
       setReconcileBusy(false)
+    }
+  }
+
+  function openPayDialog(statement: CreditCardStatement) {
+    const defaultFunding = creditCard?.default_funding_account_id
+    const validDefaultFunding =
+      defaultFunding && fundingAccounts.some((candidate) => candidate.id === defaultFunding)
+        ? defaultFunding
+        : ''
+    setStatementToPay(statement)
+    setPayMode('minimum')
+    setPayCustomAmount('')
+    setPayFundingAccountId(validDefaultFunding)
+    setPayDecision('carry')
+    setPayError(null)
+  }
+
+  async function submitStatementPayment() {
+    if (!account || !statementToPay?.id) return
+    const remainingDue = statementRemainingDue(statementToPay)
+    if (remainingDue <= 0.005) {
+      setPayError('This statement is already fully paid.')
+      return
+    }
+    const amount =
+      payMode === 'minimum'
+        ? Math.min(statementToPay.minimum_payment_due, remainingDue)
+        : payMode === 'full'
+          ? remainingDue
+          : (parseOptionalNumber(payCustomAmount) ?? Number.NaN)
+    if (!payFundingAccountId) {
+      setPayError('Choose a funding account.')
+      return
+    }
+    if (!Number.isFinite(amount) || amount <= 0) {
+      setPayError('Enter a valid payment amount.')
+      return
+    }
+    const diff = amount - remainingDue
+    const needsDecision = Math.abs(diff) > 0.005
+    setPayBusy(true)
+    setPayError(null)
+    try {
+      await customFetch<CreditCardStatementPaymentResponse>(
+        `/accounts/${account.id}/statements/${statementToPay.id}/pay`,
+        {
+          method: 'POST',
+          body: {
+            mode: payMode,
+            custom_amount: payMode === 'custom' ? amount : null,
+            funding_account_id: payFundingAccountId,
+            over_under_decision: needsDecision ? resolveOverUnderDecision(diff, payDecision) : null,
+          },
+        }
+      )
+      await queryClient.invalidateQueries({ queryKey: getListAccountsAccountsGetQueryKey() })
+      await queryClient.invalidateQueries({ queryKey: statementsQueryKey })
+      await invalidateLedgerDerivedQueries(queryClient)
+      setStatementToPay(null)
+    } catch (error) {
+      setPayError(error instanceof Error ? error.message : 'Payment failed.')
+    } finally {
+      setPayBusy(false)
     }
   }
 
@@ -781,10 +1209,19 @@ export function AccountDetailPage() {
 
                 <dl className="flex flex-col divide-y divide-zinc-200/70">
                   <div className="flex items-baseline justify-between gap-6 py-3">
-                    <dt className="text-sm text-zinc-500">Next bill amount</dt>
+                    <dt className="text-sm text-zinc-500">Current cycle owed</dt>
                     <dd className="text-right text-2xl font-semibold tracking-tight text-zinc-900 tabular-nums">
                       {typeof creditCard?.next_statement_amount === 'number'
                         ? formatMoney(creditCard.next_statement_amount, account.currency_code)
+                        : '—'}
+                    </dd>
+                  </div>
+
+                  <div className="flex items-baseline justify-between gap-6 py-3">
+                    <dt className="text-sm text-zinc-500">This cycle new</dt>
+                    <dd className="text-right text-sm font-semibold text-zinc-900 tabular-nums">
+                      {typeof creditCard?.next_statement_new_charges === 'number'
+                        ? formatMoney(creditCard.next_statement_new_charges, account.currency_code)
                         : '—'}
                     </dd>
                   </div>
@@ -837,10 +1274,12 @@ export function AccountDetailPage() {
           <div className="flex flex-col gap-1 sm:flex-row sm:items-center sm:justify-between sm:gap-4">
             <div className="flex flex-col gap-1">
               <h2 className="text-lg font-semibold tracking-tight text-zinc-900">
-                Recent Transactions
+                {isCreditCard ? 'Statement activity' : 'Recent Transactions'}
               </h2>
               <p className="text-xs text-zinc-500">
-                Click a row to edit this transaction (light form, separate from Transactions page).
+                {isCreditCard
+                  ? 'Transactions are grouped by statement cycle. Open cycle appears first.'
+                  : 'Click a row to edit this transaction (light form, separate from Transactions page).'}
               </p>
             </div>
 
@@ -873,46 +1312,191 @@ export function AccountDetailPage() {
             </div>
           </div>
 
-          <div className="rounded-xl border border-zinc-200/60 bg-white shadow-sm overflow-hidden">
-            <Table>
-              <TableHeader className="bg-zinc-50/50">
-                <TableRow className="hover:bg-transparent">
-                  <TableHead className="w-[120px]">Date</TableHead>
-                  <TableHead>Description</TableHead>
-                  <TableHead>Category</TableHead>
-                  <TableHead>Account</TableHead>
-                  <TableHead className="text-right pr-4">Amount</TableHead>
-                </TableRow>
-              </TableHeader>
-              <TableBody>
-                {transactionsLoading ? (
-                  <TableRow>
-                    <TableCell colSpan={5} className="h-24 text-center text-sm text-zinc-500">
-                      Loading transactions...
-                    </TableCell>
+          {isCreditCard ? (
+            <div className="flex flex-col gap-4">
+              {statementsLoading || transactionsLoading ? (
+                <div className="rounded-xl border border-zinc-200/60 bg-white p-8 text-center text-sm text-zinc-500">
+                  Loading statement activity...
+                </div>
+              ) : statementGroups.length === 0 ? (
+                <div className="rounded-xl border border-zinc-200/60 bg-white p-8 text-center text-sm text-zinc-500">
+                  No statement cycles found for this card.
+                </div>
+              ) : (
+                statementGroups.map(({ statement, credits, charges }) => (
+                  <section
+                    key={statement.id ?? `${statement.cycle_start_date}-${statement.closing_date}`}
+                    className="overflow-hidden rounded-xl border border-zinc-200/60 bg-white shadow-sm"
+                  >
+                    <div className="flex flex-col gap-3 border-b border-zinc-200/70 bg-zinc-50/60 px-4 py-3 lg:flex-row lg:items-center lg:justify-between">
+                      <div className="min-w-0">
+                        <div className="flex flex-wrap items-center gap-2">
+                          <h3 className="text-sm font-semibold tracking-tight text-zinc-900">
+                            {statement.cycle_start_date} – {statement.closing_date}
+                          </h3>
+                          <span className="rounded-full border border-zinc-200 bg-white px-2 py-0.5 text-[11px] font-medium text-zinc-600">
+                            {statementStatusLabel(statement)}
+                          </span>
+                        </div>
+                        <p className="mt-1 text-xs text-zinc-500">
+                          {statement.is_open ? 'Closes' : 'Due'}{' '}
+                          {statement.is_open ? statement.closing_date : statement.due_date} ·
+                          Minimum{' '}
+                          {formatMoney(statement.minimum_payment_due, account.currency_code)}
+                        </p>
+                      </div>
+                      <div className="flex flex-col items-stretch gap-3 sm:min-w-[300px]">
+                        <div className="flex items-end justify-between gap-4">
+                          <span className="text-[11px] font-medium text-zinc-500">
+                            Statement owed · 本期账单
+                          </span>
+                          <span className="text-2xl font-semibold tracking-tight text-zinc-900 tabular-nums">
+                            {formatMoney(statement.statement_balance, account.currency_code)}
+                          </span>
+                        </div>
+                        <dl className="flex flex-col gap-1 rounded-lg bg-zinc-50/80 px-3 py-2 text-xs tabular-nums">
+                          <div className="flex items-center justify-between text-zinc-500">
+                            <dt>上期结余 · Previous balance</dt>
+                            <dd className="text-zinc-700">
+                              {formatMoney(statement.previous_balance, account.currency_code)}
+                            </dd>
+                          </div>
+                          <div className="flex items-center justify-between text-zinc-500">
+                            <dt>
+                              <span className="mr-1 text-zinc-400">＋</span>本期消费 · This cycle
+                              spend
+                            </dt>
+                            <dd className="text-zinc-700">
+                              {formatMoney(statement.new_charges, account.currency_code)}
+                            </dd>
+                          </div>
+                          <div className="flex items-center justify-between border-t border-zinc-200/70 pt-1 text-zinc-600">
+                            <dt>
+                              <span className="mr-1 text-zinc-400">＝</span>本期账单 · Statement
+                              owed
+                            </dt>
+                            <dd className="font-semibold text-zinc-900">
+                              {formatMoney(statement.statement_balance, account.currency_code)}
+                            </dd>
+                          </div>
+                          <div className="flex items-center justify-between text-zinc-500">
+                            <dt>
+                              <span className="mr-1 text-zinc-400">−</span>已还 · Paid
+                            </dt>
+                            <dd className="text-zinc-700">
+                              {formatMoney(statement.paid_amount, account.currency_code)}
+                            </dd>
+                          </div>
+                          {(() => {
+                            const carry = statementCarryForward(statement)
+                            const label =
+                              carry.kind === 'overpaid'
+                                ? '溢缴款 · Overpaid credit'
+                                : carry.kind === 'owing'
+                                  ? '欠缴款 · Carried debt'
+                                  : '已结清 · Settled'
+                            return (
+                              <div className="flex items-center justify-between border-t border-zinc-200/70 pt-1">
+                                <dt className="font-medium text-zinc-600">
+                                  结转下期 · {label}
+                                </dt>
+                                <dd className="font-semibold text-zinc-900">
+                                  {carry.kind === 'settled'
+                                    ? formatMoney(0, account.currency_code)
+                                    : `${carry.kind === 'overpaid' ? '+' : '−'}${formatMoney(
+                                        carry.magnitude,
+                                        account.currency_code
+                                      )}`}
+                                </dd>
+                              </div>
+                            )
+                          })()}
+                        </dl>
+                        {statement.id && statementRemainingDue(statement) > 0.005 ? (
+                          <Button
+                            type="button"
+                            variant="outline"
+                            size="sm"
+                            className="self-end"
+                            onClick={() => openPayDialog(statement)}
+                          >
+                            {statement.is_open ? 'Pay current balance' : 'Pay statement'}
+                          </Button>
+                        ) : null}
+                      </div>
+                    </div>
+                    {credits.length === 0 && charges.length === 0 ? (
+                      <div className="px-5 py-8 text-center text-[13px] text-zinc-400">
+                        No activity in this cycle.
+                      </div>
+                    ) : (
+                      <div className="flex flex-col">
+                        <StatementActivityGroup
+                          label="入金 · Payments & credits"
+                          direction="in"
+                          transactions={credits}
+                          currencyCode={account.currency_code}
+                          onEdit={(tx) => {
+                            if (!isBalanceReconciliationTransaction(tx)) setTransactionToEdit(tx)
+                          }}
+                        />
+                        <StatementActivityGroup
+                          label="本期消费 · Charges"
+                          direction="out"
+                          transactions={charges}
+                          currencyCode={account.currency_code}
+                          onEdit={(tx) => {
+                            if (!isBalanceReconciliationTransaction(tx)) setTransactionToEdit(tx)
+                          }}
+                        />
+                      </div>
+                    )}
+                  </section>
+                ))
+              )}
+            </div>
+          ) : (
+            <div className="rounded-xl border border-zinc-200/60 bg-white shadow-sm overflow-hidden">
+              <Table>
+                <TableHeader className="bg-zinc-50/50">
+                  <TableRow className="hover:bg-transparent">
+                    <TableHead className="w-[120px]">Date</TableHead>
+                    <TableHead>Description</TableHead>
+                    <TableHead>Category</TableHead>
+                    <TableHead>Account</TableHead>
+                    <TableHead className="text-right pr-4">Amount</TableHead>
                   </TableRow>
-                ) : paginatedTransactions.length === 0 ? (
-                  <TableRow>
-                    <TableCell colSpan={5} className="h-24 text-center text-sm text-zinc-500">
-                      No transactions found for this account.
-                    </TableCell>
-                  </TableRow>
-                ) : (
-                  paginatedTransactions.map((transaction) => (
-                    <TransactionTableRow
-                      key={transaction.id}
-                      transaction={transaction}
-                      onEdit={(tx) => {
-                        if (!isBalanceReconciliationTransaction(tx)) setTransactionToEdit(tx)
-                      }}
-                    />
-                  ))
-                )}
-              </TableBody>
-            </Table>
-          </div>
+                </TableHeader>
+                <TableBody>
+                  {transactionsLoading ? (
+                    <TableRow>
+                      <TableCell colSpan={5} className="h-24 text-center text-sm text-zinc-500">
+                        Loading transactions...
+                      </TableCell>
+                    </TableRow>
+                  ) : paginatedTransactions.length === 0 ? (
+                    <TableRow>
+                      <TableCell colSpan={5} className="h-24 text-center text-sm text-zinc-500">
+                        No transactions found for this account.
+                      </TableCell>
+                    </TableRow>
+                  ) : (
+                    paginatedTransactions.map((transaction) => (
+                      <TransactionTableRow
+                        key={transaction.id}
+                        transaction={transaction}
+                        onEdit={(tx) => {
+                          if (!isBalanceReconciliationTransaction(tx)) setTransactionToEdit(tx)
+                        }}
+                      />
+                    ))
+                  )}
+                </TableBody>
+              </Table>
+            </div>
+          )}
 
-          {totalPages > 1 && (
+          {!isCreditCard && totalPages > 1 && (
             <Pagination className="mt-2 justify-end">
               <PaginationContent>
                 <PaginationItem>
@@ -964,6 +1548,162 @@ export function AccountDetailPage() {
                   </div>
                 </>
               ) : null}
+            </DialogContent>
+          </Dialog>
+
+          <Dialog
+            open={statementToPay !== null}
+            onOpenChange={(next) => {
+              if (!next && payBusy) return
+              if (!next) {
+                setStatementToPay(null)
+                setPayError(null)
+              }
+            }}
+          >
+            <DialogContent className="sm:max-w-lg">
+              <DialogHeader>
+                <DialogTitle>Pay statement</DialogTitle>
+                <DialogDescription>
+                  Create a ledger transfer from a funding account to this credit card.
+                </DialogDescription>
+              </DialogHeader>
+              {statementToPay ? (
+                <div className="flex flex-col gap-4">
+                  <div className="rounded-xl border border-zinc-200/70 bg-zinc-50/70 p-3 text-sm">
+                    <div className="font-medium text-zinc-900">
+                      {statementToPay.cycle_start_date} – {statementToPay.closing_date}
+                    </div>
+                    <div className="mt-1 text-zinc-500 tabular-nums">
+                      Balance {formatMoney(statementToPay.statement_balance, account.currency_code)}
+                      {' · '}Remaining{' '}
+                      {formatMoney(statementRemainingDue(statementToPay), account.currency_code)}
+                      {' · '}Minimum{' '}
+                      {formatMoney(statementToPay.minimum_payment_due, account.currency_code)}
+                    </div>
+                  </div>
+
+                  <div className="grid gap-3 sm:grid-cols-2">
+                    <div className="flex flex-col gap-2">
+                      <Label htmlFor="statement-pay-mode">Payment amount</Label>
+                      <Select
+                        value={payMode}
+                        onValueChange={(value) => setPayMode(value as PaymentMode)}
+                      >
+                        <SelectTrigger id="statement-pay-mode" className="w-full">
+                          <SelectValue placeholder="Payment amount" />
+                        </SelectTrigger>
+                        <SelectContent>
+                          <SelectGroup>
+                            <SelectItem value="minimum">Minimum due</SelectItem>
+                            <SelectItem value="full">Remaining balance</SelectItem>
+                            <SelectItem value="custom">Custom amount</SelectItem>
+                          </SelectGroup>
+                        </SelectContent>
+                      </Select>
+                    </div>
+
+                    <div className="flex flex-col gap-2">
+                      <Label htmlFor="statement-pay-funding">Funding account</Label>
+                      <Select
+                        value={payFundingAccountId}
+                        onValueChange={setPayFundingAccountId}
+                        disabled={fundingAccounts.length === 0}
+                      >
+                        <SelectTrigger id="statement-pay-funding" className="w-full">
+                          <SelectValue placeholder="Select account" />
+                        </SelectTrigger>
+                        {fundingAccounts.length > 0 ? (
+                          <SelectContent>
+                            <SelectGroup>
+                              {fundingAccounts.map((candidate) => (
+                                <SelectItem key={candidate.id} value={candidate.id}>
+                                  {candidate.name} · {candidate.currency_code}
+                                </SelectItem>
+                              ))}
+                            </SelectGroup>
+                          </SelectContent>
+                        ) : null}
+                      </Select>
+                      {fundingAccounts.length === 0 ? (
+                        <FieldDescription>
+                          Create an asset account before posting a statement payment.
+                        </FieldDescription>
+                      ) : null}
+                    </div>
+
+                    {payMode === 'custom' ? (
+                      <div className="flex flex-col gap-2 sm:col-span-2">
+                        <Label htmlFor="statement-pay-custom">Custom payment amount</Label>
+                        <Input
+                          id="statement-pay-custom"
+                          value={payCustomAmount}
+                          onChange={(event) => setPayCustomAmount(event.target.value)}
+                          inputMode="decimal"
+                          placeholder="e.g. 1500"
+                          autoComplete="off"
+                        />
+                      </div>
+                    ) : null}
+                  </div>
+
+                  {paymentNeedsDecision ? (
+                    <div className="flex flex-col gap-2 rounded-xl border border-zinc-200/70 p-3">
+                      <Label htmlFor="statement-pay-decision">
+                        {selectedPayDiff > 0 ? 'Overpayment handling' : 'Underpayment handling'}
+                      </Label>
+                      <Select
+                        value={resolvedPayDecision}
+                        onValueChange={(value) => setPayDecision(value as OverUnderDecision)}
+                      >
+                        <SelectTrigger id="statement-pay-decision" className="w-full">
+                          <SelectValue placeholder="Choose handling" />
+                        </SelectTrigger>
+                        <SelectContent>
+                          <SelectGroup>
+                            {selectedPayDiff > 0 ? (
+                              <SelectItem value="overpay">Leave card credit</SelectItem>
+                            ) : (
+                              <SelectItem value="carry">Carry unpaid balance</SelectItem>
+                            )}
+                            <SelectItem value="reconcile">
+                              Treat difference as correction
+                            </SelectItem>
+                          </SelectGroup>
+                        </SelectContent>
+                      </Select>
+                      <FieldDescription>
+                        Current payment amount:{' '}
+                        {formatMoney(selectedPayAmount, account.currency_code)}
+                      </FieldDescription>
+                    </div>
+                  ) : null}
+
+                  {payError ? (
+                    <div className="text-xs font-medium text-red-600">{payError}</div>
+                  ) : null}
+                </div>
+              ) : null}
+              <DialogFooter>
+                <Button
+                  type="button"
+                  variant="outline"
+                  disabled={payBusy}
+                  onClick={() => {
+                    setStatementToPay(null)
+                    setPayError(null)
+                  }}
+                >
+                  Cancel
+                </Button>
+                <Button
+                  type="button"
+                  disabled={payBusy || fundingAccounts.length === 0}
+                  onClick={() => void submitStatementPayment()}
+                >
+                  {payBusy ? 'Posting...' : 'Post payment'}
+                </Button>
+              </DialogFooter>
             </DialogContent>
           </Dialog>
 
@@ -1121,9 +1861,7 @@ export function AccountDetailPage() {
                       <Select
                         value={metadataMinimumPaymentRule}
                         onValueChange={(value) =>
-                          setMetadataMinimumPaymentRule(
-                            value as 'issuer_default' | 'fixed_amount' | 'percentage_of_balance'
-                          )
+                          setMetadataMinimumPaymentRule(value as 'issuer_default' | 'fixed_amount')
                         }
                       >
                         <SelectTrigger id="account-detail-minimum-rule" className="w-full">
@@ -1160,6 +1898,33 @@ export function AccountDetailPage() {
                         />
                       </div>
                     ) : null}
+                    <div className="flex flex-col gap-2 sm:col-span-2">
+                      <Label htmlFor="account-detail-default-funding">
+                        Default funding account
+                      </Label>
+                      <Select
+                        value={metadataDefaultFundingAccountId}
+                        onValueChange={setMetadataDefaultFundingAccountId}
+                      >
+                        <SelectTrigger id="account-detail-default-funding" className="w-full">
+                          <SelectValue placeholder="Select funding account" />
+                        </SelectTrigger>
+                        <SelectContent>
+                          <SelectGroup>
+                            <SelectItem value="none">No default</SelectItem>
+                            {fundingAccounts.map((candidate) => (
+                              <SelectItem key={candidate.id} value={candidate.id}>
+                                {candidate.name} · {candidate.currency_code}
+                              </SelectItem>
+                            ))}
+                          </SelectGroup>
+                        </SelectContent>
+                      </Select>
+                      <FieldDescription>
+                        Used to prefill the payment dialog. You can still choose another account
+                        when paying.
+                      </FieldDescription>
+                    </div>
                     <div className="sm:col-span-2">
                       <FieldDescription>
                         Statement day and payment due day are recurring monthly day numbers, not
