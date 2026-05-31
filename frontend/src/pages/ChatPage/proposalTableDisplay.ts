@@ -1,4 +1,4 @@
-import type { ProposalItemView } from './types'
+import type { ProposalItemView } from './proposals/types'
 
 function formatTypeFromPayload(t: unknown): string {
   if (typeof t !== 'string' || !t.trim()) return '—'
@@ -52,12 +52,14 @@ export function proposalRowDisplayMeta(it: ProposalItemView): {
 
   let tagsDisplay = typeof d.tags_display === 'string' ? d.tags_display.trim() : ''
   if (!tagsDisplay && Array.isArray(p.tags)) {
-    tagsDisplay = p.tags.map((x) => String(x)).filter(Boolean).join(', ')
+    tagsDisplay = p.tags
+      .map((x) => String(x))
+      .filter(Boolean)
+      .join(', ')
   }
 
   const dateRaw = d.posting_date_display ?? p.date ?? p.transaction_date
-  const dateDisplay =
-    typeof dateRaw === 'string' && dateRaw.trim() ? dateRaw.trim() : '—'
+  const dateDisplay = typeof dateRaw === 'string' && dateRaw.trim() ? dateRaw.trim() : '—'
 
   return {
     typeDisplay,

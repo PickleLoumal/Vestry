@@ -19,12 +19,8 @@ import {
   upsertSourceRows,
   upsertToolPermissions,
 } from './chatStreamUtils'
-import type {
-  ChatMessage,
-  ProposalGroupView,
-  ThinkingTimelineEvent,
-  ToolPermissionState,
-} from './types'
+import type { ProposalGroupView } from './proposals/types'
+import type { ChatMessage, ThinkingTimelineEvent, ToolPermissionState } from './types'
 
 export type ChatHistoryState = ChatMessage[]
 
