@@ -348,7 +348,7 @@ export function SubscriptionCalendarView({
 
   return (
     <section
-      className="rounded-[18px] bg-[#F7F7F7] p-1.5 shadow-[0_1px_2px_rgba(0,0,0,0.02),0_4px_12px_rgba(0,0,0,0.025)]"
+      className="rounded-[18px] border border-zinc-200/20 bg-[#F7F7F7] px-1.5 pb-1.5 pt-0 text-left shadow-[0_1px_2px_rgba(0,0,0,0.02),0_4px_12px_rgba(0,0,0,0.025)]"
       aria-label="Subscription billing calendar"
     >
       <div className="flex h-[29px] items-center justify-between px-1">
@@ -360,7 +360,7 @@ export function SubscriptionCalendarView({
       </div>
 
       <div className="grid gap-1.5 lg:grid-cols-[minmax(0,1fr)_320px]">
-        <Card className="overflow-hidden rounded-xl border-0 bg-white shadow-sm">
+        <Card className="overflow-hidden rounded-xl border border-zinc-200/25 bg-white shadow-[0_1px_2px_rgba(0,0,0,0.04),0_10px_24px_rgba(0,0,0,0.05)] ring-1 ring-black/[0.02]">
           <CardContent className="flex min-h-[520px] flex-col gap-4 p-4 lg:p-5">
             <div className="flex flex-wrap items-center justify-between gap-3">
               <div className="flex items-center gap-2">
@@ -406,7 +406,7 @@ export function SubscriptionCalendarView({
                 {WEEKDAY_LABELS.map((weekday) => (
                   <div
                     key={weekday}
-                    className="bg-zinc-50 px-2 py-2 text-[10px] font-medium uppercase text-muted-foreground/70"
+                    className="bg-zinc-50 px-2 py-2 text-[10px] font-medium text-muted-foreground/70"
                   >
                     {weekday}
                   </div>
@@ -433,7 +433,7 @@ export function SubscriptionCalendarView({
                         'group flex min-h-[86px] flex-col items-start gap-2 bg-white p-2 text-left transition-colors',
                         'focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-ring',
                         !cell.inMonth && 'bg-zinc-50/80 text-muted-foreground/50',
-                        cell.isSelected && 'bg-zinc-800 text-white',
+                        cell.isSelected && 'bg-zinc-900 text-white',
                         !cell.isSelected && hasBills && 'hover:bg-zinc-50',
                         !cell.isSelected && !hasBills && 'hover:bg-zinc-50/60'
                       )}
@@ -482,31 +482,31 @@ export function SubscriptionCalendarView({
           </CardContent>
         </Card>
 
-        <Card className="rounded-xl border-0 bg-white shadow-sm">
+        <Card className="rounded-xl border border-zinc-200/25 bg-white shadow-[0_1px_2px_rgba(0,0,0,0.04),0_10px_24px_rgba(0,0,0,0.05)] ring-1 ring-black/[0.02]">
           <CardContent className="flex min-h-[520px] flex-col gap-5 p-4 lg:p-5">
             <div className="grid grid-cols-2 gap-3">
               <div>
                 <p className="text-[11px] text-muted-foreground">Selected total</p>
-                <p className="mt-1 text-2xl font-light tabular-nums text-foreground">
+                <p className="mt-1 text-2xl font-light leading-none tabular-nums tracking-tight text-foreground">
                   {formatConvertedTotal(selectedDaySummary, baseCurrency)}
                 </p>
               </div>
               <div>
                 <p className="text-[11px] text-muted-foreground">Charges</p>
-                <p className="mt-1 text-2xl font-light tabular-nums text-foreground">
+                <p className="mt-1 text-2xl font-light leading-none tabular-nums tracking-tight text-foreground">
                   {selectedBills.length}
                 </p>
               </div>
             </div>
 
             <div className="border-t border-zinc-200/70 pt-4">
-              <p className="text-[11px] uppercase text-muted-foreground/70">Selected day</p>
+              <p className="text-[11px] text-muted-foreground/70">Selected day</p>
               <h3 className="mt-1 text-base font-medium text-foreground">
                 {formatSelectedDate(selectedDate)}
               </h3>
             </div>
 
-            <div className="-m-2 min-h-0 flex-1 overflow-y-auto p-2">
+            <div className="min-h-0 flex-1 overflow-y-auto">
               {selectedBills.length === 0 ? (
                 <div className="flex h-full min-h-[240px] flex-col items-center justify-center rounded-lg border border-dashed border-zinc-200 bg-zinc-50/50 px-6 text-center">
                   <p className="text-sm font-medium text-foreground">No bills on this date</p>
@@ -515,7 +515,7 @@ export function SubscriptionCalendarView({
                   </p>
                 </div>
               ) : (
-                <ul className="flex flex-col gap-2">
+                <ul className="divide-y divide-zinc-100">
                   {selectedBills.map((bill) => {
                     const sub = bill.subscription
                     const cadence =
@@ -530,66 +530,60 @@ export function SubscriptionCalendarView({
                       convertedAmount !== null &&
                       normalizeCurrencyCode(sub.currency) !== normalizeCurrencyCode(baseCurrency)
                     return (
-                      <li
-                        key={`${sub.id}-${bill.dueDateISO}`}
-                        className="rounded-xl border border-zinc-200/25 bg-white p-3 shadow-[0_1px_2px_rgba(0,0,0,0.025),0_5px_14px_rgba(0,0,0,0.03)] ring-1 ring-black/[0.02]"
-                      >
-                        <div className="flex items-start justify-between gap-3">
-                          <div className="flex min-w-0 items-center gap-2.5">
-                            <SubscriptionBrandMark
-                              name={sub.name}
-                              sourceUrl={sub.source_url}
-                              iconKey={sub.icon_key}
-                              iconUrl={sub.icon_url}
-                              size="sm"
-                              dimmed={!sub.active}
-                            />
-                            <div className="min-w-0">
-                              <p className="truncate text-sm font-medium text-foreground">
-                                {sub.name}
-                              </p>
-                              <p
+                      <li key={`${sub.id}-${bill.dueDateISO}`}>
+                        <button
+                          type="button"
+                          onClick={() => onEdit(sub)}
+                          aria-label={`Edit ${sub.name}`}
+                          className="group grid w-full grid-cols-[auto_minmax(0,1fr)_auto_auto] items-center gap-2.5 rounded-lg px-2 py-2.5 text-left transition-colors hover:bg-zinc-50 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-zinc-900"
+                        >
+                          <SubscriptionBrandMark
+                            name={sub.name}
+                            sourceUrl={sub.source_url}
+                            iconKey={sub.icon_key}
+                            iconUrl={sub.icon_url}
+                            size="sm"
+                            dimmed={!sub.active}
+                          />
+                          <div className="min-w-0">
+                            <p className="truncate text-[13px] font-medium tracking-tight text-zinc-900">
+                              {sub.name}
+                            </p>
+                            <p className="mt-0.5 flex items-center gap-1 truncate text-[11px] text-zinc-400">
+                              <span
                                 className={cn(
-                                  'mt-0.5 text-xs tabular-nums text-muted-foreground',
                                   bill.status === 'overdue' && 'text-rose-600',
                                   bill.status === 'paid' && 'text-emerald-600'
                                 )}
                               >
                                 {getStatusLabel(bill.status)}
-                              </p>
-                            </div>
+                              </span>
+                              <span className="text-zinc-300">·</span>
+                              <span className="truncate">
+                                {sub.auto_post ? 'Auto-post' : 'Manual'}
+                              </span>
+                            </p>
                           </div>
                           <div className="shrink-0 text-right">
-                            <p className="text-sm tabular-nums text-foreground">
-                              <span className="text-muted-foreground/70">
+                            <p className="whitespace-nowrap text-[13px] tabular-nums text-zinc-900">
+                              <span className="text-zinc-400">
                                 {getCurrencySymbol(sub.currency)}
                               </span>
                               {sub.amount.toLocaleString()}
-                            </p>
-                            <p className="mt-0.5 text-[10px] uppercase text-muted-foreground/70">
-                              {cadence}
+                              <span className="ml-1 text-[10px] text-zinc-400">{cadence}</span>
                             </p>
                             {showConvertedAmount && (
-                              <p className="mt-0.5 text-[10px] tabular-nums text-muted-foreground/70">
+                              <p className="mt-0.5 whitespace-nowrap text-[10px] tabular-nums text-zinc-400">
                                 {formatMoney(convertedAmount, baseCurrency)} equiv.
                               </p>
                             )}
                           </div>
-                        </div>
-                        <div className="mt-3 flex items-center justify-between gap-2 border-t border-zinc-100 pt-2">
-                          <span className="text-[11px] text-muted-foreground">
-                            {sub.auto_post ? 'Auto-post enabled' : 'Manual posting'}
-                          </span>
-                          <Button
-                            type="button"
-                            variant="ghost"
-                            size="sm"
-                            className="h-6 px-2 text-[11px]"
-                            onClick={() => onEdit(sub)}
-                          >
-                            Edit
-                          </Button>
-                        </div>
+                          <ChevronRight
+                            className="size-3.5 shrink-0 text-zinc-300 transition-transform group-hover:translate-x-0.5 group-hover:text-zinc-600"
+                            strokeWidth={1.5}
+                            aria-hidden
+                          />
+                        </button>
                       </li>
                     )
                   })}
