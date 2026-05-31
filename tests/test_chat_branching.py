@@ -170,6 +170,7 @@ async def test_session_history_backend_reads_active_branch_chain() -> None:
     memory.get_active_session_history.assert_awaited_once_with(
         session_id="session-1",
         limit=50,
+        user_id=None,
     )
     memory.retrieve_session_history.assert_not_called()
     assert [row["id"] for row in rows] == ["turn-1", "turn-2"]
