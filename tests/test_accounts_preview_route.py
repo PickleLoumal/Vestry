@@ -3,6 +3,7 @@ from __future__ import annotations
 from fastapi import FastAPI
 from fastapi.testclient import TestClient
 
+from vestry.presentation.dependencies.ledger import get_account_repository
 from vestry.presentation.routers import accounts
 
 
@@ -12,7 +13,7 @@ def _accounts_app() -> FastAPI:
     return app
 
 
-def test_account_preview_route_returns_account_and_recent_transactions(monkeypatch) -> None:
+def test_account_preview_route_returns_account_and_recent_transactions() -> None:
     class _Repo:
         async def get_account_preview(self, account_id: str):
             assert account_id == "acc-1"
@@ -46,8 +47,9 @@ def test_account_preview_route_returns_account_and_recent_transactions(monkeypat
                 ],
             }
 
-    monkeypatch.setattr(accounts, "_get_repo", lambda: _Repo())
-    client = TestClient(_accounts_app())
+    app = _accounts_app()
+    app.dependency_overrides[get_account_repository] = lambda: _Repo()
+    client = TestClient(app)
 
     response = client.get(
         "/accounts/acc-1/preview",
@@ -60,13 +62,15 @@ def test_account_preview_route_returns_account_and_recent_transactions(monkeypat
     assert body["recent_transactions"][0]["description"] == "Coffee"
 
 
-def test_account_preview_route_returns_404_for_missing_account(monkeypatch) -> None:
+def test_account_preview_route_returns_404_for_missing_account() -> None:
     class _Repo:
         async def get_account_preview(self, account_id: str):
+            del account_id
             return None
 
-    monkeypatch.setattr(accounts, "_get_repo", lambda: _Repo())
-    client = TestClient(_accounts_app())
+    app = _accounts_app()
+    app.dependency_overrides[get_account_repository] = lambda: _Repo()
+    client = TestClient(app)
 
     response = client.get(
         "/accounts/missing/preview",

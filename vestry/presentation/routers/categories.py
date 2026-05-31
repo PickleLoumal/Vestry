@@ -6,10 +6,9 @@ Provides category and subcategory CRUD operations.
 
 from __future__ import annotations
 
-from fastapi import APIRouter, Depends, HTTPException, Path
+from fastapi import APIRouter, HTTPException, Path
 
-from vestry.ledger.repositories.category import LedgerCategoryRepository
-from vestry.presentation.dependencies import get_current_user
+from vestry.presentation.dependencies.ledger import CategoryRepositoryDep
 from vestry.presentation.schemas.categories import (
     CategoryCreateRequest,
     CategoryDeleteResponse,
@@ -21,13 +20,8 @@ from vestry.presentation.schemas.categories import (
 router = APIRouter()
 
 
-def _get_repo() -> LedgerCategoryRepository:
-    """Get repository instance."""
-    return LedgerCategoryRepository()
-
-
-@router.get("", dependencies=[Depends(get_current_user)])
-async def list_categories() -> CategoryListResponse:
+@router.get("")
+async def list_categories(repo: CategoryRepositoryDep) -> CategoryListResponse:
     """
     List all categories.
 
@@ -35,7 +29,6 @@ async def list_categories() -> CategoryListResponse:
         List of categories for dropdown selection.
     """
     try:
-        repo = _get_repo()
         categories = await repo.list_categories()
 
         return CategoryListResponse(
@@ -46,12 +39,12 @@ async def list_categories() -> CategoryListResponse:
         raise HTTPException(status_code=502, detail=str(exc)) from exc
 
 
-@router.post(
-    "", response_model=CategoryResponse, dependencies=[Depends(get_current_user)]
-)
-async def create_category(request: CategoryCreateRequest) -> CategoryResponse:
+@router.post("", response_model=CategoryResponse)
+async def create_category(
+    request: CategoryCreateRequest,
+    repo: CategoryRepositoryDep,
+) -> CategoryResponse:
     """Create a category or subcategory."""
-    repo = _get_repo()
     try:
         row = await repo.create(
             name=request.name,
@@ -68,13 +61,12 @@ async def create_category(request: CategoryCreateRequest) -> CategoryResponse:
 @router.get(
     "/{category_id}",
     response_model=CategoryResponse,
-    dependencies=[Depends(get_current_user)],
 )
 async def get_category(
+    repo: CategoryRepositoryDep,
     category_id: str = Path(..., description="Category ID"),
 ) -> CategoryResponse:
     """Get one category by ID."""
-    repo = _get_repo()
     row = await repo.get_by_id(category_id)
     if row is None:
         raise HTTPException(status_code=404, detail="Category not found")
@@ -84,14 +76,13 @@ async def get_category(
 @router.patch(
     "/{category_id}",
     response_model=CategoryResponse,
-    dependencies=[Depends(get_current_user)],
 )
 async def update_category(
     request: CategoryUpdateRequest,
+    repo: CategoryRepositoryDep,
     category_id: str = Path(..., description="Category ID"),
 ) -> CategoryResponse:
     """Update a category, including parent relationship."""
-    repo = _get_repo()
     patch = request.model_dump(exclude_unset=True)
     try:
         row = await repo.update(
@@ -114,13 +105,12 @@ async def update_category(
 @router.delete(
     "/{category_id}",
     response_model=CategoryDeleteResponse,
-    dependencies=[Depends(get_current_user)],
 )
 async def delete_category(
+    repo: CategoryRepositoryDep,
     category_id: str = Path(..., description="Category ID"),
 ) -> CategoryDeleteResponse:
     """Delete a category."""
-    repo = _get_repo()
     deleted = await repo.delete(category_id)
     if not deleted:
         raise HTTPException(status_code=404, detail="Category not found")
