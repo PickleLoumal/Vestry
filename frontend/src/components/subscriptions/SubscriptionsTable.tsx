@@ -52,19 +52,19 @@ export function SubscriptionsTable({
     <Table className="text-[13px]">
       <TableHeader>
         <TableRow className="border-zinc-200/70 hover:bg-transparent">
-          <TableHead className="h-8 px-2 text-[9px] font-normal uppercase tracking-[0.15em] text-muted-foreground/70">
+          <TableHead className="h-8 px-2 text-[11px] font-normal text-muted-foreground/70">
             Vendor
           </TableHead>
-          <TableHead className="hidden h-8 px-2 text-[9px] font-normal uppercase tracking-[0.15em] text-muted-foreground/70 md:table-cell">
+          <TableHead className="hidden h-8 px-2 text-[11px] font-normal text-muted-foreground/70 md:table-cell">
             Account
           </TableHead>
-          <TableHead className="h-8 w-[88px] px-2 text-[9px] font-normal uppercase tracking-[0.15em] text-muted-foreground/70">
+          <TableHead className="h-8 w-[88px] px-2 text-[11px] font-normal text-muted-foreground/70">
             Cadence
           </TableHead>
-          <TableHead className="h-8 px-2 text-[9px] font-normal uppercase tracking-[0.15em] text-muted-foreground/70">
+          <TableHead className="h-8 px-2 text-[11px] font-normal text-muted-foreground/70">
             Next charge
           </TableHead>
-          <TableHead className="h-8 px-2 pr-1 text-right text-[9px] font-normal uppercase tracking-[0.15em] text-muted-foreground/70">
+          <TableHead className="h-8 px-2 pr-1 text-right text-[11px] font-normal text-muted-foreground/70">
             Amount
           </TableHead>
           <TableHead className="h-8 w-[64px] px-1" aria-label="Actions" />
@@ -110,12 +110,12 @@ export function SubscriptionsTable({
                   <div className="flex min-w-0 items-center gap-1.5">
                     <span className="truncate font-medium text-foreground">{sub.name}</span>
                     {sub.auto_post && (
-                      <span className="hidden shrink-0 rounded-[3px] border border-zinc-200/50 px-1 py-px text-[9px] font-normal uppercase tracking-wider text-muted-foreground/70 sm:inline-block">
+                      <span className="hidden shrink-0 rounded-[3px] border border-zinc-200/50 px-1 py-px text-[10px] font-normal text-muted-foreground/70 sm:inline-block">
                         Auto
                       </span>
                     )}
                     {!sub.active && (
-                      <span className="shrink-0 rounded-[3px] bg-zinc-100 px-1 py-px text-[9px] font-normal uppercase tracking-wider text-muted-foreground">
+                      <span className="shrink-0 rounded-[3px] bg-zinc-100 px-1 py-px text-[10px] font-normal text-muted-foreground">
                         Paused
                       </span>
                     )}
@@ -130,7 +130,7 @@ export function SubscriptionsTable({
 
               {/* Cadence */}
               <TableCell className="px-2 py-2.5">
-                <span className="rounded-[3px] border border-zinc-200/50 px-1.5 py-0.5 text-[9px] uppercase tracking-[0.15em] text-muted-foreground/70">
+                <span className="rounded-[3px] border border-zinc-200/50 px-1.5 py-0.5 text-[10px] text-muted-foreground/70">
                   {cadence}
                 </span>
               </TableCell>

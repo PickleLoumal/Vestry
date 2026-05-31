@@ -154,9 +154,7 @@ function CadenceMixPanel({
         <div className="relative shrink-0">
           <DonutChart slices={slices} size={140} stroke={14} />
           <div className="pointer-events-none absolute inset-0 flex flex-col items-center justify-center">
-            <span className="text-[10px] uppercase tracking-[0.14em] text-muted-foreground/70">
-              per month
-            </span>
+            <span className="text-[10px] text-muted-foreground/70">per month</span>
             <span className="mt-0.5 text-lg font-light tabular-nums tracking-tight text-foreground">
               {formatMoney(totalMonthly, baseCurrency)}
             </span>
@@ -294,7 +292,6 @@ function TrendChart({
   baseCurrency: string
 }) {
   const last = series[series.length - 1]
-  const deltaPct = (delta * 100).toFixed(0)
   const deltaPositive = delta > 0
   const deltaIsZero = !Number.isFinite(delta) || Math.abs(delta) < 0.005
   const avgPct = max > 0 ? Math.min(100, Math.max(0, (avg / max) * 100)) : 0
@@ -307,19 +304,15 @@ function TrendChart({
           <span className="text-2xl font-light tabular-nums tracking-tight text-foreground">
             {last ? formatMoney(last.amount, baseCurrency) : '—'}
           </span>
-          <span className="text-[11px] uppercase tracking-[0.14em] text-muted-foreground/70">
-            {last?.label}
-          </span>
+          <span className="text-[11px] text-muted-foreground/70">{last?.label}</span>
         </div>
         {!deltaIsZero && Number.isFinite(delta) && (
-          <span
-            className={cn(
-              'rounded-sm px-1.5 py-0.5 text-[10px] font-medium tabular-nums',
-              deltaPositive ? 'bg-rose-50 text-rose-700' : 'bg-emerald-50 text-emerald-700'
-            )}
-          >
-            {deltaPositive ? '+' : ''}
-            {deltaPct}% MoM
+          <span className="text-[11px] tabular-nums">
+            <span className={deltaPositive ? 'text-rose-600' : 'text-emerald-600'}>
+              {deltaPositive ? '↑ +' : '↓ '}
+              {Math.abs(delta * 100).toFixed(0)}%
+            </span>
+            <span className="ml-1.5 text-muted-foreground">MoM</span>
           </span>
         )}
       </div>
