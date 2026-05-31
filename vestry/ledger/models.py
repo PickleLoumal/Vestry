@@ -137,7 +137,13 @@ class AccountModel(Base):
     credit_card_profile: Mapped["CreditCardProfileModel | None"] = relationship(
         back_populates="account",
         cascade="all, delete-orphan",
+        foreign_keys="CreditCardProfileModel.account_id",
         uselist=False,
+    )
+    credit_card_statements: Mapped[list["CreditCardStatementModel"]] = relationship(
+        back_populates="account",
+        cascade="all, delete-orphan",
+        foreign_keys="CreditCardStatementModel.account_id",
     )
 
 
@@ -164,6 +170,12 @@ class CreditCardProfileModel(Base):
     minimum_payment_fixed_amount: Mapped[Decimal | None] = mapped_column(
         Numeric(18, 2), nullable=True
     )
+    default_funding_account_id: Mapped[uuid.UUID | None] = mapped_column(
+        UUID(as_uuid=True),
+        ForeignKey("accounts.id", ondelete="SET NULL"),
+        nullable=True,
+        index=True,
+    )
     created_at: Mapped[datetime] = mapped_column(
         DateTime(timezone=True),
         nullable=False,
@@ -176,7 +188,144 @@ class CreditCardProfileModel(Base):
         onupdate=func.now(),
     )
 
-    account: Mapped["AccountModel"] = relationship(back_populates="credit_card_profile")
+    account: Mapped["AccountModel"] = relationship(
+        back_populates="credit_card_profile",
+        foreign_keys=[account_id],
+    )
+    default_funding_account: Mapped["AccountModel | None"] = relationship(
+        foreign_keys=[default_funding_account_id]
+    )
+
+
+class CreditCardStatementModel(Base):
+    __tablename__ = "credit_card_statements"
+    __table_args__ = (
+        UniqueConstraint(
+            "account_id",
+            "closing_date",
+            name="ux_credit_card_statements_account_closing_date",
+        ),
+    )
+
+    def __init__(self, **kwargs):
+        kwargs.setdefault("new_charges", Decimal("0"))
+        kwargs.setdefault("payments_credits", Decimal("0"))
+        kwargs.setdefault("paid_amount", Decimal("0"))
+        kwargs.setdefault("status", "closed")
+        kwargs.setdefault("source", "derived")
+        kwargs.setdefault("is_confirmed", False)
+        super().__init__(**kwargs)
+
+    id: Mapped[uuid.UUID] = mapped_column(
+        UUID(as_uuid=True), primary_key=True, default=uuid.uuid4
+    )
+    account_id: Mapped[uuid.UUID] = mapped_column(
+        UUID(as_uuid=True),
+        ForeignKey("accounts.id", ondelete="CASCADE"),
+        nullable=False,
+        index=True,
+    )
+    ledger_id: Mapped[uuid.UUID] = mapped_column(
+        UUID(as_uuid=True),
+        ForeignKey("ledgers.id", ondelete="CASCADE"),
+        nullable=False,
+        index=True,
+    )
+    cycle_start_date: Mapped[date] = mapped_column(Date, nullable=False)
+    closing_date: Mapped[date] = mapped_column(Date, nullable=False, index=True)
+    due_date: Mapped[date] = mapped_column(Date, nullable=False, index=True)
+    previous_balance: Mapped[Decimal] = mapped_column(Numeric(18, 2), nullable=False)
+    new_charges: Mapped[Decimal] = mapped_column(
+        Numeric(18, 2),
+        nullable=False,
+        default=Decimal("0"),
+        server_default="0",
+    )
+    payments_credits: Mapped[Decimal] = mapped_column(
+        Numeric(18, 2),
+        nullable=False,
+        default=Decimal("0"),
+        server_default="0",
+    )
+    statement_balance: Mapped[Decimal] = mapped_column(Numeric(18, 2), nullable=False)
+    minimum_payment_due: Mapped[Decimal] = mapped_column(Numeric(18, 2), nullable=False)
+    paid_amount: Mapped[Decimal] = mapped_column(
+        Numeric(18, 2),
+        nullable=False,
+        default=Decimal("0"),
+        server_default="0",
+    )
+    status: Mapped[str] = mapped_column(
+        String(32),
+        nullable=False,
+        default="closed",
+        server_default="closed",
+    )
+    source: Mapped[str] = mapped_column(
+        String(32),
+        nullable=False,
+        default="derived",
+        server_default="derived",
+    )
+    is_confirmed: Mapped[bool] = mapped_column(
+        Boolean,
+        nullable=False,
+        default=False,
+        server_default="false",
+    )
+    notes: Mapped[str | None] = mapped_column(Text, nullable=True)
+    created_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True),
+        nullable=False,
+        server_default=func.now(),
+    )
+    updated_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True),
+        nullable=False,
+        server_default=func.now(),
+        onupdate=func.now(),
+    )
+
+    account: Mapped["AccountModel"] = relationship(
+        back_populates="credit_card_statements",
+        foreign_keys=[account_id],
+    )
+    ledger: Mapped["LedgerModel"] = relationship(foreign_keys=[ledger_id])
+    payments: Mapped[list["CreditCardStatementPaymentModel"]] = relationship(
+        back_populates="statement",
+        cascade="all, delete-orphan",
+    )
+
+
+class CreditCardStatementPaymentModel(Base):
+    __tablename__ = "credit_card_statement_payments"
+
+    id: Mapped[uuid.UUID] = mapped_column(
+        UUID(as_uuid=True), primary_key=True, default=uuid.uuid4
+    )
+    statement_id: Mapped[uuid.UUID] = mapped_column(
+        UUID(as_uuid=True),
+        ForeignKey("credit_card_statements.id", ondelete="CASCADE"),
+        nullable=False,
+        index=True,
+    )
+    transaction_id: Mapped[uuid.UUID] = mapped_column(
+        UUID(as_uuid=True),
+        ForeignKey("transactions.id", ondelete="CASCADE"),
+        nullable=False,
+        index=True,
+    )
+    amount: Mapped[Decimal] = mapped_column(Numeric(18, 2), nullable=False)
+    created_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True),
+        nullable=False,
+        server_default=func.now(),
+    )
+
+    statement: Mapped["CreditCardStatementModel"] = relationship(
+        back_populates="payments"
+    )
+    transaction: Mapped["TransactionModel"] = relationship(foreign_keys=[transaction_id])
 
 
 class CategoryModel(Base):

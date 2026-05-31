@@ -8,8 +8,9 @@ Ledgers only classify transactions, not accounts.
 from __future__ import annotations
 
 import calendar
+import uuid
 from collections import defaultdict
-from datetime import date
+from datetime import date, datetime
 from decimal import Decimal
 from typing import Any
 
@@ -27,6 +28,10 @@ from vestry.ledger.models import (
 from vestry.ledger.repositories.base import LedgerRepositoryBase
 from vestry.ledger.repositories.fx import LedgerFxService
 from vestry.ledger.services.account_balance import compute_account_balances
+from vestry.ledger.services.credit_card_statements import (
+    build_statement_drafts,
+    first_statement_cycle_start,
+)
 from vestry.ledger.services.installment_exposure import (
     compute_credit_card_current_balance,
     load_active_installment_exposures,
@@ -37,9 +42,7 @@ _ACCOUNT_SUBTYPES = frozenset(
     {"checking", "savings", "cash", "credit_card", "loan", "line_of_credit"}
 )
 _AUTOPAY_MODES = frozenset({"off", "minimum_due", "statement_balance", "full_balance"})
-_MINIMUM_PAYMENT_RULES = frozenset(
-    {"issuer_default", "fixed_amount", "percentage_of_balance"}
-)
+_MINIMUM_PAYMENT_RULES = frozenset({"issuer_default", "fixed_amount"})
 _UNSET = object()
 
 
@@ -67,7 +70,7 @@ def current_credit_card_statement_window(
 
     today = as_of or date.today()
     this_month_statement = _day_in_month(today.year, today.month, statement_day)
-    if today <= this_month_statement:
+    if today < this_month_statement:
         next_statement = this_month_statement
     else:
         next_year, next_month = _month_with_delta(today.year, today.month, 1)
@@ -85,49 +88,47 @@ def current_credit_card_statement_window(
 def compute_credit_card_statement_summary(
     *,
     statement_day: int | None,
+    payment_due_day: int | None,
     as_of: date,
     flows: list[dict[str, Any]],
     account_id: Any,
+    first_cycle_start: date,
+    opening_owed: Decimal = Decimal("0.00"),
+    minimum_payment_rule: str | None = None,
+    minimum_payment_fixed_amount: Decimal | None = None,
 ) -> dict[str, Any] | None:
-    window = current_credit_card_statement_window(statement_day, as_of)
-    if window is None:
+    # Single source of truth: derive the open-cycle headline from the same
+    # draft pipeline the statement list uses, so the top-of-page number and the
+    # open statement card can never diverge.
+    if statement_day is None or payment_due_day is None:
         return None
 
-    start_date, next_statement_date = window
-    account_id_str = str(account_id)
-    inflow = Decimal("0")
-    outflow = Decimal("0")
+    drafts = build_statement_drafts(
+        statement_day=statement_day,
+        payment_due_day=payment_due_day,
+        opening_owed=opening_owed,
+        minimum_payment_fixed_amount=minimum_payment_fixed_amount,
+        as_of=as_of,
+        flows=flows,
+        account_id=account_id,
+        first_cycle_start=first_cycle_start,
+        minimum_payment_rule=minimum_payment_rule,
+    )
+    open_draft = next((draft for draft in drafts if draft.is_open), None)
+    if open_draft is None:
+        return None
 
-    for flow in flows:
-        if flow.get("entry_kind") == "reconciliation":
-            continue
-        flow_date = flow.get("date")
-        if flow_date is None or flow_date < start_date or flow_date > as_of:
-            continue
-
-        amount = Decimal(str(flow.get("amount") or 0))
-        source_account_id = flow.get("source_account_id")
-        destination_account_id = flow.get("destination_account_id")
-        tx_type = str(flow.get("type") or "").lower()
-
-        if tx_type == "income":
-            if str(source_account_id) == account_id_str:
-                inflow += amount
-            continue
-        if tx_type == "expense":
-            if str(source_account_id) == account_id_str:
-                outflow += amount
-            continue
-        if str(destination_account_id) == account_id_str:
-            inflow += amount
-        if str(source_account_id) == account_id_str:
-            outflow += amount
-
-    amount = max(outflow - inflow, Decimal("0")).quantize(Decimal("0.01"))
+    # Current balance incl. carryover is the open draft statement_balance.
+    # "This cycle new" is gross cycle spend; positive inflows are paid_amount,
+    # never a reduction to this owed/spend figure.
+    this_cycle_new = max(open_draft.new_charges, Decimal("0")).quantize(
+        Decimal("0.01")
+    )
     return {
-        "next_statement_amount": float(amount),
-        "next_statement_cycle_start": start_date.isoformat(),
-        "next_statement_cycle_end": next_statement_date.isoformat(),
+        "next_statement_amount": float(open_draft.statement_balance),
+        "next_statement_new_charges": float(this_cycle_new),
+        "next_statement_cycle_start": open_draft.cycle.cycle_start.isoformat(),
+        "next_statement_cycle_end": open_draft.cycle.closing_date.isoformat(),
     }
 
 
@@ -183,6 +184,15 @@ def _normalize_grace_period_days(value: Any) -> int | None:
     return days
 
 
+def _normalize_optional_uuid(value: Any) -> uuid.UUID | None:
+    if value is None:
+        return None
+    candidate = str(value).strip()
+    if candidate.lower() in {"", "none", "null"}:
+        return None
+    return uuid.UUID(candidate)
+
+
 def _normalize_credit_card_payload(
     payload: dict[str, Any] | None,
 ) -> dict[str, Any] | None:
@@ -203,6 +213,9 @@ def _normalize_credit_card_payload(
             payload.get("minimum_payment_rule")
         ),
         "minimum_payment_fixed_amount": payload.get("minimum_payment_fixed_amount"),
+        "default_funding_account_id": _normalize_optional_uuid(
+            payload.get("default_funding_account_id")
+        ),
     }
     if normalized["credit_limit"] is not None and normalized["credit_limit"] != "":
         limit = Decimal(str(normalized["credit_limit"]))
@@ -260,6 +273,27 @@ class LedgerAccountRepository(LedgerRepositoryBase):
         if duplicate_id is not None:
             raise ValueError(f"Account name '{name.strip()}' already exists")
 
+    async def _validate_default_funding_account_id(
+        self,
+        session,
+        *,
+        ledger_id,
+        funding_account_id,
+    ) -> None:
+        if funding_account_id is None:
+            return
+        funding = await session.get(AccountModel, funding_account_id)
+        if funding is None:
+            raise ValueError("default_funding_account_id account not found")
+        if funding.ledger_id != ledger_id:
+            raise ValueError(
+                "default_funding_account_id must belong to the same ledger"
+            )
+        if funding.is_system:
+            raise ValueError("default_funding_account_id cannot be a system account")
+        if funding.type != "asset":
+            raise ValueError("default_funding_account_id must be an asset account")
+
     async def create_account(
         self,
         name: str,
@@ -291,6 +325,14 @@ class LedgerAccountRepository(LedgerRepositoryBase):
                 and normalized_subtype != "credit_card"
             ):
                 raise ValueError("credit_card metadata requires subtype='credit_card'")
+            if normalized_credit_card is not None:
+                await self._validate_default_funding_account_id(
+                    session,
+                    ledger_id=ledger_id,
+                    funding_account_id=normalized_credit_card.get(
+                        "default_funding_account_id"
+                    ),
+                )
             account = AccountModel(
                 ledger_id=ledger_id,
                 name=account_name,
@@ -481,6 +523,16 @@ class LedgerAccountRepository(LedgerRepositoryBase):
                 and account.subtype != "credit_card"
             ):
                 raise ValueError("credit_card metadata requires subtype='credit_card'")
+            if normalized_credit_card is not _UNSET:
+                await self._validate_default_funding_account_id(
+                    session,
+                    ledger_id=account.ledger_id,
+                    funding_account_id=normalized_credit_card.get(
+                        "default_funding_account_id"
+                    )
+                    if normalized_credit_card is not None
+                    else None,
+                )
             if account.subtype == "credit_card":
                 profile = account.credit_card_profile
                 if profile is None:
@@ -750,18 +802,29 @@ class LedgerAccountRepository(LedgerRepositoryBase):
             return summaries
 
         account_ids = {account.id for account in credit_accounts}
-        windows = {
-            account.id: current_credit_card_statement_window(
-                account.credit_card_profile.statement_day,
-                today,
-            )
-            for account in credit_accounts
+        # Each card's home ledger; flows are scoped per-card to this ledger so
+        # the summary headline matches the statement list (CreditCardStatement
+        # repository scopes the same way).
+        account_ledger: dict[Any, Any] = {
+            account.id: account.ledger_id for account in credit_accounts
         }
-        valid_windows = [window for window in windows.values() if window is not None]
-        if not valid_windows:
+        ledger_ids = set(account_ledger.values())
+        first_cycle_starts: dict[Any, date] = {}
+        for account in credit_accounts:
+            created_at = account.created_at
+            created_on = (
+                created_at.date() if isinstance(created_at, datetime) else today
+            )
+            first_cycle_starts[account.id] = first_statement_cycle_start(
+                created_on,
+                account.credit_card_profile.statement_day,
+            )
+        if not first_cycle_starts:
             return summaries
 
-        min_start = min(window[0] for window in valid_windows)
+        # Carryover requires every prior cycle's flows, so read back to the
+        # earliest first_cycle_start across cards (not just the current window).
+        min_start = min(first_cycle_starts.values())
         rows = (
             await session.execute(
                 select(
@@ -770,6 +833,7 @@ class LedgerAccountRepository(LedgerRepositoryBase):
                     TransactionModel.amount,
                     TransactionModel.account_id,
                     TransactionModel.counter_account_id,
+                    TransactionModel.ledger_id,
                     JournalEntryModel.entry_kind,
                 )
                 .outerjoin(
@@ -779,6 +843,7 @@ class LedgerAccountRepository(LedgerRepositoryBase):
                 .where(
                     TransactionModel.date >= min_start,
                     TransactionModel.date <= today,
+                    TransactionModel.ledger_id.in_(ledger_ids),
                     or_(
                         TransactionModel.account_id.in_(account_ids),
                         TransactionModel.counter_account_id.in_(account_ids),
@@ -799,17 +864,32 @@ class LedgerAccountRepository(LedgerRepositoryBase):
                 "destination_account_id": row.counter_account_id,
                 "entry_kind": row.entry_kind,
             }
-            if row.account_id in flows_by_account:
+            if (
+                row.account_id in flows_by_account
+                and row.ledger_id == account_ledger[row.account_id]
+            ):
                 flows_by_account[row.account_id].append(flow)
-            if row.counter_account_id in flows_by_account:
+            if (
+                row.counter_account_id in flows_by_account
+                and row.ledger_id == account_ledger[row.counter_account_id]
+            ):
                 flows_by_account[row.counter_account_id].append(flow)
 
         for account in credit_accounts:
+            profile = account.credit_card_profile
+            opening_owed = max(
+                -Decimal(str(account.opening_balance or 0)), Decimal("0.00")
+            )
             summaries[account.id] = compute_credit_card_statement_summary(
-                statement_day=account.credit_card_profile.statement_day,
+                statement_day=profile.statement_day,
+                payment_due_day=profile.payment_due_day,
                 as_of=today,
                 flows=flows_by_account.get(account.id, []),
                 account_id=account.id,
+                first_cycle_start=first_cycle_starts[account.id],
+                opening_owed=opening_owed,
+                minimum_payment_rule=profile.minimum_payment_rule,
+                minimum_payment_fixed_amount=profile.minimum_payment_fixed_amount,
             )
         return summaries
 
@@ -916,12 +996,22 @@ class LedgerAccountRepository(LedgerRepositoryBase):
                 if profile and profile.minimum_payment_fixed_amount is not None
                 else None
             ),
+            "default_funding_account_id": (
+                self._uuid_str(profile.default_funding_account_id)
+                if profile and profile.default_funding_account_id is not None
+                else None
+            ),
             "installment_outstanding_amount": installment_commitment,
             "total_exposure_amount": total_exposure_amount,
             "available_credit": available_credit,
             "utilization_pct": utilization_pct,
             "next_statement_amount": (
                 statement_summary.get("next_statement_amount")
+                if statement_summary is not None
+                else None
+            ),
+            "next_statement_new_charges": (
+                statement_summary.get("next_statement_new_charges")
                 if statement_summary is not None
                 else None
             ),

@@ -6,10 +6,14 @@ from typing import Annotated
 
 from fastapi import Depends
 
+from vestry.application.services.credit_card_payment import CreditCardPaymentService
 from vestry.application.services.reconciliation import AccountReconciliationService
 from vestry.ledger.repositories.account import LedgerAccountRepository
 from vestry.ledger.repositories.budget import LedgerBudgetRepository
 from vestry.ledger.repositories.category import LedgerCategoryRepository
+from vestry.ledger.repositories.credit_card_statement import (
+    CreditCardStatementRepository,
+)
 from vestry.ledger.repositories.subscription import LedgerSubscriptionRepository
 from vestry.presentation.dependencies.auth import CurrentUser, get_current_user
 
@@ -24,6 +28,18 @@ def get_account_reconciliation_service(
     current_user: CurrentUser = Depends(get_current_user),
 ) -> AccountReconciliationService:
     return AccountReconciliationService(owner_user_id=current_user.actor)
+
+
+def get_credit_card_statement_repository(
+    current_user: CurrentUser = Depends(get_current_user),
+) -> CreditCardStatementRepository:
+    return CreditCardStatementRepository(owner_user_id=current_user.actor)
+
+
+def get_credit_card_payment_service(
+    current_user: CurrentUser = Depends(get_current_user),
+) -> CreditCardPaymentService:
+    return CreditCardPaymentService(owner_user_id=current_user.actor)
 
 
 def get_budget_repository(
@@ -51,6 +67,14 @@ AccountRepositoryDep = Annotated[
 AccountReconciliationServiceDep = Annotated[
     AccountReconciliationService,
     Depends(get_account_reconciliation_service),
+]
+CreditCardStatementRepositoryDep = Annotated[
+    CreditCardStatementRepository,
+    Depends(get_credit_card_statement_repository),
+]
+CreditCardPaymentServiceDep = Annotated[
+    CreditCardPaymentService,
+    Depends(get_credit_card_payment_service),
 ]
 BudgetRepositoryDep = Annotated[
     LedgerBudgetRepository,
