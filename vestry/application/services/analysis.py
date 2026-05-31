@@ -70,7 +70,11 @@ def _legacy_document_to_parts(document: Any) -> list[dict[str, Any]] | None:
             continue
 
         if parts:
-            separator = "\n" if block_type == "bullet_item" and previous_block_type == "bullet_item" else "\n\n"
+            separator = (
+                "\n"
+                if block_type == "bullet_item" and previous_block_type == "bullet_item"
+                else "\n\n"
+            )
             parts.append({"type": "text", "text": separator})
 
         parts.extend(next_parts)
@@ -80,8 +84,8 @@ def _legacy_document_to_parts(document: Any) -> list[dict[str, Any]] | None:
 
 
 def _canonical_parts(item: dict[str, Any]) -> list[dict[str, Any]]:
-    # Treat empty normalized lists like "missing parts" — DB rows may persist `parts: []`,
-    # which must not suppress markdown / legacy document replay.
+    # Treat empty normalized lists like "missing parts". DB rows may persist
+    # `parts: []`, which must not suppress markdown / legacy document replay.
     parts = _normalize_parts_list(item.get("parts"))
     if parts:
         return parts
@@ -95,7 +99,11 @@ def _canonical_parts(item: dict[str, Any]) -> list[dict[str, Any]]:
     if legacy_parts:
         return legacy_parts
 
-    text = item.get("markdown_compat") or item.get("markdown") or item.get("response_summary")
+    text = (
+        item.get("markdown_compat")
+        or item.get("markdown")
+        or item.get("response_summary")
+    )
     if isinstance(text, str) and text.strip():
         return [{"type": "text", "text": text}]
 
@@ -144,7 +152,9 @@ def _normalize_history_thinking_steps(value: Any) -> Any:
             continue
         normalized_step = dict(step)
         if isinstance(normalized_step.get("evidence"), list):
-            normalized_step["evidence"] = _normalize_history_facts(normalized_step["evidence"])
+            normalized_step["evidence"] = _normalize_history_facts(
+                normalized_step["evidence"]
+            )
         steps.append(normalized_step)
     return steps
 
@@ -152,12 +162,20 @@ def _normalize_history_thinking_steps(value: Any) -> Any:
 async def _hydrate_proposal_groups_from_store(
     groups: Any,
     proposal_service: object | None,
+    *,
+    actor: str | None,
 ) -> list[dict[str, Any]]:
     """Overlay live group + row status from ProposalService for replay."""
-    from vestry.application.services.proposal_models import document_to_proposal_group_api
+    from vestry.application.services.proposal_models import (
+        document_to_proposal_group_api,
+    )
 
-    if proposal_service is None or not isinstance(groups, list):
-        return [dict(x) for x in groups if isinstance(x, dict)] if isinstance(groups, list) else []
+    if proposal_service is None or actor is None or not isinstance(groups, list):
+        return (
+            [dict(x) for x in groups if isinstance(x, dict)]
+            if isinstance(groups, list)
+            else []
+        )
 
     out: list[dict[str, Any]] = []
     for raw in groups:
@@ -172,7 +190,7 @@ async def _hydrate_proposal_groups_from_store(
             out.append(dict(raw))
             continue
         try:
-            doc = await get_doc(gid)  # type: ignore[misc]
+            doc = await get_doc(gid, actor=actor)  # type: ignore[misc]
         except Exception:
             out.append(dict(raw))
             continue
@@ -189,14 +207,22 @@ async def _hydrate_proposal_groups_from_store(
 async def _hydrate_approvals_from_proposal_store(
     approvals: Any,
     proposal_service: object | None,
+    *,
+    actor: str | None,
 ) -> list[dict[str, Any]]:
     """
-    Merge live proposal status from ProposalService — stored `approvals` are stale snapshots.
+    Merge live proposal status from ProposalService.
+
+    Stored `approvals` are stale snapshots.
 
     Maps domain statuses to UI `ApprovalRequest.status` (pending | approved | rejected).
     """
-    if proposal_service is None or not isinstance(approvals, list):
-        return [x for x in approvals if isinstance(x, dict)] if isinstance(approvals, list) else []
+    if proposal_service is None or actor is None or not isinstance(approvals, list):
+        return (
+            [x for x in approvals if isinstance(x, dict)]
+            if isinstance(approvals, list)
+            else []
+        )
 
     out: list[dict[str, Any]] = []
     for raw in approvals:
@@ -208,7 +234,7 @@ async def _hydrate_approvals_from_proposal_store(
             out.append(row)
             continue
         try:
-            record = await proposal_service.get_proposal(pid)  # type: ignore[attr-defined]
+            record = await proposal_service.get_proposal(pid, actor=actor)  # type: ignore[attr-defined]
         except Exception:
             out.append(row)
             continue
@@ -216,9 +242,7 @@ async def _hydrate_approvals_from_proposal_store(
             out.append(row)
             continue
         payload = (
-            record.model_dump(mode="json")
-            if hasattr(record, "model_dump")
-            else {}
+            record.model_dump(mode="json") if hasattr(record, "model_dump") else {}
         )
         raw_st = str(payload.get("status") or "")
         if raw_st == "approved":
@@ -271,7 +295,9 @@ def _normalize_session_history_item(item: dict[str, Any]) -> dict[str, Any]:
         "formulas": item.get("formulas") or {},
         "parts": _canonical_parts(item),
         "facts": facts,
-        "verified_claims": _normalize_history_verified_claims(item.get("verified_claims")),
+        "verified_claims": _normalize_history_verified_claims(
+            item.get("verified_claims")
+        ),
         "formula_fact_ids": formula_fact_ids if formula_fact_ids is not None else {},
         "interaction_kind": item.get("interaction_kind") or "chat_turn",
         "interaction_metadata": item.get("interaction_metadata"),
@@ -304,12 +330,15 @@ class AnalysisService:
 
         Args:
             history_service: Backend for session/history reads and writes.
-            proposal_service: Optional ledger proposal store (hydrates approval cards on read).
+            proposal_service: Optional ledger proposal store that hydrates
+                approval cards on read.
         """
         self._history = history_service
         self._proposal_service = proposal_service
 
-    async def get_sessions(self, limit: int = 100, *, user_id: str | None = None) -> list[str]:
+    async def get_sessions(
+        self, limit: int = 100, *, user_id: str | None = None
+    ) -> list[str]:
         """
         Get list of active session IDs.
 
@@ -351,16 +380,20 @@ class AnalysisService:
                     item["approvals"] = await _hydrate_approvals_from_proposal_store(
                         appr,
                         self._proposal_service,
+                        actor=user_id,
                     )
                 groups = item.get("proposal_groups")
                 if isinstance(groups, list) and groups:
                     item["proposal_groups"] = await _hydrate_proposal_groups_from_store(
                         groups,
                         self._proposal_service,
+                        actor=user_id,
                     )
         return rows
 
-    async def delete_session(self, session_id: str, *, user_id: str | None = None) -> int:
+    async def delete_session(
+        self, session_id: str, *, user_id: str | None = None
+    ) -> int:
         """Delete session data in RAG memory."""
         return await self._history.delete_session(session_id, user_id=user_id)
 

@@ -2,7 +2,10 @@ from __future__ import annotations
 
 import pytest
 
-from vestry.application.services.proposals import ProposalService, ProposalVersionConflictError
+from vestry.application.services.proposals import (
+    ProposalService,
+    ProposalVersionConflictError,
+)
 from vestry.application.services.proposals_store import InMemoryProposalStore
 
 
@@ -45,6 +48,7 @@ async def test_create_group_two_items_edit_one_preserves_sibling_payload() -> No
     updated = await service.edit_item(
         doc.group_id,
         item_b.item_id,
+        actor="a1",
         patch={"amount": 99.0, "description": "B2"},
         expected_version=doc.version,
     )
@@ -61,6 +65,7 @@ async def test_create_group_two_items_edit_one_preserves_sibling_payload() -> No
 @pytest.mark.asyncio
 async def test_approve_all_version_conflict() -> None:
     async def _tx(payload: dict[str, object]) -> dict[str, object]:
+        del payload
         return {"ok": True}
 
     service = ProposalService(
@@ -189,6 +194,7 @@ async def test_approve_item_can_patch_payload_and_supersede_siblings() -> None:
 @pytest.mark.asyncio
 async def test_legacy_proposal_alias_round_trip() -> None:
     async def _tx(payload: dict[str, object]) -> dict[str, object]:
+        del payload
         return {"transaction_id": "t1"}
 
     service = ProposalService(
@@ -212,10 +218,71 @@ async def test_legacy_proposal_alias_round_trip() -> None:
         ],
     )
     assert doc.items[0].legacy_proposal_id == "prop_manual"
-    rec = await service.get_proposal("prop_manual")
+    rec = await service.get_proposal("prop_manual", actor="a1")
     assert rec is not None
     assert rec.proposal_id == "prop_manual"
     assert rec.status == "pending"
     approved = await service.approve_proposal("prop_manual", actor="a1")
     assert approved.status == "approved"
     assert approved.execution_result == {"transaction_id": "t1"}
+
+
+@pytest.mark.asyncio
+async def test_cross_actor_group_mutations_are_blocked_before_executor_or_persist() -> (
+    None
+):
+    calls: list[dict[str, object]] = []
+
+    async def _tx(payload: dict[str, object]) -> dict[str, object]:
+        calls.append(dict(payload))
+        return {"ok": True}
+
+    store = InMemoryProposalStore()
+    service = ProposalService(
+        store=store,
+        executors={"create_transaction": _tx},
+        editable_fields={"create_transaction": ("amount", "description")},
+    )
+    doc = await service.create_group_transaction_batch(
+        session_id="s1",
+        actor="a1",
+        title="one",
+        summary="s",
+        entries=[
+            {
+                "action_type": "create_transaction",
+                "payload": {"amount": 5.0, "description": "coffee"},
+                "impact_snapshot": {},
+                "summary": "coffee",
+                "details": {},
+                "legacy_proposal_id": "prop_manual",
+            },
+        ],
+    )
+
+    with pytest.raises(KeyError):
+        await service.approve_all(doc.group_id, actor="a2")
+    with pytest.raises(KeyError):
+        await service.reject_all(doc.group_id, actor="a2")
+    with pytest.raises(KeyError):
+        await service.edit_item(
+            doc.group_id,
+            doc.items[0].item_id,
+            actor="a2",
+            patch={"amount": 10.0},
+        )
+    with pytest.raises(KeyError):
+        await service.approve_proposal("prop_manual", actor="a2")
+    with pytest.raises(KeyError):
+        await service.reject_proposal("prop_manual", actor="a2")
+
+    assert calls == []
+    unchanged = await service.get_group_document(doc.group_id, actor="a1")
+    assert unchanged is not None
+    assert unchanged.version == doc.version
+    assert unchanged.status == "pending"
+    assert unchanged.items[0].status == "pending"
+    assert (
+        unchanged.require_revision(unchanged.items[0].current_revision_id).status
+        == "pending"
+    )

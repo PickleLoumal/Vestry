@@ -65,12 +65,14 @@ def test_subscription_tools_register_search_and_change_contract() -> None:
     assert "default" not in change_properties["tags"]
     assert "default" not in change_properties["auto_post"]
     assert "default" not in change_properties["active"]
-    assert "billing_anchor_date" in ledger_tools.PROPOSAL_EDITABLE_FIELDS[
-        "create_subscription"
-    ]
-    assert "next_billing_date" not in ledger_tools.PROPOSAL_EDITABLE_FIELDS[
-        "create_subscription"
-    ]
+    assert (
+        "billing_anchor_date"
+        in ledger_tools.PROPOSAL_EDITABLE_FIELDS["create_subscription"]
+    )
+    assert (
+        "next_billing_date"
+        not in ledger_tools.PROPOSAL_EDITABLE_FIELDS["create_subscription"]
+    )
 
 
 def test_propose_subscription_change_handlers_replace_legacy_create_tool() -> None:
@@ -85,12 +87,14 @@ def test_propose_subscription_change_handlers_replace_legacy_create_tool() -> No
     assert "subscription_search" in handlers
     assert "propose_subscription_change" in handlers
     assert "propose_subscription" not in handlers
-    assert "billing_anchor_date" in ledger_tools.PROPOSAL_EDITABLE_FIELDS[
-        "create_subscription"
-    ]
-    assert "next_billing_date" not in ledger_tools.PROPOSAL_EDITABLE_FIELDS[
-        "create_subscription"
-    ]
+    assert (
+        "billing_anchor_date"
+        in ledger_tools.PROPOSAL_EDITABLE_FIELDS["create_subscription"]
+    )
+    assert (
+        "next_billing_date"
+        not in ledger_tools.PROPOSAL_EDITABLE_FIELDS["create_subscription"]
+    )
 
 
 @pytest.mark.asyncio
@@ -884,6 +888,7 @@ async def test_create_subscription_revision_rebuild_preserves_source_url_details
     edited = await proposal_service.edit_item(
         group["group_id"],
         item["item_id"],
+        actor="dev-token",
         patch={
             "name": "Netflix Premium",
             "source_url": "  https://www.netflix.com/premium  ",
@@ -948,6 +953,7 @@ async def test_update_subscription_edit_keeps_payload_patch_nested(
     edited = await proposal_service.edit_item(
         doc.group_id,
         doc.items[0].item_id,
+        actor="dev-token",
         patch={
             "patch": {
                 "amount": 25,
@@ -1028,6 +1034,7 @@ async def test_update_subscription_edit_preserves_untouched_nested_patch_fields(
     edited = await proposal_service.edit_item(
         doc.group_id,
         doc.items[0].item_id,
+        actor="dev-token",
         patch={"patch": {"amount": 25}},
         expected_version=doc.version,
     )
@@ -2185,9 +2192,7 @@ async def test_all_tools_register_proposal_transaction_flow(
     )
 
     tool_names = {
-        tool["name"]
-        for tool in registry.tools
-        if tool.get("type") == "function"
+        tool["name"] for tool in registry.tools if tool.get("type") == "function"
     }
     assert {
         "bookkeeping_suggest_defaults",
@@ -2475,7 +2480,9 @@ async def test_propose_budget_plan_completes_mixed_partial_scenarios_from_curren
 
 
 @pytest.mark.asyncio
-async def test_budget_plan_revision_content_preserves_baseline_after_scope_patch() -> None:  # noqa: E501
+async def test_budget_plan_revision_content_preserves_baseline_after_scope_patch() -> (
+    None
+):
     from datetime import UTC, datetime
 
     from vestry.agents.ledger.tools import _budget_plan_revision_content
@@ -2895,6 +2902,7 @@ async def test_propose_installment_resolves_account_and_category_labels(
     updated = await proposal_service.edit_item(
         pg["group_id"],
         item["item_id"],
+        actor="dev-token",
         patch={"auto_post": True},
         expected_version=pg["version"],
     )
