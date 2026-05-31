@@ -1,6 +1,4 @@
-"""
-Target-balance reconciliation: journal-backed corrections against hidden contra accounts.
-"""
+"""Target-balance reconciliation against hidden contra accounts."""
 
 from __future__ import annotations
 
@@ -12,7 +10,7 @@ from sqlalchemy import select
 
 from vestry.application.services.transaction_write import TransactionWriteService
 from vestry.ledger.db import session_scope
-from vestry.ledger.models import AccountModel, AccountReconciliationModel
+from vestry.ledger.models import AccountModel, AccountReconciliationModel, LedgerModel
 from vestry.ledger.repositories.base import LedgerRepositoryBase
 from vestry.ledger.services.account_balance import compute_single_account_balance
 from vestry.ledger.services.installment_exposure import (
@@ -40,10 +38,7 @@ def _q2(value: Decimal) -> Decimal:
 
 def reconciliation_row_to_dict(row: AccountReconciliationModel) -> dict[str, Any]:
     created = row.created_at
-    if isinstance(created, datetime):
-        created_s = created.isoformat()
-    else:
-        created_s = ""
+    created_s = created.isoformat() if isinstance(created, datetime) else ""
     return {
         "id": str(row.id),
         "account_id": str(row.account_id),
@@ -124,6 +119,22 @@ async def ensure_installment_adjustment_contra_account(
 
 
 class AccountReconciliationService(LedgerRepositoryBase):
+    async def _load_user_account(self, session, account_id: str) -> AccountModel | None:
+        uid = self._coerce_uuid(account_id)
+        if uid is None:
+            return None
+        stmt = (
+            select(AccountModel)
+            .join(LedgerModel, LedgerModel.id == AccountModel.ledger_id)
+            .where(
+                AccountModel.id == uid,
+                AccountModel.is_system.is_(False),
+            )
+        )
+        if self._owner_user_id:
+            stmt = stmt.where(LedgerModel.owner_user_id == self._owner_user_id)
+        return await session.scalar(stmt)
+
     async def apply_target_balance(
         self,
         *,
@@ -136,11 +147,8 @@ class AccountReconciliationService(LedgerRepositoryBase):
         trigger_source: str = "account_detail_inline_edit",
     ) -> dict[str, Any]:
         async with session_scope() as session:
-            uid = self._coerce_uuid(account_id)
-            if uid is None:
-                raise ReconciliationError("Invalid account id")
-            account = await session.get(AccountModel, uid)
-            if account is None or account.is_system:
+            account = await self._load_user_account(session, account_id)
+            if account is None:
                 raise ReconciliationError("Account not found")
 
             cur = (currency or "").strip().upper()
@@ -211,7 +219,9 @@ class AccountReconciliationService(LedgerRepositoryBase):
                     "idempotent_retry": False,
                 }
 
-            contra = await ensure_reconciliation_contra_account(session, user_account=account)
+            contra = await ensure_reconciliation_contra_account(
+                session, user_account=account
+            )
             amount = abs(delta)
             if delta > Decimal("0"):
                 source_id, dest_id = str(contra.id), str(account.id)
@@ -228,7 +238,8 @@ class AccountReconciliationService(LedgerRepositoryBase):
                 "currency": cur,
                 "date": date.today().isoformat(),
                 "transaction_date": date.today().isoformat(),
-                "description": (notes or "Balance reconciliation").strip() or "Balance reconciliation",
+                "description": (notes or "Balance reconciliation").strip()
+                or "Balance reconciliation",
                 "exclude_from_budget": True,
                 "exclude_from_ei": True,
                 "tags": [],
@@ -239,7 +250,9 @@ class AccountReconciliationService(LedgerRepositoryBase):
                 ledger_id=account.ledger_id,
             )
             if not result.get("success"):
-                raise ReconciliationError(str(result.get("message") or "Correction failed"))
+                raise ReconciliationError(
+                    str(result.get("message") or "Correction failed")
+                )
 
             tx_uuid = self._coerce_uuid(result["transaction"]["id"])
             after = await compute_single_account_balance(
@@ -283,16 +296,13 @@ class AccountReconciliationService(LedgerRepositoryBase):
 
     async def list_reconciliations(self, *, account_id: str) -> list[dict[str, Any]]:
         async with session_scope() as session:
-            uid = self._coerce_uuid(account_id)
-            if uid is None:
-                return []
-            account = await session.get(AccountModel, uid)
-            if account is None or account.is_system:
+            account = await self._load_user_account(session, account_id)
+            if account is None:
                 return []
 
             result = await session.execute(
                 select(AccountReconciliationModel)
-                .where(AccountReconciliationModel.account_id == uid)
+                .where(AccountReconciliationModel.account_id == account.id)
                 .order_by(AccountReconciliationModel.created_at.desc())
             )
             rows = result.scalars().all()
@@ -305,14 +315,13 @@ class AccountReconciliationService(LedgerRepositoryBase):
         reconciliation_id: str,
     ) -> dict[str, Any] | None:
         async with session_scope() as session:
-            acc_uuid = self._coerce_uuid(account_id)
             rec_uuid = self._coerce_uuid(reconciliation_id)
-            if acc_uuid is None or rec_uuid is None:
+            if rec_uuid is None:
                 return None
-            account = await session.get(AccountModel, acc_uuid)
-            if account is None or account.is_system:
+            account = await self._load_user_account(session, account_id)
+            if account is None:
                 return None
             row = await session.get(AccountReconciliationModel, rec_uuid)
-            if row is None or row.account_id != acc_uuid:
+            if row is None or row.account_id != account.id:
                 return None
             return reconciliation_row_to_dict(row)
