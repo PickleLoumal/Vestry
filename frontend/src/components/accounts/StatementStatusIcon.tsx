@@ -1,5 +1,3 @@
-import { Dollar01Icon } from '@hugeicons/core-free-icons'
-import { HugeiconsIcon } from '@hugeicons/react'
 import { useId } from 'react'
 
 export interface StatementStatusIconProps {
@@ -14,7 +12,6 @@ export interface StatementStatusIconProps {
   trackColorClassName?: string
   doneColorClassName?: string
   checkColorClassName?: string
-  symbolIconSize?: number
   checkStrokeWidth?: number
   checkShortArmLength?: number
   checkLongArmLength?: number
@@ -37,7 +34,6 @@ export function StatementStatusIcon({
   trackColorClassName = 'text-zinc-300',
   doneColorClassName = 'text-zinc-300',
   checkColorClassName = 'text-zinc-600',
-  symbolIconSize,
   checkStrokeWidth = 3.7,
   checkShortArmLength = 6,
   checkLongArmLength = 11.6,
@@ -49,6 +45,7 @@ export function StatementStatusIcon({
 }: StatementStatusIconProps) {
   const maskId = useId()
   const isPaid = status === 'paid' || isDone
+  const usesDashedTrack = status === 'open' || status === 'pending'
   const progress = Math.max(0, Math.min(1, progressPercent / 100))
   const circumference = 2 * Math.PI * radius
   const hasProgress = progress > 0.001
@@ -60,7 +57,6 @@ export function StatementStatusIcon({
   const center = size / 2
   const resolvedBadgeSize = badgeSize ?? 14
   const resolvedBadgeIconSize = badgeIconSize ?? 12
-  const resolvedSymbolIconSize = symbolIconSize ?? 9
   const resolvedBadgeMaskHardStop = Math.max(0, Math.min(1, badgeMaskHardStop))
   const badgeCenter = size - resolvedBadgeSize / 2 - 1
   const badgeCenterX = badgeCenter + badgeOffsetX
@@ -154,7 +150,27 @@ export function StatementStatusIcon({
         fill="none"
         aria-hidden="true"
       >
-        {trackLength > 0.01 ? (
+        {usesDashedTrack ? (
+          <circle
+            cx={center}
+            cy={center}
+            r={radius}
+            stroke="currentColor"
+            strokeWidth={strokeWidth}
+            strokeDasharray="1.6 3"
+            strokeLinecap="round"
+            className={trackColorClassName}
+          />
+        ) : !hasProgress ? (
+          <circle
+            cx={center}
+            cy={center}
+            r={radius}
+            stroke="currentColor"
+            strokeWidth={strokeWidth}
+            className={trackColorClassName}
+          />
+        ) : trackLength > 0.01 ? (
           <circle
             cx={center}
             cy={center}
@@ -180,16 +196,6 @@ export function StatementStatusIcon({
           />
         ) : null}
       </svg>
-      <HugeiconsIcon
-        icon={Dollar01Icon}
-        className="absolute left-1/2 top-1/2 text-zinc-700"
-        size={resolvedSymbolIconSize}
-        style={{
-          transform: 'translate(-50%, -50%)',
-        }}
-        strokeWidth={2.4}
-        aria-hidden
-      />
     </span>
   )
 }

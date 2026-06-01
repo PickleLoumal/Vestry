@@ -1,4 +1,4 @@
-import { CreditCardIcon } from '@hugeicons/core-free-icons'
+import { ArrowRight01Icon, CreditCardIcon } from '@hugeicons/core-free-icons'
 import { HugeiconsIcon } from '@hugeicons/react'
 import { ArrowDownIcon } from '@radix-ui/react-icons'
 import { useQuery, useQueryClient } from '@tanstack/react-query'
@@ -249,7 +249,7 @@ function localIsoDate(value: Date): string {
   return `${year}-${month}-${day}`
 }
 
-function transactionFallsInStatement(
+function transactionFallsInCreditCycle(
   tx: TransactionResponse,
   statement: CreditCardStatement
 ): boolean {
@@ -257,11 +257,23 @@ function transactionFallsInStatement(
   return day >= statement.cycle_start_date && day < statement.closing_date
 }
 
+function transactionFallsInChargeCycle(
+  tx: TransactionResponse,
+  statement: CreditCardStatement
+): boolean {
+  const day = isoDateOnly(tx.date)
+  return day > statement.cycle_start_date && day <= statement.closing_date
+}
+
 /** Money flowing INTO the card: a repayment/transfer-in or income booked on the card. */
 function isCardCreditTransaction(tx: TransactionResponse, accountId: string): boolean {
   const kind = (tx.type || '').toLowerCase()
   if (kind === 'income') return tx.source_account_id === accountId
   return tx.destination_account_id === accountId && tx.source_account_id !== accountId
+}
+
+function isCardChargeTransaction(tx: TransactionResponse, accountId: string): boolean {
+  return (tx.type || '').toLowerCase() === 'expense' && tx.source_account_id === accountId
 }
 
 /**
@@ -278,7 +290,7 @@ function creditOwningStatement(
     if (day >= statement.closing_date && day <= statement.due_date) return statement
   }
   for (const statement of statements) {
-    if (transactionFallsInStatement(tx, statement)) return statement
+    if (transactionFallsInCreditCycle(tx, statement)) return statement
   }
   return null
 }
@@ -311,7 +323,7 @@ function timelineNodeClassName(state?: TimelineState | null): string {
 function timelineSegmentClassName(state?: TimelineState | null): string | null {
   if (state === 'active') return 'bg-emerald-400'
   if (state === 'inactive') return 'bg-zinc-200'
-  return null
+  return 'border-l border-dashed border-zinc-300'
 }
 
 function dueAmountUnderlineClassName(state?: TimelineState | null): string {
@@ -404,6 +416,34 @@ function PaymentProgressRing({
             />
           ) : null}
         </g>
+      </svg>
+    </span>
+  )
+}
+
+function UtilizationProgressRing({ value }: { value: number }) {
+  const arc = clampProgressPercent(value)
+  const strokeClassName = value >= 80 ? 'stroke-zinc-900' : 'stroke-zinc-500'
+
+  return (
+    <span className="inline-flex size-4 shrink-0 items-center justify-center">
+      <svg className="size-4 overflow-visible" viewBox="0 0 16 16" aria-hidden>
+        <title>Credit utilization</title>
+        <circle cx="8" cy="8" r="5.8" fill="none" strokeWidth="1.4" className="stroke-zinc-200" />
+        {arc > 0 ? (
+          <circle
+            cx="8"
+            cy="8"
+            r="5.8"
+            fill="none"
+            pathLength="100"
+            strokeDasharray={`${arc} 100`}
+            strokeLinecap="round"
+            strokeWidth="1.7"
+            className={strokeClassName}
+            transform="rotate(-90 8 8)"
+          />
+        ) : null}
       </svg>
     </span>
   )
@@ -647,6 +687,10 @@ function formatStatementDateRange(statement: CreditCardStatement): string {
   )}`
 }
 
+function statementKeyFor(statement: CreditCardStatement): string {
+  return statement.id ?? `${statement.cycle_start_date}-${statement.closing_date}`
+}
+
 function formatStatementDueDate(statement: CreditCardStatement): string {
   return `Due ${formatTimelineDateLabel(statement.due_date)}`
 }
@@ -756,6 +800,7 @@ function StatementActivityGroup({
   direction,
   transactions,
   currencyCode,
+  subtotalAmount,
   onEdit,
   defaultOpen = true,
 }: {
@@ -763,12 +808,16 @@ function StatementActivityGroup({
   direction: 'in' | 'out'
   transactions: TransactionResponse[]
   currencyCode: string
+  subtotalAmount?: number
   onEdit?: (transaction: TransactionResponse) => void
   defaultOpen?: boolean
 }) {
   const [open, setOpen] = useState(defaultOpen)
   if (transactions.length === 0) return null
-  const subtotal = transactions.reduce((sum, tx) => sum + Math.abs(tx.amount), 0)
+  const subtotal =
+    subtotalAmount == null
+      ? transactions.reduce((sum, tx) => sum + Math.abs(tx.amount), 0)
+      : Math.abs(subtotalAmount)
   const subtotalDisplay = `${direction === 'in' ? '+' : '−'}${formatMoney(subtotal, currencyCode)}`
 
   return (
@@ -864,6 +913,7 @@ export function AccountDetailPage() {
   const [transactionToEdit, setTransactionToEdit] = useState<TransactionResponse | null>(null)
   const [statementToPay, setStatementToPay] = useState<CreditCardStatement | null>(null)
   const [hoveredStatementKey, setHoveredStatementKey] = useState<string | null>(null)
+  const [collapsedStatementKeys, setCollapsedStatementKeys] = useState<Set<string>>(() => new Set())
   const [payMode, setPayMode] = useState<PaymentMode>('minimum')
   const [payCustomAmount, setPayCustomAmount] = useState('')
   const [payFundingAccountId, setPayFundingAccountId] = useState('')
@@ -875,6 +925,18 @@ export function AccountDetailPage() {
   const updateAccount = useUpdateAccountAccountsAccountIdPut()
   const accounts =
     accountsRes && 'data' in accountsRes && Array.isArray(accountsRes.data) ? accountsRes.data : []
+
+  const toggleStatementCollapsed = (statementKey: string) => {
+    setCollapsedStatementKeys((current) => {
+      const next = new Set(current)
+      if (next.has(statementKey)) {
+        next.delete(statementKey)
+      } else {
+        next.add(statementKey)
+      }
+      return next
+    })
+  }
 
   const account = useMemo(() => accounts.find((a) => a.id === id), [accounts, id])
   const accountId = account?.id ?? null
@@ -918,32 +980,35 @@ export function AccountDetailPage() {
         (a, b) =>
           Number(b.is_open) - Number(a.is_open) || b.closing_date.localeCompare(a.closing_date)
       )
-    const keyOf = (statement: CreditCardStatement) =>
-      statement.id ?? `${statement.cycle_start_date}-${statement.closing_date}`
     const buckets = new Map<
       string,
       { credits: TransactionResponse[]; charges: TransactionResponse[] }
     >()
-    for (const statement of sorted) buckets.set(keyOf(statement), { credits: [], charges: [] })
+    for (const statement of sorted) {
+      buckets.set(statementKeyFor(statement), { credits: [], charges: [] })
+    }
 
     for (const tx of accountTransactions) {
       const isCredit = accountId ? isCardCreditTransaction(tx, accountId) : false
+      const isCharge = accountId ? isCardChargeTransaction(tx, accountId) : false
       const owner = isCredit
         ? (creditOwningStatement(tx, sorted) ??
-          sorted.find((statement) => transactionFallsInStatement(tx, statement)) ??
+          sorted.find((statement) => transactionFallsInCreditCycle(tx, statement)) ??
           null)
-        : (sorted.find((statement) => transactionFallsInStatement(tx, statement)) ?? null)
+        : isCharge
+          ? (sorted.find((statement) => transactionFallsInChargeCycle(tx, statement)) ?? null)
+          : null
       if (!owner) continue
-      const bucket = buckets.get(keyOf(owner))
+      const bucket = buckets.get(statementKeyFor(owner))
       if (!bucket) continue
       if (isCredit) bucket.credits.push(tx)
-      else bucket.charges.push(tx)
+      else if (isCharge) bucket.charges.push(tx)
     }
 
     const byDateDesc = (a: TransactionResponse, b: TransactionResponse) =>
       isoDateOnly(b.date).localeCompare(isoDateOnly(a.date))
     return sorted.map((statement) => {
-      const bucket = buckets.get(keyOf(statement)) ?? { credits: [], charges: [] }
+      const bucket = buckets.get(statementKeyFor(statement)) ?? { credits: [], charges: [] }
       return {
         statement,
         credits: bucket.credits.slice().sort(byDateDesc),
@@ -951,6 +1016,26 @@ export function AccountDetailPage() {
       }
     })
   }, [accountId, accountTransactions, statements])
+
+  const statementCollapseDefaultSignature = useMemo(
+    () =>
+      statementGroups
+        .map(
+          ({ statement }) =>
+            `${statementKeyFor(statement)}:${statement.timeline_node_state ?? 'none'}`
+        )
+        .join('|'),
+    [statementGroups]
+  )
+  const defaultCollapsedStatementKeys = useMemo(
+    () =>
+      new Set(
+        statementGroups
+          .filter(({ statement }) => statement.timeline_node_state !== 'active')
+          .map(({ statement }) => statementKeyFor(statement))
+      ),
+    [statementGroups]
+  )
 
   const totalPages = Math.ceil(accountTransactions.length / pageSize)
   const paginatedTransactions = useMemo(() => {
@@ -970,12 +1055,29 @@ export function AccountDetailPage() {
     return { inflow: inf, outflow: out }
   }, [accountId, accountTransactions])
 
+  const statementCollapseDefaultSignatureRef = useRef<string | null>(null)
   const expectedBalanceSnapshotStrRef = useRef<string | null>(null)
   const targetAmountInputRef = useRef<HTMLInputElement | null>(null)
 
   useEffect(() => {
     setPage(1)
   }, [accountId])
+
+  useEffect(() => {
+    if (!isCreditCardAccount || statementGroups.length === 0) {
+      statementCollapseDefaultSignatureRef.current = null
+      setCollapsedStatementKeys(new Set())
+      return
+    }
+    if (statementCollapseDefaultSignatureRef.current === statementCollapseDefaultSignature) return
+    statementCollapseDefaultSignatureRef.current = statementCollapseDefaultSignature
+    setCollapsedStatementKeys(defaultCollapsedStatementKeys)
+  }, [
+    defaultCollapsedStatementKeys,
+    isCreditCardAccount,
+    statementCollapseDefaultSignature,
+    statementGroups.length,
+  ])
 
   useEffect(() => {
     if (!balanceEditOpen) return
@@ -1439,24 +1541,13 @@ export function AccountDetailPage() {
 
                   <div className="flex items-baseline justify-between gap-6 py-3">
                     <dt className="text-sm text-zinc-500">Utilization</dt>
-                    <dd className="flex min-w-[180px] flex-col items-end gap-1.5 text-right text-sm font-normal text-zinc-900 tabular-nums">
+                    <dd className="flex min-w-[180px] items-center justify-end gap-2 text-right text-sm font-normal text-zinc-900 tabular-nums">
                       {utilizationPct == null ? (
                         '—'
                       ) : (
                         <>
+                          <UtilizationProgressRing value={utilizationPct} />
                           <span>{creditCard?.utilization_pct?.toFixed(1)}%</span>
-                          <span
-                            className="h-1.5 w-full overflow-hidden rounded-full bg-zinc-200/80"
-                            aria-hidden
-                          >
-                            <span
-                              className={cn(
-                                'block h-full rounded-full',
-                                utilizationPct >= 80 ? 'bg-zinc-900' : 'bg-zinc-500'
-                              )}
-                              style={{ width: `${utilizationPct}%` }}
-                            />
-                          </span>
                         </>
                       )}
                     </dd>
@@ -1524,26 +1615,21 @@ export function AccountDetailPage() {
                     } as React.CSSProperties
                   }
                 >
-                  <span
-                    aria-hidden
-                    className="absolute bottom-0 left-[var(--timeline-x)] top-[var(--timeline-node-y)] -translate-x-1/2 border-l border-dashed border-zinc-300"
-                  />
                   {statementGroups.map(({ statement, credits, charges }, index) => {
                     const statementDisplayStatus = resolveStatementDisplayStatus(
                       statement,
                       todayIso
                     )
-                    const segmentClassName = timelineSegmentClassName(
-                      statement.timeline_segment_state
-                    )
-                    const statementKey =
-                      statement.id ?? `${statement.cycle_start_date}-${statement.closing_date}`
+                    const isLastStatement = index >= statementGroups.length - 1
+                    const segmentClassName = isLastStatement
+                      ? null
+                      : timelineSegmentClassName(statement.timeline_segment_state)
+                    const statementKey = statementKeyFor(statement)
+                    const statementTitle = formatStatementTitle(statement)
+                    const isStatementCollapsed = collapsedStatementKeys.has(statementKey)
                     const showStatementDateRange = hoveredStatementKey === statementKey
                     const segmentStyle = {
-                      bottom:
-                        index >= statementGroups.length - 1
-                          ? '0px'
-                          : 'calc(-1 * var(--timeline-node-y))',
+                      bottom: 'calc(-1 * var(--timeline-node-y))',
                     } as React.CSSProperties
                     return (
                       <section
@@ -1600,11 +1686,33 @@ export function AccountDetailPage() {
                                     status={statement.status}
                                   />
                                   <h3 className="text-[14px] font-normal tracking-tight text-zinc-900">
-                                    {formatStatementTitle(statement)}
+                                    {statementTitle}
                                   </h3>
                                   <span className="whitespace-nowrap text-[13px] text-zinc-500 tabular-nums">
                                     {formatStatementDueDate(statement)}
                                   </span>
+                                  <button
+                                    type="button"
+                                    className="inline-flex size-5 shrink-0 items-center justify-center text-zinc-400 outline-none transition-colors hover:text-zinc-900 focus-visible:text-zinc-900"
+                                    aria-label={
+                                      isStatementCollapsed
+                                        ? `Expand ${statementTitle}`
+                                        : `Collapse ${statementTitle}`
+                                    }
+                                    aria-expanded={!isStatementCollapsed}
+                                    onClick={() => toggleStatementCollapsed(statementKey)}
+                                  >
+                                    <HugeiconsIcon
+                                      icon={ArrowRight01Icon}
+                                      size={14}
+                                      strokeWidth={1.8}
+                                      className={cn(
+                                        'transition-transform duration-150',
+                                        !isStatementCollapsed && 'rotate-90'
+                                      )}
+                                      aria-hidden
+                                    />
+                                  </button>
                                 </div>
                               </div>
                               <div className="flex items-center justify-end gap-4 text-[13px] sm:min-w-[560px]">
@@ -1737,34 +1845,38 @@ export function AccountDetailPage() {
                               </div>
                             </div>
                           )}
-                          {credits.length === 0 && charges.length === 0 ? (
-                            <div className="px-5 py-8 text-center text-[13px] text-zinc-400">
-                              No activity in this cycle.
-                            </div>
-                          ) : (
-                            <div className="flex flex-col">
-                              <StatementActivityGroup
-                                label="Payments & credits"
-                                direction="in"
-                                transactions={credits}
-                                currencyCode={account.currency_code}
-                                onEdit={(tx) => {
-                                  if (!isBalanceReconciliationTransaction(tx))
-                                    setTransactionToEdit(tx)
-                                }}
-                              />
-                              <StatementActivityGroup
-                                label="Charges"
-                                direction="out"
-                                transactions={charges}
-                                currencyCode={account.currency_code}
-                                onEdit={(tx) => {
-                                  if (!isBalanceReconciliationTransaction(tx))
-                                    setTransactionToEdit(tx)
-                                }}
-                              />
-                            </div>
-                          )}
+                          {!isStatementCollapsed ? (
+                            credits.length === 0 && charges.length === 0 ? (
+                              <div className="px-5 py-8 text-center text-[13px] text-zinc-400">
+                                No activity in this cycle.
+                              </div>
+                            ) : (
+                              <div className="flex flex-col">
+                                <StatementActivityGroup
+                                  label="Payments & credits"
+                                  direction="in"
+                                  transactions={credits}
+                                  currencyCode={account.currency_code}
+                                  subtotalAmount={statement.payments_credits}
+                                  onEdit={(tx) => {
+                                    if (!isBalanceReconciliationTransaction(tx))
+                                      setTransactionToEdit(tx)
+                                  }}
+                                />
+                                <StatementActivityGroup
+                                  label="Charges"
+                                  direction="out"
+                                  transactions={charges}
+                                  currencyCode={account.currency_code}
+                                  subtotalAmount={statement.new_charges}
+                                  onEdit={(tx) => {
+                                    if (!isBalanceReconciliationTransaction(tx))
+                                      setTransactionToEdit(tx)
+                                  }}
+                                />
+                              </div>
+                            )
+                          ) : null}
                         </div>
                       </section>
                     )
