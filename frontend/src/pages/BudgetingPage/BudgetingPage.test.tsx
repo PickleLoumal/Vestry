@@ -68,6 +68,14 @@ const PLAN_PAYLOAD = {
   spent: 3200,
   remaining: 16800,
   utilization_pct: 16,
+  period_start: '2026-04-01',
+  period_end: '2026-04-30',
+  as_of_date: '2026-04-02',
+  period_day_count: 30,
+  elapsed_day_count: 1,
+  remaining_day_count: 29,
+  period_daily_budget_amount: 666.67,
+  daily_budget_amount: 579.31,
   categories: [
     {
       category_id: 'cat-food',
@@ -77,6 +85,8 @@ const PLAN_PAYLOAD = {
       remaining: 3800,
       utilization_pct: 24,
       allocation_pct: 25,
+      period_daily_budget_amount: 166.67,
+      daily_budget_amount: 131.03,
     },
     {
       category_id: 'cat-transport',
@@ -86,6 +96,8 @@ const PLAN_PAYLOAD = {
       remaining: 2000,
       utilization_pct: 50,
       allocation_pct: 20,
+      period_daily_budget_amount: 133.33,
+      daily_budget_amount: 68.97,
     },
   ],
   tags: [
@@ -96,6 +108,8 @@ const PLAN_PAYLOAD = {
       remaining: 400,
       utilization_pct: 87.5,
       allocation_pct: 16,
+      period_daily_budget_amount: 106.67,
+      daily_budget_amount: 13.79,
     },
     {
       tag: '日常开支',
@@ -104,6 +118,8 @@ const PLAN_PAYLOAD = {
       remaining: 3900,
       utilization_pct: 18.75,
       allocation_pct: 24,
+      period_daily_budget_amount: 160,
+      daily_budget_amount: 134.48,
     },
     {
       tag: '意外支出',
@@ -112,6 +128,8 @@ const PLAN_PAYLOAD = {
       remaining: 1000,
       utilization_pct: 0,
       allocation_pct: 5,
+      period_daily_budget_amount: 33.33,
+      daily_budget_amount: 34.48,
     },
   ],
 }
@@ -195,6 +213,7 @@ describe('BudgetingPage', () => {
     expect(screen.getByText('Business tag allocations')).toBeInTheDocument()
     expect(screen.getByText('固定支出')).toBeInTheDocument()
     expect(screen.getByText('日常开支')).toBeInTheDocument()
+    expect(screen.getByText('HK$579.31 / day · 29 days left')).toBeInTheDocument()
   })
 
   it('blocks saving the global plan when category allocations exceed total budget', async () => {

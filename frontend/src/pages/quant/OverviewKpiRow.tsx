@@ -1,5 +1,5 @@
-import type { PiggyBank } from '@/components/savings'
 import { compareMonthlySnapshots } from '@/components/dashboard/NetWorthTrendChart'
+import type { PiggyBank } from '@/components/savings'
 import { Card, CardContent } from '@/components/ui/Card'
 import { Skeleton } from '@/components/ui/skeleton'
 import { Tabs, TabsList, TabsTrigger } from '@/components/ui/tabs'
@@ -700,10 +700,13 @@ function expenseBudgetStrip(
   expenseBarRatio: number
 ): {
   tickExpense: number
-  expenseBudgetLine: { spent: number; budget: number; currency: string } | undefined
+  expenseBudgetLine:
+    | { spent: number; budget: number; dailyBudget: number; currency: string }
+    | undefined
 } {
   const tb = budgetPlan?.total_amount ?? 0
   const ts = budgetPlan?.spent ?? 0
+  const dailyBudget = budgetPlan?.daily_budget_amount ?? 0
   const budgetCurrency = budgetPlan?.currency ?? reportingCurrency
 
   if (budgetPlan && tb > 0) {
@@ -712,6 +715,7 @@ function expenseBudgetStrip(
       expenseBudgetLine: {
         spent: ts,
         budget: tb,
+        dailyBudget,
         currency: budgetCurrency,
       },
     }
@@ -728,7 +732,9 @@ export type ExpenseKpiBlock = {
   amount: number
   momExpense: MomDisplay
   tickExpense: number
-  expenseBudgetLine: { spent: number; budget: number; currency: string } | undefined
+  expenseBudgetLine:
+    | { spent: number; budget: number; dailyBudget: number; currency: string }
+    | undefined
 }
 
 export function buildExpenseKpiBlock(
@@ -777,33 +783,18 @@ export function buildExpenseKpiBlock(
   }
 }
 
-function daysInCurrentMonth(): number {
-  const d = new Date()
-  return new Date(d.getFullYear(), d.getMonth() + 1, 0).getDate()
-}
-
-/** One calendar day’s even share of the monthly tag budget (daily budget pace). */
-function toolbarDailyBudgetFromMonth(monthBudget: number): number {
-  if (!(monthBudget > 0)) return 0
-  const dim = daysInCurrentMonth()
-  if (dim <= 0) return 0
-  return monthBudget / dim
-}
-
 function toolbarTodayVsDailyBudgetRatio(
   todaySpent: number | null | undefined,
-  monthBudget: number
+  dailyBudgetAmount: number
 ): number {
-  if (!(monthBudget > 0) || todaySpent == null || !Number.isFinite(todaySpent)) {
+  if (!(dailyBudgetAmount > 0) || todaySpent == null || !Number.isFinite(todaySpent)) {
     return 0
   }
-  const daily = toolbarDailyBudgetFromMonth(monthBudget)
-  if (!(daily > 0)) return 0
-  return Math.min(1, Math.max(0, todaySpent / daily))
+  return Math.min(1, Math.max(0, todaySpent / dailyBudgetAmount))
 }
 
 /**
- * Donut ring: **today spent** vs **daily budget pace** (monthly tag budget ÷ days in month). Swiss gray arc on zinc track.
+ * Donut ring: **today spent** vs backend dynamic daily budget pace. Swiss gray arc on zinc track.
  */
 function ToolbarDailyBudgetRing({
   ratio,
@@ -894,9 +885,8 @@ export function ExpenseKpiToolbarPanel({
 }) {
   const budgetCurr = block.expenseBudgetLine?.currency ?? block.currency
   const spendDayCurr = todayCurrency ?? budgetCurr
-  const monthBudget = block.expenseBudgetLine?.budget ?? 0
-  const dailyBudgetAmount = toolbarDailyBudgetFromMonth(monthBudget)
-  const todayRingRatio = toolbarTodayVsDailyBudgetRatio(todaySpent, monthBudget)
+  const dailyBudgetAmount = block.expenseBudgetLine?.dailyBudget ?? 0
+  const todayRingRatio = toolbarTodayVsDailyBudgetRatio(todaySpent, dailyBudgetAmount)
 
   return (
     <NumberFlowGroup>
@@ -910,13 +900,31 @@ export function ExpenseKpiToolbarPanel({
           <span className="shrink-0 text-[11px] leading-none text-muted-foreground">
             {todayLabel}
           </span>
-          <span className="shrink-0 text-foreground">
-            {todaySpent != null && Number.isFinite(todaySpent) ? (
-              <ToolbarMoneyFlow amount={todaySpent} currency={spendDayCurr} />
-            ) : (
-              <span className="text-muted-foreground">—</span>
-            )}
-          </span>
+          {dailyBudgetAmount > 0 ? (
+            <p className="flex shrink-0 flex-nowrap items-baseline gap-x-1 text-[13px] text-foreground">
+              <span className="shrink-0">
+                {todaySpent != null && Number.isFinite(todaySpent) ? (
+                  <ToolbarMoneyFlow amount={todaySpent} currency={spendDayCurr} />
+                ) : (
+                  <span className="text-muted-foreground">—</span>
+                )}
+              </span>
+              <span className="shrink-0 text-muted-foreground">/</span>
+              <ToolbarMoneyFlow
+                amount={dailyBudgetAmount}
+                currency={spendDayCurr}
+                className="text-muted-foreground"
+              />
+            </p>
+          ) : (
+            <span className="shrink-0 text-foreground">
+              {todaySpent != null && Number.isFinite(todaySpent) ? (
+                <ToolbarMoneyFlow amount={todaySpent} currency={spendDayCurr} />
+              ) : (
+                <span className="text-muted-foreground">—</span>
+              )}
+            </span>
+          )}
           <ToolbarDailyBudgetRing
             ratio={todayRingRatio}
             currency={spendDayCurr}

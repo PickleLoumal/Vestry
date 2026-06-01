@@ -16,10 +16,10 @@ import { Field, FieldContent, FieldDescription, FieldLabel } from '@/components/
 import { Skeleton } from '@/components/ui/skeleton'
 import { cn, formatCurrency } from '@/lib/utils'
 import {
-  getBudgetPlanQueryKey,
   type BudgetPlanCategoryItem,
   type BudgetPlanSaveScope,
   type BudgetPlanTagItem,
+  getBudgetPlanQueryKey,
   useBudgetPlan,
   useSaveBudgetPlan,
 } from '@/shared/api/budgetPlan'
@@ -268,9 +268,11 @@ export function BudgetingPage() {
   const allocatedAmount = roundToTwo(categoryRows.reduce((total, row) => total + row.budget, 0))
   const tagAllocatedAmount = roundToTwo(tagRows.reduce((total, row) => total + row.budget, 0))
   const spent = plan?.spent ?? 0
-  const tagUnallocatedAmount = roundToTwo(totalAmount - tagAllocatedAmount)
-  const remaining = roundToTwo(totalAmount - spent)
-  const utilizationPct = totalAmount > 0 ? roundToTwo((spent / totalAmount) * 100) : 0
+  const tagUnallocatedAmount =
+    plan?.unallocated_amount ?? roundToTwo(totalAmount - tagAllocatedAmount)
+  const remaining = plan?.remaining ?? roundToTwo(totalAmount - spent)
+  const utilizationPct =
+    plan?.utilization_pct ?? (totalAmount > 0 ? roundToTwo((spent / totalAmount) * 100) : 0)
   const allocationExceeded = allocatedAmount > totalAmount || tagAllocatedAmount > totalAmount
 
   function validateDrafts(): boolean {
@@ -408,7 +410,14 @@ export function BudgetingPage() {
                 <MetricCard
                   title="Global budget"
                   value={formatCurrency(totalAmount, currency)}
-                  footer={formatMonthLabel(selectedMonth)}
+                  footer={
+                    plan
+                      ? `${formatCurrency(plan.daily_budget_amount, currency, {
+                          minimumFractionDigits: 2,
+                          maximumFractionDigits: 2,
+                        })} / day · ${plan.remaining_day_count} days left`
+                      : formatMonthLabel(selectedMonth)
+                  }
                 />
                 <MetricCard
                   title="Allocated"
@@ -547,7 +556,6 @@ export function BudgetingPage() {
               </Dialog>
             </>
           ) : null}
-
         </div>
       </div>
     </div>
