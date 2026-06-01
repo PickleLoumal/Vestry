@@ -534,7 +534,7 @@ export function SubscriptionCalendarView({
                         <button
                           type="button"
                           onClick={() => onEdit(sub)}
-                          aria-label={`Edit ${sub.name}`}
+                          aria-label={`Open ${sub.name} preview`}
                           className="group grid w-full grid-cols-[auto_minmax(0,1fr)_auto_auto] items-center gap-2.5 rounded-lg px-2 py-2.5 text-left transition-colors hover:bg-zinc-50 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-zinc-900"
                         >
                           <SubscriptionBrandMark
