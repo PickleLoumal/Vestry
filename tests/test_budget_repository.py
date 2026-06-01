@@ -13,7 +13,7 @@ import pytest
 from vestry.ledger.models import BudgetModel, CategoryModel, LedgerModel
 from vestry.ledger.repositories.budget import LedgerBudgetRepository
 from vestry.presentation.routers.budgets import budget_comparison, upsert_budget
-from vestry.presentation.schemas.budgets import BudgetUpsertRequest
+from vestry.presentation.schemas.budgets import BudgetPlanResponse, BudgetUpsertRequest
 
 
 def test_period_bounds_quarter_normalizes_case() -> None:
@@ -24,6 +24,66 @@ def test_period_bounds_quarter_normalizes_case() -> None:
     start4, end4 = repo._period_bounds(period_type="quarter", period_value="2026-q4")
     assert start4 == date(2026, 10, 1)
     assert end4 == date(2026, 12, 31)
+
+
+def test_budget_period_pacing_reallocates_underspend_to_remaining_days() -> None:
+    pacing = LedgerBudgetRepository._budget_period_pacing(
+        period_start=date(2026, 1, 1),
+        period_end=date(2026, 1, 10),
+        total_amount=Decimal("3000"),
+        remaining=Decimal("2900"),
+        as_of=date(2026, 1, 2),
+    )
+
+    assert pacing["period_day_count"] == 10
+    assert pacing["elapsed_day_count"] == 1
+    assert pacing["remaining_day_count"] == 9
+    assert pacing["period_daily_budget_amount"] == 300.0
+    assert pacing["daily_budget_amount"] == 322.22
+
+
+def test_budget_plan_response_exposes_dynamic_daily_pacing_fields() -> None:
+    response = BudgetPlanResponse.model_validate(
+        {
+            "month": "2026-01",
+            "source_type": "override",
+            "effective_month": "2026-01",
+            "total_amount": 3000.0,
+            "currency": "HKD",
+            "allocated_amount": 3000.0,
+            "tag_allocated_amount": 0.0,
+            "unallocated_amount": 0.0,
+            "spent": 100.0,
+            "remaining": 2900.0,
+            "utilization_pct": 3.33,
+            "period_start": "2026-01-01",
+            "period_end": "2026-01-10",
+            "as_of_date": "2026-01-02",
+            "period_day_count": 10,
+            "elapsed_day_count": 1,
+            "remaining_day_count": 9,
+            "period_daily_budget_amount": 300.0,
+            "daily_budget_amount": 322.22,
+            "categories": [
+                {
+                    "category_id": "cat-food",
+                    "category_name": "Food",
+                    "allocated_amount": 3000.0,
+                    "spent": 100.0,
+                    "remaining": 2900.0,
+                    "utilization_pct": 3.33,
+                    "allocation_pct": 100.0,
+                    "period_daily_budget_amount": 300.0,
+                    "daily_budget_amount": 322.22,
+                }
+            ],
+            "tags": [],
+        }
+    )
+
+    assert response.remaining_day_count == 9
+    assert response.daily_budget_amount == 322.22
+    assert response.categories[0].daily_budget_amount == 322.22
 
 
 class _DummySession:

@@ -237,6 +237,8 @@ class BudgetPlanCategoryItem(BaseModel):
     remaining: float
     utilization_pct: float
     allocation_pct: float
+    period_daily_budget_amount: float
+    daily_budget_amount: float
 
 
 class BudgetPlanTagItem(BaseModel):
@@ -250,6 +252,8 @@ class BudgetPlanTagItem(BaseModel):
     remaining: float
     utilization_pct: float
     allocation_pct: float
+    period_daily_budget_amount: float
+    daily_budget_amount: float
 
 
 class BudgetPlanResponse(BaseModel):
@@ -268,6 +272,14 @@ class BudgetPlanResponse(BaseModel):
     spent: float
     remaining: float
     utilization_pct: float
+    period_start: str
+    period_end: str
+    as_of_date: str
+    period_day_count: int
+    elapsed_day_count: int
+    remaining_day_count: int
+    period_daily_budget_amount: float
+    daily_budget_amount: float
     categories: list[BudgetPlanCategoryItem]
     tags: list[BudgetPlanTagItem]
 

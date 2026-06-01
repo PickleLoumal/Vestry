@@ -431,6 +431,16 @@ class LedgerBudgetRepository(LedgerRepositoryBase):
         utilization_pct = (
             (total_spent / total_amount * Decimal("100")) if total_amount > 0 else Decimal("0")
         )
+        period_start, period_end = self._period_bounds(
+            period_type="month",
+            period_value=month,
+        )
+        pacing = self._budget_period_pacing(
+            period_start=period_start,
+            period_end=period_end,
+            total_amount=total_amount,
+            remaining=remaining,
+        )
 
         categories: list[dict[str, Any]] = []
         for category in root_categories:
@@ -455,6 +465,12 @@ class LedgerBudgetRepository(LedgerRepositoryBase):
                     "remaining": round(float(category_remaining), 2),
                     "utilization_pct": round(float(category_utilization), 2),
                     "allocation_pct": round(float(allocation_pct), 2),
+                    **self._budget_amount_pacing(
+                        total_amount=allocated,
+                        remaining=category_remaining,
+                        period_day_count=pacing["period_day_count"],
+                        remaining_day_count=pacing["remaining_day_count"],
+                    ),
                     "fixed_spend_suggestion": fixed_suggestion_by_category.get(
                         category_id
                     ),
@@ -485,6 +501,12 @@ class LedgerBudgetRepository(LedgerRepositoryBase):
                     "remaining": round(float(tag_remaining), 2),
                     "utilization_pct": round(float(tag_utilization), 2),
                     "allocation_pct": round(float(allocation_pct), 2),
+                    **self._budget_amount_pacing(
+                        total_amount=allocated,
+                        remaining=tag_remaining,
+                        period_day_count=pacing["period_day_count"],
+                        remaining_day_count=pacing["remaining_day_count"],
+                    ),
                 }
             )
 
@@ -500,9 +522,73 @@ class LedgerBudgetRepository(LedgerRepositoryBase):
             "spent": round(float(total_spent), 2),
             "remaining": round(float(remaining), 2),
             "utilization_pct": round(float(utilization_pct), 2),
+            **pacing,
             "categories": categories,
             "tags": tags,
             "fixed_category_suggestions": fixed_category_suggestions,
+        }
+
+    @staticmethod
+    def _budget_amount_pacing(
+        *,
+        total_amount: Decimal,
+        remaining: Decimal,
+        period_day_count: int,
+        remaining_day_count: int,
+    ) -> dict[str, float]:
+        period_daily = (
+            total_amount / Decimal(period_day_count)
+            if period_day_count > 0
+            else Decimal("0")
+        )
+        dynamic_daily = (
+            remaining / Decimal(remaining_day_count)
+            if remaining_day_count > 0
+            else Decimal("0")
+        )
+        return {
+            "period_daily_budget_amount": round(float(period_daily), 2),
+            "daily_budget_amount": round(float(dynamic_daily), 2),
+        }
+
+    @classmethod
+    def _budget_period_pacing(
+        cls,
+        *,
+        period_start: date,
+        period_end: date,
+        total_amount: Decimal,
+        remaining: Decimal,
+        as_of: date | None = None,
+    ) -> dict[str, Any]:
+        as_of_date = as_of or date.today()
+        period_day_count = max((period_end - period_start).days + 1, 0)
+        if period_day_count <= 0:
+            elapsed_day_count = 0
+            remaining_day_count = 0
+        elif as_of_date <= period_start:
+            elapsed_day_count = 0
+            remaining_day_count = period_day_count
+        elif as_of_date > period_end:
+            elapsed_day_count = period_day_count
+            remaining_day_count = 0
+        else:
+            elapsed_day_count = (as_of_date - period_start).days
+            remaining_day_count = (period_end - as_of_date).days + 1
+
+        return {
+            "period_start": period_start.isoformat(),
+            "period_end": period_end.isoformat(),
+            "as_of_date": as_of_date.isoformat(),
+            "period_day_count": period_day_count,
+            "elapsed_day_count": elapsed_day_count,
+            "remaining_day_count": remaining_day_count,
+            **cls._budget_amount_pacing(
+                total_amount=total_amount,
+                remaining=remaining,
+                period_day_count=period_day_count,
+                remaining_day_count=remaining_day_count,
+            ),
         }
 
     def _is_fixed_housing_root_category(self, category: CategoryModel) -> bool:
