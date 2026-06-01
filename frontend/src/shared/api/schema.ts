@@ -3106,8 +3106,23 @@ export interface components {
             minimum_payment_due: number;
             /** Paid Amount */
             paid_amount: number;
+            /** Payment Progress Label */
+            payment_progress_label: string;
+            /**
+             * Payment Progress Kind
+             * @enum {string}
+             */
+            payment_progress_kind: "paid" | "overpaid";
+            /** Payment Progress Paid Percent */
+            payment_progress_paid_percent: number;
+            /** Payment Progress Overpaid Percent */
+            payment_progress_overpaid_percent?: number | null;
             /** Status */
             status: string;
+            /** Timeline Node State */
+            timeline_node_state?: ("pending" | "active" | "inactive") | null;
+            /** Timeline Segment State */
+            timeline_segment_state?: ("pending" | "active" | "inactive") | null;
             /** Source */
             source: string;
             /** Is Confirmed */

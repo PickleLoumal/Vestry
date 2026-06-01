@@ -12,6 +12,8 @@ from vestry.ledger.services.credit_card_statements import (
     compute_minimum_payment,
     current_open_cycle,
     enumerate_closed_cycles,
+    payment_progress,
+    payment_progress_label,
     remaining_statement_due,
     resolve_payment_amount,
 )
@@ -189,6 +191,40 @@ def test_classify_payment_over_exact_under() -> None:
         )
         == "under"
     )
+
+
+def test_payment_progress_label_reports_overpaid_percent() -> None:
+    overpaid = payment_progress(
+        paid_amount=Decimal("4558.67"),
+        statement_balance=Decimal("2524.38"),
+    )
+    paid = payment_progress(
+        paid_amount=Decimal("1500.00"),
+        statement_balance=Decimal("2000.00"),
+    )
+
+    assert (
+        payment_progress_label(
+            paid_amount=Decimal("4558.67"),
+            statement_balance=Decimal("2524.38"),
+        )
+        == "81% overpaid"
+    )
+    assert overpaid.label == "81% overpaid"
+    assert overpaid.kind == "overpaid"
+    assert overpaid.paid_percent == 100
+    assert overpaid.overpaid_percent == 81
+    assert (
+        payment_progress_label(
+            paid_amount=Decimal("1500.00"),
+            statement_balance=Decimal("2000.00"),
+        )
+        == "75% paid"
+    )
+    assert paid.label == "75% paid"
+    assert paid.kind == "paid"
+    assert paid.paid_percent == 75
+    assert paid.overpaid_percent == 0
 
 
 def test_build_statement_drafts_issuer_default_minimum_is_full_remaining() -> None:

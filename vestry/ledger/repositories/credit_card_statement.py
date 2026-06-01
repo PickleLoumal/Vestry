@@ -25,6 +25,7 @@ from vestry.ledger.services.credit_card_statements import (
     _month_with_delta,
     build_statement_drafts,
     first_statement_cycle_start,
+    payment_progress,
 )
 
 
@@ -93,9 +94,16 @@ class CreditCardStatementRepository(LedgerRepositoryBase):
                     kept.append(row)
             await session.flush()
 
+            timeline_segment_states = self._timeline_segment_states(kept, today)
+            timeline_node_states = self._timeline_node_states(timeline_segment_states)
             return [
-                self._statement_to_dict(row, is_open=self._row_is_open(row, today))
-                for row in kept
+                self._statement_to_dict(
+                    row,
+                    is_open=self._row_is_open(row, today),
+                    timeline_node_state=timeline_node_states[index],
+                    timeline_segment_state=timeline_segment_states[index],
+                )
+                for index, row in enumerate(kept)
             ]
 
     async def create_confirmed_statement(
@@ -324,6 +332,59 @@ class CreditCardStatementRepository(LedgerRepositoryBase):
         return row.closing_date > as_of
 
     @staticmethod
+    def _timeline_segment_states(
+        rows: list[CreditCardStatementModel],
+        as_of: date,
+    ) -> list[str | None]:
+        active_index = next(
+            (
+                index
+                for index, row in enumerate(rows[:-1])
+                if as_of >= row.closing_date
+            ),
+            None,
+        )
+        states: list[str | None] = []
+        for index, row in enumerate(rows):
+            if index >= len(rows) - 1:
+                states.append("inactive")
+            elif active_index is None:
+                states.append("pending" if as_of <= row.due_date else "inactive")
+            elif index < active_index:
+                states.append("pending")
+            elif index == active_index:
+                states.append("active")
+            else:
+                states.append("inactive")
+        return states
+
+    @staticmethod
+    def _timeline_node_states(segment_states: list[str | None]) -> list[str]:
+        active_index = next(
+            (
+                index
+                for index, state in enumerate(segment_states)
+                if state == "active"
+            ),
+            None,
+        )
+        states: list[str] = []
+        for index, segment_state in enumerate(segment_states):
+            if active_index is None:
+                states.append(
+                    "pending"
+                    if index == 0 and segment_state == "pending"
+                    else "inactive"
+                )
+            elif index < active_index:
+                states.append("pending")
+            elif index == active_index:
+                states.append("active")
+            else:
+                states.append("inactive")
+        return states
+
+    @staticmethod
     def _derived_status(draft: DraftStatement, as_of: date) -> str:
         # Evaluate remaining first so a settled (empty/paid) statement and an
         # unpaid-but-closed statement are not both labelled the same.
@@ -367,7 +428,13 @@ class CreditCardStatementRepository(LedgerRepositoryBase):
         row: CreditCardStatementModel,
         *,
         is_open: bool,
+        timeline_node_state: str | None = None,
+        timeline_segment_state: str | None = None,
     ) -> dict[str, Any]:
+        progress = payment_progress(
+            paid_amount=row.paid_amount,
+            statement_balance=row.statement_balance,
+        )
         return {
             "id": self._uuid_str(row.id),
             "account_id": self._uuid_str(row.account_id),
@@ -381,7 +448,13 @@ class CreditCardStatementRepository(LedgerRepositoryBase):
             "statement_balance": float(row.statement_balance),
             "minimum_payment_due": float(row.minimum_payment_due),
             "paid_amount": float(row.paid_amount),
+            "payment_progress_label": progress.label,
+            "payment_progress_kind": progress.kind,
+            "payment_progress_paid_percent": progress.paid_percent,
+            "payment_progress_overpaid_percent": progress.overpaid_percent,
             "status": row.status,
+            "timeline_node_state": timeline_node_state,
+            "timeline_segment_state": timeline_segment_state,
             "source": row.source,
             "is_confirmed": bool(row.is_confirmed),
             "is_open": is_open,

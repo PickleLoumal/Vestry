@@ -36,6 +36,10 @@ def test_statement_repo_serializes_closed_statement_row() -> None:
     assert payload["cycle_start_date"] == "2026-04-16"
     assert payload["closing_date"] == "2026-05-16"
     assert payload["statement_balance"] == 1500.0
+    assert payload["payment_progress_label"] == "0% paid"
+    assert payload["payment_progress_kind"] == "paid"
+    assert payload["payment_progress_paid_percent"] == 0
+    assert payload["payment_progress_overpaid_percent"] == 0
     assert payload["is_open"] is False
 
 
@@ -78,6 +82,29 @@ def test_row_is_open_tracks_closing_date_against_as_of() -> None:
     assert repo._row_is_open(closed_row, as_of) is False
     # closing_date == as_of means the cycle has closed (matches draft is_open).
     assert repo._row_is_open(on_closing, as_of) is False
+
+
+def test_timeline_state_marks_latest_closed_statement_active() -> None:
+    rows = [
+        _persisted_statement_row(date(2026, 6, 14), due_date=date(2026, 7, 8)),
+        _persisted_statement_row(date(2026, 5, 14), due_date=date(2026, 6, 8)),
+        _persisted_statement_row(date(2026, 4, 14), due_date=date(2026, 5, 8)),
+    ]
+
+    assert CreditCardStatementRepository._timeline_segment_states(
+        rows,
+        date(2026, 6, 1),
+    ) == ["pending", "active", "inactive"]
+    assert CreditCardStatementRepository._timeline_segment_states(
+        rows,
+        date(2026, 6, 14),
+    ) == ["active", "inactive", "inactive"]
+    assert CreditCardStatementRepository._timeline_node_states(
+        ["pending", "active", "inactive"]
+    ) == ["pending", "active", "inactive"]
+    assert CreditCardStatementRepository._timeline_node_states(
+        ["active", "inactive", "inactive"]
+    ) == ["active", "inactive", "inactive"]
 
 
 def test_status_for_draft_open_cycle_is_open() -> None:
@@ -156,6 +183,7 @@ def test_derived_status_overdue_when_past_due_with_remaining() -> None:
 def _persisted_statement_row(
     closing_date: date,
     *,
+    due_date: date | None = None,
     source: str = "derived",
     is_confirmed: bool = False,
 ) -> CreditCardStatementModel:
@@ -165,7 +193,7 @@ def _persisted_statement_row(
         ledger_id=uuid.uuid4(),
         cycle_start_date=closing_date,
         closing_date=closing_date,
-        due_date=closing_date,
+        due_date=due_date or closing_date,
         previous_balance=Decimal("0.00"),
         new_charges=Decimal("0.00"),
         payments_credits=Decimal("0.00"),

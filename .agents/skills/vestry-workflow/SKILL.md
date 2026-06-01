@@ -44,6 +44,27 @@ chore(api): refresh generated contracts for <feature>
 
 Do not include `.DS_Store`, local DB dumps, local snapshots, or ad hoc debug logs in task commits.
 
+## Frontend Icon Policy
+
+For new frontend UI icons, use Hugeicons:
+
+```tsx
+import { SomeIcon } from '@hugeicons/core-free-icons'
+import { HugeiconsIcon } from '@hugeicons/react'
+```
+
+Do not introduce new `lucide-react` icon imports. If a touched component already uses lucide icons, migrate the icons touched by the current change to Hugeicons unless the user explicitly asks to preserve a specific existing icon. Existing legacy lucide usage can remain outside the current slice, but do not expand it.
+
+## Frontend Inline Underlines
+
+For inline numeric or fact-like values that need a subtle underline affordance, reuse the `FactSpan` underline language:
+
+```tsx
+className="inline rounded-sm underline decoration-zinc-300 underline-offset-2 transition-colors hover:decoration-zinc-700 focus-visible:decoration-zinc-900"
+```
+
+Keep the underline on the value itself, not the label text. Do not simulate this with `border-b`; it sits too low and diverges from chat/fact styling.
+
 ## Vestry Hot Paths
 
 When touching chat streaming, tool permissions, citations, or artifacts, verify the full chain:

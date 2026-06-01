@@ -1,3 +1,5 @@
+import { CreditCardIcon } from '@hugeicons/core-free-icons'
+import { HugeiconsIcon } from '@hugeicons/react'
 import { ArrowDownIcon } from '@radix-ui/react-icons'
 import { useQuery, useQueryClient } from '@tanstack/react-query'
 import { ArrowLeftRight, ChevronRight } from 'lucide-react'
@@ -10,6 +12,7 @@ import visaLogoUrl from '@/assets/cards/visa-logo.svg'
 import { AccountsWorkspaceHeader } from '@/components/accounts/AccountsWorkspaceHeader'
 import { resolveCardNetwork } from '@/components/accounts/CreditCardVisual'
 import { MonthlyDayPickerField } from '@/components/accounts/MonthlyDayPickerField'
+import { StatementStatusIcon } from '@/components/accounts/StatementStatusIcon'
 import { AccountTransactionEditForm } from '@/components/transactions/AccountTransactionEditForm'
 import { invalidateLedgerDerivedQueries, useTransactionsList } from '@/components/transactions/api'
 import { resolveCategoryIcon } from '@/components/transactions/categoryResolve'
@@ -105,7 +108,13 @@ type CreditCardStatement = {
   statement_balance: number
   minimum_payment_due: number
   paid_amount: number
+  payment_progress_label: string
+  payment_progress_kind: PaymentProgressKind
+  payment_progress_paid_percent: number
+  payment_progress_overpaid_percent?: number | null
   status: string
+  timeline_node_state?: TimelineState | null
+  timeline_segment_state?: TimelineState | null
   source: string
   is_confirmed: boolean
   is_open: boolean
@@ -140,6 +149,9 @@ type CreditCardDetailMetrics = {
 type MinimumPaymentRule = 'issuer_default' | 'fixed_amount'
 type PaymentMode = 'minimum' | 'full' | 'custom'
 type OverUnderDecision = 'carry' | 'overpay' | 'reconcile'
+type PaymentProgressKind = 'paid' | 'overpaid'
+type StatementDisplayStatus = 'open' | 'current' | 'paid'
+type TimelineState = 'pending' | 'active' | 'inactive'
 
 type CreditCardProfileUpdatePayload = NonNullable<AccountUpdateRequest['credit_card']> & {
   default_funding_account_id?: string
@@ -230,6 +242,13 @@ function isoDateOnly(value: string): string {
   return value.split('T')[0]
 }
 
+function localIsoDate(value: Date): string {
+  const year = value.getFullYear()
+  const month = String(value.getMonth() + 1).padStart(2, '0')
+  const day = String(value.getDate()).padStart(2, '0')
+  return `${year}-${month}-${day}`
+}
+
 function transactionFallsInStatement(
   tx: TransactionResponse,
   statement: CreditCardStatement
@@ -264,29 +283,135 @@ function creditOwningStatement(
   return null
 }
 
-function statementStatusLabel(statement: CreditCardStatement): string {
-  if (statement.is_open) return 'Open'
-  switch (statement.status) {
-    case 'paid':
-      return 'Paid'
-    case 'partially_paid':
-      return 'Partially paid'
-    case 'overdue':
-      return 'Overdue'
-    case 'unpaid':
-      return 'Unpaid'
-    default:
-      return 'Closed'
-  }
-}
-
 function statementRemainingDue(statement: CreditCardStatement): number {
   return Math.max(statement.statement_balance - statement.paid_amount, 0)
 }
 
+function resolveStatementDisplayStatus(
+  statement: CreditCardStatement,
+  todayIso: string
+): StatementDisplayStatus {
+  if (statementRemainingDue(statement) <= 0.005 || statement.status === 'paid') return 'paid'
+  if (statement.is_open || todayIso < statement.closing_date) return 'open'
+  return 'current'
+}
+
+function statementStatusBadgeClassName(status: StatementDisplayStatus): string {
+  if (status === 'current') return 'bg-zinc-900 text-white'
+  if (status === 'paid') return 'bg-zinc-200 text-zinc-700'
+  return 'bg-zinc-100 text-zinc-600'
+}
+
+function timelineNodeClassName(state?: TimelineState | null): string {
+  if (state === 'active') return 'border-emerald-400 bg-emerald-400'
+  if (state === 'pending') return 'border-zinc-300 bg-white'
+  return 'border-zinc-400 bg-white'
+}
+
+function timelineSegmentClassName(state?: TimelineState | null): string | null {
+  if (state === 'active') return 'bg-emerald-400'
+  if (state === 'inactive') return 'bg-zinc-200'
+  return null
+}
+
+function dueAmountUnderlineClassName(state?: TimelineState | null): string {
+  if (state === 'active') return 'decoration-emerald-400 group-hover:decoration-emerald-500'
+  return 'decoration-zinc-300 group-hover:decoration-zinc-700'
+}
+
+function clampProgressPercent(value?: number | null): number {
+  if (typeof value !== 'number' || !Number.isFinite(value)) return 0
+  return Math.max(0, Math.min(100, value))
+}
+
+function normalizedOverpaidPercent(kind: PaymentProgressKind, value?: number | null): number {
+  if (kind !== 'overpaid' || typeof value !== 'number' || !Number.isFinite(value)) {
+    return 0
+  }
+  return Math.max(0, value)
+}
+
+function PaymentProgressRing({
+  kind,
+  paidPercent,
+  overpaidPercent,
+  state,
+}: {
+  kind: PaymentProgressKind
+  paidPercent: number
+  overpaidPercent?: number | null
+  state?: TimelineState | null
+}) {
+  const paidArc = clampProgressPercent(paidPercent)
+  const extraPercent = normalizedOverpaidPercent(kind, overpaidPercent)
+  const extraFullTurns = Math.min(Math.floor(extraPercent / 100), 2)
+  const extraRemainder = extraPercent % 100
+  const isActive = state === 'active'
+  const paidStroke =
+    kind === 'overpaid'
+      ? isActive
+        ? 'stroke-emerald-300'
+        : 'stroke-zinc-300'
+      : isActive
+        ? 'stroke-emerald-500'
+        : 'stroke-zinc-500'
+  const extraFullStroke = isActive ? 'stroke-emerald-500' : 'stroke-zinc-500'
+  const extraStroke = isActive ? 'stroke-emerald-600' : 'stroke-zinc-800'
+
+  return (
+    <span className="relative inline-flex size-4 shrink-0 items-center justify-center">
+      <svg className="size-4 overflow-visible" viewBox="0 0 16 16" aria-hidden>
+        <title>Payment progress</title>
+        <circle cx="8" cy="8" r="5.8" fill="none" strokeWidth="1.4" className="stroke-zinc-200" />
+        <g transform="rotate(-90 8 8)">
+          {paidArc > 0 ? (
+            <circle
+              cx="8"
+              cy="8"
+              r="5.8"
+              fill="none"
+              pathLength="100"
+              strokeDasharray={`${paidArc} 100`}
+              strokeLinecap="round"
+              strokeWidth="1.7"
+              className={paidStroke}
+            />
+          ) : null}
+          {Array.from({ length: extraFullTurns }).map((_, turn) => (
+            <circle
+              key={`overpaid-full-${turn}`}
+              cx="8"
+              cy="8"
+              r={5.25 - turn * 0.45}
+              fill="none"
+              pathLength="100"
+              strokeDasharray="100 100"
+              strokeWidth={1.8 - turn * 0.15}
+              className={cn(extraFullStroke, turn > 0 && 'opacity-70')}
+            />
+          ))}
+          {extraRemainder > 0 ? (
+            <circle
+              cx="8"
+              cy="8"
+              r="5.25"
+              fill="none"
+              pathLength="100"
+              strokeDasharray={`${extraRemainder} 100`}
+              strokeLinecap="round"
+              strokeWidth="2.1"
+              className={extraStroke}
+            />
+          ) : null}
+        </g>
+      </svg>
+    </span>
+  )
+}
+
 /**
  * Signed carry into the next cycle: (previous_balance + this-cycle spend) − paid.
- * Positive => still owing (欠缴款); negative => overpaid credit (溢缴款).
+ * Positive => still owing; negative => overpaid credit.
  */
 function statementCarryForward(statement: CreditCardStatement): {
   signed: number
@@ -420,7 +545,7 @@ function TransactionTableRow({
     >
       <TableCell className="w-[120px] text-zinc-500">{transaction.date}</TableCell>
       <TableCell className="max-w-[300px]">
-        <div className={cn('truncate font-medium', readOnly ? 'text-zinc-500' : 'text-zinc-900')}>
+        <div className={cn('truncate font-normal', readOnly ? 'text-zinc-500' : 'text-zinc-900')}>
           {transaction.description}
         </div>
       </TableCell>
@@ -432,7 +557,7 @@ function TransactionTableRow({
               readOnly ? 'opacity-50' : 'opacity-100'
             )}
           >
-            <span className="inline-flex max-w-[10rem] items-center gap-1.5 rounded-full border border-zinc-200 px-2.5 py-1 text-[10px] font-medium tracking-tight text-zinc-600">
+            <span className="inline-flex max-w-[10rem] items-center gap-1.5 rounded-full border border-zinc-200 px-2.5 py-1 text-[10px] font-normal tracking-tight text-zinc-600">
               <CategoryIcon
                 {...CATEGORY_ICON_DISPLAY}
                 size={14}
@@ -442,7 +567,7 @@ function TransactionTableRow({
               <span className="truncate">{categoryMeta.parent}</span>
             </span>
             {categoryMeta.child && (
-              <span className="truncate text-[11px] font-medium text-zinc-500">
+              <span className="truncate text-[11px] font-normal text-zinc-500">
                 {categoryMeta.child}
               </span>
             )}
@@ -480,7 +605,7 @@ function TransactionTableRow({
       </TableCell>
       <TableCell className="text-right">
         <div className="flex flex-col items-end whitespace-nowrap tabular-nums">
-          <div className={cn('font-medium tracking-tight', amountColor)}>{displayAmount}</div>
+          <div className={cn('font-normal tracking-tight', amountColor)}>{displayAmount}</div>
           {originalAmountDisplay && (
             <div className="mt-1 text-[11px] font-mono tracking-tight text-zinc-400">
               Original {originalAmountDisplay}
@@ -498,6 +623,38 @@ function formatActivityDate(value: string): string {
     month: 'short',
     day: 'numeric',
   })
+}
+
+function formatTimelineDateParts(value: string): { month: string; day: string } {
+  const date = parseTxLocalDate(value)
+  return {
+    month: date.toLocaleDateString('en-US', { month: 'short' }),
+    day: date.toLocaleDateString('en-US', { day: 'numeric' }),
+  }
+}
+
+function formatTimelineDateLabel(value: string): string {
+  return parseTxLocalDate(value).toLocaleDateString('en-US', {
+    month: 'short',
+    day: 'numeric',
+    year: 'numeric',
+  })
+}
+
+function formatStatementDateRange(statement: CreditCardStatement): string {
+  return `${formatTimelineDateLabel(statement.cycle_start_date)} - ${formatTimelineDateLabel(
+    statement.closing_date
+  )}`
+}
+
+function formatStatementDueDate(statement: CreditCardStatement): string {
+  return `Due ${formatTimelineDateLabel(statement.due_date)}`
+}
+
+function formatStatementTitle(statement: CreditCardStatement): string {
+  const date = parseTxLocalDate(statement.closing_date)
+  const month = date.toLocaleDateString('en-US', { month: 'long' })
+  return `Statement ${month} ${date.getFullYear()}`
 }
 
 /**
@@ -522,6 +679,10 @@ function StatementActivityRow({
   const categoryLabel = categoryMeta
     ? [categoryMeta.parent, categoryMeta.child].filter(Boolean).join(' · ')
     : null
+  const accountLabel =
+    transaction.source_account || transaction.destination_account
+      ? [transaction.source_account, transaction.destination_account].filter(Boolean).join(' → ')
+      : '—'
 
   const magnitude = formatCurrency(transaction.amount, transaction.currency, TX_LIST_DECIMALS)
   const displayAmount = `${direction === 'in' ? '+' : '−'}${magnitude}`
@@ -535,47 +696,54 @@ function StatementActivityRow({
     : null
 
   return (
-    <div
+    <TableRow
       className={cn(
-        'flex items-center gap-4 border-t border-zinc-100 px-5 py-3 transition-colors first:border-t-0',
+        'border-zinc-100 transition-colors',
         canMutate ? 'cursor-pointer hover:bg-zinc-50/60' : 'cursor-default'
       )}
       onClick={() => {
         if (canMutate) onEdit?.(transaction)
       }}
     >
-      <span className="w-12 shrink-0 text-[11px] tabular-nums text-zinc-400">
-        {formatActivityDate(transaction.date)}
-      </span>
-      <div className="min-w-0 flex-1">
+      <TableCell className="w-[30%] min-w-0 py-3 pl-4 pr-3 align-middle">
         <div
           className={cn(
-            'truncate text-[13px] font-medium leading-snug',
-            readOnly ? 'text-zinc-400' : 'text-zinc-800'
+            'truncate text-[13px] font-normal leading-snug',
+            readOnly ? 'text-zinc-500' : 'text-zinc-900'
           )}
         >
           {transaction.description || (readOnly ? 'Balance reconciliation' : '—')}
         </div>
-        {categoryLabel ? (
-          <div className="mt-0.5 truncate text-[11px] leading-snug text-zinc-400">
-            {categoryLabel}
-          </div>
-        ) : null}
-      </div>
-      <div className="flex shrink-0 flex-col items-end tabular-nums">
-        <span
-          className={cn(
-            'text-[14px] font-semibold tracking-tight',
-            readOnly ? 'text-zinc-400' : 'text-zinc-900'
-          )}
-        >
-          {displayAmount}
+      </TableCell>
+      <TableCell className="w-24 py-3 pl-3 pr-3 align-middle text-[13px] tabular-nums text-zinc-900">
+        {formatActivityDate(transaction.date)}
+      </TableCell>
+      <TableCell className="w-[24%] py-3 pl-3 pr-3 align-middle">
+        <span className="block truncate text-[13px] leading-snug text-zinc-900">
+          {categoryLabel ?? '—'}
         </span>
-        {originalDisplay ? (
-          <span className="mt-0.5 text-[10px] text-zinc-400">Original {originalDisplay}</span>
-        ) : null}
-      </div>
-    </div>
+      </TableCell>
+      <TableCell className="w-[22%] py-3 pl-3 pr-3 align-middle">
+        <span className="block truncate text-[13px] leading-snug text-zinc-900">
+          {accountLabel}
+        </span>
+      </TableCell>
+      <TableCell className="w-36 py-3 pl-3 pr-4 text-right align-middle">
+        <div className="flex flex-col items-end tabular-nums">
+          <span
+            className={cn(
+              'text-[14px] font-normal tracking-tight',
+              readOnly ? 'text-zinc-500' : 'text-zinc-900'
+            )}
+          >
+            {displayAmount}
+          </span>
+          {originalDisplay ? (
+            <span className="mt-0.5 text-[10px] text-zinc-400">Original {originalDisplay}</span>
+          ) : null}
+        </div>
+      </TableCell>
+    </TableRow>
   )
 }
 
@@ -604,38 +772,57 @@ function StatementActivityGroup({
   const subtotalDisplay = `${direction === 'in' ? '+' : '−'}${formatMoney(subtotal, currencyCode)}`
 
   return (
-    <div className="border-t border-zinc-100 first:border-t-0">
+    <div className="border-t border-zinc-100 py-2 first:border-t-0">
       <button
         type="button"
         onClick={() => setOpen((value) => !value)}
-        className="flex w-full items-center justify-between gap-3 px-5 py-2.5 text-left transition-colors hover:bg-zinc-50/60"
+        className="flex min-h-9 w-full items-center justify-between gap-3 rounded-lg bg-zinc-100/80 px-4 py-2 text-left transition-colors hover:bg-zinc-100"
         aria-expanded={open}
       >
         <span className="flex items-center gap-2">
           <ChevronRight
             className={cn(
-              'size-3.5 shrink-0 text-zinc-300 transition-transform',
+              'size-3 shrink-0 text-zinc-400 transition-transform',
               open && 'rotate-90'
             )}
             strokeWidth={2}
             aria-hidden
           />
-          <span className="text-[11px] font-medium text-zinc-500">{label}</span>
-          <span className="text-[11px] tabular-nums text-zinc-400">{transactions.length}</span>
+          <span className="text-[13px] font-normal text-zinc-700">{label}</span>
+          <span className="text-[12px] tabular-nums text-zinc-500">{transactions.length}</span>
         </span>
-        <span className="text-[11px] tabular-nums text-zinc-400">{subtotalDisplay}</span>
+        <span className="text-[12px] tabular-nums text-zinc-500">{subtotalDisplay}</span>
       </button>
       {open ? (
-        <div className="flex flex-col">
-          {transactions.map((tx) => (
-            <StatementActivityRow
-              key={tx.id}
-              transaction={tx}
-              direction={direction}
-              onEdit={onEdit}
-            />
-          ))}
-        </div>
+        <Table className="mt-1">
+          <TableHeader>
+            <TableRow className="border-zinc-100 hover:bg-transparent">
+              <TableHead className="h-8 w-[30%] pl-4 text-[11px] font-normal text-zinc-400">
+                Description
+              </TableHead>
+              <TableHead className="h-8 w-24 text-[11px] font-normal text-zinc-400">Date</TableHead>
+              <TableHead className="h-8 w-[24%] text-[11px] font-normal text-zinc-400">
+                Category
+              </TableHead>
+              <TableHead className="h-8 w-[22%] text-[11px] font-normal text-zinc-400">
+                Account
+              </TableHead>
+              <TableHead className="h-8 w-36 pr-4 text-right text-[11px] font-normal text-zinc-400">
+                Amount
+              </TableHead>
+            </TableRow>
+          </TableHeader>
+          <TableBody>
+            {transactions.map((tx) => (
+              <StatementActivityRow
+                key={tx.id}
+                transaction={tx}
+                direction={direction}
+                onEdit={onEdit}
+              />
+            ))}
+          </TableBody>
+        </Table>
       ) : null}
     </div>
   )
@@ -676,6 +863,7 @@ export function AccountDetailPage() {
   const [metadataDefaultFundingAccountId, setMetadataDefaultFundingAccountId] = useState('none')
   const [transactionToEdit, setTransactionToEdit] = useState<TransactionResponse | null>(null)
   const [statementToPay, setStatementToPay] = useState<CreditCardStatement | null>(null)
+  const [hoveredStatementKey, setHoveredStatementKey] = useState<string | null>(null)
   const [payMode, setPayMode] = useState<PaymentMode>('minimum')
   const [payCustomAmount, setPayCustomAmount] = useState('')
   const [payFundingAccountId, setPayFundingAccountId] = useState('')
@@ -858,6 +1046,11 @@ export function AccountDetailPage() {
   const currentCardOwed = isCreditCard ? Math.max(-account.current_balance, 0) : null
   const cardCreditBalance = isCreditCard ? Math.max(account.current_balance, 0) : null
   const headlineBalance = isCreditCard ? (currentCardOwed ?? 0) : account.current_balance
+  const utilizationPct =
+    typeof creditCard?.utilization_pct === 'number'
+      ? Math.max(0, Math.min(100, creditCard.utilization_pct))
+      : null
+  const todayIso = localIsoDate(new Date())
 
   const formattedBalanceParts = new Intl.NumberFormat('en-US', {
     style: 'currency',
@@ -1152,16 +1345,16 @@ export function AccountDetailPage() {
           {/* Middle: Balance & Flow */}
           <div className="flex flex-col justify-center xl:px-8 xl:border-r border-zinc-300/50 flex-1">
             <div className="text-zinc-600 text-[15px] mb-1">{balanceLabel}</div>
-            <div className="text-[40px] font-semibold tracking-tight text-zinc-900 mb-2 leading-none">
+            <div className="text-[40px] font-normal tracking-tight text-zinc-900 mb-2 leading-none">
               {integerPart}
-              <span className="text-[24px] text-zinc-600 font-medium">{decimalPart}</span>
+              <span className="text-[24px] text-zinc-600 font-normal">{decimalPart}</span>
             </div>
             {momChange.pct == null ? (
-              <div className="mb-8 text-sm font-medium text-zinc-400">MoM —</div>
+              <div className="mb-8 text-sm font-normal text-zinc-400">MoM —</div>
             ) : (
               <div
                 className={cn(
-                  'mb-8 flex items-center gap-1.5 text-sm font-medium tabular-nums',
+                  'mb-8 flex items-center gap-1.5 text-sm font-normal tabular-nums',
                   momChange.pct >= 0 ? 'text-emerald-600' : 'text-red-600'
                 )}
               >
@@ -1178,14 +1371,14 @@ export function AccountDetailPage() {
 
             <div className="flex gap-12">
               <div>
-                <div className="text-zinc-500 text-xs mb-1.5 font-medium">Income</div>
-                <div className="font-semibold text-zinc-900">
+                <div className="text-zinc-500 text-xs mb-1.5 font-normal">Income</div>
+                <div className="font-normal text-zinc-900">
                   {formatMoney(inflow, account.currency_code)}
                 </div>
               </div>
               <div>
-                <div className="text-zinc-500 text-xs mb-1.5 font-medium">Expenses</div>
-                <div className="font-semibold text-zinc-900">
+                <div className="text-zinc-500 text-xs mb-1.5 font-normal">Expenses</div>
+                <div className="font-normal text-zinc-900">
                   {formatMoney(outflow, account.currency_code)}
                 </div>
               </div>
@@ -1197,7 +1390,7 @@ export function AccountDetailPage() {
             {isCreditCard ? (
               <section aria-label="Credit card profile" className="flex flex-col gap-5">
                 <div className="flex items-baseline justify-between gap-4">
-                  <h2 className="text-[15px] font-semibold tracking-tight text-zinc-900">
+                  <h2 className="text-[15px] font-normal tracking-tight text-zinc-900">
                     Credit profile
                   </h2>
                   <span className="text-xs text-zinc-500">
@@ -1210,7 +1403,7 @@ export function AccountDetailPage() {
                 <dl className="flex flex-col divide-y divide-zinc-200/70">
                   <div className="flex items-baseline justify-between gap-6 py-3">
                     <dt className="text-sm text-zinc-500">Current cycle owed</dt>
-                    <dd className="text-right text-2xl font-semibold tracking-tight text-zinc-900 tabular-nums">
+                    <dd className="text-right text-2xl font-normal tracking-tight text-zinc-900 tabular-nums">
                       {typeof creditCard?.next_statement_amount === 'number'
                         ? formatMoney(creditCard.next_statement_amount, account.currency_code)
                         : '—'}
@@ -1219,7 +1412,7 @@ export function AccountDetailPage() {
 
                   <div className="flex items-baseline justify-between gap-6 py-3">
                     <dt className="text-sm text-zinc-500">This cycle new</dt>
-                    <dd className="text-right text-sm font-semibold text-zinc-900 tabular-nums">
+                    <dd className="text-right text-sm font-normal text-zinc-900 tabular-nums">
                       {typeof creditCard?.next_statement_new_charges === 'number'
                         ? formatMoney(creditCard.next_statement_new_charges, account.currency_code)
                         : '—'}
@@ -1228,7 +1421,7 @@ export function AccountDetailPage() {
 
                   <div className="flex items-baseline justify-between gap-6 py-3">
                     <dt className="text-sm text-zinc-500">Credit limit</dt>
-                    <dd className="text-right text-sm font-semibold text-zinc-900 tabular-nums">
+                    <dd className="text-right text-sm font-normal text-zinc-900 tabular-nums">
                       {typeof creditCard?.credit_limit === 'number'
                         ? formatMoney(creditCard.credit_limit, account.currency_code)
                         : '—'}
@@ -1237,7 +1430,7 @@ export function AccountDetailPage() {
 
                   <div className="flex items-baseline justify-between gap-6 py-3">
                     <dt className="text-sm text-zinc-500">Available credit</dt>
-                    <dd className="text-right text-sm font-semibold text-zinc-900 tabular-nums">
+                    <dd className="text-right text-sm font-normal text-zinc-900 tabular-nums">
                       {typeof creditCard?.available_credit === 'number'
                         ? formatMoney(creditCard.available_credit, account.currency_code)
                         : '—'}
@@ -1246,22 +1439,26 @@ export function AccountDetailPage() {
 
                   <div className="flex items-baseline justify-between gap-6 py-3">
                     <dt className="text-sm text-zinc-500">Utilization</dt>
-                    <dd className="text-right text-sm font-semibold text-zinc-900 tabular-nums">
-                      {typeof creditCard?.utilization_pct === 'number'
-                        ? `${creditCard.utilization_pct.toFixed(1)}%`
-                        : '—'}
-                    </dd>
-                  </div>
-
-                  <div className="flex items-baseline justify-between gap-6 py-3">
-                    <dt className="text-sm text-zinc-500">Grace / autopay</dt>
-                    <dd className="text-right text-sm font-semibold text-zinc-900">
-                      {creditCard?.grace_period_days != null
-                        ? `${creditCard.grace_period_days}d`
-                        : '—'}
-                      {creditCard?.autopay_mode
-                        ? ` · ${creditCard.autopay_mode.replaceAll('_', ' ')}`
-                        : ''}
+                    <dd className="flex min-w-[180px] flex-col items-end gap-1.5 text-right text-sm font-normal text-zinc-900 tabular-nums">
+                      {utilizationPct == null ? (
+                        '—'
+                      ) : (
+                        <>
+                          <span>{creditCard?.utilization_pct?.toFixed(1)}%</span>
+                          <span
+                            className="h-1.5 w-full overflow-hidden rounded-full bg-zinc-200/80"
+                            aria-hidden
+                          >
+                            <span
+                              className={cn(
+                                'block h-full rounded-full',
+                                utilizationPct >= 80 ? 'bg-zinc-900' : 'bg-zinc-500'
+                              )}
+                              style={{ width: `${utilizationPct}%` }}
+                            />
+                          </span>
+                        </>
+                      )}
                     </dd>
                   </div>
                 </dl>
@@ -1272,23 +1469,18 @@ export function AccountDetailPage() {
 
         <div className="flex flex-col gap-4">
           <div className="flex flex-col gap-1 sm:flex-row sm:items-center sm:justify-between sm:gap-4">
-            <div className="flex flex-col gap-1">
-              <h2 className="text-lg font-semibold tracking-tight text-zinc-900">
+            <div className="flex flex-col">
+              <h2 className="text-lg font-normal tracking-tight text-zinc-900">
                 {isCreditCard ? 'Statement activity' : 'Recent Transactions'}
               </h2>
-              <p className="text-xs text-zinc-500">
-                {isCreditCard
-                  ? 'Transactions are grouped by statement cycle. Open cycle appears first.'
-                  : 'Click a row to edit this transaction (light form, separate from Transactions page).'}
-              </p>
             </div>
 
             <div className="flex shrink-0 items-center gap-3 max-sm:mt-2">
               {settingsFlash ? (
-                <div className="text-xs font-medium text-emerald-600">{settingsFlash}</div>
+                <div className="text-xs font-normal text-emerald-600">{settingsFlash}</div>
               ) : null}
               {reconcileFlash ? (
-                <div className="text-xs font-medium text-emerald-600">{reconcileFlash}</div>
+                <div className="text-xs font-normal text-emerald-600">{reconcileFlash}</div>
               ) : null}
               <Button type="button" variant="outline" size="sm" onClick={openSettingsEditor}>
                 Card setup
@@ -1313,7 +1505,7 @@ export function AccountDetailPage() {
           </div>
 
           {isCreditCard ? (
-            <div className="flex flex-col gap-4">
+            <div className="flex flex-col">
               {statementsLoading || transactionsLoading ? (
                 <div className="rounded-xl border border-zinc-200/60 bg-white p-8 text-center text-sm text-zinc-500">
                   Loading statement activity...
@@ -1323,136 +1515,261 @@ export function AccountDetailPage() {
                   No statement cycles found for this card.
                 </div>
               ) : (
-                statementGroups.map(({ statement, credits, charges }) => (
-                  <section
-                    key={statement.id ?? `${statement.cycle_start_date}-${statement.closing_date}`}
-                    className="overflow-hidden rounded-xl border border-zinc-200/60 bg-white shadow-sm"
-                  >
-                    <div className="flex flex-col gap-3 border-b border-zinc-200/70 bg-zinc-50/60 px-4 py-3 lg:flex-row lg:items-center lg:justify-between">
-                      <div className="min-w-0">
-                        <div className="flex flex-wrap items-center gap-2">
-                          <h3 className="text-sm font-semibold tracking-tight text-zinc-900">
-                            {statement.cycle_start_date} – {statement.closing_date}
-                          </h3>
-                          <span className="rounded-full border border-zinc-200 bg-white px-2 py-0.5 text-[11px] font-medium text-zinc-600">
-                            {statementStatusLabel(statement)}
-                          </span>
-                        </div>
-                        <p className="mt-1 text-xs text-zinc-500">
-                          {statement.is_open ? 'Closes' : 'Due'}{' '}
-                          {statement.is_open ? statement.closing_date : statement.due_date} ·
-                          Minimum{' '}
-                          {formatMoney(statement.minimum_payment_due, account.currency_code)}
-                        </p>
-                      </div>
-                      <div className="flex flex-col items-stretch gap-3 sm:min-w-[300px]">
-                        <div className="flex items-end justify-between gap-4">
-                          <span className="text-[11px] font-medium text-zinc-500">
-                            Statement owed · 本期账单
-                          </span>
-                          <span className="text-2xl font-semibold tracking-tight text-zinc-900 tabular-nums">
-                            {formatMoney(statement.statement_balance, account.currency_code)}
-                          </span>
-                        </div>
-                        <dl className="flex flex-col gap-1 rounded-lg bg-zinc-50/80 px-3 py-2 text-xs tabular-nums">
-                          <div className="flex items-center justify-between text-zinc-500">
-                            <dt>上期结余 · Previous balance</dt>
-                            <dd className="text-zinc-700">
-                              {formatMoney(statement.previous_balance, account.currency_code)}
-                            </dd>
-                          </div>
-                          <div className="flex items-center justify-between text-zinc-500">
-                            <dt>
-                              <span className="mr-1 text-zinc-400">＋</span>本期消费 · This cycle
-                              spend
-                            </dt>
-                            <dd className="text-zinc-700">
-                              {formatMoney(statement.new_charges, account.currency_code)}
-                            </dd>
-                          </div>
-                          <div className="flex items-center justify-between border-t border-zinc-200/70 pt-1 text-zinc-600">
-                            <dt>
-                              <span className="mr-1 text-zinc-400">＝</span>本期账单 · Statement
-                              owed
-                            </dt>
-                            <dd className="font-semibold text-zinc-900">
-                              {formatMoney(statement.statement_balance, account.currency_code)}
-                            </dd>
-                          </div>
-                          <div className="flex items-center justify-between text-zinc-500">
-                            <dt>
-                              <span className="mr-1 text-zinc-400">−</span>已还 · Paid
-                            </dt>
-                            <dd className="text-zinc-700">
-                              {formatMoney(statement.paid_amount, account.currency_code)}
-                            </dd>
-                          </div>
-                          {(() => {
-                            const carry = statementCarryForward(statement)
-                            const label =
-                              carry.kind === 'overpaid'
-                                ? '溢缴款 · Overpaid credit'
-                                : carry.kind === 'owing'
-                                  ? '欠缴款 · Carried debt'
-                                  : '已结清 · Settled'
-                            return (
-                              <div className="flex items-center justify-between border-t border-zinc-200/70 pt-1">
-                                <dt className="font-medium text-zinc-600">
-                                  结转下期 · {label}
-                                </dt>
-                                <dd className="font-semibold text-zinc-900">
-                                  {carry.kind === 'settled'
-                                    ? formatMoney(0, account.currency_code)
-                                    : `${carry.kind === 'overpaid' ? '+' : '−'}${formatMoney(
-                                        carry.magnitude,
-                                        account.currency_code
-                                      )}`}
-                                </dd>
-                              </div>
-                            )
-                          })()}
-                        </dl>
-                        {statement.id && statementRemainingDue(statement) > 0.005 ? (
-                          <Button
-                            type="button"
-                            variant="outline"
-                            size="sm"
-                            className="self-end"
-                            onClick={() => openPayDialog(statement)}
+                <div
+                  className="relative"
+                  style={
+                    {
+                      '--timeline-x': '12px',
+                      '--timeline-node-y': '18px',
+                    } as React.CSSProperties
+                  }
+                >
+                  <span
+                    aria-hidden
+                    className="absolute bottom-0 left-[var(--timeline-x)] top-[var(--timeline-node-y)] -translate-x-1/2 border-l border-dashed border-zinc-300"
+                  />
+                  {statementGroups.map(({ statement, credits, charges }, index) => {
+                    const statementDisplayStatus = resolveStatementDisplayStatus(
+                      statement,
+                      todayIso
+                    )
+                    const segmentClassName = timelineSegmentClassName(
+                      statement.timeline_segment_state
+                    )
+                    const statementKey =
+                      statement.id ?? `${statement.cycle_start_date}-${statement.closing_date}`
+                    const showStatementDateRange = hoveredStatementKey === statementKey
+                    const segmentStyle = {
+                      bottom:
+                        index >= statementGroups.length - 1
+                          ? '0px'
+                          : 'calc(-1 * var(--timeline-node-y))',
+                    } as React.CSSProperties
+                    return (
+                      <section
+                        key={statementKey}
+                        className="grid grid-cols-[24px_minmax(0,1fr)] gap-2 bg-transparent"
+                      >
+                        <div className="relative">
+                          {segmentClassName ? (
+                            <span
+                              aria-hidden
+                              className={cn(
+                                'absolute left-[var(--timeline-x)] top-[var(--timeline-node-y)] w-px -translate-x-1/2',
+                                segmentClassName
+                              )}
+                              style={segmentStyle}
+                            />
+                          ) : null}
+                          <div
+                            className="relative h-9 w-full"
+                            onMouseEnter={() => setHoveredStatementKey(statementKey)}
+                            onMouseLeave={() =>
+                              setHoveredStatementKey((current) =>
+                                current === statementKey ? null : current
+                              )
+                            }
+                            onFocus={() => setHoveredStatementKey(statementKey)}
+                            onBlur={() =>
+                              setHoveredStatementKey((current) =>
+                                current === statementKey ? null : current
+                              )
+                            }
                           >
-                            {statement.is_open ? 'Pay current balance' : 'Pay statement'}
-                          </Button>
-                        ) : null}
-                      </div>
-                    </div>
-                    {credits.length === 0 && charges.length === 0 ? (
-                      <div className="px-5 py-8 text-center text-[13px] text-zinc-400">
-                        No activity in this cycle.
-                      </div>
-                    ) : (
-                      <div className="flex flex-col">
-                        <StatementActivityGroup
-                          label="入金 · Payments & credits"
-                          direction="in"
-                          transactions={credits}
-                          currencyCode={account.currency_code}
-                          onEdit={(tx) => {
-                            if (!isBalanceReconciliationTransaction(tx)) setTransactionToEdit(tx)
-                          }}
-                        />
-                        <StatementActivityGroup
-                          label="本期消费 · Charges"
-                          direction="out"
-                          transactions={charges}
-                          currencyCode={account.currency_code}
-                          onEdit={(tx) => {
-                            if (!isBalanceReconciliationTransaction(tx)) setTransactionToEdit(tx)
-                          }}
-                        />
-                      </div>
-                    )}
-                  </section>
-                ))
+                            <span
+                              className={cn(
+                                'absolute left-[var(--timeline-x)] top-1/2 z-10 size-1.5 -translate-x-1/2 -translate-y-1/2 rounded-full border bg-white',
+                                timelineNodeClassName(statement.timeline_node_state)
+                              )}
+                              aria-label={formatStatementDateRange(statement)}
+                            />
+                          </div>
+                        </div>
+
+                        <div className="min-w-0 pb-5">
+                          {showStatementDateRange ? (
+                            <div className="flex h-9 items-center text-[13px] font-normal text-zinc-500 tabular-nums">
+                              {formatStatementDateRange(statement)}
+                            </div>
+                          ) : (
+                            <div className="flex h-9 items-center justify-between gap-3 overflow-visible px-0">
+                              <div className="min-w-0">
+                                <div className="flex flex-wrap items-center gap-2">
+                                  <StatementStatusIcon
+                                    progressPercent={statement.payment_progress_paid_percent}
+                                    status={statement.status}
+                                  />
+                                  <h3 className="text-[14px] font-normal tracking-tight text-zinc-900">
+                                    {formatStatementTitle(statement)}
+                                  </h3>
+                                  <span className="whitespace-nowrap text-[13px] text-zinc-500 tabular-nums">
+                                    {formatStatementDueDate(statement)}
+                                  </span>
+                                </div>
+                              </div>
+                              <div className="flex items-center justify-end gap-4 text-[13px] sm:min-w-[560px]">
+                                <span
+                                  className={cn(
+                                    'rounded px-1.5 py-0.5 text-[12px] font-normal capitalize leading-none',
+                                    statementStatusBadgeClassName(statementDisplayStatus)
+                                  )}
+                                >
+                                  {statementDisplayStatus}
+                                </span>
+                                <span className="flex items-center gap-1.5 whitespace-nowrap text-zinc-600">
+                                  <PaymentProgressRing
+                                    kind={statement.payment_progress_kind}
+                                    paidPercent={statement.payment_progress_paid_percent}
+                                    overpaidPercent={statement.payment_progress_overpaid_percent}
+                                    state={statement.timeline_node_state}
+                                  />
+                                  <span className="tabular-nums">
+                                    {statement.payment_progress_label}
+                                  </span>
+                                </span>
+                                <span className="whitespace-nowrap tabular-nums text-zinc-700">
+                                  {formatMoney(statement.paid_amount, account.currency_code)} paid
+                                </span>
+                                <div className="group relative flex justify-end whitespace-nowrap">
+                                  <button
+                                    type="button"
+                                    className="text-sm text-zinc-900 tabular-nums outline-none"
+                                  >
+                                    <span
+                                      className={cn(
+                                        'inline rounded-sm font-medium underline underline-offset-2 transition-colors',
+                                        dueAmountUnderlineClassName(statement.timeline_node_state)
+                                      )}
+                                    >
+                                      {formatMoney(
+                                        statement.statement_balance,
+                                        account.currency_code
+                                      )}
+                                    </span>{' '}
+                                    <span className="font-normal">due</span>
+                                  </button>
+                                  <dl className="pointer-events-none absolute right-0 top-full z-20 mt-2 hidden w-[320px] flex-col gap-1 rounded-md border border-zinc-200 bg-white px-3 py-2 text-xs tabular-nums shadow-lg group-hover:flex group-focus-within:flex">
+                                    <div className="flex items-center justify-between gap-4 text-zinc-500">
+                                      <dt>Previous balance</dt>
+                                      <dd className="text-zinc-700">
+                                        {formatMoney(
+                                          statement.previous_balance,
+                                          account.currency_code
+                                        )}
+                                      </dd>
+                                    </div>
+                                    <div className="flex items-center justify-between gap-4 text-zinc-500">
+                                      <dt>
+                                        <span className="mr-1 text-zinc-400">+</span>This cycle
+                                        spend
+                                      </dt>
+                                      <dd className="text-zinc-700">
+                                        {formatMoney(statement.new_charges, account.currency_code)}
+                                      </dd>
+                                    </div>
+                                    <div className="flex items-center justify-between gap-4 border-t border-zinc-200/70 pt-1 text-zinc-600">
+                                      <dt>
+                                        <span className="mr-1 text-zinc-400">=</span>Statement owed
+                                      </dt>
+                                      <dd className="font-normal text-zinc-900">
+                                        {formatMoney(
+                                          statement.statement_balance,
+                                          account.currency_code
+                                        )}
+                                      </dd>
+                                    </div>
+                                    <div className="flex items-center justify-between gap-4 text-zinc-500">
+                                      <dt>
+                                        <span className="mr-1 text-zinc-400">-</span>Paid
+                                      </dt>
+                                      <dd className="text-zinc-700">
+                                        {formatMoney(statement.paid_amount, account.currency_code)}
+                                      </dd>
+                                    </div>
+                                    {(() => {
+                                      const carry = statementCarryForward(statement)
+                                      const label =
+                                        carry.kind === 'overpaid'
+                                          ? 'Overpaid credit'
+                                          : carry.kind === 'owing'
+                                            ? 'Carried debt'
+                                            : 'Settled'
+                                      return (
+                                        <div className="flex items-center justify-between gap-4 border-t border-zinc-200/70 pt-1">
+                                          <dt className="font-normal text-zinc-600">
+                                            Carry forward · {label}
+                                          </dt>
+                                          <dd className="font-normal text-zinc-900">
+                                            {carry.kind === 'settled'
+                                              ? formatMoney(0, account.currency_code)
+                                              : `${carry.kind === 'overpaid' ? '+' : '−'}${formatMoney(
+                                                  carry.magnitude,
+                                                  account.currency_code
+                                                )}`}
+                                          </dd>
+                                        </div>
+                                      )
+                                    })()}
+                                  </dl>
+                                </div>
+                                {statement.id && statementRemainingDue(statement) > 0.005 ? (
+                                  <Button
+                                    type="button"
+                                    variant="ghost"
+                                    size="sm"
+                                    className="size-7 p-0 text-zinc-500 shadow-none hover:text-zinc-900"
+                                    onClick={() => openPayDialog(statement)}
+                                    aria-label={
+                                      statement.is_open ? 'Pay current balance' : 'Pay statement'
+                                    }
+                                    title={
+                                      statement.is_open ? 'Pay current balance' : 'Pay statement'
+                                    }
+                                  >
+                                    <HugeiconsIcon
+                                      icon={CreditCardIcon}
+                                      size={14}
+                                      strokeWidth={1.8}
+                                      aria-hidden
+                                    />
+                                  </Button>
+                                ) : null}
+                              </div>
+                            </div>
+                          )}
+                          {credits.length === 0 && charges.length === 0 ? (
+                            <div className="px-5 py-8 text-center text-[13px] text-zinc-400">
+                              No activity in this cycle.
+                            </div>
+                          ) : (
+                            <div className="flex flex-col">
+                              <StatementActivityGroup
+                                label="Payments & credits"
+                                direction="in"
+                                transactions={credits}
+                                currencyCode={account.currency_code}
+                                onEdit={(tx) => {
+                                  if (!isBalanceReconciliationTransaction(tx))
+                                    setTransactionToEdit(tx)
+                                }}
+                              />
+                              <StatementActivityGroup
+                                label="Charges"
+                                direction="out"
+                                transactions={charges}
+                                currencyCode={account.currency_code}
+                                onEdit={(tx) => {
+                                  if (!isBalanceReconciliationTransaction(tx))
+                                    setTransactionToEdit(tx)
+                                }}
+                              />
+                            </div>
+                          )}
+                        </div>
+                      </section>
+                    )
+                  })}
+                </div>
               )}
             </div>
           ) : (
@@ -1571,7 +1888,7 @@ export function AccountDetailPage() {
               {statementToPay ? (
                 <div className="flex flex-col gap-4">
                   <div className="rounded-xl border border-zinc-200/70 bg-zinc-50/70 p-3 text-sm">
-                    <div className="font-medium text-zinc-900">
+                    <div className="font-normal text-zinc-900">
                       {statementToPay.cycle_start_date} – {statementToPay.closing_date}
                     </div>
                     <div className="mt-1 text-zinc-500 tabular-nums">
@@ -1680,7 +1997,7 @@ export function AccountDetailPage() {
                   ) : null}
 
                   {payError ? (
-                    <div className="text-xs font-medium text-red-600">{payError}</div>
+                    <div className="text-xs font-normal text-red-600">{payError}</div>
                   ) : null}
                 </div>
               ) : null}
@@ -1935,7 +2252,7 @@ export function AccountDetailPage() {
                 ) : null}
 
                 {settingsError ? (
-                  <div className="text-sm font-medium text-red-600">{settingsError}</div>
+                  <div className="text-sm font-normal text-red-600">{settingsError}</div>
                 ) : null}
               </div>
               <DialogFooter>
@@ -1969,7 +2286,7 @@ export function AccountDetailPage() {
               </DialogHeader>
               <div className="flex flex-col gap-3">
                 <div className="flex flex-col gap-1.5">
-                  <div className="text-[11px] font-medium text-zinc-500">Target balance</div>
+                  <div className="text-[11px] font-normal text-zinc-500">Target balance</div>
                   <Input
                     key={`rec-amt-${account.id}-${reconcileAmountFieldKey}`}
                     ref={targetAmountInputRef}
@@ -1981,7 +2298,7 @@ export function AccountDetailPage() {
                   />
                 </div>
                 <div className="flex flex-col gap-1.5">
-                  <div className="text-[11px] font-medium text-zinc-500">Note (optional)</div>
+                  <div className="text-[11px] font-normal text-zinc-500">Note (optional)</div>
                   <Input
                     value={reconcileNotes}
                     onChange={(ev) => setReconcileNotes(ev.target.value)}
@@ -1990,7 +2307,7 @@ export function AccountDetailPage() {
                   />
                 </div>
                 {reconcileError ? (
-                  <div className="text-xs font-medium text-red-600">{reconcileError}</div>
+                  <div className="text-xs font-normal text-red-600">{reconcileError}</div>
                 ) : null}
               </div>
               <DialogFooter>

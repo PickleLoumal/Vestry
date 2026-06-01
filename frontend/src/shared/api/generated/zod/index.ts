@@ -2867,6 +2867,11 @@ export const listCreditCardStatementsAccountsAccountIdStatementsGetHeader = zod.
   authorization: zod.union([zod.string(), zod.null()]).optional(),
 })
 
+export const listCreditCardStatementsAccountsAccountIdStatementsGetResponsePaymentProgressPaidPercentMin = 0
+export const listCreditCardStatementsAccountsAccountIdStatementsGetResponsePaymentProgressPaidPercentMax = 100
+
+export const listCreditCardStatementsAccountsAccountIdStatementsGetResponsePaymentProgressOverpaidPercentMinOne = 0
+
 export const listCreditCardStatementsAccountsAccountIdStatementsGetResponseItem = zod.object({
   id: zod.union([zod.string(), zod.null()]).optional(),
   account_id: zod.string(),
@@ -2880,7 +2885,33 @@ export const listCreditCardStatementsAccountsAccountIdStatementsGetResponseItem 
   statement_balance: zod.number(),
   minimum_payment_due: zod.number(),
   paid_amount: zod.number(),
+  payment_progress_label: zod.string(),
+  payment_progress_kind: zod.enum(['paid', 'overpaid']),
+  payment_progress_paid_percent: zod
+    .number()
+    .min(
+      listCreditCardStatementsAccountsAccountIdStatementsGetResponsePaymentProgressPaidPercentMin
+    )
+    .max(
+      listCreditCardStatementsAccountsAccountIdStatementsGetResponsePaymentProgressPaidPercentMax
+    ),
+  payment_progress_overpaid_percent: zod
+    .union([
+      zod
+        .number()
+        .min(
+          listCreditCardStatementsAccountsAccountIdStatementsGetResponsePaymentProgressOverpaidPercentMinOne
+        ),
+      zod.null(),
+    ])
+    .optional(),
   status: zod.string(),
+  timeline_node_state: zod
+    .union([zod.enum(['pending', 'active', 'inactive']), zod.null()])
+    .optional(),
+  timeline_segment_state: zod
+    .union([zod.enum(['pending', 'active', 'inactive']), zod.null()])
+    .optional(),
   source: zod.string(),
   is_confirmed: zod.boolean(),
   is_open: zod.boolean(),
@@ -2926,6 +2957,11 @@ export const payCreditCardStatementAccountsAccountIdStatementsStatementIdPayPost
     .optional(),
 })
 
+export const payCreditCardStatementAccountsAccountIdStatementsStatementIdPayPostResponseStatementPaymentProgressPaidPercentMin = 0
+export const payCreditCardStatementAccountsAccountIdStatementsStatementIdPayPostResponseStatementPaymentProgressPaidPercentMax = 100
+
+export const payCreditCardStatementAccountsAccountIdStatementsStatementIdPayPostResponseStatementPaymentProgressOverpaidPercentMinOne = 0
+
 export const payCreditCardStatementAccountsAccountIdStatementsStatementIdPayPostResponse =
   zod.object({
     statement: zod.object({
@@ -2941,7 +2977,33 @@ export const payCreditCardStatementAccountsAccountIdStatementsStatementIdPayPost
       statement_balance: zod.number(),
       minimum_payment_due: zod.number(),
       paid_amount: zod.number(),
+      payment_progress_label: zod.string(),
+      payment_progress_kind: zod.enum(['paid', 'overpaid']),
+      payment_progress_paid_percent: zod
+        .number()
+        .min(
+          payCreditCardStatementAccountsAccountIdStatementsStatementIdPayPostResponseStatementPaymentProgressPaidPercentMin
+        )
+        .max(
+          payCreditCardStatementAccountsAccountIdStatementsStatementIdPayPostResponseStatementPaymentProgressPaidPercentMax
+        ),
+      payment_progress_overpaid_percent: zod
+        .union([
+          zod
+            .number()
+            .min(
+              payCreditCardStatementAccountsAccountIdStatementsStatementIdPayPostResponseStatementPaymentProgressOverpaidPercentMinOne
+            ),
+          zod.null(),
+        ])
+        .optional(),
       status: zod.string(),
+      timeline_node_state: zod
+        .union([zod.enum(['pending', 'active', 'inactive']), zod.null()])
+        .optional(),
+      timeline_segment_state: zod
+        .union([zod.enum(['pending', 'active', 'inactive']), zod.null()])
+        .optional(),
       source: zod.string(),
       is_confirmed: zod.boolean(),
       is_open: zod.boolean(),

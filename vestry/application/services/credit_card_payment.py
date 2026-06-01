@@ -26,6 +26,7 @@ from vestry.ledger.repositories.credit_card_statement import (
 from vestry.ledger.services.account_balance import compute_single_account_balance
 from vestry.ledger.services.credit_card_statements import (
     classify_payment,
+    payment_progress,
     remaining_statement_due,
     resolve_payment_amount,
 )
@@ -314,6 +315,10 @@ class CreditCardPaymentService(LedgerRepositoryBase):
         statement: CreditCardStatementModel,
         transaction: dict[str, Any],
     ) -> dict[str, Any]:
+        progress = payment_progress(
+            paid_amount=statement.paid_amount,
+            statement_balance=statement.statement_balance,
+        )
         return {
             "statement": {
                 "id": str(statement.id),
@@ -328,6 +333,10 @@ class CreditCardPaymentService(LedgerRepositoryBase):
                 "statement_balance": float(statement.statement_balance),
                 "minimum_payment_due": float(statement.minimum_payment_due),
                 "paid_amount": float(statement.paid_amount),
+                "payment_progress_label": progress.label,
+                "payment_progress_kind": progress.kind,
+                "payment_progress_paid_percent": progress.paid_percent,
+                "payment_progress_overpaid_percent": progress.overpaid_percent,
                 "status": statement.status,
                 "source": statement.source,
                 "is_confirmed": bool(statement.is_confirmed),

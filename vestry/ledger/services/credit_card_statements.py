@@ -11,6 +11,7 @@ from typing import Any, Literal
 Money = Decimal
 PaymentMode = Literal["minimum", "full", "custom"]
 PaymentClassification = Literal["under", "exact", "over"]
+PaymentProgressKind = Literal["paid", "overpaid"]
 
 _CENT = Decimal("0.01")
 
@@ -32,6 +33,14 @@ class DraftStatement:
     minimum_payment_due: Money
     is_open: bool
     paid_amount: Money = Decimal("0.00")
+
+
+@dataclass(frozen=True)
+class PaymentProgress:
+    label: str
+    kind: PaymentProgressKind
+    paid_percent: int
+    overpaid_percent: int | None = None
 
 
 def _q2(value: Decimal | float | int | str | None) -> Decimal:
@@ -203,6 +212,59 @@ def classify_payment(
     if paid > balance:
         return "over"
     return "exact"
+
+
+def payment_progress(
+    *,
+    paid_amount: Decimal,
+    statement_balance: Decimal,
+) -> PaymentProgress:
+    paid = max(_q2(paid_amount), Decimal("0.00"))
+    balance = max(_q2(statement_balance), Decimal("0.00"))
+    if balance <= Decimal("0.00"):
+        if paid > Decimal("0.00"):
+            return PaymentProgress(
+                label="Overpaid",
+                kind="overpaid",
+                paid_percent=100,
+                overpaid_percent=None,
+            )
+        return PaymentProgress(label="0% paid", kind="paid", paid_percent=0)
+
+    overpaid = paid - balance
+    if overpaid > Decimal("0.00"):
+        percent = (overpaid / balance * Decimal("100")).quantize(
+            Decimal("1"),
+            rounding=ROUND_HALF_UP,
+        )
+        return PaymentProgress(
+            label=f"{percent}% overpaid",
+            kind="overpaid",
+            paid_percent=100,
+            overpaid_percent=int(percent),
+        )
+
+    percent = (paid / balance * Decimal("100")).quantize(
+        Decimal("1"),
+        rounding=ROUND_HALF_UP,
+    )
+    return PaymentProgress(
+        label=f"{percent}% paid",
+        kind="paid",
+        paid_percent=int(percent),
+        overpaid_percent=0,
+    )
+
+
+def payment_progress_label(
+    *,
+    paid_amount: Decimal,
+    statement_balance: Decimal,
+) -> str:
+    return payment_progress(
+        paid_amount=paid_amount,
+        statement_balance=statement_balance,
+    ).label
 
 
 def build_statement_drafts(

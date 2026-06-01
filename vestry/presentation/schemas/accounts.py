@@ -29,6 +29,8 @@ MinimumPaymentRule = Literal[
 ]
 PaymentMode = Literal["minimum", "full", "custom"]
 OverUnderDecision = Literal["carry", "overpay", "reconcile"]
+TimelineSegmentState = Literal["pending", "active", "inactive"]
+PaymentProgressKind = Literal["paid", "overpaid"]
 
 
 class CreditCardProfileInput(BaseModel):
@@ -113,7 +115,13 @@ class CreditCardStatementResponse(BaseModel):
     statement_balance: float
     minimum_payment_due: float
     paid_amount: float
+    payment_progress_label: str
+    payment_progress_kind: PaymentProgressKind
+    payment_progress_paid_percent: int = Field(..., ge=0, le=100)
+    payment_progress_overpaid_percent: int | None = Field(None, ge=0)
     status: str
+    timeline_node_state: TimelineSegmentState | None = None
+    timeline_segment_state: TimelineSegmentState | None = None
     source: str
     is_confirmed: bool
     is_open: bool

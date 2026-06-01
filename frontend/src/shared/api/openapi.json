@@ -12576,9 +12576,71 @@
             "type": "number",
             "title": "Paid Amount"
           },
+          "payment_progress_label": {
+            "type": "string",
+            "title": "Payment Progress Label"
+          },
+          "payment_progress_kind": {
+            "type": "string",
+            "enum": [
+              "paid",
+              "overpaid"
+            ],
+            "title": "Payment Progress Kind"
+          },
+          "payment_progress_paid_percent": {
+            "type": "integer",
+            "maximum": 100.0,
+            "minimum": 0.0,
+            "title": "Payment Progress Paid Percent"
+          },
+          "payment_progress_overpaid_percent": {
+            "anyOf": [
+              {
+                "type": "integer",
+                "minimum": 0.0
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Payment Progress Overpaid Percent"
+          },
           "status": {
             "type": "string",
             "title": "Status"
+          },
+          "timeline_node_state": {
+            "anyOf": [
+              {
+                "type": "string",
+                "enum": [
+                  "pending",
+                  "active",
+                  "inactive"
+                ]
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Timeline Node State"
+          },
+          "timeline_segment_state": {
+            "anyOf": [
+              {
+                "type": "string",
+                "enum": [
+                  "pending",
+                  "active",
+                  "inactive"
+                ]
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Timeline Segment State"
           },
           "source": {
             "type": "string",
@@ -12617,6 +12679,9 @@
           "statement_balance",
           "minimum_payment_due",
           "paid_amount",
+          "payment_progress_label",
+          "payment_progress_kind",
+          "payment_progress_paid_percent",
           "status",
           "source",
           "is_confirmed",

@@ -59,6 +59,10 @@ def test_payment_service_response_wraps_statement_and_transaction() -> None:
 
     assert response["statement"]["id"] == str(statement.id)
     assert response["statement"]["paid_amount"] == 500.0
+    assert response["statement"]["payment_progress_label"] == "25% paid"
+    assert response["statement"]["payment_progress_kind"] == "paid"
+    assert response["statement"]["payment_progress_paid_percent"] == 25
+    assert response["statement"]["payment_progress_overpaid_percent"] == 0
     assert response["statement"]["status"] == "partially_paid"
     assert response["transaction"]["id"] == "tx-1"
 

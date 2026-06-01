@@ -6,6 +6,10 @@
  * OpenAPI spec version: 0.2.0
  */
 import type { CreditCardStatementResponseId } from './creditCardStatementResponseId'
+import type { CreditCardStatementResponsePaymentProgressKind } from './creditCardStatementResponsePaymentProgressKind'
+import type { CreditCardStatementResponsePaymentProgressOverpaidPercent } from './creditCardStatementResponsePaymentProgressOverpaidPercent'
+import type { CreditCardStatementResponseTimelineNodeState } from './creditCardStatementResponseTimelineNodeState'
+import type { CreditCardStatementResponseTimelineSegmentState } from './creditCardStatementResponseTimelineSegmentState'
 import type { CreditCardStatementResponseNotes } from './creditCardStatementResponseNotes'
 
 export interface CreditCardStatementResponse {
@@ -21,7 +25,17 @@ export interface CreditCardStatementResponse {
   statement_balance: number
   minimum_payment_due: number
   paid_amount: number
+  payment_progress_label: string
+  payment_progress_kind: CreditCardStatementResponsePaymentProgressKind
+  /**
+   * @minimum 0
+   * @maximum 100
+   */
+  payment_progress_paid_percent: number
+  payment_progress_overpaid_percent?: CreditCardStatementResponsePaymentProgressOverpaidPercent
   status: string
+  timeline_node_state?: CreditCardStatementResponseTimelineNodeState
+  timeline_segment_state?: CreditCardStatementResponseTimelineSegmentState
   source: string
   is_confirmed: boolean
   is_open: boolean
