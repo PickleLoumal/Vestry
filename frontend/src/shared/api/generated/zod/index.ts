@@ -1980,32 +1980,26 @@ export const createTransactionTransactionsPostHeader = zod.object({
   authorization: zod.union([zod.string(), zod.null()]).optional(),
 })
 
-export const createTransactionTransactionsPostBodyAmountRegExpTwo = new RegExp(
-  '^(?!^[-+.]*$)[+-]?0*\\d*\\.?\\d*$'
-)
+export const createTransactionTransactionsPostBodyAmountRegExpTwo = /^(?!^[-+.]*$)[+-]?0*\d*\.?\d*$/
 export const createTransactionTransactionsPostBodyCurrencyMinOne = 3
 export const createTransactionTransactionsPostBodyCurrencyMaxOne = 3
 
-export const createTransactionTransactionsPostBodyOriginalAmountRegExpTwo = new RegExp(
-  '^(?!^[-+.]*$)[+-]?0*\\d*\\.?\\d*$'
-)
+export const createTransactionTransactionsPostBodyOriginalAmountRegExpTwo =
+  /^(?!^[-+.]*$)[+-]?0*\d*\.?\d*$/
 export const createTransactionTransactionsPostBodyOriginalCurrencyMinOne = 3
 export const createTransactionTransactionsPostBodyOriginalCurrencyMaxOne = 3
 
-export const createTransactionTransactionsPostBodySettledAmountRegExpTwo = new RegExp(
-  '^(?!^[-+.]*$)[+-]?0*\\d*\\.?\\d*$'
-)
+export const createTransactionTransactionsPostBodySettledAmountRegExpTwo =
+  /^(?!^[-+.]*$)[+-]?0*\d*\.?\d*$/
 export const createTransactionTransactionsPostBodySettledCurrencyMinOne = 3
 export const createTransactionTransactionsPostBodySettledCurrencyMaxOne = 3
 
-export const createTransactionTransactionsPostBodyExecutedFxRateRegExpTwo = new RegExp(
-  '^(?!^[-+.]*$)[+-]?0*\\d*\\.?\\d*$'
-)
+export const createTransactionTransactionsPostBodyExecutedFxRateRegExpTwo =
+  /^(?!^[-+.]*$)[+-]?0*\d*\.?\d*$/
 export const createTransactionTransactionsPostBodyFxFeeAmountMinOne = 0
 
-export const createTransactionTransactionsPostBodyFxFeeAmountRegExpTwo = new RegExp(
-  '^(?!^[-+.]*$)[+-]?0*\\d*\\.?\\d*$'
-)
+export const createTransactionTransactionsPostBodyFxFeeAmountRegExpTwo =
+  /^(?!^[-+.]*$)[+-]?0*\d*\.?\d*$/
 export const createTransactionTransactionsPostBodyFxFeeCurrencyMinOne = 3
 export const createTransactionTransactionsPostBodyFxFeeCurrencyMaxOne = 3
 
@@ -2209,32 +2203,27 @@ export const updateTransactionTransactionsTransactionIdPutHeader = zod.object({
   authorization: zod.union([zod.string(), zod.null()]).optional(),
 })
 
-export const updateTransactionTransactionsTransactionIdPutBodyAmountRegExpTwo = new RegExp(
-  '^(?!^[-+.]*$)[+-]?0*\\d*\\.?\\d*$'
-)
+export const updateTransactionTransactionsTransactionIdPutBodyAmountRegExpTwo =
+  /^(?!^[-+.]*$)[+-]?0*\d*\.?\d*$/
 export const updateTransactionTransactionsTransactionIdPutBodyCurrencyMinOne = 3
 export const updateTransactionTransactionsTransactionIdPutBodyCurrencyMaxOne = 3
 
-export const updateTransactionTransactionsTransactionIdPutBodyOriginalAmountRegExpTwo = new RegExp(
-  '^(?!^[-+.]*$)[+-]?0*\\d*\\.?\\d*$'
-)
+export const updateTransactionTransactionsTransactionIdPutBodyOriginalAmountRegExpTwo =
+  /^(?!^[-+.]*$)[+-]?0*\d*\.?\d*$/
 export const updateTransactionTransactionsTransactionIdPutBodyOriginalCurrencyMinOne = 3
 export const updateTransactionTransactionsTransactionIdPutBodyOriginalCurrencyMaxOne = 3
 
-export const updateTransactionTransactionsTransactionIdPutBodySettledAmountRegExpTwo = new RegExp(
-  '^(?!^[-+.]*$)[+-]?0*\\d*\\.?\\d*$'
-)
+export const updateTransactionTransactionsTransactionIdPutBodySettledAmountRegExpTwo =
+  /^(?!^[-+.]*$)[+-]?0*\d*\.?\d*$/
 export const updateTransactionTransactionsTransactionIdPutBodySettledCurrencyMinOne = 3
 export const updateTransactionTransactionsTransactionIdPutBodySettledCurrencyMaxOne = 3
 
-export const updateTransactionTransactionsTransactionIdPutBodyExecutedFxRateRegExpTwo = new RegExp(
-  '^(?!^[-+.]*$)[+-]?0*\\d*\\.?\\d*$'
-)
+export const updateTransactionTransactionsTransactionIdPutBodyExecutedFxRateRegExpTwo =
+  /^(?!^[-+.]*$)[+-]?0*\d*\.?\d*$/
 export const updateTransactionTransactionsTransactionIdPutBodyFxFeeAmountMinOne = 0
 
-export const updateTransactionTransactionsTransactionIdPutBodyFxFeeAmountRegExpTwo = new RegExp(
-  '^(?!^[-+.]*$)[+-]?0*\\d*\\.?\\d*$'
-)
+export const updateTransactionTransactionsTransactionIdPutBodyFxFeeAmountRegExpTwo =
+  /^(?!^[-+.]*$)[+-]?0*\d*\.?\d*$/
 export const updateTransactionTransactionsTransactionIdPutBodyFxFeeCurrencyMinOne = 3
 export const updateTransactionTransactionsTransactionIdPutBodyFxFeeCurrencyMaxOne = 3
 
@@ -4180,17 +4169,15 @@ export const updatePiggyBankPiggyBanksPiggyBankIdPutBodyNameMaxOne = 255
 
 export const updatePiggyBankPiggyBanksPiggyBankIdPutBodyTargetAmountMinOne = 0
 
-export const updatePiggyBankPiggyBanksPiggyBankIdPutBodyTargetAmountRegExpTwo = new RegExp(
-  '^(?!^[-+.]*$)[+-]?0*\\d*\\.?\\d*$'
-)
+export const updatePiggyBankPiggyBanksPiggyBankIdPutBodyTargetAmountRegExpTwo =
+  /^(?!^[-+.]*$)[+-]?0*\d*\.?\d*$/
 export const updatePiggyBankPiggyBanksPiggyBankIdPutBodyTargetCurrencyMinOne = 3
 export const updatePiggyBankPiggyBanksPiggyBankIdPutBodyTargetCurrencyMaxOne = 3
 
 export const updatePiggyBankPiggyBanksPiggyBankIdPutBodyCurrentAmountMinOne = 0
 
-export const updatePiggyBankPiggyBanksPiggyBankIdPutBodyCurrentAmountRegExpTwo = new RegExp(
-  '^(?!^[-+.]*$)[+-]?0*\\d*\\.?\\d*$'
-)
+export const updatePiggyBankPiggyBanksPiggyBankIdPutBodyCurrentAmountRegExpTwo =
+  /^(?!^[-+.]*$)[+-]?0*\d*\.?\d*$/
 
 export const updatePiggyBankPiggyBanksPiggyBankIdPutBody = zod
   .object({
@@ -4438,17 +4425,15 @@ export const createPiggyBankPiggyBanksPostBodyNameMax = 255
 
 export const createPiggyBankPiggyBanksPostBodyTargetAmountMinOne = 0
 
-export const createPiggyBankPiggyBanksPostBodyTargetAmountRegExpTwo = new RegExp(
-  '^(?!^[-+.]*$)[+-]?0*\\d*\\.?\\d*$'
-)
+export const createPiggyBankPiggyBanksPostBodyTargetAmountRegExpTwo =
+  /^(?!^[-+.]*$)[+-]?0*\d*\.?\d*$/
 export const createPiggyBankPiggyBanksPostBodyTargetCurrencyMinOne = 3
 export const createPiggyBankPiggyBanksPostBodyTargetCurrencyMaxOne = 3
 
 export const createPiggyBankPiggyBanksPostBodyCurrentAmountMinOne = 0
 
-export const createPiggyBankPiggyBanksPostBodyCurrentAmountRegExpTwo = new RegExp(
-  '^(?!^[-+.]*$)[+-]?0*\\d*\\.?\\d*$'
-)
+export const createPiggyBankPiggyBanksPostBodyCurrentAmountRegExpTwo =
+  /^(?!^[-+.]*$)[+-]?0*\d*\.?\d*$/
 export const createPiggyBankPiggyBanksPostBodyNotesMaxOne = 2000
 
 export const createPiggyBankPiggyBanksPostBodyObjectGroupTitleMaxOne = 255
@@ -4591,9 +4576,8 @@ export const addMoneyToPiggyBankPiggyBanksPiggyBankIdAddPostHeader = zod.object(
   authorization: zod.union([zod.string(), zod.null()]).optional(),
 })
 
-export const addMoneyToPiggyBankPiggyBanksPiggyBankIdAddPostBodyAmountRegExpTwo = new RegExp(
-  '^(?!^[-+.]*$)[+-]?0*\\d*\\.?\\d*$'
-)
+export const addMoneyToPiggyBankPiggyBanksPiggyBankIdAddPostBodyAmountRegExpTwo =
+  /^(?!^[-+.]*$)[+-]?0*\d*\.?\d*$/
 
 export const addMoneyToPiggyBankPiggyBanksPiggyBankIdAddPostBody = zod
   .object({
@@ -4678,7 +4662,7 @@ export const removeMoneyFromPiggyBankPiggyBanksPiggyBankIdRemovePostHeader = zod
 })
 
 export const removeMoneyFromPiggyBankPiggyBanksPiggyBankIdRemovePostBodyAmountRegExpTwo =
-  new RegExp('^(?!^[-+.]*$)[+-]?0*\\d*\\.?\\d*$')
+  /^(?!^[-+.]*$)[+-]?0*\d*\.?\d*$/
 
 export const removeMoneyFromPiggyBankPiggyBanksPiggyBankIdRemovePostBody = zod
   .object({
@@ -5132,6 +5116,14 @@ export const getBudgetPlanBudgetsPlanGetResponse = zod
     spent: zod.number(),
     remaining: zod.number(),
     utilization_pct: zod.number(),
+    period_start: zod.string(),
+    period_end: zod.string(),
+    as_of_date: zod.string(),
+    period_day_count: zod.number(),
+    elapsed_day_count: zod.number(),
+    remaining_day_count: zod.number(),
+    period_daily_budget_amount: zod.number(),
+    daily_budget_amount: zod.number(),
     categories: zod.array(
       zod
         .object({
@@ -5142,6 +5134,8 @@ export const getBudgetPlanBudgetsPlanGetResponse = zod
           remaining: zod.number(),
           utilization_pct: zod.number(),
           allocation_pct: zod.number(),
+          period_daily_budget_amount: zod.number(),
+          daily_budget_amount: zod.number(),
         })
         .describe('Resolved category row for the MPVP budget plan.')
     ),
@@ -5154,6 +5148,8 @@ export const getBudgetPlanBudgetsPlanGetResponse = zod
           remaining: zod.number(),
           utilization_pct: zod.number(),
           allocation_pct: zod.number(),
+          period_daily_budget_amount: zod.number(),
+          daily_budget_amount: zod.number(),
         })
         .describe('Resolved tag row for the MPVP budget plan.')
     ),
@@ -5231,6 +5227,14 @@ export const saveBudgetPlanBudgetsPlanPutResponse = zod
     spent: zod.number(),
     remaining: zod.number(),
     utilization_pct: zod.number(),
+    period_start: zod.string(),
+    period_end: zod.string(),
+    as_of_date: zod.string(),
+    period_day_count: zod.number(),
+    elapsed_day_count: zod.number(),
+    remaining_day_count: zod.number(),
+    period_daily_budget_amount: zod.number(),
+    daily_budget_amount: zod.number(),
     categories: zod.array(
       zod
         .object({
@@ -5241,6 +5245,8 @@ export const saveBudgetPlanBudgetsPlanPutResponse = zod
           remaining: zod.number(),
           utilization_pct: zod.number(),
           allocation_pct: zod.number(),
+          period_daily_budget_amount: zod.number(),
+          daily_budget_amount: zod.number(),
         })
         .describe('Resolved category row for the MPVP budget plan.')
     ),
@@ -5253,6 +5259,8 @@ export const saveBudgetPlanBudgetsPlanPutResponse = zod
           remaining: zod.number(),
           utilization_pct: zod.number(),
           allocation_pct: zod.number(),
+          period_daily_budget_amount: zod.number(),
+          daily_budget_amount: zod.number(),
         })
         .describe('Resolved tag row for the MPVP budget plan.')
     ),

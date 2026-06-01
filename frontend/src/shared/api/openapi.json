@@ -11214,6 +11214,14 @@
           "allocation_pct": {
             "type": "number",
             "title": "Allocation Pct"
+          },
+          "period_daily_budget_amount": {
+            "type": "number",
+            "title": "Period Daily Budget Amount"
+          },
+          "daily_budget_amount": {
+            "type": "number",
+            "title": "Daily Budget Amount"
           }
         },
         "type": "object",
@@ -11224,7 +11232,9 @@
           "spent",
           "remaining",
           "utilization_pct",
-          "allocation_pct"
+          "allocation_pct",
+          "period_daily_budget_amount",
+          "daily_budget_amount"
         ],
         "title": "BudgetPlanCategoryItem",
         "description": "Resolved category row for the MPVP budget plan."
@@ -11288,6 +11298,38 @@
             "type": "number",
             "title": "Utilization Pct"
           },
+          "period_start": {
+            "type": "string",
+            "title": "Period Start"
+          },
+          "period_end": {
+            "type": "string",
+            "title": "Period End"
+          },
+          "as_of_date": {
+            "type": "string",
+            "title": "As Of Date"
+          },
+          "period_day_count": {
+            "type": "integer",
+            "title": "Period Day Count"
+          },
+          "elapsed_day_count": {
+            "type": "integer",
+            "title": "Elapsed Day Count"
+          },
+          "remaining_day_count": {
+            "type": "integer",
+            "title": "Remaining Day Count"
+          },
+          "period_daily_budget_amount": {
+            "type": "number",
+            "title": "Period Daily Budget Amount"
+          },
+          "daily_budget_amount": {
+            "type": "number",
+            "title": "Daily Budget Amount"
+          },
           "categories": {
             "items": {
               "$ref": "#/components/schemas/BudgetPlanCategoryItem"
@@ -11314,6 +11356,14 @@
           "spent",
           "remaining",
           "utilization_pct",
+          "period_start",
+          "period_end",
+          "as_of_date",
+          "period_day_count",
+          "elapsed_day_count",
+          "remaining_day_count",
+          "period_daily_budget_amount",
+          "daily_budget_amount",
           "categories",
           "tags"
         ],
@@ -11417,6 +11467,14 @@
           "allocation_pct": {
             "type": "number",
             "title": "Allocation Pct"
+          },
+          "period_daily_budget_amount": {
+            "type": "number",
+            "title": "Period Daily Budget Amount"
+          },
+          "daily_budget_amount": {
+            "type": "number",
+            "title": "Daily Budget Amount"
           }
         },
         "type": "object",
@@ -11426,7 +11484,9 @@
           "spent",
           "remaining",
           "utilization_pct",
-          "allocation_pct"
+          "allocation_pct",
+          "period_daily_budget_amount",
+          "daily_budget_amount"
         ],
         "title": "BudgetPlanTagItem",
         "description": "Resolved tag row for the MPVP budget plan."

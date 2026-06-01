@@ -2565,6 +2565,10 @@ export interface components {
             utilization_pct: number;
             /** Allocation Pct */
             allocation_pct: number;
+            /** Period Daily Budget Amount */
+            period_daily_budget_amount: number;
+            /** Daily Budget Amount */
+            daily_budget_amount: number;
         };
         /**
          * BudgetPlanResponse
@@ -2599,6 +2603,22 @@ export interface components {
             remaining: number;
             /** Utilization Pct */
             utilization_pct: number;
+            /** Period Start */
+            period_start: string;
+            /** Period End */
+            period_end: string;
+            /** As Of Date */
+            as_of_date: string;
+            /** Period Day Count */
+            period_day_count: number;
+            /** Elapsed Day Count */
+            elapsed_day_count: number;
+            /** Remaining Day Count */
+            remaining_day_count: number;
+            /** Period Daily Budget Amount */
+            period_daily_budget_amount: number;
+            /** Daily Budget Amount */
+            daily_budget_amount: number;
             /** Categories */
             categories: components["schemas"]["BudgetPlanCategoryItem"][];
             /** Tags */
@@ -2655,6 +2675,10 @@ export interface components {
             utilization_pct: number;
             /** Allocation Pct */
             allocation_pct: number;
+            /** Period Daily Budget Amount */
+            period_daily_budget_amount: number;
+            /** Daily Budget Amount */
+            daily_budget_amount: number;
         };
         /**
          * BudgetResponse

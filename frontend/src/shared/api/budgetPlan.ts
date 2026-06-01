@@ -12,6 +12,8 @@ export type BudgetPlanCategoryItem = {
   remaining: number
   utilization_pct: number
   allocation_pct: number
+  period_daily_budget_amount: number
+  daily_budget_amount: number
 }
 
 export type BudgetPlanTagItem = {
@@ -21,6 +23,8 @@ export type BudgetPlanTagItem = {
   remaining: number
   utilization_pct: number
   allocation_pct: number
+  period_daily_budget_amount: number
+  daily_budget_amount: number
 }
 
 export type BudgetPlanResponse = {
@@ -35,6 +39,14 @@ export type BudgetPlanResponse = {
   spent: number
   remaining: number
   utilization_pct: number
+  period_start: string
+  period_end: string
+  as_of_date: string
+  period_day_count: number
+  elapsed_day_count: number
+  remaining_day_count: number
+  period_daily_budget_amount: number
+  daily_budget_amount: number
   categories: BudgetPlanCategoryItem[]
   tags: BudgetPlanTagItem[]
 }
