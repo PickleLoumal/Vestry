@@ -55,6 +55,9 @@ FIXED_HOUSING_CATEGORY_KEYWORDS = (
     "mortgage",
 )
 FIXED_CATEGORY_SUGGESTION_MONTHS = 3
+BUDGET_PACE_TOLERANCE_PCT = Decimal("2")
+BUDGET_HISTORY_WINDOW_MONTHS = 6
+BUDGET_HISTORY_REQUIRED_SAMPLES = 3
 # TODO: Replace hardcoded budget tag aliases with database-driven budgetable tags.
 TAG_BUDGET_ALIASES: dict[str, tuple[str, ...]] = {
     "Fixed Expenses": ("Fixed Expenses", "fixed", "Fixed", "固定", "固定支出"),
@@ -441,6 +444,40 @@ class LedgerBudgetRepository(LedgerRepositoryBase):
             total_amount=total_amount,
             remaining=remaining,
         )
+        as_of_date = date.fromisoformat(pacing["as_of_date"])
+        fixed_pace_amount = self._fixed_pace_amount(
+            allocation_by_tag=allocation_by_tag,
+            fixed_category_suggestions=fixed_category_suggestions,
+            total_amount=total_amount,
+        )
+        pace = self._budget_plan_pace(
+            month=month,
+            period_start=period_start,
+            period_end=period_end,
+            as_of_date=as_of_date,
+            period_day_count=pacing["period_day_count"],
+            elapsed_day_count=pacing["elapsed_day_count"],
+            total_amount=total_amount,
+            spent=total_spent,
+            fixed_pace_amount=fixed_pace_amount,
+        )
+        if (
+            self._should_apply_historical_risk(pace)
+            and total_amount > 0
+            and period_start <= as_of_date <= period_end
+        ):
+            pace.update(
+                await self._budget_historical_runout_risk(
+                    session=session,
+                    ledger_id=ledger_id,
+                    base_currency=currency,
+                    month=month,
+                    as_of_date=as_of_date,
+                    elapsed_day_count=pacing["elapsed_day_count"],
+                    total_amount=total_amount,
+                    spent=total_spent,
+                )
+            )
 
         categories: list[dict[str, Any]] = []
         for category in root_categories:
@@ -523,6 +560,7 @@ class LedgerBudgetRepository(LedgerRepositoryBase):
             "remaining": round(float(remaining), 2),
             "utilization_pct": round(float(utilization_pct), 2),
             **pacing,
+            "pace": pace,
             "categories": categories,
             "tags": tags,
             "fixed_category_suggestions": fixed_category_suggestions,
@@ -550,6 +588,257 @@ class LedgerBudgetRepository(LedgerRepositoryBase):
             "period_daily_budget_amount": round(float(period_daily), 2),
             "daily_budget_amount": round(float(dynamic_daily), 2),
         }
+
+    @staticmethod
+    def _empty_budget_history_risk(reason: str | None) -> dict[str, Any]:
+        return {
+            "historical_risk_pct": None,
+            "historical_risk_band": None,
+            "historical_sample_count": 0,
+            "historical_required_sample_count": BUDGET_HISTORY_REQUIRED_SAMPLES,
+            "historical_window_months": BUDGET_HISTORY_WINDOW_MONTHS,
+            "historical_unavailable_reason": reason,
+        }
+
+    @staticmethod
+    def _fixed_pace_amount(
+        *,
+        allocation_by_tag: dict[str, Decimal],
+        fixed_category_suggestions: list[dict[str, Any]],
+        total_amount: Decimal,
+    ) -> Decimal:
+        fixed_tag_amount = allocation_by_tag.get("Fixed Expenses", Decimal("0"))
+        fixed_suggestion_amount = sum(
+            Decimal(str(row.get("suggested_amount") or 0))
+            for row in fixed_category_suggestions
+        )
+        return min(max(fixed_tag_amount, fixed_suggestion_amount), total_amount)
+
+    @staticmethod
+    def _should_apply_historical_risk(pace: dict[str, Any]) -> bool:
+        return pace.get("status") == "deficit"
+
+    @classmethod
+    def _budget_plan_pace(
+        cls,
+        *,
+        month: str,
+        period_start: date,
+        period_end: date,
+        as_of_date: date,
+        period_day_count: int,
+        elapsed_day_count: int,
+        total_amount: Decimal,
+        spent: Decimal,
+        fixed_pace_amount: Decimal = Decimal("0"),
+    ) -> dict[str, Any]:
+        del month
+        fixed_allowance = min(max(fixed_pace_amount, Decimal("0")), total_amount)
+        variable_budget = max(total_amount - fixed_allowance, Decimal("0"))
+        elapsed_ratio = (
+            Decimal(elapsed_day_count) / Decimal(period_day_count)
+            if period_day_count > 0
+            else Decimal("0")
+        )
+        expected_amount = min(total_amount, fixed_allowance + variable_budget * elapsed_ratio)
+        expected_pct = (
+            expected_amount / total_amount * Decimal("100")
+            if total_amount > 0
+            else Decimal("0")
+        )
+        actual_pct = (
+            spent / total_amount * Decimal("100") if total_amount > 0 else Decimal("0")
+        )
+        delta_pct = actual_pct - expected_pct
+        pace_amount = spent - expected_amount
+
+        if total_amount <= 0:
+            status = "no_budget"
+            eta_date = None
+            eta_status = "no_budget"
+        elif as_of_date < period_start:
+            status = "future"
+            eta_date = None
+            eta_status = "not_started"
+        elif as_of_date > period_end:
+            status = "past"
+            eta_date = None
+            eta_status = "period_complete"
+        elif abs(delta_pct) <= BUDGET_PACE_TOLERANCE_PCT:
+            status = "on_pace"
+            eta_date, eta_status = cls._budget_runout_eta(
+                period_end=period_end,
+                as_of_date=as_of_date,
+                elapsed_day_count=elapsed_day_count,
+                total_amount=total_amount,
+                spent=spent,
+                expected_amount=expected_amount,
+            )
+        elif delta_pct < 0:
+            status = "reserve"
+            eta_date, eta_status = cls._budget_runout_eta(
+                period_end=period_end,
+                as_of_date=as_of_date,
+                elapsed_day_count=elapsed_day_count,
+                total_amount=total_amount,
+                spent=spent,
+                expected_amount=expected_amount,
+            )
+        else:
+            status = "deficit"
+            eta_date, eta_status = cls._budget_runout_eta(
+                period_end=period_end,
+                as_of_date=as_of_date,
+                elapsed_day_count=elapsed_day_count,
+                total_amount=total_amount,
+                spent=spent,
+                expected_amount=expected_amount,
+            )
+
+        payload = {
+            "status": status,
+            "expected_pct": round(float(expected_pct), 2),
+            "actual_pct": round(float(actual_pct), 2),
+            "delta_pct": round(float(delta_pct), 2),
+            "reserve_amount": round(float(max(-pace_amount, Decimal("0"))), 2),
+            "deficit_amount": round(float(max(pace_amount, Decimal("0"))), 2),
+            "eta_date": eta_date,
+            "eta_status": eta_status,
+        }
+        payload.update(cls._empty_budget_history_risk("insufficient_history"))
+        return payload
+
+    @staticmethod
+    def _budget_runout_eta(
+        *,
+        period_end: date,
+        as_of_date: date,
+        elapsed_day_count: int,
+        total_amount: Decimal,
+        spent: Decimal,
+        expected_amount: Decimal | None = None,
+    ) -> tuple[str | None, str]:
+        if total_amount <= 0:
+            return None, "no_budget"
+        if spent <= 0:
+            return None, "lasts_until_month_end"
+        if elapsed_day_count <= 0:
+            return None, "available_after_first_elapsed_day"
+        remaining = total_amount - spent
+        if remaining <= 0:
+            return as_of_date.isoformat(), "already_over_budget"
+        if expected_amount is not None and spent <= expected_amount:
+            return None, "lasts_until_month_end"
+        daily_rate = spent / Decimal(elapsed_day_count)
+        if daily_rate <= 0:
+            return None, "lasts_until_month_end"
+        days_until_runout = int(
+            (remaining / daily_rate).to_integral_value(rounding="ROUND_CEILING")
+        )
+        runout_date = as_of_date + timedelta(days=days_until_runout)
+        if runout_date <= period_end:
+            return runout_date.isoformat(), "runs_out_before_month_end"
+        return None, "lasts_until_month_end"
+
+    async def _budget_historical_runout_risk(
+        self,
+        *,
+        session,
+        ledger_id,
+        base_currency: str,
+        month: str,
+        as_of_date: date,
+        elapsed_day_count: int,
+        total_amount: Decimal,
+        spent: Decimal,
+    ) -> dict[str, Any]:
+        del as_of_date
+        if total_amount <= 0:
+            return self._empty_budget_history_risk("no_budget")
+
+        target_month = date.fromisoformat(f"{month}-01")
+        history_start = self._add_months(target_month, -BUDGET_HISTORY_WINDOW_MONTHS)
+        history_end = target_month - timedelta(days=1)
+        analytics_repo = LedgerAnalyticsRepository(
+            self._ledger_id,
+            owner_user_id=self._owner_user_id,
+        )
+        flow_rows = await analytics_repo._flow_rows(
+            session=session,
+            ledger_id=ledger_id,
+            base_currency=base_currency,
+            start_bound=history_start,
+            end_bound=history_end,
+            tx_type="expense",
+            respect_budget_exclusion=True,
+        )
+
+        month_totals: dict[str, Decimal] = {}
+        month_elapsed_totals: dict[str, Decimal] = {}
+        for row in flow_rows:
+            tx_date = row.get("transaction_date")
+            if isinstance(tx_date, str):
+                tx_date = date.fromisoformat(tx_date[:10])
+            if not isinstance(tx_date, date):
+                continue
+            month_key = f"{tx_date.year:04d}-{tx_date.month:02d}"
+            amount = Decimal(str(row.get("amount_base") or 0))
+            if amount <= 0:
+                continue
+            month_totals[month_key] = month_totals.get(month_key, Decimal("0")) + amount
+            sample_start = date(tx_date.year, tx_date.month, 1)
+            sample_cutoff = sample_start + timedelta(days=elapsed_day_count)
+            if tx_date < sample_cutoff:
+                month_elapsed_totals[month_key] = (
+                    month_elapsed_totals.get(month_key, Decimal("0")) + amount
+                )
+
+        sample_months: list[str] = []
+        for offset in range(BUDGET_HISTORY_WINDOW_MONTHS):
+            month_key = self._add_months(history_start, offset).isoformat()[:7]
+            if month_totals.get(month_key, Decimal("0")) > 0:
+                sample_months.append(month_key)
+        sample_count = len(sample_months)
+        if sample_count < BUDGET_HISTORY_REQUIRED_SAMPLES:
+            payload = self._empty_budget_history_risk("insufficient_history")
+            payload["historical_sample_count"] = sample_count
+            return payload
+
+        risk_weight = Decimal("0")
+        total_weight = Decimal("0")
+        for index, month_key in enumerate(sample_months):
+            weight = Decimal(index + 1)
+            total_weight += weight
+            future_increment = month_totals[month_key] - month_elapsed_totals.get(
+                month_key, Decimal("0")
+            )
+            projected_total = spent + future_increment
+            if projected_total > total_amount:
+                risk_weight += weight
+
+        risk_pct = (
+            risk_weight / total_weight * Decimal("100")
+            if total_weight
+            else Decimal("0")
+        )
+        return {
+            "historical_risk_pct": round(float(risk_pct), 2),
+            "historical_risk_band": self._budget_risk_band(risk_pct),
+            "historical_sample_count": sample_count,
+            "historical_required_sample_count": BUDGET_HISTORY_REQUIRED_SAMPLES,
+            "historical_window_months": BUDGET_HISTORY_WINDOW_MONTHS,
+            "historical_unavailable_reason": None,
+        }
+
+    @staticmethod
+    def _budget_risk_band(risk_pct: Decimal) -> str:
+        if risk_pct < Decimal("25"):
+            return "low"
+        if risk_pct < Decimal("50"):
+            return "watch"
+        if risk_pct < Decimal("75"):
+            return "high"
+        return "critical"
 
     @classmethod
     def _budget_period_pacing(
@@ -1936,7 +2225,8 @@ class LedgerBudgetRepository(LedgerRepositoryBase):
     ) -> str | None:
         transaction_tag_set = set(transaction_tags)
         for tag in configured_budget_tags:
-            aliases = TAG_BUDGET_ALIASES.get(tag, (tag,))
+            canonical_tag = TAG_BUDGET_ALIAS_LOOKUP.get(tag, tag)
+            aliases = TAG_BUDGET_ALIASES.get(canonical_tag, (canonical_tag,))
             if any(alias in transaction_tag_set for alias in aliases):
                 return tag
         return None

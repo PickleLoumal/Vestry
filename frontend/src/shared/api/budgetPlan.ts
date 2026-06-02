@@ -27,6 +27,23 @@ export type BudgetPlanTagItem = {
   daily_budget_amount: number
 }
 
+export type BudgetPlanPace = {
+  status: 'on_pace' | 'reserve' | 'deficit' | 'past' | 'future' | 'no_budget'
+  expected_pct: number
+  actual_pct: number
+  delta_pct: number
+  reserve_amount: number
+  deficit_amount: number
+  eta_date: string | null
+  eta_status: string
+  historical_risk_pct: number | null
+  historical_risk_band: 'low' | 'watch' | 'high' | 'critical' | null
+  historical_sample_count: number
+  historical_required_sample_count: number
+  historical_window_months: number
+  historical_unavailable_reason: string | null
+}
+
 export type BudgetPlanResponse = {
   month: string
   source_type: BudgetPlanSourceType
@@ -47,6 +64,7 @@ export type BudgetPlanResponse = {
   remaining_day_count: number
   period_daily_budget_amount: number
   daily_budget_amount: number
+  pace: BudgetPlanPace
   categories: BudgetPlanCategoryItem[]
   tags: BudgetPlanTagItem[]
 }

@@ -51,6 +51,7 @@ const KPI_BALANCE_ASSET_FILL = '#059669'
 const KPI_BALANCE_LIABILITY_FILL = '#dc2626'
 const KPI_BALANCE_EMPTY_FILL = 'rgba(228, 228, 231, 0.7)'
 const KPI_TICK_EMPTY_FILL = 'rgba(228, 228, 231, 0.7)'
+const KPI_TICK_PACE_MARKER_FILL = '#f2b705'
 const KPI_TICK_WIDTH = 2
 const KPI_TICK_GAP = 2
 const KPI_TICK_HEIGHT = 8
@@ -611,16 +612,31 @@ function KpiBalanceALStrip({ assets, liabilities }: { assets: number; liabilitie
 }
 
 /** Horizontal tick-strip (discrete progress); optional `flat` = uniform segment height (no needle bump). */
-function KpiTickStrip({ ratio, flat = false }: { ratio: number; flat?: boolean }) {
+function KpiTickStrip({
+  ratio,
+  flat = false,
+  paceMarkerRatio,
+}: {
+  ratio: number
+  flat?: boolean
+  paceMarkerRatio?: number
+}) {
   const r = Number.isFinite(ratio) ? Math.min(1, Math.max(0, ratio)) : 0
+  const marker =
+    paceMarkerRatio != null && Number.isFinite(paceMarkerRatio)
+      ? Math.min(1, Math.max(0, paceMarkerRatio))
+      : null
   const filled = Math.round(r * KPI_TICKS)
   const needleIdx = filled <= 0 ? 0 : Math.min(KPI_TICKS - 1, filled - 1)
+  const markerIdx =
+    marker == null ? null : Math.min(KPI_TICKS - 1, Math.max(0, Math.round(marker * KPI_TICKS) - 1))
   const svgHeight = flat ? KPI_TICK_HEIGHT : KPI_TICK_SVG_HEIGHT
+  const paceMarkerLabel = marker == null ? '' : `, pace marker at ${(marker * 100).toFixed(0)} percent`
   return (
     <div
       className={cn('flex w-full', flat ? 'items-center py-0' : 'items-end py-1')}
       role="img"
-      aria-label={`About ${(r * 100).toFixed(0)} percent; ${filled} filled segments${flat ? '' : `, marker on segment ${needleIdx + 1}`}`}
+      aria-label={`About ${(r * 100).toFixed(0)} percent; ${filled} filled segments${flat ? paceMarkerLabel : `, marker on segment ${needleIdx + 1}${paceMarkerLabel}`}`}
     >
       <svg
         width={KPI_TICK_SVG_WIDTH}
@@ -631,6 +647,7 @@ function KpiTickStrip({ ratio, flat = false }: { ratio: number; flat?: boolean }
         focusable="false"
       >
         {KPI_TICK_INDICES.map((tick) => {
+          const isPaceMarker = markerIdx === tick
           const height = flat || tick !== needleIdx ? KPI_TICK_HEIGHT : KPI_TICK_NEEDLE_HEIGHT
           return (
             <rect
@@ -641,7 +658,13 @@ function KpiTickStrip({ ratio, flat = false }: { ratio: number; flat?: boolean }
               height={height}
               rx={KPI_TICK_WIDTH / 2}
               ry={KPI_TICK_WIDTH / 2}
-              fill={tick < filled ? tickFillColor(tick, filled) : KPI_TICK_EMPTY_FILL}
+              fill={
+                isPaceMarker
+                  ? KPI_TICK_PACE_MARKER_FILL
+                  : tick < filled
+                    ? tickFillColor(tick, filled)
+                    : KPI_TICK_EMPTY_FILL
+              }
               shapeRendering="geometricPrecision"
             />
           )
@@ -701,13 +724,14 @@ function expenseBudgetStrip(
 ): {
   tickExpense: number
   expenseBudgetLine:
-    | { spent: number; budget: number; dailyBudget: number; currency: string }
+    | { spent: number; budget: number; dailyBudget: number; currency: string; paceMarker: number }
     | undefined
 } {
   const tb = budgetPlan?.total_amount ?? 0
   const ts = budgetPlan?.spent ?? 0
   const dailyBudget = budgetPlan?.daily_budget_amount ?? 0
   const budgetCurrency = budgetPlan?.currency ?? reportingCurrency
+  const paceMarker = clamp01((budgetPlan?.pace?.expected_pct ?? 0) / 100)
 
   if (budgetPlan && tb > 0) {
     return {
@@ -717,6 +741,7 @@ function expenseBudgetStrip(
         budget: tb,
         dailyBudget,
         currency: budgetCurrency,
+        paceMarker,
       },
     }
   }
@@ -733,7 +758,7 @@ export type ExpenseKpiBlock = {
   momExpense: MomDisplay
   tickExpense: number
   expenseBudgetLine:
-    | { spent: number; budget: number; dailyBudget: number; currency: string }
+    | { spent: number; budget: number; dailyBudget: number; currency: string; paceMarker: number }
     | undefined
 }
 
@@ -958,7 +983,11 @@ export function ExpenseKpiToolbarPanel({
             <span className="shrink-0 text-[11px] text-muted-foreground">—</span>
           )}
           <div className="min-w-0 flex-1">
-            <KpiTickStrip ratio={block.tickExpense} flat />
+            <KpiTickStrip
+              ratio={block.tickExpense}
+              flat
+              paceMarkerRatio={block.expenseBudgetLine?.paceMarker}
+            />
           </div>
         </div>
 

@@ -2571,6 +2571,43 @@ export interface components {
             daily_budget_amount: number;
         };
         /**
+         * BudgetPlanPace
+         * @description Dynamic monthly budget pacing and historical run-out risk.
+         */
+        BudgetPlanPace: {
+            /**
+             * Status
+             * @enum {string}
+             */
+            status: "on_pace" | "reserve" | "deficit" | "past" | "future" | "no_budget";
+            /** Expected Pct */
+            expected_pct: number;
+            /** Actual Pct */
+            actual_pct: number;
+            /** Delta Pct */
+            delta_pct: number;
+            /** Reserve Amount */
+            reserve_amount: number;
+            /** Deficit Amount */
+            deficit_amount: number;
+            /** Eta Date */
+            eta_date?: string | null;
+            /** Eta Status */
+            eta_status: string;
+            /** Historical Risk Pct */
+            historical_risk_pct?: number | null;
+            /** Historical Risk Band */
+            historical_risk_band?: ("low" | "watch" | "high" | "critical") | null;
+            /** Historical Sample Count */
+            historical_sample_count: number;
+            /** Historical Required Sample Count */
+            historical_required_sample_count: number;
+            /** Historical Window Months */
+            historical_window_months: number;
+            /** Historical Unavailable Reason */
+            historical_unavailable_reason?: string | null;
+        };
+        /**
          * BudgetPlanResponse
          * @description Resolved monthly global budget plan.
          */
@@ -2619,6 +2656,7 @@ export interface components {
             period_daily_budget_amount: number;
             /** Daily Budget Amount */
             daily_budget_amount: number;
+            pace: components["schemas"]["BudgetPlanPace"];
             /** Categories */
             categories: components["schemas"]["BudgetPlanCategoryItem"][];
             /** Tags */

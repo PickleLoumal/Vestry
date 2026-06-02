@@ -196,6 +196,8 @@ Release attribution depends on Linear seeing the issue key. Keep the relevant ke
 
 If the issue is newly discovered during implementation, create or update the Linear issue before committing. Use the Product project and Vestry team unless the user says otherwise. Labels should reflect the work type, for example `Bug`, `Improvement`, `Feature`, and `PickleLoumal/Vestry`. If the user says the issue should be a sub-issue, respect that relationship; otherwise create it as an independent issue.
 
+Linear issue titles and descriptions should be written in Chinese by default, unless the user explicitly requests another language. Keep stable technical identifiers such as issue keys, branch names, file paths, commands, API field names, and commit/PR release references in their original form.
+
 ### Commit Shape
 
 Use the user's preferred message style:

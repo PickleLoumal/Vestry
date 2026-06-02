@@ -4,6 +4,7 @@ import { Button } from '@/components/ui/Button'
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from '@/components/ui/Card'
 import { Input } from '@/components/ui/Input'
 import { Alert, AlertDescription, AlertTitle } from '@/components/ui/alert'
+import { Badge } from '@/components/ui/badge'
 import {
   Dialog,
   DialogContent,
@@ -17,6 +18,8 @@ import { Skeleton } from '@/components/ui/skeleton'
 import { cn, formatCurrency } from '@/lib/utils'
 import {
   type BudgetPlanCategoryItem,
+  type BudgetPlanPace,
+  type BudgetPlanResponse,
   type BudgetPlanSaveScope,
   type BudgetPlanTagItem,
   getBudgetPlanQueryKey,
@@ -54,6 +57,22 @@ function formatMonthLabel(monthValue: string): string {
     month: 'long',
     year: 'numeric',
   }).format(monthValueToDate(monthValue))
+}
+
+function formatShortDate(dateValue: string): string {
+  return new Intl.DateTimeFormat('en-US', {
+    month: 'short',
+    day: 'numeric',
+  }).format(new Date(`${dateValue}T00:00:00`))
+}
+
+function formatPercent(value: number): string {
+  return `${Math.abs(value).toFixed(1)}%`
+}
+
+function clampPercent(value: number): number {
+  if (!Number.isFinite(value)) return 0
+  return Math.min(100, Math.max(0, value))
 }
 
 function parseBudgetDraft(value: string): number | null {
@@ -118,6 +137,57 @@ function getPlanSourceLabel(sourceType: string, effectiveMonth: string | null): 
   return 'No saved plan'
 }
 
+function getPaceSummary(pace: BudgetPlanPace, currency: string): string {
+  const moneyOptions = { minimumFractionDigits: 2, maximumFractionDigits: 2 }
+  if (pace.status === 'past') return 'Period complete'
+  if (pace.status === 'future') return 'Planned month'
+  if (pace.status === 'no_budget') return 'No budget set'
+  if (pace.status === 'reserve') {
+    return `${formatCurrency(pace.reserve_amount, currency, moneyOptions)} reserve · ${formatPercent(pace.delta_pct)} under pace`
+  }
+  if (pace.status === 'deficit') {
+    return `${formatCurrency(pace.deficit_amount, currency, moneyOptions)} deficit · ${formatPercent(pace.delta_pct)} over pace`
+  }
+  return `On pace · ${formatPercent(pace.delta_pct)} from target`
+}
+
+function getPaceEtaLabel(pace: BudgetPlanPace): string | null {
+  if (pace.status === 'past' || pace.status === 'future' || pace.status === 'no_budget') {
+    return null
+  }
+  if (pace.eta_status === 'runs_out_before_month_end' && pace.eta_date) {
+    return `Runs out around ${formatShortDate(pace.eta_date)}`
+  }
+  if (pace.eta_status === 'already_over_budget') return 'Already over budget'
+  if (pace.eta_status === 'lasts_until_month_end') return 'Lasts until month end'
+  if (pace.eta_status === 'available_after_first_elapsed_day') {
+    return 'ETA available after first elapsed day'
+  }
+  return null
+}
+
+function getRiskBadgeLabel(band: NonNullable<BudgetPlanPace['historical_risk_band']>): string {
+  if (band === 'low') return 'Low risk'
+  if (band === 'watch') return 'Watch risk'
+  if (band === 'high') return 'High risk'
+  return 'Critical risk'
+}
+
+function getRiskBadgeClass(band: NonNullable<BudgetPlanPace['historical_risk_band']>): string {
+  if (band === 'low') return 'border-emerald-200 bg-emerald-50 text-emerald-800'
+  if (band === 'watch') return 'border-amber-200 bg-amber-50 text-amber-900'
+  if (band === 'high') return 'border-orange-200 bg-orange-50 text-orange-900'
+  return 'border-red-200 bg-red-50 text-red-700'
+}
+
+function getHistoricalFallbackLabel(pace: BudgetPlanPace): string | null {
+  if (pace.historical_risk_pct != null) return null
+  if (pace.historical_unavailable_reason === 'insufficient_history') {
+    return `Historical risk needs ${pace.historical_required_sample_count} months of spending history.`
+  }
+  return null
+}
+
 function BudgetPlanSkeleton() {
   return (
     <div className="flex flex-col gap-6">
@@ -167,6 +237,87 @@ function MetricCard({
           {value}
         </div>
         <p className="text-xs text-zinc-500">{footer}</p>
+      </CardContent>
+    </Card>
+  )
+}
+
+function MonthlyPaceCard({ plan, currency }: { plan: BudgetPlanResponse; currency: string }) {
+  const pace = plan.pace
+  const actualPct = clampPercent(pace.actual_pct)
+  const expectedPct = clampPercent(pace.expected_pct)
+  const summary = getPaceSummary(pace, currency)
+  const etaLabel = getPaceEtaLabel(pace)
+  const fallbackLabel = getHistoricalFallbackLabel(pace)
+  const hasRisk = pace.historical_risk_pct != null && pace.historical_risk_band != null
+  const historicalRiskPct = pace.historical_risk_pct
+
+  return (
+    <Card className="border-zinc-200/70 shadow-none">
+      <CardHeader className="gap-2 pb-3">
+        <div className="flex flex-wrap items-start justify-between gap-3">
+          <div>
+            <CardTitle className="text-base font-medium tracking-tight text-zinc-900">
+              Monthly pace
+            </CardTitle>
+            <CardDescription>
+              Spending compared with the month-to-date budget threshold.
+            </CardDescription>
+          </div>
+          {hasRisk ? (
+            <Badge
+              variant="outline"
+              className={cn('shrink-0', getRiskBadgeClass(pace.historical_risk_band))}
+            >
+              {getRiskBadgeLabel(pace.historical_risk_band)}
+            </Badge>
+          ) : null}
+        </div>
+      </CardHeader>
+      <CardContent className="flex flex-col gap-4">
+        <div className="flex flex-wrap items-baseline justify-between gap-3">
+          <p
+            className={cn(
+              'text-sm font-medium tabular-nums',
+              pace.status === 'reserve' && 'text-emerald-700',
+              pace.status === 'deficit' && 'text-red-600',
+              (pace.status === 'on_pace' ||
+                pace.status === 'past' ||
+                pace.status === 'future' ||
+                pace.status === 'no_budget') &&
+                'text-zinc-900'
+            )}
+          >
+            {summary}
+          </p>
+          <p className="text-xs tabular-nums text-zinc-500">
+            {pace.actual_pct.toFixed(1)}% used · {pace.expected_pct.toFixed(1)}% expected
+          </p>
+        </div>
+
+        <div className="relative h-3 rounded-full bg-zinc-100" aria-label="Monthly budget pace">
+          <div
+            className={cn(
+              'h-full rounded-full',
+              pace.status === 'deficit' ? 'bg-red-500' : 'bg-zinc-900'
+            )}
+            style={{ width: `${actualPct}%` }}
+          />
+          <div
+            className="absolute top-1/2 h-5 w-px -translate-y-1/2 bg-emerald-600"
+            style={{ left: `${expectedPct}%` }}
+          />
+        </div>
+
+        <div className="flex flex-wrap items-center justify-between gap-3 text-xs text-zinc-500">
+          <div className="flex flex-wrap items-center gap-2">
+            {etaLabel ? <span>{etaLabel}</span> : null}
+            {fallbackLabel ? <span>{fallbackLabel}</span> : null}
+          </div>
+          {hasRisk ? (
+            <span className="tabular-nums">{historicalRiskPct?.toFixed(1)}% run-out risk</span>
+          ) : null}
+        </div>
       </CardContent>
     </Card>
   )
@@ -437,6 +588,8 @@ export function BudgetingPage() {
                   tone={remaining < 0 ? 'bad' : 'default'}
                 />
               </section>
+
+              <MonthlyPaceCard plan={plan} currency={currency} />
 
               <section className="flex flex-col gap-4">
                 <div className="flex flex-wrap items-center justify-between gap-3">

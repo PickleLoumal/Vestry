@@ -76,6 +76,22 @@ const PLAN_PAYLOAD = {
   remaining_day_count: 29,
   period_daily_budget_amount: 666.67,
   daily_budget_amount: 579.31,
+  pace: {
+    status: 'deficit',
+    expected_pct: 3.33,
+    actual_pct: 16,
+    delta_pct: 12.67,
+    reserve_amount: 0,
+    deficit_amount: 2533.33,
+    eta_date: '2026-04-08',
+    eta_status: 'runs_out_before_month_end',
+    historical_risk_pct: 83.33,
+    historical_risk_band: 'critical',
+    historical_sample_count: 3,
+    historical_required_sample_count: 3,
+    historical_window_months: 6,
+    historical_unavailable_reason: null,
+  },
   categories: [
     {
       category_id: 'cat-food',
@@ -214,6 +230,68 @@ describe('BudgetingPage', () => {
     expect(screen.getByText('固定支出')).toBeInTheDocument()
     expect(screen.getByText('日常开支')).toBeInTheDocument()
     expect(screen.getByText('HK$579.31 / day · 29 days left')).toBeInTheDocument()
+  })
+
+  it('renders monthly pace with deficit, ETA, and historical risk', async () => {
+    await renderBudgetingPage()
+
+    expect(screen.getByText('Monthly pace')).toBeInTheDocument()
+    expect(screen.getByText('HK$2,533.33 deficit · 12.7% over pace')).toBeInTheDocument()
+    expect(screen.getByText('Runs out around Apr 8')).toBeInTheDocument()
+    expect(screen.getByText('83.3% run-out risk')).toBeInTheDocument()
+    expect(screen.getByText('Critical risk')).toBeInTheDocument()
+  })
+
+  it('hides historical probability when spending history is insufficient', async () => {
+    budgetPlanMocks.useBudgetPlan.mockReturnValue({
+      data: {
+        ...PLAN_PAYLOAD,
+        pace: {
+          ...PLAN_PAYLOAD.pace,
+          status: 'reserve',
+          delta_pct: -8,
+          reserve_amount: 1600,
+          deficit_amount: 0,
+          historical_risk_pct: null,
+          historical_risk_band: null,
+          historical_sample_count: 2,
+          historical_unavailable_reason: 'insufficient_history',
+        },
+      },
+      isLoading: false,
+      isError: false,
+    })
+
+    await renderBudgetingPage()
+
+    expect(screen.getByText('HK$1,600.00 reserve · 8.0% under pace')).toBeInTheDocument()
+    expect(screen.getByText('Historical risk needs 3 months of spending history.')).toBeInTheDocument()
+    expect(screen.queryByText(/run-out risk/)).not.toBeInTheDocument()
+  })
+
+  it('uses non-current month pace states without ETA or risk', async () => {
+    budgetPlanMocks.useBudgetPlan.mockReturnValue({
+      data: {
+        ...PLAN_PAYLOAD,
+        pace: {
+          ...PLAN_PAYLOAD.pace,
+          status: 'past',
+          eta_date: null,
+          eta_status: 'period_complete',
+          historical_risk_pct: null,
+          historical_risk_band: null,
+          historical_unavailable_reason: 'not_current_month',
+        },
+      },
+      isLoading: false,
+      isError: false,
+    })
+
+    await renderBudgetingPage()
+
+    expect(screen.getByText('Period complete')).toBeInTheDocument()
+    expect(screen.queryByText(/Runs out around/)).not.toBeInTheDocument()
+    expect(screen.queryByText(/run-out risk/)).not.toBeInTheDocument()
   })
 
   it('blocks saving the global plan when category allocations exceed total budget', async () => {

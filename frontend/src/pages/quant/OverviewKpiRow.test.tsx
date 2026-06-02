@@ -23,6 +23,22 @@ const BUDGET_PLAN: BudgetPlanResponse = {
   remaining_day_count: 9,
   period_daily_budget_amount: 300,
   daily_budget_amount: 322.22,
+  pace: {
+    status: 'reserve',
+    expected_pct: 10,
+    actual_pct: 3.33,
+    delta_pct: -6.67,
+    reserve_amount: 200,
+    deficit_amount: 0,
+    eta_date: null,
+    eta_status: 'lasts_until_month_end',
+    historical_risk_pct: null,
+    historical_risk_band: null,
+    historical_sample_count: 0,
+    historical_required_sample_count: 3,
+    historical_window_months: 6,
+    historical_unavailable_reason: 'insufficient_history',
+  },
   categories: [],
   tags: [],
 }
@@ -36,6 +52,7 @@ describe('buildExpenseKpiBlock', () => {
       spent: 100,
       dailyBudget: 322.22,
       currency: 'HKD',
+      paceMarker: 0.1,
     })
   })
 
@@ -48,6 +65,11 @@ describe('buildExpenseKpiBlock', () => {
     expect(
       screen.getByRole('img', {
         name: /Daily budget pace HK\$322\.22, spent HK\$100\.00/,
+      })
+    ).toBeInTheDocument()
+    expect(
+      screen.getByRole('img', {
+        name: /About 3 percent; 1 filled segments, pace marker at 10 percent/,
       })
     ).toBeInTheDocument()
   })

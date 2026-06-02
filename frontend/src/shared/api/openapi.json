@@ -11239,6 +11239,123 @@
         "title": "BudgetPlanCategoryItem",
         "description": "Resolved category row for the MPVP budget plan."
       },
+      "BudgetPlanPace": {
+        "properties": {
+          "status": {
+            "type": "string",
+            "enum": [
+              "on_pace",
+              "reserve",
+              "deficit",
+              "past",
+              "future",
+              "no_budget"
+            ],
+            "title": "Status"
+          },
+          "expected_pct": {
+            "type": "number",
+            "title": "Expected Pct"
+          },
+          "actual_pct": {
+            "type": "number",
+            "title": "Actual Pct"
+          },
+          "delta_pct": {
+            "type": "number",
+            "title": "Delta Pct"
+          },
+          "reserve_amount": {
+            "type": "number",
+            "title": "Reserve Amount"
+          },
+          "deficit_amount": {
+            "type": "number",
+            "title": "Deficit Amount"
+          },
+          "eta_date": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Eta Date"
+          },
+          "eta_status": {
+            "type": "string",
+            "title": "Eta Status"
+          },
+          "historical_risk_pct": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Historical Risk Pct"
+          },
+          "historical_risk_band": {
+            "anyOf": [
+              {
+                "type": "string",
+                "enum": [
+                  "low",
+                  "watch",
+                  "high",
+                  "critical"
+                ]
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Historical Risk Band"
+          },
+          "historical_sample_count": {
+            "type": "integer",
+            "title": "Historical Sample Count"
+          },
+          "historical_required_sample_count": {
+            "type": "integer",
+            "title": "Historical Required Sample Count"
+          },
+          "historical_window_months": {
+            "type": "integer",
+            "title": "Historical Window Months"
+          },
+          "historical_unavailable_reason": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Historical Unavailable Reason"
+          }
+        },
+        "type": "object",
+        "required": [
+          "status",
+          "expected_pct",
+          "actual_pct",
+          "delta_pct",
+          "reserve_amount",
+          "deficit_amount",
+          "eta_status",
+          "historical_sample_count",
+          "historical_required_sample_count",
+          "historical_window_months"
+        ],
+        "title": "BudgetPlanPace",
+        "description": "Dynamic monthly budget pacing and historical run-out risk."
+      },
       "BudgetPlanResponse": {
         "properties": {
           "month": {
@@ -11330,6 +11447,9 @@
             "type": "number",
             "title": "Daily Budget Amount"
           },
+          "pace": {
+            "$ref": "#/components/schemas/BudgetPlanPace"
+          },
           "categories": {
             "items": {
               "$ref": "#/components/schemas/BudgetPlanCategoryItem"
@@ -11364,6 +11484,7 @@
           "remaining_day_count",
           "period_daily_budget_amount",
           "daily_budget_amount",
+          "pace",
           "categories",
           "tags"
         ],
