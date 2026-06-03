@@ -68,6 +68,30 @@ const PLAN_PAYLOAD = {
   spent: 3200,
   remaining: 16800,
   utilization_pct: 16,
+  period_start: '2026-04-01',
+  period_end: '2026-04-30',
+  as_of_date: '2026-04-02',
+  period_day_count: 30,
+  elapsed_day_count: 1,
+  remaining_day_count: 29,
+  period_daily_budget_amount: 666.67,
+  daily_budget_amount: 579.31,
+  pace: {
+    status: 'deficit',
+    expected_pct: 3.33,
+    actual_pct: 16,
+    delta_pct: 12.67,
+    reserve_amount: 0,
+    deficit_amount: 2533.33,
+    eta_date: '2026-04-08',
+    eta_status: 'runs_out_before_month_end',
+    historical_risk_pct: 83.33,
+    historical_risk_band: 'critical',
+    historical_sample_count: 3,
+    historical_required_sample_count: 3,
+    historical_window_months: 6,
+    historical_unavailable_reason: null,
+  },
   categories: [
     {
       category_id: 'cat-food',
@@ -77,6 +101,8 @@ const PLAN_PAYLOAD = {
       remaining: 3800,
       utilization_pct: 24,
       allocation_pct: 25,
+      period_daily_budget_amount: 166.67,
+      daily_budget_amount: 131.03,
     },
     {
       category_id: 'cat-transport',
@@ -86,6 +112,8 @@ const PLAN_PAYLOAD = {
       remaining: 2000,
       utilization_pct: 50,
       allocation_pct: 20,
+      period_daily_budget_amount: 133.33,
+      daily_budget_amount: 68.97,
     },
   ],
   tags: [
@@ -96,6 +124,8 @@ const PLAN_PAYLOAD = {
       remaining: 400,
       utilization_pct: 87.5,
       allocation_pct: 16,
+      period_daily_budget_amount: 106.67,
+      daily_budget_amount: 13.79,
     },
     {
       tag: '日常开支',
@@ -104,6 +134,8 @@ const PLAN_PAYLOAD = {
       remaining: 3900,
       utilization_pct: 18.75,
       allocation_pct: 24,
+      period_daily_budget_amount: 160,
+      daily_budget_amount: 134.48,
     },
     {
       tag: '意外支出',
@@ -112,6 +144,8 @@ const PLAN_PAYLOAD = {
       remaining: 1000,
       utilization_pct: 0,
       allocation_pct: 5,
+      period_daily_budget_amount: 33.33,
+      daily_budget_amount: 34.48,
     },
   ],
 }
@@ -195,6 +229,71 @@ describe('BudgetingPage', () => {
     expect(screen.getByText('Business tag allocations')).toBeInTheDocument()
     expect(screen.getByText('固定支出')).toBeInTheDocument()
     expect(screen.getByText('日常开支')).toBeInTheDocument()
+    expect(screen.getByText('HK$579.31 / day · 29 days left')).toBeInTheDocument()
+  })
+
+  it('renders monthly pace with deficit, ETA, and historical risk', async () => {
+    await renderBudgetingPage()
+
+    expect(screen.getByText('Monthly pace')).toBeInTheDocument()
+    expect(screen.getByText('HK$2,533.33 deficit · 12.7% over pace')).toBeInTheDocument()
+    expect(screen.getByText('Runs out around Apr 8')).toBeInTheDocument()
+    expect(screen.getByText('83.3% run-out risk')).toBeInTheDocument()
+    expect(screen.getByText('Critical risk')).toBeInTheDocument()
+  })
+
+  it('hides historical probability when spending history is insufficient', async () => {
+    budgetPlanMocks.useBudgetPlan.mockReturnValue({
+      data: {
+        ...PLAN_PAYLOAD,
+        pace: {
+          ...PLAN_PAYLOAD.pace,
+          status: 'reserve',
+          delta_pct: -8,
+          reserve_amount: 1600,
+          deficit_amount: 0,
+          historical_risk_pct: null,
+          historical_risk_band: null,
+          historical_sample_count: 2,
+          historical_unavailable_reason: 'insufficient_history',
+        },
+      },
+      isLoading: false,
+      isError: false,
+    })
+
+    await renderBudgetingPage()
+
+    expect(screen.getByText('HK$1,600.00 reserve · 8.0% under pace')).toBeInTheDocument()
+    expect(
+      screen.queryByText('Historical risk needs 3 months of spending history.')
+    ).not.toBeInTheDocument()
+    expect(screen.queryByText(/run-out risk/)).not.toBeInTheDocument()
+  })
+
+  it('uses non-current month pace states without ETA or risk', async () => {
+    budgetPlanMocks.useBudgetPlan.mockReturnValue({
+      data: {
+        ...PLAN_PAYLOAD,
+        pace: {
+          ...PLAN_PAYLOAD.pace,
+          status: 'past',
+          eta_date: null,
+          eta_status: 'period_complete',
+          historical_risk_pct: null,
+          historical_risk_band: null,
+          historical_unavailable_reason: 'not_current_month',
+        },
+      },
+      isLoading: false,
+      isError: false,
+    })
+
+    await renderBudgetingPage()
+
+    expect(screen.getByText('Period complete')).toBeInTheDocument()
+    expect(screen.queryByText(/Runs out around/)).not.toBeInTheDocument()
+    expect(screen.queryByText(/run-out risk/)).not.toBeInTheDocument()
   })
 
   it('blocks saving the global plan when category allocations exceed total budget', async () => {

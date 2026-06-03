@@ -11,8 +11,13 @@ from vestry.ledger.models import AccountModel, CreditCardProfileModel
 from vestry.ledger.repositories.account import (
     LedgerAccountRepository,
     compute_credit_card_statement_summary,
+    current_credit_card_statement_window,
 )
-from vestry.presentation.schemas.accounts import AccountCreateRequest
+from vestry.presentation.schemas.accounts import (
+    AccountCreateRequest,
+    CreditCardStatementPaymentRequest,
+    CreditCardStatementResponse,
+)
 
 
 def test_account_create_request_accepts_credit_card_profile() -> None:
@@ -29,6 +34,7 @@ def test_account_create_request_accepts_credit_card_profile() -> None:
             "autopay_mode": "statement_balance",
             "minimum_payment_rule": "fixed_amount",
             "minimum_payment_fixed_amount": 800,
+            "default_funding_account_id": str(uuid.uuid4()),
         },
     )
 
@@ -37,11 +43,10 @@ def test_account_create_request_accepts_credit_card_profile() -> None:
     assert request.credit_card.credit_limit == 50000
     assert request.credit_card.statement_day == 12
     assert request.credit_card.minimum_payment_fixed_amount == 800
+    assert request.credit_card.default_funding_account_id is not None
 
 
-def test_account_create_request_rejects_credit_card_profile_for_non_credit_card_subtype() -> (
-    None
-):
+def test_account_create_rejects_card_profile_for_non_card_subtype():
     with pytest.raises(ValidationError):
         AccountCreateRequest(
             name="Everyday Cash",
@@ -49,6 +54,106 @@ def test_account_create_request_rejects_credit_card_profile_for_non_credit_card_
             subtype="checking",
             credit_card={"statement_day": 12},
         )
+
+
+def test_account_create_request_rejects_removed_percentage_minimum_rule() -> None:
+    with pytest.raises(ValidationError):
+        AccountCreateRequest(
+            name="HSBC Red",
+            account_type="liability",
+            subtype="credit_card",
+            credit_card={
+                "statement_day": 12,
+                "payment_due_day": 28,
+                "minimum_payment_rule": "percentage_of_balance",
+            },
+        )
+
+
+def test_account_create_request_accepts_credit_card_seed_statement() -> None:
+    request = AccountCreateRequest(
+        name="HSBC Red",
+        account_type="liability",
+        subtype="credit_card",
+        opening_balance=-2000,
+        credit_card={
+            "statement_day": 16,
+            "payment_due_day": 8,
+            "minimum_payment_rule": "fixed_amount",
+            "minimum_payment_fixed_amount": 500,
+        },
+        seed_statement={
+            "statement_balance": 2000,
+            "closing_date": "2026-05-16",
+            "due_date": "2026-06-08",
+            "minimum_due": 500,
+        },
+    )
+
+    assert request.seed_statement is not None
+    assert request.seed_statement.statement_balance == 2000
+    assert request.seed_statement.closing_date == date(2026, 5, 16)
+
+
+def test_account_create_request_rejects_seed_statement_for_non_credit_card() -> None:
+    with pytest.raises(ValidationError):
+        AccountCreateRequest(
+            name="Everyday Cash",
+            account_type="asset",
+            subtype="checking",
+            seed_statement={
+                "statement_balance": 2000,
+                "closing_date": "2026-05-16",
+                "due_date": "2026-06-08",
+                "minimum_due": 500,
+            },
+        )
+
+
+def test_credit_card_profile_response_exposes_this_cycle_new() -> None:
+    from vestry.presentation.schemas.accounts import CreditCardProfileResponse
+
+    profile = CreditCardProfileResponse(
+        next_statement_amount=1150.0,
+        next_statement_new_charges=150.0,
+    )
+    assert profile.next_statement_amount == 1150.0
+    assert profile.next_statement_new_charges == 150.0
+
+
+def test_credit_card_statement_api_schemas() -> None:
+    statement = CreditCardStatementResponse(
+        id="statement-1",
+        account_id="account-1",
+        ledger_id="ledger-1",
+        cycle_start_date=date(2026, 4, 16),
+        closing_date=date(2026, 5, 16),
+        due_date=date(2026, 6, 8),
+        previous_balance=0,
+        new_charges=2000,
+        payments_credits=0,
+        statement_balance=2000,
+        minimum_payment_due=500,
+        paid_amount=0,
+        payment_progress_label="0% paid",
+        payment_progress_kind="paid",
+        payment_progress_paid_percent=0,
+        payment_progress_overpaid_percent=0,
+        status="closed",
+        source="derived",
+        is_confirmed=False,
+        is_open=False,
+    )
+    payment = CreditCardStatementPaymentRequest(
+        mode="custom",
+        custom_amount=1500,
+        funding_account_id="account-2",
+        over_under_decision="carry",
+    )
+
+    assert statement.statement_balance == 2000
+    assert payment.mode == "custom"
+    assert payment.over_under_decision == "carry"
 
 
 def test_account_repo_serializes_credit_card_metrics() -> None:
@@ -85,9 +190,62 @@ def test_account_repo_serializes_credit_card_metrics() -> None:
     assert payload["credit_card"]["utilization_pct"] == 25.0
 
 
-def test_account_repo_serializes_credit_card_metrics_for_negative_liability_balance() -> (
+@pytest.mark.asyncio
+async def test_account_repo_accepts_asset_default_funding_account_in_same_ledger() -> (
     None
 ):
+    ledger_id = uuid.uuid4()
+    funding = AccountModel(
+        id=uuid.uuid4(),
+        ledger_id=ledger_id,
+        name="Checking",
+        type="asset",
+        subtype="checking",
+        currency="HKD",
+        is_system=False,
+    )
+
+    class _Session:
+        async def get(self, model, key):
+            assert model is AccountModel
+            assert key == funding.id
+            return funding
+
+    await LedgerAccountRepository()._validate_default_funding_account_id(
+        _Session(),
+        ledger_id=ledger_id,
+        funding_account_id=funding.id,
+    )
+
+
+@pytest.mark.asyncio
+async def test_account_repo_rejects_invalid_default_funding_account() -> None:
+    ledger_id = uuid.uuid4()
+    funding = AccountModel(
+        id=uuid.uuid4(),
+        ledger_id=ledger_id,
+        name="Credit line",
+        type="liability",
+        subtype="line_of_credit",
+        currency="HKD",
+        is_system=False,
+    )
+
+    class _Session:
+        async def get(self, model, key):
+            assert model is AccountModel
+            assert key == funding.id
+            return funding
+
+    with pytest.raises(ValueError, match="must be an asset account"):
+        await LedgerAccountRepository()._validate_default_funding_account_id(
+            _Session(),
+            ledger_id=ledger_id,
+            funding_account_id=funding.id,
+        )
+
+
+def test_account_repo_serializes_credit_card_metrics_for_negative_liability_balance():
     account_id = uuid.uuid4()
     account = AccountModel(
         id=account_id,
@@ -195,9 +353,12 @@ def test_account_repo_counts_remaining_installments_in_credit_exposure() -> None
     assert payload["credit_card"]["utilization_pct"] == pytest.approx(60.4669)
 
 
-def test_credit_card_statement_summary_uses_open_cycle_and_ignores_reconciliation() -> None:
+def test_credit_card_statement_summary_uses_open_cycle_and_ignores_reconciliation() -> (
+    None
+):
     summary = compute_credit_card_statement_summary(
         statement_day=16,
+        payment_due_day=8,
         as_of=date(2026, 4, 28),
         flows=[
             {
@@ -234,9 +395,63 @@ def test_credit_card_statement_summary_uses_open_cycle_and_ignores_reconciliatio
             },
         ],
         account_id="card",
+        opening_owed=Decimal("0.00"),
+        first_cycle_start=date(2026, 4, 16),
     )
 
     assert summary is not None
     assert summary["next_statement_cycle_start"] == "2026-04-16"
     assert summary["next_statement_cycle_end"] == "2026-05-16"
     assert summary["next_statement_amount"] == pytest.approx(1962.07)
+    assert summary["next_statement_new_charges"] == pytest.approx(1962.07)
+
+
+def test_credit_card_statement_summary_includes_carryover_in_headline() -> None:
+    # Prior unpaid balance carries into the open-cycle headline (B / current
+    # balance), but "this cycle new" reflects only the open cycle's net charges.
+    summary = compute_credit_card_statement_summary(
+        statement_day=16,
+        payment_due_day=8,
+        as_of=date(2026, 3, 1),
+        flows=[
+            {
+                "date": date(2026, 2, 20),
+                "type": "expense",
+                "amount": Decimal("150.00"),
+                "source_account_id": "card",
+                "destination_account_id": None,
+                "entry_kind": "expense",
+            },
+        ],
+        account_id="card",
+        opening_owed=Decimal("1000.00"),
+        first_cycle_start=date(2026, 1, 16),
+    )
+
+    assert summary is not None
+    assert summary["next_statement_cycle_start"] == "2026-02-16"
+    assert summary["next_statement_cycle_end"] == "2026-03-16"
+    assert summary["next_statement_amount"] == pytest.approx(1150.0)
+    assert summary["next_statement_new_charges"] == pytest.approx(150.0)
+
+
+def test_credit_card_statement_summary_returns_none_without_due_day() -> None:
+    assert (
+        compute_credit_card_statement_summary(
+            statement_day=16,
+            payment_due_day=None,
+            as_of=date(2026, 4, 28),
+            flows=[],
+            account_id="card",
+            opening_owed=Decimal("0.00"),
+            first_cycle_start=date(2026, 4, 16),
+        )
+        is None
+    )
+
+
+def test_credit_card_statement_window_advances_on_exact_closing_date() -> None:
+    assert current_credit_card_statement_window(16, date(2026, 5, 16)) == (
+        date(2026, 5, 16),
+        date(2026, 6, 16),
+    )

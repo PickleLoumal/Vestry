@@ -33,7 +33,9 @@ describe('subscription brand icons', () => {
     const sourceUrl = 'https://apps.apple.com/us/app/chatgpt/id6448311069'
 
     expect(getAppStoreAppId(sourceUrl)).toBe('6448311069')
-    expect(getSubscriptionBrandIconUrl('ChatGPT', sourceUrl)).toBeNull()
+    expect(getSubscriptionBrandIconUrl('ChatGPT', sourceUrl)).toBe(
+      'https://cdn.jsdelivr.net/gh/homarr-labs/dashboard-icons/svg/chatgpt.svg'
+    )
   })
 
   it('does not match brand aliases across unrelated words', () => {
@@ -41,32 +43,50 @@ describe('subscription brand icons', () => {
     expect(getSubscriptionBrandDomain('Maximum fitness')).toBeNull()
   })
 
-  it('returns a favicon URL only for known brands', () => {
+  it('returns curated dashboard icons for known brands', () => {
+    expect(getSubscriptionBrandIconUrl('Codex')).toBe(
+      'https://cdn.jsdelivr.net/npm/@lobehub/icons-static-svg@latest/icons/codex-color.svg'
+    )
+    expect(getSubscriptionBrandIconUrl('Apple Music')).toBe(
+      'https://cdn.jsdelivr.net/gh/homarr-labs/dashboard-icons/svg/apple-music.svg'
+    )
+    expect(getSubscriptionBrandIconUrl('applemusic')).toBe(
+      'https://cdn.jsdelivr.net/gh/homarr-labs/dashboard-icons/svg/apple-music.svg'
+    )
     expect(getSubscriptionBrandIconUrl('Google One')).toBe(
-      'https://www.google.com/s2/favicons?domain=one.google.com&sz=64'
+      'https://cdn.jsdelivr.net/gh/homarr-labs/dashboard-icons/svg/google-one.svg'
     )
     expect(getSubscriptionBrandIconUrl('Netflix')).toBe(
-      'https://www.google.com/s2/favicons?domain=netflix.com&sz=64'
+      'https://cdn.jsdelivr.net/gh/homarr-labs/dashboard-icons/svg/netflix.svg'
     )
     expect(getSubscriptionBrandIconUrl('YouTube Premium')).toBe(
-      'https://www.google.com/s2/favicons?domain=youtube.com&sz=64'
-    )
-    expect(getSubscriptionBrandIconUrl('Codex')).toBe(
-      'https://www.google.com/s2/favicons?domain=openai.com&sz=64'
+      'https://cdn.jsdelivr.net/gh/homarr-labs/dashboard-icons/svg/youtube.svg'
     )
     expect(getSubscriptionBrandIconUrl('iCloud Storage')).toBe(
-      'https://www.google.com/s2/favicons?domain=icloud.com&sz=64'
+      'https://cdn.jsdelivr.net/gh/homarr-labs/dashboard-icons/svg/icloud.svg'
     )
     expect(getSubscriptionBrandIconUrl('HBO Max')).toBe(
-      'https://www.google.com/s2/favicons?domain=hbomax.com&sz=64'
+      'https://cdn.jsdelivr.net/gh/homarr-labs/dashboard-icons/svg/hbo.svg'
     )
     expect(getSubscriptionBrandIconUrl('Unknown local service')).toBeNull()
   })
 
-  it('prefers source URL domains before alias favicon domains', () => {
-    expect(getSubscriptionBrandIconUrl('Video', 'https://www.netflix.com/account')).toBe(
-      'https://www.google.com/s2/favicons?domain=netflix.com&sz=64'
+  it('prefers explicit curated names before source URL domains', () => {
+    expect(getSubscriptionBrandIconUrl('Codex', 'https://chatgpt.com/codex')).toBe(
+      'https://cdn.jsdelivr.net/npm/@lobehub/icons-static-svg@latest/icons/codex-color.svg'
     )
+    expect(
+      getSubscriptionBrandIconUrl('Codex', 'https://apps.apple.com/us/app/chatgpt/id6448311069')
+    ).toBe('https://cdn.jsdelivr.net/npm/@lobehub/icons-static-svg@latest/icons/codex-color.svg')
+  })
+
+  it('uses curated source URL domains when the name is generic', () => {
+    expect(getSubscriptionBrandIconUrl('Video', 'https://www.netflix.com/account')).toBe(
+      'https://cdn.jsdelivr.net/gh/homarr-labs/dashboard-icons/svg/netflix.svg'
+    )
+  })
+
+  it('falls back to source URL favicons for unknown brands', () => {
     expect(getSubscriptionBrandIconUrl('Custom service', 'https://example.com/app')).toBe(
       'https://www.google.com/s2/favicons?domain=example.com&sz=64'
     )

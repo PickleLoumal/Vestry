@@ -23,7 +23,8 @@ import {
   upsertProposalGroups,
   upsertSourceRows,
 } from './chatStreamUtils'
-import type { ProposalGroupView, ThinkingTimelineEvent, ToolPermissionState } from './types'
+import type { ProposalGroupView } from './proposals/types'
+import type { ThinkingTimelineEvent, ToolPermissionState } from './types'
 
 export interface RuntimeEventProjectionState {
   hasCommittedParts: boolean

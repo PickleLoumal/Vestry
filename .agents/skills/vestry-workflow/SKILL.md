@@ -25,6 +25,12 @@ Classify existing dirty files as:
 
 Do not mix unrelated dirty files into the current task. If the task maps to Linear, name the issue in the working summary.
 
+For user-visible local app data or calculation issues, inspect the local source of truth before theorizing or proposing a fix:
+- Prefer the running local API payload, local database rows, or repository/service function output that backs the current screen.
+- Do not infer from screenshots or UI copy alone when the backend payload can be read locally.
+- If authentication is required, load the local dev token from repo-local env/config without printing secrets.
+- After collecting the local data, state the concrete payload fields that explain the observed UI.
+
 ## Scope Rules
 
 Keep each slice narrow enough to review. If a change touches more than 25 non-generated files, plan a split before finalizing.
@@ -43,6 +49,27 @@ chore(api): refresh generated contracts for <feature>
 ```
 
 Do not include `.DS_Store`, local DB dumps, local snapshots, or ad hoc debug logs in task commits.
+
+## Frontend Icon Policy
+
+For new frontend UI icons, use Hugeicons:
+
+```tsx
+import { SomeIcon } from '@hugeicons/core-free-icons'
+import { HugeiconsIcon } from '@hugeicons/react'
+```
+
+Do not introduce new `lucide-react` icon imports. If a touched component already uses lucide icons, migrate the icons touched by the current change to Hugeicons unless the user explicitly asks to preserve a specific existing icon. Existing legacy lucide usage can remain outside the current slice, but do not expand it.
+
+## Frontend Inline Underlines
+
+For inline numeric or fact-like values that need a subtle underline affordance, reuse the `FactSpan` underline language:
+
+```tsx
+className="inline rounded-sm underline decoration-zinc-300 underline-offset-2 transition-colors hover:decoration-zinc-700 focus-visible:decoration-zinc-900"
+```
+
+Keep the underline on the value itself, not the label text. Do not simulate this with `border-b`; it sits too low and diverges from chat/fact styling.
 
 ## Vestry Hot Paths
 
@@ -174,6 +201,8 @@ Release attribution depends on Linear seeing the issue key. Keep the relevant ke
 - Merge commit title: preserve the PR title when possible
 
 If the issue is newly discovered during implementation, create or update the Linear issue before committing. Use the Product project and Vestry team unless the user says otherwise. Labels should reflect the work type, for example `Bug`, `Improvement`, `Feature`, and `PickleLoumal/Vestry`. If the user says the issue should be a sub-issue, respect that relationship; otherwise create it as an independent issue.
+
+Linear issue titles and descriptions should be written in Chinese by default, unless the user explicitly requests another language. Keep stable technical identifiers such as issue keys, branch names, file paths, commands, API field names, and commit/PR release references in their original form.
 
 ### Commit Shape
 

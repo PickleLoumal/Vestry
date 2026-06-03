@@ -15,4 +15,19 @@ describe('invalidateLedgerDerivedQueries', () => {
     const queryState = queryClient.getQueryState(['/budgets/plan', '2026-05'])
     expect(queryState?.isInvalidated).toBe(true)
   })
+
+  it('invalidates account statement caches after ledger transaction changes', async () => {
+    const queryClient = new QueryClient({
+      defaultOptions: { queries: { retry: false } },
+    })
+    queryClient.setQueryData(
+      ['accounts', 'card-1', 'statements'],
+      [{ closing_date: '2026-05-14', paid_amount: 4658.67 }]
+    )
+
+    await invalidateLedgerDerivedQueries(queryClient)
+
+    const queryState = queryClient.getQueryState(['accounts', 'card-1', 'statements'])
+    expect(queryState?.isInvalidated).toBe(true)
+  })
 })

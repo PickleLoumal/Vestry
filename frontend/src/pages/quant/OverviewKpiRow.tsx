@@ -1,5 +1,5 @@
-import type { PiggyBank } from '@/components/savings'
 import { compareMonthlySnapshots } from '@/components/dashboard/NetWorthTrendChart'
+import type { PiggyBank } from '@/components/savings'
 import { Card, CardContent } from '@/components/ui/Card'
 import { Skeleton } from '@/components/ui/skeleton'
 import { Tabs, TabsList, TabsTrigger } from '@/components/ui/tabs'
@@ -51,6 +51,8 @@ const KPI_BALANCE_ASSET_FILL = '#059669'
 const KPI_BALANCE_LIABILITY_FILL = '#dc2626'
 const KPI_BALANCE_EMPTY_FILL = 'rgba(228, 228, 231, 0.7)'
 const KPI_TICK_EMPTY_FILL = 'rgba(228, 228, 231, 0.7)'
+const KPI_TICK_PACE_MARKER_FILL = '#f2b705'
+const KPI_TICK_CRITICAL_FILL = '#dc2626'
 const KPI_TICK_WIDTH = 2
 const KPI_TICK_GAP = 2
 const KPI_TICK_HEIGHT = 8
@@ -611,16 +613,33 @@ function KpiBalanceALStrip({ assets, liabilities }: { assets: number; liabilitie
 }
 
 /** Horizontal tick-strip (discrete progress); optional `flat` = uniform segment height (no needle bump). */
-function KpiTickStrip({ ratio, flat = false }: { ratio: number; flat?: boolean }) {
+function KpiTickStrip({
+  ratio,
+  flat = false,
+  paceMarkerRatio,
+  criticalOverPace = false,
+}: {
+  ratio: number
+  flat?: boolean
+  paceMarkerRatio?: number
+  criticalOverPace?: boolean
+}) {
   const r = Number.isFinite(ratio) ? Math.min(1, Math.max(0, ratio)) : 0
+  const marker =
+    paceMarkerRatio != null && Number.isFinite(paceMarkerRatio)
+      ? Math.min(1, Math.max(0, paceMarkerRatio))
+      : null
   const filled = Math.round(r * KPI_TICKS)
   const needleIdx = filled <= 0 ? 0 : Math.min(KPI_TICKS - 1, filled - 1)
+  const markerIdx =
+    marker == null ? null : Math.min(KPI_TICKS - 1, Math.max(0, Math.round(marker * KPI_TICKS) - 1))
   const svgHeight = flat ? KPI_TICK_HEIGHT : KPI_TICK_SVG_HEIGHT
+  const paceMarkerLabel = marker == null ? '' : `, pace marker at ${(marker * 100).toFixed(0)} percent`
   return (
     <div
       className={cn('flex w-full', flat ? 'items-center py-0' : 'items-end py-1')}
       role="img"
-      aria-label={`About ${(r * 100).toFixed(0)} percent; ${filled} filled segments${flat ? '' : `, marker on segment ${needleIdx + 1}`}`}
+      aria-label={`About ${(r * 100).toFixed(0)} percent; ${filled} filled segments${flat ? paceMarkerLabel : `, marker on segment ${needleIdx + 1}${paceMarkerLabel}`}`}
     >
       <svg
         width={KPI_TICK_SVG_WIDTH}
@@ -631,6 +650,9 @@ function KpiTickStrip({ ratio, flat = false }: { ratio: number; flat?: boolean }
         focusable="false"
       >
         {KPI_TICK_INDICES.map((tick) => {
+          const isPaceMarker = markerIdx === tick
+          const isCriticalOverPace =
+            criticalOverPace && markerIdx != null && tick > markerIdx && tick < filled
           const height = flat || tick !== needleIdx ? KPI_TICK_HEIGHT : KPI_TICK_NEEDLE_HEIGHT
           return (
             <rect
@@ -641,7 +663,15 @@ function KpiTickStrip({ ratio, flat = false }: { ratio: number; flat?: boolean }
               height={height}
               rx={KPI_TICK_WIDTH / 2}
               ry={KPI_TICK_WIDTH / 2}
-              fill={tick < filled ? tickFillColor(tick, filled) : KPI_TICK_EMPTY_FILL}
+              fill={
+                isPaceMarker
+                  ? KPI_TICK_PACE_MARKER_FILL
+                  : isCriticalOverPace
+                    ? KPI_TICK_CRITICAL_FILL
+                  : tick < filled
+                    ? tickFillColor(tick, filled)
+                    : KPI_TICK_EMPTY_FILL
+              }
               shapeRendering="geometricPrecision"
             />
           )
@@ -700,11 +730,22 @@ function expenseBudgetStrip(
   expenseBarRatio: number
 ): {
   tickExpense: number
-  expenseBudgetLine: { spent: number; budget: number; currency: string } | undefined
+  expenseBudgetLine:
+    | {
+        spent: number
+        budget: number
+        dailyBudget: number
+        currency: string
+        paceMarker: number
+        pace: BudgetPlanResponse['pace']
+      }
+    | undefined
 } {
   const tb = budgetPlan?.total_amount ?? 0
   const ts = budgetPlan?.spent ?? 0
+  const dailyBudget = budgetPlan?.daily_budget_amount ?? 0
   const budgetCurrency = budgetPlan?.currency ?? reportingCurrency
+  const paceMarker = clamp01((budgetPlan?.pace?.expected_pct ?? 0) / 100)
 
   if (budgetPlan && tb > 0) {
     return {
@@ -712,7 +753,10 @@ function expenseBudgetStrip(
       expenseBudgetLine: {
         spent: ts,
         budget: tb,
+        dailyBudget,
         currency: budgetCurrency,
+        paceMarker,
+        pace: budgetPlan.pace,
       },
     }
   }
@@ -728,7 +772,16 @@ export type ExpenseKpiBlock = {
   amount: number
   momExpense: MomDisplay
   tickExpense: number
-  expenseBudgetLine: { spent: number; budget: number; currency: string } | undefined
+  expenseBudgetLine:
+    | {
+        spent: number
+        budget: number
+        dailyBudget: number
+        currency: string
+        paceMarker: number
+        pace: BudgetPlanResponse['pace']
+      }
+    | undefined
 }
 
 export function buildExpenseKpiBlock(
@@ -777,33 +830,88 @@ export function buildExpenseKpiBlock(
   }
 }
 
-function daysInCurrentMonth(): number {
-  const d = new Date()
-  return new Date(d.getFullYear(), d.getMonth() + 1, 0).getDate()
-}
-
-/** One calendar day’s even share of the monthly tag budget (daily budget pace). */
-function toolbarDailyBudgetFromMonth(monthBudget: number): number {
-  if (!(monthBudget > 0)) return 0
-  const dim = daysInCurrentMonth()
-  if (dim <= 0) return 0
-  return monthBudget / dim
-}
-
 function toolbarTodayVsDailyBudgetRatio(
   todaySpent: number | null | undefined,
-  monthBudget: number
+  dailyBudgetAmount: number
 ): number {
-  if (!(monthBudget > 0) || todaySpent == null || !Number.isFinite(todaySpent)) {
+  if (!(dailyBudgetAmount > 0) || todaySpent == null || !Number.isFinite(todaySpent)) {
     return 0
   }
-  const daily = toolbarDailyBudgetFromMonth(monthBudget)
-  if (!(daily > 0)) return 0
-  return Math.min(1, Math.max(0, todaySpent / daily))
+  return Math.min(1, Math.max(0, todaySpent / dailyBudgetAmount))
+}
+
+function paceStatusLabel(pace: BudgetPlanResponse['pace']): string {
+  if (pace.status === 'reserve') return 'Reserve'
+  if (pace.status === 'deficit') return 'Deficit'
+  if (pace.status === 'on_pace') return 'On pace'
+  if (pace.status === 'past') return 'Period complete'
+  if (pace.status === 'future') return 'Planned month'
+  return 'No budget set'
+}
+
+function paceAmountLabel(line: NonNullable<ExpenseKpiBlock['expenseBudgetLine']>): string {
+  const pace = line.pace
+  if (pace.status === 'reserve') {
+    return formatCurrency(pace.reserve_amount, line.currency, KPI_MONEY_FMT)
+  }
+  if (pace.status === 'deficit') {
+    return formatCurrency(pace.deficit_amount, line.currency, KPI_MONEY_FMT)
+  }
+  return paceStatusLabel(pace)
+}
+
+function paceAmountClassName(pace: BudgetPlanResponse['pace']): string {
+  if (pace.status === 'reserve') return 'text-emerald-600'
+  if (pace.status === 'deficit') return 'text-red-600'
+  return 'text-zinc-900'
+}
+
+function paceRunOutRiskLabel(pace: BudgetPlanResponse['pace']): string {
+  if (pace.historical_risk_pct != null && Number.isFinite(pace.historical_risk_pct)) {
+    return `${pace.historical_risk_pct.toFixed(1)}%`
+  }
+  if (
+    pace.eta_status === 'runs_out_before_month_end' ||
+    pace.eta_status === 'already_over_budget'
+  ) {
+    return '≈ 100%'
+  }
+  return '≈ 0%'
+}
+
+function MonthlyPaceHoverDetails({
+  line,
+}: {
+  line: NonNullable<ExpenseKpiBlock['expenseBudgetLine']>
+}) {
+  const pace = line.pace
+  const rows = [
+    { label: 'Used', value: `${pace.actual_pct.toFixed(1)}%` },
+    { label: 'Expected', value: `${pace.expected_pct.toFixed(1)}%` },
+    { label: 'Position', value: paceAmountLabel(line), valueClassName: paceAmountClassName(pace) },
+    { label: 'Daily budget', value: formatCurrency(line.dailyBudget, line.currency, KPI_MONEY_FMT) },
+    { label: 'Run-out risk', value: paceRunOutRiskLabel(pace) },
+  ]
+
+  return (
+    <div className="pointer-events-none absolute left-1/2 top-full z-50 mt-2 hidden w-72 -translate-x-1/2 rounded-[18px] border border-zinc-200/20 bg-[#F7F7F7] p-1.5 text-[12px] shadow-[0_1px_2px_rgba(0,0,0,0.02),0_12px_28px_rgba(0,0,0,0.08)] group-hover:block group-focus-within:block">
+      <div className="px-1 pb-1 text-[11px] font-normal text-zinc-400">Monthly pace</div>
+      <div className="rounded-xl border border-zinc-200/25 bg-white px-3 py-2 shadow-[0_1px_2px_rgba(0,0,0,0.025),0_5px_14px_rgba(0,0,0,0.03)] ring-1 ring-black/[0.02]">
+        <div className="flex flex-col gap-1">
+          {rows.map(({ label, value, valueClassName = 'text-zinc-900' }) => (
+            <div key={label} className="flex items-center justify-between gap-4">
+              <span className="text-zinc-500">{label}</span>
+              <span className={`text-right tabular-nums ${valueClassName}`}>{value}</span>
+            </div>
+          ))}
+        </div>
+      </div>
+    </div>
+  )
 }
 
 /**
- * Donut ring: **today spent** vs **daily budget pace** (monthly tag budget ÷ days in month). Swiss gray arc on zinc track.
+ * Donut ring: **today spent** vs backend dynamic daily budget pace. Swiss gray arc on zinc track.
  */
 function ToolbarDailyBudgetRing({
   ratio,
@@ -894,15 +1002,14 @@ export function ExpenseKpiToolbarPanel({
 }) {
   const budgetCurr = block.expenseBudgetLine?.currency ?? block.currency
   const spendDayCurr = todayCurrency ?? budgetCurr
-  const monthBudget = block.expenseBudgetLine?.budget ?? 0
-  const dailyBudgetAmount = toolbarDailyBudgetFromMonth(monthBudget)
-  const todayRingRatio = toolbarTodayVsDailyBudgetRatio(todaySpent, monthBudget)
+  const dailyBudgetAmount = block.expenseBudgetLine?.dailyBudget ?? 0
+  const todayRingRatio = toolbarTodayVsDailyBudgetRatio(todaySpent, dailyBudgetAmount)
 
   return (
     <NumberFlowGroup>
       <div
         className={cn(
-          'flex h-10 max-w-full items-center gap-3 overflow-hidden font-sans text-[13px] font-normal tracking-[-0.01em]',
+          'flex h-10 max-w-full items-center gap-3 overflow-visible font-sans text-[13px] font-normal tracking-[-0.01em]',
           className
         )}
       >
@@ -910,13 +1017,31 @@ export function ExpenseKpiToolbarPanel({
           <span className="shrink-0 text-[11px] leading-none text-muted-foreground">
             {todayLabel}
           </span>
-          <span className="shrink-0 text-foreground">
-            {todaySpent != null && Number.isFinite(todaySpent) ? (
-              <ToolbarMoneyFlow amount={todaySpent} currency={spendDayCurr} />
-            ) : (
-              <span className="text-muted-foreground">—</span>
-            )}
-          </span>
+          {dailyBudgetAmount > 0 ? (
+            <p className="flex shrink-0 flex-nowrap items-baseline gap-x-1 text-[13px] text-foreground">
+              <span className="shrink-0">
+                {todaySpent != null && Number.isFinite(todaySpent) ? (
+                  <ToolbarMoneyFlow amount={todaySpent} currency={spendDayCurr} />
+                ) : (
+                  <span className="text-muted-foreground">—</span>
+                )}
+              </span>
+              <span className="shrink-0 text-muted-foreground">/</span>
+              <ToolbarMoneyFlow
+                amount={dailyBudgetAmount}
+                currency={spendDayCurr}
+                className="text-muted-foreground"
+              />
+            </p>
+          ) : (
+            <span className="shrink-0 text-foreground">
+              {todaySpent != null && Number.isFinite(todaySpent) ? (
+                <ToolbarMoneyFlow amount={todaySpent} currency={spendDayCurr} />
+              ) : (
+                <span className="text-muted-foreground">—</span>
+              )}
+            </span>
+          )}
           <ToolbarDailyBudgetRing
             ratio={todayRingRatio}
             currency={spendDayCurr}
@@ -949,8 +1074,19 @@ export function ExpenseKpiToolbarPanel({
           ) : (
             <span className="shrink-0 text-[11px] text-muted-foreground">—</span>
           )}
-          <div className="min-w-0 flex-1">
-            <KpiTickStrip ratio={block.tickExpense} flat />
+          <div
+            className="group relative min-w-0 flex-1 cursor-pointer rounded-md px-2 py-1 transition-colors hover:bg-zinc-100 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-zinc-300"
+            tabIndex={0}
+          >
+            <KpiTickStrip
+              ratio={block.tickExpense}
+              flat
+              paceMarkerRatio={block.expenseBudgetLine?.paceMarker}
+              criticalOverPace={block.expenseBudgetLine?.pace.historical_risk_band === 'critical'}
+            />
+            {block.expenseBudgetLine ? (
+              <MonthlyPaceHoverDetails line={block.expenseBudgetLine} />
+            ) : null}
           </div>
         </div>
 

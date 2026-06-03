@@ -7,6 +7,7 @@
  */
 import type { BudgetPlanResponseSourceType } from './budgetPlanResponseSourceType'
 import type { BudgetPlanResponseEffectiveMonth } from './budgetPlanResponseEffectiveMonth'
+import type { BudgetPlanPace } from './budgetPlanPace'
 import type { BudgetPlanCategoryItem } from './budgetPlanCategoryItem'
 import type { BudgetPlanTagItem } from './budgetPlanTagItem'
 
@@ -25,6 +26,15 @@ export interface BudgetPlanResponse {
   spent: number
   remaining: number
   utilization_pct: number
+  period_start: string
+  period_end: string
+  as_of_date: string
+  period_day_count: number
+  elapsed_day_count: number
+  remaining_day_count: number
+  period_daily_budget_amount: number
+  daily_budget_amount: number
+  pace: BudgetPlanPace
   categories: BudgetPlanCategoryItem[]
   tags: BudgetPlanTagItem[]
 }

@@ -3,8 +3,7 @@ import { continueRender, delayRender, staticFile } from 'remotion';
 
 /**
  * Font Loader Component
- * Loads UnifrakturMaguntia (Gothic) font for the VESTRY logo
- * and Inter for body text
+ * Loads display and UI fonts used by the Remotion compositions.
  */
 export const useFonts = () => {
   useEffect(() => {
@@ -12,7 +11,7 @@ export const useFonts = () => {
 
     // Load Google Fonts
     const link = document.createElement('link');
-    link.href = 'https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&family=UnifrakturMaguntia&display=swap';
+    link.href = 'https://fonts.googleapis.com/css2?family=Cormorant+Garamond:wght@400;500&family=Geist:wght@300;400;500;600&family=Inter:wght@400;500;600;700&family=UnifrakturMaguntia&display=swap';
     link.rel = 'stylesheet';
     
     link.onload = () => {

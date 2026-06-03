@@ -29,6 +29,9 @@ import type {
   AccountResponse,
   AccountUpdateRequest,
   AccountUpdateResponse,
+  CreditCardStatementPaymentRequest,
+  CreditCardStatementPaymentResponse,
+  CreditCardStatementResponse,
   HTTPValidationError,
   ListAccountsAccountsGet200,
   ListAccountsAccountsGetParams,
@@ -832,6 +835,322 @@ export function useGetAccountPreviewAccountsAccountIdPreviewGet<
   return query
 }
 
+/**
+ * @summary List Credit Card Statements
+ */
+export type listCreditCardStatementsAccountsAccountIdStatementsGetResponse200 = {
+  data: CreditCardStatementResponse[]
+  status: 200
+}
+
+export type listCreditCardStatementsAccountsAccountIdStatementsGetResponse422 = {
+  data: HTTPValidationError
+  status: 422
+}
+
+export type listCreditCardStatementsAccountsAccountIdStatementsGetResponseSuccess =
+  listCreditCardStatementsAccountsAccountIdStatementsGetResponse200 & {
+    headers: Headers
+  }
+export type listCreditCardStatementsAccountsAccountIdStatementsGetResponseError =
+  listCreditCardStatementsAccountsAccountIdStatementsGetResponse422 & {
+    headers: Headers
+  }
+
+export type listCreditCardStatementsAccountsAccountIdStatementsGetResponse =
+  | listCreditCardStatementsAccountsAccountIdStatementsGetResponseSuccess
+  | listCreditCardStatementsAccountsAccountIdStatementsGetResponseError
+
+export const getListCreditCardStatementsAccountsAccountIdStatementsGetUrl = (accountId: string) => {
+  return `/accounts/${accountId}/statements`
+}
+
+export const listCreditCardStatementsAccountsAccountIdStatementsGet = async (
+  accountId: string,
+  options?: RequestInit
+): Promise<listCreditCardStatementsAccountsAccountIdStatementsGetResponse> => {
+  return customFetch<listCreditCardStatementsAccountsAccountIdStatementsGetResponse>(
+    getListCreditCardStatementsAccountsAccountIdStatementsGetUrl(accountId),
+    {
+      ...options,
+      method: 'GET',
+    }
+  )
+}
+
+export const getListCreditCardStatementsAccountsAccountIdStatementsGetQueryKey = (
+  accountId?: string
+) => {
+  return [`/accounts/${accountId}/statements`] as const
+}
+
+export const getListCreditCardStatementsAccountsAccountIdStatementsGetQueryOptions = <
+  TData = Awaited<ReturnType<typeof listCreditCardStatementsAccountsAccountIdStatementsGet>>,
+  TError = HTTPValidationError,
+>(
+  accountId: string,
+  options?: {
+    query?: Partial<
+      UseQueryOptions<
+        Awaited<ReturnType<typeof listCreditCardStatementsAccountsAccountIdStatementsGet>>,
+        TError,
+        TData
+      >
+    >
+  }
+) => {
+  const { query: queryOptions } = options ?? {}
+
+  const queryKey =
+    queryOptions?.queryKey ??
+    getListCreditCardStatementsAccountsAccountIdStatementsGetQueryKey(accountId)
+
+  const queryFn: QueryFunction<
+    Awaited<ReturnType<typeof listCreditCardStatementsAccountsAccountIdStatementsGet>>
+  > = ({ signal }) => listCreditCardStatementsAccountsAccountIdStatementsGet(accountId, signal)
+
+  return { queryKey, queryFn, enabled: !!accountId, ...queryOptions } as UseQueryOptions<
+    Awaited<ReturnType<typeof listCreditCardStatementsAccountsAccountIdStatementsGet>>,
+    TError,
+    TData
+  > & { queryKey: DataTag<QueryKey, TData> }
+}
+
+export type ListCreditCardStatementsAccountsAccountIdStatementsGetQueryResult = NonNullable<
+  Awaited<ReturnType<typeof listCreditCardStatementsAccountsAccountIdStatementsGet>>
+>
+export type ListCreditCardStatementsAccountsAccountIdStatementsGetQueryError = HTTPValidationError
+
+export function useListCreditCardStatementsAccountsAccountIdStatementsGet<
+  TData = Awaited<ReturnType<typeof listCreditCardStatementsAccountsAccountIdStatementsGet>>,
+  TError = HTTPValidationError,
+>(
+  accountId: string,
+  options: {
+    query: Partial<
+      UseQueryOptions<
+        Awaited<ReturnType<typeof listCreditCardStatementsAccountsAccountIdStatementsGet>>,
+        TError,
+        TData
+      >
+    > &
+      Pick<
+        DefinedInitialDataOptions<
+          Awaited<ReturnType<typeof listCreditCardStatementsAccountsAccountIdStatementsGet>>,
+          TError,
+          Awaited<ReturnType<typeof listCreditCardStatementsAccountsAccountIdStatementsGet>>
+        >,
+        'initialData'
+      >
+  },
+  queryClient?: QueryClient
+): DefinedUseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData> }
+export function useListCreditCardStatementsAccountsAccountIdStatementsGet<
+  TData = Awaited<ReturnType<typeof listCreditCardStatementsAccountsAccountIdStatementsGet>>,
+  TError = HTTPValidationError,
+>(
+  accountId: string,
+  options?: {
+    query?: Partial<
+      UseQueryOptions<
+        Awaited<ReturnType<typeof listCreditCardStatementsAccountsAccountIdStatementsGet>>,
+        TError,
+        TData
+      >
+    > &
+      Pick<
+        UndefinedInitialDataOptions<
+          Awaited<ReturnType<typeof listCreditCardStatementsAccountsAccountIdStatementsGet>>,
+          TError,
+          Awaited<ReturnType<typeof listCreditCardStatementsAccountsAccountIdStatementsGet>>
+        >,
+        'initialData'
+      >
+  },
+  queryClient?: QueryClient
+): UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData> }
+export function useListCreditCardStatementsAccountsAccountIdStatementsGet<
+  TData = Awaited<ReturnType<typeof listCreditCardStatementsAccountsAccountIdStatementsGet>>,
+  TError = HTTPValidationError,
+>(
+  accountId: string,
+  options?: {
+    query?: Partial<
+      UseQueryOptions<
+        Awaited<ReturnType<typeof listCreditCardStatementsAccountsAccountIdStatementsGet>>,
+        TError,
+        TData
+      >
+    >
+  },
+  queryClient?: QueryClient
+): UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData> }
+/**
+ * @summary List Credit Card Statements
+ */
+
+export function useListCreditCardStatementsAccountsAccountIdStatementsGet<
+  TData = Awaited<ReturnType<typeof listCreditCardStatementsAccountsAccountIdStatementsGet>>,
+  TError = HTTPValidationError,
+>(
+  accountId: string,
+  options?: {
+    query?: Partial<
+      UseQueryOptions<
+        Awaited<ReturnType<typeof listCreditCardStatementsAccountsAccountIdStatementsGet>>,
+        TError,
+        TData
+      >
+    >
+  },
+  queryClient?: QueryClient
+): UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData> } {
+  const queryOptions = getListCreditCardStatementsAccountsAccountIdStatementsGetQueryOptions(
+    accountId,
+    options
+  )
+
+  const query = useQuery(queryOptions, queryClient) as UseQueryResult<TData, TError> & {
+    queryKey: DataTag<QueryKey, TData>
+  }
+
+  query.queryKey = queryOptions.queryKey
+
+  return query
+}
+
+/**
+ * @summary Pay Credit Card Statement
+ */
+export type payCreditCardStatementAccountsAccountIdStatementsStatementIdPayPostResponse200 = {
+  data: CreditCardStatementPaymentResponse
+  status: 200
+}
+
+export type payCreditCardStatementAccountsAccountIdStatementsStatementIdPayPostResponse422 = {
+  data: HTTPValidationError
+  status: 422
+}
+
+export type payCreditCardStatementAccountsAccountIdStatementsStatementIdPayPostResponseSuccess =
+  payCreditCardStatementAccountsAccountIdStatementsStatementIdPayPostResponse200 & {
+    headers: Headers
+  }
+export type payCreditCardStatementAccountsAccountIdStatementsStatementIdPayPostResponseError =
+  payCreditCardStatementAccountsAccountIdStatementsStatementIdPayPostResponse422 & {
+    headers: Headers
+  }
+
+export type payCreditCardStatementAccountsAccountIdStatementsStatementIdPayPostResponse =
+  | payCreditCardStatementAccountsAccountIdStatementsStatementIdPayPostResponseSuccess
+  | payCreditCardStatementAccountsAccountIdStatementsStatementIdPayPostResponseError
+
+export const getPayCreditCardStatementAccountsAccountIdStatementsStatementIdPayPostUrl = (
+  accountId: string,
+  statementId: string
+) => {
+  return `/accounts/${accountId}/statements/${statementId}/pay`
+}
+
+export const payCreditCardStatementAccountsAccountIdStatementsStatementIdPayPost = async (
+  accountId: string,
+  statementId: string,
+  creditCardStatementPaymentRequest: CreditCardStatementPaymentRequest,
+  options?: RequestInit
+): Promise<payCreditCardStatementAccountsAccountIdStatementsStatementIdPayPostResponse> => {
+  return customFetch<payCreditCardStatementAccountsAccountIdStatementsStatementIdPayPostResponse>(
+    getPayCreditCardStatementAccountsAccountIdStatementsStatementIdPayPostUrl(
+      accountId,
+      statementId
+    ),
+    {
+      ...options,
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json', ...options?.headers },
+      body: JSON.stringify(creditCardStatementPaymentRequest),
+    }
+  )
+}
+
+export const getPayCreditCardStatementAccountsAccountIdStatementsStatementIdPayPostMutationOptions =
+  <TError = HTTPValidationError, TContext = unknown>(options?: {
+    mutation?: UseMutationOptions<
+      Awaited<
+        ReturnType<typeof payCreditCardStatementAccountsAccountIdStatementsStatementIdPayPost>
+      >,
+      TError,
+      { accountId: string; statementId: string; data: CreditCardStatementPaymentRequest },
+      TContext
+    >
+  }): UseMutationOptions<
+    Awaited<ReturnType<typeof payCreditCardStatementAccountsAccountIdStatementsStatementIdPayPost>>,
+    TError,
+    { accountId: string; statementId: string; data: CreditCardStatementPaymentRequest },
+    TContext
+  > => {
+    const mutationKey = ['payCreditCardStatementAccountsAccountIdStatementsStatementIdPayPost']
+    const { mutation: mutationOptions } = options
+      ? options.mutation && 'mutationKey' in options.mutation && options.mutation.mutationKey
+        ? options
+        : { ...options, mutation: { ...options.mutation, mutationKey } }
+      : { mutation: { mutationKey } }
+
+    const mutationFn: MutationFunction<
+      Awaited<
+        ReturnType<typeof payCreditCardStatementAccountsAccountIdStatementsStatementIdPayPost>
+      >,
+      { accountId: string; statementId: string; data: CreditCardStatementPaymentRequest }
+    > = (props) => {
+      const { accountId, statementId, data } = props ?? {}
+
+      return payCreditCardStatementAccountsAccountIdStatementsStatementIdPayPost(
+        accountId,
+        statementId,
+        data
+      )
+    }
+
+    return { mutationFn, ...mutationOptions }
+  }
+
+export type PayCreditCardStatementAccountsAccountIdStatementsStatementIdPayPostMutationResult =
+  NonNullable<
+    Awaited<ReturnType<typeof payCreditCardStatementAccountsAccountIdStatementsStatementIdPayPost>>
+  >
+export type PayCreditCardStatementAccountsAccountIdStatementsStatementIdPayPostMutationBody =
+  CreditCardStatementPaymentRequest
+export type PayCreditCardStatementAccountsAccountIdStatementsStatementIdPayPostMutationError =
+  HTTPValidationError
+
+/**
+ * @summary Pay Credit Card Statement
+ */
+export const usePayCreditCardStatementAccountsAccountIdStatementsStatementIdPayPost = <
+  TError = HTTPValidationError,
+  TContext = unknown,
+>(
+  options?: {
+    mutation?: UseMutationOptions<
+      Awaited<
+        ReturnType<typeof payCreditCardStatementAccountsAccountIdStatementsStatementIdPayPost>
+      >,
+      TError,
+      { accountId: string; statementId: string; data: CreditCardStatementPaymentRequest },
+      TContext
+    >
+  },
+  queryClient?: QueryClient
+): UseMutationResult<
+  Awaited<ReturnType<typeof payCreditCardStatementAccountsAccountIdStatementsStatementIdPayPost>>,
+  TError,
+  { accountId: string; statementId: string; data: CreditCardStatementPaymentRequest },
+  TContext
+> => {
+  const mutationOptions =
+    getPayCreditCardStatementAccountsAccountIdStatementsStatementIdPayPostMutationOptions(options)
+
+  return useMutation(mutationOptions, queryClient)
+}
 /**
  * Fetch a single account by ID.
 

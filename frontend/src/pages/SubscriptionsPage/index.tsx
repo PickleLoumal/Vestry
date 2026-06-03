@@ -7,6 +7,7 @@ import {
   SubscriptionCalendarView,
   SubscriptionForm,
   SubscriptionInsights,
+  SubscriptionPreviewDialog,
   SubscriptionStatRail,
   SubscriptionsTable,
   classifyDue,
@@ -16,6 +17,7 @@ import {
   summarizeConvertedSubscriptionPeriod,
   useDeleteSubscription,
   useRunAutoPost,
+  useSubscriptionChargeStats,
   useSubscriptions,
 } from '@/components/subscriptions'
 import { useAccountsForType } from '@/components/transactions/api'
@@ -38,7 +40,7 @@ import type { LedgerResponse, SubscriptionResponse } from '@/shared/api/generate
 import { AnimatePresence, motion, useReducedMotion } from 'framer-motion'
 import { Loader2, Plus, Zap } from 'lucide-react'
 import { useMemo, useState } from 'react'
-import { useOutletContext } from 'react-router-dom'
+import { useNavigate, useOutletContext } from 'react-router-dom'
 
 type FilterMode = 'all' | 'active' | 'due-soon' | 'paused'
 
@@ -167,6 +169,7 @@ export function SubscriptionsPage() {
   const reduceMotion = useReducedMotion()
   const [isFormOpen, setIsFormOpen] = useState(false)
   const [editing, setEditing] = useState<SubscriptionResponse | null>(null)
+  const [previewing, setPreviewing] = useState<SubscriptionResponse | null>(null)
   const [deleteTarget, setDeleteTarget] = useState<SubscriptionResponse | null>(null)
   const [filter, setFilter] = useState<FilterMode>('active')
   const [actionError, setActionError] = useState<string | null>(null)
@@ -177,6 +180,9 @@ export function SubscriptionsPage() {
   const deleteSubscription = useDeleteSubscription()
   const runAutoPost = useRunAutoPost()
   const layoutContext = useOutletContext<AppLayoutChatOutletContext | null>()
+  const navigate = useNavigate()
+  const { stats: previewStats, isLoading: isPreviewStatsLoading } =
+    useSubscriptionChargeStats(previewing)
 
   const subscriptions = useMemo(() => data?.items ?? [], [data])
   const ledgers = useMemo(() => extractArray<LedgerResponse>(ledgersRes), [ledgersRes])
@@ -211,8 +217,14 @@ export function SubscriptionsPage() {
 
   const openEdit = (subscription: SubscriptionResponse) => {
     setActionError(null)
+    setPreviewing(null)
     setEditing(subscription)
     setIsFormOpen(true)
+  }
+
+  const openPreview = (subscription: SubscriptionResponse) => {
+    setActionError(null)
+    setPreviewing(subscription)
   }
 
   const handleDelete = (subscription: SubscriptionResponse) => {
@@ -360,7 +372,7 @@ export function SubscriptionsPage() {
               subscriptions={subscriptions}
               baseCurrency={reportingCurrency}
               fxRates={fxRates}
-              onEdit={openEdit}
+              onEdit={openPreview}
             />
           )}
 
@@ -541,6 +553,19 @@ export function SubscriptionsPage() {
       </div>
 
       <SubscriptionForm open={isFormOpen} editing={editing} onClose={() => setIsFormOpen(false)} />
+      <SubscriptionPreviewDialog
+        open={previewing !== null}
+        subscription={previewing}
+        stats={previewStats}
+        isLoadingCharges={isPreviewStatsLoading}
+        accountName={previewing ? accountNameById.get(previewing.account_id) : null}
+        onOpenChange={(open) => {
+          if (!open) setPreviewing(null)
+        }}
+        onOpenDetail={() => {
+          if (previewing) navigate(`/subscriptions/${previewing.id}`)
+        }}
+      />
 
       <AlertDialog
         open={deleteTarget !== null}

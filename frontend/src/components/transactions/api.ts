@@ -8,8 +8,8 @@
 import { customFetch } from '@/shared/api/fetcher'
 import type { QuantDeepScanRequest, QuantReport } from '@/shared/api/types'
 import {
-  keepPreviousData,
   type QueryClient,
+  keepPreviousData,
   useMutation,
   useQuery,
   useQueryClient,
@@ -62,7 +62,11 @@ export async function invalidateLedgerDerivedQueries(queryClient: QueryClient) {
       predicate: (query) => {
         const head = query.queryKey[0]
         if (typeof head !== 'string') return false
-        return head.startsWith('/accounts/') || head.startsWith('/transactions/accounts/')
+        return (
+          head === 'accounts' ||
+          head.startsWith('/accounts/') ||
+          head.startsWith('/transactions/accounts/')
+        )
       },
     }),
   ])

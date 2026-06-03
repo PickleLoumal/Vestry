@@ -9,6 +9,7 @@ import type { AccountCreateRequestSubtype } from './accountCreateRequestSubtype'
 import type { AccountCreateRequestNotes } from './accountCreateRequestNotes'
 import type { AccountCreateRequestCardNetwork } from './accountCreateRequestCardNetwork'
 import type { AccountCreateRequestCreditCard } from './accountCreateRequestCreditCard'
+import type { AccountCreateRequestSeedStatement } from './accountCreateRequestSeedStatement'
 
 /**
  * Request schema for creating an account.
@@ -37,4 +38,6 @@ export interface AccountCreateRequest {
   card_network?: AccountCreateRequestCardNetwork
   /** Credit-card specific profile metadata */
   credit_card?: AccountCreateRequestCreditCard
+  /** Optional confirmed previous statement to seed a new credit card */
+  seed_statement?: AccountCreateRequestSeedStatement
 }

@@ -26,8 +26,11 @@ AutopayMode = Literal["off", "minimum_due", "statement_balance", "full_balance"]
 MinimumPaymentRule = Literal[
     "issuer_default",
     "fixed_amount",
-    "percentage_of_balance",
 ]
+PaymentMode = Literal["minimum", "full", "custom"]
+OverUnderDecision = Literal["carry", "overpay", "reconcile"]
+TimelineSegmentState = Literal["pending", "active", "inactive"]
+PaymentProgressKind = Literal["paid", "overpaid"]
 
 
 class CreditCardProfileInput(BaseModel):
@@ -41,20 +44,28 @@ class CreditCardProfileInput(BaseModel):
     autopay_mode: AutopayMode | None = Field(None)
     minimum_payment_rule: MinimumPaymentRule | None = Field(None)
     minimum_payment_fixed_amount: float | None = Field(None, ge=0)
+    default_funding_account_id: str | None = Field(None)
 
 
 class CreditCardProfileResponse(CreditCardProfileInput):
     installment_outstanding_amount: float | None = Field(
         None,
-        description="Remaining installment commitments not yet posted into the ledger balance",
+        description=(
+            "Remaining installment commitments not yet posted into the ledger balance"
+        ),
     )
     total_exposure_amount: float | None = Field(
         None,
-        description="Combined card exposure = current owed + unposted installment commitments",
+        description=(
+            "Combined card exposure = current owed + unposted installment commitments"
+        ),
     )
     available_credit: float | None = Field(
         None,
-        description="Remaining available credit after current balance and installment commitments",
+        description=(
+            "Remaining available credit after current balance and installment "
+            "commitments"
+        ),
     )
     utilization_pct: float | None = Field(
         None,
@@ -64,6 +75,12 @@ class CreditCardProfileResponse(CreditCardProfileInput):
         None,
         description="Backend-calculated open-cycle statement amount as of today",
     )
+    next_statement_new_charges: float | None = Field(
+        None,
+        description=(
+            "Open-cycle net new charges (excludes carryover from prior cycles)"
+        ),
+    )
     next_statement_cycle_start: str | None = Field(
         None,
         description="Inclusive start date for the open statement cycle",
@@ -72,6 +89,65 @@ class CreditCardProfileResponse(CreditCardProfileInput):
         None,
         description="Statement closing date for the open cycle",
     )
+
+
+class CreditCardSeedStatementInput(BaseModel):
+    model_config = ConfigDict(strict=False)
+
+    statement_balance: float = Field(..., ge=0)
+    closing_date: date
+    due_date: date
+    minimum_due: float = Field(..., ge=0)
+
+
+class CreditCardStatementResponse(BaseModel):
+    model_config = ConfigDict(strict=False)
+
+    id: str | None = None
+    account_id: str
+    ledger_id: str
+    cycle_start_date: date
+    closing_date: date
+    due_date: date
+    previous_balance: float
+    new_charges: float
+    payments_credits: float
+    statement_balance: float
+    minimum_payment_due: float
+    paid_amount: float
+    payment_progress_label: str
+    payment_progress_kind: PaymentProgressKind
+    payment_progress_paid_percent: int = Field(..., ge=0, le=100)
+    payment_progress_overpaid_percent: int | None = Field(None, ge=0)
+    status: str
+    timeline_node_state: TimelineSegmentState | None = None
+    timeline_segment_state: TimelineSegmentState | None = None
+    source: str
+    is_confirmed: bool
+    is_open: bool
+    notes: str | None = None
+
+
+class CreditCardStatementPaymentRequest(BaseModel):
+    model_config = ConfigDict(strict=False)
+
+    mode: PaymentMode
+    custom_amount: float | None = Field(None, ge=0)
+    funding_account_id: str
+    over_under_decision: OverUnderDecision | None = Field(None)
+
+    @model_validator(mode="after")
+    def validate_custom_amount(self) -> CreditCardStatementPaymentRequest:
+        if self.mode == "custom" and self.custom_amount is None:
+            raise ValueError("custom_amount is required when mode='custom'")
+        return self
+
+
+class CreditCardStatementPaymentResponse(BaseModel):
+    model_config = ConfigDict(strict=False)
+
+    statement: CreditCardStatementResponse
+    transaction: dict
 
 
 class AccountUpdateRequest(BaseModel):
@@ -112,7 +188,7 @@ class AccountUpdateRequest(BaseModel):
         return normalize_currency_code(value)
 
     @model_validator(mode="after")
-    def validate_credit_card_payload(self) -> "AccountUpdateRequest":
+    def validate_credit_card_payload(self) -> AccountUpdateRequest:
         if self.credit_card is not None and self.subtype not in {None, "credit_card"}:
             raise ValueError("credit_card metadata requires subtype='credit_card'")
         return self
@@ -142,6 +218,10 @@ class AccountCreateRequest(BaseModel):
         default=None,
         description="Credit-card specific profile metadata",
     )
+    seed_statement: CreditCardSeedStatementInput | None = Field(
+        default=None,
+        description="Optional confirmed previous statement to seed a new credit card",
+    )
 
     @field_validator("currency_code")
     @classmethod
@@ -149,9 +229,11 @@ class AccountCreateRequest(BaseModel):
         return normalize_currency_code(value)
 
     @model_validator(mode="after")
-    def validate_credit_card_payload(self) -> "AccountCreateRequest":
+    def validate_credit_card_payload(self) -> AccountCreateRequest:
         if self.credit_card is not None and self.subtype != "credit_card":
             raise ValueError("credit_card metadata requires subtype='credit_card'")
+        if self.seed_statement is not None and self.subtype != "credit_card":
+            raise ValueError("seed_statement requires subtype='credit_card'")
         return self
 
 

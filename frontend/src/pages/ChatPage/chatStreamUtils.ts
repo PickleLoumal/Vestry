@@ -8,7 +8,6 @@ import {
   type LogChunk,
   type ProposalGroupPayload,
   type ProvenanceRecord,
-  type RetrievalEvent,
   type RunCompletedEvent,
   type RuntimeStreamEvent,
   type SourceRow,
@@ -21,10 +20,10 @@ import {
   parseProposalGroupPayload,
 } from '@/shared/api/streaming'
 import type { ChatMention } from './mentions/types'
+import type { ProposalGroupView } from './proposals/types'
 import type {
   ChatMessage,
   ReasoningDeltaEvent as InternalReasoningDeltaEvent,
-  ProposalGroupView,
   ThinkingTimelineEvent,
   ToolPermissionState,
 } from './types'
@@ -65,7 +64,6 @@ export interface SessionHistoryItem {
   verified_claims?: VerifiedClaim[] | null
   formula_fact_ids?: ChatMessage['formulaFactIds'] | null
   feedback_vote?: 1 | -1 | null
-  proposal_groups?: unknown
 }
 
 export const isAbortError = (error: unknown): boolean => {
@@ -272,9 +270,7 @@ const durationMsFromRunCompletedHistory = (thinkingSteps: unknown): number | nul
     if (!output || typeof output !== 'object' || Array.isArray(output)) {
       continue
     }
-    const durationMs = positiveNumberFromUnknown(
-      (output as Record<string, unknown>).duration_ms
-    )
+    const durationMs = positiveNumberFromUnknown((output as Record<string, unknown>).duration_ms)
     if (durationMs !== null) {
       return durationMs
     }
@@ -588,16 +584,6 @@ export const sourceRowsFromRuntimeProvenance = (
   return rows
 }
 
-const sourceRowsFromRuntimeRetrieval = (
-  items: RetrievalEvent['items'] | null | undefined
-): SourceRow[] => {
-  if (!Array.isArray(items) || items.length === 0) {
-    return []
-  }
-
-  return sourceRowsFromRuntimeProvenance(items.map((item) => item.provenance))
-}
-
 const withRuntimeSourceMetadata = (
   metadata: Record<string, unknown>,
   sources: SourceRow[]
@@ -772,7 +758,7 @@ const askUserQuestionRequestMetadata = (
   event: ToolPermissionRequestEvent
 ): Record<string, unknown> => {
   const metadata = metadataForToolPermissionRequest(event)
-  const { display: _display, ...rest } = metadata
+  const { display: Display, ...rest } = metadata
   return rest
 }
 
@@ -1949,10 +1935,7 @@ export const buildChatHistoryFromHistory = (
         : analysisPartsFromMarkdown(markdown ?? responseSummary)
       : [...EMPTY_PARTS]
     const content = succeeded
-      ? deriveMarkdownFromParts(parts, facts) ||
-        markdown ||
-        responseSummary ||
-        'Analysis complete.'
+      ? deriveMarkdownFromParts(parts, facts) || markdown || responseSummary || 'Analysis complete.'
       : failedHistoryContent(item)
 
     const strategistMessage: ChatMessage = {

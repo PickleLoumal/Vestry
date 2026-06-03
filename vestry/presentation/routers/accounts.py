@@ -18,6 +18,8 @@ from vestry.ledger.repositories.account import _UNSET
 from vestry.presentation.dependencies.ledger import (
     AccountReconciliationServiceDep,
     AccountRepositoryDep,
+    CreditCardPaymentServiceDep,
+    CreditCardStatementRepositoryDep,
 )
 from vestry.presentation.schemas.accounts import (
     AccountCreateRequest,
@@ -27,6 +29,9 @@ from vestry.presentation.schemas.accounts import (
     AccountResponse,
     AccountUpdateRequest,
     AccountUpdateResponse,
+    CreditCardStatementPaymentRequest,
+    CreditCardStatementPaymentResponse,
+    CreditCardStatementResponse,
 )
 from vestry.presentation.schemas.reconciliations import (
     ReconciliationRecordResponse,
@@ -150,6 +155,53 @@ async def get_account_preview(
         return AccountPreviewResponse.model_validate(preview)
     except HTTPException:
         raise
+    except ValueError as exc:
+        raise HTTPException(status_code=400, detail=str(exc)) from exc
+    except Exception as exc:
+        raise HTTPException(status_code=502, detail=str(exc)) from exc
+
+
+@router.get(
+    "/{account_id}/statements",
+    response_model=list[CreditCardStatementResponse],
+)
+async def list_credit_card_statements(
+    statement_repo: CreditCardStatementRepositoryDep,
+    account_id: str = Path(..., description="Ledger account ID"),
+) -> list[CreditCardStatementResponse]:
+    try:
+        rows = await statement_repo.list_statements(account_id)
+        return [CreditCardStatementResponse.model_validate(row) for row in rows]
+    except ValueError as exc:
+        raise HTTPException(status_code=400, detail=str(exc)) from exc
+    except Exception as exc:
+        raise HTTPException(status_code=502, detail=str(exc)) from exc
+
+
+@router.post(
+    "/{account_id}/statements/{statement_id}/pay",
+    response_model=CreditCardStatementPaymentResponse,
+)
+async def pay_credit_card_statement(
+    request: CreditCardStatementPaymentRequest,
+    payment_service: CreditCardPaymentServiceDep,
+    account_id: str = Path(..., description="Ledger account ID"),
+    statement_id: str = Path(..., description="Credit-card statement ID"),
+) -> CreditCardStatementPaymentResponse:
+    try:
+        result = await payment_service.pay_statement(
+            account_id=account_id,
+            statement_id=statement_id,
+            mode=request.mode,
+            custom_amount=(
+                None
+                if request.custom_amount is None
+                else str(request.custom_amount)
+            ),
+            funding_account_id=request.funding_account_id,
+            decision=request.over_under_decision,
+        )
+        return CreditCardStatementPaymentResponse.model_validate(result)
     except ValueError as exc:
         raise HTTPException(status_code=400, detail=str(exc)) from exc
     except Exception as exc:
@@ -289,6 +341,7 @@ async def list_accounts(
 async def create_account(
     request: AccountCreateRequest,
     repo: AccountRepositoryDep,
+    statement_repo: CreditCardStatementRepositoryDep,
 ) -> AccountCreateResponse:
     """Create a ledger account."""
     try:
@@ -306,6 +359,14 @@ async def create_account(
             if request.credit_card is not None
             else None,
         )
+        if request.seed_statement is not None and created.get("id"):
+            await statement_repo.create_confirmed_statement(
+                account_id=created["id"],
+                statement_balance=str(request.seed_statement.statement_balance),
+                closing_date=request.seed_statement.closing_date,
+                due_date=request.seed_statement.due_date,
+                minimum_payment_due=str(request.seed_statement.minimum_due),
+            )
         return AccountCreateResponse(
             success=True,
             account=_account_response_from_dict(created),

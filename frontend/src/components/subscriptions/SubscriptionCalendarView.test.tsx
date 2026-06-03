@@ -24,14 +24,14 @@ function buildSubscription(overrides: Partial<SubscriptionResponse> = {}): Subsc
 }
 
 describe('SubscriptionCalendarView', () => {
-  it('shows charges on a monthly calendar and opens edit from the selected day', () => {
-    const onEdit = vi.fn()
+  it('shows charges on a monthly calendar and opens a preview from the selected day', () => {
+    const onPreview = vi.fn()
 
     render(
       <SubscriptionCalendarView
         today={new Date('2026-05-24T00:00:00')}
         baseCurrency="HKD"
-        onEdit={onEdit}
+        onEdit={onPreview}
         subscriptions={[
           buildSubscription(),
           buildSubscription({
@@ -58,9 +58,9 @@ describe('SubscriptionCalendarView', () => {
     expect(screen.getByText('iCloud')).toBeInTheDocument()
     expect(screen.queryByText('Paused service')).not.toBeInTheDocument()
 
-    fireEvent.click(screen.getByRole('button', { name: 'Edit Netflix' }))
+    fireEvent.click(screen.getByRole('button', { name: 'Open Netflix preview' }))
 
-    expect(onEdit).toHaveBeenCalledWith(expect.objectContaining({ name: 'Netflix' }))
+    expect(onPreview).toHaveBeenCalledWith(expect.objectContaining({ name: 'Netflix' }))
   })
 
   it('converts selected-day totals to the reporting currency while preserving row currencies', () => {

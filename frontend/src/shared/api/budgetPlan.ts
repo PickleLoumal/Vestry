@@ -12,6 +12,8 @@ export type BudgetPlanCategoryItem = {
   remaining: number
   utilization_pct: number
   allocation_pct: number
+  period_daily_budget_amount: number
+  daily_budget_amount: number
 }
 
 export type BudgetPlanTagItem = {
@@ -21,6 +23,25 @@ export type BudgetPlanTagItem = {
   remaining: number
   utilization_pct: number
   allocation_pct: number
+  period_daily_budget_amount: number
+  daily_budget_amount: number
+}
+
+export type BudgetPlanPace = {
+  status: 'on_pace' | 'reserve' | 'deficit' | 'past' | 'future' | 'no_budget'
+  expected_pct: number
+  actual_pct: number
+  delta_pct: number
+  reserve_amount: number
+  deficit_amount: number
+  eta_date: string | null
+  eta_status: string
+  historical_risk_pct: number | null
+  historical_risk_band: 'low' | 'watch' | 'high' | 'critical' | null
+  historical_sample_count: number
+  historical_required_sample_count: number
+  historical_window_months: number
+  historical_unavailable_reason: string | null
 }
 
 export type BudgetPlanResponse = {
@@ -35,6 +56,15 @@ export type BudgetPlanResponse = {
   spent: number
   remaining: number
   utilization_pct: number
+  period_start: string
+  period_end: string
+  as_of_date: string
+  period_day_count: number
+  elapsed_day_count: number
+  remaining_day_count: number
+  period_daily_budget_amount: number
+  daily_budget_amount: number
+  pace: BudgetPlanPace
   categories: BudgetPlanCategoryItem[]
   tags: BudgetPlanTagItem[]
 }

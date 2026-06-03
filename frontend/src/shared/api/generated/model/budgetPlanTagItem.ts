@@ -16,4 +16,6 @@ export interface BudgetPlanTagItem {
   remaining: number
   utilization_pct: number
   allocation_pct: number
+  period_daily_budget_amount: number
+  daily_budget_amount: number
 }

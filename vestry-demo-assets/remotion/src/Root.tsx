@@ -1,5 +1,6 @@
 import { Composition } from 'remotion';
 import { Opening } from './compositions/Opening';
+import { VestryLandingVideo } from './compositions/VestryLandingVideo';
 import { InputExpand } from './components/InputExpand';
 import { ThinkingChain } from './components/ThinkingChain';
 
@@ -26,6 +27,16 @@ export const RemotionRoot: React.FC = () => {
         id="VestryDemo"
         component={Opening}
         durationInFrames={FPS * 26.5}
+        fps={FPS}
+        width={WIDTH}
+        height={HEIGHT}
+      />
+
+      {/* Landing video - luxury product release film */}
+      <Composition
+        id="VestryLandingVideo"
+        component={VestryLandingVideo}
+        durationInFrames={FPS * 45}
         fps={FPS}
         width={WIDTH}
         height={HEIGHT}

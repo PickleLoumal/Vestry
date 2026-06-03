@@ -3,6 +3,7 @@ export { SubscriptionForm } from './SubscriptionForm'
 export { SubscriptionBrandMark } from './SubscriptionBrandMark'
 export { SubscriptionStatRail } from './SubscriptionStatRail'
 export { SubscriptionCalendarView } from './SubscriptionCalendarView'
+export { SubscriptionPreviewDialog } from './SubscriptionPreviewDialog'
 export { UpcomingBillsTimeline } from './UpcomingBillsTimeline'
 export {
   useSubscriptions,

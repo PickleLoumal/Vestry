@@ -18,7 +18,7 @@ import type { DreamRunSummaryStartedAt } from './dreamRunSummaryStartedAt'
 import type { DreamRunSummaryCompletedAt } from './dreamRunSummaryCompletedAt'
 
 /**
- * Summary row for Dream run history and status endpoints.
+ * Summary row for Dream run history and status use cases.
  */
 export interface DreamRunSummary {
   id: string

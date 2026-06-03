@@ -13,7 +13,7 @@ import pytest
 from vestry.ledger.models import BudgetModel, CategoryModel, LedgerModel
 from vestry.ledger.repositories.budget import LedgerBudgetRepository
 from vestry.presentation.routers.budgets import budget_comparison, upsert_budget
-from vestry.presentation.schemas.budgets import BudgetUpsertRequest
+from vestry.presentation.schemas.budgets import BudgetPlanResponse, BudgetUpsertRequest
 
 
 def test_period_bounds_quarter_normalizes_case() -> None:
@@ -24,6 +24,300 @@ def test_period_bounds_quarter_normalizes_case() -> None:
     start4, end4 = repo._period_bounds(period_type="quarter", period_value="2026-q4")
     assert start4 == date(2026, 10, 1)
     assert end4 == date(2026, 12, 31)
+
+
+def test_budget_period_pacing_reallocates_underspend_to_remaining_days() -> None:
+    pacing = LedgerBudgetRepository._budget_period_pacing(
+        period_start=date(2026, 1, 1),
+        period_end=date(2026, 1, 10),
+        total_amount=Decimal("3000"),
+        remaining=Decimal("2900"),
+        as_of=date(2026, 1, 2),
+    )
+
+    assert pacing["period_day_count"] == 10
+    assert pacing["elapsed_day_count"] == 1
+    assert pacing["remaining_day_count"] == 9
+    assert pacing["period_daily_budget_amount"] == 300.0
+    assert pacing["daily_budget_amount"] == 322.22
+
+
+def test_budget_plan_response_exposes_dynamic_daily_pacing_fields() -> None:
+    response = BudgetPlanResponse.model_validate(
+        {
+            "month": "2026-01",
+            "source_type": "override",
+            "effective_month": "2026-01",
+            "total_amount": 3000.0,
+            "currency": "HKD",
+            "allocated_amount": 3000.0,
+            "tag_allocated_amount": 0.0,
+            "unallocated_amount": 0.0,
+            "spent": 100.0,
+            "remaining": 2900.0,
+            "utilization_pct": 3.33,
+            "period_start": "2026-01-01",
+            "period_end": "2026-01-10",
+            "as_of_date": "2026-01-02",
+            "period_day_count": 10,
+            "elapsed_day_count": 1,
+            "remaining_day_count": 9,
+            "period_daily_budget_amount": 300.0,
+            "daily_budget_amount": 322.22,
+            "pace": {
+                "status": "reserve",
+                "expected_pct": 10.0,
+                "actual_pct": 3.33,
+                "delta_pct": -6.67,
+                "reserve_amount": 200.0,
+                "deficit_amount": 0.0,
+                "eta_date": None,
+                "eta_status": "lasts_until_month_end",
+                "historical_risk_pct": None,
+                "historical_risk_band": None,
+                "historical_sample_count": 0,
+                "historical_required_sample_count": 3,
+                "historical_window_months": 6,
+                "historical_unavailable_reason": "insufficient_history",
+            },
+            "categories": [
+                {
+                    "category_id": "cat-food",
+                    "category_name": "Food",
+                    "allocated_amount": 3000.0,
+                    "spent": 100.0,
+                    "remaining": 2900.0,
+                    "utilization_pct": 3.33,
+                    "allocation_pct": 100.0,
+                    "period_daily_budget_amount": 300.0,
+                    "daily_budget_amount": 322.22,
+                }
+            ],
+            "tags": [],
+        }
+    )
+
+    assert response.remaining_day_count == 9
+    assert response.daily_budget_amount == 322.22
+    assert response.pace.status == "reserve"
+    assert response.pace.historical_unavailable_reason == "insufficient_history"
+    assert response.categories[0].daily_budget_amount == 322.22
+
+
+def test_budget_plan_pace_reports_reserve_deficit_and_on_pace() -> None:
+    reserve = LedgerBudgetRepository._budget_plan_pace(
+        month="2026-01",
+        period_start=date(2026, 1, 1),
+        period_end=date(2026, 1, 10),
+        as_of_date=date(2026, 1, 6),
+        period_day_count=10,
+        elapsed_day_count=5,
+        total_amount=Decimal("1000"),
+        spent=Decimal("300"),
+    )
+    assert reserve["status"] == "reserve"
+    assert reserve["expected_pct"] == 50.0
+    assert reserve["actual_pct"] == 30.0
+    assert reserve["delta_pct"] == -20.0
+    assert reserve["reserve_amount"] == 200.0
+    assert reserve["deficit_amount"] == 0.0
+
+    deficit = LedgerBudgetRepository._budget_plan_pace(
+        month="2026-01",
+        period_start=date(2026, 1, 1),
+        period_end=date(2026, 1, 10),
+        as_of_date=date(2026, 1, 6),
+        period_day_count=10,
+        elapsed_day_count=5,
+        total_amount=Decimal("1000"),
+        spent=Decimal("700"),
+    )
+    assert deficit["status"] == "deficit"
+    assert deficit["reserve_amount"] == 0.0
+    assert deficit["deficit_amount"] == 200.0
+
+    on_pace = LedgerBudgetRepository._budget_plan_pace(
+        month="2026-01",
+        period_start=date(2026, 1, 1),
+        period_end=date(2026, 1, 10),
+        as_of_date=date(2026, 1, 6),
+        period_day_count=10,
+        elapsed_day_count=5,
+        total_amount=Decimal("1000"),
+        spent=Decimal("515"),
+    )
+    assert on_pace["status"] == "on_pace"
+    assert on_pace["delta_pct"] == 1.5
+
+
+def test_budget_plan_pace_front_loads_fixed_allocation() -> None:
+    pace = LedgerBudgetRepository._budget_plan_pace(
+        month="2026-06",
+        period_start=date(2026, 6, 1),
+        period_end=date(2026, 6, 30),
+        as_of_date=date(2026, 6, 2),
+        period_day_count=30,
+        elapsed_day_count=1,
+        total_amount=Decimal("16500"),
+        spent=Decimal("2929.20"),
+        fixed_pace_amount=Decimal("6320"),
+    )
+
+    assert pace["status"] == "reserve"
+    assert pace["expected_pct"] == 40.36
+    assert pace["actual_pct"] == 17.75
+    assert pace["reserve_amount"] == 3730.13
+    assert pace["eta_date"] is None
+    assert pace["eta_status"] == "lasts_until_month_end"
+
+
+def test_budget_plan_pace_eta_does_not_repeat_front_loaded_fixed_allowance() -> None:
+    pace = LedgerBudgetRepository._budget_plan_pace(
+        month="2026-06",
+        period_start=date(2026, 6, 1),
+        period_end=date(2026, 6, 30),
+        as_of_date=date(2026, 6, 2),
+        period_day_count=30,
+        elapsed_day_count=1,
+        total_amount=Decimal("16500"),
+        spent=Decimal("8757.03"),
+        fixed_pace_amount=Decimal("6320"),
+        fixed_spend_amount=Decimal("7809.40"),
+    )
+
+    assert pace["status"] == "deficit"
+    assert pace["expected_pct"] == 49.09
+    assert pace["actual_pct"] == 53.07
+    assert pace["delta_pct"] == 3.99
+    assert pace["deficit_amount"] == 657.94
+    assert pace["eta_date"] == "2026-06-19"
+    assert pace["eta_status"] == "runs_out_before_month_end"
+
+
+def test_budget_historical_risk_only_applies_after_fixed_adjusted_deficit() -> None:
+    reserve = {"status": "reserve"}
+    on_pace = {"status": "on_pace"}
+    deficit = {"status": "deficit"}
+
+    assert LedgerBudgetRepository._should_apply_historical_risk(reserve) is False
+    assert LedgerBudgetRepository._should_apply_historical_risk(on_pace) is False
+    assert LedgerBudgetRepository._should_apply_historical_risk(deficit) is True
+
+
+def test_budget_plan_pace_handles_eta_and_zero_budget() -> None:
+    day_zero = LedgerBudgetRepository._budget_plan_pace(
+        month="2026-01",
+        period_start=date(2026, 1, 1),
+        period_end=date(2026, 1, 31),
+        as_of_date=date(2026, 1, 1),
+        period_day_count=31,
+        elapsed_day_count=0,
+        total_amount=Decimal("3100"),
+        spent=Decimal("250"),
+    )
+    assert day_zero["eta_date"] is None
+    assert day_zero["eta_status"] == "available_after_first_elapsed_day"
+
+    runs_out = LedgerBudgetRepository._budget_plan_pace(
+        month="2026-01",
+        period_start=date(2026, 1, 1),
+        period_end=date(2026, 1, 31),
+        as_of_date=date(2026, 1, 11),
+        period_day_count=31,
+        elapsed_day_count=10,
+        total_amount=Decimal("3100"),
+        spent=Decimal("2000"),
+    )
+    assert runs_out["eta_date"] == "2026-01-17"
+    assert runs_out["eta_status"] == "runs_out_before_month_end"
+
+    zero_budget = LedgerBudgetRepository._budget_plan_pace(
+        month="2026-01",
+        period_start=date(2026, 1, 1),
+        period_end=date(2026, 1, 31),
+        as_of_date=date(2026, 1, 11),
+        period_day_count=31,
+        elapsed_day_count=10,
+        total_amount=Decimal("0"),
+        spent=Decimal("200"),
+    )
+    assert zero_budget["status"] == "no_budget"
+    assert zero_budget["eta_status"] == "no_budget"
+
+
+@pytest.mark.asyncio
+async def test_budget_plan_historical_risk_requires_three_valid_samples(
+    monkeypatch,
+) -> None:
+    flow_rows_mock = AsyncMock(
+        return_value=[
+            {"transaction_date": date(2025, 11, 4), "amount_base": 100.0},
+            {"transaction_date": date(2025, 12, 8), "amount_base": 100.0},
+        ]
+    )
+    monkeypatch.setattr(
+        "vestry.ledger.repositories.budget.LedgerAnalyticsRepository._flow_rows",
+        flow_rows_mock,
+    )
+
+    repo = LedgerBudgetRepository()
+    risk = await repo._budget_historical_runout_risk(
+        session=object(),
+        ledger_id=uuid4(),
+        base_currency="HKD",
+        month="2026-01",
+        as_of_date=date(2026, 1, 11),
+        elapsed_day_count=10,
+        total_amount=Decimal("1000"),
+        spent=Decimal("300"),
+    )
+
+    assert risk["historical_risk_pct"] is None
+    assert risk["historical_risk_band"] is None
+    assert risk["historical_sample_count"] == 2
+    assert risk["historical_unavailable_reason"] == "insufficient_history"
+    call_kwargs = flow_rows_mock.await_args.kwargs
+    assert call_kwargs["start_bound"] == date(2025, 7, 1)
+    assert call_kwargs["end_bound"] == date(2025, 12, 31)
+    assert call_kwargs["tx_type"] == "expense"
+    assert call_kwargs["respect_budget_exclusion"] is True
+
+
+@pytest.mark.asyncio
+async def test_budget_plan_historical_risk_replays_weighted_future_spend(
+    monkeypatch,
+) -> None:
+    flow_rows_mock = AsyncMock(
+        return_value=[
+            {"transaction_date": date(2025, 10, 5), "amount_base": 200.0},
+            {"transaction_date": date(2025, 10, 20), "amount_base": 500.0},
+            {"transaction_date": date(2025, 11, 5), "amount_base": 200.0},
+            {"transaction_date": date(2025, 11, 20), "amount_base": 800.0},
+            {"transaction_date": date(2025, 12, 5), "amount_base": 200.0},
+            {"transaction_date": date(2025, 12, 20), "amount_base": 900.0},
+        ]
+    )
+    monkeypatch.setattr(
+        "vestry.ledger.repositories.budget.LedgerAnalyticsRepository._flow_rows",
+        flow_rows_mock,
+    )
+
+    repo = LedgerBudgetRepository()
+    risk = await repo._budget_historical_runout_risk(
+        session=object(),
+        ledger_id=uuid4(),
+        base_currency="HKD",
+        month="2026-01",
+        as_of_date=date(2026, 1, 11),
+        elapsed_day_count=10,
+        total_amount=Decimal("1000"),
+        spent=Decimal("300"),
+    )
+
+    assert risk["historical_sample_count"] == 3
+    assert risk["historical_risk_pct"] == 83.33
+    assert risk["historical_risk_band"] == "critical"
+    assert risk["historical_unavailable_reason"] is None
 
 
 class _DummySession:

@@ -567,7 +567,7 @@ export const createDreamRunMemoryDreamRunsPostResponse = zod
         created_at: zod.string().datetime({}),
         updated_at: zod.string().datetime({}),
       })
-      .describe('Summary row for Dream run history and status endpoints.'),
+      .describe('Summary row for Dream run history and status use cases.'),
   })
   .describe('Response for creating or attaching to a Dream run.')
 
@@ -631,7 +631,7 @@ export const listDreamRunsMemoryDreamRunsGetResponse = zod
           created_at: zod.string().datetime({}),
           updated_at: zod.string().datetime({}),
         })
-        .describe('Summary row for Dream run history and status endpoints.')
+        .describe('Summary row for Dream run history and status use cases.')
     ),
   })
   .describe('Response envelope for listing Dream runs.')
@@ -685,7 +685,7 @@ export const getDreamRunMemoryDreamRunsRunIdGetResponse = zod
         created_at: zod.string().datetime({}),
         updated_at: zod.string().datetime({}),
       })
-      .describe('Summary row for Dream run history and status endpoints.'),
+      .describe('Summary row for Dream run history and status use cases.'),
   })
   .describe('Response envelope for a single Dream run status.')
 
@@ -738,7 +738,7 @@ export const getDreamRunEvidenceMemoryDreamRunsRunIdEvidenceGetResponse = zod
         created_at: zod.string().datetime({}),
         updated_at: zod.string().datetime({}),
       })
-      .describe('Summary row for Dream run history and status endpoints.'),
+      .describe('Summary row for Dream run history and status use cases.'),
     events: zod
       .array(
         zod
@@ -863,7 +863,7 @@ export const cancelDreamRunMemoryDreamRunsRunIdCancelPostResponse = zod
         created_at: zod.string().datetime({}),
         updated_at: zod.string().datetime({}),
       })
-      .describe('Summary row for Dream run history and status endpoints.'),
+      .describe('Summary row for Dream run history and status use cases.'),
   })
   .describe('Response envelope after requesting Dream run cancellation.')
 
@@ -1473,7 +1473,7 @@ export const adminCreateDreamRunAdminMemoryDreamRunsPostResponse = zod
         created_at: zod.string().datetime({}),
         updated_at: zod.string().datetime({}),
       })
-      .describe('Summary row for Dream run history and status endpoints.'),
+      .describe('Summary row for Dream run history and status use cases.'),
   })
   .describe('Response for creating or attaching to a Dream run.')
 
@@ -1539,7 +1539,7 @@ export const adminListDreamRunsAdminMemoryDreamRunsGetResponse = zod
           created_at: zod.string().datetime({}),
           updated_at: zod.string().datetime({}),
         })
-        .describe('Summary row for Dream run history and status endpoints.')
+        .describe('Summary row for Dream run history and status use cases.')
     ),
   })
   .describe('Response envelope for listing Dream runs.')
@@ -1594,7 +1594,7 @@ export const adminGetDreamRunAdminMemoryDreamRunsRunIdGetResponse = zod
         created_at: zod.string().datetime({}),
         updated_at: zod.string().datetime({}),
       })
-      .describe('Summary row for Dream run history and status endpoints.'),
+      .describe('Summary row for Dream run history and status use cases.'),
   })
   .describe('Response envelope for a single Dream run status.')
 
@@ -1653,7 +1653,7 @@ export const adminCancelDreamRunAdminMemoryDreamRunsRunIdCancelPostResponse = zo
         created_at: zod.string().datetime({}),
         updated_at: zod.string().datetime({}),
       })
-      .describe('Summary row for Dream run history and status endpoints.'),
+      .describe('Summary row for Dream run history and status use cases.'),
   })
   .describe('Response envelope after requesting Dream run cancellation.')
 
@@ -2771,10 +2771,7 @@ export const getAccountPreviewAccountsAccountIdPreviewGetResponse = zod
                 ])
                 .optional(),
               minimum_payment_rule: zod
-                .union([
-                  zod.enum(['issuer_default', 'fixed_amount', 'percentage_of_balance']),
-                  zod.null(),
-                ])
+                .union([zod.enum(['issuer_default', 'fixed_amount']), zod.null()])
                 .optional(),
               minimum_payment_fixed_amount: zod
                 .union([
@@ -2786,6 +2783,7 @@ export const getAccountPreviewAccountsAccountIdPreviewGetResponse = zod
                   zod.null(),
                 ])
                 .optional(),
+              default_funding_account_id: zod.union([zod.string(), zod.null()]).optional(),
               installment_outstanding_amount: zod
                 .union([zod.number(), zod.null()])
                 .optional()
@@ -2812,6 +2810,10 @@ export const getAccountPreviewAccountsAccountIdPreviewGetResponse = zod
                 .union([zod.number(), zod.null()])
                 .optional()
                 .describe('Backend-calculated open-cycle statement amount as of today'),
+              next_statement_new_charges: zod
+                .union([zod.number(), zod.null()])
+                .optional()
+                .describe('Open-cycle net new charges (excludes carryover from prior cycles)'),
               next_statement_cycle_start: zod
                 .union([zod.string(), zod.null()])
                 .optional()
@@ -2853,6 +2855,162 @@ export const getAccountPreviewAccountsAccountIdPreviewGetResponse = zod
       .optional(),
   })
   .describe('Hover preview payload for a strongly-bound account mention.')
+
+/**
+ * @summary List Credit Card Statements
+ */
+export const listCreditCardStatementsAccountsAccountIdStatementsGetParams = zod.object({
+  account_id: zod.string().describe('Ledger account ID'),
+})
+
+export const listCreditCardStatementsAccountsAccountIdStatementsGetHeader = zod.object({
+  authorization: zod.union([zod.string(), zod.null()]).optional(),
+})
+
+export const listCreditCardStatementsAccountsAccountIdStatementsGetResponsePaymentProgressPaidPercentMin = 0
+export const listCreditCardStatementsAccountsAccountIdStatementsGetResponsePaymentProgressPaidPercentMax = 100
+
+export const listCreditCardStatementsAccountsAccountIdStatementsGetResponsePaymentProgressOverpaidPercentMinOne = 0
+
+export const listCreditCardStatementsAccountsAccountIdStatementsGetResponseItem = zod.object({
+  id: zod.union([zod.string(), zod.null()]).optional(),
+  account_id: zod.string(),
+  ledger_id: zod.string(),
+  cycle_start_date: zod.string().date(),
+  closing_date: zod.string().date(),
+  due_date: zod.string().date(),
+  previous_balance: zod.number(),
+  new_charges: zod.number(),
+  payments_credits: zod.number(),
+  statement_balance: zod.number(),
+  minimum_payment_due: zod.number(),
+  paid_amount: zod.number(),
+  payment_progress_label: zod.string(),
+  payment_progress_kind: zod.enum(['paid', 'overpaid']),
+  payment_progress_paid_percent: zod
+    .number()
+    .min(
+      listCreditCardStatementsAccountsAccountIdStatementsGetResponsePaymentProgressPaidPercentMin
+    )
+    .max(
+      listCreditCardStatementsAccountsAccountIdStatementsGetResponsePaymentProgressPaidPercentMax
+    ),
+  payment_progress_overpaid_percent: zod
+    .union([
+      zod
+        .number()
+        .min(
+          listCreditCardStatementsAccountsAccountIdStatementsGetResponsePaymentProgressOverpaidPercentMinOne
+        ),
+      zod.null(),
+    ])
+    .optional(),
+  status: zod.string(),
+  timeline_node_state: zod
+    .union([zod.enum(['pending', 'active', 'inactive']), zod.null()])
+    .optional(),
+  timeline_segment_state: zod
+    .union([zod.enum(['pending', 'active', 'inactive']), zod.null()])
+    .optional(),
+  source: zod.string(),
+  is_confirmed: zod.boolean(),
+  is_open: zod.boolean(),
+  notes: zod.union([zod.string(), zod.null()]).optional(),
+})
+export const listCreditCardStatementsAccountsAccountIdStatementsGetResponse = zod.array(
+  listCreditCardStatementsAccountsAccountIdStatementsGetResponseItem
+)
+
+/**
+ * @summary Pay Credit Card Statement
+ */
+export const payCreditCardStatementAccountsAccountIdStatementsStatementIdPayPostParams = zod.object(
+  {
+    account_id: zod.string().describe('Ledger account ID'),
+    statement_id: zod.string().describe('Credit-card statement ID'),
+  }
+)
+
+export const payCreditCardStatementAccountsAccountIdStatementsStatementIdPayPostHeader = zod.object(
+  {
+    authorization: zod.union([zod.string(), zod.null()]).optional(),
+  }
+)
+
+export const payCreditCardStatementAccountsAccountIdStatementsStatementIdPayPostBodyCustomAmountMinOne = 0
+
+export const payCreditCardStatementAccountsAccountIdStatementsStatementIdPayPostBody = zod.object({
+  mode: zod.enum(['minimum', 'full', 'custom']),
+  custom_amount: zod
+    .union([
+      zod
+        .number()
+        .min(
+          payCreditCardStatementAccountsAccountIdStatementsStatementIdPayPostBodyCustomAmountMinOne
+        ),
+      zod.null(),
+    ])
+    .optional(),
+  funding_account_id: zod.string(),
+  over_under_decision: zod
+    .union([zod.enum(['carry', 'overpay', 'reconcile']), zod.null()])
+    .optional(),
+})
+
+export const payCreditCardStatementAccountsAccountIdStatementsStatementIdPayPostResponseStatementPaymentProgressPaidPercentMin = 0
+export const payCreditCardStatementAccountsAccountIdStatementsStatementIdPayPostResponseStatementPaymentProgressPaidPercentMax = 100
+
+export const payCreditCardStatementAccountsAccountIdStatementsStatementIdPayPostResponseStatementPaymentProgressOverpaidPercentMinOne = 0
+
+export const payCreditCardStatementAccountsAccountIdStatementsStatementIdPayPostResponse =
+  zod.object({
+    statement: zod.object({
+      id: zod.union([zod.string(), zod.null()]).optional(),
+      account_id: zod.string(),
+      ledger_id: zod.string(),
+      cycle_start_date: zod.string().date(),
+      closing_date: zod.string().date(),
+      due_date: zod.string().date(),
+      previous_balance: zod.number(),
+      new_charges: zod.number(),
+      payments_credits: zod.number(),
+      statement_balance: zod.number(),
+      minimum_payment_due: zod.number(),
+      paid_amount: zod.number(),
+      payment_progress_label: zod.string(),
+      payment_progress_kind: zod.enum(['paid', 'overpaid']),
+      payment_progress_paid_percent: zod
+        .number()
+        .min(
+          payCreditCardStatementAccountsAccountIdStatementsStatementIdPayPostResponseStatementPaymentProgressPaidPercentMin
+        )
+        .max(
+          payCreditCardStatementAccountsAccountIdStatementsStatementIdPayPostResponseStatementPaymentProgressPaidPercentMax
+        ),
+      payment_progress_overpaid_percent: zod
+        .union([
+          zod
+            .number()
+            .min(
+              payCreditCardStatementAccountsAccountIdStatementsStatementIdPayPostResponseStatementPaymentProgressOverpaidPercentMinOne
+            ),
+          zod.null(),
+        ])
+        .optional(),
+      status: zod.string(),
+      timeline_node_state: zod
+        .union([zod.enum(['pending', 'active', 'inactive']), zod.null()])
+        .optional(),
+      timeline_segment_state: zod
+        .union([zod.enum(['pending', 'active', 'inactive']), zod.null()])
+        .optional(),
+      source: zod.string(),
+      is_confirmed: zod.boolean(),
+      is_open: zod.boolean(),
+      notes: zod.union([zod.string(), zod.null()]).optional(),
+    }),
+    transaction: zod.record(zod.string(), zod.unknown()),
+  })
 
 /**
  * Fetch a single account by ID.
@@ -2966,10 +3124,7 @@ export const getAccountAccountsAccountIdGetResponse = zod
             ])
             .optional(),
           minimum_payment_rule: zod
-            .union([
-              zod.enum(['issuer_default', 'fixed_amount', 'percentage_of_balance']),
-              zod.null(),
-            ])
+            .union([zod.enum(['issuer_default', 'fixed_amount']), zod.null()])
             .optional(),
           minimum_payment_fixed_amount: zod
             .union([
@@ -2981,6 +3136,7 @@ export const getAccountAccountsAccountIdGetResponse = zod
               zod.null(),
             ])
             .optional(),
+          default_funding_account_id: zod.union([zod.string(), zod.null()]).optional(),
           installment_outstanding_amount: zod
             .union([zod.number(), zod.null()])
             .optional()
@@ -3003,6 +3159,10 @@ export const getAccountAccountsAccountIdGetResponse = zod
             .union([zod.number(), zod.null()])
             .optional()
             .describe('Backend-calculated open-cycle statement amount as of today'),
+          next_statement_new_charges: zod
+            .union([zod.number(), zod.null()])
+            .optional()
+            .describe('Open-cycle net new charges (excludes carryover from prior cycles)'),
           next_statement_cycle_start: zod
             .union([zod.string(), zod.null()])
             .optional()
@@ -3133,10 +3293,7 @@ export const updateAccountAccountsAccountIdPutBody = zod
             ])
             .optional(),
           minimum_payment_rule: zod
-            .union([
-              zod.enum(['issuer_default', 'fixed_amount', 'percentage_of_balance']),
-              zod.null(),
-            ])
+            .union([zod.enum(['issuer_default', 'fixed_amount']), zod.null()])
             .optional(),
           minimum_payment_fixed_amount: zod
             .union([
@@ -3148,6 +3305,7 @@ export const updateAccountAccountsAccountIdPutBody = zod
               zod.null(),
             ])
             .optional(),
+          default_funding_account_id: zod.union([zod.string(), zod.null()]).optional(),
         }),
         zod.null(),
       ])
@@ -3271,10 +3429,7 @@ export const updateAccountAccountsAccountIdPutResponse = zod
                     ])
                     .optional(),
                   minimum_payment_rule: zod
-                    .union([
-                      zod.enum(['issuer_default', 'fixed_amount', 'percentage_of_balance']),
-                      zod.null(),
-                    ])
+                    .union([zod.enum(['issuer_default', 'fixed_amount']), zod.null()])
                     .optional(),
                   minimum_payment_fixed_amount: zod
                     .union([
@@ -3286,6 +3441,7 @@ export const updateAccountAccountsAccountIdPutResponse = zod
                       zod.null(),
                     ])
                     .optional(),
+                  default_funding_account_id: zod.union([zod.string(), zod.null()]).optional(),
                   installment_outstanding_amount: zod
                     .union([zod.number(), zod.null()])
                     .optional()
@@ -3312,6 +3468,10 @@ export const updateAccountAccountsAccountIdPutResponse = zod
                     .union([zod.number(), zod.null()])
                     .optional()
                     .describe('Backend-calculated open-cycle statement amount as of today'),
+                  next_statement_new_charges: zod
+                    .union([zod.number(), zod.null()])
+                    .optional()
+                    .describe('Open-cycle net new charges (excludes carryover from prior cycles)'),
                   next_statement_cycle_start: zod
                     .union([zod.string(), zod.null()])
                     .optional()
@@ -3414,6 +3574,10 @@ export const createAccountAccountsPostBodyCreditCardGracePeriodDaysMaxOne = 90
 
 export const createAccountAccountsPostBodyCreditCardMinimumPaymentFixedAmountMinOne = 0
 
+export const createAccountAccountsPostBodySeedStatementStatementBalanceMin = 0
+
+export const createAccountAccountsPostBodySeedStatementMinimumDueMin = 0
+
 export const createAccountAccountsPostBody = zod
   .object({
     name: zod.string().min(1).max(createAccountAccountsPostBodyNameMax),
@@ -3484,10 +3648,7 @@ export const createAccountAccountsPostBody = zod
             ])
             .optional(),
           minimum_payment_rule: zod
-            .union([
-              zod.enum(['issuer_default', 'fixed_amount', 'percentage_of_balance']),
-              zod.null(),
-            ])
+            .union([zod.enum(['issuer_default', 'fixed_amount']), zod.null()])
             .optional(),
           minimum_payment_fixed_amount: zod
             .union([
@@ -3497,11 +3658,26 @@ export const createAccountAccountsPostBody = zod
               zod.null(),
             ])
             .optional(),
+          default_funding_account_id: zod.union([zod.string(), zod.null()]).optional(),
         }),
         zod.null(),
       ])
       .optional()
       .describe('Credit-card specific profile metadata'),
+    seed_statement: zod
+      .union([
+        zod.object({
+          statement_balance: zod
+            .number()
+            .min(createAccountAccountsPostBodySeedStatementStatementBalanceMin),
+          closing_date: zod.string().date(),
+          due_date: zod.string().date(),
+          minimum_due: zod.number().min(createAccountAccountsPostBodySeedStatementMinimumDueMin),
+        }),
+        zod.null(),
+      ])
+      .optional()
+      .describe('Optional confirmed previous statement to seed a new credit card'),
   })
   .describe('Request schema for creating an account.')
 
@@ -3612,10 +3788,7 @@ export const createAccountAccountsPostResponse = zod
                     ])
                     .optional(),
                   minimum_payment_rule: zod
-                    .union([
-                      zod.enum(['issuer_default', 'fixed_amount', 'percentage_of_balance']),
-                      zod.null(),
-                    ])
+                    .union([zod.enum(['issuer_default', 'fixed_amount']), zod.null()])
                     .optional(),
                   minimum_payment_fixed_amount: zod
                     .union([
@@ -3627,6 +3800,7 @@ export const createAccountAccountsPostResponse = zod
                       zod.null(),
                     ])
                     .optional(),
+                  default_funding_account_id: zod.union([zod.string(), zod.null()]).optional(),
                   installment_outstanding_amount: zod
                     .union([zod.number(), zod.null()])
                     .optional()
@@ -3653,6 +3827,10 @@ export const createAccountAccountsPostResponse = zod
                     .union([zod.number(), zod.null()])
                     .optional()
                     .describe('Backend-calculated open-cycle statement amount as of today'),
+                  next_statement_new_charges: zod
+                    .union([zod.number(), zod.null()])
+                    .optional()
+                    .describe('Open-cycle net new charges (excludes carryover from prior cycles)'),
                   next_statement_cycle_start: zod
                     .union([zod.string(), zod.null()])
                     .optional()
@@ -4954,6 +5132,34 @@ export const getBudgetPlanBudgetsPlanGetResponse = zod
     spent: zod.number(),
     remaining: zod.number(),
     utilization_pct: zod.number(),
+    period_start: zod.string(),
+    period_end: zod.string(),
+    as_of_date: zod.string(),
+    period_day_count: zod.number(),
+    elapsed_day_count: zod.number(),
+    remaining_day_count: zod.number(),
+    period_daily_budget_amount: zod.number(),
+    daily_budget_amount: zod.number(),
+    pace: zod
+      .object({
+        status: zod.enum(['on_pace', 'reserve', 'deficit', 'past', 'future', 'no_budget']),
+        expected_pct: zod.number(),
+        actual_pct: zod.number(),
+        delta_pct: zod.number(),
+        reserve_amount: zod.number(),
+        deficit_amount: zod.number(),
+        eta_date: zod.union([zod.string(), zod.null()]).optional(),
+        eta_status: zod.string(),
+        historical_risk_pct: zod.union([zod.number(), zod.null()]).optional(),
+        historical_risk_band: zod
+          .union([zod.enum(['low', 'watch', 'high', 'critical']), zod.null()])
+          .optional(),
+        historical_sample_count: zod.number(),
+        historical_required_sample_count: zod.number(),
+        historical_window_months: zod.number(),
+        historical_unavailable_reason: zod.union([zod.string(), zod.null()]).optional(),
+      })
+      .describe('Dynamic monthly budget pacing and historical run-out risk.'),
     categories: zod.array(
       zod
         .object({
@@ -4964,6 +5170,8 @@ export const getBudgetPlanBudgetsPlanGetResponse = zod
           remaining: zod.number(),
           utilization_pct: zod.number(),
           allocation_pct: zod.number(),
+          period_daily_budget_amount: zod.number(),
+          daily_budget_amount: zod.number(),
         })
         .describe('Resolved category row for the MPVP budget plan.')
     ),
@@ -4976,6 +5184,8 @@ export const getBudgetPlanBudgetsPlanGetResponse = zod
           remaining: zod.number(),
           utilization_pct: zod.number(),
           allocation_pct: zod.number(),
+          period_daily_budget_amount: zod.number(),
+          daily_budget_amount: zod.number(),
         })
         .describe('Resolved tag row for the MPVP budget plan.')
     ),
@@ -5053,6 +5263,34 @@ export const saveBudgetPlanBudgetsPlanPutResponse = zod
     spent: zod.number(),
     remaining: zod.number(),
     utilization_pct: zod.number(),
+    period_start: zod.string(),
+    period_end: zod.string(),
+    as_of_date: zod.string(),
+    period_day_count: zod.number(),
+    elapsed_day_count: zod.number(),
+    remaining_day_count: zod.number(),
+    period_daily_budget_amount: zod.number(),
+    daily_budget_amount: zod.number(),
+    pace: zod
+      .object({
+        status: zod.enum(['on_pace', 'reserve', 'deficit', 'past', 'future', 'no_budget']),
+        expected_pct: zod.number(),
+        actual_pct: zod.number(),
+        delta_pct: zod.number(),
+        reserve_amount: zod.number(),
+        deficit_amount: zod.number(),
+        eta_date: zod.union([zod.string(), zod.null()]).optional(),
+        eta_status: zod.string(),
+        historical_risk_pct: zod.union([zod.number(), zod.null()]).optional(),
+        historical_risk_band: zod
+          .union([zod.enum(['low', 'watch', 'high', 'critical']), zod.null()])
+          .optional(),
+        historical_sample_count: zod.number(),
+        historical_required_sample_count: zod.number(),
+        historical_window_months: zod.number(),
+        historical_unavailable_reason: zod.union([zod.string(), zod.null()]).optional(),
+      })
+      .describe('Dynamic monthly budget pacing and historical run-out risk.'),
     categories: zod.array(
       zod
         .object({
@@ -5063,6 +5301,8 @@ export const saveBudgetPlanBudgetsPlanPutResponse = zod
           remaining: zod.number(),
           utilization_pct: zod.number(),
           allocation_pct: zod.number(),
+          period_daily_budget_amount: zod.number(),
+          daily_budget_amount: zod.number(),
         })
         .describe('Resolved category row for the MPVP budget plan.')
     ),
@@ -5075,6 +5315,8 @@ export const saveBudgetPlanBudgetsPlanPutResponse = zod
           remaining: zod.number(),
           utilization_pct: zod.number(),
           allocation_pct: zod.number(),
+          period_daily_budget_amount: zod.number(),
+          daily_budget_amount: zod.number(),
         })
         .describe('Resolved tag row for the MPVP budget plan.')
     ),

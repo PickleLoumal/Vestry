@@ -237,6 +237,8 @@ class BudgetPlanCategoryItem(BaseModel):
     remaining: float
     utilization_pct: float
     allocation_pct: float
+    period_daily_budget_amount: float
+    daily_budget_amount: float
 
 
 class BudgetPlanTagItem(BaseModel):
@@ -250,6 +252,29 @@ class BudgetPlanTagItem(BaseModel):
     remaining: float
     utilization_pct: float
     allocation_pct: float
+    period_daily_budget_amount: float
+    daily_budget_amount: float
+
+
+class BudgetPlanPace(BaseModel):
+    """Dynamic monthly budget pacing and historical run-out risk."""
+
+    model_config = ConfigDict(strict=True)
+
+    status: Literal["on_pace", "reserve", "deficit", "past", "future", "no_budget"]
+    expected_pct: float
+    actual_pct: float
+    delta_pct: float
+    reserve_amount: float
+    deficit_amount: float
+    eta_date: str | None = None
+    eta_status: str
+    historical_risk_pct: float | None = None
+    historical_risk_band: Literal["low", "watch", "high", "critical"] | None = None
+    historical_sample_count: int
+    historical_required_sample_count: int
+    historical_window_months: int
+    historical_unavailable_reason: str | None = None
 
 
 class BudgetPlanResponse(BaseModel):
@@ -268,6 +293,15 @@ class BudgetPlanResponse(BaseModel):
     spent: float
     remaining: float
     utilization_pct: float
+    period_start: str
+    period_end: str
+    as_of_date: str
+    period_day_count: int
+    elapsed_day_count: int
+    remaining_day_count: int
+    period_daily_budget_amount: float
+    daily_budget_amount: float
+    pace: BudgetPlanPace
     categories: list[BudgetPlanCategoryItem]
     tags: list[BudgetPlanTagItem]
 

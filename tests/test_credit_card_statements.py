@@ -1,0 +1,502 @@
+from __future__ import annotations
+
+from datetime import date
+from decimal import Decimal
+
+from vestry.ledger.services.credit_card_statements import (
+    CardCycle,
+    DraftStatement,
+    build_statement_drafts,
+    classify_payment,
+    compute_due_date,
+    compute_minimum_payment,
+    current_open_cycle,
+    enumerate_closed_cycles,
+    payment_progress,
+    payment_progress_label,
+    remaining_statement_due,
+    resolve_payment_amount,
+)
+
+
+def test_compute_due_date_rolls_to_next_month_when_due_day_before_closing() -> None:
+    assert compute_due_date(date(2026, 5, 16), 8) == date(2026, 6, 8)
+
+
+def test_compute_due_date_same_month_when_due_day_after_closing() -> None:
+    assert compute_due_date(date(2026, 5, 12), 28) == date(2026, 5, 28)
+
+
+def test_compute_due_date_clamps_to_month_length() -> None:
+    assert compute_due_date(date(2026, 2, 12), 31) == date(2026, 2, 28)
+
+
+def test_current_open_cycle_matches_existing_window_semantics() -> None:
+    cyc = current_open_cycle(
+        statement_day=16,
+        payment_due_day=8,
+        as_of=date(2026, 4, 28),
+    )
+    assert isinstance(cyc, CardCycle)
+    assert cyc.cycle_start == date(2026, 4, 16)
+    assert cyc.closing_date == date(2026, 5, 16)
+    assert cyc.due_date == date(2026, 6, 8)
+
+
+def test_current_open_cycle_advances_on_exact_closing_date() -> None:
+    cyc = current_open_cycle(
+        statement_day=16,
+        payment_due_day=8,
+        as_of=date(2026, 5, 16),
+    )
+    assert cyc.cycle_start == date(2026, 5, 16)
+    assert cyc.closing_date == date(2026, 6, 16)
+    assert cyc.due_date == date(2026, 7, 8)
+
+
+def test_enumerate_closed_cycles_returns_only_cycles_closed_on_or_before_as_of() -> (
+    None
+):
+    cycles = enumerate_closed_cycles(
+        statement_day=16,
+        payment_due_day=8,
+        first_cycle_start=date(2026, 1, 16),
+        as_of=date(2026, 4, 28),
+    )
+    assert [c.closing_date for c in cycles] == [
+        date(2026, 2, 16),
+        date(2026, 3, 16),
+        date(2026, 4, 16),
+    ]
+    assert cycles[0].cycle_start == date(2026, 1, 16)
+    assert cycles[-1].due_date == date(2026, 5, 8)
+
+
+def test_compute_minimum_payment_unset_rule_defaults_to_full_remaining() -> None:
+    # No rule => issuer_default => full remaining (NOT min(balance, fixed)),
+    # matching the frontend null -> issuer_default normalization.
+    assert compute_minimum_payment(Decimal("900.00"), Decimal("500.00")) == Decimal(
+        "900.00"
+    )
+    assert compute_minimum_payment(Decimal("300.00"), Decimal("500.00")) == Decimal(
+        "300.00"
+    )
+    assert compute_minimum_payment(Decimal("0.00"), Decimal("500.00")) == Decimal(
+        "0.00"
+    )
+
+
+def test_compute_minimum_payment_issuer_default_pays_full_remaining() -> None:
+    # issuer_default => full remaining, regardless of any fixed amount
+    assert compute_minimum_payment(
+        Decimal("900.00"),
+        Decimal("0.00"),
+        minimum_payment_rule="issuer_default",
+    ) == Decimal("900.00")
+    assert compute_minimum_payment(
+        Decimal("900.00"),
+        Decimal("500.00"),
+        minimum_payment_rule="issuer_default",
+    ) == Decimal("900.00")
+
+
+def test_compute_minimum_payment_fixed_amount_caps_at_remaining() -> None:
+    assert compute_minimum_payment(
+        Decimal("900.00"),
+        Decimal("500.00"),
+        minimum_payment_rule="fixed_amount",
+    ) == Decimal("500.00")
+    assert compute_minimum_payment(
+        Decimal("300.00"),
+        Decimal("500.00"),
+        minimum_payment_rule="fixed_amount",
+    ) == Decimal("300.00")
+
+
+def test_resolve_payment_amount_modes() -> None:
+    assert resolve_payment_amount(
+        mode="minimum",
+        custom_amount=None,
+        minimum_due=Decimal("500"),
+        statement_balance=Decimal("2000"),
+    ) == Decimal("500.00")
+    assert resolve_payment_amount(
+        mode="full",
+        custom_amount=None,
+        minimum_due=Decimal("500"),
+        statement_balance=Decimal("2000"),
+    ) == Decimal("2000.00")
+    assert resolve_payment_amount(
+        mode="custom",
+        custom_amount=Decimal("1234.5"),
+        minimum_due=Decimal("500"),
+        statement_balance=Decimal("2000"),
+    ) == Decimal("1234.50")
+
+
+def test_resolve_payment_amount_uses_remaining_due_after_partial_payment() -> None:
+    assert remaining_statement_due(
+        statement_balance=Decimal("2000"),
+        paid_amount=Decimal("1700"),
+    ) == Decimal("300.00")
+    assert resolve_payment_amount(
+        mode="full",
+        custom_amount=None,
+        minimum_due=Decimal("500"),
+        statement_balance=Decimal("2000"),
+        paid_amount=Decimal("1700"),
+    ) == Decimal("300.00")
+    assert resolve_payment_amount(
+        mode="minimum",
+        custom_amount=None,
+        minimum_due=Decimal("500"),
+        statement_balance=Decimal("2000"),
+        paid_amount=Decimal("1700"),
+    ) == Decimal("300.00")
+    assert resolve_payment_amount(
+        mode="custom",
+        custom_amount=Decimal("250"),
+        minimum_due=Decimal("500"),
+        statement_balance=Decimal("2000"),
+        paid_amount=Decimal("1700"),
+    ) == Decimal("250.00")
+    assert resolve_payment_amount(
+        mode="full",
+        custom_amount=None,
+        minimum_due=Decimal("500"),
+        statement_balance=Decimal("2000"),
+        paid_amount=Decimal("2000"),
+    ) == Decimal("0.00")
+
+
+def test_classify_payment_over_exact_under() -> None:
+    assert (
+        classify_payment(
+            paid_amount=Decimal("2000"),
+            statement_balance=Decimal("2000"),
+        )
+        == "exact"
+    )
+    assert (
+        classify_payment(
+            paid_amount=Decimal("3000"),
+            statement_balance=Decimal("2000"),
+        )
+        == "over"
+    )
+    assert (
+        classify_payment(
+            paid_amount=Decimal("1500"),
+            statement_balance=Decimal("2000"),
+        )
+        == "under"
+    )
+
+
+def test_payment_progress_label_reports_overpaid_percent() -> None:
+    overpaid = payment_progress(
+        paid_amount=Decimal("4558.67"),
+        statement_balance=Decimal("2524.38"),
+    )
+    paid = payment_progress(
+        paid_amount=Decimal("1500.00"),
+        statement_balance=Decimal("2000.00"),
+    )
+
+    assert (
+        payment_progress_label(
+            paid_amount=Decimal("4558.67"),
+            statement_balance=Decimal("2524.38"),
+        )
+        == "81% overpaid"
+    )
+    assert overpaid.label == "81% overpaid"
+    assert overpaid.kind == "overpaid"
+    assert overpaid.paid_percent == 100
+    assert overpaid.overpaid_percent == 81
+    assert (
+        payment_progress_label(
+            paid_amount=Decimal("1500.00"),
+            statement_balance=Decimal("2000.00"),
+        )
+        == "75% paid"
+    )
+    assert paid.label == "75% paid"
+    assert paid.kind == "paid"
+    assert paid.paid_percent == 75
+    assert paid.overpaid_percent == 0
+
+
+def test_build_statement_drafts_issuer_default_minimum_is_full_remaining() -> None:
+    drafts = build_statement_drafts(
+        statement_day=16,
+        payment_due_day=8,
+        opening_owed=Decimal("1000.00"),
+        minimum_payment_fixed_amount=None,
+        minimum_payment_rule="issuer_default",
+        as_of=date(2026, 3, 1),
+        flows=[],
+        account_id="card",
+        first_cycle_start=date(2026, 1, 16),
+    )
+    feb = next(d for d in drafts if d.cycle.closing_date == date(2026, 2, 16))
+    assert feb.statement_balance == Decimal("1000.00")
+    assert feb.minimum_payment_due == Decimal("1000.00")
+
+
+def test_build_statement_drafts_carries_unpaid_principal_forward() -> None:
+    drafts = build_statement_drafts(
+        statement_day=16,
+        payment_due_day=8,
+        opening_owed=Decimal("1000.00"),
+        minimum_payment_fixed_amount=Decimal("400.00"),
+        minimum_payment_rule="fixed_amount",
+        as_of=date(2026, 3, 1),
+        flows=[
+            {
+                "date": date(2026, 2, 20),
+                "type": "expense",
+                "amount": Decimal("500.00"),
+                "source_account_id": "card",
+                "destination_account_id": None,
+                "entry_kind": "expense",
+            },
+        ],
+        account_id="card",
+        first_cycle_start=date(2026, 1, 16),
+    )
+    feb = next(d for d in drafts if d.cycle.closing_date == date(2026, 2, 16))
+    assert isinstance(feb, DraftStatement)
+    assert feb.previous_balance == Decimal("1000.00")
+    assert feb.new_charges == Decimal("0.00")
+    assert feb.statement_balance == Decimal("1000.00")
+    assert feb.minimum_payment_due == Decimal("400.00")
+
+    open_draft = next(d for d in drafts if d.is_open)
+    assert open_draft.previous_balance == Decimal("1000.00")
+    assert open_draft.new_charges == Decimal("500.00")
+    assert open_draft.statement_balance == Decimal("1500.00")
+
+
+def test_build_statement_drafts_counts_all_positive_inflows_as_paid() -> None:
+    drafts = build_statement_drafts(
+        statement_day=14,
+        payment_due_day=8,
+        opening_owed=Decimal("0.00"),
+        minimum_payment_fixed_amount=Decimal("400.00"),
+        as_of=date(2026, 5, 31),
+        flows=[
+            {
+                "date": date(2026, 4, 14),
+                "type": "expense",
+                "amount": Decimal("1000.00"),
+                "source_account_id": "card",
+                "destination_account_id": None,
+                "entry_kind": "expense",
+            },
+            {
+                "date": date(2026, 5, 14),
+                "type": "expense",
+                "amount": Decimal("500.00"),
+                "source_account_id": "card",
+                "destination_account_id": None,
+                "entry_kind": "expense",
+            },
+            {
+                "date": date(2026, 4, 20),
+                "type": "transfer",
+                "amount": Decimal("1200.00"),
+                "source_account_id": "checking",
+                "destination_account_id": "card",
+                "entry_kind": "transfer",
+            },
+            {
+                "date": date(2026, 5, 13),
+                "type": "income",
+                "amount": Decimal("25.00"),
+                "source_account_id": "card",
+                "destination_account_id": None,
+                "entry_kind": "income",
+            },
+        ],
+        account_id="card",
+        first_cycle_start=date(2026, 4, 14),
+    )
+
+    statement = next(d for d in drafts if d.cycle.closing_date == date(2026, 5, 14))
+    assert statement.new_charges == Decimal("1500.00")
+    assert statement.statement_balance == Decimal("1500.00")
+    assert statement.payments_credits == Decimal("1225.00")
+    assert statement.paid_amount == Decimal("1225.00")
+
+    open_draft = next(d for d in drafts if d.is_open)
+    assert open_draft.previous_balance == Decimal("275.00")
+
+
+def test_build_statement_drafts_carries_overpayment_credit_forward() -> None:
+    drafts = build_statement_drafts(
+        statement_day=16,
+        payment_due_day=8,
+        opening_owed=Decimal("1000.00"),
+        minimum_payment_fixed_amount=Decimal("400.00"),
+        as_of=date(2026, 3, 1),
+        flows=[
+            {
+                "date": date(2026, 2, 20),
+                "type": "transfer",
+                "amount": Decimal("1200.00"),
+                "source_account_id": "checking",
+                "destination_account_id": "card",
+                "entry_kind": "transfer",
+            },
+            {
+                "date": date(2026, 2, 22),
+                "type": "expense",
+                "amount": Decimal("150.00"),
+                "source_account_id": "card",
+                "destination_account_id": None,
+                "entry_kind": "expense",
+            },
+        ],
+        account_id="card",
+        first_cycle_start=date(2026, 1, 16),
+    )
+
+    feb = next(d for d in drafts if d.cycle.closing_date == date(2026, 2, 16))
+    assert feb.payments_credits == Decimal("1200.00")
+    # statement_balance is gross (B); overpayment shows via paid_amount + the
+    # signed remaining that carries forward as the next previous_balance.
+    assert feb.statement_balance == Decimal("1000.00")
+    assert feb.paid_amount == Decimal("1200.00")
+
+    open_draft = next(d for d in drafts if d.is_open)
+    assert open_draft.previous_balance == Decimal("-200.00")
+    assert open_draft.payments_credits == Decimal("0.00")
+    assert open_draft.new_charges == Decimal("150.00")
+    assert open_draft.statement_balance == Decimal("0.00")
+    assert open_draft.minimum_payment_due == Decimal("0.00")
+
+
+def test_build_statement_drafts_applies_post_closing_payment_to_previous() -> None:
+    drafts = build_statement_drafts(
+        statement_day=16,
+        payment_due_day=8,
+        opening_owed=Decimal("0.00"),
+        minimum_payment_fixed_amount=Decimal("400.00"),
+        as_of=date(2026, 5, 31),
+        flows=[
+            {
+                "date": date(2026, 5, 10),
+                "type": "expense",
+                "amount": Decimal("1000.00"),
+                "source_account_id": "card",
+                "destination_account_id": None,
+                "entry_kind": "expense",
+            },
+            {
+                "date": date(2026, 5, 26),
+                "type": "transfer",
+                "amount": Decimal("600.00"),
+                "source_account_id": "checking",
+                "destination_account_id": "card",
+                "entry_kind": "transfer",
+            },
+            {
+                "date": date(2026, 5, 27),
+                "type": "expense",
+                "amount": Decimal("200.00"),
+                "source_account_id": "card",
+                "destination_account_id": None,
+                "entry_kind": "expense",
+            },
+        ],
+        account_id="card",
+        first_cycle_start=date(2026, 4, 16),
+    )
+
+    may_statement = next(d for d in drafts if d.cycle.closing_date == date(2026, 5, 16))
+    assert may_statement.new_charges == Decimal("1000.00")
+    assert may_statement.payments_credits == Decimal("600.00")
+    # gross billed (B); the 600 grace payment carries the 400 remaining forward
+    assert may_statement.statement_balance == Decimal("1000.00")
+    assert may_statement.paid_amount == Decimal("600.00")
+
+    open_draft = next(d for d in drafts if d.is_open)
+    assert open_draft.previous_balance == Decimal("400.00")
+    assert open_draft.new_charges == Decimal("200.00")
+    assert open_draft.payments_credits == Decimal("0.00")
+    assert open_draft.statement_balance == Decimal("600.00")
+
+
+def test_build_statement_drafts_charge_in_grace_window_belongs_to_next_cycle() -> None:
+    # A purchase dated in [closing, due] is billed by the NEXT cycle, not the
+    # one that just closed (spec: billed after grace).
+    drafts = build_statement_drafts(
+        statement_day=16,
+        payment_due_day=8,
+        opening_owed=Decimal("0.00"),
+        minimum_payment_fixed_amount=Decimal("400.00"),
+        as_of=date(2026, 5, 31),
+        flows=[
+            {
+                "date": date(2026, 5, 20),
+                "type": "expense",
+                "amount": Decimal("300.00"),
+                "source_account_id": "card",
+                "destination_account_id": None,
+                "entry_kind": "expense",
+            },
+        ],
+        account_id="card",
+        first_cycle_start=date(2026, 4, 16),
+    )
+
+    may_statement = next(d for d in drafts if d.cycle.closing_date == date(2026, 5, 16))
+    assert may_statement.new_charges == Decimal("0.00")
+    assert may_statement.statement_balance == Decimal("0.00")
+
+    open_draft = next(d for d in drafts if d.is_open)
+    assert open_draft.new_charges == Decimal("300.00")
+    assert open_draft.statement_balance == Decimal("300.00")
+
+
+def test_build_statement_drafts_applies_income_credit_to_due_statement() -> None:
+    drafts = build_statement_drafts(
+        statement_day=16,
+        payment_due_day=8,
+        opening_owed=Decimal("0.00"),
+        minimum_payment_fixed_amount=Decimal("400.00"),
+        as_of=date(2026, 5, 31),
+        flows=[
+            {
+                "date": date(2026, 5, 10),
+                "type": "expense",
+                "amount": Decimal("1000.00"),
+                "source_account_id": "card",
+                "destination_account_id": None,
+                "entry_kind": "expense",
+            },
+            {
+                "date": date(2026, 5, 26),
+                "type": "income",
+                "amount": Decimal("600.00"),
+                "source_account_id": "card",
+                "destination_account_id": None,
+                "entry_kind": "income",
+            },
+        ],
+        account_id="card",
+        first_cycle_start=date(2026, 4, 16),
+    )
+
+    may_statement = next(d for d in drafts if d.cycle.closing_date == date(2026, 5, 16))
+    assert may_statement.payments_credits == Decimal("600.00")
+    # income booked on the card during the grace window pays the closed cycle
+    # down (gross billed stays 1000; 400 remaining carries forward)
+    assert may_statement.statement_balance == Decimal("1000.00")
+    assert may_statement.paid_amount == Decimal("600.00")
+
+    open_draft = next(d for d in drafts if d.is_open)
+    assert open_draft.previous_balance == Decimal("400.00")
+    assert open_draft.payments_credits == Decimal("0.00")
+    assert open_draft.statement_balance == Decimal("400.00")

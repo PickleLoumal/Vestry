@@ -32,3 +32,5 @@ node_modules/
 
 # Local DB snapshots (pg_dump custom-format dumps for SSD relocation; see justfile relocate/unpack)
 data-snapshots/
+claude_code_leaked/
+.claude_code_leaked/

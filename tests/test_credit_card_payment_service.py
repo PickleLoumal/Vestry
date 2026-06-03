@@ -1,0 +1,196 @@
+from __future__ import annotations
+
+import uuid
+from datetime import date
+from decimal import Decimal
+
+from vestry.application.services.credit_card_payment import CreditCardPaymentService
+from vestry.ledger.models import CreditCardStatementModel
+from vestry.ledger.services.credit_card_statements import (
+    classify_payment,
+    remaining_statement_due,
+    resolve_payment_amount,
+)
+
+
+def test_payment_service_aggregates_statement_status() -> None:
+    assert (
+        CreditCardPaymentService._status_for_paid_amount(
+            paid_amount=Decimal("0.00"),
+            statement_balance=Decimal("2000.00"),
+        )
+        == "closed"
+    )
+    assert (
+        CreditCardPaymentService._status_for_paid_amount(
+            paid_amount=Decimal("500.00"),
+            statement_balance=Decimal("2000.00"),
+        )
+        == "partially_paid"
+    )
+    assert (
+        CreditCardPaymentService._status_for_paid_amount(
+            paid_amount=Decimal("2000.00"),
+            statement_balance=Decimal("2000.00"),
+        )
+        == "paid"
+    )
+
+
+def test_payment_service_response_wraps_statement_and_transaction() -> None:
+    statement = CreditCardStatementModel(
+        id=uuid.uuid4(),
+        account_id=uuid.uuid4(),
+        ledger_id=uuid.uuid4(),
+        cycle_start_date=date(2026, 4, 16),
+        closing_date=date(2026, 5, 16),
+        due_date=date(2026, 6, 8),
+        previous_balance=Decimal("0.00"),
+        statement_balance=Decimal("2000.00"),
+        minimum_payment_due=Decimal("500.00"),
+        paid_amount=Decimal("500.00"),
+        status="partially_paid",
+    )
+
+    response = CreditCardPaymentService._statement_payment_response(
+        statement,
+        {"id": "tx-1"},
+    )
+
+    assert response["statement"]["id"] == str(statement.id)
+    assert response["statement"]["paid_amount"] == 500.0
+    assert response["statement"]["payment_progress_label"] == "25% paid"
+    assert response["statement"]["payment_progress_kind"] == "paid"
+    assert response["statement"]["payment_progress_paid_percent"] == 25
+    assert response["statement"]["payment_progress_overpaid_percent"] == 0
+    assert response["statement"]["status"] == "partially_paid"
+    assert response["transaction"]["id"] == "tx-1"
+
+
+def test_payment_helpers_use_remaining_due_after_partial_payment() -> None:
+    remaining = remaining_statement_due(
+        statement_balance=Decimal("2000.00"),
+        paid_amount=Decimal("1500.00"),
+    )
+
+    assert remaining == Decimal("500.00")
+    assert resolve_payment_amount(
+        mode="full",
+        custom_amount=None,
+        minimum_due=Decimal("800.00"),
+        statement_balance=Decimal("2000.00"),
+        paid_amount=Decimal("1500.00"),
+    ) == Decimal("500.00")
+    assert resolve_payment_amount(
+        mode="minimum",
+        custom_amount=None,
+        minimum_due=Decimal("800.00"),
+        statement_balance=Decimal("2000.00"),
+        paid_amount=Decimal("1500.00"),
+    ) == Decimal("500.00")
+    assert resolve_payment_amount(
+        mode="custom",
+        custom_amount=Decimal("250.00"),
+        minimum_due=Decimal("800.00"),
+        statement_balance=Decimal("2000.00"),
+        paid_amount=Decimal("1500.00"),
+    ) == Decimal("250.00")
+    assert (
+        classify_payment(paid_amount=Decimal("250.00"), statement_balance=remaining)
+        == "under"
+    )
+    assert (
+        classify_payment(paid_amount=Decimal("500.00"), statement_balance=remaining)
+        == "exact"
+    )
+    assert (
+        classify_payment(paid_amount=Decimal("600.00"), statement_balance=remaining)
+        == "over"
+    )
+
+
+def test_payment_helpers_identify_already_paid_statement() -> None:
+    remaining = remaining_statement_due(
+        statement_balance=Decimal("2000.00"),
+        paid_amount=Decimal("2000.00"),
+    )
+
+    assert remaining == Decimal("0.00")
+    assert resolve_payment_amount(
+        mode="full",
+        custom_amount=None,
+        minimum_due=Decimal("500.00"),
+        statement_balance=Decimal("2000.00"),
+        paid_amount=Decimal("2000.00"),
+    ) == Decimal("0.00")
+
+
+def test_reconcile_target_preserves_unrelated_open_cycle_balance() -> None:
+    assert CreditCardPaymentService._reconcile_target_balance(
+        current_balance=Decimal("500.00"),
+        original_statement_balance=Decimal("2000.00"),
+        paid_amount=Decimal("3000.00"),
+    ) == Decimal("-500.00")
+    assert CreditCardPaymentService._reconcile_target_balance(
+        current_balance=Decimal("-1000.00"),
+        original_statement_balance=Decimal("2000.00"),
+        paid_amount=Decimal("1500.00"),
+    ) == Decimal("-500.00")
+    assert CreditCardPaymentService._reconcile_target_balance(
+        current_balance=Decimal("1000.00"),
+        original_statement_balance=Decimal("2000.00"),
+        paid_amount=Decimal("3000.00"),
+    ) == Decimal("0.00")
+
+
+def test_effective_paid_baseline_takes_max_of_inflows_and_explicit() -> None:
+    # Open cycle with organic inflows already applied (date-allocated) but no
+    # explicit statement-payment record yet -> must count the inflows so we never
+    # overpay.
+    assert CreditCardPaymentService._effective_paid_baseline(
+        draft_paid=Decimal("300.00"),
+        explicit_paid=Decimal("0.00"),
+    ) == Decimal("300.00")
+    # Closed statement paid late (transfer dated outside the cycle window, so it
+    # is not date-allocated to the cycle) -> the explicit record must count so we
+    # never double-pay.
+    assert CreditCardPaymentService._effective_paid_baseline(
+        draft_paid=Decimal("0.00"),
+        explicit_paid=Decimal("500.00"),
+    ) == Decimal("500.00")
+    # An in-window payment is in both; max collapses the overlap (no double count).
+    assert CreditCardPaymentService._effective_paid_baseline(
+        draft_paid=Decimal("500.00"),
+        explicit_paid=Decimal("500.00"),
+    ) == Decimal("500.00")
+    assert CreditCardPaymentService._effective_paid_baseline(
+        draft_paid=None,
+        explicit_paid=None,
+    ) == Decimal("0.00")
+
+
+def test_protect_reconciled_statement_from_derived_overwrite() -> None:
+    statement = CreditCardStatementModel(
+        id=uuid.uuid4(),
+        account_id=uuid.uuid4(),
+        ledger_id=uuid.uuid4(),
+        cycle_start_date=date(2026, 4, 16),
+        closing_date=date(2026, 5, 16),
+        due_date=date(2026, 6, 8),
+        previous_balance=Decimal("0.00"),
+        statement_balance=Decimal("2000.00"),
+        minimum_payment_due=Decimal("500.00"),
+        paid_amount=Decimal("3000.00"),
+        status="paid",
+        source="derived",
+        is_confirmed=False,
+    )
+
+    CreditCardPaymentService._protect_reconciled_statement(
+        statement,
+        paid_amount=Decimal("3000.00"),
+    )
+
+    assert statement.statement_balance == Decimal("3000.00")
+    assert statement.source == "reconciled"
+    assert statement.is_confirmed is True

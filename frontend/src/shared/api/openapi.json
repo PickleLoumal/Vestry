@@ -4567,6 +4567,183 @@
         }
       }
     },
+    "/accounts/{account_id}/statements": {
+      "get": {
+        "tags": [
+          "Accounts"
+        ],
+        "summary": "List Credit Card Statements",
+        "operationId": "list_credit_card_statements_accounts__account_id__statements_get",
+        "parameters": [
+          {
+            "name": "account_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "description": "Ledger account ID",
+              "title": "Account Id"
+            },
+            "description": "Ledger account ID"
+          },
+          {
+            "name": "authorization",
+            "in": "header",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Authorization"
+            }
+          },
+          {
+            "name": "vestry_session",
+            "in": "cookie",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Vestry Session"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "array",
+                  "items": {
+                    "$ref": "#/components/schemas/CreditCardStatementResponse"
+                  },
+                  "title": "Response List Credit Card Statements Accounts  Account Id  Statements Get"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/accounts/{account_id}/statements/{statement_id}/pay": {
+      "post": {
+        "tags": [
+          "Accounts"
+        ],
+        "summary": "Pay Credit Card Statement",
+        "operationId": "pay_credit_card_statement_accounts__account_id__statements__statement_id__pay_post",
+        "parameters": [
+          {
+            "name": "account_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "description": "Ledger account ID",
+              "title": "Account Id"
+            },
+            "description": "Ledger account ID"
+          },
+          {
+            "name": "statement_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "description": "Credit-card statement ID",
+              "title": "Statement Id"
+            },
+            "description": "Credit-card statement ID"
+          },
+          {
+            "name": "authorization",
+            "in": "header",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Authorization"
+            }
+          },
+          {
+            "name": "vestry_session",
+            "in": "cookie",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Vestry Session"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/CreditCardStatementPaymentRequest"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/CreditCardStatementPaymentResponse"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
     "/accounts/{account_id}": {
       "get": {
         "tags": [
@@ -10057,6 +10234,17 @@
               }
             ],
             "description": "Credit-card specific profile metadata"
+          },
+          "seed_statement": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/CreditCardSeedStatementInput"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Optional confirmed previous statement to seed a new credit card"
           }
         },
         "type": "object",
@@ -11026,6 +11214,14 @@
           "allocation_pct": {
             "type": "number",
             "title": "Allocation Pct"
+          },
+          "period_daily_budget_amount": {
+            "type": "number",
+            "title": "Period Daily Budget Amount"
+          },
+          "daily_budget_amount": {
+            "type": "number",
+            "title": "Daily Budget Amount"
           }
         },
         "type": "object",
@@ -11036,10 +11232,129 @@
           "spent",
           "remaining",
           "utilization_pct",
-          "allocation_pct"
+          "allocation_pct",
+          "period_daily_budget_amount",
+          "daily_budget_amount"
         ],
         "title": "BudgetPlanCategoryItem",
         "description": "Resolved category row for the MPVP budget plan."
+      },
+      "BudgetPlanPace": {
+        "properties": {
+          "status": {
+            "type": "string",
+            "enum": [
+              "on_pace",
+              "reserve",
+              "deficit",
+              "past",
+              "future",
+              "no_budget"
+            ],
+            "title": "Status"
+          },
+          "expected_pct": {
+            "type": "number",
+            "title": "Expected Pct"
+          },
+          "actual_pct": {
+            "type": "number",
+            "title": "Actual Pct"
+          },
+          "delta_pct": {
+            "type": "number",
+            "title": "Delta Pct"
+          },
+          "reserve_amount": {
+            "type": "number",
+            "title": "Reserve Amount"
+          },
+          "deficit_amount": {
+            "type": "number",
+            "title": "Deficit Amount"
+          },
+          "eta_date": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Eta Date"
+          },
+          "eta_status": {
+            "type": "string",
+            "title": "Eta Status"
+          },
+          "historical_risk_pct": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Historical Risk Pct"
+          },
+          "historical_risk_band": {
+            "anyOf": [
+              {
+                "type": "string",
+                "enum": [
+                  "low",
+                  "watch",
+                  "high",
+                  "critical"
+                ]
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Historical Risk Band"
+          },
+          "historical_sample_count": {
+            "type": "integer",
+            "title": "Historical Sample Count"
+          },
+          "historical_required_sample_count": {
+            "type": "integer",
+            "title": "Historical Required Sample Count"
+          },
+          "historical_window_months": {
+            "type": "integer",
+            "title": "Historical Window Months"
+          },
+          "historical_unavailable_reason": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Historical Unavailable Reason"
+          }
+        },
+        "type": "object",
+        "required": [
+          "status",
+          "expected_pct",
+          "actual_pct",
+          "delta_pct",
+          "reserve_amount",
+          "deficit_amount",
+          "eta_status",
+          "historical_sample_count",
+          "historical_required_sample_count",
+          "historical_window_months"
+        ],
+        "title": "BudgetPlanPace",
+        "description": "Dynamic monthly budget pacing and historical run-out risk."
       },
       "BudgetPlanResponse": {
         "properties": {
@@ -11100,6 +11415,41 @@
             "type": "number",
             "title": "Utilization Pct"
           },
+          "period_start": {
+            "type": "string",
+            "title": "Period Start"
+          },
+          "period_end": {
+            "type": "string",
+            "title": "Period End"
+          },
+          "as_of_date": {
+            "type": "string",
+            "title": "As Of Date"
+          },
+          "period_day_count": {
+            "type": "integer",
+            "title": "Period Day Count"
+          },
+          "elapsed_day_count": {
+            "type": "integer",
+            "title": "Elapsed Day Count"
+          },
+          "remaining_day_count": {
+            "type": "integer",
+            "title": "Remaining Day Count"
+          },
+          "period_daily_budget_amount": {
+            "type": "number",
+            "title": "Period Daily Budget Amount"
+          },
+          "daily_budget_amount": {
+            "type": "number",
+            "title": "Daily Budget Amount"
+          },
+          "pace": {
+            "$ref": "#/components/schemas/BudgetPlanPace"
+          },
           "categories": {
             "items": {
               "$ref": "#/components/schemas/BudgetPlanCategoryItem"
@@ -11126,6 +11476,15 @@
           "spent",
           "remaining",
           "utilization_pct",
+          "period_start",
+          "period_end",
+          "as_of_date",
+          "period_day_count",
+          "elapsed_day_count",
+          "remaining_day_count",
+          "period_daily_budget_amount",
+          "daily_budget_amount",
+          "pace",
           "categories",
           "tags"
         ],
@@ -11229,6 +11588,14 @@
           "allocation_pct": {
             "type": "number",
             "title": "Allocation Pct"
+          },
+          "period_daily_budget_amount": {
+            "type": "number",
+            "title": "Period Daily Budget Amount"
+          },
+          "daily_budget_amount": {
+            "type": "number",
+            "title": "Daily Budget Amount"
           }
         },
         "type": "object",
@@ -11238,7 +11605,9 @@
           "spent",
           "remaining",
           "utilization_pct",
-          "allocation_pct"
+          "allocation_pct",
+          "period_daily_budget_amount",
+          "daily_budget_amount"
         ],
         "title": "BudgetPlanTagItem",
         "description": "Resolved tag row for the MPVP budget plan."
@@ -11971,8 +12340,7 @@
                 "type": "string",
                 "enum": [
                   "issuer_default",
-                  "fixed_amount",
-                  "percentage_of_balance"
+                  "fixed_amount"
                 ]
               },
               {
@@ -11992,6 +12360,17 @@
               }
             ],
             "title": "Minimum Payment Fixed Amount"
+          },
+          "default_funding_account_id": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Default Funding Account Id"
           }
         },
         "type": "object",
@@ -12085,8 +12464,7 @@
                 "type": "string",
                 "enum": [
                   "issuer_default",
-                  "fixed_amount",
-                  "percentage_of_balance"
+                  "fixed_amount"
                 ]
               },
               {
@@ -12106,6 +12484,17 @@
               }
             ],
             "title": "Minimum Payment Fixed Amount"
+          },
+          "default_funding_account_id": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Default Funding Account Id"
           },
           "installment_outstanding_amount": {
             "anyOf": [
@@ -12167,6 +12556,18 @@
             "title": "Next Statement Amount",
             "description": "Backend-calculated open-cycle statement amount as of today"
           },
+          "next_statement_new_charges": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Next Statement New Charges",
+            "description": "Open-cycle net new charges (excludes carryover from prior cycles)"
+          },
           "next_statement_cycle_start": {
             "anyOf": [
               {
@@ -12194,6 +12595,280 @@
         },
         "type": "object",
         "title": "CreditCardProfileResponse"
+      },
+      "CreditCardSeedStatementInput": {
+        "properties": {
+          "statement_balance": {
+            "type": "number",
+            "minimum": 0.0,
+            "title": "Statement Balance"
+          },
+          "closing_date": {
+            "type": "string",
+            "format": "date",
+            "title": "Closing Date"
+          },
+          "due_date": {
+            "type": "string",
+            "format": "date",
+            "title": "Due Date"
+          },
+          "minimum_due": {
+            "type": "number",
+            "minimum": 0.0,
+            "title": "Minimum Due"
+          }
+        },
+        "type": "object",
+        "required": [
+          "statement_balance",
+          "closing_date",
+          "due_date",
+          "minimum_due"
+        ],
+        "title": "CreditCardSeedStatementInput"
+      },
+      "CreditCardStatementPaymentRequest": {
+        "properties": {
+          "mode": {
+            "type": "string",
+            "enum": [
+              "minimum",
+              "full",
+              "custom"
+            ],
+            "title": "Mode"
+          },
+          "custom_amount": {
+            "anyOf": [
+              {
+                "type": "number",
+                "minimum": 0.0
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Custom Amount"
+          },
+          "funding_account_id": {
+            "type": "string",
+            "title": "Funding Account Id"
+          },
+          "over_under_decision": {
+            "anyOf": [
+              {
+                "type": "string",
+                "enum": [
+                  "carry",
+                  "overpay",
+                  "reconcile"
+                ]
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Over Under Decision"
+          }
+        },
+        "type": "object",
+        "required": [
+          "mode",
+          "funding_account_id"
+        ],
+        "title": "CreditCardStatementPaymentRequest"
+      },
+      "CreditCardStatementPaymentResponse": {
+        "properties": {
+          "statement": {
+            "$ref": "#/components/schemas/CreditCardStatementResponse"
+          },
+          "transaction": {
+            "additionalProperties": true,
+            "type": "object",
+            "title": "Transaction"
+          }
+        },
+        "type": "object",
+        "required": [
+          "statement",
+          "transaction"
+        ],
+        "title": "CreditCardStatementPaymentResponse"
+      },
+      "CreditCardStatementResponse": {
+        "properties": {
+          "id": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Id"
+          },
+          "account_id": {
+            "type": "string",
+            "title": "Account Id"
+          },
+          "ledger_id": {
+            "type": "string",
+            "title": "Ledger Id"
+          },
+          "cycle_start_date": {
+            "type": "string",
+            "format": "date",
+            "title": "Cycle Start Date"
+          },
+          "closing_date": {
+            "type": "string",
+            "format": "date",
+            "title": "Closing Date"
+          },
+          "due_date": {
+            "type": "string",
+            "format": "date",
+            "title": "Due Date"
+          },
+          "previous_balance": {
+            "type": "number",
+            "title": "Previous Balance"
+          },
+          "new_charges": {
+            "type": "number",
+            "title": "New Charges"
+          },
+          "payments_credits": {
+            "type": "number",
+            "title": "Payments Credits"
+          },
+          "statement_balance": {
+            "type": "number",
+            "title": "Statement Balance"
+          },
+          "minimum_payment_due": {
+            "type": "number",
+            "title": "Minimum Payment Due"
+          },
+          "paid_amount": {
+            "type": "number",
+            "title": "Paid Amount"
+          },
+          "payment_progress_label": {
+            "type": "string",
+            "title": "Payment Progress Label"
+          },
+          "payment_progress_kind": {
+            "type": "string",
+            "enum": [
+              "paid",
+              "overpaid"
+            ],
+            "title": "Payment Progress Kind"
+          },
+          "payment_progress_paid_percent": {
+            "type": "integer",
+            "maximum": 100.0,
+            "minimum": 0.0,
+            "title": "Payment Progress Paid Percent"
+          },
+          "payment_progress_overpaid_percent": {
+            "anyOf": [
+              {
+                "type": "integer",
+                "minimum": 0.0
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Payment Progress Overpaid Percent"
+          },
+          "status": {
+            "type": "string",
+            "title": "Status"
+          },
+          "timeline_node_state": {
+            "anyOf": [
+              {
+                "type": "string",
+                "enum": [
+                  "pending",
+                  "active",
+                  "inactive"
+                ]
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Timeline Node State"
+          },
+          "timeline_segment_state": {
+            "anyOf": [
+              {
+                "type": "string",
+                "enum": [
+                  "pending",
+                  "active",
+                  "inactive"
+                ]
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Timeline Segment State"
+          },
+          "source": {
+            "type": "string",
+            "title": "Source"
+          },
+          "is_confirmed": {
+            "type": "boolean",
+            "title": "Is Confirmed"
+          },
+          "is_open": {
+            "type": "boolean",
+            "title": "Is Open"
+          },
+          "notes": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Notes"
+          }
+        },
+        "type": "object",
+        "required": [
+          "account_id",
+          "ledger_id",
+          "cycle_start_date",
+          "closing_date",
+          "due_date",
+          "previous_balance",
+          "new_charges",
+          "payments_credits",
+          "statement_balance",
+          "minimum_payment_due",
+          "paid_amount",
+          "payment_progress_label",
+          "payment_progress_kind",
+          "payment_progress_paid_percent",
+          "status",
+          "source",
+          "is_confirmed",
+          "is_open"
+        ],
+        "title": "CreditCardStatementResponse"
       },
       "CuratedMemoryItem": {
         "properties": {
@@ -13261,7 +13936,7 @@
           "updated_at"
         ],
         "title": "DreamRunSummary",
-        "description": "Summary row for Dream run history and status endpoints."
+        "description": "Summary row for Dream run history and status use cases."
       },
       "DreamStatusResponse": {
         "properties": {
