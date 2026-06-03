@@ -4,7 +4,6 @@ import { Button } from '@/components/ui/Button'
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from '@/components/ui/Card'
 import { Input } from '@/components/ui/Input'
 import { Alert, AlertDescription, AlertTitle } from '@/components/ui/alert'
-import { Badge } from '@/components/ui/badge'
 import {
   Dialog,
   DialogContent,
@@ -27,11 +26,18 @@ import {
   useSaveBudgetPlan,
 } from '@/shared/api/budgetPlan'
 import { useQueryClient } from '@tanstack/react-query'
-import { useEffect, useMemo, useState } from 'react'
+import { useEffect, useMemo, useRef, useState } from 'react'
 import { toast } from 'sonner'
 
 const DEFAULT_CURRENCY = 'HKD'
 const BUDGET_NUMERIC_PATTERN = /^-?(?:(?:\d{1,3}(?:,\d{3})+)|\d+)(?:\.\d+)?$|^-?\.\d+$/
+const PACE_TICK_FALLBACK_COUNT = 240
+const PACE_TICK_EMPTY_FILL = 'rgba(228, 228, 231, 0.7)'
+const PACE_TICK_MARKER_FILL = '#f2b705'
+const PACE_TICK_CRITICAL_FILL = '#dc2626'
+const PACE_TICK_WIDTH = 2
+const PACE_TICK_GAP = 2
+const PACE_TICK_HEIGHT = 12
 
 type CategoryDrafts = Record<string, string>
 type TagDrafts = Record<string, string>
@@ -66,13 +72,14 @@ function formatShortDate(dateValue: string): string {
   }).format(new Date(`${dateValue}T00:00:00`))
 }
 
-function formatPercent(value: number): string {
-  return `${Math.abs(value).toFixed(1)}%`
-}
-
 function clampPercent(value: number): number {
   if (!Number.isFinite(value)) return 0
   return Math.min(100, Math.max(0, value))
+}
+
+function formatWholePercent(value: number): string {
+  if (!Number.isFinite(value)) return '0%'
+  return `${Math.round(Math.abs(value))}%`
 }
 
 function parseBudgetDraft(value: string): number | null {
@@ -137,55 +144,143 @@ function getPlanSourceLabel(sourceType: string, effectiveMonth: string | null): 
   return 'No saved plan'
 }
 
-function getPaceSummary(pace: BudgetPlanPace, currency: string): string {
-  const moneyOptions = { minimumFractionDigits: 2, maximumFractionDigits: 2 }
+function getPaceStatusLabel(pace: BudgetPlanPace): string {
+  if (pace.status === 'reserve') return `${formatWholePercent(pace.delta_pct)} in reserve`
+  if (pace.status === 'deficit') return `${formatWholePercent(pace.delta_pct)} over pace`
   if (pace.status === 'past') return 'Period complete'
   if (pace.status === 'future') return 'Planned month'
   if (pace.status === 'no_budget') return 'No budget set'
-  if (pace.status === 'reserve') {
-    return `${formatCurrency(pace.reserve_amount, currency, moneyOptions)} reserve · ${formatPercent(pace.delta_pct)} under pace`
-  }
-  if (pace.status === 'deficit') {
-    return `${formatCurrency(pace.deficit_amount, currency, moneyOptions)} deficit · ${formatPercent(pace.delta_pct)} over pace`
-  }
-  return `On pace · ${formatPercent(pace.delta_pct)} from target`
+  return 'On pace'
 }
 
-function getPaceEtaLabel(pace: BudgetPlanPace): string | null {
+function getPaceResetLabel(plan: BudgetPlanResponse): string | null {
+  const pace = plan.pace
+  if (pace.status === 'past' || pace.status === 'future' || pace.status === 'no_budget') {
+    return null
+  }
+  return `Resets in ${plan.remaining_day_count}d`
+}
+
+function getPaceOutcomeLabel(pace: BudgetPlanPace): string | null {
   if (pace.status === 'past' || pace.status === 'future' || pace.status === 'no_budget') {
     return null
   }
   if (pace.eta_status === 'runs_out_before_month_end' && pace.eta_date) {
-    return `Runs out around ${formatShortDate(pace.eta_date)}`
+    return `Runs out ${formatShortDate(pace.eta_date)}`
   }
   if (pace.eta_status === 'already_over_budget') return 'Already over budget'
-  if (pace.eta_status === 'lasts_until_month_end') return 'Lasts until month end'
   if (pace.eta_status === 'available_after_first_elapsed_day') {
-    return 'ETA available after first elapsed day'
+    return 'ETA pending'
   }
-  return null
+  return 'Lasts until reset'
 }
 
-function getRiskBadgeLabel(band: NonNullable<BudgetPlanPace['historical_risk_band']>): string {
-  if (band === 'low') return 'Low risk'
-  if (band === 'watch') return 'Watch risk'
-  if (band === 'high') return 'High risk'
-  return 'Critical risk'
-}
-
-function getRiskBadgeClass(band: NonNullable<BudgetPlanPace['historical_risk_band']>): string {
-  if (band === 'low') return 'border-emerald-200 bg-emerald-50 text-emerald-800'
-  if (band === 'watch') return 'border-amber-200 bg-amber-50 text-amber-900'
-  if (band === 'high') return 'border-orange-200 bg-orange-50 text-orange-900'
-  return 'border-red-200 bg-red-50 text-red-700'
-}
-
-function getHistoricalFallbackLabel(pace: BudgetPlanPace): string | null {
-  if (pace.historical_risk_pct != null) return null
-  if (pace.historical_unavailable_reason === 'insufficient_history') {
-    return `Historical risk needs ${pace.historical_required_sample_count} months of spending history.`
+function getPaceRunOutRiskPct(pace: BudgetPlanPace): number {
+  if (pace.historical_risk_pct != null) return pace.historical_risk_pct
+  if (
+    pace.eta_status === 'runs_out_before_month_end' ||
+    pace.eta_status === 'already_over_budget'
+  ) {
+    return 100
   }
-  return null
+  return 0
+}
+
+function paceTickFillColor(filledIndex: number, filledCount: number): string {
+  if (filledCount <= 0) return PACE_TICK_EMPTY_FILL
+  const t = filledIndex / Math.max(filledCount - 1, 1)
+  if (t < 0.35) return '#5a9a88'
+  if (t < 0.7) return '#6dad95'
+  return '#77bba6'
+}
+
+function BudgetPaceTickStrip({
+  ratio,
+  paceMarkerRatio,
+  criticalRisk = false,
+}: {
+  ratio: number
+  paceMarkerRatio?: number
+  criticalRisk?: boolean
+}) {
+  const stripRef = useRef<HTMLDivElement | null>(null)
+  const [tickCount, setTickCount] = useState(PACE_TICK_FALLBACK_COUNT)
+  const tickIndices = useMemo(() => Array.from({ length: tickCount }, (_, tick) => tick), [tickCount])
+  const r = Number.isFinite(ratio) ? Math.min(1, Math.max(0, ratio)) : 0
+  const marker =
+    paceMarkerRatio != null && Number.isFinite(paceMarkerRatio)
+      ? Math.min(1, Math.max(0, paceMarkerRatio))
+      : null
+  const filled = Math.round(r * tickCount)
+  const markerIdx =
+    marker == null
+      ? null
+      : Math.min(tickCount - 1, Math.max(0, Math.round(marker * tickCount) - 1))
+  const paceMarkerLabel =
+    marker == null ? '' : `, pace marker at ${(marker * 100).toFixed(0)} percent`
+
+  useEffect(() => {
+    const strip = stripRef.current
+    if (!strip) return
+
+    const updateTickCount = () => {
+      const width = strip.clientWidth
+      const nextTickCount = Math.max(
+        1,
+        Math.floor((width + PACE_TICK_GAP) / (PACE_TICK_WIDTH + PACE_TICK_GAP))
+      )
+      setTickCount((current) => (current === nextTickCount ? current : nextTickCount))
+    }
+
+    updateTickCount()
+
+    if (typeof ResizeObserver === 'undefined') {
+      window.addEventListener('resize', updateTickCount)
+      return () => window.removeEventListener('resize', updateTickCount)
+    }
+
+    const observer = new ResizeObserver(updateTickCount)
+    observer.observe(strip)
+    return () => observer.disconnect()
+  }, [])
+
+  return (
+    <div
+      className="flex w-full items-center py-0"
+      role="img"
+      aria-label={`About ${(r * 100).toFixed(0)} percent; ${filled} filled segments${paceMarkerLabel}`}
+    >
+      <div
+        ref={stripRef}
+        className="flex w-full items-end overflow-hidden"
+        style={{ gap: PACE_TICK_GAP }}
+        aria-hidden="true"
+      >
+        {tickIndices.map((tick) => {
+          const isPaceMarker = markerIdx === tick
+          const isCriticalOverPace =
+            criticalRisk && markerIdx != null && tick > markerIdx && tick < filled
+          return (
+            <span
+              key={`budget-pace-tick-${tick}`}
+              className="block shrink-0 rounded-full"
+              style={{
+                height: PACE_TICK_HEIGHT,
+                width: PACE_TICK_WIDTH,
+                backgroundColor: isPaceMarker
+                  ? PACE_TICK_MARKER_FILL
+                  : isCriticalOverPace
+                    ? PACE_TICK_CRITICAL_FILL
+                  : tick < filled
+                    ? paceTickFillColor(tick, filled)
+                    : PACE_TICK_EMPTY_FILL,
+              }}
+            />
+          )
+        })}
+      </div>
+    </div>
+  )
 }
 
 function BudgetPlanSkeleton() {
@@ -242,83 +337,55 @@ function MetricCard({
   )
 }
 
-function MonthlyPaceCard({ plan, currency }: { plan: BudgetPlanResponse; currency: string }) {
+function MonthlyPaceCard({ plan }: { plan: BudgetPlanResponse }) {
   const pace = plan.pace
   const actualPct = clampPercent(pace.actual_pct)
   const expectedPct = clampPercent(pace.expected_pct)
-  const summary = getPaceSummary(pace, currency)
-  const etaLabel = getPaceEtaLabel(pace)
-  const fallbackLabel = getHistoricalFallbackLabel(pace)
-  const hasRisk = pace.historical_risk_pct != null && pace.historical_risk_band != null
-  const historicalRiskPct = pace.historical_risk_pct
+  const statusLabel = getPaceStatusLabel(pace)
+  const resetLabel = getPaceResetLabel(plan)
+  const outcomeLabel = getPaceOutcomeLabel(pace)
+  const criticalRisk = pace.historical_risk_band === 'critical'
+  const runOutRiskPct = getPaceRunOutRiskPct(pace)
+  const riskLabel = `≈ ${formatWholePercent(runOutRiskPct)} run-out risk`
+  const outcomeWithRisk = [outcomeLabel, riskLabel].filter(Boolean).join(' · ')
 
   return (
-    <Card className="border-zinc-200/70 shadow-none">
-      <CardHeader className="gap-2 pb-3">
-        <div className="flex flex-wrap items-start justify-between gap-3">
-          <div>
-            <CardTitle className="text-base font-medium tracking-tight text-zinc-900">
-              Monthly pace
-            </CardTitle>
-            <CardDescription>
-              Spending compared with the month-to-date budget threshold.
-            </CardDescription>
-          </div>
-          {hasRisk ? (
-            <Badge
-              variant="outline"
-              className={cn('shrink-0', getRiskBadgeClass(pace.historical_risk_band))}
-            >
-              {getRiskBadgeLabel(pace.historical_risk_band)}
-            </Badge>
-          ) : null}
+    <Card className="relative rounded-[18px] border border-zinc-200/20 bg-[#F7F7F7] px-1.5 pb-1.5 pt-0 text-left shadow-[0_1px_2px_rgba(0,0,0,0.02),0_4px_12px_rgba(0,0,0,0.025)]">
+      <div className="flex flex-col">
+        <div className="flex h-[29px] items-center justify-between gap-3 px-1 pb-0 pt-0">
+          <span className="min-w-0 truncate text-xs font-normal text-muted-foreground">
+            Monthly pace
+          </span>
         </div>
-      </CardHeader>
-      <CardContent className="flex flex-col gap-4">
-        <div className="flex flex-wrap items-baseline justify-between gap-3">
-          <p
-            className={cn(
-              'text-sm font-medium tabular-nums',
-              pace.status === 'reserve' && 'text-emerald-700',
-              pace.status === 'deficit' && 'text-red-600',
-              (pace.status === 'on_pace' ||
-                pace.status === 'past' ||
-                pace.status === 'future' ||
-                pace.status === 'no_budget') &&
-                'text-zinc-900'
-            )}
-          >
-            {summary}
-          </p>
-          <p className="text-xs tabular-nums text-zinc-500">
-            {pace.actual_pct.toFixed(1)}% used · {pace.expected_pct.toFixed(1)}% expected
-          </p>
-        </div>
+        <Card className="relative overflow-hidden rounded-xl border border-zinc-200/25 bg-white shadow-[0_1px_2px_rgba(0,0,0,0.025),0_5px_14px_rgba(0,0,0,0.03)] ring-1 ring-black/[0.02]">
+          <CardContent className="flex flex-col gap-5 p-4">
+            <BudgetPaceTickStrip
+              ratio={actualPct / 100}
+              paceMarkerRatio={expectedPct / 100}
+              criticalRisk={criticalRisk}
+            />
 
-        <div className="relative h-3 rounded-full bg-zinc-100" aria-label="Monthly budget pace">
-          <div
-            className={cn(
-              'h-full rounded-full',
-              pace.status === 'deficit' ? 'bg-red-500' : 'bg-zinc-900'
-            )}
-            style={{ width: `${actualPct}%` }}
-          />
-          <div
-            className="absolute top-1/2 h-5 w-px -translate-y-1/2 bg-emerald-600"
-            style={{ left: `${expectedPct}%` }}
-          />
-        </div>
-
-        <div className="flex flex-wrap items-center justify-between gap-3 text-xs text-zinc-500">
-          <div className="flex flex-wrap items-center gap-2">
-            {etaLabel ? <span>{etaLabel}</span> : null}
-            {fallbackLabel ? <span>{fallbackLabel}</span> : null}
-          </div>
-          {hasRisk ? (
-            <span className="tabular-nums">{historicalRiskPct?.toFixed(1)}% run-out risk</span>
-          ) : null}
-        </div>
-      </CardContent>
+            <div className="grid gap-x-6 gap-y-2 sm:grid-cols-[minmax(0,1fr)_auto]">
+              <p className="text-sm font-medium leading-tight tabular-nums text-zinc-900">
+                {formatWholePercent(pace.actual_pct)} used
+              </p>
+              {resetLabel ? (
+                <p className="text-sm font-normal leading-tight tabular-nums text-zinc-500 sm:text-right">
+                  {resetLabel}
+                </p>
+              ) : null}
+              <p className="text-sm font-normal leading-tight tabular-nums text-zinc-500">
+                {statusLabel}
+              </p>
+              {outcomeWithRisk ? (
+                <p className="text-sm font-normal leading-tight tabular-nums text-zinc-500 sm:text-right">
+                  {outcomeWithRisk}
+                </p>
+              ) : null}
+            </div>
+          </CardContent>
+        </Card>
+      </div>
     </Card>
   )
 }
@@ -589,7 +656,7 @@ export function BudgetingPage() {
                 />
               </section>
 
-              <MonthlyPaceCard plan={plan} currency={currency} />
+              <MonthlyPaceCard plan={plan} />
 
               <section className="flex flex-col gap-4">
                 <div className="flex flex-wrap items-center justify-between gap-3">

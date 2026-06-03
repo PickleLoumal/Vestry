@@ -265,7 +265,9 @@ describe('BudgetingPage', () => {
     await renderBudgetingPage()
 
     expect(screen.getByText('HK$1,600.00 reserve · 8.0% under pace')).toBeInTheDocument()
-    expect(screen.getByText('Historical risk needs 3 months of spending history.')).toBeInTheDocument()
+    expect(
+      screen.queryByText('Historical risk needs 3 months of spending history.')
+    ).not.toBeInTheDocument()
     expect(screen.queryByText(/run-out risk/)).not.toBeInTheDocument()
   })
 

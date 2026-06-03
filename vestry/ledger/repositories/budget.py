@@ -450,6 +450,7 @@ class LedgerBudgetRepository(LedgerRepositoryBase):
             fixed_category_suggestions=fixed_category_suggestions,
             total_amount=total_amount,
         )
+        fixed_spend_amount = spent_by_tag.get("Fixed Expenses", Decimal("0"))
         pace = self._budget_plan_pace(
             month=month,
             period_start=period_start,
@@ -460,6 +461,7 @@ class LedgerBudgetRepository(LedgerRepositoryBase):
             total_amount=total_amount,
             spent=total_spent,
             fixed_pace_amount=fixed_pace_amount,
+            fixed_spend_amount=fixed_spend_amount,
         )
         if (
             self._should_apply_historical_risk(pace)
@@ -631,16 +633,19 @@ class LedgerBudgetRepository(LedgerRepositoryBase):
         total_amount: Decimal,
         spent: Decimal,
         fixed_pace_amount: Decimal = Decimal("0"),
+        fixed_spend_amount: Decimal | None = None,
     ) -> dict[str, Any]:
         del month
         fixed_allowance = min(max(fixed_pace_amount, Decimal("0")), total_amount)
-        variable_budget = max(total_amount - fixed_allowance, Decimal("0"))
+        fixed_spend = max(fixed_spend_amount or Decimal("0"), Decimal("0"))
+        fixed_pace_basis = min(max(fixed_allowance, fixed_spend), total_amount)
+        variable_budget = max(total_amount - fixed_pace_basis, Decimal("0"))
         elapsed_ratio = (
             Decimal(elapsed_day_count) / Decimal(period_day_count)
             if period_day_count > 0
             else Decimal("0")
         )
-        expected_amount = min(total_amount, fixed_allowance + variable_budget * elapsed_ratio)
+        expected_amount = min(total_amount, fixed_pace_basis + variable_budget * elapsed_ratio)
         expected_pct = (
             expected_amount / total_amount * Decimal("100")
             if total_amount > 0
@@ -673,6 +678,7 @@ class LedgerBudgetRepository(LedgerRepositoryBase):
                 total_amount=total_amount,
                 spent=spent,
                 expected_amount=expected_amount,
+                fixed_spend_amount=fixed_spend_amount,
             )
         elif delta_pct < 0:
             status = "reserve"
@@ -683,6 +689,7 @@ class LedgerBudgetRepository(LedgerRepositoryBase):
                 total_amount=total_amount,
                 spent=spent,
                 expected_amount=expected_amount,
+                fixed_spend_amount=fixed_spend_amount,
             )
         else:
             status = "deficit"
@@ -693,6 +700,7 @@ class LedgerBudgetRepository(LedgerRepositoryBase):
                 total_amount=total_amount,
                 spent=spent,
                 expected_amount=expected_amount,
+                fixed_spend_amount=fixed_spend_amount,
             )
 
         payload = {
@@ -717,6 +725,7 @@ class LedgerBudgetRepository(LedgerRepositoryBase):
         total_amount: Decimal,
         spent: Decimal,
         expected_amount: Decimal | None = None,
+        fixed_spend_amount: Decimal | None = None,
     ) -> tuple[str | None, str]:
         if total_amount <= 0:
             return None, "no_budget"
@@ -729,7 +738,19 @@ class LedgerBudgetRepository(LedgerRepositoryBase):
             return as_of_date.isoformat(), "already_over_budget"
         if expected_amount is not None and spent <= expected_amount:
             return None, "lasts_until_month_end"
-        daily_rate = spent / Decimal(elapsed_day_count)
+        trend_spent = spent
+        trend_day_count = elapsed_day_count
+        fixed_trend_exclusion = fixed_spend_amount or Decimal("0")
+        normalized_fixed_trend_exclusion = min(
+            max(fixed_trend_exclusion, Decimal("0")),
+            spent,
+        )
+        if normalized_fixed_trend_exclusion > 0:
+            trend_spent = max(spent - normalized_fixed_trend_exclusion, Decimal("0"))
+            trend_day_count = max(elapsed_day_count + 1, 1)
+        if trend_spent <= 0:
+            return None, "lasts_until_month_end"
+        daily_rate = trend_spent / Decimal(trend_day_count)
         if daily_rate <= 0:
             return None, "lasts_until_month_end"
         days_until_runout = int(

@@ -171,6 +171,29 @@ def test_budget_plan_pace_front_loads_fixed_allocation() -> None:
     assert pace["eta_status"] == "lasts_until_month_end"
 
 
+def test_budget_plan_pace_eta_does_not_repeat_front_loaded_fixed_allowance() -> None:
+    pace = LedgerBudgetRepository._budget_plan_pace(
+        month="2026-06",
+        period_start=date(2026, 6, 1),
+        period_end=date(2026, 6, 30),
+        as_of_date=date(2026, 6, 2),
+        period_day_count=30,
+        elapsed_day_count=1,
+        total_amount=Decimal("16500"),
+        spent=Decimal("8757.03"),
+        fixed_pace_amount=Decimal("6320"),
+        fixed_spend_amount=Decimal("7809.40"),
+    )
+
+    assert pace["status"] == "deficit"
+    assert pace["expected_pct"] == 49.09
+    assert pace["actual_pct"] == 53.07
+    assert pace["delta_pct"] == 3.99
+    assert pace["deficit_amount"] == 657.94
+    assert pace["eta_date"] == "2026-06-19"
+    assert pace["eta_status"] == "runs_out_before_month_end"
+
+
 def test_budget_historical_risk_only_applies_after_fixed_adjusted_deficit() -> None:
     reserve = {"status": "reserve"}
     on_pace = {"status": "on_pace"}

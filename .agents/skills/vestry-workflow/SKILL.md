@@ -25,6 +25,12 @@ Classify existing dirty files as:
 
 Do not mix unrelated dirty files into the current task. If the task maps to Linear, name the issue in the working summary.
 
+For user-visible local app data or calculation issues, inspect the local source of truth before theorizing or proposing a fix:
+- Prefer the running local API payload, local database rows, or repository/service function output that backs the current screen.
+- Do not infer from screenshots or UI copy alone when the backend payload can be read locally.
+- If authentication is required, load the local dev token from repo-local env/config without printing secrets.
+- After collecting the local data, state the concrete payload fields that explain the observed UI.
+
 ## Scope Rules
 
 Keep each slice narrow enough to review. If a change touches more than 25 non-generated files, plan a split before finalizing.
