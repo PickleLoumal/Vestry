@@ -46,6 +46,7 @@ from vestry.presentation.schemas.agents import (
     ProposalApproveItemRequest,
     ProposalEditItemRequest,
     ProposalGroupResponse,
+    ProposalRejectItemRequest,
     ProposalResponse,
     ProviderSelectionRequest,
     ProviderSelectionResponse,
@@ -537,6 +538,45 @@ async def approve_proposal_group_item(
             expected_version=body.expected_version,
             patch=body.patch,
             supersede_pending_siblings=body.supersede_pending_siblings,
+        )
+        if getattr(doc, "actor", current_user.actor) != current_user.actor:
+            raise KeyError(group_id)
+    except ProposalVersionConflictError as exc:
+        return JSONResponse(
+            status_code=409,
+            content={
+                "detail": "version_conflict",
+                "proposal_group": document_to_proposal_group_api(exc.document),
+            },
+        )  # type: ignore[return-value]
+    except KeyError as exc:
+        raise HTTPException(status_code=404, detail=str(exc)) from exc
+    except ValueError as exc:
+        raise HTTPException(status_code=409, detail=str(exc)) from exc
+
+    return ProposalGroupResponse(proposal_group=document_to_proposal_group_api(doc))
+
+
+@router.post(
+    "/proposal-groups/{group_id}/items/{item_id}/reject",
+    response_model=ProposalGroupResponse,
+)
+async def reject_proposal_group_item(
+    group_id: str,
+    item_id: str,
+    body: ProposalRejectItemRequest,
+    current_user: Annotated[CurrentUser, Depends(get_current_user)],
+    proposal_service: Annotated[object, Depends(get_proposal_service)],
+) -> ProposalGroupResponse:
+    reject_item = getattr(proposal_service, "reject_item", None)
+    if not callable(reject_item):
+        raise HTTPException(status_code=503, detail="Proposal groups are not available")
+    try:
+        doc = await reject_item(  # type: ignore[misc]
+            group_id,
+            item_id,
+            actor=current_user.actor,
+            expected_version=body.expected_version,
         )
         if getattr(doc, "actor", current_user.actor) != current_user.actor:
             raise KeyError(group_id)

@@ -18,9 +18,10 @@ export {
   resolveFormTagFromTags,
 } from '@/shared/businessTags'
 
-export function useTransactionBusinessTags() {
+export function useTransactionBusinessTags(options?: { enabled?: boolean }) {
   return useQuery({
     queryKey: ['transactions', 'business-tags'],
+    enabled: options?.enabled ?? true,
     queryFn: ({ signal }) =>
       customFetch<BusinessTagsPayload>('/transactions/business-tags', { method: 'GET' }, signal),
     staleTime: 60_000,

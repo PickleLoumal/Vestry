@@ -74,6 +74,7 @@ export default function ChatPage() {
     handleApproveProposalGroup,
     handleApproveProposalGroupItem,
     handleRejectProposalGroup,
+    handleRejectProposalGroupItem,
     handleEditProposalGroupItem,
     handleMessageFeedback,
     handleToolPermissionDecision,
@@ -410,6 +411,7 @@ export default function ChatPage() {
                                     onApproveProposalGroup={handleApproveProposalGroup}
                                     onApproveProposalGroupItem={handleApproveProposalGroupItem}
                                     onRejectProposalGroup={handleRejectProposalGroup}
+                                    onRejectProposalGroupItem={handleRejectProposalGroupItem}
                                     onEditProposalGroupItem={handleEditProposalGroupItem}
                                     onFeedback={handleMessageFeedback}
                                     onToolPermissionDecision={handleToolPermissionDecision}

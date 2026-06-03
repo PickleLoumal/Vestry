@@ -34,3 +34,5 @@ node_modules/
 data-snapshots/
 claude_code_leaked/
 .claude_code_leaked/
+.tmp/
+outputs/

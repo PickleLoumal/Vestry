@@ -418,6 +418,14 @@ class ProposalApproveItemRequest(BaseModel):
     supersede_pending_siblings: bool = False
 
 
+class ProposalRejectItemRequest(BaseModel):
+    """Request body for rejecting one proposal group row."""
+
+    model_config = ConfigDict(strict=True, extra="forbid")
+
+    expected_version: int
+
+
 class ProposalEditItemRequest(BaseModel):
     """Row edit request: patches bookkeeping fields into a new revision."""
 

@@ -1,6 +1,11 @@
 import { describe, expect, it } from 'vitest'
 
-import { budgetPlanAllocationRows } from '../ToolPermissionCard/budgetPlan'
+import {
+  buildBudgetPlanScenarioMeta,
+  budgetPlanAllocationRows,
+  formatBudgetPlanMonthLabel,
+} from '../ToolPermissionCard/budgetPlan'
+import { buildBudgetAllocationSankeyData } from '../ToolPermissionCard/budgetPlan/BudgetAllocationSankey'
 import { formatBudgetPlanDelta } from '../ToolPermissionCard/budgetPlan/helpers'
 import { finalInstallmentDueDate } from '../ToolPermissionCard/installment/helpers'
 import { buildEditPatch, initialDraftValueForField } from '../ToolPermissionCard/shared/drafts'
@@ -79,6 +84,60 @@ describe('ToolPermissionCard.helpers', () => {
     ])
     expect(formatBudgetPlanDelta(1000, 'HKD')).toBe('+1,000 HKD')
     expect(formatBudgetPlanDelta(null, 'HKD')).toBe('—')
+  })
+
+  it('formats budget plan months as readable labels', () => {
+    expect(formatBudgetPlanMonthLabel('2026-05')).toBe('2026 May')
+    expect(formatBudgetPlanMonthLabel('bad-month')).toBe('bad-month')
+  })
+
+  it('reads previous budget total amounts for change display', () => {
+    const item: ProposalItemView = {
+      item_id: 'itm_budget',
+      display_order: 1,
+      action_type: 'save_budget_plan',
+      status: 'pending',
+      execution_result: null,
+      legacy_proposal_id: null,
+      current_revision: {
+        revision_id: 'rev_budget',
+        supersedes_revision_id: null,
+        summary: 'Budget plan',
+        details: {
+          previous_total_amount: 18000,
+          total_amount: 19000,
+          currency: 'HKD',
+        },
+        impact_snapshot: {},
+        payload: {
+          total_amount: 19000,
+          currency: 'HKD',
+        },
+        status: 'pending',
+        created_at: '2026-05-01T00:00:00Z',
+      },
+    }
+
+    expect(buildBudgetPlanScenarioMeta(item).previousTotalAmount).toBe(18000)
+  })
+
+  it('appends budget buffer as the last sankey target', () => {
+    const rows = budgetPlanAllocationRows(
+      [
+        { category_id: 'cat_food', amount: 7000 },
+        { category_id: 'cat_rent', amount: 5200 },
+      ],
+      'category_id',
+      new Map([
+        ['cat_food', '餐饮'],
+        ['cat_rent', '住房'],
+      ])
+    )
+
+    const { data } = buildBudgetAllocationSankeyData(rows, 3000)
+
+    expect(data.nodes.at(-1)).toEqual({ name: 'Buffer' })
+    expect(data.links.at(-1)).toEqual({ source: 0, target: 3, value: 3000 })
   })
 
   it('builds subscription display models', () => {

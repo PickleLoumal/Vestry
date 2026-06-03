@@ -192,6 +192,55 @@ async def test_approve_item_can_patch_payload_and_supersede_siblings() -> None:
 
 
 @pytest.mark.asyncio
+async def test_reject_item_rejects_only_that_row() -> None:
+    async def _save_budget_plan(payload: dict[str, object]) -> dict[str, object]:
+        del payload
+        return {"ok": True}
+
+    service = ProposalService(
+        store=InMemoryProposalStore(),
+        executors={"save_budget_plan": _save_budget_plan},
+    )
+    doc = await service.create_group(
+        session_id="s1",
+        actor="a1",
+        kind="budget_plan",
+        title="Budget scenarios",
+        summary="Pick one",
+        entries=[
+            {
+                "action_type": "save_budget_plan",
+                "payload": {"month": "2026-05", "total_amount": 18000.0},
+                "impact_snapshot": {},
+                "summary": "A",
+                "details": {},
+            },
+            {
+                "action_type": "save_budget_plan",
+                "payload": {"month": "2026-05", "total_amount": 19000.0},
+                "impact_snapshot": {},
+                "summary": "B",
+                "details": {},
+            },
+        ],
+    )
+
+    out = await service.reject_item(
+        doc.group_id,
+        doc.items[0].item_id,
+        actor="a1",
+        expected_version=doc.version,
+    )
+
+    assert out.status == "pending"
+    assert out.version == doc.version + 1
+    assert out.items[0].status == "rejected"
+    assert out.items[1].status == "pending"
+    assert out.require_revision(out.items[0].current_revision_id).status == "rejected"
+    assert out.require_revision(out.items[1].current_revision_id).status == "pending"
+
+
+@pytest.mark.asyncio
 async def test_legacy_proposal_alias_round_trip() -> None:
     async def _tx(payload: dict[str, object]) -> dict[str, object]:
         del payload
