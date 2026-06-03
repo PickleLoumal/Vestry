@@ -1,4 +1,4 @@
-import heroGlass from '@/assets/Gemini_Generated_Image_c2qcq1c2qcq1c2qc.png'
+import heroJournal from '@/assets/landing-hero-journal.png'
 import { motion } from 'framer-motion'
 import { ScrollReveal } from './motion'
 
@@ -16,7 +16,7 @@ export function HeroSection() {
   return (
     <section className="relative min-h-screen flex flex-col justify-between bg-[#f5f4f0] overflow-hidden">
       <motion.img
-        src={heroGlass}
+        src={heroJournal}
         alt=""
         aria-hidden
         draggable={false}
