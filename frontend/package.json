@@ -4,6 +4,7 @@
   "version": "0.0.0",
   "type": "module",
   "overrides": {
+    "@radix-ui/react-presence": "1.1.6-rc.1780446666442",
     "react": "$react",
     "react-dom": "$react-dom"
   },

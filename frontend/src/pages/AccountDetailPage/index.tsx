@@ -161,6 +161,8 @@ type AccountSettingsUpdatePayload = AccountUpdateRequest & {
   credit_card?: CreditCardProfileUpdatePayload | null
 }
 
+const EMPTY_STATEMENTS: CreditCardStatement[] = []
+
 function normalizeMinimumPaymentRule(value: string | null | undefined): MinimumPaymentRule {
   return value === 'fixed_amount' ? 'fixed_amount' : 'issuer_default'
 }
@@ -200,6 +202,14 @@ function moneyInputToApiString(raw: string): string | null {
   const n = Number(s)
   if (!Number.isFinite(n)) return null
   return s
+}
+
+function setsEqual<T>(a: Set<T>, b: Set<T>): boolean {
+  if (a.size !== b.size) return false
+  for (const value of a) {
+    if (!b.has(value)) return false
+  }
+  return true
 }
 
 /**
@@ -883,8 +893,7 @@ export function AccountDetailPage() {
   const queryClient = useQueryClient()
 
   const [balanceEditOpen, setBalanceEditOpen] = useState(false)
-  const [reconcileAmountFieldKey, setReconcileAmountFieldKey] = useState(0)
-  const [reconcileSeedAmount, setReconcileSeedAmount] = useState('')
+  const [reconcileAmountValue, setReconcileAmountValue] = useState('')
   const [reconcileNotes, setReconcileNotes] = useState('')
   const [reconcileBusy, setReconcileBusy] = useState(false)
   const [reconcileFlash, setReconcileFlash] = useState<string | null>(null)
@@ -962,7 +971,7 @@ export function AccountDetailPage() {
   )
 
   const statementsQueryKey = ['accounts', accountId, 'statements']
-  const { data: statements = [], isLoading: statementsLoading } = useQuery({
+  const { data: statementsData, isLoading: statementsLoading } = useQuery({
     queryKey: statementsQueryKey,
     enabled: Boolean(accountId && isCreditCardAccount),
     queryFn: () => {
@@ -972,6 +981,7 @@ export function AccountDetailPage() {
       })
     },
   })
+  const statements = statementsData ?? EMPTY_STATEMENTS
 
   const statementGroups = useMemo(() => {
     const sorted = statements
@@ -1066,12 +1076,14 @@ export function AccountDetailPage() {
   useEffect(() => {
     if (!isCreditCardAccount || statementGroups.length === 0) {
       statementCollapseDefaultSignatureRef.current = null
-      setCollapsedStatementKeys(new Set())
+      setCollapsedStatementKeys((current) => (current.size === 0 ? current : new Set()))
       return
     }
     if (statementCollapseDefaultSignatureRef.current === statementCollapseDefaultSignature) return
     statementCollapseDefaultSignatureRef.current = statementCollapseDefaultSignature
-    setCollapsedStatementKeys(defaultCollapsedStatementKeys)
+    setCollapsedStatementKeys((current) =>
+      setsEqual(current, defaultCollapsedStatementKeys) ? current : defaultCollapsedStatementKeys
+    )
   }, [
     defaultCollapsedStatementKeys,
     isCreditCardAccount,
@@ -1088,7 +1100,7 @@ export function AccountDetailPage() {
       el.select()
     })
     return () => window.cancelAnimationFrame(frame)
-  }, [balanceEditOpen, reconcileAmountFieldKey])
+  }, [balanceEditOpen])
 
   const momChange = useMemo(() => {
     if (!account) return { pct: null as number | null, label: 'MoM' as const }
@@ -1279,8 +1291,7 @@ export function AccountDetailPage() {
     if (!account) return
     setReconcileFlash(null)
     setReconcileError(null)
-    const rawFromDom = targetAmountInputRef.current?.value ?? ''
-    const targetWire = moneyInputToApiString(rawFromDom)
+    const targetWire = moneyInputToApiString(reconcileAmountValue)
     if (!targetWire) {
       setReconcileError('Enter a valid amount.')
       return
@@ -1583,8 +1594,7 @@ export function AccountDetailPage() {
                 onClick={() => {
                   const snap = toLedgerAmountStringFromNumber(account.current_balance)
                   expectedBalanceSnapshotStrRef.current = snap
-                  setReconcileSeedAmount(snap)
-                  setReconcileAmountFieldKey((k) => k + 1)
+                  setReconcileAmountValue(snap)
                   setBalanceEditOpen(true)
                   setReconcileError(null)
                   setReconcileFlash(null)
@@ -2400,10 +2410,10 @@ export function AccountDetailPage() {
                 <div className="flex flex-col gap-1.5">
                   <div className="text-[11px] font-normal text-zinc-500">Target balance</div>
                   <Input
-                    key={`rec-amt-${account.id}-${reconcileAmountFieldKey}`}
                     ref={targetAmountInputRef}
                     inputMode="decimal"
-                    defaultValue={reconcileSeedAmount}
+                    value={reconcileAmountValue}
+                    onChange={(ev) => setReconcileAmountValue(ev.target.value)}
                     className="font-mono tabular-nums"
                     disabled={reconcileBusy}
                     autoComplete="off"
