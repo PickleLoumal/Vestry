@@ -679,13 +679,15 @@ export interface paths {
         };
         /**
          * List Transactions
-         * @description List transactions with pagination and optional date filtering.
+         * @description List transactions with pagination and optional date/category filtering.
          *
          *     Args:
          *         page: Page number (1-indexed).
          *         limit: Maximum records per page.
          *         start_date: Optional start date filter.
          *         end_date: Optional end date filter.
+         *         category_id: Optional category filter (matrix drill-down).
+         *         include_descendants: Roll a parent category into all descendant leaves.
          *
          *     Returns:
          *         Paginated list of transactions.
@@ -1643,6 +1645,30 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/quant/category-matrix": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Quant Category Matrix
+         * @description Category x month matrix for the Accounts overview.
+         *
+         *     Returns per-category income/expense totals per month (with parent subtree
+         *     rollups), plus aligned ``cash_series`` and ``net_series`` for the summary
+         *     rows. Powers the Mercury-style ledger matrix on the Accounts page.
+         */
+        get: operations["quant_category_matrix_quant_category_matrix_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/agents/proposal-groups/{group_id}": {
         parameters: {
             query?: never;
@@ -1705,6 +1731,23 @@ export interface paths {
         put?: never;
         /** Approve Proposal Group Item */
         post: operations["approve_proposal_group_item_agents_proposal_groups__group_id__items__item_id__approve_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/agents/proposal-groups/{group_id}/items/{item_id}/reject": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Reject Proposal Group Item */
+        post: operations["reject_proposal_group_item_agents_proposal_groups__group_id__items__item_id__reject_post"];
         delete?: never;
         options?: never;
         head?: never;
@@ -2931,6 +2974,107 @@ export interface components {
             items: components["schemas"]["CategoryResponse"][];
             /** Total */
             total: number;
+        };
+        /**
+         * CategoryMatrixCell
+         * @description A single category x month cell, in reporting currency.
+         */
+        CategoryMatrixCell: {
+            /**
+             * Period
+             * @description Period identifier (YYYY-MM)
+             */
+            period: string;
+            /**
+             * Income
+             * @description Income total for this category in the period
+             * @default 0
+             */
+            income: number;
+            /**
+             * Expense
+             * @description Expense total for this category in the period
+             * @default 0
+             */
+            expense: number;
+        };
+        /**
+         * CategoryMatrixResponse
+         * @description Category x month matrix for the Accounts overview page.
+         */
+        CategoryMatrixResponse: {
+            /**
+             * Months
+             * @description Ordered month labels (YYYY-MM)
+             */
+            months?: string[];
+            /**
+             * Currency
+             * @description Reporting currency
+             */
+            currency: string;
+            /**
+             * Cash Series
+             * @description Approx. liquid cash at each month-end, aligned to months[]
+             */
+            cash_series?: number[];
+            /**
+             * Net Series
+             * @description Net flow (income - expense) per month, aligned to months[]
+             */
+            net_series?: number[];
+            /**
+             * Rows
+             * @description Category rows with subtree rollups
+             */
+            rows?: components["schemas"]["CategoryMatrixRow"][];
+        };
+        /**
+         * CategoryMatrixRow
+         * @description One category row in the Accounts overview matrix (subtree rollup).
+         */
+        CategoryMatrixRow: {
+            /**
+             * Category Id
+             * @description Category id; null for the Uncategorized bucket
+             */
+            category_id?: string | null;
+            /**
+             * Category Name
+             * @description Leaf/parent category display name
+             */
+            category_name: string;
+            /**
+             * Category Path
+             * @description Full path joined by ' / '
+             */
+            category_path: string;
+            /**
+             * Parent Id
+             * @description Parent category id for client-side tree building
+             */
+            parent_id?: string | null;
+            /**
+             * Type
+             * @description income or expense (matrix section)
+             */
+            type: string;
+            /**
+             * Icon Key
+             * @description Optional icon key
+             */
+            icon_key?: string | null;
+            /**
+             * Depth
+             * @description Depth in the category tree (0 = root)
+             * @default 0
+             */
+            depth: number;
+            /**
+             * Monthly
+             * @description Cells aligned 1:1 with months[]
+             */
+            monthly?: components["schemas"]["CategoryMatrixCell"][];
         };
         /**
          * CategoryResponse
@@ -5208,6 +5352,14 @@ export interface components {
             proposal_group: {
                 [key: string]: unknown;
             };
+        };
+        /**
+         * ProposalRejectItemRequest
+         * @description Request body for rejecting one proposal group row.
+         */
+        ProposalRejectItemRequest: {
+            /** Expected Version */
+            expected_version: number;
         };
         /**
          * ProviderSelectionRequest
@@ -9018,6 +9170,10 @@ export interface operations {
                 end_date?: string | null;
                 /** @description Filter transactions by historical ledger tag. Use `__untagged__` for rows without any of: Fixed Expenses, Daily Expenses, Unexpected Expenses. */
                 tag?: string | null;
+                /** @description Filter by category id (Accounts matrix drill-down) */
+                category_id?: string | null;
+                /** @description When category_id is set, include all descendant categories. */
+                include_descendants?: boolean;
             };
             header?: {
                 authorization?: string | null;
@@ -11350,6 +11506,44 @@ export interface operations {
             };
         };
     };
+    quant_category_matrix_quant_category_matrix_get: {
+        parameters: {
+            query?: {
+                /** @description Number of months to include */
+                months?: number;
+                /** @description Optional business tag filter */
+                tag?: string | null;
+            };
+            header?: {
+                authorization?: string | null;
+            };
+            path?: never;
+            cookie?: {
+                vestry_session?: string | null;
+            };
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["CategoryMatrixResponse"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
     get_proposal_group_agents_proposal_groups__group_id__get: {
         parameters: {
             query?: never;
@@ -11480,6 +11674,46 @@ export interface operations {
         requestBody: {
             content: {
                 "application/json": components["schemas"]["ProposalApproveItemRequest"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ProposalGroupResponse"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    reject_proposal_group_item_agents_proposal_groups__group_id__items__item_id__reject_post: {
+        parameters: {
+            query?: never;
+            header?: {
+                authorization?: string | null;
+            };
+            path: {
+                group_id: string;
+                item_id: string;
+            };
+            cookie?: {
+                vestry_session?: string | null;
+            };
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["ProposalRejectItemRequest"];
             };
         };
         responses: {

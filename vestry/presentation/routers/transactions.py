@@ -135,15 +135,24 @@ async def list_transactions(
             f"{', '.join(CANONICAL_LEDGER_TAGS)}."
         ),
     ),
+    category_id: str | None = Query(
+        None, description="Filter by category id (Accounts matrix drill-down)"
+    ),
+    include_descendants: bool = Query(
+        True,
+        description="When category_id is set, include all descendant categories.",
+    ),
 ) -> TransactionListResponse:
     """
-    List transactions with pagination and optional date filtering.
+    List transactions with pagination and optional date/category filtering.
 
     Args:
         page: Page number (1-indexed).
         limit: Maximum records per page.
         start_date: Optional start date filter.
         end_date: Optional end date filter.
+        category_id: Optional category filter (matrix drill-down).
+        include_descendants: Roll a parent category into all descendant leaves.
 
     Returns:
         Paginated list of transactions.
@@ -151,12 +160,15 @@ async def list_transactions(
     try:
         repo = _get_repo()
         normalized_tag = _normalize_tag(tag)
+        normalized_category_id = (category_id or "").strip() or None
 
         if start_date and end_date:
             transactions = await repo.get_by_date_range(
                 start_date,
                 end_date,
                 tag=normalized_tag,
+                category_id=normalized_category_id,
+                include_descendants=include_descendants,
             )
             total = len(transactions)
             # Manual pagination for date-filtered results
@@ -168,6 +180,8 @@ async def list_transactions(
                 page=page,
                 limit=limit,
                 tag=normalized_tag,
+                category_id=normalized_category_id,
+                include_descendants=include_descendants,
             )
 
         analytics = LedgerAnalyticsRepository()

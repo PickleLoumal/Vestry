@@ -502,3 +502,176 @@ async def test_flow_rows_merge_legacy_and_journal_rows_with_category_fallback(mo
     assert rows[0]["category_id"] == str(legacy_category_id)
     assert rows[1]["category"] == "Travel"
     assert rows[1]["category_id"] == str(journal_category_id)
+
+
+@pytest.mark.asyncio
+async def test_category_month_matrix_rollup_and_series(monkeypatch):
+    repo = LedgerAnalyticsRepository()
+
+    income_parent = uuid4()
+    income_child = uuid4()
+    expense_parent = uuid4()
+    expense_child = uuid4()
+
+    categories = [
+        SimpleNamespace(
+            id=income_parent,
+            name="Earnings",
+            parent_id=None,
+            type="income",
+            icon_key=None,
+            ledger_id="ledger-1",
+        ),
+        SimpleNamespace(
+            id=income_child,
+            name="Salary",
+            parent_id=income_parent,
+            type="income",
+            icon_key="Wallet",
+            ledger_id="ledger-1",
+        ),
+        SimpleNamespace(
+            id=expense_parent,
+            name="Food",
+            parent_id=None,
+            type="expense",
+            icon_key=None,
+            ledger_id="ledger-1",
+        ),
+        SimpleNamespace(
+            id=expense_child,
+            name="Groceries",
+            parent_id=expense_parent,
+            type="expense",
+            icon_key="ShoppingCart",
+            ledger_id="ledger-1",
+        ),
+    ]
+
+    class _ScalarResult:
+        def __init__(self, rows):
+            self._rows = rows
+
+        def all(self):
+            return self._rows
+
+    class _Result:
+        def __init__(self, rows):
+            self._rows = rows
+
+        def scalars(self):
+            return _ScalarResult(self._rows)
+
+    class _DummySession:
+        async def execute(self, _stmt):
+            return _Result(categories)
+
+    @asynccontextmanager
+    async def _fake_session_scope():
+        yield _DummySession()
+
+    today = repo._today()
+    this_key = f"{today.year}-{today.month:02d}"
+    last = repo._shift_months(today, 1)
+    last_key = f"{last.year}-{last.month:02d}"
+
+    flow_rows = [
+        {
+            "transaction_date": today,
+            "type": "income",
+            "amount_base": 1000.0,
+            "category_id": str(income_child),
+        },
+        {
+            "transaction_date": last,
+            "type": "income",
+            "amount_base": 500.0,
+            "category_id": str(income_child),
+        },
+        {
+            "transaction_date": today,
+            "type": "expense",
+            "amount_base": 200.0,
+            "category_id": str(expense_child),
+        },
+        {
+            "transaction_date": today,
+            "type": "expense",
+            "amount_base": 50.0,
+            "category_id": None,
+        },
+    ]
+
+    monkeypatch.setattr(
+        "vestry.ledger.repositories.analytics.session_scope", _fake_session_scope
+    )
+    monkeypatch.setattr(
+        repo, "_analytics_ledger_id", AsyncMock(return_value="ledger-1")
+    )
+    monkeypatch.setattr(repo, "_reporting_currency", AsyncMock(return_value="HKD"))
+    monkeypatch.setattr(repo, "_flow_rows", AsyncMock(return_value=flow_rows))
+    monkeypatch.setattr(
+        repo,
+        "get_net_worth",
+        AsyncMock(return_value={"financial_structure": {"liquid_assets": 10000.0}}),
+    )
+
+    result = await repo.get_category_month_matrix(months=3)
+
+    assert result["currency"] == "HKD"
+    assert result["months"][-1] == this_key
+    assert len(result["months"]) == 3
+
+    rows_by_id = {row["category_id"]: row for row in result["rows"]}
+
+    # Parent income row rolls up its child's monthly totals.
+    parent_income = rows_by_id[str(income_parent)]
+    cells = {cell["period"]: cell for cell in parent_income["monthly"]}
+    assert cells[this_key]["income"] == 1000.0
+    assert cells[last_key]["income"] == 500.0
+    assert parent_income["type"] == "income"
+
+    child_income = rows_by_id[str(income_child)]
+    child_cells = {cell["period"]: cell for cell in child_income["monthly"]}
+    assert child_cells[this_key]["income"] == 1000.0
+    assert child_income["parent_id"] == str(income_parent)
+
+    # Income/expense split into separate cell fields.
+    parent_expense = rows_by_id[str(expense_parent)]
+    exp_cells = {cell["period"]: cell for cell in parent_expense["monthly"]}
+    assert exp_cells[this_key]["expense"] == 200.0
+    assert exp_cells[this_key]["income"] == 0.0
+
+    # Uncategorized expense gets its own row (no category id).
+    uncat = [
+        r
+        for r in result["rows"]
+        if r["category_id"] is None and r["type"] == "expense"
+    ]
+    assert len(uncat) == 1
+    uncat_cells = {cell["period"]: cell for cell in uncat[0]["monthly"]}
+    assert uncat_cells[this_key]["expense"] == 50.0
+
+    # net_series = income - expense per month, aligned to months[].
+    net_by_month = dict(zip(result["months"], result["net_series"], strict=True))
+    assert net_by_month[this_key] == 750.0  # 1000 - (200 + 50)
+    assert net_by_month[last_key] == 500.0
+
+    # cash_series walks current liquid assets backward by net flow.
+    cash_by_month = dict(zip(result["months"], result["cash_series"], strict=True))
+    assert cash_by_month[this_key] == 10000.0
+    assert cash_by_month[last_key] == 9250.0  # 10000 - 750
+
+    # Trailing burn (window=3): every month is income-stable, so net burn is 0.
+    assert result["burn_series"] == [0.0, 0.0, 0.0]
+
+    # Gross runway = cash / trailing avg expense. Only this month has spend
+    # (250 over a 3-month window => 83.33/mo): 10000 / 83.33 == 120.0 months.
+    gross_by_month = dict(
+        zip(result["months"], result["gross_runway_series"], strict=True)
+    )
+    assert gross_by_month[this_key] == 120.0
+    assert gross_by_month[last_key] is None  # no spend in that window
+
+    # Net runway is None everywhere: no month has positive net burn.
+    assert all(v is None for v in result["net_runway_series"])

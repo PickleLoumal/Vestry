@@ -398,13 +398,15 @@ export function useTransactionsRawTransactionsRawGet<
 }
 
 /**
- * List transactions with pagination and optional date filtering.
+ * List transactions with pagination and optional date/category filtering.
 
 Args:
     page: Page number (1-indexed).
     limit: Maximum records per page.
     start_date: Optional start date filter.
     end_date: Optional end date filter.
+    category_id: Optional category filter (matrix drill-down).
+    include_descendants: Roll a parent category into all descendant leaves.
 
 Returns:
     Paginated list of transactions.

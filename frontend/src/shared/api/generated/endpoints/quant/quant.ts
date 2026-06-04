@@ -5,15 +5,29 @@
  * AI-powered personal finance intelligence API
  * OpenAPI spec version: 0.2.0
  */
-import { useMutation } from '@tanstack/react-query'
+import { useMutation, useQuery } from '@tanstack/react-query'
 import type {
+  DataTag,
+  DefinedInitialDataOptions,
+  DefinedUseQueryResult,
   MutationFunction,
   QueryClient,
+  QueryFunction,
+  QueryKey,
+  UndefinedInitialDataOptions,
   UseMutationOptions,
   UseMutationResult,
+  UseQueryOptions,
+  UseQueryResult,
 } from '@tanstack/react-query'
 
-import type { HTTPValidationError, QuantDeepScanRequest, QuantReport } from '../../model'
+import type {
+  CategoryMatrixResponse,
+  HTTPValidationError,
+  QuantCategoryMatrixQuantCategoryMatrixGetParams,
+  QuantDeepScanRequest,
+  QuantReport,
+} from '../../model'
 
 import { customFetch } from '../../../fetcher'
 
@@ -140,4 +154,202 @@ export const useQuantDeepscanQuantDeepscanPost = <TError = HTTPValidationError, 
   const mutationOptions = getQuantDeepscanQuantDeepscanPostMutationOptions(options)
 
   return useMutation(mutationOptions, queryClient)
+}
+/**
+ * Category x month matrix for the Accounts overview.
+
+Returns per-category income/expense totals per month (with parent subtree
+rollups), plus aligned ``cash_series`` and ``net_series`` for the summary
+rows. Powers the Mercury-style ledger matrix on the Accounts page.
+ * @summary Quant Category Matrix
+ */
+export type quantCategoryMatrixQuantCategoryMatrixGetResponse200 = {
+  data: CategoryMatrixResponse
+  status: 200
+}
+
+export type quantCategoryMatrixQuantCategoryMatrixGetResponse422 = {
+  data: HTTPValidationError
+  status: 422
+}
+
+export type quantCategoryMatrixQuantCategoryMatrixGetResponseSuccess =
+  quantCategoryMatrixQuantCategoryMatrixGetResponse200 & {
+    headers: Headers
+  }
+export type quantCategoryMatrixQuantCategoryMatrixGetResponseError =
+  quantCategoryMatrixQuantCategoryMatrixGetResponse422 & {
+    headers: Headers
+  }
+
+export type quantCategoryMatrixQuantCategoryMatrixGetResponse =
+  | quantCategoryMatrixQuantCategoryMatrixGetResponseSuccess
+  | quantCategoryMatrixQuantCategoryMatrixGetResponseError
+
+export const getQuantCategoryMatrixQuantCategoryMatrixGetUrl = (
+  params?: QuantCategoryMatrixQuantCategoryMatrixGetParams
+) => {
+  const normalizedParams = new URLSearchParams()
+
+  Object.entries(params || {}).forEach(([key, value]) => {
+    if (value !== undefined) {
+      normalizedParams.append(key, value === null ? 'null' : value.toString())
+    }
+  })
+
+  const stringifiedParams = normalizedParams.toString()
+
+  return stringifiedParams.length > 0
+    ? `/quant/category-matrix?${stringifiedParams}`
+    : `/quant/category-matrix`
+}
+
+export const quantCategoryMatrixQuantCategoryMatrixGet = async (
+  params?: QuantCategoryMatrixQuantCategoryMatrixGetParams,
+  options?: RequestInit
+): Promise<quantCategoryMatrixQuantCategoryMatrixGetResponse> => {
+  return customFetch<quantCategoryMatrixQuantCategoryMatrixGetResponse>(
+    getQuantCategoryMatrixQuantCategoryMatrixGetUrl(params),
+    {
+      ...options,
+      method: 'GET',
+    }
+  )
+}
+
+export const getQuantCategoryMatrixQuantCategoryMatrixGetQueryKey = (
+  params?: QuantCategoryMatrixQuantCategoryMatrixGetParams
+) => {
+  return [`/quant/category-matrix`, ...(params ? [params] : [])] as const
+}
+
+export const getQuantCategoryMatrixQuantCategoryMatrixGetQueryOptions = <
+  TData = Awaited<ReturnType<typeof quantCategoryMatrixQuantCategoryMatrixGet>>,
+  TError = HTTPValidationError,
+>(
+  params?: QuantCategoryMatrixQuantCategoryMatrixGetParams,
+  options?: {
+    query?: Partial<
+      UseQueryOptions<
+        Awaited<ReturnType<typeof quantCategoryMatrixQuantCategoryMatrixGet>>,
+        TError,
+        TData
+      >
+    >
+  }
+) => {
+  const { query: queryOptions } = options ?? {}
+
+  const queryKey =
+    queryOptions?.queryKey ?? getQuantCategoryMatrixQuantCategoryMatrixGetQueryKey(params)
+
+  const queryFn: QueryFunction<
+    Awaited<ReturnType<typeof quantCategoryMatrixQuantCategoryMatrixGet>>
+  > = ({ signal }) => quantCategoryMatrixQuantCategoryMatrixGet(params, signal)
+
+  return { queryKey, queryFn, ...queryOptions } as UseQueryOptions<
+    Awaited<ReturnType<typeof quantCategoryMatrixQuantCategoryMatrixGet>>,
+    TError,
+    TData
+  > & { queryKey: DataTag<QueryKey, TData> }
+}
+
+export type QuantCategoryMatrixQuantCategoryMatrixGetQueryResult = NonNullable<
+  Awaited<ReturnType<typeof quantCategoryMatrixQuantCategoryMatrixGet>>
+>
+export type QuantCategoryMatrixQuantCategoryMatrixGetQueryError = HTTPValidationError
+
+export function useQuantCategoryMatrixQuantCategoryMatrixGet<
+  TData = Awaited<ReturnType<typeof quantCategoryMatrixQuantCategoryMatrixGet>>,
+  TError = HTTPValidationError,
+>(
+  params: undefined | QuantCategoryMatrixQuantCategoryMatrixGetParams,
+  options: {
+    query: Partial<
+      UseQueryOptions<
+        Awaited<ReturnType<typeof quantCategoryMatrixQuantCategoryMatrixGet>>,
+        TError,
+        TData
+      >
+    > &
+      Pick<
+        DefinedInitialDataOptions<
+          Awaited<ReturnType<typeof quantCategoryMatrixQuantCategoryMatrixGet>>,
+          TError,
+          Awaited<ReturnType<typeof quantCategoryMatrixQuantCategoryMatrixGet>>
+        >,
+        'initialData'
+      >
+  },
+  queryClient?: QueryClient
+): DefinedUseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData> }
+export function useQuantCategoryMatrixQuantCategoryMatrixGet<
+  TData = Awaited<ReturnType<typeof quantCategoryMatrixQuantCategoryMatrixGet>>,
+  TError = HTTPValidationError,
+>(
+  params?: QuantCategoryMatrixQuantCategoryMatrixGetParams,
+  options?: {
+    query?: Partial<
+      UseQueryOptions<
+        Awaited<ReturnType<typeof quantCategoryMatrixQuantCategoryMatrixGet>>,
+        TError,
+        TData
+      >
+    > &
+      Pick<
+        UndefinedInitialDataOptions<
+          Awaited<ReturnType<typeof quantCategoryMatrixQuantCategoryMatrixGet>>,
+          TError,
+          Awaited<ReturnType<typeof quantCategoryMatrixQuantCategoryMatrixGet>>
+        >,
+        'initialData'
+      >
+  },
+  queryClient?: QueryClient
+): UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData> }
+export function useQuantCategoryMatrixQuantCategoryMatrixGet<
+  TData = Awaited<ReturnType<typeof quantCategoryMatrixQuantCategoryMatrixGet>>,
+  TError = HTTPValidationError,
+>(
+  params?: QuantCategoryMatrixQuantCategoryMatrixGetParams,
+  options?: {
+    query?: Partial<
+      UseQueryOptions<
+        Awaited<ReturnType<typeof quantCategoryMatrixQuantCategoryMatrixGet>>,
+        TError,
+        TData
+      >
+    >
+  },
+  queryClient?: QueryClient
+): UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData> }
+/**
+ * @summary Quant Category Matrix
+ */
+
+export function useQuantCategoryMatrixQuantCategoryMatrixGet<
+  TData = Awaited<ReturnType<typeof quantCategoryMatrixQuantCategoryMatrixGet>>,
+  TError = HTTPValidationError,
+>(
+  params?: QuantCategoryMatrixQuantCategoryMatrixGetParams,
+  options?: {
+    query?: Partial<
+      UseQueryOptions<
+        Awaited<ReturnType<typeof quantCategoryMatrixQuantCategoryMatrixGet>>,
+        TError,
+        TData
+      >
+    >
+  },
+  queryClient?: QueryClient
+): UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData> } {
+  const queryOptions = getQuantCategoryMatrixQuantCategoryMatrixGetQueryOptions(params, options)
+
+  const query = useQuery(queryOptions, queryClient) as UseQueryResult<TData, TError> & {
+    queryKey: DataTag<QueryKey, TData>
+  }
+
+  query.queryKey = queryOptions.queryKey
+
+  return query
 }

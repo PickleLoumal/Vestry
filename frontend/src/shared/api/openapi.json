@@ -3392,7 +3392,7 @@
           "Transactions"
         ],
         "summary": "List Transactions",
-        "description": "List transactions with pagination and optional date filtering.\n\nArgs:\n    page: Page number (1-indexed).\n    limit: Maximum records per page.\n    start_date: Optional start date filter.\n    end_date: Optional end date filter.\n\nReturns:\n    Paginated list of transactions.",
+        "description": "List transactions with pagination and optional date/category filtering.\n\nArgs:\n    page: Page number (1-indexed).\n    limit: Maximum records per page.\n    start_date: Optional start date filter.\n    end_date: Optional end date filter.\n    category_id: Optional category filter (matrix drill-down).\n    include_descendants: Roll a parent category into all descendant leaves.\n\nReturns:\n    Paginated list of transactions.",
         "operationId": "list_transactions_transactions_list_get",
         "parameters": [
           {
@@ -3477,6 +3477,36 @@
               "title": "Tag"
             },
             "description": "Filter transactions by historical ledger tag. Use `__untagged__` for rows without any of: Fixed Expenses, Daily Expenses, Unexpected Expenses."
+          },
+          {
+            "name": "category_id",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "description": "Filter by category id (Accounts matrix drill-down)",
+              "title": "Category Id"
+            },
+            "description": "Filter by category id (Accounts matrix drill-down)"
+          },
+          {
+            "name": "include_descendants",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "boolean",
+              "description": "When category_id is set, include all descendant categories.",
+              "default": true,
+              "title": "Include Descendants"
+            },
+            "description": "When category_id is set, include all descendant categories."
           },
           {
             "name": "authorization",
@@ -8525,6 +8555,104 @@
         }
       }
     },
+    "/quant/category-matrix": {
+      "get": {
+        "tags": [
+          "Quant"
+        ],
+        "summary": "Quant Category Matrix",
+        "description": "Category x month matrix for the Accounts overview.\n\nReturns per-category income/expense totals per month (with parent subtree\nrollups), plus aligned ``cash_series`` and ``net_series`` for the summary\nrows. Powers the Mercury-style ledger matrix on the Accounts page.",
+        "operationId": "quant_category_matrix_quant_category_matrix_get",
+        "parameters": [
+          {
+            "name": "months",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "integer",
+              "maximum": 60,
+              "minimum": 1,
+              "description": "Number of months to include",
+              "default": 12,
+              "title": "Months"
+            },
+            "description": "Number of months to include"
+          },
+          {
+            "name": "tag",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "description": "Optional business tag filter",
+              "title": "Tag"
+            },
+            "description": "Optional business tag filter"
+          },
+          {
+            "name": "authorization",
+            "in": "header",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Authorization"
+            }
+          },
+          {
+            "name": "vestry_session",
+            "in": "cookie",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Vestry Session"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/CategoryMatrixResponse"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
     "/agents/proposal-groups/{group_id}": {
       "get": {
         "tags": [
@@ -8832,6 +8960,99 @@
             "application/json": {
               "schema": {
                 "$ref": "#/components/schemas/ProposalApproveItemRequest"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProposalGroupResponse"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/agents/proposal-groups/{group_id}/items/{item_id}/reject": {
+      "post": {
+        "tags": [
+          "Agents"
+        ],
+        "summary": "Reject Proposal Group Item",
+        "operationId": "reject_proposal_group_item_agents_proposal_groups__group_id__items__item_id__reject_post",
+        "parameters": [
+          {
+            "name": "group_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "title": "Group Id"
+            }
+          },
+          {
+            "name": "item_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "title": "Item Id"
+            }
+          },
+          {
+            "name": "authorization",
+            "in": "header",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Authorization"
+            }
+          },
+          {
+            "name": "vestry_session",
+            "in": "cookie",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Vestry Session"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/ProposalRejectItemRequest"
               }
             }
           }
@@ -12040,6 +12261,158 @@
         ],
         "title": "CategoryListResponse",
         "description": "List response for categories."
+      },
+      "CategoryMatrixCell": {
+        "properties": {
+          "period": {
+            "type": "string",
+            "title": "Period",
+            "description": "Period identifier (YYYY-MM)"
+          },
+          "income": {
+            "type": "number",
+            "title": "Income",
+            "description": "Income total for this category in the period",
+            "default": 0.0
+          },
+          "expense": {
+            "type": "number",
+            "title": "Expense",
+            "description": "Expense total for this category in the period",
+            "default": 0.0
+          }
+        },
+        "type": "object",
+        "required": [
+          "period"
+        ],
+        "title": "CategoryMatrixCell",
+        "description": "A single category x month cell, in reporting currency."
+      },
+      "CategoryMatrixResponse": {
+        "properties": {
+          "months": {
+            "items": {
+              "type": "string"
+            },
+            "type": "array",
+            "title": "Months",
+            "description": "Ordered month labels (YYYY-MM)"
+          },
+          "currency": {
+            "type": "string",
+            "title": "Currency",
+            "description": "Reporting currency"
+          },
+          "cash_series": {
+            "items": {
+              "type": "number"
+            },
+            "type": "array",
+            "title": "Cash Series",
+            "description": "Approx. liquid cash at each month-end, aligned to months[]"
+          },
+          "net_series": {
+            "items": {
+              "type": "number"
+            },
+            "type": "array",
+            "title": "Net Series",
+            "description": "Net flow (income - expense) per month, aligned to months[]"
+          },
+          "rows": {
+            "items": {
+              "$ref": "#/components/schemas/CategoryMatrixRow"
+            },
+            "type": "array",
+            "title": "Rows",
+            "description": "Category rows with subtree rollups"
+          }
+        },
+        "type": "object",
+        "required": [
+          "currency"
+        ],
+        "title": "CategoryMatrixResponse",
+        "description": "Category x month matrix for the Accounts overview page."
+      },
+      "CategoryMatrixRow": {
+        "properties": {
+          "category_id": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Category Id",
+            "description": "Category id; null for the Uncategorized bucket"
+          },
+          "category_name": {
+            "type": "string",
+            "title": "Category Name",
+            "description": "Leaf/parent category display name"
+          },
+          "category_path": {
+            "type": "string",
+            "title": "Category Path",
+            "description": "Full path joined by ' / '"
+          },
+          "parent_id": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Parent Id",
+            "description": "Parent category id for client-side tree building"
+          },
+          "type": {
+            "type": "string",
+            "title": "Type",
+            "description": "income or expense (matrix section)"
+          },
+          "icon_key": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Icon Key",
+            "description": "Optional icon key"
+          },
+          "depth": {
+            "type": "integer",
+            "minimum": 0.0,
+            "title": "Depth",
+            "description": "Depth in the category tree (0 = root)",
+            "default": 0
+          },
+          "monthly": {
+            "items": {
+              "$ref": "#/components/schemas/CategoryMatrixCell"
+            },
+            "type": "array",
+            "title": "Monthly",
+            "description": "Cells aligned 1:1 with months[]"
+          }
+        },
+        "type": "object",
+        "required": [
+          "category_name",
+          "category_path",
+          "type"
+        ],
+        "title": "CategoryMatrixRow",
+        "description": "One category row in the Accounts overview matrix (subtree rollup)."
       },
       "CategoryResponse": {
         "properties": {
@@ -17571,6 +17944,21 @@
         ],
         "title": "ProposalGroupResponse",
         "description": "API projection of grouped proposal state."
+      },
+      "ProposalRejectItemRequest": {
+        "properties": {
+          "expected_version": {
+            "type": "integer",
+            "title": "Expected Version"
+          }
+        },
+        "additionalProperties": false,
+        "type": "object",
+        "required": [
+          "expected_version"
+        ],
+        "title": "ProposalRejectItemRequest",
+        "description": "Request body for rejecting one proposal group row."
       },
       "ProviderSelectionRequest": {
         "properties": {

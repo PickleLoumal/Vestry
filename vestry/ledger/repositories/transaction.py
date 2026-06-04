@@ -10,6 +10,7 @@ from decimal import Decimal
 from typing import Any
 
 from sqlalchemy import and_, func, or_, select
+
 from vestry.application.services.transaction_write import TransactionWriteService
 from vestry.domain.entities import Transaction
 from vestry.domain.entities.transaction import TransactionType
@@ -76,12 +77,15 @@ class LedgerTransactionRepository(LedgerRepositoryBase):
         start_date: date | None = None,
         end_date: date | None = None,
         tag: str | None = None,
+        category_ids: set[Any] | None = None,
     ) -> list[Any]:
         conditions: list[Any] = [TransactionModel.ledger_id == ledger_id]
         if start_date is not None:
             conditions.append(TransactionModel.date >= start_date)
         if end_date is not None:
             conditions.append(TransactionModel.date <= end_date)
+        if category_ids is not None:
+            conditions.append(TransactionModel.category_id.in_(category_ids))
         normalized_tag = self._normalize_tag(tag)
         if normalized_tag is not None:
             if normalized_tag.casefold() == TAG_QUERY_UNTAGGED.casefold():
@@ -110,19 +114,71 @@ class LedgerTransactionRepository(LedgerRepositoryBase):
             rows = (await session.execute(stmt)).scalars().all()
             return await self._map_many(session, rows)
 
+    async def _resolve_category_filter_ids(
+        self,
+        *,
+        session,
+        ledger_id,
+        category_id: str | None,
+        include_descendants: bool,
+    ) -> set[Any] | None:
+        """Resolve a category filter to the set of matching category ids.
+
+        Returns ``None`` when no category filter is requested. When
+        ``include_descendants`` is true, the whole subtree (adjacency-list walk)
+        rooted at ``category_id`` is included so a parent row drills down into all
+        of its leaves.
+        """
+        if not category_id:
+            return None
+        root_uuid = self._coerce_uuid(category_id)
+        if root_uuid is None:
+            return None
+        ids: set[Any] = {root_uuid}
+        if not include_descendants:
+            return ids
+        rows = (
+            await session.execute(
+                select(CategoryModel.id, CategoryModel.parent_id).where(
+                    CategoryModel.ledger_id == ledger_id
+                )
+            )
+        ).all()
+        children_by_parent: dict[Any, list[Any]] = {}
+        for child_id, parent_id in rows:
+            if parent_id is not None:
+                children_by_parent.setdefault(parent_id, []).append(child_id)
+        stack = [root_uuid]
+        while stack:
+            current = stack.pop()
+            for child in children_by_parent.get(current, []):
+                if child not in ids:
+                    ids.add(child)
+                    stack.append(child)
+        return ids
+
     async def get_by_date_range(
         self,
         start_date: date,
         end_date: date,
         tag: str | None = None,
+        category_id: str | None = None,
+        include_descendants: bool = True,
     ) -> list[Transaction]:
         async with session_scope() as session:
             ledger_id = await self._resolve_ledger_id(session)
+            category_ids = await self._resolve_category_filter_ids(
+                session=session,
+                ledger_id=ledger_id,
+                category_id=category_id,
+                include_descendants=include_descendants,
+            )
             conditions = self._build_conditions(
                 ledger_id=ledger_id,
                 start_date=start_date,
                 end_date=end_date,
                 tag=tag,
+                category_ids=category_ids,
             )
             stmt = (
                 select(TransactionModel)
@@ -138,10 +194,18 @@ class LedgerTransactionRepository(LedgerRepositoryBase):
         limit: int = 50,
         tag: str | None = None,
         user_id: str | None = None,
+        category_id: str | None = None,
+        include_descendants: bool = True,
     ) -> tuple[list[Transaction], int]:
         if user_id and user_id != self._owner_user_id:
             scoped = type(self)(ledger_id=self._ledger_id, owner_user_id=user_id)
-            return await scoped.get_page(page=page, limit=limit, tag=tag)
+            return await scoped.get_page(
+                page=page,
+                limit=limit,
+                tag=tag,
+                category_id=category_id,
+                include_descendants=include_descendants,
+            )
 
         safe_page = max(1, page)
         safe_limit = max(1, limit)
@@ -149,7 +213,15 @@ class LedgerTransactionRepository(LedgerRepositoryBase):
 
         async with session_scope() as session:
             ledger_id = await self._resolve_ledger_id(session)
-            conditions = self._build_conditions(ledger_id=ledger_id, tag=tag)
+            category_ids = await self._resolve_category_filter_ids(
+                session=session,
+                ledger_id=ledger_id,
+                category_id=category_id,
+                include_descendants=include_descendants,
+            )
+            conditions = self._build_conditions(
+                ledger_id=ledger_id, tag=tag, category_ids=category_ids
+            )
             count_stmt = select(func.count(TransactionModel.id))
             list_stmt = (
                 select(TransactionModel)

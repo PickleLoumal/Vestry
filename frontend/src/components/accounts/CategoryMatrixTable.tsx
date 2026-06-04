@@ -1,0 +1,750 @@
+import { resolveCategoryIcon } from '@/components/transactions/categoryResolve'
+import type { CategoryMatrixResponse, CategoryMatrixRow } from '@/components/transactions/types'
+import { Popover, PopoverAnchor, PopoverContent } from '@/components/ui/popover'
+import { Skeleton } from '@/components/ui/skeleton'
+import { cn } from '@/lib/utils'
+import { InformationCircleIcon } from '@hugeicons/core-free-icons'
+import { HugeiconsIcon } from '@hugeicons/react'
+import katex from 'katex'
+import 'katex/dist/katex.min.css'
+import { ChevronLeft, ChevronRight } from 'lucide-react'
+import { useEffect, useMemo, useRef, useState } from 'react'
+
+const ChevronRowIcon = ChevronRight
+
+const VISIBLE_MONTHS = 6
+const MONTHS_ABBR = [
+  'Jan',
+  'Feb',
+  'Mar',
+  'Apr',
+  'May',
+  'Jun',
+  'Jul',
+  'Aug',
+  'Sep',
+  'Oct',
+  'Nov',
+  'Dec',
+]
+
+function formatMonthLabel(period: string): string {
+  const [year, month] = period.split('-')
+  const idx = Number(month) - 1
+  const abbr = MONTHS_ABBR[idx] ?? month
+  return `${abbr} '${(year ?? '').slice(-2)}`
+}
+
+function formatCompact(value: number, currency: string): string {
+  if (!Number.isFinite(value) || value === 0) return ''
+  return new Intl.NumberFormat('en-HK', {
+    style: 'currency',
+    currency,
+    notation: 'compact',
+    maximumFractionDigits: 1,
+  }).format(value)
+}
+
+/**
+ * Render a backend-computed runway value (months) for one cell. The series is
+ * computed in the ledger (cash / trailing-avg consumption); ``null`` means the
+ * runway is infinite (no consumption that window), shown as ∞.
+ */
+function formatRunwayMonths(value: number | null | undefined): { text: string; className: string } {
+  if (value == null) return { text: '∞', className: 'text-zinc-400' }
+  if (value <= 0) return { text: '0m', className: 'text-zinc-300' }
+  if (value >= 99) return { text: '99+ m', className: 'text-zinc-700' }
+  return { text: `${value.toFixed(value < 10 ? 1 : 0)}m`, className: 'text-zinc-700' }
+}
+
+export interface SelectedMatrixCell {
+  categoryId: string
+  categoryName: string
+  categoryPath: string
+  type: string
+  period: string
+}
+
+type TreeNode = {
+  row: CategoryMatrixRow
+  children: TreeNode[]
+}
+
+function rowKey(row: CategoryMatrixRow): string {
+  return row.category_id ?? `uncat-${row.type}`
+}
+
+function buildSectionTree(rows: CategoryMatrixRow[], sectionType: string): TreeNode[] {
+  const sectionRows = rows.filter((r) => r.type === sectionType)
+  const idSet = new Set(sectionRows.map((r) => r.category_id).filter((id): id is string => !!id))
+  const childrenByParent = new Map<string, CategoryMatrixRow[]>()
+  const roots: CategoryMatrixRow[] = []
+
+  for (const row of sectionRows) {
+    const parentId = row.parent_id
+    if (parentId && idSet.has(parentId)) {
+      const bucket = childrenByParent.get(parentId)
+      if (bucket) bucket.push(row)
+      else childrenByParent.set(parentId, [row])
+    } else {
+      roots.push(row)
+    }
+  }
+
+  const toNode = (row: CategoryMatrixRow): TreeNode => {
+    const childRows = row.category_id ? (childrenByParent.get(row.category_id) ?? []) : []
+    childRows.sort((a, b) => a.category_name.localeCompare(b.category_name))
+    return { row, children: childRows.map(toNode) }
+  }
+
+  roots.sort((a, b) => a.category_name.localeCompare(b.category_name))
+  return roots.map(toNode)
+}
+
+function sumSection(nodes: TreeNode[], monthIndex: number, kind: 'income' | 'expense'): number {
+  // Roots already carry subtree rollups, so summing roots avoids double counting.
+  return nodes.reduce((acc, node) => acc + (node.row.monthly[monthIndex]?.[kind] ?? 0), 0)
+}
+
+interface FlatRow {
+  node: TreeNode
+  level: number
+}
+
+function flattenTree(
+  nodes: TreeNode[],
+  expandedIds: Set<string>,
+  level: number,
+  acc: FlatRow[]
+): void {
+  for (const node of nodes) {
+    acc.push({ node, level })
+    if (node.children.length > 0 && expandedIds.has(rowKey(node.row))) {
+      flattenTree(node.children, expandedIds, level + 1, acc)
+    }
+  }
+}
+
+export interface CategoryMatrixTableProps {
+  data: CategoryMatrixResponse | null | undefined
+  isLoading: boolean
+  isError: boolean
+  selectedCell: { categoryId: string | null; period: string } | null
+  onSelectCell: (cell: SelectedMatrixCell | null) => void
+}
+
+export function CategoryMatrixTable({
+  data,
+  isLoading,
+  isError,
+  selectedCell,
+  onSelectCell,
+}: CategoryMatrixTableProps) {
+  const months = data?.months ?? []
+  const currency = data?.currency ?? 'HKD'
+  const rows = data?.rows ?? []
+
+  const incomeTree = useMemo(() => buildSectionTree(rows, 'income'), [rows])
+  const expenseTree = useMemo(() => buildSectionTree(rows, 'expense'), [rows])
+
+  const [expandedIds, setExpandedIds] = useState<Set<string>>(
+    () => new Set(['section:income', 'section:expense'])
+  )
+  const [windowStart, setWindowStart] = useState<number | null>(null)
+
+  const totalMonths = months.length
+  const visibleCount = Math.min(VISIBLE_MONTHS, totalMonths || VISIBLE_MONTHS)
+  const maxStart = Math.max(0, totalMonths - visibleCount)
+  const start = windowStart == null ? maxStart : Math.min(Math.max(0, windowStart), maxStart)
+  const visibleIndices = useMemo(
+    () => Array.from({ length: visibleCount }, (_, i) => start + i).filter((i) => i < totalMonths),
+    [start, visibleCount, totalMonths]
+  )
+
+  // Burn + both runway series are computed in the ledger (analytics repo) so the
+  // numbers stay consistent with the KPI cards / Quant page. The UI only renders.
+  const burnCells = useMemo(
+    () =>
+      visibleIndices.map((monthIdx) => {
+        const value = data?.burn_series?.[monthIdx] ?? 0
+        const formatted = formatCompact(value, currency)
+        return {
+          text: value > 0 ? formatted : '—',
+          className: value > 0 ? 'text-zinc-700' : 'text-zinc-300',
+        }
+      }),
+    [visibleIndices, data?.burn_series, currency]
+  )
+  const grossRunwayCells = useMemo(
+    () =>
+      visibleIndices.map((monthIdx) => formatRunwayMonths(data?.gross_runway_series?.[monthIdx])),
+    [visibleIndices, data?.gross_runway_series]
+  )
+  const netRunwayCells = useMemo(
+    () => visibleIndices.map((monthIdx) => formatRunwayMonths(data?.net_runway_series?.[monthIdx])),
+    [visibleIndices, data?.net_runway_series]
+  )
+
+  const toggle = (key: string) => {
+    setExpandedIds((prev) => {
+      const next = new Set(prev)
+      if (next.has(key)) next.delete(key)
+      else next.add(key)
+      return next
+    })
+  }
+
+  const incomeExpanded = expandedIds.has('section:income')
+  const expenseExpanded = expandedIds.has('section:expense')
+
+  const incomeFlat: FlatRow[] = []
+  if (incomeExpanded) flattenTree(incomeTree, expandedIds, 1, incomeFlat)
+  const expenseFlat: FlatRow[] = []
+  if (expenseExpanded) flattenTree(expenseTree, expandedIds, 1, expenseFlat)
+
+  const colCount = visibleIndices.length + 1
+
+  if (isError) {
+    return (
+      <div className="px-1 py-10 text-center text-sm text-zinc-500">
+        Could not load the ledger matrix. Check that the API is reachable.
+      </div>
+    )
+  }
+
+  return (
+    <div className="text-left">
+      <div className="flex h-[36px] items-center justify-between gap-3 px-1">
+        <span className="text-xs font-normal text-muted-foreground">Cash flow by category</span>
+        <div className="flex items-center gap-1">
+          <button
+            type="button"
+            aria-label="Earlier months"
+            disabled={start <= 0}
+            onClick={() => setWindowStart(Math.max(0, start - 1))}
+            className="flex size-6 items-center justify-center rounded-md text-zinc-500 transition-colors hover:bg-zinc-100 hover:text-zinc-900 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-zinc-900/15 disabled:opacity-30 disabled:hover:bg-transparent"
+          >
+            <ChevronLeft className="size-4" aria-hidden />
+          </button>
+          <button
+            type="button"
+            aria-label="Later months"
+            disabled={start >= maxStart}
+            onClick={() => setWindowStart(Math.min(maxStart, start + 1))}
+            className="flex size-6 items-center justify-center rounded-md text-zinc-500 transition-colors hover:bg-zinc-100 hover:text-zinc-900 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-zinc-900/15 disabled:opacity-30 disabled:hover:bg-transparent"
+          >
+            <ChevronRight className="size-4" aria-hidden />
+          </button>
+        </div>
+      </div>
+
+      <div className="overflow-x-auto duration-300 animate-in fade-in-0">
+        <div className="p-0">
+          {isLoading && rows.length === 0 ? (
+            <div className="space-y-2 p-4">
+              {Array.from({ length: 6 }).map((_, i) => (
+                <Skeleton
+                  // biome-ignore lint/suspicious/noArrayIndexKey: static skeleton rows
+                  key={i}
+                  className="h-9 w-full rounded-md bg-zinc-100"
+                />
+              ))}
+            </div>
+          ) : rows.length === 0 ? (
+            <div className="p-10 text-center text-sm text-zinc-500">
+              No categorized activity in this period yet.
+            </div>
+          ) : (
+            <table className="w-full table-fixed border-collapse text-sm">
+              <thead>
+                <tr className="border-b border-zinc-100">
+                  <th className="w-[34%] px-4 py-2.5 text-left text-[11px] font-medium text-zinc-400">
+                    Category
+                  </th>
+                  {visibleIndices.map((monthIdx) => (
+                    <th
+                      key={months[monthIdx]}
+                      className="px-3 py-2.5 text-right text-[11px] font-medium tabular-nums text-zinc-400"
+                    >
+                      {formatMonthLabel(months[monthIdx])}
+                    </th>
+                  ))}
+                </tr>
+              </thead>
+              <tbody>
+                <SummarySeriesRow
+                  label="Cash"
+                  emphasis
+                  values={data?.cash_series ?? []}
+                  visibleIndices={visibleIndices}
+                  currency={currency}
+                />
+                <SummarySeriesRow
+                  label="Net change"
+                  values={data?.net_series ?? []}
+                  visibleIndices={visibleIndices}
+                  currency={currency}
+                  signed
+                />
+                <SummaryComputedRow
+                  label="Burn"
+                  cells={burnCells}
+                  info={{
+                    tex: '\\max(\\text{expense} - \\text{income},\\ 0)',
+                    badge: 'per month',
+                    description:
+                      'Monthly net cash outflow — deficit only, surplus months count as 0 — averaged over the trailing 3 months.',
+                  }}
+                />
+                <SummaryComputedRow
+                  label="Gross runway"
+                  cells={grossRunwayCells}
+                  muted
+                  info={{
+                    tex: '\\dfrac{\\text{cash}}{\\text{avg monthly expense}}',
+                    badge: 'months',
+                    description:
+                      'How many months your cash would last if income stopped — emergency coverage.',
+                  }}
+                />
+                <SummaryComputedRow
+                  label="Net runway"
+                  cells={netRunwayCells}
+                  muted
+                  info={{
+                    tex: '\\dfrac{\\text{cash}}{\\text{avg monthly net burn}}',
+                    badge: 'months',
+                    description:
+                      'How many months your cash lasts at the current income-minus-expense pace.',
+                  }}
+                />
+
+                <SectionHeaderRow
+                  label="Income"
+                  expanded={incomeExpanded}
+                  hasChildren={incomeTree.length > 0}
+                  onToggle={() => toggle('section:income')}
+                  values={visibleIndices.map((i) => sumSection(incomeTree, i, 'income'))}
+                  currency={currency}
+                  colCount={colCount}
+                />
+                {incomeFlat.map(({ node, level }) => (
+                  <CategoryDataRow
+                    key={rowKey(node.row)}
+                    node={node}
+                    level={level}
+                    kind="income"
+                    expanded={expandedIds.has(rowKey(node.row))}
+                    onToggle={() => toggle(rowKey(node.row))}
+                    visibleIndices={visibleIndices}
+                    months={months}
+                    currency={currency}
+                    selectedCell={selectedCell}
+                    onSelectCell={onSelectCell}
+                  />
+                ))}
+
+                <SectionHeaderRow
+                  label="Expenses"
+                  expanded={expenseExpanded}
+                  hasChildren={expenseTree.length > 0}
+                  onToggle={() => toggle('section:expense')}
+                  values={visibleIndices.map((i) => sumSection(expenseTree, i, 'expense'))}
+                  currency={currency}
+                  colCount={colCount}
+                />
+                {expenseFlat.map(({ node, level }) => (
+                  <CategoryDataRow
+                    key={rowKey(node.row)}
+                    node={node}
+                    level={level}
+                    kind="expense"
+                    expanded={expandedIds.has(rowKey(node.row))}
+                    onToggle={() => toggle(rowKey(node.row))}
+                    visibleIndices={visibleIndices}
+                    months={months}
+                    currency={currency}
+                    selectedCell={selectedCell}
+                    onSelectCell={onSelectCell}
+                  />
+                ))}
+              </tbody>
+            </table>
+          )}
+        </div>
+      </div>
+    </div>
+  )
+}
+
+function SummarySeriesRow({
+  label,
+  values,
+  visibleIndices,
+  currency,
+  emphasis = false,
+  signed = false,
+}: {
+  label: string
+  values: number[]
+  visibleIndices: number[]
+  currency: string
+  emphasis?: boolean
+  signed?: boolean
+}) {
+  return (
+    <tr className="border-b border-zinc-100">
+      <td
+        className={cn(
+          'px-4 py-2.5 text-left',
+          emphasis ? 'text-sm font-medium text-zinc-900' : 'text-sm text-zinc-700'
+        )}
+      >
+        {label}
+      </td>
+      {visibleIndices.map((monthIdx, i) => {
+        const value = values[monthIdx] ?? 0
+        const formatted = formatCompact(value, currency)
+        const tone =
+          signed && value !== 0
+            ? value > 0
+              ? 'text-emerald-600'
+              : 'text-rose-600'
+            : 'text-zinc-700'
+        return (
+          <td
+            // biome-ignore lint/suspicious/noArrayIndexKey: month index is the stable identity here
+            key={`${label}-${monthIdx}-${i}`}
+            className={cn(
+              'px-3 py-2.5 text-right tabular-nums',
+              formatted ? tone : 'text-zinc-300'
+            )}
+          >
+            {formatted || '—'}
+          </td>
+        )
+      })}
+    </tr>
+  )
+}
+
+function KatexFormula({ tex }: { tex: string }) {
+  const html = useMemo(
+    () => katex.renderToString(tex, { displayMode: true, throwOnError: false }),
+    [tex]
+  )
+  return (
+    <span
+      className="block text-[14px] text-zinc-900"
+      // biome-ignore lint/security/noDangerouslySetInnerHtml: KaTeX-generated markup from a static formula string
+      dangerouslySetInnerHTML={{ __html: html }}
+    />
+  )
+}
+
+function MetricInfo({
+  tex,
+  description,
+  label,
+  badge,
+}: {
+  tex: string
+  description: string
+  label: string
+  badge: string
+}) {
+  const [open, setOpen] = useState(false)
+  const closeTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null)
+
+  const clearCloseTimer = () => {
+    if (closeTimerRef.current != null) {
+      clearTimeout(closeTimerRef.current)
+      closeTimerRef.current = null
+    }
+  }
+  const openPanel = () => {
+    clearCloseTimer()
+    setOpen(true)
+  }
+  const scheduleClose = () => {
+    clearCloseTimer()
+    closeTimerRef.current = setTimeout(() => setOpen(false), 0)
+  }
+
+  useEffect(() => {
+    return () => {
+      if (closeTimerRef.current != null) {
+        clearTimeout(closeTimerRef.current)
+      }
+    }
+  }, [])
+
+  return (
+    <Popover open={open} onOpenChange={setOpen}>
+      <PopoverAnchor asChild>
+        <button
+          type="button"
+          className={cn(
+            'inline-flex size-4 shrink-0 items-center justify-center rounded-full text-zinc-300',
+            'transition-colors hover:text-zinc-600 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-zinc-900/15',
+            open && 'text-zinc-600'
+          )}
+          onPointerEnter={openPanel}
+          onPointerLeave={scheduleClose}
+          onClick={() => setOpen((value) => !value)}
+          onKeyDown={(event) => {
+            if (event.key === 'Escape') setOpen(false)
+          }}
+          aria-haspopup="dialog"
+          aria-expanded={open}
+          aria-label={`${label} definition`}
+        >
+          <HugeiconsIcon icon={InformationCircleIcon} size={12} strokeWidth={1.7} aria-hidden />
+        </button>
+      </PopoverAnchor>
+      <PopoverContent
+        align="start"
+        side="top"
+        sideOffset={6}
+        className={cn(
+          'w-64 rounded-md bg-white p-0 text-zinc-900',
+          'shadow-[0_1px_2px_rgba(0,0,0,0.04),0_8px_24px_rgba(0,0,0,0.08)]',
+          'data-[state=closed]:zoom-out-100 data-[state=open]:zoom-in-100',
+          'data-[state=open]:duration-100 data-[state=closed]:duration-0'
+        )}
+        onPointerEnter={clearCloseTimer}
+        onPointerLeave={scheduleClose}
+      >
+        <div className="flex flex-col px-3 py-2.5">
+          <div className="flex items-baseline justify-between gap-3 pb-2 shadow-[inset_0_-1px_0_0_rgba(0,0,0,0.06)]">
+            <span className="min-w-0 truncate text-[11px] font-medium text-zinc-900">{label}</span>
+            <span className="shrink-0 text-[10px] text-zinc-400">{badge}</span>
+          </div>
+          <div className="flex flex-col py-1.5">
+            <section className="py-1.5">
+              <div className="flex items-center gap-2 pb-1.5">
+                <p className="shrink-0 text-[10px] font-medium tracking-normal text-zinc-400">
+                  Formula
+                </p>
+                <div className="h-px min-w-0 flex-1 bg-zinc-100" />
+              </div>
+              <div className="flex items-center justify-center overflow-x-auto rounded-md bg-zinc-50 px-3 py-2.5">
+                <KatexFormula tex={tex} />
+              </div>
+            </section>
+            <section className="py-1.5">
+              <div className="flex items-center gap-2 pb-1.5">
+                <p className="shrink-0 text-[10px] font-medium tracking-normal text-zinc-400">
+                  Definition
+                </p>
+                <div className="h-px min-w-0 flex-1 bg-zinc-100" />
+              </div>
+              <p className="text-[11px] leading-snug text-zinc-600">{description}</p>
+            </section>
+          </div>
+        </div>
+      </PopoverContent>
+    </Popover>
+  )
+}
+
+function SummaryComputedRow({
+  label,
+  cells,
+  muted = false,
+  info,
+}: {
+  label: string
+  cells: { text: string; className: string }[]
+  muted?: boolean
+  info?: { tex: string; description: string; badge: string }
+}) {
+  return (
+    <tr className="border-b border-zinc-100 last:border-b-0">
+      <td
+        className={cn('px-4 py-2.5 text-left text-sm', muted ? 'text-zinc-500' : 'text-zinc-700')}
+      >
+        <span className="inline-flex items-center gap-1.5">
+          {label}
+          {info ? (
+            <MetricInfo
+              tex={info.tex}
+              description={info.description}
+              label={label}
+              badge={info.badge}
+            />
+          ) : null}
+        </span>
+      </td>
+      {cells.map((c, i) => (
+        <td
+          // biome-ignore lint/suspicious/noArrayIndexKey: cells are positional by month
+          key={`${label}-${i}`}
+          className={cn('px-3 py-2.5 text-right tabular-nums', c.className)}
+        >
+          {c.text}
+        </td>
+      ))}
+    </tr>
+  )
+}
+
+function SectionHeaderRow({
+  label,
+  expanded,
+  hasChildren,
+  onToggle,
+  values,
+  currency,
+  colCount,
+}: {
+  label: string
+  expanded: boolean
+  hasChildren: boolean
+  onToggle: () => void
+  values: number[]
+  currency: string
+  colCount: number
+}) {
+  return (
+    <tr className="border-b border-zinc-100 bg-zinc-50/40">
+      <td className="px-2 py-2.5 text-left" colSpan={1}>
+        <button
+          type="button"
+          onClick={onToggle}
+          disabled={!hasChildren}
+          className="flex w-full items-center gap-1.5 rounded-md px-2 py-0.5 text-left text-sm font-semibold text-zinc-900 transition-colors hover:bg-zinc-100/70 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-zinc-900/15 disabled:cursor-default disabled:hover:bg-transparent"
+        >
+          <ChevronRowIcon
+            className={cn(
+              'size-3.5 shrink-0 text-zinc-400 transition-transform',
+              expanded && 'rotate-90',
+              !hasChildren && 'opacity-0'
+            )}
+            aria-hidden
+          />
+          {label}
+        </button>
+      </td>
+      {values.map((value, i) => {
+        const formatted = formatCompact(value, currency)
+        return (
+          <td
+            // biome-ignore lint/suspicious/noArrayIndexKey: section totals are positional
+            key={`${label}-total-${i}`}
+            className={cn(
+              'px-3 py-2.5 text-right text-sm font-medium tabular-nums',
+              formatted ? 'text-zinc-900' : 'text-zinc-300'
+            )}
+          >
+            {formatted || '—'}
+          </td>
+        )
+      })}
+      {Array.from({ length: Math.max(0, colCount - 1 - values.length) }).map((_, i) => (
+        // biome-ignore lint/suspicious/noArrayIndexKey: filler cells have no identity
+        <td key={`${label}-filler-${i}`} />
+      ))}
+    </tr>
+  )
+}
+
+function CategoryDataRow({
+  node,
+  level,
+  kind,
+  expanded,
+  onToggle,
+  visibleIndices,
+  months,
+  currency,
+  selectedCell,
+  onSelectCell,
+}: {
+  node: TreeNode
+  level: number
+  kind: 'income' | 'expense'
+  expanded: boolean
+  onToggle: () => void
+  visibleIndices: number[]
+  months: string[]
+  currency: string
+  selectedCell: { categoryId: string | null; period: string } | null
+  onSelectCell: (cell: SelectedMatrixCell | null) => void
+}) {
+  const { row } = node
+  const hasChildren = node.children.length > 0
+  const Icon = resolveCategoryIcon({ iconKey: row.icon_key, label: row.category_name })
+  const indentPx = 8 + level * 16
+  const drillable = Boolean(row.category_id)
+
+  return (
+    <tr className="group border-b border-zinc-50 last:border-b-0 hover:bg-zinc-50/40">
+      <td className="py-2 pr-2 text-left">
+        <div className="flex items-center" style={{ paddingLeft: indentPx }}>
+          {hasChildren ? (
+            <button
+              type="button"
+              onClick={onToggle}
+              aria-label={expanded ? 'Collapse' : 'Expand'}
+              className="mr-1 flex size-4 shrink-0 items-center justify-center rounded text-zinc-400 transition-colors hover:text-zinc-700 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-zinc-900/15"
+            >
+              <ChevronRowIcon
+                className={cn('size-3.5 transition-transform', expanded && 'rotate-90')}
+                aria-hidden
+              />
+            </button>
+          ) : (
+            <span className="mr-1 size-4 shrink-0" />
+          )}
+          <Icon className="mr-2 size-3.5 shrink-0 text-zinc-400" aria-hidden />
+          <span className="min-w-0 truncate text-sm text-zinc-700" title={row.category_path}>
+            {row.category_name}
+          </span>
+        </div>
+      </td>
+      {visibleIndices.map((monthIdx) => {
+        const period = months[monthIdx]
+        const cell = row.monthly[monthIdx]
+        const value = cell?.[kind] ?? 0
+        const formatted = formatCompact(value, currency)
+        const isSelected =
+          drillable &&
+          selectedCell?.categoryId === row.category_id &&
+          selectedCell?.period === period
+        const handleClick = () => {
+          if (!drillable || !row.category_id) return
+          if (isSelected) {
+            onSelectCell(null)
+            return
+          }
+          onSelectCell({
+            categoryId: row.category_id,
+            categoryName: row.category_name,
+            categoryPath: row.category_path,
+            type: row.type,
+            period,
+          })
+        }
+        return (
+          <td key={period} className="px-1 py-1 text-right">
+            <button
+              type="button"
+              onClick={handleClick}
+              disabled={!drillable}
+              className={cn(
+                'w-full rounded-md px-2 py-1 text-right text-sm tabular-nums transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-zinc-900/15',
+                formatted ? 'text-zinc-700' : 'text-zinc-300',
+                drillable && 'cursor-pointer hover:bg-zinc-100/80 active:bg-zinc-200/70',
+                !drillable && 'cursor-default',
+                isSelected && 'bg-zinc-900 text-white hover:bg-zinc-900 active:bg-zinc-900'
+              )}
+            >
+              {formatted || '—'}
+            </button>
+          </td>
+        )
+      })}
+    </tr>
+  )
+}

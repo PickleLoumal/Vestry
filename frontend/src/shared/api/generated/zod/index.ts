@@ -1738,13 +1738,15 @@ export const transactionsRawTransactionsRawGetHeader = zod.object({
 export const transactionsRawTransactionsRawGetResponse = zod.record(zod.string(), zod.unknown())
 
 /**
- * List transactions with pagination and optional date filtering.
+ * List transactions with pagination and optional date/category filtering.
 
 Args:
     page: Page number (1-indexed).
     limit: Maximum records per page.
     start_date: Optional start date filter.
     end_date: Optional end date filter.
+    category_id: Optional category filter (matrix drill-down).
+    include_descendants: Roll a parent category into all descendant leaves.
 
 Returns:
     Paginated list of transactions.
@@ -1754,6 +1756,8 @@ export const listTransactionsTransactionsListGetQueryPageDefault = 1
 
 export const listTransactionsTransactionsListGetQueryLimitDefault = 50
 export const listTransactionsTransactionsListGetQueryLimitMax = 500
+
+export const listTransactionsTransactionsListGetQueryIncludeDescendantsDefault = true
 
 export const listTransactionsTransactionsListGetQueryParams = zod.object({
   page: zod
@@ -1778,6 +1782,14 @@ export const listTransactionsTransactionsListGetQueryParams = zod.object({
     .describe(
       'Filter transactions by historical ledger tag. Use `__untagged__` for rows without any of: Fixed Expenses, Daily Expenses, Unexpected Expenses.'
     ),
+  category_id: zod
+    .union([zod.string(), zod.null()])
+    .optional()
+    .describe('Filter by category id (Accounts matrix drill-down)'),
+  include_descendants: zod
+    .boolean()
+    .default(listTransactionsTransactionsListGetQueryIncludeDescendantsDefault)
+    .describe('When category_id is set, include all descendant categories.'),
 })
 
 export const listTransactionsTransactionsListGetHeader = zod.object({
@@ -7056,6 +7068,99 @@ export const quantDeepscanQuantDeepscanPostResponse = zod
   )
 
 /**
+ * Category x month matrix for the Accounts overview.
+
+Returns per-category income/expense totals per month (with parent subtree
+rollups), plus aligned ``cash_series`` and ``net_series`` for the summary
+rows. Powers the Mercury-style ledger matrix on the Accounts page.
+ * @summary Quant Category Matrix
+ */
+export const quantCategoryMatrixQuantCategoryMatrixGetQueryMonthsDefault = 12
+export const quantCategoryMatrixQuantCategoryMatrixGetQueryMonthsMax = 60
+
+export const quantCategoryMatrixQuantCategoryMatrixGetQueryParams = zod.object({
+  months: zod
+    .number()
+    .min(1)
+    .max(quantCategoryMatrixQuantCategoryMatrixGetQueryMonthsMax)
+    .default(quantCategoryMatrixQuantCategoryMatrixGetQueryMonthsDefault)
+    .describe('Number of months to include'),
+  tag: zod.union([zod.string(), zod.null()]).optional().describe('Optional business tag filter'),
+})
+
+export const quantCategoryMatrixQuantCategoryMatrixGetHeader = zod.object({
+  authorization: zod.union([zod.string(), zod.null()]).optional(),
+})
+
+export const quantCategoryMatrixQuantCategoryMatrixGetResponseRowsItemDepthDefault = 0
+export const quantCategoryMatrixQuantCategoryMatrixGetResponseRowsItemDepthMin = 0
+
+export const quantCategoryMatrixQuantCategoryMatrixGetResponseRowsItemMonthlyItemIncomeDefault = 0
+export const quantCategoryMatrixQuantCategoryMatrixGetResponseRowsItemMonthlyItemExpenseDefault = 0
+
+export const quantCategoryMatrixQuantCategoryMatrixGetResponse = zod
+  .object({
+    months: zod.array(zod.string()).optional().describe('Ordered month labels (YYYY-MM)'),
+    currency: zod.string().describe('Reporting currency'),
+    cash_series: zod
+      .array(zod.number())
+      .optional()
+      .describe('Approx. liquid cash at each month-end, aligned to months[]'),
+    net_series: zod
+      .array(zod.number())
+      .optional()
+      .describe('Net flow (income - expense) per month, aligned to months[]'),
+    rows: zod
+      .array(
+        zod
+          .object({
+            category_id: zod
+              .union([zod.string(), zod.null()])
+              .optional()
+              .describe('Category id; null for the Uncategorized bucket'),
+            category_name: zod.string().describe('Leaf/parent category display name'),
+            category_path: zod.string().describe("Full path joined by ' / '"),
+            parent_id: zod
+              .union([zod.string(), zod.null()])
+              .optional()
+              .describe('Parent category id for client-side tree building'),
+            type: zod.string().describe('income or expense (matrix section)'),
+            icon_key: zod
+              .union([zod.string(), zod.null()])
+              .optional()
+              .describe('Optional icon key'),
+            depth: zod
+              .number()
+              .min(quantCategoryMatrixQuantCategoryMatrixGetResponseRowsItemDepthMin)
+              .optional()
+              .describe('Depth in the category tree (0 = root)'),
+            monthly: zod
+              .array(
+                zod
+                  .object({
+                    period: zod.string().describe('Period identifier (YYYY-MM)'),
+                    income: zod
+                      .number()
+                      .optional()
+                      .describe('Income total for this category in the period'),
+                    expense: zod
+                      .number()
+                      .optional()
+                      .describe('Expense total for this category in the period'),
+                  })
+                  .describe('A single category x month cell, in reporting currency.')
+              )
+              .optional()
+              .describe('Cells aligned 1:1 with months[]'),
+          })
+          .describe('One category row in the Accounts overview matrix (subtree rollup).')
+      )
+      .optional()
+      .describe('Category rows with subtree rollups'),
+  })
+  .describe('Category x month matrix for the Accounts overview page.')
+
+/**
  * @summary Get Proposal Group
  */
 export const getProposalGroupAgentsProposalGroupsGroupIdGetParams = zod.object({
@@ -7143,6 +7248,32 @@ export const approveProposalGroupItemAgentsProposalGroupsGroupIdItemsItemIdAppro
   .describe('Request body for approving one proposal group row.')
 
 export const approveProposalGroupItemAgentsProposalGroupsGroupIdItemsItemIdApprovePostResponse = zod
+  .object({
+    proposal_group: zod.record(zod.string(), zod.unknown()),
+  })
+  .describe('API projection of grouped proposal state.')
+
+/**
+ * @summary Reject Proposal Group Item
+ */
+export const rejectProposalGroupItemAgentsProposalGroupsGroupIdItemsItemIdRejectPostParams =
+  zod.object({
+    group_id: zod.string(),
+    item_id: zod.string(),
+  })
+
+export const rejectProposalGroupItemAgentsProposalGroupsGroupIdItemsItemIdRejectPostHeader =
+  zod.object({
+    authorization: zod.union([zod.string(), zod.null()]).optional(),
+  })
+
+export const rejectProposalGroupItemAgentsProposalGroupsGroupIdItemsItemIdRejectPostBody = zod
+  .object({
+    expected_version: zod.number(),
+  })
+  .describe('Request body for rejecting one proposal group row.')
+
+export const rejectProposalGroupItemAgentsProposalGroupsGroupIdItemsItemIdRejectPostResponse = zod
   .object({
     proposal_group: zod.record(zod.string(), zod.unknown()),
   })

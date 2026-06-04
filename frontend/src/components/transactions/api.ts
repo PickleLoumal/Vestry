@@ -16,6 +16,7 @@ import {
 } from '@tanstack/react-query'
 import type {
   AccountsForTypeResponse,
+  CategoryMatrixResponse,
   TransactionCategoryBreakdownResponse,
   TransactionCreateRequest,
   TransactionCreateResponse,
@@ -35,6 +36,8 @@ export const transactionKeys = {
     startDate?: string
     endDate?: string
     tag?: string
+    categoryId?: string
+    includeDescendants?: boolean
   }) => [...transactionKeys.all, 'list', params] as const,
   summary: (params: { startDate?: string; endDate?: string; tag?: string }) =>
     [...transactionKeys.all, 'summary', params] as const,
@@ -89,6 +92,8 @@ export const quantKeys = {
       params.tag ?? null,
       params.overviewAnchorDate ?? null,
     ] as const,
+  categoryMatrix: (params: { months: number; tag?: string | null }) =>
+    ['quant', 'category-matrix', params.months, params.tag ?? null] as const,
 }
 
 /**
@@ -101,11 +106,22 @@ export function useTransactionsList(
     startDate?: string
     endDate?: string
     tag?: string
+    categoryId?: string
+    includeDescendants?: boolean
     enabled?: boolean
   } = {}
 ) {
   // Backend max limit is 500 (higher for date-filtered monthly views)
-  const { page = 1, limit = 50, startDate, endDate, tag, enabled = true } = params
+  const {
+    page = 1,
+    limit = 50,
+    startDate,
+    endDate,
+    tag,
+    categoryId,
+    includeDescendants = true,
+    enabled = true,
+  } = params
 
   return useQuery({
     queryKey: transactionKeys.list(params),
@@ -118,6 +134,10 @@ export function useTransactionsList(
       if (startDate) searchParams.set('start_date', startDate)
       if (endDate) searchParams.set('end_date', endDate)
       if (tag && tag !== 'all') searchParams.set('tag', tag)
+      if (categoryId) {
+        searchParams.set('category_id', categoryId)
+        searchParams.set('include_descendants', String(includeDescendants))
+      }
 
       return customFetch<TransactionListResponse>(`/transactions/list?${searchParams.toString()}`, {
         method: 'GET',
@@ -125,6 +145,34 @@ export function useTransactionsList(
     },
     placeholderData: keepPreviousData,
     staleTime: 30_000, // 30 seconds
+  })
+}
+
+/**
+ * Fetch the category x month matrix for the Accounts overview.
+ *
+ * Hand-written until Orval regenerates `/quant/category-matrix`. Returns per-
+ * category income/expense rollups plus aligned `cash_series` / `net_series`.
+ */
+export function useCategoryMatrix(
+  params: { months?: number; tag?: string | null; enabled?: boolean } = {}
+) {
+  const { months = 12, tag, enabled = true } = params
+  const tagNorm = tag != null && String(tag).trim() !== '' ? String(tag).trim() : undefined
+
+  return useQuery({
+    queryKey: quantKeys.categoryMatrix({ months, tag: tagNorm ?? null }),
+    enabled,
+    queryFn: async () => {
+      const searchParams = new URLSearchParams({ months: String(months) })
+      if (tagNorm) searchParams.set('tag', tagNorm)
+      return customFetch<CategoryMatrixResponse>(
+        `/quant/category-matrix?${searchParams.toString()}`,
+        { method: 'GET' }
+      )
+    },
+    placeholderData: keepPreviousData,
+    staleTime: 5 * 60_000,
   })
 }
 

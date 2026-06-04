@@ -62,7 +62,7 @@ export default defineConfig({
       '/ledgers': apiProxy,
       '/market': apiProxy,
       '/piggy-banks': apiProxy,
-      '/quant/deepscan': apiProxy,
+      '/quant': apiProxy,
       '/subscriptions': apiProxy,
       '/transactions': apiProxy,
       '/uploads': apiProxy,
