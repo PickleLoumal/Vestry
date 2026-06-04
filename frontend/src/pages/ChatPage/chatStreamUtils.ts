@@ -665,6 +665,33 @@ export const metadataForRuntimeToolResult = (event: ToolResultEvent): Record<str
     if (typeof output.match_count === 'number') {
       meta.bookkeeping_match_count = output.match_count
     }
+    if (typeof output.overall_score === 'number') {
+      meta.bookkeeping_overall_score = output.overall_score
+    }
+    if (typeof output.top_account_score === 'number') {
+      meta.bookkeeping_top_account_score = output.top_account_score
+    }
+    if (typeof output.top_category_score === 'number') {
+      meta.bookkeeping_top_category_score = output.top_category_score
+    }
+    if (typeof output.top_account_confidence === 'string' && output.top_account_confidence.trim()) {
+      meta.bookkeeping_account_confidence = output.top_account_confidence.trim()
+    }
+    if (
+      typeof output.top_category_confidence === 'string' &&
+      output.top_category_confidence.trim()
+    ) {
+      meta.bookkeeping_category_confidence = output.top_category_confidence.trim()
+    }
+    if (typeof output.match_strategy === 'string' && output.match_strategy.trim()) {
+      meta.bookkeeping_match_strategy = output.match_strategy.trim()
+    }
+    if (typeof output.candidate_source === 'string' && output.candidate_source.trim()) {
+      meta.bookkeeping_candidate_source = output.candidate_source.trim()
+    }
+    if (Array.isArray(output.matched_terms)) {
+      meta.bookkeeping_matched_terms = output.matched_terms
+    }
     if (Array.isArray(output.recent_matches)) {
       meta.bookkeeping_recent_matches = output.recent_matches
     }

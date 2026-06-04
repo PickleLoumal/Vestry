@@ -21,12 +21,14 @@ def _tx(
     category_id: str,
     category_path: str,
     category_name: str = "Dining",
+    transaction_type: TransactionType = TransactionType.EXPENSE,
+    tags: list[str] | None = None,
 ) -> Transaction:
     return Transaction(
         id=tid,
         amount=Decimal(amount),
         currency="HKD",
-        transaction_type=TransactionType.EXPENSE,
+        transaction_type=transaction_type,
         date=date(2026, 3, 1),
         description=description,
         source_account_id=source_id,
@@ -34,7 +36,7 @@ def _tx(
         category_id=category_id,
         category_path=category_path,
         category_name=category_name,
-        tags=[],
+        tags=list(tags or []),
         created_at=datetime(2026, 3, 1, 12, 0, tzinfo=timezone.utc),
     )
 
@@ -159,6 +161,205 @@ async def test_suggest_falls_back_to_amount_for_generic_meal_wording(
 
 
 @pytest.mark.asyncio
+async def test_suggest_matches_short_chinese_lifestyle_description_without_same_amount(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    import vestry.application.services.bookkeeping_defaults as bd_mod
+    from vestry.application.services.bookkeeping_defaults import (
+        BookkeepingDefaultsService,
+    )
+
+    hsbc_id = "aaaaaaaa-bbbb-cccc-dddd-eeeeeeeeeeee"
+    dining_id = "bbbbbbbb-cccc-dddd-eeee-ffffffffffff"
+    shopping_id = "cccccccc-dddd-eeee-ffff-000000000001"
+    txs = [
+        _tx(
+            tid="1",
+            description="午餐",
+            amount="96.70",
+            source_id=hsbc_id,
+            source_name="汇丰One(3197)",
+            category_id=dining_id,
+            category_path="餐饮",
+            category_name="餐饮",
+        ),
+        _tx(
+            tid="2",
+            description="晚餐芥末卡邦尼意粉 芝麻烤鸡翅",
+            amount="112.50",
+            source_id=hsbc_id,
+            source_name="汇丰One(3197)",
+            category_id=dining_id,
+            category_path="餐饮",
+            category_name="餐饮",
+        ),
+        _tx(
+            tid="3",
+            description="无印良品家居香薰",
+            amount="129.00",
+            source_id=hsbc_id,
+            source_name="汇丰One(3197)",
+            category_id=shopping_id,
+            category_path="购物 / 生活",
+            category_name="生活",
+        ),
+    ]
+
+    async def fake_get_all(_self: object, *_a: object, **_k: object):
+        return txs
+
+    monkeypatch.setattr(bd_mod.LedgerTransactionRepository, "get_all", fake_get_all)
+
+    out = await BookkeepingDefaultsService().suggest(
+        query="午餐",
+        amount=Decimal("150.40"),
+        transaction_type="expense",
+    )
+
+    assert out["match_basis"] == "text_similarity"
+    assert out["top_account"]["id"] == hsbc_id
+    assert out["top_category"]["id"] == dining_id
+    assert out["confidence"] in {"medium", "high"}
+    assert out["top_account_confidence"] in {"medium", "high"}
+    assert out["top_category_confidence"] in {"medium", "high"}
+    assert out["overall_score"] is not None
+    assert "午餐" in out["matched_terms"]
+
+
+@pytest.mark.asyncio
+async def test_suggest_amount_only_boost_does_not_block_text_match(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    import vestry.application.services.bookkeeping_defaults as bd_mod
+    from vestry.application.services.bookkeeping_defaults import (
+        BookkeepingDefaultsService,
+    )
+
+    hsbc_id = "aaaaaaaa-bbbb-cccc-dddd-eeeeeeeeeeee"
+    dining_id = "bbbbbbbb-cccc-dddd-eeee-ffffffffffff"
+    txs = [
+        _tx(
+            tid="1",
+            description="早餐麦当劳",
+            amount="61.00",
+            source_id=hsbc_id,
+            source_name="汇丰One(3197)",
+            category_id=dining_id,
+            category_path="餐饮",
+            category_name="餐饮",
+        )
+    ]
+
+    async def fake_get_all(_self: object, *_a: object, **_k: object):
+        return txs
+
+    monkeypatch.setattr(bd_mod.LedgerTransactionRepository, "get_all", fake_get_all)
+
+    out = await BookkeepingDefaultsService().suggest(
+        query="早餐麦当劳",
+        amount=Decimal("999.00"),
+        transaction_type="expense",
+    )
+
+    assert out["match_basis"] == "text_similarity"
+    assert out["top_account"]["id"] == hsbc_id
+    assert out["top_category"]["id"] == dining_id
+    assert out["top_category_confidence"] in {"medium", "high"}
+
+
+@pytest.mark.asyncio
+async def test_suggest_keeps_overall_low_when_account_evidence_is_split(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    import vestry.application.services.bookkeeping_defaults as bd_mod
+    from vestry.application.services.bookkeeping_defaults import (
+        BookkeepingDefaultsService,
+    )
+
+    dining_id = "bbbbbbbb-cccc-dddd-eeee-ffffffffffff"
+    txs = [
+        _tx(
+            tid="1",
+            description="午餐披萨",
+            amount="100.00",
+            source_id="aaaaaaaa-bbbb-cccc-dddd-eeeeeeeeeeee",
+            source_name="汇丰One(3197)",
+            category_id=dining_id,
+            category_path="餐饮",
+            category_name="餐饮",
+        ),
+        _tx(
+            tid="2",
+            description="午餐意面",
+            amount="110.00",
+            source_id="cccccccc-dddd-eeee-ffff-000000000001",
+            source_name="现金",
+            category_id=dining_id,
+            category_path="餐饮",
+            category_name="餐饮",
+        ),
+    ]
+
+    async def fake_get_all(_self: object, *_a: object, **_k: object):
+        return txs
+
+    monkeypatch.setattr(bd_mod.LedgerTransactionRepository, "get_all", fake_get_all)
+
+    out = await BookkeepingDefaultsService().suggest(
+        query="午餐",
+        amount=Decimal("150.40"),
+        transaction_type="expense",
+    )
+
+    assert out["top_category"]["id"] == dining_id
+    assert out["top_category_confidence"] in {"medium", "high"}
+    assert out["top_account_confidence"] == "low"
+    assert out["confidence"] == "low"
+
+
+@pytest.mark.asyncio
+async def test_suggest_applies_new_matcher_to_income_rows(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    import vestry.application.services.bookkeeping_defaults as bd_mod
+    from vestry.application.services.bookkeeping_defaults import (
+        BookkeepingDefaultsService,
+    )
+
+    account_id = "aaaaaaaa-bbbb-cccc-dddd-eeeeeeeeeeee"
+    income_id = "bbbbbbbb-cccc-dddd-eeee-ffffffffffff"
+    txs = [
+        _tx(
+            tid="1",
+            description="三月工资",
+            amount="50000.00",
+            source_id=account_id,
+            source_name="汇丰One(3197)",
+            category_id=income_id,
+            category_path="工资",
+            category_name="工资",
+            transaction_type=TransactionType.INCOME,
+        )
+    ]
+
+    async def fake_get_all(_self: object, *_a: object, **_k: object):
+        return txs
+
+    monkeypatch.setattr(bd_mod.LedgerTransactionRepository, "get_all", fake_get_all)
+
+    out = await BookkeepingDefaultsService().suggest(
+        query="四月工资",
+        amount=Decimal("50000.00"),
+        transaction_type="income",
+    )
+
+    assert out["match_basis"] == "text_similarity"
+    assert out["top_account"]["id"] == account_id
+    assert out["top_category"]["id"] == income_id
+    assert out["confidence"] in {"medium", "high"}
+
+
+@pytest.mark.asyncio
 async def test_suggest_downgrades_amount_only_fallback_when_keywords_do_not_match(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
@@ -212,7 +413,7 @@ async def test_suggest_downgrades_amount_only_fallback_when_keywords_do_not_matc
     assert out["top_category"]["id"] == transport_id
     assert out["match_basis"] == "amount_only_fallback"
     assert out["confidence"] == "low"
-    assert out["top_account_confidence"] == "medium"
+    assert out["top_account_confidence"] == "low"
     assert out["top_category_confidence"] == "low"
     assert "same-amount history" in out["summary"]
     assert "Ask the user to confirm" in out["summary"]
@@ -288,7 +489,8 @@ async def test_bookkeeping_suggest_defaults_tool_handler(
     assert out["confidence"] == "high"
 
 
-def test_bookkeeping_suggest_tool_summary_softens_amount_only_fallback_language() -> None:
+def test_bookkeeping_suggest_tool_summary_softens_amount_only_fallback_language(
+) -> None:
     from vestry.orchestrator.tools import create_all_tools
 
     registry = create_all_tools(
@@ -310,7 +512,10 @@ def test_bookkeeping_suggest_tool_summary_softens_amount_only_fallback_language(
         }
     )
 
-    assert summary == "Found same-amount history on 汇丰One(3197); category needs confirmation"
+    assert (
+        summary
+        == "Found same-amount history on 汇丰One(3197); category needs confirmation"
+    )
 
 
 @pytest.mark.asyncio

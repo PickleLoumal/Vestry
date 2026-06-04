@@ -3081,11 +3081,10 @@ async def test_propose_installment_resolves_account_and_category_labels(
 
 
 @pytest.mark.asyncio
-async def test_habit_fills_empty_account_and_category(
+async def test_resolver_does_not_fill_empty_account_and_category_from_habit(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
     from vestry.agents.ledger import tools as ledger_tools
-    from vestry.application.services.habit import HabitDefaults, HabitService
 
     acc_id = "aaaaaaaa-bbbb-cccc-dddd-eeeeeeeeeeee"
     cat_id = "bbbbbbbb-cccc-dddd-eeee-ffffffffffff"
@@ -3104,21 +3103,6 @@ async def test_habit_fills_empty_account_and_category(
 
     monkeypatch.setattr(ledger_tools, "LedgerTransactionRepository", _fake_repo)
 
-    async def fake_get_defaults(
-        _self: HabitService,
-        description: str,
-        ledger_id: str | None = None,
-        **_kwargs: object,
-    ) -> HabitDefaults:
-        _ = description, ledger_id, _kwargs
-        return HabitDefaults(
-            account_name="HSBC",
-            category_name="Dining",
-            tags=["from-habit"],
-        )
-
-    monkeypatch.setattr(HabitService, "get_defaults", fake_get_defaults)
-
     resolved, _acc, _cat = await ledger_tools._resolve_transaction_references(
         {
             "type": "expense",
@@ -3127,9 +3111,9 @@ async def test_habit_fills_empty_account_and_category(
         },
     )
 
-    assert resolved["source_account_id"] == acc_id
-    assert resolved["category_id"] == cat_id
-    assert resolved.get("tags") == ["from-habit"]
+    assert "source_account_id" not in resolved
+    assert "category_id" not in resolved
+    assert "tags" not in resolved
 
 
 @pytest.mark.asyncio
@@ -3137,7 +3121,6 @@ async def test_habit_does_not_override_ai_account_hint(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
     from vestry.agents.ledger import tools as ledger_tools
-    from vestry.application.services.habit import HabitDefaults, HabitService
 
     acc_id = "aaaaaaaa-bbbb-cccc-dddd-eeeeeeeeeeee"
 
@@ -3154,17 +3137,6 @@ async def test_habit_does_not_override_ai_account_hint(
         return FakeRepo()
 
     monkeypatch.setattr(ledger_tools, "LedgerTransactionRepository", _fake_repo)
-
-    async def fake_get_defaults(
-        _self: HabitService,
-        description: str,
-        ledger_id: str | None = None,
-        **_kwargs: object,
-    ) -> HabitDefaults:
-        _ = description, ledger_id, _kwargs
-        return HabitDefaults(account_name="HSBC", category_name="Dining")
-
-    monkeypatch.setattr(HabitService, "get_defaults", fake_get_defaults)
 
     resolved, _a, _c = await ledger_tools._resolve_transaction_references(
         {

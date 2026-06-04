@@ -15,7 +15,6 @@ from difflib import SequenceMatcher
 from typing import Any
 
 from vestry.application.services.bookkeeping_defaults import BookkeepingDefaultsService
-from vestry.application.services.habit import HabitService
 from vestry.application.services.installment_policy import validate_installment_tenor
 from vestry.application.services.installments import (
     InstallmentSettlementCommand,
@@ -325,56 +324,6 @@ def _build_transaction_display_details(
     }
 
 
-async def _apply_habit_default_references(
-    resolved_arguments: dict[str, Any],
-    *,
-    accounts: list[dict[str, Any]],
-    categories: list[dict[str, Any]],
-    transaction_type: str | None,
-    repo: LedgerTransactionRepository,
-) -> None:
-    """Fill missing account/category/tags from habit match; never overrides AI-set fields."""
-    desc = str(resolved_arguments.get("description") or "").strip()
-    amount_raw = resolved_arguments.get("amount")
-    tags_raw = resolved_arguments.get("tags")
-    tag_list: list[str] | None = None
-    if isinstance(tags_raw, list):
-        tag_list = [str(x) for x in tags_raw if x is not None and str(x).strip()]
-        if not tag_list:
-            tag_list = None
-
-    if not desc and amount_raw is None and not tag_list:
-        return
-
-    lid = getattr(repo, "_ledger_id", None)
-    habit_ledger: str | None = None if lid in (None, "", "all") else str(lid)
-
-    habits = await HabitService().get_defaults(
-        desc,
-        ledger_id=habit_ledger,
-        amount=amount_raw,
-        tags=tag_list,
-    )
-    src = str(resolved_arguments.get("source_account_id") or "").strip()
-    if not src and habits.account_name:
-        matched = _match_account_reference(str(habits.account_name), accounts)
-        if matched is not None and matched.get("id"):
-            resolved_arguments["source_account_id"] = str(matched["id"])
-
-    cat = str(resolved_arguments.get("category_id") or "").strip()
-    if transaction_type != "transfer" and not cat and habits.category_name:
-        matched_cat = _match_category_reference(
-            str(habits.category_name),
-            categories,
-            transaction_type=transaction_type,
-        )
-        if matched_cat is not None and matched_cat.get("id"):
-            resolved_arguments["category_id"] = str(matched_cat["id"])
-
-    if not tag_list and habits.tags:
-        resolved_arguments["tags"] = list(habits.tags)
-
-
 async def _resolve_transaction_references(
     arguments: dict[str, Any],
 ) -> tuple[dict[str, Any], list[dict[str, Any]], list[dict[str, Any]]]:
@@ -383,14 +332,6 @@ async def _resolve_transaction_references(
     accounts = await repo.get_all_accounts()
     categories = await repo.get_categories()
     transaction_type = str(arguments.get("type") or "").strip().lower() or None
-
-    await _apply_habit_default_references(
-        resolved_arguments,
-        accounts=accounts,
-        categories=categories,
-        transaction_type=transaction_type,
-        repo=repo,
-    )
 
     source_account_reference = str(arguments.get("source_account_id") or "").strip()
     if source_account_reference and not _is_uuid_reference(source_account_reference):
