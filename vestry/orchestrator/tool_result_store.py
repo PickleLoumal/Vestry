@@ -19,6 +19,12 @@ _SAFE_PATH_SEGMENT_RE = re.compile(r"[^A-Za-z0-9._-]+")
 _REFERENCE_ID_RE = re.compile(r"^[A-Za-z0-9._-]+$")
 
 
+class JsonPathSelectionError(KeyError):
+    def __init__(self, message: str, *, details: dict[str, Any]) -> None:
+        super().__init__(message)
+        self.details = details
+
+
 def _serialize_json(value: Any) -> str:
     return json.dumps(
         value,
@@ -64,6 +70,8 @@ def _collect_preview_metrics(
                     limit=limit,
                     sink=metrics,
                 )
+            elif isinstance(item, list):
+                metrics[f"{path}.length"] = len(item)
             if len(metrics) >= limit:
                 break
     return metrics
@@ -79,19 +87,76 @@ def build_tool_result_preview(output: Any, *, summary: str) -> dict[str, Any]:
 
 def _select_json_path(value: Any, path: str) -> Any:
     selected = value
-    for segment in path.split("."):
+    segments = path.split(".")
+    for index_in_path, segment in enumerate(segments):
+        container_path = ".".join(segments[:index_in_path]) or "$"
         if segment == "":
-            raise KeyError("select_path contains an empty segment")
+            raise JsonPathSelectionError(
+                "select_path contains an empty segment",
+                details={
+                    "reason": "empty_segment",
+                    "selected_path": path,
+                    "container_path": container_path,
+                },
+            )
         if isinstance(selected, dict):
             if segment not in selected:
-                raise KeyError(f"Missing object path segment {segment!r}")
+                raise JsonPathSelectionError(
+                    f"Missing object path segment {segment!r}",
+                    details={
+                        "reason": "missing_object_segment",
+                        "selected_path": path,
+                        "container_path": container_path,
+                        "segment": segment,
+                        "available_keys": list(selected)[:50],
+                    },
+                )
             selected = selected[segment]
             continue
         if isinstance(selected, list):
-            index = int(segment)
+            try:
+                index = int(segment)
+            except ValueError as exc:
+                raise JsonPathSelectionError(
+                    f"List path segment {segment!r} is not an integer index",
+                    details={
+                        "reason": "non_integer_list_index",
+                        "selected_path": path,
+                        "container_path": container_path,
+                        "segment": segment,
+                        "available_length": len(selected),
+                        "valid_index_range": (
+                            f"0-{len(selected) - 1}" if selected else "empty"
+                        ),
+                    },
+                ) from exc
+            if index < 0 or index >= len(selected):
+                raise JsonPathSelectionError(
+                    f"List index {index} is out of range for segment {segment!r}",
+                    details={
+                        "reason": "list_index_out_of_range",
+                        "selected_path": path,
+                        "container_path": container_path,
+                        "segment": segment,
+                        "requested_index": index,
+                        "available_length": len(selected),
+                        "valid_index_range": (
+                            f"0-{len(selected) - 1}" if selected else "empty"
+                        ),
+                    },
+                )
             selected = selected[index]
             continue
-        raise KeyError(f"Cannot descend into non-container value at segment {segment!r}")
+        raise JsonPathSelectionError(
+            f"Cannot descend into non-container value at segment {segment!r}",
+            details={
+                "reason": "non_container_segment",
+                "selected_path": path,
+                "container_path": container_path,
+                "segment": segment,
+                "value_type": type(selected).__name__,
+            },
+        )
     return selected
 
 
@@ -180,7 +245,22 @@ class FileToolResultStore:
         else:
             value = copy.deepcopy(output)
             if select_path is not None:
-                value = _select_json_path(value, select_path)
+                try:
+                    value = _select_json_path(value, select_path)
+                except JsonPathSelectionError as exc:
+                    return {
+                        "kind": "tool_result_fetch_path_unavailable",
+                        "reference_id": reference.reference_id,
+                        "tool_name": reference.tool_name,
+                        "view": view,
+                        "selected_path": select_path,
+                        "summary": (
+                            "Selected path is unavailable; inspect preview/full "
+                            "or use a valid path from path_error."
+                        ),
+                        "path_error": exc.details,
+                        "preview": copy.deepcopy(reference.preview),
+                    }
             serialized = _serialize_json(value)
             if len(serialized) > self._max_fetch_chars:
                 return {

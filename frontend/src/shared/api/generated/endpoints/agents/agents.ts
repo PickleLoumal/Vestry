@@ -33,6 +33,7 @@ import type {
   ProposalApproveItemRequest,
   ProposalEditItemRequest,
   ProposalGroupResponse,
+  ProposalRejectItemRequest,
   ProviderSelectionRequest,
   ProviderSelectionResponse,
   SessionDeleteResponse,
@@ -605,6 +606,143 @@ export const useApproveProposalGroupItemAgentsProposalGroupsGroupIdItemsItemIdAp
 > => {
   const mutationOptions =
     getApproveProposalGroupItemAgentsProposalGroupsGroupIdItemsItemIdApprovePostMutationOptions(
+      options
+    )
+
+  return useMutation(mutationOptions, queryClient)
+}
+/**
+ * @summary Reject Proposal Group Item
+ */
+export type rejectProposalGroupItemAgentsProposalGroupsGroupIdItemsItemIdRejectPostResponse200 = {
+  data: ProposalGroupResponse
+  status: 200
+}
+
+export type rejectProposalGroupItemAgentsProposalGroupsGroupIdItemsItemIdRejectPostResponse422 = {
+  data: HTTPValidationError
+  status: 422
+}
+
+export type rejectProposalGroupItemAgentsProposalGroupsGroupIdItemsItemIdRejectPostResponseSuccess =
+  rejectProposalGroupItemAgentsProposalGroupsGroupIdItemsItemIdRejectPostResponse200 & {
+    headers: Headers
+  }
+export type rejectProposalGroupItemAgentsProposalGroupsGroupIdItemsItemIdRejectPostResponseError =
+  rejectProposalGroupItemAgentsProposalGroupsGroupIdItemsItemIdRejectPostResponse422 & {
+    headers: Headers
+  }
+
+export type rejectProposalGroupItemAgentsProposalGroupsGroupIdItemsItemIdRejectPostResponse =
+  | rejectProposalGroupItemAgentsProposalGroupsGroupIdItemsItemIdRejectPostResponseSuccess
+  | rejectProposalGroupItemAgentsProposalGroupsGroupIdItemsItemIdRejectPostResponseError
+
+export const getRejectProposalGroupItemAgentsProposalGroupsGroupIdItemsItemIdRejectPostUrl = (
+  groupId: string,
+  itemId: string
+) => {
+  return `/agents/proposal-groups/${groupId}/items/${itemId}/reject`
+}
+
+export const rejectProposalGroupItemAgentsProposalGroupsGroupIdItemsItemIdRejectPost = async (
+  groupId: string,
+  itemId: string,
+  proposalRejectItemRequest: ProposalRejectItemRequest,
+  options?: RequestInit
+): Promise<rejectProposalGroupItemAgentsProposalGroupsGroupIdItemsItemIdRejectPostResponse> => {
+  return customFetch<rejectProposalGroupItemAgentsProposalGroupsGroupIdItemsItemIdRejectPostResponse>(
+    getRejectProposalGroupItemAgentsProposalGroupsGroupIdItemsItemIdRejectPostUrl(groupId, itemId),
+    {
+      ...options,
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json', ...options?.headers },
+      body: JSON.stringify(proposalRejectItemRequest),
+    }
+  )
+}
+
+export const getRejectProposalGroupItemAgentsProposalGroupsGroupIdItemsItemIdRejectPostMutationOptions =
+  <TError = HTTPValidationError, TContext = unknown>(options?: {
+    mutation?: UseMutationOptions<
+      Awaited<
+        ReturnType<typeof rejectProposalGroupItemAgentsProposalGroupsGroupIdItemsItemIdRejectPost>
+      >,
+      TError,
+      { groupId: string; itemId: string; data: ProposalRejectItemRequest },
+      TContext
+    >
+  }): UseMutationOptions<
+    Awaited<
+      ReturnType<typeof rejectProposalGroupItemAgentsProposalGroupsGroupIdItemsItemIdRejectPost>
+    >,
+    TError,
+    { groupId: string; itemId: string; data: ProposalRejectItemRequest },
+    TContext
+  > => {
+    const mutationKey = ['rejectProposalGroupItemAgentsProposalGroupsGroupIdItemsItemIdRejectPost']
+    const { mutation: mutationOptions } = options
+      ? options.mutation && 'mutationKey' in options.mutation && options.mutation.mutationKey
+        ? options
+        : { ...options, mutation: { ...options.mutation, mutationKey } }
+      : { mutation: { mutationKey } }
+
+    const mutationFn: MutationFunction<
+      Awaited<
+        ReturnType<typeof rejectProposalGroupItemAgentsProposalGroupsGroupIdItemsItemIdRejectPost>
+      >,
+      { groupId: string; itemId: string; data: ProposalRejectItemRequest }
+    > = (props) => {
+      const { groupId, itemId, data } = props ?? {}
+
+      return rejectProposalGroupItemAgentsProposalGroupsGroupIdItemsItemIdRejectPost(
+        groupId,
+        itemId,
+        data
+      )
+    }
+
+    return { mutationFn, ...mutationOptions }
+  }
+
+export type RejectProposalGroupItemAgentsProposalGroupsGroupIdItemsItemIdRejectPostMutationResult =
+  NonNullable<
+    Awaited<
+      ReturnType<typeof rejectProposalGroupItemAgentsProposalGroupsGroupIdItemsItemIdRejectPost>
+    >
+  >
+export type RejectProposalGroupItemAgentsProposalGroupsGroupIdItemsItemIdRejectPostMutationBody =
+  ProposalRejectItemRequest
+export type RejectProposalGroupItemAgentsProposalGroupsGroupIdItemsItemIdRejectPostMutationError =
+  HTTPValidationError
+
+/**
+ * @summary Reject Proposal Group Item
+ */
+export const useRejectProposalGroupItemAgentsProposalGroupsGroupIdItemsItemIdRejectPost = <
+  TError = HTTPValidationError,
+  TContext = unknown,
+>(
+  options?: {
+    mutation?: UseMutationOptions<
+      Awaited<
+        ReturnType<typeof rejectProposalGroupItemAgentsProposalGroupsGroupIdItemsItemIdRejectPost>
+      >,
+      TError,
+      { groupId: string; itemId: string; data: ProposalRejectItemRequest },
+      TContext
+    >
+  },
+  queryClient?: QueryClient
+): UseMutationResult<
+  Awaited<
+    ReturnType<typeof rejectProposalGroupItemAgentsProposalGroupsGroupIdItemsItemIdRejectPost>
+  >,
+  TError,
+  { groupId: string; itemId: string; data: ProposalRejectItemRequest },
+  TContext
+> => {
+  const mutationOptions =
+    getRejectProposalGroupItemAgentsProposalGroupsGroupIdItemsItemIdRejectPostMutationOptions(
       options
     )
 

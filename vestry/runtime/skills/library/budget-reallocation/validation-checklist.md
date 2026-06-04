@@ -4,6 +4,9 @@ Run this checklist before `propose_budget_plan`:
 
 - The target month was fetched with `budget_get_plan`.
 - Recent diagnostics used complete months and include category monthly amounts.
+- Distribution metrics were used when available: P75 for suggested targets, P90 for reserve planning, P95 for tail-risk context.
+- SD/CV volatility was considered before permanently raising a flexible category target.
+- Any uncovered `buffer_need = max(0, P90 - target)` is explained or covered by buffer.
 - The user selected a primary goal.
 - The user selected one total-budget tier.
 - The goal and total-budget tier selections came from `ask_user_question`, not a plain-text reply prompt.

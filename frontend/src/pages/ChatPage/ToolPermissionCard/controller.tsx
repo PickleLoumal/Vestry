@@ -92,7 +92,6 @@ export function useProposalGroupController({
   const [pendingAction, setPendingAction] = useState<'approve' | 'reject' | null>(null)
   const [pendingBudgetItemId, setPendingBudgetItemId] = useState<string | null>(null)
   const [pendingBudgetAction, setPendingBudgetAction] = useState<'approve' | 'reject' | null>(null)
-  const [budgetPlanScopes, setBudgetPlanScopes] = useState<Record<string, BudgetPlanScope>>({})
   const [editingItemId, setEditingItemId] = useState<string | null>(null)
   const [draftValues, setDraftValues] = useState<Record<string, DraftValue>>({})
   const [initialDraftValues, setInitialDraftValues] = useState<Record<string, DraftValue>>({})
@@ -235,7 +234,10 @@ export function useProposalGroupController({
     }
   }
 
-  const handleBudgetPlanApprove = async (item: ProposalItemView) => {
+  const handleBudgetPlanApprove = async (
+    item: ProposalItemView,
+    scope: Exclude<BudgetPlanScope, ''>
+  ) => {
     if (
       !canAct ||
       pendingAction !== null ||
@@ -243,10 +245,6 @@ export function useProposalGroupController({
       savingEdit ||
       !onApproveProposalGroupItem
     ) {
-      return
-    }
-    const scope = budgetPlanScopes[item.item_id]
-    if (scope !== 'this_month' && scope !== 'from_month') {
       return
     }
     setPendingBudgetItemId(item.item_id)
@@ -573,8 +571,6 @@ export function useProposalGroupController({
     pendingAction,
     pendingBudgetItemId,
     pendingBudgetAction,
-    budgetPlanScopes,
-    setBudgetPlanScopes,
     editingItemId,
     draftValues,
     setDraftValues,
@@ -637,8 +633,6 @@ export const ProposalGroupCard = (props: ProposalCardProps) => {
     pendingAction,
     pendingBudgetItemId,
     pendingBudgetAction,
-    budgetPlanScopes,
-    setBudgetPlanScopes,
     editingItemId,
     draftValues,
     setDraftValues,
@@ -678,10 +672,6 @@ export const ProposalGroupCard = (props: ProposalCardProps) => {
     return (
       <BudgetPlanCarousel
         items={items}
-        budgetPlanScopes={budgetPlanScopes}
-        setScope={(itemId, scope) =>
-          setBudgetPlanScopes((current) => ({ ...current, [itemId]: scope }))
-        }
         approveScenario={handleBudgetPlanApprove}
         rejectScenario={handleBudgetPlanReject}
         pendingItemId={pendingBudgetItemId}

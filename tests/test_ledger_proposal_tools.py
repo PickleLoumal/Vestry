@@ -2340,6 +2340,82 @@ async def test_propose_budget_plan_creates_independent_complete_scenarios() -> N
                 ],
             }
 
+        async def get_recent_allocation_stats(
+            self,
+            *,
+            month: str,
+            months: int = 6,
+        ) -> dict[str, object]:
+            assert month == "2026-05"
+            assert months == 6
+            return {
+                "months": [
+                    "2025-11",
+                    "2025-12",
+                    "2026-01",
+                    "2026-02",
+                    "2026-03",
+                    "2026-04",
+                ],
+                "currency": "HKD",
+                "category_allocations": [
+                    {
+                        "category_id": "cat-food",
+                        "amount": 6200.0,
+                        "mean_amount": 6200.0,
+                        "standard_deviation_amount": 800.0,
+                        "variance_amount": 640000.0,
+                        "coefficient_of_variation": 0.129,
+                        "p75_amount": 6600.0,
+                        "p90_amount": 7200.0,
+                        "p95_amount": 7500.0,
+                        "active_months": 6,
+                        "zero_months": 0,
+                    },
+                    {
+                        "category_id": "cat-rent",
+                        "amount": 9000.0,
+                        "mean_amount": 9000.0,
+                        "standard_deviation_amount": 0.0,
+                        "variance_amount": 0.0,
+                        "coefficient_of_variation": 0.0,
+                        "p75_amount": 9000.0,
+                        "p90_amount": 9000.0,
+                        "p95_amount": 9000.0,
+                        "active_months": 6,
+                        "zero_months": 0,
+                    },
+                ],
+                "tag_allocations": [
+                    {
+                        "tag": "日常开支",
+                        "amount": 7600.0,
+                        "mean_amount": 7600.0,
+                        "standard_deviation_amount": 1200.0,
+                        "variance_amount": 1440000.0,
+                        "coefficient_of_variation": 0.158,
+                        "p75_amount": 8400.0,
+                        "p90_amount": 9100.0,
+                        "p95_amount": 9400.0,
+                        "active_months": 6,
+                        "zero_months": 0,
+                    },
+                    {
+                        "tag": "固定支出",
+                        "amount": 9000.0,
+                        "mean_amount": 9000.0,
+                        "standard_deviation_amount": 0.0,
+                        "variance_amount": 0.0,
+                        "coefficient_of_variation": 0.0,
+                        "p75_amount": 9000.0,
+                        "p90_amount": 9000.0,
+                        "p95_amount": 9000.0,
+                        "active_months": 6,
+                        "zero_months": 0,
+                    },
+                ],
+            }
+
     monkeypatch = pytest.MonkeyPatch()
     monkeypatch.setattr(ledger_tools, "LedgerBudgetRepository", FakeBudgetRepo)
     proposal_service = ProposalService(store=InMemoryProposalStore(), executors={})
@@ -2437,6 +2513,40 @@ async def test_propose_budget_plan_creates_independent_complete_scenarios() -> N
         {"tag": "日常开支", "amount": 7600.0},
         {"tag": "固定支出", "amount": 9000.0},
     ]
+    assert first["current_revision"]["details"]["allocation_stats_months"] == [
+        "2025-11",
+        "2025-12",
+        "2026-01",
+        "2026-02",
+        "2026-03",
+        "2026-04",
+    ]
+    assert first["current_revision"]["details"]["category_allocation_stats"][0] == {
+        "category_id": "cat-food",
+        "amount": 6200.0,
+        "mean_amount": 6200.0,
+        "standard_deviation_amount": 800.0,
+        "variance_amount": 640000.0,
+        "coefficient_of_variation": 0.129,
+        "p75_amount": 6600.0,
+        "p90_amount": 7200.0,
+        "p95_amount": 7500.0,
+        "active_months": 6,
+        "zero_months": 0,
+    }
+    assert first["current_revision"]["details"]["tag_allocation_stats"][0] == {
+        "tag": "日常开支",
+        "amount": 7600.0,
+        "mean_amount": 7600.0,
+        "standard_deviation_amount": 1200.0,
+        "variance_amount": 1440000.0,
+        "coefficient_of_variation": 0.158,
+        "p75_amount": 8400.0,
+        "p90_amount": 9100.0,
+        "p95_amount": 9400.0,
+        "active_months": 6,
+        "zero_months": 0,
+    }
 
 
 @pytest.mark.asyncio

@@ -404,6 +404,32 @@ def _append_budget_diagnostic_facts(
                     "group": "budget_category",
                 }
             )
+        for key, label in (
+            ("p75", "Budget P75"),
+            ("p90", "Budget P90"),
+            ("p95", "Budget P95"),
+            ("reserve_hint", "Budget Reserve Hint"),
+        ):
+            value = _coerce_float(item.get(key))
+            if value is None:
+                continue
+            rows.append(
+                {
+                    "source": "quant",
+                    "kind": "metric",
+                    "label": f"{label}: {cat_name}" if cat_name else label,
+                    "numeric_value": value,
+                    "display_value": _display_currency_amount(value, currency),
+                    "unit": "currency",
+                    "currency": currency,
+                    "fact_scope": "user_financial",
+                    "field_path": f"budget_diagnostics.categories.{i}.{key}",
+                    "raw_fields": [cat_name] if cat_name else [],
+                    "api_endpoint": "ledger_sql/get_budget_category_diagnostics",
+                    "calculation_method": "; ".join(context_parts),
+                    "group": "budget_category_distribution",
+                }
+            )
 
         monthly_amounts = item.get("monthly_amounts")
         if not isinstance(monthly_amounts, dict):

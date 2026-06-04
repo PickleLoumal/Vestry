@@ -60,6 +60,12 @@ def test_budget_category_diagnostic_marks_repeated_amount_as_fixed_candidate() -
     assert diagnostic["category_type"] == "fixed_candidate"
     assert diagnostic["classification_basis"] == "same_amount_each_complete_month"
     assert diagnostic["requires_user_confirmation"] is True
+    assert diagnostic["standard_deviation"] == 0.0
+    assert diagnostic["variance"] == 0.0
+    assert diagnostic["p75"] == 5200.0
+    assert diagnostic["p90"] == 5200.0
+    assert diagnostic["p95"] == 5200.0
+    assert diagnostic["reserve_hint"] == 0.0
 
 
 def test_budget_category_diagnostic_does_not_infer_type_from_name() -> None:
@@ -80,6 +86,10 @@ def test_budget_category_diagnostic_does_not_infer_type_from_name() -> None:
     assert diagnostic["category_type"] == "variable_observed"
     assert diagnostic["classification_basis"] == "varies_across_complete_months"
     assert diagnostic["requires_user_confirmation"] is False
+    assert diagnostic["p75"] == 5300.0
+    assert diagnostic["p90"] == 5360.0
+    assert diagnostic["p95"] == 5380.0
+    assert diagnostic["reserve_hint"] == 60.0
 
 
 @pytest.mark.asyncio

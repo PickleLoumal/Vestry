@@ -1717,6 +1717,9 @@ class LedgerAnalyticsRepository(LedgerRepositoryBase):
         zero_months = sum(1 for amount in amounts if amount == 0)
         variance = sum((amount - average) ** 2 for amount in amounts) / count
         std_dev = variance**0.5
+        p75_amount = self._percentile(amounts, 0.75)
+        p90_amount = self._percentile(amounts, 0.9)
+        p95_amount = self._percentile(amounts, 0.95)
         anomaly_cutoff = average + (2 * std_dev)
         positive_amounts = [amount for amount in amounts if amount > 0]
         is_fixed_candidate = bool(
@@ -1749,6 +1752,12 @@ class LedgerAnalyticsRepository(LedgerRepositoryBase):
             "average": round(average, 2),
             "median": round(float(median(amounts)) if amounts else 0.0, 2),
             "max": round(max_amount, 2),
+            "standard_deviation": round(std_dev, 2),
+            "variance": round(variance, 2),
+            "p75": round(p75_amount, 2),
+            "p90": round(p90_amount, 2),
+            "p95": round(p95_amount, 2),
+            "reserve_hint": round(max(0.0, p90_amount - p75_amount), 2),
             "active_months": active_months,
             "zero_months": zero_months,
             "coefficient_of_variation": round(std_dev / average, 4)
@@ -1761,6 +1770,19 @@ class LedgerAnalyticsRepository(LedgerRepositoryBase):
             ],
             "sparse": is_sparse,
         }
+
+    @staticmethod
+    def _percentile(values: list[float], pct: float) -> float:
+        if not values:
+            return 0.0
+        if len(values) == 1:
+            return values[0]
+        ordered = sorted(values)
+        rank = (len(ordered) - 1) * pct
+        lower = int(rank)
+        upper = min(lower + 1, len(ordered) - 1)
+        weight = rank - lower
+        return ordered[lower] * (1 - weight) + ordered[upper] * weight
 
     def _resolve_period_bounds(
         self,

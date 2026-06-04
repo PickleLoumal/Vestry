@@ -404,10 +404,16 @@ _QUANT_TOOLS: list[dict[str, Any]] = [
         name="quant_get_budget_diagnostics",
         description=(
             "Budget-fit diagnostics for recent complete months. Returns root-category "
-            "monthly amounts, average, median, max, active/zero months, volatility, "
-            "sparse flags, data-driven category type, confirmation requirements, "
-            "cash-flow summary, savings rate, fixed-candidate share, and liquidity "
-            "coverage. Use before proposing budget reallocations."
+            "monthly amounts, average, median, max, SD, CV, P75/P90/P95, reserve_hint, "
+            "active/zero months, sparse flags, data-driven category type, confirmation "
+            "requirements, cash-flow summary, savings rate, fixed-candidate share, and "
+            "liquidity coverage. Use before proposing budget reallocations. For budget targets, "
+            "treat P75 as the suggested target for normal recurring spend, P90 as the "
+            "reserve-planning bound, and P95 as tail-risk evidence rather than the "
+            "default target. Use SD/CV to distinguish stable categories from volatile "
+            "ones; volatile categories should usually push excess into buffer instead "
+            "of permanently raising the target. Derive reserve_hint = P90 - P75 and "
+            "buffer_need = max(0, P90 - target) when explaining the plan."
         ),
         parameters={
             "type": "object",
@@ -1609,7 +1615,11 @@ def _tool_result_fetch_def() -> ToolDef:
                     "type": "string",
                     "description": (
                         "Optional dotted path selector for narrowing a nested object "
-                        "inside the full payload."
+                        "inside the full payload. For arrays, use a known zero-based "
+                        "integer index only; if the index is uncertain, fetch preview "
+                        "or full instead of guessing a path. If a selected path returns "
+                        "path_unavailable, use the reported valid range or available keys "
+                        "instead of retrying adjacent indexes."
                     ),
                 },
             },

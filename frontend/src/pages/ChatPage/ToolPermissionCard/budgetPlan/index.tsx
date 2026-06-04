@@ -1,10 +1,19 @@
 import { Button } from '@/components/ui/Button'
+import {
+  Dialog,
+  DialogContent,
+  DialogDescription,
+  DialogFooter,
+  DialogHeader,
+  DialogTitle,
+} from '@/components/ui/dialog'
+import { Popover, PopoverAnchor, PopoverContent } from '@/components/ui/popover'
 import { cn } from '@/lib/utils'
 import { useGSAP } from '@gsap/react'
-import { Tick02Icon } from '@hugeicons/core-free-icons'
+import { InformationCircleIcon, Tick02Icon } from '@hugeicons/core-free-icons'
 import { HugeiconsIcon } from '@hugeicons/react'
 import gsap from 'gsap'
-import { useRef, useState } from 'react'
+import { type ReactNode, useEffect, useRef, useState } from 'react'
 import type { ProposalItemView } from '../../proposals/types'
 import { type InlineFactRenderCtx, renderInlineFactRefs } from '../shared/factRefs'
 import { formatCellValue } from '../shared/formatters'
@@ -83,6 +92,28 @@ export const budgetPlanScopeLabel = (scope: BudgetPlanScope): string => {
   return 'Choose scope'
 }
 
+const BUDGET_PLAN_SCOPE_CHOICES: Exclude<BudgetPlanScope, ''>[] = ['this_month', 'from_month']
+
+const BudgetPlanScopeDialogIcon = () => (
+  <span className="mb-3 flex justify-center" aria-hidden>
+    <svg
+      className="h-7 w-7 text-zinc-800"
+      viewBox="0 0 28 28"
+      fill="none"
+      xmlns="http://www.w3.org/2000/svg"
+      aria-hidden="true"
+      focusable="false"
+    >
+      <rect x="6" y="7" width="20" height="4" rx="2" fill="currentColor" fillOpacity="0.18" />
+      <rect x="2" y="7" width="4" height="4" rx="2" fill="currentColor" fillOpacity="0.72" />
+      <rect x="2" y="14" width="20" height="4" rx="2" fill="currentColor" fillOpacity="0.18" />
+      <rect x="22" y="14" width="4" height="4" rx="2" fill="currentColor" fillOpacity="0.72" />
+      <rect x="8" y="21" width="18" height="4" rx="2" fill="currentColor" fillOpacity="0.18" />
+      <rect x="2" y="21" width="6" height="4" rx="2" fill="currentColor" fillOpacity="0.72" />
+    </svg>
+  </span>
+)
+
 export const formatBudgetPlanMonthLabel = (month: string): string => {
   const match = /^(\d{4})-(\d{2})$/.exec(month)
   if (!match) return month
@@ -120,6 +151,19 @@ export type BudgetPlanAllocationRow = {
   previousAmount: number | null
   delta: number | null
   threeMonthAverage: number | null
+  allocationStats: BudgetPlanAllocationStats | null
+}
+
+type BudgetPlanAllocationStats = {
+  meanAmount: number | null
+  standardDeviationAmount: number | null
+  varianceAmount: number | null
+  coefficientOfVariation: number | null
+  p75Amount: number | null
+  p90Amount: number | null
+  p95Amount: number | null
+  activeMonths: number | null
+  zeroMonths: number | null
 }
 
 export const budgetPlanAllocationRows = (
@@ -127,7 +171,8 @@ export const budgetPlanAllocationRows = (
   key: 'category_id' | 'tag',
   labelById?: ReadonlyMap<string, string>,
   previousByKey?: ReadonlyMap<string, number>,
-  threeMonthAverageByKey?: ReadonlyMap<string, number>
+  threeMonthAverageByKey?: ReadonlyMap<string, number>,
+  allocationStatsByKey?: ReadonlyMap<string, BudgetPlanAllocationStats>
 ): BudgetPlanAllocationRow[] => {
   if (!Array.isArray(value)) return []
   return value
@@ -139,6 +184,7 @@ export const budgetPlanAllocationRows = (
       if (!rawLabel || amount === null) return null
       const previousAmount = previousByKey?.get(rawLabel) ?? null
       const threeMonthAverage = threeMonthAverageByKey?.get(rawLabel) ?? null
+      const allocationStats = allocationStatsByKey?.get(rawLabel) ?? null
       return {
         key: rawLabel,
         label: labelById?.get(rawLabel) ?? rawLabel,
@@ -146,6 +192,7 @@ export const budgetPlanAllocationRows = (
         previousAmount,
         delta: previousAmount === null ? null : amount - previousAmount,
         threeMonthAverage,
+        allocationStats,
       }
     })
     .filter((row): row is BudgetPlanAllocationRow => row !== null)
@@ -208,6 +255,37 @@ const budgetPlanAmountByKey = (
   )
 }
 
+const budgetPlanAllocationStatsByKey = (
+  value: unknown,
+  key: 'category_id' | 'tag'
+): ReadonlyMap<string, BudgetPlanAllocationStats> => {
+  if (!Array.isArray(value)) return new Map()
+  return new Map(
+    value.flatMap((row) => {
+      if (!row || typeof row !== 'object' || Array.isArray(row)) return []
+      const obj = row as Record<string, unknown>
+      const rawKey = typeof obj[key] === 'string' ? obj[key].trim() : ''
+      if (!rawKey) return []
+      return [
+        [
+          rawKey,
+          {
+            meanAmount: readNumber(obj.mean_amount) ?? readNumber(obj.amount),
+            standardDeviationAmount: readNumber(obj.standard_deviation_amount),
+            varianceAmount: readNumber(obj.variance_amount),
+            coefficientOfVariation: readNumber(obj.coefficient_of_variation),
+            p75Amount: readNumber(obj.p75_amount),
+            p90Amount: readNumber(obj.p90_amount),
+            p95Amount: readNumber(obj.p95_amount),
+            activeMonths: readNumber(obj.active_months),
+            zeroMonths: readNumber(obj.zero_months),
+          },
+        ] as const,
+      ]
+    })
+  )
+}
+
 const budgetPlanDeltaClassName = (delta: number | null): string =>
   cn(
     'tabular-nums',
@@ -248,6 +326,10 @@ const BudgetPlanMoney = ({
   </span>
 )
 
+const BudgetPlanEmptyValue = () => (
+  <span aria-label="No value" className="inline-block h-px w-2 align-middle bg-zinc-300" />
+)
+
 const BudgetPlanDeltaMoney = ({
   delta,
   currency,
@@ -256,10 +338,366 @@ const BudgetPlanDeltaMoney = ({
   currency: string
 }) => {
   if (delta === null || Math.abs(delta) < 0.005) {
-    return <span className="font-light text-zinc-300">—</span>
+    return <BudgetPlanEmptyValue />
   }
 
   return <BudgetPlanMoney amount={delta} currency={currency} sign={delta > 0 ? '+' : '-'} />
+}
+
+const budgetPlanVolatilityLabel = (coefficientOfVariation: number | null): string | null => {
+  if (coefficientOfVariation === null) return null
+  if (coefficientOfVariation < 0.15) return 'Stable'
+  if (coefficientOfVariation < 0.6) return 'Variable'
+  return 'Volatile'
+}
+
+type BudgetPlanStatsHoverRow = { label: string; value: ReactNode }
+type BudgetPlanStatsHoverGroup = { title: string; rows: BudgetPlanStatsHoverRow[] }
+
+const isBudgetPlanStatNumber = (value: number | null | undefined): value is number =>
+  value !== null && value !== undefined
+
+const budgetPlanStatsCvLabel = (stats: BudgetPlanAllocationStats | null): string | null => {
+  if (!isBudgetPlanStatNumber(stats?.coefficientOfVariation)) return null
+  const volatilityLabel = budgetPlanVolatilityLabel(stats.coefficientOfVariation) ?? 'Measured'
+  return `${volatilityLabel} · ${Math.round(stats.coefficientOfVariation * 100)}%`
+}
+
+const budgetPlanMoneyStatsRow = (
+  label: string,
+  amount: number | null | undefined,
+  currency: string
+): BudgetPlanStatsHoverRow | null =>
+  isBudgetPlanStatNumber(amount)
+    ? { label, value: <BudgetPlanMoney amount={amount} currency={currency} /> }
+    : null
+
+const budgetPlanTextStatsRow = (
+  label: string,
+  value: ReactNode | null | undefined
+): BudgetPlanStatsHoverRow | null => (value ? { label, value } : null)
+
+const BudgetPlanVarianceValue = ({
+  amount,
+  currency,
+}: {
+  amount: number
+  currency: string
+}) => (
+  <span className="inline-flex items-baseline justify-end gap-1 tabular-nums">
+    <span>{formatCellValue('amount', amount)}</span>
+    <span className="text-[0.78em] font-normal tracking-normal">{currency}²</span>
+  </span>
+)
+
+const compactBudgetPlanRows = (
+  rows: Array<BudgetPlanStatsHoverRow | null>
+): BudgetPlanStatsHoverRow[] =>
+  rows.filter((entry): entry is BudgetPlanStatsHoverRow => entry !== null)
+
+const budgetPlanStatsHoverGroups = (
+  row: BudgetPlanAllocationRow,
+  currency: string
+): BudgetPlanStatsHoverGroup[] => {
+  const stats = row.allocationStats
+  const meanAmount = stats?.meanAmount ?? row.threeMonthAverage
+  const reserveHint =
+    isBudgetPlanStatNumber(stats?.p90Amount) && isBudgetPlanStatNumber(stats?.p75Amount)
+      ? Math.max(0, stats.p90Amount - stats.p75Amount)
+      : null
+  const bufferNeed = isBudgetPlanStatNumber(stats?.p90Amount)
+    ? Math.max(0, stats.p90Amount - row.amount)
+    : null
+  const cvLabel = budgetPlanStatsCvLabel(stats)
+  const totalSampleMonths =
+    isBudgetPlanStatNumber(stats?.activeMonths) && isBudgetPlanStatNumber(stats?.zeroMonths)
+      ? stats.activeMonths + stats.zeroMonths
+      : null
+
+  return [
+    {
+      title: 'Sample',
+      rows: compactBudgetPlanRows([
+        totalSampleMonths !== null ? { label: 'Window', value: `${totalSampleMonths} mo` } : null,
+        isBudgetPlanStatNumber(stats?.activeMonths)
+          ? { label: 'Active', value: `${stats.activeMonths} mo` }
+          : null,
+        isBudgetPlanStatNumber(stats?.zeroMonths)
+          ? { label: 'Zero', value: `${stats.zeroMonths} mo` }
+          : null,
+      ]),
+    },
+    {
+      title: 'Center',
+      rows: compactBudgetPlanRows([
+        budgetPlanMoneyStatsRow('Mean', meanAmount, currency),
+        budgetPlanMoneyStatsRow('3 mo avg', row.threeMonthAverage, currency),
+      ]),
+    },
+    {
+      title: 'Spread',
+      rows: compactBudgetPlanRows([
+        budgetPlanMoneyStatsRow('SD', stats?.standardDeviationAmount, currency),
+        isBudgetPlanStatNumber(stats?.varianceAmount)
+          ? {
+              label: 'Variance',
+              value: <BudgetPlanVarianceValue amount={stats.varianceAmount} currency={currency} />,
+            }
+          : null,
+        budgetPlanTextStatsRow('CV', cvLabel),
+      ]),
+    },
+    {
+      title: 'Percentiles',
+      rows: compactBudgetPlanRows([
+        budgetPlanMoneyStatsRow('P75 target', stats?.p75Amount, currency),
+        budgetPlanMoneyStatsRow('P90 reserve', stats?.p90Amount, currency),
+        budgetPlanMoneyStatsRow('P95 tail', stats?.p95Amount, currency),
+      ]),
+    },
+    {
+      title: 'Budget read',
+      rows: compactBudgetPlanRows([
+        budgetPlanMoneyStatsRow('Current target', row.amount, currency),
+        budgetPlanMoneyStatsRow('Reserve hint', reserveHint, currency),
+        budgetPlanMoneyStatsRow('Buffer need', bufferNeed, currency),
+      ]),
+    },
+  ].filter((group) => group.rows.length > 0)
+}
+
+const BudgetPlanStatsHoverCard = ({
+  row,
+  currency,
+}: {
+  row: BudgetPlanAllocationRow
+  currency: string
+}) => {
+  const [open, setOpen] = useState(false)
+  const closeTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null)
+  const stats = row.allocationStats
+  const meanAmount = stats?.meanAmount ?? row.threeMonthAverage
+  const groups = budgetPlanStatsHoverGroups(row, currency)
+
+  const clearCloseTimer = () => {
+    if (closeTimerRef.current != null) {
+      clearTimeout(closeTimerRef.current)
+      closeTimerRef.current = null
+    }
+  }
+
+  const openPanel = () => {
+    clearCloseTimer()
+    setOpen(true)
+  }
+
+  const scheduleClose = () => {
+    clearCloseTimer()
+    closeTimerRef.current = setTimeout(() => setOpen(false), 0)
+  }
+
+  useEffect(() => {
+    return () => {
+      if (closeTimerRef.current != null) {
+        clearTimeout(closeTimerRef.current)
+      }
+    }
+  }, [])
+
+  if (meanAmount === null && stats === null) return null
+
+  return (
+    <Popover open={open} onOpenChange={setOpen}>
+      <PopoverAnchor asChild>
+        <button
+          type="button"
+          className={cn(
+            'inline-flex size-4 shrink-0 items-center justify-center rounded-full text-zinc-300',
+            'transition-colors hover:text-zinc-600',
+            open ? 'text-zinc-600' : null
+          )}
+          onPointerEnter={openPanel}
+          onPointerLeave={scheduleClose}
+          onClick={() => setOpen((value) => !value)}
+          onKeyDown={(event) => {
+            if (event.key === 'Escape') setOpen(false)
+          }}
+          aria-haspopup="dialog"
+          aria-expanded={open}
+          aria-label={`Allocation stats for ${row.label}`}
+        >
+          <HugeiconsIcon icon={InformationCircleIcon} size={12} strokeWidth={1.7} aria-hidden />
+        </button>
+      </PopoverAnchor>
+      <PopoverContent
+        align="start"
+        side="top"
+        sideOffset={6}
+        className={cn(
+          'w-56 rounded-md bg-white p-0 text-zinc-900',
+          'shadow-[0_1px_2px_rgba(0,0,0,0.04),0_8px_24px_rgba(0,0,0,0.08)]',
+          'data-[state=closed]:zoom-out-100 data-[state=open]:zoom-in-100',
+          'data-[state=open]:duration-100 data-[state=closed]:duration-0'
+        )}
+        onPointerEnter={clearCloseTimer}
+        onPointerLeave={scheduleClose}
+      >
+        <div className="flex flex-col px-3 py-2.5">
+          <div className="flex items-baseline justify-between gap-3 pb-2 shadow-[inset_0_-1px_0_0_rgba(0,0,0,0.06)]">
+            <span className="min-w-0 truncate text-[11px] font-medium text-zinc-900">
+              {row.label}
+            </span>
+            <span className="shrink-0 text-[10px] text-zinc-400">History</span>
+          </div>
+          <div className="flex flex-col py-1.5">
+            {groups.map((group) => (
+              <section key={group.title} className="py-1.5">
+                <div className="flex items-center gap-2 pb-1">
+                  <p className="shrink-0 text-[10px] font-medium tracking-normal text-zinc-400">
+                    {group.title}
+                  </p>
+                  <div className="h-px min-w-0 flex-1 bg-zinc-100" />
+                </div>
+                <dl className="flex flex-col">
+                  {group.rows.map((item) => (
+                    <div
+                      key={item.label}
+                      className="flex items-baseline justify-between gap-3 py-0.5"
+                    >
+                      <dt className="text-[11px] text-zinc-400">{item.label}</dt>
+                      <dd className="text-right text-[11px] tabular-nums text-zinc-700">
+                        {item.value}
+                      </dd>
+                    </div>
+                  ))}
+                </dl>
+              </section>
+            ))}
+          </div>
+        </div>
+      </PopoverContent>
+    </Popover>
+  )
+}
+
+const BudgetPlanBeforeCell = ({
+  row,
+  currency,
+}: {
+  row: BudgetPlanAllocationRow
+  currency: string
+}) => {
+  if (row.previousAmount === null) {
+    return <BudgetPlanEmptyValue />
+  }
+
+  return <BudgetPlanMoney amount={row.previousAmount} currency={currency} />
+}
+
+const BudgetPlanApproveScopeDialog = ({
+  item,
+  title,
+  approving,
+  disabled,
+  approveScenario,
+}: {
+  item: ProposalItemView
+  title: string
+  approving: boolean
+  disabled: boolean
+  approveScenario: (item: ProposalItemView, scope: Exclude<BudgetPlanScope, ''>) => Promise<void>
+}) => {
+  const [open, setOpen] = useState(false)
+  const [scope, setScope] = useState<BudgetPlanScope>('')
+  const scopeInputName = `${item.id}-budget-plan-scope`
+
+  useEffect(() => {
+    if (!open) {
+      setScope('')
+    }
+  }, [open])
+
+  const confirmScope = () => {
+    if (scope !== 'this_month' && scope !== 'from_month') return
+    setOpen(false)
+    void approveScenario(item, scope)
+  }
+
+  return (
+    <Dialog open={open} onOpenChange={setOpen}>
+      <Button
+        type="button"
+        size="sm"
+        className="h-7 gap-1 rounded-md px-2.5 text-[12px] font-medium"
+        disabled={disabled}
+        aria-busy={approving}
+        aria-label={`Approve ${title}`}
+        onClick={() => setOpen(true)}
+      >
+        {approving ? 'Approving…' : 'Approve'}
+      </Button>
+      <DialogContent className="w-[min(360px,calc(100vw-32px))] gap-4 rounded-xl p-4" showClose>
+        <BudgetPlanScopeDialogIcon />
+        <DialogHeader className="space-y-1 text-left">
+          <DialogTitle className="text-[14px] font-semibold tracking-tight text-zinc-900">
+            Apply budget plan
+          </DialogTitle>
+          <DialogDescription className="text-[12px] leading-relaxed text-zinc-500">
+            Choose how long this scenario should apply before approving.
+          </DialogDescription>
+        </DialogHeader>
+
+        <div className="grid gap-2" role="radiogroup" aria-label={`Scope for ${title}`}>
+          {BUDGET_PLAN_SCOPE_CHOICES.map((choice) => {
+            const active = scope === choice
+            return (
+              <label
+                key={choice}
+                className={cn(
+                  'flex h-9 cursor-pointer items-center justify-between rounded-md px-3 text-left text-[12px] transition-colors',
+                  active
+                    ? 'bg-zinc-100 text-zinc-900'
+                    : 'border border-dashed border-zinc-300 bg-transparent text-zinc-600 hover:border-zinc-400 hover:text-zinc-900'
+                )}
+              >
+                <input
+                  type="radio"
+                  name={scopeInputName}
+                  value={choice}
+                  checked={active}
+                  className="sr-only"
+                  onChange={() => setScope(choice)}
+                />
+                <span>{budgetPlanScopeLabel(choice)}</span>
+                {active ? <BudgetPlanScopeCheck /> : null}
+              </label>
+            )
+          })}
+        </div>
+
+        <DialogFooter className="gap-1.5 sm:space-x-0">
+          <Button
+            type="button"
+            size="sm"
+            variant="ghost"
+            className="h-7 rounded-md px-2.5 text-[12px] font-medium text-zinc-500 hover:text-zinc-900"
+            onClick={() => setOpen(false)}
+          >
+            Cancel
+          </Button>
+          <Button
+            type="button"
+            size="sm"
+            className="h-7 rounded-md px-2.5 text-[12px] font-medium"
+            disabled={scope === ''}
+            onClick={confirmScope}
+          >
+            Approve
+          </Button>
+        </DialogFooter>
+      </DialogContent>
+    </Dialog>
+  )
 }
 
 const formatBudgetPlanShare = (share: number): string =>
@@ -291,7 +729,7 @@ const renderBudgetPlanAllocationTable = (
         <col className="w-auto" />
         <col className="w-[6rem]" />
         <col className="w-[6rem]" />
-        <col className="w-[6.5rem]" />
+        <col className="w-[6rem]" />
       </colgroup>
       <thead>
         <tr className="border-b border-zinc-100 text-[11px] font-normal text-zinc-400">
@@ -299,12 +737,12 @@ const renderBudgetPlanAllocationTable = (
             Allocation
           </th>
           <th scope="col" className="px-3 py-1.5 text-right align-middle font-normal">
-            3 mo avg
+            Before
           </th>
           <th scope="col" className="px-3 py-1.5 text-right align-middle font-normal">
             Change
           </th>
-          <th scope="col" className="py-1.5 pl-3 text-right align-middle font-normal">
+          <th scope="col" className="px-3 py-1.5 text-right align-middle font-normal">
             Target
           </th>
         </tr>
@@ -329,14 +767,11 @@ const renderBudgetPlanAllocationTable = (
                   />
                 ) : null}
                 <span className="truncate">{row.label}</span>
+                <BudgetPlanStatsHoverCard row={row} currency={currency} />
               </span>
             </td>
             <td className="px-3 py-2 text-right align-middle text-[12px] font-normal tracking-tight tabular-nums text-zinc-500">
-              {row.threeMonthAverage !== null ? (
-                <BudgetPlanMoney amount={row.threeMonthAverage} currency={currency} />
-              ) : (
-                <span className="font-light text-zinc-300">—</span>
-              )}
+              <BudgetPlanBeforeCell row={row} currency={currency} />
             </td>
             <td
               className={cn(
@@ -346,7 +781,7 @@ const renderBudgetPlanAllocationTable = (
             >
               <BudgetPlanDeltaMoney delta={row.delta} currency={currency} />
             </td>
-            <td className="py-2 pl-3 text-right align-middle text-[12px] font-normal tracking-tight tabular-nums text-zinc-900">
+            <td className="px-3 py-2 text-right align-middle text-[12px] font-normal tracking-tight tabular-nums text-zinc-900">
               <BudgetPlanMoney amount={row.amount} currency={currency} />
             </td>
           </tr>
@@ -637,6 +1072,7 @@ const BudgetPlanAllocationSection = ({
             previousAmount: null,
             delta: null,
             threeMonthAverage: null,
+            allocationStats: null,
           },
         ]
       : rows
@@ -698,9 +1134,7 @@ const BudgetPlanAllocationSection = ({
 
 export const renderBudgetPlanScenarioCard = (
   item: ProposalItemView,
-  selectedScope: BudgetPlanScope,
-  setSelectedScope: (scope: BudgetPlanScope) => void,
-  approveScenario: (item: ProposalItemView) => Promise<void>,
+  approveScenario: (item: ProposalItemView, scope: Exclude<BudgetPlanScope, ''>) => Promise<void>,
   rejectScenario: (item: ProposalItemView) => Promise<void>,
   pendingItemId: string | null,
   pendingItemAction: 'approve' | 'reject' | null,
@@ -735,19 +1169,29 @@ export const renderBudgetPlanScenarioCard = (
     details.tag_three_month_average_allocations,
     'tag'
   )
+  const categoryAllocationStatsByKey = budgetPlanAllocationStatsByKey(
+    details.category_allocation_stats,
+    'category_id'
+  )
+  const tagAllocationStatsByKey = budgetPlanAllocationStatsByKey(
+    details.tag_allocation_stats,
+    'tag'
+  )
   const categoryRows = budgetPlanAllocationRows(
     payload.allocations,
     'category_id',
     categoryLabelById,
     previousCategoryByKey,
-    categoryThreeMonthAverageByKey
+    categoryThreeMonthAverageByKey,
+    categoryAllocationStatsByKey
   )
   const tagRows = budgetPlanAllocationRows(
     payload.tag_allocations,
     'tag',
     undefined,
     previousTagByKey,
-    tagThreeMonthAverageByKey
+    tagThreeMonthAverageByKey,
+    tagAllocationStatsByKey
   )
   const categoryColorByKey = budgetAllocationColorByKey(categoryRows, allocationPalette)
   const tagColorByKey = budgetAllocationColorByKey(tagRows, allocationPalette)
@@ -759,8 +1203,6 @@ export const renderBudgetPlanScenarioCard = (
     totalAmount !== null &&
     previousTotalAmount !== null &&
     Math.abs(totalAmount - previousTotalAmount) >= 0.005
-
-  const scopeChoices: Exclude<BudgetPlanScope, ''>[] = ['this_month', 'from_month']
 
   return (
     <div key={item.item_id} className="flex flex-col gap-6">
@@ -825,36 +1267,7 @@ export const renderBudgetPlanScenarioCard = (
       </div>
 
       <div className="flex flex-wrap items-center justify-between gap-3 border-t border-zinc-100 pt-4">
-        <div className="flex min-w-0 flex-wrap items-center gap-x-2 gap-y-1">
-          <div
-            className="inline-flex items-center gap-1"
-            role="radiogroup"
-            aria-label={`Scope for ${title}`}
-          >
-            {scopeChoices.map((scope) => {
-              const active = selectedScope === scope
-              return (
-                <button
-                  key={scope}
-                  type="button"
-                  role="radio"
-                  aria-checked={active}
-                  disabled={!isPending || !canApproveItem || actionPendingForItem}
-                  className={cn(
-                    'inline-flex h-7 items-center gap-1.5 rounded-md px-2.5 text-[12px] transition-colors disabled:pointer-events-none disabled:opacity-60',
-                    active
-                      ? 'border border-transparent bg-zinc-100 text-zinc-700'
-                      : 'border border-dashed border-zinc-300 bg-transparent text-zinc-500 hover:border-zinc-400 hover:text-zinc-700'
-                  )}
-                  onClick={() => setSelectedScope(scope)}
-                >
-                  <span>{budgetPlanScopeLabel(scope)}</span>
-                  {active ? <BudgetPlanScopeCheck /> : null}
-                </button>
-              )
-            })}
-          </div>
-        </div>
+        <div className="min-h-7 min-w-0" />
         <div className="flex items-center gap-1.5">
           <Button
             type="button"
@@ -870,19 +1283,13 @@ export const renderBudgetPlanScenarioCard = (
           >
             {rejecting ? 'Rejecting…' : 'Reject'}
           </Button>
-          <Button
-            type="button"
-            size="sm"
-            className="h-7 gap-1 rounded-md px-2.5 text-[12px] font-medium"
-            disabled={!isPending || !canApproveItem || actionPendingForItem || selectedScope === ''}
-            aria-busy={approving}
-            aria-label={`Approve ${title}`}
-            onClick={() => {
-              void approveScenario(item)
-            }}
-          >
-            {approving ? 'Approving…' : 'Approve'}
-          </Button>
+          <BudgetPlanApproveScopeDialog
+            item={item}
+            title={title}
+            approving={approving}
+            disabled={!isPending || !canApproveItem || actionPendingForItem}
+            approveScenario={approveScenario}
+          />
         </div>
       </div>
     </div>

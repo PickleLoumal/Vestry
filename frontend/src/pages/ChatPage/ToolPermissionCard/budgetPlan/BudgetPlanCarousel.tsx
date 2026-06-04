@@ -13,9 +13,7 @@ import {
 
 type BudgetPlanCarouselProps = {
   items: ProposalItemView[]
-  budgetPlanScopes: Record<string, BudgetPlanScope>
-  setScope: (itemId: string, scope: BudgetPlanScope) => void
-  approveScenario: (item: ProposalItemView) => Promise<void>
+  approveScenario: (item: ProposalItemView, scope: Exclude<BudgetPlanScope, ''>) => Promise<void>
   rejectScenario: (item: ProposalItemView) => Promise<void>
   pendingItemId: string | null
   pendingItemAction: 'approve' | 'reject' | null
@@ -82,8 +80,6 @@ const MeasuredCard = ({
 
 export const BudgetPlanCarousel = ({
   items,
-  budgetPlanScopes,
-  setScope,
   approveScenario,
   rejectScenario,
   pendingItemId,
@@ -206,8 +202,6 @@ export const BudgetPlanCarousel = ({
   const renderScenario = (item: ProposalItemView) =>
     renderBudgetPlanScenarioCard(
       item,
-      budgetPlanScopes[item.item_id] ?? '',
-      (scope) => setScope(item.item_id, scope),
       approveScenario,
       rejectScenario,
       pendingItemId,

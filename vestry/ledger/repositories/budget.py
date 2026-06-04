@@ -267,8 +267,29 @@ class LedgerBudgetRepository(LedgerRepositoryBase):
         months: int = 3,
     ) -> dict[str, Any]:
         """Return trailing complete-month spend averages for categories and tags."""
+        stats = await self.get_recent_allocation_stats(month=month, months=months)
+        return {
+            "months": stats["months"],
+            "currency": stats["currency"],
+            "category_allocations": [
+                {"category_id": row["category_id"], "amount": row["amount"]}
+                for row in stats["category_allocations"]
+            ],
+            "tag_allocations": [
+                {"tag": row["tag"], "amount": row["amount"]}
+                for row in stats["tag_allocations"]
+            ],
+        }
+
+    async def get_recent_allocation_stats(
+        self,
+        *,
+        month: str,
+        months: int = BUDGET_HISTORY_WINDOW_MONTHS,
+    ) -> dict[str, Any]:
+        """Return trailing complete-month spending statistics for budget planning."""
         target_month = date.fromisoformat(f"{month}-01")
-        month_count = max(1, int(months or 3))
+        month_count = max(1, int(months or BUDGET_HISTORY_WINDOW_MONTHS))
         start_month = self._add_months(target_month, -month_count)
         month_keys = [
             self._add_months(start_month, offset).isoformat()[:7]
@@ -371,14 +392,56 @@ class LedgerBudgetRepository(LedgerRepositoryBase):
                         {key: Decimal("0") for key in month_keys},
                     )[month_key] += amount
 
-            def average_amount(monthly_amounts: dict[str, Decimal]) -> float:
-                total = sum(monthly_amounts.values(), Decimal("0"))
-                return round(float(total / Decimal(month_count)), 2)
+            def percentile(values: list[float], pct: float) -> float:
+                if not values:
+                    return 0.0
+                if len(values) == 1:
+                    return values[0]
+                ordered = sorted(values)
+                rank = (len(ordered) - 1) * pct
+                lower = int(rank)
+                upper = min(lower + 1, len(ordered) - 1)
+                weight = rank - lower
+                return ordered[lower] * (1 - weight) + ordered[upper] * weight
+
+            def allocation_stats(monthly_amounts: dict[str, Decimal]) -> dict[str, Any]:
+                values = [
+                    float(monthly_amounts.get(key, Decimal("0")))
+                    for key in month_keys
+                ]
+                total = sum(values)
+                mean = total / month_count
+                variance = (
+                    sum((value - mean) ** 2 for value in values) / month_count
+                    if month_count > 0
+                    else 0.0
+                )
+                standard_deviation = variance**0.5
+                active_months = sum(1 for value in values if value > 0.005)
+                coefficient_of_variation = (
+                    standard_deviation / mean if mean > 0.005 else None
+                )
+                return {
+                    "amount": round(mean, 2),
+                    "mean_amount": round(mean, 2),
+                    "standard_deviation_amount": round(standard_deviation, 2),
+                    "variance_amount": round(variance, 2),
+                    "coefficient_of_variation": (
+                        round(coefficient_of_variation, 4)
+                        if coefficient_of_variation is not None
+                        else None
+                    ),
+                    "p75_amount": round(percentile(values, 0.75), 2),
+                    "p90_amount": round(percentile(values, 0.9), 2),
+                    "p95_amount": round(percentile(values, 0.95), 2),
+                    "active_months": active_months,
+                    "zero_months": month_count - active_months,
+                }
 
             category_allocations = [
                 {
                     "category_id": self._uuid_str(category.id),
-                    "amount": average_amount(
+                    **allocation_stats(
                         monthly_by_root.get(
                             self._uuid_str(category.id),
                             {month_key: Decimal("0") for month_key in month_keys},
@@ -389,7 +452,7 @@ class LedgerBudgetRepository(LedgerRepositoryBase):
                 if self._uuid_str(category.id) is not None
             ]
             tag_allocations = [
-                {"tag": tag, "amount": average_amount(monthly_amounts)}
+                {"tag": tag, **allocation_stats(monthly_amounts)}
                 for tag, monthly_amounts in monthly_by_tag.items()
             ]
 

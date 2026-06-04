@@ -48,6 +48,12 @@ class _StubSqlRepo:
                     "average": 443.3,
                     "median": 438.9,
                     "max": 891.0,
+                    "standard_deviation": 363.75,
+                    "variance": 132313.14,
+                    "p75": 665.95,
+                    "p90": 800.76,
+                    "p95": 845.88,
+                    "reserve_hint": 134.81,
                     "active_months": 2,
                     "zero_months": 1,
                     "coefficient_of_variation": 0.82,
@@ -67,6 +73,12 @@ class _StubSqlRepo:
                     "average": 0.0,
                     "median": 0.0,
                     "max": 0.0,
+                    "standard_deviation": 0.0,
+                    "variance": 0.0,
+                    "p75": 0.0,
+                    "p90": 0.0,
+                    "p95": 0.0,
+                    "reserve_hint": 0.0,
                     "active_months": 0,
                     "zero_months": 3,
                     "coefficient_of_variation": 0.0,
@@ -144,6 +156,10 @@ async def test_quant_get_budget_diagnostics_impl_returns_fit_metrics() -> None:
     assert social["category"] == "社交"
     assert social["monthly_amounts"]["2026-02"] == 0.0
     assert social["average"] == 443.3
+    assert social["p75"] == 665.95
+    assert social["p90"] == 800.76
+    assert social["p95"] == 845.88
+    assert social["reserve_hint"] == 134.81
     phone = out["budget_diagnostics"]["categories"][1]
     assert phone["category_type"] == "sparse_observed"
     assert phone["requires_user_confirmation"] is True

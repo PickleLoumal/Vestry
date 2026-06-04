@@ -41,6 +41,7 @@ def test_file_tool_result_store_persists_preview_and_fetches_views(tmp_path: Pat
         "key_metrics": {
             "metrics.runway_months": 7.5,
             "metrics.avg_burn": 12_500,
+            "rows.length": 2,
         },
     }
     assert Path(reference.path).exists()
@@ -60,6 +61,7 @@ def test_file_tool_result_store_persists_preview_and_fetches_views(tmp_path: Pat
             "key_metrics": {
                 "metrics.runway_months": 7.5,
                 "metrics.avg_burn": 12_500,
+                "rows.length": 2,
             },
         },
     }
@@ -135,3 +137,42 @@ def test_file_tool_result_store_rejects_path_traversal_reference_ids(
             reference_id="../../secrets",
             view="full",
         )
+
+
+def test_file_tool_result_store_reports_invalid_list_select_path(
+    tmp_path: Path,
+) -> None:
+    from vestry.orchestrator.tool_result_store import FileToolResultStore
+
+    store = FileToolResultStore(base_dir=tmp_path)
+    reference = store.persist(
+        session_id="sess-1",
+        call_id="call-1",
+        tool_name="quant_get_budget_diagnostics",
+        output={"categories": [{"name": "餐饮"}]},
+        summary="Budget diagnostics",
+        reference_kind="json_ref",
+        fetch_tool_name="tool_result_fetch",
+    )
+
+    result = store.fetch(
+        session_id="sess-1",
+        reference_id=reference.reference_id,
+        view="full",
+        select_path="categories.1.name",
+    )
+
+    assert result["kind"] == "tool_result_fetch_path_unavailable"
+    assert result["path_error"] == {
+        "reason": "list_index_out_of_range",
+        "selected_path": "categories.1.name",
+        "container_path": "categories",
+        "segment": "1",
+        "requested_index": 1,
+        "available_length": 1,
+        "valid_index_range": "0-0",
+    }
+    assert result["preview"] == {
+        "summary": "Budget diagnostics",
+        "key_metrics": {"categories.length": 1},
+    }

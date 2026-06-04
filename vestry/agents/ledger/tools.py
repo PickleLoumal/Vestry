@@ -796,6 +796,7 @@ def _budget_plan_display_content(
     *,
     baseline: dict[str, Any] | None = None,
     recent_averages: dict[str, Any] | None = None,
+    recent_stats: dict[str, Any] | None = None,
 ) -> tuple[dict[str, Any], dict[str, Any]]:
     total_amount = float(payload.get("total_amount") or 0)
     category_allocations = list(payload.get("allocations") or [])
@@ -804,6 +805,7 @@ def _budget_plan_display_content(
     previous_category_allocations = list(baseline.get("allocations") or [])
     previous_tag_allocations = list(baseline.get("tag_allocations") or [])
     recent_averages = recent_averages or {}
+    recent_stats = recent_stats or {}
     category_total = sum(
         float(row.get("amount") or 0)
         for row in category_allocations
@@ -835,6 +837,11 @@ def _budget_plan_display_content(
         "tag_three_month_average_allocations": list(
             recent_averages.get("tag_allocations") or []
         ),
+        "allocation_stats_months": list(recent_stats.get("months") or []),
+        "category_allocation_stats": list(
+            recent_stats.get("category_allocations") or []
+        ),
+        "tag_allocation_stats": list(recent_stats.get("tag_allocations") or []),
     }
     impact = {
         "total_amount": round(total_amount, 2),
@@ -888,10 +895,16 @@ async def _budget_plan_revision_content(
         "tag_allocations": previous_details.get("tag_three_month_average_allocations")
         or [],
     }
+    recent_stats = {
+        "months": previous_details.get("allocation_stats_months") or [],
+        "category_allocations": previous_details.get("category_allocation_stats") or [],
+        "tag_allocations": previous_details.get("tag_allocation_stats") or [],
+    }
     details, impact = _budget_plan_display_content(
         payload,
         baseline=baseline,
         recent_averages=recent_averages,
+        recent_stats=recent_stats,
     )
     return ProposalRevisionContent(
         summary=title or "Budget plan",
@@ -1835,8 +1848,9 @@ def create_ledger_proposal_tools(
             name="propose_budget_plan",
             description=(
                 "Prepare 1-3 complete budget plan scenarios that require explicit user approval before execution. "
-                "Call budget_get_plan first, then submit each scenario as a full target snapshot: total_amount, "
-                "complete root-category allocations, and complete required budget-tag allocations. Do not ask the "
+                "Call budget_get_plan first and use quant_get_budget_diagnostics when changing category amounts, "
+                "then submit each scenario as a full target snapshot: total_amount, complete root-category "
+                "allocations, and complete required budget-tag allocations. Do not ask the "
                 "user whether the change applies only this month or from this month onward; the approval card forces "
                 "that scope choice before posting. Category allocations and tag allocations are independent caps: "
                 "each sum must be <= total_amount, but they do not need to equal each other. Category-only changes "
@@ -1845,7 +1859,12 @@ def create_ledger_proposal_tools(
                 "category allocation returned by budget_get_plan except the explicitly named source/target "
                 "categories; never set untargeted categories to 0. Housing/住房 is a fixed category: when "
                 "budget_get_plan returns fixed_category_suggestions for it, copy that suggested_amount into "
-                "every scenario instead of re-estimating or reducing housing."
+                "every scenario instead of re-estimating or reducing housing. For flexible categories, use "
+                "history distribution semantics: P75 is the suggested target for normal recurring spend, P90 is "
+                "the reserve-planning bound, and P95 is tail-risk evidence rather than the default target. Use "
+                "SD/CV to separate stable categories from volatile ones; volatile categories should usually "
+                "place excess need into buffer instead of permanently raising the target. Explain reserve_hint "
+                "= P90 - P75 and buffer_need = max(0, P90 - target) when the diagnostics support it."
             ),
             parameters={
                 "type": "object",
@@ -2311,6 +2330,7 @@ def create_ledger_proposal_tools(
         current_plan = await repo.get_plan(month=month)
         baseline = _budget_plan_baseline_from_plan(current_plan)
         recent_averages: dict[str, Any] = {}
+        recent_stats: dict[str, Any] = {}
         get_recent_allocation_averages = getattr(
             repo, "get_recent_allocation_averages", None
         )
@@ -2319,12 +2339,19 @@ def create_ledger_proposal_tools(
                 month=month,
                 months=3,
             )
+        get_recent_allocation_stats = getattr(repo, "get_recent_allocation_stats", None)
+        if callable(get_recent_allocation_stats):
+            recent_stats = await get_recent_allocation_stats(
+                month=month,
+                months=6,
+            )
         for scenario in scenarios:
             scenario = _merge_budget_plan_snapshot_with_baseline(scenario, baseline)
             details, impact = _budget_plan_display_content(
                 scenario,
                 baseline=baseline,
                 recent_averages=recent_averages,
+                recent_stats=recent_stats,
             )
             entries.append(
                 {

@@ -39,8 +39,9 @@ describe('ToolPermissionCard.budgetPlan', () => {
     expect(screen.getAllByText('餐饮').length).toBeGreaterThanOrEqual(1)
     expect(screen.getAllByText('购物').length).toBeGreaterThanOrEqual(1)
     expect(screen.getAllByText('住房').length).toBeGreaterThanOrEqual(1)
-    expect(screen.getAllByText('3 mo avg').length).toBeGreaterThanOrEqual(1)
-    expect(screen.getAllByText('9,200').length).toBeGreaterThanOrEqual(1)
+    expect(screen.getAllByText('Before').length).toBeGreaterThanOrEqual(1)
+    expect(screen.getAllByText('8,500').length).toBeGreaterThanOrEqual(1)
+    expect(screen.queryByText('Variable · 23%')).not.toBeInTheDocument()
     expect(screen.getAllByText('+1,500').length).toBeGreaterThanOrEqual(1)
     expect(screen.getAllByText('-200').length).toBeGreaterThanOrEqual(1)
     expect(screen.getAllByText('Buffer').length).toBeGreaterThanOrEqual(2)
@@ -59,11 +60,13 @@ describe('ToolPermissionCard.budgetPlan', () => {
 
     fireEvent.click(screen.getByRole('tab', { name: 'Raise global budget' }))
     const approveRaise = screen.getByRole('button', { name: 'Approve Raise global budget' })
-    expect(approveRaise).toBeDisabled()
-
-    fireEvent.click(screen.getByRole('radio', { name: 'Only this month' }))
     expect(approveRaise).toBeEnabled()
+    expect(screen.queryByRole('radio', { name: 'Only this month' })).not.toBeInTheDocument()
+
     fireEvent.click(approveRaise)
+    expect(screen.getByRole('dialog', { name: 'Apply budget plan' })).toBeInTheDocument()
+    fireEvent.click(screen.getByRole('radio', { name: 'Only this month' }))
+    fireEvent.click(screen.getByRole('button', { name: 'Approve' }))
 
     expect(onApproveProposalGroupItem).toHaveBeenCalledWith(
       42,
@@ -73,6 +76,40 @@ describe('ToolPermissionCard.budgetPlan', () => {
       { scope: 'this_month' },
       true
     )
+  })
+
+  it('moves allocation statistics into the info hover card beside the allocation name', () => {
+    render(
+      <ToolPermissionCard
+        proposalGroup={buildBudgetPlanProposalGroup()}
+        messageId={42}
+        canAct
+        onApproveProposalGroup={vi.fn()}
+        onApproveProposalGroupItem={vi.fn()}
+        onRejectProposalGroup={vi.fn()}
+        onRejectProposalGroupItem={vi.fn()}
+        onEditProposalGroupItem={vi.fn()}
+        facts={PROPOSAL_FACTS}
+      />
+    )
+
+    const foodInfoButton = screen.getAllByRole('button', { name: 'Allocation stats for 餐饮' })[0]
+    fireEvent.pointerEnter(foodInfoButton)
+
+    expect(screen.getByText('Sample')).toBeInTheDocument()
+    expect(screen.getByText('Center')).toBeInTheDocument()
+    expect(screen.getByText('Spread')).toBeInTheDocument()
+    expect(screen.getByText('Percentiles')).toBeInTheDocument()
+    expect(screen.getByText('Budget read')).toBeInTheDocument()
+    expect(screen.getByText('SD')).toBeInTheDocument()
+    expect(screen.getByText('Variance')).toBeInTheDocument()
+    expect(screen.getByText('CV')).toBeInTheDocument()
+    expect(screen.getByText('Variable · 23%')).toBeInTheDocument()
+    expect(screen.getByText('P75 target')).toBeInTheDocument()
+    expect(screen.getByText('P90 reserve')).toBeInTheDocument()
+    expect(screen.getByText('P95 tail')).toBeInTheDocument()
+    expect(screen.getByText('Reserve hint')).toBeInTheDocument()
+    expect(screen.getByText('Buffer need')).toBeInTheDocument()
   })
 
   it('rejects one budget plan scenario without rejecting the group', () => {
@@ -144,6 +181,7 @@ describe('ToolPermissionCard.budgetPlan', () => {
           previousAmount: null,
           delta: null,
           threeMonthAverage: null,
+          allocationStats: null,
         })),
         'earth'
       ).values(),
@@ -171,14 +209,12 @@ describe('ToolPermissionCard.budgetPlan', () => {
       />
     )
 
-    const scopeRadio = screen.getByRole('radio', { name: 'Only this month' })
     const rejectButton = screen.getByRole('button', { name: 'Reject Raise global budget' })
     const approveButton = screen.getByRole('button', { name: 'Approve Raise global budget' })
 
-    expect(scopeRadio).toBeInTheDocument()
+    expect(screen.queryByRole('radio', { name: 'Only this month' })).not.toBeInTheDocument()
     expect(rejectButton).toBeInTheDocument()
     expect(approveButton).toBeInTheDocument()
-    expect(scopeRadio).toBeDisabled()
     expect(rejectButton).toBeDisabled()
     expect(approveButton).toBeDisabled()
     expect(rejectButton.closest('.rounded-2xl')?.className).not.toContain('opacity-70')
