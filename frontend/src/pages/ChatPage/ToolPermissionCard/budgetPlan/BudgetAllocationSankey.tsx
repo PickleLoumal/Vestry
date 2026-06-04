@@ -20,12 +20,38 @@ type BudgetAllocationPalette = {
 
 export const BUDGET_ALLOCATION_COLOR_PALETTES = {
   earth: {
-    flow: ['#B6C2C8', '#C4B09F', '#A3B59F', '#ECE8DE', '#D3AF9E', '#E2C4A4', '#B4B4B4'],
-    other: '#B4B4B4',
+    flow: [
+      '#93A4ACCC',
+      '#B09580CC',
+      '#819C7BCC',
+      '#D8D0BECC',
+      '#C18E78CC',
+      '#D3AA77CC',
+      '#969696CC',
+      '#9D8BA2CC',
+      '#8FA0B8CC',
+      '#B8A76ECC',
+      '#B98C8CCC',
+      '#A5AD91CC',
+    ],
+    other: '#969696CC',
   },
   classic: {
-    flow: ['#d9e2f1', '#eadfd8', '#dfe8dd', '#eadfea', '#dde7ea', '#eee5d3', '#eadfe5'],
-    other: '#e4e4e7',
+    flow: [
+      '#b9c9de',
+      '#d8c6bc',
+      '#c2d4be',
+      '#d7c1d7',
+      '#bdd4d9',
+      '#ddcda9',
+      '#d8bdca',
+      '#c7c9d8',
+      '#d4bdb8',
+      '#bfc8aa',
+      '#c3b8d6',
+      '#d2c2a3',
+    ],
+    other: '#c8c8ce',
   },
 } satisfies Record<string, BudgetAllocationPalette>
 
@@ -43,14 +69,16 @@ const rankedTargets = (rows: BudgetPlanAllocationRow[]) => {
   return { head, otherTotal }
 }
 
-/** Single source of truth for per-category flow colors, shared with the table swatches. */
+/** Single source of truth for per-category colors, shared with table swatches and strip charts. */
 export const budgetAllocationColorByKey = (
   rows: BudgetPlanAllocationRow[],
   paletteName: BudgetAllocationPaletteName = DEFAULT_BUDGET_ALLOCATION_PALETTE
 ): ReadonlyMap<string, string> => {
-  const { head } = rankedTargets(rows)
   const palette = BUDGET_ALLOCATION_COLOR_PALETTES[paletteName]
-  return new Map(head.map((r, i) => [r.key, palette.flow[i % palette.flow.length]]))
+  const colorRows = [...rows].sort(
+    (a, b) => Number(a.amount === 0) - Number(b.amount === 0) || b.amount - a.amount
+  )
+  return new Map(colorRows.map((r, i) => [r.key, palette.flow[i % palette.flow.length]]))
 }
 
 type SankeyDatum = {

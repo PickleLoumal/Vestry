@@ -3,6 +3,7 @@ import { beforeEach, describe, expect, it, vi } from 'vitest'
 
 import './ToolPermissionCard.testSupport'
 import { ToolPermissionCard } from '../ToolPermissionCard'
+import { budgetAllocationColorByKey } from '../ToolPermissionCard/budgetPlan/BudgetAllocationSankey'
 import {
   PROPOSAL_FACTS,
   buildBudgetPlanProposalGroup,
@@ -38,8 +39,11 @@ describe('ToolPermissionCard.budgetPlan', () => {
     expect(screen.getAllByText('餐饮').length).toBeGreaterThanOrEqual(1)
     expect(screen.getAllByText('购物').length).toBeGreaterThanOrEqual(1)
     expect(screen.getAllByText('住房').length).toBeGreaterThanOrEqual(1)
-    expect(screen.getAllByText('+1,500 HKD').length).toBeGreaterThanOrEqual(1)
-    expect(screen.getAllByText('-200 HKD').length).toBeGreaterThanOrEqual(1)
+    expect(screen.getAllByText('3 mo avg').length).toBeGreaterThanOrEqual(1)
+    expect(screen.getAllByText('9,200').length).toBeGreaterThanOrEqual(1)
+    expect(screen.getAllByText('+1,500').length).toBeGreaterThanOrEqual(1)
+    expect(screen.getAllByText('-200').length).toBeGreaterThanOrEqual(1)
+    expect(screen.getAllByText('Buffer').length).toBeGreaterThanOrEqual(2)
     expect(screen.queryByText('cat_food')).not.toBeInTheDocument()
     expect(screen.queryByText('cat_rent')).not.toBeInTheDocument()
     expect(screen.queryByText('cat_shopping')).not.toBeInTheDocument()
@@ -49,9 +53,9 @@ describe('ToolPermissionCard.budgetPlan', () => {
       'aria-selected',
       'true'
     )
-    expect(screen.getAllByText('40,000 HKD').length).toBeGreaterThanOrEqual(1)
-    expect(screen.getByText('+1,000 HKD')).toBeInTheDocument()
-    expect(screen.getByText('-500 HKD')).toBeInTheDocument()
+    expect(screen.getAllByText('40,000').length).toBeGreaterThanOrEqual(1)
+    expect(screen.getAllByText('+1,000').length).toBeGreaterThanOrEqual(1)
+    expect(screen.getAllByText('-500').length).toBeGreaterThanOrEqual(1)
 
     fireEvent.click(screen.getByRole('tab', { name: 'Raise global budget' }))
     const approveRaise = screen.getByRole('button', { name: 'Approve Raise global budget' })
@@ -91,6 +95,61 @@ describe('ToolPermissionCard.budgetPlan', () => {
     fireEvent.click(screen.getByRole('button', { name: 'Reject Raise global budget' }))
     expect(onRejectProposalGroupItem).toHaveBeenCalledWith(42, 'grp_budget', 'itm_raise', 4)
     expect(onRejectProposalGroup).not.toHaveBeenCalled()
+  })
+
+  it('highlights the matching allocation row when hovering a composition strip segment', () => {
+    const { container } = render(
+      <ToolPermissionCard
+        proposalGroup={buildBudgetPlanProposalGroup()}
+        messageId={42}
+        canAct
+        onApproveProposalGroup={vi.fn()}
+        onApproveProposalGroupItem={vi.fn()}
+        onRejectProposalGroup={vi.fn()}
+        onRejectProposalGroupItem={vi.fn()}
+        onEditProposalGroupItem={vi.fn()}
+        facts={PROPOSAL_FACTS}
+      />
+    )
+
+    const foodStripSegment = container.querySelector('span[title="餐饮"]')
+    const foodRow = screen.getAllByText('餐饮')[0]?.closest('tr')
+
+    if (!foodStripSegment || !foodRow) {
+      throw new Error('Expected the food strip segment and allocation row to render')
+    }
+
+    fireEvent.mouseEnter(foodStripSegment)
+    expect(foodRow).toHaveClass('bg-zinc-50')
+    expect(screen.getByText('25%')).toBeInTheDocument()
+
+    fireEvent.mouseLeave(foodStripSegment)
+    expect(foodRow).not.toHaveClass('bg-zinc-50')
+  })
+
+  it('does not reuse colors across the current budget category allocation set', () => {
+    const colors = [
+      ...budgetAllocationColorByKey(
+        [
+          { key: 'cat_app', label: 'App 订阅', amount: 1800 },
+          { key: 'cat_transport', label: '交通', amount: 1800 },
+          { key: 'cat_rent', label: '住房', amount: 18000 },
+          { key: 'cat_travel', label: '旅行', amount: 2500 },
+          { key: 'cat_gift', label: '礼物', amount: 1000 },
+          { key: 'cat_social', label: '社交', amount: 1200 },
+          { key: 'cat_food', label: '餐饮', amount: 10000 },
+          { key: 'cat_shopping', label: '购物', amount: 2500 },
+        ].map((row) => ({
+          ...row,
+          previousAmount: null,
+          delta: null,
+          threeMonthAverage: null,
+        })),
+        'earth'
+      ).values(),
+    ]
+
+    expect(new Set(colors).size).toBe(colors.length)
   })
 
   it('keeps rejected budget plan cards full opacity with their footer controls visible', () => {

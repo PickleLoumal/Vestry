@@ -2319,6 +2319,27 @@ async def test_propose_budget_plan_creates_independent_complete_scenarios() -> N
                 ],
             }
 
+        async def get_recent_allocation_averages(
+            self,
+            *,
+            month: str,
+            months: int = 3,
+        ) -> dict[str, object]:
+            assert month == "2026-05"
+            assert months == 3
+            return {
+                "months": ["2026-02", "2026-03", "2026-04"],
+                "currency": "HKD",
+                "category_allocations": [
+                    {"category_id": "cat-food", "amount": 6500.0},
+                    {"category_id": "cat-rent", "amount": 9000.0},
+                ],
+                "tag_allocations": [
+                    {"tag": "日常开支", "amount": 7600.0},
+                    {"tag": "固定支出", "amount": 9000.0},
+                ],
+            }
+
     monkeypatch = pytest.MonkeyPatch()
     monkeypatch.setattr(ledger_tools, "LedgerBudgetRepository", FakeBudgetRepo)
     proposal_service = ProposalService(store=InMemoryProposalStore(), executors={})
@@ -2398,6 +2419,23 @@ async def test_propose_budget_plan_creates_independent_complete_scenarios() -> N
     assert first["current_revision"]["details"]["previous_category_allocations"] == [
         {"category_id": "cat-food", "amount": 6000.0},
         {"category_id": "cat-rent", "amount": 9000.0},
+    ]
+    assert first["current_revision"]["details"]["three_month_average_months"] == [
+        "2026-02",
+        "2026-03",
+        "2026-04",
+    ]
+    assert first["current_revision"]["details"][
+        "category_three_month_average_allocations"
+    ] == [
+        {"category_id": "cat-food", "amount": 6500.0},
+        {"category_id": "cat-rent", "amount": 9000.0},
+    ]
+    assert first["current_revision"]["details"][
+        "tag_three_month_average_allocations"
+    ] == [
+        {"tag": "日常开支", "amount": 7600.0},
+        {"tag": "固定支出", "amount": 9000.0},
     ]
 
 
@@ -2506,6 +2544,13 @@ async def test_budget_plan_revision_content_preserves_baseline_after_scope_patch
                 {"category_id": "dining", "amount": 2800.0}
             ],
             "previous_tag_allocations": [{"tag": "日常开支", "amount": 6800.0}],
+            "three_month_average_months": ["2026-02", "2026-03", "2026-04"],
+            "category_three_month_average_allocations": [
+                {"category_id": "dining", "amount": 3200.0}
+            ],
+            "tag_three_month_average_allocations": [
+                {"tag": "日常开支", "amount": 7000.0}
+            ],
         },
         impact_snapshot={},
         created_at=datetime(2026, 5, 1, tzinfo=UTC),
@@ -2530,6 +2575,17 @@ async def test_budget_plan_revision_content_preserves_baseline_after_scope_patch
     ]
     assert content.details["previous_tag_allocations"] == [
         {"tag": "日常开支", "amount": 6800.0}
+    ]
+    assert content.details["three_month_average_months"] == [
+        "2026-02",
+        "2026-03",
+        "2026-04",
+    ]
+    assert content.details["category_three_month_average_allocations"] == [
+        {"category_id": "dining", "amount": 3200.0}
+    ]
+    assert content.details["tag_three_month_average_allocations"] == [
+        {"tag": "日常开支", "amount": 7000.0}
     ]
 
 

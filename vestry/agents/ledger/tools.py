@@ -126,7 +126,9 @@ async def _assert_category_exists(category_id: str) -> None:
 
 async def _assert_piggy_bank_exists(piggy_bank_id: str) -> None:
     async with session_scope() as session:
-        row = await session.get(PiggyBankModel, TransactionWriteService()._coerce_uuid(piggy_bank_id))
+        row = await session.get(
+            PiggyBankModel, TransactionWriteService()._coerce_uuid(piggy_bank_id)
+        )
         if row is None:
             raise ValueError("Piggy bank not found")
 
@@ -396,14 +398,22 @@ async def _resolve_transaction_references(
         if matched_account is not None and matched_account.get("id"):
             resolved_arguments["source_account_id"] = str(matched_account["id"])
 
-    destination_account_reference = str(arguments.get("destination_account_id") or "").strip()
-    if destination_account_reference and not _is_uuid_reference(destination_account_reference):
+    destination_account_reference = str(
+        arguments.get("destination_account_id") or ""
+    ).strip()
+    if destination_account_reference and not _is_uuid_reference(
+        destination_account_reference
+    ):
         matched_destination_account = _match_account_reference(
             destination_account_reference,
             accounts,
         )
-        if matched_destination_account is not None and matched_destination_account.get("id"):
-            resolved_arguments["destination_account_id"] = str(matched_destination_account["id"])
+        if matched_destination_account is not None and matched_destination_account.get(
+            "id"
+        ):
+            resolved_arguments["destination_account_id"] = str(
+                matched_destination_account["id"]
+            )
 
     category_reference = str(arguments.get("category_id") or "").strip()
     if (
@@ -430,7 +440,9 @@ async def _resolve_installment_references(
     accounts: list[dict[str, Any]] = []
     categories: list[dict[str, Any]] = []
 
-    async def _load_reference_rows() -> tuple[list[dict[str, Any]], list[dict[str, Any]]]:
+    async def _load_reference_rows() -> tuple[
+        list[dict[str, Any]], list[dict[str, Any]]
+    ]:
         nonlocal accounts, categories
         if not accounts:
             accounts = await repo.get_all_accounts()
@@ -641,7 +653,9 @@ def _normalize_budget_plan_allocations(
         out.append(
             {
                 key_field: key,
-                "amount": _budget_plan_amount(row.get("amount"), field=f"{label}.amount"),
+                "amount": _budget_plan_amount(
+                    row.get("amount"), field=f"{label}.amount"
+                ),
             }
         )
     return out
@@ -652,7 +666,9 @@ def _normalize_budget_plan_snapshot(payload: dict[str, Any]) -> dict[str, Any]:
     if not re.fullmatch(r"\d{4}-\d{2}", month):
         raise ValueError("month must use YYYY-MM")
     date.fromisoformat(f"{month}-01")
-    total_amount = _budget_plan_amount(payload.get("total_amount"), field="total_amount")
+    total_amount = _budget_plan_amount(
+        payload.get("total_amount"), field="total_amount"
+    )
     currency = str(payload.get("currency") or "HKD").strip().upper()
     if not re.fullmatch(r"[A-Z]{3}", currency):
         raise ValueError("currency must be a 3-letter code")
@@ -687,7 +703,9 @@ def _normalize_budget_plan_snapshot(payload: dict[str, Any]) -> dict[str, Any]:
 
 
 def _budget_plan_baseline_from_plan(plan: dict[str, Any]) -> dict[str, Any]:
-    categories = plan.get("categories") if isinstance(plan.get("categories"), list) else []
+    categories = (
+        plan.get("categories") if isinstance(plan.get("categories"), list) else []
+    )
     tags = plan.get("tags") if isinstance(plan.get("tags"), list) else []
     return {
         "total_amount": _budget_plan_amount(
@@ -758,7 +776,9 @@ def _merge_budget_plan_snapshot_with_baseline(
         for row in snapshot.get("tag_allocations") or []
         if isinstance(row, dict) and str(row.get("tag") or "").strip()
     }
-    baseline_tags = {str(row.get("tag") or "").strip() for row in baseline_tag_allocations}
+    baseline_tags = {
+        str(row.get("tag") or "").strip() for row in baseline_tag_allocations
+    }
     merged["tag_allocations"] = [
         scenario_tag_allocations.get(str(row.get("tag") or "").strip(), row)
         for row in baseline_tag_allocations
@@ -775,6 +795,7 @@ def _budget_plan_display_content(
     payload: dict[str, Any],
     *,
     baseline: dict[str, Any] | None = None,
+    recent_averages: dict[str, Any] | None = None,
 ) -> tuple[dict[str, Any], dict[str, Any]]:
     total_amount = float(payload.get("total_amount") or 0)
     category_allocations = list(payload.get("allocations") or [])
@@ -782,11 +803,16 @@ def _budget_plan_display_content(
     baseline = baseline or {}
     previous_category_allocations = list(baseline.get("allocations") or [])
     previous_tag_allocations = list(baseline.get("tag_allocations") or [])
+    recent_averages = recent_averages or {}
     category_total = sum(
-        float(row.get("amount") or 0) for row in category_allocations if isinstance(row, dict)
+        float(row.get("amount") or 0)
+        for row in category_allocations
+        if isinstance(row, dict)
     )
     tag_total = sum(
-        float(row.get("amount") or 0) for row in tag_allocations if isinstance(row, dict)
+        float(row.get("amount") or 0)
+        for row in tag_allocations
+        if isinstance(row, dict)
     )
     details = {
         "month": str(payload.get("month") or ""),
@@ -802,6 +828,13 @@ def _budget_plan_display_content(
         "previous_total_amount": baseline.get("total_amount"),
         "previous_category_allocations": previous_category_allocations,
         "previous_tag_allocations": previous_tag_allocations,
+        "three_month_average_months": list(recent_averages.get("months") or []),
+        "category_three_month_average_allocations": list(
+            recent_averages.get("category_allocations") or []
+        ),
+        "tag_three_month_average_allocations": list(
+            recent_averages.get("tag_allocations") or []
+        ),
     }
     impact = {
         "total_amount": round(total_amount, 2),
@@ -823,7 +856,9 @@ async def _transaction_revision_content(
         accounts=accounts,
         categories=categories,
     )
-    summary = str(payload.get("description") or previous_revision.summary or "Transaction").strip()
+    summary = str(
+        payload.get("description") or previous_revision.summary or "Transaction"
+    ).strip()
     return ProposalRevisionContent(
         summary=summary or "Transaction",
         details=details,
@@ -835,14 +870,29 @@ async def _budget_plan_revision_content(
     payload: dict[str, Any],
     previous_revision,
 ) -> ProposalRevisionContent:
-    title = str(payload.get("title") or previous_revision.summary or "Budget plan").strip()
+    title = str(
+        payload.get("title") or previous_revision.summary or "Budget plan"
+    ).strip()
     previous_details = dict(getattr(previous_revision, "details", {}) or {})
     baseline = {
         "total_amount": previous_details.get("previous_total_amount"),
         "allocations": previous_details.get("previous_category_allocations") or [],
         "tag_allocations": previous_details.get("previous_tag_allocations") or [],
     }
-    details, impact = _budget_plan_display_content(payload, baseline=baseline)
+    recent_averages = {
+        "months": previous_details.get("three_month_average_months") or [],
+        "category_allocations": previous_details.get(
+            "category_three_month_average_allocations"
+        )
+        or [],
+        "tag_allocations": previous_details.get("tag_three_month_average_allocations")
+        or [],
+    }
+    details, impact = _budget_plan_display_content(
+        payload,
+        baseline=baseline,
+        recent_averages=recent_averages,
+    )
     return ProposalRevisionContent(
         summary=title or "Budget plan",
         details=details,
@@ -854,7 +904,9 @@ async def _subscription_revision_content(
     payload: dict[str, Any],
     previous_revision,
 ) -> ProposalRevisionContent:
-    summary = str(payload.get("name") or previous_revision.summary or "Subscription").strip()
+    summary = str(
+        payload.get("name") or previous_revision.summary or "Subscription"
+    ).strip()
     return ProposalRevisionContent(
         summary=summary or "Subscription",
         details={
@@ -891,10 +943,7 @@ async def _subscription_update_revision_content(
         key: _subscription_json_safe_value(previous_before.get(key, current.get(key)))
         for key in changed_keys
     }
-    after = {
-        key: _subscription_json_safe_value(patch.get(key))
-        for key in changed_keys
-    }
+    after = {key: _subscription_json_safe_value(patch.get(key)) for key in changed_keys}
     subscription_id = str(payload.get("subscription_id") or "").strip()
     details = dict(previous_details)
     details.update(
@@ -919,7 +968,9 @@ async def _installment_revision_content(
     payload: dict[str, Any],
     previous_revision,
 ) -> ProposalRevisionContent:
-    summary = str(payload.get("name") or previous_revision.summary or "Installment").strip()
+    summary = str(
+        payload.get("name") or previous_revision.summary or "Installment"
+    ).strip()
     repo = LedgerTransactionRepository()
     accounts = await repo.get_all_accounts()
     categories = await repo.get_categories()
@@ -947,7 +998,9 @@ async def _installment_settlement_revision_content(
     payload: dict[str, Any],
     previous_revision,
 ) -> ProposalRevisionContent:
-    summary = str(payload.get("name") or previous_revision.summary or "Installment conversion").strip()
+    summary = str(
+        payload.get("name") or previous_revision.summary or "Installment conversion"
+    ).strip()
     conversion_context = payload.get("conversion_context") or {}
     repo = LedgerTransactionRepository()
     accounts = await repo.get_all_accounts()
@@ -967,7 +1020,9 @@ async def _installment_settlement_revision_content(
             "account_display": _account_display_name(account_id, accounts),
             "category_id": category_id,
             "category_display": _category_display_name(category_id, categories),
-            "conversion_context": dict(conversion_context) if isinstance(conversion_context, dict) else {},
+            "conversion_context": dict(conversion_context)
+            if isinstance(conversion_context, dict)
+            else {},
         },
         impact_snapshot={"total_amount": payload.get("total_amount")},
     )
@@ -995,7 +1050,9 @@ async def _savings_transfer_revision_content(
 
 
 async def _normalize_transaction_payload(payload: dict[str, Any]) -> dict[str, Any]:
-    resolved_arguments, _accounts, _categories = await _resolve_transaction_references(payload)
+    resolved_arguments, _accounts, _categories = await _resolve_transaction_references(
+        payload
+    )
     if float(resolved_arguments.get("amount", 0)) <= 0:
         raise ValueError("amount must be positive")
     account_id = str(resolved_arguments.get("source_account_id") or "")
@@ -1007,7 +1064,9 @@ async def _normalize_transaction_payload(payload: dict[str, Any]) -> dict[str, A
     if resolved_arguments.get("category_id"):
         await _assert_category_exists(str(resolved_arguments["category_id"]))
     date.fromisoformat(
-        str(resolved_arguments.get("date") or resolved_arguments.get("transaction_date"))
+        str(
+            resolved_arguments.get("date") or resolved_arguments.get("transaction_date")
+        )
     )
     return dict(resolved_arguments)
 
@@ -1059,7 +1118,9 @@ async def _normalize_subscription_payload(payload: dict[str, Any]) -> dict[str, 
     return normalized
 
 
-async def _normalize_update_subscription_payload(payload: dict[str, Any]) -> dict[str, Any]:
+async def _normalize_update_subscription_payload(
+    payload: dict[str, Any],
+) -> dict[str, Any]:
     subscription_id = str(payload.get("subscription_id") or "").strip()
     if not subscription_id:
         raise ValueError("subscription_id is required")
@@ -1108,7 +1169,9 @@ def _validate_subscription_update_patch(raw_patch: Any) -> dict[str, Any]:
     if "frequency" in patch:
         frequency = str(patch.get("frequency") or "").strip().lower()
         if frequency not in SUBSCRIPTION_FREQUENCIES:
-            raise ValueError("frequency must be one of weekly, monthly, quarterly, yearly")
+            raise ValueError(
+                "frequency must be one of weekly, monthly, quarterly, yearly"
+            )
         patch["frequency"] = frequency
     if "amount" in patch:
         if patch["amount"] is None:
@@ -1155,8 +1218,7 @@ def _subscription_json_safe_value(value: Any) -> Any:
         return [_subscription_json_safe_value(item) for item in value]
     if isinstance(value, dict):
         return {
-            str(key): _subscription_json_safe_value(item)
-            for key, item in value.items()
+            str(key): _subscription_json_safe_value(item) for key, item in value.items()
         }
     return value
 
@@ -1213,12 +1275,8 @@ def _subscription_text_matches_query(value: Any, query: str) -> bool:
     ):
         return True
 
-    if (
-        len(compact_query) >= SUBSCRIPTION_MIN_TOKEN_MATCH_LENGTH
-        and (
-            normalized_query in normalized_value
-            or compact_query in compact_value
-        )
+    if len(compact_query) >= SUBSCRIPTION_MIN_TOKEN_MATCH_LENGTH and (
+        normalized_query in normalized_value or compact_query in compact_value
     ):
         return True
     if len(compact_query) < SUBSCRIPTION_MIN_FUZZY_MATCH_LENGTH:
@@ -1272,7 +1330,9 @@ async def _normalize_installment_payload(payload: dict[str, Any]) -> dict[str, A
     return normalized
 
 
-async def _normalize_settle_installment_payload(payload: dict[str, Any]) -> dict[str, Any]:
+async def _normalize_settle_installment_payload(
+    payload: dict[str, Any],
+) -> dict[str, Any]:
     command = InstallmentSettlementCommand.from_mapping(payload)
     await _assert_account_exists(command.account_id)
     if command.category_id:
@@ -1280,23 +1340,33 @@ async def _normalize_settle_installment_payload(payload: dict[str, Any]) -> dict
     return {
         "name": command.name,
         "total_amount": float(command.total_amount),
-        "original_amount": float(command.original_amount) if command.original_amount is not None else None,
+        "original_amount": float(command.original_amount)
+        if command.original_amount is not None
+        else None,
         "currency": command.currency,
         "frequency": command.frequency,
         "installments_total": command.installments_total,
         "installment_amount": float(command.installment_amount),
-        "fee_total": float(command.fee_total) if command.fee_total is not None else None,
-        "fee_per_period": float(command.fee_per_period) if command.fee_per_period is not None else None,
+        "fee_total": float(command.fee_total)
+        if command.fee_total is not None
+        else None,
+        "fee_per_period": float(command.fee_per_period)
+        if command.fee_per_period is not None
+        else None,
         "settle_date": command.settle_date.isoformat(),
         "first_due_date": command.first_due_date.isoformat(),
         "first_payment_date": (
-            command.first_payment_date.isoformat() if command.first_payment_date is not None else None
+            command.first_payment_date.isoformat()
+            if command.first_payment_date is not None
+            else None
         ),
         "account_id": command.account_id,
         "category_id": command.category_id,
         "source_transaction_id": command.source_transaction_id,
         "conversion_context": (
-            command.conversion_context.to_dict() if command.conversion_context is not None else None
+            command.conversion_context.to_dict()
+            if command.conversion_context is not None
+            else None
         ),
         "auto_post": command.auto_post,
         "exclude_from_budget": command.exclude_from_budget,
@@ -1305,7 +1375,9 @@ async def _normalize_settle_installment_payload(payload: dict[str, Any]) -> dict
     }
 
 
-async def _normalize_savings_transfer_payload(payload: dict[str, Any]) -> dict[str, Any]:
+async def _normalize_savings_transfer_payload(
+    payload: dict[str, Any],
+) -> dict[str, Any]:
     if float(payload.get("amount", 0)) <= 0:
         raise ValueError("amount must be positive")
     if not str(payload.get("from_account_id") or "").strip():
@@ -1341,7 +1413,9 @@ def create_default_proposal_service() -> ProposalService:
             if payload.get("source_url") is not None
             else None
         )
-        icon_identity = await resolve_subscription_icon(str(payload["name"]), source_url)
+        icon_identity = await resolve_subscription_icon(
+            str(payload["name"]), source_url
+        )
         return await repo.create(
             name=str(payload["name"]),
             source_url=source_url,
@@ -1653,7 +1727,13 @@ def create_ledger_proposal_tools(
                                     ),
                                 },
                             },
-                            "required": ["type", "amount", "description", "date", "source_account_id"],
+                            "required": [
+                                "type",
+                                "amount",
+                                "description",
+                                "date",
+                                "source_account_id",
+                            ],
                             "additionalProperties": True,
                         },
                     },
@@ -1671,7 +1751,10 @@ def create_ledger_proposal_tools(
             parameters={
                 "type": "object",
                 "properties": {
-                    "type": {"type": "string", "enum": ["expense", "income", "transfer"]},
+                    "type": {
+                        "type": "string",
+                        "enum": ["expense", "income", "transfer"],
+                    },
                     "amount": {"type": "number"},
                     "currency": {"type": "string", "default": "HKD"},
                     "description": {"type": "string"},
@@ -1716,7 +1799,13 @@ def create_ledger_proposal_tools(
                         ),
                     },
                 },
-                "required": ["type", "amount", "description", "date", "source_account_id"],
+                "required": [
+                    "type",
+                    "amount",
+                    "description",
+                    "date",
+                    "source_account_id",
+                ],
                 "additionalProperties": True,
             },
         ),
@@ -1805,7 +1894,12 @@ def create_ledger_proposal_tools(
                                     },
                                 },
                             },
-                            "required": ["title", "total_amount", "allocations", "tag_allocations"],
+                            "required": [
+                                "title",
+                                "total_amount",
+                                "allocations",
+                                "tag_allocations",
+                            ],
                             "additionalProperties": False,
                         },
                     },
@@ -1987,11 +2081,20 @@ def create_ledger_proposal_tools(
                 "properties": {
                     "piggy_bank_id": {"type": "string"},
                     "amount": {"type": "number"},
-                    "direction": {"type": "string", "enum": ["add", "remove"], "default": "add"},
+                    "direction": {
+                        "type": "string",
+                        "enum": ["add", "remove"],
+                        "default": "add",
+                    },
                     "from_account_id": {"type": "string"},
                     "to_account_id": {"type": "string"},
                 },
-                "required": ["piggy_bank_id", "amount", "from_account_id", "to_account_id"],
+                "required": [
+                    "piggy_bank_id",
+                    "amount",
+                    "from_account_id",
+                    "to_account_id",
+                ],
                 "additionalProperties": False,
             },
         ),
@@ -2010,7 +2113,9 @@ def create_ledger_proposal_tools(
         raw_tags = arguments.get("tags")
         tag_list: list[str] | None = None
         if isinstance(raw_tags, list):
-            tag_list = [str(x).strip() for x in raw_tags if x is not None and str(x).strip()]
+            tag_list = [
+                str(x).strip() for x in raw_tags if x is not None and str(x).strip()
+            ]
             if not tag_list:
                 tag_list = None
         raw_type = arguments.get("type")
@@ -2030,9 +2135,11 @@ def create_ledger_proposal_tools(
     async def _validate_and_build_transaction_entry(
         txn_arguments: dict[str, Any],
     ) -> dict[str, Any]:
-        resolved_arguments, accounts, categories = await _resolve_transaction_references(
-            txn_arguments
-        )
+        (
+            resolved_arguments,
+            accounts,
+            categories,
+        ) = await _resolve_transaction_references(txn_arguments)
         if float(resolved_arguments.get("amount", 0)) <= 0:
             raise ValueError("amount must be positive")
         account_id = str(resolved_arguments.get("source_account_id") or "")
@@ -2040,11 +2147,16 @@ def create_ledger_proposal_tools(
             raise ValueError("source_account_id is required")
         await _assert_account_exists(account_id)
         if resolved_arguments.get("destination_account_id"):
-            await _assert_account_exists(str(resolved_arguments["destination_account_id"]))
+            await _assert_account_exists(
+                str(resolved_arguments["destination_account_id"])
+            )
         if resolved_arguments.get("category_id"):
             await _assert_category_exists(str(resolved_arguments["category_id"]))
         date.fromisoformat(
-            str(resolved_arguments.get("date") or resolved_arguments.get("transaction_date"))
+            str(
+                resolved_arguments.get("date")
+                or resolved_arguments.get("transaction_date")
+            )
         )
         display_details = _build_transaction_display_details(
             resolved_arguments,
@@ -2055,7 +2167,8 @@ def create_ledger_proposal_tools(
             "action_type": "create_transaction",
             "payload": dict(resolved_arguments),
             "impact_snapshot": {},
-            "summary": str(resolved_arguments.get("description") or "").strip() or "Transaction",
+            "summary": str(resolved_arguments.get("description") or "").strip()
+            or "Transaction",
             "details": display_details,
         }
 
@@ -2119,7 +2232,11 @@ def create_ledger_proposal_tools(
             entries=entries,
             assign_legacy_ids_for_single_item=False,
         )
-        summary = f"Prepared {n} transaction proposals" if n > 1 else "Prepared 1 transaction proposal"
+        summary = (
+            f"Prepared {n} transaction proposals"
+            if n > 1
+            else "Prepared 1 transaction proposal"
+        )
         return grouped_tool_result(
             document=doc,
             summary=summary,
@@ -2193,9 +2310,22 @@ def create_ledger_proposal_tools(
         repo = LedgerBudgetRepository()
         current_plan = await repo.get_plan(month=month)
         baseline = _budget_plan_baseline_from_plan(current_plan)
+        recent_averages: dict[str, Any] = {}
+        get_recent_allocation_averages = getattr(
+            repo, "get_recent_allocation_averages", None
+        )
+        if callable(get_recent_allocation_averages):
+            recent_averages = await get_recent_allocation_averages(
+                month=month,
+                months=3,
+            )
         for scenario in scenarios:
             scenario = _merge_budget_plan_snapshot_with_baseline(scenario, baseline)
-            details, impact = _budget_plan_display_content(scenario, baseline=baseline)
+            details, impact = _budget_plan_display_content(
+                scenario,
+                baseline=baseline,
+                recent_averages=recent_averages,
+            )
             entries.append(
                 {
                     "action_type": "save_budget_plan",
@@ -2350,7 +2480,9 @@ def create_ledger_proposal_tools(
 
         action = str(change.get("action") or "").strip()
         if action not in {"create", "update", "pause", "resume", "delete"}:
-            raise ValueError("action must be one of create, update, pause, resume, delete")
+            raise ValueError(
+                "action must be one of create, update, pause, resume, delete"
+            )
         if action != "create":
             subscription_id = str(change.get("subscription_id") or "").strip()
             if not subscription_id:
@@ -2362,9 +2494,11 @@ def create_ledger_proposal_tools(
                 normalized_patch = _validate_subscription_update_patch(
                     change.get("patch")
                 )
-                normalized_patch, _patch_accounts, _patch_categories = (
-                    await _resolve_subscription_references(normalized_patch)
-                )
+                (
+                    normalized_patch,
+                    _patch_accounts,
+                    _patch_categories,
+                ) = await _resolve_subscription_references(normalized_patch)
                 await _validate_subscription_update_patch_references(normalized_patch)
             payload = {
                 key: value
@@ -2387,7 +2521,9 @@ def create_ledger_proposal_tools(
             details = await _existing_subscription_details(
                 action=action,
                 subscription_id=subscription_id,
-                patch=payload.get("patch") if isinstance(payload.get("patch"), dict) else None,
+                patch=payload.get("patch")
+                if isinstance(payload.get("patch"), dict)
+                else None,
             )
             return {
                 "action_type": f"{action}_subscription",
@@ -2421,9 +2557,7 @@ def create_ledger_proposal_tools(
                 "name": str(normalized.get("name") or ""),
                 "currency": str(normalized.get("currency") or "HKD"),
                 "frequency": str(normalized.get("frequency") or "monthly"),
-                "billing_anchor_date": str(
-                    normalized.get("billing_anchor_date") or ""
-                ),
+                "billing_anchor_date": str(normalized.get("billing_anchor_date") or ""),
                 "account_id": account_id,
                 "account_display": _account_display_name(account_id, accounts),
                 "category_id": category_id,
@@ -2487,9 +2621,11 @@ def create_ledger_proposal_tools(
             session_id=session_id or _current_runtime_context().session_id,
             actor=actor or _current_runtime_context().actor,
         )
-        resolved_arguments, _accounts, _categories = await _resolve_installment_references(
-            arguments
-        )
+        (
+            resolved_arguments,
+            _accounts,
+            _categories,
+        ) = await _resolve_installment_references(arguments)
         if float(resolved_arguments.get("total_amount", 0)) <= 0:
             raise ValueError("total_amount must be positive")
         await _assert_account_exists(str(resolved_arguments.get("account_id") or ""))
@@ -2512,7 +2648,9 @@ def create_ledger_proposal_tools(
                 "frequency": str(resolved_arguments.get("frequency") or "monthly"),
                 "settle_date": str(resolved_arguments.get("settle_date") or ""),
                 "first_due_date": str(resolved_arguments.get("first_due_date") or ""),
-                "first_payment_date": str(resolved_arguments.get("first_payment_date") or ""),
+                "first_payment_date": str(
+                    resolved_arguments.get("first_payment_date") or ""
+                ),
                 "account_id": str(resolved_arguments.get("account_id") or ""),
                 "account_display": _account_display_name(
                     str(resolved_arguments.get("account_id") or ""),
@@ -2523,7 +2661,9 @@ def create_ledger_proposal_tools(
                     str(resolved_arguments.get("category_id") or ""),
                     _categories,
                 ),
-                "conversion_context": dict(resolved_arguments.get("conversion_context") or {}),
+                "conversion_context": dict(
+                    resolved_arguments.get("conversion_context") or {}
+                ),
             }
         else:
             if not str(resolved_arguments.get("currency") or "").strip():
@@ -2573,7 +2713,8 @@ def create_ledger_proposal_tools(
             kind=kind,
             title=title,
             group_summary=group_summary,
-            item_summary=str(resolved_arguments.get("name") or "Installment").strip() or "Installment",
+            item_summary=str(resolved_arguments.get("name") or "Installment").strip()
+            or "Installment",
             tool_summary=tool_summary,
             payload=dict(resolved_arguments),
             details=details,

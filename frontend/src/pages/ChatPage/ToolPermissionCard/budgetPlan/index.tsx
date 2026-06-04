@@ -1,9 +1,10 @@
 import { Button } from '@/components/ui/Button'
 import { cn } from '@/lib/utils'
 import { useGSAP } from '@gsap/react'
+import { Tick02Icon } from '@hugeicons/core-free-icons'
+import { HugeiconsIcon } from '@hugeicons/react'
 import gsap from 'gsap'
-import { Check } from 'lucide-react'
-import { useRef } from 'react'
+import { useRef, useState } from 'react'
 import type { ProposalItemView } from '../../proposals/types'
 import { type InlineFactRenderCtx, renderInlineFactRefs } from '../shared/factRefs'
 import { formatCellValue } from '../shared/formatters'
@@ -12,11 +13,12 @@ import {
   BudgetAllocationSankey,
   budgetAllocationColorByKey,
 } from './BudgetAllocationSankey'
-import { formatBudgetPlanDelta } from './helpers'
 
 export type BudgetPlanScope = '' | 'this_month' | 'from_month'
 
 const DEFAULT_BUDGET_PLAN_ALLOCATION_PALETTE: BudgetAllocationPaletteName = 'earth'
+type CategoryAllocationVisualMode = 'sankey' | 'delta_lines' | 'composition_strip'
+const CATEGORY_ALLOCATION_VISUAL_MODE: CategoryAllocationVisualMode = 'composition_strip'
 
 gsap.registerPlugin(useGSAP)
 
@@ -70,7 +72,7 @@ const BudgetPlanScopeCheck = () => {
 
   return (
     <span ref={ref} className="inline-flex shrink-0">
-      <Check className="size-3" aria-hidden="true" />
+      <HugeiconsIcon icon={Tick02Icon} size={12} strokeWidth={1.8} aria-hidden />
     </span>
   )
 }
@@ -117,13 +119,15 @@ export type BudgetPlanAllocationRow = {
   amount: number
   previousAmount: number | null
   delta: number | null
+  threeMonthAverage: number | null
 }
 
 export const budgetPlanAllocationRows = (
   value: unknown,
   key: 'category_id' | 'tag',
   labelById?: ReadonlyMap<string, string>,
-  previousByKey?: ReadonlyMap<string, number>
+  previousByKey?: ReadonlyMap<string, number>,
+  threeMonthAverageByKey?: ReadonlyMap<string, number>
 ): BudgetPlanAllocationRow[] => {
   if (!Array.isArray(value)) return []
   return value
@@ -134,12 +138,14 @@ export const budgetPlanAllocationRows = (
       const amount = readNumber(obj.amount)
       if (!rawLabel || amount === null) return null
       const previousAmount = previousByKey?.get(rawLabel) ?? null
+      const threeMonthAverage = threeMonthAverageByKey?.get(rawLabel) ?? null
       return {
         key: rawLabel,
         label: labelById?.get(rawLabel) ?? rawLabel,
         amount,
         previousAmount,
         delta: previousAmount === null ? null : amount - previousAmount,
+        threeMonthAverage,
       }
     })
     .filter((row): row is BudgetPlanAllocationRow => row !== null)
@@ -186,6 +192,22 @@ export const budgetPlanPreviousAmountByKey = (
   )
 }
 
+const budgetPlanAmountByKey = (
+  value: unknown,
+  key: 'category_id' | 'tag'
+): ReadonlyMap<string, number> => {
+  if (!Array.isArray(value)) return new Map()
+  return new Map(
+    value.flatMap((row) => {
+      if (!row || typeof row !== 'object' || Array.isArray(row)) return []
+      const obj = row as Record<string, unknown>
+      const rawKey = typeof obj[key] === 'string' ? obj[key].trim() : ''
+      const amount = readNumber(obj.amount)
+      return rawKey && amount !== null ? [[rawKey, amount] as const] : []
+    })
+  )
+}
+
 const budgetPlanDeltaClassName = (delta: number | null): string =>
   cn(
     'tabular-nums',
@@ -196,29 +218,88 @@ const budgetPlanDeltaClassName = (delta: number | null): string =>
         : 'text-rose-600'
   )
 
+const BudgetPlanMoney = ({
+  amount,
+  currency,
+  sign = '',
+  lineThrough = false,
+  unitClassName,
+}: {
+  amount: number
+  currency: string
+  sign?: string
+  lineThrough?: boolean
+  unitClassName?: string
+}) => (
+  <span className="inline-flex items-baseline justify-end gap-1 tabular-nums">
+    <span className={cn(lineThrough ? 'line-through decoration-zinc-300' : null)}>
+      {sign}
+      {formatCellValue('amount', Math.abs(amount))}
+    </span>
+    <span
+      className={cn(
+        'text-[0.78em] font-normal tracking-normal',
+        lineThrough ? 'line-through decoration-zinc-300' : null,
+        unitClassName
+      )}
+    >
+      {currency}
+    </span>
+  </span>
+)
+
+const BudgetPlanDeltaMoney = ({
+  delta,
+  currency,
+}: {
+  delta: number | null
+  currency: string
+}) => {
+  if (delta === null || Math.abs(delta) < 0.005) {
+    return <span className="font-light text-zinc-300">—</span>
+  }
+
+  return <BudgetPlanMoney amount={delta} currency={currency} sign={delta > 0 ? '+' : '-'} />
+}
+
+const formatBudgetPlanShare = (share: number): string =>
+  new Intl.NumberFormat('en', {
+    style: 'percent',
+    minimumFractionDigits: 0,
+    maximumFractionDigits: share > 0 && share < 0.01 ? 1 : 0,
+  }).format(share)
+
 const renderBudgetPlanAllocationTable = (
   rows: BudgetPlanAllocationRow[],
   currency: string,
   emptyLabel: string,
-  colorByKey?: ReadonlyMap<string, string>
+  colorByKey?: ReadonlyMap<string, string>,
+  highlightedKey?: string | null,
+  setHighlightedKey?: (key: string | null) => void
 ) => {
   if (rows.length === 0) {
     return <div className="py-2 text-[12px] text-zinc-400">{emptyLabel}</div>
   }
 
-  const displayRows = [...rows].sort((a, b) => Number(a.amount === 0) - Number(b.amount === 0))
+  const displayRows = [...rows].sort(
+    (a, b) => Number(a.amount === 0) - Number(b.amount === 0) || b.amount - a.amount
+  )
 
   return (
     <table className="w-full table-fixed border-collapse text-[12px]">
       <colgroup>
         <col className="w-auto" />
+        <col className="w-[6rem]" />
+        <col className="w-[6rem]" />
         <col className="w-[6.5rem]" />
-        <col className="w-[7.25rem]" />
       </colgroup>
       <thead>
         <tr className="border-b border-zinc-100 text-[11px] font-normal text-zinc-400">
           <th scope="col" className="py-1.5 pr-3 text-left align-middle font-normal">
             Allocation
+          </th>
+          <th scope="col" className="px-3 py-1.5 text-right align-middle font-normal">
+            3 mo avg
           </th>
           <th scope="col" className="px-3 py-1.5 text-right align-middle font-normal">
             Change
@@ -230,7 +311,15 @@ const renderBudgetPlanAllocationTable = (
       </thead>
       <tbody className="divide-y divide-zinc-100">
         {displayRows.map((row) => (
-          <tr key={row.key}>
+          <tr
+            key={row.key}
+            className={cn(
+              'transition-colors duration-150',
+              highlightedKey === row.key ? 'bg-zinc-50' : null
+            )}
+            onMouseEnter={() => setHighlightedKey?.(row.key)}
+            onMouseLeave={() => setHighlightedKey?.(null)}
+          >
             <td className="py-2 pr-3 align-middle text-zinc-900">
               <span className="flex min-w-0 items-center gap-2">
                 {colorByKey ? (
@@ -242,16 +331,23 @@ const renderBudgetPlanAllocationTable = (
                 <span className="truncate">{row.label}</span>
               </span>
             </td>
+            <td className="px-3 py-2 text-right align-middle text-[12px] font-normal tracking-tight tabular-nums text-zinc-500">
+              {row.threeMonthAverage !== null ? (
+                <BudgetPlanMoney amount={row.threeMonthAverage} currency={currency} />
+              ) : (
+                <span className="font-light text-zinc-300">—</span>
+              )}
+            </td>
             <td
               className={cn(
                 'px-3 py-2 text-right align-middle',
                 budgetPlanDeltaClassName(row.delta)
               )}
             >
-              {formatBudgetPlanDelta(row.delta, currency)}
+              <BudgetPlanDeltaMoney delta={row.delta} currency={currency} />
             </td>
             <td className="py-2 pl-3 text-right align-middle text-[12px] font-normal tracking-tight tabular-nums text-zinc-900">
-              {formatCellValue('amount', row.amount)} {currency}
+              <BudgetPlanMoney amount={row.amount} currency={currency} />
             </td>
           </tr>
         ))}
@@ -261,15 +357,187 @@ const renderBudgetPlanAllocationTable = (
 }
 
 const TAG_BUFFER_COLOR = '#e4e4e7'
+const CATEGORY_ALLOCATION_BAR_COLOR = 'rgb(111 111 111 / 60%)'
+const CATEGORY_ALLOCATION_INCREASE_COLOR = 'rgb(130 181 154 / 60%)'
+const CATEGORY_ALLOCATION_DECREASE_COLOR = 'rgb(200 135 135 / 60%)'
 
-const TagAllocationBar = ({
+type CategoryAllocationBarEntry = {
+  key: string
+  label: string
+  amount: number
+  previousAmount: number | null
+  color: string
+}
+
+type CategoryAllocationBarGeometry = {
+  currentWidth: number
+  changeWidth: number
+  delta: number
+  increased: boolean
+  decreased: boolean
+  changedAmount: number
+  baseWidth: number
+  trackWidth: number
+}
+
+const categoryAllocationBarGeometry = (
+  amount: number,
+  previousAmount: number | null,
+  maxAmount: number
+): CategoryAllocationBarGeometry => {
+  const delta = previousAmount !== null ? amount - previousAmount : 0
+  const increased = delta > 0.005
+  const decreased = delta < -0.005
+  const currentWidth = Math.max(amount > 0 ? 2 : 0, (amount / maxAmount) * 100)
+  const previousWidth =
+    previousAmount !== null
+      ? Math.max(previousAmount > 0 ? 2 : 0, (previousAmount / maxAmount) * 100)
+      : 0
+  const changeWidth = increased || decreased ? Math.abs(currentWidth - previousWidth) : 0
+  const baseWidth = increased ? previousWidth : currentWidth
+  const trackWidth = Math.max(currentWidth, previousWidth)
+
+  return {
+    currentWidth,
+    changeWidth,
+    delta,
+    increased,
+    decreased,
+    changedAmount: Math.abs(delta),
+    baseWidth,
+    trackWidth,
+  }
+}
+
+const CategoryAllocationBarRow = ({
+  bar,
+  maxAmount,
+  currency,
+}: {
+  bar: CategoryAllocationBarEntry
+  maxAmount: number
+  currency: string
+}) => {
+  const geometry = categoryAllocationBarGeometry(bar.amount, bar.previousAmount, maxAmount)
+  const baseShare =
+    geometry.trackWidth > 0 ? Math.max(0, (geometry.baseWidth / geometry.trackWidth) * 100) : 0
+  const changeShare =
+    geometry.trackWidth > 0 ? Math.max(0, (geometry.changeWidth / geometry.trackWidth) * 100) : 0
+  const changeColor = geometry.increased
+    ? CATEGORY_ALLOCATION_INCREASE_COLOR
+    : CATEGORY_ALLOCATION_DECREASE_COLOR
+
+  return (
+    <div className="flex min-w-0 flex-col gap-1.5">
+      <div className="flex min-w-0 items-baseline justify-between gap-3">
+        <span className="truncate text-[12px] leading-tight text-zinc-900">{bar.label}</span>
+        <span className="flex shrink-0 items-baseline gap-1.5 text-[12px] leading-tight tabular-nums">
+          <span className="text-zinc-900">
+            <BudgetPlanMoney amount={bar.amount} currency={currency} />
+          </span>
+          {geometry.increased || geometry.decreased ? (
+            <span className={geometry.increased ? 'text-emerald-600' : 'text-rose-600'}>
+              <BudgetPlanDeltaMoney delta={geometry.delta} currency={currency} />
+            </span>
+          ) : null}
+        </span>
+      </div>
+      <div className="h-[3px] w-full rounded-full bg-zinc-100">
+        <div
+          className="relative h-full rounded-full"
+          style={{ width: `${geometry.trackWidth}%` }}
+          title={`${bar.label} ${formatCellValue('amount', bar.amount)} ${currency}`}
+        >
+          <div
+            className="absolute top-0 left-0 h-full rounded-full"
+            style={{
+              width:
+                geometry.changeWidth > 0 ? `max(0px, calc(${baseShare}% - 1px))` : `${baseShare}%`,
+              backgroundColor: bar.color,
+            }}
+          />
+          {geometry.changeWidth > 0 ? (
+            <div
+              className="absolute top-0 h-full rounded-full"
+              style={{
+                left: `calc(${baseShare}% + 1px)`,
+                width: `max(0px, calc(${changeShare}% - 1px))`,
+                backgroundColor: changeColor,
+              }}
+              title={`${geometry.increased ? 'Added' : 'Removed'} ${formatCellValue(
+                'amount',
+                geometry.changedAmount
+              )} ${currency}`}
+            />
+          ) : null}
+        </div>
+      </div>
+    </div>
+  )
+}
+
+const CategoryAllocationBarChart = ({
+  rows,
+  bufferAmount,
+  currency,
+}: {
+  rows: BudgetPlanAllocationRow[]
+  bufferAmount: number | null
+  currency: string
+}) => {
+  const bars = [
+    ...rows
+      .filter((row) => row.amount > 0 || (row.previousAmount ?? 0) > 0)
+      .map((row) => ({
+        key: row.key,
+        label: row.label,
+        amount: row.amount,
+        previousAmount: row.previousAmount,
+        color: CATEGORY_ALLOCATION_BAR_COLOR,
+      })),
+    ...(bufferAmount !== null && bufferAmount > 0
+      ? [
+          {
+            key: 'buffer',
+            label: 'Buffer',
+            amount: bufferAmount,
+            previousAmount: null,
+            color: CATEGORY_ALLOCATION_BAR_COLOR,
+          },
+        ]
+      : []),
+  ]
+  const maxAmount = Math.max(...bars.map((bar) => Math.max(bar.amount, bar.previousAmount ?? 0)), 0)
+
+  if (maxAmount <= 0) return null
+
+  return (
+    <div className="my-2 flex w-full flex-col gap-2.5" aria-label="Category allocation bars">
+      {bars.map((bar) => (
+        <CategoryAllocationBarRow
+          key={bar.key}
+          bar={bar}
+          maxAmount={maxAmount}
+          currency={currency}
+        />
+      ))}
+    </div>
+  )
+}
+const AllocationCompositionStrip = ({
   rows,
   bufferAmount,
   colorByKey,
+  ariaLabel,
+  highlightedKey,
+  setHighlightedKey,
 }: {
   rows: BudgetPlanAllocationRow[]
   bufferAmount: number | null
   colorByKey: ReadonlyMap<string, string>
+  ariaLabel: string
+  highlightedKey?: string | null
+  setHighlightedKey?: (key: string | null) => void
 }) => {
   const segments = [
     ...rows
@@ -283,27 +551,147 @@ const TagAllocationBar = ({
     ...(bufferAmount !== null && bufferAmount > 0
       ? [{ key: 'buffer', label: 'Buffer', amount: bufferAmount, color: TAG_BUFFER_COLOR }]
       : []),
-  ]
+  ].sort((a, b) => b.amount - a.amount)
   const total = segments.reduce((sum, segment) => sum + segment.amount, 0)
 
   if (total <= 0) return null
 
+  let startPercent = 0
+  const positionedSegments = segments.map((segment, index) => {
+    const widthPercent = (segment.amount / total) * 100
+    const positioned = {
+      ...segment,
+      index,
+      startPercent,
+      widthPercent,
+    }
+    startPercent += widthPercent
+    return positioned
+  })
+
   return (
-    <div
-      className="my-1.5 flex h-1.5 w-full overflow-hidden rounded-full bg-zinc-100"
-      aria-hidden="true"
-    >
-      {segments.map((segment) => (
+    <div className="relative my-1.5 h-1.5 w-full rounded-full bg-zinc-100" aria-label={ariaLabel}>
+      {positionedSegments.map((segment) => {
+        const leftGap = segment.index > 0 ? 1 : 0
+        const rightGap = segment.index < positionedSegments.length - 1 ? 1 : 0
+        const active = highlightedKey === segment.key
+        const muted = highlightedKey !== null && !active
+
+        return (
+          <span
+            key={segment.key}
+            className="absolute top-0 h-full rounded-full transition-[filter,opacity,transform] duration-150"
+            onMouseEnter={() => setHighlightedKey?.(segment.key)}
+            onMouseLeave={() => setHighlightedKey?.(null)}
+            title={segment.label}
+            style={{
+              left:
+                leftGap > 0
+                  ? `calc(${segment.startPercent}% + ${leftGap}px)`
+                  : `${segment.startPercent}%`,
+              width: `max(2px, calc(${segment.widthPercent}% - ${leftGap + rightGap}px))`,
+              backgroundColor: segment.color,
+              filter: active ? 'saturate(1.1) brightness(0.94)' : undefined,
+              opacity: muted ? 0.42 : 1,
+              transform: active ? 'scaleY(1.7)' : undefined,
+              zIndex: active ? 1 : undefined,
+            }}
+          />
+        )
+      })}
+    </div>
+  )
+}
+
+const BudgetPlanAllocationSection = ({
+  title,
+  rows,
+  bufferAmount,
+  currency,
+  colorByKey,
+  emptyLabel,
+  visualKind,
+  totalAmount,
+  allocationPalette,
+}: {
+  title: string
+  rows: BudgetPlanAllocationRow[]
+  bufferAmount: number | null
+  currency: string
+  colorByKey: ReadonlyMap<string, string>
+  emptyLabel: string
+  visualKind: 'category' | 'tag'
+  totalAmount?: number | null
+  allocationPalette?: BudgetAllocationPaletteName
+}) => {
+  const [highlightedKey, setHighlightedKey] = useState<string | null>(null)
+  const tableColorByKey = new Map(colorByKey)
+  const tableRows =
+    bufferAmount !== null
+      ? [
+          ...rows,
+          {
+            key: 'buffer',
+            label: 'Buffer',
+            amount: bufferAmount,
+            previousAmount: null,
+            delta: null,
+            threeMonthAverage: null,
+          },
+        ]
+      : rows
+  tableColorByKey.set('buffer', TAG_BUFFER_COLOR)
+  const shareTotal = tableRows.reduce((sum, row) => sum + Math.max(row.amount, 0), 0)
+  const highlightedRow = highlightedKey
+    ? tableRows.find((row) => row.key === highlightedKey)
+    : undefined
+  const highlightedShareLabel =
+    highlightedRow && shareTotal > 0
+      ? formatBudgetPlanShare(Math.max(highlightedRow.amount, 0) / shareTotal)
+      : '100%'
+
+  return (
+    <div className="flex flex-col gap-2.5">
+      <div className="flex items-baseline justify-between gap-2">
+        <span className="text-[13px] font-medium text-zinc-900">{title}</span>
         <span
-          key={segment.key}
-          className="h-full min-w-[2px]"
-          title={segment.label}
-          style={{
-            width: `${(segment.amount / total) * 100}%`,
-            backgroundColor: segment.color,
-          }}
+          className="text-[11px] tabular-nums text-zinc-400 transition-opacity duration-150"
+          title={highlightedRow ? `${highlightedRow.label} share` : undefined}
+        >
+          {highlightedShareLabel}
+        </span>
+      </div>
+      {visualKind === 'category' && CATEGORY_ALLOCATION_VISUAL_MODE === 'sankey' ? (
+        <BudgetAllocationSankey
+          rows={rows}
+          total={totalAmount ?? null}
+          currency={currency}
+          bufferAmount={bufferAmount}
+          palette={allocationPalette ?? DEFAULT_BUDGET_PLAN_ALLOCATION_PALETTE}
         />
-      ))}
+      ) : null}
+      {visualKind === 'category' && CATEGORY_ALLOCATION_VISUAL_MODE === 'delta_lines' ? (
+        <CategoryAllocationBarChart rows={rows} bufferAmount={bufferAmount} currency={currency} />
+      ) : null}
+      {visualKind === 'tag' ||
+      (visualKind === 'category' && CATEGORY_ALLOCATION_VISUAL_MODE === 'composition_strip') ? (
+        <AllocationCompositionStrip
+          rows={rows}
+          bufferAmount={bufferAmount}
+          colorByKey={colorByKey}
+          ariaLabel={`${title} composition`}
+          highlightedKey={highlightedKey}
+          setHighlightedKey={setHighlightedKey}
+        />
+      ) : null}
+      {renderBudgetPlanAllocationTable(
+        tableRows,
+        currency,
+        emptyLabel,
+        tableColorByKey,
+        highlightedKey,
+        setHighlightedKey
+      )}
     </div>
   )
 }
@@ -339,17 +727,27 @@ export const renderBudgetPlanScenarioCard = (
     'category_id'
   )
   const previousTagByKey = budgetPlanPreviousAmountByKey(details.previous_tag_allocations, 'tag')
+  const categoryThreeMonthAverageByKey = budgetPlanAmountByKey(
+    details.category_three_month_average_allocations,
+    'category_id'
+  )
+  const tagThreeMonthAverageByKey = budgetPlanAmountByKey(
+    details.tag_three_month_average_allocations,
+    'tag'
+  )
   const categoryRows = budgetPlanAllocationRows(
     payload.allocations,
     'category_id',
     categoryLabelById,
-    previousCategoryByKey
+    previousCategoryByKey,
+    categoryThreeMonthAverageByKey
   )
   const tagRows = budgetPlanAllocationRows(
     payload.tag_allocations,
     'tag',
     undefined,
-    previousTagByKey
+    previousTagByKey,
+    tagThreeMonthAverageByKey
   )
   const categoryColorByKey = budgetAllocationColorByKey(categoryRows, allocationPalette)
   const tagColorByKey = budgetAllocationColorByKey(tagRows, allocationPalette)
@@ -385,49 +783,45 @@ export const renderBudgetPlanScenarioCard = (
             </p>
             <div className="mt-0.5 flex flex-wrap items-baseline gap-x-2.5 gap-y-1">
               {totalAmountChanged ? (
-                <span className="text-base tabular-nums text-zinc-400 line-through decoration-zinc-300">
-                  {formatCellValue('amount', previousTotalAmount)} {currency}
+                <span className="text-base tabular-nums text-zinc-400">
+                  <BudgetPlanMoney amount={previousTotalAmount} currency={currency} lineThrough />
                 </span>
               ) : null}
               <span className="text-2xl font-semibold leading-none tracking-tight tabular-nums text-zinc-900">
-                {totalAmount !== null
-                  ? `${formatCellValue('amount', totalAmount)} ${currency}`
-                  : '—'}
+                {totalAmount !== null ? (
+                  <BudgetPlanMoney
+                    amount={totalAmount}
+                    currency={currency}
+                    unitClassName="font-semibold"
+                  />
+                ) : (
+                  '—'
+                )}
               </span>
             </div>
           </div>
-          <div className="flex items-baseline justify-between gap-2">
-            <span className="text-[13px] font-medium text-zinc-900">Category allocations</span>
-            <span className="text-[11px] tabular-nums text-zinc-400">
-              Buffer {categoryBuffer !== null ? formatCellValue('amount', categoryBuffer) : '—'}{' '}
-              {currency}
-            </span>
-          </div>
-          <BudgetAllocationSankey
+          <BudgetPlanAllocationSection
+            title="Category allocations"
             rows={categoryRows}
-            total={totalAmount}
-            currency={currency}
             bufferAmount={categoryBuffer}
-            palette={allocationPalette}
+            currency={currency}
+            colorByKey={categoryColorByKey}
+            emptyLabel="No category allocations"
+            visualKind="category"
+            totalAmount={totalAmount}
+            allocationPalette={allocationPalette}
           />
-          {renderBudgetPlanAllocationTable(
-            categoryRows,
-            currency,
-            'No category allocations',
-            categoryColorByKey
-          )}
         </div>
 
-        <div className="flex flex-col gap-2.5">
-          <div className="flex items-baseline justify-between gap-2">
-            <span className="text-[13px] font-medium text-zinc-900">Tag allocations</span>
-            <span className="text-[11px] tabular-nums text-zinc-400">
-              Buffer {tagBuffer !== null ? formatCellValue('amount', tagBuffer) : '—'} {currency}
-            </span>
-          </div>
-          <TagAllocationBar rows={tagRows} bufferAmount={tagBuffer} colorByKey={tagColorByKey} />
-          {renderBudgetPlanAllocationTable(tagRows, currency, 'No tag allocations', tagColorByKey)}
-        </div>
+        <BudgetPlanAllocationSection
+          title="Tag allocations"
+          rows={tagRows}
+          bufferAmount={tagBuffer}
+          currency={currency}
+          colorByKey={tagColorByKey}
+          emptyLabel="No tag allocations"
+          visualKind="tag"
+        />
       </div>
 
       <div className="flex flex-wrap items-center justify-between gap-3 border-t border-zinc-100 pt-4">
