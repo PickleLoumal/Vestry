@@ -3,21 +3,25 @@ import { fireEvent, render, screen } from '@testing-library/react'
 import { describe, expect, it, vi } from 'vitest'
 import { CategoryMatrixTable, type SelectedMatrixCell } from '../CategoryMatrixTable'
 
-function cell(period: string, income: number, expense: number) {
-  return { period, income, expense }
+function cell(period: string, income: number, expense: number, expenseMomPct?: number | null) {
+  // biome-ignore lint/style/useNamingConvention: fixture mirrors backend API wire shape.
+  return { period, income, expense, expense_mom_pct: expenseMomPct }
 }
 
 const MONTHS = ['2026-04', '2026-05', '2026-06']
 
 function buildData(): CategoryMatrixResponse {
+  // biome-ignore lint/style/useNamingConvention: fixture mirrors backend API wire shape.
   return {
     months: MONTHS,
     currency: 'HKD',
     cash_series: [8000, 9000, 10000],
     net_series: [500, 700, 750],
     burn_series: [0, 0, 0],
+    expense_mom_pct_series: [null, 75, 25],
     gross_runway_series: [4, 3, 2.5],
     net_runway_series: [null, null, null],
+    stable_runway_series: [null, null, 125.02],
     rows: [
       {
         category_id: 'inc-parent',
@@ -27,7 +31,7 @@ function buildData(): CategoryMatrixResponse {
         type: 'income',
         icon_key: null,
         depth: 0,
-        monthly: [cell('2026-04', 5000, 0), cell('2026-05', 6000, 0), cell('2026-06', 7000, 0)],
+        monthly: [cell('2026-04', 5000, 0), cell('2026-05', 6000, 0), cell('2026-06', 7000, 0, 20)],
       },
       {
         category_id: 'inc-child',
@@ -47,7 +51,21 @@ function buildData(): CategoryMatrixResponse {
         type: 'expense',
         icon_key: null,
         depth: 0,
-        monthly: [cell('2026-04', 0, 2000), cell('2026-05', 0, 3000), cell('2026-06', 0, 4000)],
+        monthly: [
+          cell('2026-04', 0, 2000, null),
+          cell('2026-05', 0, 3000, 50),
+          cell('2026-06', 0, 4000, 33.33),
+        ],
+      },
+      {
+        category_id: 'exp-transport',
+        category_name: 'Transport',
+        category_path: 'Transport',
+        parent_id: null,
+        type: 'expense',
+        icon_key: null,
+        depth: 0,
+        monthly: [cell('2026-04', 0, 500), cell('2026-05', 0, 600), cell('2026-06', 0, 700)],
       },
     ],
   }
@@ -66,12 +84,16 @@ describe('CategoryMatrixTable', () => {
     )
 
     expect(screen.getByText('Cash')).toBeInTheDocument()
+    expect(screen.getByText('Financial ratios')).toBeInTheDocument()
     expect(screen.getByText('Net change')).toBeInTheDocument()
     expect(screen.getByText('Burn')).toBeInTheDocument()
     expect(screen.getByText('Gross runway')).toBeInTheDocument()
     expect(screen.getByText('Net runway')).toBeInTheDocument()
+    expect(screen.getByText('Stable runway')).toBeInTheDocument()
     expect(screen.getByText('Income')).toBeInTheDocument()
     expect(screen.getByText('Expenses')).toBeInTheDocument()
+    expect(screen.getByText('Total income')).toBeInTheDocument()
+    expect(screen.getByText('Total expenses')).toBeInTheDocument()
     // Income/Expense sections expanded by default => roots visible.
     expect(screen.getByText('Earnings')).toBeInTheDocument()
     expect(screen.getByText('Food')).toBeInTheDocument()
@@ -96,6 +118,25 @@ describe('CategoryMatrixTable', () => {
     expect(screen.getByText('2.5m')).toBeInTheDocument()
     // Net runway is infinite in every surplus month.
     expect(screen.getAllByText('∞').length).toBeGreaterThanOrEqual(3)
+    expect(screen.getByText('125m')).toBeInTheDocument()
+  })
+
+  it('hides backend-computed MoM percentages in the matrix', () => {
+    render(
+      <CategoryMatrixTable
+        data={buildData()}
+        isLoading={false}
+        isError={false}
+        selectedCell={null}
+        onSelectCell={vi.fn()}
+      />
+    )
+
+    expect(screen.queryByText('+50.0% MoM')).not.toBeInTheDocument()
+    expect(screen.queryByText('+33.3% MoM')).not.toBeInTheDocument()
+    expect(screen.queryByText('+75.0% MoM')).not.toBeInTheDocument()
+    expect(screen.queryByText('+25.0% MoM')).not.toBeInTheDocument()
+    expect(screen.queryByText('+20.0% MoM')).not.toBeInTheDocument()
   })
 
   it('expands a category row to reveal its children', () => {
@@ -126,7 +167,7 @@ describe('CategoryMatrixTable', () => {
       />
     )
 
-    fireEvent.click(screen.getByRole('button', { name: /7K/ }))
+    fireEvent.click(screen.getByRole('button', { name: /7,000\.00/ }))
 
     expect(onSelectCell).toHaveBeenCalledWith({
       categoryId: 'inc-parent',

@@ -356,6 +356,13 @@ class CategoryMatrixCell(BaseModel):
     expense: float = Field(
         default=0.0, description="Expense total for this category in the period"
     )
+    expense_mom_pct: float | None = Field(
+        default=None,
+        description=(
+            "Month-over-month expense change percentage vs previous month; null "
+            "when the previous month has no comparable expense"
+        ),
+    )
 
 
 class CategoryMatrixRow(BaseModel):
@@ -401,6 +408,13 @@ class CategoryMatrixResponse(BaseModel):
             "max(expense - income, 0)), aligned to months[]"
         ),
     )
+    expense_mom_pct_series: list[float | None] = Field(
+        default_factory=list,
+        description=(
+            "Month-over-month total expense change percentage, aligned to months[]; "
+            "None when the prior month has no comparable expense"
+        ),
+    )
     gross_runway_series: list[float | None] = Field(
         default_factory=list,
         description=(
@@ -413,6 +427,13 @@ class CategoryMatrixResponse(BaseModel):
         description=(
             "Months of cash / trailing avg net burn (survival-runway basis). "
             "None when net burn is zero (surplus). Aligned to months[]"
+        ),
+    )
+    stable_runway_series: list[float | None] = Field(
+        default_factory=list,
+        description=(
+            "Months of cash / average net burn after income offsets expenses. "
+            "None when average net flow is non-negative. Aligned to months[]"
         ),
     )
     rows: list[CategoryMatrixRow] = Field(

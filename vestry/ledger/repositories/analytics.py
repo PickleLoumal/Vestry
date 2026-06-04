@@ -1313,7 +1313,14 @@ class LedgerAnalyticsRepository(LedgerRepositoryBase):
         months_safe = max(1, int(months or 12))
         today = self._today()
         start_bound = self._start_of_month(self._shift_months(today, months_safe - 1))
+        calc_start_bound = self._start_of_month(self._shift_months(today, months_safe))
         month_labels = self._month_labels(start_bound, today)
+        calc_month_labels = self._month_labels(calc_start_bound, today)
+        previous_month_by_label = {
+            label: calc_month_labels[i - 1]
+            for i, label in enumerate(calc_month_labels)
+            if i > 0
+        }
 
         # Liquid assets anchor for the Cash row (own session; cheap balance pass).
         net_worth = await self.get_net_worth(avg_monthly_expense=0.0)
@@ -1342,7 +1349,7 @@ class LedgerAnalyticsRepository(LedgerRepositoryBase):
                 session=session,
                 ledger_id=ledger_id,
                 base_currency=currency,
-                start_bound=start_bound,
+                start_bound=calc_start_bound,
                 end_bound=None,
                 tx_type=None,
                 tag=tag,
@@ -1350,19 +1357,21 @@ class LedgerAnalyticsRepository(LedgerRepositoryBase):
             )
 
         label_set = set(month_labels)
+        calc_label_set = set(calc_month_labels)
 
         # Per-category DIRECT amounts (not yet rolled up into parents).
         direct: dict[str, dict[str, dict[str, float]]] = {}
         meta: dict[str, dict[str, Any]] = {}
         month_income: dict[str, float] = dict.fromkeys(month_labels, 0.0)
         month_expense: dict[str, float] = dict.fromkeys(month_labels, 0.0)
+        calc_month_expense: dict[str, float] = dict.fromkeys(calc_month_labels, 0.0)
 
         def _ensure_bucket(key: str) -> dict[str, dict[str, float]]:
             bucket = direct.get(key)
             if bucket is None:
                 bucket = {
-                    "income": dict.fromkeys(month_labels, 0.0),
-                    "expense": dict.fromkeys(month_labels, 0.0),
+                    "income": dict.fromkeys(calc_month_labels, 0.0),
+                    "expense": dict.fromkeys(calc_month_labels, 0.0),
                 }
                 direct[key] = bucket
             return bucket
@@ -1372,7 +1381,7 @@ class LedgerAnalyticsRepository(LedgerRepositoryBase):
             if not isinstance(tx_date, date):
                 continue
             month_key = f"{tx_date.year}-{tx_date.month:02d}"
-            if month_key not in label_set:
+            if month_key not in calc_label_set:
                 continue
             flow_type = row.get("type")
             if flow_type not in ("income", "expense"):
@@ -1397,10 +1406,13 @@ class LedgerAnalyticsRepository(LedgerRepositoryBase):
                 key = str(category_id)
             bucket = _ensure_bucket(key)
             bucket[flow_type][month_key] += amount
-            if flow_type == "income":
-                month_income[month_key] += amount
-            else:
-                month_expense[month_key] += amount
+            if flow_type == "expense":
+                calc_month_expense[month_key] += amount
+            if month_key in label_set:
+                if flow_type == "income":
+                    month_income[month_key] += amount
+                else:
+                    month_expense[month_key] += amount
 
         # Roll DIRECT amounts up into every ancestor (self included) so each
         # level reflects its subtree total.
@@ -1410,8 +1422,8 @@ class LedgerAnalyticsRepository(LedgerRepositoryBase):
             target = rolled.get(key)
             if target is None:
                 target = {
-                    "income": dict.fromkeys(month_labels, 0.0),
-                    "expense": dict.fromkeys(month_labels, 0.0),
+                    "income": dict.fromkeys(calc_month_labels, 0.0),
+                    "expense": dict.fromkeys(calc_month_labels, 0.0),
                 }
                 rolled[key] = target
             for flow_type, monthly in by_type.items():
@@ -1452,14 +1464,34 @@ class LedgerAnalyticsRepository(LedgerRepositoryBase):
                 row_meta = meta.get(key)
             if row_meta is None:
                 continue
-            monthly_cells = [
-                {
-                    "period": label,
-                    "income": round(totals["income"].get(label, 0.0), 2),
-                    "expense": round(totals["expense"].get(label, 0.0), 2),
-                }
+            if not any(
+                totals["income"].get(label, 0.0) or totals["expense"].get(label, 0.0)
                 for label in month_labels
-            ]
+            ):
+                continue
+            monthly_cells = []
+            for label in month_labels:
+                expense_value = float(totals["expense"].get(label, 0.0))
+                previous_label = previous_month_by_label.get(label)
+                previous_expense = (
+                    float(totals["expense"].get(previous_label, 0.0))
+                    if previous_label is not None
+                    else 0.0
+                )
+                expense_delta = expense_value - previous_expense
+                expense_mom_pct = (
+                    round((expense_delta / previous_expense) * 100, 2)
+                    if row_meta.get("type") == "expense" and previous_expense > 0
+                    else None
+                )
+                monthly_cells.append(
+                    {
+                        "period": label,
+                        "income": round(totals["income"].get(label, 0.0), 2),
+                        "expense": round(expense_value, 2),
+                        "expense_mom_pct": expense_mom_pct,
+                    }
+                )
             rows.append({**row_meta, "monthly": monthly_cells})
 
         rows.sort(
@@ -1473,12 +1505,48 @@ class LedgerAnalyticsRepository(LedgerRepositoryBase):
             round(month_income.get(label, 0.0) - month_expense.get(label, 0.0), 2)
             for label in month_labels
         ]
+        expense_mom_pct_series: list[float | None] = []
+        for label in month_labels:
+            expense_value = calc_month_expense.get(label, 0.0)
+            previous_label = previous_month_by_label.get(label)
+            previous_expense = (
+                calc_month_expense.get(previous_label, 0.0)
+                if previous_label is not None
+                else 0.0
+            )
+            expense_mom_pct_series.append(
+                round(((expense_value - previous_expense) / previous_expense) * 100, 2)
+                if previous_expense > 0
+                else None
+            )
         cash_series_by_month: dict[str, float] = {}
         running = liquid_assets
         for label in reversed(month_labels):
             cash_series_by_month[label] = round(running, 2)
             running -= month_income.get(label, 0.0) - month_expense.get(label, 0.0)
         cash_series = [cash_series_by_month[label] for label in month_labels]
+
+        stable_runway_series: list[float | None] = []
+        for i, label in enumerate(month_labels):
+            win_labels = month_labels[: i + 1]
+            active_labels = [
+                month
+                for month in win_labels
+                if month_income.get(month, 0.0) or month_expense.get(month, 0.0)
+            ]
+            n = len(active_labels) or 1
+            avg_net = (
+                sum(
+                    month_income.get(month, 0.0) - month_expense.get(month, 0.0)
+                    for month in active_labels
+                )
+                / n
+            )
+            stable_runway_series.append(
+                round(max(cash_series_by_month[label], 0.0) / abs(avg_net), 2)
+                if avg_net < 0
+                else None
+            )
 
         # Trailing-window burn + runway, aligned to the deep-scan / KPI口径:
         #   burn  = mean over the window of per-month max(expense - income, 0)
@@ -1517,8 +1585,10 @@ class LedgerAnalyticsRepository(LedgerRepositoryBase):
             "cash_series": cash_series,
             "net_series": net_series,
             "burn_series": burn_series,
+            "expense_mom_pct_series": expense_mom_pct_series,
             "gross_runway_series": gross_runway_series,
             "net_runway_series": net_runway_series,
+            "stable_runway_series": stable_runway_series,
             "rows": rows,
         }
 

@@ -7110,6 +7110,36 @@ export const quantCategoryMatrixQuantCategoryMatrixGetResponse = zod
       .array(zod.number())
       .optional()
       .describe('Net flow (income - expense) per month, aligned to months[]'),
+    burn_series: zod
+      .array(zod.number())
+      .optional()
+      .describe(
+        'Trailing-window avg net burn per month (mean of per-month max(expense - income, 0)), aligned to months[]'
+      ),
+    expense_mom_pct_series: zod
+      .array(zod.union([zod.number(), zod.null()]))
+      .optional()
+      .describe(
+        'Month-over-month total expense change percentage, aligned to months[]; None when the prior month has no comparable expense'
+      ),
+    gross_runway_series: zod
+      .array(zod.union([zod.number(), zod.null()]))
+      .optional()
+      .describe(
+        'Months of cash / trailing avg expense (liquidity coverage). None when there is no spend (never depletes). Aligned to months[]'
+      ),
+    net_runway_series: zod
+      .array(zod.union([zod.number(), zod.null()]))
+      .optional()
+      .describe(
+        'Months of cash / trailing avg net burn (survival-runway basis). None when net burn is zero (surplus). Aligned to months[]'
+      ),
+    stable_runway_series: zod
+      .array(zod.union([zod.number(), zod.null()]))
+      .optional()
+      .describe(
+        'Months of cash / average net burn after income offsets expenses. None when average net flow is non-negative. Aligned to months[]'
+      ),
     rows: zod
       .array(
         zod
@@ -7147,6 +7177,12 @@ export const quantCategoryMatrixQuantCategoryMatrixGetResponse = zod
                       .number()
                       .optional()
                       .describe('Expense total for this category in the period'),
+                    expense_mom_pct: zod
+                      .union([zod.number(), zod.null()])
+                      .optional()
+                      .describe(
+                        'Month-over-month expense change percentage vs previous month; null when the previous month has no comparable expense'
+                      ),
                   })
                   .describe('A single category x month cell, in reporting currency.')
               )

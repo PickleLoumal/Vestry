@@ -675,3 +675,106 @@ async def test_category_month_matrix_rollup_and_series(monkeypatch):
 
     # Net runway is None everywhere: no month has positive net burn.
     assert all(v is None for v in result["net_runway_series"])
+
+
+@pytest.mark.asyncio
+async def test_category_month_matrix_expense_mom_uses_backend_lookback(monkeypatch):
+    repo = LedgerAnalyticsRepository()
+
+    food_id = uuid4()
+    stale_id = uuid4()
+
+    categories = [
+        SimpleNamespace(
+            id=food_id,
+            name="Food",
+            parent_id=None,
+            type="expense",
+            icon_key=None,
+            ledger_id="ledger-1",
+        ),
+        SimpleNamespace(
+            id=stale_id,
+            name="Old Spend",
+            parent_id=None,
+            type="expense",
+            icon_key=None,
+            ledger_id="ledger-1",
+        ),
+    ]
+
+    class _ScalarResult:
+        def __init__(self, rows):
+            self._rows = rows
+
+        def all(self):
+            return self._rows
+
+    class _Result:
+        def __init__(self, rows):
+            self._rows = rows
+
+        def scalars(self):
+            return _ScalarResult(self._rows)
+
+    class _DummySession:
+        async def execute(self, _stmt):
+            return _Result(categories)
+
+    @asynccontextmanager
+    async def _fake_session_scope():
+        yield _DummySession()
+
+    today = repo._today()
+    current_key = f"{today.year}-{today.month:02d}"
+    previous_month = repo._shift_months(today, 1)
+
+    flow_rows = [
+        {
+            "transaction_date": previous_month,
+            "type": "expense",
+            "amount_base": 80.0,
+            "category_id": str(food_id),
+        },
+        {
+            "transaction_date": today,
+            "type": "expense",
+            "amount_base": 120.0,
+            "category_id": str(food_id),
+        },
+        {
+            "transaction_date": previous_month,
+            "type": "expense",
+            "amount_base": 20.0,
+            "category_id": str(stale_id),
+        },
+    ]
+
+    flow_rows_mock = AsyncMock(return_value=flow_rows)
+    monkeypatch.setattr(
+        "vestry.ledger.repositories.analytics.session_scope", _fake_session_scope
+    )
+    monkeypatch.setattr(
+        repo, "_analytics_ledger_id", AsyncMock(return_value="ledger-1")
+    )
+    monkeypatch.setattr(repo, "_reporting_currency", AsyncMock(return_value="HKD"))
+    monkeypatch.setattr(repo, "_flow_rows", flow_rows_mock)
+    monkeypatch.setattr(
+        repo,
+        "get_net_worth",
+        AsyncMock(return_value={"financial_structure": {"liquid_assets": 10000.0}}),
+    )
+
+    result = await repo.get_category_month_matrix(months=1)
+
+    assert result["months"] == [current_key]
+    assert flow_rows_mock.await_args.kwargs["start_bound"] == previous_month
+    assert result["expense_mom_pct_series"] == [20.0]
+    assert result["stable_runway_series"] == [83.33]
+
+    rows_by_id = {row["category_id"]: row for row in result["rows"]}
+    food_cell = rows_by_id[str(food_id)]["monthly"][0]
+    assert food_cell["expense"] == 120.0
+    assert food_cell["expense_mom_pct"] == 50.0
+
+    assert str(stale_id) not in rows_by_id

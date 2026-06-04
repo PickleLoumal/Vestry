@@ -16,4 +16,7 @@ export interface CategoryMatrixCell {
   income?: number
   /** Expense total for this category in the period */
   expense?: number
+  /** Month-over-month expense change percentage vs previous month; null when the previous month has no comparable expense */
+  // biome-ignore lint/style/useNamingConvention: generated API field mirrors backend wire shape.
+  expense_mom_pct?: number | null
 }

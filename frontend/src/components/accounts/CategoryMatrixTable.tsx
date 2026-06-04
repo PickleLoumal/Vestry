@@ -1,4 +1,3 @@
-import { resolveCategoryIcon } from '@/components/transactions/categoryResolve'
 import type { CategoryMatrixResponse, CategoryMatrixRow } from '@/components/transactions/types'
 import { Popover, PopoverAnchor, PopoverContent } from '@/components/ui/popover'
 import { Skeleton } from '@/components/ui/skeleton'
@@ -9,8 +8,6 @@ import katex from 'katex'
 import 'katex/dist/katex.min.css'
 import { ChevronLeft, ChevronRight } from 'lucide-react'
 import { useEffect, useMemo, useRef, useState } from 'react'
-
-const ChevronRowIcon = ChevronRight
 
 const VISIBLE_MONTHS = 6
 const MONTHS_ABBR = [
@@ -35,14 +32,27 @@ function formatMonthLabel(period: string): string {
   return `${abbr} '${(year ?? '').slice(-2)}`
 }
 
-function formatCompact(value: number, currency: string): string {
-  if (!Number.isFinite(value) || value === 0) return ''
-  return new Intl.NumberFormat('en-HK', {
+function currencySymbol(currency: string): string {
+  const part = new Intl.NumberFormat('en-HK', {
     style: 'currency',
     currency,
-    notation: 'compact',
-    maximumFractionDigits: 1,
-  }).format(value)
+    currencyDisplay: 'symbol',
+    maximumFractionDigits: 0,
+  })
+    .formatToParts(0)
+    .find((item) => item.type === 'currency')
+  return part?.value ?? currency.toUpperCase()
+}
+
+function formatCompactNumber(value: number, signed = false): string {
+  if (!Number.isFinite(value) || value === 0) return ''
+  const sign = signed ? (value > 0 ? '+' : '-') : ''
+  return new Intl.NumberFormat('en-HK', {
+    minimumFractionDigits: 2,
+    maximumFractionDigits: 2,
+  })
+    .format(Math.abs(value))
+    .replace(/^[-+]/, `${sign}`)
 }
 
 /**
@@ -53,8 +63,36 @@ function formatCompact(value: number, currency: string): string {
 function formatRunwayMonths(value: number | null | undefined): { text: string; className: string } {
   if (value == null) return { text: '∞', className: 'text-zinc-400' }
   if (value <= 0) return { text: '0m', className: 'text-zinc-300' }
-  if (value >= 99) return { text: '99+ m', className: 'text-zinc-700' }
+  if (value >= 100) return { text: `${value.toFixed(0)}m`, className: 'text-zinc-700' }
   return { text: `${value.toFixed(value < 10 ? 1 : 0)}m`, className: 'text-zinc-700' }
+}
+
+function AccountingAmount({
+  value,
+  currency,
+  signed = false,
+  showSymbol = true,
+  symbolClassName,
+  amountClassName,
+}: {
+  value: number
+  currency: string
+  signed?: boolean
+  showSymbol?: boolean
+  symbolClassName?: string
+  amountClassName?: string
+}) {
+  const amount = formatCompactNumber(value, signed)
+  return (
+    <span className="flex w-full items-baseline justify-between gap-2">
+      <span className={cn('shrink-0 text-zinc-400', !showSymbol && 'invisible', symbolClassName)}>
+        {currencySymbol(currency)}
+      </span>
+      <span className={cn('min-w-0 text-right', amount ? amountClassName : 'text-zinc-300')}>
+        {amount || '—'}
+      </span>
+    </span>
+  )
 }
 
 export interface SelectedMatrixCell {
@@ -167,9 +205,9 @@ export function CategoryMatrixTable({
     () =>
       visibleIndices.map((monthIdx) => {
         const value = data?.burn_series?.[monthIdx] ?? 0
-        const formatted = formatCompact(value, currency)
         return {
-          text: value > 0 ? formatted : '—',
+          text: value > 0 ? formatCompactNumber(value) : '—',
+          symbol: value > 0 ? currencySymbol(currency) : undefined,
           className: value > 0 ? 'text-zinc-700' : 'text-zinc-300',
         }
       }),
@@ -183,6 +221,11 @@ export function CategoryMatrixTable({
   const netRunwayCells = useMemo(
     () => visibleIndices.map((monthIdx) => formatRunwayMonths(data?.net_runway_series?.[monthIdx])),
     [visibleIndices, data?.net_runway_series]
+  )
+  const stableRunwayCells = useMemo(
+    () =>
+      visibleIndices.map((monthIdx) => formatRunwayMonths(data?.stable_runway_series?.[monthIdx])),
+    [visibleIndices, data?.stable_runway_series]
   )
 
   const toggle = (key: string) => {
@@ -201,8 +244,6 @@ export function CategoryMatrixTable({
   if (incomeExpanded) flattenTree(incomeTree, expandedIds, 1, incomeFlat)
   const expenseFlat: FlatRow[] = []
   if (expenseExpanded) flattenTree(expenseTree, expandedIds, 1, expenseFlat)
-
-  const colCount = visibleIndices.length + 1
 
   if (isError) {
     return (
@@ -255,121 +296,149 @@ export function CategoryMatrixTable({
               No categorized activity in this period yet.
             </div>
           ) : (
-            <table className="w-full table-fixed border-collapse text-sm">
-              <thead>
-                <tr className="border-b border-zinc-100">
-                  <th className="w-[34%] px-4 py-2.5 text-left text-[11px] font-medium text-zinc-400">
-                    Category
-                  </th>
-                  {visibleIndices.map((monthIdx) => (
-                    <th
-                      key={months[monthIdx]}
-                      className="px-3 py-2.5 text-right text-[11px] font-medium tabular-nums text-zinc-400"
-                    >
-                      {formatMonthLabel(months[monthIdx])}
+            <>
+              <table className="w-full table-fixed border-collapse text-sm">
+                <thead>
+                  <tr className="border-b border-white">
+                    <th className="w-[34%] rounded-l-lg bg-zinc-100/80 px-4 py-2 text-left text-sm font-normal text-zinc-700">
+                      Financial ratios
                     </th>
+                    {visibleIndices.map((monthIdx, i) => (
+                      <th
+                        key={months[monthIdx]}
+                        className={cn(
+                          'bg-zinc-100/80 px-3 py-2 text-right text-sm font-normal tabular-nums text-zinc-600',
+                          i === visibleIndices.length - 1 && 'rounded-r-lg'
+                        )}
+                      >
+                        {formatMonthLabel(months[monthIdx])}
+                      </th>
+                    ))}
+                  </tr>
+                </thead>
+                <tbody>
+                  <SummarySeriesRow
+                    label="Cash"
+                    values={data?.cash_series ?? []}
+                    visibleIndices={visibleIndices}
+                    currency={currency}
+                  />
+                  <SummarySeriesRow
+                    label="Net change"
+                    values={data?.net_series ?? []}
+                    visibleIndices={visibleIndices}
+                    currency={currency}
+                    signed
+                  />
+                  <SummaryComputedRow
+                    label="Burn"
+                    cells={burnCells}
+                    info={{
+                      tex: '\\max(\\text{expense} - \\text{income},\\ 0)',
+                      badge: 'per month',
+                      description:
+                        'Monthly net cash outflow — deficit only, surplus months count as 0 — averaged over the trailing 3 months.',
+                    }}
+                  />
+                  <SummaryComputedRow
+                    label="Gross runway"
+                    cells={grossRunwayCells}
+                    info={{
+                      tex: '\\dfrac{\\text{cash}}{\\text{avg monthly expense}}',
+                      badge: 'months',
+                      description:
+                        'How many months your cash would last if income stopped — emergency coverage.',
+                    }}
+                  />
+                  <SummaryComputedRow
+                    label="Net runway"
+                    cells={netRunwayCells}
+                    info={{
+                      tex: '\\dfrac{\\text{cash}}{\\text{avg monthly net burn}}',
+                      badge: 'months',
+                      description:
+                        'How many months your cash lasts at the current income-minus-expense pace.',
+                    }}
+                  />
+                  <SummaryComputedRow
+                    label="Stable runway"
+                    cells={stableRunwayCells}
+                    info={{
+                      tex: '\\dfrac{\\text{cash}}{\\text{avg net burn}}',
+                      badge: 'months',
+                      description:
+                        'How many months your cash lasts if income continues at the recent average. Avg net burn is max(avg expense - avg income, 0).',
+                    }}
+                  />
+                  <tr aria-hidden>
+                    <td colSpan={visibleIndices.length + 1} className="h-3" />
+                  </tr>
+
+                  <SectionHeaderRow
+                    label="Income"
+                    expanded={incomeExpanded}
+                    hasChildren={incomeTree.length > 0}
+                    onToggle={() => toggle('section:income')}
+                    months={months}
+                    visibleIndices={visibleIndices}
+                  />
+                  {incomeFlat.map(({ node, level }, index) => (
+                    <CategoryDataRow
+                      key={rowKey(node.row)}
+                      node={node}
+                      level={level}
+                      kind="income"
+                      expanded={expandedIds.has(rowKey(node.row))}
+                      onToggle={() => toggle(rowKey(node.row))}
+                      visibleIndices={visibleIndices}
+                      months={months}
+                      currency={currency}
+                      showCurrencySymbol={index === 0}
+                      selectedCell={selectedCell}
+                      onSelectCell={onSelectCell}
+                    />
                   ))}
-                </tr>
-              </thead>
-              <tbody>
-                <SummarySeriesRow
-                  label="Cash"
-                  emphasis
-                  values={data?.cash_series ?? []}
-                  visibleIndices={visibleIndices}
-                  currency={currency}
-                />
-                <SummarySeriesRow
-                  label="Net change"
-                  values={data?.net_series ?? []}
-                  visibleIndices={visibleIndices}
-                  currency={currency}
-                  signed
-                />
-                <SummaryComputedRow
-                  label="Burn"
-                  cells={burnCells}
-                  info={{
-                    tex: '\\max(\\text{expense} - \\text{income},\\ 0)',
-                    badge: 'per month',
-                    description:
-                      'Monthly net cash outflow — deficit only, surplus months count as 0 — averaged over the trailing 3 months.',
-                  }}
-                />
-                <SummaryComputedRow
-                  label="Gross runway"
-                  cells={grossRunwayCells}
-                  muted
-                  info={{
-                    tex: '\\dfrac{\\text{cash}}{\\text{avg monthly expense}}',
-                    badge: 'months',
-                    description:
-                      'How many months your cash would last if income stopped — emergency coverage.',
-                  }}
-                />
-                <SummaryComputedRow
-                  label="Net runway"
-                  cells={netRunwayCells}
-                  muted
-                  info={{
-                    tex: '\\dfrac{\\text{cash}}{\\text{avg monthly net burn}}',
-                    badge: 'months',
-                    description:
-                      'How many months your cash lasts at the current income-minus-expense pace.',
-                  }}
-                />
-
-                <SectionHeaderRow
-                  label="Income"
-                  expanded={incomeExpanded}
-                  hasChildren={incomeTree.length > 0}
-                  onToggle={() => toggle('section:income')}
-                  values={visibleIndices.map((i) => sumSection(incomeTree, i, 'income'))}
-                  currency={currency}
-                  colCount={colCount}
-                />
-                {incomeFlat.map(({ node, level }) => (
-                  <CategoryDataRow
-                    key={rowKey(node.row)}
-                    node={node}
-                    level={level}
-                    kind="income"
-                    expanded={expandedIds.has(rowKey(node.row))}
-                    onToggle={() => toggle(rowKey(node.row))}
-                    visibleIndices={visibleIndices}
-                    months={months}
+                  <SectionTotalRow
+                    label="Total income"
+                    values={visibleIndices.map((i) => sumSection(incomeTree, i, 'income'))}
                     currency={currency}
-                    selectedCell={selectedCell}
-                    onSelectCell={onSelectCell}
                   />
-                ))}
+                  <tr aria-hidden>
+                    <td colSpan={visibleIndices.length + 1} className="h-3" />
+                  </tr>
 
-                <SectionHeaderRow
-                  label="Expenses"
-                  expanded={expenseExpanded}
-                  hasChildren={expenseTree.length > 0}
-                  onToggle={() => toggle('section:expense')}
-                  values={visibleIndices.map((i) => sumSection(expenseTree, i, 'expense'))}
-                  currency={currency}
-                  colCount={colCount}
-                />
-                {expenseFlat.map(({ node, level }) => (
-                  <CategoryDataRow
-                    key={rowKey(node.row)}
-                    node={node}
-                    level={level}
-                    kind="expense"
-                    expanded={expandedIds.has(rowKey(node.row))}
-                    onToggle={() => toggle(rowKey(node.row))}
-                    visibleIndices={visibleIndices}
+                  <SectionHeaderRow
+                    label="Expenses"
+                    expanded={expenseExpanded}
+                    hasChildren={expenseTree.length > 0}
+                    onToggle={() => toggle('section:expense')}
                     months={months}
-                    currency={currency}
-                    selectedCell={selectedCell}
-                    onSelectCell={onSelectCell}
+                    visibleIndices={visibleIndices}
                   />
-                ))}
-              </tbody>
-            </table>
+                  {expenseFlat.map(({ node, level }, index) => (
+                    <CategoryDataRow
+                      key={rowKey(node.row)}
+                      node={node}
+                      level={level}
+                      kind="expense"
+                      expanded={expandedIds.has(rowKey(node.row))}
+                      onToggle={() => toggle(rowKey(node.row))}
+                      visibleIndices={visibleIndices}
+                      months={months}
+                      currency={currency}
+                      showCurrencySymbol={index === 0}
+                      selectedCell={selectedCell}
+                      onSelectCell={onSelectCell}
+                    />
+                  ))}
+                  <SectionTotalRow
+                    label="Total expenses"
+                    values={visibleIndices.map((i) => sumSection(expenseTree, i, 'expense'))}
+                    currency={currency}
+                  />
+                </tbody>
+              </table>
+            </>
           )}
         </div>
       </div>
@@ -382,29 +451,19 @@ function SummarySeriesRow({
   values,
   visibleIndices,
   currency,
-  emphasis = false,
   signed = false,
 }: {
   label: string
   values: number[]
   visibleIndices: number[]
   currency: string
-  emphasis?: boolean
   signed?: boolean
 }) {
   return (
     <tr className="border-b border-zinc-100">
-      <td
-        className={cn(
-          'px-4 py-2.5 text-left',
-          emphasis ? 'text-sm font-medium text-zinc-900' : 'text-sm text-zinc-700'
-        )}
-      >
-        {label}
-      </td>
+      <td className="px-4 py-2.5 text-left text-sm font-normal text-zinc-700">{label}</td>
       {visibleIndices.map((monthIdx, i) => {
         const value = values[monthIdx] ?? 0
-        const formatted = formatCompact(value, currency)
         const tone =
           signed && value !== 0
             ? value > 0
@@ -415,12 +474,14 @@ function SummarySeriesRow({
           <td
             // biome-ignore lint/suspicious/noArrayIndexKey: month index is the stable identity here
             key={`${label}-${monthIdx}-${i}`}
-            className={cn(
-              'px-3 py-2.5 text-right tabular-nums',
-              formatted ? tone : 'text-zinc-300'
-            )}
+            className="px-3 py-2.5 text-right tabular-nums"
           >
-            {formatted || '—'}
+            <AccountingAmount
+              value={value}
+              currency={currency}
+              signed={signed}
+              amountClassName={tone}
+            />
           </td>
         )
       })}
@@ -528,8 +589,12 @@ function MetricInfo({
                 </p>
                 <div className="h-px min-w-0 flex-1 bg-zinc-100" />
               </div>
-              <div className="flex items-center justify-center overflow-x-auto rounded-md bg-zinc-50 px-3 py-2.5">
-                <KatexFormula tex={tex} />
+              <div className="overflow-x-auto rounded-md bg-zinc-50 px-3 py-2.5">
+                <div className="w-max min-w-full">
+                  <span className="mx-auto block w-max">
+                    <KatexFormula tex={tex} />
+                  </span>
+                </div>
               </div>
             </section>
             <section className="py-1.5">
@@ -551,19 +616,15 @@ function MetricInfo({
 function SummaryComputedRow({
   label,
   cells,
-  muted = false,
   info,
 }: {
   label: string
-  cells: { text: string; className: string }[]
-  muted?: boolean
+  cells: { text: string; className: string; symbol?: string }[]
   info?: { tex: string; description: string; badge: string }
 }) {
   return (
     <tr className="border-b border-zinc-100 last:border-b-0">
-      <td
-        className={cn('px-4 py-2.5 text-left text-sm', muted ? 'text-zinc-500' : 'text-zinc-700')}
-      >
+      <td className="px-4 py-2.5 text-left text-sm font-normal text-zinc-700">
         <span className="inline-flex items-center gap-1.5">
           {label}
           {info ? (
@@ -582,7 +643,14 @@ function SummaryComputedRow({
           key={`${label}-${i}`}
           className={cn('px-3 py-2.5 text-right tabular-nums', c.className)}
         >
-          {c.text}
+          {c.symbol ? (
+            <span className="flex w-full items-baseline justify-between gap-2">
+              <span className="shrink-0 text-zinc-400">{c.symbol}</span>
+              <span className="min-w-0 text-right">{c.text}</span>
+            </span>
+          ) : (
+            c.text
+          )}
         </td>
       ))}
     </tr>
@@ -594,56 +662,65 @@ function SectionHeaderRow({
   expanded,
   hasChildren,
   onToggle,
-  values,
-  currency,
-  colCount,
+  months,
+  visibleIndices,
 }: {
   label: string
   expanded: boolean
   hasChildren: boolean
   onToggle: () => void
-  values: number[]
-  currency: string
-  colCount: number
+  months: string[]
+  visibleIndices: number[]
 }) {
   return (
-    <tr className="border-b border-zinc-100 bg-zinc-50/40">
-      <td className="px-2 py-2.5 text-left" colSpan={1}>
+    <tr className="border-b border-white text-sm">
+      <td className="rounded-l-lg bg-zinc-100/80 p-0 text-left">
         <button
           type="button"
           onClick={onToggle}
           disabled={!hasChildren}
-          className="flex w-full items-center gap-1.5 rounded-md px-2 py-0.5 text-left text-sm font-semibold text-zinc-900 transition-colors hover:bg-zinc-100/70 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-zinc-900/15 disabled:cursor-default disabled:hover:bg-transparent"
+          className="flex min-h-9 w-full items-center rounded-l-lg px-4 py-2 text-left transition-colors hover:bg-zinc-100 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-zinc-900/15 disabled:cursor-default disabled:hover:bg-transparent"
+          aria-expanded={expanded}
         >
-          <ChevronRowIcon
-            className={cn(
-              'size-3.5 shrink-0 text-zinc-400 transition-transform',
-              expanded && 'rotate-90',
-              !hasChildren && 'opacity-0'
-            )}
-            aria-hidden
-          />
-          {label}
+          <span className="text-sm font-normal text-zinc-700">{label}</span>
         </button>
       </td>
-      {values.map((value, i) => {
-        const formatted = formatCompact(value, currency)
-        return (
-          <td
-            // biome-ignore lint/suspicious/noArrayIndexKey: section totals are positional
-            key={`${label}-total-${i}`}
-            className={cn(
-              'px-3 py-2.5 text-right text-sm font-medium tabular-nums',
-              formatted ? 'text-zinc-900' : 'text-zinc-300'
-            )}
-          >
-            {formatted || '—'}
-          </td>
-        )
-      })}
-      {Array.from({ length: Math.max(0, colCount - 1 - values.length) }).map((_, i) => (
-        // biome-ignore lint/suspicious/noArrayIndexKey: filler cells have no identity
-        <td key={`${label}-filler-${i}`} />
+      {visibleIndices.map((monthIdx, i) => (
+        <td
+          // biome-ignore lint/suspicious/noArrayIndexKey: visible months are positional
+          key={`${label}-month-${monthIdx}-${i}`}
+          className={cn(
+            'bg-zinc-100/80 px-3 py-2 text-right text-sm font-normal tabular-nums text-zinc-600',
+            i === visibleIndices.length - 1 && 'rounded-r-lg'
+          )}
+        >
+          {formatMonthLabel(months[monthIdx])}
+        </td>
+      ))}
+    </tr>
+  )
+}
+
+function SectionTotalRow({
+  label,
+  values,
+  currency,
+}: {
+  label: string
+  values: number[]
+  currency: string
+}) {
+  return (
+    <tr className="border-b border-zinc-100 bg-zinc-50/70">
+      <td className="px-4 py-2.5 text-left text-sm font-normal text-zinc-700">{label}</td>
+      {values.map((value, i) => (
+        <td
+          // biome-ignore lint/suspicious/noArrayIndexKey: totals are positional by month
+          key={`${label}-total-${i}`}
+          className="px-3 py-2.5 text-right text-sm font-medium tabular-nums text-zinc-900"
+        >
+          <AccountingAmount value={value} currency={currency} showSymbol={false} />
+        </td>
       ))}
     </tr>
   )
@@ -658,6 +735,7 @@ function CategoryDataRow({
   visibleIndices,
   months,
   currency,
+  showCurrencySymbol,
   selectedCell,
   onSelectCell,
 }: {
@@ -669,45 +747,47 @@ function CategoryDataRow({
   visibleIndices: number[]
   months: string[]
   currency: string
+  showCurrencySymbol: boolean
   selectedCell: { categoryId: string | null; period: string } | null
   onSelectCell: (cell: SelectedMatrixCell | null) => void
 }) {
   const { row } = node
   const hasChildren = node.children.length > 0
-  const Icon = resolveCategoryIcon({ iconKey: row.icon_key, label: row.category_name })
-  const indentPx = 8 + level * 16
   const drillable = Boolean(row.category_id)
+  const isChild = level > 1
 
   return (
     <tr className="group border-b border-zinc-50 last:border-b-0 hover:bg-zinc-50/40">
       <td className="py-2 pr-2 text-left">
-        <div className="flex items-center" style={{ paddingLeft: indentPx }}>
+        <div className={cn('relative flex items-center', isChild ? 'pl-8' : 'pl-4')}>
           {hasChildren ? (
             <button
               type="button"
               onClick={onToggle}
               aria-label={expanded ? 'Collapse' : 'Expand'}
-              className="mr-1 flex size-4 shrink-0 items-center justify-center rounded text-zinc-400 transition-colors hover:text-zinc-700 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-zinc-900/15"
+              className="flex min-w-0 items-center gap-1.5 rounded-sm text-left text-sm text-zinc-700 transition-colors hover:text-zinc-900 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-zinc-900/15"
+              title={row.category_path}
             >
-              <ChevronRowIcon
-                className={cn('size-3.5 transition-transform', expanded && 'rotate-90')}
+              <span className="min-w-0 truncate">{row.category_name}</span>
+              <ChevronRight
+                className={cn(
+                  'size-3 shrink-0 text-zinc-400 transition-transform',
+                  expanded && 'rotate-90'
+                )}
                 aria-hidden
               />
             </button>
           ) : (
-            <span className="mr-1 size-4 shrink-0" />
+            <span className="min-w-0 truncate text-sm text-zinc-700" title={row.category_path}>
+              {row.category_name}
+            </span>
           )}
-          <Icon className="mr-2 size-3.5 shrink-0 text-zinc-400" aria-hidden />
-          <span className="min-w-0 truncate text-sm text-zinc-700" title={row.category_path}>
-            {row.category_name}
-          </span>
         </div>
       </td>
       {visibleIndices.map((monthIdx) => {
         const period = months[monthIdx]
         const cell = row.monthly[monthIdx]
         const value = cell?.[kind] ?? 0
-        const formatted = formatCompact(value, currency)
         const isSelected =
           drillable &&
           selectedCell?.categoryId === row.category_id &&
@@ -728,23 +808,52 @@ function CategoryDataRow({
         }
         return (
           <td key={period} className="px-1 py-1 text-right">
-            <button
-              type="button"
+            <CategoryCellButton
+              value={value}
+              currency={currency}
+              showCurrencySymbol={showCurrencySymbol}
+              drillable={drillable}
+              isSelected={isSelected}
               onClick={handleClick}
-              disabled={!drillable}
-              className={cn(
-                'w-full rounded-md px-2 py-1 text-right text-sm tabular-nums transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-zinc-900/15',
-                formatted ? 'text-zinc-700' : 'text-zinc-300',
-                drillable && 'cursor-pointer hover:bg-zinc-100/80 active:bg-zinc-200/70',
-                !drillable && 'cursor-default',
-                isSelected && 'bg-zinc-900 text-white hover:bg-zinc-900 active:bg-zinc-900'
-              )}
-            >
-              {formatted || '—'}
-            </button>
+            />
           </td>
         )
       })}
     </tr>
+  )
+}
+
+function CategoryCellButton({
+  value,
+  currency,
+  showCurrencySymbol,
+  drillable,
+  isSelected,
+  onClick,
+}: {
+  value: number
+  currency: string
+  showCurrencySymbol: boolean
+  drillable: boolean
+  isSelected: boolean
+  onClick: () => void
+}) {
+  const formatted = formatCompactNumber(value)
+
+  return (
+    <button
+      type="button"
+      onClick={onClick}
+      disabled={!drillable}
+      className={cn(
+        'flex min-h-7 w-full flex-col items-end justify-center rounded-md px-2 py-1 text-right text-sm tabular-nums transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-zinc-900/15',
+        formatted ? 'text-zinc-700' : 'text-zinc-300',
+        drillable && 'cursor-pointer hover:bg-zinc-100/80 active:bg-zinc-200/70',
+        !drillable && 'cursor-default',
+        isSelected && 'bg-zinc-900 text-white hover:bg-zinc-900 active:bg-zinc-900'
+      )}
+    >
+      <AccountingAmount value={value} currency={currency} showSymbol={showCurrencySymbol} />
+    </button>
   )
 }
