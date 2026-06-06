@@ -350,6 +350,38 @@ class AnalysisService:
         """
         return await self._history.get_sessions(limit=limit, user_id=user_id)
 
+    async def get_session_summaries(
+        self, limit: int = 100, *, user_id: str | None = None
+    ) -> list[dict[str, Any]]:
+        """Get chat history rows from a single backend-owned summary contract."""
+        lookup = getattr(self._history, "get_session_summaries", None)
+        if callable(lookup):
+            return await lookup(limit=limit, user_id=user_id)
+        session_ids = await self.get_sessions(limit=limit, user_id=user_id)
+        titles, statuses = await self.get_session_title_lookup(
+            session_ids,
+            user_id=user_id,
+        )
+        return [
+            {
+                "session_id": session_id,
+                "title": titles.get(session_id),
+                "title_status": (statuses.get(session_id) or {}).get(
+                    "title_status", "ready"
+                ),
+                "title_source": (statuses.get(session_id) or {}).get(
+                    "title_source", "fallback"
+                ),
+                "title_error": (statuses.get(session_id) or {}).get("title_error"),
+                "title_updated_at": (statuses.get(session_id) or {}).get(
+                    "title_updated_at"
+                ),
+                "last_activity_at": None,
+                "proposal_kinds": [],
+            }
+            for session_id in session_ids
+        ]
+
     async def get_session_history(
         self,
         session_id: str,
@@ -440,7 +472,6 @@ class AnalysisService:
             user_id=user_id,
         )
         return titles, statuses
-
 
 # =====================================================
 # Factory Function

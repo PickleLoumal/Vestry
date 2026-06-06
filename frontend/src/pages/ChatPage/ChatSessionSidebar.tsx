@@ -3,8 +3,9 @@ import { Input } from '@/components/ui/Input'
 import { Skeleton } from '@/components/ui/skeleton'
 import { cn } from '@/lib/utils'
 import { customFetch } from '@/shared/api'
-import type { SessionTitleStatus } from '@/shared/api/generated/model'
-import { Pencil, Trash2 } from 'lucide-react'
+import type { SessionSummary, SessionTitleStatus } from '@/shared/api/generated/model'
+import { Delete02Icon, PencilEdit01Icon } from '@hugeicons/core-free-icons'
+import { HugeiconsIcon } from '@hugeicons/react'
 import type { ReactNode } from 'react'
 import { useCallback, useEffect, useMemo, useState } from 'react'
 
@@ -25,10 +26,11 @@ const formatRelativeTime = (dateString: string | undefined): string => {
   const diffHours = Math.floor(diffMs / 3600000)
   const diffDays = Math.floor(diffMs / 86400000)
 
-  if (diffMins < 1) return 'Just now'
-  if (diffMins < 60) return `${diffMins}m ago`
-  if (diffHours < 24) return `${diffHours}h ago`
-  if (diffDays < 7) return `${diffDays}d ago`
+  if (diffMins < 1) return 'now'
+  if (diffMins < 60) return `${diffMins}m`
+  if (diffHours < 24) return `${diffHours}h`
+  if (diffDays < 7) return `${diffDays}d`
+  if (diffDays < 35) return `${Math.max(1, Math.floor(diffDays / 7))}w`
 
   // Format as date for older items
   return date.toLocaleDateString('en-US', {
@@ -38,7 +40,6 @@ const formatRelativeTime = (dateString: string | undefined): string => {
   })
 }
 
-const RECENT_WINDOW_MS = 7 * 86400000
 const TITLE_STATUS_POLL_INTERVAL_MS = 2000
 
 function parseSessionDate(dateString: string | undefined): Date | null {
@@ -50,12 +51,6 @@ function parseSessionDate(dateString: string | undefined): Date | null {
   const normalized = hasTimezone ? dateString : `${dateString}Z`
   const d = new Date(normalized)
   return Number.isNaN(d.getTime()) ? null : d
-}
-
-function isWithinRecentWindow(createdAt: string | undefined): boolean {
-  const d = parseSessionDate(createdAt)
-  if (!d) return false
-  return Date.now() - d.getTime() < RECENT_WINDOW_MS
 }
 
 function displayLabel(session: SessionInfo): string {
@@ -72,6 +67,77 @@ function isPendingTitle(session: SessionInfo): boolean {
   return !session.customTitle?.trim() && isPendingTitleStatus(session.titleStatus)
 }
 
+function getSessionDate(session: SessionInfo): Date | null {
+  return parseSessionDate(session.displayAt ?? session.createdAt)
+}
+
+type SessionDateGroup = {
+  key: string
+  label: string
+  sessions: SessionInfo[]
+}
+
+export type ChatSessionDateFilter = 'all' | 'today' | '7d' | '30d'
+
+function sessionDateGroupKey(session: SessionInfo): string {
+  const date = getSessionDate(session)
+  if (!date) return 'older'
+  const diffDays = Math.floor((Date.now() - date.getTime()) / 86400000)
+  if (diffDays < 1) return 'today'
+  if (diffDays < 2) return 'yesterday'
+  if (diffDays < 7) return 'previous-7-days'
+  if (diffDays < 30) return 'previous-30-days'
+  return 'older'
+}
+
+const SESSION_DATE_GROUP_LABELS: Record<string, string> = {
+  today: 'Today',
+  yesterday: 'Yesterday',
+  'previous-7-days': 'Previous 7 days',
+  'previous-30-days': 'Previous 30 days',
+  older: 'Older',
+}
+
+export const CHAT_SESSION_TAG_FILTERS = [
+  { value: 'transaction', label: 'Transaction', kinds: ['transaction_batch'] },
+  { value: 'budget', label: 'Budget', kinds: ['budget_plan'] },
+  { value: 'goal', label: 'Goal', kinds: ['goal'] },
+  {
+    value: 'subscription',
+    label: 'Subscription',
+    kinds: ['subscription_change', 'create_subscription'],
+  },
+  { value: 'installment', label: 'Installment', kinds: ['create_installment'] },
+  { value: 'savings', label: 'Savings', kinds: ['savings_transfer'] },
+] as const
+
+const PROPOSAL_KIND_LABELS = new Map<string, string>(
+  CHAT_SESSION_TAG_FILTERS.flatMap((option) => option.kinds.map((kind) => [kind, option.label]))
+)
+
+function proposalKindLabel(kind: string): string {
+  return PROPOSAL_KIND_LABELS.get(kind) ?? kind.replace(/[_-]+/g, ' ')
+}
+
+function sessionMatchesDateFilter(session: SessionInfo, filter: ChatSessionDateFilter): boolean {
+  if (filter === 'all') return true
+  const date = getSessionDate(session)
+  if (!date) return false
+  const diffDays = Math.floor((Date.now() - date.getTime()) / 86400000)
+  if (filter === 'today') return diffDays < 1
+  if (filter === '7d') return diffDays < 7
+  return diffDays < 30
+}
+
+function sessionMatchesTagFilter(session: SessionInfo, tagFilter: string): boolean {
+  if (tagFilter === 'all') return true
+  const option = CHAT_SESSION_TAG_FILTERS.find((entry) => entry.value === tagFilter)
+  if (!option) return false
+  return (session.proposalKinds ?? []).some((kind) =>
+    option.kinds.some((candidate) => candidate === kind)
+  )
+}
+
 interface SessionInfo {
   id: string
   preview?: string
@@ -79,6 +145,27 @@ interface SessionInfo {
   titleStatus?: SessionTitleStatus
   messageCount?: number
   createdAt?: string
+  displayAt?: string
+  proposalKinds?: string[]
+}
+
+function normalizeSessionSummary(session: SessionSummary): SessionInfo {
+  const title = session.title?.trim() || undefined
+  const titleStatus: SessionTitleStatus = {
+    title_status: session.title_status ?? 'ready',
+    title_source: session.title_source ?? 'fallback',
+    title_error: session.title_error ?? null,
+    title_updated_at: session.title_updated_at ?? null,
+  }
+
+  return {
+    id: session.session_id,
+    preview: `Session ${session.session_id.slice(0, 8)}`,
+    customTitle: title,
+    titleStatus,
+    displayAt: session.last_activity_at ?? session.title_updated_at ?? undefined,
+    proposalKinds: session.proposal_kinds ?? [],
+  }
 }
 
 interface ChatSessionSidebarProps {
@@ -88,6 +175,8 @@ interface ChatSessionSidebarProps {
   onSessionDeleted?: (sessionId: string) => void
   refreshTrigger?: number // Increment to force refresh
   searchQuery?: string
+  dateFilter?: ChatSessionDateFilter
+  tagFilter?: string
   header?: ReactNode
   headerClassName?: string
 }
@@ -99,6 +188,8 @@ export function ChatSessionSidebar({
   onSessionDeleted,
   refreshTrigger = 0,
   searchQuery = '',
+  dateFilter = 'all',
+  tagFilter = 'all',
   header,
   headerClassName,
 }: ChatSessionSidebarProps) {
@@ -113,7 +204,7 @@ export function ChatSessionSidebar({
 
     const fetchSessions = async () => {
       try {
-        const sessionIds = await customFetch<string[]>(
+        const sessionSummaries = await customFetch<SessionSummary[]>(
           '/agents/sessions?limit=2000',
           {},
           controller.signal
@@ -122,38 +213,7 @@ export function ChatSessionSidebar({
           return
         }
 
-        let titleMap: Record<string, string> = {}
-        let statusMap: Record<string, SessionTitleStatus | undefined> = {}
-        if (sessionIds.length > 0) {
-          try {
-            const titleRes = await customFetch<{
-              titles?: Record<string, string>
-              statuses?: Record<string, SessionTitleStatus | undefined>
-            }>(
-              '/agents/session-titles',
-              {
-                method: 'POST',
-                body: { session_ids: sessionIds },
-              },
-              controller.signal
-            )
-            titleMap = titleRes.titles ?? {}
-            statusMap = titleRes.statuses ?? {}
-          } catch {
-            // non-fatal
-          }
-        }
-        if (cancelled) {
-          return
-        }
-
-        const fallbackSessions = sessionIds.map((id) => ({
-          id,
-          preview: `Session ${id.slice(0, 8)}`,
-          customTitle: titleMap[id],
-          titleStatus: statusMap[id],
-        }))
-        setSessions(fallbackSessions)
+        setSessions(sessionSummaries.map(normalizeSessionSummary))
         setIsLoading(false)
       } catch (error) {
         if (!controller.signal.aborted) {
@@ -218,6 +278,7 @@ export function ChatSessionSidebar({
               ...session,
               customTitle: nextTitle ?? session.customTitle,
               titleStatus: nextStatus ?? session.titleStatus,
+              displayAt: nextStatus?.title_updated_at ?? session.displayAt,
             }
           })
         )
@@ -289,21 +350,26 @@ export function ChatSessionSidebar({
 
   const filteredSessions = sessions.filter((s) => {
     const q = searchQuery.toLowerCase()
-    return (
+    const matchesQuery =
       s.customTitle?.toLowerCase().includes(q) ||
       s.preview?.toLowerCase().includes(q) ||
       s.id.toLowerCase().includes(q)
+    return (
+      matchesQuery &&
+      sessionMatchesDateFilter(s, dateFilter) &&
+      sessionMatchesTagFilter(s, tagFilter)
     )
   })
 
-  const { recentSessions, previousSessions } = useMemo(() => {
-    const recent: SessionInfo[] = []
-    const previous: SessionInfo[] = []
+  const sessionDateGroups = useMemo(() => {
+    const groups = new Map<string, SessionInfo[]>()
     for (const s of filteredSessions) {
-      if (isWithinRecentWindow(s.createdAt)) recent.push(s)
-      else previous.push(s)
+      const key = sessionDateGroupKey(s)
+      groups.set(key, [...(groups.get(key) ?? []), s])
     }
-    return { recentSessions: recent, previousSessions: previous }
+    return Object.entries(SESSION_DATE_GROUP_LABELS)
+      .map(([key, label]): SessionDateGroup => ({ key, label, sessions: groups.get(key) ?? [] }))
+      .filter((group) => group.sessions.length > 0)
   }, [filteredSessions])
 
   const renderSessionRow = (session: SessionInfo) => {
@@ -312,11 +378,11 @@ export function ChatSessionSidebar({
     const pendingTitle = isPendingTitle(session)
 
     return (
-      <div key={session.id} className="group relative flex min-h-[48px] items-stretch">
+      <div key={session.id} className="group relative flex min-h-[38px] items-stretch">
         <div
           aria-hidden
           className={cn(
-            'pointer-events-none absolute inset-x-4 inset-y-1.5 rounded-md transition-colors',
+            'pointer-events-none absolute inset-x-4 inset-y-0.5 rounded-md transition-colors',
             pendingTitle
               ? 'animate-pulse bg-zinc-100'
               : isActive
@@ -361,15 +427,24 @@ export function ChatSessionSidebar({
                 <span className="h-3 w-11 shrink-0 rounded-sm bg-zinc-200/70" />
               </div>
             ) : (
-              <div className="flex w-full items-baseline justify-between gap-3">
+              <div className="flex w-full items-baseline justify-between gap-2">
                 <p
                   className={cn(
-                    'flex-1 truncate text-[13px] font-medium leading-snug tracking-[-0.01em] transition-colors',
+                    'min-w-0 flex-1 truncate text-[13px] font-medium leading-snug tracking-[-0.01em] transition-colors',
                     isActive ? 'text-zinc-900' : 'text-zinc-600 group-hover:text-zinc-900'
                   )}
                 >
                   {displayLabel(session)}
                 </p>
+
+                {(session.proposalKinds ?? []).slice(0, 2).map((kind) => (
+                  <span
+                    key={kind}
+                    className="shrink-0 rounded-[5px] bg-zinc-100 px-1.5 py-0.5 text-[9px] font-medium leading-none tracking-[-0.01em] text-zinc-500"
+                  >
+                    {proposalKindLabel(kind)}
+                  </span>
+                ))}
 
                 <span
                   className={cn(
@@ -377,7 +452,7 @@ export function ChatSessionSidebar({
                     isActive ? 'text-zinc-400' : 'text-zinc-400 group-hover:text-zinc-500'
                   )}
                 >
-                  {formatRelativeTime(session.createdAt)}
+                  {formatRelativeTime(session.displayAt ?? session.createdAt)}
                 </span>
               </div>
             )}
@@ -386,7 +461,7 @@ export function ChatSessionSidebar({
         {!isEditing ? (
           <div
             className={cn(
-              'absolute inset-y-1.5 right-4 z-20 flex items-center gap-0.5 rounded-r-md pl-12 pr-2',
+              'absolute inset-y-0.5 right-4 z-20 flex items-center gap-0.5 rounded-r-md pl-12 pr-2',
               'opacity-0 transition-opacity duration-150 group-hover:opacity-100 focus-within:opacity-100',
               isActive
                 ? 'bg-gradient-to-l from-[#ebebeb] via-[#ebebeb]/95 via-60% to-transparent'
@@ -406,7 +481,7 @@ export function ChatSessionSidebar({
                 beginRename(session)
               }}
             >
-              <Pencil className="h-3 w-3" strokeWidth={1.5} />
+              <HugeiconsIcon icon={PencilEdit01Icon} size={12} strokeWidth={1.5} aria-hidden />
             </Button>
             <Button
               type="button"
@@ -421,7 +496,7 @@ export function ChatSessionSidebar({
                 void removeSession(session.id)
               }}
             >
-              <Trash2 className="h-3 w-3" strokeWidth={1.5} />
+              <HugeiconsIcon icon={Delete02Icon} size={12} strokeWidth={1.5} aria-hidden />
             </Button>
           </div>
         ) : null}
@@ -451,7 +526,7 @@ export function ChatSessionSidebar({
         <div className="flex flex-col gap-0.5 pt-2">
           {isLoading ? (
             Array.from({ length: 5 }).map((_, i) => (
-              <Skeleton key={i} className="mx-6 my-1 h-12 rounded-sm" />
+              <Skeleton key={i} className="mx-6 my-1 h-9 rounded-sm" />
             ))
           ) : filteredSessions.length === 0 ? (
             <div className="px-6 py-12 text-center">
@@ -459,27 +534,19 @@ export function ChatSessionSidebar({
             </div>
           ) : (
             <div className="flex flex-col">
-              {recentSessions.length > 0 && (
-                <div className="flex flex-col">
-                  <div className="px-6 pt-3 pb-1 text-[10px] font-medium text-zinc-400 tracking-[-0.01em]">
-                    Recent
-                  </div>
-                  {recentSessions.map(renderSessionRow)}
-                </div>
-              )}
-              {previousSessions.length > 0 && (
-                <div className="flex flex-col">
+              {sessionDateGroups.map((group, index) => (
+                <div key={group.key} className="flex flex-col">
                   <div
                     className={cn(
                       'px-6 pb-1 text-[10px] font-medium text-zinc-400 tracking-[-0.01em]',
-                      recentSessions.length > 0 ? 'pt-5' : 'pt-3'
+                      index > 0 ? 'pt-5' : 'pt-3'
                     )}
                   >
-                    Previous
+                    {group.label}
                   </div>
-                  {previousSessions.map(renderSessionRow)}
+                  {group.sessions.map(renderSessionRow)}
                 </div>
-              )}
+              ))}
             </div>
           )}
         </div>

@@ -561,6 +561,21 @@ class SessionTitleLookupResponse(BaseModel):
     statuses: dict[str, SessionTitleStatus] = Field(default_factory=dict)
 
 
+class SessionSummary(BaseModel):
+    """One row for the chat history session list."""
+
+    model_config = ConfigDict(strict=True)
+
+    session_id: str
+    title: str | None = None
+    title_status: Literal["pending", "ready", "failed"] = "ready"
+    title_source: Literal["auto", "fallback", "manual"] = "fallback"
+    title_error: str | None = None
+    title_updated_at: str | None = None
+    last_activity_at: str | None = None
+    proposal_kinds: list[str] = Field(default_factory=list)
+
+
 class SessionTitleUpdate(BaseModel):
     """Request body for PATCH /agents/sessions/{session_id}."""
 

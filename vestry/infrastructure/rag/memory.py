@@ -3064,6 +3064,101 @@ class MemoryService:
             }
         return titles, statuses
 
+    async def get_session_summaries(
+        self,
+        limit: int = 100,
+        *,
+        user_id: str | None = None,
+    ) -> list[dict[str, Any]]:
+        """Return SSOT rows for the chat history list."""
+        async with self._connection() as conn:
+            owner = user_id or self._default_user_id
+            rows = await conn.fetch(
+                """
+                WITH activity AS (
+                    SELECT session_id, MAX(last_activity) AS last_activity_at
+                    FROM (
+                        SELECT session_id, created_at AS last_activity
+                        FROM rag_conversations
+                        WHERE COALESCE(user_id, $2) = $2
+                        UNION ALL
+                        SELECT session_id, updated_at AS last_activity
+                        FROM rag_session_meta
+                        WHERE COALESCE(user_id, $2) = $2
+                        UNION ALL
+                        SELECT s.session_id, s.created_at AS last_activity
+                        FROM rag_memory_short s
+                        JOIN rag_session_meta m ON m.session_id = s.session_id
+                        WHERE COALESCE(m.user_id, $2) = $2
+                          AND s.expires_at > NOW()
+                    ) AS combined
+                    GROUP BY session_id
+                    ORDER BY last_activity_at DESC
+                    LIMIT $1
+                ),
+                proposal_kinds AS (
+                    SELECT
+                        s.session_id,
+                        ARRAY_AGG(DISTINCT proposal_group->>'kind') AS kinds
+                    FROM rag_memory_short s
+                    JOIN activity a ON a.session_id = s.session_id
+                    CROSS JOIN LATERAL jsonb_array_elements(
+                        COALESCE(s.interaction_metadata->'proposal_groups', '[]'::jsonb)
+                    ) AS proposal_group
+                    WHERE s.expires_at > NOW()
+                      AND COALESCE(s.interaction_kind, 'chat_turn') = 'chat_turn'
+                      AND NULLIF(proposal_group->>'group_id', '') IS NOT NULL
+                      AND NULLIF(proposal_group->>'kind', '') IS NOT NULL
+                    GROUP BY s.session_id
+                )
+                SELECT
+                    a.session_id,
+                    a.last_activity_at,
+                    m.title,
+                    COALESCE(m.title_status, 'ready') AS title_status,
+                    COALESCE(m.title_source, 'fallback') AS title_source,
+                    m.title_error,
+                    m.title_updated_at,
+                    COALESCE(pk.kinds, ARRAY[]::text[]) AS proposal_kinds
+                FROM activity a
+                LEFT JOIN rag_session_meta m
+                  ON m.session_id = a.session_id
+                 AND COALESCE(m.user_id, $2) = $2
+                LEFT JOIN proposal_kinds pk ON pk.session_id = a.session_id
+                ORDER BY a.last_activity_at DESC
+                """,
+                limit,
+                owner,
+            )
+
+        summaries: list[dict[str, Any]] = []
+        for row in rows:
+            title_updated_at = row["title_updated_at"]
+            last_activity_at = row["last_activity_at"]
+            summaries.append(
+                {
+                    "session_id": row["session_id"],
+                    "title": row["title"],
+                    "title_status": row["title_status"],
+                    "title_source": row["title_source"],
+                    "title_error": row["title_error"],
+                    "title_updated_at": (
+                        title_updated_at.isoformat()
+                        if title_updated_at is not None
+                        else None
+                    ),
+                    "last_activity_at": (
+                        last_activity_at.isoformat()
+                        if last_activity_at is not None
+                        else None
+                    ),
+                    "proposal_kinds": sorted(
+                        kind for kind in (row["proposal_kinds"] or []) if kind
+                    ),
+                }
+            )
+        return summaries
+
     async def get_session_title_statuses_for_ids(
         self,
         session_ids: list[str],

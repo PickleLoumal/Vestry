@@ -51,6 +51,7 @@ from vestry.presentation.schemas.agents import (
     ProviderSelectionRequest,
     ProviderSelectionResponse,
     SessionDeleteResponse,
+    SessionSummary,
     SessionTitleLookupRequest,
     SessionTitleLookupResponse,
     SessionTitleUpdate,
@@ -750,20 +751,21 @@ async def execute_tool_playground(
 
 @router.get(
     "/sessions",
-    response_model=list[str],
+    response_model=list[SessionSummary],
 )
 async def get_sessions(
     service: Annotated[AnalysisService, Depends(get_analysis_service)],
     current_user: Annotated[CurrentUser, Depends(get_current_user)],
     limit: int = 100,
-) -> list[str]:
+) -> list[SessionSummary]:
     """
-    Get list of active session IDs.
+    Get active chat history session rows.
 
     Returns:
-        List of session IDs ordered by most recent activity.
+        Session rows ordered by most recent activity.
     """
-    return await service.get_sessions(limit=limit, user_id=current_user.actor)
+    rows = await service.get_session_summaries(limit=limit, user_id=current_user.actor)
+    return [SessionSummary.model_validate(row) for row in rows]
 
 
 @router.post(

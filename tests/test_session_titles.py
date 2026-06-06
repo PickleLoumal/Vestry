@@ -27,7 +27,7 @@ from vestry.presentation.dependencies import (
     get_current_user,
 )
 from vestry.presentation.routers import agents
-from vestry.presentation.schemas.agents import SessionTitleLookupResponse
+from vestry.presentation.schemas.agents import SessionSummary, SessionTitleLookupResponse
 from vestry.runtime import AnswerPayload, EvidencePayload, RunCompletedEvent, RunOutput
 from vestry.runtime.chat_service import LangGraphChatService
 
@@ -255,6 +255,61 @@ def test_session_titles_route_returns_title_statuses_from_service() -> None:
             },
         },
     }
+
+
+def test_sessions_route_serializes_session_summaries() -> None:
+    class Service:
+        async def get_session_summaries(
+            self,
+            limit: int = 100,
+            *,
+            user_id: str | None = None,
+        ) -> list[dict[str, Any]]:
+            assert limit == 25
+            assert user_id == "dev-token"
+            return [
+                {
+                    "session_id": "session-1",
+                    "title": "Manual title",
+                    "title_status": "ready",
+                    "title_source": "manual",
+                    "title_error": None,
+                    "title_updated_at": "2026-05-26T10:00:00Z",
+                    "last_activity_at": "2026-06-06T13:19:56.268272+00:00",
+                    "proposal_kinds": ["budget_plan"],
+                }
+            ]
+
+    app = FastAPI()
+    app.dependency_overrides[get_current_user] = lambda: CurrentUser(
+        id="dev-token",  # type: ignore[arg-type]
+        username="dev-token",
+        display_name=None,
+        avatar_url=None,
+        is_admin=True,
+    )
+    app.dependency_overrides[get_analysis_service] = lambda: Service()
+    app.include_router(agents.router, prefix="/agents")
+
+    response = TestClient(app).get(
+        "/agents/sessions?limit=25",
+        headers={"Authorization": "Bearer dev-token"},
+    )
+
+    assert response.status_code == 200
+    assert response.json() == [
+        {
+            "session_id": "session-1",
+            "title": "Manual title",
+            "title_status": "ready",
+            "title_source": "manual",
+            "title_error": None,
+            "title_updated_at": "2026-05-26T10:00:00Z",
+            "last_activity_at": "2026-06-06T13:19:56.268272+00:00",
+            "proposal_kinds": ["budget_plan"],
+        }
+    ]
+    assert SessionSummary.model_validate(response.json()[0]).session_id == "session-1"
 
 
 @pytest.mark.asyncio

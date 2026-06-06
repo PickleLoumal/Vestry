@@ -37,6 +37,7 @@ import type {
   ProviderSelectionRequest,
   ProviderSelectionResponse,
   SessionDeleteResponse,
+  SessionSummary,
   SessionTitleLookupRequest,
   SessionTitleLookupResponse,
   SessionTitleUpdate,
@@ -1262,14 +1263,14 @@ export const useExecuteToolPlaygroundAgentsToolsExecutePost = <
   return useMutation(mutationOptions, queryClient)
 }
 /**
- * Get list of active session IDs.
+ * Get active chat history session rows.
 
 Returns:
-    List of session IDs ordered by most recent activity.
+    Session rows ordered by most recent activity.
  * @summary Get Sessions
  */
 export type getSessionsAgentsSessionsGetResponse200 = {
-  data: string[]
+  data: SessionSummary[]
   status: 200
 }
 

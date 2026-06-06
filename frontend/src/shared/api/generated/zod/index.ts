@@ -8189,10 +8189,10 @@ export const executeToolPlaygroundAgentsToolsExecutePostResponse = zod
   .describe('Read-only tool playground execution response.')
 
 /**
- * Get list of active session IDs.
+ * Get active chat history session rows.
 
 Returns:
-    List of session IDs ordered by most recent activity.
+    Session rows ordered by most recent activity.
  * @summary Get Sessions
  */
 export const getSessionsAgentsSessionsGetQueryLimitDefault = 100
@@ -8205,7 +8205,25 @@ export const getSessionsAgentsSessionsGetHeader = zod.object({
   authorization: zod.union([zod.string(), zod.null()]).optional(),
 })
 
-export const getSessionsAgentsSessionsGetResponseItem = zod.string()
+export const getSessionsAgentsSessionsGetResponseTitleStatusDefault = 'ready'
+export const getSessionsAgentsSessionsGetResponseTitleSourceDefault = 'fallback'
+
+export const getSessionsAgentsSessionsGetResponseItem = zod
+  .object({
+    session_id: zod.string(),
+    title: zod.union([zod.string(), zod.null()]).optional(),
+    title_status: zod
+      .enum(['pending', 'ready', 'failed'])
+      .default(getSessionsAgentsSessionsGetResponseTitleStatusDefault),
+    title_source: zod
+      .enum(['auto', 'fallback', 'manual'])
+      .default(getSessionsAgentsSessionsGetResponseTitleSourceDefault),
+    title_error: zod.union([zod.string(), zod.null()]).optional(),
+    title_updated_at: zod.union([zod.string(), zod.null()]).optional(),
+    last_activity_at: zod.union([zod.string(), zod.null()]).optional(),
+    proposal_kinds: zod.array(zod.string()).optional(),
+  })
+  .describe('One row for the chat history session list.')
 export const getSessionsAgentsSessionsGetResponse = zod.array(
   getSessionsAgentsSessionsGetResponseItem
 )

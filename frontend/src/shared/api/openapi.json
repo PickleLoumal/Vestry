@@ -7398,6 +7398,386 @@
         }
       }
     },
+    "/goals": {
+      "get": {
+        "tags": [
+          "Goals"
+        ],
+        "summary": "List Goals",
+        "operationId": "list_goals_goals_get",
+        "parameters": [
+          {
+            "name": "active_only",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "boolean",
+              "description": "When true, return only active goals for chat guardrails.",
+              "default": false,
+              "title": "Active Only"
+            },
+            "description": "When true, return only active goals for chat guardrails."
+          },
+          {
+            "name": "authorization",
+            "in": "header",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Authorization"
+            }
+          },
+          {
+            "name": "vestry_session",
+            "in": "cookie",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Vestry Session"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/GoalListResponse"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      },
+      "post": {
+        "tags": [
+          "Goals"
+        ],
+        "summary": "Create Goal",
+        "operationId": "create_goal_goals_post",
+        "parameters": [
+          {
+            "name": "authorization",
+            "in": "header",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Authorization"
+            }
+          },
+          {
+            "name": "vestry_session",
+            "in": "cookie",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Vestry Session"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/GoalCreateRequest"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/GoalMutationResponse"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/goals/{goal_id}": {
+      "get": {
+        "tags": [
+          "Goals"
+        ],
+        "summary": "Get Goal",
+        "operationId": "get_goal_goals__goal_id__get",
+        "parameters": [
+          {
+            "name": "goal_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "title": "Goal Id"
+            }
+          },
+          {
+            "name": "authorization",
+            "in": "header",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Authorization"
+            }
+          },
+          {
+            "name": "vestry_session",
+            "in": "cookie",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Vestry Session"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/GoalResponse"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      },
+      "patch": {
+        "tags": [
+          "Goals"
+        ],
+        "summary": "Update Goal",
+        "operationId": "update_goal_goals__goal_id__patch",
+        "parameters": [
+          {
+            "name": "goal_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "title": "Goal Id"
+            }
+          },
+          {
+            "name": "authorization",
+            "in": "header",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Authorization"
+            }
+          },
+          {
+            "name": "vestry_session",
+            "in": "cookie",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Vestry Session"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/GoalUpdateRequest"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/GoalMutationResponse"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/goals/evaluate": {
+      "post": {
+        "tags": [
+          "Goals"
+        ],
+        "summary": "Evaluate Goals",
+        "operationId": "evaluate_goals_goals_evaluate_post",
+        "parameters": [
+          {
+            "name": "authorization",
+            "in": "header",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Authorization"
+            }
+          },
+          {
+            "name": "vestry_session",
+            "in": "cookie",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Vestry Session"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/QuantDeepScanRequest"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/GoalEvaluationResponse"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
     "/subscriptions": {
       "get": {
         "tags": [
@@ -9398,7 +9778,7 @@
           "Agents"
         ],
         "summary": "Get Sessions",
-        "description": "Get list of active session IDs.\n\nReturns:\n    List of session IDs ordered by most recent activity.",
+        "description": "Get active chat history session rows.\n\nReturns:\n    Session rows ordered by most recent activity.",
         "operationId": "get_sessions_agents_sessions_get",
         "parameters": [
           {
@@ -9452,7 +9832,7 @@
                 "schema": {
                   "type": "array",
                   "items": {
-                    "type": "string"
+                    "$ref": "#/components/schemas/SessionSummary"
                   },
                   "title": "Response Get Sessions Agents Sessions Get"
                 }
@@ -12280,6 +12660,18 @@
             "title": "Expense",
             "description": "Expense total for this category in the period",
             "default": 0.0
+          },
+          "expense_mom_pct": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Expense Mom Pct",
+            "description": "Month-over-month expense change percentage vs previous month; null when the previous month has no comparable expense"
           }
         },
         "type": "object",
@@ -12319,6 +12711,74 @@
             "type": "array",
             "title": "Net Series",
             "description": "Net flow (income - expense) per month, aligned to months[]"
+          },
+          "burn_series": {
+            "items": {
+              "type": "number"
+            },
+            "type": "array",
+            "title": "Burn Series",
+            "description": "Trailing-window avg net burn per month (mean of per-month max(expense - income, 0)), aligned to months[]"
+          },
+          "expense_mom_pct_series": {
+            "items": {
+              "anyOf": [
+                {
+                  "type": "number"
+                },
+                {
+                  "type": "null"
+                }
+              ]
+            },
+            "type": "array",
+            "title": "Expense Mom Pct Series",
+            "description": "Month-over-month total expense change percentage, aligned to months[]; None when the prior month has no comparable expense"
+          },
+          "gross_runway_series": {
+            "items": {
+              "anyOf": [
+                {
+                  "type": "number"
+                },
+                {
+                  "type": "null"
+                }
+              ]
+            },
+            "type": "array",
+            "title": "Gross Runway Series",
+            "description": "Months of cash / trailing avg expense (liquidity coverage). None when there is no spend (never depletes). Aligned to months[]"
+          },
+          "net_runway_series": {
+            "items": {
+              "anyOf": [
+                {
+                  "type": "number"
+                },
+                {
+                  "type": "null"
+                }
+              ]
+            },
+            "type": "array",
+            "title": "Net Runway Series",
+            "description": "Months of cash / trailing avg net burn (survival-runway basis). None when net burn is zero (surplus). Aligned to months[]"
+          },
+          "stable_runway_series": {
+            "items": {
+              "anyOf": [
+                {
+                  "type": "number"
+                },
+                {
+                  "type": "null"
+                }
+              ]
+            },
+            "type": "array",
+            "title": "Stable Runway Series",
+            "description": "Months of cash / average net burn after income offsets expenses. None when average net flow is non-negative. Aligned to months[]"
           },
           "rows": {
             "items": {
@@ -14719,6 +15179,657 @@
         ],
         "title": "FinancialStructure",
         "description": "Financial structure analysis from ledger-derived metrics."
+      },
+      "GoalCreateRequest": {
+        "properties": {
+          "title": {
+            "type": "string",
+            "maxLength": 255,
+            "minLength": 1,
+            "title": "Title"
+          },
+          "template_id": {
+            "type": "string",
+            "maxLength": 128,
+            "minLength": 1,
+            "title": "Template Id"
+          },
+          "status": {
+            "$ref": "#/components/schemas/GoalStatus",
+            "default": "draft"
+          },
+          "priority": {
+            "$ref": "#/components/schemas/GoalPriority",
+            "default": "standard"
+          },
+          "scope_type": {
+            "$ref": "#/components/schemas/GoalScopeType",
+            "default": "ledger"
+          },
+          "scope_ref_id": {
+            "anyOf": [
+              {
+                "type": "string",
+                "maxLength": 128
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Scope Ref Id"
+          },
+          "scope_value": {
+            "anyOf": [
+              {
+                "type": "string",
+                "maxLength": 255
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Scope Value"
+          },
+          "primary_metric": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/GoalMetricTarget"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "guardrails": {
+            "items": {
+              "$ref": "#/components/schemas/GoalGuardrail"
+            },
+            "type": "array",
+            "title": "Guardrails"
+          },
+          "target_date": {
+            "anyOf": [
+              {
+                "type": "string",
+                "format": "date"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Target Date"
+          },
+          "linked_piggy_bank_id": {
+            "anyOf": [
+              {
+                "type": "string",
+                "maxLength": 128
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Linked Piggy Bank Id"
+          },
+          "metadata": {
+            "additionalProperties": true,
+            "type": "object",
+            "title": "Metadata"
+          }
+        },
+        "type": "object",
+        "required": [
+          "title",
+          "template_id"
+        ],
+        "title": "GoalCreateRequest",
+        "description": "Request body for creating a quantified goal draft or active guardrail."
+      },
+      "GoalEvaluationResponse": {
+        "properties": {
+          "snapshots": {
+            "items": {
+              "$ref": "#/components/schemas/GoalEvaluationSnapshotResponse"
+            },
+            "type": "array",
+            "title": "Snapshots"
+          },
+          "total": {
+            "type": "integer",
+            "title": "Total"
+          }
+        },
+        "type": "object",
+        "required": [
+          "snapshots",
+          "total"
+        ],
+        "title": "GoalEvaluationResponse"
+      },
+      "GoalEvaluationSnapshotResponse": {
+        "properties": {
+          "id": {
+            "type": "string",
+            "title": "Id"
+          },
+          "goal_id": {
+            "type": "string",
+            "title": "Goal Id"
+          },
+          "evaluated_at": {
+            "type": "string",
+            "format": "date-time",
+            "title": "Evaluated At"
+          },
+          "primary_metric_value": {
+            "additionalProperties": true,
+            "type": "object",
+            "title": "Primary Metric Value"
+          },
+          "guardrail_values": {
+            "items": {
+              "additionalProperties": true,
+              "type": "object"
+            },
+            "type": "array",
+            "title": "Guardrail Values"
+          },
+          "health_score": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Health Score"
+          },
+          "status": {
+            "type": "string",
+            "title": "Status"
+          },
+          "blockers": {
+            "items": {
+              "additionalProperties": true,
+              "type": "object"
+            },
+            "type": "array",
+            "title": "Blockers"
+          },
+          "quant_meta": {
+            "additionalProperties": true,
+            "type": "object",
+            "title": "Quant Meta"
+          },
+          "created_at": {
+            "type": "string",
+            "format": "date-time",
+            "title": "Created At"
+          }
+        },
+        "type": "object",
+        "required": [
+          "id",
+          "goal_id",
+          "evaluated_at",
+          "status",
+          "created_at"
+        ],
+        "title": "GoalEvaluationSnapshotResponse"
+      },
+      "GoalGuardrail": {
+        "properties": {
+          "metric_id": {
+            "type": "string",
+            "maxLength": 128,
+            "minLength": 1,
+            "title": "Metric Id"
+          },
+          "operator": {
+            "$ref": "#/components/schemas/GoalMetricOperator",
+            "default": "gte"
+          },
+          "target_value": {
+            "type": "number",
+            "title": "Target Value"
+          },
+          "unit": {
+            "anyOf": [
+              {
+                "type": "string",
+                "maxLength": 64
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Unit"
+          },
+          "label": {
+            "anyOf": [
+              {
+                "type": "string",
+                "maxLength": 255
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Label"
+          },
+          "enabled": {
+            "type": "boolean",
+            "title": "Enabled",
+            "default": true
+          }
+        },
+        "type": "object",
+        "required": [
+          "metric_id",
+          "target_value"
+        ],
+        "title": "GoalGuardrail",
+        "description": "Secondary diagnostic or guardrail metric for a goal."
+      },
+      "GoalListResponse": {
+        "properties": {
+          "goals": {
+            "items": {
+              "$ref": "#/components/schemas/GoalResponse"
+            },
+            "type": "array",
+            "title": "Goals"
+          },
+          "total": {
+            "type": "integer",
+            "title": "Total"
+          }
+        },
+        "type": "object",
+        "required": [
+          "goals",
+          "total"
+        ],
+        "title": "GoalListResponse"
+      },
+      "GoalMetricOperator": {
+        "type": "string",
+        "enum": [
+          "gte",
+          "lte",
+          "eq"
+        ],
+        "title": "GoalMetricOperator"
+      },
+      "GoalMetricTarget": {
+        "properties": {
+          "metric_id": {
+            "type": "string",
+            "maxLength": 128,
+            "minLength": 1,
+            "title": "Metric Id"
+          },
+          "operator": {
+            "$ref": "#/components/schemas/GoalMetricOperator",
+            "default": "gte"
+          },
+          "target_value": {
+            "type": "number",
+            "title": "Target Value"
+          },
+          "unit": {
+            "anyOf": [
+              {
+                "type": "string",
+                "maxLength": 64
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Unit"
+          },
+          "label": {
+            "anyOf": [
+              {
+                "type": "string",
+                "maxLength": 255
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Label"
+          }
+        },
+        "type": "object",
+        "required": [
+          "metric_id",
+          "target_value"
+        ],
+        "title": "GoalMetricTarget",
+        "description": "A metric threshold resolved from Quant/deepscan output."
+      },
+      "GoalMutationResponse": {
+        "properties": {
+          "success": {
+            "type": "boolean",
+            "title": "Success"
+          },
+          "goal": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/GoalResponse"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "message": {
+            "type": "string",
+            "title": "Message"
+          }
+        },
+        "type": "object",
+        "required": [
+          "success",
+          "message"
+        ],
+        "title": "GoalMutationResponse"
+      },
+      "GoalPriority": {
+        "type": "string",
+        "enum": [
+          "critical",
+          "standard",
+          "aspirational"
+        ],
+        "title": "GoalPriority"
+      },
+      "GoalResponse": {
+        "properties": {
+          "id": {
+            "type": "string",
+            "title": "Id"
+          },
+          "title": {
+            "type": "string",
+            "title": "Title"
+          },
+          "template_id": {
+            "type": "string",
+            "title": "Template Id"
+          },
+          "status": {
+            "$ref": "#/components/schemas/GoalStatus"
+          },
+          "priority": {
+            "$ref": "#/components/schemas/GoalPriority"
+          },
+          "scope_type": {
+            "$ref": "#/components/schemas/GoalScopeType"
+          },
+          "scope_ref_id": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Scope Ref Id"
+          },
+          "scope_value": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Scope Value"
+          },
+          "primary_metric": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/GoalMetricTarget"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "guardrails": {
+            "items": {
+              "$ref": "#/components/schemas/GoalGuardrail"
+            },
+            "type": "array",
+            "title": "Guardrails"
+          },
+          "target_date": {
+            "anyOf": [
+              {
+                "type": "string",
+                "format": "date"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Target Date"
+          },
+          "linked_piggy_bank_id": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Linked Piggy Bank Id"
+          },
+          "metadata": {
+            "additionalProperties": true,
+            "type": "object",
+            "title": "Metadata"
+          },
+          "latest_snapshot": {
+            "anyOf": [
+              {
+                "additionalProperties": true,
+                "type": "object"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Latest Snapshot"
+          },
+          "created_at": {
+            "type": "string",
+            "format": "date-time",
+            "title": "Created At"
+          },
+          "updated_at": {
+            "type": "string",
+            "format": "date-time",
+            "title": "Updated At"
+          }
+        },
+        "type": "object",
+        "required": [
+          "id",
+          "title",
+          "template_id",
+          "status",
+          "priority",
+          "scope_type",
+          "created_at",
+          "updated_at"
+        ],
+        "title": "GoalResponse",
+        "description": "API projection of a goal definition."
+      },
+      "GoalScopeType": {
+        "type": "string",
+        "enum": [
+          "ledger",
+          "account",
+          "category",
+          "tag",
+          "piggy_bank"
+        ],
+        "title": "GoalScopeType"
+      },
+      "GoalStatus": {
+        "type": "string",
+        "enum": [
+          "draft",
+          "active",
+          "paused",
+          "completed",
+          "archived"
+        ],
+        "title": "GoalStatus"
+      },
+      "GoalUpdateRequest": {
+        "properties": {
+          "title": {
+            "anyOf": [
+              {
+                "type": "string",
+                "maxLength": 255,
+                "minLength": 1
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Title"
+          },
+          "status": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/GoalStatus"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "priority": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/GoalPriority"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "scope_type": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/GoalScopeType"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "scope_ref_id": {
+            "anyOf": [
+              {
+                "type": "string",
+                "maxLength": 128
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Scope Ref Id"
+          },
+          "scope_value": {
+            "anyOf": [
+              {
+                "type": "string",
+                "maxLength": 255
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Scope Value"
+          },
+          "primary_metric": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/GoalMetricTarget"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "guardrails": {
+            "anyOf": [
+              {
+                "items": {
+                  "$ref": "#/components/schemas/GoalGuardrail"
+                },
+                "type": "array"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Guardrails"
+          },
+          "target_date": {
+            "anyOf": [
+              {
+                "type": "string",
+                "format": "date"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Target Date"
+          },
+          "linked_piggy_bank_id": {
+            "anyOf": [
+              {
+                "type": "string",
+                "maxLength": 128
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Linked Piggy Bank Id"
+          },
+          "metadata": {
+            "anyOf": [
+              {
+                "additionalProperties": true,
+                "type": "object"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Metadata"
+          }
+        },
+        "type": "object",
+        "title": "GoalUpdateRequest",
+        "description": "Request body for manual edits to an existing goal."
       },
       "HTTPValidationError": {
         "properties": {
@@ -18716,6 +19827,91 @@
         ],
         "title": "SessionDeleteResponse",
         "description": "Response for DELETE /agents/sessions/{session_id}."
+      },
+      "SessionSummary": {
+        "properties": {
+          "session_id": {
+            "type": "string",
+            "title": "Session Id"
+          },
+          "title": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Title"
+          },
+          "title_status": {
+            "type": "string",
+            "enum": [
+              "pending",
+              "ready",
+              "failed"
+            ],
+            "title": "Title Status",
+            "default": "ready"
+          },
+          "title_source": {
+            "type": "string",
+            "enum": [
+              "auto",
+              "fallback",
+              "manual"
+            ],
+            "title": "Title Source",
+            "default": "fallback"
+          },
+          "title_error": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Title Error"
+          },
+          "title_updated_at": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Title Updated At"
+          },
+          "last_activity_at": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Last Activity At"
+          },
+          "proposal_kinds": {
+            "items": {
+              "type": "string"
+            },
+            "type": "array",
+            "title": "Proposal Kinds"
+          }
+        },
+        "type": "object",
+        "required": [
+          "session_id"
+        ],
+        "title": "SessionSummary",
+        "description": "One row for the chat history session list."
       },
       "SessionTitleLookupRequest": {
         "properties": {

@@ -31,6 +31,12 @@ const normalizeQuotedStrongMarkdown = (markdown: string): string =>
     .replace(OPENING_QUOTE_STRONG_REGEX, '$1**$2**')
     .replace(TRAILING_PUNCT_STRONG_REGEX, '**$1')
 
+const responsiveTableClassName = 'w-full table-auto'
+const responsiveTableHeaderCellClassName =
+  'w-px whitespace-nowrap px-4 py-2.5 text-left text-[12px] font-medium text-brown-900 tracking-tight last:w-auto last:whitespace-normal last:break-words'
+const responsiveTableCellClassName =
+  'w-px whitespace-nowrap px-4 py-2.5 text-[14px] font-normal text-brown-900 last:w-auto last:whitespace-normal last:break-words'
+
 /** Humanize formula names: opportunity_cost_10yr → Opportunity Cost (10yr) */
 const humanizeFormulaName = (name: string): string => {
   return name
@@ -272,7 +278,7 @@ export const Markdown: React.FC<MarkdownProps> = ({
             // Table: borderless Swiss style — whitespace over borders
             table: ({ children }) => (
               <div className="my-6 overflow-x-auto">
-                <table className="min-w-full">{children}</table>
+                <table className={responsiveTableClassName}>{children}</table>
               </div>
             ),
             thead: ({ children }) => (
@@ -283,14 +289,14 @@ export const Markdown: React.FC<MarkdownProps> = ({
               <tr className="border-b border-brown-900/[0.04] last:border-b-0">{children}</tr>
             ),
             th: ({ children }) => (
-              <th className="px-4 py-2.5 text-left text-[12px] font-medium text-brown-900 tracking-tight">
+              <th className={responsiveTableHeaderCellClassName}>
                 <CitationText references={references} onCitationClick={scrollToRef}>
                   {children}
                 </CitationText>
               </th>
             ),
             td: ({ children }) => (
-              <td className="px-4 py-2.5 text-[14px] font-normal text-brown-900">
+              <td className={responsiveTableCellClassName}>
                 <CitationText references={references} onCitationClick={scrollToRef}>
                   {children}
                 </CitationText>
