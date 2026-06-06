@@ -109,6 +109,16 @@ def get_proposal_service():
 
 
 @lru_cache(maxsize=1)
+def get_goal_prompt_service():
+    """
+    Get the active-goal prompt context service singleton.
+    """
+    from vestry.application.services.goal_prompt import GoalPromptService
+
+    return GoalPromptService()
+
+
+@lru_cache(maxsize=1)
 def get_guardian_agent() -> IGuardianAgent:
     """
     Get the Guardian Agent singleton.
@@ -504,6 +514,7 @@ def get_graph_runtime_service() -> GraphRuntimeService:
             tool_registry=tool_registry,
             system_prompt_builder=build_unified_system_prompt,
             bookkeeping_schema_provider=get_bookkeeping_schema_provider(),
+            active_goal_provider=get_goal_prompt_service().active_goal_summaries,
             memory_service=get_memory_service(),
             guardian_agent=guardian_agent,
             tool_permission_store=get_tool_permission_store(),

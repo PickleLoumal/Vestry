@@ -1,7 +1,7 @@
 from __future__ import annotations
 
 import json
-from datetime import date
+from datetime import date, datetime, timezone
 from decimal import Decimal
 from types import SimpleNamespace
 
@@ -95,6 +95,130 @@ def test_propose_subscription_change_handlers_replace_legacy_create_tool() -> No
         "next_billing_date"
         not in ledger_tools.PROPOSAL_EDITABLE_FIELDS["create_subscription"]
     )
+
+
+def test_goal_proposal_tool_registers_create_and_update_contract() -> None:
+    from vestry.agents.ledger import tools as ledger_tools
+    from vestry.application.services.proposals import ProposalService
+    from vestry.application.services.proposals_store import InMemoryProposalStore
+
+    tools, handlers = ledger_tools.create_ledger_proposal_tools(
+        ProposalService(store=InMemoryProposalStore(), executors={})
+    )
+
+    tool = next(tool for tool in tools if tool["name"] == "propose_goal_change")
+    properties = tool["parameters"]["properties"]
+
+    assert "propose_goal_change" in handlers
+    assert properties["action"]["enum"] == ["create", "update"]
+    assert "primary_metric" in properties
+    assert "guardrails" in properties
+    assert "create_goal" in ledger_tools.PROPOSAL_EDITABLE_FIELDS
+    assert "update_goal" in ledger_tools.PROPOSAL_EDITABLE_FIELDS
+    assert "primary_metric" in ledger_tools.PROPOSAL_EDITABLE_FIELDS["create_goal"]
+
+
+@pytest.mark.asyncio
+async def test_propose_goal_change_create_returns_approval_group() -> None:
+    from vestry.agents.ledger import tools as ledger_tools
+    from vestry.application.services.proposals import ProposalService
+    from vestry.application.services.proposals_store import InMemoryProposalStore
+
+    proposal_service = ProposalService(store=InMemoryProposalStore(), executors={})
+    _tools, handlers = ledger_tools.create_ledger_proposal_tools(proposal_service)
+
+    result = await handlers["propose_goal_change"](
+        {
+            "action": "create",
+            "title": "Keep runway above 5 months",
+            "template_id": "runway_cash_reserve",
+            "status": "active",
+            "priority": "critical",
+            "scope_type": "ledger",
+            "primary_metric": {
+                "metric_id": "survival_runway.months",
+                "operator": "gte",
+                "target_value": 5,
+                "unit": "months",
+            },
+            "guardrails": [
+                {
+                    "metric_id": "savings_rate",
+                    "operator": "gte",
+                    "target_value": 20,
+                    "unit": "percent",
+                    "enabled": True,
+                }
+            ],
+            "memo": "Quantified from the user's runway preference.",
+        },
+        session_id="sess-1",
+        actor="dev-token",
+    )
+
+    group = result["proposal_group"]
+    item = group["items"][0]
+    revision = item["current_revision"]
+
+    assert item["action_type"] == "create_goal"
+    assert revision["summary"] == "Keep runway above 5 months"
+    assert revision["payload"]["primary_metric"]["target_value"] == 5
+    assert revision["details"]["primary_metric"] == "survival_runway.months >= 5 months"
+    assert revision["details"]["guardrails"] == ["savings_rate >= 20 percent"]
+    assert result["summary"] == "Prepared goal proposal"
+
+
+@pytest.mark.asyncio
+async def test_default_proposal_service_approves_create_goal(monkeypatch) -> None:
+    from vestry.agents.ledger import tools as ledger_tools
+
+    created_payloads: list[dict] = []
+
+    class _Repo:
+        async def create(self, payload: dict):
+            created_payloads.append(payload)
+            return {
+                "id": "goal-new",
+                **payload,
+                "latest_snapshot": None,
+                "created_at": datetime(2026, 6, 6, 8, 30, tzinfo=timezone.utc),
+                "updated_at": datetime(2026, 6, 6, 8, 31, tzinfo=timezone.utc),
+            }
+
+    monkeypatch.setattr(ledger_tools.settings, "proposal_store_backend", "memory")
+    monkeypatch.setattr(ledger_tools, "LedgerGoalRepository", lambda: _Repo())
+
+    service = ledger_tools.create_default_proposal_service()
+    doc = await service.create_single_item_group(
+        session_id="sess-1",
+        actor="dev-token",
+        action_type="create_goal",
+        kind="goal",
+        title="1 goal ready",
+        summary="",
+        item_summary="Keep runway above 5 months",
+        payload={
+            "title": "Keep runway above 5 months",
+            "template_id": "runway_cash_reserve",
+            "status": "active",
+            "priority": "critical",
+            "scope_type": "ledger",
+            "primary_metric": {
+                "metric_id": "survival_runway.months",
+                "operator": "gte",
+                "target_value": 5,
+            },
+        },
+    )
+
+    approved = await service.approve_all(doc.group_id, actor="dev-token")
+
+    assert approved.status == "approved"
+    assert created_payloads[0]["title"] == "Keep runway above 5 months"
+    assert created_payloads[0]["primary_metric"]["target_value"] == 5.0
+    assert approved.items[0].execution_result is not None
+    json.dumps(approved.items[0].execution_result)
+    assert approved.items[0].execution_result["created_at"] == "2026-06-06T08:30:00Z"
 
 
 @pytest.mark.asyncio
@@ -2925,7 +3049,7 @@ async def test_propose_installment_creates_single_item_group(
     assert payload["installments_total"] == 12
     assert payload["account_id"] == account_id
     assert payload["next_due_date"] == "2026-05-15"
-    assert payload["tags"] == ["固定支出"]
+    assert payload["tags"] == ["Fixed Expenses"]
 
 
 @pytest.mark.asyncio
@@ -3060,10 +3184,10 @@ async def test_propose_installment_resolves_account_and_category_labels(
     assert payload["account_id"] == account_id
     assert payload["category_id"] == category_id
     assert payload["next_due_date"] == "2026-05-08"
-    assert payload["tags"] == ["固定支出"]
+    assert payload["tags"] == ["Fixed Expenses"]
     assert details["account_display"] == "花呗"
     assert details["category_display"] == "购物 / 学习"
-    assert details["tags_display"] == "固定支出"
+    assert details["tags_display"] == "Fixed Expenses"
 
     updated = await proposal_service.edit_item(
         pg["group_id"],
@@ -3077,7 +3201,7 @@ async def test_propose_installment_resolves_account_and_category_labels(
     assert updated_revision.payload["auto_post"] is True
     assert updated_revision.details["account_display"] == "花呗"
     assert updated_revision.details["category_display"] == "购物 / 学习"
-    assert updated_revision.details["tags_display"] == "固定支出"
+    assert updated_revision.details["tags_display"] == "Fixed Expenses"
 
 
 @pytest.mark.asyncio

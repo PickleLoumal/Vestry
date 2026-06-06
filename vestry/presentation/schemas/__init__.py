@@ -71,6 +71,19 @@ from vestry.presentation.schemas.budgets import (
     BudgetUpsertRequest,
 )
 from vestry.presentation.schemas.contracts import ResponseType
+from vestry.presentation.schemas.goals import (
+    GoalCreateRequest,
+    GoalGuardrail,
+    GoalListResponse,
+    GoalMetricOperator,
+    GoalMetricTarget,
+    GoalMutationResponse,
+    GoalPriority,
+    GoalResponse,
+    GoalScopeType,
+    GoalStatus,
+    GoalUpdateRequest,
+)
 from vestry.presentation.schemas.installments import (
     InstallmentAutoPostItem,
     InstallmentAutoPostResponse,

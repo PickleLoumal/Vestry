@@ -25,6 +25,16 @@ class SessionEnvironment:
 
 
 @dataclass(frozen=True, slots=True)
+class ActiveGoalSummary:
+    title: str
+    priority: str
+    scope: str
+    primary_metric: str
+    current_status: str
+    guardrails: tuple[str, ...] = ()
+
+
+@dataclass(frozen=True, slots=True)
 class SystemPromptInputs:
     # 既有 section(行为中性):
     memory_context: str | None = None
@@ -36,6 +46,7 @@ class SystemPromptInputs:
     permissions: PermissionSummary | None = None
     environment: SessionEnvironment | None = None
     user_instructions: tuple[CuratedMemory, ...] = field(default_factory=tuple)
+    active_goals: tuple[ActiveGoalSummary, ...] = field(default_factory=tuple)
 
 
 class Fragment(Protocol):
@@ -71,9 +82,10 @@ def _build_registry() -> tuple[Fragment, ...]:
     from vestry.orchestrator.prompts.fragments.user_instructions import (
         render_user_instructions_fragment,
     )
+    from vestry.orchestrator.prompts.fragments.goals import render_active_goals_fragment
 
     # Order contract (date -> identity -> [Task3 permissions] -> [Task4 environment]
-    #   -> [Task5 user_instructions] -> skill -> cfo -> memory -> success -> schema).
+    #   -> [Task5 user_instructions] -> active goals -> skill -> cfo -> memory -> success -> schema).
     # permissions renders None when no PermissionSummary is supplied (e.g. golden
     # test) → skipped → byte-identical output preserved.
     return (
@@ -82,6 +94,7 @@ def _build_registry() -> tuple[Fragment, ...]:
         render_permissions_fragment,
         render_session_environment_fragment,
         render_user_instructions_fragment,
+        render_active_goals_fragment,
         skill_fragment,
         cfo_fragment,
         memory_fragment,

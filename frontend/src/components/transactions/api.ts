@@ -59,6 +59,7 @@ export async function invalidateLedgerDerivedQueries(queryClient: QueryClient) {
   await Promise.all([
     queryClient.invalidateQueries({ queryKey: transactionKeys.all }),
     queryClient.invalidateQueries({ queryKey: ['quant'] }),
+    queryClient.invalidateQueries({ queryKey: ['goals'] }),
     queryClient.invalidateQueries({ queryKey: ['/budgets/plan'] }),
     queryClient.invalidateQueries({ queryKey: ['/budgets/comparison'] }),
     queryClient.invalidateQueries({

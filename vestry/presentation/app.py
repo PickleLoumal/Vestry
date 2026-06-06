@@ -37,6 +37,7 @@ from vestry.presentation.routers import (
     budgets,
     categories,
     context,
+    goals,
     health,
     installments,
     ledgers,
@@ -210,6 +211,7 @@ def create_app() -> FastAPI:
     app.include_router(piggy_banks.router, prefix="/piggy-banks", tags=["Piggy Banks"])
     app.include_router(ledgers.router, prefix="/ledgers", tags=["Ledgers"])
     app.include_router(budgets.router, prefix="/budgets", tags=["Budgets"])
+    app.include_router(goals.router, prefix="/goals", tags=["Goals"])
     app.include_router(
         subscriptions.router, prefix="/subscriptions", tags=["Subscriptions"]
     )

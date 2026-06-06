@@ -5408,6 +5408,750 @@ export const deleteBudgetBudgetsBudgetIdDeleteResponse = zod
   .describe('Deletion response for budgets.')
 
 /**
+ * @summary List Goals
+ */
+export const listGoalsGoalsGetQueryActiveOnlyDefault = false
+
+export const listGoalsGoalsGetQueryParams = zod.object({
+  active_only: zod
+    .boolean()
+    .optional()
+    .describe('When true, return only active goals for chat guardrails.'),
+})
+
+export const listGoalsGoalsGetHeader = zod.object({
+  authorization: zod.union([zod.string(), zod.null()]).optional(),
+})
+
+export const listGoalsGoalsGetResponseGoalsItemPrimaryMetricMetricIdMax = 128
+
+export const listGoalsGoalsGetResponseGoalsItemPrimaryMetricUnitMaxOne = 64
+
+export const listGoalsGoalsGetResponseGoalsItemPrimaryMetricLabelMaxOne = 255
+
+export const listGoalsGoalsGetResponseGoalsItemGuardrailsItemMetricIdMax = 128
+
+export const listGoalsGoalsGetResponseGoalsItemGuardrailsItemUnitMaxOne = 64
+
+export const listGoalsGoalsGetResponseGoalsItemGuardrailsItemLabelMaxOne = 255
+
+export const listGoalsGoalsGetResponseGoalsItemGuardrailsItemEnabledDefault = true
+
+export const listGoalsGoalsGetResponse = zod.object({
+  goals: zod.array(
+    zod
+      .object({
+        id: zod.string(),
+        title: zod.string(),
+        template_id: zod.string(),
+        status: zod.enum(['draft', 'active', 'paused', 'completed', 'archived']),
+        priority: zod.enum(['critical', 'standard', 'aspirational']),
+        scope_type: zod.enum(['ledger', 'account', 'category', 'tag', 'piggy_bank']),
+        scope_ref_id: zod.union([zod.string(), zod.null()]).optional(),
+        scope_value: zod.union([zod.string(), zod.null()]).optional(),
+        primary_metric: zod
+          .union([
+            zod
+              .object({
+                metric_id: zod
+                  .string()
+                  .min(1)
+                  .max(listGoalsGoalsGetResponseGoalsItemPrimaryMetricMetricIdMax),
+                operator: zod.enum(['gte', 'lte', 'eq']).optional(),
+                target_value: zod.number(),
+                unit: zod
+                  .union([
+                    zod.string().max(listGoalsGoalsGetResponseGoalsItemPrimaryMetricUnitMaxOne),
+                    zod.null(),
+                  ])
+                  .optional(),
+                label: zod
+                  .union([
+                    zod.string().max(listGoalsGoalsGetResponseGoalsItemPrimaryMetricLabelMaxOne),
+                    zod.null(),
+                  ])
+                  .optional(),
+              })
+              .describe('A metric threshold resolved from Quant/deepscan output.'),
+            zod.null(),
+          ])
+          .optional(),
+        guardrails: zod
+          .array(
+            zod
+              .object({
+                metric_id: zod
+                  .string()
+                  .min(1)
+                  .max(listGoalsGoalsGetResponseGoalsItemGuardrailsItemMetricIdMax),
+                operator: zod.enum(['gte', 'lte', 'eq']).optional(),
+                target_value: zod.number(),
+                unit: zod
+                  .union([
+                    zod.string().max(listGoalsGoalsGetResponseGoalsItemGuardrailsItemUnitMaxOne),
+                    zod.null(),
+                  ])
+                  .optional(),
+                label: zod
+                  .union([
+                    zod.string().max(listGoalsGoalsGetResponseGoalsItemGuardrailsItemLabelMaxOne),
+                    zod.null(),
+                  ])
+                  .optional(),
+                enabled: zod
+                  .boolean()
+                  .default(listGoalsGoalsGetResponseGoalsItemGuardrailsItemEnabledDefault),
+              })
+              .describe('Secondary diagnostic or guardrail metric for a goal.')
+          )
+          .optional(),
+        target_date: zod.union([zod.string().date(), zod.null()]).optional(),
+        linked_piggy_bank_id: zod.union([zod.string(), zod.null()]).optional(),
+        metadata: zod.record(zod.string(), zod.unknown()).optional(),
+        latest_snapshot: zod
+          .union([zod.record(zod.string(), zod.unknown()), zod.null()])
+          .optional(),
+        created_at: zod.string().datetime({}),
+        updated_at: zod.string().datetime({}),
+      })
+      .describe('API projection of a goal definition.')
+  ),
+  total: zod.number(),
+})
+
+/**
+ * @summary Create Goal
+ */
+export const createGoalGoalsPostHeader = zod.object({
+  authorization: zod.union([zod.string(), zod.null()]).optional(),
+})
+
+export const createGoalGoalsPostBodyTitleMax = 255
+
+export const createGoalGoalsPostBodyTemplateIdMax = 128
+
+export const createGoalGoalsPostBodyScopeRefIdMaxOne = 128
+
+export const createGoalGoalsPostBodyScopeValueMaxOne = 255
+
+export const createGoalGoalsPostBodyPrimaryMetricMetricIdMax = 128
+
+export const createGoalGoalsPostBodyPrimaryMetricUnitMaxOne = 64
+
+export const createGoalGoalsPostBodyPrimaryMetricLabelMaxOne = 255
+
+export const createGoalGoalsPostBodyGuardrailsItemMetricIdMax = 128
+
+export const createGoalGoalsPostBodyGuardrailsItemUnitMaxOne = 64
+
+export const createGoalGoalsPostBodyGuardrailsItemLabelMaxOne = 255
+
+export const createGoalGoalsPostBodyGuardrailsItemEnabledDefault = true
+export const createGoalGoalsPostBodyLinkedPiggyBankIdMaxOne = 128
+
+export const createGoalGoalsPostBody = zod
+  .object({
+    title: zod.string().min(1).max(createGoalGoalsPostBodyTitleMax),
+    template_id: zod.string().min(1).max(createGoalGoalsPostBodyTemplateIdMax),
+    status: zod.enum(['draft', 'active', 'paused', 'completed', 'archived']).optional(),
+    priority: zod.enum(['critical', 'standard', 'aspirational']).optional(),
+    scope_type: zod.enum(['ledger', 'account', 'category', 'tag', 'piggy_bank']).optional(),
+    scope_ref_id: zod
+      .union([zod.string().max(createGoalGoalsPostBodyScopeRefIdMaxOne), zod.null()])
+      .optional(),
+    scope_value: zod
+      .union([zod.string().max(createGoalGoalsPostBodyScopeValueMaxOne), zod.null()])
+      .optional(),
+    primary_metric: zod
+      .union([
+        zod
+          .object({
+            metric_id: zod.string().min(1).max(createGoalGoalsPostBodyPrimaryMetricMetricIdMax),
+            operator: zod.enum(['gte', 'lte', 'eq']).optional(),
+            target_value: zod.number(),
+            unit: zod
+              .union([zod.string().max(createGoalGoalsPostBodyPrimaryMetricUnitMaxOne), zod.null()])
+              .optional(),
+            label: zod
+              .union([
+                zod.string().max(createGoalGoalsPostBodyPrimaryMetricLabelMaxOne),
+                zod.null(),
+              ])
+              .optional(),
+          })
+          .describe('A metric threshold resolved from Quant/deepscan output.'),
+        zod.null(),
+      ])
+      .optional(),
+    guardrails: zod
+      .array(
+        zod
+          .object({
+            metric_id: zod.string().min(1).max(createGoalGoalsPostBodyGuardrailsItemMetricIdMax),
+            operator: zod.enum(['gte', 'lte', 'eq']).optional(),
+            target_value: zod.number(),
+            unit: zod
+              .union([
+                zod.string().max(createGoalGoalsPostBodyGuardrailsItemUnitMaxOne),
+                zod.null(),
+              ])
+              .optional(),
+            label: zod
+              .union([
+                zod.string().max(createGoalGoalsPostBodyGuardrailsItemLabelMaxOne),
+                zod.null(),
+              ])
+              .optional(),
+            enabled: zod.boolean().default(createGoalGoalsPostBodyGuardrailsItemEnabledDefault),
+          })
+          .describe('Secondary diagnostic or guardrail metric for a goal.')
+      )
+      .optional(),
+    target_date: zod.union([zod.string().date(), zod.null()]).optional(),
+    linked_piggy_bank_id: zod
+      .union([zod.string().max(createGoalGoalsPostBodyLinkedPiggyBankIdMaxOne), zod.null()])
+      .optional(),
+    metadata: zod.record(zod.string(), zod.unknown()).optional(),
+  })
+  .describe('Request body for creating a quantified goal draft or active guardrail.')
+
+export const createGoalGoalsPostResponseGoalPrimaryMetricMetricIdMax = 128
+
+export const createGoalGoalsPostResponseGoalPrimaryMetricUnitMaxOne = 64
+
+export const createGoalGoalsPostResponseGoalPrimaryMetricLabelMaxOne = 255
+
+export const createGoalGoalsPostResponseGoalGuardrailsItemMetricIdMax = 128
+
+export const createGoalGoalsPostResponseGoalGuardrailsItemUnitMaxOne = 64
+
+export const createGoalGoalsPostResponseGoalGuardrailsItemLabelMaxOne = 255
+
+export const createGoalGoalsPostResponseGoalGuardrailsItemEnabledDefault = true
+
+export const createGoalGoalsPostResponse = zod.object({
+  success: zod.boolean(),
+  goal: zod
+    .union([
+      zod
+        .object({
+          id: zod.string(),
+          title: zod.string(),
+          template_id: zod.string(),
+          status: zod.enum(['draft', 'active', 'paused', 'completed', 'archived']),
+          priority: zod.enum(['critical', 'standard', 'aspirational']),
+          scope_type: zod.enum(['ledger', 'account', 'category', 'tag', 'piggy_bank']),
+          scope_ref_id: zod.union([zod.string(), zod.null()]).optional(),
+          scope_value: zod.union([zod.string(), zod.null()]).optional(),
+          primary_metric: zod
+            .union([
+              zod
+                .object({
+                  metric_id: zod
+                    .string()
+                    .min(1)
+                    .max(createGoalGoalsPostResponseGoalPrimaryMetricMetricIdMax),
+                  operator: zod.enum(['gte', 'lte', 'eq']).optional(),
+                  target_value: zod.number(),
+                  unit: zod
+                    .union([
+                      zod.string().max(createGoalGoalsPostResponseGoalPrimaryMetricUnitMaxOne),
+                      zod.null(),
+                    ])
+                    .optional(),
+                  label: zod
+                    .union([
+                      zod.string().max(createGoalGoalsPostResponseGoalPrimaryMetricLabelMaxOne),
+                      zod.null(),
+                    ])
+                    .optional(),
+                })
+                .describe('A metric threshold resolved from Quant/deepscan output.'),
+              zod.null(),
+            ])
+            .optional(),
+          guardrails: zod
+            .array(
+              zod
+                .object({
+                  metric_id: zod
+                    .string()
+                    .min(1)
+                    .max(createGoalGoalsPostResponseGoalGuardrailsItemMetricIdMax),
+                  operator: zod.enum(['gte', 'lte', 'eq']).optional(),
+                  target_value: zod.number(),
+                  unit: zod
+                    .union([
+                      zod.string().max(createGoalGoalsPostResponseGoalGuardrailsItemUnitMaxOne),
+                      zod.null(),
+                    ])
+                    .optional(),
+                  label: zod
+                    .union([
+                      zod.string().max(createGoalGoalsPostResponseGoalGuardrailsItemLabelMaxOne),
+                      zod.null(),
+                    ])
+                    .optional(),
+                  enabled: zod
+                    .boolean()
+                    .default(createGoalGoalsPostResponseGoalGuardrailsItemEnabledDefault),
+                })
+                .describe('Secondary diagnostic or guardrail metric for a goal.')
+            )
+            .optional(),
+          target_date: zod.union([zod.string().date(), zod.null()]).optional(),
+          linked_piggy_bank_id: zod.union([zod.string(), zod.null()]).optional(),
+          metadata: zod.record(zod.string(), zod.unknown()).optional(),
+          latest_snapshot: zod
+            .union([zod.record(zod.string(), zod.unknown()), zod.null()])
+            .optional(),
+          created_at: zod.string().datetime({}),
+          updated_at: zod.string().datetime({}),
+        })
+        .describe('API projection of a goal definition.'),
+      zod.null(),
+    ])
+    .optional(),
+  message: zod.string(),
+})
+
+/**
+ * @summary Get Goal
+ */
+export const getGoalGoalsGoalIdGetParams = zod.object({
+  goal_id: zod.string(),
+})
+
+export const getGoalGoalsGoalIdGetHeader = zod.object({
+  authorization: zod.union([zod.string(), zod.null()]).optional(),
+})
+
+export const getGoalGoalsGoalIdGetResponsePrimaryMetricMetricIdMax = 128
+
+export const getGoalGoalsGoalIdGetResponsePrimaryMetricUnitMaxOne = 64
+
+export const getGoalGoalsGoalIdGetResponsePrimaryMetricLabelMaxOne = 255
+
+export const getGoalGoalsGoalIdGetResponseGuardrailsItemMetricIdMax = 128
+
+export const getGoalGoalsGoalIdGetResponseGuardrailsItemUnitMaxOne = 64
+
+export const getGoalGoalsGoalIdGetResponseGuardrailsItemLabelMaxOne = 255
+
+export const getGoalGoalsGoalIdGetResponseGuardrailsItemEnabledDefault = true
+
+export const getGoalGoalsGoalIdGetResponse = zod
+  .object({
+    id: zod.string(),
+    title: zod.string(),
+    template_id: zod.string(),
+    status: zod.enum(['draft', 'active', 'paused', 'completed', 'archived']),
+    priority: zod.enum(['critical', 'standard', 'aspirational']),
+    scope_type: zod.enum(['ledger', 'account', 'category', 'tag', 'piggy_bank']),
+    scope_ref_id: zod.union([zod.string(), zod.null()]).optional(),
+    scope_value: zod.union([zod.string(), zod.null()]).optional(),
+    primary_metric: zod
+      .union([
+        zod
+          .object({
+            metric_id: zod
+              .string()
+              .min(1)
+              .max(getGoalGoalsGoalIdGetResponsePrimaryMetricMetricIdMax),
+            operator: zod.enum(['gte', 'lte', 'eq']).optional(),
+            target_value: zod.number(),
+            unit: zod
+              .union([
+                zod.string().max(getGoalGoalsGoalIdGetResponsePrimaryMetricUnitMaxOne),
+                zod.null(),
+              ])
+              .optional(),
+            label: zod
+              .union([
+                zod.string().max(getGoalGoalsGoalIdGetResponsePrimaryMetricLabelMaxOne),
+                zod.null(),
+              ])
+              .optional(),
+          })
+          .describe('A metric threshold resolved from Quant/deepscan output.'),
+        zod.null(),
+      ])
+      .optional(),
+    guardrails: zod
+      .array(
+        zod
+          .object({
+            metric_id: zod
+              .string()
+              .min(1)
+              .max(getGoalGoalsGoalIdGetResponseGuardrailsItemMetricIdMax),
+            operator: zod.enum(['gte', 'lte', 'eq']).optional(),
+            target_value: zod.number(),
+            unit: zod
+              .union([
+                zod.string().max(getGoalGoalsGoalIdGetResponseGuardrailsItemUnitMaxOne),
+                zod.null(),
+              ])
+              .optional(),
+            label: zod
+              .union([
+                zod.string().max(getGoalGoalsGoalIdGetResponseGuardrailsItemLabelMaxOne),
+                zod.null(),
+              ])
+              .optional(),
+            enabled: zod
+              .boolean()
+              .default(getGoalGoalsGoalIdGetResponseGuardrailsItemEnabledDefault),
+          })
+          .describe('Secondary diagnostic or guardrail metric for a goal.')
+      )
+      .optional(),
+    target_date: zod.union([zod.string().date(), zod.null()]).optional(),
+    linked_piggy_bank_id: zod.union([zod.string(), zod.null()]).optional(),
+    metadata: zod.record(zod.string(), zod.unknown()).optional(),
+    latest_snapshot: zod.union([zod.record(zod.string(), zod.unknown()), zod.null()]).optional(),
+    created_at: zod.string().datetime({}),
+    updated_at: zod.string().datetime({}),
+  })
+  .describe('API projection of a goal definition.')
+
+/**
+ * @summary Update Goal
+ */
+export const updateGoalGoalsGoalIdPatchParams = zod.object({
+  goal_id: zod.string(),
+})
+
+export const updateGoalGoalsGoalIdPatchHeader = zod.object({
+  authorization: zod.union([zod.string(), zod.null()]).optional(),
+})
+
+export const updateGoalGoalsGoalIdPatchBodyTitleMaxOne = 255
+
+export const updateGoalGoalsGoalIdPatchBodyScopeRefIdMaxOne = 128
+
+export const updateGoalGoalsGoalIdPatchBodyScopeValueMaxOne = 255
+
+export const updateGoalGoalsGoalIdPatchBodyPrimaryMetricMetricIdMax = 128
+
+export const updateGoalGoalsGoalIdPatchBodyPrimaryMetricUnitMaxOne = 64
+
+export const updateGoalGoalsGoalIdPatchBodyPrimaryMetricLabelMaxOne = 255
+
+export const updateGoalGoalsGoalIdPatchBodyGuardrailsItemMetricIdMax = 128
+
+export const updateGoalGoalsGoalIdPatchBodyGuardrailsItemUnitMaxOne = 64
+
+export const updateGoalGoalsGoalIdPatchBodyGuardrailsItemLabelMaxOne = 255
+
+export const updateGoalGoalsGoalIdPatchBodyGuardrailsItemEnabledDefault = true
+export const updateGoalGoalsGoalIdPatchBodyLinkedPiggyBankIdMaxOne = 128
+
+export const updateGoalGoalsGoalIdPatchBody = zod
+  .object({
+    title: zod
+      .union([zod.string().min(1).max(updateGoalGoalsGoalIdPatchBodyTitleMaxOne), zod.null()])
+      .optional(),
+    status: zod
+      .union([zod.enum(['draft', 'active', 'paused', 'completed', 'archived']), zod.null()])
+      .optional(),
+    priority: zod
+      .union([zod.enum(['critical', 'standard', 'aspirational']), zod.null()])
+      .optional(),
+    scope_type: zod
+      .union([zod.enum(['ledger', 'account', 'category', 'tag', 'piggy_bank']), zod.null()])
+      .optional(),
+    scope_ref_id: zod
+      .union([zod.string().max(updateGoalGoalsGoalIdPatchBodyScopeRefIdMaxOne), zod.null()])
+      .optional(),
+    scope_value: zod
+      .union([zod.string().max(updateGoalGoalsGoalIdPatchBodyScopeValueMaxOne), zod.null()])
+      .optional(),
+    primary_metric: zod
+      .union([
+        zod
+          .object({
+            metric_id: zod
+              .string()
+              .min(1)
+              .max(updateGoalGoalsGoalIdPatchBodyPrimaryMetricMetricIdMax),
+            operator: zod.enum(['gte', 'lte', 'eq']).optional(),
+            target_value: zod.number(),
+            unit: zod
+              .union([
+                zod.string().max(updateGoalGoalsGoalIdPatchBodyPrimaryMetricUnitMaxOne),
+                zod.null(),
+              ])
+              .optional(),
+            label: zod
+              .union([
+                zod.string().max(updateGoalGoalsGoalIdPatchBodyPrimaryMetricLabelMaxOne),
+                zod.null(),
+              ])
+              .optional(),
+          })
+          .describe('A metric threshold resolved from Quant/deepscan output.'),
+        zod.null(),
+      ])
+      .optional(),
+    guardrails: zod
+      .union([
+        zod.array(
+          zod
+            .object({
+              metric_id: zod
+                .string()
+                .min(1)
+                .max(updateGoalGoalsGoalIdPatchBodyGuardrailsItemMetricIdMax),
+              operator: zod.enum(['gte', 'lte', 'eq']).optional(),
+              target_value: zod.number(),
+              unit: zod
+                .union([
+                  zod.string().max(updateGoalGoalsGoalIdPatchBodyGuardrailsItemUnitMaxOne),
+                  zod.null(),
+                ])
+                .optional(),
+              label: zod
+                .union([
+                  zod.string().max(updateGoalGoalsGoalIdPatchBodyGuardrailsItemLabelMaxOne),
+                  zod.null(),
+                ])
+                .optional(),
+              enabled: zod
+                .boolean()
+                .default(updateGoalGoalsGoalIdPatchBodyGuardrailsItemEnabledDefault),
+            })
+            .describe('Secondary diagnostic or guardrail metric for a goal.')
+        ),
+        zod.null(),
+      ])
+      .optional(),
+    target_date: zod.union([zod.string().date(), zod.null()]).optional(),
+    linked_piggy_bank_id: zod
+      .union([zod.string().max(updateGoalGoalsGoalIdPatchBodyLinkedPiggyBankIdMaxOne), zod.null()])
+      .optional(),
+    metadata: zod.union([zod.record(zod.string(), zod.unknown()), zod.null()]).optional(),
+  })
+  .describe('Request body for manual edits to an existing goal.')
+
+export const updateGoalGoalsGoalIdPatchResponseGoalPrimaryMetricMetricIdMax = 128
+
+export const updateGoalGoalsGoalIdPatchResponseGoalPrimaryMetricUnitMaxOne = 64
+
+export const updateGoalGoalsGoalIdPatchResponseGoalPrimaryMetricLabelMaxOne = 255
+
+export const updateGoalGoalsGoalIdPatchResponseGoalGuardrailsItemMetricIdMax = 128
+
+export const updateGoalGoalsGoalIdPatchResponseGoalGuardrailsItemUnitMaxOne = 64
+
+export const updateGoalGoalsGoalIdPatchResponseGoalGuardrailsItemLabelMaxOne = 255
+
+export const updateGoalGoalsGoalIdPatchResponseGoalGuardrailsItemEnabledDefault = true
+
+export const updateGoalGoalsGoalIdPatchResponse = zod.object({
+  success: zod.boolean(),
+  goal: zod
+    .union([
+      zod
+        .object({
+          id: zod.string(),
+          title: zod.string(),
+          template_id: zod.string(),
+          status: zod.enum(['draft', 'active', 'paused', 'completed', 'archived']),
+          priority: zod.enum(['critical', 'standard', 'aspirational']),
+          scope_type: zod.enum(['ledger', 'account', 'category', 'tag', 'piggy_bank']),
+          scope_ref_id: zod.union([zod.string(), zod.null()]).optional(),
+          scope_value: zod.union([zod.string(), zod.null()]).optional(),
+          primary_metric: zod
+            .union([
+              zod
+                .object({
+                  metric_id: zod
+                    .string()
+                    .min(1)
+                    .max(updateGoalGoalsGoalIdPatchResponseGoalPrimaryMetricMetricIdMax),
+                  operator: zod.enum(['gte', 'lte', 'eq']).optional(),
+                  target_value: zod.number(),
+                  unit: zod
+                    .union([
+                      zod
+                        .string()
+                        .max(updateGoalGoalsGoalIdPatchResponseGoalPrimaryMetricUnitMaxOne),
+                      zod.null(),
+                    ])
+                    .optional(),
+                  label: zod
+                    .union([
+                      zod
+                        .string()
+                        .max(updateGoalGoalsGoalIdPatchResponseGoalPrimaryMetricLabelMaxOne),
+                      zod.null(),
+                    ])
+                    .optional(),
+                })
+                .describe('A metric threshold resolved from Quant/deepscan output.'),
+              zod.null(),
+            ])
+            .optional(),
+          guardrails: zod
+            .array(
+              zod
+                .object({
+                  metric_id: zod
+                    .string()
+                    .min(1)
+                    .max(updateGoalGoalsGoalIdPatchResponseGoalGuardrailsItemMetricIdMax),
+                  operator: zod.enum(['gte', 'lte', 'eq']).optional(),
+                  target_value: zod.number(),
+                  unit: zod
+                    .union([
+                      zod
+                        .string()
+                        .max(updateGoalGoalsGoalIdPatchResponseGoalGuardrailsItemUnitMaxOne),
+                      zod.null(),
+                    ])
+                    .optional(),
+                  label: zod
+                    .union([
+                      zod
+                        .string()
+                        .max(updateGoalGoalsGoalIdPatchResponseGoalGuardrailsItemLabelMaxOne),
+                      zod.null(),
+                    ])
+                    .optional(),
+                  enabled: zod
+                    .boolean()
+                    .default(updateGoalGoalsGoalIdPatchResponseGoalGuardrailsItemEnabledDefault),
+                })
+                .describe('Secondary diagnostic or guardrail metric for a goal.')
+            )
+            .optional(),
+          target_date: zod.union([zod.string().date(), zod.null()]).optional(),
+          linked_piggy_bank_id: zod.union([zod.string(), zod.null()]).optional(),
+          metadata: zod.record(zod.string(), zod.unknown()).optional(),
+          latest_snapshot: zod
+            .union([zod.record(zod.string(), zod.unknown()), zod.null()])
+            .optional(),
+          created_at: zod.string().datetime({}),
+          updated_at: zod.string().datetime({}),
+        })
+        .describe('API projection of a goal definition.'),
+      zod.null(),
+    ])
+    .optional(),
+  message: zod.string(),
+})
+
+/**
+ * @summary Evaluate Goals
+ */
+export const evaluateGoalsGoalsEvaluatePostHeader = zod.object({
+  authorization: zod.union([zod.string(), zod.null()]).optional(),
+})
+
+export const evaluateGoalsGoalsEvaluatePostBodyLimitDefault = 500
+export const evaluateGoalsGoalsEvaluatePostBodyLimitMax = 1000
+
+export const evaluateGoalsGoalsEvaluatePostBodyMaxPagesDefault = 10
+export const evaluateGoalsGoalsEvaluatePostBodyMaxPagesMax = 50
+
+export const evaluateGoalsGoalsEvaluatePostBodyCashFlowMonthsDefault = 3
+export const evaluateGoalsGoalsEvaluatePostBodyCashFlowMonthsMax = 60
+
+export const evaluateGoalsGoalsEvaluatePostBodyShockIncomeDropPctDefault = 0.2
+export const evaluateGoalsGoalsEvaluatePostBodyShockIncomeDropPctMin = 0
+export const evaluateGoalsGoalsEvaluatePostBodyShockIncomeDropPctMax = 1
+
+export const evaluateGoalsGoalsEvaluatePostBodyShockExpenseIncreasePctDefault = 0.15
+export const evaluateGoalsGoalsEvaluatePostBodyShockExpenseIncreasePctMin = 0
+export const evaluateGoalsGoalsEvaluatePostBodyShockExpenseIncreasePctMax = 1
+
+export const evaluateGoalsGoalsEvaluatePostBodyAccountActivityDaysDefault = 30
+export const evaluateGoalsGoalsEvaluatePostBodyAccountActivityDaysMin = 7
+export const evaluateGoalsGoalsEvaluatePostBodyAccountActivityDaysMax = 365
+
+export const evaluateGoalsGoalsEvaluatePostBody = zod
+  .object({
+    limit: zod
+      .number()
+      .min(1)
+      .max(evaluateGoalsGoalsEvaluatePostBodyLimitMax)
+      .default(evaluateGoalsGoalsEvaluatePostBodyLimitDefault)
+      .describe('Number of transactions per page to fetch'),
+    max_pages: zod
+      .number()
+      .min(1)
+      .max(evaluateGoalsGoalsEvaluatePostBodyMaxPagesMax)
+      .default(evaluateGoalsGoalsEvaluatePostBodyMaxPagesDefault)
+      .describe('Maximum number of pages to fetch'),
+    cash_flow_months: zod
+      .number()
+      .min(1)
+      .max(evaluateGoalsGoalsEvaluatePostBodyCashFlowMonthsMax)
+      .default(evaluateGoalsGoalsEvaluatePostBodyCashFlowMonthsDefault)
+      .describe('Number of months to analyze for cash flow'),
+    shock_income_drop_pct: zod
+      .number()
+      .min(evaluateGoalsGoalsEvaluatePostBodyShockIncomeDropPctMin)
+      .max(evaluateGoalsGoalsEvaluatePostBodyShockIncomeDropPctMax)
+      .default(evaluateGoalsGoalsEvaluatePostBodyShockIncomeDropPctDefault)
+      .describe('Income drop percentage for stress test (0-1)'),
+    shock_expense_increase_pct: zod
+      .number()
+      .min(evaluateGoalsGoalsEvaluatePostBodyShockExpenseIncreasePctMin)
+      .max(evaluateGoalsGoalsEvaluatePostBodyShockExpenseIncreasePctMax)
+      .default(evaluateGoalsGoalsEvaluatePostBodyShockExpenseIncreasePctDefault)
+      .describe('Expense increase percentage for stress test (0-1)'),
+    fx_rates: zod
+      .union([zod.record(zod.string(), zod.number()), zod.null()])
+      .optional()
+      .describe('Custom FX rates (currency -> HKD rate)'),
+    account_id: zod
+      .union([zod.string(), zod.null()])
+      .optional()
+      .describe(
+        'When set, response metrics include account_activity (daily gross in reporting currency).'
+      ),
+    account_activity_days: zod
+      .number()
+      .min(evaluateGoalsGoalsEvaluatePostBodyAccountActivityDaysMin)
+      .max(evaluateGoalsGoalsEvaluatePostBodyAccountActivityDaysMax)
+      .default(evaluateGoalsGoalsEvaluatePostBodyAccountActivityDaysDefault)
+      .describe('Calendar days of daily account_activity when account_id is set'),
+    tag: zod
+      .union([zod.string(), zod.null()])
+      .optional()
+      .describe(
+        'Optional business tag filter (matches stored transaction tags / aliases); omit for all activity.'
+      ),
+    overview_anchor_date: zod
+      .union([zod.string(), zod.null()])
+      .optional()
+      .describe(
+        'ISO YYYY-MM-DD anchor date for 1M overview current/prior windows. Defaults to today when omitted.'
+      ),
+  })
+  .describe('Request parameters for Quant deep scan.')
+
+export const evaluateGoalsGoalsEvaluatePostResponse = zod.object({
+  snapshots: zod.array(
+    zod.object({
+      id: zod.string(),
+      goal_id: zod.string(),
+      evaluated_at: zod.string().datetime({}),
+      primary_metric_value: zod.record(zod.string(), zod.unknown()).optional(),
+      guardrail_values: zod.array(zod.record(zod.string(), zod.unknown())).optional(),
+      health_score: zod.union([zod.number(), zod.null()]).optional(),
+      status: zod.string(),
+      blockers: zod.array(zod.record(zod.string(), zod.unknown())).optional(),
+      quant_meta: zod.record(zod.string(), zod.unknown()).optional(),
+      created_at: zod.string().datetime({}),
+    })
+  ),
+  total: zod.number(),
+})
+
+/**
  * @summary List Subscriptions
  */
 export const listSubscriptionsSubscriptionsGetQueryActiveOnlyDefault = true

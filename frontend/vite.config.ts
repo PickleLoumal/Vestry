@@ -58,6 +58,7 @@ export default defineConfig({
       '/budgets': apiProxy,
       '/categories': apiProxy,
       '/context': apiProxy,
+      '/goals': apiProxy,
       '/installments': apiProxy,
       '/ledgers': apiProxy,
       '/market': apiProxy,

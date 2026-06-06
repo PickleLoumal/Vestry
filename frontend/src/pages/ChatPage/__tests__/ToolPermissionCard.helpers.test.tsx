@@ -1,8 +1,8 @@
 import { describe, expect, it } from 'vitest'
 
 import {
-  buildBudgetPlanScenarioMeta,
   budgetPlanAllocationRows,
+  buildBudgetPlanScenarioMeta,
   formatBudgetPlanMonthLabel,
 } from '../ToolPermissionCard/budgetPlan'
 import { buildBudgetAllocationSankeyData } from '../ToolPermissionCard/budgetPlan/BudgetAllocationSankey'
@@ -68,6 +68,60 @@ describe('ToolPermissionCard.helpers', () => {
     ).toEqual({ patch: { amount: 30, billing_anchor_date: '2026-05-15' } })
   })
 
+  it('parses JSON proposal draft fields for goal metric edits', () => {
+    const item: ProposalItemView = {
+      item_id: 'itm_goal',
+      display_order: 1,
+      action_type: 'create_goal',
+      status: 'pending',
+      execution_result: null,
+      legacy_proposal_id: null,
+      current_revision: {
+        revision_id: 'rev_goal',
+        supersedes_revision_id: null,
+        summary: 'Keep runway above 5 months',
+        details: {},
+        impact_snapshot: {},
+        payload: {
+          title: 'Keep runway above 5 months',
+          primary_metric: {
+            metric_id: 'survival_runway.months',
+            operator: 'gte',
+            target_value: 5,
+          },
+        },
+        status: 'pending',
+        created_at: '2026-06-06T00:00:00Z',
+      },
+    }
+    const field: ProposalFieldConfig = {
+      key: 'primary_metric',
+      label: 'Primary Metric',
+      kind: 'json',
+    }
+
+    expect(initialDraftValueForField(item, field)).toContain('"target_value": 5')
+    expect(
+      buildEditPatch(
+        item,
+        {
+          primary_metric:
+            '{"metric_id":"survival_runway.months","operator":"gte","target_value":6}',
+        },
+        {
+          primary_metric:
+            '{"metric_id":"survival_runway.months","operator":"gte","target_value":5}',
+        }
+      )
+    ).toEqual({
+      primary_metric: {
+        metric_id: 'survival_runway.months',
+        operator: 'gte',
+        target_value: 6,
+      },
+    })
+  })
+
   it('calculates installment due dates with month-end clamping', () => {
     expect(localDateKey(finalInstallmentDueDate('2026-01-31', 'monthly', 2))).toBe('2026-02-28')
   })
@@ -80,7 +134,15 @@ describe('ToolPermissionCard.helpers', () => {
       new Map([['cat_food', 6000]])
     )
     expect(rows).toEqual([
-      { key: 'cat_food', label: '餐饮', amount: 7000, previousAmount: 6000, delta: 1000 },
+      {
+        key: 'cat_food',
+        label: '餐饮',
+        amount: 7000,
+        previousAmount: 6000,
+        delta: 1000,
+        threeMonthAverage: null,
+        allocationStats: null,
+      },
     ])
     expect(formatBudgetPlanDelta(1000, 'HKD')).toBe('+1,000 HKD')
     expect(formatBudgetPlanDelta(null, 'HKD')).toBe('—')

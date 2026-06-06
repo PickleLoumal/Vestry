@@ -54,6 +54,17 @@ export const renderDraftInput = (
     )
   }
 
+  if (field.kind === 'json') {
+    return (
+      <textarea
+        className="min-h-24 w-full resize-y rounded-md border border-zinc-300 bg-background px-3 py-2 font-mono text-xs text-foreground"
+        value={String(value)}
+        onChange={(event) => onChange(event.target.value)}
+        disabled={disabled}
+      />
+    )
+  }
+
   return (
     <input
       type={field.kind === 'date' ? 'date' : 'text'}

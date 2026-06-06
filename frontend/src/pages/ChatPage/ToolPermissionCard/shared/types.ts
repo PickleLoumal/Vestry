@@ -1,6 +1,6 @@
 export type DraftValue = boolean | string
 
-export type ProposalFieldKind = 'boolean' | 'date' | 'number' | 'select' | 'tags' | 'text'
+export type ProposalFieldKind = 'boolean' | 'date' | 'json' | 'number' | 'select' | 'tags' | 'text'
 
 export type ProposalFieldConfig = {
   key: string

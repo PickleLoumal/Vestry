@@ -39,6 +39,7 @@ const SIDEBAR_SECTIONS: SidebarSection[] = [
       { text: 'Overview', href: '/quant' },
       { text: 'Transactions', href: '/transactions' },
       { text: 'Accounts', href: '/accounts' },
+      { text: 'Goals', href: '/goals' },
       { text: 'Subscriptions', href: '/subscriptions' },
       { text: 'Installments', href: '/installments' },
     ],

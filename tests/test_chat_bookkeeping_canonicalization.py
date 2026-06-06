@@ -122,6 +122,73 @@ async def test_synthesis_node_service_injects_bookkeeping_schema_into_prompt(
     ]
 
 
+@pytest.mark.asyncio
+async def test_synthesis_node_service_injects_active_goals_into_prompt(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    from vestry.orchestrator.langgraph.nodes import SynthesisNodeService
+    from vestry.orchestrator.prompts.fragments import ActiveGoalSummary
+    from vestry.orchestrator.responses_loop import RuntimeCompleted, RuntimeTextDelta
+    from vestry.orchestrator.tools import ResponseToolRegistry
+
+    captured_prompt_kwargs: dict[str, object] = {}
+
+    class _FakeResponsesAgentLoop:
+        def __init__(
+            self,
+            *,
+            client,
+            custom_tool_handlers,
+            tool_registry=None,
+            **kwargs,
+        ):
+            del client, custom_tool_handlers, tool_registry, kwargs
+
+        async def run(self, **kwargs):
+            del kwargs
+            yield RuntimeTextDelta(text="Ready.")
+            yield RuntimeCompleted(
+                response_id="resp_active_goals_1",
+                usage={"input_tokens": 1, "output_tokens": 1, "reasoning_tokens": 0},
+            )
+
+    async def _active_goal_provider():
+        return (
+            ActiveGoalSummary(
+                title="Keep runway above 5 months",
+                priority="critical",
+                scope="ledger",
+                primary_metric="survival_runway.months >= 5 months",
+                current_status="at_risk",
+            ),
+        )
+
+    def _prompt_builder(**kwargs):
+        captured_prompt_kwargs.update(kwargs)
+        return "Prompt with active goals."
+
+    monkeypatch.setattr(
+        "vestry.orchestrator.langgraph.nodes.get_stream_writer",
+        lambda: (lambda _event: None),
+    )
+    monkeypatch.setattr(
+        "vestry.orchestrator.langgraph.nodes.ResponsesAgentLoop",
+        _FakeResponsesAgentLoop,
+    )
+
+    service = SynthesisNodeService(
+        tool_registry=ResponseToolRegistry(tools=[], custom_tool_handlers={}),
+        system_prompt_builder=_prompt_builder,
+        active_goal_provider=_active_goal_provider,
+    )
+
+    await service(_graph_context())
+
+    active_goals = captured_prompt_kwargs["active_goals"]
+    assert isinstance(active_goals, tuple)
+    assert active_goals[0].title == "Keep runway above 5 months"
+
+
 def test_unified_prompt_instructs_bookkeeping_suggest_before_propose() -> None:
     from vestry.orchestrator.prompts.system import UNIFIED_AGENT_SYSTEM_PROMPT
 
@@ -421,5 +488,4 @@ async def test_propose_transaction_resolves_labels_to_canonical_ids_before_store
         "date": "2026-04-01",
         "source_account_id": "8a6d7f20-8f58-4fbd-9af8-46f6cf5ff111",
         "category_id": "0bd4fc37-16ae-4d37-b7d9-d54cd86cb222",
-        "tags": ["固定支出"],
     }

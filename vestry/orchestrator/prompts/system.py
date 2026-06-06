@@ -12,6 +12,7 @@ from vestry.prompts.registry import get_prompt
 if TYPE_CHECKING:
     from vestry.infrastructure.rag.models import CuratedMemory
     from vestry.orchestrator.prompts.fragments.base import (
+        ActiveGoalSummary,
         PermissionSummary,
         SessionEnvironment,
     )
@@ -52,6 +53,7 @@ def build_unified_system_prompt(
     permissions: PermissionSummary | None = None,
     environment: SessionEnvironment | None = None,
     user_instructions: tuple[CuratedMemory, ...] = (),
+    active_goals: tuple[ActiveGoalSummary, ...] = (),
 ) -> str:
     from vestry.orchestrator.prompts.fragments import (
         SystemPromptInputs,
@@ -68,6 +70,7 @@ def build_unified_system_prompt(
             permissions=permissions,
             environment=environment,
             user_instructions=user_instructions,
+            active_goals=active_goals,
         )
     )
 

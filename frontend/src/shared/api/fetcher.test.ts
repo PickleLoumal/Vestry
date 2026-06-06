@@ -6,7 +6,7 @@ vi.mock('@/lib/supabaseClient', () => ({
   getSupabaseAccessToken: getSupabaseAccessTokenMock,
 }))
 
-import { customFetch } from './fetcher'
+import { type ApiError, customFetch } from './fetcher'
 
 const ORIGINAL_FETCH = globalThis.fetch
 
@@ -77,5 +77,22 @@ describe('customFetch', () => {
     expect(headers.get('Authorization')).toBe('Bearer supabase-access-token')
     expect(headers.get('Content-Type')).toBeNull()
     expect(calls[0]?.init.body).toBe(body)
+  })
+
+  it('parses non-JSON error bodies without reading the response stream twice', async () => {
+    captureFetch(
+      async () =>
+        new Response('plain failure', {
+          status: 500,
+          headers: { 'content-type': 'text/plain' },
+        })
+    )
+
+    await expect(customFetch('/agents/proposal-groups/group-1/approve-all')).rejects.toMatchObject({
+      name: 'ApiError',
+      status: 500,
+      message: 'API Error 500',
+      body: 'plain failure',
+    } satisfies Partial<ApiError>)
   })
 })

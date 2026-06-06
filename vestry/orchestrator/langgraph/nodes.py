@@ -781,6 +781,7 @@ class SynthesisNodeService:
         tool_registry: ResponseToolRegistry,
         system_prompt_builder: Any,
         bookkeeping_schema_provider: Callable[[], Awaitable[list[str]]] | None = None,
+        active_goal_provider: Callable[[], Awaitable[tuple[Any, ...]]] | None = None,
         memory_service: MemoryService | None = None,
         tool_permission_store: InMemoryToolPermissionStore | None = None,
         tool_result_store: FileToolResultStore | None = None,
@@ -791,6 +792,7 @@ class SynthesisNodeService:
         self._tool_registry = tool_registry
         self._system_prompt_builder = system_prompt_builder
         self._bookkeeping_schema_provider = bookkeeping_schema_provider
+        self._active_goal_provider = active_goal_provider
         self._memory_service = memory_service
         self._tool_permission_store = tool_permission_store
         self._tool_result_store = tool_result_store
@@ -1458,6 +1460,7 @@ class SynthesisNodeService:
         memory_text: str | None = None
         cfo_text: str | None = None
         success_text: str | None = None
+        active_goals: tuple[Any, ...] = ()
 
         if retrieval_state is not None:
             for item in retrieval_state.selected_context.items:
@@ -1490,6 +1493,9 @@ class SynthesisNodeService:
                         success_text = item.content
                     else:
                         success_text += "\n\n" + item.content
+
+        if self._active_goal_provider is not None:
+            active_goals = tuple(await self._active_goal_provider())
 
         turn_context = RuntimeTurnContext.from_graph_request(context.request)
         actor = turn_context.actor or ""
@@ -1524,6 +1530,7 @@ class SynthesisNodeService:
             permissions=_derive_permission_summary(self._tool_registry, turn_context),
             environment=_derive_session_environment(turn_context),
             user_instructions=user_instructions,
+            active_goals=active_goals,
         )
 
         if critic_feedback:
@@ -2020,6 +2027,7 @@ def build_production_node_services(
     tool_registry: ResponseToolRegistry,
     system_prompt_builder: Any,
     bookkeeping_schema_provider: Callable[[], Awaitable[list[str]]] | None = None,
+    active_goal_provider: Callable[[], Awaitable[tuple[Any, ...]]] | None = None,
     memory_service: MemoryService | None = None,
     guardian_agent: Any,
     tool_permission_store: InMemoryToolPermissionStore | None = None,
@@ -2035,6 +2043,7 @@ def build_production_node_services(
             tool_registry=tool_registry,
             system_prompt_builder=system_prompt_builder,
             bookkeeping_schema_provider=bookkeeping_schema_provider,
+            active_goal_provider=active_goal_provider,
             memory_service=memory_service,
             tool_permission_store=tool_permission_store,
             tool_result_store=tool_result_store,

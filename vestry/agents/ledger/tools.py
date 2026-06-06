@@ -33,6 +33,7 @@ from vestry.config import settings
 from vestry.ledger.db import session_scope
 from vestry.ledger.models import AccountModel, CategoryModel, PiggyBankModel
 from vestry.ledger.repositories.budget import LedgerBudgetRepository
+from vestry.ledger.repositories.goal import LedgerGoalRepository
 from vestry.ledger.repositories.installment import LedgerInstallmentRepository
 from vestry.ledger.repositories.piggy_bank import LedgerPiggyBankRepository
 from vestry.ledger.repositories.proposal_store import PostgresProposalStore
@@ -41,6 +42,11 @@ from vestry.ledger.repositories.transaction import LedgerTransactionRepository
 from vestry.ledger.tag_query import (
     extract_business_tag_from_stored,
     normalize_transaction_tags_for_write,
+)
+from vestry.presentation.schemas.goals import (
+    GoalCreateRequest,
+    GoalResponse,
+    GoalUpdateRequest,
 )
 
 ProposalToolHandler = Callable[..., Awaitable[dict[str, Any]]]
@@ -557,6 +563,21 @@ PROPOSAL_EDITABLE_FIELDS: dict[str, tuple[str, ...]] = {
         "from_account_id",
         "to_account_id",
     ),
+    "create_goal": (
+        "title",
+        "template_id",
+        "status",
+        "priority",
+        "scope_type",
+        "scope_ref_id",
+        "scope_value",
+        "primary_metric",
+        "guardrails",
+        "target_date",
+        "linked_piggy_bank_id",
+        "metadata",
+    ),
+    "update_goal": ("goal_id", "patch"),
 }
 
 
@@ -1003,6 +1024,69 @@ async def _savings_transfer_revision_content(
     )
 
 
+_GOAL_OPERATOR_SYMBOL = {
+    "gte": ">=",
+    "lte": "<=",
+    "eq": "=",
+}
+
+
+def _goal_metric_target_display(metric: object) -> str:
+    if not isinstance(metric, dict):
+        return ""
+    metric_id = str(metric.get("metric_id") or "").strip()
+    operator = _GOAL_OPERATOR_SYMBOL.get(str(metric.get("operator") or "gte"), ">=")
+    target_value = metric.get("target_value")
+    if isinstance(target_value, float) and target_value.is_integer():
+        target_value = int(target_value)
+    unit = str(metric.get("unit") or "").strip()
+    text = f"{metric_id} {operator} {target_value}".strip()
+    if unit:
+        text += f" {unit}"
+    return text
+
+
+def _goal_display_details(payload: dict[str, Any]) -> dict[str, Any]:
+    patch = payload.get("patch")
+    source = patch if isinstance(patch, dict) else payload
+    guardrails = [
+        _goal_metric_target_display(item)
+        for item in source.get("guardrails") or []
+        if isinstance(item, dict)
+    ]
+    return {
+        "title": str(source.get("title") or ""),
+        "status": str(source.get("status") or ""),
+        "priority": str(source.get("priority") or ""),
+        "scope_type": str(source.get("scope_type") or ""),
+        "scope_ref_id": source.get("scope_ref_id"),
+        "scope_value": source.get("scope_value"),
+        "primary_metric": _goal_metric_target_display(source.get("primary_metric")),
+        "guardrails": guardrails,
+        "target_date": source.get("target_date"),
+        "goal_id": payload.get("goal_id"),
+    }
+
+
+async def _goal_revision_content(
+    payload: dict[str, Any],
+    previous_revision,
+) -> ProposalRevisionContent:
+    details = _goal_display_details(payload)
+    summary = str(
+        details.get("title") or previous_revision.summary or "Goal change"
+    ).strip()
+    return ProposalRevisionContent(
+        summary=summary or "Goal change",
+        details=details,
+        impact_snapshot={
+            "primary_metric": details.get("primary_metric"),
+            "status": details.get("status"),
+            "priority": details.get("priority"),
+        },
+    )
+
+
 async def _normalize_transaction_payload(payload: dict[str, Any]) -> dict[str, Any]:
     resolved_arguments, _accounts, _categories = await _resolve_transaction_references(
         payload
@@ -1344,6 +1428,23 @@ async def _normalize_savings_transfer_payload(
     return dict(payload)
 
 
+async def _normalize_create_goal_payload(payload: dict[str, Any]) -> dict[str, Any]:
+    return GoalCreateRequest.model_validate(payload).model_dump(mode="json")
+
+
+async def _normalize_update_goal_payload(payload: dict[str, Any]) -> dict[str, Any]:
+    goal_id = str(payload.get("goal_id") or "").strip()
+    if not goal_id:
+        raise ValueError("goal_id is required")
+    patch = payload.get("patch")
+    if not isinstance(patch, dict) or not patch:
+        raise ValueError("patch must be a non-empty object")
+    return {
+        "goal_id": goal_id,
+        "patch": GoalUpdateRequest.model_validate(patch).to_patch(),
+    }
+
+
 def create_default_proposal_service() -> ProposalService:
     async def _create_transaction(payload: dict[str, Any]) -> dict[str, Any]:
         service = TransactionWriteService()
@@ -1531,6 +1632,22 @@ def create_default_proposal_service() -> ProposalService:
             raise ValueError("Piggy bank transfer failed")
         return result.model_dump(mode="json")
 
+    async def _create_goal(payload: dict[str, Any]) -> dict[str, Any]:
+        repo = LedgerGoalRepository()
+        row = await repo.create(await _normalize_create_goal_payload(payload))
+        return GoalResponse.model_validate(row).model_dump(mode="json")
+
+    async def _update_goal(payload: dict[str, Any]) -> dict[str, Any]:
+        repo = LedgerGoalRepository()
+        normalized = await _normalize_update_goal_payload(payload)
+        result = await repo.update(
+            str(normalized["goal_id"]),
+            dict(normalized["patch"]),
+        )
+        if result is None:
+            raise ValueError("Goal not found")
+        return GoalResponse.model_validate(result).model_dump(mode="json")
+
     store = (
         InMemoryProposalStore()
         if settings.proposal_store_backend == "memory"
@@ -1549,6 +1666,8 @@ def create_default_proposal_service() -> ProposalService:
             "create_installment": _create_installment,
             "settle_installment": _settle_installment,
             "savings_transfer": _savings_transfer,
+            "create_goal": _create_goal,
+            "update_goal": _update_goal,
         },
         revision_builders={
             "create_transaction": _transaction_revision_content,
@@ -1558,6 +1677,8 @@ def create_default_proposal_service() -> ProposalService:
             "create_installment": _installment_revision_content,
             "settle_installment": _installment_settlement_revision_content,
             "savings_transfer": _savings_transfer_revision_content,
+            "create_goal": _goal_revision_content,
+            "update_goal": _goal_revision_content,
         },
         payload_normalizers={
             "create_transaction": _normalize_transaction_payload,
@@ -1567,6 +1688,8 @@ def create_default_proposal_service() -> ProposalService:
             "create_installment": _normalize_installment_payload,
             "settle_installment": _normalize_settle_installment_payload,
             "savings_transfer": _normalize_savings_transfer_payload,
+            "create_goal": _normalize_create_goal_payload,
+            "update_goal": _normalize_update_goal_payload,
         },
         editable_fields=PROPOSAL_EDITABLE_FIELDS,
     )
@@ -1761,6 +1884,102 @@ def create_ledger_proposal_tools(
                     "source_account_id",
                 ],
                 "additionalProperties": True,
+            },
+        ),
+        _function_tool(
+            name="propose_goal_change",
+            description=(
+                "Prepare a quantified financial goal proposal for user approval. "
+                "Use this after translating a natural-language goal into measurable Quant/deepscan metrics, "
+                "for example survival_runway.months >= 5 plus guardrails such as savings_rate >= 20. "
+                "The proposal must be reviewed/approved before it creates or updates a goal. "
+                "After success, do not repeat goal details in prose—one short line directing the user to the proposal UI is enough."
+            ),
+            parameters={
+                "type": "object",
+                "properties": {
+                    "action": {
+                        "type": "string",
+                        "enum": ["create", "update"],
+                        "description": "Create a new goal or update an existing goal.",
+                    },
+                    "goal_id": {
+                        "type": "string",
+                        "description": "Required when action is update.",
+                    },
+                    "title": {"type": "string"},
+                    "template_id": {
+                        "type": "string",
+                        "description": (
+                            "Optional stable goal template id such as runway_cash_reserve. "
+                            "If omitted, the backend derives one from title and metric_id."
+                        ),
+                    },
+                    "status": {
+                        "type": "string",
+                        "enum": ["draft", "active", "paused", "completed", "archived"],
+                    },
+                    "priority": {
+                        "type": "string",
+                        "enum": ["critical", "standard", "aspirational"],
+                    },
+                    "scope_type": {
+                        "type": "string",
+                        "enum": ["ledger", "account", "category", "tag", "piggy_bank"],
+                    },
+                    "scope_ref_id": {"type": "string"},
+                    "scope_value": {"type": "string"},
+                    "primary_metric": {
+                        "type": "object",
+                        "properties": {
+                            "metric_id": {"type": "string"},
+                            "operator": {
+                                "type": "string",
+                                "enum": ["gte", "lte", "eq"],
+                            },
+                            "target_value": {"type": "number"},
+                            "unit": {"type": "string"},
+                            "label": {"type": "string"},
+                        },
+                        "required": ["metric_id", "operator", "target_value"],
+                        "additionalProperties": False,
+                    },
+                    "guardrails": {
+                        "type": "array",
+                        "items": {
+                            "type": "object",
+                            "properties": {
+                                "metric_id": {"type": "string"},
+                                "operator": {
+                                    "type": "string",
+                                    "enum": ["gte", "lte", "eq"],
+                                },
+                                "target_value": {"type": "number"},
+                                "unit": {"type": "string"},
+                                "label": {"type": "string"},
+                                "enabled": {"type": "boolean"},
+                            },
+                            "required": ["metric_id", "operator", "target_value"],
+                            "additionalProperties": False,
+                        },
+                    },
+                    "target_date": {"type": "string"},
+                    "linked_piggy_bank_id": {"type": "string"},
+                    "metadata": {"type": "object"},
+                    "patch": {
+                        "type": "object",
+                        "description": "Required when action is update; fields to change on the goal.",
+                    },
+                    "memo": {
+                        "type": "string",
+                        "description": (
+                            "1-3 short sentences explaining how the natural-language goal was quantified "
+                            "and what the user should verify before approval."
+                        ),
+                    },
+                },
+                "required": ["action"],
+                "additionalProperties": False,
             },
         ),
         _function_tool(
@@ -2729,12 +2948,77 @@ def create_ledger_proposal_tools(
             },
         )
 
+    async def propose_goal_change(
+        arguments: dict[str, Any],
+        *,
+        session_id: str | None = None,
+        actor: str | None = None,
+    ) -> dict[str, Any]:
+        context = ProposalRuntimeContext(
+            session_id=session_id or _current_runtime_context().session_id,
+            actor=actor or _current_runtime_context().actor,
+        )
+        action = str(arguments.get("action") or "create").strip().lower()
+        if action not in {"create", "update"}:
+            raise ValueError("action must be create or update")
+
+        if action == "create":
+            payload = {
+                field: arguments[field]
+                for field in PROPOSAL_EDITABLE_FIELDS["create_goal"]
+                if field in arguments
+            }
+            payload = await _normalize_create_goal_payload(payload)
+            action_type = "create_goal"
+            title = "1 goal ready"
+            item_summary = str(payload.get("title") or "Goal")
+            tool_summary = "Prepared goal proposal"
+        else:
+            patch = arguments.get("patch")
+            if not isinstance(patch, dict):
+                patch = {
+                    field: arguments[field]
+                    for field in PROPOSAL_EDITABLE_FIELDS["create_goal"]
+                    if field in arguments
+                }
+            payload = await _normalize_update_goal_payload(
+                {
+                    "goal_id": arguments.get("goal_id"),
+                    "patch": patch,
+                }
+            )
+            action_type = "update_goal"
+            title = "1 goal update ready"
+            item_summary = str(
+                payload.get("patch", {}).get("title") or "Goal update"
+            )
+            tool_summary = "Prepared goal update proposal"
+
+        details = _goal_display_details(payload)
+        return await _grouped_single_item_result(
+            context=context,
+            action_type=action_type,
+            kind="goal",
+            title=title,
+            group_summary=_proposal_group_memo_from_arguments(arguments),
+            item_summary=item_summary,
+            tool_summary=tool_summary,
+            payload=payload,
+            details=details,
+            impact_snapshot={
+                "primary_metric": details.get("primary_metric"),
+                "status": details.get("status"),
+                "priority": details.get("priority"),
+            },
+        )
+
     return tools, {
         "bookkeeping_suggest_defaults": bookkeeping_suggest_defaults,
         "budget_get_plan": budget_get_plan,
         "propose_transactions": propose_transactions,
         "propose_transaction": propose_transaction,
         "propose_budget_plan": propose_budget_plan,
+        "propose_goal_change": propose_goal_change,
         "subscription_search": subscription_search,
         "propose_subscription_change": propose_subscription_change,
         "propose_installment": propose_installment,

@@ -95,6 +95,7 @@ function buildSidebarSections({ showMemory }: { showMemory: boolean }): SidebarS
         { text: 'Overview', href: '/quant', icon: Home03Icon },
         { text: 'Transactions', href: '/transactions', icon: LeftToRightListBulletIcon },
         { text: 'Accounts', href: '/accounts', icon: WalletCardsIcon },
+        { text: 'Goals', href: '/goals', icon: Task01Icon },
         { text: 'Subscriptions', href: '/subscriptions', icon: Calendar03Icon },
         { text: 'Installments', href: '/installments', icon: CreditCardChangeIcon },
       ],
