@@ -5,6 +5,7 @@
  * AI-powered personal finance intelligence API
  * OpenAPI spec version: 0.2.0
  */
+import type { CategoryMatrixCellExpenseMomPct } from './categoryMatrixCellExpenseMomPct'
 
 /**
  * A single category x month cell, in reporting currency.
@@ -17,6 +18,5 @@ export interface CategoryMatrixCell {
   /** Expense total for this category in the period */
   expense?: number
   /** Month-over-month expense change percentage vs previous month; null when the previous month has no comparable expense */
-  // biome-ignore lint/style/useNamingConvention: generated API field mirrors backend wire shape.
-  expense_mom_pct?: number | null
+  expense_mom_pct?: CategoryMatrixCellExpenseMomPct
 }

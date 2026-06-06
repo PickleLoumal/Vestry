@@ -5,8 +5,10 @@
  * AI-powered personal finance intelligence API
  * OpenAPI spec version: 0.2.0
  */
+import type { CategoryMatrixResponseExpenseMomPctSeriesItem } from './categoryMatrixResponseExpenseMomPctSeriesItem'
 import type { CategoryMatrixResponseGrossRunwaySeriesItem } from './categoryMatrixResponseGrossRunwaySeriesItem'
 import type { CategoryMatrixResponseNetRunwaySeriesItem } from './categoryMatrixResponseNetRunwaySeriesItem'
+import type { CategoryMatrixResponseStableRunwaySeriesItem } from './categoryMatrixResponseStableRunwaySeriesItem'
 import type { CategoryMatrixRow } from './categoryMatrixRow'
 
 /**
@@ -24,13 +26,13 @@ export interface CategoryMatrixResponse {
   /** Trailing-window avg net burn per month (mean of per-month max(expense - income, 0)), aligned to months[] */
   burn_series?: number[]
   /** Month-over-month total expense change percentage, aligned to months[]; None when the prior month has no comparable expense */
-  expense_mom_pct_series?: (number | null)[]
+  expense_mom_pct_series?: CategoryMatrixResponseExpenseMomPctSeriesItem[]
   /** Months of cash / trailing avg expense (liquidity coverage). None when there is no spend (never depletes). Aligned to months[] */
   gross_runway_series?: CategoryMatrixResponseGrossRunwaySeriesItem[]
   /** Months of cash / trailing avg net burn (survival-runway basis). None when net burn is zero (surplus). Aligned to months[] */
   net_runway_series?: CategoryMatrixResponseNetRunwaySeriesItem[]
   /** Months of cash / average net burn after income offsets expenses. None when average net flow is non-negative. Aligned to months[] */
-  stable_runway_series?: (number | null)[]
+  stable_runway_series?: CategoryMatrixResponseStableRunwaySeriesItem[]
   /** Category rows with subtree rollups */
   rows?: CategoryMatrixRow[]
 }
