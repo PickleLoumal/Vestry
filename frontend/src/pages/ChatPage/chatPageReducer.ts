@@ -74,6 +74,19 @@ export type ChatPageAction =
   | { type: 'commit_assistant_done'; payload: CommitAssistantDonePayload }
   | { type: 'commit_assistant_error'; messageId: number; errorMessage: string }
   | { type: 'mark_sse_complete'; messageId: number }
+  | {
+      /**
+       * Merge the `session_state` sidecar frame (VES-168 a-session-state) into
+       * the transcript: per-interaction feedback votes and hydrated proposal
+       * groups. Keyed by `interactionId` (not frontend `message.id`) and applied
+       * only to the answer (strategist) row of each interaction — the user row
+       * shares the same `interactionId` but carries no vote/proposal state.
+       * Idempotent (upsert), so it is safe to re-apply after `replace_history`.
+       */
+      type: 'merge_session_state'
+      feedbackVotes: Record<string, ChatMessage['feedback']>
+      proposalGroups: Record<string, ProposalGroupView[]>
+    }
 
 const appendMessage = (state: ChatHistoryState, message: ChatMessage): ChatHistoryState => [
   ...state,
@@ -293,6 +306,14 @@ export const chatPageActions = {
     type: 'mark_sse_complete',
     messageId,
   }),
+  mergeSessionState: (input: {
+    feedbackVotes: Record<string, ChatMessage['feedback']>
+    proposalGroups: Record<string, ProposalGroupView[]>
+  }): ChatPageAction => ({
+    type: 'merge_session_state',
+    feedbackVotes: input.feedbackVotes,
+    proposalGroups: input.proposalGroups,
+  }),
 }
 
 export const chatPageReducer = (
@@ -432,6 +453,45 @@ export const chatPageReducer = (
         sseComplete: true,
         isLoading: false,
       }))
+
+    case 'merge_session_state': {
+      const { feedbackVotes, proposalGroups } = action
+      let changed = false
+      const nextState = state.map((message) => {
+        // Vote + proposal hydration belong to the answer row only; the user row
+        // shares the interactionId but carries no such state.
+        if (message.role === 'user' || !message.interactionId) {
+          return message
+        }
+        const interactionId = message.interactionId
+        const hasVote = interactionId in feedbackVotes
+        const groups = proposalGroups[interactionId]
+        if (!hasVote && (!groups || groups.length === 0)) {
+          return message
+        }
+        let nextMessage = message
+        if (hasVote) {
+          const vote = feedbackVotes[interactionId] ?? null
+          if ((message.feedback ?? null) !== vote && !message.feedbackPending) {
+            nextMessage = { ...nextMessage, feedback: vote }
+          }
+        }
+        if (groups && groups.length > 0) {
+          let mergedGroups = nextMessage.proposalGroups ?? []
+          for (const group of groups) {
+            mergedGroups = upsertProposalGroups(mergedGroups, group)
+          }
+          if (mergedGroups !== (nextMessage.proposalGroups ?? [])) {
+            nextMessage = { ...nextMessage, proposalGroups: mergedGroups }
+          }
+        }
+        if (nextMessage !== message) {
+          changed = true
+        }
+        return nextMessage
+      })
+      return changed ? nextState : state
+    }
 
     default:
       return state

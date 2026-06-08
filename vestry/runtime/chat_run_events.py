@@ -222,6 +222,7 @@ class ChatRunEventStore:
         after_seq: int = 0,
         item_kind: str | None = ITEM_KIND_EMITTED_EVENT,
         item_kinds: Sequence[str] | None = None,
+        run_ids: Sequence[str] | None = None,
         limit: int | None = None,
     ) -> list[ChatRunEventRecord]:
         """List events ordered by the session-monotonic ``global_seq``.
@@ -230,6 +231,10 @@ class ChatRunEventStore:
         client can pass back the highest cursor it has already rendered. Pass
         ``run_id`` for run-scoped reads, ``session_id`` for session-scoped
         replay (the session actor's fan-out path).
+
+        ``run_ids`` (VES-168 active-chain filter) restricts a session-scoped
+        replay to a set of runs (``run_id IN (...)``) so reconnects only see
+        the active branch ∪ in-flight runs. An empty sequence matches nothing.
 
         Filter by a single ``item_kind`` (default ``emitted_event``) or, for
         rollout reads spanning the superset, pass ``item_kinds`` (an
@@ -246,6 +251,9 @@ class ChatRunEventStore:
         if session_id is not None:
             params.append(session_id)
             conditions.append(f"session_id = ${len(params)}")
+        if run_ids is not None:
+            params.append(list(run_ids))
+            conditions.append(f"run_id = ANY(${len(params)}::text[])")
         if item_kinds is not None:
             params.append(list(item_kinds))
             conditions.append(f"item_kind = ANY(${len(params)}::text[])")
@@ -312,17 +320,20 @@ class ChatRunEventStore:
         session_id: str,
         *,
         after_seq: int = 0,
+        run_ids: Sequence[str] | None = None,
     ) -> list[ChatRunEventRecord]:
         """VES-168 WS replay: ordered ``emitted_event`` rows for a session.
 
         Used by the session actor's ``after_seq`` re-delivery path. This is
         the *process replay* shape (emitted UI events only), distinct from the
-        rollout shape used to rebuild the model transcript.
+        rollout shape used to rebuild the model transcript. Pass ``run_ids`` to
+        restrict the replay to the active branch ∪ in-flight runs.
         """
         return await self.list_events(
             session_id=session_id,
             after_seq=after_seq,
             item_kind=ITEM_KIND_EMITTED_EVENT,
+            run_ids=run_ids,
         )
 
     async def read_session_rollout(

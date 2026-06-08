@@ -436,3 +436,62 @@ describe('runtimeEventProjector', () => {
     })
   })
 })
+
+describe('runtimeEventProjector globalSeq dedup (p0-global-seq, VES-168)', () => {
+  const answerDelta = parseJson<RuntimeStreamEvent>(`
+    {
+      "event": "answer_delta",
+      "run_id": "run-seq",
+      "sequence": 0,
+      "format": "markdown",
+      "delta": "Hi",
+      "visibility": "user"
+    }
+  `)
+
+  it('never dedups the SSE path (no globalSeq) and leaves maxSeenGlobalSeq at 0', () => {
+    // Baseline: the event always produces its answer_delta effect when no
+    // global cursor is supplied — the dedup branch must not engage.
+    const first = projectRuntimeEvent(answerDelta, createRuntimeEventProjectionState(), {})
+    expect(first.effects).toEqual([{ type: 'answer_delta', delta: 'Hi' }])
+    expect(first.startedThinking).toBe(true)
+    expect(first.state.maxSeenGlobalSeq).toBe(0)
+
+    // Replaying the same cursor-free event (a low/0 cursor would otherwise
+    // collide) is still applied — SSE has no global cursor to dedup against.
+    const second = projectRuntimeEvent(answerDelta, first.state, {})
+    expect(second.effects).toEqual([{ type: 'answer_delta', delta: 'Hi' }])
+    expect(second.state.maxSeenGlobalSeq).toBe(0)
+  })
+
+  it('advances maxSeenGlobalSeq for a WS event with globalSeq > maxSeenGlobalSeq', () => {
+    const projection = projectRuntimeEvent(answerDelta, createRuntimeEventProjectionState(), {
+      globalSeq: 5,
+    })
+    expect(projection.effects).toEqual([{ type: 'answer_delta', delta: 'Hi' }])
+    expect(projection.startedThinking).toBe(true)
+    expect(projection.state.maxSeenGlobalSeq).toBe(5)
+  })
+
+  it('projects a WS event whose globalSeq was already folded in as a NOOP', () => {
+    const advanced = projectRuntimeEvent(answerDelta, createRuntimeEventProjectionState(), {
+      globalSeq: 5,
+    }).state
+    expect(advanced.maxSeenGlobalSeq).toBe(5)
+
+    // Equal cursor → duplicate → NOOP with the input state returned by reference.
+    const equal = projectRuntimeEvent(answerDelta, advanced, { globalSeq: 5 })
+    expect(equal.effects).toEqual([])
+    expect(equal.terminal).toBeNull()
+    expect(equal.startedThinking).toBe(false)
+    expect(equal.state).toBe(advanced)
+
+    // Lower cursor → duplicate → NOOP, maxSeenGlobalSeq unchanged.
+    const lower = projectRuntimeEvent(answerDelta, advanced, { globalSeq: 3 })
+    expect(lower.effects).toEqual([])
+    expect(lower.terminal).toBeNull()
+    expect(lower.startedThinking).toBe(false)
+    expect(lower.state).toBe(advanced)
+    expect(lower.state.maxSeenGlobalSeq).toBe(5)
+  })
+})

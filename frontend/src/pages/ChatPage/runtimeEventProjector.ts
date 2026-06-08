@@ -7,6 +7,7 @@ import type {
   UsageSummary,
   VerifiedClaim,
 } from '@/shared/api/streaming'
+import { type ChatPageAction, chatPageActions } from './chatPageReducer'
 import {
   EMPTY_PARTS,
   analysisPartsFromMarkdown,
@@ -24,6 +25,7 @@ import {
   upsertSourceRows,
 } from './chatStreamUtils'
 import type { ProposalGroupView } from './proposals/types'
+import { getTimeCode } from './utils'
 import type { ThinkingTimelineEvent, ToolPermissionState } from './types'
 
 export interface RuntimeEventProjectionState {
@@ -36,6 +38,13 @@ export interface RuntimeEventProjectionState {
   collectedProposalGroups: ProposalGroupView[]
   turnHasReasoningDelta: boolean
   turnHasReasoningFallback: boolean
+  /**
+   * Highest `global_seq` already folded into this projection (VES-168). Used
+   * to make projection idempotent across the replay→live boundary: a live
+   * event whose cursor was already applied during replay is a no-op. Stays at
+   * 0 for the SSE path, which has no `global_seq` and must not dedup.
+   */
+  maxSeenGlobalSeq: number
 }
 
 export type RuntimeEventProjectionEffect =
@@ -64,6 +73,12 @@ export type RuntimeEventProjectionEffect =
 export interface RuntimeEventProjectionOptions {
   timestamp?: number
   elapsedMs?: number
+  /**
+   * Session-monotonic cursor for this event (WS envelope). When provided and
+   * `<= state.maxSeenGlobalSeq`, the event is treated as a duplicate and
+   * projected as a no-op. Omit for the SSE path (no global cursor).
+   */
+  globalSeq?: number
 }
 
 export interface RuntimeEventProjection {
@@ -83,6 +98,14 @@ export const createRuntimeEventProjectionState = (): RuntimeEventProjectionState
   collectedProposalGroups: [],
   turnHasReasoningDelta: false,
   turnHasReasoningFallback: false,
+  maxSeenGlobalSeq: 0,
+})
+
+const NOOP_PROJECTION = (state: RuntimeEventProjectionState): RuntimeEventProjection => ({
+  state,
+  effects: [],
+  terminal: null,
+  startedThinking: false,
 })
 
 const isProposalTool = (toolName: string): boolean => toolName.startsWith('propose_')
@@ -186,11 +209,154 @@ const withArtifacts = (
   return { ...state, collectedArtifacts }
 }
 
+/**
+ * Deterministic answer ref derived from the interaction (run) id. Replaces the
+ * old `REC-${random}` so a replayed/rebuilt turn and its live counterpart
+ * produce the same ref (idempotent across the replay→live boundary).
+ */
+export const refForInteraction = (interactionId: string): string =>
+  `REC-${(interactionId || '0000').replace(/-/g, '').slice(0, 4).toUpperCase()}`
+
+export interface ApplyProjectionEffectsContext {
+  dispatch: (action: ChatPageAction) => void
+  /** Message id of the strategist (answer) row this turn streams into. */
+  loadingMessageId: number
+  /** Optional user row to backfill with the interaction id on completion. */
+  userMessageId?: number
+  /**
+   * Thinking-chunk sink. The live path supplies a throttled batcher; the replay
+   * rebuild omits it so chunks are flushed straight into the reducer.
+   */
+  addThinkingChunk?: (chunk: ThinkingTimelineEvent) => void
+  /** Flush any buffered thinking chunks (live throttle) before a commit. */
+  flushThinking?: () => void
+  /** Override the committed answer ref (defaults to {@link refForInteraction}). */
+  makeRef?: (interactionId: string) => string
+  /** Timestamp stamped on the committed answer (defaults to {@link getTimeCode}). */
+  timestamp?: string
+  /** When the run failed, commit the error onto the loading row (default true). */
+  commitErrorToMessage?: boolean
+}
+
+/**
+ * Map projector effects onto reducer actions (VES-168 b-projector-decouple).
+ * Decoupled from the hook's per-turn closure so the resident store can apply
+ * the very same effects for both live ingest and replay rebuild. Throws on a
+ * `run_failed` effect only when {@link ApplyProjectionEffectsContext.commitErrorToMessage}
+ * is false, letting the caller decide how to surface the failure.
+ */
+export const applyProjectionEffects = (
+  effects: RuntimeEventProjectionEffect[],
+  ctx: ApplyProjectionEffectsContext
+): void => {
+  const {
+    dispatch,
+    loadingMessageId,
+    userMessageId,
+    addThinkingChunk,
+    flushThinking,
+    makeRef = refForInteraction,
+    timestamp,
+    commitErrorToMessage = true,
+  } = ctx
+
+  for (const effect of effects) {
+    switch (effect.type) {
+      case 'thinking_chunks':
+        if (addThinkingChunk) {
+          for (const chunk of effect.chunks) {
+            addThinkingChunk(chunk)
+          }
+        } else {
+          dispatch(chatPageActions.appendThinkingChunks(loadingMessageId, effect.chunks))
+        }
+        break
+
+      case 'sources':
+        for (const source of effect.sources) {
+          dispatch(chatPageActions.upsertSource(loadingMessageId, source))
+        }
+        break
+
+      case 'facts':
+        for (const fact of effect.facts) {
+          dispatch(chatPageActions.upsertFact(loadingMessageId, fact))
+        }
+        break
+
+      case 'artifacts':
+        for (const artifact of effect.artifacts) {
+          dispatch(chatPageActions.upsertArtifact(loadingMessageId, artifact))
+        }
+        break
+
+      case 'proposal_group':
+        dispatch(chatPageActions.upsertProposalGroup(loadingMessageId, effect.group))
+        break
+
+      case 'tool_permission':
+        dispatch(chatPageActions.upsertToolPermission(loadingMessageId, effect.permission))
+        break
+
+      case 'answer_delta':
+        dispatch(chatPageActions.appendTextPart(loadingMessageId, effect.delta))
+        break
+
+      case 'reasoning_text':
+        if (effect.text) {
+          dispatch(chatPageActions.appendReasoningText(loadingMessageId, effect.text))
+        }
+        break
+
+      case 'assistant_done':
+        flushThinking?.()
+        dispatch(
+          chatPageActions.commitAssistantDone({
+            messageId: loadingMessageId,
+            parts: effect.parts,
+            facts: effect.facts,
+            sources: effect.sources,
+            artifacts: effect.artifacts,
+            proposalGroups: effect.proposalGroups,
+            usage: effect.usage,
+            durationMs: effect.durationMs,
+            verifiedClaims: effect.verifiedClaims,
+            formulas: {},
+            formulaFactIds: {},
+            interactionId: effect.interactionId,
+            timestamp: timestamp ?? getTimeCode(),
+            ref: makeRef(effect.interactionId),
+          })
+        )
+        if (userMessageId !== undefined) {
+          dispatch(chatPageActions.setMessageInteractionId(userMessageId, effect.interactionId))
+        }
+        break
+
+      case 'run_failed':
+        flushThinking?.()
+        if (commitErrorToMessage) {
+          dispatch(chatPageActions.commitAssistantError(loadingMessageId, effect.errorMessage))
+        } else {
+          throw new Error(effect.errorMessage)
+        }
+        break
+    }
+  }
+}
+
 export const projectRuntimeEvent = (
   event: RuntimeStreamEvent,
   state: RuntimeEventProjectionState,
   options: RuntimeEventProjectionOptions = {}
 ): RuntimeEventProjection => {
+  // Idempotent across replay→live: a WS event whose cursor was already folded
+  // in is a no-op. Guarded on `globalSeq` presence so the SSE path (no cursor)
+  // is unaffected.
+  if (options.globalSeq !== undefined && options.globalSeq <= state.maxSeenGlobalSeq) {
+    return NOOP_PROJECTION(state)
+  }
+
   let nextState = state
   const effects: RuntimeEventProjectionEffect[] = []
   let terminal: RuntimeEventProjection['terminal'] = null
@@ -357,6 +523,10 @@ export const projectRuntimeEvent = (
     event.event === 'answer_delta' ||
     event.event === 'run_completed' ||
     event.event === 'run_failed'
+
+  if (options.globalSeq !== undefined && options.globalSeq > nextState.maxSeenGlobalSeq) {
+    nextState = { ...nextState, maxSeenGlobalSeq: options.globalSeq }
+  }
 
   return { state: nextState, effects, terminal, startedThinking }
 }

@@ -27,6 +27,7 @@ import type {
   ThinkingTimelineEvent,
   ToolPermissionState,
 } from './types'
+import { getTimeCode } from './utils'
 
 /** Maximum thinking steps to retain (prevents memory issues in long conversations) */
 export const MAX_THINKING_STEPS = 200
@@ -37,6 +38,9 @@ export const THROTTLE_INTERVAL_MS = 50
 /** Persist last active session between refreshes */
 export const SESSION_STORAGE_KEY = 'vestry_active_session'
 export const MODEL_STORAGE_KEY = 'vestry_model'
+
+export const scopedChatStorageKey = (baseKey: string, userId: string | null | undefined): string =>
+  userId ? `${baseKey}:${userId}` : baseKey
 
 export interface SessionHistoryItem {
   id: string
@@ -1911,6 +1915,42 @@ export const deriveSourceUrlsFromFacts = (
 
   return dedupeHttpSourceUrls(facts.map((fact) => fact.url))
 }
+
+/** Optimistic user bubble appended the instant a turn is sent (and rebuilt on replay). */
+export const buildUserMessage = (
+  messageId: number,
+  query: string,
+  mentions?: ChatMention[]
+): ChatMessage => ({
+  id: messageId,
+  role: 'user',
+  content: query,
+  mentions: mentions && mentions.length > 0 ? mentions : undefined,
+  timestamp: getTimeCode(),
+})
+
+/** Strategist placeholder that streams thinking/answer until the turn commits. */
+export const buildLoadingMessage = (messageId: number, thinkingStartTime: number): ChatMessage => ({
+  id: messageId,
+  role: 'strategist',
+  content: '',
+  timestamp: getTimeCode(),
+  isLoading: true,
+  sseComplete: false,
+  thinkingSteps: [],
+  thinkingStartTime,
+  parts: EMPTY_PARTS,
+  facts: [],
+  sources: [],
+  artifacts: [],
+  proposalGroups: [],
+  toolPermissions: [],
+  usage: null,
+  durationMs: null,
+  verifiedClaims: [],
+  formulaFactIds: {},
+  selectedFactId: null,
+})
 
 export const buildChatHistoryFromHistory = (
   history: SessionHistoryItem[],

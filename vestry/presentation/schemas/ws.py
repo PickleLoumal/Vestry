@@ -87,12 +87,19 @@ CLIENT_OP_ADAPTER: TypeAdapter[ClientOp] = TypeAdapter(ClientOp)
 
 # Server → client message ``type`` values (emitted as plain JSON dicts):
 #   - "event":             {type, seq, data}  runtime event envelope
-#   - "replay_complete":   {type, seq}        end of after_seq backfill
+#   - "replay_complete":   {type, seq, transcript_source}  end of backfill;
+#                          transcript_source ∈ {"events","legacy"} selects the
+#                          event-sourced vs REST `/history` rendering path.
+#   - "session_state":     {type, session_id, active_tip_interaction_id,
+#                          feedback_votes, interactions}  mutable sidecar
+#                          (votes + hydrated proposal status) sent right after
+#                          replay_complete.
 #   - "proposal_decision": {type, proposal_id, status, proposal?, detail?}
 #   - "error":             {type, detail}     op validation / auth failure
 ServerMessageType = Literal[
     "event",
     "replay_complete",
+    "session_state",
     "proposal_decision",
     "error",
 ]

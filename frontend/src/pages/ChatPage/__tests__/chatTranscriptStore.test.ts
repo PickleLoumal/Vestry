@@ -1,0 +1,425 @@
+/**
+ * Characterization tests for the resident `ChatTranscriptStore` (VES-168
+ * b-provider-store). These lock the CURRENT store contract: external-store
+ * subscribe/getSnapshot, optimistic turn lifecycle, live WS ingest with
+ * global-seq dedup, active-chain replay (events vs legacy), session-state
+ * hydration, LRU eviction, and Stop/cancel.
+ *
+ * Everything uses the REAL collaborators (`chatPageReducer`, `runtimeEventProjector`,
+ * `chatStreamUtils`, `buildChatHistoryFromEvents`) — nothing is mocked. Event
+ * fixtures are cast through a helper exactly like `runtimeEventProjector.test.ts`.
+ */
+
+import type { RuntimeEnvelope, RuntimeStreamEvent } from '@/shared/api/streaming'
+import { beforeEach, describe, expect, it, vi } from 'vitest'
+import type { ChatMention } from '../mentions/types'
+import { chatPageActions } from '../chatPageReducer'
+import {
+  buildLoadingMessage,
+  buildUserMessage,
+  deriveMarkdownFromParts,
+} from '../chatStreamUtils'
+import {
+  ChatTranscriptStore,
+  EMPTY_SESSION_SNAPSHOT,
+} from '../chatTranscriptStore'
+import type { ChatMessage } from '../types'
+
+const event = (raw: Record<string, unknown>): RuntimeStreamEvent =>
+  raw as unknown as RuntimeStreamEvent
+
+const envelope = (globalSeq: number, raw: Record<string, unknown>): RuntimeEnvelope => ({
+  globalSeq,
+  event: event(raw),
+})
+
+const runStarted = (
+  runId: string,
+  options: { input?: string; sequence?: number } = {}
+): Record<string, unknown> => ({
+  event: 'run_started',
+  run_id: runId,
+  sequence: options.sequence ?? 0,
+  node: 'bootstrap',
+  graph: 'vestry',
+  ...(options.input !== undefined ? { input: options.input } : {}),
+  thread_id: 'thread-1',
+  metadata: {},
+})
+
+const answerDelta = (runId: string, delta: string, sequence = 2): Record<string, unknown> => ({
+  event: 'answer_delta',
+  run_id: runId,
+  sequence,
+  node: 'synthesis',
+  format: 'markdown',
+  delta,
+  visibility: 'user',
+})
+
+const runCompleted = (runId: string, text: string, sequence = 3): Record<string, unknown> => ({
+  event: 'run_completed',
+  run_id: runId,
+  sequence,
+  node: null,
+  output: {
+    answer: { format: 'markdown', text, visibility: 'user' },
+    evidence: { records: [], provenance: [] },
+    artifacts: [],
+    usage: null,
+    duration_ms: 90,
+  },
+})
+
+const strategistRow = (messages: ChatMessage[]): ChatMessage | undefined =>
+  messages.find((message) => message.role === 'strategist')
+
+const textOf = (message: ChatMessage | undefined): string =>
+  message ? deriveMarkdownFromParts(message.parts, message.facts) : ''
+
+const validProposalGroup = () => ({
+  group_id: 'pg-1',
+  kind: 'transaction_batch',
+  status: 'pending',
+  title: 'Transaction proposal',
+  summary: 'One transaction.',
+  version: 1,
+  items: [
+    {
+      item_id: 'item-1',
+      display_order: 1,
+      action_type: 'create_transaction',
+      status: 'pending',
+      current_revision: {
+        revision_id: 'rev-1',
+        summary: 'Create transaction',
+        details: {},
+        impact_snapshot: {},
+        payload: { amount: 88.2 },
+        status: 'pending',
+      },
+    },
+  ],
+})
+
+let store: ChatTranscriptStore
+
+beforeEach(() => {
+  store = new ChatTranscriptStore()
+})
+
+describe('ChatTranscriptStore — external-store contract', () => {
+  it('returns the shared EMPTY_SESSION_SNAPSHOT for an unknown session', () => {
+    expect(store.getSnapshot('never-seen')).toBe(EMPTY_SESSION_SNAPSHOT)
+  })
+
+  it('notifies subscribers on a mutating op and stops after unsubscribe', () => {
+    const listener = vi.fn()
+    const unsubscribe = store.subscribe(listener)
+
+    store.beginReplay('sess-1')
+    expect(listener).toHaveBeenCalledTimes(1)
+
+    unsubscribe()
+    store.beginReplay('sess-1')
+    expect(listener).toHaveBeenCalledTimes(1)
+  })
+})
+
+describe('ChatTranscriptStore — startLocalTurn', () => {
+  it('appends user + loading rows, flags processing, and exposes the active run', () => {
+    const mentions: ChatMention[] = [
+      {
+        type: 'account',
+        id: 'acc-1',
+        label_snapshot: 'Cash',
+        account_type: null,
+        subtype: null,
+        currency_code: null,
+      },
+    ]
+
+    const ids = store.startLocalTurn('sess-1', {
+      requestId: 'req-1',
+      query: 'How is my runway?',
+      mentions,
+    })
+
+    expect(ids).toEqual({ userMessageId: 1, loadingMessageId: 2 })
+
+    const snapshot = store.getSnapshot('sess-1')
+    expect(snapshot.isProcessing).toBe(true)
+    expect(snapshot.messages).toHaveLength(2)
+    expect(snapshot.messages[0]).toMatchObject({
+      id: 1,
+      role: 'user',
+      content: 'How is my runway?',
+      mentions,
+    })
+    expect(snapshot.messages[1]).toMatchObject({ id: 2, role: 'strategist', isLoading: true })
+
+    expect(store.peekActiveRun('sess-1')).toMatchObject({
+      runId: null,
+      requestId: 'req-1',
+      loadingMessageId: 2,
+      userMessageId: 1,
+      hasStartedThinking: false,
+      submittedPrompt: 'How is my runway?',
+      submittedMentions: mentions,
+    })
+  })
+
+  it('allocates monotonic message ids', () => {
+    store.startLocalTurn('sess-1', { requestId: 'req-1', query: 'Q' })
+    expect(store.allocateMessageId('sess-1')).toBe(3)
+    expect(store.allocateMessageId('sess-1')).toBe(4)
+  })
+})
+
+describe('ChatTranscriptStore — live ingest', () => {
+  it('binds run_started, streams answer deltas, and finalizes on run_completed', () => {
+    store.startLocalTurn('sess-1', { requestId: 'req-1', query: 'Prompt' })
+
+    store.ingestEnvelope('sess-1', envelope(1, runStarted('run-live', { input: 'Prompt' })))
+    expect(store.getSnapshot('sess-1').activeRunId).toBe('run-live')
+    expect(store.peekActiveRun('sess-1')?.runId).toBe('run-live')
+
+    store.ingestEnvelope('sess-1', envelope(2, answerDelta('run-live', 'Hello world')))
+    let snapshot = store.getSnapshot('sess-1')
+    expect(snapshot.isProcessing).toBe(true)
+    expect(textOf(strategistRow(snapshot.messages))).toBe('Hello world')
+    expect(strategistRow(snapshot.messages)?.isLoading).toBe(true)
+
+    store.ingestEnvelope('sess-1', envelope(3, runCompleted('run-live', 'Hello world')))
+    snapshot = store.getSnapshot('sess-1')
+    expect(snapshot.isProcessing).toBe(false)
+    expect(snapshot.activeRunId).toBeNull()
+    const strategist = strategistRow(snapshot.messages)
+    expect(strategist?.isLoading).toBe(false)
+    expect(strategist?.content).toBe('Hello world')
+    expect(store.peekActiveRun('sess-1')).toBeNull()
+  })
+
+  it('applies a duplicate globalSeq envelope only once (replay→live dedup)', () => {
+    store.startLocalTurn('sess-1', { requestId: 'req-1', query: 'Prompt' })
+    store.ingestEnvelope('sess-1', envelope(1, runStarted('run-dup', { input: 'Prompt' })))
+
+    const duplicate = envelope(2, answerDelta('run-dup', 'X'))
+    store.ingestEnvelope('sess-1', duplicate)
+    store.ingestEnvelope('sess-1', duplicate)
+
+    const strategist = strategistRow(store.getSnapshot('sess-1').messages)
+    expect(strategist?.parts).toEqual([{ type: 'text', text: 'X' }])
+    expect(textOf(strategist)).toBe('X')
+  })
+
+  it('starts a remote turn (no matching local run) and builds fresh user + loading rows', () => {
+    store.ingestEnvelope('sess-1', envelope(1, runStarted('run-fresh', { input: 'Remote prompt' })))
+
+    const snapshot = store.getSnapshot('sess-1')
+    expect(snapshot.activeRunId).toBe('run-fresh')
+    expect(snapshot.isProcessing).toBe(true)
+    expect(snapshot.messages).toHaveLength(2)
+    expect(snapshot.messages[0]).toMatchObject({ role: 'user', content: 'Remote prompt' })
+    expect(snapshot.messages[1]).toMatchObject({ role: 'strategist', isLoading: true })
+  })
+
+  it('adopts a matching optimistic tail instead of duplicating user + loading rows', () => {
+    // Seed an orphaned optimistic tail (a just-sent turn whose activeRun was
+    // dropped): a user bubble + a trailing loading strategist row, with no
+    // active run bound. `ensure` via `setActiveSession` keeps the runtime so a
+    // later ingest does not reset the transcript.
+    store.setActiveSession('sess-1')
+    store.dispatch('sess-1', chatPageActions.appendUserMessage(buildUserMessage(1, 'Adopt me')))
+    store.dispatch('sess-1', chatPageActions.appendLoadingMessage(buildLoadingMessage(2, Date.now())))
+
+    store.ingestEnvelope('sess-1', envelope(5, runStarted('run-adopt', { input: 'Adopt me' })))
+
+    const snapshot = store.getSnapshot('sess-1')
+    expect(snapshot.messages).toHaveLength(2)
+    expect(snapshot.activeRunId).toBe('run-adopt')
+    expect(store.peekActiveRun('sess-1')).toMatchObject({
+      runId: 'run-adopt',
+      userMessageId: 1,
+      loadingMessageId: 2,
+    })
+  })
+})
+
+describe('ChatTranscriptStore — replay (events vs legacy)', () => {
+  it('buffers envelopes during replay and folds them on completeReplay', () => {
+    store.beginReplay('sess-1')
+    store.ingestEnvelope('sess-1', envelope(1, runStarted('run-1', { input: 'Replay Q' })))
+    store.ingestEnvelope('sess-1', envelope(2, answerDelta('run-1', 'Replay answer')))
+    store.ingestEnvelope('sess-1', envelope(3, runCompleted('run-1', 'Replay answer')))
+
+    // While replaying nothing is projected into the transcript yet.
+    const buffering = store.getSnapshot('sess-1')
+    expect(buffering.messages).toHaveLength(0)
+    expect(buffering.historyReady).toBe(false)
+    expect(buffering.hydrationSource).toBe('pending')
+    expect(store.peekActiveRun('sess-1')).toBeNull()
+
+    const result = store.completeReplay('sess-1', 0, 'events')
+    expect(result).toEqual({ needsLegacyHistory: false })
+
+    const snapshot = store.getSnapshot('sess-1')
+    expect(snapshot.historyReady).toBe(true)
+    expect(snapshot.hydrationSource).toBe('events')
+    expect(snapshot.messages).toHaveLength(2)
+    expect(snapshot.messages[0]).toMatchObject({ role: 'user', content: 'Replay Q' })
+    expect(strategistRow(snapshot.messages)?.isLoading).toBe(false)
+    expect(snapshot.isProcessing).toBe(false)
+  })
+
+  it('defers to the legacy /history path when the buffer is empty and source is legacy', () => {
+    store.beginReplay('sess-legacy')
+    const result = store.completeReplay('sess-legacy', 0, 'legacy')
+
+    expect(result).toEqual({ needsLegacyHistory: true })
+    const snapshot = store.getSnapshot('sess-legacy')
+    expect(snapshot.hydrationSource).toBe('legacy')
+    expect(snapshot.historyReady).toBe(false)
+  })
+
+  it('marks an empty event-sourced session ready with no messages', () => {
+    store.beginReplay('sess-events')
+    const events = store.completeReplay('sess-events', 0, 'events')
+    expect(events).toEqual({ needsLegacyHistory: false })
+    expect(store.getSnapshot('sess-events')).toMatchObject({
+      messages: [],
+      historyReady: true,
+      hydrationSource: 'events',
+    })
+
+    store.beginReplay('sess-default')
+    const undefinedSource = store.completeReplay('sess-default', 0)
+    expect(undefinedSource).toEqual({ needsLegacyHistory: false })
+    expect(store.getSnapshot('sess-default')).toMatchObject({
+      historyReady: true,
+      hydrationSource: 'events',
+    })
+  })
+
+  it('rehydrates an in-flight final run and keeps tailing live events onto its loading row', () => {
+    store.beginReplay('sess-1')
+    store.ingestEnvelope('sess-1', envelope(1, runStarted('run-A', { input: 'Q' })))
+    store.ingestEnvelope('sess-1', envelope(2, answerDelta('run-A', 'Hello')))
+    store.completeReplay('sess-1', 0, 'events')
+
+    let snapshot = store.getSnapshot('sess-1')
+    expect(snapshot.messages).toHaveLength(2)
+    expect(snapshot.isProcessing).toBe(true)
+    expect(snapshot.activeRunId).toBe('run-A')
+    expect(strategistRow(snapshot.messages)?.isLoading).toBe(true)
+    expect(store.peekActiveRun('sess-1')).toMatchObject({ runId: 'run-A', loadingMessageId: 2 })
+
+    // Live tail continues onto the same loading row.
+    store.ingestEnvelope('sess-1', envelope(3, answerDelta('run-A', ' world')))
+    snapshot = store.getSnapshot('sess-1')
+    expect(textOf(strategistRow(snapshot.messages))).toBe('Hello world')
+    expect(snapshot.isProcessing).toBe(true)
+    expect(snapshot.activeRunId).toBe('run-A')
+
+    // A duplicate cursor at/below the replay floor is a no-op.
+    store.ingestEnvelope('sess-1', envelope(2, answerDelta('run-A', 'Hello')))
+    expect(textOf(strategistRow(store.getSnapshot('sess-1').messages))).toBe('Hello world')
+  })
+})
+
+describe('ChatTranscriptStore — applySessionState', () => {
+  const seedCompletedRun = (sessionId: string, runId: string) => {
+    store.beginReplay(sessionId)
+    store.ingestEnvelope(sessionId, envelope(1, runStarted(runId, { input: 'Vote question' })))
+    store.ingestEnvelope(sessionId, envelope(2, answerDelta(runId, 'Answer body')))
+    store.ingestEnvelope(sessionId, envelope(3, runCompleted(runId, 'Answer body')))
+  }
+
+  it('buffers session-state before historyReady and applies it after replay completes', () => {
+    store.beginReplay('sess-1')
+    // Buffered: historyReady is still false during replay.
+    store.applySessionState('sess-1', {
+      feedback_votes: { 'run-vote': 1 },
+      interactions: [{ interaction_id: 'run-vote', proposal_groups: [validProposalGroup()] }],
+    })
+    store.ingestEnvelope('sess-1', envelope(1, runStarted('run-vote', { input: 'Vote question' })))
+    store.ingestEnvelope('sess-1', envelope(2, answerDelta('run-vote', 'Answer body')))
+    store.ingestEnvelope('sess-1', envelope(3, runCompleted('run-vote', 'Answer body')))
+    store.completeReplay('sess-1', 0, 'events')
+
+    const strategist = strategistRow(store.getSnapshot('sess-1').messages)
+    expect(strategist?.interactionId).toBe('run-vote')
+    expect(strategist?.feedback).toBe('up')
+    expect(strategist?.proposalGroups).toHaveLength(1)
+    expect(strategist?.proposalGroups?.[0]).toMatchObject({ group_id: 'pg-1' })
+
+    // Applying again AFTER historyReady takes effect immediately (-1 → 'down').
+    store.applySessionState('sess-1', { feedback_votes: { 'run-vote': -1 } })
+    expect(strategistRow(store.getSnapshot('sess-1').messages)?.feedback).toBe('down')
+  })
+
+  it('applies session-state immediately when the transcript is already hydrated', () => {
+    seedCompletedRun('sess-2', 'run-now')
+    store.completeReplay('sess-2', 0, 'events')
+
+    store.applySessionState('sess-2', { feedback_votes: { 'run-now': 1 } })
+    expect(strategistRow(store.getSnapshot('sess-2').messages)?.feedback).toBe('up')
+  })
+})
+
+describe('ChatTranscriptStore — LRU eviction', () => {
+  it('evicts the oldest unprotected, non-running session and never the protected one', () => {
+    const onEvict = vi.fn()
+    const lruStore = new ChatTranscriptStore({ maxSessions: 2, onEvict })
+
+    lruStore.setActiveSession('protected')
+    lruStore.allocateMessageId('idle-old')
+    lruStore.allocateMessageId('idle-new')
+
+    expect(onEvict).toHaveBeenCalledTimes(1)
+    expect(onEvict).toHaveBeenCalledWith('idle-old')
+    expect(onEvict).not.toHaveBeenCalledWith('protected')
+    // Protected session is still resident (a distinct, non-EMPTY snapshot).
+    expect(lruStore.getSnapshot('protected')).not.toBe(EMPTY_SESSION_SNAPSHOT)
+  })
+
+  it('never evicts a session with an active run', () => {
+    const onEvict = vi.fn()
+    const lruStore = new ChatTranscriptStore({ maxSessions: 2, onEvict })
+
+    lruStore.startLocalTurn('running', { requestId: 'req-1', query: 'Q' })
+    lruStore.allocateMessageId('idle-1')
+    lruStore.allocateMessageId('idle-2')
+
+    expect(onEvict).toHaveBeenCalledTimes(1)
+    expect(onEvict).toHaveBeenCalledWith('idle-1')
+    expect(onEvict).not.toHaveBeenCalledWith('running')
+    expect(lruStore.peekActiveRun('running')).not.toBeNull()
+  })
+})
+
+describe('ChatTranscriptStore — cancelActiveRun', () => {
+  it('removes the loading row (and user row) when removeLoadingMessage is set', () => {
+    store.startLocalTurn('sess-1', { requestId: 'req-1', query: 'Q' })
+    store.cancelActiveRun('sess-1', { removeLoadingMessage: true })
+
+    const snapshot = store.getSnapshot('sess-1')
+    expect(snapshot.messages).toHaveLength(0)
+    expect(snapshot.isProcessing).toBe(false)
+    expect(snapshot.activeRunId).toBeNull()
+    expect(store.peekActiveRun('sess-1')).toBeNull()
+  })
+
+  it('marks the loading row sse-complete by default and stops processing', () => {
+    store.startLocalTurn('sess-1', { requestId: 'req-1', query: 'Q' })
+    store.cancelActiveRun('sess-1')
+
+    const snapshot = store.getSnapshot('sess-1')
+    expect(snapshot.messages).toHaveLength(2)
+    expect(snapshot.isProcessing).toBe(false)
+    const strategist = strategistRow(snapshot.messages)
+    expect(strategist?.isLoading).toBe(false)
+    expect(strategist?.sseComplete).toBe(true)
+    expect(store.peekActiveRun('sess-1')).toBeNull()
+  })
+})

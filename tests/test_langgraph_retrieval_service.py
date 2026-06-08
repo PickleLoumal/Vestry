@@ -5,6 +5,7 @@ import json
 import re
 import uuid
 from collections.abc import Mapping
+from dataclasses import replace
 
 import pytest
 
@@ -64,6 +65,8 @@ class FakeMemoryService:
         session_limit: int = 5,
         similar_limit: int = 3,
         similarity_threshold: float = 0.5,
+        *,
+        user_id: str | None = None,
     ) -> MemoryContext:
         self.calls.append(
             {
@@ -72,6 +75,7 @@ class FakeMemoryService:
                 "session_limit": session_limit,
                 "similar_limit": similar_limit,
                 "similarity_threshold": similarity_threshold,
+                "user_id": user_id,
             }
         )
         return self.context
@@ -149,8 +153,10 @@ class BarrierMemoryService:
         session_limit: int = 5,
         similar_limit: int = 3,
         similarity_threshold: float = 0.5,
+        *,
+        user_id: str | None = None,
     ) -> MemoryContext:
-        del session_id, query, session_limit, similar_limit, similarity_threshold
+        del session_id, query, session_limit, similar_limit, similarity_threshold, user_id
         await self.barrier.wait_for_all("memory")
         return MemoryContext()
 
@@ -362,6 +368,7 @@ async def test_langgraph_retrieval_service_fans_out_across_enabled_sources() -> 
             "session_limit": 5,
             "similar_limit": 3,
             "similarity_threshold": 0.5,
+            "user_id": None,
         }
     ]
     assert knowledge_store.calls == [
@@ -416,6 +423,39 @@ async def test_langgraph_retrieval_service_fans_out_across_enabled_sources() -> 
         "memory",
         "domain_knowledge",
         "memory",
+    ]
+
+
+@pytest.mark.asyncio
+async def test_langgraph_retrieval_forwards_request_user_id_to_memory() -> None:
+    service = _build_service()
+    context = _graph_context(
+        retrieval_request={
+            "query": {
+                "text": "who am i",
+                "session_id": "thread_user_scoped",
+            },
+            "enabled_sources": {"memory": True},
+        }
+    )
+    context = replace(
+        context,
+        request=replace(context.request, metadata={"user_id": "user-main"}),
+    )
+
+    await service(context)
+
+    memory_service = service.memory_service
+    assert isinstance(memory_service, FakeMemoryService)
+    assert memory_service.calls == [
+        {
+            "session_id": "thread_user_scoped",
+            "query": "who am i",
+            "session_limit": 5,
+            "similar_limit": 3,
+            "similarity_threshold": 0.5,
+            "user_id": "user-main",
+        }
     ]
 
 

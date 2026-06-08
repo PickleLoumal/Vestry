@@ -10,6 +10,7 @@
 import { getSupabaseAccessToken } from '@/lib/supabaseClient'
 import { getApiBaseUrl } from './runtime'
 import {
+  type RuntimeEnvelope,
   type RuntimeStreamEvent,
   RuntimeStreamEventSchema,
   type SseParserOptions,
@@ -44,12 +45,45 @@ export interface ProposalDecisionMessage {
 export type ChatWsStatus = 'idle' | 'connecting' | 'open' | 'closed'
 
 export interface ChatWsHandlers extends SseParserOptions {
-  /** Highest persisted seq replayed completed; live tail follows. */
-  onReplayComplete?: (seq: number) => void
+  /**
+   * Envelope handler: receives `{globalSeq, event}` for every runtime event
+   * (replay + live). Preferred for the event-sourced ingest path that needs
+   * the session-monotonic cursor for idempotent projection. Fires before the
+   * per-type `on*` handlers.
+   */
+  onEnvelope?: (envelope: RuntimeEnvelope) => void
+  /**
+   * Highest persisted seq replayed completed; live tail follows.
+   * `transcriptSource` distinguishes event-sourced sessions (`events`) from
+   * pre-`chat_run_events` sessions (`legacy`) so the client can fall back to
+   * the REST `/history` rendering path for the latter.
+   */
+  onReplayComplete?: (seq: number, transcriptSource?: 'events' | 'legacy') => void
+  /** Session-state sidecar (active tip + feedback votes + proposal hydration). */
+  onSessionState?: (message: SessionStateMessage) => void
   /** Proposal approve/reject result broadcast by the actor (B4). */
   onProposalDecision?: (message: ProposalDecisionMessage) => void
   onServerError?: (detail: string) => void
   onStatusChange?: (status: ChatWsStatus) => void
+}
+
+/** Per-interaction mutable metadata carried by the {@link SessionStateMessage}. */
+export interface SessionStateInteraction {
+  interaction_id: string
+  proposal_groups?: unknown[]
+  approvals?: unknown[]
+}
+
+/**
+ * Sidecar frame (VES-168 a-session-state). Sent right after `replay_complete`,
+ * carrying mutable metadata that does not live in the append-only event log:
+ * the active branch tip, feedback votes, and hydrated proposal status.
+ */
+export interface SessionStateMessage {
+  session_id: string
+  active_tip_interaction_id: string | null
+  feedback_votes: Record<string, 1 | -1>
+  interactions: SessionStateInteraction[]
 }
 
 const WS_MARKER_SUBPROTOCOL = 'vestry.v1'
@@ -61,7 +95,12 @@ const toWsUrl = (httpBase: string): string => {
   return `${base.replace(/^http/, 'ws')}/agents/ws`
 }
 
-const dispatchRuntimeEvent = (event: RuntimeStreamEvent, handlers: ChatWsHandlers): void => {
+const dispatchRuntimeEvent = (
+  event: RuntimeStreamEvent,
+  handlers: ChatWsHandlers,
+  globalSeq: number
+): void => {
+  handlers.onEnvelope?.({ globalSeq, event })
   handlers.onEvent?.(event)
   switch (event.event) {
     case 'run_started':
@@ -143,6 +182,30 @@ export class ChatWsClient {
 
   getLastSeq(): number {
     return this.lastSeq
+  }
+
+  /**
+   * Forget the cached cursor for a session so the next `connect(sessionId, 0)`
+   * triggers a full replay from `after_seq=0` instead of resuming from the
+   * remembered `lastSeqBySession`. Used when the resident store evicts a
+   * session (LRU) or when a full transcript rebuild is required.
+   */
+  resetSessionSeq(sessionId: string): void {
+    this.lastSeqBySession.delete(sessionId)
+    if (this.sessionId === sessionId) {
+      this.lastSeq = 0
+    }
+  }
+
+  /** Forget all session-local transport state. Used when the authenticated user changes. */
+  resetAllSessionState(): void {
+    this.close()
+    this.sessionId = null
+    this.lastSeq = 0
+    this.lastSeqBySession.clear()
+    this.reconnectAttempts = 0
+    this.connecting = false
+    this.pendingOps = []
   }
 
   /** Connect (or re-point) to a session. Replays from `afterSeq`. */
@@ -258,7 +321,7 @@ export class ChatWsClient {
           }
           return
         }
-        dispatchRuntimeEvent(parsed.data, this.handlers)
+        dispatchRuntimeEvent(parsed.data, this.handlers, seq)
         break
       }
       case 'replay_complete': {
@@ -267,9 +330,16 @@ export class ChatWsClient {
         if (this.sessionId) {
           this.lastSeqBySession.set(this.sessionId, this.lastSeq)
         }
-        this.handlers.onReplayComplete?.(this.lastSeq)
+        const transcriptSource =
+          message.transcript_source === 'legacy' || message.transcript_source === 'events'
+            ? message.transcript_source
+            : undefined
+        this.handlers.onReplayComplete?.(this.lastSeq, transcriptSource)
         break
       }
+      case 'session_state':
+        this.handlers.onSessionState?.(message as unknown as SessionStateMessage)
+        break
       case 'proposal_decision':
         this.handlers.onProposalDecision?.(message as unknown as ProposalDecisionMessage)
         break

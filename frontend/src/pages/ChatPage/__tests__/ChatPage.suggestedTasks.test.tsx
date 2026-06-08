@@ -30,6 +30,12 @@ vi.mock('@/components/ui/GradualBlur', () => ({
   default: () => null,
 }))
 
+vi.mock('@/contexts/UserAuthContext', () => ({
+  useUserAuth: () => ({
+    me: { authenticated: true, id: 'user-1', username: 'jiajun', displayName: 'Alex Chen' },
+  }),
+}))
+
 vi.mock('../TranscriptRow', () => ({
   ['TranscriptRow']: () => null,
 }))

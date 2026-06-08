@@ -1611,6 +1611,8 @@ class MemoryService:
                         active_branch_id = EXCLUDED.active_branch_id,
                         active_tip_interaction_id = EXCLUDED.active_tip_interaction_id,
                         updated_at = NOW()
+                    WHERE COALESCE(rag_session_meta.user_id, EXCLUDED.user_id)
+                        = EXCLUDED.user_id
                     """,
                     interaction.session_id,
                     owner,
@@ -2100,6 +2102,13 @@ class MemoryService:
                     *(row for row in rows if row["id"] not in seen_ids),
                 ][:limit]
 
+            if not rows:
+                return await self.retrieve_session_history(
+                    session_id=session_id,
+                    limit=limit,
+                    user_id=owner,
+                )
+
             interactions = []
             for row in rows:
                 interaction = self._interaction_from_rag_conversation_row(row)
@@ -2118,6 +2127,103 @@ class MemoryService:
             count=len(interactions),
         )
         return interactions
+
+    async def get_active_chain_interaction_ids(
+        self,
+        session_id: str,
+        *,
+        user_id: str | None = None,
+    ) -> set[str] | None:
+        """Return interaction ids on the active branch chain (VES-168 filter).
+
+        Reuses the same recursive active-chain + branch-merge logic as
+        :meth:`get_active_session_history` but selects only ids and applies no
+        limit — the WS replay path needs the full active chain so it can keep
+        only those runs (``run_id == interaction_id`` on the main path).
+
+        Returns ``None`` when there is no ``active_tip_interaction_id`` (the
+        caller must then replay unfiltered, matching the
+        ``retrieve_session_history`` fallback). An empty set means an active
+        tip exists but resolves to no rows.
+        """
+        async with self._connection() as conn:
+            owner = user_id or self._default_user_id
+            meta = await conn.fetchrow(
+                """
+                SELECT active_branch_id, active_tip_interaction_id
+                FROM rag_session_meta
+                WHERE session_id = $1 AND COALESCE(user_id, $2) = $2
+                """,
+                session_id,
+                owner,
+            )
+            active_branch_id = meta["active_branch_id"] if meta else None
+            active_tip = meta["active_tip_interaction_id"] if meta else None
+            if not active_tip:
+                return None
+
+            rows = await conn.fetch(
+                """
+                WITH RECURSIVE active_chain AS (
+                    SELECT c.id, c.parent_interaction_id, ARRAY[c.id] AS path
+                    FROM rag_conversations AS c
+                    WHERE c.session_id = $1 AND c.id = $2 AND COALESCE(c.user_id, $3) = $3
+                    UNION ALL
+                    SELECT parent.id, parent.parent_interaction_id,
+                           active_chain.path || parent.id
+                    FROM rag_conversations AS parent
+                    JOIN active_chain
+                        ON parent.id = active_chain.parent_interaction_id
+                       AND parent.session_id = $1
+                       AND COALESCE(parent.user_id, $3) = $3
+                    WHERE NOT parent.id = ANY(active_chain.path)
+                )
+                SELECT id FROM active_chain
+                """,
+                session_id,
+                active_tip,
+                owner,
+            )
+            ids = {str(row["id"]) for row in rows}
+
+            # Mirror the read-time branch-merge guard in
+            # ``get_active_session_history``: a self-parenting retry/upsert can
+            # truncate the recursive walk, so include all rows on the active
+            # branch up to the tip's created_at.
+            if active_branch_id:
+                branch_rows = await conn.fetch(
+                    """
+                    SELECT c.id
+                    FROM rag_conversations AS c
+                    WHERE c.session_id = $1
+                      AND c.branch_id = $2
+                      AND COALESCE(c.user_id, $3) = $3
+                      AND c.created_at <= (
+                        SELECT created_at
+                        FROM rag_conversations
+                        WHERE session_id = $1 AND id = $4
+                      )
+                    """,
+                    session_id,
+                    active_branch_id,
+                    owner,
+                    active_tip,
+                )
+                ids.update(str(row["id"]) for row in branch_rows)
+            if not ids:
+                rows = await conn.fetch(
+                    """
+                    SELECT id
+                    FROM rag_conversations
+                    WHERE session_id = $1
+                      AND COALESCE(user_id, $2) = $2
+                    ORDER BY created_at DESC, id DESC
+                    """,
+                    session_id,
+                    owner,
+                )
+                return {str(row["id"]) for row in rows}
+            return ids
 
     async def get_interaction(self, *, session_id: str, interaction_id: str) -> Interaction:
         """Fetch one interaction in a session for branch validation."""
@@ -2162,6 +2268,8 @@ class MemoryService:
         query: str,
         k: int = 3,
         exclude_session_id: str | None = None,
+        *,
+        user_id: str | None = None,
     ) -> list[Interaction]:
         """
         Semantic search for similar interactions across ALL sessions.
@@ -2186,6 +2294,7 @@ class MemoryService:
         emb_str = f"[{','.join(str(x) for x in embedding)}]"
 
         async with self._connection() as conn:
+            owner = user_id or self._default_user_id
             if exclude_session_id:
                 rows = await conn.fetch(
                     """
@@ -2206,6 +2315,7 @@ class MemoryService:
                     LEFT JOIN rag_interaction_feedback AS f
                         ON f.interaction_id = c.id
                     WHERE c.session_id != $3
+                      AND COALESCE(c.user_id, $4) = $4
                       AND COALESCE(c.interaction_kind, 'chat_turn') = 'chat_turn'
                     ORDER BY similarity DESC, c.embedding <=> $1::vector
                     LIMIT $2
@@ -2213,6 +2323,7 @@ class MemoryService:
                     emb_str,
                     k,
                     exclude_session_id,
+                    owner,
                 )
             else:
                 rows = await conn.fetch(
@@ -2233,12 +2344,14 @@ class MemoryService:
                     FROM rag_conversations AS c
                     LEFT JOIN rag_interaction_feedback AS f
                         ON f.interaction_id = c.id
-                    WHERE COALESCE(c.interaction_kind, 'chat_turn') = 'chat_turn'
+                    WHERE COALESCE(c.user_id, $3) = $3
+                      AND COALESCE(c.interaction_kind, 'chat_turn') = 'chat_turn'
                     ORDER BY similarity DESC, c.embedding <=> $1::vector
                     LIMIT $2
                     """,
                     emb_str,
                     k,
+                    owner,
                 )
 
             interactions = []
@@ -2300,6 +2413,7 @@ class MemoryService:
             session_limit=session_limit,
             similar_limit=similar_limit,
             similarity_threshold=similarity_threshold,
+            user_id=user_id,
         )
 
     async def _retrieve_context_legacy(
@@ -2309,11 +2423,14 @@ class MemoryService:
         session_limit: int = 5,
         similar_limit: int = 3,
         similarity_threshold: float = 0.5,
+        *,
+        user_id: str | None = None,
     ) -> MemoryContext:
         """Retrieve current-session context from the active branch chain."""
         session_history = await self.get_active_session_history(
             session_id,
             limit=session_limit,
+            user_id=user_id,
         )
         session_history = _filter_session_context_interactions(session_history)
 
@@ -2321,6 +2438,7 @@ class MemoryService:
             query,
             k=similar_limit,
             exclude_session_id=session_id,
+            user_id=user_id,
         )
 
         similar_filtered = [
@@ -2438,6 +2556,8 @@ class MemoryService:
         k: int = 3,
         exclude_session_id: str | None = None,
         decay_lambda: float = 0.05,
+        *,
+        user_id: str | None = None,
     ) -> list[SessionDigest]:
         """
         Semantic search on rag_memory_long with time-decay weighting.
@@ -2452,11 +2572,20 @@ class MemoryService:
         if emb_str is None:
             return []
 
-        where_clause = ""
+        where_clauses: list[str] = []
         params: list[Any] = [emb_str, k, decay_lambda]
         if exclude_session_id:
-            where_clause = "WHERE session_id != $4"
             params.append(exclude_session_id)
+            where_clauses.append(f"l.session_id != ${len(params)}")
+        owner = user_id or self._default_user_id
+        params.append(owner)
+        where_clauses.append(
+            "EXISTS ("
+            "SELECT 1 FROM rag_session_meta AS m "
+            f"WHERE m.session_id = l.session_id AND COALESCE(m.user_id, ${len(params)}) = ${len(params)}"
+            ")"
+        )
+        where_clause = f"WHERE {' AND '.join(where_clauses)}" if where_clauses else ""
 
         # NOTE on the `EXP((-1.0) * ($3::float8) * ...)` shape: writing the
         # decay factor as `EXP(-$3 * ...)` lets asyncpg send $3 as an
@@ -2475,7 +2604,7 @@ class MemoryService:
                        (1 - (embedding <=> $1::vector))
                          * EXP((-1.0) * ($3::float8) * EXTRACT(EPOCH FROM (NOW() - created_at)) / 86400.0)
                          * importance_weight AS weighted_score
-                FROM rag_memory_long
+                FROM rag_memory_long AS l
                 {where_clause}
                 ORDER BY weighted_score DESC
                 LIMIT $2
@@ -2560,6 +2689,8 @@ class MemoryService:
         entity_types: list[str] | None = None,
         min_confidence: float = 0.3,
         k: int = 10,
+        *,
+        user_id: str | None = None,
     ) -> list[MemoryEntity]:
         """
         Retrieve relevant entities via semantic search + filtering.
@@ -2573,11 +2704,21 @@ class MemoryService:
         if emb_str is None:
             return []
 
-        type_filter = ""
+        filters = ["confidence >= $2", "superseded_by IS NULL"]
         params: list[Any] = [emb_str, min_confidence, k]
         if entity_types:
-            type_filter = "AND entity_type = ANY($4)"
             params.append(entity_types)
+            filters.append(f"entity_type = ANY(${len(params)})")
+        owner = user_id or self._default_user_id
+        params.append(owner)
+        owner_param = len(params)
+        filters.append(
+            "("
+            f"EXISTS (SELECT 1 FROM rag_session_meta AS m WHERE m.session_id = source_session_id AND COALESCE(m.user_id, ${owner_param}) = ${owner_param}) "
+            f"OR EXISTS (SELECT 1 FROM rag_conversations AS c WHERE c.id = source_interaction_id AND COALESCE(c.user_id, ${owner_param}) = ${owner_param})"
+            ")"
+        )
+        filter_sql = " AND ".join(filters)
 
         async with self._connection() as conn:
             rows = await conn.fetch(
@@ -2588,9 +2729,7 @@ class MemoryService:
                        tags, metadata, first_seen_at, last_seen_at, superseded_by,
                        1 - (embedding <=> $1::vector) AS similarity
                 FROM rag_memory_entity
-                WHERE confidence >= $2
-                  AND superseded_by IS NULL
-                  {type_filter}
+                WHERE {filter_sql}
                 ORDER BY confidence DESC,
                          (1 - (embedding <=> $1::vector)) DESC,
                          last_seen_at DESC
@@ -2746,31 +2885,33 @@ class MemoryService:
         # 1. Current session from the active branch chain. The short-term table
         # does not own branch visibility, so it must not feed hidden paths back
         # into the model after edit/regenerate.
+        owner = user_id or self._default_user_id
         session_history = await self.get_active_session_history(
             session_id,
             limit=session_limit,
+            user_id=owner,
         )
         session_history = _filter_session_context_interactions(session_history)
         # Fallback to flat conversations only when no active chain exists.
         if not session_history:
             session_history = await self.retrieve_session_history(
-                session_id, limit=session_limit
+                session_id, limit=session_limit, user_id=owner
             )
             session_history = _filter_session_context_interactions(session_history)
 
         # 2. Past session digests (time-decayed)
         digests = await self.retrieve_digests(
-            query, k=digest_limit, exclude_session_id=session_id
+            query, k=digest_limit, exclude_session_id=session_id, user_id=owner
         )
 
         # 3. Known entities
-        entities = await self.retrieve_entities(query, k=entity_limit)
+        entities = await self.retrieve_entities(query, k=entity_limit, user_id=owner)
 
         # 4. Similar interactions (cross-session, lower priority with tiered)
         similar_filtered: list[Interaction] = []
         if similar_limit > 0:
             similar = await self.retrieve_similar(
-                query, k=similar_limit, exclude_session_id=session_id
+                query, k=similar_limit, exclude_session_id=session_id, user_id=owner
             )
             similar_filtered = [
                 i for i in similar
@@ -2780,13 +2921,12 @@ class MemoryService:
         # 5. Curated memories (PR2). When _curated is None this returns []
         # and ``MemoryContext.curated_memories`` stays empty — same as
         # pre-PR2 behavior.
-        curated_user_id = user_id or self._default_user_id
         curated_memories = await self._retrieve_curated_for_context(
-            user_id=curated_user_id,
+            user_id=owner,
             query=query,
         )
         dream_profile_sections = await self._retrieve_dream_profile_for_context(
-            user_id=curated_user_id
+            user_id=owner
         )
 
         context = MemoryContext(
@@ -3476,6 +3616,8 @@ class MemoryService:
                 ON CONFLICT (session_id) DO UPDATE SET
                     user_id = COALESCE(rag_session_meta.user_id, EXCLUDED.user_id),
                     updated_at = NOW()
+                WHERE COALESCE(rag_session_meta.user_id, EXCLUDED.user_id)
+                    = EXCLUDED.user_id
                 """,
                 session_id,
                 owner,

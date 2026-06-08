@@ -42,10 +42,11 @@ class RetrievalModel(BaseModel):
 class RetrievalQuery(RetrievalModel):
     text: str = Field(min_length=1)
     session_id: str | None = None
+    user_id: str | None = None
 
-    @field_validator("session_id", mode="before")
+    @field_validator("session_id", "user_id", mode="before")
     @classmethod
-    def _normalize_session_id(cls, value: object) -> object:
+    def _normalize_optional_id(cls, value: object) -> object:
         if isinstance(value, str) and value.strip() == "":
             return None
         return value

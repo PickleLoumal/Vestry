@@ -282,6 +282,86 @@ async def _ws_send_loop(websocket: WebSocket, subscriber, *, after_seq: int) -> 
         await websocket.send_json(message)
 
 
+async def _build_ws_session_state(
+    session_id: str,
+    *,
+    actor: str,
+    had_replay_events: bool,
+    is_fresh_subscribe: bool,
+) -> tuple[dict[str, Any], str]:
+    """Build the ``session_state`` sidecar + transcript_source (VES-168 A).
+
+    Returns ``(session_state_message, transcript_source)``. Mutable metadata
+    (active tip, feedback votes, hydrated proposal status) is sourced from the
+    same active-chain history read + hydration the REST ``/history`` endpoint
+    uses, so the event-sourced client renders identical proposal/vote state.
+
+    ``transcript_source`` is ``"legacy"`` only for a fresh subscribe that found
+    no ``chat_run_events`` but does have REST history (a pre-event-sourcing
+    session) — the client then falls back to the REST rendering path.
+    """
+    from vestry.presentation.dependencies.providers import (
+        get_session_history_service,
+    )
+
+    memory = get_memory_service()
+    analysis = AnalysisService(
+        get_session_history_service(),
+        get_proposal_service(),
+    )
+    history_rows: list[dict[str, Any]] = []
+    try:
+        history_rows = await analysis.get_session_history(
+            session_id, limit=50, user_id=actor
+        )
+    except Exception as exc:
+        logger.warning(
+            "ws_session_state_history_failed",
+            session_id=session_id,
+            error=str(exc),
+        )
+
+    active_tip: str | None = None
+    if memory is not None:
+        try:
+            active_tip = await memory.get_active_tip_interaction_id(session_id)
+        except Exception:
+            active_tip = None
+
+    feedback_votes: dict[str, int] = {}
+    interactions: list[dict[str, Any]] = []
+    for row in history_rows:
+        interaction_id = row.get("id")
+        if not isinstance(interaction_id, str) or not interaction_id:
+            continue
+        vote = row.get("feedback_vote")
+        if vote in (1, -1):
+            feedback_votes[interaction_id] = int(vote)
+        groups = row.get("proposal_groups") or []
+        approvals = row.get("approvals") or []
+        if groups or approvals:
+            interactions.append(
+                {
+                    "interaction_id": interaction_id,
+                    "proposal_groups": groups,
+                    "approvals": approvals,
+                }
+            )
+
+    transcript_source = "events"
+    if is_fresh_subscribe and not had_replay_events:
+        transcript_source = "legacy" if history_rows else "events"
+
+    message = {
+        "type": "session_state",
+        "session_id": session_id,
+        "active_tip_interaction_id": active_tip,
+        "feedback_votes": feedback_votes,
+        "interactions": interactions,
+    }
+    return message, transcript_source
+
+
 @router.websocket("/ws")
 async def agents_ws(websocket: WebSocket) -> None:
     """Single WebSocket per client: typed ops in, runtime events out (VES-168).
@@ -322,15 +402,34 @@ async def agents_ws(websocket: WebSocket) -> None:
         actor_handle = await manager.get_or_create(first_op.session_id)
         subscriber = actor_handle.attach()
 
-        # Replay persisted events ahead of the live tail (ordered, deduped).
-        records = await actor_handle.fetch_replay(after_seq=first_op.after_seq)
+        # Replay persisted events ahead of the live tail (ordered, deduped,
+        # active-chain filtered). ``replay_max`` is the max global_seq of the
+        # events actually sent (filtered) — NOT the table max — so the live
+        # tail's dedup cursor never skips events on the active chain.
+        records = await actor_handle.fetch_replay(
+            after_seq=first_op.after_seq, user_id=actor
+        )
         replay_max = first_op.after_seq
         for record in records:
             await websocket.send_json(
                 {"type": "event", "seq": record.global_seq, "data": record.event}
             )
             replay_max = max(replay_max, record.global_seq)
-        await websocket.send_json({"type": "replay_complete", "seq": replay_max})
+
+        session_state, transcript_source = await _build_ws_session_state(
+            first_op.session_id,
+            actor=actor,
+            had_replay_events=bool(records),
+            is_fresh_subscribe=first_op.after_seq == 0,
+        )
+        await websocket.send_json(
+            {
+                "type": "replay_complete",
+                "seq": replay_max,
+                "transcript_source": transcript_source,
+            }
+        )
+        await websocket.send_json(session_state)
 
         send_task = asyncio.create_task(
             _ws_send_loop(websocket, subscriber, after_seq=replay_max),

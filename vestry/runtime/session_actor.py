@@ -200,17 +200,68 @@ class SessionActor:
         self._subscribers.discard(subscriber)
         self.last_active_at = time.monotonic()
 
-    async def fetch_replay(self, *, after_seq: int = 0) -> list[Any]:
+    async def fetch_replay(
+        self, *, after_seq: int = 0, user_id: str | None = None
+    ) -> list[Any]:
         """Return persisted events with ``global_seq > after_seq``, ordered.
 
         The WS endpoint sends these directly (ahead of the live-tail queue)
         and dedups subsequent live events by ``global_seq`` to keep ordering
         correct even if a turn fans out concurrently during replay.
+
+        VES-168 active-chain filter: when the session has an
+        ``active_tip_interaction_id`` we replay only the runs on the active
+        branch (``run_id == interaction_id``) **plus** any run that has not
+        reached a terminal event (``running_run_ids`` — the in-flight turn and
+        not-yet-persisted "orphan" runs) plus the current ``_active_run_id``.
+        Aborted/interrupted runs carry a synthetic ``run_failed`` terminal, so
+        they are excluded — discarded edit/regenerate siblings never reappear.
+        When there is no active tip we replay unfiltered (cold session / first
+        turn), matching the ``retrieve_session_history`` fallback.
         """
+        allowed = await self._allowed_replay_run_ids(user_id=user_id)
         return await self._store.read_session_transcript(
             self.session_id,
             after_seq=after_seq,
+            run_ids=allowed,
         )
+
+    async def _allowed_replay_run_ids(
+        self, *, user_id: str | None
+    ) -> set[str] | None:
+        """Compute the active-chain ∪ in-flight run whitelist (or None)."""
+        try:
+            active_chain = await self._memory.get_active_chain_interaction_ids(
+                self.session_id,
+                user_id=user_id,
+            )
+        except Exception as exc:
+            # Degrade safe: an unfiltered replay is correct-but-noisy; never
+            # blank the transcript because the chain query failed.
+            logger.warning(
+                "session_actor_active_chain_failed",
+                session_id=self.session_id,
+                error=str(exc),
+            )
+            return None
+        if active_chain is None:
+            return None
+        allowed = set(active_chain)
+        try:
+            allowed.update(await self._store.running_run_ids(self.session_id))
+        except Exception as exc:
+            logger.warning(
+                "session_actor_running_runs_failed",
+                session_id=self.session_id,
+                error=str(exc),
+            )
+        if self._active_run_id is not None:
+            allowed.add(self._active_run_id)
+        return allowed
+
+    @property
+    def _memory(self) -> Any:
+        return self._store._memory
 
     # -- op submission --------------------------------------------------
 
@@ -274,6 +325,12 @@ class SessionActor:
             ):
                 async for event in self._open_turn_stream(op):
                     run_id = event.run_id
+                    # Whitelist source for active-chain replay filtering: the
+                    # in-flight run must never be dropped by the active_tip
+                    # filter while it is still streaming (it has no
+                    # ``rag_conversations`` row until persist). Idempotent —
+                    # same value every iteration.
+                    self._active_run_id = run_id
                     # Re-stamp with an actor-assigned, gap-free per-turn
                     # sequence. The LangGraph runtime can emit colliding
                     # ``.sequence`` values across parallel branches (a tool

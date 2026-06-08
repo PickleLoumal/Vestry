@@ -422,6 +422,18 @@ export type RunCompletedEvent = z.infer<typeof RunCompletedEventSchema>
 export type RunFailedEvent = z.infer<typeof RunFailedEventSchema>
 export type RuntimeStreamEvent = z.infer<typeof RuntimeStreamEventSchema>
 export type AnalysisSseEvent = RuntimeStreamEvent
+
+/**
+ * WS transport envelope (VES-168 event-sourcing). Pairs the session-monotonic
+ * `global_seq` cursor with the runtime event so downstream projectors can
+ * dedup idempotently across replay→live boundaries. The SSE path
+ * (`RuntimeInspectorPage`) has no `global_seq` — it must use `(run_id,
+ * sequence)` and never mix with WS cursors.
+ */
+export interface RuntimeEnvelope {
+  globalSeq: number
+  event: RuntimeStreamEvent
+}
 export type ProvenanceLocator = z.infer<typeof ProvenanceLocatorSchema>
 export type ProvenanceRecord = z.infer<typeof ProvenanceRecordSchema>
 export type EvidenceRecord = z.infer<typeof EvidenceRecordSchema>

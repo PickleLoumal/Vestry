@@ -1,10 +1,19 @@
+import { useChatStream } from '@/components/chat/ChatStreamProvider'
 import { invalidateLedgerDerivedQueries } from '@/components/transactions/api'
+import { useUserAuth } from '@/contexts/UserAuthContext'
 import { ApiError, customFetch } from '@/shared/api'
 import { useQueryClient } from '@tanstack/react-query'
-import { useCallback, useEffect, useMemo, useReducer, useRef, useState } from 'react'
+import {
+  useCallback,
+  useEffect,
+  useMemo,
+  useRef,
+  useState,
+  useSyncExternalStore,
+} from 'react'
 import { useLocation, useNavigate } from 'react-router-dom'
 import { toast } from 'sonner'
-import { chatPageActions, chatPageReducer } from './chatPageReducer'
+import { type ChatPageAction, chatPageActions } from './chatPageReducer'
 import {
   MODEL_STORAGE_KEY,
   SESSION_STORAGE_KEY,
@@ -12,6 +21,7 @@ import {
   buildChatHistoryFromHistory,
   getStorageItem,
   normalizeStoredProposalGroups,
+  scopedChatStorageKey,
   setStorageItem,
 } from './chatStreamUtils'
 import type { ChatMention } from './mentions/types'
@@ -55,11 +65,9 @@ function chatLocationWantsFreshSession(search: string) {
   return q.get('new') === '1' || q.get('new') === 'true'
 }
 
-function draftStorageKey(sessionId: string) {
-  return `${CHAT_DRAFT_PREFIX}${sessionId}`
+function draftStorageKey(sessionId: string, userId: string | null | undefined) {
+  return scopedChatStorageKey(`${CHAT_DRAFT_PREFIX}${sessionId}`, userId)
 }
-
-const INITIAL_REQUEST_STARTED_HANDLER = () => {}
 
 type EditingMessageDraft = {
   messageId: number
@@ -70,6 +78,14 @@ export function useChatPageController() {
   const queryClient = useQueryClient()
   const location = useLocation()
   const navigate = useNavigate()
+  const { me } = useUserAuth()
+  const { store, connect } = useChatStream()
+  const userId = me?.id ?? null
+  const activeSessionStorageKey = useMemo(
+    () => scopedChatStorageKey(SESSION_STORAGE_KEY, userId),
+    [userId]
+  )
+
   const [input, setInput] = useState('')
   const [mentions, setMentions] = useState<ChatMention[]>([])
   const [editingMessageDraft, setEditingMessageDraft] = useState<EditingMessageDraft | null>(null)
@@ -84,28 +100,37 @@ export function useChatPageController() {
   })
   const [webSearchEnabled, setWebSearchEnabled] = useState(false)
 
-  const initialSessionId = useMemo(() => getStorageItem(SESSION_STORAGE_KEY), [])
+  const initialSessionId = useMemo(
+    () => getStorageItem(activeSessionStorageKey),
+    [activeSessionStorageKey]
+  )
   const [sessionId, setSessionId] = useState<string>(() => initialSessionId ?? crypto.randomUUID())
-  const hasRestoredSession = useRef(false)
   const activeSessionIdRef = useRef(sessionId)
   const historyLoadVersionRef = useRef(0)
-  const nextMessageIdRef = useRef(1)
-  const loadSessionHistoryRef = useRef<((id: string) => Promise<void>) | null>(null)
+  const didBindInitialRef = useRef(false)
+  const userIdRef = useRef(userId)
+
+  // ── Resident transcript store subscription (single source of truth) ──────
+  const getSnapshot = useCallback(() => store.getSnapshot(sessionId), [store, sessionId])
+  const snapshot = useSyncExternalStore(store.subscribe, getSnapshot)
+  const chatHistory = snapshot.messages
+  const isProcessing = snapshot.isProcessing
+  const historyReady = snapshot.historyReady
+  const isSessionHistoryLoading = !historyReady
+
+  const dispatchChatHistory = useCallback(
+    (action: ChatPageAction) => store.dispatch(sessionId, action),
+    [store, sessionId]
+  )
 
   const setActiveSession = useCallback((id: string) => {
     activeSessionIdRef.current = id
     setSessionId(id)
-    setStorageItem(SESSION_STORAGE_KEY, id)
-  }, [])
+    setStorageItem(activeSessionStorageKey, id)
+  }, [activeSessionStorageKey])
 
   const invalidateHistoryLoads = useCallback(() => {
     historyLoadVersionRef.current += 1
-  }, [])
-
-  const getNextMessageId = useCallback(() => {
-    const id = nextMessageIdRef.current
-    nextMessageIdRef.current += 1
-    return id
   }, [])
 
   useEffect(() => {
@@ -117,7 +142,7 @@ export function useChatPageController() {
   }, [sessionId])
 
   useEffect(() => {
-    const raw = getStorageItem(draftStorageKey(sessionId))
+    const raw = getStorageItem(draftStorageKey(sessionId, userId))
     if (!raw) {
       setInput('')
       setMentions([])
@@ -131,48 +156,21 @@ export function useChatPageController() {
       setInput('')
       setMentions([])
     }
-  }, [sessionId])
+  }, [sessionId, userId])
 
   useEffect(() => {
-    setStorageItem(draftStorageKey(sessionId), JSON.stringify({ input, mentions }))
-  }, [input, mentions, sessionId])
+    setStorageItem(draftStorageKey(sessionId, userId), JSON.stringify({ input, mentions }))
+  }, [input, mentions, sessionId, userId])
 
   const [sessionRefreshTrigger, setSessionRefreshTrigger] = useState(0)
-  const requestStartedHandlerRef = useRef(INITIAL_REQUEST_STARTED_HANDLER)
-  const [chatHistory, dispatchChatHistory] = useReducer(chatPageReducer, [])
-  // One-way latch (per mount): true once the transcript load settles or there
-  // is nothing to load. Gates resume-on-mount so the rebuilt in-flight turn is
-  // not clobbered by a late `replaceHistory`. Resets on remount (navigation).
-  const [historyReady, setHistoryReady] = useState(false)
-  const [isSessionHistoryLoading, setIsSessionHistoryLoading] = useState(
-    () => Boolean(initialSessionId) && !chatLocationWantsFreshSession(location.search)
-  )
-
-  const handleCurrentRequestSettled = useCallback(() => {
-    setSessionRefreshTrigger((prev) => prev + 1)
-  }, [])
-
-  const handleRequestStarted = useCallback(() => {
-    invalidateHistoryLoads()
-    setIsSessionHistoryLoading(false)
-    setSessionRefreshTrigger((prev) => prev + 1)
-    requestStartedHandlerRef.current()
-  }, [invalidateHistoryLoads])
-
-  const handleBranchRequestSettled = useCallback(() => {
-    // Branch streams already update the live transcript with the new run_id.
-    // Reloading history here remounts the whole transcript, causing answer flicker and scroll loss.
-    setSessionRefreshTrigger((prev) => prev + 1)
-  }, [])
 
   const {
-    abortActiveStream,
+    interruptActiveRun,
     handleSend: runSend,
     handleEditMessage: runEditMessage,
     handleRegenerate,
     handleToolPermissionDecision,
     handleAskUserQuestionSubmit,
-    isProcessing,
   } = useAgentAnalyzeStream({
     input,
     setInput,
@@ -182,13 +180,139 @@ export function useChatPageController() {
     modelPreference,
     webSearchEnabled,
     chatHistory,
-    getNextMessageId,
-    dispatchChatHistory,
-    historyReady,
-    onRequestStarted: handleRequestStarted,
-    onCurrentRequestSettled: handleCurrentRequestSettled,
-    onBranchRequestSettled: handleBranchRequestSettled,
   })
+
+  const {
+    activeMessageRef,
+    messagesEndRef,
+    tailSpacerRef,
+    scrollContainerRef,
+    handleScroll,
+    handleUserScrollIntent,
+    requestScrollToActiveMessage,
+  } = useChatScroll({
+    chatHistory,
+    isProcessing,
+  })
+
+  // Bind the resident socket to a session. Fresh sessions reset to empty-ready
+  // (no replay round-trip / spinner); existing sessions cold-replay.
+  const bindSession = useCallback(
+    (id: string, options: { fresh?: boolean } = {}) => {
+      if (options.fresh) {
+        store.reset(id)
+      }
+      connect(id)
+    },
+    [connect, store]
+  )
+
+  useEffect(() => {
+    if (userIdRef.current === userId) {
+      return
+    }
+    userIdRef.current = userId
+    const stored = getStorageItem(activeSessionStorageKey)
+    const nextSessionId = stored ?? crypto.randomUUID()
+    invalidateHistoryLoads()
+    setInput('')
+    setMentions([])
+    setEditingMessageDraft(null)
+    setActiveSession(nextSessionId)
+    bindSession(nextSessionId, { fresh: !stored })
+  }, [activeSessionStorageKey, bindSession, invalidateHistoryLoads, setActiveSession, userId])
+
+  // Initial bind (once). Restore an existing session (cold replay) or start a
+  // fresh one (?new=1 or no stored session).
+  useEffect(() => {
+    if (didBindInitialRef.current) {
+      return
+    }
+    didBindInitialRef.current = true
+    // A ?new=1 deep-link is owned by the dedicated effect below (it also fires
+    // when the query changes while the page stays mounted), so skip it here.
+    if (chatLocationWantsFreshSession(location.search)) {
+      return
+    }
+    bindSession(sessionId, { fresh: !initialSessionId })
+  }, [location.search, initialSessionId, sessionId, bindSession])
+
+  // "New session" deep-link (?new=1). The sidebar button navigates here while
+  // ChatPage is ALREADY mounted, so this must react to live `location.search`
+  // changes — a once-only initial-bind guard would swallow it (the reported
+  // "New session 无效" bug). Allocate a fresh id, reset the composer, and strip
+  // the query so a refresh doesn't re-trigger a brand-new session.
+  useEffect(() => {
+    if (!chatLocationWantsFreshSession(location.search)) {
+      return
+    }
+    didBindInitialRef.current = true
+    const newId = crypto.randomUUID()
+    invalidateHistoryLoads()
+    setActiveSession(newId)
+    bindSession(newId, { fresh: true })
+    setInput('')
+    setComposerMentions([])
+    setEditingMessageDraft(null)
+    navigate('/chat', { replace: true })
+  }, [
+    location.search,
+    bindSession,
+    invalidateHistoryLoads,
+    navigate,
+    setActiveSession,
+    setComposerMentions,
+  ])
+
+  // Legacy fallback: a pre-event-sourcing session has no `chat_run_events`, so
+  // the store flags `hydrationSource: 'legacy'` and defers to REST `/history`.
+  const loadLegacyHistory = useCallback(
+    async (id: string) => {
+      const requestVersion = historyLoadVersionRef.current + 1
+      historyLoadVersionRef.current = requestVersion
+      const isStale = () =>
+        historyLoadVersionRef.current !== requestVersion || activeSessionIdRef.current !== id
+
+      try {
+        const history = await customFetch<SessionHistoryItem[]>(`/agents/sessions/${id}/history`)
+        if (isStale()) {
+          return
+        }
+        const messages = history.length ? buildChatHistoryFromHistory(history, 1) : []
+        const nextId = messages.length ? Math.max(...messages.map((m) => m.id)) + 1 : 1
+        store.hydrateLegacy(id, messages, nextId)
+        requestScrollToActiveMessage()
+      } catch (error) {
+        if (isStale()) {
+          return
+        }
+        console.error('Failed to fetch session history:', error)
+        store.hydrateLegacy(id, [], 1)
+      }
+    },
+    [store, requestScrollToActiveMessage]
+  )
+
+  useEffect(() => {
+    if (snapshot.hydrationSource === 'legacy' && !snapshot.historyReady) {
+      void loadLegacyHistory(sessionId)
+    }
+  }, [snapshot.hydrationSource, snapshot.historyReady, sessionId, loadLegacyHistory])
+
+  // Derive turn-started / settled side effects from the store's isProcessing
+  // transitions (the run itself is driven by the resident ingest, not here).
+  const prevProcessingRef = useRef(false)
+  useEffect(() => {
+    const prev = prevProcessingRef.current
+    prevProcessingRef.current = isProcessing
+    if (!prev && isProcessing) {
+      invalidateHistoryLoads()
+      requestScrollToActiveMessage()
+      setSessionRefreshTrigger((p) => p + 1)
+    } else if (prev && !isProcessing) {
+      setSessionRefreshTrigger((p) => p + 1)
+    }
+  }, [isProcessing, invalidateHistoryLoads, requestScrollToActiveMessage])
 
   const handleEditMessage = useCallback(
     (messageId: number) => {
@@ -233,30 +357,16 @@ export function useChatPageController() {
   )
 
   const handleStopGeneration = useCallback(() => {
-    abortActiveStream({ restorePromptIfNoThinking: true })
+    interruptActiveRun({ restorePromptIfNoThinking: true })
     setComposerFocusKey((prev) => prev + 1)
-  }, [abortActiveStream])
+  }, [interruptActiveRun])
 
-  const {
-    activeMessageRef,
-    messagesEndRef,
-    tailSpacerRef,
-    scrollContainerRef,
-    handleScroll,
-    handleUserScrollIntent,
-    requestScrollToActiveMessage,
-  } = useChatScroll({
-    chatHistory,
-    isProcessing,
-  })
-
-  useEffect(() => {
-    requestStartedHandlerRef.current = requestScrollToActiveMessage
-  }, [requestScrollToActiveMessage])
-
-  const handleFactSelect = useCallback((messageId: number, factId: string) => {
-    dispatchChatHistory(chatPageActions.selectFact(messageId, factId))
-  }, [])
+  const handleFactSelect = useCallback(
+    (messageId: number, factId: string) => {
+      dispatchChatHistory(chatPageActions.selectFact(messageId, factId))
+    },
+    [dispatchChatHistory]
+  )
 
   const handleMessageFeedback = useCallback(
     async (messageId: number, feedback: MessageFeedback | null) => {
@@ -299,132 +409,45 @@ export function useChatPageController() {
         toast.error('Could not save feedback. Please try again.')
       }
     },
-    [chatHistory, sessionId]
+    [chatHistory, dispatchChatHistory, sessionId]
   )
-
-  const loadSessionHistory = useCallback(
-    async (id: string) => {
-      const requestVersion = historyLoadVersionRef.current + 1
-      historyLoadVersionRef.current = requestVersion
-      setIsSessionHistoryLoading(true)
-
-      const isStaleRequest = () =>
-        historyLoadVersionRef.current !== requestVersion || activeSessionIdRef.current !== id
-
-      try {
-        const history = await customFetch<SessionHistoryItem[]>(`/agents/sessions/${id}/history`)
-
-        if (isStaleRequest()) {
-          return
-        }
-
-        if (history.length === 0) {
-          dispatchChatHistory(chatPageActions.clearConversation())
-          setHistoryReady(true)
-          setIsSessionHistoryLoading(false)
-          return
-        }
-
-        const startingMessageId = nextMessageIdRef.current
-        const restoredHistory = buildChatHistoryFromHistory(history, startingMessageId)
-        const maxRestoredId = restoredHistory.length
-          ? Math.max(...restoredHistory.map((m) => m.id))
-          : startingMessageId - 1
-        nextMessageIdRef.current = maxRestoredId + 1
-
-        dispatchChatHistory(chatPageActions.replaceHistory(restoredHistory))
-        setHistoryReady(true)
-        setIsSessionHistoryLoading(false)
-        requestScrollToActiveMessage()
-      } catch (error) {
-        if (isStaleRequest()) {
-          return
-        }
-
-        console.error('Failed to fetch session history:', error)
-        dispatchChatHistory(chatPageActions.clearConversation())
-        setHistoryReady(true)
-        setIsSessionHistoryLoading(false)
-      }
-    },
-    [requestScrollToActiveMessage]
-  )
-
-  useEffect(() => {
-    loadSessionHistoryRef.current = loadSessionHistory
-  }, [loadSessionHistory])
-
-  useEffect(() => {
-    if (chatLocationWantsFreshSession(location.search)) {
-      setHistoryReady(true)
-      setIsSessionHistoryLoading(false)
-      return
-    }
-    if (!initialSessionId) {
-      setHistoryReady(true)
-      setIsSessionHistoryLoading(false)
-      return
-    }
-    if (hasRestoredSession.current) {
-      return
-    }
-
-    hasRestoredSession.current = true
-    void loadSessionHistory(initialSessionId)
-  }, [location.search, initialSessionId, loadSessionHistory])
-
-  useEffect(() => {
-    setStorageItem(SESSION_STORAGE_KEY, sessionId)
-  }, [sessionId])
 
   const handleSessionSelect = useCallback(
+    // VES-168 b-no-session-switch-interrupt: switching sessions must NOT
+    // interrupt the in-flight run — the actor owns it and keeps streaming into
+    // the store. We just re-point the socket and re-subscribe.
     async (id: string) => {
-      abortActiveStream()
       setActiveSession(id)
-      await loadSessionHistory(id)
+      bindSession(id)
     },
-    [abortActiveStream, loadSessionHistory, setActiveSession]
+    [bindSession, setActiveSession]
   )
 
   const handleNewSession = useCallback(() => {
-    abortActiveStream()
     invalidateHistoryLoads()
     const newId = crypto.randomUUID()
     setActiveSession(newId)
-    dispatchChatHistory(chatPageActions.clearConversation())
-    setIsSessionHistoryLoading(false)
+    bindSession(newId, { fresh: true })
     setInput('')
     setComposerMentions([])
     setEditingMessageDraft(null)
-  }, [abortActiveStream, invalidateHistoryLoads, setActiveSession])
-
-  useEffect(() => {
-    if (!chatLocationWantsFreshSession(location.search)) {
-      return
-    }
-    handleNewSession()
-    hasRestoredSession.current = true
-    navigate('/chat', { replace: true })
-  }, [location.search, handleNewSession, navigate])
+  }, [bindSession, invalidateHistoryLoads, setActiveSession, setComposerMentions])
 
   const handleSessionDeleted = useCallback(
     (deletedId: string) => {
       if (deletedId !== sessionId) {
         return
       }
-
-      abortActiveStream()
       invalidateHistoryLoads()
       const newId = crypto.randomUUID()
       setActiveSession(newId)
-      dispatchChatHistory(chatPageActions.clearConversation())
-      setIsSessionHistoryLoading(false)
+      bindSession(newId, { fresh: true })
       setInput('')
       setComposerMentions([])
       setEditingMessageDraft(null)
       setSessionRefreshTrigger((prev) => prev + 1)
     },
-    [sessionId, abortActiveStream, invalidateHistoryLoads, setActiveSession]
+    [sessionId, bindSession, invalidateHistoryLoads, setActiveSession, setComposerMentions]
   )
 
   const applyProposalGroupFromApi = useCallback(
