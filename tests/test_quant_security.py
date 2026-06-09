@@ -10,7 +10,9 @@ from unittest.mock import AsyncMock, MagicMock, patch
 import pytest
 
 from vestry.agents.quant.agent import CategorySanitizer, QuantAgent
+from vestry.ledger.tenancy import ledger_owner_scope
 from vestry.orchestrator.models import QuantDirectives
+from vestry.orchestrator.runtime_context import set_runtime_identity
 
 
 class TestCategorySanitizer:
@@ -127,6 +129,21 @@ class TestCategorySanitizer:
 
 class TestQuantAgentSecurity:
     """Test QuantAgent security measures."""
+
+    def test_sql_repo_resolves_from_runtime_identity_without_agent_mutation(self):
+        agent = QuantAgent()
+        default_repo = agent.sql_repo
+
+        with ledger_owner_scope("demo-user"):
+            ledger_scoped_repo = agent.sql_repo
+
+        with set_runtime_identity(user_id="chat-user", session_id="sess-1"):
+            runtime_scoped_repo = agent.sql_repo
+
+        assert default_repo is agent.sql_repo
+        assert ledger_scoped_repo._owner_user_id == "demo-user"
+        assert runtime_scoped_repo._owner_user_id == "chat-user"
+        assert agent.sql_repo is default_repo
 
     @pytest.fixture
     def mock_entries(self):

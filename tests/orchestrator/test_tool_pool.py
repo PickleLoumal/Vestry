@@ -235,6 +235,51 @@ def test_request_scoped_tool_registry_disables_native_web_search_unless_enabled(
     assert enabled.tools[3]["name"] == "quant_get_balance"
 
 
+def test_request_scoped_tool_registry_keeps_deferred_tool_handlers() -> None:
+    from vestry.orchestrator.langgraph.nodes import _request_scoped_tool_registry
+    from vestry.orchestrator.tools import ResponseToolRegistry
+
+    registry = ResponseToolRegistry(
+        tools=[],
+        custom_tool_handlers={
+            "quant_get_balance": _balance_handler,
+            "quant_get_accounts": _expenses_handler,
+        },
+        tool_defs=(
+            ToolDef(
+                name="quant_get_balance",
+                input_schema={"type": "object", "properties": {}},
+                handler=_balance_handler,
+                description_builder="Get balance.",
+            ),
+            ToolDef(
+                name="quant_get_accounts",
+                input_schema={"type": "object", "properties": {}},
+                handler=_expenses_handler,
+                description_builder="List accounts.",
+                semantics=ToolSemanticsSpec(should_defer=True),
+            ),
+        ),
+        request_ctx=build_langgraph_tool_pool_request(
+            provider="gemini",
+            model="gemini-test",
+        ),
+    )
+
+    scoped = _request_scoped_tool_registry(
+        registry,
+        request_metadata={"native_web_search_enabled": True},
+    )
+
+    rendered_names = {tool["name"] for tool in scoped.tools}
+    # Deferred tools stay hidden from the model until tool_search surfaces them.
+    assert "quant_get_accounts" not in rendered_names
+    assert "quant_get_balance" in rendered_names
+    # ...but their handlers must remain registered so they execute once discovered.
+    assert "quant_get_accounts" in scoped.custom_tool_handlers
+    assert "quant_get_balance" in scoped.custom_tool_handlers
+
+
 def test_create_all_tools_includes_tool_search_and_hides_deferred_tool_candidates() -> None:
     from vestry.orchestrator.tools import _ASK_USER_QUESTION_TOOL, create_all_tools
 

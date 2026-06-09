@@ -116,10 +116,12 @@ describe('ChatWsClient (ws.ts) cursor + replay semantics (VES-168)', () => {
     // Default afterSeq (0) on a cold connect.
     const client = new ChatWsClient({})
     const socket = await drive(client, 's1')
+    expect(socket.protocols).toEqual(['vestry.v1'])
     expect(lastSubscribe(socket)).toMatchObject({
       op: 'subscribe',
       session_id: 's1',
       after_seq: 0,
+      access_token: 'tok',
     })
 
     // A non-zero afterSeq is honored only on the very first (cold) connect,

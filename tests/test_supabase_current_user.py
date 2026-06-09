@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 from datetime import datetime, timezone
+from types import SimpleNamespace
 from uuid import uuid4
 
 import pytest
@@ -119,6 +120,11 @@ async def test_get_current_user_keeps_local_bearer_fallback_without_supabase(
     monkeypatch,
 ) -> None:
     monkeypatch.setattr(auth_dep, "_supabase_auth_enabled", lambda: False)
+    monkeypatch.setattr(
+        auth_dep,
+        "get_settings",
+        lambda: SimpleNamespace(dev_bearer_fallback_enabled=True),
+    )
     monkeypatch.delenv("VESTRY_API_TOKEN", raising=False)
     set_ledger_owner_user_id(None)
 
@@ -130,3 +136,27 @@ async def test_get_current_user_keeps_local_bearer_fallback_without_supabase(
     assert user.actor == "dev-token"
     assert user.username == "dev-token"
     assert get_ledger_owner_user_id() == "dev-token"
+
+
+@pytest.mark.asyncio
+async def test_get_current_user_rejects_unconfigured_local_bearer_by_default(
+    monkeypatch,
+) -> None:
+    monkeypatch.setattr(auth_dep, "_supabase_auth_enabled", lambda: False)
+    monkeypatch.setattr(
+        auth_dep,
+        "get_settings",
+        lambda: SimpleNamespace(dev_bearer_fallback_enabled=False),
+    )
+    monkeypatch.delenv("VESTRY_API_TOKEN", raising=False)
+    set_ledger_owner_user_id(None)
+
+    with pytest.raises(HTTPException) as exc_info:
+        await auth_dep.get_current_user(
+            authorization="Bearer dev-token",
+            session_cookie=None,
+        )
+
+    assert exc_info.value.status_code == 503
+    assert "VESTRY_API_TOKEN" in exc_info.value.detail
+    assert get_ledger_owner_user_id() is None

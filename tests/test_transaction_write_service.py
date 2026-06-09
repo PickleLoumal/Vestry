@@ -165,6 +165,7 @@ async def test_update_transaction_preserves_explicit_nulls_through_service(monke
         ),
     )
     monkeypatch.setattr(service, "_normalize_payload", _fake_normalize_payload)
+    monkeypatch.setattr(service, "_resolve_ledger_id", AsyncMock(return_value="ledger-1"))
 
     with pytest.raises(RuntimeError, match="stop-after-merge"):
         await service.update_transaction(

@@ -9,10 +9,19 @@ from vestry.orchestrator.tool_result_store import (
     FileToolResultStore,
     prepare_tool_result,
 )
+from vestry.orchestrator.tools import create_all_tools
 
 
 def _tool_def(results: ToolResultSpec) -> ToolDef:
     return ToolDef(name="t", input_schema=None, handler=None, results=results)
+
+
+class _FakeQuant:
+    pass
+
+
+class _FakeScout:
+    pass
 
 
 # ---------------------------------------------------------------------------
@@ -126,6 +135,20 @@ def test_prepare_tool_result_persist_facts_only_no_bare_number_leak(tmp_path) ->
     assert prepared.event_output == output
     assert "163850" not in json.dumps(prepared.model_output, default=str)
     assert "163850" not in json.dumps(prepared.reference.to_payload(), default=str)
+
+
+def test_financial_runtime_tools_do_not_persist_results() -> None:
+    registry = create_all_tools(quant_agent=_FakeQuant(), scout_agent=_FakeScout())
+    tool_defs = {tool_def.name: tool_def for tool_def in registry.tool_defs}
+
+    for name in (
+        "quant_deep_scan",
+        "quant_get_balance",
+        "cashflow_bankruptcy_prob",
+        "risk_portfolio_analysis",
+        "market_historical_returns",
+    ):
+        assert tool_defs[name].results.never_persist is True
 
 
 # ---------------------------------------------------------------------------

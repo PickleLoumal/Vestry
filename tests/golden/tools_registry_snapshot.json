@@ -7,6 +7,7 @@
     "cashflow_project_runway",
     "market_snapshot",
     "propose_budget_plan",
+    "propose_goal_change",
     "propose_installment",
     "propose_savings_transfer",
     "propose_subscription_change",
@@ -19,6 +20,7 @@
     "quant_get_budget_diagnostics",
     "quant_get_cashflow",
     "quant_get_expenses",
+    "quant_get_goals",
     "quant_get_income",
     "quant_simulate_spending",
     "scoring_burn_stats",
@@ -159,6 +161,13 @@
       "fact_source_override": null,
       "summary": "Expense breakdown"
     },
+    "quant_get_goals": {
+      "extractors": [
+        "extract_no_facts"
+      ],
+      "fact_source_override": null,
+      "summary": "Listing goals"
+    },
     "quant_get_income": {
       "extractors": [
         "extract_quant_facts"
@@ -292,6 +301,7 @@
     "market_macro_indicators",
     "market_snapshot",
     "propose_budget_plan",
+    "propose_goal_change",
     "propose_installment",
     "propose_savings_transfer",
     "propose_subscription_change",
@@ -306,6 +316,7 @@
     "quant_get_budget_diagnostics",
     "quant_get_cashflow",
     "quant_get_expenses",
+    "quant_get_goals",
     "quant_get_income",
     "quant_simulate_spending",
     "risk_analyze_drawdown",
@@ -338,6 +349,7 @@
     "market_macro_indicators",
     "market_snapshot",
     "propose_budget_plan",
+    "propose_goal_change",
     "propose_installment",
     "propose_savings_transfer",
     "propose_subscription_change",
@@ -352,6 +364,7 @@
     "quant_get_budget_diagnostics",
     "quant_get_cashflow",
     "quant_get_expenses",
+    "quant_get_goals",
     "quant_get_income",
     "quant_simulate_spending",
     "risk_analyze_drawdown",
@@ -701,7 +714,7 @@
       "results": {
         "fetch_tool_name": "tool_result_fetch",
         "max_result_chars": 30000,
-        "never_persist": false,
+        "never_persist": true,
         "persist_above_chars": 12000,
         "reference_kind": "json_ref"
       },
@@ -765,7 +778,7 @@
       "results": {
         "fetch_tool_name": "tool_result_fetch",
         "max_result_chars": 30000,
-        "never_persist": false,
+        "never_persist": true,
         "persist_above_chars": 12000,
         "reference_kind": "json_ref"
       },
@@ -830,7 +843,7 @@
       "results": {
         "fetch_tool_name": "tool_result_fetch",
         "max_result_chars": 30000,
-        "never_persist": false,
+        "never_persist": true,
         "persist_above_chars": 12000,
         "reference_kind": "json_ref"
       },
@@ -923,7 +936,7 @@
       "results": {
         "fetch_tool_name": "tool_result_fetch",
         "max_result_chars": 30000,
-        "never_persist": false,
+        "never_persist": true,
         "persist_above_chars": 12000,
         "reference_kind": "json_ref"
       },
@@ -970,7 +983,7 @@
       "results": {
         "fetch_tool_name": "tool_result_fetch",
         "max_result_chars": 30000,
-        "never_persist": false,
+        "never_persist": true,
         "persist_above_chars": 12000,
         "reference_kind": "json_ref"
       },
@@ -1027,7 +1040,7 @@
       "results": {
         "fetch_tool_name": "tool_result_fetch",
         "max_result_chars": 30000,
-        "never_persist": false,
+        "never_persist": true,
         "persist_above_chars": 12000,
         "reference_kind": "json_ref"
       },
@@ -1069,7 +1082,7 @@
       "results": {
         "fetch_tool_name": "tool_result_fetch",
         "max_result_chars": 30000,
-        "never_persist": false,
+        "never_persist": true,
         "persist_above_chars": 12000,
         "reference_kind": "json_ref"
       },
@@ -1209,6 +1222,187 @@
           "required": [
             "month",
             "scenarios"
+          ],
+          "type": "object"
+        },
+        "strict": false,
+        "type": "function"
+      }
+    },
+    {
+      "aliases": [],
+      "display": {
+        "collapse_kind": "default",
+        "group": "proposal",
+        "result_kind": "approval",
+        "user_facing_name": "Propose Goal Change"
+      },
+      "facts": {
+        "default_summary": "",
+        "extractors": [],
+        "fact_source_override": null
+      },
+      "is_native": false,
+      "name": "propose_goal_change",
+      "permission": {
+        "decision": "allow",
+        "reason": null,
+        "rule_id": null
+      },
+      "results": {
+        "fetch_tool_name": "tool_result_fetch",
+        "max_result_chars": 30000,
+        "never_persist": false,
+        "persist_above_chars": 12000,
+        "reference_kind": "json_ref"
+      },
+      "spec": {
+        "description": "Prepare a quantified financial goal proposal for user approval. Use this after translating a natural-language goal into measurable Quant/deepscan metrics, for example survival_runway.months >= 5 plus guardrails such as savings_rate >= 20. The proposal must be reviewed/approved before it creates or updates a goal. After success, do not repeat goal details in prose—one short line directing the user to the proposal UI is enough.",
+        "name": "propose_goal_change",
+        "parameters": {
+          "additionalProperties": false,
+          "properties": {
+            "action": {
+              "description": "Create a new goal or update an existing goal.",
+              "enum": [
+                "create",
+                "update"
+              ],
+              "type": "string"
+            },
+            "goal_id": {
+              "description": "Required when action is update.",
+              "type": "string"
+            },
+            "guardrails": {
+              "items": {
+                "additionalProperties": false,
+                "properties": {
+                  "enabled": {
+                    "type": "boolean"
+                  },
+                  "label": {
+                    "type": "string"
+                  },
+                  "metric_id": {
+                    "type": "string"
+                  },
+                  "operator": {
+                    "enum": [
+                      "gte",
+                      "lte",
+                      "eq"
+                    ],
+                    "type": "string"
+                  },
+                  "target_value": {
+                    "type": "number"
+                  },
+                  "unit": {
+                    "type": "string"
+                  }
+                },
+                "required": [
+                  "metric_id",
+                  "operator",
+                  "target_value"
+                ],
+                "type": "object"
+              },
+              "type": "array"
+            },
+            "linked_piggy_bank_id": {
+              "type": "string"
+            },
+            "memo": {
+              "description": "1-3 short sentences explaining how the natural-language goal was quantified and what the user should verify before approval.",
+              "type": "string"
+            },
+            "metadata": {
+              "type": "object"
+            },
+            "patch": {
+              "description": "Required when action is update; fields to change on the goal.",
+              "type": "object"
+            },
+            "primary_metric": {
+              "additionalProperties": false,
+              "properties": {
+                "label": {
+                  "type": "string"
+                },
+                "metric_id": {
+                  "type": "string"
+                },
+                "operator": {
+                  "enum": [
+                    "gte",
+                    "lte",
+                    "eq"
+                  ],
+                  "type": "string"
+                },
+                "target_value": {
+                  "type": "number"
+                },
+                "unit": {
+                  "type": "string"
+                }
+              },
+              "required": [
+                "metric_id",
+                "operator",
+                "target_value"
+              ],
+              "type": "object"
+            },
+            "priority": {
+              "enum": [
+                "critical",
+                "standard",
+                "aspirational"
+              ],
+              "type": "string"
+            },
+            "scope_ref_id": {
+              "type": "string"
+            },
+            "scope_type": {
+              "enum": [
+                "ledger",
+                "account",
+                "category",
+                "tag",
+                "piggy_bank"
+              ],
+              "type": "string"
+            },
+            "scope_value": {
+              "type": "string"
+            },
+            "status": {
+              "enum": [
+                "draft",
+                "active",
+                "paused",
+                "completed",
+                "archived"
+              ],
+              "type": "string"
+            },
+            "target_date": {
+              "type": "string"
+            },
+            "template_id": {
+              "description": "Optional stable goal template id such as runway_cash_reserve. If omitted, the backend derives one from title and metric_id.",
+              "type": "string"
+            },
+            "title": {
+              "type": "string"
+            }
+          },
+          "required": [
+            "action"
           ],
           "type": "object"
         },
@@ -1765,7 +1959,7 @@
       "results": {
         "fetch_tool_name": "tool_result_fetch",
         "max_result_chars": 30000,
-        "never_persist": false,
+        "never_persist": true,
         "persist_above_chars": 12000,
         "reference_kind": "json_ref"
       },
@@ -1811,7 +2005,7 @@
       "results": {
         "fetch_tool_name": "tool_result_fetch",
         "max_result_chars": 30000,
-        "never_persist": false,
+        "never_persist": true,
         "persist_above_chars": 12000,
         "reference_kind": "json_ref"
       },
@@ -1859,7 +2053,7 @@
       "results": {
         "fetch_tool_name": "tool_result_fetch",
         "max_result_chars": 30000,
-        "never_persist": false,
+        "never_persist": true,
         "persist_above_chars": 12000,
         "reference_kind": "json_ref"
       },
@@ -1939,7 +2133,7 @@
       "results": {
         "fetch_tool_name": "tool_result_fetch",
         "max_result_chars": 30000,
-        "never_persist": false,
+        "never_persist": true,
         "persist_above_chars": 12000,
         "reference_kind": "json_ref"
       },
@@ -2016,7 +2210,7 @@
       "results": {
         "fetch_tool_name": "tool_result_fetch",
         "max_result_chars": 30000,
-        "never_persist": false,
+        "never_persist": true,
         "persist_above_chars": 12000,
         "reference_kind": "json_ref"
       },
@@ -2057,7 +2251,7 @@
       "results": {
         "fetch_tool_name": "tool_result_fetch",
         "max_result_chars": 30000,
-        "never_persist": false,
+        "never_persist": true,
         "persist_above_chars": 12000,
         "reference_kind": "json_ref"
       },
@@ -2104,7 +2298,7 @@
       "results": {
         "fetch_tool_name": "tool_result_fetch",
         "max_result_chars": 30000,
-        "never_persist": false,
+        "never_persist": true,
         "persist_above_chars": 12000,
         "reference_kind": "json_ref"
       },
@@ -2153,7 +2347,7 @@
       "results": {
         "fetch_tool_name": "tool_result_fetch",
         "max_result_chars": 30000,
-        "never_persist": false,
+        "never_persist": true,
         "persist_above_chars": 12000,
         "reference_kind": "json_ref"
       },
@@ -2202,7 +2396,7 @@
       "results": {
         "fetch_tool_name": "tool_result_fetch",
         "max_result_chars": 30000,
-        "never_persist": false,
+        "never_persist": true,
         "persist_above_chars": 12000,
         "reference_kind": "json_ref"
       },
@@ -2287,6 +2481,53 @@
         "collapse_kind": "default",
         "group": "quant",
         "result_kind": "text",
+        "user_facing_name": "Quant Get Goals"
+      },
+      "facts": {
+        "default_summary": "Listing goals",
+        "extractors": [
+          "extract_no_facts"
+        ],
+        "fact_source_override": null
+      },
+      "is_native": false,
+      "name": "quant_get_goals",
+      "permission": {
+        "decision": "allow",
+        "reason": null,
+        "rule_id": null
+      },
+      "results": {
+        "fetch_tool_name": "tool_result_fetch",
+        "max_result_chars": 30000,
+        "never_persist": true,
+        "persist_above_chars": 12000,
+        "reference_kind": "json_ref"
+      },
+      "spec": {
+        "description": "List the user's quantified financial goals straight from the ledger: each goal's title, status, priority, scope, primary metric target, target date, and latest evaluation status. This is the authoritative way to answer 'what goals do I have' or to check existing goals before proposing changes—never infer goals from balances, budgets, or transaction matches. Returns active goals by default; set include_inactive to include drafts/archived.",
+        "name": "quant_get_goals",
+        "parameters": {
+          "additionalProperties": false,
+          "properties": {
+            "include_inactive": {
+              "default": false,
+              "description": "When true, also return non-active goals (draft, paused, archived, completed). Defaults to active goals only.",
+              "type": "boolean"
+            }
+          },
+          "type": "object"
+        },
+        "strict": false,
+        "type": "function"
+      }
+    },
+    {
+      "aliases": [],
+      "display": {
+        "collapse_kind": "default",
+        "group": "quant",
+        "result_kind": "text",
         "user_facing_name": "Quant Get Income"
       },
       "facts": {
@@ -2306,7 +2547,7 @@
       "results": {
         "fetch_tool_name": "tool_result_fetch",
         "max_result_chars": 30000,
-        "never_persist": false,
+        "never_persist": true,
         "persist_above_chars": 12000,
         "reference_kind": "json_ref"
       },
@@ -2360,7 +2601,7 @@
       "results": {
         "fetch_tool_name": "tool_result_fetch",
         "max_result_chars": 30000,
-        "never_persist": false,
+        "never_persist": true,
         "persist_above_chars": 12000,
         "reference_kind": "json_ref"
       },
@@ -2424,7 +2665,7 @@
       "results": {
         "fetch_tool_name": "tool_result_fetch",
         "max_result_chars": 30000,
-        "never_persist": false,
+        "never_persist": true,
         "persist_above_chars": 12000,
         "reference_kind": "json_ref"
       },
@@ -2489,7 +2730,7 @@
       "results": {
         "fetch_tool_name": "tool_result_fetch",
         "max_result_chars": 30000,
-        "never_persist": false,
+        "never_persist": true,
         "persist_above_chars": 12000,
         "reference_kind": "json_ref"
       },
@@ -2555,7 +2796,7 @@
       "results": {
         "fetch_tool_name": "tool_result_fetch",
         "max_result_chars": 30000,
-        "never_persist": false,
+        "never_persist": true,
         "persist_above_chars": 12000,
         "reference_kind": "json_ref"
       },
@@ -2611,7 +2852,7 @@
       "results": {
         "fetch_tool_name": "tool_result_fetch",
         "max_result_chars": 30000,
-        "never_persist": false,
+        "never_persist": true,
         "persist_above_chars": 12000,
         "reference_kind": "json_ref"
       },
@@ -2668,7 +2909,7 @@
       "results": {
         "fetch_tool_name": "tool_result_fetch",
         "max_result_chars": 30000,
-        "never_persist": false,
+        "never_persist": true,
         "persist_above_chars": 12000,
         "reference_kind": "json_ref"
       },
@@ -2734,7 +2975,7 @@
       "results": {
         "fetch_tool_name": "tool_result_fetch",
         "max_result_chars": 30000,
-        "never_persist": false,
+        "never_persist": true,
         "persist_above_chars": 12000,
         "reference_kind": "json_ref"
       },
@@ -3388,7 +3629,7 @@
       "results": {
         "fetch_tool_name": "tool_result_fetch",
         "max_result_chars": 30000,
-        "never_persist": false,
+        "never_persist": true,
         "persist_above_chars": 12000,
         "reference_kind": "json_ref"
       },
@@ -3456,7 +3697,7 @@
       "results": {
         "fetch_tool_name": "tool_result_fetch",
         "max_result_chars": 30000,
-        "never_persist": false,
+        "never_persist": true,
         "persist_above_chars": 12000,
         "reference_kind": "json_ref"
       },

@@ -253,7 +253,13 @@ async def test_avatar_upload_updates_supabase_user_profile(monkeypatch) -> None:
             )
 
     class FakeUploadFile:
-        async def read(self) -> bytes:
+        def __init__(self) -> None:
+            self._sent = False
+
+        async def read(self, _size: int = -1) -> bytes:
+            if self._sent:
+                return b""
+            self._sent = True
             return b"\x89PNG\r\n\x1a\navatar"
 
     async def fake_persist_user_avatar(*, user_id, raw):
@@ -305,3 +311,49 @@ async def test_avatar_upload_updates_supabase_user_profile(monkeypatch) -> None:
             "https://project.supabase.co/storage/v1/object/public/avatars/a/avatar.png"
         ),
     }
+
+
+@pytest.mark.asyncio
+async def test_avatar_upload_rejects_oversized_file_before_storage(monkeypatch) -> None:
+    auth_user_id = uuid4()
+    called = False
+
+    class OversizedUploadFile:
+        def __init__(self) -> None:
+            self.remaining = auth_router.AVATAR_UPLOAD_MAX_BYTES + 1
+
+        async def read(self, size: int = -1) -> bytes:
+            if self.remaining <= 0:
+                return b""
+            chunk_size = self.remaining if size < 0 else min(size, self.remaining)
+            self.remaining -= chunk_size
+            return b"x" * chunk_size
+
+    class FakeAvatarStorage:
+        async def upload_user_avatar(self, *, user_id, raw):
+            nonlocal called
+            called = True
+            return "https://example.test/avatar.png"
+
+    monkeypatch.setattr(
+        auth_router,
+        "build_avatar_storage",
+        lambda: FakeAvatarStorage(),
+    )
+
+    with pytest.raises(HTTPException) as exc_info:
+        await auth_router.upload_user_avatar(
+            user_write_header=USER_WRITE_HEADER_VALUE,
+            user=CurrentUser(
+                id=auth_user_id,
+                username="jjj",
+                display_name="J",
+                avatar_url=None,
+                is_admin=False,
+            ),
+            memory=None,
+            file=OversizedUploadFile(),
+        )
+
+    assert exc_info.value.status_code == 413
+    assert called is False

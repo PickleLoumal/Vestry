@@ -41,7 +41,7 @@ from vestry.runtime.contracts import (
     RunStartedEvent,
     RuntimeStreamEvent,
 )
-from vestry.runtime.session_actor import SessionActor
+from vestry.runtime.session_actor import SessionActor, SessionManager
 
 # ---------------------------------------------------------------------------
 # DB fixtures (mirror tests/test_structured_history_storage.py)
@@ -140,10 +140,12 @@ async def _append(
     session_id: str,
     run_id: str,
     *events: RuntimeStreamEvent,
+    user_id: str | None = None,
 ) -> None:
     await store.append_batch(
         run_id=run_id,
         session_id=session_id,
+        user_id=user_id,
         events=list(events),
     )
 
@@ -295,6 +297,72 @@ async def test_active_chain_falls_back_to_user_history_when_active_tip_is_dangli
     assert [item.interaction_id for item in history] == [child, root]
 
 
+@pytest.mark.asyncio
+async def test_get_interaction_requires_matching_user(
+    memory_service: MemoryService,
+) -> None:
+    pfx = uuid.uuid4().hex
+    session_id = f"sess-{pfx}"
+    owner = f"user-{pfx}"
+    foreign = f"user-foreign-{pfx}"
+    interaction_id = f"{pfx}-turn"
+    await _insert_conversation(
+        memory_service,
+        conv_id=interaction_id,
+        session_id=session_id,
+        user_id=owner,
+        parent_id=None,
+        branch_id="branch-main",
+        created_at=_BASE_TIME,
+    )
+
+    owner_row = await memory_service.get_interaction(
+        session_id=session_id,
+        interaction_id=interaction_id,
+        user_id=owner,
+    )
+
+    assert owner_row.interaction_id == interaction_id
+    with pytest.raises(KeyError):
+        await memory_service.get_interaction(
+            session_id=session_id,
+            interaction_id=interaction_id,
+            user_id=foreign,
+        )
+
+
+@pytest.mark.asyncio
+async def test_active_tip_requires_matching_user(
+    memory_service: MemoryService,
+) -> None:
+    pfx = uuid.uuid4().hex
+    session_id = f"sess-{pfx}"
+    owner = f"user-{pfx}"
+    tip = f"{pfx}-tip"
+    await _set_session_meta(
+        memory_service,
+        session_id=session_id,
+        user_id=owner,
+        active_branch_id="branch-main",
+        active_tip=tip,
+    )
+
+    assert (
+        await memory_service.get_active_tip_interaction_id(
+            session_id,
+            user_id=owner,
+        )
+        == tip
+    )
+    assert (
+        await memory_service.get_active_tip_interaction_id(
+            session_id,
+            user_id=f"user-foreign-{pfx}",
+        )
+        is None
+    )
+
+
 # ===========================================================================
 # 2. chat_run_events.list_events(run_ids=...)
 # ===========================================================================
@@ -328,6 +396,38 @@ async def test_list_events_run_ids_filters_and_preserves_order(
 
     none_filter = await store.list_events(session_id=session_id, run_ids=None)
     assert len(none_filter) == 4
+
+
+@pytest.mark.asyncio
+async def test_list_events_filters_by_user_id(
+    memory_service: MemoryService,
+) -> None:
+    store = ChatRunEventStore(memory=memory_service)
+    session_id = f"sess-{uuid.uuid4().hex}"
+    run_owner = f"{session_id}-owner"
+    run_other = f"{session_id}-other"
+
+    await _append(
+        store,
+        session_id,
+        run_owner,
+        _started(run_owner, 0),
+        user_id="owner-user",
+    )
+    await _append(
+        store,
+        session_id,
+        run_other,
+        _started(run_other, 0),
+        user_id="other-user",
+    )
+
+    owner_records = await store.list_events(
+        session_id=session_id,
+        user_id="owner-user",
+    )
+
+    assert [record.run_id for record in owner_records] == [run_owner]
 
 
 @pytest.mark.asyncio
@@ -386,13 +486,42 @@ async def test_running_run_ids_excludes_terminal_runs(
 # ===========================================================================
 
 
-def _actor(memory: MemoryService, session_id: str) -> SessionActor:
+def _actor(
+    memory: MemoryService,
+    session_id: str,
+    *,
+    owner_user_id: str = "dev-token",
+) -> SessionActor:
     store = ChatRunEventStore(memory=memory)
     return SessionActor(
         session_id,
+        owner_user_id=owner_user_id,
         chat_service=None,  # type: ignore[arg-type]  # unused by fetch_replay
         event_store=store,
     )
+
+
+@pytest.mark.asyncio
+async def test_session_manager_separates_same_session_id_by_owner(
+    memory_service: MemoryService,
+) -> None:
+    store = ChatRunEventStore(memory=memory_service)
+    manager = SessionManager(
+        chat_service=None,  # type: ignore[arg-type]
+        event_store=store,
+    )
+    session_id = f"sess-{uuid.uuid4().hex}"
+
+    owner_a = await manager.get_or_create(session_id, owner_user_id="user-a")
+    owner_b = await manager.get_or_create(session_id, owner_user_id="user-b")
+    owner_a_again = await manager.get_or_create(session_id, owner_user_id="user-a")
+
+    assert owner_a is owner_a_again
+    assert owner_a is not owner_b
+    with pytest.raises(PermissionError):
+        owner_a.attach(actor="user-b")
+
+    await manager.shutdown()
 
 
 @pytest.mark.asyncio
@@ -434,24 +563,46 @@ async def test_fetch_replay_filters_sibling_keeps_inflight_and_running(
         active_tip=edited,
     )
 
-    actor = _actor(memory_service, session_id)
+    actor = _actor(memory_service, session_id, owner_user_id=user_id)
     store = actor._store
 
     # run_id == interaction_id on the main path; both terminal.
-    await _append(store, session_id, root, _started(root, 0), _completed(root, 1))
     await _append(
-        store, session_id, sibling, _started(sibling, 0), _completed(sibling, 1)
+        store,
+        session_id,
+        root,
+        _started(root, 0),
+        _completed(root, 1),
+        user_id=user_id,
     )
     await _append(
-        store, session_id, edited, _started(edited, 0), _completed(edited, 1)
+        store,
+        session_id,
+        sibling,
+        _started(sibling, 0),
+        _completed(sibling, 1),
+        user_id=user_id,
+    )
+    await _append(
+        store,
+        session_id,
+        edited,
+        _started(edited, 0),
+        _completed(edited, 1),
+        user_id=user_id,
     )
     # In-flight run: terminal AND absent from rag_conversations, so only the
     # _active_run_id whitelist (not running_run_ids) can keep it.
     await _append(
-        store, session_id, inflight, _started(inflight, 0), _completed(inflight, 1)
+        store,
+        session_id,
+        inflight,
+        _started(inflight, 0),
+        _completed(inflight, 1),
+        user_id=user_id,
     )
     # Orphan run: no terminal, absent from rag_conversations -> running_run_ids.
-    await _append(store, session_id, orphan, _started(orphan, 0))
+    await _append(store, session_id, orphan, _started(orphan, 0), user_id=user_id)
 
     actor._active_run_id = inflight
 
@@ -469,23 +620,37 @@ async def test_fetch_replay_filters_sibling_keeps_inflight_and_running(
 
 
 @pytest.mark.asyncio
-async def test_fetch_replay_unfiltered_when_no_active_tip(
+async def test_fetch_replay_user_scoped_when_no_active_tip(
     memory_service: MemoryService,
 ) -> None:
     """(d) No active tip -> get_active_chain_interaction_ids returns None ->
-    replay is unfiltered (every run's events come back)."""
+    replay keeps current-user runs but does not cross actor boundaries."""
     session_id = f"sess-{uuid.uuid4().hex}"
-    actor = _actor(memory_service, session_id)
+    user_id = f"user-{uuid.uuid4().hex}"
+    actor = _actor(memory_service, session_id, owner_user_id=user_id)
     store = actor._store
     run_a = f"{session_id}-a"
     run_b = f"{session_id}-b"
+    run_other = f"{session_id}-other"
 
-    await _append(store, session_id, run_a, _started(run_a, 0), _completed(run_a, 1))
-    await _append(store, session_id, run_b, _started(run_b, 0))
-
-    records = await actor.fetch_replay(
-        after_seq=0, user_id=f"user-{uuid.uuid4().hex}"
+    await _append(
+        store,
+        session_id,
+        run_a,
+        _started(run_a, 0),
+        _completed(run_a, 1),
+        user_id=user_id,
     )
+    await _append(store, session_id, run_b, _started(run_b, 0), user_id=user_id)
+    await _append(
+        store,
+        session_id,
+        run_other,
+        _started(run_other, 0),
+        user_id=f"user-{uuid.uuid4().hex}",
+    )
+
+    records = await actor.fetch_replay(after_seq=0, user_id=user_id)
 
     assert {r.run_id for r in records} == {run_a, run_b}
 
@@ -520,12 +685,20 @@ async def test_fetch_replay_degrades_to_unfiltered_on_chain_error(
         active_tip=root,
     )
 
-    actor = _actor(memory_service, session_id)
+    actor = _actor(memory_service, session_id, owner_user_id=user_id)
     store = actor._store
     run_a = f"{pfx}-a"
     run_b = f"{pfx}-b"
-    await _append(store, session_id, run_a, _started(run_a, 0))
-    await _append(store, session_id, run_b, _started(run_b, 0))
+    run_other = f"{pfx}-other"
+    await _append(store, session_id, run_a, _started(run_a, 0), user_id=user_id)
+    await _append(store, session_id, run_b, _started(run_b, 0), user_id=user_id)
+    await _append(
+        store,
+        session_id,
+        run_other,
+        _started(run_other, 0),
+        user_id=f"user-{uuid.uuid4().hex}",
+    )
 
     async def _boom(*args: Any, **kwargs: Any) -> set[str] | None:
         del args, kwargs
@@ -547,8 +720,13 @@ class _StubMemory:
     def __init__(self, active_tip: str | None) -> None:
         self._tip = active_tip
 
-    async def get_active_tip_interaction_id(self, session_id: str) -> str | None:
-        del session_id
+    async def get_active_tip_interaction_id(
+        self,
+        session_id: str,
+        *,
+        user_id: str | None = None,
+    ) -> str | None:
+        del session_id, user_id
         return self._tip
 
 
