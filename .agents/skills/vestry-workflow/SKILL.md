@@ -93,6 +93,8 @@ When touching API response schemas, add both:
 
 Always run the smallest meaningful checks for the touched layers. Prefer targeted tests over full-suite noise.
 
+Do not over-validate by habit. For narrow UI polish, copy, spacing, Tailwind class, or presentational-only changes, use the lightest relevant validation such as `git diff --check` or no command if the edit is visually obvious and low risk. Run TypeScript, Vitest, pytest, ruff, or Biome only when the change touches types, data flow, shared logic, API contracts, state transitions, or a bug seam where a targeted regression check is useful. Do not repeatedly run the same check after every tiny follow-up unless the follow-up could affect that check.
+
 Baseline finish commands:
 
 ```bash
