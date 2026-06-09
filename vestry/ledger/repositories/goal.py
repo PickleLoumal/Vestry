@@ -9,7 +9,11 @@ from typing import Any
 from sqlalchemy import select
 
 from vestry.ledger.db import session_scope
-from vestry.ledger.models import GoalEvaluationSnapshotModel, GoalModel
+from vestry.ledger.models import (
+    GoalEvaluationSnapshotModel,
+    GoalModel,
+    PiggyBankModel,
+)
 from vestry.ledger.repositories.base import LedgerRepositoryBase
 
 _GOAL_EDITABLE_FIELDS = {
@@ -160,6 +164,11 @@ class LedgerGoalRepository(LedgerRepositoryBase):
         )
         async with session_scope() as session:
             ledger_id = await self._resolve_ledger_id(session)
+            linked_piggy_bank_id = await self._resolve_linked_piggy_bank_id(
+                session=session,
+                ledger_id=ledger_id,
+                piggy_bank_id=payload.get("linked_piggy_bank_id"),
+            )
             row = GoalModel(
                 ledger_id=ledger_id,
                 title=str(payload["title"]),
@@ -176,7 +185,7 @@ class LedgerGoalRepository(LedgerRepositoryBase):
                 ),
                 guardrails=self._json_list(payload.get("guardrails")),
                 target_date=self._to_date_or_none(payload.get("target_date")),
-                linked_piggy_bank_id=self._coerce_uuid(payload.get("linked_piggy_bank_id")),
+                linked_piggy_bank_id=linked_piggy_bank_id,
                 metadata_json=dict(payload.get("metadata") or {}),
             )
             session.add(row)
@@ -194,10 +203,34 @@ class LedgerGoalRepository(LedgerRepositoryBase):
             row = await session.get(GoalModel, self._coerce_uuid(goal_id))
             if row is None or row.ledger_id != ledger_id:
                 return None
+            if "linked_piggy_bank_id" in patch:
+                patch = dict(patch)
+                patch["linked_piggy_bank_id"] = (
+                    await self._resolve_linked_piggy_bank_id(
+                        session=session,
+                        ledger_id=ledger_id,
+                        piggy_bank_id=patch.get("linked_piggy_bank_id"),
+                    )
+                )
             self._apply_patch(row, patch)
             await session.flush()
             await session.refresh(row)
             return self._to_dict(row)
+
+    async def _resolve_linked_piggy_bank_id(
+        self,
+        *,
+        session,
+        ledger_id,
+        piggy_bank_id: Any,
+    ):
+        piggy_bank_uuid = self._coerce_uuid(piggy_bank_id)
+        if piggy_bank_uuid is None:
+            return None
+        piggy_bank = await session.get(PiggyBankModel, piggy_bank_uuid)
+        if piggy_bank is None or piggy_bank.ledger_id != ledger_id:
+            raise ValueError("Piggy bank not found in ledger")
+        return piggy_bank_uuid
 
     async def create_evaluation_snapshot(
         self,

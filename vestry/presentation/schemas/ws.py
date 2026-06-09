@@ -29,6 +29,7 @@ class SubscribeOp(BaseModel):
     op: Literal["subscribe"] = "subscribe"
     session_id: str = Field(min_length=1)
     after_seq: int = Field(default=0, ge=0)
+    access_token: str | None = Field(default=None, min_length=1, max_length=8192)
 
 
 class UserTurnOpModel(BaseModel):

@@ -98,14 +98,21 @@ async def verify_bearer_token(
             "auth_token_check",
             token_configured=True,
             token_length=len(expected_token),
-            received_prefix=token[:3] if len(token) >= 3 else "",
         )
     else:
         logger.debug("auth_token_check", token_configured=False, mode="development")
 
     if not expected_token:
-        # No token configured - allow any token (development mode)
-        return token
+        if get_settings().dev_bearer_fallback_enabled:
+            # Explicit local-only escape hatch for old dev scripts.
+            return token
+        raise HTTPException(
+            status_code=503,
+            detail=(
+                "Bearer auth unavailable: VESTRY_API_TOKEN is not configured. "
+                "Set VESTRY_DEV_BEARER_FALLBACK_ENABLED=true only for local development."
+            ),
+        )
 
     if token != expected_token:
         raise HTTPException(status_code=401, detail="Invalid token")
@@ -273,7 +280,6 @@ async def _get_current_user_from_supabase(authorization: str | None) -> CurrentU
             "supabase_auth_401",
             reason="jwt_verify_failed",
             error=str(exc),
-            token_prefix=token[:20] if len(token) >= 20 else token,
         )
         raise HTTPException(status_code=401, detail=str(exc)) from exc
 

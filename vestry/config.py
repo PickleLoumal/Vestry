@@ -170,6 +170,17 @@ class Settings(BaseSettings):
         default=False,
         description="Enable full agentic multi-turn execution mode",
     )
+    dev_bearer_fallback_enabled: bool = Field(
+        default=False,
+        validation_alias=AliasChoices(
+            "dev_bearer_fallback_enabled",
+            "VESTRY_DEV_BEARER_FALLBACK_ENABLED",
+        ),
+        description=(
+            "Allow arbitrary bearer tokens only for explicit local development "
+            "when Supabase auth and VESTRY_API_TOKEN are both unavailable."
+        ),
+    )
     xai_max_turns: int = Field(
         default=5,
         ge=1,

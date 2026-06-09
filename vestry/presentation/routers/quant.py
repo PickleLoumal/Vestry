@@ -19,6 +19,7 @@ from vestry.agents.quant.models import CategoryMatrixResponse, QuantReport
 from vestry.domain.interfaces import IQuantAgent
 from vestry.ledger.repositories.analytics import LedgerAnalyticsRepository
 from vestry.ledger.repositories.fx import MissingFxRatesError
+from vestry.ledger.tenancy import ledger_owner_scope
 from vestry.logging import get_logger
 from vestry.presentation.dependencies import (
     CurrentUser,
@@ -62,20 +63,19 @@ async def quant_deepscan(
         but not used - SQL fast path doesn't require pagination.
     """
     try:
-        if hasattr(agent, "sql_repo"):
-            agent.sql_repo = LedgerAnalyticsRepository(owner_user_id=current_user.actor)
-        # Service layer returns Pydantic model
-        # FastAPI handles serialization via response_model
-        return await agent.perform_deep_scan(
-            cash_flow_months=body.cash_flow_months,
-            shock_income_drop_pct=body.shock_income_drop_pct,
-            shock_expense_increase_pct=body.shock_expense_increase_pct,
-            fx_rates=body.fx_rates,
-            account_id=body.account_id,
-            account_activity_days=body.account_activity_days,
-            tag=body.tag,
-            overview_anchor_date=body.overview_anchor_date,
-        )
+        with ledger_owner_scope(current_user.actor):
+            # Service layer returns Pydantic model
+            # FastAPI handles serialization via response_model
+            return await agent.perform_deep_scan(
+                cash_flow_months=body.cash_flow_months,
+                shock_income_drop_pct=body.shock_income_drop_pct,
+                shock_expense_increase_pct=body.shock_expense_increase_pct,
+                fx_rates=body.fx_rates,
+                account_id=body.account_id,
+                account_activity_days=body.account_activity_days,
+                tag=body.tag,
+                overview_anchor_date=body.overview_anchor_date,
+            )
 
     except MissingFxRatesError as exc:
         raise missing_fx_http_exception(exc) from exc

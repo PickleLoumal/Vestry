@@ -47,6 +47,9 @@ from vestry.presentation.schemas.auth import (
 
 router = APIRouter(prefix="/auth", tags=["Auth"])
 
+AVATAR_UPLOAD_MAX_BYTES = 2 * 1024 * 1024
+UPLOAD_CHUNK_BYTES = 64 * 1024
+
 
 def _supabase_product_auth_enabled() -> bool:
     return bool(settings.supabase_url)
@@ -144,8 +147,8 @@ async def upload_user_avatar(
 ) -> UserMeResponse:
     if user_write_header != USER_WRITE_HEADER_VALUE:
         raise HTTPException(status_code=403, detail="Missing user write header")
-    raw = await file.read()
     try:
+        raw = await _read_upload_bytes_limited(file, max_bytes=AVATAR_UPLOAD_MAX_BYTES)
         updated = await _product_auth_facade(memory).update_avatar(
             user_id=user.id,
             raw=raw,
@@ -184,6 +187,26 @@ async def update_user_me(
     except ValueError as exc:
         raise HTTPException(status_code=400, detail=str(exc)) from exc
     return _auth_user_response(updated)
+
+
+async def _read_upload_bytes_limited(
+    file: UploadFile,
+    *,
+    max_bytes: int,
+) -> bytes:
+    chunks: list[bytes] = []
+    total = 0
+    while True:
+        chunk = await file.read(UPLOAD_CHUNK_BYTES)
+        if not chunk:
+            break
+        total += len(chunk)
+        if total > max_bytes:
+            raise AvatarTooLargeError("Avatar file too large (max 2MB)")
+        chunks.append(chunk)
+        if len(chunk) < UPLOAD_CHUNK_BYTES:
+            break
+    return b"".join(chunks)
 
 
 def _auth_user_response(user: ProductAuthUser) -> UserMeResponse:

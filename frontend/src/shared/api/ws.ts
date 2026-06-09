@@ -17,7 +17,7 @@ import {
 } from './sse'
 
 export type ChatClientOp =
-  | { op: 'subscribe'; session_id: string; after_seq?: number }
+  | { op: 'subscribe'; session_id: string; after_seq?: number; access_token?: string }
   | {
       op: 'user_turn'
       query: string
@@ -87,7 +87,6 @@ export interface SessionStateMessage {
 }
 
 const WS_MARKER_SUBPROTOCOL = 'vestry.v1'
-const WS_BEARER_PREFIX = 'bearer.'
 const MAX_BACKOFF_MS = 15_000
 
 const toWsUrl = (httpBase: string): string => {
@@ -258,7 +257,6 @@ export class ChatWsClient {
       const token = (await getSupabaseAccessToken()) ?? ''
       if (epoch !== this.connectEpoch || this.closedByCaller || !this.sessionId) return
       const protocols = [WS_MARKER_SUBPROTOCOL]
-      if (token) protocols.push(`${WS_BEARER_PREFIX}${token}`)
 
       const url = toWsUrl(getApiBaseUrl())
       const socket = new WebSocket(url, protocols)
@@ -273,6 +271,7 @@ export class ChatWsClient {
           op: 'subscribe',
           session_id: this.sessionId as string,
           after_seq: this.lastSeq,
+          ...(token ? { access_token: token } : {}),
         })
         for (const op of this.pendingOps.splice(0)) {
           this.rawSend(op)

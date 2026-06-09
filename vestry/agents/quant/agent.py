@@ -19,7 +19,6 @@ v3.1 Citation Reference System:
 
 from __future__ import annotations
 
-import math
 import time
 from datetime import date
 from difflib import SequenceMatcher
@@ -27,7 +26,7 @@ from typing import TYPE_CHECKING, Any
 
 from langfuse import observe
 
-from vestry.domain.health import DataHealthReport, DataHealthStatus
+from vestry.domain.health import DataHealthReport
 from vestry.logging import get_logger
 
 if TYPE_CHECKING:
@@ -62,6 +61,8 @@ from vestry.agents.quant.reports import build_report
 # No imports from simulations.py - all calculations delegated to engines
 from vestry.ledger.repositories.analytics import LedgerAnalyticsRepository
 from vestry.ledger.repositories.fx import LedgerFxService
+from vestry.ledger.tenancy import get_ledger_owner_user_id
+from vestry.orchestrator.runtime_context import get_runtime_user_id
 from vestry.orchestrator.models import QuantDirectives
 
 logger = get_logger(__name__)
@@ -187,7 +188,8 @@ class QuantAgent:
         self._entries_cache = None
         self._options_cache = None
         self._account_set: set[str] | None = None
-        self.sql_repo = LedgerAnalyticsRepository()
+        self._default_sql_repo = LedgerAnalyticsRepository()
+        self._sql_repo_override: Any | None = None
         
         # Citation reference collector (optional, for provenance tracking)
         self.ref_collector = ref_collector
@@ -201,6 +203,19 @@ class QuantAgent:
         self.risk_model_engine = RiskModelEngine(market_data=self.market_data_engine)
         self.cashflow_engine = CashFlowEngine(market_data=self.market_data_engine)
         self.scoring_engine = ScoringEngine()
+
+    @property
+    def sql_repo(self) -> LedgerAnalyticsRepository:
+        if self._sql_repo_override is not None:
+            return self._sql_repo_override
+        owner_user_id = get_runtime_user_id() or get_ledger_owner_user_id()
+        if owner_user_id:
+            return LedgerAnalyticsRepository(owner_user_id=owner_user_id)
+        return self._default_sql_repo
+
+    @sql_repo.setter
+    def sql_repo(self, value: Any) -> None:
+        self._sql_repo_override = value
 
     async def _resolve_reporting_fx_rate(self, currency: str) -> float:
         from_currency = (currency or "HKD").upper()
@@ -1189,19 +1204,6 @@ class QuantAgent:
 
                 # Delegate to ScoringEngine for burn statistics (volatility, etc.)
                 burn_stats = self.scoring_engine.calculate_burn_stats(burn_series)
-                # Runway denominator: arithmetic mean of the same burn_series (must match
-                # metrics.burn_rate.mean). Do not read mean back from burn_stats — rounded
-                # / non-finite numpy values can make `float(mean or 0)` fail the `> 0` check.
-                series_mean_burn = (
-                    (sum(burn_series) / len(burn_series)) if burn_series else 0.0
-                )
-                stats_mean_for_log = burn_stats.get("mean")
-                try:
-                    _sm = float(stats_mean_for_log)
-                    stats_mean_ok = math.isfinite(_sm) and _sm > 0
-                except (TypeError, ValueError):
-                    _sm = 0.0
-                    stats_mean_ok = False
                 # Runway is the income-stable depletion rate: only positive
                 # average net burn should deplete assets under the current
                 # income assumption. Deficit-only burn_stats remain useful as

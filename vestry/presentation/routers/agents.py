@@ -23,6 +23,7 @@ from vestry.application.services.proposal_models import document_to_proposal_gro
 from vestry.application.services.proposals import ProposalVersionConflictError
 from vestry.config import settings
 from vestry.infrastructure.rag.memory import MemoryService
+from vestry.ledger.tenancy import ledger_owner_scope
 from vestry.logging import get_logger
 from vestry.orchestrator.tool_contract import ToolDef
 from vestry.orchestrator.tool_display import build_tool_result_display
@@ -220,7 +221,6 @@ def _tool_catalog_item(tool_def: ToolDef) -> ToolCatalogItem:
 # WebSocket session actor endpoint (VES-168)
 # =============================================================================
 
-_WS_BEARER_PREFIX = "bearer."
 _WS_MARKER_SUBPROTOCOL = "vestry.v1"
 
 
@@ -229,27 +229,29 @@ def _parse_ws_subprotocols(websocket: WebSocket) -> list[str]:
     return [part.strip() for part in raw.split(",") if part.strip()]
 
 
-async def _authorize_ws(websocket: WebSocket) -> tuple[bool, str | None, str]:
-    """Authenticate a WS handshake via the smuggled bearer subprotocol (Q6).
-
-    Browsers cannot set ``Authorization`` on a WebSocket, so the access token
-    rides in ``Sec-WebSocket-Protocol`` as ``bearer.<token>`` alongside a
-    ``vestry.v1`` marker (echoed back to complete the handshake). We reuse the
-    HTTP :func:`get_current_user` path so WS auth matches REST exactly —
-    Supabase JWT when configured, dev bearer / session cookie otherwise — and
-    ``actor`` is the real user id used for ledger tenancy.
-
-    Returns ``(ok, accepted_subprotocol, actor)``.
-    """
+def _accepted_ws_subprotocol(websocket: WebSocket) -> str | None:
     offered = _parse_ws_subprotocols(websocket)
-    token = ""
-    for proto in offered:
-        if proto.startswith(_WS_BEARER_PREFIX):
-            token = proto[len(_WS_BEARER_PREFIX) :]
-            break
-    accepted = _WS_MARKER_SUBPROTOCOL if _WS_MARKER_SUBPROTOCOL in offered else None
+    return _WS_MARKER_SUBPROTOCOL if _WS_MARKER_SUBPROTOCOL in offered else None
 
-    authorization = f"Bearer {token}" if token else None
+
+def _has_legacy_bearer_subprotocol(websocket: WebSocket) -> bool:
+    return any(proto.startswith("bearer.") for proto in _parse_ws_subprotocols(websocket))
+
+
+async def _authorize_ws(
+    websocket: WebSocket,
+    *,
+    access_token: str | None,
+) -> tuple[bool, str]:
+    """Authenticate WS after the first subscribe frame.
+
+    The browser cannot set an ``Authorization`` header for WebSocket handshakes.
+    The old implementation put bearer tokens in ``Sec-WebSocket-Protocol``,
+    which can be logged by proxies. The connection now accepts only the stable
+    marker protocol and carries the bearer token in the first JSON frame.
+    """
+
+    authorization = f"Bearer {access_token}" if access_token else None
     session_cookie = websocket.cookies.get(USER_SESSION_COOKIE_NAME)
     try:
         current_user = await get_current_user(
@@ -262,11 +264,11 @@ async def _authorize_ws(websocket: WebSocket) -> tuple[bool, str | None, str]:
             status=exc.status_code,
             detail=str(exc.detail),
         )
-        return False, accepted, ""
+        return False, ""
     except Exception as exc:
         logger.warning("agents_ws_auth_error", error=str(exc))
-        return False, accepted, ""
-    return True, accepted, current_user.actor
+        return False, ""
+    return True, current_user.actor
 
 
 async def _ws_send_loop(websocket: WebSocket, subscriber, *, after_seq: int) -> None:
@@ -324,7 +326,10 @@ async def _build_ws_session_state(
     active_tip: str | None = None
     if memory is not None:
         try:
-            active_tip = await memory.get_active_tip_interaction_id(session_id)
+            active_tip = await memory.get_active_tip_interaction_id(
+                session_id,
+                user_id=actor,
+            )
         except Exception:
             active_tip = None
 
@@ -369,18 +374,9 @@ async def agents_ws(websocket: WebSocket) -> None:
     Replaces the chat SSE endpoints. The connection subscribes to a resident
     :class:`SessionActor`; reconnection replays from ``after_seq``.
     """
-    ok, accepted, actor = await _authorize_ws(websocket)
-    if not ok:
+    accepted = _accepted_ws_subprotocol(websocket)
+    if _has_legacy_bearer_subprotocol(websocket):
         await websocket.close(code=4401)
-        return
-
-    manager = get_session_manager()
-    if manager is None:
-        await websocket.accept(subprotocol=accepted)
-        await websocket.send_json(
-            {"type": "error", "detail": "Chat runtime is unavailable"}
-        )
-        await websocket.close(code=1011)
         return
 
     await websocket.accept(subprotocol=accepted)
@@ -398,9 +394,28 @@ async def agents_ws(websocket: WebSocket) -> None:
             )
             await websocket.close(code=4400)
             return
+        ok, actor = await _authorize_ws(
+            websocket,
+            access_token=first_op.access_token,
+        )
+        if not ok:
+            await websocket.send_json({"type": "error", "detail": "Unauthorized"})
+            await websocket.close(code=4401)
+            return
 
-        actor_handle = await manager.get_or_create(first_op.session_id)
-        subscriber = actor_handle.attach()
+        manager = get_session_manager()
+        if manager is None:
+            await websocket.send_json(
+                {"type": "error", "detail": "Chat runtime is unavailable"}
+            )
+            await websocket.close(code=1011)
+            return
+
+        actor_handle = await manager.get_or_create(
+            first_op.session_id,
+            owner_user_id=actor,
+        )
+        subscriber = actor_handle.attach(actor=actor)
 
         # Replay persisted events ahead of the live tail (ordered, deduped,
         # active-chain filtered). ``replay_max`` is the max global_seq of the
@@ -488,7 +503,7 @@ def _submit_ws_op(actor_handle, op, *, actor: str) -> None:
             )
         )
     elif isinstance(op, InterruptOpModel):
-        actor_handle.submit(InterruptOp(kind="interrupt"))
+        actor_handle.submit(InterruptOp(kind="interrupt", actor=actor))
     elif isinstance(op, ToolPermissionOpModel):
         actor_handle.submit(
             ToolPermissionOp(
@@ -793,7 +808,6 @@ async def execute_tool_playground(
 ) -> ToolExecuteResponse:
     """Execute a registered read-only local tool outside the model runtime."""
 
-    del current_user
     tool_def = registry.get(body.tool_name.strip())
     if tool_def is None:
         raise HTTPException(status_code=404, detail="Tool is not registered.")
@@ -822,7 +836,8 @@ async def execute_tool_playground(
 
     started_at = time.perf_counter()
     try:
-        output = await handler(arguments)
+        with ledger_owner_scope(current_user.actor):
+            output = await handler(arguments)
     except Exception as exc:
         output = {
             "error": True,

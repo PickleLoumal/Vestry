@@ -522,6 +522,31 @@ _QUANT_TOOLS: list[dict[str, Any]] = [
         },
     ),
     _function_tool(
+        name="quant_get_goals",
+        description=(
+            "List the user's quantified financial goals straight from the ledger: each "
+            "goal's title, status, priority, scope, primary metric target, target date, "
+            "and latest evaluation status. This is the authoritative way to answer "
+            "'what goals do I have' or to check existing goals before proposing changes—"
+            "never infer goals from balances, budgets, or transaction matches. Returns "
+            "active goals by default; set include_inactive to include drafts/archived."
+        ),
+        parameters={
+            "type": "object",
+            "properties": {
+                "include_inactive": {
+                    "type": "boolean",
+                    "default": False,
+                    "description": (
+                        "When true, also return non-active goals (draft, paused, "
+                        "archived, completed). Defaults to active goals only."
+                    ),
+                },
+            },
+            "additionalProperties": False,
+        },
+    ),
+    _function_tool(
         name="quant_eval_formula",
         description=(
             "Safe arithmetic expressions over the live ledger snapshot: variables include "
@@ -1293,11 +1318,28 @@ _FACTS_ONLY_TOOL_NAMES = frozenset({
     "market_macro_indicators",
     "market_historical_returns",
 })
+_NO_PERSIST_FINANCIAL_TOOL_NAMES = frozenset(
+    str(tool["name"])
+    for tool_group in (
+        _QUANT_TOOLS,
+        _CASHFLOW_TOOLS,
+        _RISK_TOOLS,
+        _VALUATION_TOOLS,
+        _MARKET_TOOLS,
+        _SCORING_TOOLS,
+    )
+    for tool in tool_group
+)
 
 
 def _results_spec_for(name: str) -> ToolResultSpec:
     if name in _INLINE_ARTIFACT_TOOL_NAMES:
         return ToolResultSpec(never_persist=True)
+    if name in _NO_PERSIST_FINANCIAL_TOOL_NAMES:
+        return ToolResultSpec(
+            model_view="facts_only" if name in _FACTS_ONLY_TOOL_NAMES else "full",
+            never_persist=True,
+        )
     if name in _FACTS_ONLY_TOOL_NAMES:
         return ToolResultSpec(model_view="facts_only")
     return ToolResultSpec()

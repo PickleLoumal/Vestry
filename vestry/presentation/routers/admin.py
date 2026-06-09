@@ -73,6 +73,9 @@ router = APIRouter(
     dependencies=[Depends(verify_admin_principal)],
 )
 
+MAX_ADMIN_CSV_UPLOAD_BYTES = 5 * 1024 * 1024
+UPLOAD_CHUNK_BYTES = 64 * 1024
+
 
 def _dream_jsonb_dict(value: Any) -> dict[str, Any]:
     parsed = MemoryService._parse_jsonb(value)
@@ -142,14 +145,31 @@ def _track_admin_background_task(request: Request, task: asyncio.Task[Any]) -> N
 
 def _persist_upload_to_temp(upload: UploadFile) -> Path:
     suffix = Path(upload.filename or "upload.csv").suffix or ".csv"
-    with tempfile.NamedTemporaryFile(
-        prefix="vestry_admin_",
-        suffix=suffix,
-        delete=False,
-    ) as tmp:
-        content = upload.file.read()
-        tmp.write(content)
-        return Path(tmp.name)
+    temp_path: Path | None = None
+    try:
+        with tempfile.NamedTemporaryFile(
+            prefix="vestry_admin_",
+            suffix=suffix,
+            delete=False,
+        ) as tmp:
+            temp_path = Path(tmp.name)
+            total = 0
+            while True:
+                chunk = upload.file.read(UPLOAD_CHUNK_BYTES)
+                if not chunk:
+                    break
+                total += len(chunk)
+                if total > MAX_ADMIN_CSV_UPLOAD_BYTES:
+                    raise HTTPException(
+                        status_code=413,
+                        detail="CSV upload too large (max 5MB)",
+                    )
+                tmp.write(chunk)
+            return temp_path
+    except Exception:
+        if temp_path is not None and temp_path.exists():
+            os.unlink(temp_path)
+        raise
 
 
 @router.post(

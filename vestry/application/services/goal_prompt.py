@@ -5,7 +5,9 @@ from __future__ import annotations
 from typing import Any
 
 from vestry.ledger.repositories.goal import LedgerGoalRepository
+from vestry.ledger.tenancy import get_ledger_owner_user_id
 from vestry.orchestrator.prompts.fragments import ActiveGoalSummary
+from vestry.orchestrator.runtime_context import get_runtime_user_id
 
 _OPERATOR_SYMBOL = {
     "gte": ">=",
@@ -18,10 +20,25 @@ class GoalPromptService:
     """Build compact active-goal summaries for the Strategist prompt."""
 
     def __init__(self, repository: Any | None = None) -> None:
-        self._repository = repository or LedgerGoalRepository()
+        # An explicitly injected repository (tests) is reused as-is. When the
+        # service is built as a process singleton, the repository must NOT be
+        # frozen at construction time: ``LedgerRepositoryBase`` resolves the
+        # ledger owner from the ambient tenancy ContextVar, which is unset
+        # during app/DI startup. Reusing that frozen instance would resolve
+        # every user's goals to the first-created ledger (cross-user leak).
+        self._repository_override = repository
+        self._default_repository = repository or LedgerGoalRepository()
+
+    def _resolve_repository(self) -> Any:
+        if self._repository_override is not None:
+            return self._repository_override
+        owner_user_id = get_runtime_user_id() or get_ledger_owner_user_id()
+        if owner_user_id:
+            return LedgerGoalRepository(owner_user_id=owner_user_id)
+        return self._default_repository
 
     async def active_goal_summaries(self) -> tuple[ActiveGoalSummary, ...]:
-        rows = await self._repository.list(active_only=True)
+        rows = await self._resolve_repository().list(active_only=True)
         return tuple(self._summary_from_row(row) for row in rows)
 
     @classmethod

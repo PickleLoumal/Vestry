@@ -6,8 +6,8 @@ from typing import Annotated, Any
 
 from fastapi import APIRouter, Body, Depends, HTTPException, Query
 
-from vestry.ledger.repositories.analytics import LedgerAnalyticsRepository
 from vestry.ledger.repositories.fx import MissingFxRatesError
+from vestry.ledger.tenancy import ledger_owner_scope
 from vestry.logging import get_logger
 from vestry.presentation.dependencies import (
     CurrentUser,
@@ -111,18 +111,17 @@ async def evaluate_goals(
 ) -> GoalEvaluationResponse:
     try:
         actor = _actor_from_current_user(current_user)
-        if actor and hasattr(agent, "sql_repo"):
-            agent.sql_repo = LedgerAnalyticsRepository(owner_user_id=actor)
-        quant_report = await agent.perform_deep_scan(
-            cash_flow_months=body.cash_flow_months,
-            shock_income_drop_pct=body.shock_income_drop_pct,
-            shock_expense_increase_pct=body.shock_expense_increase_pct,
-            fx_rates=body.fx_rates,
-            account_id=body.account_id,
-            account_activity_days=body.account_activity_days,
-            tag=body.tag,
-            overview_anchor_date=body.overview_anchor_date,
-        )
+        with ledger_owner_scope(actor):
+            quant_report = await agent.perform_deep_scan(
+                cash_flow_months=body.cash_flow_months,
+                shock_income_drop_pct=body.shock_income_drop_pct,
+                shock_expense_increase_pct=body.shock_expense_increase_pct,
+                fx_rates=body.fx_rates,
+                account_id=body.account_id,
+                account_activity_days=body.account_activity_days,
+                tag=body.tag,
+                overview_anchor_date=body.overview_anchor_date,
+            )
         snapshots = await _get_evaluation_service().evaluate_active_goals(quant_report)
         return GoalEvaluationResponse.model_validate(
             {"snapshots": snapshots, "total": len(snapshots)}

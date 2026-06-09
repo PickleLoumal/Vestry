@@ -75,10 +75,11 @@ class TransactionWriteService(LedgerRepositoryBase):
         self,
         ledger_id: str | None = None,
         *,
+        owner_user_id: str | None = None,
         profile_signals: "ProfileSignalService | None | object" = _PROFILE_SIGNALS_UNSET,
         profile_user_id: str | None = None,
     ) -> None:
-        super().__init__(ledger_id)
+        super().__init__(ledger_id, owner_user_id=owner_user_id)
         self._profile_signals = profile_signals
         self._profile_user_id = profile_user_id
         self._fx_service = LedgerFxService(ledger_id=ledger_id)
@@ -112,8 +113,9 @@ class TransactionWriteService(LedgerRepositoryBase):
         payload: dict[str, Any],
     ) -> dict[str, Any]:
         async with session_scope() as session:
+            current_ledger_id = await self._resolve_ledger_id(session)
             tx_row = await session.get(TransactionModel, self._coerce_uuid(transaction_id))
-            if tx_row is None:
+            if tx_row is None or tx_row.ledger_id != current_ledger_id:
                 return {
                     "success": False,
                     "transaction": None,
@@ -203,8 +205,9 @@ class TransactionWriteService(LedgerRepositoryBase):
 
     async def delete_transaction(self, transaction_id: str) -> bool:
         async with session_scope() as session:
+            current_ledger_id = await self._resolve_ledger_id(session)
             tx_row = await session.get(TransactionModel, self._coerce_uuid(transaction_id))
-            if tx_row is None:
+            if tx_row is None or tx_row.ledger_id != current_ledger_id:
                 return False
             journal_entry_id = tx_row.journal_entry_id
             await self._delete_transaction_profile_signals_best_effort(tx_row)
@@ -407,6 +410,7 @@ class TransactionWriteService(LedgerRepositoryBase):
 
         account_rows = await self._load_account_rows(
             session=session,
+            ledger_id=ledger_id,
             account_ids=[value for value in (account_id, counter_account_id) if value is not None],
         )
         source_row = account_rows[account_id]
@@ -665,11 +669,15 @@ class TransactionWriteService(LedgerRepositoryBase):
         self,
         *,
         session,
+        ledger_id,
         account_ids: list[uuid.UUID],
     ) -> dict[uuid.UUID, AccountModel]:
         rows = (
             await session.execute(
-                select(AccountModel).where(AccountModel.id.in_(account_ids))
+                select(AccountModel).where(
+                    AccountModel.ledger_id == ledger_id,
+                    AccountModel.id.in_(account_ids),
+                )
             )
         ).scalars().all()
         mapped = {row.id: row for row in rows}

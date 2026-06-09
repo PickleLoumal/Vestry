@@ -328,8 +328,13 @@ def _request_scoped_tool_registry(
     )
     return ResponseToolRegistry(
         tools=list(tool_pool.rendered_tools),
+        # Handlers must cover every tool def — including deferred tools that are
+        # hidden from the rendered list until ``tool_search`` surfaces them.
+        # ``tool_pool.custom_tool_handlers`` only carries the enabled subset, so
+        # using it here drops deferred handlers and the responses loop raises
+        # "No handler registered" once the model discovers and invokes one.
         custom_tool_handlers=_account_scope_handlers(
-            tool_pool.custom_tool_handlers,
+            registry.custom_tool_handlers,
             request_metadata=request_metadata,
         ),
         tool_defs=registry.tool_defs,
@@ -639,6 +644,7 @@ async def _build_transcript_store(
     context: GraphNodeContext,
     memory_service: MemoryService | None,
     session_id: str | None,
+    user_id: str | None,
     exclude_run_id: str | None,
 ) -> TranscriptStore:
     """Resolve the ContextManager transcript source for a non-resume turn.
@@ -654,6 +660,7 @@ async def _build_transcript_store(
             return await ChatRunEventsTranscriptStore.from_event_store(
                 ChatRunEventStore(memory=memory_service),
                 session_id,
+                user_id=user_id,
                 exclude_run_id=exclude_run_id,
             )
         except Exception as exc:  # pragma: no cover - defensive fallback
@@ -943,6 +950,7 @@ class SynthesisNodeService:
                     context=context,
                     memory_service=self._memory_service,
                     session_id=turn_context.session_id,
+                    user_id=turn_context.user_id or turn_context.actor,
                     exclude_run_id=run_id,
                 )
                 transcript_store = await self._compact_transcript_if_needed(
@@ -1392,9 +1400,11 @@ class SynthesisNodeService:
 
         try:
             event_store = ChatRunEventStore(memory=self._memory_service)
+            turn_context = RuntimeTurnContext.from_graph_request(context.request)
             await event_store.append_context_checkpoint(
                 run_id=context.request.run_id,
                 session_id=session_id,
+                user_id=turn_context.user_id or turn_context.actor,
                 checkpoint=result.checkpoint,
             )
         except Exception as exc:

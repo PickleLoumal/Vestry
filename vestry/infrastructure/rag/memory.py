@@ -485,12 +485,17 @@ class MemoryService:
                 global_seq BIGSERIAL PRIMARY KEY,
                 run_id TEXT NOT NULL,
                 session_id TEXT NOT NULL,
+                user_id TEXT,
                 seq INTEGER NOT NULL,
                 item_kind TEXT NOT NULL DEFAULT 'emitted_event',
                 event JSONB NOT NULL DEFAULT '{}'::jsonb,
                 created_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
                 UNIQUE (run_id, item_kind, seq)
             )
+        """)
+        await conn.execute("""
+            ALTER TABLE chat_run_events
+            ADD COLUMN IF NOT EXISTS user_id TEXT
         """)
         await conn.execute("""
             ALTER TABLE chat_run_events
@@ -503,6 +508,10 @@ class MemoryService:
         await conn.execute("""
             CREATE INDEX IF NOT EXISTS idx_chat_run_events_session_seq
             ON chat_run_events (session_id, global_seq)
+        """)
+        await conn.execute("""
+            CREATE INDEX IF NOT EXISTS idx_chat_run_events_user_session_seq
+            ON chat_run_events (user_id, session_id, global_seq)
         """)
         await conn.execute("""
             CREATE INDEX IF NOT EXISTS idx_chat_run_events_session_created
@@ -2225,19 +2234,29 @@ class MemoryService:
                 return {str(row["id"]) for row in rows}
             return ids
 
-    async def get_interaction(self, *, session_id: str, interaction_id: str) -> Interaction:
+    async def get_interaction(
+        self,
+        *,
+        session_id: str,
+        interaction_id: str,
+        user_id: str | None = None,
+    ) -> Interaction:
         """Fetch one interaction in a session for branch validation."""
         async with self._connection() as conn:
+            owner = user_id or self._default_user_id
             row = await conn.fetchrow(
                 """
                 SELECT c.*, f.vote AS feedback_vote
                 FROM rag_conversations AS c
                 LEFT JOIN rag_interaction_feedback AS f
                     ON f.interaction_id = c.id
-                WHERE c.session_id = $1 AND c.id = $2
+                WHERE c.session_id = $1
+                  AND c.id = $2
+                  AND COALESCE(c.user_id, $3) = $3
                 """,
                 session_id,
                 interaction_id,
+                owner,
             )
             if row is None:
                 raise KeyError(interaction_id)
@@ -2251,16 +2270,20 @@ class MemoryService:
             )
             return interaction
 
-    async def get_active_tip_interaction_id(self, session_id: str) -> str | None:
+    async def get_active_tip_interaction_id(
+        self, session_id: str, *, user_id: str | None = None
+    ) -> str | None:
         """Return the current active tip for optimistic branch validation."""
         async with self._connection() as conn:
+            owner = user_id or self._default_user_id
             return await conn.fetchval(
                 """
                 SELECT active_tip_interaction_id
                 FROM rag_session_meta
-                WHERE session_id = $1
+                WHERE session_id = $1 AND COALESCE(user_id, $2) = $2
                 """,
                 session_id,
+                owner,
             )
 
     async def retrieve_similar(
@@ -2644,11 +2667,14 @@ class MemoryService:
     async def retrieve_latest_digest_for_session(
         self,
         session_id: str,
+        *,
+        user_id: str | None = None,
     ) -> SessionDigest | None:
         if not self._use_tiered:
             return None
 
         async with self._connection() as conn:
+            owner = user_id or self._default_user_id
             row = await conn.fetchrow(
                 """
                 SELECT id, session_id, summary, key_insights, tools_used,
@@ -2657,10 +2683,17 @@ class MemoryService:
                        session_start, session_end
                 FROM rag_memory_long
                 WHERE session_id = $1
+                  AND EXISTS (
+                    SELECT 1
+                    FROM rag_session_meta AS m
+                    WHERE m.session_id = rag_memory_long.session_id
+                      AND COALESCE(m.user_id, $2) = $2
+                  )
                 ORDER BY created_at DESC
                 LIMIT 1
                 """,
                 session_id,
+                owner,
             )
 
         if row is None:
@@ -3062,16 +3095,46 @@ class MemoryService:
             owner = user_id or self._default_user_id
             if self._use_tiered:
                 await conn.execute(
-                    "DELETE FROM rag_memory_entity WHERE source_session_id = $1",
+                    """
+                    DELETE FROM rag_memory_entity AS e
+                    WHERE e.source_session_id = $1
+                      AND EXISTS (
+                        SELECT 1
+                        FROM rag_session_meta AS m
+                        WHERE m.session_id = e.source_session_id
+                          AND COALESCE(m.user_id, $2) = $2
+                      )
+                    """,
                     session_id,
+                    owner,
                 )
                 await conn.execute(
-                    "DELETE FROM rag_memory_short WHERE session_id = $1",
+                    """
+                    DELETE FROM rag_memory_short AS s
+                    WHERE s.session_id = $1
+                      AND EXISTS (
+                        SELECT 1
+                        FROM rag_session_meta AS m
+                        WHERE m.session_id = s.session_id
+                          AND COALESCE(m.user_id, $2) = $2
+                      )
+                    """,
                     session_id,
+                    owner,
                 )
                 await conn.execute(
-                    "DELETE FROM rag_memory_long WHERE session_id = $1",
+                    """
+                    DELETE FROM rag_memory_long AS l
+                    WHERE l.session_id = $1
+                      AND EXISTS (
+                        SELECT 1
+                        FROM rag_session_meta AS m
+                        WHERE m.session_id = l.session_id
+                          AND COALESCE(m.user_id, $2) = $2
+                      )
+                    """,
                     session_id,
+                    owner,
                 )
             await conn.execute(
                 """

@@ -7,13 +7,19 @@ Provides real-time market data endpoints using yfinance.
 from __future__ import annotations
 
 import asyncio
-from typing import Any
 
 import yfinance as yf
 from fastapi import APIRouter, HTTPException
 from pydantic import BaseModel, ConfigDict
 
 router = APIRouter(prefix="/market", tags=["Market Data"])
+
+MAX_QUOTE_BATCH_SIZE = 12
+MAX_MARKET_SYMBOL_LENGTH = 20
+MAX_MARKET_LABEL_LENGTH = 60
+_ALLOWED_MARKET_SYMBOL_CHARS = frozenset(
+    "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789.-=^_"
+)
 
 
 # --- Response Schemas ---
@@ -41,6 +47,50 @@ class MarketDataResponse(BaseModel):
     fx_rates: list[MarketQuote]
     crypto: list[MarketQuote]
     timestamp: str
+
+
+def _normalize_market_symbol(symbol: str) -> str:
+    normalized = str(symbol or "").strip()
+    if (
+        not normalized
+        or len(normalized) > MAX_MARKET_SYMBOL_LENGTH
+        or any(ch not in _ALLOWED_MARKET_SYMBOL_CHARS for ch in normalized)
+    ):
+        raise HTTPException(status_code=422, detail="Invalid market symbol")
+    return normalized
+
+
+def _normalize_market_label(label: str, *, fallback: str) -> str:
+    normalized = str(label or "").strip() or fallback
+    return normalized[:MAX_MARKET_LABEL_LENGTH]
+
+
+def _normalize_quote_items(symbols: list[dict[str, str]]) -> list[dict[str, str]]:
+    if len(symbols) > MAX_QUOTE_BATCH_SIZE:
+        raise HTTPException(
+            status_code=422,
+            detail=f"Too many symbols; maximum is {MAX_QUOTE_BATCH_SIZE}",
+        )
+
+    normalized: list[dict[str, str]] = []
+    seen: set[str] = set()
+    for item in symbols:
+        symbol = _normalize_market_symbol(item.get("symbol", ""))
+        if symbol in seen:
+            continue
+        seen.add(symbol)
+        normalized.append(
+            {
+                "symbol": symbol,
+                "label": _normalize_market_label(
+                    item.get("label", symbol),
+                    fallback=symbol,
+                ),
+            }
+        )
+    if not normalized:
+        raise HTTPException(status_code=422, detail="At least one symbol is required")
+    return normalized
 
 
 # --- Default Symbols Configuration ---
@@ -164,6 +214,7 @@ async def get_single_quote(symbol: str) -> MarketQuote:
     Returns:
         MarketQuote with price and change data.
     """
+    symbol = _normalize_market_symbol(symbol)
     result = await _fetch_quote(symbol, symbol)
 
     if result.error:
@@ -183,6 +234,6 @@ async def get_multiple_quotes(symbols: list[dict[str, str]]) -> list[MarketQuote
     Returns:
         List of MarketQuote objects.
     """
-    tasks = [_fetch_quote(item["symbol"], item.get("label", item["symbol"])) for item in symbols]
+    items = _normalize_quote_items(symbols)
+    tasks = [_fetch_quote(item["symbol"], item["label"]) for item in items]
     return list(await asyncio.gather(*tasks))
-

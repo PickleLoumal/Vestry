@@ -331,6 +331,7 @@ class ChatRunEventsTranscriptStore:
         event_store: Any,
         session_id: str | None,
         *,
+        user_id: str | None = None,
         exclude_run_id: str | None = None,
         after_seq: int = 0,
     ) -> ChatRunEventsTranscriptStore:
@@ -344,7 +345,9 @@ class ChatRunEventsTranscriptStore:
         if not session_id:
             return cls()
         records = await event_store.read_session_rollout(
-            session_id, after_seq=after_seq
+            session_id,
+            after_seq=after_seq,
+            user_id=user_id,
         )
         if exclude_run_id:
             records = [
