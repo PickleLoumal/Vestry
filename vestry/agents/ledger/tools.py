@@ -9,10 +9,12 @@ from collections.abc import Awaitable, Callable
 from contextlib import contextmanager
 from contextvars import ContextVar
 from dataclasses import dataclass
-from datetime import date
+from datetime import date, datetime, timezone
 from decimal import Decimal
 from difflib import SequenceMatcher
 from typing import Any
+
+import structlog
 
 from vestry.application.services.bookkeeping_defaults import BookkeepingDefaultsService
 from vestry.application.services.installment_policy import validate_installment_tenor
@@ -48,6 +50,8 @@ from vestry.presentation.schemas.goals import (
     GoalResponse,
     GoalUpdateRequest,
 )
+
+logger = structlog.get_logger(__name__)
 
 ProposalToolHandler = Callable[..., Awaitable[dict[str, Any]]]
 
@@ -1068,11 +1072,55 @@ def _goal_display_details(payload: dict[str, Any]) -> dict[str, Any]:
     }
 
 
+async def _goal_metric_snapshot(payload: dict[str, Any]) -> dict[str, Any] | None:
+    """Freeze current-vs-target metric values at the moment the proposal is built.
+
+    Runs a deepscan + ``GoalEvaluator`` so the proposal card can annotate each metric
+    (primary + guardrails) with its current value and progress against target. This is a
+    deterministic snapshot of "where the user stands today", consistent with the dual-core
+    contract that numbers come from the ledger, not the LLM.
+
+    Degrades to ``None`` on any failure (missing FX rates, empty ledger, evaluator error) —
+    snapshot enrichment must never block goal proposal creation.
+    """
+    patch = payload.get("patch")
+    source = patch if isinstance(patch, dict) else payload
+    primary = source.get("primary_metric")
+    guardrails = source.get("guardrails") or []
+    if not isinstance(primary, dict) and not guardrails:
+        return None
+    try:
+        from vestry.agents.quant.agent import QuantAgent
+        from vestry.application.services.goal_evaluator import GoalEvaluator
+
+        report = await QuantAgent().perform_deep_scan()
+        evaluation = GoalEvaluator().evaluate(source, report)
+    except Exception as exc:  # noqa: BLE001 — snapshot is best-effort, never fatal
+        logger.warning("goal_metric_snapshot_failed", error=str(exc))
+        return None
+
+    primary_value = evaluation.primary_metric_value or None
+    return {
+        "captured_at": datetime.now(timezone.utc).isoformat(),
+        "primary_metric": primary_value if primary_value else None,
+        "guardrails": evaluation.guardrail_values,
+    }
+
+
+async def _goal_details_with_snapshot(payload: dict[str, Any]) -> dict[str, Any]:
+    """``_goal_display_details`` plus a best-effort current-value snapshot."""
+    details = _goal_display_details(payload)
+    snapshot = await _goal_metric_snapshot(payload)
+    if snapshot is not None:
+        details["metric_snapshot"] = snapshot
+    return details
+
+
 async def _goal_revision_content(
     payload: dict[str, Any],
     previous_revision,
 ) -> ProposalRevisionContent:
-    details = _goal_display_details(payload)
+    details = await _goal_details_with_snapshot(payload)
     summary = str(
         details.get("title") or previous_revision.summary or "Goal change"
     ).strip()
@@ -2994,7 +3042,7 @@ def create_ledger_proposal_tools(
             )
             tool_summary = "Prepared goal update proposal"
 
-        details = _goal_display_details(payload)
+        details = await _goal_details_with_snapshot(payload)
         return await _grouped_single_item_result(
             context=context,
             action_type=action_type,
