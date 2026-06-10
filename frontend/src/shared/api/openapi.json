@@ -3473,6 +3473,27 @@
             }
           },
           {
+            "name": "category_names",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "array",
+                  "items": {
+                    "type": "string"
+                  }
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "description": "Optional category names or path fragments to include, e.g. Dining, Groceries, Coffee.",
+              "title": "Category Names"
+            },
+            "description": "Optional category names or path fragments to include, e.g. Dining, Groceries, Coffee."
+          },
+          {
             "name": "match_query",
             "in": "query",
             "required": false,
@@ -23985,6 +24006,20 @@
             "default": null,
             "description": "Optional UI grouping key",
             "title": "Group"
+          },
+          "metadata": {
+            "anyOf": [
+              {
+                "additionalProperties": true,
+                "type": "object"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null,
+            "description": "Optional display metadata for provenance UI surfaces",
+            "title": "Metadata"
           },
           "display_order": {
             "anyOf": [

@@ -65,21 +65,25 @@ export const CATEGORY_ICON_MAP: Record<string, CategoryIcon> = {
 }
 
 const CATEGORY_ICON_RULES: Array<{ keywords: string[]; icon: CategoryIcon }> = [
-  { keywords: ['订阅', 'app', '软件'], icon: Smartphone },
-  { keywords: ['餐饮', '早餐', '午餐', '晚餐', '咖啡'], icon: ForkKnife },
-  { keywords: ['旅行', '娱乐', '影音'], icon: Plane },
-  { keywords: ['交通', '通勤', '出行'], icon: TrainFront },
-  { keywords: ['身体', '健康'], icon: Heart },
-  { keywords: ['健身', '运动'], icon: Heart },
-  { keywords: ['医疗', '诊所'], icon: Heart },
-  { keywords: ['购物', '生活', '服饰', '美容'], icon: ShoppingBag },
-  { keywords: ['住房', '房租', '家'], icon: Home },
+  { keywords: ['订阅', 'app', '软件', 'software', 'internet', 'mobile'], icon: Smartphone },
+  {
+    keywords: ['餐饮', '早餐', '午餐', '晚餐', '咖啡', 'dining', 'coffee', 'groceries'],
+    icon: ForkKnife,
+  },
+  { keywords: ['旅行', '娱乐', '影音', 'travel', 'entertainment'], icon: Plane },
+  { keywords: ['交通', '通勤', '出行', 'transport'], icon: TrainFront },
+  { keywords: ['身体', '健康', 'healthcare'], icon: Heart },
+  { keywords: ['健身', '运动', 'fitness'], icon: Heart },
+  { keywords: ['医疗', '诊所', 'clinic', 'pharmacy'], icon: Heart },
+  { keywords: ['购物', '生活', '服饰', '美容', 'shopping', 'personal care'], icon: ShoppingBag },
+  { keywords: ['住房', '房租', '家', 'rent', 'utilities'], icon: Home },
   { keywords: ['社交', '朋友'], icon: Users },
-  { keywords: ['礼物'], icon: Gift },
+  { keywords: ['礼物', 'gifts'], icon: Gift },
   { keywords: ['红包', '奖励', '奖赏'], icon: Wallet },
-  { keywords: ['工资', '收入', '现金'], icon: Banknote },
+  { keywords: ['工资', '收入', '现金', 'salary', 'side project'], icon: Banknote },
   { keywords: ['学习', '课程', '书'], icon: BookOpen },
   { keywords: ['服饰'], icon: Shirt },
+  { keywords: ['loan payment'], icon: CreditCard },
 ]
 
 export function getCategoryIcon(label?: string | null): CategoryIcon {

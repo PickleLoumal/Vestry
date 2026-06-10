@@ -9,6 +9,15 @@ from vestry.application.services.ledger_reads import LedgerReadService
 from vestry.orchestrator.tools.facts import _attach_facts
 
 
+def _parse_optional_string_list(value: Any) -> list[str] | None:
+    if value is None or value == "":
+        return None
+    if isinstance(value, list):
+        return [str(item).strip() for item in value if str(item).strip()]
+    text = str(value).strip()
+    return [text] if text else None
+
+
 def _parse_optional_date(value: Any) -> date | None:
     if value is None or value == "":
         return None
@@ -25,6 +34,7 @@ def build_ledger_read_handlers() -> dict[str, Any]:
             end_date=_parse_optional_date(arguments.get("end_date")),
             account_id=arguments.get("account_id"),
             category_id=arguments.get("category_id"),
+            category_names=_parse_optional_string_list(arguments.get("category_names")),
             match_query=arguments.get("match_query"),
             period=str(arguments.get("period") or "this_week"),
         )

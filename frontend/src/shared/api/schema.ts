@@ -7409,6 +7409,14 @@ export interface components {
              */
             group: string | null;
             /**
+             * Metadata
+             * @description Optional display metadata for provenance UI surfaces
+             * @default null
+             */
+            metadata: {
+                [key: string]: unknown;
+            } | null;
+            /**
              * Display Order
              * @description Optional stable ordering within a group or section
              * @default null
@@ -9850,6 +9858,8 @@ export interface operations {
                 end_date?: string | null;
                 account_id?: string | null;
                 category_id?: string | null;
+                /** @description Optional category names or path fragments to include, e.g. Dining, Groceries, Coffee. */
+                category_names?: string[] | null;
                 /** @description Optional natural-language merchant/description query matched with the bookkeeping defaults transaction matcher. */
                 match_query?: string | null;
                 period?: "this_week" | "recent";

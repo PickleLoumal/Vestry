@@ -56,6 +56,7 @@ def _fact_row_payload(**overrides: object) -> dict[str, object]:
         "confidence": 0.98,
         "fact_scope": "user_financial",
         "group": "balance_sheet",
+        "metadata": {"account_name": "HSBC Pulse HKD"},
         "display_order": 1,
     }
     payload.update(overrides)
@@ -84,6 +85,7 @@ def test_fact_row_contract_shape() -> None:
         "confidence",
         "fact_scope",
         "group",
+        "metadata",
         "display_order",
     }
     assert data["id"] == "fact-net-worth"

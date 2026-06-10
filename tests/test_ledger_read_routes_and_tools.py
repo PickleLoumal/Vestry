@@ -9,6 +9,10 @@ from vestry.orchestrator.tool_runtime_handlers import build_runtime_tool_handler
 from vestry.orchestrator.tools.handlers import ledger_reads as ledger_read_handlers
 from vestry.presentation.dependencies import get_current_user
 from vestry.presentation.routers import accounts, ledgers, subscriptions, transactions
+from vestry.runtime.chat_service import (
+    _evidence_from_runtime_facts,
+    _fact_rows_from_records,
+)
 
 
 class _FakeReadService:
@@ -179,10 +183,13 @@ async def test_all_ledger_read_tools_materialize_financial_facts(monkeypatch) ->
             return {
                 "items": [
                     {
+                        "id": "tx-1",
                         "amount": 42.5,
                         "currency": "HKD",
                         "transaction_date": "2026-06-10",
                         "description": "Coffee",
+                        "source_account_id": "acct-1",
+                        "source_account": "HSBC Pulse HKD",
                     }
                 ],
                 "total": 1,
@@ -314,3 +321,33 @@ async def test_all_ledger_read_tools_materialize_financial_facts(monkeypatch) ->
     assert "Netflix subscription amount" in labels
     assert "HSBC Pulse HKD next statement forecast" in labels
     assert "Netflix due (2026-06-12)" in labels
+    recent_item = next(
+        fact
+        for fact in collector.get_facts()
+        if fact.label == "Coffee expense (2026-06-10)"
+    )
+    assert recent_item.metadata == {
+        "transaction_id": "tx-1",
+        "transaction_description": "Coffee",
+        "transaction_type": "expense",
+        "transaction_date": "2026-06-10",
+        "account_id": "acct-1",
+        "account_name": "HSBC Pulse HKD",
+    }
+    evidence, provenance = _evidence_from_runtime_facts(
+        [recent_item.model_dump(mode="json")],
+        fallback_tool_name="ledger_recent_spending_read",
+    )
+    ws_rows = _fact_rows_from_records(
+        evidence,
+        provenance,
+        fallback_tool_name="ledger_recent_spending_read",
+    )
+    assert ws_rows[0]["metadata"] == {
+        "transaction_id": "tx-1",
+        "transaction_description": "Coffee",
+        "transaction_type": "expense",
+        "transaction_date": "2026-06-10",
+        "account_id": "acct-1",
+        "account_name": "HSBC Pulse HKD",
+    }

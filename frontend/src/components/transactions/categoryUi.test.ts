@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest'
 
-import { buildCategoryTree } from './categoryUi'
+import { buildCategoryTree, getCategoryIcon } from './categoryUi'
 import type { CategoryOption } from './types'
 
 describe('buildCategoryTree', () => {
@@ -17,5 +17,24 @@ describe('buildCategoryTree', () => {
     expect(expenseTree.parentCategories.map((category) => category.name)).toEqual(['餐饮'])
     expect(expenseTree.categoryById.has('fx-fee')).toBe(false)
     expect(incomeTree.parentCategories.map((category) => category.name)).toEqual(['工资'])
+  })
+})
+
+describe('getCategoryIcon', () => {
+  it('resolves English demo category labels without falling back to HelpCircle', () => {
+    const fallback = getCategoryIcon('zzzz')
+
+    for (const label of [
+      'Dining',
+      'Transport',
+      'Groceries',
+      'Internet & Mobile',
+      'Healthcare',
+      'Personal Care',
+      'Loan Payment',
+      'Side Project',
+    ]) {
+      expect(getCategoryIcon(label), label).not.toBe(fallback)
+    }
   })
 })

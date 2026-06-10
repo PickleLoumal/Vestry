@@ -389,6 +389,11 @@ def _evidence_from_runtime_facts(
         fact_source = _fact_source(fact.get("source"))
         fact_kind = _fact_kind(fact.get("kind"))
         fact_scope = _fact_scope(fact.get("fact_scope"))
+        display_metadata = (
+            dict(fact["metadata"])
+            if isinstance(fact.get("metadata"), Mapping)
+            else None
+        )
         provenance = _build_fact_provenance(
             record_id=str(record_id),
             label=label,
@@ -431,6 +436,7 @@ def _evidence_from_runtime_facts(
                         "fact_kind": fact_kind,
                         "fact_scope": fact_scope,
                         "group": fact.get("group"),
+                        "metadata": display_metadata,
                         "display_order": fact.get("display_order"),
                     }.items()
                     if v is not None
@@ -595,6 +601,12 @@ def _fact_rows_from_records(
         field_path = _string_from_mapping(metadata, "field_path")
         if field_path is None and locator is not None:
             field_path = _normalized_string(locator.path)
+        display_metadata = (
+            dict(metadata["metadata"])
+            if isinstance(metadata, Mapping)
+            and isinstance(metadata.get("metadata"), Mapping)
+            else None
+        )
 
         facts.append(
             {
@@ -622,6 +634,7 @@ def _fact_rows_from_records(
                 "confidence": record.confidence,
                 "fact_scope": _fact_scope_from_provenance(record, provenance),
                 "group": _string_from_mapping(metadata, "group"),
+                "metadata": display_metadata,
                 "display_order": (
                     int(display_order)
                     if (

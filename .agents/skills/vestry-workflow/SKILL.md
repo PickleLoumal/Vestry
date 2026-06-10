@@ -79,6 +79,18 @@ When touching chat streaming, tool permissions, citations, or artifacts, verify 
 LangGraph node -> Runtime event -> SSE schema -> useAgentAnalyzeStream -> reducer -> history hydration -> renderer
 ```
 
+Do not assume the active chat surface is SSE. The current Vestry chat UI may be
+running through the WebSocket/session path, where facts pass through
+`vestry/runtime/chat_service.py` before hydration. For fact hovercards,
+citations, tool results, and source metadata, first identify the active transport:
+- SSE path: runtime event projector / `useAgentAnalyzeStream` / SSE schemas.
+- WS path: `LangGraphChatService` / runtime `EvidenceRecord` conversion /
+  session history hydration / chat reducer.
+
+If a field exists in the tool result but is missing in the UI, check both the
+tool fact extractor and the active transport's fact normalization layer before
+changing the renderer.
+
 When touching structured artifacts or GenUI output, check:
 - Tool result returns an explicit answer token or rendering contract.
 - Skill output contract does not ask the model to duplicate the same table in Markdown.

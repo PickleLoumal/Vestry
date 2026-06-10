@@ -1755,6 +1755,12 @@ export const recentSpendingReadTransactionsRecentSpendingGetQueryParams = zod.ob
   end_date: zod.union([zod.string().date(), zod.null()]).optional(),
   account_id: zod.union([zod.string(), zod.null()]).optional(),
   category_id: zod.union([zod.string(), zod.null()]).optional(),
+  category_names: zod
+    .union([zod.array(zod.string()), zod.null()])
+    .optional()
+    .describe(
+      'Optional category names or path fragments to include, e.g. Dining, Groceries, Coffee.'
+    ),
   match_query: zod
     .union([zod.string(), zod.null()])
     .optional()

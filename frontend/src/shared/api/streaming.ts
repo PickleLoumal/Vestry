@@ -38,6 +38,7 @@ export const FactRowSchema = z.object({
   confidence: z.number().nullable().optional(),
   fact_scope: FactScopeSchema,
   group: z.string().nullable().optional(),
+  metadata: z.record(z.unknown()).nullable().optional(),
   display_order: z.number().nullable().optional(),
 })
 

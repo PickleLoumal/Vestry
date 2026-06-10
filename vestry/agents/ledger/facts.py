@@ -32,6 +32,7 @@ def _add_currency_fact(
     group: str,
     source: str = "quant",
     kind: str = "metric",
+    metadata: dict[str, Any] | None = None,
 ) -> None:
     numeric = _coerce_float(value)
     if numeric is None:
@@ -51,6 +52,7 @@ def _add_currency_fact(
             "calculation_method": calculation_method,
             "confidence": 1.0,
             "group": group,
+            "metadata": metadata,
         }
     )
 
@@ -86,6 +88,29 @@ def extract_recent_spending_read_facts(payload: dict[str, Any]) -> list[dict[str
         currency = str(item.get("currency") or "HKD")
         description = _safe_name(item.get("description"), "Expense")
         tx_date = str(item.get("transaction_date") or "").strip()
+        account_name = _safe_name(
+            item.get("source_account") or item.get("destination_account"),
+            "",
+        )
+        account_id = str(
+            item.get("source_account_id") or item.get("destination_account_id") or ""
+        ).strip()
+        metadata = {
+            key: value
+            for key, value in {
+                "transaction_id": str(
+                    item.get("id") or item.get("transaction_id") or ""
+                ).strip(),
+                "transaction_description": description,
+                "transaction_type": "expense",
+                "transaction_date": tx_date,
+                "account_id": account_id,
+                "account_name": account_name,
+                "category": str(item.get("category") or "").strip(),
+                "category_id": str(item.get("category_id") or "").strip(),
+            }.items()
+            if value
+        }
         label = f"{description} expense"
         if tx_date:
             label = f"{label} ({tx_date})"
@@ -98,6 +123,7 @@ def extract_recent_spending_read_facts(payload: dict[str, Any]) -> list[dict[str
             api_endpoint="GET /transactions/recent-spending",
             calculation_method="Ledger expense transaction amount",
             group="recent_spending_items",
+            metadata=metadata or None,
         )
 
     return rows

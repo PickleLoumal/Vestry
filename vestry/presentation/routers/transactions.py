@@ -136,6 +136,13 @@ async def recent_spending_read(
     end_date: date | None = Query(None),
     account_id: str | None = Query(None),
     category_id: str | None = Query(None),
+    category_names: list[str] | None = Query(
+        None,
+        description=(
+            "Optional category names or path fragments to include, e.g. Dining, "
+            "Groceries, Coffee."
+        ),
+    ),
     match_query: str | None = Query(
         None,
         description=(
@@ -152,6 +159,7 @@ async def recent_spending_read(
             end_date=end_date,
             account_id=account_id,
             category_id=category_id,
+            category_names=category_names,
             match_query=match_query,
             period=period,
         )

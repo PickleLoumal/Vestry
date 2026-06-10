@@ -1078,7 +1078,7 @@
         "reference_kind": "json_ref"
       },
       "spec": {
-        "description": "Read-only: answer questions like 'list my latest X expenses' or 'what did I spend this week'. Defaults to this week in Asia/Hong_Kong with up to 20 expense rows. For 'latest X expenses', set period='recent' and limit=X instead of using quant_get_expenses. For merchant/item questions like '麦当劳呢' or 'how many times did I eat pizza', pass match_query; it uses the same transaction matcher as bookkeeping defaults.",
+        "description": "Read-only: answer questions like 'list my latest X expenses' or 'what did I spend this week'. Defaults to this week in Asia/Hong_Kong with up to 20 expense rows. For 'latest X expenses', set period='recent' and limit=X instead of using quant_get_expenses. For merchant/item questions like '麦当劳呢' or 'how many times did I eat pizza', pass match_query; it uses the same transaction matcher as bookkeeping defaults. For preference/sample questions over a category family, such as '最近喜欢吃什么', pass category_names like ['Dining', 'Groceries', 'Coffee'] so the tool does not return unrelated expenses.",
         "name": "ledger_recent_spending_read",
         "parameters": {
           "additionalProperties": false,
@@ -1088,6 +1088,13 @@
             },
             "category_id": {
               "type": "string"
+            },
+            "category_names": {
+              "description": "Optional category names or path fragments to include. Use for sample questions about food/dining/groceries or another category family when exact category_id is unavailable.",
+              "items": {
+                "type": "string"
+              },
+              "type": "array"
             },
             "end_date": {
               "description": "Inclusive YYYY-MM-DD.",

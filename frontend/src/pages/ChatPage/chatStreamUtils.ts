@@ -546,6 +546,10 @@ export const factRowsFromRuntimeRecords = (
       confidence: typeof record.confidence === 'number' ? record.confidence : null,
       fact_scope: runtimeFactScopeFromEvidence(record, linkedProvenance),
       group: stringFromUnknownRecord(metadata, 'group'),
+      metadata:
+        metadata.metadata && typeof metadata.metadata === 'object' && !Array.isArray(metadata.metadata)
+          ? (metadata.metadata as Record<string, unknown>)
+          : null,
       display_order: numberFromUnknownRecord(metadata, 'display_order') ?? index + 1,
     })
   }
@@ -1790,6 +1794,7 @@ export const upsertFactRows = (existing: FactRow[] | undefined, nextFact: FactRo
     calculation_method: nextFact.calculation_method ?? previousFact.calculation_method,
     confidence: nextFact.confidence ?? previousFact.confidence,
     group: nextFact.group ?? previousFact.group,
+    metadata: nextFact.metadata ?? previousFact.metadata,
     display_order: nextFact.display_order ?? previousFact.display_order,
   }
 

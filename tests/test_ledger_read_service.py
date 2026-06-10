@@ -19,6 +19,9 @@ def _tx(
     tx_date: date = date(2026, 6, 8),
     account_id: str = "acc-card",
     description: str | None = None,
+    category_id: str = "cat-food",
+    category_name: str = "Food",
+    category_path: str | None = None,
 ) -> Transaction:
     return Transaction(
         id=tx_id,
@@ -29,8 +32,9 @@ def _tx(
         description=description or f"Transaction {tx_id}",
         source_account_id=account_id,
         source_account="Card",
-        category_id="cat-food",
-        category_name="Food",
+        category_id=category_id,
+        category_name=category_name,
+        category_path=category_path,
         tags=["Daily Expenses"],
     )
 
@@ -160,6 +164,45 @@ async def test_recent_spending_match_query_reuses_bookkeeping_matcher() -> None:
         "matched_terms": ["当劳", "麦当", "麦当劳"],
         "candidate_source": "ledger_recent_spending_rows",
     }
+
+
+@pytest.mark.asyncio
+async def test_recent_spending_filters_by_category_names_for_food_samples() -> None:
+    rows = [
+        _tx("lunch", amount="96.00", description="Pret lunch", category_name="Dining"),
+        _tx(
+            "coffee",
+            amount="36.00",
+            description="Office coffee",
+            category_name="Coffee",
+        ),
+        _tx(
+            "grocery",
+            amount="365.00",
+            description="Meal prep groceries",
+            category_name="Groceries",
+        ),
+        _tx(
+            "transport",
+            amount="33.00",
+            description="MTR commute",
+            category_id="cat-transport",
+            category_name="Transport",
+        ),
+    ]
+
+    out = await _service(transactions=rows).recent_spending(
+        start_date=date(2026, 5, 10),
+        end_date=date(2026, 6, 10),
+        limit=100,
+        category_names=["Dining", "Groceries", "Coffee"],
+    )
+
+    assert [item["id"] for item in out["items"]] == ["lunch", "coffee", "grocery"]
+    assert out["total"] == 3
+    assert out["currency_totals"] == [
+        {"currency": "HKD", "amount": 497.0, "count": 3}
+    ]
 
 
 @pytest.mark.asyncio

@@ -51,6 +51,7 @@ class FactCollector:
         calculation_method: str | None = None,
         confidence: float | None = None,
         group: str | None = None,
+        metadata: dict[str, object] | None = None,
     ) -> FactRow:
         if numeric_value is not None:
             key: tuple = (label, numeric_value, unit, currency)
@@ -80,6 +81,7 @@ class FactCollector:
             confidence=confidence,
             fact_scope=fact_scope,
             group=group,
+            metadata=metadata,
             display_order=self._seq,
         )
         self._facts.append(row)

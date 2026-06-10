@@ -60,6 +60,7 @@ class LedgerReadService:
         end_date: date | None = None,
         account_id: str | None = None,
         category_id: str | None = None,
+        category_names: list[str] | None = None,
         match_query: str | None = None,
         period: SpendingPeriod = "this_week",
     ) -> dict[str, Any]:
@@ -93,6 +94,7 @@ class LedgerReadService:
             if tx.transaction_type == TransactionType.EXPENSE
             and self._matches_account(tx, account_id)
             and (category_id is None or str(tx.category_id or "") == str(category_id))
+            and self._matches_category_names(tx, category_names)
         ]
         match_meta = None
         if match_query and str(match_query).strip():
@@ -149,6 +151,31 @@ class LedgerReadService:
             str(tx.source_account_id or ""),
             str(tx.destination_account_id or ""),
         }
+
+    @staticmethod
+    def _matches_category_names(
+        tx: Transaction,
+        category_names: list[str] | None,
+    ) -> bool:
+        needles = [
+            str(name or "").strip().casefold()
+            for name in category_names or []
+            if str(name or "").strip()
+        ]
+        if not needles:
+            return True
+        haystacks = [
+            str(value or "").casefold()
+            for value in (tx.category_path, tx.category_name, tx.category)
+            if str(value or "").strip()
+        ]
+        return any(
+            needle == haystack
+            or needle in haystack
+            or any(part.strip() == needle for part in haystack.split("/"))
+            for needle in needles
+            for haystack in haystacks
+        )
 
     @staticmethod
     def _transaction_payload(tx: Transaction) -> dict[str, Any]:

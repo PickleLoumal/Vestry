@@ -18,6 +18,10 @@ export type RecentSpendingReadTransactionsRecentSpendingGetParams = {
   account_id?: string | null
   category_id?: string | null
   /**
+   * Optional category names or path fragments to include, e.g. Dining, Groceries, Coffee.
+   */
+  category_names?: string[] | null
+  /**
    * Optional natural-language merchant/description query matched with the bookkeeping defaults transaction matcher.
    */
   match_query?: string | null

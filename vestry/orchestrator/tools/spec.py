@@ -200,7 +200,10 @@ _LEDGER_READ_TOOLS: list[dict[str, Any]] = [
             "with up to 20 expense rows. For 'latest X expenses', set period='recent' "
             "and limit=X instead of using quant_get_expenses. For merchant/item "
             "questions like '麦当劳呢' or 'how many times did I eat pizza', pass "
-            "match_query; it uses the same transaction matcher as bookkeeping defaults."
+            "match_query; it uses the same transaction matcher as bookkeeping defaults. "
+            "For preference/sample questions over a category family, such as '最近喜欢吃什么', "
+            "pass category_names like ['Dining', 'Groceries', 'Coffee'] so the tool "
+            "does not return unrelated expenses."
         ),
         parameters={
             "type": "object",
@@ -215,6 +218,15 @@ _LEDGER_READ_TOOLS: list[dict[str, Any]] = [
                 "end_date": {"type": "string", "description": "Inclusive YYYY-MM-DD."},
                 "account_id": {"type": "string"},
                 "category_id": {"type": "string"},
+                "category_names": {
+                    "type": "array",
+                    "items": {"type": "string"},
+                    "description": (
+                        "Optional category names or path fragments to include. Use for "
+                        "sample questions about food/dining/groceries or another "
+                        "category family when exact category_id is unavailable."
+                    ),
+                },
                 "match_query": {
                     "type": "string",
                     "description": (

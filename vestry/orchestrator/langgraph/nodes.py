@@ -1198,6 +1198,11 @@ class SynthesisNodeService:
                         fact_source = _fact_source(fact.get("source"))
                         fact_kind = _fact_kind(fact.get("kind"))
                         fact_scope = _fact_scope(fact.get("fact_scope"))
+                        display_metadata = (
+                            dict(fact["metadata"])
+                            if isinstance(fact.get("metadata"), Mapping)
+                            else None
+                        )
                         provenance = _build_fact_provenance(
                             record_id=str(record_id),
                             label=label,
@@ -1245,6 +1250,7 @@ class SynthesisNodeService:
                                         "fact_kind": fact_kind,
                                         "fact_scope": fact_scope,
                                         "group": fact.get("group"),
+                                        "metadata": display_metadata,
                                         "display_order": fact.get("display_order"),
                                     }.items()
                                     if v is not None
