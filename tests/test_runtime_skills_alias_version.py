@@ -7,6 +7,7 @@ import logging
 # Trigger orchestrator import first so the skills package can finish loading
 # without hitting the known circular import path through `tools.py`.
 import vestry.orchestrator.tool_runtime_context  # noqa: F401
+from vestry.runtime.skills import registry as registry_module
 from vestry.runtime.skills.catalog_formatter import format_skill_catalog_markdown
 from vestry.runtime.skills.models import SkillManifest, UserSkillPreferences
 from vestry.runtime.skills.registry import SkillRegistry
@@ -14,6 +15,44 @@ from vestry.runtime.skills.registry import SkillRegistry
 
 def _registry_with(*manifests: SkillManifest) -> SkillRegistry:
     return SkillRegistry({m.id: m for m in manifests})
+
+
+def test_cached_default_registry_refreshes_when_skill_files_change(
+    tmp_path, monkeypatch
+) -> None:
+    monkeypatch.setattr(registry_module, "library_root", lambda: tmp_path)
+
+    def load_from_tmp() -> dict[str, SkillManifest]:
+        manifests: dict[str, SkillManifest] = {}
+        for skill_md in sorted(tmp_path.glob("*/SKILL.md")):
+            skill_id = skill_md.parent.name
+            manifests[skill_id] = SkillManifest(
+                id=skill_id,
+                display_name=skill_id,
+                description="d",
+                when_to_use="w",
+            )
+        return manifests
+
+    monkeypatch.setattr(registry_module, "load_all_manifests", load_from_tmp)
+    registry_module.clear_skill_registry_cache()
+    try:
+        first_dir = tmp_path / "first-skill"
+        first_dir.mkdir()
+        (first_dir / "SKILL.md").write_text("first", encoding="utf-8")
+
+        first_registry = registry_module.get_skill_registry()
+        assert first_registry.get("first-skill") is not None
+
+        second_dir = tmp_path / "second-skill"
+        second_dir.mkdir()
+        (second_dir / "SKILL.md").write_text("second", encoding="utf-8")
+
+        refreshed_registry = registry_module.get_skill_registry()
+        assert refreshed_registry.get("second-skill") is not None
+        assert refreshed_registry is not first_registry
+    finally:
+        registry_module.clear_skill_registry_cache()
 
 
 def test_alias_resolves_to_canonical() -> None:

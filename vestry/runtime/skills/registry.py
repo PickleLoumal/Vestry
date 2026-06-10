@@ -1,7 +1,7 @@
 from __future__ import annotations
 
-from functools import lru_cache
 from pathlib import Path
+from threading import Lock
 
 from vestry.logging import get_logger
 from vestry.runtime.skills.loader import (
@@ -12,6 +12,11 @@ from vestry.runtime.skills.loader import (
 from vestry.runtime.skills.models import SkillManifest
 
 logger = get_logger(__name__)
+
+SkillLibraryFingerprint = tuple[tuple[str, int, int], ...]
+
+_registry_cache_lock = Lock()
+_registry_cache: tuple[SkillLibraryFingerprint, SkillRegistry] | None = None
 
 
 class SkillRegistry:
@@ -95,6 +100,45 @@ class SkillRegistry:
         return load_skill_body(path)
 
 
-@lru_cache(maxsize=1)
 def get_skill_registry() -> SkillRegistry:
-    return SkillRegistry.default()
+    """Return the process-wide skill registry, refreshing when SKILL.md files change."""
+    global _registry_cache
+
+    fingerprint = _skill_library_fingerprint()
+    with _registry_cache_lock:
+        if _registry_cache is not None and _registry_cache[0] == fingerprint:
+            return _registry_cache[1]
+        registry = SkillRegistry.default()
+        _registry_cache = (fingerprint, registry)
+        return registry
+
+
+def clear_skill_registry_cache() -> None:
+    """Clear the cached registry.
+
+    Tests and development utilities use this when they intentionally swap the
+    skill library root. Normal app code should call :func:`get_skill_registry`.
+    """
+    global _registry_cache
+
+    with _registry_cache_lock:
+        _registry_cache = None
+
+
+def _skill_library_fingerprint() -> SkillLibraryFingerprint:
+    root = library_root()
+    if not root.is_dir():
+        return ()
+
+    entries: list[tuple[str, int, int]] = []
+    for entry in sorted(root.iterdir()):
+        if not entry.is_dir():
+            continue
+        skill_md = entry / "SKILL.md"
+        try:
+            stat = skill_md.stat()
+        except OSError:
+            entries.append((entry.name, -1, -1))
+            continue
+        entries.append((entry.name, stat.st_mtime_ns, stat.st_size))
+    return tuple(entries)
