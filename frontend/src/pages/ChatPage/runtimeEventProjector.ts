@@ -25,8 +25,8 @@ import {
   upsertSourceRows,
 } from './chatStreamUtils'
 import type { ProposalGroupView } from './proposals/types'
-import { getTimeCode } from './utils'
 import type { ThinkingTimelineEvent, ToolPermissionState } from './types'
+import { getTimeCode } from './utils'
 
 export interface RuntimeEventProjectionState {
   hasCommittedParts: boolean
@@ -414,6 +414,7 @@ export const projectRuntimeEvent = (
         nextState,
         factRowsFromRuntimeRecords(event.evidence, event.provenance, {
           toolName: event.tool_name,
+          toolOutput: event.output,
         }),
         effects
       )

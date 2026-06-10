@@ -156,6 +156,128 @@ describe('factRowsFromRuntimeEvidence', () => {
     })
   })
 
+  it('preserves display metadata from runtime evidence for hover cards', () => {
+    const rows = factRowsFromRuntimeEvidence({
+      records: [
+        {
+          record_id: 'q_014',
+          kind: 'metric',
+          label: 'Monthly Expense: 2026-04 (Groceries)',
+          summary: '2,276.23 HKD',
+          value: 2276.23,
+          confidence: 1,
+          provenance_ids: ['prov-ledger-1'],
+          metadata: {
+            display_value: '2,276.23 HKD',
+            currency: 'HKD',
+            tool_name: 'quant_get_expenses',
+            field_path: 'expense_breakdown.trend.0.amount',
+            group: 'expense_trend',
+            metric_type: 'monthly_expense',
+            period: '2026-04',
+            category: 'Groceries',
+          },
+        },
+      ],
+      provenance: [
+        {
+          provenance_id: 'prov-ledger-1',
+          source_kind: 'ledger',
+          title: 'Monthly Expense: 2026-04 (Groceries)',
+          snippet: null,
+          locator: {
+            uri: 'ledger://quant_get_expenses/q_014',
+            path: 'expense_breakdown.trend.0.amount',
+            record_key: 'q_014',
+            start_char: null,
+            end_char: null,
+          },
+          metadata: {},
+        },
+      ],
+    })
+
+    expect(rows[0]).toMatchObject({
+      id: 'q_014',
+      tool_name: 'quant_get_expenses',
+      field_path: 'expense_breakdown.trend.0.amount',
+      group: 'expense_trend',
+      metadata: {
+        metric_type: 'monthly_expense',
+        period: '2026-04',
+        category: 'Groceries',
+      },
+    })
+  })
+
+  it('backfills recent spending summary metadata from tool output when evidence is flat', () => {
+    const rows = factRowsFromRuntimeEvidence(
+      {
+        records: [
+          {
+            record_id: 'q_001',
+            kind: 'metric',
+            label: 'Recent spending total (HKD)',
+            summary: 'HKD 248.00',
+            value: 248,
+            confidence: 1,
+            provenance_ids: ['prov-ledger-1'],
+            metadata: {
+              display_value: 'HKD 248.00',
+              tool_name: 'ledger_recent_spending_read',
+              field_path: 'currency_totals.0.amount',
+              group: 'recent_spending_summary',
+            },
+          },
+        ],
+        provenance: [
+          {
+            provenance_id: 'prov-ledger-1',
+            source_kind: 'ledger',
+            title: 'Recent spending total (HKD)',
+            snippet: null,
+            locator: {
+              uri: 'ledger://ledger_recent_spending_read/q_001',
+              path: 'currency_totals.0.amount',
+              record_key: 'q_001',
+              start_char: null,
+              end_char: null,
+            },
+            metadata: {},
+          },
+        ],
+      },
+      {
+        toolName: 'ledger_recent_spending_read',
+        toolOutput: {
+          currency_totals: [{ currency: 'HKD', amount: 248, count: 7 }],
+          period: {
+            mode: 'this_week',
+            start_date: '2026-06-08',
+            end_date: '2026-06-10',
+            timezone: 'Asia/Hong_Kong',
+          },
+          match: {
+            query: 'coffee',
+            matched_count: 7,
+          },
+        },
+      }
+    )
+
+    expect(rows[0]?.metadata).toMatchObject({
+      metric_type: 'recent_spending_total',
+      currency: 'HKD',
+      transaction_count: 7,
+      period_mode: 'this_week',
+      period_start_date: '2026-06-08',
+      period_end_date: '2026-06-10',
+      timezone: 'Asia/Hong_Kong',
+      match_query: 'coffee',
+      matched_count: 7,
+    })
+  })
+
   it('prefers preserved fact source and kind over market heuristics', () => {
     const rows = factRowsFromRuntimeEvidence({
       records: [

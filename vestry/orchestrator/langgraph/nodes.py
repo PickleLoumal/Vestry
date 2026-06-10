@@ -604,6 +604,7 @@ def _evidence_from_fact_rows(
                         "fact_kind": fact_kind,
                         "fact_scope": fact.fact_scope,
                         "group": fact.group,
+                        "metadata": fact.metadata,
                         "display_order": fact.display_order,
                     }.items()
                     if item is not None

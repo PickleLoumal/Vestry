@@ -62,6 +62,36 @@ def _safe_name(value: Any, fallback: str) -> str:
     return text or fallback
 
 
+def _clean_metadata(raw: dict[str, Any]) -> dict[str, Any] | None:
+    cleaned = {key: value for key, value in raw.items() if value not in (None, "")}
+    return cleaned or None
+
+
+def _recent_spending_summary_metadata(
+    payload: dict[str, Any],
+    *,
+    currency: str,
+    count: Any,
+) -> dict[str, Any] | None:
+    period = payload.get("period")
+    match = payload.get("match")
+    period_meta = period if isinstance(period, dict) else {}
+    match_meta = match if isinstance(match, dict) else {}
+    return _clean_metadata(
+        {
+            "metric_type": "recent_spending_total",
+            "currency": currency,
+            "transaction_count": count,
+            "period_mode": str(period_meta.get("mode") or "").strip(),
+            "period_start_date": str(period_meta.get("start_date") or "").strip(),
+            "period_end_date": str(period_meta.get("end_date") or "").strip(),
+            "timezone": str(period_meta.get("timezone") or "").strip(),
+            "match_query": str(match_meta.get("query") or "").strip(),
+            "matched_count": match_meta.get("matched_count"),
+        }
+    )
+
+
 def extract_recent_spending_read_facts(payload: dict[str, Any]) -> list[dict[str, Any]]:
     rows: list[dict[str, Any]] = []
 
@@ -80,6 +110,11 @@ def extract_recent_spending_read_facts(payload: dict[str, Any]) -> list[dict[str
                 "Sum of read-only expense transactions in the requested period"
             ),
             group="recent_spending_summary",
+            metadata=_recent_spending_summary_metadata(
+                payload,
+                currency=currency,
+                count=total.get("count"),
+            ),
         )
 
     for idx, item in enumerate(payload.get("items") or []):
@@ -95,9 +130,8 @@ def extract_recent_spending_read_facts(payload: dict[str, Any]) -> list[dict[str
         account_id = str(
             item.get("source_account_id") or item.get("destination_account_id") or ""
         ).strip()
-        metadata = {
-            key: value
-            for key, value in {
+        metadata = _clean_metadata(
+            {
                 "transaction_id": str(
                     item.get("id") or item.get("transaction_id") or ""
                 ).strip(),
@@ -108,9 +142,8 @@ def extract_recent_spending_read_facts(payload: dict[str, Any]) -> list[dict[str
                 "account_name": account_name,
                 "category": str(item.get("category") or "").strip(),
                 "category_id": str(item.get("category_id") or "").strip(),
-            }.items()
-            if value
-        }
+            }
+        )
         label = f"{description} expense"
         if tx_date:
             label = f"{label} ({tx_date})"
@@ -123,7 +156,7 @@ def extract_recent_spending_read_facts(payload: dict[str, Any]) -> list[dict[str
             api_endpoint="GET /transactions/recent-spending",
             calculation_method="Ledger expense transaction amount",
             group="recent_spending_items",
-            metadata=metadata or None,
+            metadata=metadata,
         )
 
     return rows

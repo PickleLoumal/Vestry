@@ -116,6 +116,51 @@ describe('Analysis widgets', () => {
     expect(within(tooltip).queryByText('2026-06-05')).not.toBeInTheDocument()
   })
 
+  it('renders recent spending summary facts separately from transaction facts', () => {
+    const FactSpan = (widgets as { FactSpan?: ComponentType<Record<string, unknown>> }).FactSpan
+    vi.useFakeTimers()
+
+    render(
+      <FactSpan
+        fact={{
+          ...buildFact(),
+          label: 'Recent spending total (HKD)',
+          display_value: 'HKD 248.00',
+          calculation_method: 'Sum of read-only expense transactions in the requested period',
+          field_path: 'currency_totals.0.amount',
+          tool_name: 'ledger_recent_spending_read',
+          api_endpoint: 'GET /transactions/recent-spending',
+          group: 'recent_spending_summary',
+          metadata: {
+            metric_type: 'recent_spending_total',
+            currency: 'HKD',
+            transaction_count: 7,
+            period_mode: 'this_week',
+            period_start_date: '2026-06-08',
+            period_end_date: '2026-06-10',
+            match_query: 'coffee',
+          },
+        }}
+      />
+    )
+
+    fireEvent.mouseEnter(screen.getByRole('button', { name: 'HKD 248.00' }))
+    act(() => vi.advanceTimersByTime(250))
+
+    const tooltip = screen.getByRole('tooltip')
+    expect(within(tooltip).getByText('Spending total')).toBeInTheDocument()
+    expect(within(tooltip).queryByText('Transaction')).not.toBeInTheDocument()
+    expect(within(tooltip).getByText('Transactions')).toBeInTheDocument()
+    expect(within(tooltip).getByText('7')).toBeInTheDocument()
+    expect(within(tooltip).getByText('Currency')).toBeInTheDocument()
+    expect(within(tooltip).getByText('HKD')).toBeInTheDocument()
+    expect(within(tooltip).getByText('Period')).toBeInTheDocument()
+    expect(within(tooltip).getByText('2026-06-08 to 2026-06-10')).toBeInTheDocument()
+    expect(within(tooltip).getByText('Query')).toBeInTheDocument()
+    expect(within(tooltip).getByText('coffee')).toBeInTheDocument()
+    expect(within(tooltip).queryByText('Recent spending total (HKD)')).not.toBeInTheDocument()
+  })
+
   it('renders verification status in the hovercard header without a meta-row label', () => {
     const FactSpan = (widgets as { FactSpan?: ComponentType<Record<string, unknown>> }).FactSpan
     vi.useFakeTimers()

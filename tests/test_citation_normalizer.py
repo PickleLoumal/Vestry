@@ -71,6 +71,46 @@ def test_citation_normalizer_module_exists() -> None:
     assert importlib.util.find_spec("vestry.orchestrator.citation_normalizer") is not None
 
 
+def test_final_fact_evidence_preserves_display_metadata() -> None:
+    from vestry.orchestrator.langgraph.nodes import _evidence_from_fact_rows
+    from vestry.presentation.schemas.streaming import FactRow
+
+    fact = FactRow(
+        id="q_014",
+        source="quant",
+        kind="metric",
+        label="Monthly Expense: 2026-04 (Groceries)",
+        numeric_value=2276.23,
+        display_value="2,276.23 HKD",
+        unit=None,
+        currency="HKD",
+        query_timestamp="2026-06-10T14:44:00Z",
+        tool_name="quant_get_expenses",
+        api_endpoint=None,
+        field_path="expense_breakdown.trend.0.amount",
+        raw_fields=None,
+        url=None,
+        calculation_method=None,
+        confidence=1,
+        fact_scope="user_financial",
+        group="expense_trend",
+        metadata={
+            "metric_type": "monthly_expense",
+            "period": "2026-04",
+            "category": "Groceries",
+        },
+        display_order=14,
+    )
+
+    evidence, _provenance = _evidence_from_fact_rows((fact,))
+
+    assert evidence[0].metadata["metadata"] == {
+        "metric_type": "monthly_expense",
+        "period": "2026-04",
+        "category": "Groceries",
+    }
+
+
 def test_citation_normalizer_normalizes_variants_and_buffers_tail() -> None:
     assert importlib.util.find_spec("vestry.orchestrator.citation_normalizer") is not None
 

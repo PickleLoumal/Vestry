@@ -256,6 +256,107 @@ const numberFromUnknownRecord = (
 const positiveNumberFromUnknown = (value: unknown): number | null =>
   typeof value === 'number' && Number.isFinite(value) && value > 0 ? value : null
 
+const FACT_EVIDENCE_RESERVED_METADATA_KEYS = new Set([
+  'tool_name',
+  'display_value',
+  'unit',
+  'currency',
+  'query_timestamp',
+  'api_endpoint',
+  'field_path',
+  'raw_fields',
+  'url',
+  'calculation_method',
+  'source',
+  'fact_kind',
+  'fact_scope',
+  'group',
+  'display_order',
+])
+
+const displayMetadataFromEvidenceMetadata = (
+  metadata: Record<string, unknown> | null
+): Record<string, unknown> | null => {
+  if (!metadata) {
+    return null
+  }
+
+  const nested = metadata.metadata
+  if (isPlainRecord(nested)) {
+    return nested
+  }
+
+  const displayMetadata = Object.fromEntries(
+    Object.entries(metadata).filter(([key, value]) => {
+      if (FACT_EVIDENCE_RESERVED_METADATA_KEYS.has(key)) {
+        return false
+      }
+      return value !== null && value !== undefined
+    })
+  )
+  return Object.keys(displayMetadata).length > 0 ? displayMetadata : null
+}
+
+const cleanDisplayMetadata = (raw: Record<string, unknown>): Record<string, unknown> | null => {
+  const cleaned = Object.fromEntries(
+    Object.entries(raw).filter(([, value]) => value !== null && value !== undefined && value !== '')
+  )
+  return Object.keys(cleaned).length > 0 ? cleaned : null
+}
+
+const currencyTotalIndexFromFieldPath = (fieldPath: string | null): number | null => {
+  const match = fieldPath?.match(/^currency_totals\.(\d+)\.amount$/)
+  if (!match) {
+    return null
+  }
+  const index = Number.parseInt(match[1], 10)
+  return Number.isInteger(index) && index >= 0 ? index : null
+}
+
+const recentSpendingSummaryMetadataFromToolOutput = (
+  toolOutput: unknown,
+  context: {
+    currency: string | null
+    fieldPath: string | null
+    group: string | null
+  }
+): Record<string, unknown> | null => {
+  const { currency, fieldPath, group } = context
+  const isSummary =
+    group === 'recent_spending_summary' || Boolean(fieldPath?.startsWith('currency_totals.'))
+  if (!isSummary || !isPlainRecord(toolOutput)) {
+    return null
+  }
+
+  const totals = Array.isArray(toolOutput.currency_totals) ? toolOutput.currency_totals : []
+  const indexedTotal = currencyTotalIndexFromFieldPath(fieldPath)
+  const totalFromPath = indexedTotal !== null ? totals[indexedTotal] : null
+  const total =
+    (isPlainRecord(totalFromPath) ? totalFromPath : null) ??
+    totals.find(
+      (candidate): candidate is Record<string, unknown> =>
+        isPlainRecord(candidate) &&
+        (!currency || stringFromUnknownRecord(candidate, 'currency') === currency)
+    ) ??
+    null
+
+  const period = isPlainRecord(toolOutput.period) ? toolOutput.period : null
+  const match = isPlainRecord(toolOutput.match) ? toolOutput.match : null
+  const summaryCurrency = stringFromUnknownRecord(total, 'currency') ?? currency
+
+  return cleanDisplayMetadata({
+    metric_type: 'recent_spending_total',
+    currency: summaryCurrency,
+    transaction_count: numberFromUnknownRecord(total, 'count'),
+    period_mode: stringFromUnknownRecord(period, 'mode'),
+    period_start_date: stringFromUnknownRecord(period, 'start_date'),
+    period_end_date: stringFromUnknownRecord(period, 'end_date'),
+    timezone: stringFromUnknownRecord(period, 'timezone'),
+    match_query: stringFromUnknownRecord(match, 'query'),
+    matched_count: numberFromUnknownRecord(match, 'matched_count'),
+  })
+}
+
 const durationMsFromRunCompletedHistory = (thinkingSteps: unknown): number | null => {
   if (!Array.isArray(thinkingSteps)) {
     return null
@@ -502,6 +603,7 @@ export const factRowsFromRuntimeRecords = (
     fallbackTimestamp?: string
     toolName?: string | null
     apiEndpoint?: string | null
+    toolOutput?: unknown
   } = {}
 ): FactRow[] => {
   if (!Array.isArray(records) || records.length === 0) {
@@ -518,6 +620,18 @@ export const factRowsFromRuntimeRecords = (
     const metadata = isPlainRecord(record.metadata) ? record.metadata : null
     const linkedProvenance = linkedRuntimeProvenance(record, provenanceIndex)
     const { displayValue, unit } = runtimeDisplayValueFromEvidence(record)
+    const fieldPath =
+      stringFromUnknownRecord(metadata, 'field_path') ??
+      stringFromUnknownRecord(linkedProvenance?.locator ?? null, 'path')
+    const group = stringFromUnknownRecord(metadata, 'group')
+    const currency = stringFromUnknownRecord(metadata, 'currency')
+    const displayMetadata =
+      displayMetadataFromEvidenceMetadata(metadata) ??
+      recentSpendingSummaryMetadataFromToolOutput(options.toolOutput, {
+        currency,
+        fieldPath,
+        group,
+      })
 
     rows.push({
       id: record.record_id,
@@ -527,7 +641,7 @@ export const factRowsFromRuntimeRecords = (
       numeric_value: runtimeNumericValueFromEvidence(record.value),
       display_value: displayValue,
       unit,
-      currency: stringFromUnknownRecord(metadata, 'currency'),
+      currency,
       query_timestamp: stringFromUnknownRecord(metadata, 'query_timestamp') ?? fallbackTimestamp,
       tool_name:
         stringFromUnknownRecord(metadata, 'tool_name') ??
@@ -535,9 +649,7 @@ export const factRowsFromRuntimeRecords = (
       api_endpoint:
         stringFromUnknownRecord(metadata, 'api_endpoint') ??
         (isNonEmptyString(options.apiEndpoint) ? options.apiEndpoint : null),
-      field_path:
-        stringFromUnknownRecord(metadata, 'field_path') ??
-        stringFromUnknownRecord(linkedProvenance?.locator ?? null, 'path'),
+      field_path: fieldPath,
       raw_fields: stringArrayFromUnknownRecord(metadata, 'raw_fields'),
       url: runtimeUrlFromEvidence(record, linkedProvenance),
       calculation_method:
@@ -545,11 +657,8 @@ export const factRowsFromRuntimeRecords = (
         (record.kind === 'calculation' ? record.summary : null),
       confidence: typeof record.confidence === 'number' ? record.confidence : null,
       fact_scope: runtimeFactScopeFromEvidence(record, linkedProvenance),
-      group: stringFromUnknownRecord(metadata, 'group'),
-      metadata:
-        metadata.metadata && typeof metadata.metadata === 'object' && !Array.isArray(metadata.metadata)
-          ? (metadata.metadata as Record<string, unknown>)
-          : null,
+      group,
+      metadata: displayMetadata,
       display_order: numberFromUnknownRecord(metadata, 'display_order') ?? index + 1,
     })
   }
@@ -563,6 +672,7 @@ export const factRowsFromRuntimeEvidence = (
     fallbackTimestamp?: string
     toolName?: string | null
     apiEndpoint?: string | null
+    toolOutput?: unknown
   } = {}
 ): FactRow[] => factRowsFromRuntimeRecords(evidence?.records, evidence?.provenance, options)
 

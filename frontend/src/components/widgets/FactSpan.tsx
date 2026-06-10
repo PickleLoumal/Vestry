@@ -146,9 +146,31 @@ const stringFromFactMetadata = (fact: FactRow, key: string): string | null => {
   return typeof value === 'string' && value.trim() ? value.trim() : null
 }
 
+const displayStringFromFactMetadata = (fact: FactRow, key: string): string | null => {
+  const value = fact.metadata?.[key]
+  if (typeof value === 'string') {
+    return value.trim() ? value.trim() : null
+  }
+  if (typeof value === 'number' && Number.isFinite(value)) {
+    return String(value)
+  }
+  return null
+}
+
 const transactionDateFromFact = (fact: FactRow): string | null => {
   return stringFromFactMetadata(fact, 'transaction_date')
 }
+
+const isLedgerRecentSpendingFact = (fact: FactRow): boolean =>
+  fact.tool_name === 'ledger_recent_spending_read' ||
+  fact.api_endpoint === 'GET /transactions/recent-spending'
+
+const isRecentSpendingItemFact = (fact: FactRow): boolean =>
+  fact.group === 'recent_spending_items' || Boolean(fact.field_path?.startsWith('items.'))
+
+const isRecentSpendingSummaryFact = (fact: FactRow): boolean =>
+  fact.group === 'recent_spending_summary' ||
+  Boolean(fact.field_path?.startsWith('currency_totals.'))
 
 const expenseMetricTypeFromFact = (fact: FactRow): string | null => {
   return stringFromFactMetadata(fact, 'metric_type')
@@ -175,11 +197,22 @@ const expenseHoverTitle = (fact: FactRow): string | null => {
   return null
 }
 
+const recentSpendingPeriodFromFact = (fact: FactRow): string | null => {
+  const start = stringFromFactMetadata(fact, 'period_start_date')
+  const end = stringFromFactMetadata(fact, 'period_end_date')
+  if (start && end) {
+    return start === end ? start : `${start} to ${end}`
+  }
+  if (start) return `From ${start}`
+  if (end) return `Through ${end}`
+  const mode = stringFromFactMetadata(fact, 'period_mode')
+  if (mode === 'this_week') return 'This week'
+  if (mode === 'recent') return 'Recent transactions'
+  return null
+}
+
 const factHoverHeader = (fact: FactRow): FactHoverHeader => {
-  const isLedgerRecentSpending =
-    fact.tool_name === 'ledger_recent_spending_read' ||
-    fact.api_endpoint === 'GET /transactions/recent-spending'
-  if (!isLedgerRecentSpending) {
+  if (!isLedgerRecentSpendingFact(fact)) {
     const title = expenseHoverTitle(fact)
     if (title) {
       return { title, subtitle: expenseCategoryFromFact(fact) ?? undefined }
@@ -187,8 +220,16 @@ const factHoverHeader = (fact: FactRow): FactHoverHeader => {
     return { title: fact.label }
   }
 
+  if (isRecentSpendingSummaryFact(fact)) {
+    return { title: 'Spending total' }
+  }
+
+  if (!isRecentSpendingItemFact(fact)) {
+    return { title: 'Transaction' }
+  }
+
   return {
-    title: titleCase(stringFromFactMetadata(fact, 'transaction_type') ?? 'Transaction'),
+    title: titleCase(stringFromFactMetadata(fact, 'transaction_type') ?? 'Expense'),
   }
 }
 
@@ -389,14 +430,22 @@ export const FactSpan = ({
   const transactionDescription = stringFromFactMetadata(fact, 'transaction_description')
   const accountName = stringFromFactMetadata(fact, 'account_name')
   const transactionDate = transactionDateFromFact(fact)
-  const expensePeriod = expensePeriodFromFact(fact)
+  const recentSpendingPeriod = recentSpendingPeriodFromFact(fact)
+  const expensePeriod = expensePeriodFromFact(fact) ?? recentSpendingPeriod
   const expenseCategory = expenseCategoryFromFact(fact)
+  const transactionCount = displayStringFromFactMetadata(fact, 'transaction_count')
+  const matchQuery = stringFromFactMetadata(fact, 'match_query')
+  const summaryCurrency = isRecentSpendingSummaryFact(fact)
+    ? stringFromFactMetadata(fact, 'currency')
+    : null
   const budgetGroups: FactHoverGroup[] = [
     {
       title: 'Value',
       rows: compactFactHoverRows([
         transactionDescription ? { label: 'Description', value: transactionDescription } : null,
         { label: 'Amount', value: fact.display_value },
+        transactionCount ? { label: 'Transactions', value: transactionCount } : null,
+        summaryCurrency ? { label: 'Currency', value: summaryCurrency } : null,
       ]),
     },
     {
@@ -405,6 +454,7 @@ export const FactSpan = ({
         accountName ? { label: 'Account', value: accountName } : null,
         transactionDate ? { label: 'Date', value: transactionDate } : null,
         expensePeriod ? { label: 'Period', value: expensePeriod } : null,
+        matchQuery ? { label: 'Query', value: matchQuery } : null,
         expenseCategory ? { label: 'Category', value: expenseCategory } : null,
         timeStr ? { label: 'Captured', value: timeStr, hidden: true } : null,
       ]),
