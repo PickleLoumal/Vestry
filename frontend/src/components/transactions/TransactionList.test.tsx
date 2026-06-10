@@ -87,10 +87,10 @@ describe('TransactionList — tag filter tabs', () => {
     expect(screen.getByRole('tab', { name: 'All' })).toBeInTheDocument()
     expect(screen.getByRole('tab', { name: '未分类' })).toBeInTheDocument()
 
-    // API-driven business tags
-    expect(screen.getByRole('tab', { name: '固定支出' })).toBeInTheDocument()
-    expect(screen.getByRole('tab', { name: '日常开支' })).toBeInTheDocument()
-    expect(screen.getByRole('tab', { name: '意外支出' })).toBeInTheDocument()
+    // API-driven business tags (Chinese seed tags normalize to the long English labels)
+    expect(screen.getByRole('tab', { name: 'Fixed Expenses' })).toBeInTheDocument()
+    expect(screen.getByRole('tab', { name: 'Daily Expenses' })).toBeInTheDocument()
+    expect(screen.getByRole('tab', { name: 'Unexpected Expenses' })).toBeInTheDocument()
   })
 
   it('does not render __untagged__ as a visible tab label', async () => {
@@ -117,9 +117,9 @@ describe('TransactionList — tag filter tabs', () => {
 
     expect(screen.getByRole('tab', { name: 'All' })).toBeInTheDocument()
     // Fallback tags should appear
-    expect(screen.getByRole('tab', { name: '固定支出' })).toBeInTheDocument()
-    expect(screen.getByRole('tab', { name: '日常开支' })).toBeInTheDocument()
-    expect(screen.getByRole('tab', { name: '意外支出' })).toBeInTheDocument()
+    expect(screen.getByRole('tab', { name: 'Fixed Expenses' })).toBeInTheDocument()
+    expect(screen.getByRole('tab', { name: 'Daily Expenses' })).toBeInTheDocument()
+    expect(screen.getByRole('tab', { name: 'Unexpected Expenses' })).toBeInTheDocument()
   })
 
   it('shows All and untagged tabs while API is loading (undefined data)', async () => {

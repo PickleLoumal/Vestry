@@ -20,10 +20,11 @@ interface TransactionListProps {
 
 interface GroupedTransactions {
   date: string
-  displayDate: string
-  day: string
-  month: string
+  /** "June 9" — statement-timeline date voice. */
+  dateLabel: string
+  /** "Monday" */
   weekday: string
+  isToday: boolean
   transactions: TransactionResponse[]
   totalExpense: number
   totalIncome: number
@@ -86,7 +87,7 @@ const DELTA_PCT_FORMAT: Format = {
 
 const DELTA_TONE = {
   up: 'text-emerald-600',
-  down: 'text-red-600',
+  down: 'text-rose-600',
   neutral: 'text-zinc-400',
 } as const
 
@@ -167,6 +168,10 @@ function metricDeltaUi(
   return { mode: 'flow', sign, absRatio, tone: up ? 'up' : 'down' }
 }
 
+/**
+ * Overview-KPI metric: quiet overline label, semibold tabular number,
+ * trend delta in small emerald/rose type underneath.
+ */
 function SummaryRowWithDelta({
   label,
   kind,
@@ -195,7 +200,7 @@ function SummaryRowWithDelta({
   const main = (
     <div
       className={cn(
-        'text-2xl font-light',
+        'text-2xl font-light leading-none tracking-tight',
         mainClassName,
         summarySkeleton && 'animate-pulse text-zinc-300'
       )}
@@ -211,18 +216,21 @@ function SummaryRowWithDelta({
   )
 
   return (
-    <div className="space-y-1">
-      <div className="text-[11px] font-medium text-zinc-500">{label}</div>
+    <div className="flex flex-col gap-1.5">
+      <div className="text-[11px] font-medium text-zinc-400">{label}</div>
       {showDelta ? (
         <NumberFlowGroup>
-          <div className="flex flex-col items-start gap-0.5">
+          <div className="flex flex-col items-start gap-1">
             {main}
             {showComparison && delta != null && (
-              <div className="flex items-baseline gap-1 text-sm font-light">
+              <div className="flex items-baseline gap-0.5 text-[11px]">
                 {priorLoading ? (
-                  <span className="tabular-nums text-zinc-400">…</span>
+                  <span className="tabular-nums text-zinc-400">{'\u2026'}</span>
                 ) : delta.mode === 'dash' ? (
-                  <span className="tabular-nums text-zinc-400">—</span>
+                  <span
+                    aria-label="No comparison"
+                    className="inline-block h-px w-2 self-center bg-zinc-300"
+                  />
                 ) : (
                   <>
                     {delta.sign != null && (
@@ -237,6 +245,7 @@ function SummaryRowWithDelta({
                       animated={!summarySkeleton}
                       className={cn('tabular-nums', DELTA_TONE[delta.tone])}
                     />
+                    <span className="ml-1 text-zinc-400">vs prior</span>
                   </>
                 )}
               </div>
@@ -263,6 +272,8 @@ function buildTagViewOptions(businessTags: string[]): { value: string; label: st
     ...STATIC_TAG_VIEW_SUFFIX,
   ]
 }
+
+const DAY_TOTAL_DECIMALS = { minimumFractionDigits: 2, maximumFractionDigits: 2 } as const
 
 export function TransactionList({
   onEdit,
@@ -370,6 +381,7 @@ export function TransactionList({
 
     // Sort by date descending
     const sortedDates = Array.from(groups.keys()).sort((a, b) => b.localeCompare(a))
+    const todayKey = formatLocalDate(new Date())
 
     return sortedDates.map((date) => {
       const txs = groups.get(date)!
@@ -380,23 +392,13 @@ export function TransactionList({
         .filter((tx) => tx.type === 'income')
         .reduce((sum, tx) => sum + (tx.amount_base ?? tx.amount), 0)
 
-      const dateObj = new Date(date)
-      const displayDate = dateObj.toLocaleDateString('en-US', {
-        month: 'long',
-        day: 'numeric',
-        weekday: 'long',
-      })
-
-      const day = dateObj.getDate().toString().padStart(2, '0')
-      const month = dateObj.toLocaleDateString('en-US', { month: 'short' }).toUpperCase()
-      const weekday = dateObj.toLocaleDateString('en-US', { weekday: 'short' }).toUpperCase()
+      const dateObj = parseLocalYmd(date)
 
       return {
         date,
-        displayDate,
-        day,
-        month,
-        weekday,
+        dateLabel: dateObj.toLocaleDateString('en-US', { month: 'long', day: 'numeric' }),
+        weekday: dateObj.toLocaleDateString('en-US', { weekday: 'long' }),
+        isToday: date === todayKey,
         transactions: txs,
         totalExpense,
         totalIncome,
@@ -408,12 +410,9 @@ export function TransactionList({
   const hasMore = page < totalPages
 
   return (
-    <div className={cn('h-full flex flex-col relative font-sans', className)}>
-      {/* Background Noise Texture */}
-      <div className="absolute inset-0 bg-noise opacity-30 pointer-events-none mix-blend-multiply" />
-
-      {/* Header & Period Selector */}
-      <div className="mb-16 relative z-10 space-y-12">
+    <div className={cn('relative flex h-full flex-col font-sans', className)}>
+      {/* Header — tag views, period control, KPI strip */}
+      <div className="mb-10 flex flex-col gap-8">
         <div className="flex flex-col gap-4 sm:flex-row sm:items-end sm:justify-between">
           <Tabs
             value={selectedTag}
@@ -426,7 +425,7 @@ export function TransactionList({
                   key={option.value}
                   value={option.value}
                   className={cn(
-                    'relative rounded-none border-0 bg-transparent px-0 pb-2 text-[11px] font-medium text-zinc-400 shadow-none ring-offset-background',
+                    'relative rounded-none border-0 bg-transparent px-0 pb-2 text-[12px] font-medium text-zinc-400 shadow-none ring-offset-background',
                     'hover:text-zinc-600 focus-visible:ring-2 focus-visible:ring-zinc-400 focus-visible:ring-offset-2',
                     'data-[state=active]:bg-transparent data-[state=active]:font-medium data-[state=active]:text-zinc-900 data-[state=active]:shadow-none'
                   )}
@@ -452,8 +451,8 @@ export function TransactionList({
 
         {/* Custom Date Pickers (Only visible when 'custom' is selected) */}
         {period === 'custom' && (
-          <div className="flex gap-12 border-b border-zinc-100 pb-8">
-            <div className="w-32 group">
+          <div className="flex gap-10 border-b border-zinc-100 pb-6">
+            <div className="group w-32">
               <DatePicker
                 label="From"
                 value={customStartDate}
@@ -461,10 +460,10 @@ export function TransactionList({
                   setCustomStartDate(val)
                   setPage(1)
                 }}
-                className="bg-transparent border-none p-0 text-zinc-400 group-hover:text-zinc-900 transition-colors text-xs font-mono cursor-pointer"
+                className="cursor-pointer border-none bg-transparent p-0 text-[13px] tabular-nums text-zinc-400 transition-colors group-hover:text-zinc-900"
               />
             </div>
-            <div className="w-32 group">
+            <div className="group w-32">
               <DatePicker
                 label="To"
                 value={customEndDate}
@@ -472,13 +471,13 @@ export function TransactionList({
                   setCustomEndDate(val)
                   setPage(1)
                 }}
-                className="bg-transparent border-none p-0 text-zinc-400 group-hover:text-zinc-900 transition-colors text-xs font-mono cursor-pointer"
+                className="cursor-pointer border-none bg-transparent p-0 text-[13px] tabular-nums text-zinc-400 transition-colors group-hover:text-zinc-900"
               />
             </div>
           </div>
         )}
 
-        <div className="grid grid-cols-2 gap-8 border-y border-zinc-100/50 py-8 lg:grid-cols-4">
+        <div className="grid grid-cols-2 gap-x-8 gap-y-6 border-y border-zinc-100 py-5 lg:grid-cols-4">
           <SummaryRowWithDelta
             label="Expense"
             kind="expense"
@@ -496,7 +495,7 @@ export function TransactionList({
             current={summary.income}
             prior={priorIncome}
             valueFormat={summaryValueFormat}
-            mainClassName="text-emerald-600"
+            mainClassName="text-zinc-900"
             summarySkeleton={summarySkeleton}
             showComparison={showComparison}
             priorLoading={priorLoading}
@@ -508,18 +507,18 @@ export function TransactionList({
             prior={priorBalance}
             valueFormat={balanceSummaryFormat}
             mainClassName={
-              summarySkeleton ? '' : summary.balance >= 0 ? 'text-zinc-900' : 'text-red-600'
+              summarySkeleton ? '' : summary.balance >= 0 ? 'text-zinc-900' : 'text-rose-600'
             }
             summarySkeleton={summarySkeleton}
             showComparison={showComparison}
             priorLoading={priorLoading}
             showDelta={false}
           />
-          <div className="space-y-1">
-            <div className="text-[11px] font-medium text-zinc-500">Entries</div>
+          <div className="flex flex-col gap-1.5">
+            <div className="text-[11px] font-medium text-zinc-400">Entries</div>
             <div
               className={cn(
-                'text-2xl font-light text-zinc-900',
+                'text-2xl font-light leading-none tracking-tight text-zinc-900',
                 summarySkeleton && 'animate-pulse text-zinc-300'
               )}
             >
@@ -536,25 +535,24 @@ export function TransactionList({
       </div>
 
       {/* Content Area */}
-      <div className="flex-1 relative z-10">
+      <div className="relative flex-1">
         {/* Loading */}
         {showListSkeleton && (
-          <div className="py-32 text-center">
-            <div className="text-[11px] font-medium text-zinc-400 animate-pulse">
-              Loading journal...
-            </div>
+          <div className="py-20 text-center text-[13px] text-zinc-400">
+            <span className="animate-pulse">Loading journal{'\u2026'}</span>
           </div>
         )}
 
         {/* Error */}
         {isError && (
-          <div className="py-32 text-center">
-            <p className="text-red-500 text-sm font-light mb-4">
+          <div className="flex flex-col items-center gap-3 py-20 text-center">
+            <p className="text-[13px] text-zinc-500">
               {error?.message || 'Unable to load transactions'}
             </p>
             <button
+              type="button"
               onClick={() => refetch()}
-              className="text-[11px] font-medium text-zinc-700 border-b border-zinc-900 pb-px hover:opacity-50 transition-opacity"
+              className="border-b border-zinc-900 pb-px text-[12px] font-medium text-zinc-700 transition-colors hover:text-zinc-900"
             >
               Retry
             </button>
@@ -563,95 +561,105 @@ export function TransactionList({
 
         {/* Empty */}
         {!showListSkeleton && !isError && groupedTransactions.length === 0 && (
-          <div className="py-32 text-center">
-            <p className="text-3xl font-light text-zinc-200 tracking-tight">No Entries</p>
+          <div className="py-20 text-center text-[13px] text-zinc-400">
+            No activity in this period.
           </div>
         )}
 
-        {/* List */}
+        {/* List — statement-style day timeline: node, hairline rail, day header, rows */}
         {!showListSkeleton && !isError && groupedTransactions.length > 0 && (
-          <div className="space-y-24">
-            {groupedTransactions.map((group) => (
-              <div
-                key={group.date}
-                className="grid grid-cols-1 lg:grid-cols-12 gap-8 lg:gap-16 group/date"
-              >
-                {/* Date Column - Sticky (top-[72px] = nav height 54px + padding 18px) */}
-                <div className="lg:col-span-3 relative">
-                  <div className="sticky top-[72px] flex flex-col items-start pt-2">
-                    <div className="text-5xl font-light tracking-tighter text-zinc-900 mb-1">
-                      {group.day}
-                    </div>
-                    <div className="flex items-center gap-3 text-[11px] font-mono tracking-tight text-zinc-400">
-                      <span>{group.month}</span>
-                      <span className="w-1 h-1 rounded-full bg-zinc-200" />
-                      <span>{group.weekday}</span>
-                    </div>
-
-                    {/* Daily Summary */}
-                    <div className="mt-6 space-y-1 text-[10px] font-mono text-zinc-300 opacity-0 group-hover/date:opacity-100 transition-opacity duration-500">
-                      {group.totalIncome > 0 && (
-                        <div className="flex justify-between w-full gap-4">
-                          <span>IN</span>
-                          <span className="text-emerald-600/60">
-                            +
-                            {group.totalIncome.toLocaleString('en-HK', {
-                              minimumFractionDigits: 2,
-                              maximumFractionDigits: 2,
-                            })}
-                          </span>
-                        </div>
-                      )}
-                      {group.totalExpense > 0 && (
-                        <div className="flex justify-between w-full gap-4">
-                          <span>OUT</span>
-                          <span>
-                            -
-                            {group.totalExpense.toLocaleString('en-HK', {
-                              minimumFractionDigits: 2,
-                              maximumFractionDigits: 2,
-                            })}
-                          </span>
-                        </div>
-                      )}
+          <div
+            className="relative"
+            style={
+              {
+                '--timeline-x': '3px',
+                '--timeline-node-y': '18px',
+              } as React.CSSProperties
+            }
+          >
+            {groupedTransactions.map((group, index) => {
+              const isLastGroup = index >= groupedTransactions.length - 1
+              return (
+                <section key={group.date} className="grid grid-cols-[20px_minmax(0,1fr)] gap-2">
+                  {/* Rail — node per day, hairline segment to the next day */}
+                  <div className="relative">
+                    {!isLastGroup ? (
+                      <span
+                        aria-hidden
+                        className="absolute left-[var(--timeline-x)] top-[var(--timeline-node-y)] w-px -translate-x-1/2 bg-zinc-100"
+                        style={{ bottom: 'calc(-1 * var(--timeline-node-y))' }}
+                      />
+                    ) : null}
+                    <div className="relative h-9 w-full">
+                      <span
+                        aria-hidden
+                        className={cn(
+                          'absolute left-[var(--timeline-x)] top-1/2 z-10 size-1.5 -translate-x-1/2 -translate-y-1/2 rounded-full border',
+                          group.isToday ? 'border-zinc-900 bg-zinc-900' : 'border-zinc-300 bg-white'
+                        )}
+                      />
                     </div>
                   </div>
-                </div>
 
-                {/* Transactions Column */}
-                <div className="lg:col-span-9 space-y-1 relative border-l border-zinc-100/50 pl-8 lg:pl-16 -ml-8 lg:-ml-16">
-                  {/* Timeline Line Overlay - Optional visual guide */}
-                  <div className="absolute left-0 top-0 bottom-0 w-px bg-gradient-to-b from-transparent via-zinc-100 to-transparent hidden" />
-
-                  {group.transactions.map((tx) => (
-                    <div key={tx.id} className="relative">
-                      <TransactionCard transaction={tx} onEdit={onEdit} />
+                  <div className="min-w-0 pb-7">
+                    {/* Day header — date, weekday, count; right-aligned signed day totals */}
+                    <div className="flex h-9 items-center justify-between gap-3">
+                      <div className="flex min-w-0 items-baseline gap-2">
+                        <h3 className="whitespace-nowrap text-[14px] font-normal tracking-tight text-zinc-900 tabular-nums">
+                          {group.dateLabel}
+                        </h3>
+                        <span className="text-[13px] text-zinc-500">{group.weekday}</span>
+                        <span className="text-[12px] tabular-nums text-zinc-400">
+                          {group.transactions.length}
+                        </span>
+                      </div>
+                      <div className="flex shrink-0 items-center gap-4 text-[12px] tabular-nums text-zinc-500">
+                        {group.totalIncome > 0 ? (
+                          <span>
+                            +{group.totalIncome.toLocaleString('en-HK', DAY_TOTAL_DECIMALS)}
+                          </span>
+                        ) : null}
+                        {group.totalExpense > 0 ? (
+                          <span>
+                            {'\u2212'}
+                            {group.totalExpense.toLocaleString('en-HK', DAY_TOTAL_DECIMALS)}
+                          </span>
+                        ) : null}
+                      </div>
                     </div>
-                  ))}
-                </div>
-              </div>
-            ))}
+
+                    <div className="flex flex-col divide-y divide-zinc-100">
+                      {group.transactions.map((tx) => (
+                        <TransactionCard key={tx.id} transaction={tx} onEdit={onEdit} />
+                      ))}
+                    </div>
+                  </div>
+                </section>
+              )
+            })}
 
             {/* Pagination - Only for longer periods (not monthly views) */}
             {data &&
               data.total > limit &&
               (period === 'this_year' || period === 'all' || period === 'custom') && (
-                <div className="pt-32 pb-12 flex items-center justify-between border-t border-zinc-100 mt-32">
-                  <span className="text-[11px] font-mono tracking-tight text-zinc-400">
+                <div className="mt-10 flex items-center justify-between border-t border-zinc-100 pt-5">
+                  <span className="text-[12px] tabular-nums text-zinc-400">
                     Page {page} of {totalPages}
                   </span>
-                  <div className="flex gap-12 text-[11px] font-medium text-zinc-500">
+                  <div className="flex gap-8 text-[12px] font-medium text-zinc-500">
                     <button
+                      type="button"
                       onClick={() => setPage((p) => Math.max(1, p - 1))}
                       disabled={page === 1}
-                      className="hover:text-zinc-900 disabled:opacity-20 disabled:cursor-not-allowed transition-colors"
+                      className="transition-colors hover:text-zinc-900 disabled:cursor-not-allowed disabled:opacity-20"
                     >
                       Previous
                     </button>
                     <button
+                      type="button"
                       onClick={() => setPage((p) => p + 1)}
                       disabled={!hasMore}
-                      className="hover:text-zinc-900 disabled:opacity-20 disabled:cursor-not-allowed transition-colors"
+                      className="transition-colors hover:text-zinc-900 disabled:cursor-not-allowed disabled:opacity-20"
                     >
                       Next
                     </button>
