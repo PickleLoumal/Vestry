@@ -1,6 +1,6 @@
 import mastercardSymbolUrl from '@/assets/cards/mastercard-symbol.svg'
 import visaLogoUrl from '@/assets/cards/visa-logo.svg'
-import { resolveCardNetwork } from '@/components/accounts/CreditCardVisual'
+import { resolveCardNetwork } from '@/components/accounts/cardNetwork'
 import { Button } from '@/components/ui/Button'
 import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/Card'
 import { Skeleton } from '@/components/ui/skeleton'
