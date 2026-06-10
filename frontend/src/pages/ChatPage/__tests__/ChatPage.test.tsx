@@ -14,8 +14,8 @@
  */
 
 import type { RuntimeEnvelope, RuntimeStreamEvent } from '@/shared/api/streaming'
-import { act, fireEvent, render, screen, waitFor } from '@testing-library/react'
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query'
+import { act, fireEvent, render, screen, waitFor } from '@testing-library/react'
 import type { ReactNode } from 'react'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 
@@ -29,7 +29,9 @@ interface ChatSessionApi {
 // The session sidebar lives in AppLayout, not ChatPage; the page exposes its
 // session controls through `setChatSessionApi` on the outlet context. Capture
 // that registration so tests can drive session switches directly.
-const routerMocks = vi.hoisted(() => ({ chatSessionApi: { current: null as ChatSessionApi | null } }))
+const routerMocks = vi.hoisted(() => ({
+  chatSessionApi: { current: null as ChatSessionApi | null },
+}))
 
 vi.mock('react-router-dom', () => ({
   useLocation: () => ({ pathname: '/chat', search: '' }),
@@ -136,22 +138,24 @@ vi.mock('../TranscriptRow', () => ({
 }))
 
 vi.mock('../ThinkingBlock', () => ({
-  ThinkingBlock: ({ steps, isComplete }: { steps: Array<unknown>; isComplete: boolean }) => (
+  ThinkingBlock: ({ steps, isComplete }: { steps: unknown[]; isComplete: boolean }) => (
     <div data-testid="thinking-block">
       {steps.length}:{String(isComplete)}
     </div>
   ),
 }))
 
-vi.mock('@/components/ui/GradualBlur', () => ({ default: () => <div data-testid="gradual-blur" /> }))
+vi.mock('@/components/ui/GradualBlur', () => ({
+  default: () => <div data-testid="gradual-blur" />,
+}))
 
 vi.mock('@/components/widgets', () => ({
-  StructuredDocumentRenderer: ({ parts }: { parts: Array<Record<string, unknown>> }) => (
+  StructuredDocumentRenderer: ({ parts }: { parts: Record<string, unknown>[] }) => (
     <div data-testid="structured-document-renderer">
       <div data-testid="structured-document-parts">{JSON.stringify(parts)}</div>
     </div>
   ),
-  ReferenceList: ({ facts = [] }: { facts?: Array<{ id: string }> }) => (
+  ReferenceList: ({ facts = [] }: { facts?: { id: string }[] }) => (
     <div data-testid="evidence-panel">{facts.map((f) => f.id).join(',')}</div>
   ),
   Markdown: ({ content }: { content: string }) => (
@@ -260,6 +264,17 @@ describe('ChatPage (event-sourced)', () => {
     renderChatPage()
     expect(screen.getByText(/Alex Chen/)).toBeInTheDocument()
     expect(screen.queryByText(/Jiajun/)).not.toBeInTheDocument()
+  })
+
+  it('keeps the chat surface visible (no greeting interstitial) while a history session replays', async () => {
+    renderChatPage()
+    selectSession('session-b')
+
+    await waitFor(() => {
+      expect(screen.queryByText(/Alex Chen/)).not.toBeInTheDocument()
+    })
+    expect(screen.queryByText('Restoring chat history…')).not.toBeInTheDocument()
+    expect(screen.getByLabelText('chat-input')).toBeInTheDocument()
   })
 
   it('sends a user_turn op and shows the optimistic user bubble while processing', async () => {

@@ -12,17 +12,10 @@
 
 import type { RuntimeEnvelope, RuntimeStreamEvent } from '@/shared/api/streaming'
 import { beforeEach, describe, expect, it, vi } from 'vitest'
-import type { ChatMention } from '../mentions/types'
 import { chatPageActions } from '../chatPageReducer'
-import {
-  buildLoadingMessage,
-  buildUserMessage,
-  deriveMarkdownFromParts,
-} from '../chatStreamUtils'
-import {
-  ChatTranscriptStore,
-  EMPTY_SESSION_SNAPSHOT,
-} from '../chatTranscriptStore'
+import { buildLoadingMessage, buildUserMessage, deriveMarkdownFromParts } from '../chatStreamUtils'
+import { ChatTranscriptStore, EMPTY_SESSION_SNAPSHOT } from '../chatTranscriptStore'
+import type { ChatMention } from '../mentions/types'
 import type { ChatMessage } from '../types'
 
 const event = (raw: Record<string, unknown>): RuntimeStreamEvent =>
@@ -231,7 +224,10 @@ describe('ChatTranscriptStore — live ingest', () => {
     // later ingest does not reset the transcript.
     store.setActiveSession('sess-1')
     store.dispatch('sess-1', chatPageActions.appendUserMessage(buildUserMessage(1, 'Adopt me')))
-    store.dispatch('sess-1', chatPageActions.appendLoadingMessage(buildLoadingMessage(2, Date.now())))
+    store.dispatch(
+      'sess-1',
+      chatPageActions.appendLoadingMessage(buildLoadingMessage(2, Date.now()))
+    )
 
     store.ingestEnvelope('sess-1', envelope(5, runStarted('run-adopt', { input: 'Adopt me' })))
 
@@ -272,6 +268,26 @@ describe('ChatTranscriptStore — replay (events vs legacy)', () => {
     expect(snapshot.isProcessing).toBe(false)
   })
 
+  it('keeps an in-progress replay buffer when the same session is rebound before replay_complete', () => {
+    store.beginReplay('sess-1')
+    store.ingestEnvelope('sess-1', envelope(1, runStarted('run-1', { input: 'Replay Q' })))
+
+    // React StrictMode / outlet registration can ask the provider to bind the
+    // same session again while the socket replay is still in flight. That must
+    // not clear the events already buffered for the still-pending replay.
+    store.beginReplay('sess-1')
+
+    store.ingestEnvelope('sess-1', envelope(2, answerDelta('run-1', 'Replay answer')))
+    store.ingestEnvelope('sess-1', envelope(3, runCompleted('run-1', 'Replay answer')))
+    store.completeReplay('sess-1', 0, 'events')
+
+    const snapshot = store.getSnapshot('sess-1')
+    expect(snapshot.historyReady).toBe(true)
+    expect(snapshot.messages).toHaveLength(2)
+    expect(snapshot.messages[0]).toMatchObject({ role: 'user', content: 'Replay Q' })
+    expect(strategistRow(snapshot.messages)?.content).toBe('Replay answer')
+  })
+
   it('defers to the legacy /history path when the buffer is empty and source is legacy', () => {
     store.beginReplay('sess-legacy')
     const result = store.completeReplay('sess-legacy', 0, 'legacy')
@@ -299,6 +315,36 @@ describe('ChatTranscriptStore — replay (events vs legacy)', () => {
       historyReady: true,
       hydrationSource: 'events',
     })
+  })
+
+  it('marks replay ready with a system row when event rebuild throws', () => {
+    const errorSpy = vi.spyOn(console, 'error').mockImplementation(() => {})
+    store.beginReplay('sess-bad')
+    store.ingestEnvelope('sess-bad', envelope(1, runStarted('run-bad', { input: 'Bad history' })))
+    store.ingestEnvelope(
+      'sess-bad',
+      envelope(2, {
+        event: 'run_completed',
+        run_id: 'run-bad',
+        sequence: 3,
+      })
+    )
+
+    const result = store.completeReplay('sess-bad', 0, 'events')
+
+    expect(result).toEqual({ needsLegacyHistory: false })
+    const snapshot = store.getSnapshot('sess-bad')
+    expect(snapshot.historyReady).toBe(true)
+    expect(snapshot.isProcessing).toBe(false)
+    expect(snapshot.messages).toHaveLength(1)
+    expect(snapshot.messages[0]).toMatchObject({
+      role: 'system',
+      ref: 'SYS-REPLAY-ERROR',
+    })
+    expect(errorSpy).toHaveBeenCalledWith(
+      'Failed to rebuild chat history from runtime events:',
+      expect.anything()
+    )
   })
 
   it('rehydrates an in-flight final run and keeps tailing live events onto its loading row', () => {

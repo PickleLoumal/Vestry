@@ -16,6 +16,7 @@ import type { RuntimeEnvelope, RuntimeStreamEvent } from '@/shared/api/streaming
 import { buildChatHistoryFromEvents } from './chatHistoryFromEvents'
 import { type ChatPageAction, chatPageActions, chatPageReducer } from './chatPageReducer'
 import {
+  EMPTY_PARTS,
   THROTTLE_INTERVAL_MS,
   buildLoadingMessage,
   buildUserMessage,
@@ -31,6 +32,7 @@ import {
   projectRuntimeEvent,
 } from './runtimeEventProjector'
 import type { ChatMessage, MessageFeedback, ThinkingTimelineEvent } from './types'
+import { getTimeCode } from './utils'
 
 export type TranscriptHydrationSource = 'pending' | 'events' | 'legacy'
 
@@ -178,8 +180,7 @@ export class ChatTranscriptStore {
   private evictIfNeeded(): void {
     while (this.lru.length > this.maxSessions) {
       const candidate = this.lru.find(
-        (id) =>
-          id !== this.protectedSessionId && !this.runtimes.get(id)?.activeRun // never evict a running turn
+        (id) => id !== this.protectedSessionId && !this.runtimes.get(id)?.activeRun // never evict a running turn
       )
       if (!candidate) {
         return
@@ -349,6 +350,9 @@ export class ChatTranscriptStore {
 
   beginReplay(sessionId: string): void {
     const runtime = this.ensure(sessionId)
+    if (runtime.replaying) {
+      return
+    }
     runtime.replaying = true
     runtime.replayBuffer = []
     this.patch(sessionId, { historyReady: false, hydrationSource: 'pending' })
@@ -390,7 +394,41 @@ export class ChatTranscriptStore {
       return { needsLegacyHistory: false }
     }
 
-    const result = buildChatHistoryFromEvents(buffer, runtime.nextMessageId)
+    let result: ReturnType<typeof buildChatHistoryFromEvents>
+    try {
+      result = buildChatHistoryFromEvents(buffer, runtime.nextMessageId)
+    } catch (error) {
+      console.error('Failed to rebuild chat history from runtime events:', error)
+      const messageId = runtime.nextMessageId
+      runtime.nextMessageId += 1
+      runtime.activeRun = null
+      this.patch(sessionId, {
+        messages: [
+          {
+            id: messageId,
+            role: 'system',
+            content:
+              'Could not restore this chat session. Select another session or start a new chat.',
+            timestamp: getTimeCode(),
+            ref: 'SYS-REPLAY-ERROR',
+            parts: EMPTY_PARTS,
+            facts: [],
+            sources: [],
+            artifacts: [],
+            proposalGroups: [],
+            toolPermissions: [],
+            verifiedClaims: [],
+          },
+        ],
+        historyReady: true,
+        hydrationSource: 'events',
+        isProcessing: false,
+        activeRunId: null,
+      })
+      this.applyPendingSessionState(sessionId)
+      this.emit()
+      return { needsLegacyHistory: false }
+    }
     runtime.nextMessageId = result.nextMessageId
 
     this.patch(sessionId, {
