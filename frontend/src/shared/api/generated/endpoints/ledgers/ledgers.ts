@@ -33,7 +33,9 @@ import type {
   LedgerDeleteResponse,
   LedgerListResponse,
   LedgerResponse,
+  LedgerUpcomingPaymentsReadResponse,
   LedgerUpdateRequest,
+  ReadUpcomingPaymentsLedgersUpcomingPaymentsGetParams,
 } from '../../model'
 
 import { customFetch } from '../../../fetcher'
@@ -283,6 +285,203 @@ export const useCreateLedgerLedgersPost = <TError = HTTPValidationError, TContex
 
   return useMutation(mutationOptions, queryClient)
 }
+/**
+ * @summary Read Upcoming Payments
+ */
+export type readUpcomingPaymentsLedgersUpcomingPaymentsGetResponse200 = {
+  data: LedgerUpcomingPaymentsReadResponse
+  status: 200
+}
+
+export type readUpcomingPaymentsLedgersUpcomingPaymentsGetResponse422 = {
+  data: HTTPValidationError
+  status: 422
+}
+
+export type readUpcomingPaymentsLedgersUpcomingPaymentsGetResponseSuccess =
+  readUpcomingPaymentsLedgersUpcomingPaymentsGetResponse200 & {
+    headers: Headers
+  }
+export type readUpcomingPaymentsLedgersUpcomingPaymentsGetResponseError =
+  readUpcomingPaymentsLedgersUpcomingPaymentsGetResponse422 & {
+    headers: Headers
+  }
+
+export type readUpcomingPaymentsLedgersUpcomingPaymentsGetResponse =
+  | readUpcomingPaymentsLedgersUpcomingPaymentsGetResponseSuccess
+  | readUpcomingPaymentsLedgersUpcomingPaymentsGetResponseError
+
+export const getReadUpcomingPaymentsLedgersUpcomingPaymentsGetUrl = (
+  params?: ReadUpcomingPaymentsLedgersUpcomingPaymentsGetParams
+) => {
+  const normalizedParams = new URLSearchParams()
+
+  Object.entries(params || {}).forEach(([key, value]) => {
+    if (value !== undefined) {
+      normalizedParams.append(key, value === null ? 'null' : value.toString())
+    }
+  })
+
+  const stringifiedParams = normalizedParams.toString()
+
+  return stringifiedParams.length > 0
+    ? `/ledgers/upcoming-payments?${stringifiedParams}`
+    : `/ledgers/upcoming-payments`
+}
+
+export const readUpcomingPaymentsLedgersUpcomingPaymentsGet = async (
+  params?: ReadUpcomingPaymentsLedgersUpcomingPaymentsGetParams,
+  options?: RequestInit
+): Promise<readUpcomingPaymentsLedgersUpcomingPaymentsGetResponse> => {
+  return customFetch<readUpcomingPaymentsLedgersUpcomingPaymentsGetResponse>(
+    getReadUpcomingPaymentsLedgersUpcomingPaymentsGetUrl(params),
+    {
+      ...options,
+      method: 'GET',
+    }
+  )
+}
+
+export const getReadUpcomingPaymentsLedgersUpcomingPaymentsGetQueryKey = (
+  params?: ReadUpcomingPaymentsLedgersUpcomingPaymentsGetParams
+) => {
+  return [`/ledgers/upcoming-payments`, ...(params ? [params] : [])] as const
+}
+
+export const getReadUpcomingPaymentsLedgersUpcomingPaymentsGetQueryOptions = <
+  TData = Awaited<ReturnType<typeof readUpcomingPaymentsLedgersUpcomingPaymentsGet>>,
+  TError = HTTPValidationError,
+>(
+  params?: ReadUpcomingPaymentsLedgersUpcomingPaymentsGetParams,
+  options?: {
+    query?: Partial<
+      UseQueryOptions<
+        Awaited<ReturnType<typeof readUpcomingPaymentsLedgersUpcomingPaymentsGet>>,
+        TError,
+        TData
+      >
+    >
+  }
+) => {
+  const { query: queryOptions } = options ?? {}
+
+  const queryKey =
+    queryOptions?.queryKey ?? getReadUpcomingPaymentsLedgersUpcomingPaymentsGetQueryKey(params)
+
+  const queryFn: QueryFunction<
+    Awaited<ReturnType<typeof readUpcomingPaymentsLedgersUpcomingPaymentsGet>>
+  > = ({ signal }) => readUpcomingPaymentsLedgersUpcomingPaymentsGet(params, signal)
+
+  return { queryKey, queryFn, ...queryOptions } as UseQueryOptions<
+    Awaited<ReturnType<typeof readUpcomingPaymentsLedgersUpcomingPaymentsGet>>,
+    TError,
+    TData
+  > & { queryKey: DataTag<QueryKey, TData> }
+}
+
+export type ReadUpcomingPaymentsLedgersUpcomingPaymentsGetQueryResult = NonNullable<
+  Awaited<ReturnType<typeof readUpcomingPaymentsLedgersUpcomingPaymentsGet>>
+>
+export type ReadUpcomingPaymentsLedgersUpcomingPaymentsGetQueryError = HTTPValidationError
+
+export function useReadUpcomingPaymentsLedgersUpcomingPaymentsGet<
+  TData = Awaited<ReturnType<typeof readUpcomingPaymentsLedgersUpcomingPaymentsGet>>,
+  TError = HTTPValidationError,
+>(
+  params: undefined | ReadUpcomingPaymentsLedgersUpcomingPaymentsGetParams,
+  options: {
+    query: Partial<
+      UseQueryOptions<
+        Awaited<ReturnType<typeof readUpcomingPaymentsLedgersUpcomingPaymentsGet>>,
+        TError,
+        TData
+      >
+    > &
+      Pick<
+        DefinedInitialDataOptions<
+          Awaited<ReturnType<typeof readUpcomingPaymentsLedgersUpcomingPaymentsGet>>,
+          TError,
+          Awaited<ReturnType<typeof readUpcomingPaymentsLedgersUpcomingPaymentsGet>>
+        >,
+        'initialData'
+      >
+  },
+  queryClient?: QueryClient
+): DefinedUseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData> }
+export function useReadUpcomingPaymentsLedgersUpcomingPaymentsGet<
+  TData = Awaited<ReturnType<typeof readUpcomingPaymentsLedgersUpcomingPaymentsGet>>,
+  TError = HTTPValidationError,
+>(
+  params?: ReadUpcomingPaymentsLedgersUpcomingPaymentsGetParams,
+  options?: {
+    query?: Partial<
+      UseQueryOptions<
+        Awaited<ReturnType<typeof readUpcomingPaymentsLedgersUpcomingPaymentsGet>>,
+        TError,
+        TData
+      >
+    > &
+      Pick<
+        UndefinedInitialDataOptions<
+          Awaited<ReturnType<typeof readUpcomingPaymentsLedgersUpcomingPaymentsGet>>,
+          TError,
+          Awaited<ReturnType<typeof readUpcomingPaymentsLedgersUpcomingPaymentsGet>>
+        >,
+        'initialData'
+      >
+  },
+  queryClient?: QueryClient
+): UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData> }
+export function useReadUpcomingPaymentsLedgersUpcomingPaymentsGet<
+  TData = Awaited<ReturnType<typeof readUpcomingPaymentsLedgersUpcomingPaymentsGet>>,
+  TError = HTTPValidationError,
+>(
+  params?: ReadUpcomingPaymentsLedgersUpcomingPaymentsGetParams,
+  options?: {
+    query?: Partial<
+      UseQueryOptions<
+        Awaited<ReturnType<typeof readUpcomingPaymentsLedgersUpcomingPaymentsGet>>,
+        TError,
+        TData
+      >
+    >
+  },
+  queryClient?: QueryClient
+): UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData> }
+/**
+ * @summary Read Upcoming Payments
+ */
+
+export function useReadUpcomingPaymentsLedgersUpcomingPaymentsGet<
+  TData = Awaited<ReturnType<typeof readUpcomingPaymentsLedgersUpcomingPaymentsGet>>,
+  TError = HTTPValidationError,
+>(
+  params?: ReadUpcomingPaymentsLedgersUpcomingPaymentsGetParams,
+  options?: {
+    query?: Partial<
+      UseQueryOptions<
+        Awaited<ReturnType<typeof readUpcomingPaymentsLedgersUpcomingPaymentsGet>>,
+        TError,
+        TData
+      >
+    >
+  },
+  queryClient?: QueryClient
+): UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData> } {
+  const queryOptions = getReadUpcomingPaymentsLedgersUpcomingPaymentsGetQueryOptions(
+    params,
+    options
+  )
+
+  const query = useQuery(queryOptions, queryClient) as UseQueryResult<TData, TError> & {
+    queryKey: DataTag<QueryKey, TData>
+  }
+
+  query.queryKey = queryOptions.queryKey
+
+  return query
+}
+
 /**
  * @summary Get Ledger
  */

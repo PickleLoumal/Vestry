@@ -33,8 +33,11 @@ import type {
   CreditCardStatementPaymentResponse,
   CreditCardStatementResponse,
   HTTPValidationError,
+  LedgerAccountsReadResponse,
+  LedgerCardStatementReadResponse,
   ListAccountsAccountsGet200,
   ListAccountsAccountsGetParams,
+  ReadCreditCardStatementPreviewAccountsCreditCardsStatementPreviewGetParams,
   ReconciliationRecordResponse,
   TargetBalanceReconcileRequest,
   TargetBalanceReconcileResponse,
@@ -825,6 +828,397 @@ export function useGetAccountPreviewAccountsAccountIdPreviewGet<
     accountId,
     options
   )
+
+  const query = useQuery(queryOptions, queryClient) as UseQueryResult<TData, TError> & {
+    queryKey: DataTag<QueryKey, TData>
+  }
+
+  query.queryKey = queryOptions.queryKey
+
+  return query
+}
+
+/**
+ * @summary Read Accounts Summary
+ */
+export type readAccountsSummaryAccountsReadSummaryGetResponse200 = {
+  data: LedgerAccountsReadResponse
+  status: 200
+}
+
+export type readAccountsSummaryAccountsReadSummaryGetResponseSuccess =
+  readAccountsSummaryAccountsReadSummaryGetResponse200 & {
+    headers: Headers
+  }
+
+export type readAccountsSummaryAccountsReadSummaryGetResponse =
+  readAccountsSummaryAccountsReadSummaryGetResponseSuccess
+
+export const getReadAccountsSummaryAccountsReadSummaryGetUrl = () => {
+  return `/accounts/read-summary`
+}
+
+export const readAccountsSummaryAccountsReadSummaryGet = async (
+  options?: RequestInit
+): Promise<readAccountsSummaryAccountsReadSummaryGetResponse> => {
+  return customFetch<readAccountsSummaryAccountsReadSummaryGetResponse>(
+    getReadAccountsSummaryAccountsReadSummaryGetUrl(),
+    {
+      ...options,
+      method: 'GET',
+    }
+  )
+}
+
+export const getReadAccountsSummaryAccountsReadSummaryGetQueryKey = () => {
+  return [`/accounts/read-summary`] as const
+}
+
+export const getReadAccountsSummaryAccountsReadSummaryGetQueryOptions = <
+  TData = Awaited<ReturnType<typeof readAccountsSummaryAccountsReadSummaryGet>>,
+  TError = unknown,
+>(options?: {
+  query?: Partial<
+    UseQueryOptions<
+      Awaited<ReturnType<typeof readAccountsSummaryAccountsReadSummaryGet>>,
+      TError,
+      TData
+    >
+  >
+}) => {
+  const { query: queryOptions } = options ?? {}
+
+  const queryKey = queryOptions?.queryKey ?? getReadAccountsSummaryAccountsReadSummaryGetQueryKey()
+
+  const queryFn: QueryFunction<
+    Awaited<ReturnType<typeof readAccountsSummaryAccountsReadSummaryGet>>
+  > = ({ signal }) => readAccountsSummaryAccountsReadSummaryGet(signal)
+
+  return { queryKey, queryFn, ...queryOptions } as UseQueryOptions<
+    Awaited<ReturnType<typeof readAccountsSummaryAccountsReadSummaryGet>>,
+    TError,
+    TData
+  > & { queryKey: DataTag<QueryKey, TData> }
+}
+
+export type ReadAccountsSummaryAccountsReadSummaryGetQueryResult = NonNullable<
+  Awaited<ReturnType<typeof readAccountsSummaryAccountsReadSummaryGet>>
+>
+export type ReadAccountsSummaryAccountsReadSummaryGetQueryError = unknown
+
+export function useReadAccountsSummaryAccountsReadSummaryGet<
+  TData = Awaited<ReturnType<typeof readAccountsSummaryAccountsReadSummaryGet>>,
+  TError = unknown,
+>(
+  options: {
+    query: Partial<
+      UseQueryOptions<
+        Awaited<ReturnType<typeof readAccountsSummaryAccountsReadSummaryGet>>,
+        TError,
+        TData
+      >
+    > &
+      Pick<
+        DefinedInitialDataOptions<
+          Awaited<ReturnType<typeof readAccountsSummaryAccountsReadSummaryGet>>,
+          TError,
+          Awaited<ReturnType<typeof readAccountsSummaryAccountsReadSummaryGet>>
+        >,
+        'initialData'
+      >
+  },
+  queryClient?: QueryClient
+): DefinedUseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData> }
+export function useReadAccountsSummaryAccountsReadSummaryGet<
+  TData = Awaited<ReturnType<typeof readAccountsSummaryAccountsReadSummaryGet>>,
+  TError = unknown,
+>(
+  options?: {
+    query?: Partial<
+      UseQueryOptions<
+        Awaited<ReturnType<typeof readAccountsSummaryAccountsReadSummaryGet>>,
+        TError,
+        TData
+      >
+    > &
+      Pick<
+        UndefinedInitialDataOptions<
+          Awaited<ReturnType<typeof readAccountsSummaryAccountsReadSummaryGet>>,
+          TError,
+          Awaited<ReturnType<typeof readAccountsSummaryAccountsReadSummaryGet>>
+        >,
+        'initialData'
+      >
+  },
+  queryClient?: QueryClient
+): UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData> }
+export function useReadAccountsSummaryAccountsReadSummaryGet<
+  TData = Awaited<ReturnType<typeof readAccountsSummaryAccountsReadSummaryGet>>,
+  TError = unknown,
+>(
+  options?: {
+    query?: Partial<
+      UseQueryOptions<
+        Awaited<ReturnType<typeof readAccountsSummaryAccountsReadSummaryGet>>,
+        TError,
+        TData
+      >
+    >
+  },
+  queryClient?: QueryClient
+): UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData> }
+/**
+ * @summary Read Accounts Summary
+ */
+
+export function useReadAccountsSummaryAccountsReadSummaryGet<
+  TData = Awaited<ReturnType<typeof readAccountsSummaryAccountsReadSummaryGet>>,
+  TError = unknown,
+>(
+  options?: {
+    query?: Partial<
+      UseQueryOptions<
+        Awaited<ReturnType<typeof readAccountsSummaryAccountsReadSummaryGet>>,
+        TError,
+        TData
+      >
+    >
+  },
+  queryClient?: QueryClient
+): UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData> } {
+  const queryOptions = getReadAccountsSummaryAccountsReadSummaryGetQueryOptions(options)
+
+  const query = useQuery(queryOptions, queryClient) as UseQueryResult<TData, TError> & {
+    queryKey: DataTag<QueryKey, TData>
+  }
+
+  query.queryKey = queryOptions.queryKey
+
+  return query
+}
+
+/**
+ * @summary Read Credit Card Statement Preview
+ */
+export type readCreditCardStatementPreviewAccountsCreditCardsStatementPreviewGetResponse200 = {
+  data: LedgerCardStatementReadResponse
+  status: 200
+}
+
+export type readCreditCardStatementPreviewAccountsCreditCardsStatementPreviewGetResponse422 = {
+  data: HTTPValidationError
+  status: 422
+}
+
+export type readCreditCardStatementPreviewAccountsCreditCardsStatementPreviewGetResponseSuccess =
+  readCreditCardStatementPreviewAccountsCreditCardsStatementPreviewGetResponse200 & {
+    headers: Headers
+  }
+export type readCreditCardStatementPreviewAccountsCreditCardsStatementPreviewGetResponseError =
+  readCreditCardStatementPreviewAccountsCreditCardsStatementPreviewGetResponse422 & {
+    headers: Headers
+  }
+
+export type readCreditCardStatementPreviewAccountsCreditCardsStatementPreviewGetResponse =
+  | readCreditCardStatementPreviewAccountsCreditCardsStatementPreviewGetResponseSuccess
+  | readCreditCardStatementPreviewAccountsCreditCardsStatementPreviewGetResponseError
+
+export const getReadCreditCardStatementPreviewAccountsCreditCardsStatementPreviewGetUrl = (
+  params?: ReadCreditCardStatementPreviewAccountsCreditCardsStatementPreviewGetParams
+) => {
+  const normalizedParams = new URLSearchParams()
+
+  Object.entries(params || {}).forEach(([key, value]) => {
+    if (value !== undefined) {
+      normalizedParams.append(key, value === null ? 'null' : value.toString())
+    }
+  })
+
+  const stringifiedParams = normalizedParams.toString()
+
+  return stringifiedParams.length > 0
+    ? `/accounts/credit-cards/statement-preview?${stringifiedParams}`
+    : `/accounts/credit-cards/statement-preview`
+}
+
+export const readCreditCardStatementPreviewAccountsCreditCardsStatementPreviewGet = async (
+  params?: ReadCreditCardStatementPreviewAccountsCreditCardsStatementPreviewGetParams,
+  options?: RequestInit
+): Promise<readCreditCardStatementPreviewAccountsCreditCardsStatementPreviewGetResponse> => {
+  return customFetch<readCreditCardStatementPreviewAccountsCreditCardsStatementPreviewGetResponse>(
+    getReadCreditCardStatementPreviewAccountsCreditCardsStatementPreviewGetUrl(params),
+    {
+      ...options,
+      method: 'GET',
+    }
+  )
+}
+
+export const getReadCreditCardStatementPreviewAccountsCreditCardsStatementPreviewGetQueryKey = (
+  params?: ReadCreditCardStatementPreviewAccountsCreditCardsStatementPreviewGetParams
+) => {
+  return [`/accounts/credit-cards/statement-preview`, ...(params ? [params] : [])] as const
+}
+
+export const getReadCreditCardStatementPreviewAccountsCreditCardsStatementPreviewGetQueryOptions = <
+  TData = Awaited<
+    ReturnType<typeof readCreditCardStatementPreviewAccountsCreditCardsStatementPreviewGet>
+  >,
+  TError = HTTPValidationError,
+>(
+  params?: ReadCreditCardStatementPreviewAccountsCreditCardsStatementPreviewGetParams,
+  options?: {
+    query?: Partial<
+      UseQueryOptions<
+        Awaited<
+          ReturnType<typeof readCreditCardStatementPreviewAccountsCreditCardsStatementPreviewGet>
+        >,
+        TError,
+        TData
+      >
+    >
+  }
+) => {
+  const { query: queryOptions } = options ?? {}
+
+  const queryKey =
+    queryOptions?.queryKey ??
+    getReadCreditCardStatementPreviewAccountsCreditCardsStatementPreviewGetQueryKey(params)
+
+  const queryFn: QueryFunction<
+    Awaited<ReturnType<typeof readCreditCardStatementPreviewAccountsCreditCardsStatementPreviewGet>>
+  > = ({ signal }) =>
+    readCreditCardStatementPreviewAccountsCreditCardsStatementPreviewGet(params, signal)
+
+  return { queryKey, queryFn, ...queryOptions } as UseQueryOptions<
+    Awaited<
+      ReturnType<typeof readCreditCardStatementPreviewAccountsCreditCardsStatementPreviewGet>
+    >,
+    TError,
+    TData
+  > & { queryKey: DataTag<QueryKey, TData> }
+}
+
+export type ReadCreditCardStatementPreviewAccountsCreditCardsStatementPreviewGetQueryResult =
+  NonNullable<
+    Awaited<ReturnType<typeof readCreditCardStatementPreviewAccountsCreditCardsStatementPreviewGet>>
+  >
+export type ReadCreditCardStatementPreviewAccountsCreditCardsStatementPreviewGetQueryError =
+  HTTPValidationError
+
+export function useReadCreditCardStatementPreviewAccountsCreditCardsStatementPreviewGet<
+  TData = Awaited<
+    ReturnType<typeof readCreditCardStatementPreviewAccountsCreditCardsStatementPreviewGet>
+  >,
+  TError = HTTPValidationError,
+>(
+  params: undefined | ReadCreditCardStatementPreviewAccountsCreditCardsStatementPreviewGetParams,
+  options: {
+    query: Partial<
+      UseQueryOptions<
+        Awaited<
+          ReturnType<typeof readCreditCardStatementPreviewAccountsCreditCardsStatementPreviewGet>
+        >,
+        TError,
+        TData
+      >
+    > &
+      Pick<
+        DefinedInitialDataOptions<
+          Awaited<
+            ReturnType<typeof readCreditCardStatementPreviewAccountsCreditCardsStatementPreviewGet>
+          >,
+          TError,
+          Awaited<
+            ReturnType<typeof readCreditCardStatementPreviewAccountsCreditCardsStatementPreviewGet>
+          >
+        >,
+        'initialData'
+      >
+  },
+  queryClient?: QueryClient
+): DefinedUseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData> }
+export function useReadCreditCardStatementPreviewAccountsCreditCardsStatementPreviewGet<
+  TData = Awaited<
+    ReturnType<typeof readCreditCardStatementPreviewAccountsCreditCardsStatementPreviewGet>
+  >,
+  TError = HTTPValidationError,
+>(
+  params?: ReadCreditCardStatementPreviewAccountsCreditCardsStatementPreviewGetParams,
+  options?: {
+    query?: Partial<
+      UseQueryOptions<
+        Awaited<
+          ReturnType<typeof readCreditCardStatementPreviewAccountsCreditCardsStatementPreviewGet>
+        >,
+        TError,
+        TData
+      >
+    > &
+      Pick<
+        UndefinedInitialDataOptions<
+          Awaited<
+            ReturnType<typeof readCreditCardStatementPreviewAccountsCreditCardsStatementPreviewGet>
+          >,
+          TError,
+          Awaited<
+            ReturnType<typeof readCreditCardStatementPreviewAccountsCreditCardsStatementPreviewGet>
+          >
+        >,
+        'initialData'
+      >
+  },
+  queryClient?: QueryClient
+): UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData> }
+export function useReadCreditCardStatementPreviewAccountsCreditCardsStatementPreviewGet<
+  TData = Awaited<
+    ReturnType<typeof readCreditCardStatementPreviewAccountsCreditCardsStatementPreviewGet>
+  >,
+  TError = HTTPValidationError,
+>(
+  params?: ReadCreditCardStatementPreviewAccountsCreditCardsStatementPreviewGetParams,
+  options?: {
+    query?: Partial<
+      UseQueryOptions<
+        Awaited<
+          ReturnType<typeof readCreditCardStatementPreviewAccountsCreditCardsStatementPreviewGet>
+        >,
+        TError,
+        TData
+      >
+    >
+  },
+  queryClient?: QueryClient
+): UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData> }
+/**
+ * @summary Read Credit Card Statement Preview
+ */
+
+export function useReadCreditCardStatementPreviewAccountsCreditCardsStatementPreviewGet<
+  TData = Awaited<
+    ReturnType<typeof readCreditCardStatementPreviewAccountsCreditCardsStatementPreviewGet>
+  >,
+  TError = HTTPValidationError,
+>(
+  params?: ReadCreditCardStatementPreviewAccountsCreditCardsStatementPreviewGetParams,
+  options?: {
+    query?: Partial<
+      UseQueryOptions<
+        Awaited<
+          ReturnType<typeof readCreditCardStatementPreviewAccountsCreditCardsStatementPreviewGet>
+        >,
+        TError,
+        TData
+      >
+    >
+  },
+  queryClient?: QueryClient
+): UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData> } {
+  const queryOptions =
+    getReadCreditCardStatementPreviewAccountsCreditCardsStatementPreviewGetQueryOptions(
+      params,
+      options
+    )
 
   const query = useQuery(queryOptions, queryClient) as UseQueryResult<TData, TError> & {
     queryKey: DataTag<QueryKey, TData>

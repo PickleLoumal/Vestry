@@ -670,6 +670,23 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/transactions/recent-spending": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Recent Spending Read */
+        get: operations["recent_spending_read_transactions_recent_spending_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/transactions/list": {
         parameters: {
             query?: never;
@@ -949,6 +966,40 @@ export interface paths {
          * @description Fetch the compact account preview used by chat mention hover cards.
          */
         get: operations["get_account_preview_accounts__account_id__preview_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/accounts/read-summary": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Read Accounts Summary */
+        get: operations["read_accounts_summary_accounts_read_summary_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/accounts/credit-cards/statement-preview": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Read Credit Card Statement Preview */
+        get: operations["read_credit_card_statement_preview_accounts_credit_cards_statement_preview_get"];
         put?: never;
         post?: never;
         delete?: never;
@@ -1297,6 +1348,23 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/ledgers/upcoming-payments": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Read Upcoming Payments */
+        get: operations["read_upcoming_payments_ledgers_upcoming_payments_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/ledgers/{ledger_id}": {
         parameters: {
             query?: never;
@@ -1502,6 +1570,23 @@ export interface paths {
         put?: never;
         /** Create Subscription */
         post: operations["create_subscription_subscriptions_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/subscriptions/read-summary": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Read Subscriptions Summary */
+        get: operations["read_subscriptions_summary_subscriptions_read_summary_get"];
+        put?: never;
+        post?: never;
         delete?: never;
         options?: never;
         head?: never;
@@ -5116,6 +5201,104 @@ export interface components {
             /** Feedback Vote */
             feedback_vote: (1 | -1) | null;
         };
+        /** LedgerAccountReadItem */
+        LedgerAccountReadItem: {
+            /** Id */
+            id: string;
+            /** Name */
+            name: string;
+            /** Type */
+            type: string;
+            /** Subtype */
+            subtype?: string | null;
+            /** Currency Code */
+            currency_code: string;
+            /** Current Balance */
+            current_balance: number;
+            /** Current Balance Reporting */
+            current_balance_reporting?: number | null;
+            /** Reporting Currency */
+            reporting_currency?: string | null;
+            /** Account Role */
+            account_role?: string | null;
+            /** Include Net Worth */
+            include_net_worth: boolean;
+            /** Notes */
+            notes?: string | null;
+            /**
+             * Card Network
+             * @default generic
+             */
+            card_network: string;
+            /** Credit Card */
+            credit_card?: {
+                [key: string]: unknown;
+            } | null;
+            /** Last Activity Date */
+            last_activity_date?: string | null;
+            repayment_summary?: components["schemas"]["LedgerAccountRepaymentSummary"] | null;
+        };
+        /** LedgerAccountRepaymentSummary */
+        LedgerAccountRepaymentSummary: {
+            /** Account Id */
+            account_id: string;
+            /** Account Name */
+            account_name: string;
+            /** Currency */
+            currency: string;
+            /** Due Date */
+            due_date?: string | null;
+            /** Amount Due */
+            amount_due?: number | null;
+            /** Minimum Payment Due */
+            minimum_payment_due?: number | null;
+            /** Status */
+            status: string;
+            /** Source */
+            source: string;
+        };
+        /** LedgerAccountsReadResponse */
+        LedgerAccountsReadResponse: {
+            /** Accounts */
+            accounts: components["schemas"]["LedgerAccountReadItem"][];
+            /** Count */
+            count: number;
+            /** Credit Card Repayment Summaries */
+            credit_card_repayment_summaries: components["schemas"]["LedgerAccountRepaymentSummary"][];
+        };
+        /** LedgerCardStatementForecast */
+        LedgerCardStatementForecast: {
+            /** Statement Amount */
+            statement_amount?: number | null;
+            /** New Charges */
+            new_charges?: number | null;
+            /** Cycle Start */
+            cycle_start?: string | null;
+            /** Cycle End */
+            cycle_end?: string | null;
+            /** Due Date */
+            due_date?: string | null;
+            /** Source */
+            source: string;
+        };
+        /** LedgerCardStatementPreviewItem */
+        LedgerCardStatementPreviewItem: {
+            /** Account Id */
+            account_id: string;
+            /** Account Name */
+            account_name: string;
+            /** Currency */
+            currency: string;
+            forecast: components["schemas"]["LedgerCardStatementForecast"];
+            pending_statement?: components["schemas"]["LedgerPendingCardStatement"] | null;
+        };
+        /** LedgerCardStatementReadResponse */
+        LedgerCardStatementReadResponse: {
+            /** Cards */
+            cards: components["schemas"]["LedgerCardStatementPreviewItem"][];
+            /** Count */
+            count: number;
+        };
         /**
          * LedgerCreateRequest
          * @description Request payload for ledger creation.
@@ -5128,6 +5311,15 @@ export interface components {
              * @default HKD
              */
             reporting_currency: string;
+        };
+        /** LedgerCurrencyTotal */
+        LedgerCurrencyTotal: {
+            /** Currency */
+            currency: string;
+            /** Amount */
+            amount: number;
+            /** Count */
+            count: number;
         };
         /**
          * LedgerDeleteResponse
@@ -5149,6 +5341,95 @@ export interface components {
             /** Total */
             total: number;
         };
+        /** LedgerPendingCardStatement */
+        LedgerPendingCardStatement: {
+            /** Id */
+            id: string;
+            /** Account Id */
+            account_id: string;
+            /** Due Date */
+            due_date: string;
+            /** Closing Date */
+            closing_date: string;
+            /** Statement Balance */
+            statement_balance: number;
+            /** Remaining Due */
+            remaining_due: number;
+            /** Minimum Payment Due */
+            minimum_payment_due: number;
+            /** Paid Amount */
+            paid_amount: number;
+            /** Status */
+            status: string;
+            /** Source */
+            source: string;
+            /** Is Confirmed */
+            is_confirmed: boolean;
+        };
+        /** LedgerReadPeriod */
+        LedgerReadPeriod: {
+            /** Mode */
+            mode: string;
+            /** Start Date */
+            start_date?: string | null;
+            /** End Date */
+            end_date?: string | null;
+            /** Timezone */
+            timezone: string;
+        };
+        /** LedgerRecentSpendingItem */
+        LedgerRecentSpendingItem: {
+            /** Id */
+            id: string;
+            /** Amount */
+            amount: number;
+            /** Currency */
+            currency: string;
+            /** Transaction Date */
+            transaction_date: string;
+            /** Description */
+            description: string;
+            /** Source Account Id */
+            source_account_id?: string | null;
+            /** Source Account */
+            source_account?: string | null;
+            /** Destination Account Id */
+            destination_account_id?: string | null;
+            /** Destination Account */
+            destination_account?: string | null;
+            /** Category Id */
+            category_id?: string | null;
+            /** Category */
+            category?: string | null;
+            /** Tags */
+            tags?: string[];
+        };
+        /** LedgerRecentSpendingMatch */
+        LedgerRecentSpendingMatch: {
+            /** Query */
+            query: string;
+            /** Strategy */
+            strategy: string;
+            /** Matched Count */
+            matched_count: number;
+            /** Matched Terms */
+            matched_terms?: string[];
+            /** Candidate Source */
+            candidate_source: string;
+        };
+        /** LedgerRecentSpendingReadResponse */
+        LedgerRecentSpendingReadResponse: {
+            /** Items */
+            items: components["schemas"]["LedgerRecentSpendingItem"][];
+            /** Total */
+            total: number;
+            /** Limit */
+            limit: number;
+            match?: components["schemas"]["LedgerRecentSpendingMatch"] | null;
+            /** Currency Totals */
+            currency_totals: components["schemas"]["LedgerCurrencyTotal"][];
+            period: components["schemas"]["LedgerReadPeriod"];
+        };
         /**
          * LedgerResponse
          * @description Ledger response model.
@@ -5162,6 +5443,80 @@ export interface components {
             reporting_currency: string;
             /** Created At */
             created_at?: string | null;
+        };
+        /** LedgerSubscriptionDuplicateGroup */
+        LedgerSubscriptionDuplicateGroup: {
+            /** Group Id */
+            group_id: string;
+            /** Reason */
+            reason: string;
+            /** Subscriptions */
+            subscriptions: {
+                [key: string]: unknown;
+            }[];
+        };
+        /** LedgerSubscriptionsReadResponse */
+        LedgerSubscriptionsReadResponse: {
+            /** Subscriptions */
+            subscriptions: {
+                [key: string]: unknown;
+            }[];
+            /** Count */
+            count: number;
+            /** Active Only */
+            active_only: boolean;
+            /** Duplicate Groups */
+            duplicate_groups: components["schemas"]["LedgerSubscriptionDuplicateGroup"][];
+        };
+        /** LedgerUpcomingPaymentItem */
+        LedgerUpcomingPaymentItem: {
+            /**
+             * Source Type
+             * @enum {string}
+             */
+            source_type: "installment" | "subscription" | "card_statement";
+            /** Source Id */
+            source_id: string;
+            /** Name */
+            name: string;
+            /** Amount */
+            amount: number;
+            /** Currency */
+            currency: string;
+            /** Due Date */
+            due_date: string;
+            /** Account Id */
+            account_id: string;
+            /** Status */
+            status: string;
+        };
+        /** LedgerUpcomingPaymentSummary */
+        LedgerUpcomingPaymentSummary: {
+            /** Source Type */
+            source_type: string;
+            /** Currency */
+            currency: string;
+            /** Amount */
+            amount: number;
+            /** Count */
+            count: number;
+        };
+        /** LedgerUpcomingPaymentsReadResponse */
+        LedgerUpcomingPaymentsReadResponse: {
+            /** Obligations */
+            obligations: components["schemas"]["LedgerUpcomingPaymentItem"][];
+            /** Count */
+            count: number;
+            /** Horizon Days */
+            horizon_days: number;
+            /** Include Overdue */
+            include_overdue: boolean;
+            /** As Of */
+            as_of: string;
+            /** Horizon Date */
+            horizon_date: string;
+            /** Summary */
+            summary: components["schemas"]["LedgerUpcomingPaymentSummary"][];
         };
         /**
          * LedgerUpdateRequest
@@ -9487,6 +9842,48 @@ export interface operations {
             };
         };
     };
+    recent_spending_read_transactions_recent_spending_get: {
+        parameters: {
+            query?: {
+                limit?: number;
+                start_date?: string | null;
+                end_date?: string | null;
+                account_id?: string | null;
+                category_id?: string | null;
+                /** @description Optional natural-language merchant/description query matched with the bookkeeping defaults transaction matcher. */
+                match_query?: string | null;
+                period?: "this_week" | "recent";
+            };
+            header?: {
+                authorization?: string | null;
+            };
+            path?: never;
+            cookie?: {
+                vestry_session?: string | null;
+            };
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["LedgerRecentSpendingReadResponse"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
     list_transactions_transactions_list_get: {
         parameters: {
             query?: {
@@ -9969,6 +10366,57 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["AccountPreviewResponse"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    read_accounts_summary_accounts_read_summary_get: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["LedgerAccountsReadResponse"];
+                };
+            };
+        };
+    };
+    read_credit_card_statement_preview_accounts_credit_cards_statement_preview_get: {
+        parameters: {
+            query?: {
+                account_id?: string | null;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["LedgerCardStatementReadResponse"];
                 };
             };
             /** @description Validation Error */
@@ -10825,6 +11273,42 @@ export interface operations {
             };
         };
     };
+    read_upcoming_payments_ledgers_upcoming_payments_get: {
+        parameters: {
+            query?: {
+                horizon_days?: number;
+                include_overdue?: boolean;
+            };
+            header?: {
+                authorization?: string | null;
+            };
+            path?: never;
+            cookie?: {
+                vestry_session?: string | null;
+            };
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["LedgerUpcomingPaymentsReadResponse"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
     get_ledger_ledgers__ledger_id__get: {
         parameters: {
             query?: never;
@@ -11525,6 +12009,41 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["SubscriptionResponse"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    read_subscriptions_summary_subscriptions_read_summary_get: {
+        parameters: {
+            query?: {
+                active_only?: boolean;
+            };
+            header?: {
+                authorization?: string | null;
+            };
+            path?: never;
+            cookie?: {
+                vestry_session?: string | null;
+            };
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["LedgerSubscriptionsReadResponse"];
                 };
             };
             /** @description Validation Error */
