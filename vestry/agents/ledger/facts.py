@@ -1,0 +1,299 @@
+"""Structured facts for ledger read tools."""
+
+from __future__ import annotations
+
+from typing import Any
+
+
+def _coerce_float(value: Any) -> float | None:
+    if value is None:
+        return None
+    if isinstance(value, (int, float)):
+        return float(value)
+    try:
+        return float(str(value).replace(",", ""))
+    except (TypeError, ValueError):
+        return None
+
+
+def _fmt_currency(amount: float, currency: str) -> str:
+    return f"{currency} {amount:,.2f}"
+
+
+def _add_currency_fact(
+    rows: list[dict[str, Any]],
+    *,
+    label: str,
+    value: Any,
+    currency: str,
+    field_path: str,
+    api_endpoint: str,
+    calculation_method: str,
+    group: str,
+    source: str = "quant",
+    kind: str = "metric",
+) -> None:
+    numeric = _coerce_float(value)
+    if numeric is None:
+        return
+    rows.append(
+        {
+            "source": source,
+            "kind": kind,
+            "label": label,
+            "numeric_value": numeric,
+            "display_value": _fmt_currency(numeric, currency),
+            "unit": "currency",
+            "currency": currency,
+            "fact_scope": "user_financial",
+            "field_path": field_path,
+            "api_endpoint": api_endpoint,
+            "calculation_method": calculation_method,
+            "confidence": 1.0,
+            "group": group,
+        }
+    )
+
+
+def _safe_name(value: Any, fallback: str) -> str:
+    text = str(value or "").strip()
+    return text or fallback
+
+
+def extract_recent_spending_read_facts(payload: dict[str, Any]) -> list[dict[str, Any]]:
+    rows: list[dict[str, Any]] = []
+
+    for idx, total in enumerate(payload.get("currency_totals") or []):
+        if not isinstance(total, dict):
+            continue
+        currency = str(total.get("currency") or "HKD")
+        _add_currency_fact(
+            rows,
+            label=f"Recent spending total ({currency})",
+            value=total.get("amount"),
+            currency=currency,
+            field_path=f"currency_totals.{idx}.amount",
+            api_endpoint="GET /transactions/recent-spending",
+            calculation_method=(
+                "Sum of read-only expense transactions in the requested period"
+            ),
+            group="recent_spending_summary",
+        )
+
+    for idx, item in enumerate(payload.get("items") or []):
+        if not isinstance(item, dict):
+            continue
+        currency = str(item.get("currency") or "HKD")
+        description = _safe_name(item.get("description"), "Expense")
+        tx_date = str(item.get("transaction_date") or "").strip()
+        label = f"{description} expense"
+        if tx_date:
+            label = f"{label} ({tx_date})"
+        _add_currency_fact(
+            rows,
+            label=label,
+            value=item.get("amount"),
+            currency=currency,
+            field_path=f"items.{idx}.amount",
+            api_endpoint="GET /transactions/recent-spending",
+            calculation_method="Ledger expense transaction amount",
+            group="recent_spending_items",
+        )
+
+    return rows
+
+
+def extract_accounts_read_facts(payload: dict[str, Any]) -> list[dict[str, Any]]:
+    rows: list[dict[str, Any]] = []
+
+    for idx, account in enumerate(payload.get("accounts") or []):
+        if not isinstance(account, dict):
+            continue
+        name = _safe_name(account.get("name"), "Account")
+        currency = str(account.get("currency_code") or "HKD")
+        _add_currency_fact(
+            rows,
+            label=f"{name} account balance",
+            value=account.get("current_balance"),
+            currency=currency,
+            field_path=f"accounts.{idx}.current_balance",
+            api_endpoint="GET /accounts/read-summary",
+            calculation_method="Ledger account current balance",
+            group="accounts",
+        )
+
+        repayment = account.get("repayment_summary")
+        if isinstance(repayment, dict):
+            _add_currency_fact(
+                rows,
+                label=f"{name} card amount due",
+                value=repayment.get("amount_due"),
+                currency=str(repayment.get("currency") or currency),
+                field_path=f"accounts.{idx}.repayment_summary.amount_due",
+                api_endpoint="GET /accounts/read-summary",
+                calculation_method=(
+                    "Pending statement due or profile-based next statement forecast"
+                ),
+                group="card_repayment_summary",
+                source="calc",
+                kind="derived",
+            )
+
+    return rows
+
+
+def extract_subscriptions_read_facts(payload: dict[str, Any]) -> list[dict[str, Any]]:
+    rows: list[dict[str, Any]] = []
+
+    for idx, subscription in enumerate(payload.get("subscriptions") or []):
+        if not isinstance(subscription, dict):
+            continue
+        name = _safe_name(subscription.get("name"), "Subscription")
+        currency = str(subscription.get("currency") or "HKD")
+        _add_currency_fact(
+            rows,
+            label=f"{name} subscription amount",
+            value=subscription.get("amount"),
+            currency=currency,
+            field_path=f"subscriptions.{idx}.amount",
+            api_endpoint="GET /subscriptions/read-summary",
+            calculation_method="Ledger subscription recurring amount",
+            group="subscriptions",
+        )
+
+    for group_idx, duplicate_group in enumerate(payload.get("duplicate_groups") or []):
+        if not isinstance(duplicate_group, dict):
+            continue
+        for sub_idx, subscription in enumerate(
+            duplicate_group.get("subscriptions") or []
+        ):
+            if not isinstance(subscription, dict):
+                continue
+            name = _safe_name(subscription.get("name"), "Subscription")
+            currency = str(subscription.get("currency") or "HKD")
+            _add_currency_fact(
+                rows,
+                label=f"Duplicate candidate {name} subscription amount",
+                value=subscription.get("amount"),
+                currency=currency,
+                field_path=(
+                    f"duplicate_groups.{group_idx}.subscriptions.{sub_idx}.amount"
+                ),
+                api_endpoint="GET /subscriptions/read-summary",
+                calculation_method="Conservative duplicate subscription detection",
+                group="subscription_duplicates",
+                kind="derived",
+            )
+
+    return rows
+
+
+def extract_card_statement_read_facts(payload: dict[str, Any]) -> list[dict[str, Any]]:
+    rows: list[dict[str, Any]] = []
+    cards = payload.get("cards")
+    if not isinstance(cards, list):
+        return rows
+
+    for idx, card in enumerate(cards):
+        if not isinstance(card, dict):
+            continue
+        account_name = str(card.get("account_name") or "Credit card")
+        currency = str(card.get("currency") or "HKD")
+        forecast = card.get("forecast")
+        if isinstance(forecast, dict):
+            _add_currency_fact(
+                rows,
+                label=f"{account_name} next statement forecast",
+                value=forecast.get("statement_amount"),
+                currency=currency,
+                field_path=f"cards.{idx}.forecast.statement_amount",
+                api_endpoint="GET /accounts/credit-cards/statement-preview",
+                calculation_method="Open-cycle credit card statement forecast",
+                group="card_statement_forecast",
+                source="calc",
+                kind="derived",
+            )
+            _add_currency_fact(
+                rows,
+                label=f"{account_name} open-cycle new charges",
+                value=forecast.get("new_charges"),
+                currency=currency,
+                field_path=f"cards.{idx}.forecast.new_charges",
+                api_endpoint="GET /accounts/credit-cards/statement-preview",
+                calculation_method="Open-cycle credit card statement forecast",
+                group="card_statement_forecast",
+                source="calc",
+                kind="derived",
+            )
+
+        pending = card.get("pending_statement")
+        if isinstance(pending, dict):
+            _add_currency_fact(
+                rows,
+                label=f"{account_name} pending statement remaining due",
+                value=pending.get("remaining_due"),
+                currency=currency,
+                field_path=f"cards.{idx}.pending_statement.remaining_due",
+                api_endpoint="GET /accounts/credit-cards/statement-preview",
+                calculation_method=(
+                    "Existing closed credit card statement less recorded payments"
+                ),
+                group="card_statement_pending",
+            )
+
+    return rows
+
+
+def extract_upcoming_payments_read_facts(
+    payload: dict[str, Any],
+) -> list[dict[str, Any]]:
+    rows: list[dict[str, Any]] = []
+
+    for idx, obligation in enumerate(payload.get("obligations") or []):
+        if not isinstance(obligation, dict):
+            continue
+        name = _safe_name(obligation.get("name"), "Payment")
+        due_date = str(obligation.get("due_date") or "").strip()
+        label = f"{name} due"
+        if due_date:
+            label = f"{label} ({due_date})"
+        _add_currency_fact(
+            rows,
+            label=label,
+            value=obligation.get("amount"),
+            currency=str(obligation.get("currency") or "HKD"),
+            field_path=f"obligations.{idx}.amount",
+            api_endpoint="GET /ledgers/upcoming-payments",
+            calculation_method="Upcoming payment obligation from ledger records",
+            group="upcoming_payments",
+        )
+
+    for idx, summary in enumerate(payload.get("summary") or []):
+        if not isinstance(summary, dict):
+            continue
+        currency = str(summary.get("currency") or "HKD")
+        source_type = _safe_name(summary.get("source_type"), "payment")
+        _add_currency_fact(
+            rows,
+            label=f"Upcoming {source_type} total ({currency})",
+            value=summary.get("amount"),
+            currency=currency,
+            field_path=f"summary.{idx}.amount",
+            api_endpoint="GET /ledgers/upcoming-payments",
+            calculation_method=(
+                "Sum of upcoming payment obligations by source type and currency"
+            ),
+            group="upcoming_payments_summary",
+            kind="derived",
+        )
+
+    return rows
+
+
+__all__ = [
+    "extract_accounts_read_facts",
+    "extract_card_statement_read_facts",
+    "extract_recent_spending_read_facts",
+    "extract_subscriptions_read_facts",
+    "extract_upcoming_payments_read_facts",
+]

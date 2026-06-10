@@ -10,11 +10,15 @@ from typing import Any
 
 from fastapi import APIRouter, Depends, HTTPException, Path, Query
 
+from vestry.application.services.ledger_reads import LedgerReadService
 from vestry.ledger.repositories.analytics import LedgerAnalyticsRepository
 from vestry.ledger.repositories.fx import MissingFxRatesError
 from vestry.ledger.repositories.ledger import LedgerRepository
-from vestry.presentation.fx_errors import missing_fx_http_exception
 from vestry.presentation.dependencies import CurrentUser, get_current_user
+from vestry.presentation.fx_errors import missing_fx_http_exception
+from vestry.presentation.schemas.ledger_reads import (
+    LedgerUpcomingPaymentsReadResponse,
+)
 from vestry.presentation.schemas.ledgers import (
     LedgerCreateRequest,
     LedgerDeleteResponse,
@@ -29,7 +33,9 @@ router = APIRouter()
 @router.get(
     "", response_model=LedgerListResponse, dependencies=[Depends(get_current_user)]
 )
-async def list_ledgers(current_user: CurrentUser = Depends(get_current_user)) -> LedgerListResponse:
+async def list_ledgers(
+    current_user: CurrentUser = Depends(get_current_user),
+) -> LedgerListResponse:
     repo = LedgerRepository(owner_user_id=current_user.actor)
     items = await repo.list_ledgers()
     return LedgerListResponse(
@@ -49,6 +55,22 @@ async def create_ledger(
         name=request.name, reporting_currency=request.reporting_currency
     )
     return LedgerResponse.model_validate(created)
+
+
+@router.get(
+    "/upcoming-payments",
+    response_model=LedgerUpcomingPaymentsReadResponse,
+    dependencies=[Depends(get_current_user)],
+)
+async def read_upcoming_payments(
+    horizon_days: int = Query(7, ge=0, le=365),
+    include_overdue: bool = Query(True),
+) -> LedgerUpcomingPaymentsReadResponse:
+    payload = await LedgerReadService().upcoming_payments(
+        horizon_days=horizon_days,
+        include_overdue=include_overdue,
+    )
+    return LedgerUpcomingPaymentsReadResponse.model_validate(payload)
 
 
 @router.get(
@@ -118,7 +140,10 @@ async def get_ledger_net_worth(
     ledger_id: str = Path(..., description="Ledger ID"),
     avg_monthly_expense: float = Query(0.0, ge=0),
 ) -> dict[str, Any]:
-    repo = LedgerAnalyticsRepository(ledger_id=ledger_id, owner_user_id=current_user.actor)
+    repo = LedgerAnalyticsRepository(
+        ledger_id=ledger_id,
+        owner_user_id=current_user.actor,
+    )
     try:
         return await repo.get_net_worth(avg_monthly_expense=avg_monthly_expense)
     except MissingFxRatesError as exc:
@@ -134,7 +159,10 @@ async def get_ledger_cashflow(
     ledger_id: str = Path(..., description="Ledger ID"),
     months: int = Query(12, ge=1, le=60),
 ) -> dict[str, Any]:
-    repo = LedgerAnalyticsRepository(ledger_id=ledger_id, owner_user_id=current_user.actor)
+    repo = LedgerAnalyticsRepository(
+        ledger_id=ledger_id,
+        owner_user_id=current_user.actor,
+    )
     try:
         items = await repo.get_monthly_cashflow(months=months)
     except MissingFxRatesError as exc:
@@ -151,7 +179,10 @@ async def get_ledger_category_breakdown(
     ledger_id: str = Path(..., description="Ledger ID"),
     account_type: str = Query("Expense"),
 ) -> dict[str, Any]:
-    repo = LedgerAnalyticsRepository(ledger_id=ledger_id, owner_user_id=current_user.actor)
+    repo = LedgerAnalyticsRepository(
+        ledger_id=ledger_id,
+        owner_user_id=current_user.actor,
+    )
     try:
         rows = await repo.get_category_breakdown(account_type=account_type)
     except MissingFxRatesError as exc:

@@ -36,6 +36,7 @@ from vestry.orchestrator.tool_search import (
 )
 from vestry.orchestrator.tools.handlers import (
     build_cashflow_handlers,
+    build_ledger_read_handlers,
     build_market_handlers,
     build_quant_handlers,
     build_risk_handlers,
@@ -47,6 +48,7 @@ from vestry.orchestrator.tools.handlers import (
 from vestry.orchestrator.tools.spec import (
     _ASK_USER_QUESTION_TOOL,
     _CASHFLOW_TOOLS,
+    _LEDGER_READ_TOOLS,
     _MARKET_TOOLS,
     _QUANT_TOOLS,
     _RISK_TOOLS,
@@ -57,6 +59,7 @@ from vestry.orchestrator.tools.spec import (
     _ask_user_question_tool_def,
     _bookkeeping_suggest_tool_def,
     _custom_tool_def,
+    _ledger_read_tool_def,
     _native_tool_defs,
     _proposal_tool_def,
     _remember_tool_def,
@@ -133,6 +136,7 @@ def create_tool_registry(
         **build_market_handlers(quant_agent, scout_agent),
         **build_scoring_handlers(quant_agent),
         **build_travel_handlers(scout_agent),
+        **build_ledger_read_handlers(),
         ASK_USER_QUESTION_TOOL_NAME: ask_user_question_handler,
         **proposal_handlers,
     }
@@ -198,6 +202,15 @@ def create_tool_registry(
                     handler=proposal_handlers[name],
                 )
             )
+
+    for tool_schema in _LEDGER_READ_TOOLS:
+        name = str(tool_schema["name"])
+        tool_defs.append(
+            _ledger_read_tool_def(
+                tool_schema,
+                handler=custom_tool_handlers[name],
+            )
+        )
 
     tool_defs.append(
         _ask_user_question_tool_def(

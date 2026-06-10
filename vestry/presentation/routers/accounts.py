@@ -10,6 +10,7 @@ from typing import Any
 
 from fastapi import APIRouter, HTTPException, Path
 
+from vestry.application.services.ledger_reads import LedgerReadService
 from vestry.application.services.reconciliation import (
     ReconciliationError,
     ReconciliationStaleBalanceError,
@@ -32,6 +33,10 @@ from vestry.presentation.schemas.accounts import (
     CreditCardStatementPaymentRequest,
     CreditCardStatementPaymentResponse,
     CreditCardStatementResponse,
+)
+from vestry.presentation.schemas.ledger_reads import (
+    LedgerAccountsReadResponse,
+    LedgerCardStatementReadResponse,
 )
 from vestry.presentation.schemas.reconciliations import (
     ReconciliationRecordResponse,
@@ -157,6 +162,34 @@ async def get_account_preview(
         raise
     except ValueError as exc:
         raise HTTPException(status_code=400, detail=str(exc)) from exc
+    except Exception as exc:
+        raise HTTPException(status_code=502, detail=str(exc)) from exc
+
+
+@router.get(
+    "/read-summary",
+    response_model=LedgerAccountsReadResponse,
+)
+async def read_accounts_summary() -> LedgerAccountsReadResponse:
+    try:
+        payload = await LedgerReadService().accounts_summary()
+        return LedgerAccountsReadResponse.model_validate(payload)
+    except Exception as exc:
+        raise HTTPException(status_code=502, detail=str(exc)) from exc
+
+
+@router.get(
+    "/credit-cards/statement-preview",
+    response_model=LedgerCardStatementReadResponse,
+)
+async def read_credit_card_statement_preview(
+    account_id: str | None = None,
+) -> LedgerCardStatementReadResponse:
+    try:
+        payload = await LedgerReadService().card_statement_preview(
+            account_id=account_id
+        )
+        return LedgerCardStatementReadResponse.model_validate(payload)
     except Exception as exc:
         raise HTTPException(status_code=502, detail=str(exc)) from exc
 

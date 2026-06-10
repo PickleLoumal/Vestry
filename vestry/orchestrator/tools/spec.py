@@ -191,6 +191,107 @@ _SKILL_TOOL: dict[str, Any] = _function_tool(
 )
 
 
+_LEDGER_READ_TOOLS: list[dict[str, Any]] = [
+    _function_tool(
+        name="ledger_recent_spending_read",
+        description=(
+            "Read-only: answer questions like 'list my latest X expenses' or "
+            "'what did I spend this week'. Defaults to this week in Asia/Hong_Kong "
+            "with up to 20 expense rows. For 'latest X expenses', set period='recent' "
+            "and limit=X instead of using quant_get_expenses. For merchant/item "
+            "questions like '麦当劳呢' or 'how many times did I eat pizza', pass "
+            "match_query; it uses the same transaction matcher as bookkeeping defaults."
+        ),
+        parameters={
+            "type": "object",
+            "properties": {
+                "limit": {"type": "integer", "minimum": 1, "maximum": 100, "default": 20},
+                "period": {
+                    "type": "string",
+                    "enum": ["this_week", "recent"],
+                    "default": "this_week",
+                },
+                "start_date": {"type": "string", "description": "Inclusive YYYY-MM-DD."},
+                "end_date": {"type": "string", "description": "Inclusive YYYY-MM-DD."},
+                "account_id": {"type": "string"},
+                "category_id": {"type": "string"},
+                "match_query": {
+                    "type": "string",
+                    "description": (
+                        "Optional natural-language merchant/item/description query. "
+                        "Use this for follow-ups like 麦当劳, pizza, or 午餐."
+                    ),
+                },
+            },
+            "additionalProperties": False,
+        },
+    ),
+    _function_tool(
+        name="ledger_accounts_read",
+        description=(
+            "Read-only: list the user's ledger accounts and credit-card repayment "
+            "summaries. Use this for 'what accounts do I have' and 'when is my next "
+            "card repayment'. Do not use quant_account_snapshot unless the user asks "
+            "about one specific mentioned account."
+        ),
+        parameters={"type": "object", "properties": {}, "additionalProperties": False},
+    ),
+    _function_tool(
+        name="ledger_subscriptions_read",
+        description=(
+            "Read-only: list recurring subscriptions and conservative duplicate "
+            "groups. Use this for 'what subscriptions do I have' and 'which "
+            "subscriptions are duplicated' instead of subscription_search unless the "
+            "user is preparing a subscription edit."
+        ),
+        parameters={
+            "type": "object",
+            "properties": {
+                "active_only": {"type": "boolean", "default": True},
+            },
+            "additionalProperties": False,
+        },
+    ),
+    _function_tool(
+        name="ledger_card_statement_read",
+        description=(
+            "Read-only: preview next credit-card statement amounts. The main result "
+            "is the open-cycle forecast (next_statement_amount/new charges/cycle dates); "
+            "pending closed statements may be included separately. Use this for 'how "
+            "much is my next card bill'."
+        ),
+        parameters={
+            "type": "object",
+            "properties": {
+                "account_id": {"type": "string", "description": "Optional card account id."},
+            },
+            "additionalProperties": False,
+        },
+    ),
+    _function_tool(
+        name="ledger_upcoming_payments_read",
+        description=(
+            "Read-only: aggregate upcoming and overdue obligations from installments, "
+            "subscriptions, and credit-card statements. Defaults to overdue plus the "
+            "next 7 days. Use this for 'what payments are due in the next 7 days'."
+        ),
+        parameters={
+            "type": "object",
+            "properties": {
+                "horizon_days": {
+                    "type": "integer",
+                    "minimum": 0,
+                    "maximum": 365,
+                    "default": 7,
+                },
+                "include_overdue": {"type": "boolean", "default": True},
+            },
+            "additionalProperties": False,
+        },
+    ),
+]
+
+
 _QUANT_TOOLS: list[dict[str, Any]] = [
     _function_tool(
         name="quant_deep_scan",
@@ -272,7 +373,10 @@ _QUANT_TOOLS: list[dict[str, Any]] = [
         description=(
             "Expense aggregation from the ledger: totals, category (or time-bucket) "
             "breakdown, optional period-over-period comparison, and optional transaction "
-            "samples. Use group_by day/week/month for spend trends; category for ranking."
+            "samples. Use group_by day/week/month for spend trends; category for ranking. "
+            "Do not use this for merchant/item-specific transaction questions like "
+            "'麦当劳呢', 'how many times did I eat pizza', or 'list recent expenses'; "
+            "use ledger_recent_spending_read with match_query instead."
         ),
         parameters={
             "type": "object",
@@ -1432,6 +1536,52 @@ def _bookkeeping_suggest_tool_def(
         display=ToolDisplaySpec(
             user_facing_name="Transaction Match",
             group="proposal",
+            search_hint=description,
+            result_kind="text",
+            activity_description=_activity_description,
+            tool_use_summary=_activity_description,
+            result_summary=_result_summary,
+        ),
+        facts=_fact_spec_for_tool(name),
+    )
+
+
+def _ledger_read_tool_def(
+    tool_schema: dict[str, Any],
+    *,
+    handler: ToolHandler,
+) -> ToolDef:
+    name = str(tool_schema["name"])
+    description = str(tool_schema.get("description") or "")
+
+    def _activity_description(_context: dict[str, Any]) -> str:
+        return _tool_display_name(name)
+
+    def _result_summary(context: dict[str, Any]) -> str:
+        output = context.get("output")
+        if isinstance(output, dict):
+            count = output.get("count") or output.get("total")
+            if isinstance(count, int):
+                return f"{_tool_display_name(name)} returned {count} rows"
+        return f"{_tool_display_name(name)} completed"
+
+    return ToolDef(
+        name=name,
+        input_schema=dict(tool_schema.get("parameters") or {}),
+        handler=handler,
+        description_builder=description,
+        semantics=ToolSemanticsSpec(
+            is_read_only=lambda _request: True,
+            is_concurrent_safe=lambda _ctx: True,
+        ),
+        permissions=ToolPermissionSpec(
+            check_permissions=lambda _ctx: PermissionDecision.allow(),
+        ),
+        results=ToolResultSpec(never_persist=True),
+        display=ToolDisplaySpec(
+            user_facing_name=_tool_display_name(name),
+            group="ledger",
+            collapse_kind="read",
             search_hint=description,
             result_kind="text",
             activity_description=_activity_description,
