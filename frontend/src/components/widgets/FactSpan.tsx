@@ -11,10 +11,11 @@ import {
 } from 'react'
 import { createPortal } from 'react-dom'
 
+import { StatementStatusIcon } from '@/components/accounts/StatementStatusIcon'
 import type { FactRow, VerifiedClaim } from '@/shared/api/streaming'
 import { cn } from '../../lib/utils'
 
-import { formatFactHoverTime, sourceLabelEn } from './factHoverCopy'
+import { formatFactHoverTime } from './factHoverCopy'
 
 interface FactSpanProps {
   fact: FactRow
@@ -32,9 +33,6 @@ const verificationUnderline = (v: VerifiedClaim | null | undefined): string => {
   if (v.confidence >= 0.7) return 'decoration-amber-400'
   return 'decoration-red-400'
 }
-
-const confidenceLabel = (v: VerifiedClaim): string =>
-  `${Math.round(v.confidence * 100)}% ${v.match_type}`
 
 const friendlyCalculationMethods = new Map([
   [
@@ -59,6 +57,7 @@ const friendlyCalculationMethods = new Map([
 ])
 
 const friendlyToolNames = new Map([
+  ['quant_get_expenses', 'Expense breakdown lookup'],
   ['ledger_recent_spending_read', 'Recent spending lookup'],
   ['ledger_accounts_read', 'Account summary lookup'],
   ['ledger_subscriptions_read', 'Subscription summary lookup'],
@@ -68,6 +67,10 @@ const friendlyToolNames = new Map([
 
 const friendlyFieldPath = (value: string): string | null => {
   const patterns: [RegExp, string][] = [
+    [/^expense_breakdown\.total_expense$/, 'Total expense amount'],
+    [/^expense_breakdown\.categories\.\d+\.amount$/, 'Category expense amount'],
+    [/^expense_breakdown\.categories\.\d+\.share_pct$/, 'Category share of expense'],
+    [/^expense_breakdown\.trend\.\d+\.amount$/, 'Monthly expense amount'],
     [/^currency_totals\.\d+\.amount$/, 'Currency total amount'],
     [/^items\.\d+\.amount$/, 'Transaction amount'],
     [/^accounts\.\d+\.current_balance$/, 'Account current balance'],
@@ -118,7 +121,12 @@ const humanizeToolName = (value: string): string =>
 const humanizeMethod = (value: string): string =>
   friendlyCalculationMethods.get(value) ?? value.trim().replace(/^\w/, (char) => char.toUpperCase())
 
-type FactHoverRow = { label: string; value: string; tone?: 'default' | 'formula' }
+type FactHoverRow = {
+  label: string
+  value?: string
+  tone?: 'default' | 'formula'
+  hidden?: boolean
+}
 type FactHoverGroup = { title: string; rows: FactHoverRow[] }
 type FactHoverHeader = {
   title: string
@@ -127,6 +135,8 @@ type FactHoverHeader = {
 
 const compactFactHoverRows = (rows: Array<FactHoverRow | null>): FactHoverRow[] =>
   rows.filter((row): row is FactHoverRow => row !== null)
+
+const hasVisibleRows = (group: FactHoverGroup): boolean => group.rows.some((row) => !row.hidden)
 
 const titleCase = (value: string): string =>
   value.trim().replace(/^\w/, (char) => char.toUpperCase())
@@ -140,17 +150,45 @@ const transactionDateFromFact = (fact: FactRow): string | null => {
   return stringFromFactMetadata(fact, 'transaction_date')
 }
 
+const expenseMetricTypeFromFact = (fact: FactRow): string | null => {
+  return stringFromFactMetadata(fact, 'metric_type')
+}
+
+const expensePeriodFromFact = (fact: FactRow): string | null => {
+  return stringFromFactMetadata(fact, 'period')
+}
+
+const expenseCategoryFromFact = (fact: FactRow): string | null => {
+  return stringFromFactMetadata(fact, 'category') ?? stringFromFactMetadata(fact, 'categories')
+}
+
+const expenseHoverTitle = (fact: FactRow): string | null => {
+  const metricType = expenseMetricTypeFromFact(fact) ?? fact.group ?? ''
+  if (metricType === 'monthly_expense') return 'Monthly expense'
+  if (metricType === 'expense_trend') return 'Monthly expense'
+  if (metricType === 'expense_category') return 'Expense'
+  if (metricType === 'expense_share') return 'Expense share'
+  if (metricType === 'expense_total') return 'Total expense'
+  if (fact.field_path?.startsWith('expense_breakdown.trend.')) return 'Monthly expense'
+  if (fact.field_path?.startsWith('expense_breakdown.categories.')) return 'Expense'
+  if (fact.field_path === 'expense_breakdown.total_expense') return 'Total expense'
+  return null
+}
+
 const factHoverHeader = (fact: FactRow): FactHoverHeader => {
   const isLedgerRecentSpending =
     fact.tool_name === 'ledger_recent_spending_read' ||
     fact.api_endpoint === 'GET /transactions/recent-spending'
   if (!isLedgerRecentSpending) {
+    const title = expenseHoverTitle(fact)
+    if (title) {
+      return { title, subtitle: expenseCategoryFromFact(fact) ?? undefined }
+    }
     return { title: fact.label }
   }
 
   return {
     title: titleCase(stringFromFactMetadata(fact, 'transaction_type') ?? 'Transaction'),
-    subtitle: stringFromFactMetadata(fact, 'transaction_description') ?? undefined,
   }
 }
 
@@ -226,6 +264,32 @@ const FactFormula = ({ tex }: { tex: string }) => {
   )
 }
 
+const FactVerificationRing = ({ verification }: { verification: VerifiedClaim }) => {
+  const percent = Math.round(verification.confidence * 100)
+  const status = percent >= 100 ? 'paid' : percent <= 0 ? 'open' : 'partially_paid'
+  return (
+    <span
+      className="inline-flex shrink-0 items-center justify-start gap-1.5"
+      title={`${percent}% ${verification.match_type}`}
+      aria-label={`${percent}% ${verification.match_type}`}
+    >
+      <StatementStatusIcon
+        progressPercent={percent}
+        status={status}
+        size={15.5}
+        radius={5.6}
+        strokeWidth={1.25}
+        badgeSize={11.5}
+        badgeIconSize={9.5}
+        badgeOffsetX={2.8}
+        badgeOffsetY={2}
+        checkStrokeWidth={3.3}
+      />
+      <span className="text-[10px] tabular-nums text-zinc-700">{percent}%</span>
+    </span>
+  )
+}
+
 export const FactSpan = ({
   fact,
   verification,
@@ -234,6 +298,7 @@ export const FactSpan = ({
   className,
 }: FactSpanProps) => {
   const triggerRef = useRef<HTMLButtonElement>(null)
+  const cardRef = useRef<HTMLDivElement>(null)
   const [open, setOpen] = useState(false)
   const [cardStyle, setCardStyle] = useState<CSSProperties>({})
   const showTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null)
@@ -266,31 +331,43 @@ export const FactSpan = ({
     }
 
     const rect = triggerRef.current.getBoundingClientRect()
+    const card = cardRef.current
     const gap = 8
-    const estimatedH = 140
-    const spaceBelow = window.innerHeight - rect.bottom - gap
-    const placeBelow = spaceBelow >= estimatedH * 0.45 || rect.top < estimatedH
-    const maxW = 'min(18rem, calc(100vw - 1.5rem))'
-    const left = Math.min(Math.max(12, rect.left), window.innerWidth - 12 - 288)
+    const margin = 12
+    const viewportWidth = window.innerWidth
+    const viewportHeight = window.innerHeight
+    const width = card?.offsetWidth || 256
+    const measuredHeight = card?.offsetHeight || 140
+    const maxHeight = Math.max(120, viewportHeight - margin * 2)
+    const height = Math.min(measuredHeight, maxHeight)
+    const maxLeft = viewportWidth - margin - width
+    const left = Math.max(margin, Math.min(rect.left, maxLeft))
+    const belowTop = rect.bottom + gap
+    const aboveTop = rect.top - gap - height
+    const fitsBelow = belowTop + height <= viewportHeight - margin
+    const fitsAbove = aboveTop >= margin
+    let top: number
 
-    if (placeBelow) {
-      setCardStyle({
-        position: 'fixed',
-        top: rect.bottom + gap,
-        left,
-        maxWidth: maxW,
-        zIndex: 100,
-      })
+    if (fitsBelow) {
+      top = belowTop
+    } else if (fitsAbove) {
+      top = aboveTop
     } else {
-      setCardStyle({
-        position: 'fixed',
-        top: rect.top - gap,
-        left,
-        maxWidth: maxW,
-        zIndex: 100,
-        transform: 'translateY(-100%)',
-      })
+      const spaceBelow = viewportHeight - rect.bottom - gap
+      const preferredTop = spaceBelow >= rect.top ? belowTop : aboveTop
+      top = Math.max(margin, Math.min(preferredTop, viewportHeight - margin - height))
     }
+
+    setCardStyle({
+      position: 'fixed',
+      top,
+      left,
+      width: 'min(16rem, calc(100vw - 1.5rem))',
+      maxHeight,
+      overflowY: measuredHeight > maxHeight ? 'auto' : 'visible',
+      overscrollBehavior: 'contain',
+      zIndex: 100,
+    })
   }, [open])
 
   useEffect(() => {
@@ -308,25 +385,28 @@ export const FactSpan = ({
 
   const hoverId = `fact-hover-${fact.id}`
   const timeStr = formatFactHoverTime(fact.query_timestamp)
-  const sourceStr = sourceLabelEn(fact)
   const header = factHoverHeader(fact)
+  const transactionDescription = stringFromFactMetadata(fact, 'transaction_description')
   const accountName = stringFromFactMetadata(fact, 'account_name')
   const transactionDate = transactionDateFromFact(fact)
+  const expensePeriod = expensePeriodFromFact(fact)
+  const expenseCategory = expenseCategoryFromFact(fact)
   const budgetGroups: FactHoverGroup[] = [
     {
       title: 'Value',
       rows: compactFactHoverRows([
+        transactionDescription ? { label: 'Description', value: transactionDescription } : null,
         { label: 'Amount', value: fact.display_value },
-        verification ? { label: 'Verification', value: confidenceLabel(verification) } : null,
       ]),
     },
     {
       title: 'Source',
       rows: compactFactHoverRows([
-        sourceStr ? { label: 'Dataset', value: sourceStr } : null,
         accountName ? { label: 'Account', value: accountName } : null,
         transactionDate ? { label: 'Date', value: transactionDate } : null,
-        timeStr ? { label: 'Captured', value: timeStr } : null,
+        expensePeriod ? { label: 'Period', value: expensePeriod } : null,
+        expenseCategory ? { label: 'Category', value: expenseCategory } : null,
+        timeStr ? { label: 'Captured', value: timeStr, hidden: true } : null,
       ]),
     },
     {
@@ -337,7 +417,7 @@ export const FactSpan = ({
         fact.tool_name ? { label: 'Tool', value: humanizeToolName(fact.tool_name) } : null,
       ]),
     },
-  ].filter((group) => group.rows.length > 0)
+  ].filter(hasVisibleRows)
 
   return (
     <>
@@ -362,6 +442,7 @@ export const FactSpan = ({
       {open &&
         createPortal(
           <div
+            ref={cardRef}
             id={hoverId}
             role="tooltip"
             style={cardStyle}
@@ -371,12 +452,12 @@ export const FactSpan = ({
             )}
           >
             <div className="flex flex-col px-3 py-2.5">
-              <div className="pb-2 shadow-[inset_0_-1px_0_0_rgba(0,0,0,0.06)]">
-                <div className="flex items-baseline justify-between gap-3">
-                  <span className="min-w-0 truncate text-[11px] font-medium text-zinc-900">
+              <div className="pt-0.5 pb-1">
+                <div className="flex items-center justify-between gap-2.5">
+                  <span className="block min-w-0 flex-1 truncate text-[11px] font-medium text-zinc-900">
                     {header.title}
                   </span>
-                  <span className="shrink-0 text-[10px] text-zinc-400">Fact</span>
+                  {verification ? <FactVerificationRing verification={verification} /> : null}
                 </div>
                 {header.subtitle && (
                   <p className="mt-1 min-w-0 truncate text-[10px] text-zinc-500">
@@ -395,12 +476,12 @@ export const FactSpan = ({
                     </div>
                     <dl className="flex flex-col">
                       {group.rows.map((item) => (
-                        <div key={item.label} className="py-0.5">
+                        <div key={item.label} className={cn('py-0.5', item.hidden && 'hidden')}>
                           {item.tone === 'formula' ? (
                             <div className="flex flex-col gap-1">
                               <dt className="text-[11px] text-zinc-400">{item.label}</dt>
                               <dd>
-                                <FactFormula tex={item.value} />
+                                <FactFormula tex={item.value ?? ''} />
                               </dd>
                             </div>
                           ) : (

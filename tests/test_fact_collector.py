@@ -282,6 +282,16 @@ def test_extract_quant_facts_uses_expense_breakdown_and_skips_zero_light_report_
     total = next(r for r in rows if r["label"] == "Total Expense")
     assert total["numeric_value"] == pytest.approx(26_262.71)
     assert total["field_path"] == "expense_breakdown.total_expense"
+    assert total["metadata"] == {
+        "metric_type": "expense_total",
+        "period": "2026-02",
+    }
+    housing = next(r for r in rows if r["label"] == "Expense: 住房")
+    assert housing["metadata"] == {
+        "metric_type": "expense_category",
+        "period": "2026-02",
+        "category": "住房",
+    }
 
 
 def test_extract_quant_facts_emits_expense_trend_rows_with_filter_context() -> None:
@@ -319,6 +329,13 @@ def test_extract_quant_facts_emits_expense_trend_rows_with_filter_context() -> N
     assert march["field_path"] == "expense_breakdown.trend.0.amount"
     assert march["raw_fields"] == ["社交", "2026-03"]
     assert march["group"] == "expense_trend"
+    assert march["metadata"] == {
+        "metric_type": "monthly_expense",
+        "period": "2026-03",
+        "category": "社交",
+        "categories": "社交",
+        "group_by": "month",
+    }
 
     total = next(r for r in rows if r["label"] == "Total Expense")
     assert total["calculation_method"] == "period=last_3_months; categories=社交; group_by=month"
