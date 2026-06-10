@@ -31,11 +31,15 @@ const normalizeQuotedStrongMarkdown = (markdown: string): string =>
     .replace(OPENING_QUOTE_STRONG_REGEX, '$1**$2**')
     .replace(TRAILING_PUNCT_STRONG_REGEX, '**$1')
 
-const responsiveTableClassName = 'w-full table-auto'
+const responsiveTableClassName = 'w-full min-w-[42rem] table-fixed'
 const responsiveTableHeaderCellClassName =
-  'w-px whitespace-nowrap px-4 py-2.5 text-left text-[12px] font-medium text-brown-900 tracking-tight last:w-auto last:whitespace-normal last:break-words'
+  'px-4 py-2.5 text-left align-top text-[12px] font-medium text-brown-900 tracking-tight whitespace-normal break-words first:pl-0 last:pr-0'
 const responsiveTableCellClassName =
-  'w-px whitespace-nowrap px-4 py-2.5 text-[14px] font-normal text-brown-900 last:w-auto last:whitespace-normal last:break-words'
+  'px-4 py-2.5 align-top text-[14px] font-normal text-brown-900 whitespace-normal break-words first:pl-0 last:pr-0'
+const unorderedListClassName = 'my-4 list-outside list-disc space-y-2.5 pl-5'
+const orderedListClassName = 'my-4 list-outside list-decimal space-y-2.5 pl-5'
+const listItemClassName =
+  'pl-1 text-[16px] font-normal text-brown-900 leading-7 marker:font-normal marker:text-brown-500/70 [&>ol]:mt-2 [&>p]:mb-2 [&>p:last-child]:mb-0 [&>ul]:mt-2'
 
 /** Humanize formula names: opportunity_cost_10yr → Opportunity Cost (10yr) */
 const humanizeFormulaName = (name: string): string => {
@@ -162,14 +166,10 @@ export const Markdown: React.FC<MarkdownProps> = ({
                 </span>
               )
             },
-            ul: ({ children }) => (
-              <ul className="list-outside list-disc pl-6 mb-4 space-y-2">{children}</ul>
-            ),
-            ol: ({ children }) => (
-              <ol className="list-outside list-decimal pl-6 mb-4 space-y-3">{children}</ol>
-            ),
+            ul: ({ children }) => <ul className={unorderedListClassName}>{children}</ul>,
+            ol: ({ children }) => <ol className={orderedListClassName}>{children}</ol>,
             li: ({ children }) => (
-              <li className="text-[16px] font-normal text-brown-900 leading-7">
+              <li className={listItemClassName}>
                 <CitationText references={references} onCitationClick={scrollToRef}>
                   {children}
                 </CitationText>
@@ -277,7 +277,7 @@ export const Markdown: React.FC<MarkdownProps> = ({
             },
             // Table: borderless Swiss style — whitespace over borders
             table: ({ children }) => (
-              <div className="my-6 overflow-x-auto">
+              <div className="my-6 w-full max-w-full overflow-x-auto">
                 <table className={responsiveTableClassName}>{children}</table>
               </div>
             ),

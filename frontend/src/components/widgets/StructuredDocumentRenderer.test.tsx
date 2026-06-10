@@ -80,7 +80,7 @@ describe('StructuredDocumentRenderer', () => {
     expect(screen.getByRole('button', { name: '14%' })).toBeInTheDocument()
   })
 
-  it('renders markdown tables with compact value columns and a wrapping narrative column', () => {
+  it('renders markdown tables at full width with fixed columns and wrapping cells', () => {
     const { container } = render(
       <StructuredDocumentRenderer
         parts={[
@@ -98,14 +98,54 @@ describe('StructuredDocumentRenderer', () => {
 
     const table = container.querySelector('table')
     expect(table).toHaveClass('w-full')
-    expect(table).toHaveClass('table-auto')
+    expect(table).toHaveClass('min-w-[42rem]')
+    expect(table).toHaveClass('table-fixed')
 
     const cells = container.querySelectorAll('td')
-    expect(cells[0]?.className).toContain('w-px')
-    expect(cells[0]?.className).toContain('whitespace-nowrap')
-    expect(cells[3]?.className).toContain('last:w-auto')
-    expect(cells[3]?.className).toContain('last:whitespace-normal')
-    expect(cells[3]?.className).toContain('last:break-words')
+    expect(cells[0]?.className).not.toContain('w-px')
+    expect(cells[0]?.className).toContain('whitespace-normal')
+    expect(cells[0]?.className).toContain('break-words')
+    expect(cells[3]?.className).toContain('whitespace-normal')
+    expect(cells[3]?.className).toContain('break-words')
+  })
+
+  it('renders markdown lists with compact hanging indents and controlled loose-list spacing', () => {
+    const { container } = render(
+      <StructuredDocumentRenderer
+        parts={[
+          {
+            type: 'text',
+            text: [
+              '1. 心理框架与焦虑常态化',
+              '',
+              '   第一段说明。',
+              '',
+              '- 净资产：',
+              '',
+              '  {{FACT:fact_0001}}',
+            ].join('\n'),
+          },
+        ]}
+        facts={[buildFact({ display_value: 'HKD 326,008' })]}
+      />
+    )
+
+    const orderedList = container.querySelector('ol')
+    expect(orderedList).toHaveClass('list-decimal')
+    expect(orderedList).toHaveClass('pl-5')
+    expect(orderedList).toHaveClass('space-y-2.5')
+
+    const unorderedList = container.querySelector('ul')
+    expect(unorderedList).toHaveClass('list-disc')
+    expect(unorderedList).toHaveClass('pl-5')
+    expect(unorderedList).toHaveClass('space-y-2.5')
+
+    const orderedItem = orderedList?.querySelector('li')
+    expect(orderedItem).toHaveClass('pl-1')
+    expect(orderedItem?.className).toContain('marker:text-zinc-400')
+    expect(orderedItem?.className).toContain('[&>p]:mb-2')
+    expect(orderedItem?.className).toContain('[&>p:last-child]:mb-0')
+    expect(screen.getByRole('button', { name: 'HKD 326,008' })).toBeInTheDocument()
   })
 
   it('hides citation brackets wrapping a resolved FACT token (`[ … ]`), keeping inner FactSpan only', () => {

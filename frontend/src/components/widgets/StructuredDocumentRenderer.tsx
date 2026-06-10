@@ -57,11 +57,15 @@ const containsFactNode = (node: ReactNode): boolean => {
   return containsFactNode(node.props.children)
 }
 
-const responsiveTableClassName = 'w-full table-auto'
+const responsiveTableClassName = 'w-full min-w-[42rem] table-fixed'
 const responsiveTableHeaderCellClassName =
-  'w-px whitespace-nowrap px-4 py-2.5 text-left text-[12px] font-medium text-zinc-500 tracking-tight last:w-auto last:whitespace-normal last:break-words'
+  'px-4 py-2.5 text-left align-top text-[12px] font-medium text-zinc-500 tracking-tight whitespace-normal break-words first:pl-0 last:pr-0'
 const responsiveTableCellClassName =
-  'w-px whitespace-nowrap px-4 py-2.5 text-[14px] font-normal text-zinc-900 last:w-auto last:whitespace-normal last:break-words'
+  'px-4 py-2.5 align-top text-[14px] font-normal text-zinc-900 whitespace-normal break-words first:pl-0 last:pr-0'
+const unorderedListClassName = 'my-4 list-outside list-disc space-y-2.5 pl-5'
+const orderedListClassName = 'my-4 list-outside list-decimal space-y-2.5 pl-5'
+const listItemClassName =
+  'pl-1 text-[16px] font-normal text-zinc-900 leading-7 marker:font-normal marker:text-zinc-400 [&>ol]:mt-2 [&>p]:mb-2 [&>p:last-child]:mb-0 [&>ul]:mt-2'
 
 /**
  * Resolved FACT cites often leak legacy `[`/`［`; models may omit closing `]` when punctuation follows (`[-9.3% ,`).
@@ -406,12 +410,10 @@ export const StructuredDocumentRenderer = ({
             {withFactTokens(children, `${key}-h3`)}
           </h3>
         ),
-        ul: ({ children }) => <ul className="mb-4 list-disc space-y-2 pl-6">{children}</ul>,
-        ol: ({ children }) => <ol className="mb-4 list-decimal space-y-2 pl-6">{children}</ol>,
+        ul: ({ children }) => <ul className={unorderedListClassName}>{children}</ul>,
+        ol: ({ children }) => <ol className={orderedListClassName}>{children}</ol>,
         li: ({ children }) => (
-          <li className="text-[16px] font-normal text-zinc-900 leading-7">
-            {withFactTokens(children, `${key}-li`)}
-          </li>
+          <li className={listItemClassName}>{withFactTokens(children, `${key}-li`)}</li>
         ),
         blockquote: ({ children }) => (
           <blockquote className="my-6 border-l border-zinc-200 pl-4 text-zinc-700">
@@ -445,7 +447,7 @@ export const StructuredDocumentRenderer = ({
           )
         },
         table: ({ children }) => (
-          <div className="my-6 overflow-x-auto">
+          <div className="my-6 w-full max-w-full overflow-x-auto">
             <table className={responsiveTableClassName}>{children}</table>
           </div>
         ),
@@ -460,9 +462,7 @@ export const StructuredDocumentRenderer = ({
           </th>
         ),
         td: ({ children }) => (
-          <td className={responsiveTableCellClassName}>
-            {withFactTokens(children, `${key}-td`)}
-          </td>
+          <td className={responsiveTableCellClassName}>{withFactTokens(children, `${key}-td`)}</td>
         ),
       }}
     >
