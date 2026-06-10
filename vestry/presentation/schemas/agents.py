@@ -78,7 +78,7 @@ class ChatStreamRequest(BaseModel):
         ...,
         description="User's question or command",
         min_length=1,
-        max_length=4000,
+        max_length=20000,
     )
 
     session_id: str = Field(

@@ -37,7 +37,7 @@ class UserTurnOpModel(BaseModel):
 
     model_config = _OP_CONFIG
     op: Literal["user_turn"] = "user_turn"
-    query: str = Field(min_length=1, max_length=4000)
+    query: str = Field(min_length=1, max_length=20000)
     provider: Literal["xai", "gemini"] | None = None
     provider_model: str | None = None
     current_route: str | None = Field(default=None, max_length=512)
