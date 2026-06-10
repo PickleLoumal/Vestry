@@ -20,6 +20,9 @@ from vestry.agents.quant.calc import FormulaError, safe_eval
 from vestry.agents.quant.reports import build_report
 from vestry.domain.health import DataHealthReport
 from vestry.ledger.repositories.account import LedgerAccountRepository
+from vestry.ledger.repositories.goal import LedgerGoalRepository
+from vestry.ledger.tenancy import get_ledger_owner_user_id
+from vestry.orchestrator.runtime_context import get_runtime_user_id
 
 if TYPE_CHECKING:
     from vestry.agents.quant import QuantAgent
@@ -31,11 +34,73 @@ logger = structlog.get_logger(__name__)
 
 DEFAULT_SHOCK_INCOME_DROP_PCT = 0.2
 DEFAULT_SHOCK_EXPENSE_INCREASE_PCT = 0.15
+MAX_MARKET_HISTORICAL_TICKERS = 10
+MAX_CASHFLOW_MONTE_CARLO_SIMULATIONS = 50_000
+MAX_CASHFLOW_MONTE_CARLO_MONTHS = 360
+_ALLOWED_MARKET_SYMBOL_CHARS = frozenset(
+    "ABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789.-=^_"
+)
+_ALLOWED_MARKET_PERIODS = frozenset({"1mo", "3mo", "6mo", "1y", "2y", "5y", "10y"})
 SHOCK_PROFILE_PRESETS: dict[str, tuple[float, float]] = {
     "mild": (0.1, 0.05),
     "standard": (0.2, 0.15),
     "severe": (0.3, 0.2),
 }
+
+
+def _normalize_market_tickers(tickers: list[str]) -> list[str]:
+    if not isinstance(tickers, list):
+        raise ValueError("tickers must be a list")
+
+    normalized: list[str] = []
+    seen: set[str] = set()
+    for raw in tickers:
+        symbol = str(raw or "").strip().upper()
+        if not symbol:
+            continue
+        if len(symbol) > 20 or any(ch not in _ALLOWED_MARKET_SYMBOL_CHARS for ch in symbol):
+            raise ValueError(f"Invalid ticker symbol: {symbol!r}")
+        if symbol not in seen:
+            normalized.append(symbol)
+            seen.add(symbol)
+
+    if not normalized:
+        raise ValueError("At least one ticker is required")
+    if len(normalized) > MAX_MARKET_HISTORICAL_TICKERS:
+        raise ValueError(
+            f"Too many tickers; maximum is {MAX_MARKET_HISTORICAL_TICKERS}"
+        )
+    return normalized
+
+
+def _normalize_market_period(period: str) -> str:
+    normalized = str(period or "").strip().lower()
+    if normalized not in _ALLOWED_MARKET_PERIODS:
+        raise ValueError(
+            "Unsupported period; use one of "
+            + ", ".join(sorted(_ALLOWED_MARKET_PERIODS))
+        )
+    return normalized
+
+
+def _validate_monte_carlo_controls(
+    *,
+    num_simulations: int,
+    months: int,
+) -> tuple[int, int]:
+    simulations = int(num_simulations)
+    horizon_months = int(months)
+    if simulations < 1 or simulations > MAX_CASHFLOW_MONTE_CARLO_SIMULATIONS:
+        raise ValueError(
+            "num_simulations must be between 1 and "
+            f"{MAX_CASHFLOW_MONTE_CARLO_SIMULATIONS}"
+        )
+    if horizon_months < 1 or horizon_months > MAX_CASHFLOW_MONTE_CARLO_MONTHS:
+        raise ValueError(
+            "months must be between 1 and "
+            f"{MAX_CASHFLOW_MONTE_CARLO_MONTHS}"
+        )
+    return simulations, horizon_months
 
 
 def _health_to_dict(health: DataHealthReport) -> dict[str, Any]:
@@ -681,6 +746,78 @@ async def quant_account_snapshot_impl(
     })
 
 
+_GOAL_OPERATOR_SYMBOL = {"gte": ">=", "lte": "<=", "eq": "="}
+
+
+def _resolve_goal_repository() -> LedgerGoalRepository:
+    # Resolve the ledger owner per call from the ambient tenancy ContextVar so a
+    # process-wide tool never leaks one user's goals to another. Mirrors
+    # GoalPromptService._resolve_repository / QuantAgent.sql_repo.
+    owner_user_id = get_runtime_user_id() or get_ledger_owner_user_id()
+    if owner_user_id:
+        return LedgerGoalRepository(owner_user_id=owner_user_id)
+    return LedgerGoalRepository()
+
+
+def _format_goal_metric(metric: dict[str, Any] | None) -> str | None:
+    if not isinstance(metric, dict) or not metric:
+        return None
+    metric_id = str(metric.get("metric_id") or "metric")
+    operator = _GOAL_OPERATOR_SYMBOL.get(str(metric.get("operator") or "gte"), ">=")
+    target_value = metric.get("target_value")
+    unit = str(metric.get("unit") or "").strip()
+    text = f"{metric_id} {operator} {target_value}"
+    return f"{text} {unit}".strip()
+
+
+def _goal_payload(row: dict[str, Any]) -> dict[str, Any]:
+    latest = row.get("latest_snapshot")
+    current_status = None
+    if isinstance(latest, dict):
+        current_status = str(latest.get("status") or "").strip() or None
+    return {
+        "id": str(row.get("id") or ""),
+        "title": str(row.get("title") or "Untitled goal"),
+        "status": str(row.get("status") or "unknown"),
+        "priority": str(row.get("priority") or "standard"),
+        "scope_type": str(row.get("scope_type") or "ledger"),
+        "primary_metric": _format_goal_metric(row.get("primary_metric")),
+        "target_date": row.get("target_date"),
+        "current_status": current_status or "not_evaluated",
+    }
+
+
+async def quant_get_goals_impl(
+    agent: "QuantAgent",
+    include_inactive: bool = False,
+) -> dict[str, Any]:
+    """List the user's quantified financial goals straight from the ledger.
+
+    Deterministic read path so the agent never has to infer goals from
+    balances, budgets, or transaction matches. Defaults to active goals only.
+    """
+    del agent
+    rows = await _resolve_goal_repository().list(active_only=not include_inactive)
+    goals = [_goal_payload(row) for row in rows]
+    scope_label = "goal" if len(goals) == 1 else "goals"
+    if not goals:
+        summary = (
+            "No goals are recorded for this account."
+            if include_inactive
+            else "No active goals are recorded for this account."
+        )
+    else:
+        qualifier = "" if include_inactive else "active "
+        titles = ", ".join(goal["title"] for goal in goals[:5])
+        summary = f"{len(goals)} {qualifier}{scope_label}: {titles}"
+    return _normalize_output({
+        "goals": goals,
+        "count": len(goals),
+        "include_inactive": include_inactive,
+        "summary": summary,
+    })
+
+
 async def cashflow_project_runway_impl(
     agent: "QuantAgent",
     liquid_assets: float | None = None,
@@ -735,6 +872,10 @@ async def cashflow_bankruptcy_prob_impl(
     num_simulations: int = 10000,
     months: int = 120,
 ) -> Any:
+    num_simulations, months = _validate_monte_carlo_controls(
+        num_simulations=num_simulations,
+        months=months,
+    )
     if liquid_assets is None or monthly_income is None or monthly_expense is None:
         base = await _resolve_base_financials(agent)
         liquid_assets = _resolve(liquid_assets, base["liquid_assets"], "liquid_assets")
@@ -880,6 +1021,8 @@ async def market_historical_returns_impl(
     tickers: list[str],
     period: str = "5y",
 ) -> Any:
+    tickers = _normalize_market_tickers(tickers)
+    period = _normalize_market_period(period)
     result = await agent.market_data_engine.get_historical_returns(
         tickers=tickers,
         period=period,
@@ -1136,6 +1279,11 @@ def create_quant_tools(agent: "QuantAgent") -> list[BaseTool]:
         return await quant_account_snapshot_impl(agent=agent, account_id=account_id)
 
     @tool
+    async def quant_get_goals(include_inactive: bool = False) -> dict[str, Any]:
+        """List the user's quantified financial goals from the ledger."""
+        return await quant_get_goals_impl(agent=agent, include_inactive=include_inactive)
+
+    @tool
     async def cashflow_project_runway(
         liquid_assets: float | None = None,
         monthly_income: float | None = None,
@@ -1346,6 +1494,7 @@ def create_quant_tools(agent: "QuantAgent") -> list[BaseTool]:
         quant_analyze_drawdown,
         quant_get_accounts,
         quant_account_snapshot,
+        quant_get_goals,
         cashflow_project_runway,
         cashflow_simulate_life_event,
         cashflow_bankruptcy_prob,

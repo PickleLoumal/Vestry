@@ -346,6 +346,101 @@ class MonthlySnapshot(BaseModel):
     net_worth: float
 
 
+class CategoryMatrixCell(BaseModel):
+    """A single category x month cell, in reporting currency."""
+
+    period: str = Field(..., description="Period identifier (YYYY-MM)")
+    income: float = Field(
+        default=0.0, description="Income total for this category in the period"
+    )
+    expense: float = Field(
+        default=0.0, description="Expense total for this category in the period"
+    )
+    expense_mom_pct: float | None = Field(
+        default=None,
+        description=(
+            "Month-over-month expense change percentage vs previous month; null "
+            "when the previous month has no comparable expense"
+        ),
+    )
+
+
+class CategoryMatrixRow(BaseModel):
+    """One category row in the Accounts overview matrix (subtree rollup)."""
+
+    category_id: str | None = Field(
+        default=None, description="Category id; null for the Uncategorized bucket"
+    )
+    category_name: str = Field(..., description="Leaf/parent category display name")
+    category_path: str = Field(..., description="Full path joined by ' / '")
+    parent_id: str | None = Field(
+        default=None, description="Parent category id for client-side tree building"
+    )
+    type: str = Field(..., description="income or expense (matrix section)")
+    icon_key: str | None = Field(default=None, description="Optional icon key")
+    depth: int = Field(
+        default=0, ge=0, description="Depth in the category tree (0 = root)"
+    )
+    monthly: list[CategoryMatrixCell] = Field(
+        default_factory=list, description="Cells aligned 1:1 with months[]"
+    )
+
+
+class CategoryMatrixResponse(BaseModel):
+    """Category x month matrix for the Accounts overview page."""
+
+    months: list[str] = Field(
+        default_factory=list, description="Ordered month labels (YYYY-MM)"
+    )
+    currency: str = Field(..., description="Reporting currency")
+    cash_series: list[float] = Field(
+        default_factory=list,
+        description="Approx. liquid cash at each month-end, aligned to months[]",
+    )
+    net_series: list[float] = Field(
+        default_factory=list,
+        description="Net flow (income - expense) per month, aligned to months[]",
+    )
+    burn_series: list[float] = Field(
+        default_factory=list,
+        description=(
+            "Trailing-window avg net burn per month (mean of per-month "
+            "max(expense - income, 0)), aligned to months[]"
+        ),
+    )
+    expense_mom_pct_series: list[float | None] = Field(
+        default_factory=list,
+        description=(
+            "Month-over-month total expense change percentage, aligned to months[]; "
+            "None when the prior month has no comparable expense"
+        ),
+    )
+    gross_runway_series: list[float | None] = Field(
+        default_factory=list,
+        description=(
+            "Months of cash / trailing avg expense (liquidity coverage). "
+            "None when there is no spend (never depletes). Aligned to months[]"
+        ),
+    )
+    net_runway_series: list[float | None] = Field(
+        default_factory=list,
+        description=(
+            "Months of cash / trailing avg net burn (survival-runway basis). "
+            "None when net burn is zero (surplus). Aligned to months[]"
+        ),
+    )
+    stable_runway_series: list[float | None] = Field(
+        default_factory=list,
+        description=(
+            "Months of cash / average net burn after income offsets expenses. "
+            "None when average net flow is non-negative. Aligned to months[]"
+        ),
+    )
+    rows: list[CategoryMatrixRow] = Field(
+        default_factory=list, description="Category rows with subtree rollups"
+    )
+
+
 class AccountActivityDayPoint(BaseModel):
     """One calendar day of gross flow through a single ledger account (reporting currency)."""
 

@@ -1,0 +1,675 @@
+/**
+ * Resident chat transcript store (VES-168 b-provider-store).
+ *
+ * The single source of truth for chat transcripts, lifted out of the
+ * `ChatPage` reducer (which died on unmount) into a process-level store held by
+ * {@link ChatStreamProvider}. Keyed by `sessionId`, each entry folds the live
+ * WS event stream — and the active-chain replay — through the SAME projector +
+ * effect applier, so navigating away no longer drops thinking steps and the
+ * server-owned run keeps streaming into the store while the view is unmounted.
+ *
+ * Framework-agnostic on purpose: React binds via `useSyncExternalStore` over
+ * {@link ChatTranscriptStore.subscribe} / {@link ChatTranscriptStore.getSnapshot}.
+ */
+
+import type { RuntimeEnvelope, RuntimeStreamEvent } from '@/shared/api/streaming'
+import { buildChatHistoryFromEvents } from './chatHistoryFromEvents'
+import { type ChatPageAction, chatPageActions, chatPageReducer } from './chatPageReducer'
+import {
+  EMPTY_PARTS,
+  THROTTLE_INTERVAL_MS,
+  buildLoadingMessage,
+  buildUserMessage,
+  createBatchedThrottle,
+  normalizeStoredProposalGroups,
+} from './chatStreamUtils'
+import type { ChatMention } from './mentions/types'
+import type { ProposalGroupView } from './proposals/types'
+import {
+  type RuntimeEventProjectionState,
+  applyProjectionEffects,
+  createRuntimeEventProjectionState,
+  projectRuntimeEvent,
+} from './runtimeEventProjector'
+import type { ChatMessage, MessageFeedback, ThinkingTimelineEvent } from './types'
+import { getTimeCode } from './utils'
+
+export type TranscriptHydrationSource = 'pending' | 'events' | 'legacy'
+
+/** Immutable, view-facing slice exposed through `useSyncExternalStore`. */
+export interface ChatSessionSnapshot {
+  messages: ChatMessage[]
+  isProcessing: boolean
+  /** True once the transcript is hydrated (events rebuilt, legacy loaded, or empty). */
+  historyReady: boolean
+  hydrationSource: TranscriptHydrationSource
+  /** run_id of the in-flight turn (bound on `run_started`), else null. */
+  activeRunId: string | null
+}
+
+export const EMPTY_SESSION_SNAPSHOT: ChatSessionSnapshot = {
+  messages: [],
+  isProcessing: false,
+  historyReady: false,
+  hydrationSource: 'pending',
+  activeRunId: null,
+}
+
+interface ActiveTurn {
+  /** Bound on `run_started`; null while a locally-sent turn awaits its first event. */
+  runId: string | null
+  /** Local turn id for Stop targeting; null for a remote/resumed turn. */
+  requestId: string | null
+  loadingMessageId: number
+  userMessageId?: number
+  thinkingStartTime: number
+  projection: RuntimeEventProjectionState
+  hasStartedThinking: boolean
+  commitErrorToMessage: boolean
+  submittedPrompt?: string
+  submittedMentions?: ChatMention[]
+  thinkingThrottle: { add: (chunk: ThinkingTimelineEvent) => void; flush: () => void }
+}
+
+interface PendingSessionState {
+  feedbackVotes: Record<string, MessageFeedback | null>
+  proposalGroups: Record<string, ProposalGroupView[]>
+}
+
+interface SessionRuntime {
+  nextMessageId: number
+  replaying: boolean
+  replayBuffer: RuntimeEnvelope[]
+  pendingSessionState: PendingSessionState | null
+  activeRun: ActiveTurn | null
+}
+
+export interface ActiveRunMeta {
+  runId: string | null
+  requestId: string | null
+  loadingMessageId: number
+  userMessageId?: number
+  hasStartedThinking: boolean
+  submittedPrompt?: string
+  submittedMentions?: ChatMention[]
+}
+
+export interface StartLocalTurnInput {
+  requestId: string
+  query: string
+  mentions?: ChatMention[]
+  commitErrorToMessage?: boolean
+}
+
+export interface StartBranchTurnInput {
+  requestId: string
+  visibleMessages: ChatMessage[]
+  userMessageId: number
+  /** Regenerate reuses the target strategist row; edit allocates a fresh one. */
+  loadingMessageId?: number
+  commitErrorToMessage?: boolean
+}
+
+const DEFAULT_MAX_SESSIONS = 4
+
+export class ChatTranscriptStore {
+  private snapshots = new Map<string, ChatSessionSnapshot>()
+  private runtimes = new Map<string, SessionRuntime>()
+  private listeners = new Set<() => void>()
+  private lru: string[] = []
+  private protectedSessionId: string | null = null
+  private readonly maxSessions: number
+  private readonly onEvict?: (sessionId: string) => void
+
+  constructor(options: { maxSessions?: number; onEvict?: (sessionId: string) => void } = {}) {
+    this.maxSessions = options.maxSessions ?? DEFAULT_MAX_SESSIONS
+    this.onEvict = options.onEvict
+  }
+
+  // ── External-store contract ──────────────────────────────────────────────
+
+  subscribe = (listener: () => void): (() => void) => {
+    this.listeners.add(listener)
+    return () => {
+      this.listeners.delete(listener)
+    }
+  }
+
+  getSnapshot = (sessionId: string): ChatSessionSnapshot =>
+    this.snapshots.get(sessionId) ?? EMPTY_SESSION_SNAPSHOT
+
+  private emit(): void {
+    for (const listener of this.listeners) {
+      listener()
+    }
+  }
+
+  // ── Internal helpers ─────────────────────────────────────────────────────
+
+  private ensure(sessionId: string): SessionRuntime {
+    let runtime = this.runtimes.get(sessionId)
+    if (!runtime) {
+      runtime = {
+        nextMessageId: 1,
+        replaying: false,
+        replayBuffer: [],
+        pendingSessionState: null,
+        activeRun: null,
+      }
+      this.runtimes.set(sessionId, runtime)
+      this.snapshots.set(sessionId, { ...EMPTY_SESSION_SNAPSHOT })
+    }
+    this.touch(sessionId)
+    return runtime
+  }
+
+  private patch(sessionId: string, partial: Partial<ChatSessionSnapshot>): void {
+    const current = this.snapshots.get(sessionId) ?? EMPTY_SESSION_SNAPSHOT
+    this.snapshots.set(sessionId, { ...current, ...partial })
+  }
+
+  private touch(sessionId: string): void {
+    const index = this.lru.indexOf(sessionId)
+    if (index >= 0) {
+      this.lru.splice(index, 1)
+    }
+    this.lru.push(sessionId)
+    this.evictIfNeeded()
+  }
+
+  private evictIfNeeded(): void {
+    while (this.lru.length > this.maxSessions) {
+      const candidate = this.lru.find(
+        (id) => id !== this.protectedSessionId && !this.runtimes.get(id)?.activeRun // never evict a running turn
+      )
+      if (!candidate) {
+        return
+      }
+      this.lru = this.lru.filter((id) => id !== candidate)
+      this.runtimes.delete(candidate)
+      this.snapshots.delete(candidate)
+      this.onEvict?.(candidate)
+    }
+  }
+
+  /** Mark the active session so the LRU never evicts it. */
+  setActiveSession(sessionId: string): void {
+    this.protectedSessionId = sessionId
+    this.ensure(sessionId)
+    this.emit()
+  }
+
+  // ── Message-id allocation + dispatch ─────────────────────────────────────
+
+  allocateMessageId(sessionId: string): number {
+    const runtime = this.ensure(sessionId)
+    const id = runtime.nextMessageId
+    runtime.nextMessageId += 1
+    return id
+  }
+
+  /** Apply a reducer action to a session's transcript (structural-sharing aware). */
+  dispatch(sessionId: string, action: ChatPageAction): void {
+    const current = this.snapshots.get(sessionId) ?? EMPTY_SESSION_SNAPSHOT
+    const nextMessages = chatPageReducer(current.messages, action)
+    if (nextMessages === current.messages) {
+      return
+    }
+    this.patch(sessionId, { messages: nextMessages })
+    this.emit()
+  }
+
+  private dispatchSilent(sessionId: string, action: ChatPageAction): void {
+    const current = this.snapshots.get(sessionId) ?? EMPTY_SESSION_SNAPSHOT
+    const nextMessages = chatPageReducer(current.messages, action)
+    if (nextMessages !== current.messages) {
+      this.snapshots.set(sessionId, { ...current, messages: nextMessages })
+    }
+  }
+
+  private makeThrottle(sessionId: string, loadingMessageId: number) {
+    return createBatchedThrottle<ThinkingTimelineEvent>((chunks) => {
+      this.dispatch(sessionId, chatPageActions.appendThinkingChunks(loadingMessageId, chunks))
+    }, THROTTLE_INTERVAL_MS)
+  }
+
+  // ── Turn lifecycle ───────────────────────────────────────────────────────
+
+  startLocalTurn(
+    sessionId: string,
+    input: StartLocalTurnInput
+  ): { loadingMessageId: number; userMessageId: number } {
+    const runtime = this.ensure(sessionId)
+    // A new turn supersedes any stale local turn machinery without killing the
+    // server run (serialized server-side); flush its throttle defensively.
+    runtime.activeRun?.thinkingThrottle.flush()
+
+    const userMessageId = this.allocateMessageId(sessionId)
+    const loadingMessageId = this.allocateMessageId(sessionId)
+    const thinkingStartTime = Date.now()
+
+    this.dispatchSilent(
+      sessionId,
+      chatPageActions.appendUserMessage(
+        buildUserMessage(userMessageId, input.query, input.mentions)
+      )
+    )
+    this.dispatchSilent(
+      sessionId,
+      chatPageActions.appendLoadingMessage(buildLoadingMessage(loadingMessageId, thinkingStartTime))
+    )
+
+    runtime.activeRun = {
+      runId: null,
+      requestId: input.requestId,
+      loadingMessageId,
+      userMessageId,
+      thinkingStartTime,
+      projection: createRuntimeEventProjectionState(),
+      hasStartedThinking: false,
+      commitErrorToMessage: input.commitErrorToMessage ?? true,
+      submittedPrompt: input.query,
+      submittedMentions: input.mentions,
+      thinkingThrottle: this.makeThrottle(sessionId, loadingMessageId),
+    }
+    this.patch(sessionId, { isProcessing: true })
+    this.emit()
+    return { loadingMessageId, userMessageId }
+  }
+
+  startBranchTurn(sessionId: string, input: StartBranchTurnInput): { loadingMessageId: number } {
+    const runtime = this.ensure(sessionId)
+    runtime.activeRun?.thinkingThrottle.flush()
+
+    const loadingMessageId = input.loadingMessageId ?? this.allocateMessageId(sessionId)
+    const thinkingStartTime = Date.now()
+
+    this.dispatchSilent(
+      sessionId,
+      chatPageActions.replaceHistory([
+        ...input.visibleMessages,
+        buildLoadingMessage(loadingMessageId, thinkingStartTime),
+      ])
+    )
+
+    runtime.activeRun = {
+      runId: null,
+      requestId: input.requestId,
+      loadingMessageId,
+      userMessageId: input.userMessageId,
+      thinkingStartTime,
+      projection: createRuntimeEventProjectionState(),
+      hasStartedThinking: false,
+      commitErrorToMessage: input.commitErrorToMessage ?? true,
+      thinkingThrottle: this.makeThrottle(sessionId, loadingMessageId),
+    }
+    this.patch(sessionId, { isProcessing: true })
+    this.emit()
+    return { loadingMessageId }
+  }
+
+  /** Snapshot of the active turn for Stop / prompt-restore (no mutation). */
+  peekActiveRun(sessionId: string): ActiveRunMeta | null {
+    const run = this.runtimes.get(sessionId)?.activeRun
+    if (!run) {
+      return null
+    }
+    return {
+      runId: run.runId,
+      requestId: run.requestId,
+      loadingMessageId: run.loadingMessageId,
+      userMessageId: run.userMessageId,
+      hasStartedThinking: run.hasStartedThinking,
+      submittedPrompt: run.submittedPrompt,
+      submittedMentions: run.submittedMentions,
+    }
+  }
+
+  /** Explicit Stop: drop the local turn machinery and optionally the loading row. */
+  cancelActiveRun(sessionId: string, options: { removeLoadingMessage?: boolean } = {}): void {
+    const runtime = this.runtimes.get(sessionId)
+    const run = runtime?.activeRun
+    if (!runtime || !run) {
+      return
+    }
+    run.thinkingThrottle.flush()
+    runtime.activeRun = null
+    if (options.removeLoadingMessage) {
+      this.dispatchSilent(sessionId, chatPageActions.removeLoadingMessage(run.loadingMessageId))
+      if (run.userMessageId !== undefined) {
+        this.dispatchSilent(sessionId, chatPageActions.removeMessage(run.userMessageId))
+      }
+    } else {
+      this.dispatchSilent(sessionId, chatPageActions.markSseComplete(run.loadingMessageId))
+    }
+    this.patch(sessionId, { isProcessing: false, activeRunId: null })
+    this.emit()
+  }
+
+  // ── Replay (events vs legacy) ────────────────────────────────────────────
+
+  beginReplay(sessionId: string): void {
+    const runtime = this.ensure(sessionId)
+    if (runtime.replaying) {
+      return
+    }
+    runtime.replaying = true
+    runtime.replayBuffer = []
+    this.patch(sessionId, { historyReady: false, hydrationSource: 'pending' })
+    this.emit()
+  }
+
+  completeReplay(
+    sessionId: string,
+    _seq: number,
+    transcriptSource?: 'events' | 'legacy'
+  ): { needsLegacyHistory: boolean } {
+    const runtime = this.ensure(sessionId)
+    if (!runtime.replaying) {
+      // Warm reconnect (no `beginReplay`): any missed events were ingested live
+      // onto the existing transcript — there is nothing to rebuild, and we must
+      // NOT reset `messages` (that would wipe an optimistic in-flight turn).
+      return { needsLegacyHistory: false }
+    }
+    runtime.replaying = false
+    const buffer = runtime.replayBuffer
+    runtime.replayBuffer = []
+
+    if (buffer.length === 0) {
+      if (transcriptSource === 'legacy') {
+        // Pre-event-sourcing session: defer to the REST `/history` path.
+        this.patch(sessionId, { hydrationSource: 'legacy', historyReady: false })
+        this.emit()
+        return { needsLegacyHistory: true }
+      }
+      // Brand-new (or empty) event-sourced session.
+      this.patch(sessionId, {
+        messages: [],
+        historyReady: true,
+        hydrationSource: 'events',
+        isProcessing: false,
+        activeRunId: null,
+      })
+      this.emit()
+      return { needsLegacyHistory: false }
+    }
+
+    let result: ReturnType<typeof buildChatHistoryFromEvents>
+    try {
+      result = buildChatHistoryFromEvents(buffer, runtime.nextMessageId)
+    } catch (error) {
+      console.error('Failed to rebuild chat history from runtime events:', error)
+      const messageId = runtime.nextMessageId
+      runtime.nextMessageId += 1
+      runtime.activeRun = null
+      this.patch(sessionId, {
+        messages: [
+          {
+            id: messageId,
+            role: 'system',
+            content:
+              'Could not restore this chat session. Select another session or start a new chat.',
+            timestamp: getTimeCode(),
+            ref: 'SYS-REPLAY-ERROR',
+            parts: EMPTY_PARTS,
+            facts: [],
+            sources: [],
+            artifacts: [],
+            proposalGroups: [],
+            toolPermissions: [],
+            verifiedClaims: [],
+          },
+        ],
+        historyReady: true,
+        hydrationSource: 'events',
+        isProcessing: false,
+        activeRunId: null,
+      })
+      this.applyPendingSessionState(sessionId)
+      this.emit()
+      return { needsLegacyHistory: false }
+    }
+    runtime.nextMessageId = result.nextMessageId
+
+    this.patch(sessionId, {
+      messages: result.messages,
+      historyReady: true,
+      hydrationSource: 'events',
+    })
+
+    if (result.inflightRun) {
+      const { runId, loadingMessageId, userMessageId, thinkingStartTime, projection } =
+        result.inflightRun
+      runtime.activeRun = {
+        runId,
+        requestId: null,
+        loadingMessageId,
+        userMessageId,
+        thinkingStartTime,
+        projection,
+        hasStartedThinking: true,
+        commitErrorToMessage: true,
+        thinkingThrottle: this.makeThrottle(sessionId, loadingMessageId),
+      }
+      this.patch(sessionId, { isProcessing: true, activeRunId: runId })
+    } else {
+      this.patch(sessionId, { isProcessing: false, activeRunId: null })
+    }
+
+    this.applyPendingSessionState(sessionId)
+    this.emit()
+    return { needsLegacyHistory: false }
+  }
+
+  /** Hydrate a legacy (pre-event) session from a REST-built transcript. */
+  hydrateLegacy(sessionId: string, messages: ChatMessage[], nextMessageId: number): void {
+    const runtime = this.ensure(sessionId)
+    runtime.nextMessageId = nextMessageId
+    this.patch(sessionId, {
+      messages,
+      historyReady: true,
+      hydrationSource: 'legacy',
+    })
+    this.applyPendingSessionState(sessionId)
+    this.emit()
+  }
+
+  /** Reset a session to empty (new session / cleared conversation). */
+  reset(sessionId: string): void {
+    const runtime = this.ensure(sessionId)
+    runtime.activeRun?.thinkingThrottle.flush()
+    runtime.activeRun = null
+    runtime.replaying = false
+    runtime.replayBuffer = []
+    runtime.pendingSessionState = null
+    runtime.nextMessageId = 1
+    this.patch(sessionId, {
+      messages: [],
+      isProcessing: false,
+      historyReady: true,
+      hydrationSource: 'events',
+      activeRunId: null,
+    })
+    this.emit()
+  }
+
+  /** Drop every cached transcript. Used when the authenticated data owner changes. */
+  clearAll(): void {
+    for (const runtime of this.runtimes.values()) {
+      runtime.activeRun?.thinkingThrottle.flush()
+    }
+    this.snapshots.clear()
+    this.runtimes.clear()
+    this.lru = []
+    this.protectedSessionId = null
+    this.emit()
+  }
+
+  // ── Session-state sidecar (votes + proposal hydration) ───────────────────
+
+  applySessionState(
+    sessionId: string,
+    message: {
+      feedback_votes?: Record<string, 1 | -1>
+      interactions?: Array<{ interaction_id: string; proposal_groups?: unknown[] }>
+    }
+  ): void {
+    const runtime = this.ensure(sessionId)
+    const feedbackVotes: Record<string, MessageFeedback | null> = {}
+    for (const [interactionId, vote] of Object.entries(message.feedback_votes ?? {})) {
+      feedbackVotes[interactionId] = vote === 1 ? 'up' : vote === -1 ? 'down' : null
+    }
+    const proposalGroups: Record<string, ProposalGroupView[]> = {}
+    for (const interaction of message.interactions ?? []) {
+      if (Array.isArray(interaction.proposal_groups) && interaction.proposal_groups.length > 0) {
+        const normalized = normalizeStoredProposalGroups(interaction.proposal_groups)
+        if (normalized.length > 0) {
+          proposalGroups[interaction.interaction_id] = normalized
+        }
+      }
+    }
+
+    const pending: PendingSessionState = { feedbackVotes, proposalGroups }
+    const snapshot = this.snapshots.get(sessionId) ?? EMPTY_SESSION_SNAPSHOT
+    if (snapshot.historyReady) {
+      this.dispatch(sessionId, chatPageActions.mergeSessionState(pending))
+    } else {
+      // Buffer until the transcript is hydrated, then re-apply (idempotent).
+      runtime.pendingSessionState = pending
+    }
+  }
+
+  private applyPendingSessionState(sessionId: string): void {
+    const runtime = this.runtimes.get(sessionId)
+    const pending = runtime?.pendingSessionState
+    if (!runtime || !pending) {
+      return
+    }
+    runtime.pendingSessionState = null
+    this.dispatchSilent(sessionId, chatPageActions.mergeSessionState(pending))
+  }
+
+  // ── Live ingest ──────────────────────────────────────────────────────────
+
+  ingestEnvelope(sessionId: string, envelope: RuntimeEnvelope): void {
+    const runtime = this.ensure(sessionId)
+    if (runtime.replaying) {
+      runtime.replayBuffer.push(envelope)
+      return
+    }
+
+    const { globalSeq, event } = envelope
+
+    if (event.event === 'run_started') {
+      if (runtime.activeRun && runtime.activeRun.runId === null) {
+        // Bind the locally-sent optimistic turn to its server run.
+        runtime.activeRun.runId = event.run_id
+        this.patch(sessionId, { activeRunId: event.run_id })
+        this.emit()
+      } else if (!runtime.activeRun || runtime.activeRun.runId !== event.run_id) {
+        // A run we did not initiate locally (resume / another client): rebuild
+        // the user + loading rows so its stream has somewhere to land.
+        this.startRemoteTurn(sessionId, event)
+      }
+    }
+
+    const run = runtime.activeRun
+    if (!run) {
+      return
+    }
+
+    const now = Date.now()
+    const projection = projectRuntimeEvent(event, run.projection, {
+      globalSeq,
+      timestamp: now,
+      elapsedMs: now - run.thinkingStartTime,
+    })
+    run.projection = projection.state
+    if (projection.startedThinking) {
+      run.hasStartedThinking = true
+    }
+
+    applyProjectionEffects(projection.effects, {
+      dispatch: (action) => this.dispatch(sessionId, action),
+      loadingMessageId: run.loadingMessageId,
+      userMessageId: run.userMessageId,
+      addThinkingChunk: run.thinkingThrottle.add,
+      flushThinking: run.thinkingThrottle.flush,
+      commitErrorToMessage: run.commitErrorToMessage,
+    })
+
+    if (projection.terminal !== null) {
+      this.finalizeTurn(sessionId)
+    }
+  }
+
+  private startRemoteTurn(
+    sessionId: string,
+    event: Extract<RuntimeStreamEvent, { event: 'run_started' }>
+  ): void {
+    const runtime = this.ensure(sessionId)
+    const snapshot = this.snapshots.get(sessionId) ?? EMPTY_SESSION_SNAPSHOT
+    const query = event.input ?? ''
+
+    // Optimistic-dedup: if the tail already holds a matching user bubble + a
+    // loading strategist row (e.g. a just-sent local turn whose activeRun was
+    // dropped), adopt them instead of appending duplicates.
+    const tail = snapshot.messages
+    const loadingTail = tail[tail.length - 1]
+    const userTail = tail[tail.length - 2]
+    let loadingMessageId: number
+    let userMessageId: number
+    if (
+      loadingTail?.role === 'strategist' &&
+      loadingTail.isLoading &&
+      userTail?.role === 'user' &&
+      userTail.content === query
+    ) {
+      loadingMessageId = loadingTail.id
+      userMessageId = userTail.id
+    } else {
+      userMessageId = this.allocateMessageId(sessionId)
+      loadingMessageId = this.allocateMessageId(sessionId)
+      const thinkingStartTime = Date.now()
+      if (query) {
+        this.dispatchSilent(
+          sessionId,
+          chatPageActions.appendUserMessage(buildUserMessage(userMessageId, query))
+        )
+      }
+      this.dispatchSilent(
+        sessionId,
+        chatPageActions.appendLoadingMessage(
+          buildLoadingMessage(loadingMessageId, thinkingStartTime)
+        )
+      )
+    }
+
+    runtime.activeRun = {
+      runId: event.run_id,
+      requestId: null,
+      loadingMessageId,
+      userMessageId: query ? userMessageId : undefined,
+      thinkingStartTime: Date.now(),
+      projection: createRuntimeEventProjectionState(),
+      hasStartedThinking: false,
+      commitErrorToMessage: true,
+      thinkingThrottle: this.makeThrottle(sessionId, loadingMessageId),
+    }
+    this.patch(sessionId, { isProcessing: true, activeRunId: event.run_id })
+    this.emit()
+  }
+
+  private finalizeTurn(sessionId: string): void {
+    const runtime = this.runtimes.get(sessionId)
+    const run = runtime?.activeRun
+    if (!runtime || !run) {
+      return
+    }
+    run.thinkingThrottle.flush()
+    this.dispatch(sessionId, chatPageActions.markSseComplete(run.loadingMessageId))
+    runtime.activeRun = null
+    this.patch(sessionId, { isProcessing: false, activeRunId: null })
+    this.emit()
+  }
+}

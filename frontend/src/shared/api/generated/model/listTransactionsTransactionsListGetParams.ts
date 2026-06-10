@@ -30,4 +30,12 @@ export type ListTransactionsTransactionsListGetParams = {
    * Filter transactions by historical ledger tag. Use `__untagged__` for rows without any of: Fixed Expenses, Daily Expenses, Unexpected Expenses.
    */
   tag?: string | null
+  /**
+   * Filter by category id (Accounts matrix drill-down)
+   */
+  category_id?: string | null
+  /**
+   * When category_id is set, include all descendant categories.
+   */
+  include_descendants?: boolean
 }

@@ -22,7 +22,12 @@ from vestry.application.services.recurring_journal import (
 )
 from vestry.application.services.transaction_write import TransactionWriteService
 from vestry.ledger.db import session_scope
-from vestry.ledger.models import AccountModel, CategoryModel, InstallmentModel
+from vestry.ledger.models import (
+    AccountModel,
+    CategoryModel,
+    InstallmentModel,
+    TransactionModel,
+)
 from vestry.ledger.repositories.base import LedgerRepositoryBase
 from vestry.ledger.repositories.fx import LedgerFxService
 from vestry.ledger.tag_query import (
@@ -35,7 +40,10 @@ class LedgerInstallmentRepository(LedgerRepositoryBase):
     """CRUD operations for installment schedules."""
 
     def _get_write_service(self) -> TransactionWriteService:
-        return TransactionWriteService(self._ledger_id)
+        return TransactionWriteService(
+            self._ledger_id,
+            owner_user_id=self._owner_user_id,
+        )
 
     def _get_fx_service(self) -> LedgerFxService:
         return LedgerFxService(self._ledger_id)
@@ -99,6 +107,21 @@ class LedgerInstallmentRepository(LedgerRepositoryBase):
                 fee_total=fee_total,
                 fee_per_period=fee_per_period,
             )
+            account_uuid = await self._resolve_account_id_for_ledger(
+                session=session,
+                ledger_id=ledger_id,
+                account_id=account_id,
+            )
+            category_uuid = await self._resolve_category_id_for_ledger(
+                session=session,
+                ledger_id=ledger_id,
+                category_id=category_id,
+            )
+            source_uuid = await self._resolve_source_transaction_id_for_ledger(
+                session=session,
+                ledger_id=ledger_id,
+                source_transaction_id=source_transaction_id,
+            )
             row = InstallmentModel(
                 ledger_id=ledger_id,
                 name=name,
@@ -113,9 +136,9 @@ class LedgerInstallmentRepository(LedgerRepositoryBase):
                 fee_per_period=derived_fee_per_period,
                 start_date=start_date,
                 next_due_date=next_due_date,
-                account_id=self._coerce_uuid(account_id),
-                category_id=self._coerce_uuid(category_id),
-                source_transaction_id=self._coerce_uuid(source_transaction_id),
+                account_id=account_uuid,
+                category_id=category_uuid,
+                source_transaction_id=source_uuid,
                 tags=normalize_transaction_tags_for_write(tags or []),
                 status="active",
                 auto_post=auto_post,
@@ -167,7 +190,25 @@ class LedgerInstallmentRepository(LedgerRepositoryBase):
                 elif key in allowed_date:
                     setattr(row, key, value)
                 elif key in allowed_uuid:
-                    setattr(row, key, self._coerce_uuid(value))
+                    if key == "account_id":
+                        value = await self._resolve_account_id_for_ledger(
+                            session=session,
+                            ledger_id=ledger_id,
+                            account_id=value,
+                        )
+                    elif key == "category_id":
+                        value = await self._resolve_category_id_for_ledger(
+                            session=session,
+                            ledger_id=ledger_id,
+                            category_id=value,
+                        )
+                    elif key == "source_transaction_id":
+                        value = await self._resolve_source_transaction_id_for_ledger(
+                            session=session,
+                            ledger_id=ledger_id,
+                            source_transaction_id=value,
+                        )
+                    setattr(row, key, value)
                 elif key == "tags":
                     raw_tags = value if isinstance(value, list) else []
                     setattr(row, key, normalize_transaction_tags_for_write(raw_tags))
@@ -205,7 +246,7 @@ class LedgerInstallmentRepository(LedgerRepositoryBase):
             write_service = self._get_write_service()
             fx_service = self._get_fx_service()
             account = await session.get(AccountModel, row.account_id)
-            if account is None:
+            if account is None or account.ledger_id != ledger_id:
                 return None
             settled_amount = None
             executed_fx_rate = None
@@ -396,6 +437,51 @@ class LedgerInstallmentRepository(LedgerRepositoryBase):
             await session.delete(row)
             return True
 
+    async def _resolve_account_id_for_ledger(
+        self,
+        *,
+        session,
+        ledger_id,
+        account_id: str,
+    ):
+        account_uuid = self._coerce_uuid(account_id)
+        if account_uuid is None:
+            raise ValueError("account_id is required")
+        account = await session.get(AccountModel, account_uuid)
+        if account is None or account.ledger_id != ledger_id:
+            raise ValueError("Account not found in ledger")
+        return account_uuid
+
+    async def _resolve_category_id_for_ledger(
+        self,
+        *,
+        session,
+        ledger_id,
+        category_id: str | None,
+    ):
+        category_uuid = self._coerce_uuid(category_id)
+        if category_uuid is None:
+            return None
+        category = await session.get(CategoryModel, category_uuid)
+        if category is None or category.ledger_id != ledger_id:
+            raise ValueError("Category not found in ledger")
+        return category_uuid
+
+    async def _resolve_source_transaction_id_for_ledger(
+        self,
+        *,
+        session,
+        ledger_id,
+        source_transaction_id: str | None,
+    ):
+        transaction_uuid = self._coerce_uuid(source_transaction_id)
+        if transaction_uuid is None:
+            return None
+        transaction = await session.get(TransactionModel, transaction_uuid)
+        if transaction is None or transaction.ledger_id != ledger_id:
+            raise ValueError("Source transaction not found in ledger")
+        return transaction_uuid
+
     def _to_dict(self, row: InstallmentModel) -> dict[str, Any]:
         return {
             "id": self._uuid_str(row.id),
@@ -439,4 +525,3 @@ class LedgerInstallmentRepository(LedgerRepositoryBase):
         month = month_index % 12 + 1
         day = min(current.day, calendar.monthrange(year, month)[1])
         return date(year, month, day)
-

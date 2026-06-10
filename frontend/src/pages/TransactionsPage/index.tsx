@@ -5,6 +5,7 @@
  * Split view: Left for entry (focus), Right for history (context).
  */
 
+import { AccountsWorkspaceHeader } from '@/components/accounts/AccountsWorkspaceHeader'
 import {
   Dialog,
   DialogContent,
@@ -12,7 +13,6 @@ import {
   DialogHeader,
   DialogTitle,
 } from '@/components/ui/dialog'
-import { AccountsWorkspaceHeader } from '@/components/accounts/AccountsWorkspaceHeader'
 import { useState } from 'react'
 
 import {
@@ -47,7 +47,7 @@ export function TransactionsPage() {
       <AccountsWorkspaceHeader breadcrumbs={[{ label: 'Transactions' }]} />
       <main className="flex min-h-0 w-full flex-1 flex-col lg:min-h-0 lg:flex-row">
         {/* Desktop: two independent scroll regions so wheel over the form does not scroll the list */}
-        <aside className="z-10 w-full select-none overflow-y-auto overscroll-y-contain bg-white shadow-[20px_0_40px_-10px_rgba(0,0,0,0.02)] [&_input]:select-text [&_textarea]:select-text lg:h-full lg:min-h-0 lg:w-5/12 lg:shrink-0 xl:w-1/3">
+        <aside className="z-10 w-full select-none overflow-y-auto overscroll-y-contain border-b border-zinc-100 bg-white [&_input]:select-text [&_textarea]:select-text lg:h-full lg:min-h-0 lg:w-5/12 lg:shrink-0 lg:border-b-0 lg:border-r xl:w-1/3">
           <QuickAddForm
             prefillFromParse={prefillFromParse}
             selectedTag={activeTag}
@@ -59,7 +59,7 @@ export function TransactionsPage() {
           />
         </aside>
 
-        <div className="flex-1 bg-white px-8 lg:px-16 py-12 lg:py-24 lg:h-full lg:min-h-0 lg:overflow-y-auto overscroll-y-contain">
+        <div className="flex-1 bg-white px-8 py-10 overscroll-y-contain lg:h-full lg:min-h-0 lg:overflow-y-auto lg:px-14 lg:py-14">
           <div className="max-w-4xl mx-auto">
             <TransactionList onEdit={handleEdit} activeTag={activeTag} onTagChange={setActiveTag} />
           </div>

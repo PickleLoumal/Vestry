@@ -313,8 +313,10 @@ class _FakeEventStore:
         self._records = records
         self.calls: list[dict] = []
 
-    async def read_session_rollout(self, session_id, *, after_seq=0):
-        self.calls.append({"session_id": session_id, "after_seq": after_seq})
+    async def read_session_rollout(self, session_id, *, after_seq=0, user_id=None):
+        self.calls.append(
+            {"session_id": session_id, "after_seq": after_seq, "user_id": user_id}
+        )
         return list(self._records)
 
 
@@ -331,7 +333,7 @@ async def test_from_event_store_excludes_in_flight_run():
     store = await ChatRunEventsTranscriptStore.from_event_store(
         fake, "sess-1", exclude_run_id="current"
     )
-    assert fake.calls == [{"session_id": "sess-1", "after_seq": 0}]
+    assert fake.calls == [{"session_id": "sess-1", "after_seq": 0, "user_id": None}]
     assert store.history_pairs() == [ConversationTurn(user="u1", assistant="a1")]
 
 

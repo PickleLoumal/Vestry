@@ -1,32 +1,43 @@
 import { Button } from '@/components/ui/Button'
 import { Input } from '@/components/ui/Input'
-import { setStorageItem, SESSION_STORAGE_KEY } from '@/pages/ChatPage/chatStreamUtils'
+import { useUserAuth } from '@/contexts/UserAuthContext'
+import {
+  getStorageItem,
+  scopedChatStorageKey,
+  setStorageItem,
+  SESSION_STORAGE_KEY,
+} from '@/pages/ChatPage/chatStreamUtils'
 import { Search01Icon } from '@hugeicons/core-free-icons'
 import { HugeiconsIcon } from '@hugeicons/react'
 import { Plus } from 'lucide-react'
-import { useCallback, useState } from 'react'
+import { useCallback, useEffect, useMemo, useState } from 'react'
 import { useNavigate } from 'react-router-dom'
 import { ChatSessionSidebar } from './ChatSessionSidebar'
 
 export function ChatSessionHistoryPage() {
   const navigate = useNavigate()
+  const { me } = useUserAuth()
+  const activeSessionStorageKey = useMemo(
+    () => scopedChatStorageKey(SESSION_STORAGE_KEY, me?.id),
+    [me?.id]
+  )
   const [searchQuery, setSearchQuery] = useState('')
   const [refreshTrigger, setRefreshTrigger] = useState(0)
   const [currentSessionId, setCurrentSessionId] = useState(() => {
-    try {
-      return localStorage.getItem(SESSION_STORAGE_KEY) ?? ''
-    } catch {
-      return ''
-    }
+    return getStorageItem(activeSessionStorageKey) ?? ''
   })
+
+  useEffect(() => {
+    setCurrentSessionId(getStorageItem(activeSessionStorageKey) ?? '')
+  }, [activeSessionStorageKey])
 
   const handleSessionSelect = useCallback(
     (sessionId: string) => {
-      setStorageItem(SESSION_STORAGE_KEY, sessionId)
+      setStorageItem(activeSessionStorageKey, sessionId)
       setCurrentSessionId(sessionId)
       navigate('/chat')
     },
-    [navigate]
+    [activeSessionStorageKey, navigate]
   )
 
   const handleNewSession = useCallback(() => {

@@ -336,6 +336,10 @@ class CreditCardStatementRepository(LedgerRepositoryBase):
         rows: list[CreditCardStatementModel],
         as_of: date,
     ) -> list[str | None]:
+        def is_settled_past_due(row: CreditCardStatementModel) -> bool:
+            remaining = row.statement_balance - row.paid_amount
+            return as_of > row.due_date and remaining <= Decimal("0.00")
+
         active_index = next(
             (
                 index
@@ -344,6 +348,15 @@ class CreditCardStatementRepository(LedgerRepositoryBase):
             ),
             None,
         )
+        # A closed statement past its due date and fully settled is finished
+        # business: the active marker advances to the next (newer) cycle,
+        # which may be the still-open one.
+        while (
+            active_index is not None
+            and active_index > 0
+            and is_settled_past_due(rows[active_index])
+        ):
+            active_index -= 1
         states: list[str | None] = []
         for index, row in enumerate(rows):
             if index >= len(rows) - 1:

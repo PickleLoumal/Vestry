@@ -404,10 +404,16 @@ _QUANT_TOOLS: list[dict[str, Any]] = [
         name="quant_get_budget_diagnostics",
         description=(
             "Budget-fit diagnostics for recent complete months. Returns root-category "
-            "monthly amounts, average, median, max, active/zero months, volatility, "
-            "sparse flags, data-driven category type, confirmation requirements, "
-            "cash-flow summary, savings rate, fixed-candidate share, and liquidity "
-            "coverage. Use before proposing budget reallocations."
+            "monthly amounts, average, median, max, SD, CV, P75/P90/P95, reserve_hint, "
+            "active/zero months, sparse flags, data-driven category type, confirmation "
+            "requirements, cash-flow summary, savings rate, fixed-candidate share, and "
+            "liquidity coverage. Use before proposing budget reallocations. For budget targets, "
+            "treat P75 as the suggested target for normal recurring spend, P90 as the "
+            "reserve-planning bound, and P95 as tail-risk evidence rather than the "
+            "default target. Use SD/CV to distinguish stable categories from volatile "
+            "ones; volatile categories should usually push excess into buffer instead "
+            "of permanently raising the target. Derive reserve_hint = P90 - P75 and "
+            "buffer_need = max(0, P90 - target) when explaining the plan."
         ),
         parameters={
             "type": "object",
@@ -509,6 +515,31 @@ _QUANT_TOOLS: list[dict[str, Any]] = [
                     "description": (
                         "Ledger account UUID. Optional when the user selected exactly one "
                         "@account mention in the chat composer."
+                    ),
+                },
+            },
+            "additionalProperties": False,
+        },
+    ),
+    _function_tool(
+        name="quant_get_goals",
+        description=(
+            "List the user's quantified financial goals straight from the ledger: each "
+            "goal's title, status, priority, scope, primary metric target, target date, "
+            "and latest evaluation status. This is the authoritative way to answer "
+            "'what goals do I have' or to check existing goals before proposing changes—"
+            "never infer goals from balances, budgets, or transaction matches. Returns "
+            "active goals by default; set include_inactive to include drafts/archived."
+        ),
+        parameters={
+            "type": "object",
+            "properties": {
+                "include_inactive": {
+                    "type": "boolean",
+                    "default": False,
+                    "description": (
+                        "When true, also return non-active goals (draft, paused, "
+                        "archived, completed). Defaults to active goals only."
                     ),
                 },
             },
@@ -1287,11 +1318,28 @@ _FACTS_ONLY_TOOL_NAMES = frozenset({
     "market_macro_indicators",
     "market_historical_returns",
 })
+_NO_PERSIST_FINANCIAL_TOOL_NAMES = frozenset(
+    str(tool["name"])
+    for tool_group in (
+        _QUANT_TOOLS,
+        _CASHFLOW_TOOLS,
+        _RISK_TOOLS,
+        _VALUATION_TOOLS,
+        _MARKET_TOOLS,
+        _SCORING_TOOLS,
+    )
+    for tool in tool_group
+)
 
 
 def _results_spec_for(name: str) -> ToolResultSpec:
     if name in _INLINE_ARTIFACT_TOOL_NAMES:
         return ToolResultSpec(never_persist=True)
+    if name in _NO_PERSIST_FINANCIAL_TOOL_NAMES:
+        return ToolResultSpec(
+            model_view="facts_only" if name in _FACTS_ONLY_TOOL_NAMES else "full",
+            never_persist=True,
+        )
     if name in _FACTS_ONLY_TOOL_NAMES:
         return ToolResultSpec(model_view="facts_only")
     return ToolResultSpec()
@@ -1609,7 +1657,11 @@ def _tool_result_fetch_def() -> ToolDef:
                     "type": "string",
                     "description": (
                         "Optional dotted path selector for narrowing a nested object "
-                        "inside the full payload."
+                        "inside the full payload. For arrays, use a known zero-based "
+                        "integer index only; if the index is uncertain, fetch preview "
+                        "or full instead of guessing a path. If a selected path returns "
+                        "path_unavailable, use the reported valid range or available keys "
+                        "instead of retrying adjacent indexes."
                     ),
                 },
             },

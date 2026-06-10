@@ -1,99 +1,136 @@
+/**
+ * useChatPageController (VES-168 event-sourcing rewrite).
+ *
+ * The controller is now a pure subscriber to the resident
+ * {@link ChatTranscriptStore} exposed by {@link ChatStreamProvider}. It no
+ * longer REST-loads history on mount — transcripts arrive via WS replay — and,
+ * critically, switching/creating/deleting sessions must NOT interrupt an
+ * in-flight server run (`b-no-session-switch-interrupt`). REST `/history`
+ * survives only as the legacy fallback driven by `transcript_source: "legacy"`.
+ */
+
+import type { RuntimeEnvelope, RuntimeStreamEvent } from '@/shared/api/streaming'
 import { act, renderHook, waitFor } from '@testing-library/react'
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query'
 import type { ReactNode } from 'react'
+import { MemoryRouter, useNavigate } from 'react-router-dom'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
-import { MemoryRouter } from 'react-router-dom'
-import { chatPageActions } from '../chatPageReducer'
-import { MODEL_STORAGE_KEY, SESSION_STORAGE_KEY } from '../chatStreamUtils'
+import { MODEL_STORAGE_KEY, SESSION_STORAGE_KEY, scopedChatStorageKey } from '../chatStreamUtils'
 
-const controllerMocks = vi.hoisted(() => ({
+const parseJson = <T,>(value: string): T => JSON.parse(value) as T
+
+const mocks = vi.hoisted(() => ({
   customFetch: vi.fn(),
-  handleSend: vi.fn(),
-  abortActiveStream: vi.fn(),
-  handleScroll: vi.fn(),
   requestScrollToActiveMessage: vi.fn(),
-  scrollTranscriptToBottom: vi.fn(),
+  handleScroll: vi.fn(),
+  invalidateLedgerDerivedQueries: vi.fn(),
 }))
 
-const streamHookCalls: Array<Record<string, unknown>> = []
-const scrollHookCalls: Array<Record<string, unknown>> = []
+const authMocks = vi.hoisted(() => ({
+  state: {
+    me: { id: 'user-1', username: 'user-1', displayName: null },
+    status: 'authed',
+  },
+}))
+
+class FakeApiError extends Error {
+  status: number
+  body: unknown
+  constructor(status: number, body: unknown) {
+    super('api-error')
+    this.status = status
+    this.body = body
+  }
+}
 
 vi.mock('@/shared/api', () => ({
-  customFetch: controllerMocks.customFetch,
+  customFetch: mocks.customFetch,
+  // biome-ignore lint/style/useNamingConvention: mock must match exported class.
+  ApiError: FakeApiError,
 }))
 
-vi.mock('../useAgentAnalyzeStream', () => ({
-  useAgentAnalyzeStream: (options: Record<string, unknown>) => {
-    streamHookCalls.push(options)
+vi.mock('@/components/transactions/api', () => ({
+  invalidateLedgerDerivedQueries: mocks.invalidateLedgerDerivedQueries,
+}))
 
-    return {
-      isProcessing: false,
-      handleSend: controllerMocks.handleSend,
-      abortActiveStream: controllerMocks.abortActiveStream,
-      handleToolPermissionDecision: vi.fn(),
-      handleAskUserQuestionSubmit: vi.fn(),
-    }
-  },
+vi.mock('@/contexts/UserAuthContext', () => ({
+  useUserAuth: () => authMocks.state,
+}))
+
+vi.mock('../chatModelSelection', () => ({
+  getModelById: (modelId: string) => ({
+    provider: modelId.startsWith('gemini') ? 'gemini' : 'xai',
+    providerModel: 'grok-4.3-latest',
+  }),
 }))
 
 vi.mock('../useChatScroll', () => ({
-  useChatScroll: (options: Record<string, unknown>) => {
-    scrollHookCalls.push(options)
-
-    return {
-      messagesEndRef: { current: null },
-      tailSpacerRef: { current: null },
-      scrollContainerRef: { current: null },
-      handleScroll: controllerMocks.handleScroll,
-      requestScrollToActiveMessage: controllerMocks.requestScrollToActiveMessage,
-      scrollTranscriptToBottom: controllerMocks.scrollTranscriptToBottom,
-    }
-  },
+  useChatScroll: () => ({
+    activeMessageRef: { current: null },
+    messagesEndRef: { current: null },
+    tailSpacerRef: { current: null },
+    scrollContainerRef: { current: null },
+    handleScroll: mocks.handleScroll,
+    handleUserScrollIntent: vi.fn(),
+    requestScrollToActiveMessage: mocks.requestScrollToActiveMessage,
+  }),
 }))
 
-const createDeferred = <T,>() => {
-  let resolve!: (value: T | PromiseLike<T>) => void
-  let reject!: (reason?: unknown) => void
+const wsMocks = vi.hoisted(() => {
+  class FakeChatWsClient {
+    static latest: FakeChatWsClient | null = null
+    handlers: Record<string, (...args: unknown[]) => void> = {}
+    constructor() {
+      FakeChatWsClient.latest = this
+    }
+    setHandlers(handlers: Record<string, (...args: unknown[]) => void>) {
+      this.handlers = handlers
+    }
+    connect = vi.fn(async () => {})
+    close = vi.fn()
+    send = vi.fn()
+    getLastSeq = vi.fn(() => 0)
+    resetSessionSeq = vi.fn()
+    resetAllSessionState = vi.fn()
 
-  const promise = new Promise<T>((res, rej) => {
-    resolve = res
-    reject = rej
-  })
-
-  return { promise, resolve, reject }
-}
-
-const buildFact = (
-  overrides: Partial<{
-    id: string
-    source: 'quant' | 'calc' | 'scout'
-    kind: 'metric' | 'price' | 'ratio' | 'cashflow' | 'simulation' | 'derived'
-    label: string
-    display_value: string
-    query_timestamp: string
-    fact_scope: 'user_financial' | 'external_market' | 'derived'
-    url: string
-  }> = {}
-) => ({
-  id: 'fact-1',
-  source: 'quant' as const,
-  kind: 'metric' as const,
-  label: 'Runway',
-  display_value: 'USD 100',
-  query_timestamp: '2026-03-28T10:00:00Z',
-  fact_scope: 'user_financial' as const,
-  ...overrides,
+    emitEnvelope(envelope: RuntimeEnvelope) {
+      this.handlers.onEnvelope?.(envelope)
+    }
+    replayComplete(seq = 0, source: 'events' | 'legacy' = 'events') {
+      this.handlers.onReplayComplete?.(seq, source)
+    }
+  }
+  return { FakeChatWsClient }
 })
 
-const buildHistoryItem = (
-  overrides: Partial<{
-    id: string
-    query: string
-    response_summary: string
-    parts: Array<Record<string, unknown>>
-    facts: Array<ReturnType<typeof buildFact>>
-  }> = {}
-) => ({
+vi.mock('@/shared/api/ws', () => ({
+  // biome-ignore lint/style/useNamingConvention: mock must match exported class.
+  ChatWsClient: wsMocks.FakeChatWsClient,
+}))
+
+// Imported after the ws mock so the provider picks up the fake client.
+import { ChatStreamProvider } from '@/components/chat/ChatStreamProvider'
+
+let seq = 0
+const env = (event: RuntimeStreamEvent): RuntimeEnvelope => ({ globalSeq: ++seq, event })
+
+const runStarted = (runId: string, input: string): RuntimeStreamEvent =>
+  parseJson(`{
+    "event": "run_started", "run_id": "${runId}", "sequence": 0,
+    "graph": "vestry_langgraph", "input": "${input}", "thread_id": "s", "metadata": {}
+  }`)
+
+const runCompleted = (runId: string, text: string): RuntimeStreamEvent =>
+  parseJson(`{
+    "event": "run_completed", "run_id": "${runId}", "sequence": 1,
+    "output": {
+      "answer": { "format": "markdown", "text": "${text}", "visibility": "user" },
+      "evidence": { "records": [], "provenance": [] },
+      "artifacts": [], "usage": null, "duration_ms": null
+    }
+  }`)
+
+const buildHistoryItem = () => ({
   id: 'hist-1',
   query: 'stored question',
   created_at: '2026-03-24T00:00:00Z',
@@ -101,35 +138,37 @@ const buildHistoryItem = (
   source_urls: [],
   references: [],
   formulas: {},
-  parts: [
-    { type: 'text', text: 'Stored answer ' },
-    { type: 'ref', fact_id: 'fact-1' },
-  ],
-  facts: [buildFact()],
+  parts: [{ type: 'text', text: 'Stored answer' }],
+  facts: [],
   formula_fact_ids: {},
-  ...overrides,
 })
 
 let storage: Record<string, string> = {}
 let queryClient: QueryClient
 
-const queryClientWrapper = ({ children }: { children: ReactNode }) => (
+const wrapper = ({ children }: { children: ReactNode }) => (
   <QueryClientProvider client={queryClient}>
-    <MemoryRouter initialEntries={['/chat']}>{children}</MemoryRouter>
+    <MemoryRouter initialEntries={['/chat']}>
+      <ChatStreamProvider>{children}</ChatStreamProvider>
+    </MemoryRouter>
   </QueryClientProvider>
 )
 
-describe('useChatPageController', () => {
+const sentOps = () => wsMocks.FakeChatWsClient.latest?.send.mock.calls.map((c) => c[0]) ?? []
+const client = () => wsMocks.FakeChatWsClient.latest
+
+describe('useChatPageController (event-sourced subscriber)', () => {
   beforeEach(() => {
-    streamHookCalls.length = 0
-    scrollHookCalls.length = 0
     storage = {}
+    authMocks.state.me = { id: 'user-1', username: 'user-1', displayName: null }
+    authMocks.state.status = 'authed'
+    seq = 0
+    wsMocks.FakeChatWsClient.latest = null
     queryClient = new QueryClient({
       defaultOptions: { queries: { retry: false }, mutations: { retry: false } },
     })
-
     vi.stubGlobal('localStorage', {
-      getItem: (key: string) => (Object.hasOwn(storage, key) ? storage[key] : null),
+      getItem: (key: string) => (key in storage ? storage[key] : null),
       setItem: (key: string, value: string) => {
         storage[key] = value
       },
@@ -137,24 +176,15 @@ describe('useChatPageController', () => {
         delete storage[key]
       },
       clear: () => {
-        for (const key of Object.keys(storage)) {
-          delete storage[key]
-        }
+        storage = {}
       },
       key: () => null,
       get length() {
         return Object.keys(storage).length
       },
     } as Storage)
-
-    controllerMocks.customFetch.mockReset()
-    controllerMocks.handleSend.mockReset()
-    controllerMocks.abortActiveStream.mockReset()
-    controllerMocks.handleScroll.mockReset()
-    controllerMocks.requestScrollToActiveMessage.mockReset()
-    controllerMocks.scrollTranscriptToBottom.mockReset()
-    vi.spyOn(console, 'log').mockImplementation(() => {})
-    vi.spyOn(console, 'warn').mockImplementation(() => {})
+    mocks.customFetch.mockReset()
+    mocks.requestScrollToActiveMessage.mockReset()
     vi.spyOn(console, 'error').mockImplementation(() => {})
   })
 
@@ -163,359 +193,216 @@ describe('useChatPageController', () => {
     vi.restoreAllMocks()
   })
 
-  it('exports the extracted chat page controller boundary', async () => {
-    await expect(import('../useChatPageController')).resolves.toHaveProperty(
-      'useChatPageController'
+  it('falls back to the supported default for an unsupported stored model', async () => {
+    storage[MODEL_STORAGE_KEY] = 'deepseek-chat'
+    const { useChatPageController } = await import('../useChatPageController')
+    const { result } = renderHook(() => useChatPageController(), { wrapper })
+    expect(result.current.modelPreference).toBe('reasoning')
+  })
+
+  it('starts a fresh session ready and empty when no session is stored', async () => {
+    const { useChatPageController } = await import('../useChatPageController')
+    const { result } = renderHook(() => useChatPageController(), { wrapper })
+
+    await waitFor(() => {
+      expect(result.current.isEmptySession).toBe(true)
+    })
+    expect(result.current.chatHistory).toEqual([])
+  })
+
+  it('allocates a brand-new session id when deep-linked with ?new=1 (history New session)', async () => {
+    // A stored session exists and the history page navigates to /chat?new=1.
+    // Reusing the stored id here would reset+rebind the SAME conversation, so
+    // "New session" appears to do nothing (the reported bug).
+    storage[scopedChatStorageKey(SESSION_STORAGE_KEY, 'user-1')] = 'old-session'
+
+    const freshWrapper = ({ children }: { children: ReactNode }) => (
+      <QueryClientProvider client={queryClient}>
+        <MemoryRouter initialEntries={['/chat?new=1']}>
+          <ChatStreamProvider>{children}</ChatStreamProvider>
+        </MemoryRouter>
+      </QueryClientProvider>
+    )
+
+    const { useChatPageController } = await import('../useChatPageController')
+    renderHook(() => useChatPageController(), { wrapper: freshWrapper })
+
+    await waitFor(() => {
+      expect(client()?.connect).toHaveBeenCalled()
+    })
+
+    const boundIds = client()?.connect.mock.calls.map((call) => call[0] as string) ?? []
+    expect(boundIds.length).toBeGreaterThan(0)
+    for (const id of boundIds) {
+      expect(id).not.toBe('old-session')
+    }
+    // The bound session is a fresh UUID, not the stored conversation.
+    expect(boundIds[boundIds.length - 1]).toMatch(/^[0-9a-f]{8}-[0-9a-f]{4}-/)
+  })
+
+  it('starts a new session when navigated to ?new=1 while ALREADY mounted (sidebar New)', async () => {
+    // Reproduces the reported bug: on /chat the sidebar "New session" navigates
+    // to /chat?new=1 WITHOUT remounting ChatPage, so a once-only initial-bind
+    // guard would swallow ?new=1 and leave the same conversation on screen.
+    storage[scopedChatStorageKey(SESSION_STORAGE_KEY, 'user-1')] = 'old-session'
+
+    let navigateTo: ((to: string) => void) | null = null
+    const NavGrabber = () => {
+      navigateTo = useNavigate()
+      return null
+    }
+    const mountedWrapper = ({ children }: { children: ReactNode }) => (
+      <QueryClientProvider client={queryClient}>
+        <MemoryRouter initialEntries={['/chat']}>
+          <NavGrabber />
+          <ChatStreamProvider>{children}</ChatStreamProvider>
+        </MemoryRouter>
+      </QueryClientProvider>
+    )
+
+    const { useChatPageController } = await import('../useChatPageController')
+    renderHook(() => useChatPageController(), { wrapper: mountedWrapper })
+
+    // Initial bind restores the stored conversation.
+    await waitFor(() => {
+      expect(client()?.connect).toHaveBeenCalledWith('old-session', expect.anything())
+    })
+    const callsBefore = client()?.connect.mock.calls.length ?? 0
+
+    // Sidebar "New session" navigates to ?new=1 on the still-mounted page.
+    act(() => {
+      navigateTo?.('/chat?new=1')
+    })
+
+    await waitFor(() => {
+      expect((client()?.connect.mock.calls.length ?? 0)).toBeGreaterThan(callsBefore)
+    })
+    const newBoundId = client()?.connect.mock.calls.at(-1)?.[0] as string
+    expect(newBoundId).not.toBe('old-session')
+    expect(newBoundId).toMatch(/^[0-9a-f]{8}-[0-9a-f]{4}-/)
+  })
+
+  it('rebuilds a stored session from replayed events (no REST history call)', async () => {
+    storage[scopedChatStorageKey(SESSION_STORAGE_KEY, 'user-1')] = 'ev-session'
+    mocks.customFetch.mockResolvedValue([])
+
+    const { useChatPageController } = await import('../useChatPageController')
+    const { result } = renderHook(() => useChatPageController(), { wrapper })
+
+    act(() => {
+      client()?.emitEnvelope(env(runStarted('run-1', 'stored question')))
+      client()?.emitEnvelope(env(runCompleted('run-1', 'Stored answer')))
+      client()?.replayComplete(2, 'events')
+    })
+
+    await waitFor(() => {
+      expect(result.current.chatHistory.map((m) => m.role)).toEqual(['user', 'strategist'])
+    })
+    expect(result.current.chatHistory[0].content).toBe('stored question')
+    // No REST /history fetch for an event-sourced session.
+    expect(mocks.customFetch).not.toHaveBeenCalledWith(
+      expect.stringContaining('/history'),
+      expect.anything()
     )
   })
 
-  it('drops unsupported stored model preferences and falls back to the supported default', async () => {
-    storage[MODEL_STORAGE_KEY] = 'deepseek-chat'
-
-    controllerMocks.customFetch.mockImplementation((url: string) => {
-      if (url === '/quant/deepscan') {
-        return Promise.resolve({})
-      }
-
-      return Promise.resolve([])
-    })
-
-    const { useChatPageController } = await import('../useChatPageController')
-    const { result } = renderHook(() => useChatPageController(), {
-      wrapper: queryClientWrapper,
-    })
-
-    await waitFor(() => {
-      expect(streamHookCalls.length).toBeGreaterThan(0)
-    })
-
-    expect(result.current.modelPreference).toBe('reasoning')
-    expect(streamHookCalls.at(-1)).toMatchObject({
-      modelPreference: 'reasoning',
-    })
-  })
-
-  it('restores the stored session history and wires request-start scrolling through the controller seam', async () => {
-    storage[SESSION_STORAGE_KEY] = 'stored-session'
-    storage[MODEL_STORAGE_KEY] = 'gemini-thinking'
-
-    controllerMocks.customFetch.mockImplementation((url: string) => {
-      if (url === '/quant/deepscan') {
-        return Promise.resolve({
-          metrics: { net_worth: 123_000 },
-        })
-      }
-
-      if (url === '/agents/sessions/stored-session/history') {
+  it('falls back to REST /history when replay reports a legacy transcript', async () => {
+    storage[scopedChatStorageKey(SESSION_STORAGE_KEY, 'user-1')] = 'legacy-session'
+    mocks.customFetch.mockImplementation((url: string) => {
+      if (url.includes('/history')) {
         return Promise.resolve([buildHistoryItem()])
       }
-
       return Promise.resolve([])
     })
 
     const { useChatPageController } = await import('../useChatPageController')
-    const { result } = renderHook(() => useChatPageController(), {
-      wrapper: queryClientWrapper,
-    })
-
-    await waitFor(() => {
-      expect(result.current.chatHistory).toHaveLength(2)
-    })
-
-    expect(result.current.sessionId).toBe('stored-session')
-    expect(result.current.modelPreference).toBe('gemini-thinking')
-    expect(result.current.isEmptySession).toBe(false)
-    expect(result.current.chatHistory.map((message) => message.content)).toEqual([
-      'stored question',
-      'Stored answer USD 100',
-    ])
-    expect(controllerMocks.requestScrollToActiveMessage).toHaveBeenCalledTimes(1)
-    expect(streamHookCalls.at(-1)).toMatchObject({
-      sessionId: 'stored-session',
-      modelPreference: 'gemini-thinking',
-    })
-    expect(scrollHookCalls.at(-1)).toMatchObject({
-      isProcessing: false,
-    })
+    const { result } = renderHook(() => useChatPageController(), { wrapper })
 
     act(() => {
-      const latestCall = streamHookCalls.at(-1) as { onRequestStarted?: () => void } | undefined
-      latestCall?.onRequestStarted?.()
-    })
-
-    expect(controllerMocks.requestScrollToActiveMessage).toHaveBeenCalledTimes(2)
-  })
-
-  it('starts a new session by aborting the current stream and clearing restored history', async () => {
-    storage[SESSION_STORAGE_KEY] = 'stored-session'
-
-    controllerMocks.customFetch.mockImplementation((url: string) => {
-      if (url === '/quant/deepscan') {
-        return Promise.resolve({})
-      }
-
-      if (url === '/agents/sessions/stored-session/history') {
-        return Promise.resolve([buildHistoryItem()])
-      }
-
-      return Promise.resolve([])
-    })
-
-    vi.spyOn(globalThis.crypto, 'randomUUID').mockReturnValue('fresh-session')
-
-    const { useChatPageController } = await import('../useChatPageController')
-    const { result } = renderHook(() => useChatPageController(), {
-      wrapper: queryClientWrapper,
+      client()?.replayComplete(0, 'legacy')
     })
 
     await waitFor(() => {
-      expect(result.current.chatHistory).toHaveLength(2)
+      expect(result.current.chatHistory.length).toBeGreaterThan(0)
+    })
+    expect(mocks.customFetch).toHaveBeenCalledWith('/agents/sessions/legacy-session/history')
+    expect(result.current.chatHistory[0].content).toBe('stored question')
+  })
+
+  it('handleNewSession resets to a fresh empty session without interrupting', async () => {
+    storage[scopedChatStorageKey(SESSION_STORAGE_KEY, 'user-1')] = 'ev-session'
+    mocks.customFetch.mockResolvedValue([])
+    vi.spyOn(globalThis.crypto, 'randomUUID').mockReturnValue(
+      '11111111-1111-1111-1111-111111111111'
+    )
+
+    const { useChatPageController } = await import('../useChatPageController')
+    const { result } = renderHook(() => useChatPageController(), { wrapper })
+
+    act(() => {
+      client()?.replayComplete(0, 'events')
     })
 
     act(() => {
       result.current.handleNewSession()
     })
 
-    expect(controllerMocks.abortActiveStream).toHaveBeenCalledTimes(1)
-    expect(result.current.sessionId).toBe('fresh-session')
+    expect(result.current.sessionId).toBe('11111111-1111-1111-1111-111111111111')
     expect(result.current.chatHistory).toEqual([])
     expect(result.current.isEmptySession).toBe(true)
-    expect(storage[SESSION_STORAGE_KEY]).toBe('fresh-session')
+    expect(storage[scopedChatStorageKey(SESSION_STORAGE_KEY, 'user-1')]).toBe(
+      '11111111-1111-1111-1111-111111111111'
+    )
+    // No interrupt op was sent for a session lifecycle change.
+    expect(sentOps().some((op) => (op as { op?: string }).op === 'interrupt')).toBe(false)
   })
 
-  it('ignores a stale empty history response after the user switches to a different session', async () => {
-    const sessionAHistory = createDeferred<Array<ReturnType<typeof buildHistoryItem>>>()
-    const sessionBHistory = createDeferred<Array<ReturnType<typeof buildHistoryItem>>>()
-
-    controllerMocks.customFetch.mockImplementation((url: string) => {
-      if (url === '/quant/deepscan') {
-        return Promise.resolve({})
-      }
-
-      if (url === '/agents/sessions/session-a/history') {
-        return sessionAHistory.promise
-      }
-
-      if (url === '/agents/sessions/session-b/history') {
-        return sessionBHistory.promise
-      }
-
-      return Promise.resolve([])
-    })
-
+  it('switching sessions never interrupts an in-flight run', async () => {
+    mocks.customFetch.mockResolvedValue([])
     const { useChatPageController } = await import('../useChatPageController')
-    const { result } = renderHook(() => useChatPageController(), {
-      wrapper: queryClientWrapper,
-    })
+    const { result } = renderHook(() => useChatPageController(), { wrapper })
 
+    // Kick off a turn on the current session.
+    await act(async () => {
+      await result.current.handleSend({ query: 'long running task', mentions: [] })
+    })
+    expect(result.current.isProcessing).toBe(true)
+
+    // Switch to another session.
     act(() => {
-      void result.current.handleSessionSelect('session-a')
-      void result.current.handleSessionSelect('session-b')
+      void result.current.handleSessionSelect('other-session')
     })
 
-    await waitFor(() => {
-      expect(result.current.sessionId).toBe('session-b')
-    })
-    expect(result.current.isEmptySession).toBe(false)
-    expect(result.current.chatHistory).toEqual([])
-
-    await act(async () => {
-      sessionBHistory.resolve([
-        buildHistoryItem({
-          id: 'hist-b',
-          query: 'question B',
-          response_summary: 'answer B',
-          parts: [
-            { type: 'text', text: 'answer B ' },
-            { type: 'ref', fact_id: 'fact-b' },
-          ],
-          facts: [
-            buildFact({
-              id: 'fact-b',
-              display_value: 'USD 200',
-            }),
-          ],
-        }),
-      ])
-      await sessionBHistory.promise
-    })
-
-    await waitFor(() => {
-      expect(result.current.chatHistory.map((message) => message.content)).toEqual([
-        'question B',
-        'answer B USD 200',
-      ])
-    })
-
-    await act(async () => {
-      sessionAHistory.resolve([])
-      await sessionAHistory.promise
-    })
-
-    expect(result.current.sessionId).toBe('session-b')
-    expect(result.current.chatHistory.map((message) => message.content)).toEqual([
-      'question B',
-      'answer B USD 200',
-    ])
+    expect(result.current.sessionId).toBe('other-session')
+    expect(sentOps().some((op) => (op as { op?: string }).op === 'interrupt')).toBe(false)
+    expect(client()?.connect).toHaveBeenCalledWith('other-session', expect.any(Number))
   })
 
-  it('ignores a stale history response after the user starts a new session', async () => {
-    const pendingHistory = createDeferred<Array<ReturnType<typeof buildHistoryItem>>>()
-
-    controllerMocks.customFetch.mockImplementation((url: string) => {
-      if (url === '/quant/deepscan') {
-        return Promise.resolve({})
-      }
-
-      if (url === '/agents/sessions/session-a/history') {
-        return pendingHistory.promise
-      }
-
-      return Promise.resolve([])
-    })
-
-    vi.spyOn(globalThis.crypto, 'randomUUID').mockReturnValue('fresh-session')
+  it('does not restore another user active session from the legacy global key', async () => {
+    storage[SESSION_STORAGE_KEY] = 'main-user-session'
+    authMocks.state.me = { id: 'demo-user', username: 'demo', displayName: null }
+    vi.spyOn(globalThis.crypto, 'randomUUID').mockReturnValue(
+      '22222222-2222-2222-2222-222222222222'
+    )
 
     const { useChatPageController } = await import('../useChatPageController')
-    const { result } = renderHook(() => useChatPageController(), {
-      wrapper: queryClientWrapper,
-    })
-
-    act(() => {
-      void result.current.handleSessionSelect('session-a')
-    })
+    const { result } = renderHook(() => useChatPageController(), { wrapper })
 
     await waitFor(() => {
-      expect(result.current.sessionId).toBe('session-a')
+      expect(result.current.sessionId).toBe('22222222-2222-2222-2222-222222222222')
     })
-
-    act(() => {
-      result.current.handleNewSession()
-    })
-
-    expect(result.current.sessionId).toBe('fresh-session')
     expect(result.current.chatHistory).toEqual([])
-
-    await act(async () => {
-      pendingHistory.resolve([
-        buildHistoryItem({
-          query: 'stale question',
-          response_summary: 'stale answer',
-        }),
-      ])
-      await pendingHistory.promise
-    })
-
-    expect(result.current.sessionId).toBe('fresh-session')
-    expect(result.current.chatHistory).toEqual([])
-  })
-
-  it('ignores a stale same-session history response after new local chat activity starts', async () => {
-    const pendingHistory = createDeferred<Array<ReturnType<typeof buildHistoryItem>>>()
-
-    controllerMocks.customFetch.mockImplementation((url: string) => {
-      if (url === '/quant/deepscan') {
-        return Promise.resolve({})
-      }
-
-      if (url === '/agents/sessions/session-a/history') {
-        return pendingHistory.promise
-      }
-
-      return Promise.resolve([])
-    })
-
-    const { useChatPageController } = await import('../useChatPageController')
-    const { result } = renderHook(() => useChatPageController(), {
-      wrapper: queryClientWrapper,
-    })
-
-    act(() => {
-      void result.current.handleSessionSelect('session-a')
-    })
-
-    await waitFor(() => {
-      expect(result.current.sessionId).toBe('session-a')
-    })
-
-    act(() => {
-      const latestCall = streamHookCalls.at(-1) as
-        | {
-            dispatchChatHistory?: (
-              action: ReturnType<typeof chatPageActions.appendUserMessage>
-            ) => void
-            onRequestStarted?: () => void
-          }
-        | undefined
-
-      latestCall?.dispatchChatHistory?.(
-        chatPageActions.appendUserMessage({
-          id: 1,
-          role: 'user',
-          content: 'live question',
-          timestamp: '10:00:00',
-        })
-      )
-      latestCall?.dispatchChatHistory?.(
-        chatPageActions.appendLoadingMessage({
-          id: 2,
-          role: 'strategist',
-          content: '',
-          timestamp: '10:00:01',
-          isLoading: true,
-          sseComplete: false,
-          thinkingSteps: [],
-          parts: [],
-          facts: [],
-          sources: [],
-          usage: null,
-          durationMs: null,
-          formulaFactIds: {},
-          selectedFactId: null,
-        })
-      )
-      latestCall?.onRequestStarted?.()
-    })
-
-    expect(result.current.chatHistory.map((message) => message.content)).toEqual([
-      'live question',
-      '',
-    ])
-
-    await act(async () => {
-      pendingHistory.resolve([
-        buildHistoryItem({
-          query: 'stale question',
-          response_summary: 'stale answer',
-        }),
-      ])
-      await pendingHistory.promise
-    })
-
-    expect(result.current.sessionId).toBe('session-a')
-    expect(result.current.chatHistory.map((message) => message.content)).toEqual([
-      'live question',
-      '',
-    ])
+    expect(storage[scopedChatStorageKey(SESSION_STORAGE_KEY, 'demo-user')]).toBeUndefined()
+    expect(client()?.connect).toHaveBeenCalledWith(
+      '22222222-2222-2222-2222-222222222222',
+      expect.any(Number)
+    )
   })
 
   it('does not expose the legacy single-proposal approval handler', async () => {
-    controllerMocks.customFetch.mockImplementation((url: string) => {
-      if (url === '/quant/deepscan') {
-        return Promise.resolve({})
-      }
-      return Promise.resolve([])
-    })
-
+    mocks.customFetch.mockResolvedValue([])
     const { useChatPageController } = await import('../useChatPageController')
-    const { result } = renderHook(() => useChatPageController(), {
-      wrapper: queryClientWrapper,
-    })
-
-    await waitFor(() => {
-      expect(streamHookCalls.length).toBeGreaterThan(0)
-    })
-
+    const { result } = renderHook(() => useChatPageController(), { wrapper })
     expect(result.current).not.toHaveProperty('handleApprovalDecision')
   })
 })

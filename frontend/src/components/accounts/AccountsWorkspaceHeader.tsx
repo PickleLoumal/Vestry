@@ -40,6 +40,7 @@ const WORKSPACE_HEADER_ICONS: Array<{ label: string; icon: HeaderIcon }> = [
   { label: 'Accounts', icon: WalletCardsIcon },
   { label: 'Budgeting', icon: ChartHistogramIcon },
   { label: 'Categories', icon: Layers02Icon },
+  { label: 'Goals', icon: Task01Icon },
   { label: 'Installments', icon: CreditCardChangeIcon },
   { label: 'Memory', icon: Bookmark02Icon },
   { label: 'Overview', icon: Home03Icon },

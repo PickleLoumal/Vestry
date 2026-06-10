@@ -1,0 +1,17 @@
+export type CardNetwork = 'visa' | 'mastercard' | 'generic'
+
+/** Fallback when `card_network` is missing (older API) or unknown. */
+export function inferCardNetwork(name: string): CardNetwork {
+  const normalized = name.toLowerCase()
+  if (normalized.includes('visa')) return 'visa'
+  if (normalized.includes('mastercard') || normalized.includes('master')) return 'mastercard'
+  return 'generic'
+}
+
+/** Prefer persisted `account.card_network`; fall back to name heuristics. */
+export function resolveCardNetwork(fromApi: string | null | undefined, name: string): CardNetwork {
+  if (fromApi === 'visa' || fromApi === 'mastercard' || fromApi === 'generic') {
+    return fromApi
+  }
+  return inferCardNetwork(name)
+}

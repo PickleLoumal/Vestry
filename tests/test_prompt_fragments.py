@@ -4,6 +4,7 @@ import uuid
 
 from vestry.infrastructure.rag.models import CuratedMemory
 from vestry.orchestrator.prompts.fragments import (
+    ActiveGoalSummary,
     PermissionSummary,
     SessionEnvironment,
     SystemPromptInputs,
@@ -12,6 +13,7 @@ from vestry.orchestrator.prompts.fragments import (
 from vestry.orchestrator.prompts.fragments.environment import (
     render_session_environment_fragment,
 )
+from vestry.orchestrator.prompts.fragments.goals import render_active_goals_fragment
 from vestry.orchestrator.prompts.fragments.permissions import (
     render_permissions_fragment,
 )
@@ -46,6 +48,38 @@ def test_user_instructions_groups_profile_and_playbook():
 
 def test_user_instructions_empty_when_none():
     assert render_user_instructions_fragment(SystemPromptInputs()) is None
+
+
+def test_active_goals_fragment_renders_compact_hard_guardrails():
+    s = render_active_goals_fragment(
+        SystemPromptInputs(
+            active_goals=(
+                ActiveGoalSummary(
+                    title="Keep runway above 5 months",
+                    priority="critical",
+                    scope="ledger",
+                    primary_metric="survival_runway.months >= 5 months",
+                    current_status="at_risk",
+                    guardrails=(
+                        "savings_rate >= 20%",
+                        "expense volatility not high",
+                    ),
+                ),
+            )
+        )
+    )
+
+    assert s is not None
+    assert "## Active Goal Guardrails" in s
+    assert "hard constraints" in s
+    assert "Keep runway above 5 months" in s
+    assert "critical" in s
+    assert "survival_runway.months >= 5 months" in s
+    assert "savings_rate >= 20%" in s
+
+
+def test_active_goals_fragment_empty_when_no_active_goals():
+    assert render_active_goals_fragment(SystemPromptInputs()) is None
 
 
 def test_assemble_skips_empty_fragments_and_joins_with_blank_line():

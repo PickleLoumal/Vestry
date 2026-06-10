@@ -57,6 +57,12 @@ const containsFactNode = (node: ReactNode): boolean => {
   return containsFactNode(node.props.children)
 }
 
+const responsiveTableClassName = 'w-full table-auto'
+const responsiveTableHeaderCellClassName =
+  'w-px whitespace-nowrap px-4 py-2.5 text-left text-[12px] font-medium text-zinc-500 tracking-tight last:w-auto last:whitespace-normal last:break-words'
+const responsiveTableCellClassName =
+  'w-px whitespace-nowrap px-4 py-2.5 text-[14px] font-normal text-zinc-900 last:w-auto last:whitespace-normal last:break-words'
+
 /**
  * Resolved FACT cites often leak legacy `[`/`［`; models may omit closing `]` when punctuation follows (`[-9.3% ,`).
  * Strip one opening bracket glued to the token; swallow ASCII `]` or `］` immediately after the token when present.
@@ -119,7 +125,7 @@ const InlineTableArtifact = ({ artifact }: { artifact: ArtifactPayload }) => {
         </div>
       ) : null}
       <div className="w-full overflow-x-auto">
-        <table className="min-w-full border-collapse text-left">
+        <table className={`${responsiveTableClassName} border-collapse text-left`}>
           <thead>
             <tr className="border-b border-border/55 bg-muted/25">
               {columns.map((column) => {
@@ -128,7 +134,7 @@ const InlineTableArtifact = ({ artifact }: { artifact: ArtifactPayload }) => {
                   <th
                     key={key}
                     scope="col"
-                    className="px-6 py-3 text-[11px] font-medium uppercase tracking-normal text-muted-foreground"
+                    className="w-px whitespace-nowrap px-6 py-3 text-[11px] font-medium uppercase tracking-normal text-muted-foreground last:w-auto last:whitespace-normal last:break-words"
                   >
                     {String(column.label ?? key)}
                   </th>
@@ -149,7 +155,7 @@ const InlineTableArtifact = ({ artifact }: { artifact: ArtifactPayload }) => {
                     <td
                       key={key}
                       className={[
-                        'px-6 py-3.5 align-top text-[13px] leading-5 text-foreground',
+                        'w-px whitespace-nowrap px-6 py-3.5 align-top text-[13px] leading-5 text-foreground last:w-auto last:whitespace-normal last:break-words',
                         source === 'backend' ? 'tabular-nums' : '',
                       ].join(' ')}
                     >
@@ -440,7 +446,7 @@ export const StructuredDocumentRenderer = ({
         },
         table: ({ children }) => (
           <div className="my-6 overflow-x-auto">
-            <table className="min-w-full">{children}</table>
+            <table className={responsiveTableClassName}>{children}</table>
           </div>
         ),
         thead: ({ children }) => <thead className="border-b border-zinc-200">{children}</thead>,
@@ -449,12 +455,12 @@ export const StructuredDocumentRenderer = ({
           <tr className="border-b border-zinc-100 last:border-b-0">{children}</tr>
         ),
         th: ({ children }) => (
-          <th className="px-4 py-2.5 text-left text-[12px] font-medium text-zinc-500 tracking-tight">
+          <th className={responsiveTableHeaderCellClassName}>
             {withFactTokens(children, `${key}-th`)}
           </th>
         ),
         td: ({ children }) => (
-          <td className="px-4 py-2.5 text-[14px] font-normal text-zinc-900">
+          <td className={responsiveTableCellClassName}>
             {withFactTokens(children, `${key}-td`)}
           </td>
         ),

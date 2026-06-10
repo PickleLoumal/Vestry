@@ -46,6 +46,8 @@ class MemoryRetrievalBackend(Protocol):
         session_limit: int = 5,
         similar_limit: int = 3,
         similarity_threshold: float = 0.5,
+        *,
+        user_id: str | None = None,
     ) -> MemoryContext: ...
 
 
@@ -203,10 +205,12 @@ class LangGraphRetrievalService:
         self,
         context: GraphNodeContext,
     ) -> RetrievalRequest:
+        turn_context = RuntimeTurnContext.from_graph_request(context.request)
         request = RetrievalRequest(
             query={
                 "text": context.request.query,
                 "session_id": self._default_session_id(context),
+                "user_id": turn_context.user_id,
             }
         )
         override = context.context.get("retrieval_request")
@@ -286,6 +290,7 @@ class LangGraphRetrievalService:
             session_limit=request.memory.session_limit,
             similar_limit=request.memory.similar_limit,
             similarity_threshold=request.memory.similarity_threshold,
+            user_id=request.query.user_id,
         )
         items: list[RetrievedItem] = []
         for row in memory_context.curated_memories:

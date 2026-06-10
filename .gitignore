@@ -7,7 +7,13 @@ second_brain_site/
 second_brain/
 
 # Local app config and secrets (e.g. .env.local); see CLAUDE.md for setup
+.env
+.env.*
+!.env.example
 config/
+frontend/.env
+frontend/.env.*
+!frontend/.env.example
 
 # Local docs, agent configs, vector/data artifacts (not versioned)
 docs/
@@ -31,6 +37,9 @@ __pycache__/
 node_modules/
 
 # Local DB snapshots (pg_dump custom-format dumps for SSD relocation; see justfile relocate/unpack)
+backups/
 data-snapshots/
 claude_code_leaked/
 .claude_code_leaked/
+.tmp/
+outputs/

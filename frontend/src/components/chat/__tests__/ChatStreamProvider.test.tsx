@@ -1,35 +1,38 @@
+import type { RuntimeEnvelope, RuntimeStreamEvent } from '@/shared/api/streaming'
 import { act, renderHook } from '@testing-library/react'
 import type { ReactNode } from 'react'
 import { beforeEach, describe, expect, it, vi } from 'vitest'
 import { ChatStreamProvider, useChatStream } from '../ChatStreamProvider'
 
+const parseJson = <T,>(value: string): T => JSON.parse(value) as T
+
 const wsMocks = vi.hoisted(() => {
   class FakeChatWsClient {
     static latest: FakeChatWsClient | null = null
 
-    handlers: Record<string, unknown> = {}
+    handlers: Record<string, (...args: unknown[]) => void> = {}
 
     constructor() {
       FakeChatWsClient.latest = this
     }
 
-    setHandlers(handlers: Record<string, unknown>) {
+    setHandlers(handlers: Record<string, (...args: unknown[]) => void>) {
       this.handlers = handlers
     }
 
-    connect = vi.fn()
+    connect = vi.fn(async () => {})
     close = vi.fn()
     send = vi.fn()
     getLastSeq = vi.fn(() => 0)
+    resetSessionSeq = vi.fn()
+    resetAllSessionState = vi.fn()
 
-    emit(event: unknown) {
-      const handler = this.handlers.onEvent as ((event: unknown) => void) | undefined
-      handler?.(event)
+    emitEnvelope(envelope: RuntimeEnvelope) {
+      this.handlers.onEnvelope?.(envelope)
     }
 
-    replayComplete(seq = 0) {
-      const handler = this.handlers.onReplayComplete as ((seq: number) => void) | undefined
-      handler?.(seq)
+    replayComplete(seq = 0, source: 'events' | 'legacy' = 'events') {
+      this.handlers.onReplayComplete?.(seq, source)
     }
   }
 
@@ -41,83 +44,96 @@ vi.mock('@/shared/api/ws', () => ({
   ChatWsClient: wsMocks.FakeChatWsClient,
 }))
 
+vi.mock('@/contexts/UserAuthContext', () => ({
+  useUserAuth: () => ({ me: { id: 'user-1' }, status: 'authed' }),
+}))
+
 const wrapper = ({ children }: { children: ReactNode }) => (
   <ChatStreamProvider>{children}</ChatStreamProvider>
 )
 
-const runStarted = (runId: string) => ({
-  event: 'run_started',
-  // biome-ignore lint/style/useNamingConvention: runtime event schema uses snake_case.
-  run_id: runId,
-  sequence: 0,
-  node: null,
-  graph: 'vestry_langgraph',
-  input: 'historical question',
-  // biome-ignore lint/style/useNamingConvention: runtime event schema uses snake_case.
-  thread_id: 'session-1',
-})
+let seq = 0
+const env = (event: RuntimeStreamEvent): RuntimeEnvelope => ({ globalSeq: ++seq, event })
 
-const runCompleted = (runId: string) => ({
-  event: 'run_completed',
-  // biome-ignore lint/style/useNamingConvention: runtime event schema uses snake_case.
-  run_id: runId,
-  sequence: 1,
-  node: null,
-  output: {
-    answer: {
-      format: 'markdown',
-      text: 'historical answer',
-      visibility: 'user',
-    },
-  },
-})
+const runStarted = (runId: string): RuntimeStreamEvent =>
+  parseJson(`{
+    "event": "run_started", "run_id": "${runId}", "sequence": 0,
+    "graph": "vestry_langgraph", "input": "historical question", "thread_id": "session-1", "metadata": {}
+  }`)
 
-describe('ChatStreamProvider', () => {
+const runCompleted = (runId: string): RuntimeStreamEvent =>
+  parseJson(`{
+    "event": "run_completed", "run_id": "${runId}", "sequence": 1,
+    "output": {
+      "answer": { "format": "markdown", "text": "historical answer", "visibility": "user" },
+      "evidence": { "records": [], "provenance": [] },
+      "artifacts": [], "usage": null, "duration_ms": null
+    }
+  }`)
+
+describe('ChatStreamProvider (event-sourced store)', () => {
   beforeEach(() => {
     wsMocks.FakeChatWsClient.latest = null
+    seq = 0
   })
 
-  it('does not treat replayed historical events as an active run', () => {
+  it('does not treat a replayed completed run as active', () => {
     const { result } = renderHook(() => useChatStream(), { wrapper })
     const client = wsMocks.FakeChatWsClient.latest
 
     act(() => {
-      result.current.connect('session-1', 0)
+      result.current.connect('session-1')
     })
 
+    // Replayed (buffered) events: a completed run produces no active run.
     act(() => {
-      client?.emit(runStarted('historical-run'))
-    })
-
-    expect(result.current.activeRunId).toBeNull()
-    expect(result.current.getActiveRun('session-1')).toBeNull()
-
-    act(() => {
-      client?.emit(runCompleted('historical-run'))
+      client?.emitEnvelope(env(runStarted('historical-run')))
+      client?.emitEnvelope(env(runCompleted('historical-run')))
       client?.replayComplete(10)
-      client?.emit(runStarted('live-run'))
     })
 
-    expect(result.current.activeRunId).toBe('live-run')
-    expect(result.current.getActiveRun('session-1')?.runId).toBe('live-run')
+    expect(result.current.store.getSnapshot('session-1').activeRunId).toBeNull()
+    expect(result.current.store.getSnapshot('session-1').isProcessing).toBe(false)
+
+    // A live run after replay completes becomes the active run.
+    act(() => {
+      client?.emitEnvelope(env(runStarted('live-run')))
+    })
+
+    expect(result.current.store.getSnapshot('session-1').activeRunId).toBe('live-run')
   })
 
-  it('publishes a replayed run only if replay ends before a terminal event', () => {
+  it('keeps a replayed run active when replay ends before a terminal event', () => {
     const { result } = renderHook(() => useChatStream(), { wrapper })
     const client = wsMocks.FakeChatWsClient.latest
 
     act(() => {
-      result.current.connect('session-1', 0)
-      client?.emit(runStarted('in-flight-run'))
+      result.current.connect('session-1')
+      client?.emitEnvelope(env(runStarted('in-flight-run')))
     })
 
-    expect(result.current.activeRunId).toBeNull()
+    // Still buffered during replay → not yet active.
+    expect(result.current.store.getSnapshot('session-1').activeRunId).toBeNull()
 
     act(() => {
       client?.replayComplete(10)
     })
 
-    expect(result.current.activeRunId).toBe('in-flight-run')
-    expect(result.current.getActiveRun('session-1')?.events).toHaveLength(1)
+    expect(result.current.store.getSnapshot('session-1').activeRunId).toBe('in-flight-run')
+    expect(result.current.store.getSnapshot('session-1').isProcessing).toBe(true)
+  })
+
+  it('falls back to legacy hydration when replay reports a legacy transcript', () => {
+    const { result } = renderHook(() => useChatStream(), { wrapper })
+    const client = wsMocks.FakeChatWsClient.latest
+
+    act(() => {
+      result.current.connect('session-1')
+      client?.replayComplete(0, 'legacy')
+    })
+
+    const snap = result.current.store.getSnapshot('session-1')
+    expect(snap.hydrationSource).toBe('legacy')
+    expect(snap.historyReady).toBe(false)
   })
 })

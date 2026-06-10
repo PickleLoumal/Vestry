@@ -122,9 +122,10 @@ describe('QuickAddForm — business tag integration', () => {
     renderWithClient(<QuickAddForm />)
 
     // Tag options are rendered as <option> elements in the tag select
-    expect(screen.getByRole('option', { name: '固定支出' })).toBeInTheDocument()
-    expect(screen.getByRole('option', { name: '日常开支' })).toBeInTheDocument()
-    expect(screen.getByRole('option', { name: '意外支出' })).toBeInTheDocument()
+    // (Chinese seed tags normalize to the long English labels)
+    expect(screen.getByRole('option', { name: 'Fixed Expenses' })).toBeInTheDocument()
+    expect(screen.getByRole('option', { name: 'Daily Expenses' })).toBeInTheDocument()
+    expect(screen.getByRole('option', { name: 'Unexpected Expenses' })).toBeInTheDocument()
   })
 
   it('falls back to BUSINESS_TAG_FALLBACK when API returns empty tags', async () => {
@@ -137,9 +138,9 @@ describe('QuickAddForm — business tag integration', () => {
     renderWithClient(<QuickAddForm />)
 
     // Fallback options should be present
-    expect(screen.getByRole('option', { name: '固定支出' })).toBeInTheDocument()
-    expect(screen.getByRole('option', { name: '日常开支' })).toBeInTheDocument()
-    expect(screen.getByRole('option', { name: '意外支出' })).toBeInTheDocument()
+    expect(screen.getByRole('option', { name: 'Fixed Expenses' })).toBeInTheDocument()
+    expect(screen.getByRole('option', { name: 'Daily Expenses' })).toBeInTheDocument()
+    expect(screen.getByRole('option', { name: 'Unexpected Expenses' })).toBeInTheDocument()
   })
 
   it('falls back when API is loading (undefined data)', async () => {

@@ -295,6 +295,7 @@ export type {
   RunFailedEvent,
   RunOutput,
   RunStartedEvent,
+  RuntimeEnvelope,
   RuntimeStreamEvent,
   SseParserOptions,
   TokenUsage,

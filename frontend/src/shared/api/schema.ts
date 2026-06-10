@@ -679,13 +679,15 @@ export interface paths {
         };
         /**
          * List Transactions
-         * @description List transactions with pagination and optional date filtering.
+         * @description List transactions with pagination and optional date/category filtering.
          *
          *     Args:
          *         page: Page number (1-indexed).
          *         limit: Maximum records per page.
          *         start_date: Optional start date filter.
          *         end_date: Optional end date filter.
+         *         category_id: Optional category filter (matrix drill-down).
+         *         include_descendants: Roll a parent category into all descendant leaves.
          *
          *     Returns:
          *         Paginated list of transactions.
@@ -1435,6 +1437,59 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/goals": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** List Goals */
+        get: operations["list_goals_goals_get"];
+        put?: never;
+        /** Create Goal */
+        post: operations["create_goal_goals_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/goals/{goal_id}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Get Goal */
+        get: operations["get_goal_goals__goal_id__get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        /** Update Goal */
+        patch: operations["update_goal_goals__goal_id__patch"];
+        trace?: never;
+    };
+    "/goals/evaluate": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Evaluate Goals */
+        post: operations["evaluate_goals_goals_evaluate_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/subscriptions": {
         parameters: {
             query?: never;
@@ -1643,6 +1698,30 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/quant/category-matrix": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Quant Category Matrix
+         * @description Category x month matrix for the Accounts overview.
+         *
+         *     Returns per-category income/expense totals per month (with parent subtree
+         *     rollups), plus aligned ``cash_series`` and ``net_series`` for the summary
+         *     rows. Powers the Mercury-style ledger matrix on the Accounts page.
+         */
+        get: operations["quant_category_matrix_quant_category_matrix_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/agents/proposal-groups/{group_id}": {
         parameters: {
             query?: never;
@@ -1705,6 +1784,23 @@ export interface paths {
         put?: never;
         /** Approve Proposal Group Item */
         post: operations["approve_proposal_group_item_agents_proposal_groups__group_id__items__item_id__approve_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/agents/proposal-groups/{group_id}/items/{item_id}/reject": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Reject Proposal Group Item */
+        post: operations["reject_proposal_group_item_agents_proposal_groups__group_id__items__item_id__reject_post"];
         delete?: never;
         options?: never;
         head?: never;
@@ -1797,10 +1893,10 @@ export interface paths {
         };
         /**
          * Get Sessions
-         * @description Get list of active session IDs.
+         * @description Get active chat history session rows.
          *
          *     Returns:
-         *         List of session IDs ordered by most recent activity.
+         *         Session rows ordered by most recent activity.
          */
         get: operations["get_sessions_agents_sessions_get"];
         put?: never;
@@ -2933,6 +3029,137 @@ export interface components {
             total: number;
         };
         /**
+         * CategoryMatrixCell
+         * @description A single category x month cell, in reporting currency.
+         */
+        CategoryMatrixCell: {
+            /**
+             * Period
+             * @description Period identifier (YYYY-MM)
+             */
+            period: string;
+            /**
+             * Income
+             * @description Income total for this category in the period
+             * @default 0
+             */
+            income: number;
+            /**
+             * Expense
+             * @description Expense total for this category in the period
+             * @default 0
+             */
+            expense: number;
+            /**
+             * Expense Mom Pct
+             * @description Month-over-month expense change percentage vs previous month; null when the previous month has no comparable expense
+             */
+            expense_mom_pct?: number | null;
+        };
+        /**
+         * CategoryMatrixResponse
+         * @description Category x month matrix for the Accounts overview page.
+         */
+        CategoryMatrixResponse: {
+            /**
+             * Months
+             * @description Ordered month labels (YYYY-MM)
+             */
+            months?: string[];
+            /**
+             * Currency
+             * @description Reporting currency
+             */
+            currency: string;
+            /**
+             * Cash Series
+             * @description Approx. liquid cash at each month-end, aligned to months[]
+             */
+            cash_series?: number[];
+            /**
+             * Net Series
+             * @description Net flow (income - expense) per month, aligned to months[]
+             */
+            net_series?: number[];
+            /**
+             * Burn Series
+             * @description Trailing-window avg net burn per month (mean of per-month max(expense - income, 0)), aligned to months[]
+             */
+            burn_series?: number[];
+            /**
+             * Expense Mom Pct Series
+             * @description Month-over-month total expense change percentage, aligned to months[]; None when the prior month has no comparable expense
+             */
+            expense_mom_pct_series?: (number | null)[];
+            /**
+             * Gross Runway Series
+             * @description Months of cash / trailing avg expense (liquidity coverage). None when there is no spend (never depletes). Aligned to months[]
+             */
+            gross_runway_series?: (number | null)[];
+            /**
+             * Net Runway Series
+             * @description Months of cash / trailing avg net burn (survival-runway basis). None when net burn is zero (surplus). Aligned to months[]
+             */
+            net_runway_series?: (number | null)[];
+            /**
+             * Stable Runway Series
+             * @description Months of cash / average net burn after income offsets expenses. None when average net flow is non-negative. Aligned to months[]
+             */
+            stable_runway_series?: (number | null)[];
+            /**
+             * Rows
+             * @description Category rows with subtree rollups
+             */
+            rows?: components["schemas"]["CategoryMatrixRow"][];
+        };
+        /**
+         * CategoryMatrixRow
+         * @description One category row in the Accounts overview matrix (subtree rollup).
+         */
+        CategoryMatrixRow: {
+            /**
+             * Category Id
+             * @description Category id; null for the Uncategorized bucket
+             */
+            category_id?: string | null;
+            /**
+             * Category Name
+             * @description Leaf/parent category display name
+             */
+            category_name: string;
+            /**
+             * Category Path
+             * @description Full path joined by ' / '
+             */
+            category_path: string;
+            /**
+             * Parent Id
+             * @description Parent category id for client-side tree building
+             */
+            parent_id?: string | null;
+            /**
+             * Type
+             * @description income or expense (matrix section)
+             */
+            type: string;
+            /**
+             * Icon Key
+             * @description Optional icon key
+             */
+            icon_key?: string | null;
+            /**
+             * Depth
+             * @description Depth in the category tree (0 = root)
+             * @default 0
+             */
+            depth: number;
+            /**
+             * Monthly
+             * @description Cells aligned 1:1 with months[]
+             */
+            monthly?: components["schemas"]["CategoryMatrixCell"][];
+        };
+        /**
          * CategoryResponse
          * @description Category response payload.
          */
@@ -3863,6 +4090,223 @@ export interface components {
             liquid_assets: number;
             /** Diagnosis Tags */
             diagnosis_tags: string[];
+        };
+        /**
+         * GoalCreateRequest
+         * @description Request body for creating a quantified goal draft or active guardrail.
+         */
+        GoalCreateRequest: {
+            /** Title */
+            title: string;
+            /** Template Id */
+            template_id: string;
+            /** @default draft */
+            status: components["schemas"]["GoalStatus"];
+            /** @default standard */
+            priority: components["schemas"]["GoalPriority"];
+            /** @default ledger */
+            scope_type: components["schemas"]["GoalScopeType"];
+            /** Scope Ref Id */
+            scope_ref_id?: string | null;
+            /** Scope Value */
+            scope_value?: string | null;
+            primary_metric?: components["schemas"]["GoalMetricTarget"] | null;
+            /** Guardrails */
+            guardrails?: components["schemas"]["GoalGuardrail"][];
+            /** Target Date */
+            target_date?: string | null;
+            /** Linked Piggy Bank Id */
+            linked_piggy_bank_id?: string | null;
+            /** Metadata */
+            metadata?: {
+                [key: string]: unknown;
+            };
+        };
+        /** GoalEvaluationResponse */
+        GoalEvaluationResponse: {
+            /** Snapshots */
+            snapshots: components["schemas"]["GoalEvaluationSnapshotResponse"][];
+            /** Total */
+            total: number;
+        };
+        /** GoalEvaluationSnapshotResponse */
+        GoalEvaluationSnapshotResponse: {
+            /** Id */
+            id: string;
+            /** Goal Id */
+            goal_id: string;
+            /**
+             * Evaluated At
+             * Format: date-time
+             */
+            evaluated_at: string;
+            /** Primary Metric Value */
+            primary_metric_value?: {
+                [key: string]: unknown;
+            };
+            /** Guardrail Values */
+            guardrail_values?: {
+                [key: string]: unknown;
+            }[];
+            /** Health Score */
+            health_score?: number | null;
+            /** Status */
+            status: string;
+            /** Blockers */
+            blockers?: {
+                [key: string]: unknown;
+            }[];
+            /** Quant Meta */
+            quant_meta?: {
+                [key: string]: unknown;
+            };
+            /**
+             * Created At
+             * Format: date-time
+             */
+            created_at: string;
+        };
+        /**
+         * GoalGuardrail
+         * @description Secondary diagnostic or guardrail metric for a goal.
+         */
+        GoalGuardrail: {
+            /** Metric Id */
+            metric_id: string;
+            /** @default gte */
+            operator: components["schemas"]["GoalMetricOperator"];
+            /** Target Value */
+            target_value: number;
+            /** Unit */
+            unit?: string | null;
+            /** Label */
+            label?: string | null;
+            /**
+             * Enabled
+             * @default true
+             */
+            enabled: boolean;
+        };
+        /** GoalListResponse */
+        GoalListResponse: {
+            /** Goals */
+            goals: components["schemas"]["GoalResponse"][];
+            /** Total */
+            total: number;
+        };
+        /**
+         * GoalMetricOperator
+         * @enum {string}
+         */
+        GoalMetricOperator: "gte" | "lte" | "eq";
+        /**
+         * GoalMetricTarget
+         * @description A metric threshold resolved from Quant/deepscan output.
+         */
+        GoalMetricTarget: {
+            /** Metric Id */
+            metric_id: string;
+            /** @default gte */
+            operator: components["schemas"]["GoalMetricOperator"];
+            /** Target Value */
+            target_value: number;
+            /** Unit */
+            unit?: string | null;
+            /** Label */
+            label?: string | null;
+        };
+        /** GoalMutationResponse */
+        GoalMutationResponse: {
+            /** Success */
+            success: boolean;
+            goal?: components["schemas"]["GoalResponse"] | null;
+            /** Message */
+            message: string;
+        };
+        /**
+         * GoalPriority
+         * @enum {string}
+         */
+        GoalPriority: "critical" | "standard" | "aspirational";
+        /**
+         * GoalResponse
+         * @description API projection of a goal definition.
+         */
+        GoalResponse: {
+            /** Id */
+            id: string;
+            /** Title */
+            title: string;
+            /** Template Id */
+            template_id: string;
+            status: components["schemas"]["GoalStatus"];
+            priority: components["schemas"]["GoalPriority"];
+            scope_type: components["schemas"]["GoalScopeType"];
+            /** Scope Ref Id */
+            scope_ref_id?: string | null;
+            /** Scope Value */
+            scope_value?: string | null;
+            primary_metric?: components["schemas"]["GoalMetricTarget"] | null;
+            /** Guardrails */
+            guardrails?: components["schemas"]["GoalGuardrail"][];
+            /** Target Date */
+            target_date?: string | null;
+            /** Linked Piggy Bank Id */
+            linked_piggy_bank_id?: string | null;
+            /** Metadata */
+            metadata?: {
+                [key: string]: unknown;
+            };
+            /** Latest Snapshot */
+            latest_snapshot?: {
+                [key: string]: unknown;
+            } | null;
+            /**
+             * Created At
+             * Format: date-time
+             */
+            created_at: string;
+            /**
+             * Updated At
+             * Format: date-time
+             */
+            updated_at: string;
+        };
+        /**
+         * GoalScopeType
+         * @enum {string}
+         */
+        GoalScopeType: "ledger" | "account" | "category" | "tag" | "piggy_bank";
+        /**
+         * GoalStatus
+         * @enum {string}
+         */
+        GoalStatus: "draft" | "active" | "paused" | "completed" | "archived";
+        /**
+         * GoalUpdateRequest
+         * @description Request body for manual edits to an existing goal.
+         */
+        GoalUpdateRequest: {
+            /** Title */
+            title?: string | null;
+            status?: components["schemas"]["GoalStatus"] | null;
+            priority?: components["schemas"]["GoalPriority"] | null;
+            scope_type?: components["schemas"]["GoalScopeType"] | null;
+            /** Scope Ref Id */
+            scope_ref_id?: string | null;
+            /** Scope Value */
+            scope_value?: string | null;
+            primary_metric?: components["schemas"]["GoalMetricTarget"] | null;
+            /** Guardrails */
+            guardrails?: components["schemas"]["GoalGuardrail"][] | null;
+            /** Target Date */
+            target_date?: string | null;
+            /** Linked Piggy Bank Id */
+            linked_piggy_bank_id?: string | null;
+            /** Metadata */
+            metadata?: {
+                [key: string]: unknown;
+            } | null;
         };
         /** HTTPValidationError */
         HTTPValidationError: {
@@ -5210,6 +5654,14 @@ export interface components {
             };
         };
         /**
+         * ProposalRejectItemRequest
+         * @description Request body for rejecting one proposal group row.
+         */
+        ProposalRejectItemRequest: {
+            /** Expected Version */
+            expected_version: number;
+        };
+        /**
          * ProviderSelectionRequest
          * @description Request body for POST /agents/provider.
          */
@@ -5488,6 +5940,36 @@ export interface components {
              * @description Rows removed from rag_conversations
              */
             deleted: number;
+        };
+        /**
+         * SessionSummary
+         * @description One row for the chat history session list.
+         */
+        SessionSummary: {
+            /** Session Id */
+            session_id: string;
+            /** Title */
+            title?: string | null;
+            /**
+             * Title Status
+             * @default ready
+             * @enum {string}
+             */
+            title_status: "pending" | "ready" | "failed";
+            /**
+             * Title Source
+             * @default fallback
+             * @enum {string}
+             */
+            title_source: "auto" | "fallback" | "manual";
+            /** Title Error */
+            title_error?: string | null;
+            /** Title Updated At */
+            title_updated_at?: string | null;
+            /** Last Activity At */
+            last_activity_at?: string | null;
+            /** Proposal Kinds */
+            proposal_kinds?: string[];
         };
         /**
          * SessionTitleLookupRequest
@@ -9018,6 +9500,10 @@ export interface operations {
                 end_date?: string | null;
                 /** @description Filter transactions by historical ledger tag. Use `__untagged__` for rows without any of: Fixed Expenses, Daily Expenses, Unexpected Expenses. */
                 tag?: string | null;
+                /** @description Filter by category id (Accounts matrix drill-down) */
+                category_id?: string | null;
+                /** @description When category_id is set, include all descendant categories. */
+                include_descendants?: boolean;
             };
             header?: {
                 authorization?: string | null;
@@ -10796,6 +11282,190 @@ export interface operations {
             };
         };
     };
+    list_goals_goals_get: {
+        parameters: {
+            query?: {
+                /** @description When true, return only active goals for chat guardrails. */
+                active_only?: boolean;
+            };
+            header?: {
+                authorization?: string | null;
+            };
+            path?: never;
+            cookie?: {
+                vestry_session?: string | null;
+            };
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["GoalListResponse"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    create_goal_goals_post: {
+        parameters: {
+            query?: never;
+            header?: {
+                authorization?: string | null;
+            };
+            path?: never;
+            cookie?: {
+                vestry_session?: string | null;
+            };
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["GoalCreateRequest"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["GoalMutationResponse"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    get_goal_goals__goal_id__get: {
+        parameters: {
+            query?: never;
+            header?: {
+                authorization?: string | null;
+            };
+            path: {
+                goal_id: string;
+            };
+            cookie?: {
+                vestry_session?: string | null;
+            };
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["GoalResponse"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    update_goal_goals__goal_id__patch: {
+        parameters: {
+            query?: never;
+            header?: {
+                authorization?: string | null;
+            };
+            path: {
+                goal_id: string;
+            };
+            cookie?: {
+                vestry_session?: string | null;
+            };
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["GoalUpdateRequest"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["GoalMutationResponse"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    evaluate_goals_goals_evaluate_post: {
+        parameters: {
+            query?: never;
+            header?: {
+                authorization?: string | null;
+            };
+            path?: never;
+            cookie?: {
+                vestry_session?: string | null;
+            };
+        };
+        requestBody?: {
+            content: {
+                "application/json": components["schemas"]["QuantDeepScanRequest"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["GoalEvaluationResponse"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
     list_subscriptions_subscriptions_get: {
         parameters: {
             query?: {
@@ -11350,6 +12020,44 @@ export interface operations {
             };
         };
     };
+    quant_category_matrix_quant_category_matrix_get: {
+        parameters: {
+            query?: {
+                /** @description Number of months to include */
+                months?: number;
+                /** @description Optional business tag filter */
+                tag?: string | null;
+            };
+            header?: {
+                authorization?: string | null;
+            };
+            path?: never;
+            cookie?: {
+                vestry_session?: string | null;
+            };
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["CategoryMatrixResponse"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
     get_proposal_group_agents_proposal_groups__group_id__get: {
         parameters: {
             query?: never;
@@ -11480,6 +12188,46 @@ export interface operations {
         requestBody: {
             content: {
                 "application/json": components["schemas"]["ProposalApproveItemRequest"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ProposalGroupResponse"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    reject_proposal_group_item_agents_proposal_groups__group_id__items__item_id__reject_post: {
+        parameters: {
+            query?: never;
+            header?: {
+                authorization?: string | null;
+            };
+            path: {
+                group_id: string;
+                item_id: string;
+            };
+            cookie?: {
+                vestry_session?: string | null;
+            };
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["ProposalRejectItemRequest"];
             };
         };
         responses: {
@@ -11671,7 +12419,7 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": string[];
+                    "application/json": components["schemas"]["SessionSummary"][];
                 };
             };
             /** @description Validation Error */

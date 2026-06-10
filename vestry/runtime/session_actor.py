@@ -23,6 +23,7 @@ from collections.abc import AsyncGenerator
 from dataclasses import dataclass, field
 from typing import TYPE_CHECKING, Any, Literal
 
+from vestry.ledger.tenancy import ledger_owner_scope
 from vestry.logging import get_logger
 from vestry.runtime.chat_run_events import ChatRunEventStore
 from vestry.runtime.contracts import (
@@ -73,6 +74,7 @@ class UserTurnOp:
 @dataclass(frozen=True, slots=True)
 class InterruptOp:
     kind: Literal["interrupt"]
+    actor: str
 
 
 @dataclass(frozen=True, slots=True)
@@ -124,12 +126,14 @@ class SessionActor:
         self,
         session_id: str,
         *,
+        owner_user_id: str,
         chat_service: LangGraphChatService,
         event_store: ChatRunEventStore,
         proposal_service: Any | None = None,
         grace_seconds: float = _DEFAULT_GRACE_SECONDS,
     ) -> None:
         self.session_id = session_id
+        self.owner_user_id = owner_user_id
         self._chat_service = chat_service
         self._store = event_store
         self._proposal_service = proposal_service
@@ -190,7 +194,8 @@ class SessionActor:
 
     # -- subscribers ----------------------------------------------------
 
-    def attach(self) -> SessionSubscriber:
+    def attach(self, *, actor: str) -> SessionSubscriber:
+        self._assert_actor(actor)
         subscriber = SessionSubscriber()
         self._subscribers.add(subscriber)
         self.last_active_at = time.monotonic()
@@ -200,21 +205,85 @@ class SessionActor:
         self._subscribers.discard(subscriber)
         self.last_active_at = time.monotonic()
 
-    async def fetch_replay(self, *, after_seq: int = 0) -> list[Any]:
+    def _assert_actor(self, actor: str) -> None:
+        if actor != self.owner_user_id:
+            raise PermissionError("Session actor owner mismatch")
+
+    async def fetch_replay(
+        self, *, after_seq: int = 0, user_id: str | None = None
+    ) -> list[Any]:
         """Return persisted events with ``global_seq > after_seq``, ordered.
 
         The WS endpoint sends these directly (ahead of the live-tail queue)
         and dedups subsequent live events by ``global_seq`` to keep ordering
         correct even if a turn fans out concurrently during replay.
+
+        VES-168 active-chain filter: when the session has an
+        ``active_tip_interaction_id`` we replay only the runs on the active
+        branch (``run_id == interaction_id``) **plus** any run that has not
+        reached a terminal event (``running_run_ids`` — the in-flight turn and
+        not-yet-persisted "orphan" runs) plus the current ``_active_run_id``.
+        Aborted/interrupted runs carry a synthetic ``run_failed`` terminal, so
+        they are excluded — discarded edit/regenerate siblings never reappear.
+        When there is no active tip we replay unfiltered (cold session / first
+        turn), matching the ``retrieve_session_history`` fallback.
         """
+        allowed = await self._allowed_replay_run_ids(user_id=user_id)
         return await self._store.read_session_transcript(
             self.session_id,
             after_seq=after_seq,
+            run_ids=allowed,
+            user_id=user_id or self.owner_user_id,
         )
+
+    async def _allowed_replay_run_ids(
+        self, *, user_id: str | None
+    ) -> set[str] | None:
+        """Compute the active-chain plus in-flight run whitelist (or None)."""
+        try:
+            active_chain = await self._memory.get_active_chain_interaction_ids(
+                self.session_id,
+                user_id=user_id,
+            )
+        except Exception as exc:
+            # Degrade safe: an unfiltered replay is correct-but-noisy; never
+            # blank the transcript because the chain query failed.
+            logger.warning(
+                "session_actor_active_chain_failed",
+                session_id=self.session_id,
+                error=str(exc),
+            )
+            return None
+        if active_chain is None:
+            return None
+        allowed = set(active_chain)
+        try:
+            allowed.update(
+                await self._store.running_run_ids(
+                    self.session_id,
+                    user_id=user_id or self.owner_user_id,
+                )
+            )
+        except Exception as exc:
+            logger.warning(
+                "session_actor_running_runs_failed",
+                session_id=self.session_id,
+                error=str(exc),
+            )
+        if self._active_run_id is not None:
+            allowed.add(self._active_run_id)
+        return allowed
+
+    @property
+    def _memory(self) -> Any:
+        return self._store._memory
 
     # -- op submission --------------------------------------------------
 
     def submit(self, op: SessionOp) -> None:
+        actor = getattr(op, "actor", None)
+        if isinstance(actor, str):
+            self._assert_actor(actor)
         self.last_active_at = time.monotonic()
         self._op_queue.put_nowait(op)
 
@@ -240,6 +309,7 @@ class SessionActor:
         if isinstance(op, UserTurnOp):
             self._start_turn(op)
         elif isinstance(op, InterruptOp):
+            self._assert_actor(op.actor)
             await self._interrupt()
         elif isinstance(op, ToolPermissionOp):
             await self._resolve_tool_permission(op)
@@ -274,6 +344,12 @@ class SessionActor:
             ):
                 async for event in self._open_turn_stream(op):
                     run_id = event.run_id
+                    # Whitelist source for active-chain replay filtering: the
+                    # in-flight run must never be dropped by the active_tip
+                    # filter while it is still streaming (it has no
+                    # ``rag_conversations`` row until persist). Idempotent —
+                    # same value every iteration.
+                    self._active_run_id = run_id
                     # Re-stamp with an actor-assigned, gap-free per-turn
                     # sequence. The LangGraph runtime can emit colliding
                     # ``.sequence`` values across parallel branches (a tool
@@ -385,6 +461,7 @@ class SessionActor:
             await self._store.append_response_items(
                 run_id=run_id,
                 session_id=self.session_id,
+                user_id=self.owner_user_id,
                 items=[
                     response_item_from_message(
                         role="user",
@@ -454,14 +531,21 @@ class SessionActor:
             )
             return
         try:
-            if op.kind == "approve":
-                proposal = await service.approve_proposal(
-                    op.proposal_id, actor=op.actor
-                )
-            else:
-                proposal = await service.reject_proposal(
-                    op.proposal_id, actor=op.actor
-                )
+            # Proposal executors build ledger repos at call time and resolve
+            # the owner from the ambient tenancy ContextVar. The WS submission
+            # loop runs outside any request scope, so without this the owner
+            # falls back to None -> first-created ledger, writing one user's
+            # approval into another user's ledger. Mirror the HTTP approve path
+            # (get_current_user -> set_ledger_owner_user_id) by scoping here.
+            with ledger_owner_scope(self.owner_user_id):
+                if op.kind == "approve":
+                    proposal = await service.approve_proposal(
+                        op.proposal_id, actor=op.actor
+                    )
+                else:
+                    proposal = await service.reject_proposal(
+                        op.proposal_id, actor=op.actor
+                    )
         except KeyError:
             self._broadcast(
                 {
@@ -513,6 +597,7 @@ class SessionActor:
             records = await self._store.append_batch(
                 run_id=run_id,
                 session_id=self.session_id,
+                user_id=self.owner_user_id,
                 events=events,
             )
             for record in records:
@@ -563,7 +648,10 @@ class SessionActor:
     async def _reconcile_running_turns(self) -> None:
         """On cold rebuild/restart, mark never-terminated turns aborted (Q7)."""
         try:
-            run_ids = await self._store.running_run_ids(self.session_id)
+            run_ids = await self._store.running_run_ids(
+                self.session_id,
+                user_id=self.owner_user_id,
+            )
         except Exception as exc:
             logger.warning(
                 "session_actor_reconcile_failed",
@@ -576,7 +664,10 @@ class SessionActor:
             await self._emit_aborted(run_id, reason="server_restart")
 
     async def _next_seq_for_run(self, run_id: str) -> int:
-        records = await self._store.list_events(run_id=run_id)
+        records = await self._store.list_events(
+            run_id=run_id,
+            user_id=self.owner_user_id,
+        )
         last = -1
         for record in records:
             last = max(last, record.seq)
@@ -608,22 +699,29 @@ class SessionManager:
         self._proposal_service = proposal_service
         self._grace_seconds = grace_seconds
         self._eviction_interval = eviction_interval_seconds
-        self._actors: dict[str, SessionActor] = {}
+        self._actors: dict[tuple[str, str], SessionActor] = {}
         self._lock = asyncio.Lock()
         self._eviction_task: asyncio.Task[None] | None = None
 
-    async def get_or_create(self, session_id: str) -> SessionActor:
+    async def get_or_create(
+        self,
+        session_id: str,
+        *,
+        owner_user_id: str,
+    ) -> SessionActor:
         async with self._lock:
-            actor = self._actors.get(session_id)
+            key = (owner_user_id, session_id)
+            actor = self._actors.get(key)
             if actor is None or actor.closed:
                 actor = SessionActor(
                     session_id,
+                    owner_user_id=owner_user_id,
                     chat_service=self._chat_service,
                     event_store=self._event_store,
                     proposal_service=self._proposal_service,
                     grace_seconds=self._grace_seconds,
                 )
-                self._actors[session_id] = actor
+                self._actors[key] = actor
         await actor.ensure_started()
         return actor
 
@@ -649,12 +747,12 @@ class SessionManager:
         now = time.monotonic()
         async with self._lock:
             evictable = [
-                session_id
-                for session_id, actor in self._actors.items()
+                key
+                for key, actor in self._actors.items()
                 if actor.is_evictable(now=now)
             ]
-            for session_id in evictable:
-                actor = self._actors.pop(session_id, None)
+            for key in evictable:
+                actor = self._actors.pop(key, None)
                 if actor is not None:
                     await actor.close()
         if evictable:

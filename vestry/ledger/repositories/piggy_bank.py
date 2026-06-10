@@ -635,8 +635,9 @@ class LedgerPiggyBankRepository(LedgerRepositoryBase):
 
     async def get_events(self, piggy_bank_id: str) -> list[PiggyBankEvent]:
         async with session_scope() as session:
+            ledger_id = await self._resolve_ledger_id(session)
             row = await session.get(PiggyBankModel, self._coerce_uuid(piggy_bank_id))
-            if row is None:
+            if row is None or row.ledger_id != ledger_id:
                 return []
             events = (
                 await session.execute(

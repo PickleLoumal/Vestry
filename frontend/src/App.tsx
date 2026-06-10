@@ -18,6 +18,7 @@ import {
   ChatSessionHistoryPage,
   DreamMemoryPage,
   DreamRunDetailPage,
+  GoalsPage,
   InstallmentsPage,
   LandingPage,
   LoginPage,
@@ -60,6 +61,7 @@ function AppContent() {
           <Route path="/quant" element={<QuantPage />} />
           <Route path="/transactions" element={<TransactionsPage />} />
           <Route path="/savings" element={<SavingsPage />} />
+          <Route path="/goals" element={<GoalsPage />} />
           <Route path="/chat" element={<ChatPage />} />
           <Route path="/chat/history" element={<ChatSessionHistoryPage />} />
           <Route path="/chat/runtime-inspector" element={<RuntimeInspectorPage />} />

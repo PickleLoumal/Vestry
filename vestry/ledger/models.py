@@ -1022,6 +1022,132 @@ class PiggyBankEventModel(Base):
     )
 
 
+class GoalModel(Base):
+    __tablename__ = "goals"
+    __table_args__ = (
+        CheckConstraint(
+            "status IN ('draft', 'active', 'paused', 'completed', 'archived')",
+            name="ck_goals_status_valid",
+        ),
+        CheckConstraint(
+            "priority IN ('critical', 'standard', 'aspirational')",
+            name="ck_goals_priority_valid",
+        ),
+        CheckConstraint(
+            "scope_type IN ('ledger', 'account', 'category', 'tag', 'piggy_bank')",
+            name="ck_goals_scope_type_valid",
+        ),
+        Index("ix_goals_ledger_status_priority", "ledger_id", "status", "priority"),
+    )
+
+    id: Mapped[uuid.UUID] = mapped_column(
+        UUID(as_uuid=True), primary_key=True, default=uuid.uuid4
+    )
+    ledger_id: Mapped[uuid.UUID] = mapped_column(
+        UUID(as_uuid=True),
+        ForeignKey("ledgers.id", ondelete="CASCADE"),
+        nullable=False,
+        index=True,
+    )
+    title: Mapped[str] = mapped_column(String(255), nullable=False)
+    template_id: Mapped[str] = mapped_column(String(128), nullable=False, index=True)
+    status: Mapped[str] = mapped_column(
+        String(32), nullable=False, default="draft", server_default="draft", index=True
+    )
+    priority: Mapped[str] = mapped_column(
+        String(32),
+        nullable=False,
+        default="standard",
+        server_default="standard",
+        index=True,
+    )
+    scope_type: Mapped[str] = mapped_column(
+        String(32), nullable=False, default="ledger", server_default="ledger"
+    )
+    scope_ref_id: Mapped[str | None] = mapped_column(String(128), nullable=True)
+    scope_value: Mapped[str | None] = mapped_column(String(255), nullable=True)
+    primary_metric: Mapped[dict | None] = mapped_column(JSONB, nullable=True)
+    guardrails: Mapped[list[dict]] = mapped_column(
+        JSONB, nullable=False, default=list, server_default=text("'[]'::jsonb")
+    )
+    target_date: Mapped[date | None] = mapped_column(Date, nullable=True)
+    linked_piggy_bank_id: Mapped[uuid.UUID | None] = mapped_column(
+        UUID(as_uuid=True),
+        ForeignKey("piggy_banks.id", ondelete="SET NULL"),
+        nullable=True,
+        index=True,
+    )
+    metadata_json: Mapped[dict] = mapped_column(
+        "metadata",
+        JSONB,
+        nullable=False,
+        default=dict,
+        server_default=text("'{}'::jsonb"),
+    )
+    created_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True),
+        nullable=False,
+        server_default=func.now(),
+    )
+    updated_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True),
+        nullable=False,
+        server_default=func.now(),
+        onupdate=func.now(),
+    )
+
+
+class GoalEvaluationSnapshotModel(Base):
+    __tablename__ = "goal_evaluation_snapshots"
+    __table_args__ = (
+        Index(
+            "ix_goal_evaluation_snapshots_goal_evaluated",
+            "goal_id",
+            "evaluated_at",
+        ),
+    )
+
+    id: Mapped[uuid.UUID] = mapped_column(
+        UUID(as_uuid=True), primary_key=True, default=uuid.uuid4
+    )
+    goal_id: Mapped[uuid.UUID] = mapped_column(
+        UUID(as_uuid=True),
+        ForeignKey("goals.id", ondelete="CASCADE"),
+        nullable=False,
+        index=True,
+    )
+    ledger_id: Mapped[uuid.UUID] = mapped_column(
+        UUID(as_uuid=True),
+        ForeignKey("ledgers.id", ondelete="CASCADE"),
+        nullable=False,
+        index=True,
+    )
+    evaluated_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True),
+        nullable=False,
+        server_default=func.now(),
+    )
+    primary_metric_value: Mapped[dict] = mapped_column(
+        JSONB, nullable=False, default=dict, server_default=text("'{}'::jsonb")
+    )
+    guardrail_values: Mapped[list[dict]] = mapped_column(
+        JSONB, nullable=False, default=list, server_default=text("'[]'::jsonb")
+    )
+    health_score: Mapped[Decimal | None] = mapped_column(Numeric(5, 2), nullable=True)
+    status: Mapped[str] = mapped_column(String(32), nullable=False)
+    blockers: Mapped[list[dict]] = mapped_column(
+        JSONB, nullable=False, default=list, server_default=text("'[]'::jsonb")
+    )
+    quant_meta: Mapped[dict] = mapped_column(
+        JSONB, nullable=False, default=dict, server_default=text("'{}'::jsonb")
+    )
+    created_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True),
+        nullable=False,
+        server_default=func.now(),
+    )
+
+
 # --- Approval-gated proposals (legacy single + grouped batches) ----------------
 
 

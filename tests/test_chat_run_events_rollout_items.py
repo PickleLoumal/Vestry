@@ -26,19 +26,21 @@ class _FakeConnection:
         self.fetch_calls.append((sql, args))
         run_id = str(args[0])
         session_id = str(args[1])
-        item_kind = str(args[2])
-        seqs = list(args[3])
+        user_id = args[2]
+        item_kind = str(args[3])
+        seqs = list(args[4])
         return [
             {
                 "global_seq": index + 1,
                 "run_id": run_id,
                 "session_id": session_id,
+                "user_id": user_id,
                 "seq": seq,
                 "item_kind": item_kind,
                 "event": payload,
                 "created_at": datetime(2026, 5, 30, tzinfo=UTC),
             }
-            for index, (seq, payload) in enumerate(zip(seqs, args[4], strict=True))
+            for index, (seq, payload) in enumerate(zip(seqs, args[5], strict=True))
         ]
 
     async def fetchval(self, sql: str, *args: Any) -> int:
@@ -92,7 +94,7 @@ async def test_append_response_items_uses_kind_scoped_seq() -> None:
     assert [record.seq for record in records] == [4, 5]
     sql, args = memory.conn.fetch_calls[-1]
     assert "ON CONFLICT (run_id, item_kind, seq) DO NOTHING" in sql
-    assert args[2] == ITEM_KIND_RESPONSE_ITEM
+    assert args[3] == ITEM_KIND_RESPONSE_ITEM
 
 
 @pytest.mark.asyncio
@@ -122,4 +124,4 @@ async def test_append_context_checkpoint_uses_context_checkpoint_kind() -> None:
     assert records[0].event["replacement_history"][0]["content"] == "kept"
     sql, args = memory.conn.fetch_calls[-1]
     assert "ON CONFLICT (run_id, item_kind, seq) DO NOTHING" in sql
-    assert args[2] == ITEM_KIND_CONTEXT_CHECKPOINT
+    assert args[3] == ITEM_KIND_CONTEXT_CHECKPOINT

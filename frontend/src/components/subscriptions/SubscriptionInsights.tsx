@@ -1,4 +1,3 @@
-import { Card, CardContent } from '@/components/ui/Card'
 import { Skeleton } from '@/components/ui/skeleton'
 import { cn } from '@/lib/utils'
 import type { MarketQuote, SubscriptionResponse } from '@/shared/api/generated/model'
@@ -26,15 +25,13 @@ function PanelShell({
   children: React.ReactNode
 }) {
   return (
-    <Card className="rounded-[18px] border border-zinc-200/20 bg-[#F7F7F7] px-1.5 pb-1.5 pt-0 text-left shadow-[0_1px_2px_rgba(0,0,0,0.02),0_4px_12px_rgba(0,0,0,0.025)]">
-      <div className="flex h-[29px] w-full items-center justify-between px-1">
-        <span className="text-xs font-normal text-muted-foreground">{label}</span>
-        {meta && <span className="text-[11px] tabular-nums text-muted-foreground/70">{meta}</span>}
-      </div>
-      <Card className="overflow-hidden rounded-xl border border-zinc-200/25 bg-white shadow-[0_1px_2px_rgba(0,0,0,0.04),0_10px_24px_rgba(0,0,0,0.05)] ring-1 ring-black/[0.02]">
-        <CardContent className="flex h-[280px] min-h-0 flex-col p-5">{children}</CardContent>
-      </Card>
-    </Card>
+    <section className="min-w-0">
+      <header className="flex items-baseline justify-between gap-4 border-b border-zinc-100 pb-3">
+        <h2 className="text-[13px] font-medium tracking-tight text-zinc-900">{label}</h2>
+        {meta && <span className="text-[11px] tabular-nums text-zinc-400">{meta}</span>}
+      </header>
+      <div className="flex h-[280px] min-h-0 flex-col pt-5">{children}</div>
+    </section>
   )
 }
 
@@ -401,7 +398,10 @@ export function SubscriptionInsights({
   fxRates,
 }: SubscriptionInsightsProps) {
   return (
-    <section aria-label="Subscription insights" className="grid items-start gap-4 lg:grid-cols-2">
+    <section
+      aria-label="Subscription insights"
+      className="grid items-start gap-x-14 gap-y-10 lg:grid-cols-2"
+    >
       <CadenceMixPanel
         subscriptions={subscriptions}
         baseCurrency={baseCurrency}

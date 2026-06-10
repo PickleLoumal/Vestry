@@ -1,26 +1,21 @@
 import './landing.css'
-import { motion, useScroll, useSpring } from 'framer-motion'
 import { useEffect } from 'react'
-import { ArchitectureSection } from '../../components/landing/ArchitectureSection'
-import { CapabilitiesSection } from '../../components/landing/CapabilitiesSection'
-import { Footer } from '../../components/landing/Footer'
-import { ForWhomSection } from '../../components/landing/ForWhomSection'
+import { CtaSection } from '../../components/landing/CtaSection'
+import { FaqSection } from '../../components/landing/FaqSection'
+import { FeatureSections } from '../../components/landing/FeatureSections'
 import { HeroSection } from '../../components/landing/HeroSection'
+import { LandingNav } from '../../components/landing/LandingNav'
+import { LedgerSection } from '../../components/landing/LedgerSection'
 import { ManifestoSection } from '../../components/landing/ManifestoSection'
-import { MarketGapSection } from '../../components/landing/MarketGapSection'
-import { ProofSection } from '../../components/landing/ProofSection'
-import { RoadmapSection } from '../../components/landing/RoadmapSection'
+import { PrinciplesSection } from '../../components/landing/PrinciplesSection'
+import { StatsSection } from '../../components/landing/StatsSection'
 
-// New narrative arc:
-//   00 hero       — name the audience, name the moat
-//   01 manifesto  — the missing layer (chart vs question)
-//   02 gap        — four tombstones (Mint/Cleo/Origin/ChatGPT) + 4×7 comparison table
-//   03 architecture — how it actually thinks (kept; strongest visual)
-//   04 proof      — six receipts: things we do, others cannot
-//   05 demo       — capabilities, watch it reason
-//   06 who        — four named personas + honest exclusion
-//   07 roadmap    — confident phases, no fake bank-sync promises
-//   08 footer     — waitlist, location-agnostic
+// Ramp Intelligence-mirrored structure: particle-ring hero (headline + email
+// capture) → three design principles → three themed AI grids built from the
+// real product surfaces (books / team / plans, each a Ramp-style asymmetric
+// tile grid) → one dark manifesto band → the deliberately-non-AI ledger
+// compressed into a single grid → dark big-number proof cards → accordion
+// FAQ → CTA. Functional, not technical: no architecture talk on the page.
 export function LandingPage() {
   useEffect(() => {
     window.scrollTo(0, 0)
@@ -29,29 +24,17 @@ export function LandingPage() {
     }
   }, [])
 
-  const { scrollYProgress } = useScroll()
-  const scaleX = useSpring(scrollYProgress, {
-    stiffness: 100,
-    damping: 30,
-    restDelta: 0.001,
-  })
-
   return (
-    <div className="min-h-screen bg-[#f5f4f0] font-sans text-[16px] text-zinc-900 font-normal tracking-[-0.01em] relative">
-      <motion.div
-        style={{ scaleX }}
-        className="fixed top-0 left-0 right-0 h-px bg-zinc-900 z-[60] origin-left"
-      />
-
+    <div className="min-h-screen bg-white font-sans text-[16px] text-zinc-900 font-normal tracking-[-0.01em]">
+      <LandingNav />
       <HeroSection />
+      <PrinciplesSection />
+      <FeatureSections />
       <ManifestoSection />
-      <MarketGapSection />
-      <ArchitectureSection />
-      <ProofSection />
-      <CapabilitiesSection />
-      <ForWhomSection />
-      <RoadmapSection />
-      <Footer />
+      <LedgerSection />
+      <StatsSection />
+      <FaqSection />
+      <CtaSection />
     </div>
   )
 }

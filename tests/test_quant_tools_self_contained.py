@@ -48,6 +48,12 @@ class _StubSqlRepo:
                     "average": 443.3,
                     "median": 438.9,
                     "max": 891.0,
+                    "standard_deviation": 363.75,
+                    "variance": 132313.14,
+                    "p75": 665.95,
+                    "p90": 800.76,
+                    "p95": 845.88,
+                    "reserve_hint": 134.81,
                     "active_months": 2,
                     "zero_months": 1,
                     "coefficient_of_variation": 0.82,
@@ -67,6 +73,12 @@ class _StubSqlRepo:
                     "average": 0.0,
                     "median": 0.0,
                     "max": 0.0,
+                    "standard_deviation": 0.0,
+                    "variance": 0.0,
+                    "p75": 0.0,
+                    "p90": 0.0,
+                    "p95": 0.0,
+                    "reserve_hint": 0.0,
                     "active_months": 0,
                     "zero_months": 3,
                     "coefficient_of_variation": 0.0,
@@ -91,6 +103,23 @@ class _StubCashflowEngine:
             status="SAFE",
         )
 
+    def calculate_bankruptcy_probability(self, **kwargs):
+        self.last_kwargs = kwargs
+        return {
+            "bankruptcy_probability": 0.01,
+            "median_final_assets": 100.0,
+            "num_simulations": kwargs["num_simulations"],
+        }
+
+
+class _StubMarketDataEngine:
+    def __init__(self) -> None:
+        self.calls: list[dict[str, object]] = []
+
+    async def get_historical_returns(self, *, tickers: list[str], period: str):
+        self.calls.append({"tickers": tickers, "period": period})
+        return {"tickers": tickers, "period": period}
+
 
 @pytest.mark.asyncio
 async def test_cashflow_project_runway_impl_resolves_none_params_from_ledger() -> None:
@@ -105,6 +134,45 @@ async def test_cashflow_project_runway_impl_resolves_none_params_from_ledger() -
     assert kw["monthly_income"] == 10_000.0
     assert kw["monthly_expense"] == 6_400.0
     assert out["base_scenario_months"] == 12.0
+
+
+@pytest.mark.asyncio
+async def test_market_historical_returns_rejects_unbounded_ticker_fanout() -> None:
+    from vestry.agents.quant import tools as qt
+
+    market_engine = _StubMarketDataEngine()
+    agent = SimpleNamespace(market_data_engine=market_engine)
+
+    with pytest.raises(ValueError, match="Too many tickers"):
+        await qt.market_historical_returns_impl(
+            agent,
+            tickers=[f"T{i}" for i in range(11)],
+            period="5y",
+        )
+
+    assert market_engine.calls == []
+
+
+@pytest.mark.asyncio
+async def test_cashflow_bankruptcy_rejects_excessive_simulation_controls() -> None:
+    from vestry.agents.quant import tools as qt
+
+    agent = SimpleNamespace(
+        sql_repo=_StubSqlRepo(),
+        cashflow_engine=_StubCashflowEngine(),
+    )
+
+    with pytest.raises(ValueError, match="num_simulations"):
+        await qt.cashflow_bankruptcy_prob_impl(
+            agent,
+            liquid_assets=100_000.0,
+            monthly_income=10_000.0,
+            monthly_expense=8_000.0,
+            num_simulations=50_001,
+            months=120,
+        )
+
+    assert agent.cashflow_engine.last_kwargs is None
 
 
 @pytest.mark.asyncio
@@ -144,7 +212,74 @@ async def test_quant_get_budget_diagnostics_impl_returns_fit_metrics() -> None:
     assert social["category"] == "社交"
     assert social["monthly_amounts"]["2026-02"] == 0.0
     assert social["average"] == 443.3
+    assert social["p75"] == 665.95
+    assert social["p90"] == 800.76
+    assert social["p95"] == 845.88
+    assert social["reserve_hint"] == 134.81
     phone = out["budget_diagnostics"]["categories"][1]
     assert phone["category_type"] == "sparse_observed"
     assert phone["requires_user_confirmation"] is True
     assert phone["sparse"] is True
+
+
+class _StubGoalRepo:
+    def __init__(self, rows: list[dict]) -> None:
+        self._rows = rows
+        self.list_calls: list[bool] = []
+
+    async def list(self, *, active_only: bool = False) -> list[dict]:
+        self.list_calls.append(active_only)
+        return self._rows if not active_only else [
+            row for row in self._rows if row.get("status") == "active"
+        ]
+
+
+@pytest.mark.asyncio
+async def test_quant_get_goals_impl_lists_active_goals(monkeypatch) -> None:
+    from vestry.agents.quant import tools as qt
+
+    repo = _StubGoalRepo([
+        {
+            "id": "g-1",
+            "title": "Emergency Fund",
+            "status": "active",
+            "priority": "critical",
+            "scope_type": "ledger",
+            "primary_metric": {
+                "metric_id": "liquid_assets",
+                "operator": "gte",
+                "target_value": 100000,
+                "unit": "HKD",
+            },
+            "target_date": "2026-12-31",
+            "latest_snapshot": {"status": "on_track"},
+        },
+    ])
+    monkeypatch.setattr(qt, "LedgerGoalRepository", lambda *a, **k: repo)
+    monkeypatch.setattr(qt, "get_runtime_user_id", lambda: "user-1")
+
+    out = await qt.quant_get_goals_impl(agent=object())
+
+    assert repo.list_calls == [True]
+    assert out["count"] == 1
+    goal = out["goals"][0]
+    assert goal["title"] == "Emergency Fund"
+    assert goal["primary_metric"] == "liquid_assets >= 100000 HKD"
+    assert goal["current_status"] == "on_track"
+    assert out["summary"] == "1 active goal: Emergency Fund"
+
+
+@pytest.mark.asyncio
+async def test_quant_get_goals_impl_reports_no_active_goals(monkeypatch) -> None:
+    from vestry.agents.quant import tools as qt
+
+    repo = _StubGoalRepo([])
+    monkeypatch.setattr(qt, "LedgerGoalRepository", lambda *a, **k: repo)
+    monkeypatch.setattr(qt, "get_runtime_user_id", lambda: None)
+    monkeypatch.setattr(qt, "get_ledger_owner_user_id", lambda: None)
+
+    out = await qt.quant_get_goals_impl(agent=object())
+
+    assert out["count"] == 0
+    assert out["goals"] == []
+    assert out["summary"] == "No active goals are recorded for this account."

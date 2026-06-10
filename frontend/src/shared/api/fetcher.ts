@@ -131,10 +131,11 @@ export async function customFetch<TResponse>(
   // Handle errors
   if (!response.ok) {
     let errorBody: unknown
+    const errorText = await response.text()
     try {
-      errorBody = await response.json()
+      errorBody = errorText ? JSON.parse(errorText) : null
     } catch {
-      errorBody = await response.text()
+      errorBody = errorText
     }
 
     const message =

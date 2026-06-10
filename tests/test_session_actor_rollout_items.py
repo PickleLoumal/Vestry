@@ -26,6 +26,7 @@ class _FakeStore:
         *,
         run_id: str,
         session_id: str,
+        user_id: str | None = None,
         events: list[Any],
     ) -> list[ChatRunEventRecord]:
         self.batches.append((run_id, session_id, tuple(events)))
@@ -37,6 +38,7 @@ class _FakeStore:
                     global_seq=self._global_seq,
                     run_id=run_id,
                     session_id=session_id,
+                    user_id=user_id,
                     seq=int(event.sequence),
                     item_kind="emitted_event",
                     event=event.model_dump(mode="json", exclude_none=True),
@@ -50,9 +52,10 @@ class _FakeStore:
         *,
         run_id: str,
         session_id: str,
+        user_id: str | None = None,
         items: list[Any],
     ) -> list[ChatRunEventRecord]:
-        del run_id, session_id
+        del run_id, session_id, user_id
         self.response_items.extend(
             item.model_dump(mode="json", exclude_none=True) for item in items
         )
@@ -89,6 +92,7 @@ async def test_session_actor_persists_response_items_after_successful_turn() -> 
     store = _FakeStore()
     actor = SessionActor(
         "session-1",
+        owner_user_id="dev-token",
         chat_service=_FakeChatService(),  # type: ignore[arg-type]
         event_store=store,  # type: ignore[arg-type]
     )
@@ -125,6 +129,7 @@ async def test_session_actor_persists_provider_visible_run_started_input() -> No
     store = _FakeStore()
     actor = SessionActor(
         "session-1",
+        owner_user_id="dev-token",
         chat_service=_FakeChatService(),  # type: ignore[arg-type]
         event_store=store,  # type: ignore[arg-type]
     )

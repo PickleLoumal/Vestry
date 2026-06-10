@@ -1,8 +1,20 @@
-import { Fragment, useEffect, useMemo, useState } from 'react'
+import {
+  Fragment,
+  type ReactNode,
+  createContext,
+  useContext,
+  useEffect,
+  useMemo,
+  useState,
+} from 'react'
 
 import { useAccountsForType } from '@/components/transactions/api'
 import { buildCategoryTree } from '@/components/transactions/categoryUi'
-import type { CategoryOption, TransactionType } from '@/components/transactions/types'
+import type {
+  AccountsForTypeResponse,
+  CategoryOption,
+  TransactionType,
+} from '@/components/transactions/types'
 import {
   resolveBusinessTagOptions,
   useTransactionBusinessTags,
@@ -13,13 +25,11 @@ import { Badge } from '@/components/ui/badge'
 import { Separator } from '@/components/ui/separator'
 import { cn } from '@/lib/utils'
 import { useListCategoriesCategoriesGet } from '@/shared/api'
-import { ledgerBusinessTagCoveredByOptions } from '@/shared/businessTags'
+import { type BusinessTagsPayload, ledgerBusinessTagCoveredByOptions } from '@/shared/businessTags'
 import type { ProposalItemView } from '../proposals/types'
-import {
-  type BudgetPlanScope,
-  budgetPlanScenarioTitle,
-  renderBudgetPlanScenarioCard,
-} from './budgetPlan'
+import type { BudgetPlanScope } from './budgetPlan'
+import { BudgetPlanCarousel } from './budgetPlan/BudgetPlanCarousel'
+import { renderGoalCard } from './goal'
 import { renderInstallmentCard } from './installment'
 import { itemRequiresBudgetTag, normalizedTagValues } from './shared/businessTags'
 import type { ProposalLedgerDraftCtx } from './shared/controls'
@@ -36,6 +46,28 @@ import {
   groupInvoiceLinesByDirectionalSection,
 } from './transaction'
 import type { ProposalCardProps } from './types'
+
+export type ToolPermissionCardLookupData = {
+  accountsData?: AccountsForTypeResponse
+  categories?: CategoryOption[]
+  businessTagsData?: BusinessTagsPayload
+}
+
+const ToolPermissionCardLookupDataContext = createContext<ToolPermissionCardLookupData | null>(null)
+
+export function ToolPermissionCardLookupDataProvider({
+  children,
+  value,
+}: {
+  children: ReactNode
+  value: ToolPermissionCardLookupData
+}) {
+  return (
+    <ToolPermissionCardLookupDataContext.Provider value={value}>
+      {children}
+    </ToolPermissionCardLookupDataContext.Provider>
+  )
+}
 
 const transactionCategoryBucket = (txnType: string): 'income' | 'expense' =>
   String(txnType ?? '')
@@ -55,12 +87,12 @@ export function useProposalGroupController({
   onApproveProposalGroup,
   onApproveProposalGroupItem,
   onRejectProposalGroup,
+  onRejectProposalGroupItem,
   onEditProposalGroupItem,
 }: ProposalCardProps) {
   const [pendingAction, setPendingAction] = useState<'approve' | 'reject' | null>(null)
   const [pendingBudgetItemId, setPendingBudgetItemId] = useState<string | null>(null)
-  const [budgetPlanScopes, setBudgetPlanScopes] = useState<Record<string, BudgetPlanScope>>({})
-  const [activeBudgetItemId, setActiveBudgetItemId] = useState<string | null>(null)
+  const [pendingBudgetAction, setPendingBudgetAction] = useState<'approve' | 'reject' | null>(null)
   const [editingItemId, setEditingItemId] = useState<string | null>(null)
   const [draftValues, setDraftValues] = useState<Record<string, DraftValue>>({})
   const [initialDraftValues, setInitialDraftValues] = useState<Record<string, DraftValue>>({})
@@ -82,14 +114,9 @@ export function useProposalGroupController({
   const isInstallmentGroup =
     proposalGroup.kind === 'create_installment' || proposalGroup.kind === 'settle_installment'
   const isBudgetPlanGroup = proposalGroup.kind === 'budget_plan'
+  const isGoalGroup = proposalGroup.kind === 'goal'
   const isSubscriptionGroup =
     proposalGroup.kind === 'subscription_change' || proposalGroup.kind === 'create_subscription'
-  const activeBudgetItem = useMemo(() => {
-    if (!isBudgetPlanGroup || items.length === 0) {
-      return null
-    }
-    return items.find((item) => item.item_id === activeBudgetItemId) ?? items[0]
-  }, [activeBudgetItemId, isBudgetPlanGroup, items])
   const hasPendingItems = items.some((item) => item.status === 'pending')
   const canEdit = canAct && isPendingGroup && !!onEditProposalGroupItem
   const groupApproveLabel = items.length > 1 ? 'Approve all' : 'Approve'
@@ -209,7 +236,10 @@ export function useProposalGroupController({
     }
   }
 
-  const handleBudgetPlanApprove = async (item: ProposalItemView) => {
+  const handleBudgetPlanApprove = async (
+    item: ProposalItemView,
+    scope: Exclude<BudgetPlanScope, ''>
+  ) => {
     if (
       !canAct ||
       pendingAction !== null ||
@@ -219,11 +249,8 @@ export function useProposalGroupController({
     ) {
       return
     }
-    const scope = budgetPlanScopes[item.item_id]
-    if (scope !== 'this_month' && scope !== 'from_month') {
-      return
-    }
     setPendingBudgetItemId(item.item_id)
+    setPendingBudgetAction('approve')
     try {
       await onApproveProposalGroupItem(
         messageId,
@@ -235,6 +262,32 @@ export function useProposalGroupController({
       )
     } finally {
       setPendingBudgetItemId(null)
+      setPendingBudgetAction(null)
+    }
+  }
+
+  const handleBudgetPlanReject = async (item: ProposalItemView) => {
+    if (
+      !canAct ||
+      pendingAction !== null ||
+      pendingBudgetItemId !== null ||
+      savingEdit ||
+      !onRejectProposalGroupItem
+    ) {
+      return
+    }
+    setPendingBudgetItemId(item.item_id)
+    setPendingBudgetAction('reject')
+    try {
+      await onRejectProposalGroupItem(
+        messageId,
+        proposalGroup.group_id,
+        item.item_id,
+        proposalGroup.version
+      )
+    } finally {
+      setPendingBudgetItemId(null)
+      setPendingBudgetAction(null)
     }
   }
 
@@ -347,6 +400,7 @@ export function useProposalGroupController({
     subscriptionLedgerEditActive ||
     isInstallmentGroup
   const categoryLookupActive = ledgerLookupActive || isBudgetPlanGroup
+  const lookupData = useContext(ToolPermissionCardLookupDataContext)
 
   const draftTxnType = useMemo((): TransactionType => {
     if (installmentLedgerEditActive || !ledgerEditActive || !editingItem) {
@@ -368,13 +422,22 @@ export function useProposalGroupController({
     return 'expense'
   }, [installmentLedgerEditActive, ledgerEditActive, editingItem, draftValues.type])
 
-  const { data: accountsData } = useAccountsForType(draftTxnType, { enabled: ledgerLookupActive })
-  const { data: categoriesRes } = useListCategoriesCategoriesGet({
-    query: { enabled: categoryLookupActive },
+  const { data: queriedAccountsData } = useAccountsForType(draftTxnType, {
+    enabled: ledgerLookupActive && !lookupData?.accountsData,
   })
-  const { data: businessTagsData } = useTransactionBusinessTags()
+  const accountsData = lookupData?.accountsData ?? queriedAccountsData
+  const { data: categoriesRes } = useListCategoriesCategoriesGet({
+    query: { enabled: categoryLookupActive && !lookupData?.categories },
+  })
+  const { data: queriedBusinessTagsData } = useTransactionBusinessTags({
+    enabled: !lookupData?.businessTagsData,
+  })
+  const businessTagsData = lookupData?.businessTagsData ?? queriedBusinessTagsData
 
   const categories = useMemo((): CategoryOption[] => {
+    if (lookupData?.categories) {
+      return lookupData.categories
+    }
     if (
       categoriesRes &&
       'items' in categoriesRes &&
@@ -383,7 +446,7 @@ export function useProposalGroupController({
       return (categoriesRes as { items: CategoryOption[] }).items
     }
     return []
-  }, [categoriesRes])
+  }, [categoriesRes, lookupData?.categories])
 
   const categoryOptions = useMemo(() => {
     if (!categoryLookupActive) {
@@ -447,15 +510,6 @@ export function useProposalGroupController({
     [draftTxnType, accountsData, categoryOptions, tagOptions]
   )
 
-  useEffect(() => {
-    if (!isBudgetPlanGroup || items.length === 0) {
-      return
-    }
-    if (!activeBudgetItemId || !items.some((item) => item.item_id === activeBudgetItemId)) {
-      setActiveBudgetItemId(items[0].item_id)
-    }
-  }, [activeBudgetItemId, isBudgetPlanGroup, items])
-
   // Drop account IDs that are invalid for the loaded `/accounts/for-type?transaction_type=` payload.
   useEffect(() => {
     if (!ledgerLookupActive || !accountsData) {
@@ -514,13 +568,11 @@ export function useProposalGroupController({
     onApproveProposalGroup,
     onApproveProposalGroupItem,
     onRejectProposalGroup,
+    onRejectProposalGroupItem,
     onEditProposalGroupItem,
     pendingAction,
     pendingBudgetItemId,
-    budgetPlanScopes,
-    setBudgetPlanScopes,
-    activeBudgetItemId,
-    setActiveBudgetItemId,
+    pendingBudgetAction,
     editingItemId,
     draftValues,
     setDraftValues,
@@ -531,8 +583,8 @@ export function useProposalGroupController({
     isPendingGroup,
     isInstallmentGroup,
     isBudgetPlanGroup,
+    isGoalGroup,
     isSubscriptionGroup,
-    activeBudgetItem,
     hasPendingItems,
     canEdit,
     groupApproveLabel,
@@ -544,6 +596,7 @@ export function useProposalGroupController({
     saveEdit,
     handleGroupDecision,
     handleBudgetPlanApprove,
+    handleBudgetPlanReject,
     invoiceDate,
     invoiceTotals,
     visibleInvoiceLines,
@@ -578,12 +631,11 @@ export const ProposalGroupCard = (props: ProposalCardProps) => {
     onApproveProposalGroup,
     onApproveProposalGroupItem,
     onRejectProposalGroup,
+    onRejectProposalGroupItem,
     onEditProposalGroupItem,
     pendingAction,
     pendingBudgetItemId,
-    budgetPlanScopes,
-    setBudgetPlanScopes,
-    setActiveBudgetItemId,
+    pendingBudgetAction,
     editingItemId,
     draftValues,
     setDraftValues,
@@ -593,8 +645,8 @@ export const ProposalGroupCard = (props: ProposalCardProps) => {
     isPendingGroup,
     isInstallmentGroup,
     isBudgetPlanGroup,
+    isGoalGroup,
     isSubscriptionGroup,
-    activeBudgetItem,
     hasPendingItems,
     canEdit,
     groupApproveLabel,
@@ -606,6 +658,7 @@ export const ProposalGroupCard = (props: ProposalCardProps) => {
     saveEdit,
     handleGroupDecision,
     handleBudgetPlanApprove,
+    handleBudgetPlanReject,
     invoiceDate,
     invoiceTotals,
     visibleInvoiceLines,
@@ -616,6 +669,116 @@ export const ProposalGroupCard = (props: ProposalCardProps) => {
     editingItemMissingRequiredTag,
     proposalLedgerDraftCtx,
   } = controller
+
+  // Budget plans render as standalone stacked cards — no outer Proposal shell, header,
+  // footer, or group-level approve/reject. Each scenario card owns its own scope + approve.
+  if (isBudgetPlanGroup) {
+    return (
+      <BudgetPlanCarousel
+        items={items}
+        approveScenario={handleBudgetPlanApprove}
+        rejectScenario={handleBudgetPlanReject}
+        pendingItemId={pendingBudgetItemId}
+        pendingItemAction={pendingBudgetAction}
+        canApproveItem={canAct && isPendingGroup && Boolean(onApproveProposalGroupItem)}
+        canRejectItem={canAct && isPendingGroup && Boolean(onRejectProposalGroupItem)}
+        categoryLabelById={categoryLabelById}
+        inlineFactCtx={inlineFactCtx}
+        allocationPalette={props.budgetAllocationPalette}
+      />
+    )
+  }
+
+  // Goals render as standalone self-owned cards — no generic Proposal shell/header.
+  // The card owns its memo + group-level approve/reject (single goal item per group).
+  if (isGoalGroup) {
+    const goalEditing = editingItemId !== null
+    return (
+      <div className="flex flex-col gap-4">
+        {items.map((item, index) => (
+          <Fragment key={item.item_id}>
+            {index > 0 ? <Separator className="my-1 bg-zinc-100" decorative /> : null}
+            <div className="rounded-2xl border border-zinc-200/70 bg-white px-5 py-5 shadow-[0_1px_2px_rgba(0,0,0,0.03),0_12px_28px_-12px_rgba(0,0,0,0.12)]">
+              {renderGoalCard(
+                item,
+                editingItemId === item.item_id,
+                editableFieldsForItem(item),
+                draftValues,
+                setDraftValues,
+                startEdit,
+                cancelEdit,
+                saveEdit,
+                savingEdit,
+                canEdit
+              )}
+              {index === items.length - 1 && !goalEditing ? (
+                <div className="mt-5 flex flex-col gap-3 border-t border-zinc-100 pt-4">
+                  {proposalGroup.summary ? (
+                    <p className="text-pretty text-[12px] leading-relaxed text-zinc-500">
+                      {renderInlineFactRefs(
+                        proposalGroup.summary,
+                        inlineFactCtx,
+                        'goal-proposal-summary'
+                      )}
+                    </p>
+                  ) : null}
+                  {isPendingGroup && hasPendingItems ? (
+                    <div className="flex flex-wrap items-center justify-end gap-1.5">
+                      <Button
+                        type="button"
+                        variant="ghost"
+                        size="sm"
+                        className="h-7 gap-1.5 px-1.5 text-[12px] font-normal text-zinc-500 hover:text-zinc-800"
+                        disabled={
+                          !canAct ||
+                          pendingAction !== null ||
+                          savingEdit ||
+                          !onRejectProposalGroup
+                        }
+                        aria-busy={pendingAction === 'reject'}
+                        onClick={() => {
+                          void handleGroupDecision(false)
+                        }}
+                      >
+                        {pendingAction === 'reject' ? 'Rejecting\u2026' : groupRejectLabel}
+                      </Button>
+                      <Button
+                        type="button"
+                        size="sm"
+                        className="h-7 gap-1 rounded-md px-2.5 text-[12px] font-medium"
+                        disabled={
+                          !canAct ||
+                          pendingAction !== null ||
+                          savingEdit ||
+                          !onApproveProposalGroup
+                        }
+                        aria-busy={pendingAction === 'approve'}
+                        onClick={() => {
+                          void handleGroupDecision(true)
+                        }}
+                      >
+                        {pendingAction === 'approve' ? 'Approving\u2026' : groupApproveLabel}
+                      </Button>
+                    </div>
+                  ) : !isPendingGroup ? (
+                    <div className="flex items-center justify-end">
+                      <Badge
+                        variant={proposalStatusBadgeVariant(proposalGroup.status)}
+                        size="sm"
+                        className="shrink-0"
+                      >
+                        {proposalStatusLabel(proposalGroup.status)}
+                      </Badge>
+                    </div>
+                  ) : null}
+                </div>
+              ) : null}
+            </div>
+          </Fragment>
+        ))}
+      </div>
+    )
+  }
 
   return (
     <Card className="overflow-hidden rounded-[18px] border-transparent bg-card shadow-[0_0_0_1px_rgba(0,0,0,0.025),0_10px_24px_rgba(0,0,0,0.04)]">
@@ -648,7 +811,7 @@ export const ProposalGroupCard = (props: ProposalCardProps) => {
                   {renderInlineFactRefs(proposalGroup.summary, inlineFactCtx, 'proposal-summary')}
                 </p>
               </>
-            ) : isBudgetPlanGroup ? null : (
+            ) : (
               <span className="tabular-nums text-[10px] text-zinc-500">
                 Version {proposalGroup.version}
               </span>
@@ -664,64 +827,7 @@ export const ProposalGroupCard = (props: ProposalCardProps) => {
 
       <CardContent className="flex flex-col gap-0 p-0">
         <div className={cn('overflow-x-auto px-6 pb-5', isSubscriptionGroup && 'pb-30 pt-5')}>
-          {isBudgetPlanGroup ? (
-            <div className="flex flex-col gap-4">
-              {items.length > 1 ? (
-                <div
-                  className="flex flex-wrap items-center gap-1.5"
-                  role="tablist"
-                  aria-label="Budget plan scenarios"
-                >
-                  {items.map((item) => {
-                    const active = item.item_id === activeBudgetItem?.item_id
-                    return (
-                      <button
-                        key={item.item_id}
-                        type="button"
-                        role="tab"
-                        aria-selected={active}
-                        className={cn(
-                          'h-7 rounded-md border px-2.5 text-[11px] transition-colors',
-                          active
-                            ? 'border-foreground bg-foreground text-background'
-                            : 'border-border bg-background text-muted-foreground hover:bg-muted/60 hover:text-foreground'
-                        )}
-                        onClick={() => setActiveBudgetItemId(item.item_id)}
-                      >
-                        {budgetPlanScenarioTitle(item)}
-                      </button>
-                    )
-                  })}
-                </div>
-              ) : null}
-              <div className="relative pb-6">
-                {items.length > 1 ? (
-                  <>
-                    <div className="absolute inset-x-4 bottom-3 top-3 rounded-lg border border-border/25 bg-muted/30" />
-                    <div className="absolute inset-x-8 bottom-0 top-6 rounded-lg border border-border/20 bg-muted/15" />
-                  </>
-                ) : null}
-                <div className="relative z-10 rounded-lg border border-border/55 bg-card px-4 shadow-[0_1px_2px_rgba(0,0,0,0.025)]">
-                  {activeBudgetItem
-                    ? renderBudgetPlanScenarioCard(
-                        activeBudgetItem,
-                        budgetPlanScopes[activeBudgetItem.item_id] ?? '',
-                        (scope) =>
-                          setBudgetPlanScopes((current) => ({
-                            ...current,
-                            [activeBudgetItem.item_id]: scope,
-                          })),
-                        handleBudgetPlanApprove,
-                        pendingBudgetItemId,
-                        canAct && isPendingGroup && Boolean(onApproveProposalGroupItem),
-                        categoryLabelById,
-                        inlineFactCtx
-                      )
-                    : null}
-                </div>
-              </div>
-            </div>
-          ) : isInstallmentGroup ? (
+          {isInstallmentGroup ? (
             <div className="flex flex-col gap-4">
               {items.map((item) => (
                 <Fragment key={item.item_id}>
@@ -811,27 +917,25 @@ export const ProposalGroupCard = (props: ProposalCardProps) => {
           >
             {pendingAction === 'reject' ? 'Rejecting…' : groupRejectLabel}
           </Button>
-          {!isBudgetPlanGroup ? (
-            <Button
-              type="button"
-              size="sm"
-              className="h-7 gap-1 rounded-md px-2.5 text-[12px] font-medium"
-              disabled={
-                !canAct ||
-                pendingAction !== null ||
-                savingEdit ||
-                hasMissingRequiredTags ||
-                !onApproveProposalGroup
-              }
-              aria-disabled={installmentPolicyTogglePending !== null}
-              aria-busy={pendingAction === 'approve'}
-              onClick={() => {
-                void handleGroupDecision(true)
-              }}
-            >
-              {pendingAction === 'approve' ? 'Approving…' : groupApproveLabel}
-            </Button>
-          ) : null}
+          <Button
+            type="button"
+            size="sm"
+            className="h-7 gap-1 rounded-md px-2.5 text-[12px] font-medium"
+            disabled={
+              !canAct ||
+              pendingAction !== null ||
+              savingEdit ||
+              hasMissingRequiredTags ||
+              !onApproveProposalGroup
+            }
+            aria-disabled={installmentPolicyTogglePending !== null}
+            aria-busy={pendingAction === 'approve'}
+            onClick={() => {
+              void handleGroupDecision(true)
+            }}
+          >
+            {pendingAction === 'approve' ? 'Approving…' : groupApproveLabel}
+          </Button>
         </div>
       ) : !isPendingGroup && isSubscriptionGroup ? (
         <div className="flex items-center justify-end bg-background px-6 pb-[22px] pt-2">

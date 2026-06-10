@@ -4,6 +4,7 @@
   "version": "0.0.0",
   "type": "module",
   "overrides": {
+    "@radix-ui/react-presence": "1.1.6-rc.1780446666442",
     "react": "$react",
     "react-dom": "$react-dom"
   },
@@ -75,6 +76,7 @@
     "react-dom": "19.2.0",
     "react-markdown": "^10.1.0",
     "react-router-dom": "^7.9.6",
+    "recharts": "^3.8.1",
     "rehype-katex": "^7.0.1",
     "remark-gfm": "^4.0.1",
     "remark-math": "^6.0.0",

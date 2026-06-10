@@ -6,11 +6,8 @@ import { ArrowLeftRight, ChevronRight } from 'lucide-react'
 import { useEffect, useMemo, useRef, useState } from 'react'
 import { useNavigate, useParams } from 'react-router-dom'
 
-import emvChipUrl from '@/assets/cards/emv-chip.png'
-import mastercardSymbolUrl from '@/assets/cards/mastercard-symbol.svg'
-import visaLogoUrl from '@/assets/cards/visa-logo.svg'
+import { AccountCardFace } from '@/components/accounts/AccountCardFace'
 import { AccountsWorkspaceHeader } from '@/components/accounts/AccountsWorkspaceHeader'
-import { resolveCardNetwork } from '@/components/accounts/CreditCardVisual'
 import { MonthlyDayPickerField } from '@/components/accounts/MonthlyDayPickerField'
 import { StatementStatusIcon } from '@/components/accounts/StatementStatusIcon'
 import { AccountTransactionEditForm } from '@/components/transactions/AccountTransactionEditForm'
@@ -161,6 +158,8 @@ type AccountSettingsUpdatePayload = AccountUpdateRequest & {
   credit_card?: CreditCardProfileUpdatePayload | null
 }
 
+const EMPTY_STATEMENTS: CreditCardStatement[] = []
+
 function normalizeMinimumPaymentRule(value: string | null | undefined): MinimumPaymentRule {
   return value === 'fixed_amount' ? 'fixed_amount' : 'issuer_default'
 }
@@ -200,6 +199,14 @@ function moneyInputToApiString(raw: string): string | null {
   const n = Number(s)
   if (!Number.isFinite(n)) return null
   return s
+}
+
+function setsEqual<T>(a: Set<T>, b: Set<T>): boolean {
+  if (a.size !== b.size) return false
+  for (const value of a) {
+    if (!b.has(value)) return false
+  }
+  return true
 }
 
 /**
@@ -486,49 +493,6 @@ function impliedBalanceAtMonthStart(
   return currentBalance - monthToDateNet
 }
 
-/**
- * Contactless / NFC mark (card style): nested arcs with a common center on the **left**,
- * opening to the **right** (innermost arc omitted — three strokes).
- */
-function ContactlessPaymentMark({ className }: { className?: string }) {
-  const stroke = 1.6
-  const cx = 0.75
-  const cy = 12
-  /** Narrower fan — arcs reach further along the horizontal. */
-  const halfDeg = 36
-  const φ = (halfDeg * Math.PI) / 180
-  const cos = Math.cos(φ)
-  const sin = Math.sin(φ)
-  /** Three nested arcs (innermost / smallest ring omitted). */
-  const radii = [7.1, 11.3, 15.6]
-
-  return (
-    // biome-ignore lint/a11y/noSvgWithoutTitle: Decorative contactless mark is hidden from assistive tech.
-    <svg
-      className={className}
-      viewBox="0 0 28 24"
-      fill="none"
-      xmlns="http://www.w3.org/2000/svg"
-      aria-hidden
-    >
-      {radii.map((r) => {
-        const x = cx + r * cos
-        const yTop = cy - r * sin
-        const yBot = cy + r * sin
-        return (
-          <path
-            key={r}
-            d={`M ${x.toFixed(2)} ${yTop.toFixed(2)} A ${r} ${r} 0 0 1 ${x.toFixed(2)} ${yBot.toFixed(2)}`}
-            stroke="currentColor"
-            strokeWidth={stroke}
-            strokeLinecap="round"
-          />
-        )
-      })}
-    </svg>
-  )
-}
-
 const TX_LIST_DECIMALS = { minimumFractionDigits: 2, maximumFractionDigits: 2 } as const
 
 function TransactionTableRow({
@@ -663,14 +627,6 @@ function formatActivityDate(value: string): string {
     month: 'short',
     day: 'numeric',
   })
-}
-
-function formatTimelineDateParts(value: string): { month: string; day: string } {
-  const date = parseTxLocalDate(value)
-  return {
-    month: date.toLocaleDateString('en-US', { month: 'short' }),
-    day: date.toLocaleDateString('en-US', { day: 'numeric' }),
-  }
 }
 
 function formatTimelineDateLabel(value: string): string {
@@ -883,8 +839,7 @@ export function AccountDetailPage() {
   const queryClient = useQueryClient()
 
   const [balanceEditOpen, setBalanceEditOpen] = useState(false)
-  const [reconcileAmountFieldKey, setReconcileAmountFieldKey] = useState(0)
-  const [reconcileSeedAmount, setReconcileSeedAmount] = useState('')
+  const [reconcileAmountValue, setReconcileAmountValue] = useState('')
   const [reconcileNotes, setReconcileNotes] = useState('')
   const [reconcileBusy, setReconcileBusy] = useState(false)
   const [reconcileFlash, setReconcileFlash] = useState<string | null>(null)
@@ -962,7 +917,7 @@ export function AccountDetailPage() {
   )
 
   const statementsQueryKey = ['accounts', accountId, 'statements']
-  const { data: statements = [], isLoading: statementsLoading } = useQuery({
+  const { data: statementsData, isLoading: statementsLoading } = useQuery({
     queryKey: statementsQueryKey,
     enabled: Boolean(accountId && isCreditCardAccount),
     queryFn: () => {
@@ -972,6 +927,7 @@ export function AccountDetailPage() {
       })
     },
   })
+  const statements = statementsData ?? EMPTY_STATEMENTS
 
   const statementGroups = useMemo(() => {
     const sorted = statements
@@ -1066,12 +1022,14 @@ export function AccountDetailPage() {
   useEffect(() => {
     if (!isCreditCardAccount || statementGroups.length === 0) {
       statementCollapseDefaultSignatureRef.current = null
-      setCollapsedStatementKeys(new Set())
+      setCollapsedStatementKeys((current) => (current.size === 0 ? current : new Set()))
       return
     }
     if (statementCollapseDefaultSignatureRef.current === statementCollapseDefaultSignature) return
     statementCollapseDefaultSignatureRef.current = statementCollapseDefaultSignature
-    setCollapsedStatementKeys(defaultCollapsedStatementKeys)
+    setCollapsedStatementKeys((current) =>
+      setsEqual(current, defaultCollapsedStatementKeys) ? current : defaultCollapsedStatementKeys
+    )
   }, [
     defaultCollapsedStatementKeys,
     isCreditCardAccount,
@@ -1088,7 +1046,7 @@ export function AccountDetailPage() {
       el.select()
     })
     return () => window.cancelAnimationFrame(frame)
-  }, [balanceEditOpen, reconcileAmountFieldKey])
+  }, [balanceEditOpen])
 
   const momChange = useMemo(() => {
     if (!account) return { pct: null as number | null, label: 'MoM' as const }
@@ -1123,7 +1081,6 @@ export function AccountDetailPage() {
     )
   }
 
-  const network = resolveCardNetwork(account.card_network, account.name)
   const isCreditCard = account.subtype === 'credit_card'
   const creditCard = account.credit_card as CreditCardDetailMetrics | null | undefined
   const fundingAccounts = accounts.filter(
@@ -1169,11 +1126,6 @@ export function AccountDetailPage() {
     .filter((p) => p.type === 'fraction' || p.type === 'decimal')
     .map((p) => p.value)
     .join('')
-  const accountBadgeLabel = isCreditCard
-    ? `Stmt ${creditCard?.statement_day ?? '—'} · Due ${creditCard?.payment_due_day ?? '—'}`
-    : account.subtype
-      ? account.subtype.replaceAll('_', ' ')
-      : account.currency_code
   const balanceLabel = isCreditCard
     ? (cardCreditBalance ?? 0) > 0
       ? 'Card credit balance'
@@ -1279,8 +1231,7 @@ export function AccountDetailPage() {
     if (!account) return
     setReconcileFlash(null)
     setReconcileError(null)
-    const rawFromDom = targetAmountInputRef.current?.value ?? ''
-    const targetWire = moneyInputToApiString(rawFromDom)
+    const targetWire = moneyInputToApiString(reconcileAmountValue)
     if (!targetWire) {
       setReconcileError('Enter a valid amount.')
       return
@@ -1403,45 +1354,8 @@ export function AccountDetailPage() {
         {/* New Header Section */}
         <div className="mb-8 flex flex-col xl:flex-row gap-12 xl:items-center rounded-[24px] bg-[#F7F7F7] p-8 shadow-[0_1px_1px_rgb(0_0_0/0.04)]">
           {/* Left: Card */}
-          <div className="relative w-[320px] shrink-0">
-            {/* Back card — shows through translucent front via root backdrop-filter */}
-            <div className="absolute -right-3 top-3 bottom-3 z-0 w-[280px] rounded-2xl bg-[#333538] shadow-xl" />
-            {/* Front card: alpha gradient + blur on this layer so the stack “sees” the card behind */}
-            <div className="relative z-10 flex aspect-[1.586] w-[320px] flex-col justify-between overflow-hidden rounded-2xl border border-white/15 bg-gradient-to-br from-[#77bba6]/58 to-[#5a9a88]/42 p-6 text-white shadow-2xl backdrop-blur-md">
-              <div
-                aria-hidden
-                className="pointer-events-none absolute inset-0 rounded-2xl bg-gradient-to-tr from-white/15 via-white/[0.04] to-transparent"
-              />
-              <div className="relative z-10 flex justify-between items-start">
-                <div className="flex gap-1">
-                  <img
-                    src={emvChipUrl}
-                    alt=""
-                    width={82}
-                    height={50}
-                    draggable={false}
-                    className="h-8 w-auto select-none opacity-95 mix-blend-luminosity"
-                  />
-                </div>
-                <ContactlessPaymentMark className="size-6 shrink-0 opacity-90 text-white" />
-              </div>
-              <div className="relative z-10 flex justify-between items-end mt-auto">
-                <div>
-                  <div className="text-xs opacity-80 mb-1">{account.name}</div>
-                  <div className="text-xs font-mono opacity-80">{accountBadgeLabel}</div>
-                </div>
-                {network === 'visa' ? (
-                  <img src={visaLogoUrl} alt="" className="h-4 w-auto opacity-90" />
-                ) : network === 'mastercard' ? (
-                  <img src={mastercardSymbolUrl} alt="" className="h-8 w-auto opacity-90" />
-                ) : (
-                  <div className="flex -space-x-2">
-                    <div className="w-6 h-6 rounded-full bg-red-500/80 mix-blend-multiply" />
-                    <div className="w-6 h-6 rounded-full bg-yellow-500/80 mix-blend-multiply" />
-                  </div>
-                )}
-              </div>
-            </div>
+          <div className="w-[320px] shrink-0">
+            <AccountCardFace account={account} />
           </div>
 
           {/* Middle: Balance & Flow */}
@@ -1583,8 +1497,7 @@ export function AccountDetailPage() {
                 onClick={() => {
                   const snap = toLedgerAmountStringFromNumber(account.current_balance)
                   expectedBalanceSnapshotStrRef.current = snap
-                  setReconcileSeedAmount(snap)
-                  setReconcileAmountFieldKey((k) => k + 1)
+                  setReconcileAmountValue(snap)
                   setBalanceEditOpen(true)
                   setReconcileError(null)
                   setReconcileFlash(null)
@@ -2400,10 +2313,10 @@ export function AccountDetailPage() {
                 <div className="flex flex-col gap-1.5">
                   <div className="text-[11px] font-normal text-zinc-500">Target balance</div>
                   <Input
-                    key={`rec-amt-${account.id}-${reconcileAmountFieldKey}`}
                     ref={targetAmountInputRef}
                     inputMode="decimal"
-                    defaultValue={reconcileSeedAmount}
+                    value={reconcileAmountValue}
+                    onChange={(ev) => setReconcileAmountValue(ev.target.value)}
                     className="font-mono tabular-nums"
                     disabled={reconcileBusy}
                     autoComplete="off"

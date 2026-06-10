@@ -162,8 +162,9 @@ describe('AccountTransactionEditForm — business tag integration', () => {
       />
     )
 
+    // Legacy Chinese tag on the row resolves to its long English label option
     const tagTrigger = screen.getByRole('combobox', { name: /ledger tag/i })
-    expect(tagTrigger).toHaveTextContent('日常开支')
+    expect(tagTrigger).toHaveTextContent('Daily Expenses')
   })
 
   it('falls back to BUSINESS_TAG_FALLBACK when API returns empty tags', async () => {

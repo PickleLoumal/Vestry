@@ -42,7 +42,10 @@ class LedgerSubscriptionRepository(LedgerRepositoryBase):
     """CRUD operations for recurring subscriptions."""
 
     def _get_write_service(self) -> TransactionWriteService:
-        return TransactionWriteService(self._ledger_id)
+        return TransactionWriteService(
+            self._ledger_id,
+            owner_user_id=self._owner_user_id,
+        )
 
     def _get_fx_service(self) -> LedgerFxService:
         return LedgerFxService(self._ledger_id)
@@ -120,6 +123,11 @@ class LedgerSubscriptionRepository(LedgerRepositoryBase):
                     ledger_id=ledger_id,
                     category_id=self._uuid_str(category_uuid),
                 )
+            account_uuid = await self._resolve_account_id_for_ledger(
+                session=session,
+                ledger_id=ledger_id,
+                account_id=account_id,
+            )
             row = SubscriptionModel(
                 ledger_id=ledger_id,
                 name=name,
@@ -132,7 +140,7 @@ class LedgerSubscriptionRepository(LedgerRepositoryBase):
                 frequency=frequency,
                 billing_anchor_date=billing_anchor_date,
                 category_id=category_uuid,
-                account_id=self._coerce_uuid(account_id),
+                account_id=account_uuid,
                 tags=normalize_transaction_tags_for_write(tags or []),
                 auto_post=auto_post,
                 active=active,
@@ -187,7 +195,11 @@ class LedgerSubscriptionRepository(LedgerRepositoryBase):
                         )
                     row.category_id = new_cat
                 elif key in {"account_id"} and value is not None:
-                    row.account_id = self._coerce_uuid(value)
+                    row.account_id = await self._resolve_account_id_for_ledger(
+                        session=session,
+                        ledger_id=ledger_id,
+                        account_id=value,
+                    )
                 elif key == "tags":
                     raw_tags = value if isinstance(value, list) else []
                     row.tags = normalize_transaction_tags_for_write(raw_tags)
@@ -242,7 +254,7 @@ class LedgerSubscriptionRepository(LedgerRepositoryBase):
 
             for row in due_rows:
                 account = await session.get(AccountModel, row.account_id)
-                if account is None:
+                if account is None or account.ledger_id != ledger_id:
                     continue
                 subscription_id = self._uuid_str(row.id) or ""
                 paid_occurrence_dates = (
@@ -463,6 +475,21 @@ class LedgerSubscriptionRepository(LedgerRepositoryBase):
             paid_dates.add(tx_date)
 
         return paid_dates
+
+    async def _resolve_account_id_for_ledger(
+        self,
+        *,
+        session,
+        ledger_id,
+        account_id: str,
+    ):
+        account_uuid = self._coerce_uuid(account_id)
+        if account_uuid is None:
+            raise ValueError("account_id is required")
+        account = await session.get(AccountModel, account_uuid)
+        if account is None or account.ledger_id != ledger_id:
+            raise ValueError("Account not found in ledger")
+        return account_uuid
 
     def _transaction_matches_subscription(
         self,

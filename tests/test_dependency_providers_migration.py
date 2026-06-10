@@ -18,6 +18,7 @@ from vestry.presentation.dependencies import providers
 def _clear_provider_caches() -> None:
     providers.get_quant_tools.cache_clear()
     providers.get_scout_tools.cache_clear()
+    providers.get_goal_prompt_service.cache_clear()
     providers.get_guardian_agent.cache_clear()
     providers.get_knowledge_store.cache_clear()
     providers.get_langgraph_retrieval_service.cache_clear()
@@ -55,6 +56,9 @@ def test_get_graph_runtime_service_builds_langgraph_runtime_from_production_node
         node_services = SimpleNamespace(name="production-node-services")
         runtime_service = SimpleNamespace(name="graph-runtime-service")
         provider_registry = SimpleNamespace(name="provider-registry")
+        goal_prompt_service = SimpleNamespace(
+            active_goal_summaries=lambda: (),
+        )
 
         with (
             patch.object(
@@ -82,6 +86,11 @@ def test_get_graph_runtime_service_builds_langgraph_runtime_from_production_node
                 "get_langgraph_provider_registry",
                 return_value=provider_registry,
             ),
+            patch.object(
+                providers,
+                "get_goal_prompt_service",
+                return_value=goal_prompt_service,
+            ),
             patch(
                 "vestry.orchestrator.langgraph.nodes.build_production_node_services",
                 return_value=node_services,
@@ -99,6 +108,10 @@ def test_get_graph_runtime_service_builds_langgraph_runtime_from_production_node
         assert build_kwargs["guardian_agent"] is guardian_agent
         assert build_kwargs["tool_registry"] is tool_registry
         assert callable(build_kwargs["system_prompt_builder"])
+        assert (
+            build_kwargs["active_goal_provider"]
+            is goal_prompt_service.active_goal_summaries
+        )
         mock_get_tool_registry.assert_called_once_with(request_ctx=tool_pool_request)
         mock_runtime_cls.assert_called_once_with(
             node_services=node_services,
@@ -165,7 +178,7 @@ def test_get_tool_registry_reuses_base_registry_across_request_contexts():
             model="gemini-test",
         )
 
-        def _assemble_pool(base, request):
+        def _assemble_pool(_base, request):
             return RequestScopedToolPool(
                 request=request,
                 tool_defs=(),

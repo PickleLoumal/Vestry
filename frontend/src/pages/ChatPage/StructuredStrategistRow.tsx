@@ -63,6 +63,12 @@ export interface StructuredStrategistRowProps {
     groupId: string,
     version: number
   ) => Promise<void> | void
+  onRejectProposalGroupItem?: (
+    messageId: number,
+    groupId: string,
+    itemId: string,
+    version: number
+  ) => Promise<void> | void
   onEditProposalGroupItem?: (
     messageId: number,
     groupId: string,
@@ -188,6 +194,7 @@ const ProposalGroupSection = ({
   onApproveProposalGroup,
   onApproveProposalGroupItem,
   onRejectProposalGroup,
+  onRejectProposalGroupItem,
   onEditProposalGroupItem,
 }: {
   isLoading?: boolean
@@ -201,6 +208,7 @@ const ProposalGroupSection = ({
   onApproveProposalGroup?: StructuredStrategistRowProps['onApproveProposalGroup']
   onApproveProposalGroupItem?: StructuredStrategistRowProps['onApproveProposalGroupItem']
   onRejectProposalGroup?: StructuredStrategistRowProps['onRejectProposalGroup']
+  onRejectProposalGroupItem?: StructuredStrategistRowProps['onRejectProposalGroupItem']
   onEditProposalGroupItem?: StructuredStrategistRowProps['onEditProposalGroupItem']
 }) => {
   if (isLoading || proposalGroups.length === 0) {
@@ -222,6 +230,7 @@ const ProposalGroupSection = ({
           onApproveProposalGroup={onApproveProposalGroup}
           onApproveProposalGroupItem={onApproveProposalGroupItem}
           onRejectProposalGroup={onRejectProposalGroup}
+          onRejectProposalGroupItem={onRejectProposalGroupItem}
           onEditProposalGroupItem={onEditProposalGroupItem}
         />
       ))}
@@ -543,6 +552,7 @@ export const StructuredStrategistRow = ({
   onApproveProposalGroup,
   onApproveProposalGroupItem,
   onRejectProposalGroup,
+  onRejectProposalGroupItem,
   onEditProposalGroupItem,
   onToolPermissionDecision,
   onFeedback,
@@ -589,6 +599,7 @@ export const StructuredStrategistRow = ({
         onApproveProposalGroup={onApproveProposalGroup}
         onApproveProposalGroupItem={onApproveProposalGroupItem}
         onRejectProposalGroup={onRejectProposalGroup}
+        onRejectProposalGroupItem={onRejectProposalGroupItem}
         onEditProposalGroupItem={onEditProposalGroupItem}
       />
 

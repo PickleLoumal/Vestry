@@ -104,6 +104,19 @@ const toStringValue = (value: unknown): string | null =>
 const toNumberValue = (value: unknown): number | null =>
   typeof value === 'number' && Number.isFinite(value) ? value : null
 
+const formatMatchScore = (value: number): string => value.toFixed(2)
+
+const formatMatchBasis = (strategy: string | null, source: string | null): string | null => {
+  const labels: string[] = []
+  if (source) {
+    labels.push(source.replaceAll('_', ' '))
+  }
+  if (strategy && strategy !== source) {
+    labels.push(strategy.replaceAll('_', ' '))
+  }
+  return labels.length > 0 ? labels.join(' / ') : null
+}
+
 const toStringArray = (value: unknown): string[] => {
   if (!Array.isArray(value)) {
     return []
@@ -1463,6 +1476,15 @@ const ToolStepRow = ({ step }: { step: LogChunk }) => {
   const bookkeepingMatches = toBookkeepingMatchItems(metadata.bookkeeping_recent_matches)
   const bookkeepingConfidence = toStringValue(metadata.bookkeeping_confidence)
   const bookkeepingMatchCount = toNumberValue(metadata.bookkeeping_match_count)
+  const bookkeepingOverallScore = toNumberValue(metadata.bookkeeping_overall_score)
+  const bookkeepingAccountScore = toNumberValue(metadata.bookkeeping_top_account_score)
+  const bookkeepingCategoryScore = toNumberValue(metadata.bookkeeping_top_category_score)
+  const bookkeepingAccountConfidence = toStringValue(metadata.bookkeeping_account_confidence)
+  const bookkeepingCategoryConfidence = toStringValue(metadata.bookkeeping_category_confidence)
+  const bookkeepingMatchStrategy = toStringValue(metadata.bookkeeping_match_strategy)
+  const bookkeepingCandidateSource = toStringValue(metadata.bookkeeping_candidate_source)
+  const bookkeepingMatchedTerms = uniqueStrings(toStringArray(metadata.bookkeeping_matched_terms))
+  const bookkeepingBasis = formatMatchBasis(bookkeepingMatchStrategy, bookkeepingCandidateSource)
   const bookkeepingTopAccounts = Array.isArray(metadata.bookkeeping_top_accounts)
     ? metadata.bookkeeping_top_accounts
     : []
@@ -1513,6 +1535,11 @@ const ToolStepRow = ({ step }: { step: LogChunk }) => {
       bookkeepingTopCategories.length > 0 ||
       bookkeepingConfidence != null ||
       bookkeepingMatchCount != null ||
+      bookkeepingOverallScore != null ||
+      bookkeepingAccountConfidence != null ||
+      bookkeepingCategoryConfidence != null ||
+      bookkeepingBasis != null ||
+      bookkeepingMatchedTerms.length > 0 ||
       askedQuestionItems.length > 0 ||
       hasShockParams
   )
@@ -1636,10 +1663,20 @@ const ToolStepRow = ({ step }: { step: LogChunk }) => {
             ) : null}
           </div>
         )}
-      {(bookkeepingConfidence != null || bookkeepingMatchCount != null) &&
+      {(bookkeepingConfidence != null ||
+        bookkeepingMatchCount != null ||
+        bookkeepingOverallScore != null) &&
         renderMetaRow(
           'Match',
           <div className="flex flex-wrap gap-x-4 gap-y-1">
+            {bookkeepingOverallScore != null ? (
+              <span>
+                <span className="text-zinc-500">Score</span>
+                <span className="ml-2 text-zinc-700 tabular-nums">
+                  {formatMatchScore(bookkeepingOverallScore)}
+                </span>
+              </span>
+            ) : null}
             {bookkeepingConfidence != null ? (
               <span>
                 <span className="text-zinc-500">Confidence</span>
@@ -1654,12 +1691,58 @@ const ToolStepRow = ({ step }: { step: LogChunk }) => {
             ) : null}
           </div>
         )}
+      {(bookkeepingAccountConfidence != null ||
+        bookkeepingCategoryConfidence != null ||
+        bookkeepingBasis != null ||
+        bookkeepingMatchedTerms.length > 0) &&
+        renderMetaRow(
+          'Basis',
+          <div className="flex flex-wrap gap-x-4 gap-y-1">
+            {bookkeepingAccountConfidence != null ? (
+              <span>
+                <span className="text-zinc-500">Account</span>
+                <span className="ml-2 text-zinc-700">
+                  {bookkeepingAccountConfidence}
+                  {bookkeepingAccountScore != null
+                    ? ` ${formatMatchScore(bookkeepingAccountScore)}`
+                    : ''}
+                </span>
+              </span>
+            ) : null}
+            {bookkeepingCategoryConfidence != null ? (
+              <span>
+                <span className="text-zinc-500">Category</span>
+                <span className="ml-2 text-zinc-700">
+                  {bookkeepingCategoryConfidence}
+                  {bookkeepingCategoryScore != null
+                    ? ` ${formatMatchScore(bookkeepingCategoryScore)}`
+                    : ''}
+                </span>
+              </span>
+            ) : null}
+            {bookkeepingBasis != null ? (
+              <span>
+                <span className="text-zinc-500">Source</span>
+                <span className="ml-2 text-zinc-700">{bookkeepingBasis}</span>
+              </span>
+            ) : null}
+            {bookkeepingMatchedTerms.length > 0 ? (
+              <span>
+                <span className="text-zinc-500">Matched</span>
+                <span className="ml-2 text-zinc-700">{bookkeepingMatchedTerms.join(', ')}</span>
+              </span>
+            ) : null}
+          </div>
+        )}
       {bookkeepingMatches.length > 0 &&
         renderMetaRow(
           'Matches',
           <div className="space-y-2">
             {bookkeepingMatches.map((item, i) => (
-              <div key={`${item.date}-${item.description}-${i}`} className="text-[12px] text-zinc-600">
+              <div
+                key={`${item.date}-${item.description}-${i}`}
+                className="text-[12px] text-zinc-600"
+              >
                 <div className="text-zinc-700">
                   {item.description || 'Recent transaction'}
                   {item.amount ? (

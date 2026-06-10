@@ -115,6 +115,47 @@ export interface AccountsForTypeResponse {
   destination_accounts: AccountOption[]
 }
 
+/** A single category x month cell (reporting currency). */
+export interface CategoryMatrixCell {
+  period: string
+  income: number
+  expense: number
+  /** Backend-computed MoM expense change percentage; null when no comparable prior month. */
+  // biome-ignore lint/style/useNamingConvention: mirrors backend API wire shape.
+  expense_mom_pct?: number | null
+}
+
+/** One category row in the Accounts overview matrix (subtree rollup). */
+export interface CategoryMatrixRow {
+  category_id: string | null
+  category_name: string
+  category_path: string
+  parent_id: string | null
+  type: string
+  icon_key?: string | null
+  depth: number
+  monthly: CategoryMatrixCell[]
+}
+
+/** Response for GET /quant/category-matrix. */
+export interface CategoryMatrixResponse {
+  months: string[]
+  currency: string
+  cash_series: number[]
+  net_series: number[]
+  /** Trailing-window avg net burn per month, aligned to months[]. */
+  burn_series: number[]
+  /** Backend-computed total expense MoM percentage; null when no comparable prior month. */
+  expense_mom_pct_series?: (number | null)[]
+  /** Cash / trailing avg expense (months); null = never depletes. */
+  gross_runway_series: (number | null)[]
+  /** Cash / trailing avg net burn (months); null = surplus. */
+  net_runway_series: (number | null)[]
+  /** Cash / average net burn after income offsets expenses; null = surplus. */
+  stable_runway_series?: (number | null)[]
+  rows: CategoryMatrixRow[]
+}
+
 export interface CategoriesListResponse {
   categories: CategoryOption[]
 }

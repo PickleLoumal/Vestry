@@ -260,7 +260,212 @@ class LedgerBudgetRepository(LedgerRepositoryBase):
                 effective_month=effective_month,
             )
 
-    async def _budgetable_root_categories(self, *, session, ledger_id) -> list[CategoryModel]:
+    async def get_recent_allocation_averages(
+        self,
+        *,
+        month: str,
+        months: int = 3,
+    ) -> dict[str, Any]:
+        """Return trailing complete-month spend averages for categories and tags."""
+        stats = await self.get_recent_allocation_stats(month=month, months=months)
+        return {
+            "months": stats["months"],
+            "currency": stats["currency"],
+            "category_allocations": [
+                {"category_id": row["category_id"], "amount": row["amount"]}
+                for row in stats["category_allocations"]
+            ],
+            "tag_allocations": [
+                {"tag": row["tag"], "amount": row["amount"]}
+                for row in stats["tag_allocations"]
+            ],
+        }
+
+    async def get_recent_allocation_stats(
+        self,
+        *,
+        month: str,
+        months: int = BUDGET_HISTORY_WINDOW_MONTHS,
+    ) -> dict[str, Any]:
+        """Return trailing complete-month spending statistics for budget planning."""
+        target_month = date.fromisoformat(f"{month}-01")
+        month_count = max(1, int(months or BUDGET_HISTORY_WINDOW_MONTHS))
+        start_month = self._add_months(target_month, -month_count)
+        month_keys = [
+            self._add_months(start_month, offset).isoformat()[:7]
+            for offset in range(month_count)
+        ]
+        end_date = target_month - timedelta(days=1)
+
+        async with session_scope() as session:
+            ledger_id = await self._resolve_ledger_id(session)
+            ledger = await session.get(LedgerModel, ledger_id)
+            if ledger is None:
+                raise ValueError("Ledger not found")
+            base_currency = ledger.reporting_currency.upper()
+            root_categories = await self._budgetable_root_categories(
+                session=session,
+                ledger_id=ledger_id,
+            )
+            all_categories = (
+                (
+                    await session.execute(
+                        select(CategoryModel).where(
+                            CategoryModel.ledger_id == ledger_id
+                        )
+                    )
+                )
+                .scalars()
+                .all()
+            )
+            category_by_id: dict[Any, CategoryModel] = {
+                row.id: row for row in all_categories
+            }
+            root_id_set = {
+                self._uuid_str(category.id)
+                for category in root_categories
+                if self._uuid_str(category.id) is not None
+            }
+
+            def resolve_root_id(raw_category_id: Any) -> str | None:
+                cursor = self._coerce_uuid(raw_category_id)
+                visited: set[Any] = set()
+                while cursor is not None and cursor not in visited:
+                    visited.add(cursor)
+                    node = category_by_id.get(cursor)
+                    if node is None:
+                        return None
+                    if node.parent_id is None:
+                        return self._uuid_str(node.id)
+                    cursor = node.parent_id
+                return None
+
+            analytics_repo = LedgerAnalyticsRepository(
+                self._ledger_id,
+                owner_user_id=self._owner_user_id,
+            )
+            flow_rows = await analytics_repo._flow_rows(
+                session=session,
+                ledger_id=ledger_id,
+                base_currency=base_currency,
+                start_bound=start_month,
+                end_bound=end_date,
+                tx_type="expense",
+                respect_budget_exclusion=True,
+            )
+            flow_rows = await self._attach_tags_to_flow_rows(
+                session=session,
+                ledger_id=ledger_id,
+                flow_rows=flow_rows,
+            )
+
+            monthly_by_root = {
+                self._uuid_str(category.id): {
+                    month_key: Decimal("0") for month_key in month_keys
+                }
+                for category in root_categories
+                if self._uuid_str(category.id) is not None
+            }
+            monthly_by_tag: dict[str, dict[str, Decimal]] = {
+                tag: {month_key: Decimal("0") for month_key in month_keys}
+                for tag in self._ordered_plan_tags(list(PLAN_DEFAULT_BUDGET_TAGS))
+            }
+
+            for flow in flow_rows:
+                month_key = self._flow_month_key(flow.get("transaction_date"))
+                if month_key not in month_keys:
+                    continue
+                amount = Decimal(str(flow.get("amount_base") or 0))
+
+                root_id = resolve_root_id(flow.get("category_id"))
+                if root_id in root_id_set:
+                    monthly_by_root.setdefault(
+                        root_id,
+                        {key: Decimal("0") for key in month_keys},
+                    )[month_key] += amount
+
+                business_tag = extract_business_tag_from_stored(flow.get("tags") or [])
+                normalized_tag = self._normalize_plan_tag(business_tag)
+                if normalized_tag:
+                    monthly_by_tag.setdefault(
+                        normalized_tag,
+                        {key: Decimal("0") for key in month_keys},
+                    )[month_key] += amount
+
+            def percentile(values: list[float], pct: float) -> float:
+                if not values:
+                    return 0.0
+                if len(values) == 1:
+                    return values[0]
+                ordered = sorted(values)
+                rank = (len(ordered) - 1) * pct
+                lower = int(rank)
+                upper = min(lower + 1, len(ordered) - 1)
+                weight = rank - lower
+                return ordered[lower] * (1 - weight) + ordered[upper] * weight
+
+            def allocation_stats(monthly_amounts: dict[str, Decimal]) -> dict[str, Any]:
+                values = [
+                    float(monthly_amounts.get(key, Decimal("0")))
+                    for key in month_keys
+                ]
+                total = sum(values)
+                mean = total / month_count
+                variance = (
+                    sum((value - mean) ** 2 for value in values) / month_count
+                    if month_count > 0
+                    else 0.0
+                )
+                standard_deviation = variance**0.5
+                active_months = sum(1 for value in values if value > 0.005)
+                coefficient_of_variation = (
+                    standard_deviation / mean if mean > 0.005 else None
+                )
+                return {
+                    "amount": round(mean, 2),
+                    "mean_amount": round(mean, 2),
+                    "standard_deviation_amount": round(standard_deviation, 2),
+                    "variance_amount": round(variance, 2),
+                    "coefficient_of_variation": (
+                        round(coefficient_of_variation, 4)
+                        if coefficient_of_variation is not None
+                        else None
+                    ),
+                    "p75_amount": round(percentile(values, 0.75), 2),
+                    "p90_amount": round(percentile(values, 0.9), 2),
+                    "p95_amount": round(percentile(values, 0.95), 2),
+                    "active_months": active_months,
+                    "zero_months": month_count - active_months,
+                }
+
+            category_allocations = [
+                {
+                    "category_id": self._uuid_str(category.id),
+                    **allocation_stats(
+                        monthly_by_root.get(
+                            self._uuid_str(category.id),
+                            {month_key: Decimal("0") for month_key in month_keys},
+                        )
+                    ),
+                }
+                for category in root_categories
+                if self._uuid_str(category.id) is not None
+            ]
+            tag_allocations = [
+                {"tag": tag, **allocation_stats(monthly_amounts)}
+                for tag, monthly_amounts in monthly_by_tag.items()
+            ]
+
+        return {
+            "months": month_keys,
+            "currency": base_currency,
+            "category_allocations": category_allocations,
+            "tag_allocations": tag_allocations,
+        }
+
+    async def _budgetable_root_categories(
+        self, *, session, ledger_id
+    ) -> list[CategoryModel]:
         return (
             (
                 await session.execute(
@@ -432,7 +637,9 @@ class LedgerBudgetRepository(LedgerRepositoryBase):
         unallocated_amount = total_amount - allocated_amount
         remaining = total_amount - total_spent
         utilization_pct = (
-            (total_spent / total_amount * Decimal("100")) if total_amount > 0 else Decimal("0")
+            (total_spent / total_amount * Decimal("100"))
+            if total_amount > 0
+            else Decimal("0")
         )
         period_start, period_end = self._period_bounds(
             period_type="month",
@@ -493,7 +700,9 @@ class LedgerBudgetRepository(LedgerRepositoryBase):
                 (spent / allocated * Decimal("100")) if allocated > 0 else Decimal("0")
             )
             allocation_pct = (
-                (allocated / total_amount * Decimal("100")) if total_amount > 0 else Decimal("0")
+                (allocated / total_amount * Decimal("100"))
+                if total_amount > 0
+                else Decimal("0")
             )
             categories.append(
                 {
@@ -530,7 +739,9 @@ class LedgerBudgetRepository(LedgerRepositoryBase):
                 (spent / allocated * Decimal("100")) if allocated > 0 else Decimal("0")
             )
             allocation_pct = (
-                (allocated / total_amount * Decimal("100")) if total_amount > 0 else Decimal("0")
+                (allocated / total_amount * Decimal("100"))
+                if total_amount > 0
+                else Decimal("0")
             )
             tags.append(
                 {
@@ -645,7 +856,9 @@ class LedgerBudgetRepository(LedgerRepositoryBase):
             if period_day_count > 0
             else Decimal("0")
         )
-        expected_amount = min(total_amount, fixed_pace_basis + variable_budget * elapsed_ratio)
+        expected_amount = min(
+            total_amount, fixed_pace_basis + variable_budget * elapsed_ratio
+        )
         expected_pct = (
             expected_amount / total_amount * Decimal("100")
             if total_amount > 0
@@ -961,10 +1174,14 @@ class LedgerBudgetRepository(LedgerRepositoryBase):
         )
 
         all_category_rows = (
-            await session.execute(
-                select(CategoryModel).where(CategoryModel.ledger_id == ledger_id)
+            (
+                await session.execute(
+                    select(CategoryModel).where(CategoryModel.ledger_id == ledger_id)
+                )
             )
-        ).scalars().all()
+            .scalars()
+            .all()
+        )
         category_by_id: dict[Any, CategoryModel] = {
             row.id: row for row in all_category_rows
         }
@@ -1039,7 +1256,9 @@ class LedgerBudgetRepository(LedgerRepositoryBase):
         ledger_id,
         month: str,
     ) -> tuple[dict[str, Decimal], Decimal]:
-        start_date, end_date = self._period_bounds(period_type="month", period_value=month)
+        start_date, end_date = self._period_bounds(
+            period_type="month", period_value=month
+        )
         ledger = await session.get(LedgerModel, ledger_id)
         if ledger is None:
             raise ValueError("Ledger not found")
@@ -1059,10 +1278,14 @@ class LedgerBudgetRepository(LedgerRepositoryBase):
         )
 
         all_category_rows = (
-            await session.execute(
-                select(CategoryModel).where(CategoryModel.ledger_id == ledger_id)
+            (
+                await session.execute(
+                    select(CategoryModel).where(CategoryModel.ledger_id == ledger_id)
+                )
             )
-        ).scalars().all()
+            .scalars()
+            .all()
+        )
         cat_by_id: dict[Any, CategoryModel] = {row.id: row for row in all_category_rows}
 
         def resolve_root(cat_id: Any) -> CategoryModel | None:
@@ -1103,8 +1326,15 @@ class LedgerBudgetRepository(LedgerRepositoryBase):
         return TAG_BUDGET_LONG_LABELS.get(canonical, canonical)
 
     def _ordered_plan_tags(self, tags: list[str]) -> list[str]:
-        unique = {self._normalize_plan_tag(tag) for tag in tags if self._normalize_plan_tag(tag)}
-        return sorted(unique, key=lambda tag: self._tag_priority_rank(short_business_tag_label(tag)))
+        unique = {
+            self._normalize_plan_tag(tag)
+            for tag in tags
+            if self._normalize_plan_tag(tag)
+        }
+        return sorted(
+            unique,
+            key=lambda tag: self._tag_priority_rank(short_business_tag_label(tag)),
+        )
 
     async def _plan_spending_by_tag(
         self,
@@ -1114,7 +1344,9 @@ class LedgerBudgetRepository(LedgerRepositoryBase):
         month: str,
         configured_tags: list[str],
     ) -> dict[str, Decimal]:
-        start_date, end_date = self._period_bounds(period_type="month", period_value=month)
+        start_date, end_date = self._period_bounds(
+            period_type="month", period_value=month
+        )
         ledger = await session.get(LedgerModel, ledger_id)
         if ledger is None:
             raise ValueError("Ledger not found")
@@ -1227,7 +1459,9 @@ class LedgerBudgetRepository(LedgerRepositoryBase):
                 comparison_currency or normalized_base_currency
             ).upper()
             if normalized_comparison_currency != normalized_base_currency:
-                raise ValueError("comparison_currency must equal the ledger reporting currency")
+                raise ValueError(
+                    "comparison_currency must equal the ledger reporting currency"
+                )
             if comparison_amount_base is None:
                 computed_comparison_amount = amount
                 if normalized_currency != normalized_comparison_currency:
@@ -1354,16 +1588,18 @@ class LedgerBudgetRepository(LedgerRepositoryBase):
             rid = self._uuid_str(row.id)
             if not rid:
                 continue
-            out.append({
-                "id": f"virtual-cat:{rid}",
-                "category_id": rid,
-                "scope_type": "category",
-                "scope_value": None,
-                "scope_ref_id": rid,
-                "amount": 0.0,
-                "currency": base_currency,
-                "created_at": None,
-            })
+            out.append(
+                {
+                    "id": f"virtual-cat:{rid}",
+                    "category_id": rid,
+                    "scope_type": "category",
+                    "scope_value": None,
+                    "scope_ref_id": rid,
+                    "amount": 0.0,
+                    "currency": base_currency,
+                    "created_at": None,
+                }
+            )
         return out
 
     @staticmethod
@@ -1431,7 +1667,9 @@ class LedgerBudgetRepository(LedgerRepositoryBase):
                     ledger_id=ledger_id,
                     base_currency=base_currency,
                 )
-                budgets = self._merge_category_budgets_with_synthetic(budgets, synthetic)
+                budgets = self._merge_category_budgets_with_synthetic(
+                    budgets, synthetic
+                )
 
             if not budgets:
                 return {
@@ -1507,7 +1745,9 @@ class LedgerBudgetRepository(LedgerRepositoryBase):
             for budget in budgets
             if budget["scope_type"] == "tag" and budget["scope_value"] is not None
         ]
-        ordered_tag_budget_values = self._ordered_budget_tags(configured_tag_budget_values)
+        ordered_tag_budget_values = self._ordered_budget_tags(
+            configured_tag_budget_values
+        )
 
         spent_by_tag: dict[str, float] = {}
         unbudgeted_spent_base = 0.0
@@ -1518,7 +1758,9 @@ class LedgerBudgetRepository(LedgerRepositoryBase):
             total_spent_base += amount_v
             raw_tags = flow.get("tags") or []
             business_tag = extract_business_tag_from_stored(raw_tags)
-            canonical_tag = short_business_tag_label(business_tag) if business_tag else None
+            canonical_tag = (
+                short_business_tag_label(business_tag) if business_tag else None
+            )
             matched_tag = self._select_budget_tag(
                 [canonical_tag] if canonical_tag else [],
                 ordered_tag_budget_values,
@@ -1526,7 +1768,9 @@ class LedgerBudgetRepository(LedgerRepositoryBase):
             if matched_tag is None:
                 unbudgeted_spent_base += amount_v
             else:
-                spent_by_tag[matched_tag] = spent_by_tag.get(matched_tag, 0.0) + amount_v
+                spent_by_tag[matched_tag] = (
+                    spent_by_tag.get(matched_tag, 0.0) + amount_v
+                )
 
         items: list[dict[str, Any]] = []
         total_budget = 0.0
@@ -1545,40 +1789,48 @@ class LedgerBudgetRepository(LedgerRepositoryBase):
                 (spent / budget_amount * 100) if budget_amount > 0 else 0.0
             )
             total_budget += budget_amount
-            items.append({
-                "id": budget["id"],
-                "category_id": budget["category_id"],
-                "scope_type": budget["scope_type"],
-                "scope_value": budget["scope_value"],
-                "scope_ref_id": budget["scope_ref_id"],
-                "category_name": budget["scope_value"] or "Tag Budget",
-                "amount": round(budget_amount, 2),
-                "spent": round(spent, 2),
-                "remaining": round(remaining, 2),
-                "utilization_pct": round(utilization_pct, 2),
-                "currency": budget["currency"],
-            })
+            items.append(
+                {
+                    "id": budget["id"],
+                    "category_id": budget["category_id"],
+                    "scope_type": budget["scope_type"],
+                    "scope_value": budget["scope_value"],
+                    "scope_ref_id": budget["scope_ref_id"],
+                    "category_name": budget["scope_value"] or "Tag Budget",
+                    "amount": round(budget_amount, 2),
+                    "spent": round(spent, 2),
+                    "remaining": round(remaining, 2),
+                    "utilization_pct": round(utilization_pct, 2),
+                    "currency": budget["currency"],
+                }
+            )
 
         if unbudgeted_spent_base > 0:
-            items.append({
-                "id": f"unbudgeted:{period_type}:{period_value}",
-                "category_id": None,
-                "scope_type": "total",
-                "scope_value": None,
-                "scope_ref_id": None,
-                "category_name": "Unbudgeted",
-                "amount": 0.0,
-                "spent": round(unbudgeted_spent_base, 2),
-                "remaining": round(-unbudgeted_spent_base, 2),
-                "utilization_pct": 0.0,
-                "currency": base_currency,
-            })
+            items.append(
+                {
+                    "id": f"unbudgeted:{period_type}:{period_value}",
+                    "category_id": None,
+                    "scope_type": "total",
+                    "scope_value": None,
+                    "scope_ref_id": None,
+                    "category_name": "Unbudgeted",
+                    "amount": 0.0,
+                    "spent": round(unbudgeted_spent_base, 2),
+                    "remaining": round(-unbudgeted_spent_base, 2),
+                    "utilization_pct": 0.0,
+                    "currency": base_currency,
+                }
+            )
 
         spend_matched_to_budget_rows = sum(spent_by_tag.values())
-        total_spent_for_budget_usage = spend_matched_to_budget_rows + unbudgeted_spent_base
+        total_spent_for_budget_usage = (
+            spend_matched_to_budget_rows + unbudgeted_spent_base
+        )
         total_remaining = total_budget - total_spent_for_budget_usage
         total_utilization_pct = (
-            (total_spent_for_budget_usage / total_budget * 100) if total_budget > 0 else 0.0
+            (total_spent_for_budget_usage / total_budget * 100)
+            if total_budget > 0
+            else 0.0
         )
         return {
             "period_type": period_type,
@@ -1603,10 +1855,14 @@ class LedgerBudgetRepository(LedgerRepositoryBase):
     ) -> dict[str, Any]:
         """Category-scoped budget comparison: spend attributed by root category."""
         all_category_rows = (
-            await session.execute(
-                select(CategoryModel).where(CategoryModel.ledger_id == ledger_id)
+            (
+                await session.execute(
+                    select(CategoryModel).where(CategoryModel.ledger_id == ledger_id)
+                )
             )
-        ).scalars().all()
+            .scalars()
+            .all()
+        )
         cat_by_id: dict[Any, CategoryModel] = {row.id: row for row in all_category_rows}
 
         def resolve_root(cat_id: Any) -> CategoryModel | None:
@@ -1724,39 +1980,45 @@ class LedgerBudgetRepository(LedgerRepositoryBase):
                 (spent / budget_amount * 100) if budget_amount > 0 else 0.0
             )
             total_budget += budget_amount
-            items.append({
-                "id": budget["id"],
-                "category_id": budget["category_id"],
-                "scope_type": budget["scope_type"],
-                "scope_value": budget["scope_value"],
-                "scope_ref_id": budget["scope_ref_id"],
-                "category_name": category_name_map.get(ref_id_str, "Uncategorized"),
-                "amount": round(budget_amount, 2),
-                "spent": round(spent, 2),
-                "remaining": round(remaining, 2),
-                "utilization_pct": round(utilization_pct, 2),
-                "currency": budget["currency"],
-            })
+            items.append(
+                {
+                    "id": budget["id"],
+                    "category_id": budget["category_id"],
+                    "scope_type": budget["scope_type"],
+                    "scope_value": budget["scope_value"],
+                    "scope_ref_id": budget["scope_ref_id"],
+                    "category_name": category_name_map.get(ref_id_str, "Uncategorized"),
+                    "amount": round(budget_amount, 2),
+                    "spent": round(spent, 2),
+                    "remaining": round(remaining, 2),
+                    "utilization_pct": round(utilization_pct, 2),
+                    "currency": budget["currency"],
+                }
+            )
 
         if unbudgeted_spent_base > 0:
-            items.append({
-                "id": f"unbudgeted:{period_type}:{period_value}",
-                "category_id": None,
-                "scope_type": "total",
-                "scope_value": None,
-                "scope_ref_id": None,
-                "category_name": "Unbudgeted",
-                "amount": 0.0,
-                "spent": round(unbudgeted_spent_base, 2),
-                "remaining": round(-unbudgeted_spent_base, 2),
-                "utilization_pct": 0.0,
-                "currency": base_currency,
-            })
+            items.append(
+                {
+                    "id": f"unbudgeted:{period_type}:{period_value}",
+                    "category_id": None,
+                    "scope_type": "total",
+                    "scope_value": None,
+                    "scope_ref_id": None,
+                    "category_name": "Unbudgeted",
+                    "amount": 0.0,
+                    "spent": round(unbudgeted_spent_base, 2),
+                    "remaining": round(-unbudgeted_spent_base, 2),
+                    "utilization_pct": 0.0,
+                    "currency": base_currency,
+                }
+            )
 
         spend_matched_to_budget_rows = sum(spent_by_root.values())
         total_remaining = total_budget - spend_matched_to_budget_rows
         total_utilization_pct = (
-            (spend_matched_to_budget_rows / total_budget * 100) if total_budget > 0 else 0.0
+            (spend_matched_to_budget_rows / total_budget * 100)
+            if total_budget > 0
+            else 0.0
         )
         return {
             "period_type": period_type,
@@ -1820,7 +2082,9 @@ class LedgerBudgetRepository(LedgerRepositoryBase):
             for budget in budgets
             if budget["scope_type"] == "category" and budget["scope_ref_id"] is not None
         ]
-        category_ids = [category_id for category_id in category_ids if category_id is not None]
+        category_ids = [
+            category_id for category_id in category_ids if category_id is not None
+        ]
         if category_ids:
             category_rows = (
                 await session.execute(
@@ -2011,7 +2275,10 @@ class LedgerBudgetRepository(LedgerRepositoryBase):
         if normalized_scope_type == "tag":
             if normalized_scope_value is None:
                 raise ValueError("tag scope requires scope_value")
-            if normalized_scope_ref_id is not None or normalized_category_id is not None:
+            if (
+                normalized_scope_ref_id is not None
+                or normalized_category_id is not None
+            ):
                 raise ValueError("tag scope cannot include scope_ref_id or category_id")
             return "tag", normalized_scope_value, None, None
 
@@ -2102,8 +2369,12 @@ class LedgerBudgetRepository(LedgerRepositoryBase):
 
             overlap_days = (overlap_end - overlap_start).days + 1
             month_days = (month_end - month_start).days + 1
-            comparison_amount = Decimal(str(row.comparison_amount_base or row.amount or 0))
-            contribution = comparison_amount * Decimal(overlap_days) / Decimal(month_days)
+            comparison_amount = Decimal(
+                str(row.comparison_amount_base or row.amount or 0)
+            )
+            contribution = (
+                comparison_amount * Decimal(overlap_days) / Decimal(month_days)
+            )
             scope_key = self._budget_scope_key(
                 scope_type=row.scope_type,
                 scope_value=row.scope_value,
@@ -2125,7 +2396,9 @@ class LedgerBudgetRepository(LedgerRepositoryBase):
                     "scope_value": scope_key[1],
                     "scope_ref_id": scope_key[2],
                     "amount_decimal": Decimal("0"),
-                    "currency": row.comparison_currency or row.currency or base_currency,
+                    "currency": row.comparison_currency
+                    or row.currency
+                    or base_currency,
                     "created_at": row.created_at,
                 },
             )
@@ -2261,7 +2534,10 @@ class LedgerBudgetRepository(LedgerRepositoryBase):
     ) -> list[dict[str, Any]]:
         if not flow_rows:
             return []
-        if all("tags" in flow_row and flow_row["tags"] is not None for flow_row in flow_rows):
+        if all(
+            "tags" in flow_row and flow_row["tags"] is not None
+            for flow_row in flow_rows
+        ):
             return flow_rows
 
         flow_ids = [
@@ -2271,7 +2547,10 @@ class LedgerBudgetRepository(LedgerRepositoryBase):
         ]
         flow_ids = [flow_id for flow_id in flow_ids if flow_id is not None]
         if not flow_ids:
-            return [{**flow_row, "tags": list(flow_row.get("tags") or [])} for flow_row in flow_rows]
+            return [
+                {**flow_row, "tags": list(flow_row.get("tags") or [])}
+                for flow_row in flow_rows
+            ]
 
         tag_rows = (
             await session.execute(
@@ -2304,9 +2583,7 @@ class LedgerBudgetRepository(LedgerRepositoryBase):
             row_id = self._stringify_scope_ref(row_payload.get("id"))
             if row_payload.get("tags") is None:
                 row_payload["tags"] = list(
-                    transaction_tags.get(row_id)
-                    or journal_tags.get(row_id)
-                    or []
+                    transaction_tags.get(row_id) or journal_tags.get(row_id) or []
                 )
             enriched_rows.append(row_payload)
         return enriched_rows

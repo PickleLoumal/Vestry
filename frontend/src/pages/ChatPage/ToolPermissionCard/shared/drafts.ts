@@ -52,6 +52,10 @@ export const initialDraftValueForField = (
   if (field.kind === 'boolean') {
     return Boolean(payload[field.key])
   }
+  if (field.kind === 'json') {
+    const value = payload[field.key]
+    return value === null || value === undefined ? '' : JSON.stringify(value, null, 2)
+  }
   if (field.kind === 'tags') {
     return Array.isArray(payload.tags)
       ? payload.tags
@@ -121,6 +125,14 @@ export const parseDraftValue = (
       .split(',')
       .map((part) => part.trim())
       .filter(Boolean)
+  }
+  if (field.kind === 'json') {
+    if (text === '') return null
+    try {
+      return JSON.parse(text)
+    } catch {
+      return text
+    }
   }
   return text
 }

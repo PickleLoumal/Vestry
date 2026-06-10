@@ -80,6 +80,34 @@ describe('StructuredDocumentRenderer', () => {
     expect(screen.getByRole('button', { name: '14%' })).toBeInTheDocument()
   })
 
+  it('renders markdown tables with compact value columns and a wrapping narrative column', () => {
+    const { container } = render(
+      <StructuredDocumentRenderer
+        parts={[
+          {
+            type: 'text',
+            text: [
+              '| 支出分类 | 本周发生额 | 占本周总支出比例 | 预算执行状态与 CFO 穿透诊断 |',
+              '| - | - | - | - |',
+              '| 住房 | 5,200.00 HKD | 47.4% | 正常：月初刚性房租划扣，属于完全预期的固定支出。 |',
+            ].join('\n'),
+          },
+        ]}
+      />
+    )
+
+    const table = container.querySelector('table')
+    expect(table).toHaveClass('w-full')
+    expect(table).toHaveClass('table-auto')
+
+    const cells = container.querySelectorAll('td')
+    expect(cells[0]?.className).toContain('w-px')
+    expect(cells[0]?.className).toContain('whitespace-nowrap')
+    expect(cells[3]?.className).toContain('last:w-auto')
+    expect(cells[3]?.className).toContain('last:whitespace-normal')
+    expect(cells[3]?.className).toContain('last:break-words')
+  })
+
   it('hides citation brackets wrapping a resolved FACT token (`[ … ]`), keeping inner FactSpan only', () => {
     const { container } = render(
       <StructuredDocumentRenderer

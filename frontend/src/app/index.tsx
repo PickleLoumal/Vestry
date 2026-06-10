@@ -7,7 +7,7 @@
 
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query'
 import { BrowserRouter, Route, Routes } from 'react-router-dom'
-import { ChatPage, SavingsPage } from '../pages'
+import { ChatPage, GoalsPage, SavingsPage } from '../pages'
 import { TransactionsPage } from '../pages/TransactionsPage'
 import { LandingPage } from '../pages/landing'
 import { QuantPage } from '../pages/quant'
@@ -32,6 +32,7 @@ export function App() {
           <Route path="/quant" element={<QuantPage />} />
           <Route path="/transactions" element={<TransactionsPage />} />
           <Route path="/savings" element={<SavingsPage />} />
+          <Route path="/goals" element={<GoalsPage />} />
           <Route path="/chat" element={<ChatDemoPage />} />
         </Routes>
       </BrowserRouter>

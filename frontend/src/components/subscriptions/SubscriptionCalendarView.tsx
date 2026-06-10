@@ -1,5 +1,4 @@
 import { Button } from '@/components/ui/Button'
-import { Card, CardContent } from '@/components/ui/Card'
 import { cn } from '@/lib/utils'
 import type { MarketQuote, SubscriptionResponse } from '@/shared/api/generated/model'
 import { ChevronLeft, ChevronRight } from 'lucide-react'
@@ -347,251 +346,241 @@ export function SubscriptionCalendarView({
   }
 
   return (
-    <section
-      className="rounded-[18px] border border-zinc-200/20 bg-[#F7F7F7] px-1.5 pb-1.5 pt-0 text-left shadow-[0_1px_2px_rgba(0,0,0,0.02),0_4px_12px_rgba(0,0,0,0.025)]"
-      aria-label="Subscription billing calendar"
-    >
-      <div className="flex h-[29px] items-center justify-between px-1">
-        <span className="text-xs font-normal text-muted-foreground">Billing calendar</span>
-        <span className="text-[11px] tabular-nums text-muted-foreground/70">
+    <section aria-label="Subscription billing calendar">
+      <header className="flex items-baseline justify-between gap-4 border-b border-zinc-100 pb-3">
+        <h2 className="text-[13px] font-medium tracking-tight text-zinc-900">Billing calendar</h2>
+        <span className="text-[11px] tabular-nums text-zinc-400">
           {monthBills.length} charges · {formatConvertedTotal(monthSummary, baseCurrency)}
           {isFullyConverted(monthSummary) ? ' converted' : ''}
         </span>
-      </div>
+      </header>
 
-      <div className="grid gap-1.5 lg:grid-cols-[minmax(0,1fr)_320px]">
-        <Card className="overflow-hidden rounded-xl border border-zinc-200/25 bg-white shadow-[0_1px_2px_rgba(0,0,0,0.04),0_10px_24px_rgba(0,0,0,0.05)] ring-1 ring-black/[0.02]">
-          <CardContent className="flex min-h-[520px] flex-col gap-4 p-4 lg:p-5">
-            <div className="flex flex-wrap items-center justify-between gap-3">
-              <div className="flex items-center gap-2">
-                <Button
-                  type="button"
-                  variant="ghost"
-                  size="icon-sm"
-                  aria-label="Previous month"
-                  onClick={() => moveMonth(-1)}
-                >
-                  <ChevronLeft data-icon="inline-start" />
-                </Button>
-                <h2 className="min-w-[180px] text-center text-sm font-medium text-foreground">
-                  {formatMonthTitle(visibleMonth)}
-                </h2>
-                <Button
-                  type="button"
-                  variant="ghost"
-                  size="icon-sm"
-                  aria-label="Next month"
-                  onClick={() => moveMonth(1)}
-                >
-                  <ChevronRight data-icon="inline-start" />
-                </Button>
-              </div>
-
+      <div className="grid gap-x-10 gap-y-8 pt-6 lg:grid-cols-[minmax(0,1fr)_320px]">
+        <div className="flex min-h-[520px] min-w-0 flex-col gap-4">
+          <div className="flex flex-wrap items-center justify-between gap-3">
+            <div className="flex items-center gap-2">
               <Button
                 type="button"
-                variant="outline"
-                size="sm"
-                onClick={() => {
-                  setVisibleMonth(new Date(today.getFullYear(), today.getMonth(), 1))
-                  setSelectedISO(toISODate(today))
-                }}
-                className="h-7 text-xs"
+                variant="ghost"
+                size="icon-sm"
+                aria-label="Previous month"
+                onClick={() => moveMonth(-1)}
               >
-                Today
+                <ChevronLeft data-icon="inline-start" />
+              </Button>
+              <h2 className="min-w-[180px] text-center text-sm font-medium text-foreground">
+                {formatMonthTitle(visibleMonth)}
+              </h2>
+              <Button
+                type="button"
+                variant="ghost"
+                size="icon-sm"
+                aria-label="Next month"
+                onClick={() => moveMonth(1)}
+              >
+                <ChevronRight data-icon="inline-start" />
               </Button>
             </div>
 
-            <div className="flex flex-col gap-1.5">
-              <div className="grid grid-cols-7 gap-px overflow-hidden rounded-lg bg-zinc-100">
-                {WEEKDAY_LABELS.map((weekday) => (
-                  <div
-                    key={weekday}
-                    className="bg-zinc-50 px-2 py-2 text-[10px] font-medium text-muted-foreground/70"
+            <Button
+              type="button"
+              variant="outline"
+              size="sm"
+              onClick={() => {
+                setVisibleMonth(new Date(today.getFullYear(), today.getMonth(), 1))
+                setSelectedISO(toISODate(today))
+              }}
+              className="h-7 text-xs"
+            >
+              Today
+            </Button>
+          </div>
+
+          <div className="flex flex-col gap-1.5">
+            <div className="grid grid-cols-7 gap-px overflow-hidden rounded-lg bg-zinc-100">
+              {WEEKDAY_LABELS.map((weekday) => (
+                <div
+                  key={weekday}
+                  className="bg-zinc-50 px-2 py-2 text-[10px] font-medium text-muted-foreground/70"
+                >
+                  {weekday}
+                </div>
+              ))}
+            </div>
+
+            <div className="grid grid-cols-7 gap-px overflow-hidden rounded-lg bg-zinc-100">
+              {cells.map((cell) => {
+                const total = summarizeBills(cell.bills, baseCurrency, fxRates)
+                const hasBills = cell.bills.length > 0
+
+                return (
+                  <button
+                    key={cell.iso}
+                    type="button"
+                    aria-pressed={cell.isSelected}
+                    aria-label={`${formatSelectedDate(cell.date)}${
+                      hasBills
+                        ? `, ${cell.bills.length} ${cell.bills.length === 1 ? 'charge' : 'charges'}`
+                        : ', no charges'
+                    }`}
+                    onClick={() => setSelectedISO(cell.iso)}
+                    className={cn(
+                      'group flex min-h-[86px] flex-col items-start gap-2 bg-white p-2 text-left transition-colors',
+                      'focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-ring',
+                      !cell.inMonth && 'bg-zinc-50/80 text-muted-foreground/50',
+                      cell.isSelected && 'bg-zinc-900 text-white',
+                      !cell.isSelected && hasBills && 'hover:bg-zinc-50',
+                      !cell.isSelected && !hasBills && 'hover:bg-zinc-50/60'
+                    )}
                   >
-                    {weekday}
-                  </div>
-                ))}
-              </div>
-
-              <div className="grid grid-cols-7 gap-px overflow-hidden rounded-lg bg-zinc-100">
-                {cells.map((cell) => {
-                  const total = summarizeBills(cell.bills, baseCurrency, fxRates)
-                  const hasBills = cell.bills.length > 0
-
-                  return (
-                    <button
-                      key={cell.iso}
-                      type="button"
-                      aria-pressed={cell.isSelected}
-                      aria-label={`${formatSelectedDate(cell.date)}${
-                        hasBills
-                          ? `, ${cell.bills.length} ${cell.bills.length === 1 ? 'charge' : 'charges'}`
-                          : ', no charges'
-                      }`}
-                      onClick={() => setSelectedISO(cell.iso)}
-                      className={cn(
-                        'group flex min-h-[86px] flex-col items-start gap-2 bg-white p-2 text-left transition-colors',
-                        'focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-ring',
-                        !cell.inMonth && 'bg-zinc-50/80 text-muted-foreground/50',
-                        cell.isSelected && 'bg-zinc-900 text-white',
-                        !cell.isSelected && hasBills && 'hover:bg-zinc-50',
-                        !cell.isSelected && !hasBills && 'hover:bg-zinc-50/60'
-                      )}
-                    >
-                      <span className="flex w-full items-center justify-between gap-2">
-                        <span
-                          className={cn(
-                            'flex size-6 items-center justify-center rounded-md text-xs tabular-nums',
-                            cell.isToday && !cell.isSelected && 'bg-zinc-100 text-foreground',
-                            cell.isToday && cell.isSelected && 'bg-white/15 text-white'
-                          )}
-                        >
-                          {cell.date.getDate()}
-                        </span>
-                        {hasBills && (
-                          <span
-                            className={cn(
-                              'text-[10px] tabular-nums text-muted-foreground',
-                              cell.isSelected && 'text-white/70'
-                            )}
-                          >
-                            {cell.bills.length}
-                          </span>
+                    <span className="flex w-full items-center justify-between gap-2">
+                      <span
+                        className={cn(
+                          'flex size-6 items-center justify-center rounded-md text-xs tabular-nums',
+                          cell.isToday && !cell.isSelected && 'bg-zinc-100 text-foreground',
+                          cell.isToday && cell.isSelected && 'bg-white/15 text-white'
                         )}
+                      >
+                        {cell.date.getDate()}
                       </span>
-
-                      <span className="flex min-h-6 w-full items-center overflow-hidden">
-                        <CalendarBillIconStack bills={cell.bills} selected={cell.isSelected} />
-                      </span>
-
                       {hasBills && (
                         <span
                           className={cn(
-                            'mt-auto text-[11px] tabular-nums text-muted-foreground',
+                            'text-[10px] tabular-nums text-muted-foreground',
                             cell.isSelected && 'text-white/70'
                           )}
                         >
-                          {formatConvertedTotal(total, baseCurrency)}
+                          {cell.bills.length}
                         </span>
                       )}
-                    </button>
+                    </span>
+
+                    <span className="flex min-h-6 w-full items-center overflow-hidden">
+                      <CalendarBillIconStack bills={cell.bills} selected={cell.isSelected} />
+                    </span>
+
+                    {hasBills && (
+                      <span
+                        className={cn(
+                          'mt-auto text-[11px] tabular-nums text-muted-foreground',
+                          cell.isSelected && 'text-white/70'
+                        )}
+                      >
+                        {formatConvertedTotal(total, baseCurrency)}
+                      </span>
+                    )}
+                  </button>
+                )
+              })}
+            </div>
+          </div>
+        </div>
+
+        <div className="flex min-h-[520px] flex-col gap-5 lg:border-l lg:border-zinc-100 lg:pl-8">
+          <div className="grid grid-cols-2 gap-3">
+            <div>
+              <p className="text-[11px] text-muted-foreground">Selected total</p>
+              <p className="mt-1 text-2xl font-light leading-none tabular-nums tracking-tight text-foreground">
+                {formatConvertedTotal(selectedDaySummary, baseCurrency)}
+              </p>
+            </div>
+            <div>
+              <p className="text-[11px] text-muted-foreground">Charges</p>
+              <p className="mt-1 text-2xl font-light leading-none tabular-nums tracking-tight text-foreground">
+                {selectedBills.length}
+              </p>
+            </div>
+          </div>
+
+          <div className="border-t border-zinc-200/70 pt-4">
+            <p className="text-[11px] text-muted-foreground/70">Selected day</p>
+            <h3 className="mt-1 text-base font-medium text-foreground">
+              {formatSelectedDate(selectedDate)}
+            </h3>
+          </div>
+
+          <div className="min-h-0 flex-1 overflow-y-auto">
+            {selectedBills.length === 0 ? (
+              <div className="flex h-full min-h-[240px] flex-col items-center justify-center rounded-lg border border-dashed border-zinc-200 bg-zinc-50/50 px-6 text-center">
+                <p className="text-sm font-medium text-foreground">No bills on this date</p>
+                <p className="mt-1 max-w-[220px] text-xs text-muted-foreground">
+                  Pick a marked day in the calendar to inspect upcoming charges.
+                </p>
+              </div>
+            ) : (
+              <ul className="divide-y divide-zinc-100">
+                {selectedBills.map((bill) => {
+                  const sub = bill.subscription
+                  const cadence = FREQUENCY_SHORT[sub.frequency] ?? `/${sub.frequency.slice(0, 2)}`
+                  const convertedAmount = convertMoneyAmount(
+                    sub.amount,
+                    sub.currency,
+                    baseCurrency,
+                    fxRates
+                  )
+                  const showConvertedAmount =
+                    convertedAmount !== null &&
+                    normalizeCurrencyCode(sub.currency) !== normalizeCurrencyCode(baseCurrency)
+                  return (
+                    <li key={`${sub.id}-${bill.dueDateISO}`}>
+                      <button
+                        type="button"
+                        onClick={() => onEdit(sub)}
+                        aria-label={`Open ${sub.name} preview`}
+                        className="group grid w-full grid-cols-[auto_minmax(0,1fr)_auto_auto] items-center gap-2.5 rounded-lg px-2 py-2.5 text-left transition-colors hover:bg-zinc-50 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-zinc-900"
+                      >
+                        <SubscriptionBrandMark
+                          name={sub.name}
+                          sourceUrl={sub.source_url}
+                          iconKey={sub.icon_key}
+                          iconUrl={sub.icon_url}
+                          size="sm"
+                          dimmed={!sub.active}
+                        />
+                        <div className="min-w-0">
+                          <p className="truncate text-[13px] font-medium tracking-tight text-zinc-900">
+                            {sub.name}
+                          </p>
+                          <p className="mt-0.5 flex items-center gap-1 truncate text-[11px] text-zinc-400">
+                            <span
+                              className={cn(
+                                bill.status === 'overdue' && 'text-rose-600',
+                                bill.status === 'paid' && 'text-emerald-600'
+                              )}
+                            >
+                              {getStatusLabel(bill.status)}
+                            </span>
+                            <span className="text-zinc-300">·</span>
+                            <span className="truncate">
+                              {sub.auto_post ? 'Auto-post' : 'Manual'}
+                            </span>
+                          </p>
+                        </div>
+                        <div className="shrink-0 text-right">
+                          <p className="whitespace-nowrap text-[13px] tabular-nums text-zinc-900">
+                            <span className="text-zinc-400">{getCurrencySymbol(sub.currency)}</span>
+                            {sub.amount.toLocaleString()}
+                            <span className="ml-1 text-[10px] text-zinc-400">{cadence}</span>
+                          </p>
+                          {showConvertedAmount && (
+                            <p className="mt-0.5 whitespace-nowrap text-[10px] tabular-nums text-zinc-400">
+                              {formatMoney(convertedAmount, baseCurrency)} equiv.
+                            </p>
+                          )}
+                        </div>
+                        <ChevronRight
+                          className="size-3.5 shrink-0 text-zinc-300 transition-transform group-hover:translate-x-0.5 group-hover:text-zinc-600"
+                          strokeWidth={1.5}
+                          aria-hidden
+                        />
+                      </button>
+                    </li>
                   )
                 })}
-              </div>
-            </div>
-          </CardContent>
-        </Card>
-
-        <Card className="rounded-xl border border-zinc-200/25 bg-white shadow-[0_1px_2px_rgba(0,0,0,0.04),0_10px_24px_rgba(0,0,0,0.05)] ring-1 ring-black/[0.02]">
-          <CardContent className="flex min-h-[520px] flex-col gap-5 p-4 lg:p-5">
-            <div className="grid grid-cols-2 gap-3">
-              <div>
-                <p className="text-[11px] text-muted-foreground">Selected total</p>
-                <p className="mt-1 text-2xl font-light leading-none tabular-nums tracking-tight text-foreground">
-                  {formatConvertedTotal(selectedDaySummary, baseCurrency)}
-                </p>
-              </div>
-              <div>
-                <p className="text-[11px] text-muted-foreground">Charges</p>
-                <p className="mt-1 text-2xl font-light leading-none tabular-nums tracking-tight text-foreground">
-                  {selectedBills.length}
-                </p>
-              </div>
-            </div>
-
-            <div className="border-t border-zinc-200/70 pt-4">
-              <p className="text-[11px] text-muted-foreground/70">Selected day</p>
-              <h3 className="mt-1 text-base font-medium text-foreground">
-                {formatSelectedDate(selectedDate)}
-              </h3>
-            </div>
-
-            <div className="min-h-0 flex-1 overflow-y-auto">
-              {selectedBills.length === 0 ? (
-                <div className="flex h-full min-h-[240px] flex-col items-center justify-center rounded-lg border border-dashed border-zinc-200 bg-zinc-50/50 px-6 text-center">
-                  <p className="text-sm font-medium text-foreground">No bills on this date</p>
-                  <p className="mt-1 max-w-[220px] text-xs text-muted-foreground">
-                    Pick a marked day in the calendar to inspect upcoming charges.
-                  </p>
-                </div>
-              ) : (
-                <ul className="divide-y divide-zinc-100">
-                  {selectedBills.map((bill) => {
-                    const sub = bill.subscription
-                    const cadence =
-                      FREQUENCY_SHORT[sub.frequency] ?? sub.frequency.slice(0, 2).toUpperCase()
-                    const convertedAmount = convertMoneyAmount(
-                      sub.amount,
-                      sub.currency,
-                      baseCurrency,
-                      fxRates
-                    )
-                    const showConvertedAmount =
-                      convertedAmount !== null &&
-                      normalizeCurrencyCode(sub.currency) !== normalizeCurrencyCode(baseCurrency)
-                    return (
-                      <li key={`${sub.id}-${bill.dueDateISO}`}>
-                        <button
-                          type="button"
-                          onClick={() => onEdit(sub)}
-                          aria-label={`Open ${sub.name} preview`}
-                          className="group grid w-full grid-cols-[auto_minmax(0,1fr)_auto_auto] items-center gap-2.5 rounded-lg px-2 py-2.5 text-left transition-colors hover:bg-zinc-50 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-zinc-900"
-                        >
-                          <SubscriptionBrandMark
-                            name={sub.name}
-                            sourceUrl={sub.source_url}
-                            iconKey={sub.icon_key}
-                            iconUrl={sub.icon_url}
-                            size="sm"
-                            dimmed={!sub.active}
-                          />
-                          <div className="min-w-0">
-                            <p className="truncate text-[13px] font-medium tracking-tight text-zinc-900">
-                              {sub.name}
-                            </p>
-                            <p className="mt-0.5 flex items-center gap-1 truncate text-[11px] text-zinc-400">
-                              <span
-                                className={cn(
-                                  bill.status === 'overdue' && 'text-rose-600',
-                                  bill.status === 'paid' && 'text-emerald-600'
-                                )}
-                              >
-                                {getStatusLabel(bill.status)}
-                              </span>
-                              <span className="text-zinc-300">·</span>
-                              <span className="truncate">
-                                {sub.auto_post ? 'Auto-post' : 'Manual'}
-                              </span>
-                            </p>
-                          </div>
-                          <div className="shrink-0 text-right">
-                            <p className="whitespace-nowrap text-[13px] tabular-nums text-zinc-900">
-                              <span className="text-zinc-400">
-                                {getCurrencySymbol(sub.currency)}
-                              </span>
-                              {sub.amount.toLocaleString()}
-                              <span className="ml-1 text-[10px] text-zinc-400">{cadence}</span>
-                            </p>
-                            {showConvertedAmount && (
-                              <p className="mt-0.5 whitespace-nowrap text-[10px] tabular-nums text-zinc-400">
-                                {formatMoney(convertedAmount, baseCurrency)} equiv.
-                              </p>
-                            )}
-                          </div>
-                          <ChevronRight
-                            className="size-3.5 shrink-0 text-zinc-300 transition-transform group-hover:translate-x-0.5 group-hover:text-zinc-600"
-                            strokeWidth={1.5}
-                            aria-hidden
-                          />
-                        </button>
-                      </li>
-                    )
-                  })}
-                </ul>
-              )}
-            </div>
-          </CardContent>
-        </Card>
+              </ul>
+            )}
+          </div>
+        </div>
       </div>
     </section>
   )

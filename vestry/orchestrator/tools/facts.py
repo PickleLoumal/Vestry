@@ -93,6 +93,10 @@ TOOL_FACT_CONFIGS: dict[str, ToolFactConfig] = {
         summary="Account snapshot",
         fact_source_override="quant",
     ),
+    "quant_get_goals": ToolFactConfig(
+        extractors=(extract_no_facts,),
+        summary="Listing goals",
+    ),
     "quant_eval_formula": ToolFactConfig(
         extractors=(extract_formula_facts,),
         summary="Formula evaluation",

@@ -1,9 +1,13 @@
-import { AccountsHeroSection } from '@/components/accounts/AccountsHeroSection'
 import { AccountsRoster } from '@/components/accounts/AccountsRoster'
-import { AccountsTrajectoryPanel } from '@/components/accounts/AccountsTrajectoryPanel'
+import { AccountsSummaryKpiRow } from '@/components/accounts/AccountsSummaryKpiRow'
 import { AccountsWorkspaceHeader } from '@/components/accounts/AccountsWorkspaceHeader'
+import { CategoryMatrixDrilldown } from '@/components/accounts/CategoryMatrixDrilldown'
+import {
+  CategoryMatrixTable,
+  type SelectedMatrixCell,
+} from '@/components/accounts/CategoryMatrixTable'
 import { MonthlyDayPickerField } from '@/components/accounts/MonthlyDayPickerField'
-import { useQuantDeepscan } from '@/components/transactions/api'
+import { useCategoryMatrix, useQuantDeepscan } from '@/components/transactions/api'
 import { Button } from '@/components/ui/Button'
 import { Card, CardContent } from '@/components/ui/Card'
 import { Input } from '@/components/ui/Input'
@@ -46,8 +50,10 @@ import { CardStackIcon, PlusIcon, TokensIcon } from '@radix-ui/react-icons'
 import { useQueryClient } from '@tanstack/react-query'
 import { useId, useMemo, useState } from 'react'
 
-/** Months of cash-flow history requested for the trajectory chart (API max 60). */
+/** Months of cash-flow history requested for the deepscan KPIs (API max 60). */
 const ACCOUNTS_TRAJECTORY_CASHFLOW_MONTHS = 60
+/** Months of history requested for the category x month matrix. */
+const ACCOUNTS_MATRIX_MONTHS = 12
 
 const CURRENCIES = currencyCodes as string[]
 type AccountSubtype = 'checking' | 'savings' | 'cash' | 'credit_card' | 'loan' | 'line_of_credit'
@@ -141,6 +147,7 @@ function normalizeMinimumPaymentRule(value: string | null | undefined): MinimumP
 export function AccountsPage() {
   const queryClient = useQueryClient()
   const [accountModal, setAccountModal] = useState<'create' | AccountResponse | null>(null)
+  const [selectedCell, setSelectedCell] = useState<SelectedMatrixCell | null>(null)
 
   const { data: ledgersRes } = useListLedgersLedgersGet()
   const ledgers: LedgerResponse[] =
@@ -151,11 +158,15 @@ export function AccountsPage() {
   const accounts: AccountResponse[] =
     accountsRes && 'data' in accountsRes && Array.isArray(accountsRes.data) ? accountsRes.data : []
 
+  const { data: quantReport } = useQuantDeepscan({
+    cashFlowMonths: ACCOUNTS_TRAJECTORY_CASHFLOW_MONTHS,
+  })
+
   const {
-    data: quantReport,
-    isLoading: quantLoading,
-    isError: quantError,
-  } = useQuantDeepscan({ cashFlowMonths: ACCOUNTS_TRAJECTORY_CASHFLOW_MONTHS })
+    data: matrixReport,
+    isLoading: matrixLoading,
+    isError: matrixError,
+  } = useCategoryMatrix({ months: ACCOUNTS_MATRIX_MONTHS })
 
   const createLedger = useCreateLedgerLedgersPost()
   const createAccount = useCreateAccountAccountsPost()
@@ -191,7 +202,10 @@ export function AccountsPage() {
   }, [accounts, canonicalLedger, quantReport])
 
   const netWorth = quantReport?.metrics?.net_worth
-  const monthlySnapshots = quantReport?.metrics?.monthly_snapshots
+  const liquidAssets = netWorth?.financial_structure?.liquid_assets ?? null
+  const burnRate = quantReport?.metrics?.burn_rate?.mean ?? null
+  const runway = quantReport?.metrics?.survival_runway
+  const momChange = typeof netWorth?.mom_change === 'number' ? netWorth.mom_change : null
 
   return (
     <div className="flex min-h-0 flex-1 flex-col bg-white font-sans text-foreground">
@@ -244,25 +258,38 @@ export function AccountsPage() {
             </Card>
           ) : (
             <>
-              <AccountsHeroSection
+              <AccountsSummaryKpiRow
                 reportingCurrency={heroModel.reportingCurrency}
-                netTotal={netWorth?.net_worth ?? null}
-                assetsTotal={netWorth?.total_assets ?? null}
-                liabilitiesTotal={netWorth?.total_liabilities ?? null}
-                includedMoneyAccounts={heroModel.includedMoneyAccounts}
+                netWorth={netWorth?.net_worth ?? null}
+                liquidAssets={liquidAssets}
+                burnRate={burnRate}
+                runwayMonths={runway?.months ?? null}
+                runwayStatus={runway?.status ?? null}
+                momChange={momChange}
               />
 
               <Separator className="bg-zinc-200/70" decorative />
 
-              <section aria-label="Accounts activity" className="flex min-w-0 flex-col gap-6">
-                <AccountsTrajectoryPanel
-                  reportingCurrency={heroModel.reportingCurrency}
-                  netTotal={netWorth?.net_worth ?? null}
-                  momChange={netWorth?.mom_change ?? null}
-                  monthlySnapshots={monthlySnapshots}
-                  isLoading={quantLoading}
-                  isError={quantError}
+              <section aria-label="Cash flow matrix" className="min-w-0">
+                <CategoryMatrixTable
+                  data={matrixReport}
+                  isLoading={matrixLoading}
+                  isError={matrixError}
+                  selectedCell={
+                    selectedCell
+                      ? { categoryId: selectedCell.categoryId, period: selectedCell.period }
+                      : null
+                  }
+                  onSelectCell={setSelectedCell}
                 />
+              </section>
+
+              <CategoryMatrixDrilldown
+                selected={selectedCell}
+                onClose={() => setSelectedCell(null)}
+              />
+
+              <section aria-label="Accounts" className="flex min-w-0 flex-col gap-6">
                 <AccountsRoster
                   accounts={accounts}
                   reportingCurrency={heroModel.reportingCurrency}

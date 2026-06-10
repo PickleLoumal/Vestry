@@ -107,6 +107,67 @@ def test_timeline_state_marks_latest_closed_statement_active() -> None:
     ) == ["active", "inactive", "inactive"]
 
 
+def test_timeline_state_advances_past_settled_due_statement() -> None:
+    # May statement: due Jun 8, fully paid. On Jun 10 the active marker must
+    # advance to the open June cycle even though June has not closed yet.
+    rows = [
+        _persisted_statement_row(
+            date(2026, 6, 14),
+            due_date=date(2026, 7, 8),
+            statement_balance=Decimal("950.84"),
+        ),
+        _persisted_statement_row(
+            date(2026, 5, 14),
+            due_date=date(2026, 6, 8),
+            statement_balance=Decimal("2524.38"),
+            paid_amount=Decimal("2524.38"),
+        ),
+        _persisted_statement_row(
+            date(2026, 4, 14),
+            due_date=date(2026, 5, 8),
+            statement_balance=Decimal("100.00"),
+            paid_amount=Decimal("100.00"),
+        ),
+    ]
+
+    assert CreditCardStatementRepository._timeline_segment_states(
+        rows,
+        date(2026, 6, 10),
+    ) == ["active", "inactive", "inactive"]
+    assert CreditCardStatementRepository._timeline_node_states(
+        ["active", "inactive", "inactive"]
+    ) == ["active", "inactive", "inactive"]
+
+
+def test_timeline_state_keeps_unpaid_past_due_statement_active() -> None:
+    # Past-due but NOT settled: the active marker must stay on the overdue
+    # statement so the user sees what still needs paying.
+    rows = [
+        _persisted_statement_row(
+            date(2026, 6, 14),
+            due_date=date(2026, 7, 8),
+            statement_balance=Decimal("950.84"),
+        ),
+        _persisted_statement_row(
+            date(2026, 5, 14),
+            due_date=date(2026, 6, 8),
+            statement_balance=Decimal("2524.38"),
+            paid_amount=Decimal("1000.00"),
+        ),
+        _persisted_statement_row(
+            date(2026, 4, 14),
+            due_date=date(2026, 5, 8),
+            statement_balance=Decimal("100.00"),
+            paid_amount=Decimal("100.00"),
+        ),
+    ]
+
+    assert CreditCardStatementRepository._timeline_segment_states(
+        rows,
+        date(2026, 6, 10),
+    ) == ["pending", "active", "inactive"]
+
+
 def test_status_for_draft_open_cycle_is_open() -> None:
     repo = CreditCardStatementRepository()
     draft = DraftStatement(
@@ -184,6 +245,8 @@ def _persisted_statement_row(
     closing_date: date,
     *,
     due_date: date | None = None,
+    statement_balance: Decimal = Decimal("0.00"),
+    paid_amount: Decimal = Decimal("0.00"),
     source: str = "derived",
     is_confirmed: bool = False,
 ) -> CreditCardStatementModel:
@@ -197,9 +260,9 @@ def _persisted_statement_row(
         previous_balance=Decimal("0.00"),
         new_charges=Decimal("0.00"),
         payments_credits=Decimal("0.00"),
-        statement_balance=Decimal("0.00"),
+        statement_balance=statement_balance,
         minimum_payment_due=Decimal("0.00"),
-        paid_amount=Decimal("0.00"),
+        paid_amount=paid_amount,
         status="unpaid",
         source=source,
         is_confirmed=is_confirmed,

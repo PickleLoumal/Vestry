@@ -124,6 +124,24 @@ def test_graph_request_adapter_preserves_metadata_shape_when_using_fallbacks() -
     assert context.to_graph_metadata() == {"surface": "test"}
 
 
+def test_graph_request_user_id_falls_back_to_actor() -> None:
+    """Regression: a graph request carrying ``actor`` but no ``user_id`` must
+    not collapse tenancy to None (which ``install_runtime_scopes`` would turn
+    into the first-created-ledger fallback). Mirror ``from_chat_stream``."""
+    request = GraphRunRequest(
+        run_id="run-actor-only",
+        query="Hello",
+        provider=ProviderName.XAI,
+        thread_id="thread-1",
+        metadata={"actor": "tenant-7", "surface": "test"},
+    )
+
+    context = RuntimeTurnContext.from_graph_request(request)
+
+    assert context.actor == "tenant-7"
+    assert context.user_id == "tenant-7"
+
+
 def test_permission_resume_context_preserves_resume_payload_and_runtime_state() -> None:
     tool_runtime_state = {
         "discovered_tool_names": ["tool_search"],

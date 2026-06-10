@@ -100,6 +100,38 @@ export const EDITABLE_FIELDS_BY_ACTION: Record<string, readonly ProposalFieldCon
     { key: 'from_account_id', label: 'From Account', kind: 'text' },
     { key: 'to_account_id', label: 'To Account', kind: 'text' },
   ],
+  create_goal: [
+    { key: 'title', label: 'Title', kind: 'text' },
+    { key: 'template_id', label: 'Template', kind: 'text' },
+    {
+      key: 'status',
+      label: 'Status',
+      kind: 'select',
+      options: ['draft', 'active', 'paused', 'completed', 'archived'],
+    },
+    {
+      key: 'priority',
+      label: 'Priority',
+      kind: 'select',
+      options: ['critical', 'standard', 'aspirational'],
+    },
+    {
+      key: 'scope_type',
+      label: 'Scope',
+      kind: 'select',
+      options: ['ledger', 'account', 'category', 'tag', 'piggy_bank'],
+    },
+    { key: 'scope_ref_id', label: 'Scope Ref', kind: 'text' },
+    { key: 'scope_value', label: 'Scope Value', kind: 'text' },
+    { key: 'primary_metric', label: 'Primary Metric', kind: 'json' },
+    { key: 'guardrails', label: 'Guardrails', kind: 'json' },
+    { key: 'target_date', label: 'Target Date', kind: 'date' },
+    { key: 'metadata', label: 'Metadata', kind: 'json' },
+  ],
+  update_goal: [
+    { key: 'goal_id', label: 'Goal ID', kind: 'text' },
+    { key: 'patch', label: 'Patch', kind: 'json' },
+  ],
 }
 
 export const editableFieldsForItem = (item: ProposalItemView): readonly ProposalFieldConfig[] =>

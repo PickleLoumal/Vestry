@@ -22,8 +22,6 @@ import {
 } from '@/components/subscriptions'
 import { useAccountsForType } from '@/components/transactions/api'
 import { Button } from '@/components/ui/Button'
-import { Card, CardContent } from '@/components/ui/Card'
-import { Alert, AlertDescription, AlertTitle } from '@/components/ui/alert'
 import {
   AlertDialog,
   AlertDialogAction,
@@ -31,13 +29,10 @@ import {
   AlertDialogContent,
   AlertDialogDescription,
 } from '@/components/ui/alert-dialog'
-import { Separator } from '@/components/ui/separator'
 import { Skeleton } from '@/components/ui/skeleton'
-import { ToggleGroup, ToggleGroupItem } from '@/components/ui/toggle-group'
 import { cn } from '@/lib/utils'
 import { useListLedgersLedgersGet } from '@/shared/api/generated/endpoints/ledgers/ledgers'
 import type { LedgerResponse, SubscriptionResponse } from '@/shared/api/generated/model'
-import { AnimatePresence, motion, useReducedMotion } from 'framer-motion'
 import { Loader2, Plus, Zap } from 'lucide-react'
 import { useMemo, useState } from 'react'
 import { useNavigate, useOutletContext } from 'react-router-dom'
@@ -50,10 +45,6 @@ const FILTERS: Array<{ value: FilterMode; label: string }> = [
   { value: 'paused', label: 'Paused' },
   { value: 'all', label: 'All' },
 ]
-
-function isFilterMode(value: string): value is FilterMode {
-  return FILTERS.some((option) => option.value === value)
-}
 
 function getTodayISO(): string {
   const now = new Date()
@@ -166,7 +157,6 @@ function formatConvertedSubtotal(summary: ConvertedMoneySummary, currency: strin
 }
 
 export function SubscriptionsPage() {
-  const reduceMotion = useReducedMotion()
   const [isFormOpen, setIsFormOpen] = useState(false)
   const [editing, setEditing] = useState<SubscriptionResponse | null>(null)
   const [previewing, setPreviewing] = useState<SubscriptionResponse | null>(null)
@@ -251,7 +241,6 @@ export function SubscriptionsPage() {
     }
   }
 
-  /** Header actions: matches Overview's right-aligned action chips on the breadcrumb bar. */
   const headerActions = (
     <>
       <Button
@@ -293,50 +282,34 @@ export function SubscriptionsPage() {
 
       <div className="min-h-0 flex-1 overflow-y-auto">
         <main
-          className="flex w-full flex-col gap-8 p-6 lg:p-8 select-none [&_input]:select-text [&_textarea]:select-text"
+          className="flex w-full flex-col gap-12 p-6 lg:p-8 select-none [&_input]:select-text [&_textarea]:select-text"
           aria-label="Subscriptions"
         >
-          {/* ───────────── Action error / overdue banner ───────────── */}
+          {/* Status notes — flat, no banner chrome */}
           {(actionError || isError) && (
-            <Alert variant="destructive" className="border-rose-200 bg-rose-50 text-rose-700">
-              <AlertTitle>Request failed</AlertTitle>
-              <AlertDescription>
-                {actionError ?? 'Failed to load subscriptions. Please refresh and retry.'}
-              </AlertDescription>
-            </Alert>
+            <p className="border-l-2 border-rose-300 pl-4 text-[13px] leading-relaxed text-rose-700">
+              {actionError ?? 'Failed to load subscriptions. Please refresh and retry.'}
+            </p>
           )}
 
           {!isError && overdueCount > 0 && (
-            <Alert className="border-amber-200 bg-amber-50/60 text-amber-900">
-              <AlertTitle className="flex items-center gap-2 text-sm">
-                <span className="inline-block h-1.5 w-1.5 rounded-full bg-amber-500" />
-                {overdueCount} overdue {overdueCount === 1 ? 'subscription' : 'subscriptions'}
-              </AlertTitle>
-              <AlertDescription className="text-xs text-amber-800/80">
-                Some recurring bills are past due. Run auto-post or update the billing anchor from
-                the row.
-              </AlertDescription>
-            </Alert>
+            <p className="border-l-2 border-amber-300 pl-4 text-[13px] leading-relaxed text-zinc-600">
+              <span className="text-zinc-900">
+                {overdueCount} overdue {overdueCount === 1 ? 'subscription' : 'subscriptions'}.
+              </span>{' '}
+              Run auto-post or update the billing anchor from the row.
+            </p>
           )}
 
-          {/* ───────────── KPI hero band (full-width, airy opening) ───────────── */}
+          {/* KPI band */}
           {isLoading ? (
-            <section className="grid items-start gap-4 sm:grid-cols-2 xl:grid-cols-4">
+            <section className="grid grid-cols-2 gap-x-10 gap-y-8 lg:grid-cols-4">
               {[0, 1, 2, 3].map((index) => (
-                <Card
-                  key={index}
-                  className="rounded-[18px] border border-zinc-200/20 bg-[#F7F7F7] px-1.5 pb-1.5 pt-0 text-left shadow-[0_1px_2px_rgba(0,0,0,0.02),0_4px_12px_rgba(0,0,0,0.025)]"
-                >
-                  <div className="flex h-[29px] items-center px-1">
-                    <Skeleton className="h-3 w-24 rounded-md bg-zinc-200/80" />
-                  </div>
-                  <Card className="rounded-xl border border-zinc-200/25 bg-white shadow-[0_1px_2px_rgba(0,0,0,0.025),0_5px_14px_rgba(0,0,0,0.03)] ring-1 ring-black/[0.02]">
-                    <CardContent className="flex h-[130px] flex-col justify-between p-4">
-                      <Skeleton className="h-9 w-32 rounded-lg" />
-                      <Skeleton className="h-3 w-40 rounded" />
-                    </CardContent>
-                  </Card>
-                </Card>
+                <div key={index} className="flex flex-col gap-2.5">
+                  <Skeleton className="h-3 w-20 rounded bg-zinc-100" />
+                  <Skeleton className="h-7 w-28 rounded bg-zinc-100" />
+                  <Skeleton className="h-3 w-32 rounded bg-zinc-100" />
+                </div>
               ))}
             </section>
           ) : (
@@ -344,29 +317,18 @@ export function SubscriptionsPage() {
               subscriptions={subscriptions}
               baseCurrency={reportingCurrency}
               fxRates={fxRates}
-              layout="grid"
             />
           )}
 
-          <Separator className="bg-zinc-200/70" decorative />
-
-          {/* ───────────── Billing calendar (full width) ───────────── */}
+          {/* Billing calendar */}
           {isLoading ? (
-            <Card className="rounded-[18px] border border-zinc-200/20 bg-[#F7F7F7] p-1.5 text-left shadow-[0_1px_2px_rgba(0,0,0,0.02),0_4px_12px_rgba(0,0,0,0.025)]">
-              <div className="flex h-[29px] items-center justify-between px-1">
-                <Skeleton className="h-3 w-28 rounded-md bg-zinc-200/80" />
-                <Skeleton className="h-3 w-36 rounded-md bg-zinc-200/80" />
+            <section>
+              <div className="flex items-baseline justify-between border-b border-zinc-100 pb-3">
+                <Skeleton className="h-3.5 w-28 rounded bg-zinc-100" />
+                <Skeleton className="h-3 w-36 rounded bg-zinc-100" />
               </div>
-              <Card className="overflow-hidden rounded-xl border border-zinc-200/25 bg-white shadow-[0_1px_2px_rgba(0,0,0,0.04),0_10px_24px_rgba(0,0,0,0.05)] ring-1 ring-black/[0.02]">
-                <CardContent className="flex min-h-[520px] flex-col gap-4 p-4 lg:p-5">
-                  <div className="flex items-center justify-between">
-                    <Skeleton className="h-7 w-44 rounded-lg" />
-                    <Skeleton className="h-7 w-16 rounded-lg" />
-                  </div>
-                  <Skeleton className="min-h-[430px] rounded-lg bg-zinc-100" />
-                </CardContent>
-              </Card>
-            </Card>
+              <Skeleton className="mt-6 min-h-[460px] rounded-lg bg-zinc-50" />
+            </section>
           ) : (
             <SubscriptionCalendarView
               subscriptions={subscriptions}
@@ -376,7 +338,7 @@ export function SubscriptionsPage() {
             />
           )}
 
-          {/* ───────────── Insights (cadence mix · 6mo trend) ───────────── */}
+          {/* Insights — cadence mix · 6mo trend */}
           {!isLoading && !isEmpty && (
             <SubscriptionInsights
               subscriptions={subscriptions}
@@ -385,169 +347,103 @@ export function SubscriptionsPage() {
             />
           )}
 
-          <Separator className="bg-zinc-200/70" decorative />
-
-          <section className="flex flex-col gap-4">
-            <Card className="rounded-[18px] border border-zinc-200/20 bg-[#F7F7F7] px-1.5 pb-1.5 pt-0 text-left shadow-[0_1px_2px_rgba(0,0,0,0.02),0_4px_12px_rgba(0,0,0,0.025)]">
-              <div className="flex min-w-0 flex-col">
-                <div className="flex h-[29px] w-full shrink-0 items-center justify-between px-1">
-                  <span className="text-xs font-normal text-muted-foreground">
-                    Standing charges
-                  </span>
-                  <span className="text-[11px] tabular-nums text-muted-foreground">
-                    {totalShown} of {subscriptions.length} shown
-                  </span>
-                </div>
-                <Card className="min-w-0 overflow-hidden rounded-xl border border-zinc-200/25 bg-white shadow-[0_1px_2px_rgba(0,0,0,0.04),0_10px_24px_rgba(0,0,0,0.05)] ring-1 ring-black/[0.02]">
-                  <CardContent className="flex flex-col gap-5 p-4 lg:p-5">
-                    <ToggleGroup
-                      type="single"
-                      value={filter}
-                      onValueChange={(value) => {
-                        if (isFilterMode(value)) {
-                          setFilter(value)
-                        }
-                      }}
-                      aria-label="Filter subscriptions"
-                      className="w-fit rounded-[12px] bg-[#F7F7F7] p-1 shadow-[0_1px_2px_rgba(0,0,0,0.018),0_3px_8px_rgba(0,0,0,0.018)]"
-                    >
-                      {FILTERS.map((option) => (
-                        <ToggleGroupItem
-                          key={option.value}
-                          value={option.value}
-                          size="sm"
-                          className={cn(
-                            'h-8 rounded-lg px-3 text-[12px] font-normal tracking-normal text-zinc-500 shadow-none transition-colors duration-200 ease-[cubic-bezier(0.2,0,0,1)]',
-                            'data-[state=on]:bg-white data-[state=on]:text-zinc-900 data-[state=on]:shadow-[0_1px_2px_rgba(0,0,0,0.03),0_5px_12px_rgba(0,0,0,0.03)]'
-                          )}
-                        >
-                          {option.label}
-                        </ToggleGroupItem>
-                      ))}
-                    </ToggleGroup>
-
-                    <AnimatePresence mode="wait">
-                      {isLoading ? (
-                        <motion.div
-                          key="loading"
-                          initial={reduceMotion ? undefined : { opacity: 0 }}
-                          animate={reduceMotion ? undefined : { opacity: 1 }}
-                          exit={reduceMotion ? undefined : { opacity: 0 }}
-                          className="flex flex-col gap-1"
-                        >
-                          {[1, 2, 3, 4, 5, 6].map((index) => (
-                            <div
-                              key={index}
-                              className="flex items-center gap-3 border-b border-zinc-100 px-2 py-2.5"
-                            >
-                              <Skeleton className="h-7 w-7 rounded-md bg-zinc-100" />
-                              <Skeleton className="h-3 w-2/5 bg-zinc-100" />
-                              <Skeleton className="ml-auto h-3 w-16 bg-zinc-100" />
-                            </div>
-                          ))}
-                        </motion.div>
-                      ) : isEmpty ? (
-                        <motion.div
-                          key="empty"
-                          initial={reduceMotion ? undefined : { opacity: 0, y: 18 }}
-                          animate={reduceMotion ? undefined : { opacity: 1, y: 0 }}
-                          exit={reduceMotion ? undefined : { opacity: 0, y: -8 }}
-                          className="flex flex-col items-center gap-5 py-20 text-center"
-                        >
-                          <div className="flex h-12 w-12 items-center justify-center rounded-xl bg-zinc-50 ring-1 ring-zinc-200/70">
-                            <Plus className="size-5 text-muted-foreground" />
-                          </div>
-                          <div className="flex max-w-md flex-col gap-1.5">
-                            <p className="text-base font-medium text-foreground">
-                              No subscriptions yet
-                            </p>
-                            <p className="text-sm text-muted-foreground">
-                              Add your first recurring expense to start tracking standing charges.
-                            </p>
-                          </div>
-                          <Button
-                            type="button"
-                            size="sm"
-                            onClick={openCreate}
-                            className="h-8 px-2.5 text-[13px] shadow-none"
-                          >
-                            <Plus data-icon="inline-start" className="size-3.5" />
-                            Add subscription
-                          </Button>
-                        </motion.div>
-                      ) : groups.length === 0 ? (
-                        <motion.div
-                          key="filter-empty"
-                          initial={reduceMotion ? undefined : { opacity: 0 }}
-                          animate={reduceMotion ? undefined : { opacity: 1 }}
-                          exit={reduceMotion ? undefined : { opacity: 0 }}
-                          className="flex flex-col items-center gap-2 py-16 text-center"
-                        >
-                          <p className="text-sm font-medium text-foreground">
-                            Nothing matches this filter
-                          </p>
-                          <p className="max-w-md text-xs text-muted-foreground">
-                            Try a different filter or add a subscription that fits.
-                          </p>
-                        </motion.div>
-                      ) : (
-                        <motion.div
-                          key="list"
-                          layout
-                          initial={reduceMotion ? undefined : { opacity: 0, y: 12 }}
-                          animate={reduceMotion ? undefined : { opacity: 1, y: 0 }}
-                          exit={reduceMotion ? undefined : { opacity: 0, y: -8 }}
-                          transition={reduceMotion ? { duration: 0 } : { duration: 0.28 }}
-                          className="flex flex-col gap-7"
-                        >
-                          {groups.map((group) => {
-                            const monthlySubtotal = summarizeConvertedSubscriptionPeriod(
-                              group.items,
-                              reportingCurrency,
-                              fxRates,
-                              'monthly'
-                            )
-                            return (
-                              <section
-                                key={group.frequency}
-                                aria-label={`${group.label} subscriptions`}
-                              >
-                                <header className="mb-1 flex items-baseline justify-between gap-4 border-b border-zinc-200/70 pb-1.5">
-                                  <div className="flex items-baseline gap-3">
-                                    <h2 className="text-xs font-normal text-muted-foreground">
-                                      {group.label}
-                                    </h2>
-                                    <span className="text-[11px] tabular-nums text-muted-foreground/70">
-                                      {group.items.length}{' '}
-                                      {group.items.length === 1 ? 'item' : 'items'}
-                                    </span>
-                                  </div>
-                                  {!group.isPaused && monthlySubtotal.convertedCount > 0 && (
-                                    <p className="text-[11px] tabular-nums text-muted-foreground">
-                                      {formatConvertedSubtotal(monthlySubtotal, reportingCurrency)}
-                                      <span className="ml-1 text-muted-foreground/70">
-                                        /mo equiv.
-                                      </span>
-                                    </p>
-                                  )}
-                                </header>
-
-                                <SubscriptionsTable
-                                  subscriptions={group.items}
-                                  accountNameById={accountNameById}
-                                  onEdit={openEdit}
-                                  onDelete={handleDelete}
-                                />
-                              </section>
-                            )
-                          })}
-                        </motion.div>
+          {/* Roster */}
+          <section className="flex flex-col gap-6">
+            <div className="flex items-baseline justify-between gap-4 border-b border-zinc-100">
+              <div className="flex gap-6" role="tablist" aria-label="Filter subscriptions">
+                {FILTERS.map((option) => {
+                  const isActive = filter === option.value
+                  return (
+                    <button
+                      key={option.value}
+                      type="button"
+                      role="tab"
+                      aria-selected={isActive}
+                      onClick={() => setFilter(option.value)}
+                      className={cn(
+                        '-mb-px border-b pb-2.5 text-[12px] transition-colors',
+                        isActive
+                          ? 'border-zinc-900 text-zinc-900'
+                          : 'border-transparent text-zinc-400 hover:text-zinc-600'
                       )}
-                    </AnimatePresence>
-                  </CardContent>
-                </Card>
+                    >
+                      {option.label}
+                    </button>
+                  )
+                })}
               </div>
-            </Card>
+              <span className="pb-2.5 text-[11px] tabular-nums text-zinc-400">
+                {totalShown} of {subscriptions.length} shown
+              </span>
+            </div>
+
+            {isLoading ? (
+              <div className="flex flex-col">
+                {[1, 2, 3, 4, 5, 6].map((index) => (
+                  <div
+                    key={index}
+                    className="flex items-center gap-3 border-b border-zinc-100 px-2 py-3"
+                  >
+                    <Skeleton className="h-7 w-7 rounded-md bg-zinc-100" />
+                    <Skeleton className="h-3 w-2/5 bg-zinc-100" />
+                    <Skeleton className="ml-auto h-3 w-16 bg-zinc-100" />
+                  </div>
+                ))}
+              </div>
+            ) : isEmpty ? (
+              <div className="flex flex-col items-center gap-5 py-24 text-center">
+                <div className="h-px w-12 bg-zinc-200" aria-hidden />
+                <div className="flex max-w-md flex-col gap-1.5">
+                  <p className="text-sm text-foreground">No subscriptions yet</p>
+                  <p className="text-[13px] text-muted-foreground">
+                    Add your first recurring expense to start tracking standing charges.
+                  </p>
+                </div>
+                <Button
+                  type="button"
+                  variant="outline"
+                  size="sm"
+                  onClick={openCreate}
+                  className="h-8 px-3 text-[13px] shadow-none"
+                >
+                  <Plus data-icon="inline-start" className="size-3.5" />
+                  Add subscription
+                </Button>
+              </div>
+            ) : groups.length === 0 ? (
+              <div className="flex flex-col items-center gap-2 py-20 text-center">
+                <p className="text-sm text-foreground">Nothing matches this filter</p>
+                <p className="max-w-md text-[13px] text-muted-foreground">
+                  Try a different filter or add a subscription that fits.
+                </p>
+              </div>
+            ) : (
+              <div className="flex flex-col">
+                {groups.map((group) => {
+                  const monthlySubtotal = summarizeConvertedSubscriptionPeriod(
+                    group.items,
+                    reportingCurrency,
+                    fxRates,
+                    'monthly'
+                  )
+                  const subtotal =
+                    !group.isPaused && monthlySubtotal.convertedCount > 0
+                      ? `${formatConvertedSubtotal(monthlySubtotal, reportingCurrency)} /mo equiv.`
+                      : undefined
+                  return (
+                    <SubscriptionsTable
+                      key={group.frequency}
+                      label={group.label}
+                      subtotal={subtotal}
+                      subscriptions={group.items}
+                      accountNameById={accountNameById}
+                      onEdit={openEdit}
+                      onDelete={handleDelete}
+                    />
+                  )
+                })}
+              </div>
+            )}
           </section>
         </main>
       </div>
@@ -575,10 +471,10 @@ export function SubscriptionsPage() {
       >
         <AlertDialogContent className="max-w-md border-0 shadow-xl sm:max-w-md">
           <div className="flex flex-col gap-3">
-            <h2 className="text-xl font-semibold tracking-tight">Delete subscription?</h2>
+            <h2 className="text-lg font-medium tracking-tight">Delete subscription?</h2>
             <AlertDialogDescription>
-              <span className="font-medium text-foreground">{deleteTarget?.name}</span> will be
-              permanently removed.
+              <span className="text-foreground">{deleteTarget?.name}</span> will be permanently
+              removed.
             </AlertDialogDescription>
             <p className="text-xs text-muted-foreground">This action cannot be undone.</p>
           </div>

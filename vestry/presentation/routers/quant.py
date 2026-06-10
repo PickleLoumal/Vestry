@@ -13,14 +13,19 @@ from __future__ import annotations
 
 from typing import Annotated
 
-from fastapi import APIRouter, Body, Depends, HTTPException
+from fastapi import APIRouter, Body, Depends, HTTPException, Query
 
-from vestry.agents.quant.models import QuantReport
+from vestry.agents.quant.models import CategoryMatrixResponse, QuantReport
 from vestry.domain.interfaces import IQuantAgent
-from vestry.logging import get_logger
 from vestry.ledger.repositories.analytics import LedgerAnalyticsRepository
 from vestry.ledger.repositories.fx import MissingFxRatesError
-from vestry.presentation.dependencies import CurrentUser, get_quant_agent, get_current_user
+from vestry.ledger.tenancy import ledger_owner_scope
+from vestry.logging import get_logger
+from vestry.presentation.dependencies import (
+    CurrentUser,
+    get_current_user,
+    get_quant_agent,
+)
 from vestry.presentation.fx_errors import missing_fx_http_exception
 from vestry.presentation.schemas.quant import QuantDeepScanRequest
 
@@ -58,26 +63,56 @@ async def quant_deepscan(
         but not used - SQL fast path doesn't require pagination.
     """
     try:
-        if hasattr(agent, "sql_repo"):
-            agent.sql_repo = LedgerAnalyticsRepository(owner_user_id=current_user.actor)
-        # Service layer returns Pydantic model
-        # FastAPI handles serialization via response_model
-        return await agent.perform_deep_scan(
-            cash_flow_months=body.cash_flow_months,
-            shock_income_drop_pct=body.shock_income_drop_pct,
-            shock_expense_increase_pct=body.shock_expense_increase_pct,
-            fx_rates=body.fx_rates,
-            account_id=body.account_id,
-            account_activity_days=body.account_activity_days,
-            tag=body.tag,
-            overview_anchor_date=body.overview_anchor_date,
-        )
+        with ledger_owner_scope(current_user.actor):
+            # Service layer returns Pydantic model
+            # FastAPI handles serialization via response_model
+            return await agent.perform_deep_scan(
+                cash_flow_months=body.cash_flow_months,
+                shock_income_drop_pct=body.shock_income_drop_pct,
+                shock_expense_increase_pct=body.shock_expense_increase_pct,
+                fx_rates=body.fx_rates,
+                account_id=body.account_id,
+                account_activity_days=body.account_activity_days,
+                tag=body.tag,
+                overview_anchor_date=body.overview_anchor_date,
+            )
 
     except MissingFxRatesError as exc:
         raise missing_fx_http_exception(exc) from exc
     except Exception as exc:
         logger.exception(
             "quant_deep_scan_error",
+            error=str(exc),
+            error_type=type(exc).__name__,
+        )
+        raise HTTPException(status_code=500, detail=str(exc)) from exc
+
+
+@router.get(
+    "/category-matrix",
+    response_model=CategoryMatrixResponse,
+    dependencies=[Depends(get_current_user)],
+)
+async def quant_category_matrix(
+    current_user: Annotated[CurrentUser, Depends(get_current_user)],
+    months: int = Query(12, ge=1, le=60, description="Number of months to include"),
+    tag: str | None = Query(None, description="Optional business tag filter"),
+) -> CategoryMatrixResponse:
+    """Category x month matrix for the Accounts overview.
+
+    Returns per-category income/expense totals per month (with parent subtree
+    rollups), plus aligned ``cash_series`` and ``net_series`` for the summary
+    rows. Powers the Mercury-style ledger matrix on the Accounts page.
+    """
+    repo = LedgerAnalyticsRepository(owner_user_id=current_user.actor)
+    try:
+        result = await repo.get_category_month_matrix(months=months, tag=tag)
+        return CategoryMatrixResponse.model_validate(result)
+    except MissingFxRatesError as exc:
+        raise missing_fx_http_exception(exc) from exc
+    except Exception as exc:
+        logger.exception(
+            "quant_category_matrix_error",
             error=str(exc),
             error_type=type(exc).__name__,
         )

@@ -255,7 +255,12 @@ class RuntimeTurnContext:
             session_id=_normalize_optional_str(metadata.get("session_id"))
             or request.thread_id,
             actor=_normalize_optional_str(metadata.get("actor")),
-            user_id=_normalize_optional_str(metadata.get("user_id")),
+            # Fall back to ``actor`` when ``user_id`` is absent, mirroring
+            # ``from_chat_stream``. ``install_runtime_scopes`` derives the whole
+            # run's ``ledger_owner_scope`` from ``user_id``; a None here would
+            # collapse tenancy to the first-created ledger (cross-user leak).
+            user_id=_normalize_optional_str(metadata.get("user_id"))
+            or _normalize_optional_str(metadata.get("actor")),
             surface=_normalize_optional_str(metadata.get("surface")),
             current_route=_normalize_optional_str(metadata.get("current_route")),
             active_ledger_id=_normalize_optional_str(metadata.get("active_ledger_id")),

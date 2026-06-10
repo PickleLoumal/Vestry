@@ -14,10 +14,17 @@ Any category marked `fixed_candidate` must be confirmed with the user before it 
 ## Floors and caps
 
 - Confirmed fixed categories use the stable repeated amount as the floor unless the user explicitly changes it.
-- Variable categories default to no more than about `1.25x` the average of the last 3 complete months unless the user explicitly loosens the cap.
+- Variable categories default to P75 when distribution diagnostics exist. If only averages exist, default to no more than about `1.25x` the average of the last 3 complete months unless the user explicitly loosens the cap.
 - Sparse categories must not be zeroed or materially cut without asking the user.
 - Categories with anomalous peaks should be budgeted with an explicit buffer or cycle explanation, not by blindly annualizing a peak month.
 - Server-provided `fixed_category_suggestions` from `budget_get_plan` may be used as evidence, but still explain the source and do not invent name-based fixed rules in the skill.
+
+## Distribution bounds
+
+- P75 is the suggested target for normal recurring flexible spend.
+- P90 is a reserve-planning bound; if the target is below P90, explain whether the uncovered amount belongs in buffer.
+- P95 is tail-risk evidence and should not become the default target unless the user explicitly chooses a loose/risk-absorbing plan.
+- High CV categories should not be permanently lifted to P90/P95 by default; use buffer unless the spending pattern is recurring.
 
 ## Sparse categories
 

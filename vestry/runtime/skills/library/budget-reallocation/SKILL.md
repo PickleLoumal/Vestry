@@ -25,6 +25,19 @@ Budget proposal protocol for reallocating monthly category and tag budgets. This
 
 Use this skill before answering requests such as “重新分配预算”, “调整 category allocations”, “based on recent spending, propose a budget”, or “why is this budget allocation wrong?”
 
+## Distribution semantics
+
+When diagnostics expose distribution metrics, use them for category target reasoning:
+
+- `P75` is the suggested target for normal recurring spend.
+- `P90` is the reserve-planning bound.
+- `P95` is tail-risk evidence, not the default target.
+- `SD` and `CV` distinguish stable categories from volatile categories.
+- `reserve_hint = P90 - P75` estimates flexible reserve room.
+- `buffer_need = max(0, P90 - target)` estimates uncovered reserve need.
+
+Volatile categories should usually place excess need into buffer instead of permanently raising the category target.
+
 ## Companion files
 
 Use the files in this skill's base directory as progressive disclosure:
@@ -41,11 +54,12 @@ For a full budget recommendation, read `workflow.md`, `fit-framework.md`, `alloc
 
 1. Call `budget_get_plan` for the target month.
 2. Call `quant_get_budget_diagnostics` for 3 recent complete months.
-3. If the primary budget goal is missing, the **next tool call must be `ask_user_question`**. Never ask this in a plain-text chat reply.
-4. Present three total-budget tiers: loose, balanced, tight.
-5. The total-budget tier choice must be collected with **`ask_user_question`**. Never ask the user to type the tier choice in chat.
-6. Sparse categories and `fixed_candidate` confirmations must be collected with **`ask_user_question`** before zeroing, cutting, or fixed treatment.
-7. Only call `propose_budget_plan` after the validation checklist passes.
+3. Use P75/P90/P95, SD, CV, reserve_hint, and buffer_need when diagnostics include them.
+4. If the primary budget goal is missing, the **next tool call must be `ask_user_question`**. Never ask this in a plain-text chat reply.
+5. Present three total-budget tiers: loose, balanced, tight.
+6. The total-budget tier choice must be collected with **`ask_user_question`**. Never ask the user to type the tier choice in chat.
+7. Sparse categories and `fixed_candidate` confirmations must be collected with **`ask_user_question`** before zeroing, cutting, or fixed treatment.
+8. Only call `propose_budget_plan` after the validation checklist passes.
 
 Do not call `propose_budget_plan` directly from a fresh reallocation request unless the user already selected a goal, selected a total-budget tier, and resolved sparse necessary-category questions in the same context.
 

@@ -23,6 +23,7 @@ from vestry.application.services.proposal_models import document_to_proposal_gro
 from vestry.application.services.proposals import ProposalVersionConflictError
 from vestry.config import settings
 from vestry.infrastructure.rag.memory import MemoryService
+from vestry.ledger.tenancy import ledger_owner_scope
 from vestry.logging import get_logger
 from vestry.orchestrator.tool_contract import ToolDef
 from vestry.orchestrator.tool_display import build_tool_result_display
@@ -46,10 +47,12 @@ from vestry.presentation.schemas.agents import (
     ProposalApproveItemRequest,
     ProposalEditItemRequest,
     ProposalGroupResponse,
+    ProposalRejectItemRequest,
     ProposalResponse,
     ProviderSelectionRequest,
     ProviderSelectionResponse,
     SessionDeleteResponse,
+    SessionSummary,
     SessionTitleLookupRequest,
     SessionTitleLookupResponse,
     SessionTitleUpdate,
@@ -218,7 +221,6 @@ def _tool_catalog_item(tool_def: ToolDef) -> ToolCatalogItem:
 # WebSocket session actor endpoint (VES-168)
 # =============================================================================
 
-_WS_BEARER_PREFIX = "bearer."
 _WS_MARKER_SUBPROTOCOL = "vestry.v1"
 
 
@@ -227,27 +229,29 @@ def _parse_ws_subprotocols(websocket: WebSocket) -> list[str]:
     return [part.strip() for part in raw.split(",") if part.strip()]
 
 
-async def _authorize_ws(websocket: WebSocket) -> tuple[bool, str | None, str]:
-    """Authenticate a WS handshake via the smuggled bearer subprotocol (Q6).
-
-    Browsers cannot set ``Authorization`` on a WebSocket, so the access token
-    rides in ``Sec-WebSocket-Protocol`` as ``bearer.<token>`` alongside a
-    ``vestry.v1`` marker (echoed back to complete the handshake). We reuse the
-    HTTP :func:`get_current_user` path so WS auth matches REST exactly —
-    Supabase JWT when configured, dev bearer / session cookie otherwise — and
-    ``actor`` is the real user id used for ledger tenancy.
-
-    Returns ``(ok, accepted_subprotocol, actor)``.
-    """
+def _accepted_ws_subprotocol(websocket: WebSocket) -> str | None:
     offered = _parse_ws_subprotocols(websocket)
-    token = ""
-    for proto in offered:
-        if proto.startswith(_WS_BEARER_PREFIX):
-            token = proto[len(_WS_BEARER_PREFIX) :]
-            break
-    accepted = _WS_MARKER_SUBPROTOCOL if _WS_MARKER_SUBPROTOCOL in offered else None
+    return _WS_MARKER_SUBPROTOCOL if _WS_MARKER_SUBPROTOCOL in offered else None
 
-    authorization = f"Bearer {token}" if token else None
+
+def _has_legacy_bearer_subprotocol(websocket: WebSocket) -> bool:
+    return any(proto.startswith("bearer.") for proto in _parse_ws_subprotocols(websocket))
+
+
+async def _authorize_ws(
+    websocket: WebSocket,
+    *,
+    access_token: str | None,
+) -> tuple[bool, str]:
+    """Authenticate WS after the first subscribe frame.
+
+    The browser cannot set an ``Authorization`` header for WebSocket handshakes.
+    The old implementation put bearer tokens in ``Sec-WebSocket-Protocol``,
+    which can be logged by proxies. The connection now accepts only the stable
+    marker protocol and carries the bearer token in the first JSON frame.
+    """
+
+    authorization = f"Bearer {access_token}" if access_token else None
     session_cookie = websocket.cookies.get(USER_SESSION_COOKIE_NAME)
     try:
         current_user = await get_current_user(
@@ -260,11 +264,11 @@ async def _authorize_ws(websocket: WebSocket) -> tuple[bool, str | None, str]:
             status=exc.status_code,
             detail=str(exc.detail),
         )
-        return False, accepted, ""
+        return False, ""
     except Exception as exc:
         logger.warning("agents_ws_auth_error", error=str(exc))
-        return False, accepted, ""
-    return True, accepted, current_user.actor
+        return False, ""
+    return True, current_user.actor
 
 
 async def _ws_send_loop(websocket: WebSocket, subscriber, *, after_seq: int) -> None:
@@ -280,6 +284,89 @@ async def _ws_send_loop(websocket: WebSocket, subscriber, *, after_seq: int) -> 
         await websocket.send_json(message)
 
 
+async def _build_ws_session_state(
+    session_id: str,
+    *,
+    actor: str,
+    had_replay_events: bool,
+    is_fresh_subscribe: bool,
+) -> tuple[dict[str, Any], str]:
+    """Build the ``session_state`` sidecar + transcript_source (VES-168 A).
+
+    Returns ``(session_state_message, transcript_source)``. Mutable metadata
+    (active tip, feedback votes, hydrated proposal status) is sourced from the
+    same active-chain history read + hydration the REST ``/history`` endpoint
+    uses, so the event-sourced client renders identical proposal/vote state.
+
+    ``transcript_source`` is ``"legacy"`` only for a fresh subscribe that found
+    no ``chat_run_events`` but does have REST history (a pre-event-sourcing
+    session) — the client then falls back to the REST rendering path.
+    """
+    from vestry.presentation.dependencies.providers import (
+        get_session_history_service,
+    )
+
+    memory = get_memory_service()
+    analysis = AnalysisService(
+        get_session_history_service(),
+        get_proposal_service(),
+    )
+    history_rows: list[dict[str, Any]] = []
+    try:
+        history_rows = await analysis.get_session_history(
+            session_id, limit=50, user_id=actor
+        )
+    except Exception as exc:
+        logger.warning(
+            "ws_session_state_history_failed",
+            session_id=session_id,
+            error=str(exc),
+        )
+
+    active_tip: str | None = None
+    if memory is not None:
+        try:
+            active_tip = await memory.get_active_tip_interaction_id(
+                session_id,
+                user_id=actor,
+            )
+        except Exception:
+            active_tip = None
+
+    feedback_votes: dict[str, int] = {}
+    interactions: list[dict[str, Any]] = []
+    for row in history_rows:
+        interaction_id = row.get("id")
+        if not isinstance(interaction_id, str) or not interaction_id:
+            continue
+        vote = row.get("feedback_vote")
+        if vote in (1, -1):
+            feedback_votes[interaction_id] = int(vote)
+        groups = row.get("proposal_groups") or []
+        approvals = row.get("approvals") or []
+        if groups or approvals:
+            interactions.append(
+                {
+                    "interaction_id": interaction_id,
+                    "proposal_groups": groups,
+                    "approvals": approvals,
+                }
+            )
+
+    transcript_source = "events"
+    if is_fresh_subscribe and not had_replay_events:
+        transcript_source = "legacy" if history_rows else "events"
+
+    message = {
+        "type": "session_state",
+        "session_id": session_id,
+        "active_tip_interaction_id": active_tip,
+        "feedback_votes": feedback_votes,
+        "interactions": interactions,
+    }
+    return message, transcript_source
+
+
 @router.websocket("/ws")
 async def agents_ws(websocket: WebSocket) -> None:
     """Single WebSocket per client: typed ops in, runtime events out (VES-168).
@@ -287,18 +374,9 @@ async def agents_ws(websocket: WebSocket) -> None:
     Replaces the chat SSE endpoints. The connection subscribes to a resident
     :class:`SessionActor`; reconnection replays from ``after_seq``.
     """
-    ok, accepted, actor = await _authorize_ws(websocket)
-    if not ok:
+    accepted = _accepted_ws_subprotocol(websocket)
+    if _has_legacy_bearer_subprotocol(websocket):
         await websocket.close(code=4401)
-        return
-
-    manager = get_session_manager()
-    if manager is None:
-        await websocket.accept(subprotocol=accepted)
-        await websocket.send_json(
-            {"type": "error", "detail": "Chat runtime is unavailable"}
-        )
-        await websocket.close(code=1011)
         return
 
     await websocket.accept(subprotocol=accepted)
@@ -316,19 +394,57 @@ async def agents_ws(websocket: WebSocket) -> None:
             )
             await websocket.close(code=4400)
             return
+        ok, actor = await _authorize_ws(
+            websocket,
+            access_token=first_op.access_token,
+        )
+        if not ok:
+            await websocket.send_json({"type": "error", "detail": "Unauthorized"})
+            await websocket.close(code=4401)
+            return
 
-        actor_handle = await manager.get_or_create(first_op.session_id)
-        subscriber = actor_handle.attach()
+        manager = get_session_manager()
+        if manager is None:
+            await websocket.send_json(
+                {"type": "error", "detail": "Chat runtime is unavailable"}
+            )
+            await websocket.close(code=1011)
+            return
 
-        # Replay persisted events ahead of the live tail (ordered, deduped).
-        records = await actor_handle.fetch_replay(after_seq=first_op.after_seq)
+        actor_handle = await manager.get_or_create(
+            first_op.session_id,
+            owner_user_id=actor,
+        )
+        subscriber = actor_handle.attach(actor=actor)
+
+        # Replay persisted events ahead of the live tail (ordered, deduped,
+        # active-chain filtered). ``replay_max`` is the max global_seq of the
+        # events actually sent (filtered) — NOT the table max — so the live
+        # tail's dedup cursor never skips events on the active chain.
+        records = await actor_handle.fetch_replay(
+            after_seq=first_op.after_seq, user_id=actor
+        )
         replay_max = first_op.after_seq
         for record in records:
             await websocket.send_json(
                 {"type": "event", "seq": record.global_seq, "data": record.event}
             )
             replay_max = max(replay_max, record.global_seq)
-        await websocket.send_json({"type": "replay_complete", "seq": replay_max})
+
+        session_state, transcript_source = await _build_ws_session_state(
+            first_op.session_id,
+            actor=actor,
+            had_replay_events=bool(records),
+            is_fresh_subscribe=first_op.after_seq == 0,
+        )
+        await websocket.send_json(
+            {
+                "type": "replay_complete",
+                "seq": replay_max,
+                "transcript_source": transcript_source,
+            }
+        )
+        await websocket.send_json(session_state)
 
         send_task = asyncio.create_task(
             _ws_send_loop(websocket, subscriber, after_seq=replay_max),
@@ -387,7 +503,7 @@ def _submit_ws_op(actor_handle, op, *, actor: str) -> None:
             )
         )
     elif isinstance(op, InterruptOpModel):
-        actor_handle.submit(InterruptOp(kind="interrupt"))
+        actor_handle.submit(InterruptOp(kind="interrupt", actor=actor))
     elif isinstance(op, ToolPermissionOpModel):
         actor_handle.submit(
             ToolPermissionOp(
@@ -556,6 +672,45 @@ async def approve_proposal_group_item(
     return ProposalGroupResponse(proposal_group=document_to_proposal_group_api(doc))
 
 
+@router.post(
+    "/proposal-groups/{group_id}/items/{item_id}/reject",
+    response_model=ProposalGroupResponse,
+)
+async def reject_proposal_group_item(
+    group_id: str,
+    item_id: str,
+    body: ProposalRejectItemRequest,
+    current_user: Annotated[CurrentUser, Depends(get_current_user)],
+    proposal_service: Annotated[object, Depends(get_proposal_service)],
+) -> ProposalGroupResponse:
+    reject_item = getattr(proposal_service, "reject_item", None)
+    if not callable(reject_item):
+        raise HTTPException(status_code=503, detail="Proposal groups are not available")
+    try:
+        doc = await reject_item(  # type: ignore[misc]
+            group_id,
+            item_id,
+            actor=current_user.actor,
+            expected_version=body.expected_version,
+        )
+        if getattr(doc, "actor", current_user.actor) != current_user.actor:
+            raise KeyError(group_id)
+    except ProposalVersionConflictError as exc:
+        return JSONResponse(
+            status_code=409,
+            content={
+                "detail": "version_conflict",
+                "proposal_group": document_to_proposal_group_api(exc.document),
+            },
+        )  # type: ignore[return-value]
+    except KeyError as exc:
+        raise HTTPException(status_code=404, detail=str(exc)) from exc
+    except ValueError as exc:
+        raise HTTPException(status_code=409, detail=str(exc)) from exc
+
+    return ProposalGroupResponse(proposal_group=document_to_proposal_group_api(doc))
+
+
 @router.patch(
     "/proposal-groups/{group_id}/items/{item_id}",
     response_model=ProposalGroupResponse,
@@ -653,7 +808,6 @@ async def execute_tool_playground(
 ) -> ToolExecuteResponse:
     """Execute a registered read-only local tool outside the model runtime."""
 
-    del current_user
     tool_def = registry.get(body.tool_name.strip())
     if tool_def is None:
         raise HTTPException(status_code=404, detail="Tool is not registered.")
@@ -682,7 +836,8 @@ async def execute_tool_playground(
 
     started_at = time.perf_counter()
     try:
-        output = await handler(arguments)
+        with ledger_owner_scope(current_user.actor):
+            output = await handler(arguments)
     except Exception as exc:
         output = {
             "error": True,
@@ -710,20 +865,21 @@ async def execute_tool_playground(
 
 @router.get(
     "/sessions",
-    response_model=list[str],
+    response_model=list[SessionSummary],
 )
 async def get_sessions(
     service: Annotated[AnalysisService, Depends(get_analysis_service)],
     current_user: Annotated[CurrentUser, Depends(get_current_user)],
     limit: int = 100,
-) -> list[str]:
+) -> list[SessionSummary]:
     """
-    Get list of active session IDs.
+    Get active chat history session rows.
 
     Returns:
-        List of session IDs ordered by most recent activity.
+        Session rows ordered by most recent activity.
     """
-    return await service.get_sessions(limit=limit, user_id=current_user.actor)
+    rows = await service.get_session_summaries(limit=limit, user_id=current_user.actor)
+    return [SessionSummary.model_validate(row) for row in rows]
 
 
 @router.post(

@@ -23,6 +23,14 @@ class SessionHistoryBackend(Protocol):
     ) -> list[str]:
         ...
 
+    async def get_session_summaries(
+        self,
+        limit: int = 100,
+        *,
+        user_id: str | None = None,
+    ) -> list[dict[str, Any]]:
+        ...
+
     async def get_session_history(
         self,
         session_id: str,
@@ -125,6 +133,47 @@ class MemorySessionHistoryBackend:
             return await self._memory.get_session_ids(limit=limit, user_id=user_id)
         except Exception as exc:
             logger.warning("session_list_failed", error=str(exc))
+            return []
+
+    async def get_session_summaries(
+        self,
+        limit: int = 100,
+        *,
+        user_id: str | None = None,
+    ) -> list[dict[str, Any]]:
+        if self._memory is None:
+            return []
+
+        try:
+            lookup = getattr(self._memory, "get_session_summaries", None)
+            if callable(lookup):
+                return await lookup(limit=limit, user_id=user_id)
+            session_ids = await self.get_sessions(limit=limit, user_id=user_id)
+            titles, statuses = await self.get_session_title_lookup(
+                session_ids,
+                user_id=user_id,
+            )
+            return [
+                {
+                    "session_id": session_id,
+                    "title": titles.get(session_id),
+                    "title_status": (statuses.get(session_id) or {}).get(
+                        "title_status", "ready"
+                    ),
+                    "title_source": (statuses.get(session_id) or {}).get(
+                        "title_source", "fallback"
+                    ),
+                    "title_error": (statuses.get(session_id) or {}).get("title_error"),
+                    "title_updated_at": (statuses.get(session_id) or {}).get(
+                        "title_updated_at"
+                    ),
+                    "last_activity_at": None,
+                    "proposal_kinds": [],
+                }
+                for session_id in session_ids
+            ]
+        except Exception as exc:
+            logger.warning("session_summary_lookup_failed", error=str(exc))
             return []
 
     async def get_session_history(

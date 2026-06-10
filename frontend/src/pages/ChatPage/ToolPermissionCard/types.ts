@@ -1,6 +1,7 @@
 import type { FactRow, VerifiedClaim } from '@/shared/api/streaming'
 import type { ProposalGroupView } from '../proposals/types'
 import type { ToolPermissionState } from '../types'
+import type { BudgetAllocationPaletteName } from './budgetPlan/BudgetAllocationSankey'
 
 export type PermissionCardProps = {
   permission: ToolPermissionState
@@ -15,6 +16,7 @@ export type ProposalCardProps = {
   facts?: FactRow[]
   verifiedClaims?: VerifiedClaim[]
   selectedFactId?: string | null
+  budgetAllocationPalette?: BudgetAllocationPaletteName
   onFactSelect?: (factId: string) => void
   onApproveProposalGroup?: (
     messageId: number,
@@ -32,6 +34,12 @@ export type ProposalCardProps = {
   onRejectProposalGroup?: (
     messageId: number,
     groupId: string,
+    version: number
+  ) => Promise<void> | void
+  onRejectProposalGroupItem?: (
+    messageId: number,
+    groupId: string,
+    itemId: string,
     version: number
   ) => Promise<void> | void
   onEditProposalGroupItem?: (

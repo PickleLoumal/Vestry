@@ -1,7 +1,44 @@
 import { render, screen, waitFor } from '@testing-library/react'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 
+import type { SessionSummary, SessionTitleStatus } from '@/shared/api/generated/model'
 import { ChatSessionSidebar } from '../ChatSessionSidebar'
+
+function sessionSummary({
+  id,
+  title = null,
+  status = 'ready',
+  source = 'fallback',
+  titleUpdatedAt = null,
+  lastActivityAt = null,
+  proposalKinds = [],
+}: {
+  id: string
+  title?: string | null
+  status?: 'pending' | 'ready' | 'failed'
+  source?: 'auto' | 'fallback' | 'manual'
+  titleUpdatedAt?: string | null
+  lastActivityAt?: string | null
+  proposalKinds?: string[]
+}): SessionSummary {
+  return Object.fromEntries([
+    ['session_id', id],
+    ['title', title],
+    ['title_status', status],
+    ['title_source', source],
+    ['title_error', null],
+    ['title_updated_at', titleUpdatedAt],
+    ['last_activity_at', lastActivityAt],
+    ['proposal_kinds', proposalKinds],
+  ]) as SessionSummary
+}
+
+function titleStatus(status: 'pending' | 'ready'): SessionTitleStatus {
+  return Object.fromEntries([
+    ['title_status', status],
+    ['title_source', 'auto'],
+  ]) as SessionTitleStatus
+}
 
 const apiMocks = vi.hoisted(() => ({
   customFetch: vi.fn(),
@@ -24,14 +61,15 @@ describe('ChatSessionSidebar', () => {
   it('loads the session list without fan-out history preview requests', async () => {
     apiMocks.customFetch.mockImplementation((url: string) => {
       if (url === '/agents/sessions?limit=2000') {
-        return Promise.resolve(['session-a', 'session-b', 'session-c'])
-      }
-      if (url === '/agents/session-titles') {
-        return Promise.resolve({
-          titles: {
-            'session-b': 'Budget review',
-          },
-        })
+        return Promise.resolve([
+          sessionSummary({ id: 'session-a' }),
+          sessionSummary({
+            id: 'session-b',
+            title: 'Budget review',
+            source: 'auto',
+          }),
+          sessionSummary({ id: 'session-c' }),
+        ])
       }
       return Promise.resolve([])
     })
@@ -50,32 +88,114 @@ describe('ChatSessionSidebar', () => {
       {},
       expect.any(AbortSignal)
     )
-    expect(apiMocks.customFetch).toHaveBeenCalledWith(
-      '/agents/session-titles',
-      {
-        method: 'POST',
-        body: { session_ids: ['session-a', 'session-b', 'session-c'] },
-      },
-      expect.any(AbortSignal)
-    )
+    expect(apiMocks.customFetch).toHaveBeenCalledTimes(1)
     expect(
       apiMocks.customFetch.mock.calls.some(([url]) => String(url).includes('/history?limit=1'))
     ).toBe(false)
   })
 
+  it('renders session summaries from the sessions endpoint without title lookup', async () => {
+    vi.useFakeTimers({ shouldAdvanceTime: true })
+    vi.setSystemTime(new Date('2026-06-06T13:30:00.000Z'))
+    apiMocks.customFetch.mockImplementation((url: string) => {
+      if (url === '/agents/sessions?limit=2000') {
+        return Promise.resolve([
+          sessionSummary({
+            id: 'session-a',
+            title: 'Buy iPad Mini',
+            source: 'auto',
+            titleUpdatedAt: '2026-06-06T13:00:00.000Z',
+            lastActivityAt: '2026-06-06T13:19:56.268272+00:00',
+            proposalKinds: ['goal'],
+          }),
+          sessionSummary({
+            id: 'session-b',
+            title: '',
+            lastActivityAt: '2026-06-05T13:30:00.000Z',
+          }),
+        ])
+      }
+      return Promise.resolve({})
+    })
+
+    render(
+      <ChatSessionSidebar currentSessionId="" onSessionSelect={vi.fn()} onNewSession={vi.fn()} />
+    )
+
+    await waitFor(() => {
+      expect(screen.getByText('Buy iPad Mini')).toBeInTheDocument()
+    })
+
+    expect(screen.getByText('Goal')).toBeInTheDocument()
+    expect(screen.getByText('Session session-')).toBeInTheDocument()
+    expect(apiMocks.customFetch).toHaveBeenCalledTimes(1)
+    expect(apiMocks.customFetch).not.toHaveBeenCalledWith(
+      '/agents/session-titles',
+      expect.anything(),
+      expect.anything()
+    )
+  })
+
+  it('filters sessions by proposal tag', async () => {
+    apiMocks.customFetch.mockImplementation((url: string) => {
+      if (url === '/agents/sessions?limit=2000') {
+        return Promise.resolve([
+          sessionSummary({
+            id: 'transaction-session',
+            title: 'Lunch log',
+            proposalKinds: ['transaction_batch'],
+          }),
+          sessionSummary({
+            id: 'goal-session',
+            title: 'Goal setup',
+            proposalKinds: ['goal'],
+          }),
+        ])
+      }
+      return Promise.resolve([])
+    })
+
+    render(
+      <ChatSessionSidebar
+        currentSessionId=""
+        onSessionSelect={vi.fn()}
+        onNewSession={vi.fn()}
+        tagFilter="goal"
+      />
+    )
+
+    await waitFor(() => {
+      expect(screen.getByText('Goal setup')).toBeInTheDocument()
+    })
+
+    expect(screen.queryByText('Lunch log')).not.toBeInTheDocument()
+  })
+
   it('shows a shimmer block while title generation is pending', async () => {
     apiMocks.customFetch.mockImplementation((url: string) => {
       if (url === '/agents/sessions?limit=2000') {
-        return Promise.resolve(['pending-session', 'custom-session'])
+        return Promise.resolve([
+          sessionSummary({
+            id: 'pending-session',
+            status: 'pending',
+            source: 'auto',
+            lastActivityAt: '2026-06-06T12:00:00.000Z',
+          }),
+          sessionSummary({
+            id: 'custom-session',
+            title: 'Budget review',
+            status: 'pending',
+            source: 'auto',
+            lastActivityAt: '2026-06-06T12:00:00.000Z',
+          }),
+        ])
       }
       if (url === '/agents/session-titles') {
         return Promise.resolve({
-          titles: {
-            'custom-session': 'Budget review',
-          },
+          titles: {},
           statuses: {
-            'pending-session': { title_status: 'pending', title_source: 'auto' },
-            'custom-session': { title_status: 'pending', title_source: 'auto' },
+            'pending-session': titleStatus('pending'),
+            'custom-session': titleStatus('pending'),
           },
         })
       }
@@ -95,16 +215,52 @@ describe('ChatSessionSidebar', () => {
     expect(screen.queryByText(/^Session pending/)).not.toBeInTheDocument()
   })
 
+  it('shows compact relative date distance from title metadata', async () => {
+    vi.useFakeTimers({ shouldAdvanceTime: true })
+    vi.setSystemTime(new Date('2026-06-06T12:00:00.000Z'))
+    apiMocks.customFetch.mockImplementation((url: string) => {
+      if (url === '/agents/sessions?limit=2000') {
+        return Promise.resolve([
+          sessionSummary({
+            id: 'session-a',
+            title: 'Buy iPad Mini',
+            source: 'auto',
+            titleUpdatedAt: '2026-06-05T12:00:00.000Z',
+            lastActivityAt: '2026-06-05T12:00:00.000Z',
+          }),
+        ])
+      }
+      return Promise.resolve([])
+    })
+
+    render(
+      <ChatSessionSidebar currentSessionId="" onSessionSelect={vi.fn()} onNewSession={vi.fn()} />
+    )
+
+    await waitFor(() => {
+      expect(screen.getByText('Buy iPad Mini')).toBeInTheDocument()
+    })
+
+    expect(screen.getByText('1d')).toBeInTheDocument()
+  })
+
   it('searches pending sessions by fallback preview and id instead of pending display text', async () => {
     apiMocks.customFetch.mockImplementation((url: string) => {
       if (url === '/agents/sessions?limit=2000') {
-        return Promise.resolve(['pending-alpha'])
+        return Promise.resolve([
+          sessionSummary({
+            id: 'pending-alpha',
+            status: 'pending',
+            source: 'auto',
+            lastActivityAt: '2026-06-06T12:00:00.000Z',
+          }),
+        ])
       }
       if (url === '/agents/session-titles') {
         return Promise.resolve({
           titles: {},
           statuses: {
-            'pending-alpha': { title_status: 'pending', title_source: 'auto' },
+            'pending-alpha': titleStatus('pending'),
           },
         })
       }
@@ -152,7 +308,14 @@ describe('ChatSessionSidebar', () => {
     let titleLookupCount = 0
     apiMocks.customFetch.mockImplementation((url: string) => {
       if (url === '/agents/sessions?limit=2000') {
-        return Promise.resolve(['pending-alpha'])
+        return Promise.resolve([
+          sessionSummary({
+            id: 'pending-alpha',
+            status: 'pending',
+            source: 'auto',
+            lastActivityAt: '2026-06-06T12:00:00.000Z',
+          }),
+        ])
       }
       if (url === '/agents/session-titles') {
         titleLookupCount += 1
@@ -160,7 +323,7 @@ describe('ChatSessionSidebar', () => {
           return Promise.resolve({
             titles: {},
             statuses: {
-              'pending-alpha': { title_status: 'pending', title_source: 'auto' },
+              'pending-alpha': titleStatus('pending'),
             },
           })
         }
@@ -169,7 +332,7 @@ describe('ChatSessionSidebar', () => {
             'pending-alpha': 'Portfolio review',
           },
           statuses: {
-            'pending-alpha': { title_status: 'ready', title_source: 'auto' },
+            'pending-alpha': titleStatus('ready'),
           },
         })
       }

@@ -125,6 +125,30 @@ def test_admin_reset_dry_run_works_with_upload(monkeypatch):
     assert body["rows_total"] == 1
 
 
+def test_admin_reset_rejects_oversized_upload_before_processing(monkeypatch):
+    monkeypatch.setenv("VESTRY_API_TOKEN", "expected-token")
+    client = TestClient(_admin_app())
+
+    response = client.post(
+        "/admin/reset/run",
+        headers={
+            "Authorization": "Bearer expected-token",
+            "X-Vestry-Admin": "1",
+        },
+        data={"apply": "false"},
+        files={
+            "file": (
+                "cookie.csv",
+                b"x" * (admin.MAX_ADMIN_CSV_UPLOAD_BYTES + 1),
+                "text/csv",
+            )
+        },
+    )
+
+    assert response.status_code == 413
+    assert "max 5MB" in response.json()["detail"]
+
+
 def test_categories_get_endpoint_available(monkeypatch):
     class _Repo:
         async def get_by_id(self, category_id: str):

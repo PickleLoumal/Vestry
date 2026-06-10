@@ -1,0 +1,227 @@
+/**
+ * Shared landing-page layout primitives — Ramp-style: big centered section
+ * headline, warm-gray containers, white app-window frames for vignettes.
+ * Used by FeatureSections and the surface sections (Wallet, Foresight,
+ * Subscriptions, Travel).
+ */
+
+import type { ReactNode } from 'react'
+import { ScrollReveal } from './motion'
+
+export function SectionHeader({
+  eyebrow,
+  title,
+  sub,
+}: {
+  eyebrow: string
+  title: string
+  sub?: string
+}) {
+  return (
+    <ScrollReveal className="text-center">
+      <div className="text-[13px] tracking-tight text-zinc-500 mb-4">{eyebrow}</div>
+      <h2 className="text-[34px] md:text-[46px] font-medium leading-[1.05] tracking-[-0.025em] text-zinc-900 max-w-[22ch] mx-auto text-balance">
+        {title}
+      </h2>
+      {sub ? (
+        <p className="mt-5 text-[15px] md:text-[16px] text-zinc-600 leading-[1.65] tracking-[-0.01em] max-w-[56ch] mx-auto">
+          {sub}
+        </p>
+      ) : null}
+    </ScrollReveal>
+  )
+}
+
+/**
+ * Ramp-style left-aligned section opener: big quiet headline, optional
+ * one-or-two line sub. No centering — the grid below carries the weight.
+ */
+export function SectionTitle({
+  title,
+  sub,
+  id,
+}: {
+  title: string
+  sub?: string
+  id?: string
+}) {
+  return (
+    <ScrollReveal>
+      <div id={id} className="scroll-mt-24">
+        <h2 className="text-[36px] md:text-[48px] font-medium leading-[1.05] tracking-[-0.025em] text-zinc-900 max-w-[24ch] text-balance whitespace-pre-line">
+          {title}
+        </h2>
+        {sub ? (
+          <p className="mt-4 text-[15px] md:text-[17px] text-zinc-600 leading-[1.6] tracking-[-0.01em] max-w-[58ch]">
+            {sub}
+          </p>
+        ) : null}
+      </div>
+    </ScrollReveal>
+  )
+}
+
+/**
+ * Ramp big tile: title + body inside the warm-gray container, visual below.
+ * Used for the two-up rows where the product demo carries the card.
+ */
+export function BigTile({
+  title,
+  body,
+  children,
+  delay = 0,
+  className = '',
+}: {
+  title: string
+  body: string
+  children?: ReactNode
+  delay?: number
+  className?: string
+}) {
+  return (
+    <ScrollReveal delay={delay} className={className}>
+      <div className="h-full bg-[#f4f2f0] rounded-[20px] px-6 md:px-9 pt-8 md:pt-10 pb-7 md:pb-9 flex flex-col">
+        <h3 className="text-[22px] md:text-[26px] font-medium leading-[1.2] tracking-[-0.02em] text-zinc-900 text-balance max-w-[24ch]">
+          {title}
+        </h3>
+        <p className="mt-3 text-[14px] md:text-[15px] text-zinc-600 leading-[1.65] tracking-[-0.005em] max-w-[52ch]">
+          {body}
+        </p>
+        {children ? (
+          <div className="mt-8 flex-1 flex flex-col justify-end min-w-0">{children}</div>
+        ) : null}
+      </div>
+    </ScrollReveal>
+  )
+}
+
+/**
+ * Ramp small tile: the visual sits alone in the gray container; the caption
+ * (bold one-liner + gray body) hangs below, outside the tile.
+ */
+export function SmallTile({
+  title,
+  body,
+  children,
+  delay = 0,
+  className = '',
+}: {
+  title: string
+  body: string
+  children: ReactNode
+  delay?: number
+  className?: string
+}) {
+  return (
+    <ScrollReveal
+      delay={delay}
+      className={`row-span-2 grid [grid-template-rows:subgrid] gap-5 ${className}`}
+    >
+      {/* Subgrid: every tile in the row shares row 1 (gray block) and row 2
+          (caption), so gray blocks are exactly equal height regardless of
+          caption length. The white window keeps its natural size, centered. */}
+      <div className="bg-[#f4f2f0] rounded-[20px] p-5 md:p-6 flex flex-col justify-center min-w-0 [&>*]:w-full">
+        {children}
+      </div>
+      <div className="px-0.5">
+        <h3 className="text-[15px] md:text-[16px] font-medium tracking-tight text-zinc-900">
+          {title}
+        </h3>
+        <p className="mt-1.5 text-[13px] md:text-[14px] text-zinc-600 leading-[1.6] tracking-[-0.005em]">
+          {body}
+        </p>
+      </div>
+    </ScrollReveal>
+  )
+}
+
+export function FeatureCard({
+  title,
+  body,
+  children,
+  span = 6,
+  delay = 0,
+}: {
+  title: string
+  body: string
+  children?: ReactNode
+  span?: 5 | 6 | 7 | 12
+  delay?: number
+}) {
+  const spanClass = {
+    5: 'lg:col-span-5',
+    6: 'lg:col-span-6',
+    7: 'lg:col-span-7',
+    12: 'lg:col-span-12',
+  }[span]
+
+  return (
+    <ScrollReveal delay={delay} className={spanClass}>
+      <div className="h-full bg-[#f6f6f4] rounded-[20px] p-6 md:p-8 flex flex-col">
+        <h3 className="text-[19px] md:text-[21px] font-medium leading-[1.25] tracking-[-0.02em] text-zinc-900 mb-3 text-balance">
+          {title}
+        </h3>
+        <p className="text-[14px] text-zinc-600 leading-[1.65] tracking-[-0.005em] max-w-[52ch]">
+          {body}
+        </p>
+        {children ? <div className="mt-6 flex-1 flex flex-col justify-end">{children}</div> : null}
+      </div>
+    </ScrollReveal>
+  )
+}
+
+/** White app-window frame for product vignettes inside gray cards. */
+export function AppWindow({ children }: { children: ReactNode }) {
+  return (
+    <div className="bg-white rounded-2xl ring-1 ring-zinc-900/5 shadow-[0_1px_2px_rgba(0,0,0,0.04),0_8px_28px_rgba(0,0,0,0.06)] p-4 md:p-5">
+      {children}
+    </div>
+  )
+}
+
+/** Right-aligned chat bubble, mirroring the real chat surface. */
+export function UserBubble({ children }: { children: ReactNode }) {
+  return (
+    <div className="flex justify-end">
+      <div className="max-w-[85%] rounded-2xl rounded-br-md bg-zinc-100 px-4 py-2.5 text-[14px] text-zinc-800 leading-[1.6] tracking-tight">
+        {children}
+      </div>
+    </div>
+  )
+}
+
+/**
+ * One feature, one container — Ramp-style standalone block. Text column and
+ * live demo column, alternating sides for rhythm.
+ */
+export function FeatureBlock({
+  title,
+  body,
+  children,
+  reverse = false,
+  delay = 0,
+}: {
+  title: string
+  body: string
+  children: ReactNode
+  reverse?: boolean
+  delay?: number
+}) {
+  return (
+    <ScrollReveal delay={delay}>
+      <div className="bg-[#f6f6f4] rounded-[24px] px-6 md:px-12 py-12 md:py-16">
+        <div className="grid grid-cols-1 lg:grid-cols-12 gap-10 lg:gap-16 items-center">
+          <div className={`lg:col-span-5 ${reverse ? 'lg:order-2' : ''}`}>
+            <h3 className="text-[24px] md:text-[30px] font-medium leading-[1.15] tracking-[-0.025em] text-zinc-900 text-balance">
+              {title}
+            </h3>
+            <p className="mt-4 text-[14px] md:text-[15px] text-zinc-600 leading-[1.7] tracking-[-0.005em] max-w-[44ch]">
+              {body}
+            </p>
+          </div>
+          <div className={`lg:col-span-7 min-w-0 ${reverse ? 'lg:order-1' : ''}`}>{children}</div>
+        </div>
+      </div>
+    </ScrollReveal>
+  )
+}

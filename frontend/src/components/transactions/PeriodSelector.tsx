@@ -43,7 +43,7 @@ export function PeriodSelector({
     { value: 'custom', label: 'custom' },
   ]
 
-  const controlText = 'text-sm font-medium tabular-nums'
+  const controlText = 'text-[13px] font-medium tabular-nums'
 
   return (
     <div className={cn('flex flex-wrap select-none items-center gap-7 sm:gap-9', className)}>
@@ -98,7 +98,7 @@ export function PeriodSelector({
           type="button"
           onClick={() => onChange(tab.value)}
           className={cn(
-            'text-sm font-medium capitalize transition-colors duration-300',
+            'text-[13px] font-medium capitalize transition-colors duration-300',
             value === tab.value ? 'text-zinc-900' : 'text-zinc-400 hover:text-zinc-600'
           )}
         >

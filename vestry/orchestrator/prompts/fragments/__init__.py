@@ -1,4 +1,5 @@
 from vestry.orchestrator.prompts.fragments.base import (
+    ActiveGoalSummary,
     FRAGMENT_REGISTRY,
     Fragment,
     PermissionSummary,
@@ -9,6 +10,7 @@ from vestry.orchestrator.prompts.fragments.base import (
 
 __all__ = [
     "FRAGMENT_REGISTRY",
+    "ActiveGoalSummary",
     "Fragment",
     "PermissionSummary",
     "SessionEnvironment",

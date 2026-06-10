@@ -1174,10 +1174,12 @@ class LangGraphChatService:
         target = await self._get_branch_target(
             session_id=session_id,
             interaction_id=interaction_id,
+            user_id=user_id or actor,
         )
         await self._assert_expected_active_tip(
             session_id=session_id,
             expected_active_tip_interaction_id=expected_active_tip_interaction_id,
+            user_id=user_id or actor,
         )
         async for event in self.stream(
             query=query,
@@ -1215,10 +1217,12 @@ class LangGraphChatService:
         target = await self._get_branch_target(
             session_id=session_id,
             interaction_id=interaction_id,
+            user_id=user_id or actor,
         )
         await self._assert_expected_active_tip(
             session_id=session_id,
             expected_active_tip_interaction_id=expected_active_tip_interaction_id,
+            user_id=user_id or actor,
         )
         async for event in self.stream(
             query=target.query,
@@ -1244,6 +1248,7 @@ class LangGraphChatService:
         *,
         session_id: str,
         interaction_id: str,
+        user_id: str | None = None,
     ) -> Interaction:
         if self._memory_service is None:
             raise KeyError(interaction_id)
@@ -1253,6 +1258,7 @@ class LangGraphChatService:
         target = await get_interaction(
             session_id=session_id,
             interaction_id=interaction_id,
+            user_id=user_id,
         )
         if target.interaction_kind not in {None, "", "chat_turn"}:
             raise ValueError("Only chat turns can be branched")
@@ -1263,6 +1269,7 @@ class LangGraphChatService:
         *,
         session_id: str,
         expected_active_tip_interaction_id: str | None,
+        user_id: str | None = None,
     ) -> None:
         if not expected_active_tip_interaction_id or self._memory_service is None:
             return
@@ -1273,7 +1280,7 @@ class LangGraphChatService:
         )
         if not callable(get_active_tip):
             return
-        active_tip = await get_active_tip(session_id)
+        active_tip = await get_active_tip(session_id, user_id=user_id)
         if active_tip and active_tip != expected_active_tip_interaction_id:
             raise ValueError("Session changed before the branch could start")
 
@@ -1422,7 +1429,10 @@ class LangGraphChatService:
         )
         if callable(retrieve_latest_digest):
             try:
-                latest_digest = await retrieve_latest_digest(session_id=session_id)
+                latest_digest = await retrieve_latest_digest(
+                    session_id=session_id,
+                    user_id=user_id,
+                )
             except Exception as exc:
                 logger.warning(
                     "langgraph_chat_restore_tool_runtime_state_from_digest_failed",

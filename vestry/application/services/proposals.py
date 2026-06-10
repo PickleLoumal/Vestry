@@ -418,6 +418,45 @@ class ProposalService:
         await self._persist_group(doc)
         return doc
 
+    async def reject_item(
+        self,
+        group_id: str,
+        item_id: str,
+        *,
+        actor: str,
+        expected_version: int | None = None,
+        now: datetime | None = None,
+    ) -> ProposalGroupDocument:
+        doc = await self._require_group_pending(group_id, actor=actor, now=now)
+        if expected_version is not None and doc.version != expected_version:
+            raise ProposalVersionConflictError(
+                (
+                    "Proposal group version mismatch "
+                    f"(expected {expected_version}, got {doc.version})"
+                ),
+                document=doc,
+            )
+
+        item_idx: int | None = None
+        item: ProposalItem | None = None
+        for idx, candidate in enumerate(doc.items):
+            if candidate.item_id == item_id:
+                item_idx = idx
+                item = candidate
+                break
+        if item is None or item_idx is None:
+            raise KeyError(f"Item {item_id} not found in group {group_id}")
+        if item.status != "pending":
+            raise ValueError(f"Item {item_id} is not pending")
+
+        rev = doc.require_revision(item.current_revision_id)
+        doc.revisions[rev.revision_id] = rev.model_copy(update={"status": "rejected"})
+        doc.items[item_idx] = item.model_copy(update={"status": "rejected"})
+        doc = self._recompute_group_status(doc)
+        doc = doc.model_copy(update={"version": doc.version + 1})
+        await self._persist_group(doc)
+        return doc
+
     def _editable_fields_for(self, action_type: str) -> tuple[str, ...]:
         return self._editable_fields.get(action_type, ())
 

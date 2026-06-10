@@ -99,6 +99,11 @@ class LedgerAnalyticsRepository(LedgerRepositoryBase):
     SQL analytics API for Quant and pipeline services.
     """
 
+    # Trailing window (months) for the Accounts-matrix burn/runway series,
+    # matching the deep-scan default cash-flow window so the per-month numbers
+    # stay consistent with the KPI cards / Quant page.
+    _CATEGORY_MATRIX_RUNWAY_WINDOW = 3
+
     def __init__(self, ledger_id: str | None = None, *, owner_user_id: str | None = None) -> None:
         super().__init__(ledger_id=ledger_id, owner_user_id=owner_user_id)
         self._fx_service = LedgerFxService(ledger_id=ledger_id)
@@ -1292,6 +1297,330 @@ class LedgerAnalyticsRepository(LedgerRepositoryBase):
                 "categories": categories,
             }
 
+    async def get_category_month_matrix(
+        self, months: int = 12, *, tag: str | None = None
+    ) -> dict[str, Any]:
+        """Category x month matrix for the Accounts overview.
+
+        Returns one row per category that has activity in the window (plus every
+        ancestor of an active leaf, so the hierarchy is connected). Each cell
+        carries both ``income`` and ``expense`` totals in reporting currency, and
+        parent rows roll up the totals of their whole subtree. Two additional
+        aligned series are returned: ``net_series`` (income - expense per month)
+        and ``cash_series`` (current liquid assets walked backwards by net flow,
+        mirroring ``monthly_snapshots`` in the quant report).
+        """
+        months_safe = max(1, int(months or 12))
+        today = self._today()
+        start_bound = self._start_of_month(self._shift_months(today, months_safe - 1))
+        calc_start_bound = self._start_of_month(self._shift_months(today, months_safe))
+        month_labels = self._month_labels(start_bound, today)
+        calc_month_labels = self._month_labels(calc_start_bound, today)
+        previous_month_by_label = {
+            label: calc_month_labels[i - 1]
+            for i, label in enumerate(calc_month_labels)
+            if i > 0
+        }
+
+        # Liquid assets anchor for the Cash row (own session; cheap balance pass).
+        net_worth = await self.get_net_worth(avg_monthly_expense=0.0)
+        liquid_assets = float(
+            (net_worth.get("financial_structure") or {}).get("liquid_assets", 0.0)
+        )
+
+        async with session_scope() as session:
+            ledger_id = await self._analytics_ledger_id(session)
+            currency = await self._reporting_currency(session, ledger_id)
+
+            category_rows = (
+                (
+                    await session.execute(
+                        select(CategoryModel).where(
+                            CategoryModel.ledger_id == ledger_id
+                        )
+                    )
+                )
+                .scalars()
+                .all()
+            )
+            cat_map: dict[Any, CategoryModel] = {c.id: c for c in category_rows}
+
+            flow_rows = await self._flow_rows(
+                session=session,
+                ledger_id=ledger_id,
+                base_currency=currency,
+                start_bound=calc_start_bound,
+                end_bound=None,
+                tx_type=None,
+                tag=tag,
+                respect_ei_exclusion=True,
+            )
+
+        label_set = set(month_labels)
+        calc_label_set = set(calc_month_labels)
+
+        # Per-category DIRECT amounts (not yet rolled up into parents).
+        direct: dict[str, dict[str, dict[str, float]]] = {}
+        meta: dict[str, dict[str, Any]] = {}
+        month_income: dict[str, float] = dict.fromkeys(month_labels, 0.0)
+        month_expense: dict[str, float] = dict.fromkeys(month_labels, 0.0)
+        calc_month_expense: dict[str, float] = dict.fromkeys(calc_month_labels, 0.0)
+
+        def _ensure_bucket(key: str) -> dict[str, dict[str, float]]:
+            bucket = direct.get(key)
+            if bucket is None:
+                bucket = {
+                    "income": dict.fromkeys(calc_month_labels, 0.0),
+                    "expense": dict.fromkeys(calc_month_labels, 0.0),
+                }
+                direct[key] = bucket
+            return bucket
+
+        for row in flow_rows:
+            tx_date = row.get("transaction_date")
+            if not isinstance(tx_date, date):
+                continue
+            month_key = f"{tx_date.year}-{tx_date.month:02d}"
+            if month_key not in calc_label_set:
+                continue
+            flow_type = row.get("type")
+            if flow_type not in ("income", "expense"):
+                continue
+            amount = float(row.get("amount_base") or 0.0)
+            category_id = row.get("category_id")
+            if category_id is None:
+                key = f"uncat:{flow_type}"
+                meta.setdefault(
+                    key,
+                    {
+                        "category_id": None,
+                        "category_name": "Uncategorized",
+                        "category_path": "Uncategorized",
+                        "parent_id": None,
+                        "type": flow_type,
+                        "icon_key": None,
+                        "depth": 0,
+                    },
+                )
+            else:
+                key = str(category_id)
+            bucket = _ensure_bucket(key)
+            bucket[flow_type][month_key] += amount
+            if flow_type == "expense":
+                calc_month_expense[month_key] += amount
+            if month_key in label_set:
+                if flow_type == "income":
+                    month_income[month_key] += amount
+                else:
+                    month_expense[month_key] += amount
+
+        # Roll DIRECT amounts up into every ancestor (self included) so each
+        # level reflects its subtree total.
+        rolled: dict[str, dict[str, dict[str, float]]] = {}
+
+        def _roll_into(key: str, by_type: dict[str, dict[str, float]]) -> None:
+            target = rolled.get(key)
+            if target is None:
+                target = {
+                    "income": dict.fromkeys(calc_month_labels, 0.0),
+                    "expense": dict.fromkeys(calc_month_labels, 0.0),
+                }
+                rolled[key] = target
+            for flow_type, monthly in by_type.items():
+                for month_key, value in monthly.items():
+                    target[flow_type][month_key] += value
+
+        for key, by_type in direct.items():
+            if key.startswith("uncat:"):
+                _roll_into(key, by_type)
+                continue
+            # Walk self + ancestors via the adjacency-list parent chain.
+            try:
+                node_id = uuid.UUID(key)
+            except (ValueError, AttributeError, TypeError):
+                node_id = None
+            chain_ids: list[str] = [key]
+            visited: set[Any] = set()
+            cursor = cat_map.get(node_id) if node_id is not None else None
+            if cursor is not None:
+                visited.add(cursor.id)
+                parent_cursor = cursor.parent_id
+                while parent_cursor is not None and parent_cursor not in visited:
+                    parent = cat_map.get(parent_cursor)
+                    if parent is None:
+                        break
+                    chain_ids.append(str(parent.id))
+                    visited.add(parent.id)
+                    parent_cursor = parent.parent_id
+            for ancestor_key in chain_ids:
+                _roll_into(ancestor_key, by_type)
+                self._ensure_category_meta(ancestor_key, meta, cat_map)
+
+        rows: list[dict[str, Any]] = []
+        for key, totals in rolled.items():
+            row_meta = meta.get(key)
+            if row_meta is None:
+                self._ensure_category_meta(key, meta, cat_map)
+                row_meta = meta.get(key)
+            if row_meta is None:
+                continue
+            if not any(
+                totals["income"].get(label, 0.0) or totals["expense"].get(label, 0.0)
+                for label in month_labels
+            ):
+                continue
+            monthly_cells = []
+            for label in month_labels:
+                expense_value = float(totals["expense"].get(label, 0.0))
+                previous_label = previous_month_by_label.get(label)
+                previous_expense = (
+                    float(totals["expense"].get(previous_label, 0.0))
+                    if previous_label is not None
+                    else 0.0
+                )
+                expense_delta = expense_value - previous_expense
+                expense_mom_pct = (
+                    round((expense_delta / previous_expense) * 100, 2)
+                    if row_meta.get("type") == "expense" and previous_expense > 0
+                    else None
+                )
+                monthly_cells.append(
+                    {
+                        "period": label,
+                        "income": round(totals["income"].get(label, 0.0), 2),
+                        "expense": round(expense_value, 2),
+                        "expense_mom_pct": expense_mom_pct,
+                    }
+                )
+            rows.append({**row_meta, "monthly": monthly_cells})
+
+        rows.sort(
+            key=lambda r: (
+                0 if r["type"] == "income" else 1,
+                str(r.get("category_path") or ""),
+            )
+        )
+
+        net_series = [
+            round(month_income.get(label, 0.0) - month_expense.get(label, 0.0), 2)
+            for label in month_labels
+        ]
+        expense_mom_pct_series: list[float | None] = []
+        for label in month_labels:
+            expense_value = calc_month_expense.get(label, 0.0)
+            previous_label = previous_month_by_label.get(label)
+            previous_expense = (
+                calc_month_expense.get(previous_label, 0.0)
+                if previous_label is not None
+                else 0.0
+            )
+            expense_mom_pct_series.append(
+                round(((expense_value - previous_expense) / previous_expense) * 100, 2)
+                if previous_expense > 0
+                else None
+            )
+        cash_series_by_month: dict[str, float] = {}
+        running = liquid_assets
+        for label in reversed(month_labels):
+            cash_series_by_month[label] = round(running, 2)
+            running -= month_income.get(label, 0.0) - month_expense.get(label, 0.0)
+        cash_series = [cash_series_by_month[label] for label in month_labels]
+
+        stable_runway_series: list[float | None] = []
+        for i, label in enumerate(month_labels):
+            win_labels = month_labels[: i + 1]
+            active_labels = [
+                month
+                for month in win_labels
+                if month_income.get(month, 0.0) or month_expense.get(month, 0.0)
+            ]
+            n = len(active_labels) or 1
+            avg_net = (
+                sum(
+                    month_income.get(month, 0.0) - month_expense.get(month, 0.0)
+                    for month in active_labels
+                )
+                / n
+            )
+            stable_runway_series.append(
+                round(max(cash_series_by_month[label], 0.0) / abs(avg_net), 2)
+                if avg_net < 0
+                else None
+            )
+
+        # Trailing-window burn + runway, aligned to the deep-scan / KPI口径:
+        #   burn  = mean over the window of per-month max(expense - income, 0)
+        #           (floor each month at 0 first, THEN average — same as
+        #           ``calculate_burn_stats([max(-net, 0) ...])``).
+        #   gross runway = cash / trailing avg expense  (== liquidity_coverage_months)
+        #   net   runway = cash / trailing avg net burn (== survival_runway口径)
+        # Runway entries are ``None`` when there is no consumption (never depletes).
+        window = self._CATEGORY_MATRIX_RUNWAY_WINDOW
+        burn_series: list[float] = []
+        gross_runway_series: list[float | None] = []
+        net_runway_series: list[float | None] = []
+        for i, label in enumerate(month_labels):
+            win_labels = month_labels[max(0, i - window + 1) : i + 1]
+            n = len(win_labels) or 1
+            avg_expense = sum(month_expense.get(m, 0.0) for m in win_labels) / n
+            avg_burn = (
+                sum(
+                    max(month_expense.get(m, 0.0) - month_income.get(m, 0.0), 0.0)
+                    for m in win_labels
+                )
+                / n
+            )
+            cash_i = cash_series_by_month[label]
+            burn_series.append(round(avg_burn, 2))
+            gross_runway_series.append(
+                round(max(cash_i, 0.0) / avg_expense, 2) if avg_expense > 0 else None
+            )
+            net_runway_series.append(
+                round(max(cash_i, 0.0) / avg_burn, 2) if avg_burn > 0 else None
+            )
+
+        return {
+            "months": month_labels,
+            "currency": currency,
+            "cash_series": cash_series,
+            "net_series": net_series,
+            "burn_series": burn_series,
+            "expense_mom_pct_series": expense_mom_pct_series,
+            "gross_runway_series": gross_runway_series,
+            "net_runway_series": net_runway_series,
+            "stable_runway_series": stable_runway_series,
+            "rows": rows,
+        }
+
+    def _ensure_category_meta(
+        self,
+        key: str,
+        meta: dict[str, dict[str, Any]],
+        cat_map: dict[Any, CategoryModel],
+    ) -> None:
+        """Populate ``meta[key]`` from the eager-loaded category map if missing."""
+        if key in meta:
+            return
+        try:
+            node_id = uuid.UUID(key)
+        except (ValueError, AttributeError, TypeError):
+            return
+        category = cat_map.get(node_id)
+        if category is None:
+            return
+        path = self._category_path_from_map(category, cat_map)
+        meta[key] = {
+            "category_id": str(category.id),
+            "category_name": category.name,
+            "category_path": path,
+            "parent_id": str(category.parent_id)
+            if category.parent_id is not None
+            else None,
+            "type": (category.type or "expense").lower(),
+            "icon_key": category.icon_key,
+            "depth": max(0, path.count(" / ")),
+        }
+
     async def get_balance_summary(
         self, include_breakdown: bool = False
     ) -> dict[str, Any]:
@@ -1717,6 +2046,9 @@ class LedgerAnalyticsRepository(LedgerRepositoryBase):
         zero_months = sum(1 for amount in amounts if amount == 0)
         variance = sum((amount - average) ** 2 for amount in amounts) / count
         std_dev = variance**0.5
+        p75_amount = self._percentile(amounts, 0.75)
+        p90_amount = self._percentile(amounts, 0.9)
+        p95_amount = self._percentile(amounts, 0.95)
         anomaly_cutoff = average + (2 * std_dev)
         positive_amounts = [amount for amount in amounts if amount > 0]
         is_fixed_candidate = bool(
@@ -1749,6 +2081,12 @@ class LedgerAnalyticsRepository(LedgerRepositoryBase):
             "average": round(average, 2),
             "median": round(float(median(amounts)) if amounts else 0.0, 2),
             "max": round(max_amount, 2),
+            "standard_deviation": round(std_dev, 2),
+            "variance": round(variance, 2),
+            "p75": round(p75_amount, 2),
+            "p90": round(p90_amount, 2),
+            "p95": round(p95_amount, 2),
+            "reserve_hint": round(max(0.0, p90_amount - p75_amount), 2),
             "active_months": active_months,
             "zero_months": zero_months,
             "coefficient_of_variation": round(std_dev / average, 4)
@@ -1761,6 +2099,19 @@ class LedgerAnalyticsRepository(LedgerRepositoryBase):
             ],
             "sparse": is_sparse,
         }
+
+    @staticmethod
+    def _percentile(values: list[float], pct: float) -> float:
+        if not values:
+            return 0.0
+        if len(values) == 1:
+            return values[0]
+        ordered = sorted(values)
+        rank = (len(ordered) - 1) * pct
+        lower = int(rank)
+        upper = min(lower + 1, len(ordered) - 1)
+        weight = rank - lower
+        return ordered[lower] * (1 - weight) + ordered[upper] * weight
 
     def _resolve_period_bounds(
         self,

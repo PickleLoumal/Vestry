@@ -220,6 +220,14 @@ describe('ThinkingBlock', () => {
               tool: 'bookkeeping_suggest_defaults',
               bookkeeping_confidence: 'high',
               bookkeeping_match_count: 1,
+              bookkeeping_overall_score: 0.91,
+              bookkeeping_top_account_score: 0.93,
+              bookkeeping_top_category_score: 0.9,
+              bookkeeping_account_confidence: 'high',
+              bookkeeping_category_confidence: 'high',
+              bookkeeping_match_strategy: 'text_similarity',
+              bookkeeping_candidate_source: 'recent_rows',
+              bookkeeping_matched_terms: ['麦当劳', '晚餐'],
               bookkeeping_recent_matches: [
                 {
                   description: '晚餐麦当劳',
@@ -248,10 +256,15 @@ describe('ThinkingBlock', () => {
       />
     )
 
-    expect(screen.getAllByText('Found a strong recent match on 汇丰One(3197)').length).toBeGreaterThan(0)
+    expect(
+      screen.getAllByText('Found a strong recent match on 汇丰One(3197)').length
+    ).toBeGreaterThan(0)
     await user.click(screen.getAllByRole('button')[1])
 
     expect(screen.getByText('晚餐麦当劳')).toBeInTheDocument()
     expect(screen.getByText('2026-04-12 · 汇丰One(3197) · 餐饮')).toBeInTheDocument()
+    expect(screen.getByText('0.91')).toBeInTheDocument()
+    expect(screen.getByText('recent rows / text similarity')).toBeInTheDocument()
+    expect(screen.getByText('麦当劳, 晚餐')).toBeInTheDocument()
   })
 })

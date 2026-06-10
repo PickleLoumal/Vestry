@@ -328,8 +328,13 @@ def _request_scoped_tool_registry(
     )
     return ResponseToolRegistry(
         tools=list(tool_pool.rendered_tools),
+        # Handlers must cover every tool def — including deferred tools that are
+        # hidden from the rendered list until ``tool_search`` surfaces them.
+        # ``tool_pool.custom_tool_handlers`` only carries the enabled subset, so
+        # using it here drops deferred handlers and the responses loop raises
+        # "No handler registered" once the model discovers and invokes one.
         custom_tool_handlers=_account_scope_handlers(
-            tool_pool.custom_tool_handlers,
+            registry.custom_tool_handlers,
             request_metadata=request_metadata,
         ),
         tool_defs=registry.tool_defs,
@@ -639,6 +644,7 @@ async def _build_transcript_store(
     context: GraphNodeContext,
     memory_service: MemoryService | None,
     session_id: str | None,
+    user_id: str | None,
     exclude_run_id: str | None,
 ) -> TranscriptStore:
     """Resolve the ContextManager transcript source for a non-resume turn.
@@ -654,6 +660,7 @@ async def _build_transcript_store(
             return await ChatRunEventsTranscriptStore.from_event_store(
                 ChatRunEventStore(memory=memory_service),
                 session_id,
+                user_id=user_id,
                 exclude_run_id=exclude_run_id,
             )
         except Exception as exc:  # pragma: no cover - defensive fallback
@@ -781,6 +788,7 @@ class SynthesisNodeService:
         tool_registry: ResponseToolRegistry,
         system_prompt_builder: Any,
         bookkeeping_schema_provider: Callable[[], Awaitable[list[str]]] | None = None,
+        active_goal_provider: Callable[[], Awaitable[tuple[Any, ...]]] | None = None,
         memory_service: MemoryService | None = None,
         tool_permission_store: InMemoryToolPermissionStore | None = None,
         tool_result_store: FileToolResultStore | None = None,
@@ -791,6 +799,7 @@ class SynthesisNodeService:
         self._tool_registry = tool_registry
         self._system_prompt_builder = system_prompt_builder
         self._bookkeeping_schema_provider = bookkeeping_schema_provider
+        self._active_goal_provider = active_goal_provider
         self._memory_service = memory_service
         self._tool_permission_store = tool_permission_store
         self._tool_result_store = tool_result_store
@@ -941,6 +950,7 @@ class SynthesisNodeService:
                     context=context,
                     memory_service=self._memory_service,
                     session_id=turn_context.session_id,
+                    user_id=turn_context.user_id or turn_context.actor,
                     exclude_run_id=run_id,
                 )
                 transcript_store = await self._compact_transcript_if_needed(
@@ -1390,9 +1400,11 @@ class SynthesisNodeService:
 
         try:
             event_store = ChatRunEventStore(memory=self._memory_service)
+            turn_context = RuntimeTurnContext.from_graph_request(context.request)
             await event_store.append_context_checkpoint(
                 run_id=context.request.run_id,
                 session_id=session_id,
+                user_id=turn_context.user_id or turn_context.actor,
                 checkpoint=result.checkpoint,
             )
         except Exception as exc:
@@ -1458,6 +1470,7 @@ class SynthesisNodeService:
         memory_text: str | None = None
         cfo_text: str | None = None
         success_text: str | None = None
+        active_goals: tuple[Any, ...] = ()
 
         if retrieval_state is not None:
             for item in retrieval_state.selected_context.items:
@@ -1490,6 +1503,9 @@ class SynthesisNodeService:
                         success_text = item.content
                     else:
                         success_text += "\n\n" + item.content
+
+        if self._active_goal_provider is not None:
+            active_goals = tuple(await self._active_goal_provider())
 
         turn_context = RuntimeTurnContext.from_graph_request(context.request)
         actor = turn_context.actor or ""
@@ -1524,6 +1540,7 @@ class SynthesisNodeService:
             permissions=_derive_permission_summary(self._tool_registry, turn_context),
             environment=_derive_session_environment(turn_context),
             user_instructions=user_instructions,
+            active_goals=active_goals,
         )
 
         if critic_feedback:
@@ -2020,6 +2037,7 @@ def build_production_node_services(
     tool_registry: ResponseToolRegistry,
     system_prompt_builder: Any,
     bookkeeping_schema_provider: Callable[[], Awaitable[list[str]]] | None = None,
+    active_goal_provider: Callable[[], Awaitable[tuple[Any, ...]]] | None = None,
     memory_service: MemoryService | None = None,
     guardian_agent: Any,
     tool_permission_store: InMemoryToolPermissionStore | None = None,
@@ -2035,6 +2053,7 @@ def build_production_node_services(
             tool_registry=tool_registry,
             system_prompt_builder=system_prompt_builder,
             bookkeeping_schema_provider=bookkeeping_schema_provider,
+            active_goal_provider=active_goal_provider,
             memory_service=memory_service,
             tool_permission_store=tool_permission_store,
             tool_result_store=tool_result_store,

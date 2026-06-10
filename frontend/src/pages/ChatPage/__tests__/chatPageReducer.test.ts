@@ -1,6 +1,11 @@
 import type { AnalysisPart, FactRow, SourceRow, UsageSummary } from '@/shared/api/streaming'
 import { describe, expect, it } from 'vitest'
-import type { ChatMessage, ThinkingTimelineEvent, ToolPermissionState } from '../types'
+import type {
+  ChatMessage,
+  ProposalGroupView,
+  ThinkingTimelineEvent,
+  ToolPermissionState,
+} from '../types'
 
 type ReducerModule = {
   chatPageReducer: (state: ChatMessage[], action: unknown) => ChatMessage[]
@@ -41,6 +46,10 @@ type ReducerModule = {
     }) => unknown
     commitAssistantError: (messageId: number, errorMessage: string) => unknown
     markSseComplete: (messageId: number) => unknown
+    mergeSessionState: (input: {
+      feedbackVotes: Record<string, 'up' | 'down' | null>
+      proposalGroups: Record<string, ProposalGroupView[]>
+    }) => unknown
   }
 }
 
@@ -405,5 +414,182 @@ describe('chatPageReducer', () => {
     expect(state[0]).toMatchObject({ selectedFactId: fact.id })
     expect(chatPageActions).not.toHaveProperty('upsertApproval')
     expect(chatPageActions).not.toHaveProperty('applyApprovalDecision')
+  })
+})
+
+const buildStrategistMessage = (overrides: Partial<ChatMessage> = {}): ChatMessage => ({
+  id: 2,
+  role: 'strategist',
+  content: 'Your runway is healthy.',
+  timestamp: '10:00:02',
+  isLoading: false,
+  sseComplete: true,
+  interactionId: 'run-1',
+  parts: [],
+  facts: [],
+  sources: [],
+  proposalGroups: [],
+  usage: null,
+  durationMs: null,
+  formulaFactIds: {},
+  selectedFactId: null,
+  feedback: null,
+  feedbackPending: false,
+  ...overrides,
+})
+
+const buildProposalGroup = (overrides: Partial<ProposalGroupView> = {}): ProposalGroupView => ({
+  group_id: 'pg-1',
+  kind: 'transaction_batch',
+  status: 'proposed',
+  title: 'Categorize 3 transactions',
+  summary: 'Three transactions ready to book.',
+  version: 1,
+  created_at: '2026-03-28T10:00:00Z',
+  approved_at: null,
+  executed_at: null,
+  expires_at: null,
+  items: [
+    {
+      item_id: 'item-1',
+      display_order: 0,
+      action_type: 'create_transaction',
+      status: 'proposed',
+      execution_result: null,
+      legacy_proposal_id: null,
+      current_revision: {
+        revision_id: 'rev-1',
+        supersedes_revision_id: null,
+        summary: 'Coffee — Dining',
+        details: {},
+        impact_snapshot: {},
+        payload: {},
+        status: 'proposed',
+        created_at: '2026-03-28T10:00:00Z',
+      },
+    },
+  ],
+  ...overrides,
+})
+
+describe('chatPageReducer merge_session_state (VES-168 a-session-state)', () => {
+  it('merges a feedback vote onto the strategist row and leaves the matching user row untouched', async () => {
+    const { chatPageReducer, chatPageActions } = await loadReducerModule()
+    const userMessage = buildUserMessage({ id: 1, interactionId: 'run-1' })
+    const strategistMessage = buildStrategistMessage({ id: 2, interactionId: 'run-1', feedback: null })
+    const state = [userMessage, strategistMessage]
+
+    const next = chatPageReducer(
+      state,
+      chatPageActions.mergeSessionState({
+        feedbackVotes: { 'run-1': 'up' },
+        proposalGroups: {},
+      })
+    )
+
+    // The user row shares the interactionId but must be returned by reference,
+    // unmodified (no vote/proposal state belongs to it).
+    expect(next[0]).toBe(userMessage)
+    expect(next[0]).not.toHaveProperty('feedback', 'up')
+    // The strategist (answer) row receives the vote.
+    expect(next[1]).toMatchObject({ feedback: 'up' })
+    expect(next).not.toBe(state)
+  })
+
+  it('does not overwrite a row whose feedback is pending', async () => {
+    const { chatPageReducer, chatPageActions } = await loadReducerModule()
+    const strategistMessage = buildStrategistMessage({
+      interactionId: 'run-1',
+      feedback: null,
+      feedbackPending: true,
+    })
+    const state = [strategistMessage]
+
+    const next = chatPageReducer(
+      state,
+      chatPageActions.mergeSessionState({
+        feedbackVotes: { 'run-1': 'up' },
+        proposalGroups: {},
+      })
+    )
+
+    // Optimistic in-flight vote wins: the merge is a no-op (same ref).
+    expect(next).toBe(state)
+    expect(next[0]).toMatchObject({ feedback: null, feedbackPending: true })
+  })
+
+  it('upserts proposal groups onto the matching strategist row', async () => {
+    const { chatPageReducer, chatPageActions } = await loadReducerModule()
+    const group = buildProposalGroup()
+    const strategistMessage = buildStrategistMessage({ interactionId: 'run-1', proposalGroups: [] })
+    const state = [strategistMessage]
+
+    const next = chatPageReducer(
+      state,
+      chatPageActions.mergeSessionState({
+        feedbackVotes: {},
+        proposalGroups: { 'run-1': [group] },
+      })
+    )
+
+    expect(next).not.toBe(state)
+    expect(next[0].proposalGroups).toEqual([group])
+
+    // Upsert (not append): a later revision of the same group_id replaces it in place.
+    const updatedGroup = buildProposalGroup({ version: 2, status: 'approved' })
+    const upserted = chatPageReducer(
+      next,
+      chatPageActions.mergeSessionState({
+        feedbackVotes: {},
+        proposalGroups: { 'run-1': [updatedGroup] },
+      })
+    )
+    expect(upserted[0].proposalGroups).toHaveLength(1)
+    expect(upserted[0].proposalGroups?.[0]).toMatchObject({ group_id: 'pg-1', version: 2, status: 'approved' })
+  })
+
+  it('returns the same state reference when the merge changes nothing, and a new array otherwise', async () => {
+    const { chatPageReducer, chatPageActions } = await loadReducerModule()
+    const strategistMessage = buildStrategistMessage({ interactionId: 'run-1', feedback: 'up' })
+    const state = [strategistMessage]
+
+    // No-op: the vote already matches and no proposal groups are supplied.
+    const noop = chatPageReducer(
+      state,
+      chatPageActions.mergeSessionState({
+        feedbackVotes: { 'run-1': 'up' },
+        proposalGroups: {},
+      })
+    )
+    expect(noop).toBe(state)
+
+    // Real change: a flipped vote yields a fresh array (so useSyncExternalStore re-renders).
+    const changed = chatPageReducer(
+      state,
+      chatPageActions.mergeSessionState({
+        feedbackVotes: { 'run-1': 'down' },
+        proposalGroups: {},
+      })
+    )
+    expect(changed).not.toBe(state)
+    expect(changed[0]).toMatchObject({ feedback: 'down' })
+  })
+
+  it('leaves state unchanged when the payload interactionId is absent from the transcript', async () => {
+    const { chatPageReducer, chatPageActions } = await loadReducerModule()
+    const state = [
+      buildUserMessage({ id: 1, interactionId: 'run-1' }),
+      buildStrategistMessage({ id: 2, interactionId: 'run-1', feedback: null }),
+    ]
+
+    const next = chatPageReducer(
+      state,
+      chatPageActions.mergeSessionState({
+        feedbackVotes: { 'run-999': 'up' },
+        proposalGroups: { 'run-999': [buildProposalGroup({ group_id: 'pg-999' })] },
+      })
+    )
+
+    expect(next).toBe(state)
   })
 })

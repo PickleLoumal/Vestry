@@ -262,6 +262,7 @@ async def test_store_and_retrieve_latest_digest_round_trips_tool_runtime_state(
     tiered_memory_service: MemoryService,
 ):
     session_id = f"digest-runtime-{uuid.uuid4().hex[:8]}"
+    user_id = f"user-{uuid.uuid4().hex[:8]}"
     digest = SessionDigest(
         id=str(uuid.uuid4()),
         session_id=session_id,
@@ -306,12 +307,33 @@ async def test_store_and_retrieve_latest_digest_round_trips_tool_runtime_state(
         created_at=datetime.now(timezone.utc),
     )
 
+    async with tiered_memory_service._connection() as conn:
+        await conn.execute(
+            """
+            INSERT INTO rag_session_meta (session_id, user_id, title, updated_at)
+            VALUES ($1, $2, '', NOW())
+            ON CONFLICT (session_id) DO UPDATE SET
+                user_id = EXCLUDED.user_id,
+                updated_at = EXCLUDED.updated_at
+            """,
+            session_id,
+            user_id,
+        )
+
     await tiered_memory_service.store_digest(digest)
-    restored = await tiered_memory_service.retrieve_latest_digest_for_session(session_id)
+    restored = await tiered_memory_service.retrieve_latest_digest_for_session(
+        session_id,
+        user_id=user_id,
+    )
+    foreign = await tiered_memory_service.retrieve_latest_digest_for_session(
+        session_id,
+        user_id=f"user-{uuid.uuid4().hex[:8]}",
+    )
 
     assert restored is not None
     assert restored.tool_runtime_state == digest.tool_runtime_state
-    await tiered_memory_service.delete_session(session_id)
+    assert foreign is None
+    await tiered_memory_service.delete_session(session_id, user_id=user_id)
 
 
 @pytest.mark.asyncio
@@ -746,7 +768,14 @@ async def test_analysis_session_history_normalizes_legacy_and_structured_shapes(
     """Session history API should expose canonical structured parts only."""
 
     class _Pipe:
-        async def get_session_history(self, session_id: str, limit: int = 50) -> list[dict]:
+        async def get_session_history(
+            self,
+            session_id: str,
+            limit: int = 50,
+            *,
+            user_id: str | None = None,
+        ) -> list[dict]:
+            del session_id, limit, user_id
             return [
                 {
                     "id": "legacy-1",
@@ -882,7 +911,14 @@ async def test_analysis_session_history_normalizes_legacy_and_structured_shapes(
 @pytest.mark.asyncio
 async def test_analysis_session_history_filters_legacy_placeholder_runway_facts() -> None:
     class _Pipe:
-        async def get_session_history(self, session_id: str, limit: int = 50) -> list[dict]:
+        async def get_session_history(
+            self,
+            session_id: str,
+            limit: int = 50,
+            *,
+            user_id: str | None = None,
+        ) -> list[dict]:
+            del session_id, limit, user_id
             return [
                 {
                     "id": "old-runway",

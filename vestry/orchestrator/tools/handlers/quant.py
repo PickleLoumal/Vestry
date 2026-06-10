@@ -18,6 +18,7 @@ from vestry.agents.quant.tools import (
     quant_get_budget_diagnostics_impl,
     quant_get_cashflow_impl,
     quant_get_expenses_impl,
+    quant_get_goals_impl,
     quant_get_income_impl,
     quant_simulate_spending_impl,
 )
@@ -76,6 +77,10 @@ def build_quant_handlers(quant_agent) -> dict[str, Any]:
         result = await quant_account_snapshot_impl(agent=quant_agent, **arguments)
         return _attach_facts("quant_account_snapshot", result)
 
+    async def quant_get_goals(arguments: dict[str, Any]) -> dict[str, Any]:
+        result = await quant_get_goals_impl(agent=quant_agent, **arguments)
+        return _attach_facts("quant_get_goals", result)
+
     async def quant_eval_formula(arguments: dict[str, Any]) -> dict[str, Any]:
         result = await quant_eval_formula_impl(agent=quant_agent, **arguments)
         return _attach_facts("quant_eval_formula", result)
@@ -91,5 +96,6 @@ def build_quant_handlers(quant_agent) -> dict[str, Any]:
         "quant_analyze_drawdown": quant_analyze_drawdown,
         "quant_get_accounts": quant_get_accounts,
         "quant_account_snapshot": quant_account_snapshot,
+        "quant_get_goals": quant_get_goals,
         "quant_eval_formula": quant_eval_formula,
     }

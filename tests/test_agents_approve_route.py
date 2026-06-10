@@ -36,9 +36,12 @@ def _agents_app() -> FastAPI:
 
 def _tool_registry_fixture() -> ToolRegistry:
     async def read_handler(arguments: dict[str, object]) -> dict[str, object]:
+        from vestry.ledger.tenancy import get_ledger_owner_user_id
+
         return {
             "summary": f"Read {arguments.get('query', 'default')}",
             "value": 42,
+            "owner_user_id": get_ledger_owner_user_id(),
             "facts": [{"id": "fact_1", "value": 42}],
         }
 
@@ -222,6 +225,7 @@ def test_agents_tools_execute_runs_read_only_handler() -> None:
     assert body["status"] == "success"
     assert body["summary"] == "Read balance"
     assert body["output"]["value"] == 42
+    assert body["output"]["owner_user_id"] == "00000000-0000-0000-0000-000000000001"
     assert body["facts"] == [{"id": "fact_1", "value": 42}]
     assert body["display"]["user_facing_name"] == "Sample Read"
 
