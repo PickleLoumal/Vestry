@@ -43,7 +43,7 @@ export function SubscriptionCard({
   const dueState = classifyDue(days)
   const dueTextClass = DUE_TEXT[dueState]
   const dateLabel = formatDateLabel(sub.next_due_date)
-  const cadence = FREQUENCY_SHORT[sub.frequency] ?? sub.frequency.slice(0, 2).toUpperCase()
+  const cadence = FREQUENCY_SHORT[sub.frequency] ?? `/${sub.frequency.slice(0, 2)}`
 
   return (
     <motion.div

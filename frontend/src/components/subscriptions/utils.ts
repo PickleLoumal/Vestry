@@ -8,10 +8,10 @@ export const FREQUENCY_LABEL: Record<string, string> = {
 }
 
 export const FREQUENCY_SHORT: Record<string, string> = {
-  weekly: 'WK',
-  monthly: 'MO',
-  quarterly: 'QT',
-  yearly: 'YR',
+  weekly: '/wk',
+  monthly: '/mo',
+  quarterly: '/qtr',
+  yearly: '/yr',
 }
 
 export const FREQUENCY_ORDER = ['monthly', 'quarterly', 'yearly', 'weekly'] as const
