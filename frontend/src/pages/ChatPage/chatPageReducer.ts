@@ -35,6 +35,7 @@ export interface CommitAssistantDonePayload {
   proposalGroups: ProposalGroupView[]
   usage: UsageSummary | null
   durationMs: number | null
+  providerModel?: string | null
   formulas: Record<string, string>
   formulaFactIds: ChatMessage['formulaFactIds']
   timestamp: string
@@ -184,6 +185,7 @@ const commitAssistantDone = (
     ),
     usage: payload.usage ?? null,
     durationMs: payload.durationMs ?? null,
+    providerModel: payload.providerModel ?? null,
     formulas: payload.formulas ?? {},
     formulaFactIds: payload.formulaFactIds ?? {},
     reasoningText: persistedReasoningText,

@@ -87,6 +87,7 @@ from vestry.runtime.skills.catalog_formatter import (
 from vestry.runtime.skills.catalog_formatter import (
     skill_runtime_section as build_skill_runtime_section,
 )
+from vestry.runtime.skills.constants import SKILL_TOOL_NAME
 from vestry.runtime.skills.preferences import load_user_skill_preferences
 from vestry.runtime.skills.registry import get_skill_registry
 from vestry.runtime.turn_context import RuntimeTurnContext
@@ -94,7 +95,11 @@ from vestry.runtime.turn_context import RuntimeTurnContext
 from .graph import GraphNodeServices
 from .providers.base import ProviderRegistry
 from .retrieval import LangGraphRetrievalService, RetrievalRequest, RetrievalState
-from .skill_discovery import build_skill_retrieval_event, collect_recommendations
+from .skill_discovery import (
+    build_skill_discovery_reminder,
+    build_skill_retrieval_event,
+    collect_recommendations,
+)
 from .types import (
     CriticDirective,
     GraphNodeContext,
@@ -968,6 +973,16 @@ class SynthesisNodeService:
                 is_revise=is_revise,
                 revise_block=revise_context_block,
             )
+            # Claude Code-faithful activation: inject the discovery matches as
+            # a <system-reminder> user message adjacent to the query (CC's
+            # skill_discovery attachment), not only as a hint buried in the
+            # system prompt. Skipped on revise (tool_choice="none" anyway).
+            if recommended_skill_ids and not is_revise:
+                skill_reminder = build_skill_discovery_reminder(
+                    recommended_skill_ids
+                )
+                if skill_reminder:
+                    loop_input.append({"role": "user", "content": skill_reminder})
 
         loop_kwargs: dict[str, Any] = {
             "model": context.provider.model,
@@ -993,6 +1008,10 @@ class SynthesisNodeService:
         answer_chunks: list[str] = []
         tool_calls: list[ToolCallRecord] = []
         tool_results: list[ToolResultRecord] = []
+        # Skill ids actually loaded via the `Skill` tool this turn — compared
+        # against the discovery recommendations after the loop for activation
+        # observability (mirrors Claude Code's was_discovered telemetry).
+        loaded_skill_ids: set[str] = set()
         resume_evidence, resume_provenance = _evidence_from_fact_rows(resume_fact_rows)
         collected_evidence: list[EvidenceRecord] = list(resume_evidence)
         collected_provenance: list[ProvenanceRecord] = list(resume_provenance)
@@ -1160,6 +1179,12 @@ class SynthesisNodeService:
                 if isinstance(event, RuntimeToolEnd):
                     tool_def = _resolve_tool_def(tool_registry, event.tool_name)
                     result_status = _tool_result_status(event.output)
+                    if event.tool_name == SKILL_TOOL_NAME and isinstance(
+                        event.output, Mapping
+                    ):
+                        loaded_skill_id = event.output.get("skill_id")
+                        if isinstance(loaded_skill_id, str) and loaded_skill_id:
+                            loaded_skill_ids.add(loaded_skill_id)
                     facts = event.facts or []
                     artifacts = _artifact_payloads_from_tool_output(event.output)
                     fresh_ids = {
@@ -1321,6 +1346,22 @@ class SynthesisNodeService:
 
         if loop_error is not None:
             raise loop_error
+
+        # Activation observability: surface recommended-but-never-loaded skills
+        # so a silent activation regression is visible in logs instead of
+        # requiring a DB dig through persisted thinking_steps.
+        if recommended_skill_ids:
+            unused_skill_ids = [
+                sid for sid in recommended_skill_ids if sid not in loaded_skill_ids
+            ]
+            log = logger.warning if unused_skill_ids else logger.info
+            log(
+                "skill_recommendation_outcome",
+                run_id=run_id,
+                recommended=list(recommended_skill_ids),
+                loaded=sorted(loaded_skill_ids),
+                unused=unused_skill_ids,
+            )
 
         normalized_tail = normalizer.flush()
         if normalized_tail:

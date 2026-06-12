@@ -10,6 +10,7 @@ import type { EvidencePayload } from './evidencePayload'
 import type { ArtifactPayload } from './artifactPayload'
 import type { RunOutputUsage } from './runOutputUsage'
 import type { RunOutputDurationMs } from './runOutputDurationMs'
+import type { RunOutputProviderModel } from './runOutputProviderModel'
 
 /**
  * Terminal run payload exposed to consumers on completion.
@@ -20,4 +21,6 @@ export interface RunOutput {
   artifacts?: ArtifactPayload[]
   usage?: RunOutputUsage
   duration_ms?: RunOutputDurationMs
+  /** Primary synthesis model id for run-level cost attribution. */
+  provider_model?: RunOutputProviderModel
 }

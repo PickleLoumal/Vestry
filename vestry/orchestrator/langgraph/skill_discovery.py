@@ -33,7 +33,10 @@ from vestry.runtime.skills.models import SkillManifest
 
 logger = get_logger(__name__)
 
-_DEFAULT_MAX_RECOMMENDATIONS = 30
+# Keep the recommendation list short. A long list (10+) dilutes the activation
+# signal until the model treats it as optional background noise — Claude Code's
+# discovery attachment likewise surfaces only the top handful of matches.
+_DEFAULT_MAX_RECOMMENDATIONS = 5
 # Discovery launches at bootstrap and is collected at synthesis (after
 # planning + retrieval, normally several seconds later), so a fast non-reasoning
 # classifier is essentially always done. The window is a safety bound, not the
@@ -318,6 +321,67 @@ async def collect_recommendations(
 
 
 # ----------------------------------------------------------------------
+# Per-turn activation reminder (Claude Code skill_discovery attachment)
+# ----------------------------------------------------------------------
+
+_REMINDER_DESC_CHARS = 200
+
+
+def build_skill_discovery_reminder(
+    skill_ids: list[str] | tuple[str, ...],
+    *,
+    registry: Any | None = None,
+) -> str:
+    """Render the matched skills as a ``<system-reminder>`` user message.
+
+    Claude Code injects discovered skills as a system-reminder attachment
+    adjacent to the user message (messages.ts ``skill_discovery`` case) — far
+    more salient than a hint buried at the tail of a long system prompt. We
+    mirror that shape and add the SkillTool prompt's BLOCKING REQUIREMENT
+    sentence so a matched skill is loaded before any user-visible conclusion.
+
+    Returns ``""`` when no listed id resolves to a known manifest, so callers
+    can skip injection entirely.
+    """
+    if not skill_ids:
+        return ""
+    if registry is None:
+        from vestry.runtime.skills.registry import get_skill_registry
+
+        registry = get_skill_registry()
+
+    lines: list[str] = []
+    seen: set[str] = set()
+    for raw_id in skill_ids:
+        sid = str(raw_id).strip()
+        if not sid or sid in seen:
+            continue
+        seen.add(sid)
+        manifest = registry.get(sid)
+        if manifest is None:
+            continue
+        lines.append(
+            f"- {manifest.id}: {manifest.listing_line(max_chars=_REMINDER_DESC_CHARS)}"
+        )
+    if not lines:
+        return ""
+
+    listing = "\n".join(lines)
+    return (
+        "<system-reminder>\n"
+        "Skills relevant to this task:\n\n"
+        f"{listing}\n\n"
+        "These skills encode the required protocols for this kind of request. "
+        "When one matches the user's request, invoking it is a BLOCKING "
+        "REQUIREMENT: call the `Skill` tool with that id BEFORE producing any "
+        "user-visible conclusions. Loading `fact-citation` alone does NOT "
+        "satisfy this requirement. Never claim a skill's method or framework "
+        "without having called `Skill` for its id this turn.\n"
+        "</system-reminder>"
+    )
+
+
+# ----------------------------------------------------------------------
 # Visibility event
 # ----------------------------------------------------------------------
 
@@ -361,6 +425,7 @@ def build_skill_retrieval_event(
 
 
 __all__ = [
+    "build_skill_discovery_reminder",
     "build_skill_retrieval_event",
     "classify_skills",
     "collect_recommendations",

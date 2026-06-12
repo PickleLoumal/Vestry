@@ -66,6 +66,7 @@ export type RuntimeEventProjectionEffect =
       proposalGroups: ProposalGroupView[]
       usage: UsageSummary | null
       durationMs: number | null
+      providerModel: string | null
       verifiedClaims: VerifiedClaim[]
     }
   | { type: 'run_failed'; errorMessage: string }
@@ -320,6 +321,7 @@ export const applyProjectionEffects = (
             proposalGroups: effect.proposalGroups,
             usage: effect.usage,
             durationMs: effect.durationMs,
+            providerModel: effect.providerModel,
             verifiedClaims: effect.verifiedClaims,
             formulas: {},
             formulaFactIds: {},
@@ -507,6 +509,7 @@ export const projectRuntimeEvent = (
         proposalGroups: [...nextState.collectedProposalGroups],
         usage: event.output.usage ?? null,
         durationMs: event.output.duration_ms ?? null,
+        providerModel: event.output.provider_model ?? null,
         verifiedClaims: nextState.collectedVerifiedClaims,
       })
       nextState = nextCommittedState

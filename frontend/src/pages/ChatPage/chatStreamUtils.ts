@@ -939,6 +939,9 @@ const metadataForRunCompleted = (event: RunCompletedEvent): Record<string, unkno
   if (event.output.usage) {
     meta.usage = event.output.usage
   }
+  if (event.output.provider_model) {
+    meta.provider_model = event.output.provider_model
+  }
   if (Array.isArray(evidence?.records) && evidence.records.length > 0) {
     meta.evidence_count = evidence.records.length
   }
@@ -1003,9 +1006,10 @@ export const runtimeEventToThinkingTimeline = (
     }
 
     case 'retrieval': {
-      // Skill discovery (Layer 3) surfaces as a "Loaded N skills" step so the
-      // user sees which specialized protocols were activated this turn. RAG
-      // prefetch stays suppressed (noisy; context is still injected silently).
+      // Skill discovery (Layer 3) surfaces as a "Matched N skills" step — the
+      // classifier's recommendations, not actual loads. Real loads render as
+      // separate `Skill` tool rows ("Learned ..."). RAG prefetch stays
+      // suppressed (noisy; context is still injected silently).
       if (event.source === 'skill') {
         const count = Array.isArray(event.items) ? event.items.length : 0
         if (count <= 0) {
@@ -1015,10 +1019,15 @@ export const runtimeEventToThinkingTimeline = (
           .map((item) => item.provenance?.title)
           .filter((title): title is string => typeof title === 'string')
         return [
-          buildRuntimeLog(`Loaded ${count} skills`, 'orchestrator', context, {
-            source: 'skill',
-            skills: skillIds,
-          }),
+          buildRuntimeLog(
+            `Matched ${count} ${count === 1 ? 'skill' : 'skills'}`,
+            'orchestrator',
+            context,
+            {
+              source: 'skill',
+              skills: skillIds,
+            }
+          ),
         ]
       }
       return []
@@ -1978,6 +1987,80 @@ export const deriveMarkdownFromParts = (
     })
     .join('')
 }
+
+export type LlmPricingTier = {
+  inputPerMTok: number
+  outputPerMTok: number
+  /** When true, reasoning tokens bill at the output rate (Gemini). */
+  billReasoningAsOutput?: boolean
+}
+
+/** Published on-demand rates (USD / MTok). Update when provider price cards change. */
+export const LLM_PRICING_BY_MODEL: Record<string, LlmPricingTier> = {
+  'gemini-3.5-flash': { inputPerMTok: 1.5, outputPerMTok: 9.0, billReasoningAsOutput: true },
+  'gemini-3-flash-preview': { inputPerMTok: 0.5, outputPerMTok: 3.0, billReasoningAsOutput: true },
+  'grok-4.3-latest': { inputPerMTok: 1.25, outputPerMTok: 2.5 },
+  'grok-4.3': { inputPerMTok: 1.25, outputPerMTok: 2.5 },
+  'grok-4-1-fast-reasoning': { inputPerMTok: 1.25, outputPerMTok: 2.5 },
+}
+
+export const DEFAULT_LLM_PRICING_MODEL = 'grok-4.3-latest'
+
+export const resolveLlmPricingTier = (modelId?: string | null): LlmPricingTier => {
+  const normalized = modelId?.trim().toLowerCase() ?? ''
+  if (normalized && LLM_PRICING_BY_MODEL[normalized]) {
+    return LLM_PRICING_BY_MODEL[normalized]
+  }
+  for (const [key, tier] of Object.entries(LLM_PRICING_BY_MODEL)) {
+    if (normalized.includes(key)) {
+      return tier
+    }
+  }
+  return LLM_PRICING_BY_MODEL[DEFAULT_LLM_PRICING_MODEL]
+}
+
+export const estimateLlmRunCostUsd = (
+  usage: UsageSummary | null | undefined,
+  modelId?: string | null
+): number | null => {
+  if (!usage) {
+    return null
+  }
+  const inputTokens = usage.input_tokens ?? 0
+  const outputTokens = usage.output_tokens ?? 0
+  const reasoningTokens = usage.reasoning_tokens ?? 0
+  if (inputTokens + outputTokens + reasoningTokens <= 0) {
+    return null
+  }
+
+  const tier = resolveLlmPricingTier(modelId)
+  const billableOutput =
+    outputTokens + (tier.billReasoningAsOutput ? reasoningTokens : 0)
+  const inputCost = (inputTokens / 1_000_000) * tier.inputPerMTok
+  const outputCost = (billableOutput / 1_000_000) * tier.outputPerMTok
+  return inputCost + outputCost
+}
+
+export const formatUsdEstimate = (amount: number | null | undefined): string | null => {
+  if (amount == null || !Number.isFinite(amount) || amount <= 0) {
+    return null
+  }
+  if (amount < 0.001) {
+    return '< $0.001'
+  }
+  if (amount < 0.01) {
+    return `~$${amount.toFixed(3)}`
+  }
+  if (amount < 1) {
+    return `~$${amount.toFixed(2)}`
+  }
+  return `~$${amount.toFixed(2)}`
+}
+
+export const formatRunCostSummary = (
+  usage: UsageSummary | null | undefined,
+  modelId?: string | null
+): string | null => formatUsdEstimate(estimateLlmRunCostUsd(usage, modelId))
 
 export const formatReasoningTokenSummary = (
   usage: UsageSummary | null | undefined

@@ -347,6 +347,7 @@ class LangGraphApp:
                     0,
                     int((time.perf_counter() - state["started_at_monotonic"]) * 1000),
                 ),
+                provider_model=state["provider"].model,
             )
 
             events: list[Any] = []

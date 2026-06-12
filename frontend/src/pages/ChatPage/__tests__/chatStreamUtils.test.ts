@@ -8,8 +8,10 @@ import {
   deriveMarkdownFromParts,
   deriveSourceUrlsFromFacts,
   ensureAnalysisParts,
+  estimateLlmRunCostUsd,
   factRowsFromRuntimeEvidence,
   formatReasoningTokenSummary,
+  formatRunCostSummary,
   getStorageItem,
   hasAnalysisParts,
   indicatorValuesFromToolEvidence,
@@ -1724,7 +1726,7 @@ describe('runtimeEventToThinkingTimeline — reasoning events', () => {
 })
 
 describe('runtimeEventToThinkingTimeline — skill discovery retrieval', () => {
-  it('renders a skill-source retrieval event as a "Loaded N skills" log step', async () => {
+  it('renders a skill-source retrieval event as a "Matched N skills" log step with skill ids', async () => {
     const { runtimeEventToThinkingTimeline } = await import('../chatStreamUtils')
     const steps = runtimeEventToThinkingTimeline(
       {
@@ -1745,7 +1747,11 @@ describe('runtimeEventToThinkingTimeline — skill discovery retrieval', () => {
     expect(steps[0]).toMatchObject({
       type: 'log',
       agent: 'orchestrator',
-      action: 'Loaded 2 skills',
+      action: 'Matched 2 skills',
+      metadata: {
+        source: 'skill',
+        skills: ['inv-stock-eval', 'fs-dcf-model'],
+      },
     })
   })
 
@@ -1838,6 +1844,36 @@ describe('formatReasoningTokenSummary', () => {
         reasoning_tokens: 1200,
       })
     ).toMatch(/1,?200/)
+  })
+})
+
+describe('estimateLlmRunCostUsd', () => {
+  it('prices Gemini 3.5 Flash with reasoning billed as output', () => {
+    const cost = estimateLlmRunCostUsd(
+      { input_tokens: 17_530, output_tokens: 16, reasoning_tokens: 340 },
+      'gemini-3.5-flash'
+    )
+    expect(cost).not.toBeNull()
+    expect(cost ?? 0).toBeCloseTo(0.0295, 3)
+  })
+
+  it('returns null when usage is empty', () => {
+    expect(estimateLlmRunCostUsd(null, 'gemini-3.5-flash')).toBeNull()
+    expect(
+      estimateLlmRunCostUsd(
+        { input_tokens: 0, output_tokens: 0, reasoning_tokens: 0 },
+        'gemini-3.5-flash'
+      )
+    ).toBeNull()
+  })
+
+  it('formats sub-cent estimates', () => {
+    expect(
+      formatRunCostSummary(
+        { input_tokens: 17_530, output_tokens: 16, reasoning_tokens: 340 },
+        'gemini-3.5-flash'
+      )
+    ).toBe('~$0.03')
   })
 })
 

@@ -131,9 +131,10 @@ def format_skill_catalog_markdown(
 def _recommended_block(recommended_ids: list[str] | tuple[str, ...] | None) -> str:
     """Render the optional fast-classifier recommendation block.
 
-    A background discovery pass (Layer 3) may pre-classify which skills best
-    match this turn. Surface them as a strong hint — the model still decides
-    whether to load each one (it can override when context contradicts).
+    A background discovery pass (Layer 3) pre-classifies which skills best
+    match this turn. These are pre-matched to the request, so loading them
+    falls under blocking rule 2 — not an optional hint. The model may skip a
+    recommendation only when the request clearly does not involve its purpose.
     """
     if not recommended_ids:
         return ""
@@ -147,11 +148,14 @@ def _recommended_block(recommended_ids: list[str] | tuple[str, ...] | None) -> s
     ids_csv = ", ".join(f"`{sid}`" for sid in seen)
     return (
         "\n### Recommended for this turn\n"
-        "A fast pre-classifier judged these skills most relevant to the current "
-        f"request: {ids_csv}.\n"
-        "Treat this as a strong prior: load the matching skill(s) via `Skill` "
-        "before producing user-visible conclusions unless the request clearly "
-        "does not need them.\n"
+        "A fast pre-classifier matched these skills to the current request: "
+        f"{ids_csv}.\n"
+        "These count as matched skills under blocking rule 2: loading the "
+        "relevant one(s) via `Skill` is a BLOCKING REQUIREMENT before you "
+        "produce user-visible conclusions (after `fact-citation` when rule 1 "
+        "also applies). Loading `fact-citation` alone does NOT satisfy this "
+        "requirement. Skip a recommended skill only when the request clearly "
+        "does not involve its purpose.\n"
     )
 
 

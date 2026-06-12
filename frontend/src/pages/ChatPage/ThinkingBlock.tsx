@@ -1,10 +1,14 @@
+import type { LogChunk, UsageSummary } from '@/shared/api/streaming'
 import { ChevronRightIcon } from '@/components/ui/Icons'
 import { Shimmer } from '@/components/ai-elements/shimmer'
-import type { LogChunk } from '@/shared/api/streaming'
 import { AnimatePresence, motion, useReducedMotion } from 'framer-motion'
 import { memo, useEffect, useId, useLayoutEffect, useMemo, useRef, useState } from 'react'
 import type { ReactNode } from 'react'
 import type { ReasoningDeltaEvent, ThinkingTimelineEvent } from './types'
+import {
+  formatRunCostSummary,
+  resolveLlmPricingTier,
+} from './chatStreamUtils'
 
 type MetadataValue = Record<string, unknown>
 
@@ -1464,6 +1468,7 @@ const ToolStepRow = ({ step }: { step: LogChunk }) => {
   const sourceUrlsTotal = toNumberValue(metadata.source_urls_total) || 0
   const tickers = uniqueStrings(toStringArray(metadata.tickers))
   const indicators = uniqueStrings(toStringArray(metadata.indicators))
+  const matchedSkills = uniqueStrings(toStringArray(metadata.skills))
   const directTickers = toTickerValues(metadata.ticker_values)
   const tickerValues = directTickers.length > 0 ? directTickers : toolDisplay.tickerValues
   const directIndicators = toIndicatorValues(metadata.indicator_values)
@@ -1524,6 +1529,7 @@ const ToolStepRow = ({ step }: { step: LogChunk }) => {
   const showIndicators = indicators.length > 0 && indicatorValues.length === 0
   const hasMetadata = Boolean(
     sourceItems.length ||
+      matchedSkills.length ||
       showTickers ||
       showIndicators ||
       tickerValues.length ||
@@ -1605,6 +1611,20 @@ const ToolStepRow = ({ step }: { step: LogChunk }) => {
             {sourceOverflowCount > 0 && (
               <span className="text-zinc-400 text-[11px]">+{sourceOverflowCount}</span>
             )}
+          </div>
+        )}
+      {matchedSkills.length > 0 &&
+        renderMetaRow(
+          'Skills',
+          <div className="flex flex-wrap gap-2 items-center">
+            {matchedSkills.map((skillId) => (
+              <span
+                key={skillId}
+                className="bg-zinc-100 text-zinc-600 px-2 py-0.5 rounded text-[11px] font-mono tracking-tight"
+              >
+                {skillId}
+              </span>
+            ))}
           </div>
         )}
       {tickerValues.length > 0 &&
@@ -1975,6 +1995,10 @@ interface ThinkingBlockProps {
   reasoningText?: string
   /** End-to-end run duration when deltas omit elapsed (common for history). */
   completedDurationMs?: number | null
+  /** Run-level token accounting from run_completed. */
+  usage?: UsageSummary | null
+  /** Model id used to price the run (from run_completed.provider_model). */
+  pricingModelId?: string | null
 }
 
 const THINKING_PREVIEW_HEIGHT_CLASS = 'max-h-[140px]'
@@ -1986,6 +2010,8 @@ const ThinkingBlockComponent = ({
   isComplete,
   reasoningText,
   completedDurationMs,
+  usage,
+  pricingModelId,
 }: ThinkingBlockProps) => {
   const [isExpanded, setIsExpanded] = useState(() => !isComplete)
   const [elapsed, setElapsed] = useState(0)
@@ -2070,6 +2096,11 @@ const ThinkingBlockComponent = ({
       typeof (s.metadata as Record<string, unknown>)?.call_id === 'string'
         ? (s.metadata as Record<string, string>).call_id
         : null
+    const completedCallIds = new Set(
+      logSteps
+        .filter((s) => s.action.startsWith('Completed ') && getCallId(s))
+        .map((s) => getCallId(s) as string)
+    )
     const askedQuestionCallIds = new Set(
       logSteps
         .filter((s) => /^Asked\s+\d+\s+questions?$/.test(s.action) && getCallId(s))
@@ -2098,8 +2129,15 @@ const ThinkingBlockComponent = ({
         if (isGraphInfraNoise(event)) continue
         if (RETRIEVED_CONTEXT_ACTION_RE.test(event.action.trim())) continue
         if (event.action.startsWith('Calling ')) {
-          const tool = getTool(event)
-          if (tool && completedTools.has(tool)) continue
+          // Prefer call_id so a second in-flight call of an already-completed
+          // tool still renders; fall back to tool name for legacy rows.
+          const callId = getCallId(event)
+          if (callId) {
+            if (completedCallIds.has(callId)) continue
+          } else {
+            const tool = getTool(event)
+            if (tool && completedTools.has(tool)) continue
+          }
         }
         if (event.action === 'Asking question') {
           const callId = getCallId(event)
@@ -2108,7 +2146,17 @@ const ThinkingBlockComponent = ({
         const prev = segments[segments.length - 1]
         if (prev?.kind === 'tool') {
           const prevTool = getTool(prev.step)
-          if (prev.step.action === event.action && prevTool === getTool(event)) continue
+          if (prev.step.action === event.action && prevTool === getTool(event)) {
+            // Same action + tool is only a duplicate when it is the same
+            // invocation. Repeated calls of one tool (e.g. two `Skill` loads
+            // whose result rows share the action "Completed Skill") carry
+            // distinct call_ids and must both render.
+            const prevCallId = getCallId(prev.step)
+            const callId = getCallId(event)
+            const sameInvocation =
+              prevCallId === null || callId === null || prevCallId === callId
+            if (sameInvocation) continue
+          }
         }
         segments.push({ kind: 'tool', step: event })
       }
@@ -2193,6 +2241,28 @@ const ThinkingBlockComponent = ({
     minimumFractionDigits: 1,
     maximumFractionDigits: 1,
   })
+
+  const runCostLabel = useMemo(
+    () => formatRunCostSummary(usage, pricingModelId),
+    [usage, pricingModelId]
+  )
+
+  const runCostTitle = useMemo(() => {
+    if (!usage || runCostLabel == null) {
+      return undefined
+    }
+    const tier = resolveLlmPricingTier(pricingModelId)
+    const model = pricingModelId?.trim() || 'default'
+    const input = usage.input_tokens ?? 0
+    const output = usage.output_tokens ?? 0
+    const reasoning = usage.reasoning_tokens ?? 0
+    return [
+      `Estimated synthesis cost (${model})`,
+      `${input.toLocaleString()} input · ${output.toLocaleString()} output · ${reasoning.toLocaleString()} reasoning tokens`,
+      `$${tier.inputPerMTok}/MTok in · $${tier.outputPerMTok}/MTok out`,
+      'Excludes skill-discovery classifier and other sidecar LLM calls.',
+    ].join('\n')
+  }, [usage, pricingModelId, runCostLabel])
 
   useLayoutEffect(() => {
     const root = rootRef.current
@@ -2317,8 +2387,12 @@ const ThinkingBlockComponent = ({
             aria-controls={panelId}
             className="group flex items-center gap-2 text-left transition-colors focus-visible:outline-none cursor-pointer"
           >
-            <span className="py-0 text-sm text-zinc-500 group-hover:text-zinc-800 transition-colors">
+            <span
+              className="py-0 text-sm text-zinc-500 group-hover:text-zinc-800 transition-colors"
+              title={runCostTitle}
+            >
               Thought for {elapsedSeconds}s
+              {runCostLabel ? ` · ${runCostLabel}` : null}
             </span>
             <motion.span
               aria-hidden="true"
@@ -2388,7 +2462,9 @@ const areThinkingBlockPropsEqual = (prev: ThinkingBlockProps, next: ThinkingBloc
   prev.startTime === next.startTime &&
   prev.isComplete === next.isComplete &&
   prev.reasoningText === next.reasoningText &&
-  prev.completedDurationMs === next.completedDurationMs
+  prev.completedDurationMs === next.completedDurationMs &&
+  prev.usage === next.usage &&
+  prev.pricingModelId === next.pricingModelId
 
 export const ThinkingBlock = memo(ThinkingBlockComponent, areThinkingBlockPropsEqual)
 ThinkingBlock.displayName = 'ThinkingBlock'

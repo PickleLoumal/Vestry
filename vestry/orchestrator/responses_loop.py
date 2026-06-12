@@ -135,6 +135,16 @@ def _parse_tool_arguments(arguments: str) -> dict[str, Any]:
     return parsed
 
 
+def _add_token_usage(
+    totals: dict[str, int],
+    usage: dict[str, int] | None,
+) -> None:
+    if not usage:
+        return
+    for key in ("input_tokens", "output_tokens", "reasoning_tokens"):
+        totals[key] = totals.get(key, 0) + int(usage.get(key, 0) or 0)
+
+
 def _find_buffered_call(
     calls: list[BufferedToolCall],
     *,
@@ -398,6 +408,11 @@ class ResponsesAgentLoop:
         current_previous_response_id = previous_response_id
         emitted_source_urls: set[str] = set()
         accumulated_facts: list[dict[str, Any]] = []
+        accumulated_usage = {
+            "input_tokens": 0,
+            "output_tokens": 0,
+            "reasoning_tokens": 0,
+        }
         turn_index = 0
 
         while True:
@@ -466,6 +481,7 @@ class ResponsesAgentLoop:
 
                 if isinstance(item, ResponseCompleted):
                     last_completed = item
+                    _add_token_usage(accumulated_usage, item.usage)
                     for source in item.sources:
                         if source.url in emitted_source_urls:
                             continue
@@ -682,6 +698,6 @@ class ResponsesAgentLoop:
 
             yield RuntimeCompleted(
                 response_id=last_completed.response_id,
-                usage=last_completed.usage,
+                usage=accumulated_usage,
             )
             return
