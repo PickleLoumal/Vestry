@@ -25,6 +25,16 @@ Classify existing dirty files as:
 
 Do not mix unrelated dirty files into the current task. If the task maps to Linear, name the issue in the working summary.
 
+## Dirty Diff To Linear
+
+When the user asks to organize an existing diff, commit work, or prepare release-tracked work, map the dirty tree to Linear before staging:
+
+- Group changed files into reviewable slices that match the commit boundaries below.
+- Search Linear for an active, exact issue for each slice. A completed issue can be cited as context, but do not attach new work to it unless the user explicitly says the work is a continuation of that completed issue.
+- If no active exact issue exists, create a new Chinese issue in the Vestry team and Product project before committing.
+- Record the issue key next to each slice in the working summary, then include the relevant `VES-xxx` in that slice's commit subject and body.
+- If one dirty tree contains multiple unrelated slices, make separate commits per issue instead of relying on one broad release key.
+
 For user-visible local app data or calculation issues, inspect the local source of truth before theorizing or proposing a fix:
 - Prefer the running local API payload, local database rows, or repository/service function output that backs the current screen.
 - Do not infer from screenshots or UI copy alone when the backend payload can be read locally.
@@ -217,6 +227,18 @@ Release attribution depends on Linear seeing the issue key. Keep the relevant ke
 If the issue is newly discovered during implementation, create or update the Linear issue before committing. Use the Product project and Vestry team unless the user says otherwise. Labels should reflect the work type, for example `Bug`, `Improvement`, `Feature`, and `PickleLoumal/Vestry`. If the user says the issue should be a sub-issue, respect that relationship; otherwise create it as an independent issue.
 
 Linear issue titles and descriptions should be written in Chinese by default, unless the user explicitly requests another language. Keep stable technical identifiers such as issue keys, branch names, file paths, commands, API field names, and commit/PR release references in their original form.
+
+### Linear Scope Labels
+
+Every issue in the Product project must have a scope label. Valid Vestry scope labels are:
+- `frontend`
+- `backend`
+- `infra`
+- `full-stack`
+
+When creating or updating Product issues, add the most accurate scope label before closeout. If a Product issue has no scope label, assign one during Linear hygiene even if no code is being changed. Use one primary scope unless the issue is genuinely cross-layer, in which case use `full-stack`.
+
+Linear label updates replace the issue's label set. When adding a scope label, resend the existing non-scope labels too, including repo labels such as `PickleLoumal/Vestry`, type labels such as `Bug`, `Improvement`, or `Feature`, and agent labels such as `quant`, `orchestrator`, `guardian`, `strategist`, or `scout`. Do not drop those labels while adding scope.
 
 ### Commit Shape
 
