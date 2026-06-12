@@ -214,24 +214,25 @@ db-restore *args:
 # =====================================================
 
 # Run on the OLD/current machine before unplugging the SSD.
-# Backs up ledger DB, RAG/session/memory DB, env files, uploads, and Chroma.
-# Verifies dump readability and proves source DB counts did not change.
+# Creates a complete snapshot: ledger DB, RAG/session/memory DB, env files,
+# local uploads, and legacy Chroma data. Verifies dump readability and proves
+# source DB row counts did not change during backup.
 ssd-backup:
     bash scripts/vestry-ssd-migration.sh backup
 
 # Run on the NEW machine after plugging in the SSD.
-# Syncs files, overwrites local DBs, and verifies restored counts.
+# Restores and overwrites local Vestry state from data-snapshots/latest, then
+# verifies restored DB counts against the snapshot manifest. Set FORCE=1 to
+# skip the overwrite prompt.
 ssd-restore *args:
     bash scripts/vestry-ssd-migration.sh restore {{args}}
 
-# Run BEFORE unmounting the SSD: snapshot both DBs to SSD, then stop containers.
-# After this completes, use `docker compose stop` and safely eject.
+# Backward-compatible alias for the old relocate command.
 relocate: ssd-backup
     @echo ""
-    @echo "Next: 'docker compose stop', then eject the SSD."
+    @echo "Next: 'docker compose down' (or 'just docker-stop'), then eject the SSD."
 
-# Run on the NEW machine: pull/start all images, then restore data from snapshot.
-# Idempotent: safe to re-run; will prompt before overwriting non-empty DBs.
+# Backward-compatible alias for the old unpack command.
 unpack *args:
     @just ssd-restore {{args}}
     @echo ""
