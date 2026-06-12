@@ -49,6 +49,23 @@ function toUserMe(response: UserMeResponse): UserMe {
   }
 }
 
+function isUnauthorizedSessionError(err: unknown) {
+  return err instanceof UserApiError && err.status === 401
+}
+
+function sessionLoadErrorMessage(err: unknown) {
+  return err instanceof Error ? err.message : 'Failed to load user session'
+}
+
+function loginErrorMessage(err: unknown) {
+  if (err instanceof UserApiError) {
+    if (err.status === 401) return 'Invalid email or password.'
+    if (err.status === 429) return 'Too many login attempts. Try again in a minute.'
+    return err.message
+  }
+  return err instanceof Error ? err.message : 'Login failed.'
+}
+
 export type UserAuthStatus = 'loading' | 'authed' | 'unauthed' | 'expired'
 
 interface UserAuthContextValue {
@@ -69,11 +86,12 @@ export function UserAuthProvider({ children }: { children: ReactNode }) {
   const [me, setMe] = useState<UserMe | null>(null)
   const [error, setError] = useState<string | null>(null)
   const mountedRef = useRef(true)
+  const authEpochRef = useRef(0)
   // De-duplicates concurrent /auth/me calls so React StrictMode double-mounts,
   // multiple effects, and Supabase auth events all share a single in-flight
   // request. Across a high-RTT link (us-west-2) this collapses ~10 redundant
   // round-trips on first load into one.
-  const inflightRef = useRef<Promise<void> | null>(null)
+  const inflightRef = useRef<{ epoch: number; promise: Promise<void> } | null>(null)
 
   useEffect(() => {
     mountedRef.current = true
@@ -82,36 +100,59 @@ export function UserAuthProvider({ children }: { children: ReactNode }) {
     }
   }, [])
 
-  const refresh = useCallback(async () => {
-    if (inflightRef.current) return inflightRef.current
-    const promise = (async () => {
+  const bumpAuthEpoch = useCallback(() => {
+    authEpochRef.current += 1
+    inflightRef.current = null
+  }, [])
+
+  const isCurrentAuthEpoch = useCallback((epoch: number) => {
+    return mountedRef.current && authEpochRef.current === epoch
+  }, [])
+
+  const applyRefreshSuccess = useCallback((data: UserMe) => {
+    setMe(data)
+    setStatus(data.authenticated ? 'authed' : 'unauthed')
+    setError(null)
+  }, [])
+
+  const applyRefreshFailure = useCallback((err: unknown) => {
+    if (isUnauthorizedSessionError(err)) {
+      setMe(null)
+      setStatus('unauthed')
+      setError(null)
+      return
+    }
+    setStatus((current) => (current === 'loading' ? 'unauthed' : current))
+    setError(sessionLoadErrorMessage(err))
+  }, [])
+
+  const loadSessionForEpoch = useCallback(
+    async (epoch: number) => {
       try {
         const data = toUserMe(
           await userClient.get<UserMeResponse>('/auth/me', { silentOn401: true })
         )
-        if (!mountedRef.current) return
-        setMe(data)
-        setStatus(data.authenticated ? 'authed' : 'unauthed')
-        setError(null)
+        if (isCurrentAuthEpoch(epoch)) applyRefreshSuccess(data)
       } catch (err) {
-        if (!mountedRef.current) return
-        if (err instanceof UserApiError && err.status === 401) {
-          setMe(null)
-          setStatus('unauthed')
-          setError(null)
-          return
-        }
-        setStatus((current) => (current === 'loading' ? 'unauthed' : current))
-        setError(err instanceof Error ? err.message : 'Failed to load user session')
+        if (isCurrentAuthEpoch(epoch)) applyRefreshFailure(err)
       }
-    })()
-    inflightRef.current = promise
+    },
+    [applyRefreshFailure, applyRefreshSuccess, isCurrentAuthEpoch]
+  )
+
+  const refresh = useCallback(async () => {
+    const epoch = authEpochRef.current
+    if (inflightRef.current?.epoch === epoch) return inflightRef.current.promise
+    const promise = loadSessionForEpoch(epoch)
+    inflightRef.current = { epoch, promise }
     try {
       await promise
     } finally {
-      inflightRef.current = null
+      if (inflightRef.current?.epoch === epoch && inflightRef.current.promise === promise) {
+        inflightRef.current = null
+      }
     }
-  }, [])
+  }, [loadSessionForEpoch])
 
   useEffect(() => {
     void refresh()
@@ -123,6 +164,7 @@ export function UserAuthProvider({ children }: { children: ReactNode }) {
       const { data } = getSupabaseClient().auth.onAuthStateChange((event) => {
         if (!mountedRef.current) return
         if (event === 'SIGNED_OUT') {
+          bumpAuthEpoch()
           setMe(null)
           setStatus('unauthed')
           setError(null)
@@ -136,6 +178,7 @@ export function UserAuthProvider({ children }: { children: ReactNode }) {
         //   across token refreshes. Re-fetching on every silent rotation was
         //   one of the sources of duplicate /auth/me calls.
         if (event === 'SIGNED_IN') {
+          bumpAuthEpoch()
           void refresh()
         }
       })
@@ -146,15 +189,16 @@ export function UserAuthProvider({ children }: { children: ReactNode }) {
     return () => {
       unsubscribe?.()
     }
-  }, [refresh])
+  }, [refresh, bumpAuthEpoch])
 
   useEffect(() => {
     return onUserUnauthorized(() => {
       if (!mountedRef.current) return
+      bumpAuthEpoch()
       setMe(null)
       setStatus('expired')
     })
-  }, [])
+  }, [bumpAuthEpoch])
 
   const login = useCallback(
     async (email: string, password: string) => {
@@ -165,27 +209,19 @@ export function UserAuthProvider({ children }: { children: ReactNode }) {
           password,
         })
         if (authError) throw authError
+        bumpAuthEpoch()
         await refresh()
       } catch (err) {
         if (!mountedRef.current) return
-        const message =
-          err instanceof UserApiError
-            ? err.status === 401
-              ? 'Invalid email or password.'
-              : err.status === 429
-                ? 'Too many login attempts. Try again in a minute.'
-                : err.message
-            : err instanceof Error
-              ? err.message
-              : 'Login failed.'
-        setError(message)
+        setError(loginErrorMessage(err))
         throw err
       }
     },
-    [refresh]
+    [refresh, bumpAuthEpoch]
   )
 
   const logout = useCallback(async () => {
+    bumpAuthEpoch()
     try {
       await getSupabaseClient().auth.signOut()
     } catch {}
@@ -193,7 +229,7 @@ export function UserAuthProvider({ children }: { children: ReactNode }) {
     setMe(null)
     setStatus('unauthed')
     setError(null)
-  }, [])
+  }, [bumpAuthEpoch])
 
   const updateProfile = useCallback(async (profile: UserProfileUpdate) => {
     setError(null)
