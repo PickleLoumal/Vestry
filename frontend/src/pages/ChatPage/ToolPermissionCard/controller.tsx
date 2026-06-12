@@ -689,6 +689,85 @@ export const ProposalGroupCard = (props: ProposalCardProps) => {
     )
   }
 
+  // Instalments render as standalone schedule cards — no generic Proposal shell,
+  // header, status badge, or memo. The schedule is the object under review.
+  if (isInstallmentGroup) {
+    return (
+      <Card className="overflow-hidden rounded-[18px] border-transparent bg-card shadow-[0_0_0_1px_rgba(0,0,0,0.025),0_10px_24px_rgba(0,0,0,0.04)]">
+        <CardContent className="flex flex-col gap-0 p-0">
+          <div className="overflow-x-auto px-6 py-6">
+            <div className="flex flex-col gap-4">
+              {items.map((item, index) => (
+                <Fragment key={item.item_id}>
+                  {index > 0 ? <Separator className="my-5 bg-zinc-100" decorative /> : null}
+                  {renderInstallmentCard(
+                    proposalGroup,
+                    item,
+                    editingItemId === item.item_id,
+                    editableFieldsForItem(item),
+                    draftValues,
+                    setDraftValues,
+                    startEdit,
+                    cancelEdit,
+                    saveEdit,
+                    savingEdit,
+                    canEdit,
+                    proposalLedgerDraftCtx,
+                    editingItemId === item.item_id && editingItemMissingRequiredTag,
+                    installmentPolicyTogglePending,
+                    canEdit && onEditProposalGroupItem
+                      ? (fieldKey) => {
+                          void toggleInstallmentPolicyField(item, fieldKey)
+                        }
+                      : undefined
+                  )}
+                </Fragment>
+              ))}
+            </div>
+          </div>
+        </CardContent>
+
+        {isPendingGroup && hasPendingItems ? (
+          <div className="flex flex-wrap items-center justify-end gap-1.5 bg-background px-6 pb-[22px] pt-2">
+            <Button
+              type="button"
+              variant="ghost"
+              size="sm"
+              className="h-7 gap-1.5 px-1.5 text-[12px] font-normal text-zinc-500 hover:text-zinc-800"
+              disabled={!canAct || pendingAction !== null || savingEdit || !onRejectProposalGroup}
+              aria-disabled={installmentPolicyTogglePending !== null}
+              aria-busy={pendingAction === 'reject'}
+              onClick={() => {
+                void handleGroupDecision(false)
+              }}
+            >
+              {pendingAction === 'reject' ? 'Rejecting…' : groupRejectLabel}
+            </Button>
+            <Button
+              type="button"
+              size="sm"
+              className="h-7 gap-1 rounded-md px-2.5 text-[12px] font-medium"
+              disabled={
+                !canAct ||
+                pendingAction !== null ||
+                savingEdit ||
+                hasMissingRequiredTags ||
+                !onApproveProposalGroup
+              }
+              aria-disabled={installmentPolicyTogglePending !== null}
+              aria-busy={pendingAction === 'approve'}
+              onClick={() => {
+                void handleGroupDecision(true)
+              }}
+            >
+              {pendingAction === 'approve' ? 'Approving…' : groupApproveLabel}
+            </Button>
+          </div>
+        ) : null}
+      </Card>
+    )
+  }
+
   // Goals render as standalone self-owned cards — no generic Proposal shell/header.
   // The card owns its memo + group-level approve/reject (single goal item per group).
   if (isGoalGroup) {
@@ -730,10 +809,7 @@ export const ProposalGroupCard = (props: ProposalCardProps) => {
                         size="sm"
                         className="h-7 gap-1.5 px-1.5 text-[12px] font-normal text-zinc-500 hover:text-zinc-800"
                         disabled={
-                          !canAct ||
-                          pendingAction !== null ||
-                          savingEdit ||
-                          !onRejectProposalGroup
+                          !canAct || pendingAction !== null || savingEdit || !onRejectProposalGroup
                         }
                         aria-busy={pendingAction === 'reject'}
                         onClick={() => {
@@ -747,10 +823,7 @@ export const ProposalGroupCard = (props: ProposalCardProps) => {
                         size="sm"
                         className="h-7 gap-1 rounded-md px-2.5 text-[12px] font-medium"
                         disabled={
-                          !canAct ||
-                          pendingAction !== null ||
-                          savingEdit ||
-                          !onApproveProposalGroup
+                          !canAct || pendingAction !== null || savingEdit || !onApproveProposalGroup
                         }
                         aria-busy={pendingAction === 'approve'}
                         onClick={() => {
