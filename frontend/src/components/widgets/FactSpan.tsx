@@ -29,7 +29,7 @@ const HOVER_SHOW_MS = 200
 
 const verificationUnderline = (v: VerifiedClaim | null | undefined): string => {
   if (!v) return 'decoration-zinc-300'
-  if (v.confidence >= 0.9) return 'decoration-emerald-400'
+  if (v.confidence >= 0.9) return 'decoration-vestry-accent'
   if (v.confidence >= 0.7) return 'decoration-amber-400'
   return 'decoration-red-400'
 }

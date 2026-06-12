@@ -3,6 +3,8 @@ import {
   ToolPermissionCard,
   ToolPermissionCardLookupDataProvider,
 } from '@/pages/ChatPage/ToolPermissionCard'
+import { CheckmarkCircle01Icon } from '@hugeicons/core-free-icons'
+import { HugeiconsIcon } from '@hugeicons/react'
 import { FactSpan } from '../widgets/FactSpan'
 import {
   DEMO_ASK_QUESTION,
@@ -19,9 +21,25 @@ import {
   DEMO_VERIFICATIONS,
 } from './mockData'
 import { ScrollReveal } from './motion'
-import { AppWindow, BigTile, FeatureBlock, SectionTitle, SmallTile, UserBubble } from './primitives'
+import {
+  AppWindow,
+  AssistantBubble,
+  BigTile,
+  FeatureBlock,
+  SectionTitle,
+  SmallTile,
+  UserBubble,
+} from './primitives'
 
 const noop = () => undefined
+
+const INSTALLMENT_SETUP_CHECKS = [
+  'Card and category habits',
+  'Monthly posting schedule',
+  'Budget treatment',
+  'Auto-post preference',
+  'Ledger-ready entries',
+] as const
 
 // ---------------------------------------------------------------------------
 // Compact vignettes — white app-windows that live inside the gray tiles.
@@ -190,6 +208,25 @@ function AuditVignette() {
         </span>
       </div>
     </AppWindow>
+  )
+}
+
+function InstallmentSetupChecklist() {
+  return (
+    <ul className="space-y-2.5">
+      {INSTALLMENT_SETUP_CHECKS.map((item) => (
+        <li key={item} className="flex items-center gap-3 text-[14px] text-zinc-800">
+          <HugeiconsIcon
+            icon={CheckmarkCircle01Icon}
+            size={16}
+            strokeWidth={2.3}
+            className="shrink-0 text-vestry-accent"
+            aria-hidden
+          />
+          <span className="leading-none tracking-tight">{item}</span>
+        </li>
+      ))}
+    </ul>
   )
 }
 
@@ -495,20 +532,27 @@ function BooksSection() {
 
         <div className="mt-5 flex flex-col gap-5">
           <FeatureBlock
-            title="Twelve charges, booked in one line."
-            body="You don’t enter twelve transactions or fill a single form. One sentence books the entire plan at once — Vestry lays out every month for you to approve in a glance."
+            title="Routine instalments, handled for you."
+            body="Describe it loosely in one sentence. Let Vestry handle the tedious setup."
+            textFooterGap="loose"
+            textFooter={
+              <div className="flex flex-col gap-4">
+                <UserBubble tone="paper">
+                  I bought an iPhone 17 Pro for HK$10,999 on my usual instalment card, split into 12
+                  interest-free monthly payments starting today.
+                </UserBubble>
+                <AssistantBubble>Please review the proposal.</AssistantBubble>
+              </div>
+            }
+            bottomFooter={<InstallmentSetupChecklist />}
           >
             <div className="flex flex-col gap-5">
-              <UserBubble>
-                i put the iphone 17 pro on the red card, 12 monthly instalments
-              </UserBubble>
               <ToolPermissionCard
                 proposalGroup={DEMO_INSTALLMENT_GROUP}
                 messageId={2}
                 canAct
                 onApproveProposalGroup={noop}
                 onRejectProposalGroup={noop}
-                onEditProposalGroupItem={noop}
               />
             </div>
           </FeatureBlock>

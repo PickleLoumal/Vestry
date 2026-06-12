@@ -225,7 +225,8 @@ export const DEMO_INSTALLMENT_GROUP: ProposalGroupView = {
         supersedes_revision_id: null,
         summary: 'iPhone 17 Pro',
         details: {
-          account_display: 'HSBC Red',
+          account_display: '•••• 1638',
+          account_card_network: 'mastercard',
           category_display: 'Shopping / Electronics',
           tags_display: 'Fixed',
           start_date: '2026-01-05',
@@ -567,7 +568,7 @@ export const DEMO_LOOKUP_DATA: ToolPermissionCardLookupData = {
     source_accounts: [
       {
         id: 'demo-acct-red',
-        name: 'HSBC Red',
+        name: '•••• 1638',
         type: 'liability',
         currency_code: 'HKD',
         current_balance: -12_450.32,
