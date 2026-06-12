@@ -3,6 +3,7 @@ import {
   ToolPermissionCard,
   ToolPermissionCardLookupDataProvider,
 } from '@/pages/ChatPage/ToolPermissionCard'
+import { Check } from 'lucide-react'
 import { FactSpan } from '../widgets/FactSpan'
 import {
   DEMO_ASK_QUESTION,
@@ -214,12 +215,7 @@ function InstallmentSetupChecklist() {
     <ul className="space-y-2.5">
       {INSTALLMENT_SETUP_CHECKS.map((item) => (
         <li key={item} className="flex items-center gap-3 text-[14px] text-zinc-800">
-          <span
-            className="flex h-4 w-4 shrink-0 items-center justify-center text-[13px] font-medium leading-none text-zinc-900"
-            aria-hidden
-          >
-            ✓
-          </span>
+          <Check className="size-4 shrink-0 text-vestry-accent" strokeWidth={2.5} />
           <span className="leading-none tracking-tight">{item}</span>
         </li>
       ))}
