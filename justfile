@@ -213,22 +213,29 @@ db-restore *args:
 # Relocate (move SSD to another machine)
 # =====================================================
 
+# Run on the OLD/current machine before unplugging the SSD.
+# Backs up ledger DB, RAG/session/memory DB, env files, uploads, and Chroma.
+# Verifies dump readability and proves source DB counts did not change.
+ssd-backup:
+    bash scripts/vestry-ssd-migration.sh backup
+
+# Run on the NEW machine after plugging in the SSD.
+# Syncs files, overwrites local DBs, and verifies restored counts.
+ssd-restore *args:
+    bash scripts/vestry-ssd-migration.sh restore {{args}}
+
 # Run BEFORE unmounting the SSD: snapshot both DBs to SSD, then stop containers.
-# After this completes, you can `docker compose down` and safely eject.
-relocate: db-snapshot
+# After this completes, use `docker compose stop` and safely eject.
+relocate: ssd-backup
     @echo ""
-    @echo "✅ Snapshot written to data-snapshots/latest/"
-    @echo "   Next: 'docker compose down' (or 'just docker-stop'), then eject the SSD."
+    @echo "Next: 'docker compose stop', then eject the SSD."
 
 # Run on the NEW machine: pull/start all images, then restore data from snapshot.
 # Idempotent: safe to re-run; will prompt before overwriting non-empty DBs.
-unpack:
-    docker compose up -d ledger_db pgvector_db jaeger
-    @echo "⏳ Waiting for databases to become healthy..."
-    sleep 5
-    bash scripts/db-restore.sh
+unpack *args:
+    @just ssd-restore {{args}}
     @echo ""
-    @echo "✅ Unpack complete. Bring up the rest with 'docker compose up -d' if needed."
+    @echo "Unpack complete. Bring up the rest with 'docker compose up -d' if needed."
 
 # Reset database (WARNING: destroys all data)
 db-reset:
