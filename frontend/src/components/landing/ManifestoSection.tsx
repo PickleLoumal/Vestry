@@ -6,7 +6,7 @@ import { ScrollReveal, ScrollText } from './motion'
  */
 
 const STATEMENT =
-  'Most AI will say anything about your money. Vestry can’t. Every number is computed by code against your ledger, cited to the record it came from, and audited by a second model before you read it. The AI supplies the judgment — never the arithmetic.'
+  'Most AI will say anything about your money. Vestry can’t. Every number is computed by code against your ledger, cited to the record it came from, and verified against your ledger before you read it. The AI supplies the judgment — never the arithmetic.'
 
 export function ManifestoSection() {
   return (

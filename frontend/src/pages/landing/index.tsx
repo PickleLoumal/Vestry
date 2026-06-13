@@ -7,15 +7,14 @@ import { HeroSection } from '../../components/landing/HeroSection'
 import { LandingNav } from '../../components/landing/LandingNav'
 import { LedgerSection } from '../../components/landing/LedgerSection'
 import { ManifestoSection } from '../../components/landing/ManifestoSection'
+import { MemoryDreamSection } from '../../components/landing/MemoryDreamSection'
 import { PrinciplesSection } from '../../components/landing/PrinciplesSection'
-import { StatsSection } from '../../components/landing/StatsSection'
 
-// Ramp Intelligence-mirrored structure: particle-ring hero (headline + email
-// capture) → three design principles → three themed AI grids built from the
-// real product surfaces (books / team / plans, each a Ramp-style asymmetric
-// tile grid) → one dark manifesto band → the deliberately-non-AI ledger
-// compressed into a single grid → dark big-number proof cards → accordion
-// FAQ → CTA. Functional, not technical: no architecture talk on the page.
+// Apple-tone, Ramp-structured: particle-ring hero → cited answer proof →
+// three design principles → three themed AI grids from the real product
+// surfaces (books / team / plans) → the memory + Dream subsystem → one dark
+// manifesto band → the deliberately-non-AI ledger → accordion FAQ → CTA.
+// Functional, not technical: no architecture talk.
 export function LandingPage() {
   useEffect(() => {
     window.scrollTo(0, 0)
@@ -25,14 +24,14 @@ export function LandingPage() {
   }, [])
 
   return (
-    <div className="min-h-screen bg-white font-sans text-[16px] text-zinc-900 font-normal tracking-[-0.01em]">
+    <div className="min-h-screen select-none bg-white font-sans text-[16px] text-zinc-900 font-normal tracking-[-0.01em]">
       <LandingNav />
       <HeroSection />
       <PrinciplesSection />
       <FeatureSections />
+      <MemoryDreamSection />
       <ManifestoSection />
       <LedgerSection />
-      <StatsSection />
       <FaqSection />
       <CtaSection />
     </div>

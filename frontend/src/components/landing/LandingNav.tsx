@@ -1,38 +1,77 @@
 import { Link } from 'react-router-dom'
 
 const links = [
-  { href: '#books', label: 'Your books' },
-  { href: '#team', label: 'The team' },
+  { href: '#books', label: 'Books' },
+  { href: '#team', label: 'Team' },
   { href: '#plans', label: 'Plans' },
-  { href: '#ledger', label: 'The ledger' },
+  { href: '#memory', label: 'Memory' },
+  { href: '#ledger', label: 'Ledger' },
   { href: '#faq', label: 'FAQ' },
 ]
 
 export function LandingNav() {
   return (
-    <nav className="fixed top-0 w-full z-50 px-6 md:px-12 py-3.5 bg-white/85 backdrop-blur-md border-b border-zinc-200/60">
-      <div className="max-w-[1200px] mx-auto flex items-center justify-between">
-        <Link to="/" className="text-[16px] font-medium tracking-tight text-zinc-900">
-          Vestry
-        </Link>
-        <div className="hidden md:flex items-center gap-8 text-[13px] tracking-tight text-zinc-500">
-          {links.map((l) => (
-            <a
-              key={l.href}
-              href={l.href}
-              className="hover:text-zinc-900 transition-colors duration-200"
+    <header className="fixed inset-x-0 top-0 z-50 h-[62px] text-zinc-950">
+      <div className="absolute inset-0 backdrop-blur-[25px]" />
+      <nav className="fixed top-0 flex h-[62px] w-full flex-col justify-between border-b border-transparent bg-transparent px-6 md:px-12">
+        <div className="relative mx-auto flex size-full max-w-[1200px] items-center transition-colors duration-150">
+          <div className="hidden w-full items-center justify-between lg:flex">
+            <div className="flex min-w-0 items-center gap-4">
+              <Link
+                to="/"
+                className="inline-flex h-11 shrink-0 items-center text-[16px] font-medium leading-none tracking-[-0.02em] text-zinc-950"
+                aria-label="Vestry home"
+              >
+                Vestry
+              </Link>
+
+              <ul className="flex list-none items-center justify-start p-0">
+                {links.map((l) => (
+                  <li key={l.href} className="list-none shrink-0">
+                    <a
+                      href={l.href}
+                      className="inline-flex h-11 w-max cursor-pointer items-center justify-center rounded-md px-3 text-[14px] font-normal leading-none tracking-normal text-zinc-950 transition-colors duration-150 hover:text-zinc-600 focus:text-zinc-600 focus:outline-none"
+                    >
+                      {l.label}
+                    </a>
+                  </li>
+                ))}
+              </ul>
+            </div>
+
+            <div className="flex items-center gap-4">
+              <Link
+                to="/login"
+                className="block rounded-md bg-white/[0.05] px-4 py-3 text-center text-[14px] font-normal leading-[0.65rem] tracking-normal text-zinc-950 shadow-[inset_0_0_2px_rgba(255,255,255,0.6)] transition-colors duration-150 hover:bg-zinc-950 hover:text-white focus:bg-zinc-950 focus:text-white focus:outline-none"
+              >
+                Sign in
+              </Link>
+              <a
+                href="#access"
+                className="relative flex items-center justify-center rounded-md bg-zinc-950 px-4 py-3 text-center text-[14px] font-normal leading-[0.65rem] tracking-normal text-white transition-colors duration-300 hover:bg-zinc-800 focus:bg-zinc-800 focus:outline-none"
+              >
+                Request access
+              </a>
+            </div>
+          </div>
+
+          <div className="flex w-full items-center justify-between gap-4 lg:hidden">
+            <Link
+              to="/"
+              className="inline-flex h-11 items-center text-[16px] font-medium leading-none tracking-[-0.02em] text-zinc-950"
+              aria-label="Vestry home"
             >
-              {l.label}
+              Vestry
+            </Link>
+            <a
+              href="#access"
+              className="relative flex h-[34px] items-center justify-center rounded-md bg-zinc-950 px-4 text-center text-[14px] font-normal leading-none tracking-normal text-white transition-colors duration-300 hover:bg-zinc-800 focus:bg-zinc-800 focus:outline-none"
+            >
+              Request access
             </a>
-          ))}
+          </div>
         </div>
-        <a
-          href="#access"
-          className="text-[13px] tracking-tight text-white bg-zinc-950 px-4 py-2 rounded-lg hover:bg-zinc-800 transition-colors duration-200"
-        >
-          Request access
-        </a>
-      </div>
-    </nav>
+      </nav>
+    </header>
   )
 }

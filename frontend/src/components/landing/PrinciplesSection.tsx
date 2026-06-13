@@ -12,7 +12,7 @@ const principles = [
   {
     icon: EyeIcon,
     title: 'Shows its working.',
-    body: 'Each figure in an answer is underlined and cites the exact record it came from. An independent check audits the draft before you ever see it.',
+    body: 'Each figure in an answer is underlined and cites the exact record it came from. Guardian re-derives every number against your ledger before you ever see it.',
   },
   {
     icon: ValidationApprovalIcon,

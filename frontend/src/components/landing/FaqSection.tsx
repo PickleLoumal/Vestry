@@ -11,11 +11,11 @@ const faqs = [
   },
   {
     q: 'How is this different from asking ChatGPT about money?',
-    a: 'A general chatbot has no link to your books, no memory of your situation, and will confidently invent a number. In Vestry, every figure is computed by code against your ledger, cited to the record it came from, and independently checked before the answer reaches you.',
+    a: 'A general chatbot has no link to your books, no memory of your situation, and will confidently invent a number. In Vestry, every figure is computed by code against your ledger, cited to the record it came from, and verified against your ledger before the answer reaches you.',
   },
   {
     q: 'Will the AI hallucinate my numbers?',
-    a: 'It can’t — by construction. The language model never produces a number; it can only quote figures computed by the ledger and the quantitative engines. A verification layer then audits every figure in the draft against its source record before the answer is released.',
+    a: 'It can’t — by construction. The language model never produces a number; it can only quote figures computed by the ledger and the quantitative engines. Guardian then verifies every figure in the draft against its source record before the answer is released.',
   },
   {
     q: 'Can it spend or move my money?',
