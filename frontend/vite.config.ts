@@ -60,6 +60,7 @@ export default defineConfig({
       '/context': apiProxy,
       '/goals': apiProxy,
       '/installments': apiProxy,
+      '/landing': apiProxy,
       '/ledgers': apiProxy,
       '/market': apiProxy,
       '/piggy-banks': apiProxy,

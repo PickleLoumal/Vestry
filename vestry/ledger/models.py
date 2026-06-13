@@ -1252,3 +1252,43 @@ class ProposalRevisionORM(Base):
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), nullable=False)
 
     item: Mapped["ProposalItemORM"] = relationship(back_populates="revisions")
+
+
+# --- Public landing-page access requests (waitlist leads) ----------------------
+
+
+class LandingAccessRequestModel(Base):
+    """Public marketing-site "Request access" leads.
+
+    Deliberately a **global**, non-owner-scoped table: the public submit
+    endpoint inserts rows without an authenticated principal, and the
+    admin list endpoint reads them. Submission is idempotent on the
+    normalized email (lower-cased, trimmed) via a unique constraint, so a
+    repeated address quietly returns the existing row instead of 409-ing.
+    """
+
+    __tablename__ = "landing_access_requests"
+
+    __table_args__ = (
+        UniqueConstraint(
+            "email_normalized",
+            name="uq_landing_access_requests_email_normalized",
+        ),
+        Index("ix_landing_access_requests_created_at", "created_at"),
+    )
+
+    id: Mapped[uuid.UUID] = mapped_column(
+        UUID(as_uuid=True), primary_key=True, default=uuid.uuid4
+    )
+    email: Mapped[str] = mapped_column(String(320), nullable=False)
+    email_normalized: Mapped[str] = mapped_column(String(320), nullable=False)
+    source: Mapped[str] = mapped_column(
+        String(64), nullable=False, server_default="landing"
+    )
+    user_agent: Mapped[str | None] = mapped_column(Text, nullable=True)
+    referrer: Mapped[str | None] = mapped_column(Text, nullable=True)
+    created_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True),
+        nullable=False,
+        server_default=func.now(),
+    )
