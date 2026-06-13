@@ -297,8 +297,8 @@ describe('StructuredDocumentRenderer', () => {
     expect(citedValue).toHaveClass('font-semibold')
   })
 
-  it('renders table artifacts inline between markdown text blocks', () => {
-    render(
+  it('renders table artifacts inline between markdown text blocks without compressing travel columns', () => {
+    const { container } = render(
       <StructuredDocumentRenderer
         parts={[
           { type: 'text', text: 'Intro paragraph.' },
@@ -317,16 +317,40 @@ describe('StructuredDocumentRenderer', () => {
               table_kind: 'travel_budget_affordability',
               columns: [
                 { key: 'label', label: '方案', source: 'input' },
+                { key: 'trip_total', label: '总预算', value_type: 'currency', source: 'input' },
                 { key: 'remaining_to_pay', label: '剩余待付', source: 'backend' },
+                {
+                  key: 'post_trip_liquid_assets',
+                  label: '旅行后流动资产',
+                  value_type: 'currency',
+                  source: 'backend',
+                },
+                {
+                  key: 'spend_to_liquid_assets_ratio',
+                  label: '占流动资产比例',
+                  value_type: 'percent',
+                  source: 'backend',
+                },
+                { key: 'recovery_months', label: '恢复周期', value_type: 'months', source: 'backend' },
+                { key: 'is_within_threshold', label: '达标', value_type: 'boolean', source: 'backend' },
                 { key: 'verdict', label: '判断', source: 'llm_text' },
               ],
               rows: [
                 {
                   scenario_id: 'user_budget',
                   label: '用户预算',
+                  trip_total: 25000,
+                  trip_total_display: 'HKD 25,000.00',
                   remaining_to_pay: 10000,
                   remaining_to_pay_display: 'HKD 10,000.00',
-                  verdict: 'Tight',
+                  post_trip_liquid_assets: 62500,
+                  post_trip_liquid_assets_display: 'HKD 62,500.00',
+                  spend_to_liquid_assets_ratio: 0.235,
+                  spend_to_liquid_assets_ratio_display: '23.5%',
+                  recovery_months: 9,
+                  recovery_months_display: '9 mo',
+                  is_within_threshold: true,
+                  verdict: '中度消耗，应急覆盖降至 2.5 个月，能覆盖东京基本吃住。',
                 },
               ],
             },
@@ -340,5 +364,14 @@ describe('StructuredDocumentRenderer', () => {
     expect(screen.getByRole('columnheader', { name: '剩余待付' })).toBeInTheDocument()
     expect(screen.getByText('HKD 10,000.00')).toBeInTheDocument()
     expect(screen.getByText('Follow-up analysis.')).toBeInTheDocument()
+
+    const table = container.querySelector('table')
+    expect(table).toHaveClass('table-auto')
+    expect(table).toHaveClass('min-w-[88rem]')
+    expect(table).not.toHaveClass('table-fixed')
+
+    const firstCell = container.querySelector('td')
+    expect(firstCell?.className).not.toContain('w-px')
+    expect(firstCell?.className).toContain('min-w-[9rem]')
   })
 })

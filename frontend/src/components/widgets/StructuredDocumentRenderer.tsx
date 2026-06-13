@@ -62,6 +62,7 @@ const responsiveTableHeaderCellClassName =
   'px-4 py-2.5 text-left align-top text-[12px] font-medium text-zinc-500 tracking-tight whitespace-normal break-words first:pl-0 last:pr-0'
 const responsiveTableCellClassName =
   'px-4 py-2.5 align-top text-[14px] font-normal text-zinc-900 whitespace-normal break-words first:pl-0 last:pr-0'
+const inlineArtifactTableBaseClassName = 'w-full table-auto border-collapse text-left'
 const unorderedListClassName = 'my-4 list-outside list-disc space-y-2.5 pl-5'
 const orderedListClassName = 'my-4 list-outside list-decimal space-y-2.5 pl-5'
 const listItemClassName =
@@ -111,6 +112,23 @@ const formatCellValue = (value: unknown): string => {
 const displayValueForColumn = (row: Record<string, unknown>, key: string): string =>
   formatCellValue(row[`${key}_display`] ?? row[key])
 
+const artifactTableMinWidthClassName = (columns: Record<string, unknown>[]): string =>
+  columns.length >= 8 ? 'min-w-[88rem]' : 'min-w-[42rem]'
+
+const artifactColumnWidthClassName = (column: Record<string, unknown>): string => {
+  const key = String(column.key ?? '')
+  const valueType = String(column.value_type ?? '')
+
+  if (key === 'verdict') return 'min-w-[24rem] whitespace-normal break-words'
+  if (key === 'label') return 'min-w-[9rem] whitespace-nowrap'
+  if (key === 'post_trip_liquid_assets') return 'min-w-[11rem] whitespace-nowrap'
+  if (valueType === 'currency') return 'min-w-[9.5rem] whitespace-nowrap'
+  if (valueType === 'percent') return 'min-w-[8rem] whitespace-nowrap'
+  if (valueType === 'months') return 'min-w-[7rem] whitespace-nowrap'
+  if (valueType === 'boolean') return 'min-w-[5rem] whitespace-nowrap'
+  return 'min-w-[8rem] whitespace-normal break-words'
+}
+
 const InlineTableArtifact = ({ artifact }: { artifact: ArtifactPayload }) => {
   if (artifact.kind !== 'table' || !isRecord(artifact.data)) {
     return null
@@ -129,7 +147,9 @@ const InlineTableArtifact = ({ artifact }: { artifact: ArtifactPayload }) => {
         </div>
       ) : null}
       <div className="w-full overflow-x-auto">
-        <table className={`${responsiveTableClassName} border-collapse text-left`}>
+        <table
+          className={`${inlineArtifactTableBaseClassName} ${artifactTableMinWidthClassName(columns)}`}
+        >
           <thead>
             <tr className="border-b border-border/55 bg-muted/25">
               {columns.map((column) => {
@@ -138,7 +158,7 @@ const InlineTableArtifact = ({ artifact }: { artifact: ArtifactPayload }) => {
                   <th
                     key={key}
                     scope="col"
-                    className="w-px whitespace-nowrap px-6 py-3 text-[11px] font-medium uppercase tracking-normal text-muted-foreground last:w-auto last:whitespace-normal last:break-words"
+                    className={`${artifactColumnWidthClassName(column)} px-6 py-3 text-left align-top text-[11px] font-medium uppercase tracking-normal text-muted-foreground`}
                   >
                     {String(column.label ?? key)}
                   </th>
@@ -159,7 +179,7 @@ const InlineTableArtifact = ({ artifact }: { artifact: ArtifactPayload }) => {
                     <td
                       key={key}
                       className={[
-                        'w-px whitespace-nowrap px-6 py-3.5 align-top text-[13px] leading-5 text-foreground last:w-auto last:whitespace-normal last:break-words',
+                        `${artifactColumnWidthClassName(column)} px-6 py-3.5 align-top text-[13px] leading-5 text-foreground`,
                         source === 'backend' ? 'tabular-nums' : '',
                       ].join(' ')}
                     >
