@@ -6,6 +6,7 @@ import { ToolPermissionCard } from '../ToolPermissionCard'
 import {
   buildInterleavedMixedProposalGroup,
   buildMixedProposalGroup,
+  buildMultiCurrencyProposalGroup,
   buildProposalGroup,
   setupToolPermissionCardMocks,
 } from './ToolPermissionCard.testSupport'
@@ -83,6 +84,24 @@ describe('ToolPermissionCard.transaction', () => {
     expect(subtotalLabel).toBeInTheDocument()
     expect(subtotalLabel.parentElement).not.toBeNull()
     expect(subtotalLabel.parentElement).toHaveTextContent(/Subtotal:\s*450(?:\.0+)?\s*CNY/)
+  })
+
+  it('shows per-currency subtotals for multi-currency transaction batches', () => {
+    const { container } = render(
+      <ToolPermissionCard
+        proposalGroup={buildMultiCurrencyProposalGroup()}
+        messageId={42}
+        canAct
+        onApproveProposalGroup={vi.fn()}
+        onRejectProposalGroup={vi.fn()}
+        onEditProposalGroupItem={vi.fn()}
+      />
+    )
+
+    expect(screen.getByText('Subtotal:')).toBeInTheDocument()
+
+    const normalizedText = (container.textContent ?? '').replace(/\s+/g, ' ')
+    expect(normalizedText).toMatch(/Subtotal:\s*450(?:\.0+)?\s*CNY\s*25(?:\.0+)?\s*HKD/)
   })
 
   it('keeps an invoice footer spacer without decorative thank-you copy', () => {

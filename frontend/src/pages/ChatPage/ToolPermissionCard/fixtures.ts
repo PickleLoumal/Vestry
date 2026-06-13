@@ -157,6 +157,44 @@ export function buildMixedProposalGroup(): ProposalGroupView {
   }
 }
 
+export function buildMultiCurrencyProposalGroup(): ProposalGroupView {
+  const group = buildProposalGroup(['固定支出'])
+  const cnyItem = group.items[0]
+  return {
+    ...group,
+    group_id: 'grp_multi_currency',
+    title: '2 transactions ready',
+    items: [
+      cnyItem,
+      {
+        ...cnyItem,
+        item_id: 'itm_hkd',
+        display_order: 2,
+        legacy_proposal_id: 'prop_hkd',
+        current_revision: {
+          ...cnyItem.current_revision,
+          revision_id: 'rev_hkd',
+          summary: 'Coffee',
+          details: {
+            ...cnyItem.current_revision.details,
+            category_display: '餐饮',
+            accounts_display: 'From: 汇丰One',
+          },
+          payload: {
+            ...cnyItem.current_revision.payload,
+            amount: 25,
+            currency: 'HKD',
+            description: 'Coffee',
+            source_account_id: 'acct_hkd',
+            category_id: 'cat_expense',
+            tags: ['日常开支'],
+          },
+        },
+      },
+    ],
+  }
+}
+
 export function buildInterleavedMixedProposalGroup(): ProposalGroupView {
   const group = buildMixedProposalGroup()
   return {

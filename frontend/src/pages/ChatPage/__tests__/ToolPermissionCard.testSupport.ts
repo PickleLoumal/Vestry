@@ -11,6 +11,7 @@ export {
   buildInstallmentProposalGroup,
   buildInterleavedMixedProposalGroup,
   buildMixedProposalGroup,
+  buildMultiCurrencyProposalGroup,
   buildProposalGroup,
   buildSubscriptionChangeProposalGroup,
   buildSubscriptionRefChangeProposalGroup,

@@ -40,6 +40,7 @@ import { proposalStatusBadgeVariant, proposalStatusLabel } from './shared/status
 import type { DraftValue } from './shared/types'
 import { renderSubscriptionCard } from './subscription'
 import {
+  type InvoiceCurrencyTotal,
   type InvoiceSectionSubtotal,
   TransactionProposalTable,
   buildInvoiceLineMeta,
@@ -295,42 +296,46 @@ export function useProposalGroupController({
     typeof proposalGroup.created_at === 'string' && proposalGroup.created_at.trim().length > 0
       ? new Date(proposalGroup.created_at).toLocaleDateString(undefined, { dateStyle: 'medium' })
       : null
-  const invoiceTotals = useMemo(() => {
+  const invoiceCurrencyTotals = useMemo((): InvoiceCurrencyTotal[] => {
     if (invoiceLines.length === 0) {
-      return null
+      return []
     }
-    let sum = 0
-    let income = 0
-    let expense = 0
-    let currency: string | null = null
-    let supportsDirectionalSummary = true
+    const totals = new Map<string, InvoiceCurrencyTotal>()
     for (const { line } of invoiceLines) {
       if (line.amountNumeric === null || line.currency === null) {
-        return null
+        return []
       }
-      if (currency === null) {
-        currency = line.currency
-      } else if (currency !== line.currency) {
-        return null
+      const current = totals.get(line.currency) ?? {
+        currency: line.currency,
+        sum: 0,
+        income: 0,
+        expense: 0,
       }
-      sum += line.amountNumeric
+      current.sum += line.amountNumeric
       if (line.transactionType === 'income') {
-        income += line.amountNumeric
+        current.income += line.amountNumeric
       } else if (line.transactionType === 'expense') {
-        expense += line.amountNumeric
-      } else {
-        supportsDirectionalSummary = false
+        current.expense += line.amountNumeric
       }
+      totals.set(line.currency, current)
     }
-    return {
-      sum,
-      income,
-      expense,
-      net: income - expense,
-      currency,
-      showDirectionalSummary: supportsDirectionalSummary && income > 0 && expense > 0,
-    }
+    return Array.from(totals.values())
   }, [invoiceLines])
+  const invoiceTotals = useMemo(() => {
+    if (invoiceCurrencyTotals.length !== 1) {
+      return null
+    }
+    const [total] = invoiceCurrencyTotals
+    const supportsDirectionalSummary = total.sum === total.income + total.expense
+    return {
+      sum: total.sum,
+      income: total.income,
+      expense: total.expense,
+      net: total.income - total.expense,
+      currency: total.currency,
+      showDirectionalSummary: supportsDirectionalSummary && total.income > 0 && total.expense > 0,
+    }
+  }, [invoiceCurrencyTotals])
   const visibleInvoiceLines = useMemo(
     () =>
       invoiceTotals?.showDirectionalSummary
@@ -599,6 +604,7 @@ export function useProposalGroupController({
     handleBudgetPlanReject,
     invoiceDate,
     invoiceTotals,
+    invoiceCurrencyTotals,
     visibleInvoiceLines,
     invoiceSectionSubtotals,
     editingItem,
@@ -625,6 +631,7 @@ export function useProposalGroupController({
 
 export const ProposalGroupCard = (props: ProposalCardProps) => {
   const controller = useProposalGroupController(props)
+  const compactTransactionTable = Boolean(props.compactTransactionTable)
   const {
     proposalGroup,
     canAct,
@@ -661,6 +668,7 @@ export const ProposalGroupCard = (props: ProposalCardProps) => {
     handleBudgetPlanReject,
     invoiceDate,
     invoiceTotals,
+    invoiceCurrencyTotals,
     visibleInvoiceLines,
     invoiceSectionSubtotals,
     categoryLabelById,
@@ -899,7 +907,13 @@ export const ProposalGroupCard = (props: ProposalCardProps) => {
       ) : null}
 
       <CardContent className="flex flex-col gap-0 p-0">
-        <div className={cn('overflow-x-auto px-6 pb-5', isSubscriptionGroup && 'pb-30 pt-5')}>
+        <div
+          className={cn(
+            'overflow-x-auto pb-5',
+            compactTransactionTable ? 'px-4 md:px-5' : 'px-6',
+            isSubscriptionGroup && 'pb-30 pt-5'
+          )}
+        >
           {isInstallmentGroup ? (
             <div className="flex flex-col gap-4">
               {items.map((item) => (
@@ -954,9 +968,11 @@ export const ProposalGroupCard = (props: ProposalCardProps) => {
             <TransactionProposalTable
               proposalGroup={proposalGroup}
               items={items}
+              compact={compactTransactionTable}
               invoiceDate={invoiceDate}
               visibleInvoiceLines={visibleInvoiceLines}
               invoiceTotals={invoiceTotals}
+              invoiceCurrencyTotals={invoiceCurrencyTotals}
               invoiceSectionSubtotals={invoiceSectionSubtotals}
               editingItemId={editingItemId}
               canEdit={canEdit}

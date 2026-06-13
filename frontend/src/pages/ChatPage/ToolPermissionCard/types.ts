@@ -17,6 +17,7 @@ export type ProposalCardProps = {
   verifiedClaims?: VerifiedClaim[]
   selectedFactId?: string | null
   budgetAllocationPalette?: BudgetAllocationPaletteName
+  compactTransactionTable?: boolean
   onFactSelect?: (factId: string) => void
   onApproveProposalGroup?: (
     messageId: number,
