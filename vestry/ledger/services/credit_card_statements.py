@@ -278,6 +278,7 @@ def build_statement_drafts(
     account_id: Any,
     first_cycle_start: date,
     minimum_payment_rule: str | None = None,
+    carry_forward_disabled_closing_dates: set[date] | None = None,
 ) -> list[DraftStatement]:
     closed_cycles = enumerate_closed_cycles(
         statement_day=statement_day,
@@ -295,6 +296,7 @@ def build_statement_drafts(
     ]
     account_id_str = str(account_id)
     carried_balance = _q2(opening_owed)
+    no_carry_closings = carry_forward_disabled_closing_dates or set()
     drafts: list[DraftStatement] = []
 
     def is_card_charge(flow: dict[str, Any]) -> bool:
@@ -367,6 +369,10 @@ def build_statement_drafts(
             paid_amount=_q2(payments),
         )
         drafts.append(draft)
-        carried_balance = remaining_balance
+        carried_balance = (
+            Decimal("0.00")
+            if cycle.closing_date in no_carry_closings
+            else remaining_balance
+        )
 
     return drafts

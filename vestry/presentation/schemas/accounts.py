@@ -6,6 +6,7 @@ Request/Response models for ledger account operations.
 
 from __future__ import annotations
 
+import re
 from datetime import date
 from typing import Literal
 
@@ -31,6 +32,17 @@ PaymentMode = Literal["minimum", "full", "custom"]
 OverUnderDecision = Literal["carry", "overpay", "reconcile"]
 TimelineSegmentState = Literal["pending", "active", "inactive"]
 PaymentProgressKind = Literal["paid", "overpaid"]
+
+
+def normalize_card_last4(value: str | None) -> str | None:
+    if value is None:
+        return None
+    candidate = value.strip()
+    if candidate == "":
+        return None
+    if re.fullmatch(r"\d{4}", candidate) is None:
+        raise ValueError("card_last4 must contain exactly 4 digits")
+    return candidate
 
 
 class CreditCardProfileInput(BaseModel):
@@ -125,7 +137,17 @@ class CreditCardStatementResponse(BaseModel):
     source: str
     is_confirmed: bool
     is_open: bool
+    carry_forward_disabled: bool = False
+    carry_forward_note: str | None = None
+    carry_forward_updated_at: str | None = None
     notes: str | None = None
+
+
+class CreditCardStatementCarryForwardRequest(BaseModel):
+    model_config = ConfigDict(strict=False)
+
+    disabled: bool
+    note: str | None = Field(None, max_length=1000)
 
 
 class CreditCardStatementPaymentRequest(BaseModel):
@@ -171,6 +193,10 @@ class AccountUpdateRequest(BaseModel):
         None,
         description="Payment card brand for UI (visa, mastercard, generic)",
     )
+    card_last4: str | None = Field(
+        None,
+        description="Safe display-only last four digits of the payment card",
+    )
     subtype: AccountSubtype | None = Field(
         None,
         description="Optional semantic subtype for the account",
@@ -186,6 +212,11 @@ class AccountUpdateRequest(BaseModel):
         if value is None:
             return None
         return normalize_currency_code(value)
+
+    @field_validator("card_last4")
+    @classmethod
+    def validate_card_last4(cls, value: str | None) -> str | None:
+        return normalize_card_last4(value)
 
     @model_validator(mode="after")
     def validate_credit_card_payload(self) -> AccountUpdateRequest:
@@ -214,6 +245,10 @@ class AccountCreateRequest(BaseModel):
         default="generic",
         description="Payment card brand for UI (visa, mastercard, generic)",
     )
+    card_last4: str | None = Field(
+        default=None,
+        description="Safe display-only last four digits of the payment card",
+    )
     credit_card: CreditCardProfileInput | None = Field(
         default=None,
         description="Credit-card specific profile metadata",
@@ -227,6 +262,11 @@ class AccountCreateRequest(BaseModel):
     @classmethod
     def validate_currency_code(cls, value: str) -> str:
         return normalize_currency_code(value)
+
+    @field_validator("card_last4")
+    @classmethod
+    def validate_card_last4(cls, value: str | None) -> str | None:
+        return normalize_card_last4(value)
 
     @model_validator(mode="after")
     def validate_credit_card_payload(self) -> AccountCreateRequest:
@@ -273,6 +313,10 @@ class AccountResponse(BaseModel):
     card_network: CardNetwork = Field(
         ...,
         description="Payment card brand for UI (visa, mastercard, generic)",
+    )
+    card_last4: str | None = Field(
+        None,
+        description="Safe display-only last four digits of the payment card",
     )
     credit_card: CreditCardProfileResponse | None = Field(
         None,

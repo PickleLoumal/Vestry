@@ -278,6 +278,39 @@ def test_build_statement_drafts_carries_unpaid_principal_forward() -> None:
     assert open_draft.statement_balance == Decimal("1500.00")
 
 
+def test_build_statement_drafts_can_disable_positive_debt_carry_forward() -> None:
+    drafts = build_statement_drafts(
+        statement_day=16,
+        payment_due_day=8,
+        opening_owed=Decimal("1000.00"),
+        minimum_payment_fixed_amount=Decimal("400.00"),
+        minimum_payment_rule="fixed_amount",
+        as_of=date(2026, 3, 1),
+        flows=[
+            {
+                "date": date(2026, 2, 20),
+                "type": "expense",
+                "amount": Decimal("500.00"),
+                "source_account_id": "card",
+                "destination_account_id": None,
+                "entry_kind": "expense",
+            },
+        ],
+        account_id="card",
+        first_cycle_start=date(2026, 1, 16),
+        carry_forward_disabled_closing_dates={date(2026, 2, 16)},
+    )
+
+    feb = next(d for d in drafts if d.cycle.closing_date == date(2026, 2, 16))
+    assert feb.statement_balance == Decimal("1000.00")
+    assert feb.paid_amount == Decimal("0.00")
+
+    open_draft = next(d for d in drafts if d.is_open)
+    assert open_draft.previous_balance == Decimal("0.00")
+    assert open_draft.new_charges == Decimal("500.00")
+    assert open_draft.statement_balance == Decimal("500.00")
+
+
 def test_build_statement_drafts_counts_all_positive_inflows_as_paid() -> None:
     drafts = build_statement_drafts(
         statement_day=14,
@@ -375,6 +408,46 @@ def test_build_statement_drafts_carries_overpayment_credit_forward() -> None:
     assert open_draft.new_charges == Decimal("150.00")
     assert open_draft.statement_balance == Decimal("0.00")
     assert open_draft.minimum_payment_due == Decimal("0.00")
+
+
+def test_build_statement_drafts_can_disable_overpaid_credit_carry_forward() -> None:
+    drafts = build_statement_drafts(
+        statement_day=16,
+        payment_due_day=8,
+        opening_owed=Decimal("1000.00"),
+        minimum_payment_fixed_amount=Decimal("400.00"),
+        as_of=date(2026, 3, 1),
+        flows=[
+            {
+                "date": date(2026, 2, 20),
+                "type": "transfer",
+                "amount": Decimal("1200.00"),
+                "source_account_id": "checking",
+                "destination_account_id": "card",
+                "entry_kind": "transfer",
+            },
+            {
+                "date": date(2026, 2, 22),
+                "type": "expense",
+                "amount": Decimal("150.00"),
+                "source_account_id": "card",
+                "destination_account_id": None,
+                "entry_kind": "expense",
+            },
+        ],
+        account_id="card",
+        first_cycle_start=date(2026, 1, 16),
+        carry_forward_disabled_closing_dates={date(2026, 2, 16)},
+    )
+
+    feb = next(d for d in drafts if d.cycle.closing_date == date(2026, 2, 16))
+    assert feb.statement_balance == Decimal("1000.00")
+    assert feb.paid_amount == Decimal("1200.00")
+
+    open_draft = next(d for d in drafts if d.is_open)
+    assert open_draft.previous_balance == Decimal("0.00")
+    assert open_draft.new_charges == Decimal("150.00")
+    assert open_draft.statement_balance == Decimal("150.00")
 
 
 def test_build_statement_drafts_applies_post_closing_payment_to_previous() -> None:

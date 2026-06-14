@@ -95,6 +95,7 @@ class AccountModel(Base):
         default="generic",
         server_default="generic",
     )
+    card_last4: Mapped[str | None] = mapped_column(String(4), nullable=True)
     is_system: Mapped[bool] = mapped_column(
         Boolean,
         nullable=False,
@@ -214,6 +215,7 @@ class CreditCardStatementModel(Base):
         kwargs.setdefault("status", "closed")
         kwargs.setdefault("source", "derived")
         kwargs.setdefault("is_confirmed", False)
+        kwargs.setdefault("carry_forward_disabled", False)
         super().__init__(**kwargs)
 
     id: Mapped[uuid.UUID] = mapped_column(
@@ -274,6 +276,17 @@ class CreditCardStatementModel(Base):
         server_default="false",
     )
     notes: Mapped[str | None] = mapped_column(Text, nullable=True)
+    carry_forward_disabled: Mapped[bool] = mapped_column(
+        Boolean,
+        nullable=False,
+        default=False,
+        server_default="false",
+    )
+    carry_forward_note: Mapped[str | None] = mapped_column(Text, nullable=True)
+    carry_forward_updated_at: Mapped[datetime | None] = mapped_column(
+        DateTime(timezone=True),
+        nullable=True,
+    )
     created_at: Mapped[datetime] = mapped_column(
         DateTime(timezone=True),
         nullable=False,

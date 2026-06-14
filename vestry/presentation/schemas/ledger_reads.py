@@ -90,6 +90,7 @@ class LedgerAccountReadItem(BaseModel):
     include_net_worth: bool
     notes: str | None = None
     card_network: str = "generic"
+    card_last4: str | None = None
     credit_card: dict[str, Any] | None = None
     last_activity_date: str | None = None
     repayment_summary: LedgerAccountRepaymentSummary | None = None

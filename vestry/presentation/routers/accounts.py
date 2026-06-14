@@ -30,6 +30,7 @@ from vestry.presentation.schemas.accounts import (
     AccountResponse,
     AccountUpdateRequest,
     AccountUpdateResponse,
+    CreditCardStatementCarryForwardRequest,
     CreditCardStatementPaymentRequest,
     CreditCardStatementPaymentResponse,
     CreditCardStatementResponse,
@@ -65,6 +66,7 @@ def _account_response_from_dict(account_data: dict[str, Any]) -> AccountResponse
         include_net_worth=account_data.get("include_net_worth", True),
         notes=account_data.get("notes"),
         card_network=account_data.get("card_network") or "generic",
+        card_last4=account_data.get("card_last4"),
         credit_card=account_data.get("credit_card"),
         last_activity_date=account_data.get("last_activity_date"),
     )
@@ -241,6 +243,30 @@ async def pay_credit_card_statement(
         raise HTTPException(status_code=502, detail=str(exc)) from exc
 
 
+@router.patch(
+    "/{account_id}/statements/{statement_id}/carry-forward",
+    response_model=CreditCardStatementResponse,
+)
+async def update_credit_card_statement_carry_forward(
+    request: CreditCardStatementCarryForwardRequest,
+    statement_repo: CreditCardStatementRepositoryDep,
+    account_id: str = Path(..., description="Ledger account ID"),
+    statement_id: str = Path(..., description="Credit-card statement ID"),
+) -> CreditCardStatementResponse:
+    try:
+        row = await statement_repo.update_carry_forward(
+            account_id=account_id,
+            statement_id=statement_id,
+            disabled=request.disabled,
+            note=request.note,
+        )
+        return CreditCardStatementResponse.model_validate(row)
+    except ValueError as exc:
+        raise HTTPException(status_code=400, detail=str(exc)) from exc
+    except Exception as exc:
+        raise HTTPException(status_code=502, detail=str(exc)) from exc
+
+
 @router.get("/{account_id}")
 async def get_account(
     repo: AccountRepositoryDep,
@@ -303,6 +329,11 @@ async def update_account(
             include_net_worth=request.include_net_worth,
             notes=request.notes,
             card_network=request.card_network,
+            card_last4=(
+                request.card_last4
+                if "card_last4" in request.model_fields_set
+                else _UNSET
+            ),
             subtype=(
                 request.subtype if "subtype" in request.model_fields_set else _UNSET
             ),
@@ -388,6 +419,7 @@ async def create_account(
             notes=request.notes,
             display_order=request.display_order,
             card_network=request.card_network,
+            card_last4=request.card_last4,
             credit_card=request.credit_card.model_dump()
             if request.credit_card is not None
             else None,

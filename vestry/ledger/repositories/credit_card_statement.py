@@ -148,6 +148,46 @@ class CreditCardStatementRepository(LedgerRepositoryBase):
             await session.flush()
             return self._statement_to_dict(row, is_open=False)
 
+    async def update_carry_forward(
+        self,
+        *,
+        account_id: str,
+        statement_id: str,
+        disabled: bool,
+        note: str | None = None,
+        as_of: date | None = None,
+    ) -> dict[str, Any]:
+        today = as_of or date.today()
+        async with session_scope() as session:
+            account = await self._load_credit_card_account(session, account_id)
+            if account is None:
+                raise ValueError("Credit card account not found")
+            row = (
+                (
+                    await session.execute(
+                        select(CreditCardStatementModel).where(
+                            CreditCardStatementModel.id
+                            == self._coerce_uuid(statement_id),
+                            CreditCardStatementModel.account_id == account.id,
+                        )
+                    )
+                )
+                .scalars()
+                .first()
+            )
+            if row is None:
+                raise ValueError("Credit card statement not found")
+
+            normalized_note = (note or "").strip() or None
+            row.carry_forward_disabled = bool(disabled)
+            row.carry_forward_note = normalized_note if disabled else None
+            row.carry_forward_updated_at = datetime.now()
+            await session.flush()
+            return self._statement_to_dict(
+                row,
+                is_open=self._row_is_open(row, today),
+            )
+
     async def _load_credit_card_account(
         self,
         session,
@@ -189,6 +229,10 @@ class CreditCardStatementRepository(LedgerRepositoryBase):
             start_date=first_cycle_start,
             end_date=as_of,
         )
+        no_carry_closings = await self._carry_forward_disabled_closings(
+            session,
+            account=account,
+        )
         opening_owed = max(-self._q2(account.opening_balance), Decimal("0.00"))
         return build_statement_drafts(
             statement_day=profile.statement_day,
@@ -201,7 +245,24 @@ class CreditCardStatementRepository(LedgerRepositoryBase):
             account_id=account.id,
             first_cycle_start=first_cycle_start,
             minimum_payment_rule=profile.minimum_payment_rule,
+            carry_forward_disabled_closing_dates=no_carry_closings,
         )
+
+    async def _carry_forward_disabled_closings(
+        self,
+        session,
+        *,
+        account: AccountModel,
+    ) -> set[date]:
+        rows = (
+            await session.execute(
+                select(CreditCardStatementModel.closing_date).where(
+                    CreditCardStatementModel.account_id == account.id,
+                    CreditCardStatementModel.carry_forward_disabled.is_(True),
+                )
+            )
+        ).scalars()
+        return set(rows.all())
 
     async def _flows_for_account(
         self,
@@ -471,5 +532,12 @@ class CreditCardStatementRepository(LedgerRepositoryBase):
             "source": row.source,
             "is_confirmed": bool(row.is_confirmed),
             "is_open": is_open,
+            "carry_forward_disabled": bool(row.carry_forward_disabled),
+            "carry_forward_note": row.carry_forward_note,
+            "carry_forward_updated_at": (
+                row.carry_forward_updated_at.isoformat()
+                if row.carry_forward_updated_at is not None
+                else None
+            ),
             "notes": row.notes,
         }

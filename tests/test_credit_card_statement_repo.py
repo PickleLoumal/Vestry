@@ -1,7 +1,7 @@
 from __future__ import annotations
 
 import uuid
-from datetime import date
+from datetime import date, datetime
 from decimal import Decimal
 
 from vestry.ledger.models import CreditCardStatementModel
@@ -28,6 +28,9 @@ def test_statement_repo_serializes_closed_statement_row() -> None:
         status="closed",
         source="derived",
         is_confirmed=False,
+        carry_forward_disabled=True,
+        carry_forward_note="Do not roll into July",
+        carry_forward_updated_at=datetime(2026, 6, 14, 10, 0, 0),
     )
 
     payload = CreditCardStatementRepository()._statement_to_dict(row, is_open=False)
@@ -41,6 +44,9 @@ def test_statement_repo_serializes_closed_statement_row() -> None:
     assert payload["payment_progress_paid_percent"] == 0
     assert payload["payment_progress_overpaid_percent"] == 0
     assert payload["is_open"] is False
+    assert payload["carry_forward_disabled"] is True
+    assert payload["carry_forward_note"] == "Do not roll into July"
+    assert payload["carry_forward_updated_at"] == "2026-06-14T10:00:00"
 
 
 def test_statement_repo_serializes_open_row_with_persisted_id() -> None:
