@@ -29,6 +29,7 @@ import type {
   AccountResponse,
   AccountUpdateRequest,
   AccountUpdateResponse,
+  CreditCardStatementCarryForwardRequest,
   CreditCardStatementPaymentRequest,
   CreditCardStatementPaymentResponse,
   CreditCardStatementResponse,
@@ -1545,6 +1546,159 @@ export const usePayCreditCardStatementAccountsAccountIdStatementsStatementIdPayP
 
   return useMutation(mutationOptions, queryClient)
 }
+/**
+ * @summary Update Credit Card Statement Carry Forward
+ */
+export type updateCreditCardStatementCarryForwardAccountsAccountIdStatementsStatementIdCarryForwardPatchResponse200 =
+  {
+    data: CreditCardStatementResponse
+    status: 200
+  }
+
+export type updateCreditCardStatementCarryForwardAccountsAccountIdStatementsStatementIdCarryForwardPatchResponse422 =
+  {
+    data: HTTPValidationError
+    status: 422
+  }
+
+export type updateCreditCardStatementCarryForwardAccountsAccountIdStatementsStatementIdCarryForwardPatchResponseSuccess =
+  updateCreditCardStatementCarryForwardAccountsAccountIdStatementsStatementIdCarryForwardPatchResponse200 & {
+    headers: Headers
+  }
+export type updateCreditCardStatementCarryForwardAccountsAccountIdStatementsStatementIdCarryForwardPatchResponseError =
+  updateCreditCardStatementCarryForwardAccountsAccountIdStatementsStatementIdCarryForwardPatchResponse422 & {
+    headers: Headers
+  }
+
+export type updateCreditCardStatementCarryForwardAccountsAccountIdStatementsStatementIdCarryForwardPatchResponse =
+  | updateCreditCardStatementCarryForwardAccountsAccountIdStatementsStatementIdCarryForwardPatchResponseSuccess
+  | updateCreditCardStatementCarryForwardAccountsAccountIdStatementsStatementIdCarryForwardPatchResponseError
+
+export const getUpdateCreditCardStatementCarryForwardAccountsAccountIdStatementsStatementIdCarryForwardPatchUrl =
+  (accountId: string, statementId: string) => {
+    return `/accounts/${accountId}/statements/${statementId}/carry-forward`
+  }
+
+export const updateCreditCardStatementCarryForwardAccountsAccountIdStatementsStatementIdCarryForwardPatch =
+  async (
+    accountId: string,
+    statementId: string,
+    creditCardStatementCarryForwardRequest: CreditCardStatementCarryForwardRequest,
+    options?: RequestInit
+  ): Promise<updateCreditCardStatementCarryForwardAccountsAccountIdStatementsStatementIdCarryForwardPatchResponse> => {
+    return customFetch<updateCreditCardStatementCarryForwardAccountsAccountIdStatementsStatementIdCarryForwardPatchResponse>(
+      getUpdateCreditCardStatementCarryForwardAccountsAccountIdStatementsStatementIdCarryForwardPatchUrl(
+        accountId,
+        statementId
+      ),
+      {
+        ...options,
+        method: 'PATCH',
+        headers: { 'Content-Type': 'application/json', ...options?.headers },
+        body: JSON.stringify(creditCardStatementCarryForwardRequest),
+      }
+    )
+  }
+
+export const getUpdateCreditCardStatementCarryForwardAccountsAccountIdStatementsStatementIdCarryForwardPatchMutationOptions =
+  <TError = HTTPValidationError, TContext = unknown>(options?: {
+    mutation?: UseMutationOptions<
+      Awaited<
+        ReturnType<
+          typeof updateCreditCardStatementCarryForwardAccountsAccountIdStatementsStatementIdCarryForwardPatch
+        >
+      >,
+      TError,
+      { accountId: string; statementId: string; data: CreditCardStatementCarryForwardRequest },
+      TContext
+    >
+  }): UseMutationOptions<
+    Awaited<
+      ReturnType<
+        typeof updateCreditCardStatementCarryForwardAccountsAccountIdStatementsStatementIdCarryForwardPatch
+      >
+    >,
+    TError,
+    { accountId: string; statementId: string; data: CreditCardStatementCarryForwardRequest },
+    TContext
+  > => {
+    const mutationKey = [
+      'updateCreditCardStatementCarryForwardAccountsAccountIdStatementsStatementIdCarryForwardPatch',
+    ]
+    const { mutation: mutationOptions } = options
+      ? options.mutation && 'mutationKey' in options.mutation && options.mutation.mutationKey
+        ? options
+        : { ...options, mutation: { ...options.mutation, mutationKey } }
+      : { mutation: { mutationKey } }
+
+    const mutationFn: MutationFunction<
+      Awaited<
+        ReturnType<
+          typeof updateCreditCardStatementCarryForwardAccountsAccountIdStatementsStatementIdCarryForwardPatch
+        >
+      >,
+      { accountId: string; statementId: string; data: CreditCardStatementCarryForwardRequest }
+    > = (props) => {
+      const { accountId, statementId, data } = props ?? {}
+
+      return updateCreditCardStatementCarryForwardAccountsAccountIdStatementsStatementIdCarryForwardPatch(
+        accountId,
+        statementId,
+        data
+      )
+    }
+
+    return { mutationFn, ...mutationOptions }
+  }
+
+export type UpdateCreditCardStatementCarryForwardAccountsAccountIdStatementsStatementIdCarryForwardPatchMutationResult =
+  NonNullable<
+    Awaited<
+      ReturnType<
+        typeof updateCreditCardStatementCarryForwardAccountsAccountIdStatementsStatementIdCarryForwardPatch
+      >
+    >
+  >
+export type UpdateCreditCardStatementCarryForwardAccountsAccountIdStatementsStatementIdCarryForwardPatchMutationBody =
+  CreditCardStatementCarryForwardRequest
+export type UpdateCreditCardStatementCarryForwardAccountsAccountIdStatementsStatementIdCarryForwardPatchMutationError =
+  HTTPValidationError
+
+/**
+ * @summary Update Credit Card Statement Carry Forward
+ */
+export const useUpdateCreditCardStatementCarryForwardAccountsAccountIdStatementsStatementIdCarryForwardPatch =
+  <TError = HTTPValidationError, TContext = unknown>(
+    options?: {
+      mutation?: UseMutationOptions<
+        Awaited<
+          ReturnType<
+            typeof updateCreditCardStatementCarryForwardAccountsAccountIdStatementsStatementIdCarryForwardPatch
+          >
+        >,
+        TError,
+        { accountId: string; statementId: string; data: CreditCardStatementCarryForwardRequest },
+        TContext
+      >
+    },
+    queryClient?: QueryClient
+  ): UseMutationResult<
+    Awaited<
+      ReturnType<
+        typeof updateCreditCardStatementCarryForwardAccountsAccountIdStatementsStatementIdCarryForwardPatch
+      >
+    >,
+    TError,
+    { accountId: string; statementId: string; data: CreditCardStatementCarryForwardRequest },
+    TContext
+  > => {
+    const mutationOptions =
+      getUpdateCreditCardStatementCarryForwardAccountsAccountIdStatementsStatementIdCarryForwardPatchMutationOptions(
+        options
+      )
+
+    return useMutation(mutationOptions, queryClient)
+  }
 /**
  * Fetch a single account by ID.
 

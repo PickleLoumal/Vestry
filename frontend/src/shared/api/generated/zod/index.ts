@@ -2803,6 +2803,10 @@ export const getAccountPreviewAccountsAccountIdPreviewGetResponse = zod
         card_network: zod
           .enum(['generic', 'visa', 'mastercard'])
           .describe('Payment card brand for UI (visa, mastercard, generic)'),
+        card_last4: zod
+          .union([zod.string(), zod.null()])
+          .optional()
+          .describe('Safe display-only last four digits of the payment card'),
         credit_card: zod
           .union([
             zod.object({
@@ -2976,6 +2980,7 @@ export const readAccountsSummaryAccountsReadSummaryGetResponse = zod.object({
       card_network: zod
         .string()
         .default(readAccountsSummaryAccountsReadSummaryGetResponseAccountsItemCardNetworkDefault),
+      card_last4: zod.union([zod.string(), zod.null()]).optional(),
       credit_card: zod.union([zod.record(zod.string(), zod.unknown()), zod.null()]).optional(),
       last_activity_date: zod.union([zod.string(), zod.null()]).optional(),
       repayment_summary: zod
@@ -3072,6 +3077,8 @@ export const listCreditCardStatementsAccountsAccountIdStatementsGetResponsePayme
 
 export const listCreditCardStatementsAccountsAccountIdStatementsGetResponsePaymentProgressOverpaidPercentMinOne = 0
 
+export const listCreditCardStatementsAccountsAccountIdStatementsGetResponseCarryForwardDisabledDefault = false
+
 export const listCreditCardStatementsAccountsAccountIdStatementsGetResponseItem = zod.object({
   id: zod.union([zod.string(), zod.null()]).optional(),
   account_id: zod.string(),
@@ -3115,6 +3122,9 @@ export const listCreditCardStatementsAccountsAccountIdStatementsGetResponseItem 
   source: zod.string(),
   is_confirmed: zod.boolean(),
   is_open: zod.boolean(),
+  carry_forward_disabled: zod.boolean().optional(),
+  carry_forward_note: zod.union([zod.string(), zod.null()]).optional(),
+  carry_forward_updated_at: zod.union([zod.string(), zod.null()]).optional(),
   notes: zod.union([zod.string(), zod.null()]).optional(),
 })
 export const listCreditCardStatementsAccountsAccountIdStatementsGetResponse = zod.array(
@@ -3162,6 +3172,8 @@ export const payCreditCardStatementAccountsAccountIdStatementsStatementIdPayPost
 
 export const payCreditCardStatementAccountsAccountIdStatementsStatementIdPayPostResponseStatementPaymentProgressOverpaidPercentMinOne = 0
 
+export const payCreditCardStatementAccountsAccountIdStatementsStatementIdPayPostResponseStatementCarryForwardDisabledDefault = false
+
 export const payCreditCardStatementAccountsAccountIdStatementsStatementIdPayPostResponse =
   zod.object({
     statement: zod.object({
@@ -3207,9 +3219,100 @@ export const payCreditCardStatementAccountsAccountIdStatementsStatementIdPayPost
       source: zod.string(),
       is_confirmed: zod.boolean(),
       is_open: zod.boolean(),
+      carry_forward_disabled: zod.boolean().optional(),
+      carry_forward_note: zod.union([zod.string(), zod.null()]).optional(),
+      carry_forward_updated_at: zod.union([zod.string(), zod.null()]).optional(),
       notes: zod.union([zod.string(), zod.null()]).optional(),
     }),
     transaction: zod.record(zod.string(), zod.unknown()),
+  })
+
+/**
+ * @summary Update Credit Card Statement Carry Forward
+ */
+export const updateCreditCardStatementCarryForwardAccountsAccountIdStatementsStatementIdCarryForwardPatchParams =
+  zod.object({
+    account_id: zod.string().describe('Ledger account ID'),
+    statement_id: zod.string().describe('Credit-card statement ID'),
+  })
+
+export const updateCreditCardStatementCarryForwardAccountsAccountIdStatementsStatementIdCarryForwardPatchHeader =
+  zod.object({
+    authorization: zod.union([zod.string(), zod.null()]).optional(),
+  })
+
+export const updateCreditCardStatementCarryForwardAccountsAccountIdStatementsStatementIdCarryForwardPatchBodyNoteMaxOne = 1000
+
+export const updateCreditCardStatementCarryForwardAccountsAccountIdStatementsStatementIdCarryForwardPatchBody =
+  zod.object({
+    disabled: zod.boolean(),
+    note: zod
+      .union([
+        zod
+          .string()
+          .max(
+            updateCreditCardStatementCarryForwardAccountsAccountIdStatementsStatementIdCarryForwardPatchBodyNoteMaxOne
+          ),
+        zod.null(),
+      ])
+      .optional(),
+  })
+
+export const updateCreditCardStatementCarryForwardAccountsAccountIdStatementsStatementIdCarryForwardPatchResponsePaymentProgressPaidPercentMin = 0
+export const updateCreditCardStatementCarryForwardAccountsAccountIdStatementsStatementIdCarryForwardPatchResponsePaymentProgressPaidPercentMax = 100
+
+export const updateCreditCardStatementCarryForwardAccountsAccountIdStatementsStatementIdCarryForwardPatchResponsePaymentProgressOverpaidPercentMinOne = 0
+
+export const updateCreditCardStatementCarryForwardAccountsAccountIdStatementsStatementIdCarryForwardPatchResponseCarryForwardDisabledDefault = false
+
+export const updateCreditCardStatementCarryForwardAccountsAccountIdStatementsStatementIdCarryForwardPatchResponse =
+  zod.object({
+    id: zod.union([zod.string(), zod.null()]).optional(),
+    account_id: zod.string(),
+    ledger_id: zod.string(),
+    cycle_start_date: zod.string().date(),
+    closing_date: zod.string().date(),
+    due_date: zod.string().date(),
+    previous_balance: zod.number(),
+    new_charges: zod.number(),
+    payments_credits: zod.number(),
+    statement_balance: zod.number(),
+    minimum_payment_due: zod.number(),
+    paid_amount: zod.number(),
+    payment_progress_label: zod.string(),
+    payment_progress_kind: zod.enum(['paid', 'overpaid']),
+    payment_progress_paid_percent: zod
+      .number()
+      .min(
+        updateCreditCardStatementCarryForwardAccountsAccountIdStatementsStatementIdCarryForwardPatchResponsePaymentProgressPaidPercentMin
+      )
+      .max(
+        updateCreditCardStatementCarryForwardAccountsAccountIdStatementsStatementIdCarryForwardPatchResponsePaymentProgressPaidPercentMax
+      ),
+    payment_progress_overpaid_percent: zod
+      .union([
+        zod
+          .number()
+          .min(
+            updateCreditCardStatementCarryForwardAccountsAccountIdStatementsStatementIdCarryForwardPatchResponsePaymentProgressOverpaidPercentMinOne
+          ),
+        zod.null(),
+      ])
+      .optional(),
+    status: zod.string(),
+    timeline_node_state: zod
+      .union([zod.enum(['pending', 'active', 'inactive']), zod.null()])
+      .optional(),
+    timeline_segment_state: zod
+      .union([zod.enum(['pending', 'active', 'inactive']), zod.null()])
+      .optional(),
+    source: zod.string(),
+    is_confirmed: zod.boolean(),
+    is_open: zod.boolean(),
+    carry_forward_disabled: zod.boolean().optional(),
+    carry_forward_note: zod.union([zod.string(), zod.null()]).optional(),
+    carry_forward_updated_at: zod.union([zod.string(), zod.null()]).optional(),
+    notes: zod.union([zod.string(), zod.null()]).optional(),
   })
 
 /**
@@ -3275,6 +3378,10 @@ export const getAccountAccountsAccountIdGetResponse = zod
     card_network: zod
       .enum(['generic', 'visa', 'mastercard'])
       .describe('Payment card brand for UI (visa, mastercard, generic)'),
+    card_last4: zod
+      .union([zod.string(), zod.null()])
+      .optional()
+      .describe('Safe display-only last four digits of the payment card'),
     credit_card: zod
       .union([
         zod.object({
@@ -3437,6 +3544,10 @@ export const updateAccountAccountsAccountIdPutBody = zod
       .union([zod.enum(['generic', 'visa', 'mastercard']), zod.null()])
       .optional()
       .describe('Payment card brand for UI (visa, mastercard, generic)'),
+    card_last4: zod
+      .union([zod.string(), zod.null()])
+      .optional()
+      .describe('Safe display-only last four digits of the payment card'),
     subtype: zod
       .union([
         zod.enum(['checking', 'savings', 'cash', 'credit_card', 'loan', 'line_of_credit']),
@@ -3564,6 +3675,10 @@ export const updateAccountAccountsAccountIdPutResponse = zod
             card_network: zod
               .enum(['generic', 'visa', 'mastercard'])
               .describe('Payment card brand for UI (visa, mastercard, generic)'),
+            card_last4: zod
+              .union([zod.string(), zod.null()])
+              .optional()
+              .describe('Safe display-only last four digits of the payment card'),
             credit_card: zod
               .union([
                 zod.object({
@@ -3805,6 +3920,10 @@ export const createAccountAccountsPostBody = zod
       .enum(['generic', 'visa', 'mastercard'])
       .default(createAccountAccountsPostBodyCardNetworkDefault)
       .describe('Payment card brand for UI (visa, mastercard, generic)'),
+    card_last4: zod
+      .union([zod.string(), zod.null()])
+      .optional()
+      .describe('Safe display-only last four digits of the payment card'),
     credit_card: zod
       .union([
         zod.object({
@@ -3931,6 +4050,10 @@ export const createAccountAccountsPostResponse = zod
             card_network: zod
               .enum(['generic', 'visa', 'mastercard'])
               .describe('Payment card brand for UI (visa, mastercard, generic)'),
+            card_last4: zod
+              .union([zod.string(), zod.null()])
+              .optional()
+              .describe('Safe display-only last four digits of the payment card'),
             credit_card: zod
               .union([
                 zod.object({
@@ -8843,3 +8966,74 @@ export const getEnvironmentContextEnvironmentGetHeader = zod.object({
 })
 
 export const getEnvironmentContextEnvironmentGetResponse = zod.record(zod.string(), zod.unknown())
+
+/**
+ * Capture a waitlist email. Idempotent on the normalized address.
+ * @summary Create Access Request
+ */
+export const createAccessRequestLandingAccessRequestsPostBodyEmailMax = 320
+
+export const createAccessRequestLandingAccessRequestsPostBodySourceDefault = 'landing'
+export const createAccessRequestLandingAccessRequestsPostBodySourceMax = 64
+
+export const createAccessRequestLandingAccessRequestsPostBody = zod
+  .object({
+    email: zod.string().max(createAccessRequestLandingAccessRequestsPostBodyEmailMax),
+    source: zod
+      .string()
+      .max(createAccessRequestLandingAccessRequestsPostBodySourceMax)
+      .default(createAccessRequestLandingAccessRequestsPostBodySourceDefault),
+  })
+  .describe('Body for ``POST /landing/access-requests`` (public, no auth).')
+
+export const createAccessRequestLandingAccessRequestsPostResponseStatusDefault = 'ok'
+export const createAccessRequestLandingAccessRequestsPostResponseAlreadyRegisteredDefault = false
+
+export const createAccessRequestLandingAccessRequestsPostResponse = zod
+  .object({
+    status: zod.string().default(createAccessRequestLandingAccessRequestsPostResponseStatusDefault),
+    already_registered: zod.boolean().optional(),
+  })
+  .describe(
+    'Response for a submitted access request.\n\n``already_registered`` lets the client show a "you\'re already on the list"\nstyle confirmation without leaking whether brand-new rows were created.'
+  )
+
+/**
+ * Admin-only: list captured access requests, newest first.
+ * @summary List Access Requests
+ */
+export const listAccessRequestsAdminLandingAccessRequestsGetQueryLimitDefault = 200
+export const listAccessRequestsAdminLandingAccessRequestsGetQueryLimitMax = 1000
+
+export const listAccessRequestsAdminLandingAccessRequestsGetQueryOffsetDefault = 0
+export const listAccessRequestsAdminLandingAccessRequestsGetQueryOffsetMin = 0
+
+export const listAccessRequestsAdminLandingAccessRequestsGetQueryParams = zod.object({
+  limit: zod
+    .number()
+    .min(1)
+    .max(listAccessRequestsAdminLandingAccessRequestsGetQueryLimitMax)
+    .default(listAccessRequestsAdminLandingAccessRequestsGetQueryLimitDefault),
+  offset: zod
+    .number()
+    .min(listAccessRequestsAdminLandingAccessRequestsGetQueryOffsetMin)
+    .optional(),
+})
+
+export const listAccessRequestsAdminLandingAccessRequestsGetHeader = zod.object({
+  authorization: zod.union([zod.string(), zod.null()]).optional(),
+})
+
+export const listAccessRequestsAdminLandingAccessRequestsGetResponse = zod.object({
+  items: zod.array(
+    zod.object({
+      id: zod.string(),
+      email: zod.string(),
+      source: zod.string(),
+      user_agent: zod.union([zod.string(), zod.null()]).optional(),
+      referrer: zod.union([zod.string(), zod.null()]).optional(),
+      created_at: zod.string().datetime({}),
+    })
+  ),
+  total: zod.number(),
+})

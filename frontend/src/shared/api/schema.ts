@@ -1042,6 +1042,23 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/accounts/{account_id}/statements/{statement_id}/carry-forward": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        /** Update Credit Card Statement Carry Forward */
+        patch: operations["update_credit_card_statement_carry_forward_accounts__account_id__statements__statement_id__carry_forward_patch"];
+        trace?: never;
+    };
     "/accounts/{account_id}": {
         parameters: {
             query?: never;
@@ -2218,10 +2235,107 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/landing/access-requests": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Create Access Request
+         * @description Capture a waitlist email. Idempotent on the normalized address.
+         */
+        post: operations["create_access_request_landing_access_requests_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/admin/landing/access-requests": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * List Access Requests
+         * @description Admin-only: list captured access requests, newest first.
+         */
+        get: operations["list_access_requests_admin_landing_access_requests_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
 }
 export type webhooks = Record<string, never>;
 export interface components {
     schemas: {
+        /**
+         * AccessRequestCreate
+         * @description Body for ``POST /landing/access-requests`` (public, no auth).
+         */
+        AccessRequestCreate: {
+            /** Email */
+            email: string;
+            /**
+             * Source
+             * @default landing
+             */
+            source: string;
+        };
+        /** AccessRequestItem */
+        AccessRequestItem: {
+            /** Id */
+            id: string;
+            /** Email */
+            email: string;
+            /** Source */
+            source: string;
+            /** User Agent */
+            user_agent?: string | null;
+            /** Referrer */
+            referrer?: string | null;
+            /**
+             * Created At
+             * Format: date-time
+             */
+            created_at: string;
+        };
+        /** AccessRequestListResponse */
+        AccessRequestListResponse: {
+            /** Items */
+            items: components["schemas"]["AccessRequestItem"][];
+            /** Total */
+            total: number;
+        };
+        /**
+         * AccessRequestResponse
+         * @description Response for a submitted access request.
+         *
+         *     ``already_registered`` lets the client show a "you're already on the list"
+         *     style confirmation without leaking whether brand-new rows were created.
+         */
+        AccessRequestResponse: {
+            /**
+             * Status
+             * @default ok
+             */
+            status: string;
+            /**
+             * Already Registered
+             * @default false
+             */
+            already_registered: boolean;
+        };
         /**
          * AccountActivityDayPoint
          * @description One calendar day of gross flow through a single ledger account (reporting currency).
@@ -2308,6 +2422,11 @@ export interface components {
              * @enum {string}
              */
             card_network: "generic" | "visa" | "mastercard";
+            /**
+             * Card Last4
+             * @description Safe display-only last four digits of the payment card
+             */
+            card_last4?: string | null;
             /** @description Credit-card specific profile metadata */
             credit_card?: components["schemas"]["CreditCardProfileInput"] | null;
             /** @description Optional confirmed previous statement to seed a new credit card */
@@ -2470,6 +2589,11 @@ export interface components {
              * @enum {string}
              */
             card_network: "generic" | "visa" | "mastercard";
+            /**
+             * Card Last4
+             * @description Safe display-only last four digits of the payment card
+             */
+            card_last4?: string | null;
             /** @description Credit-card specific profile metadata and derived indicators */
             credit_card?: components["schemas"]["CreditCardProfileResponse"] | null;
             /**
@@ -2513,6 +2637,11 @@ export interface components {
              * @description Payment card brand for UI (visa, mastercard, generic)
              */
             card_network?: ("generic" | "visa" | "mastercard") | null;
+            /**
+             * Card Last4
+             * @description Safe display-only last four digits of the payment card
+             */
+            card_last4?: string | null;
             /**
              * Subtype
              * @description Optional semantic subtype for the account
@@ -3423,6 +3552,13 @@ export interface components {
             /** Minimum Due */
             minimum_due: number;
         };
+        /** CreditCardStatementCarryForwardRequest */
+        CreditCardStatementCarryForwardRequest: {
+            /** Disabled */
+            disabled: boolean;
+            /** Note */
+            note?: string | null;
+        };
         /** CreditCardStatementPaymentRequest */
         CreditCardStatementPaymentRequest: {
             /**
@@ -3503,6 +3639,15 @@ export interface components {
             is_confirmed: boolean;
             /** Is Open */
             is_open: boolean;
+            /**
+             * Carry Forward Disabled
+             * @default false
+             */
+            carry_forward_disabled: boolean;
+            /** Carry Forward Note */
+            carry_forward_note?: string | null;
+            /** Carry Forward Updated At */
+            carry_forward_updated_at?: string | null;
             /** Notes */
             notes?: string | null;
         };
@@ -5230,6 +5375,8 @@ export interface components {
              * @default generic
              */
             card_network: string;
+            /** Card Last4 */
+            card_last4?: string | null;
             /** Credit Card */
             credit_card?: {
                 [key: string]: unknown;
@@ -7967,6 +8114,12 @@ export interface components {
              * @default null
              */
             duration_ms: number | null;
+            /**
+             * Provider Model
+             * @description Primary synthesis model id for run-level cost attribution.
+             * @default null
+             */
+            provider_model: string | null;
         };
         /**
          * RunStartedEvent
@@ -10505,6 +10658,48 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["CreditCardStatementPaymentResponse"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    update_credit_card_statement_carry_forward_accounts__account_id__statements__statement_id__carry_forward_patch: {
+        parameters: {
+            query?: never;
+            header?: {
+                authorization?: string | null;
+            };
+            path: {
+                /** @description Ledger account ID */
+                account_id: string;
+                /** @description Credit-card statement ID */
+                statement_id: string;
+            };
+            cookie?: {
+                vestry_session?: string | null;
+            };
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["CreditCardStatementCarryForwardRequest"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["CreditCardStatementResponse"];
                 };
             };
             /** @description Validation Error */
@@ -13365,6 +13560,75 @@ export interface operations {
                     "application/json": {
                         [key: string]: unknown;
                     };
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    create_access_request_landing_access_requests_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["AccessRequestCreate"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["AccessRequestResponse"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    list_access_requests_admin_landing_access_requests_get: {
+        parameters: {
+            query?: {
+                limit?: number;
+                offset?: number;
+            };
+            header?: {
+                authorization?: string | null;
+            };
+            path?: never;
+            cookie?: {
+                vestry_admin_session?: string | null;
+            };
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["AccessRequestListResponse"];
                 };
             };
             /** @description Validation Error */

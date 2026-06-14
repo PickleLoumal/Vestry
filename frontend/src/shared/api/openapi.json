@@ -5040,6 +5040,103 @@
         }
       }
     },
+    "/accounts/{account_id}/statements/{statement_id}/carry-forward": {
+      "patch": {
+        "tags": [
+          "Accounts"
+        ],
+        "summary": "Update Credit Card Statement Carry Forward",
+        "operationId": "update_credit_card_statement_carry_forward_accounts__account_id__statements__statement_id__carry_forward_patch",
+        "parameters": [
+          {
+            "name": "account_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "description": "Ledger account ID",
+              "title": "Account Id"
+            },
+            "description": "Ledger account ID"
+          },
+          {
+            "name": "statement_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "description": "Credit-card statement ID",
+              "title": "Statement Id"
+            },
+            "description": "Credit-card statement ID"
+          },
+          {
+            "name": "authorization",
+            "in": "header",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Authorization"
+            }
+          },
+          {
+            "name": "vestry_session",
+            "in": "cookie",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Vestry Session"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/CreditCardStatementCarryForwardRequest"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/CreditCardStatementResponse"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
     "/accounts/{account_id}": {
       "get": {
         "tags": [
@@ -11094,10 +11191,253 @@
           }
         }
       }
+    },
+    "/landing/access-requests": {
+      "post": {
+        "tags": [
+          "Landing",
+          "Landing"
+        ],
+        "summary": "Create Access Request",
+        "description": "Capture a waitlist email. Idempotent on the normalized address.",
+        "operationId": "create_access_request_landing_access_requests_post",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/AccessRequestCreate"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/AccessRequestResponse"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/admin/landing/access-requests": {
+      "get": {
+        "tags": [
+          "Admin",
+          "Admin"
+        ],
+        "summary": "List Access Requests",
+        "description": "Admin-only: list captured access requests, newest first.",
+        "operationId": "list_access_requests_admin_landing_access_requests_get",
+        "parameters": [
+          {
+            "name": "limit",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "integer",
+              "maximum": 1000,
+              "minimum": 1,
+              "default": 200,
+              "title": "Limit"
+            }
+          },
+          {
+            "name": "offset",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "integer",
+              "minimum": 0,
+              "default": 0,
+              "title": "Offset"
+            }
+          },
+          {
+            "name": "authorization",
+            "in": "header",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Authorization"
+            }
+          },
+          {
+            "name": "vestry_admin_session",
+            "in": "cookie",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Vestry Admin Session"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/AccessRequestListResponse"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
     }
   },
   "components": {
     "schemas": {
+      "AccessRequestCreate": {
+        "properties": {
+          "email": {
+            "type": "string",
+            "maxLength": 320,
+            "title": "Email"
+          },
+          "source": {
+            "type": "string",
+            "maxLength": 64,
+            "title": "Source",
+            "default": "landing"
+          }
+        },
+        "type": "object",
+        "required": [
+          "email"
+        ],
+        "title": "AccessRequestCreate",
+        "description": "Body for ``POST /landing/access-requests`` (public, no auth)."
+      },
+      "AccessRequestItem": {
+        "properties": {
+          "id": {
+            "type": "string",
+            "title": "Id"
+          },
+          "email": {
+            "type": "string",
+            "title": "Email"
+          },
+          "source": {
+            "type": "string",
+            "title": "Source"
+          },
+          "user_agent": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "User Agent"
+          },
+          "referrer": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Referrer"
+          },
+          "created_at": {
+            "type": "string",
+            "format": "date-time",
+            "title": "Created At"
+          }
+        },
+        "type": "object",
+        "required": [
+          "id",
+          "email",
+          "source",
+          "created_at"
+        ],
+        "title": "AccessRequestItem"
+      },
+      "AccessRequestListResponse": {
+        "properties": {
+          "items": {
+            "items": {
+              "$ref": "#/components/schemas/AccessRequestItem"
+            },
+            "type": "array",
+            "title": "Items"
+          },
+          "total": {
+            "type": "integer",
+            "title": "Total"
+          }
+        },
+        "type": "object",
+        "required": [
+          "items",
+          "total"
+        ],
+        "title": "AccessRequestListResponse"
+      },
+      "AccessRequestResponse": {
+        "properties": {
+          "status": {
+            "type": "string",
+            "title": "Status",
+            "default": "ok"
+          },
+          "already_registered": {
+            "type": "boolean",
+            "title": "Already Registered",
+            "default": false
+          }
+        },
+        "type": "object",
+        "title": "AccessRequestResponse",
+        "description": "Response for a submitted access request.\n\n``already_registered`` lets the client show a \"you're already on the list\"\nstyle confirmation without leaking whether brand-new rows were created."
+      },
       "AccountActivityDayPoint": {
         "properties": {
           "date": {
@@ -11252,6 +11592,18 @@
             "title": "Card Network",
             "description": "Payment card brand for UI (visa, mastercard, generic)",
             "default": "generic"
+          },
+          "card_last4": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Card Last4",
+            "description": "Safe display-only last four digits of the payment card"
           },
           "credit_card": {
             "anyOf": [
@@ -11571,6 +11923,18 @@
             "title": "Card Network",
             "description": "Payment card brand for UI (visa, mastercard, generic)"
           },
+          "card_last4": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Card Last4",
+            "description": "Safe display-only last four digits of the payment card"
+          },
           "credit_card": {
             "anyOf": [
               {
@@ -11687,6 +12051,18 @@
             ],
             "title": "Card Network",
             "description": "Payment card brand for UI (visa, mastercard, generic)"
+          },
+          "card_last4": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Card Last4",
+            "description": "Safe display-only last four digits of the payment card"
           },
           "subtype": {
             "anyOf": [
@@ -13889,6 +14265,31 @@
         ],
         "title": "CreditCardSeedStatementInput"
       },
+      "CreditCardStatementCarryForwardRequest": {
+        "properties": {
+          "disabled": {
+            "type": "boolean",
+            "title": "Disabled"
+          },
+          "note": {
+            "anyOf": [
+              {
+                "type": "string",
+                "maxLength": 1000
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Note"
+          }
+        },
+        "type": "object",
+        "required": [
+          "disabled"
+        ],
+        "title": "CreditCardStatementCarryForwardRequest"
+      },
       "CreditCardStatementPaymentRequest": {
         "properties": {
           "mode": {
@@ -14095,6 +14496,33 @@
           "is_open": {
             "type": "boolean",
             "title": "Is Open"
+          },
+          "carry_forward_disabled": {
+            "type": "boolean",
+            "title": "Carry Forward Disabled",
+            "default": false
+          },
+          "carry_forward_note": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Carry Forward Note"
+          },
+          "carry_forward_updated_at": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Carry Forward Updated At"
           },
           "notes": {
             "anyOf": [
@@ -18247,6 +18675,17 @@
             "type": "string",
             "title": "Card Network",
             "default": "generic"
+          },
+          "card_last4": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Card Last4"
           },
           "credit_card": {
             "anyOf": [
@@ -25106,6 +25545,19 @@
             ],
             "default": null,
             "title": "Duration Ms"
+          },
+          "provider_model": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null,
+            "description": "Primary synthesis model id for run-level cost attribution.",
+            "title": "Provider Model"
           }
         },
         "required": [

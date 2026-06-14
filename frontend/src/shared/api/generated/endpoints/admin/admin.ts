@@ -22,6 +22,7 @@ import type {
 } from '@tanstack/react-query'
 
 import type {
+  AccessRequestListResponse,
   AdminCancelDreamRunAdminMemoryDreamRunsRunIdCancelPostParams,
   AdminCreateCuratedMemoryAdminMemoryCuratedPostParams,
   AdminCreateDreamRunAdminMemoryDreamRunsPostParams,
@@ -50,6 +51,7 @@ import type {
   EditCuratedResponse,
   HTTPValidationError,
   ImportCookieResponse,
+  ListAccessRequestsAdminLandingAccessRequestsGetParams,
   LoginRequest,
   ProfileSignalsAuditResponse,
   ReconcileOpeningResponse,
@@ -2943,6 +2945,204 @@ export function useAdminStreamDreamRunEventsAdminMemoryDreamRunsRunIdEventsGet<
 ): UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData> } {
   const queryOptions = getAdminStreamDreamRunEventsAdminMemoryDreamRunsRunIdEventsGetQueryOptions(
     runId,
+    params,
+    options
+  )
+
+  const query = useQuery(queryOptions, queryClient) as UseQueryResult<TData, TError> & {
+    queryKey: DataTag<QueryKey, TData>
+  }
+
+  query.queryKey = queryOptions.queryKey
+
+  return query
+}
+
+/**
+ * Admin-only: list captured access requests, newest first.
+ * @summary List Access Requests
+ */
+export type listAccessRequestsAdminLandingAccessRequestsGetResponse200 = {
+  data: AccessRequestListResponse
+  status: 200
+}
+
+export type listAccessRequestsAdminLandingAccessRequestsGetResponse422 = {
+  data: HTTPValidationError
+  status: 422
+}
+
+export type listAccessRequestsAdminLandingAccessRequestsGetResponseSuccess =
+  listAccessRequestsAdminLandingAccessRequestsGetResponse200 & {
+    headers: Headers
+  }
+export type listAccessRequestsAdminLandingAccessRequestsGetResponseError =
+  listAccessRequestsAdminLandingAccessRequestsGetResponse422 & {
+    headers: Headers
+  }
+
+export type listAccessRequestsAdminLandingAccessRequestsGetResponse =
+  | listAccessRequestsAdminLandingAccessRequestsGetResponseSuccess
+  | listAccessRequestsAdminLandingAccessRequestsGetResponseError
+
+export const getListAccessRequestsAdminLandingAccessRequestsGetUrl = (
+  params?: ListAccessRequestsAdminLandingAccessRequestsGetParams
+) => {
+  const normalizedParams = new URLSearchParams()
+
+  Object.entries(params || {}).forEach(([key, value]) => {
+    if (value !== undefined) {
+      normalizedParams.append(key, value === null ? 'null' : value.toString())
+    }
+  })
+
+  const stringifiedParams = normalizedParams.toString()
+
+  return stringifiedParams.length > 0
+    ? `/admin/landing/access-requests?${stringifiedParams}`
+    : `/admin/landing/access-requests`
+}
+
+export const listAccessRequestsAdminLandingAccessRequestsGet = async (
+  params?: ListAccessRequestsAdminLandingAccessRequestsGetParams,
+  options?: RequestInit
+): Promise<listAccessRequestsAdminLandingAccessRequestsGetResponse> => {
+  return customFetch<listAccessRequestsAdminLandingAccessRequestsGetResponse>(
+    getListAccessRequestsAdminLandingAccessRequestsGetUrl(params),
+    {
+      ...options,
+      method: 'GET',
+    }
+  )
+}
+
+export const getListAccessRequestsAdminLandingAccessRequestsGetQueryKey = (
+  params?: ListAccessRequestsAdminLandingAccessRequestsGetParams
+) => {
+  return [`/admin/landing/access-requests`, ...(params ? [params] : [])] as const
+}
+
+export const getListAccessRequestsAdminLandingAccessRequestsGetQueryOptions = <
+  TData = Awaited<ReturnType<typeof listAccessRequestsAdminLandingAccessRequestsGet>>,
+  TError = HTTPValidationError,
+>(
+  params?: ListAccessRequestsAdminLandingAccessRequestsGetParams,
+  options?: {
+    query?: Partial<
+      UseQueryOptions<
+        Awaited<ReturnType<typeof listAccessRequestsAdminLandingAccessRequestsGet>>,
+        TError,
+        TData
+      >
+    >
+  }
+) => {
+  const { query: queryOptions } = options ?? {}
+
+  const queryKey =
+    queryOptions?.queryKey ?? getListAccessRequestsAdminLandingAccessRequestsGetQueryKey(params)
+
+  const queryFn: QueryFunction<
+    Awaited<ReturnType<typeof listAccessRequestsAdminLandingAccessRequestsGet>>
+  > = ({ signal }) => listAccessRequestsAdminLandingAccessRequestsGet(params, signal)
+
+  return { queryKey, queryFn, ...queryOptions } as UseQueryOptions<
+    Awaited<ReturnType<typeof listAccessRequestsAdminLandingAccessRequestsGet>>,
+    TError,
+    TData
+  > & { queryKey: DataTag<QueryKey, TData> }
+}
+
+export type ListAccessRequestsAdminLandingAccessRequestsGetQueryResult = NonNullable<
+  Awaited<ReturnType<typeof listAccessRequestsAdminLandingAccessRequestsGet>>
+>
+export type ListAccessRequestsAdminLandingAccessRequestsGetQueryError = HTTPValidationError
+
+export function useListAccessRequestsAdminLandingAccessRequestsGet<
+  TData = Awaited<ReturnType<typeof listAccessRequestsAdminLandingAccessRequestsGet>>,
+  TError = HTTPValidationError,
+>(
+  params: undefined | ListAccessRequestsAdminLandingAccessRequestsGetParams,
+  options: {
+    query: Partial<
+      UseQueryOptions<
+        Awaited<ReturnType<typeof listAccessRequestsAdminLandingAccessRequestsGet>>,
+        TError,
+        TData
+      >
+    > &
+      Pick<
+        DefinedInitialDataOptions<
+          Awaited<ReturnType<typeof listAccessRequestsAdminLandingAccessRequestsGet>>,
+          TError,
+          Awaited<ReturnType<typeof listAccessRequestsAdminLandingAccessRequestsGet>>
+        >,
+        'initialData'
+      >
+  },
+  queryClient?: QueryClient
+): DefinedUseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData> }
+export function useListAccessRequestsAdminLandingAccessRequestsGet<
+  TData = Awaited<ReturnType<typeof listAccessRequestsAdminLandingAccessRequestsGet>>,
+  TError = HTTPValidationError,
+>(
+  params?: ListAccessRequestsAdminLandingAccessRequestsGetParams,
+  options?: {
+    query?: Partial<
+      UseQueryOptions<
+        Awaited<ReturnType<typeof listAccessRequestsAdminLandingAccessRequestsGet>>,
+        TError,
+        TData
+      >
+    > &
+      Pick<
+        UndefinedInitialDataOptions<
+          Awaited<ReturnType<typeof listAccessRequestsAdminLandingAccessRequestsGet>>,
+          TError,
+          Awaited<ReturnType<typeof listAccessRequestsAdminLandingAccessRequestsGet>>
+        >,
+        'initialData'
+      >
+  },
+  queryClient?: QueryClient
+): UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData> }
+export function useListAccessRequestsAdminLandingAccessRequestsGet<
+  TData = Awaited<ReturnType<typeof listAccessRequestsAdminLandingAccessRequestsGet>>,
+  TError = HTTPValidationError,
+>(
+  params?: ListAccessRequestsAdminLandingAccessRequestsGetParams,
+  options?: {
+    query?: Partial<
+      UseQueryOptions<
+        Awaited<ReturnType<typeof listAccessRequestsAdminLandingAccessRequestsGet>>,
+        TError,
+        TData
+      >
+    >
+  },
+  queryClient?: QueryClient
+): UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData> }
+/**
+ * @summary List Access Requests
+ */
+
+export function useListAccessRequestsAdminLandingAccessRequestsGet<
+  TData = Awaited<ReturnType<typeof listAccessRequestsAdminLandingAccessRequestsGet>>,
+  TError = HTTPValidationError,
+>(
+  params?: ListAccessRequestsAdminLandingAccessRequestsGetParams,
+  options?: {
+    query?: Partial<
+      UseQueryOptions<
+        Awaited<ReturnType<typeof listAccessRequestsAdminLandingAccessRequestsGet>>,
+        TError,
+        TData
+      >
+    >
+  },
+  queryClient?: QueryClient
+): UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData> } {
+  const queryOptions = getListAccessRequestsAdminLandingAccessRequestsGetQueryOptions(
     params,
     options
   )

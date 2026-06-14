@@ -11,6 +11,7 @@ import type { AccountResponseReportingCurrency } from './accountResponseReportin
 import type { AccountResponseAccountRole } from './accountResponseAccountRole'
 import type { AccountResponseNotes } from './accountResponseNotes'
 import type { AccountResponseCardNetwork } from './accountResponseCardNetwork'
+import type { AccountResponseCardLast4 } from './accountResponseCardLast4'
 import type { AccountResponseCreditCard } from './accountResponseCreditCard'
 import type { AccountResponseLastActivityDate } from './accountResponseLastActivityDate'
 
@@ -42,6 +43,8 @@ export interface AccountResponse {
   notes?: AccountResponseNotes
   /** Payment card brand for UI (visa, mastercard, generic) */
   card_network: AccountResponseCardNetwork
+  /** Safe display-only last four digits of the payment card */
+  card_last4?: AccountResponseCardLast4
   /** Credit-card specific profile metadata and derived indicators */
   credit_card?: AccountResponseCreditCard
   /** Most recent ledger transaction date where this account is the primary or counterparty account. */

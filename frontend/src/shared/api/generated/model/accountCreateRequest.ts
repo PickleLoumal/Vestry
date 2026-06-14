@@ -8,6 +8,7 @@
 import type { AccountCreateRequestSubtype } from './accountCreateRequestSubtype'
 import type { AccountCreateRequestNotes } from './accountCreateRequestNotes'
 import type { AccountCreateRequestCardNetwork } from './accountCreateRequestCardNetwork'
+import type { AccountCreateRequestCardLast4 } from './accountCreateRequestCardLast4'
 import type { AccountCreateRequestCreditCard } from './accountCreateRequestCreditCard'
 import type { AccountCreateRequestSeedStatement } from './accountCreateRequestSeedStatement'
 
@@ -36,6 +37,8 @@ export interface AccountCreateRequest {
   display_order?: number
   /** Payment card brand for UI (visa, mastercard, generic) */
   card_network?: AccountCreateRequestCardNetwork
+  /** Safe display-only last four digits of the payment card */
+  card_last4?: AccountCreateRequestCardLast4
   /** Credit-card specific profile metadata */
   credit_card?: AccountCreateRequestCreditCard
   /** Optional confirmed previous statement to seed a new credit card */

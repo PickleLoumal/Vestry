@@ -10,6 +10,7 @@ import type { LedgerAccountReadItemCurrentBalanceReporting } from './ledgerAccou
 import type { LedgerAccountReadItemReportingCurrency } from './ledgerAccountReadItemReportingCurrency'
 import type { LedgerAccountReadItemAccountRole } from './ledgerAccountReadItemAccountRole'
 import type { LedgerAccountReadItemNotes } from './ledgerAccountReadItemNotes'
+import type { LedgerAccountReadItemCardLast4 } from './ledgerAccountReadItemCardLast4'
 import type { LedgerAccountReadItemCreditCard } from './ledgerAccountReadItemCreditCard'
 import type { LedgerAccountReadItemLastActivityDate } from './ledgerAccountReadItemLastActivityDate'
 import type { LedgerAccountReadItemRepaymentSummary } from './ledgerAccountReadItemRepaymentSummary'
@@ -27,6 +28,7 @@ export interface LedgerAccountReadItem {
   include_net_worth: boolean
   notes?: LedgerAccountReadItemNotes
   card_network?: string
+  card_last4?: LedgerAccountReadItemCardLast4
   credit_card?: LedgerAccountReadItemCreditCard
   last_activity_date?: LedgerAccountReadItemLastActivityDate
   repayment_summary?: LedgerAccountReadItemRepaymentSummary
