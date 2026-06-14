@@ -17,6 +17,7 @@ interface StructuredDocumentRendererProps {
   verifiedClaims?: VerifiedClaim[]
   selectedFactId?: string | null
   onFactSelect?: (factId: string) => void
+  factHoverScale?: number
 }
 
 interface FactRenderContext {
@@ -24,6 +25,7 @@ interface FactRenderContext {
   claimLookup: Map<string, VerifiedClaim>
   onFactSelect?: (factId: string) => void
   selectedFactId?: string | null
+  factHoverScale?: number
 }
 
 const FACT_TOKEN_REGEX = /[\{｛]{2}\s*FACT\s*:\s*([^}｝]+?)\s*[\}｝]{2}/gi
@@ -246,6 +248,7 @@ const renderFactString = (
             selected={context.selectedFactId === fact.id}
             onSelect={context.onFactSelect}
             className={className}
+            hoverScale={context.factHoverScale}
           />
         ) : (
           <span
@@ -341,6 +344,7 @@ export const StructuredDocumentRenderer = ({
   verifiedClaims = [],
   selectedFactId,
   onFactSelect,
+  factHoverScale,
 }: StructuredDocumentRendererProps) => {
   const contentBlocks = useMemo(() => {
     const blocks: Array<
@@ -393,6 +397,7 @@ export const StructuredDocumentRenderer = ({
     claimLookup,
     onFactSelect,
     selectedFactId,
+    factHoverScale,
   }
 
   const withFactTokens = (children: ReactNode, key: string): ReactNode =>

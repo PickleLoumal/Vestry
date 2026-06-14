@@ -1,4 +1,4 @@
-import { fireEvent, render, screen } from '@testing-library/react'
+import { act, fireEvent, render, screen } from '@testing-library/react'
 import { describe, expect, it, vi } from 'vitest'
 
 import { StructuredDocumentRenderer } from './StructuredDocumentRenderer'
@@ -50,6 +50,34 @@ describe('StructuredDocumentRenderer', () => {
 
     expect(handleSelect).toHaveBeenCalledWith('fact_0001')
     expect(screen.getByText(/after this purchase\./)).toBeInTheDocument()
+  })
+
+  it('passes factHoverScale to generated fact hovercards', () => {
+    vi.useFakeTimers()
+
+    try {
+      render(
+        <StructuredDocumentRenderer
+          parts={[
+            { type: 'text', text: 'Runway is ' },
+            { type: 'ref', fact_id: 'fact_0001' },
+            { type: 'text', text: '.' },
+          ]}
+          facts={[buildFact()]}
+          factHoverScale={0.9}
+        />
+      )
+
+      fireEvent.mouseEnter(screen.getByRole('button', { name: 'USD 100' }))
+      act(() => vi.advanceTimersByTime(250))
+
+      expect(screen.getByRole('tooltip')).toHaveStyle({
+        transform: 'scale(0.9)',
+        transformOrigin: 'top left',
+      })
+    } finally {
+      vi.useRealTimers()
+    }
   })
 
   it('replaces fact placeholders inside table cells and preserves surrounding text', () => {

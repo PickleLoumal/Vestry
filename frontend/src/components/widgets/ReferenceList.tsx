@@ -3,6 +3,8 @@ import { useEffect, useMemo, useState } from 'react'
 import type { DataReference, FactRow, VerifiedClaim } from '@/shared/api/streaming'
 import { cn } from '../../lib/utils'
 
+import { getPresentedFactDisplay } from './factDisplayPresenter'
+
 /** Scope sections, in display order. Facts carry `fact_scope`; we group by it. */
 const SCOPE_ORDER = ['user_financial', 'external_market', 'derived'] as const
 const SCOPE_LABELS: Record<string, string> = {
@@ -123,9 +125,7 @@ export const ReferenceList = ({
   const showToggle = !isPageLayout
   const listOpen = isPageLayout || isOpen
 
-  const shellClass = cn(
-    isPageLayout ? 'mt-0 border-0 pt-0' : 'mt-8 border-t border-zinc-100 pt-6'
-  )
+  const shellClass = cn(isPageLayout ? 'mt-0 border-0 pt-0' : 'mt-8 border-t border-zinc-100 pt-6')
 
   useEffect(() => {
     if (selectedFactId) {
@@ -161,7 +161,8 @@ export const ReferenceList = ({
         fill="none"
         stroke="currentColor"
         viewBox="0 0 24 24"
-        aria-hidden
+        role="img"
+        aria-label={isOpen ? 'Collapse evidence' : 'Expand evidence'}
       >
         <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M9 5l7 7-7 7" />
       </svg>
@@ -172,6 +173,44 @@ export const ReferenceList = ({
 
   const renderFactRow = (fact: FactRow) => {
     const isSelected = selectedFactId === fact.id
+    const presentedDisplay = getPresentedFactDisplay(fact)
+
+    if (presentedDisplay) {
+      const metaRows = [
+        ...presentedDisplay.meta,
+        fact.query_timestamp
+          ? { label: 'Captured', value: formatTimestamp(fact.query_timestamp) }
+          : null,
+      ].filter((row): row is { label: string; value: string } => row !== null)
+
+      return (
+        <div
+          key={fact.id}
+          id={getScopedPanelId('fact', fact.id, scopeId)}
+          className={cn('text-[12px] leading-relaxed scroll-mt-24', isSelected && 'text-zinc-900')}
+        >
+          <div className="min-w-0">
+            <div className="flex items-baseline gap-x-2">
+              <span className="min-w-0 break-words text-zinc-700">{presentedDisplay.title}</span>
+              {verificationBadge(claimLookup.get(fact.id))}
+              <span className="ml-auto shrink-0 pl-3 text-zinc-900 tabular-nums">
+                {fact.display_value}
+              </span>
+            </div>
+
+            {metaRows.length > 0 && (
+              <div className="mt-1 flex flex-wrap gap-x-2 gap-y-1 text-[11px] text-zinc-500">
+                {metaRows.map((row) => (
+                  <span key={row.label}>
+                    <span className="text-zinc-400">{row.label}:</span> {row.value}
+                  </span>
+                ))}
+              </div>
+            )}
+          </div>
+        </div>
+      )
+    }
 
     return (
       <div
@@ -204,9 +243,7 @@ export const ReferenceList = ({
           </div>
 
           <div className="mt-1 flex flex-wrap gap-x-2 gap-y-1 text-[11px] text-zinc-500">
-            {fact.tool_name && (
-              <span className="font-mono tracking-tight">{fact.tool_name}</span>
-            )}
+            {fact.tool_name && <span className="font-mono tracking-tight">{fact.tool_name}</span>}
             {fact.api_endpoint && (
               <>
                 <span className="text-zinc-300">·</span>

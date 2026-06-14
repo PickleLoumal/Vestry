@@ -42,6 +42,31 @@ describe('Analysis widgets', () => {
     expect(handleSelect).toHaveBeenCalledWith('fact_0001')
   })
 
+  it('leaves FactSpan hovercards unscaled by default', () => {
+    const FactSpan = (widgets as { FactSpan?: ComponentType<Record<string, unknown>> }).FactSpan
+    vi.useFakeTimers()
+
+    render(<FactSpan fact={buildFact()} />)
+
+    fireEvent.mouseEnter(screen.getByRole('button', { name: 'USD 100' }))
+    act(() => vi.advanceTimersByTime(250))
+
+    expect(screen.getByRole('tooltip').style.transform).toBe('')
+  })
+
+  it('scales FactSpan hovercards when hoverScale is provided', () => {
+    const FactSpan = (widgets as { FactSpan?: ComponentType<Record<string, unknown>> }).FactSpan
+    vi.useFakeTimers()
+
+    render(<FactSpan fact={buildFact()} hoverScale={0.9} />)
+
+    fireEvent.mouseEnter(screen.getByRole('button', { name: 'USD 100' }))
+    act(() => vi.advanceTimersByTime(250))
+
+    const tooltip = screen.getByRole('tooltip')
+    expect(tooltip).toHaveStyle({ transform: 'scale(0.9)', transformOrigin: 'top left' })
+  })
+
   it('renders ledger expense hovercard value and source meta from backend metadata', () => {
     const FactSpan = (widgets as { FactSpan?: ComponentType<Record<string, unknown>> }).FactSpan
     vi.useFakeTimers()
@@ -159,6 +184,221 @@ describe('Analysis widgets', () => {
     expect(within(tooltip).getByText('Query')).toBeInTheDocument()
     expect(within(tooltip).getByText('coffee')).toBeInTheDocument()
     expect(within(tooltip).queryByText('Recent spending total (HKD)')).not.toBeInTheDocument()
+  })
+
+  it('splits structured calculation metadata into separate hover rows', () => {
+    const FactSpan = (widgets as { FactSpan?: ComponentType<Record<string, unknown>> }).FactSpan
+    vi.useFakeTimers()
+
+    render(
+      <FactSpan
+        fact={{
+          ...buildFact(),
+          label: 'Budget Avg: Shopping',
+          display_value: '598.05 HKD',
+          calculation_method:
+            'period=last_3_complete_months; category_type=variable_observed; active_months=2; zero_months=1',
+          field_path: 'budget_diagnostics.categories.average',
+          raw_fields: ['Shopping'],
+          tool_name: 'quant_get_budget_diagnostics',
+          api_endpoint: 'ledger_sql/get_budget_category_diagnostics',
+        }}
+      />
+    )
+
+    fireEvent.mouseEnter(screen.getByRole('button', { name: '598.05 HKD' }))
+    act(() => vi.advanceTimersByTime(250))
+
+    const tooltip = screen.getByRole('tooltip')
+    expect(within(tooltip).getByText('Budget average')).toBeInTheDocument()
+    expect(within(tooltip).queryByText('Budget Avg: Shopping')).not.toBeInTheDocument()
+    expect(within(tooltip).getByText('Meta')).toBeInTheDocument()
+    expect(within(tooltip).getByText('Category')).toBeInTheDocument()
+    expect(within(tooltip).getByText('Shopping')).toBeInTheDocument()
+    expect(within(tooltip).queryByText('Calculation')).not.toBeInTheDocument()
+    expect(within(tooltip).getByText('Period')).toBeInTheDocument()
+    expect(within(tooltip).getByText('last 3 complete months')).toBeInTheDocument()
+    expect(within(tooltip).getByText('Category type')).toBeInTheDocument()
+    expect(within(tooltip).getByText('variable observed')).toBeInTheDocument()
+    expect(within(tooltip).getByText('Active months')).toBeInTheDocument()
+    expect(within(tooltip).getByText('2')).toBeInTheDocument()
+    expect(within(tooltip).getByText('Zero months')).toBeInTheDocument()
+    expect(within(tooltip).getByText('1')).toBeInTheDocument()
+    expect(within(tooltip).queryByText('Field')).not.toBeInTheDocument()
+    expect(within(tooltip).queryByText('Tool')).not.toBeInTheDocument()
+    expect(within(tooltip).queryByText('quant_get_budget_diagnostics')).not.toBeInTheDocument()
+    expect(
+      within(tooltip).queryByText('ledger_sql/get_budget_category_diagnostics')
+    ).not.toBeInTheDocument()
+  })
+
+  it('renders monthly budget facts with stable title and readable meta', () => {
+    const FactSpan = (widgets as { FactSpan?: ComponentType<Record<string, unknown>> }).FactSpan
+    vi.useFakeTimers()
+
+    render(
+      <FactSpan
+        fact={{
+          ...buildFact(),
+          label: 'Budget Monthly: Shopping 2026-04',
+          display_value: '1,152.14 HKD',
+          field_path: 'budget_diagnostics.categories.3.monthly_amounts.2026-04',
+          raw_fields: ['Shopping', '2026-04'],
+          tool_name: 'quant_get_budget_diagnostics',
+          api_endpoint: 'ledger_sql/get_budget_category_diagnostics',
+          group: 'budget_category_monthly',
+        }}
+      />
+    )
+
+    fireEvent.mouseEnter(screen.getByRole('button', { name: '1,152.14 HKD' }))
+    act(() => vi.advanceTimersByTime(250))
+
+    const tooltip = screen.getByRole('tooltip')
+    expect(within(tooltip).getByText('Budget monthly amount')).toBeInTheDocument()
+    expect(within(tooltip).queryByText('Budget Monthly: Shopping 2026-04')).not.toBeInTheDocument()
+    expect(within(tooltip).getByText('Amount')).toBeInTheDocument()
+    expect(within(tooltip).getByText('1,152.14 HKD')).toBeInTheDocument()
+    expect(within(tooltip).getByText('Meta')).toBeInTheDocument()
+    expect(within(tooltip).getByText('Category')).toBeInTheDocument()
+    expect(within(tooltip).getByText('Shopping')).toBeInTheDocument()
+    expect(within(tooltip).getByText('Month')).toBeInTheDocument()
+    expect(within(tooltip).getByText('2026-04')).toBeInTheDocument()
+    expect(within(tooltip).queryByText('Field')).not.toBeInTheDocument()
+    expect(within(tooltip).queryByText('Tool')).not.toBeInTheDocument()
+  })
+
+  it('renders budget distribution facts with the stable percentile title', () => {
+    const FactSpan = (widgets as { FactSpan?: ComponentType<Record<string, unknown>> }).FactSpan
+    vi.useFakeTimers()
+
+    render(
+      <FactSpan
+        fact={{
+          ...buildFact(),
+          label: 'Budget P75: Utilities',
+          display_value: '675.00 HKD',
+          calculation_method:
+            'period=last_3_complete_months; category_type=variable_observed; active_months=3; zero_months=0',
+          field_path: 'budget_diagnostics.categories.4.p75',
+          raw_fields: ['Utilities'],
+          tool_name: 'quant_get_budget_diagnostics',
+          api_endpoint: 'ledger_sql/get_budget_category_diagnostics',
+          group: 'budget_category_distribution',
+        }}
+      />
+    )
+
+    fireEvent.mouseEnter(screen.getByRole('button', { name: '675.00 HKD' }))
+    act(() => vi.advanceTimersByTime(250))
+
+    const tooltip = screen.getByRole('tooltip')
+    expect(within(tooltip).getByText('Budget P75')).toBeInTheDocument()
+    expect(within(tooltip).queryByText('Budget P75: Utilities')).not.toBeInTheDocument()
+    expect(within(tooltip).getByText('Category')).toBeInTheDocument()
+    expect(within(tooltip).getByText('Utilities')).toBeInTheDocument()
+    expect(within(tooltip).getByText('Period')).toBeInTheDocument()
+    expect(within(tooltip).getByText('last 3 complete months')).toBeInTheDocument()
+  })
+
+  it('renders balance facts in hovercards with readable source meta', () => {
+    const FactSpan = (widgets as { FactSpan?: ComponentType<Record<string, unknown>> }).FactSpan
+    vi.useFakeTimers()
+
+    render(
+      <FactSpan
+        fact={{
+          ...buildFact(),
+          label: 'Net Worth',
+          display_value: 'HKD 325,930',
+          field_path: 'balance.net_worth',
+          tool_name: 'quant_get_balance',
+          api_endpoint: 'ledger_sql/get_net_worth',
+        }}
+      />
+    )
+
+    fireEvent.mouseEnter(screen.getByRole('button', { name: 'HKD 325,930' }))
+    act(() => vi.advanceTimersByTime(250))
+
+    const tooltip = screen.getByRole('tooltip')
+    expect(within(tooltip).getByText('Net worth')).toBeInTheDocument()
+    expect(within(tooltip).getByText('Source')).toBeInTheDocument()
+    expect(within(tooltip).getByText('Net worth ledger')).toBeInTheDocument()
+    expect(within(tooltip).queryByText('Net Worth')).not.toBeInTheDocument()
+    expect(within(tooltip).queryByText('quant_get_balance')).not.toBeInTheDocument()
+    expect(within(tooltip).queryByText('ledger_sql/get_net_worth')).not.toBeInTheDocument()
+  })
+
+  it('renders account summary facts in hovercards with account meta', () => {
+    const FactSpan = (widgets as { FactSpan?: ComponentType<Record<string, unknown>> }).FactSpan
+    vi.useFakeTimers()
+
+    render(
+      <FactSpan
+        fact={{
+          ...buildFact(),
+          label: 'HSBC One account balance',
+          display_value: 'HKD 139,108.01',
+          field_path: 'accounts.2.current_balance',
+          tool_name: 'ledger_accounts_read',
+          api_endpoint: 'GET /accounts/read-summary',
+          calculation_method: 'Ledger account current balance',
+        }}
+      />
+    )
+
+    fireEvent.mouseEnter(screen.getByRole('button', { name: 'HKD 139,108.01' }))
+    act(() => vi.advanceTimersByTime(250))
+
+    const tooltip = screen.getByRole('tooltip')
+    expect(within(tooltip).getByText('Account balance')).toBeInTheDocument()
+    expect(within(tooltip).getByText('Account')).toBeInTheDocument()
+    expect(within(tooltip).getByText('HSBC One')).toBeInTheDocument()
+    expect(within(tooltip).getByText('Account summary')).toBeInTheDocument()
+    expect(within(tooltip).queryByText('HSBC One account balance')).not.toBeInTheDocument()
+    expect(within(tooltip).queryByText('ledger_accounts_read')).not.toBeInTheDocument()
+    expect(within(tooltip).queryByText('GET /accounts/read-summary')).not.toBeInTheDocument()
+    expect(within(tooltip).queryByText('Ledger account current balance')).not.toBeInTheDocument()
+  })
+
+  it('renders derived runway facts in hovercards with formula and window meta', () => {
+    const FactSpan = (widgets as { FactSpan?: ComponentType<Record<string, unknown>> }).FactSpan
+    vi.useFakeTimers()
+
+    render(
+      <FactSpan
+        fact={{
+          ...buildFact(),
+          label: 'Zero-Income Emergency Coverage (6-mo)',
+          source: 'calc',
+          display_value: '13.0个月',
+          field_path: 'metrics.net_worth.financial_structure.liquidity_coverage_months',
+          tool_name: 'quant_deep_scan',
+          calculation_method: 'Liquid assets / avg monthly expenses; assumes income stops.',
+        }}
+      />
+    )
+
+    fireEvent.mouseEnter(screen.getByRole('button', { name: '13.0个月' }))
+    act(() => vi.advanceTimersByTime(250))
+
+    const tooltip = screen.getByRole('tooltip')
+    expect(within(tooltip).getByText('Zero-income emergency coverage')).toBeInTheDocument()
+    expect(within(tooltip).getByText('Formula')).toBeInTheDocument()
+    expect(within(tooltip).getByText('Liquid assets / average monthly expenses')).toBeInTheDocument()
+    expect(within(tooltip).getByText('Assumption')).toBeInTheDocument()
+    expect(within(tooltip).getByText('Income stops')).toBeInTheDocument()
+    expect(within(tooltip).getByText('Window')).toBeInTheDocument()
+    expect(within(tooltip).getByText('6 months')).toBeInTheDocument()
+    expect(within(tooltip).getByText('Financial scan')).toBeInTheDocument()
+    expect(
+      within(tooltip).queryByText('Zero-Income Emergency Coverage (6-mo)')
+    ).not.toBeInTheDocument()
+    expect(within(tooltip).queryByText('quant_deep_scan')).not.toBeInTheDocument()
+    expect(
+      within(tooltip).queryByText('Liquid assets / avg monthly expenses; assumes income stops.')
+    ).not.toBeInTheDocument()
   })
 
   it('renders verification status in the hovercard header without a meta-row label', () => {
@@ -354,5 +594,287 @@ describe('Analysis widgets', () => {
     fireEvent.click(screen.getByRole('button', { name: 'USD 100' }))
 
     expect(handleSelect).toHaveBeenCalledWith('fact_0001')
+  })
+
+  it('renders budget diagnostics in the source list without raw tool, endpoint, or fact id', () => {
+    const ReferenceList = (widgets as { ReferenceList?: ComponentType<Record<string, unknown>> })
+      .ReferenceList
+
+    render(
+      <ReferenceList
+        defaultOpen
+        facts={[
+          {
+            ...buildFact(),
+            id: 'q_108',
+            label: 'Budget Avg: Utilities',
+            display_value: '623.33 HKD',
+            calculation_method:
+              'period=last_3_complete_months; category_type=variable_observed; active_months=3; zero_months=0',
+            field_path: 'budget_diagnostics.categories.4.average',
+            raw_fields: ['Utilities'],
+            tool_name: 'quant_get_budget_diagnostics',
+            api_endpoint: 'ledger_sql/get_budget_category_diagnostics',
+            group: 'budget_category',
+            query_timestamp: '2026-06-12T13:50:00',
+          },
+        ]}
+        verifiedClaims={[
+          {
+            fact_id: 'q_108',
+            label: 'Budget Avg: Utilities',
+            source: 'quant',
+            display_value: '623.33 HKD',
+            numeric_value: 623.33,
+            unit: 'HKD',
+            match_type: 'exact',
+            confidence: 1,
+          },
+        ]}
+      />
+    )
+
+    expect(screen.getByText('Budget average')).toBeInTheDocument()
+    expect(screen.getByText('623.33 HKD')).toBeInTheDocument()
+    expect(screen.getByText('100% exact')).toBeInTheDocument()
+    expect(screen.getByText('Category:')).toBeInTheDocument()
+    expect(screen.getByText('Utilities')).toBeInTheDocument()
+    expect(screen.getByText('Period:')).toBeInTheDocument()
+    expect(screen.getByText('last 3 complete months')).toBeInTheDocument()
+    expect(screen.getByText('Captured:')).toBeInTheDocument()
+    expect(screen.getByText('Jun 12, 13:50')).toBeInTheDocument()
+    expect(screen.queryByText('Budget Avg: Utilities')).not.toBeInTheDocument()
+    expect(screen.queryByText('q_108')).not.toBeInTheDocument()
+    expect(screen.queryByText('quant_get_budget_diagnostics')).not.toBeInTheDocument()
+    expect(screen.queryByText('ledger_sql/get_budget_category_diagnostics')).not.toBeInTheDocument()
+    expect(screen.queryByText(/period=last_3_complete_months/)).not.toBeInTheDocument()
+  })
+
+  it('renders common quant and account facts in the source list with stable titles and readable meta', () => {
+    const ReferenceList = (widgets as { ReferenceList?: ComponentType<Record<string, unknown>> })
+      .ReferenceList
+
+    render(
+      <ReferenceList
+        defaultOpen
+        facts={[
+          {
+            ...buildFact(),
+            id: 'q_001',
+            label: 'Net Worth',
+            display_value: 'HKD 325,930',
+            field_path: 'balance.net_worth',
+            tool_name: 'quant_get_balance',
+            api_endpoint: 'ledger_sql/get_net_worth',
+            query_timestamp: '2026-06-12T13:50:00',
+          },
+          {
+            ...buildFact(),
+            id: 'q_007',
+            label: 'Burn Rate',
+            display_value: 'HKD 2,424/月',
+            field_path: 'metrics.burn_rate.mean',
+            tool_name: 'quant_deep_scan',
+            api_endpoint: 'ledger_sql/get_monthly_cashflow',
+            query_timestamp: '2026-06-12T13:50:00',
+          },
+          {
+            ...buildFact(),
+            id: 'q_012',
+            label: 'Expense: Rent',
+            display_value: '116,000.00 HKD',
+            field_path: 'metrics.top_expenses.0',
+            raw_fields: ['Rent'],
+            tool_name: 'quant_deep_scan',
+            api_endpoint: 'ledger_sql/get_expenses_by_period',
+            group: 'expense_category',
+            query_timestamp: '2026-06-12T13:50:00',
+          },
+          {
+            ...buildFact(),
+            id: 'q_022',
+            label: 'Income: Salary',
+            display_value: '294,000.00 HKD',
+            field_path: 'metrics.income_summary.0',
+            raw_fields: ['Salary'],
+            tool_name: 'quant_deep_scan',
+            api_endpoint: 'ledger_sql/get_income_by_period',
+            group: 'income_source',
+            query_timestamp: '2026-06-12T13:50:00',
+          },
+          {
+            ...buildFact(),
+            id: 'q_024',
+            label: 'HSBC One account balance',
+            display_value: 'HKD 139,108.01',
+            field_path: 'accounts.2.current_balance',
+            tool_name: 'ledger_accounts_read',
+            api_endpoint: 'GET /accounts/read-summary',
+            calculation_method: 'Ledger account current balance',
+            query_timestamp: '2026-06-12T13:50:00',
+          },
+          {
+            ...buildFact(),
+            id: 'q_032',
+            label: 'Amex Platinum card amount due',
+            source: 'calc',
+            display_value: 'HKD 1,289.00',
+            field_path: 'accounts.7.repayment_summary.amount_due',
+            tool_name: 'ledger_accounts_read',
+            api_endpoint: 'GET /accounts/read-summary',
+            calculation_method: 'Pending statement due or profile-based next statement forecast',
+            query_timestamp: '2026-06-12T13:50:00',
+          },
+          {
+            ...buildFact(),
+            id: 'q_040',
+            label: 'Budget Avg Income',
+            display_value: '33,666.67 HKD',
+            field_path: 'budget_diagnostics.avg_income',
+            tool_name: 'quant_get_budget_diagnostics',
+            api_endpoint: 'ledger_sql/get_budget_category_diagnostics',
+            query_timestamp: '2026-06-12T13:50:00',
+          },
+        ]}
+      />
+    )
+
+    expect(screen.getByText('Net worth')).toBeInTheDocument()
+    expect(screen.getByText('Burn rate')).toBeInTheDocument()
+    expect(screen.getByText('Expense total')).toBeInTheDocument()
+    expect(screen.getByText('Income total')).toBeInTheDocument()
+    expect(screen.getByText('Account balance')).toBeInTheDocument()
+    expect(screen.getByText('Card amount due')).toBeInTheDocument()
+    expect(screen.getByText('Budget average income')).toBeInTheDocument()
+    expect(screen.getByText('Rent')).toBeInTheDocument()
+    expect(screen.getByText('Salary')).toBeInTheDocument()
+    expect(screen.getByText('HSBC One')).toBeInTheDocument()
+    expect(screen.getByText('Amex Platinum')).toBeInTheDocument()
+    expect(screen.getAllByText('Jun 12, 13:50')).toHaveLength(7)
+    expect(screen.queryByText('q_001')).not.toBeInTheDocument()
+    expect(screen.queryByText('q_007')).not.toBeInTheDocument()
+    expect(screen.queryByText('q_012')).not.toBeInTheDocument()
+    expect(screen.queryByText('quant_get_balance')).not.toBeInTheDocument()
+    expect(screen.queryByText('quant_deep_scan')).not.toBeInTheDocument()
+    expect(screen.queryByText('ledger_accounts_read')).not.toBeInTheDocument()
+    expect(screen.queryByText('ledger_sql/get_net_worth')).not.toBeInTheDocument()
+    expect(screen.queryByText('ledger_sql/get_monthly_cashflow')).not.toBeInTheDocument()
+    expect(screen.queryByText('ledger_sql/get_expenses_by_period')).not.toBeInTheDocument()
+    expect(screen.queryByText('ledger_sql/get_income_by_period')).not.toBeInTheDocument()
+    expect(screen.queryByText('GET /accounts/read-summary')).not.toBeInTheDocument()
+    expect(screen.queryByText('Ledger account current balance')).not.toBeInTheDocument()
+    expect(
+      screen.queryByText('Pending statement due or profile-based next statement forecast')
+    ).not.toBeInTheDocument()
+  })
+
+  it('renders derived calc facts in the source list without raw tool or formula strings', () => {
+    const ReferenceList = (widgets as { ReferenceList?: ComponentType<Record<string, unknown>> })
+      .ReferenceList
+
+    render(
+      <ReferenceList
+        defaultOpen
+        facts={[
+          {
+            ...buildFact(),
+            id: 'q_005',
+            label: 'Zero-Income Emergency Coverage (6-mo)',
+            source: 'calc',
+            display_value: '13.0个月',
+            field_path: 'metrics.net_worth.financial_structure.liquidity_coverage_months',
+            tool_name: 'quant_deep_scan',
+            calculation_method: 'Liquid assets / avg monthly expenses; assumes income stops.',
+            query_timestamp: '2026-06-12T13:50:00',
+          },
+          {
+            ...buildFact(),
+            id: 'q_006',
+            label: 'Net-Burn Runway (6-mo)',
+            source: 'calc',
+            display_value: '∞ (收入稳定)',
+            field_path: 'metrics.survival_runway.months',
+            tool_name: 'quant_deep_scan',
+            calculation_method: 'Liquid assets / avg monthly net burn (6-mo cash flow)',
+            query_timestamp: '2026-06-12T13:50:00',
+          },
+          {
+            ...buildFact(),
+            id: 'q_011',
+            label: 'Savings Rate (6-mo)',
+            source: 'calc',
+            display_value: '21.9%',
+            field_path: 'metrics.savings_rate',
+            tool_name: 'quant_deep_scan',
+            calculation_method: 'avg net flow / avg income (6-mo ledger cash flow)',
+            query_timestamp: '2026-06-12T13:50:00',
+          },
+          {
+            ...buildFact(),
+            id: 'q_034',
+            label: 'Net-Burn Runway (3-mo)',
+            source: 'calc',
+            display_value: '0.0个月',
+            field_path: 'metrics.survival_runway.months',
+            tool_name: 'quant_get_budget_diagnostics',
+            calculation_method: 'Liquid assets / avg monthly net burn (3-mo cash flow)',
+            query_timestamp: '2026-06-12T13:50:00',
+          },
+        ]}
+      />
+    )
+
+    expect(screen.getByText('Zero-income emergency coverage')).toBeInTheDocument()
+    expect(screen.getAllByText('Net-burn runway')).toHaveLength(2)
+    expect(screen.getByText('Savings rate')).toBeInTheDocument()
+    expect(screen.getByText('Liquid assets / average monthly expenses')).toBeInTheDocument()
+    expect(screen.getAllByText('Liquid assets / average monthly net burn')).toHaveLength(2)
+    expect(screen.getByText('average net flow / average income')).toBeInTheDocument()
+    expect(screen.getByText('6-month cash flow')).toBeInTheDocument()
+    expect(screen.getByText('6-month ledger cash flow')).toBeInTheDocument()
+    expect(screen.getByText('3-month cash flow')).toBeInTheDocument()
+    expect(screen.getByText('Income stops')).toBeInTheDocument()
+    expect(screen.getAllByText('Jun 12, 13:50')).toHaveLength(4)
+    expect(screen.queryByText('q_005')).not.toBeInTheDocument()
+    expect(screen.queryByText('q_034')).not.toBeInTheDocument()
+    expect(screen.queryByText('quant_deep_scan')).not.toBeInTheDocument()
+    expect(screen.queryByText('quant_get_budget_diagnostics')).not.toBeInTheDocument()
+    expect(
+      screen.queryByText('Liquid assets / avg monthly expenses; assumes income stops.')
+    ).not.toBeInTheDocument()
+    expect(
+      screen.queryByText('avg net flow / avg income (6-mo ledger cash flow)')
+    ).not.toBeInTheDocument()
+  })
+
+  it('keeps non-budget facts in the source list unchanged', () => {
+    const ReferenceList = (widgets as { ReferenceList?: ComponentType<Record<string, unknown>> })
+      .ReferenceList
+
+    render(
+      <ReferenceList
+        defaultOpen
+        facts={[
+          {
+            ...buildFact(),
+            id: 'q_raw',
+            label: 'Monthly Expense: 2026-04 (Groceries)',
+            display_value: '2,276.23 HKD',
+            calculation_method: 'Sum of read-only expense transactions in the requested period',
+            field_path: 'expense_breakdown.trend.1.amount',
+            tool_name: 'quant_get_expenses',
+            api_endpoint: 'ledger_sql/get_expenses_by_period',
+          },
+        ]}
+      />
+    )
+
+    expect(screen.getByText('q_raw')).toBeInTheDocument()
+    expect(screen.getByText('Monthly Expense: 2026-04 (Groceries)')).toBeInTheDocument()
+    expect(screen.getByText('quant_get_expenses')).toBeInTheDocument()
+    expect(screen.getByText('ledger_sql/get_expenses_by_period')).toBeInTheDocument()
+    expect(
+      screen.getByText('Sum of read-only expense transactions in the requested period')
+    ).toBeInTheDocument()
   })
 })

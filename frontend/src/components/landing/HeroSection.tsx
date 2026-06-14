@@ -75,7 +75,12 @@ function AnswerCard({
       </div>
 
       <div className={`mt-6 ${COMPACT_ANSWER_TYPOGRAPHY}`}>
-        <StructuredDocumentRenderer parts={parts} facts={facts} verifiedClaims={verifiedClaims} />
+        <StructuredDocumentRenderer
+          parts={parts}
+          facts={facts}
+          verifiedClaims={verifiedClaims}
+          factHoverScale={0.9}
+        />
       </div>
     </div>
   )

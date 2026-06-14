@@ -15,6 +15,7 @@ import { StatementStatusIcon } from '@/components/accounts/StatementStatusIcon'
 import type { FactRow, VerifiedClaim } from '@/shared/api/streaming'
 import { cn } from '../../lib/utils'
 
+import { getPresentedFactDisplay } from './factDisplayPresenter'
 import { formatFactHoverTime } from './factHoverCopy'
 
 interface FactSpanProps {
@@ -23,6 +24,7 @@ interface FactSpanProps {
   onSelect?: (factId: string) => void
   selected?: boolean
   className?: string
+  hoverScale?: number
 }
 
 const HOVER_SHOW_MS = 200
@@ -141,6 +143,31 @@ const hasVisibleRows = (group: FactHoverGroup): boolean => group.rows.some((row)
 const titleCase = (value: string): string =>
   value.trim().replace(/^\w/, (char) => char.toUpperCase())
 
+const sentenceCase = (value: string): string => {
+  const cleaned = value.trim().replace(/_/g, ' ')
+  return cleaned.replace(/^\w/, (char) => char.toUpperCase())
+}
+
+const structuredCalculationRows = (method: string): FactHoverRow[] => {
+  const parts = method
+    .split(';')
+    .map((part) => part.trim())
+    .filter(Boolean)
+  if (parts.length < 2 || !parts.every((part) => part.includes('='))) {
+    return []
+  }
+
+  return parts
+    .map((part): FactHoverRow | null => {
+      const [rawKey, ...rawValueParts] = part.split('=')
+      if (!rawKey) return null
+      const label = sentenceCase(rawKey)
+      const value = rawValueParts.join('=').trim()
+      return label && value ? { label, value: value.replace(/_/g, ' ') } : null
+    })
+    .filter((row): row is FactHoverRow => row !== null)
+}
+
 const stringFromFactMetadata = (fact: FactRow, key: string): string | null => {
   const value = fact.metadata?.[key]
   return typeof value === 'string' && value.trim() ? value.trim() : null
@@ -212,6 +239,11 @@ const recentSpendingPeriodFromFact = (fact: FactRow): string | null => {
 }
 
 const factHoverHeader = (fact: FactRow): FactHoverHeader => {
+  const presentedDisplay = getPresentedFactDisplay(fact)
+  if (presentedDisplay) {
+    return { title: presentedDisplay.title }
+  }
+
   if (!isLedgerRecentSpendingFact(fact)) {
     const title = expenseHoverTitle(fact)
     if (title) {
@@ -287,6 +319,10 @@ const factCalculationRows = (fact: FactRow): FactHoverRow[] => {
       { label: 'Window', value: 'Proposed budget month' },
     ]
   }
+  const structuredRows = structuredCalculationRows(method)
+  if (structuredRows.length > 0) {
+    return structuredRows
+  }
   return fact.calculation_method ? [{ label: 'Calculation', value: humanizeMethod(method) }] : []
 }
 
@@ -337,6 +373,7 @@ export const FactSpan = ({
   onSelect,
   selected = false,
   className,
+  hoverScale = 1,
 }: FactSpanProps) => {
   const triggerRef = useRef<HTMLButtonElement>(null)
   const cardRef = useRef<HTMLDivElement>(null)
@@ -375,12 +412,16 @@ export const FactSpan = ({
     const card = cardRef.current
     const gap = 8
     const margin = 12
+    const scale = Number.isFinite(hoverScale) && hoverScale > 0 ? hoverScale : 1
     const viewportWidth = window.innerWidth
     const viewportHeight = window.innerHeight
-    const width = card?.offsetWidth || 256
-    const measuredHeight = card?.offsetHeight || 140
-    const maxHeight = Math.max(120, viewportHeight - margin * 2)
-    const height = Math.min(measuredHeight, maxHeight)
+    const unscaledWidth = card?.offsetWidth || 256
+    const unscaledMeasuredHeight = card?.offsetHeight || 140
+    const width = unscaledWidth * scale
+    const measuredHeight = unscaledMeasuredHeight * scale
+    const maxVisualHeight = Math.max(120, viewportHeight - margin * 2)
+    const maxHeight = maxVisualHeight / scale
+    const height = Math.min(measuredHeight, maxVisualHeight)
     const maxLeft = viewportWidth - margin - width
     const left = Math.max(margin, Math.min(rect.left, maxLeft))
     const belowTop = rect.bottom + gap
@@ -405,11 +446,17 @@ export const FactSpan = ({
       left,
       width: 'min(16rem, calc(100vw - 1.5rem))',
       maxHeight,
-      overflowY: measuredHeight > maxHeight ? 'auto' : 'visible',
+      overflowY: measuredHeight > maxVisualHeight ? 'auto' : 'visible',
       overscrollBehavior: 'contain',
       zIndex: 100,
+      ...(scale !== 1
+        ? {
+            transform: `scale(${scale})`,
+            transformOrigin: 'top left',
+          }
+        : null),
     })
-  }, [open])
+  }, [open, hoverScale])
 
   useEffect(() => {
     if (!open) {
@@ -427,6 +474,7 @@ export const FactSpan = ({
   const hoverId = `fact-hover-${fact.id}`
   const timeStr = formatFactHoverTime(fact.query_timestamp)
   const header = factHoverHeader(fact)
+  const presentedDisplay = getPresentedFactDisplay(fact)
   const transactionDescription = stringFromFactMetadata(fact, 'transaction_description')
   const accountName = stringFromFactMetadata(fact, 'account_name')
   const transactionDate = transactionDateFromFact(fact)
@@ -438,36 +486,51 @@ export const FactSpan = ({
   const summaryCurrency = isRecentSpendingSummaryFact(fact)
     ? stringFromFactMetadata(fact, 'currency')
     : null
-  const budgetGroups: FactHoverGroup[] = [
-    {
-      title: 'Value',
-      rows: compactFactHoverRows([
-        transactionDescription ? { label: 'Description', value: transactionDescription } : null,
-        { label: 'Amount', value: fact.display_value },
-        transactionCount ? { label: 'Transactions', value: transactionCount } : null,
-        summaryCurrency ? { label: 'Currency', value: summaryCurrency } : null,
-      ]),
-    },
-    {
-      title: 'Source',
-      rows: compactFactHoverRows([
-        accountName ? { label: 'Account', value: accountName } : null,
-        transactionDate ? { label: 'Date', value: transactionDate } : null,
-        expensePeriod ? { label: 'Period', value: expensePeriod } : null,
-        matchQuery ? { label: 'Query', value: matchQuery } : null,
-        expenseCategory ? { label: 'Category', value: expenseCategory } : null,
-        timeStr ? { label: 'Captured', value: timeStr, hidden: true } : null,
-      ]),
-    },
-    {
-      title: 'Method',
-      rows: compactFactHoverRows([
-        ...factCalculationRows(fact),
-        fact.field_path ? { label: 'Field', value: humanizeFactPath(fact.field_path) } : null,
-        fact.tool_name ? { label: 'Tool', value: humanizeToolName(fact.tool_name) } : null,
-      ]),
-    },
-  ].filter(hasVisibleRows)
+  const budgetGroups: FactHoverGroup[] = (
+    presentedDisplay
+      ? [
+          {
+            title: 'Value',
+            rows: [{ label: 'Amount', value: fact.display_value }],
+          },
+          {
+            title: 'Meta',
+            rows: presentedDisplay.meta,
+          },
+        ]
+      : [
+          {
+            title: 'Value',
+            rows: compactFactHoverRows([
+              transactionDescription
+                ? { label: 'Description', value: transactionDescription }
+                : null,
+              { label: 'Amount', value: fact.display_value },
+              transactionCount ? { label: 'Transactions', value: transactionCount } : null,
+              summaryCurrency ? { label: 'Currency', value: summaryCurrency } : null,
+            ]),
+          },
+          {
+            title: 'Source',
+            rows: compactFactHoverRows([
+              accountName ? { label: 'Account', value: accountName } : null,
+              transactionDate ? { label: 'Date', value: transactionDate } : null,
+              expensePeriod ? { label: 'Period', value: expensePeriod } : null,
+              matchQuery ? { label: 'Query', value: matchQuery } : null,
+              expenseCategory ? { label: 'Category', value: expenseCategory } : null,
+              timeStr ? { label: 'Captured', value: timeStr, hidden: true } : null,
+            ]),
+          },
+          {
+            title: 'Method',
+            rows: compactFactHoverRows([
+              ...factCalculationRows(fact),
+              fact.field_path ? { label: 'Field', value: humanizeFactPath(fact.field_path) } : null,
+              fact.tool_name ? { label: 'Tool', value: humanizeToolName(fact.tool_name) } : null,
+            ]),
+          },
+        ]
+  ).filter(hasVisibleRows)
 
   return (
     <>
