@@ -10,6 +10,8 @@ import type { CreditCardStatementResponsePaymentProgressKind } from './creditCar
 import type { CreditCardStatementResponsePaymentProgressOverpaidPercent } from './creditCardStatementResponsePaymentProgressOverpaidPercent'
 import type { CreditCardStatementResponseTimelineNodeState } from './creditCardStatementResponseTimelineNodeState'
 import type { CreditCardStatementResponseTimelineSegmentState } from './creditCardStatementResponseTimelineSegmentState'
+import type { CreditCardStatementResponseCarryForwardNote } from './creditCardStatementResponseCarryForwardNote'
+import type { CreditCardStatementResponseCarryForwardUpdatedAt } from './creditCardStatementResponseCarryForwardUpdatedAt'
 import type { CreditCardStatementResponseNotes } from './creditCardStatementResponseNotes'
 
 export interface CreditCardStatementResponse {
@@ -39,5 +41,8 @@ export interface CreditCardStatementResponse {
   source: string
   is_confirmed: boolean
   is_open: boolean
+  carry_forward_disabled?: boolean
+  carry_forward_note?: CreditCardStatementResponseCarryForwardNote
+  carry_forward_updated_at?: CreditCardStatementResponseCarryForwardUpdatedAt
   notes?: CreditCardStatementResponseNotes
 }

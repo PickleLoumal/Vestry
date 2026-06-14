@@ -17,7 +17,7 @@ export function CtaSection() {
           </ScrollReveal>
           <ScrollReveal delay={0.12}>
             <div className="mt-8 flex justify-center">
-              <AccessForm id="footer-email" centered />
+              <AccessForm id="footer-email" centered source="cta" />
             </div>
           </ScrollReveal>
         </div>

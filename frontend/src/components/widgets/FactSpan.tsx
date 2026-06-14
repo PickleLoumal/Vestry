@@ -11,10 +11,12 @@ import {
 } from 'react'
 import { createPortal } from 'react-dom'
 
+import { StatementStatusIcon } from '@/components/accounts/StatementStatusIcon'
 import type { FactRow, VerifiedClaim } from '@/shared/api/streaming'
 import { cn } from '../../lib/utils'
 
-import { formatFactHoverTime, sourceLabelEn } from './factHoverCopy'
+import { getPresentedFactDisplay } from './factDisplayPresenter'
+import { formatFactHoverTime } from './factHoverCopy'
 
 interface FactSpanProps {
   fact: FactRow
@@ -22,23 +24,76 @@ interface FactSpanProps {
   onSelect?: (factId: string) => void
   selected?: boolean
   className?: string
+  hoverScale?: number
 }
 
 const HOVER_SHOW_MS = 200
 
 const verificationUnderline = (v: VerifiedClaim | null | undefined): string => {
   if (!v) return 'decoration-zinc-300'
-  if (v.confidence >= 0.9) return 'decoration-emerald-400'
+  if (v.confidence >= 0.9) return 'decoration-vestry-accent'
   if (v.confidence >= 0.7) return 'decoration-amber-400'
   return 'decoration-red-400'
 }
 
-const confidenceLabel = (v: VerifiedClaim): string =>
-  `${Math.round(v.confidence * 100)}% ${v.match_type}`
+const friendlyCalculationMethods = new Map([
+  [
+    'Sum of read-only expense transactions in the requested period',
+    'Total expense amount in the selected period',
+  ],
+  ['Ledger expense transaction amount', 'Recorded expense amount'],
+  ['Ledger account current balance', 'Current account balance'],
+  ['Pending statement due or profile-based next statement forecast', 'Next card repayment amount'],
+  ['Ledger subscription recurring amount', 'Recurring subscription amount'],
+  ['Conservative duplicate subscription detection', 'Potential duplicate subscription amount'],
+  ['Open-cycle credit card statement forecast', 'Open-cycle statement forecast'],
+  [
+    'Existing closed credit card statement less recorded payments',
+    'Remaining amount due on closed statement',
+  ],
+  ['Upcoming payment obligation from ledger records', 'Upcoming payment amount'],
+  [
+    'Sum of upcoming payment obligations by source type and currency',
+    'Upcoming payment total by type',
+  ],
+])
+
+const friendlyToolNames = new Map([
+  ['quant_get_expenses', 'Expense breakdown lookup'],
+  ['ledger_recent_spending_read', 'Recent spending lookup'],
+  ['ledger_accounts_read', 'Account summary lookup'],
+  ['ledger_subscriptions_read', 'Subscription summary lookup'],
+  ['ledger_card_statement_read', 'Credit card statement preview'],
+  ['ledger_upcoming_payments_read', 'Upcoming payments lookup'],
+])
+
+const friendlyFieldPath = (value: string): string | null => {
+  const patterns: [RegExp, string][] = [
+    [/^expense_breakdown\.total_expense$/, 'Total expense amount'],
+    [/^expense_breakdown\.categories\.\d+\.amount$/, 'Category expense amount'],
+    [/^expense_breakdown\.categories\.\d+\.share_pct$/, 'Category share of expense'],
+    [/^expense_breakdown\.trend\.\d+\.amount$/, 'Monthly expense amount'],
+    [/^currency_totals\.\d+\.amount$/, 'Currency total amount'],
+    [/^items\.\d+\.amount$/, 'Transaction amount'],
+    [/^accounts\.\d+\.current_balance$/, 'Account current balance'],
+    [/^accounts\.\d+\.repayment_summary\.amount_due$/, 'Card amount due'],
+    [/^subscriptions\.\d+\.amount$/, 'Subscription amount'],
+    [/^duplicate_groups\.\d+\.subscriptions\.\d+\.amount$/, 'Duplicate candidate amount'],
+    [/^cards\.\d+\.forecast\.statement_amount$/, 'Forecast statement amount'],
+    [/^cards\.\d+\.forecast\.new_charges$/, 'Open-cycle new charges'],
+    [/^cards\.\d+\.pending_statement\.remaining_due$/, 'Pending statement remaining due'],
+    [/^obligations\.\d+\.amount$/, 'Payment amount'],
+    [/^summary\.\d+\.amount$/, 'Summary total amount'],
+  ]
+
+  return patterns.find(([pattern]) => pattern.test(value))?.[1] ?? null
+}
 
 const humanizeFactPath = (value: string): string =>
+  friendlyFieldPath(value) ??
   value
     .split('.')
+    .filter((part) => !/^\d+$/.test(part))
     .map((part) => {
       const knownLabels = new Map([
         ['category_allocations', 'Category allocation'],
@@ -59,19 +114,156 @@ const humanizeFactPath = (value: string): string =>
     .join(' / ')
 
 const humanizeToolName = (value: string): string =>
+  friendlyToolNames.get(value) ??
   value
     .replace(/^propose_/, '')
     .replace(/_/g, ' ')
     .replace(/\b\w/g, (char) => char.toUpperCase())
 
 const humanizeMethod = (value: string): string =>
-  value.trim().replace(/^\w/, (char) => char.toUpperCase())
+  friendlyCalculationMethods.get(value) ?? value.trim().replace(/^\w/, (char) => char.toUpperCase())
 
-type FactHoverRow = { label: string; value: string; tone?: 'default' | 'formula' }
+type FactHoverRow = {
+  label: string
+  value?: string
+  tone?: 'default' | 'formula'
+  hidden?: boolean
+}
 type FactHoverGroup = { title: string; rows: FactHoverRow[] }
+type FactHoverHeader = {
+  title: string
+  subtitle?: string
+}
 
 const compactFactHoverRows = (rows: Array<FactHoverRow | null>): FactHoverRow[] =>
   rows.filter((row): row is FactHoverRow => row !== null)
+
+const hasVisibleRows = (group: FactHoverGroup): boolean => group.rows.some((row) => !row.hidden)
+
+const titleCase = (value: string): string =>
+  value.trim().replace(/^\w/, (char) => char.toUpperCase())
+
+const sentenceCase = (value: string): string => {
+  const cleaned = value.trim().replace(/_/g, ' ')
+  return cleaned.replace(/^\w/, (char) => char.toUpperCase())
+}
+
+const structuredCalculationRows = (method: string): FactHoverRow[] => {
+  const parts = method
+    .split(';')
+    .map((part) => part.trim())
+    .filter(Boolean)
+  if (parts.length < 2 || !parts.every((part) => part.includes('='))) {
+    return []
+  }
+
+  return parts
+    .map((part): FactHoverRow | null => {
+      const [rawKey, ...rawValueParts] = part.split('=')
+      if (!rawKey) return null
+      const label = sentenceCase(rawKey)
+      const value = rawValueParts.join('=').trim()
+      return label && value ? { label, value: value.replace(/_/g, ' ') } : null
+    })
+    .filter((row): row is FactHoverRow => row !== null)
+}
+
+const stringFromFactMetadata = (fact: FactRow, key: string): string | null => {
+  const value = fact.metadata?.[key]
+  return typeof value === 'string' && value.trim() ? value.trim() : null
+}
+
+const displayStringFromFactMetadata = (fact: FactRow, key: string): string | null => {
+  const value = fact.metadata?.[key]
+  if (typeof value === 'string') {
+    return value.trim() ? value.trim() : null
+  }
+  if (typeof value === 'number' && Number.isFinite(value)) {
+    return String(value)
+  }
+  return null
+}
+
+const transactionDateFromFact = (fact: FactRow): string | null => {
+  return stringFromFactMetadata(fact, 'transaction_date')
+}
+
+const isLedgerRecentSpendingFact = (fact: FactRow): boolean =>
+  fact.tool_name === 'ledger_recent_spending_read' ||
+  fact.api_endpoint === 'GET /transactions/recent-spending'
+
+const isRecentSpendingItemFact = (fact: FactRow): boolean =>
+  fact.group === 'recent_spending_items' || Boolean(fact.field_path?.startsWith('items.'))
+
+const isRecentSpendingSummaryFact = (fact: FactRow): boolean =>
+  fact.group === 'recent_spending_summary' ||
+  Boolean(fact.field_path?.startsWith('currency_totals.'))
+
+const expenseMetricTypeFromFact = (fact: FactRow): string | null => {
+  return stringFromFactMetadata(fact, 'metric_type')
+}
+
+const expensePeriodFromFact = (fact: FactRow): string | null => {
+  return stringFromFactMetadata(fact, 'period')
+}
+
+const expenseCategoryFromFact = (fact: FactRow): string | null => {
+  return stringFromFactMetadata(fact, 'category') ?? stringFromFactMetadata(fact, 'categories')
+}
+
+const expenseHoverTitle = (fact: FactRow): string | null => {
+  const metricType = expenseMetricTypeFromFact(fact) ?? fact.group ?? ''
+  if (metricType === 'monthly_expense') return 'Monthly expense'
+  if (metricType === 'expense_trend') return 'Monthly expense'
+  if (metricType === 'expense_category') return 'Expense'
+  if (metricType === 'expense_share') return 'Expense share'
+  if (metricType === 'expense_total') return 'Total expense'
+  if (fact.field_path?.startsWith('expense_breakdown.trend.')) return 'Monthly expense'
+  if (fact.field_path?.startsWith('expense_breakdown.categories.')) return 'Expense'
+  if (fact.field_path === 'expense_breakdown.total_expense') return 'Total expense'
+  return null
+}
+
+const recentSpendingPeriodFromFact = (fact: FactRow): string | null => {
+  const start = stringFromFactMetadata(fact, 'period_start_date')
+  const end = stringFromFactMetadata(fact, 'period_end_date')
+  if (start && end) {
+    return start === end ? start : `${start} to ${end}`
+  }
+  if (start) return `From ${start}`
+  if (end) return `Through ${end}`
+  const mode = stringFromFactMetadata(fact, 'period_mode')
+  if (mode === 'this_week') return 'This week'
+  if (mode === 'recent') return 'Recent transactions'
+  return null
+}
+
+const factHoverHeader = (fact: FactRow): FactHoverHeader => {
+  const presentedDisplay = getPresentedFactDisplay(fact)
+  if (presentedDisplay) {
+    return { title: presentedDisplay.title }
+  }
+
+  if (!isLedgerRecentSpendingFact(fact)) {
+    const title = expenseHoverTitle(fact)
+    if (title) {
+      return { title, subtitle: expenseCategoryFromFact(fact) ?? undefined }
+    }
+    return { title: fact.label }
+  }
+
+  if (isRecentSpendingSummaryFact(fact)) {
+    return { title: 'Spending total' }
+  }
+
+  if (!isRecentSpendingItemFact(fact)) {
+    return { title: 'Transaction' }
+  }
+
+  return {
+    title: titleCase(stringFromFactMetadata(fact, 'transaction_type') ?? 'Expense'),
+  }
+}
 
 const factCalculationRows = (fact: FactRow): FactHoverRow[] => {
   const method = fact.calculation_method?.trim() ?? ''
@@ -127,6 +319,10 @@ const factCalculationRows = (fact: FactRow): FactHoverRow[] => {
       { label: 'Window', value: 'Proposed budget month' },
     ]
   }
+  const structuredRows = structuredCalculationRows(method)
+  if (structuredRows.length > 0) {
+    return structuredRows
+  }
   return fact.calculation_method ? [{ label: 'Calculation', value: humanizeMethod(method) }] : []
 }
 
@@ -145,14 +341,42 @@ const FactFormula = ({ tex }: { tex: string }) => {
   )
 }
 
+const FactVerificationRing = ({ verification }: { verification: VerifiedClaim }) => {
+  const percent = Math.round(verification.confidence * 100)
+  const status = percent >= 100 ? 'paid' : percent <= 0 ? 'open' : 'partially_paid'
+  return (
+    <span
+      className="inline-flex shrink-0 items-center justify-start gap-1.5"
+      title={`${percent}% ${verification.match_type}`}
+      aria-label={`${percent}% ${verification.match_type}`}
+    >
+      <StatementStatusIcon
+        progressPercent={percent}
+        status={status}
+        size={15.5}
+        radius={5.6}
+        strokeWidth={1.25}
+        badgeSize={11.5}
+        badgeIconSize={9.5}
+        badgeOffsetX={2.8}
+        badgeOffsetY={2}
+        checkStrokeWidth={3.3}
+      />
+      <span className="text-[10px] tabular-nums text-zinc-700">{percent}%</span>
+    </span>
+  )
+}
+
 export const FactSpan = ({
   fact,
   verification,
   onSelect,
   selected = false,
   className,
+  hoverScale = 1,
 }: FactSpanProps) => {
   const triggerRef = useRef<HTMLButtonElement>(null)
+  const cardRef = useRef<HTMLDivElement>(null)
   const [open, setOpen] = useState(false)
   const [cardStyle, setCardStyle] = useState<CSSProperties>({})
   const showTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null)
@@ -185,32 +409,54 @@ export const FactSpan = ({
     }
 
     const rect = triggerRef.current.getBoundingClientRect()
+    const card = cardRef.current
     const gap = 8
-    const estimatedH = 140
-    const spaceBelow = window.innerHeight - rect.bottom - gap
-    const placeBelow = spaceBelow >= estimatedH * 0.45 || rect.top < estimatedH
-    const maxW = 'min(18rem, calc(100vw - 1.5rem))'
-    const left = Math.min(Math.max(12, rect.left), window.innerWidth - 12 - 288)
+    const margin = 12
+    const scale = Number.isFinite(hoverScale) && hoverScale > 0 ? hoverScale : 1
+    const viewportWidth = window.innerWidth
+    const viewportHeight = window.innerHeight
+    const unscaledWidth = card?.offsetWidth || 256
+    const unscaledMeasuredHeight = card?.offsetHeight || 140
+    const width = unscaledWidth * scale
+    const measuredHeight = unscaledMeasuredHeight * scale
+    const maxVisualHeight = Math.max(120, viewportHeight - margin * 2)
+    const maxHeight = maxVisualHeight / scale
+    const height = Math.min(measuredHeight, maxVisualHeight)
+    const maxLeft = viewportWidth - margin - width
+    const left = Math.max(margin, Math.min(rect.left, maxLeft))
+    const belowTop = rect.bottom + gap
+    const aboveTop = rect.top - gap - height
+    const fitsBelow = belowTop + height <= viewportHeight - margin
+    const fitsAbove = aboveTop >= margin
+    let top: number
 
-    if (placeBelow) {
-      setCardStyle({
-        position: 'fixed',
-        top: rect.bottom + gap,
-        left,
-        maxWidth: maxW,
-        zIndex: 100,
-      })
+    if (fitsBelow) {
+      top = belowTop
+    } else if (fitsAbove) {
+      top = aboveTop
     } else {
-      setCardStyle({
-        position: 'fixed',
-        top: rect.top - gap,
-        left,
-        maxWidth: maxW,
-        zIndex: 100,
-        transform: 'translateY(-100%)',
-      })
+      const spaceBelow = viewportHeight - rect.bottom - gap
+      const preferredTop = spaceBelow >= rect.top ? belowTop : aboveTop
+      top = Math.max(margin, Math.min(preferredTop, viewportHeight - margin - height))
     }
-  }, [open])
+
+    setCardStyle({
+      position: 'fixed',
+      top,
+      left,
+      width: 'min(16rem, calc(100vw - 1.5rem))',
+      maxHeight,
+      overflowY: measuredHeight > maxVisualHeight ? 'auto' : 'visible',
+      overscrollBehavior: 'contain',
+      zIndex: 100,
+      ...(scale !== 1
+        ? {
+            transform: `scale(${scale})`,
+            transformOrigin: 'top left',
+          }
+        : null),
+    })
+  }, [open, hoverScale])
 
   useEffect(() => {
     if (!open) {
@@ -227,31 +473,64 @@ export const FactSpan = ({
 
   const hoverId = `fact-hover-${fact.id}`
   const timeStr = formatFactHoverTime(fact.query_timestamp)
-  const sourceStr = sourceLabelEn(fact)
-  const budgetGroups: FactHoverGroup[] = [
-    {
-      title: 'Value',
-      rows: compactFactHoverRows([
-        { label: 'Amount', value: fact.display_value },
-        verification ? { label: 'Verification', value: confidenceLabel(verification) } : null,
-      ]),
-    },
-    {
-      title: 'Source',
-      rows: compactFactHoverRows([
-        sourceStr ? { label: 'Dataset', value: sourceStr } : null,
-        timeStr ? { label: 'Captured', value: timeStr } : null,
-      ]),
-    },
-    {
-      title: 'Method',
-      rows: compactFactHoverRows([
-        ...factCalculationRows(fact),
-        fact.field_path ? { label: 'Field', value: humanizeFactPath(fact.field_path) } : null,
-        fact.tool_name ? { label: 'Tool', value: humanizeToolName(fact.tool_name) } : null,
-      ]),
-    },
-  ].filter((group) => group.rows.length > 0)
+  const header = factHoverHeader(fact)
+  const presentedDisplay = getPresentedFactDisplay(fact)
+  const transactionDescription = stringFromFactMetadata(fact, 'transaction_description')
+  const accountName = stringFromFactMetadata(fact, 'account_name')
+  const transactionDate = transactionDateFromFact(fact)
+  const recentSpendingPeriod = recentSpendingPeriodFromFact(fact)
+  const expensePeriod = expensePeriodFromFact(fact) ?? recentSpendingPeriod
+  const expenseCategory = expenseCategoryFromFact(fact)
+  const transactionCount = displayStringFromFactMetadata(fact, 'transaction_count')
+  const matchQuery = stringFromFactMetadata(fact, 'match_query')
+  const summaryCurrency = isRecentSpendingSummaryFact(fact)
+    ? stringFromFactMetadata(fact, 'currency')
+    : null
+  const budgetGroups: FactHoverGroup[] = (
+    presentedDisplay
+      ? [
+          {
+            title: 'Value',
+            rows: [{ label: 'Amount', value: fact.display_value }],
+          },
+          {
+            title: 'Meta',
+            rows: presentedDisplay.meta,
+          },
+        ]
+      : [
+          {
+            title: 'Value',
+            rows: compactFactHoverRows([
+              transactionDescription
+                ? { label: 'Description', value: transactionDescription }
+                : null,
+              { label: 'Amount', value: fact.display_value },
+              transactionCount ? { label: 'Transactions', value: transactionCount } : null,
+              summaryCurrency ? { label: 'Currency', value: summaryCurrency } : null,
+            ]),
+          },
+          {
+            title: 'Source',
+            rows: compactFactHoverRows([
+              accountName ? { label: 'Account', value: accountName } : null,
+              transactionDate ? { label: 'Date', value: transactionDate } : null,
+              expensePeriod ? { label: 'Period', value: expensePeriod } : null,
+              matchQuery ? { label: 'Query', value: matchQuery } : null,
+              expenseCategory ? { label: 'Category', value: expenseCategory } : null,
+              timeStr ? { label: 'Captured', value: timeStr, hidden: true } : null,
+            ]),
+          },
+          {
+            title: 'Method',
+            rows: compactFactHoverRows([
+              ...factCalculationRows(fact),
+              fact.field_path ? { label: 'Field', value: humanizeFactPath(fact.field_path) } : null,
+              fact.tool_name ? { label: 'Tool', value: humanizeToolName(fact.tool_name) } : null,
+            ]),
+          },
+        ]
+  ).filter(hasVisibleRows)
 
   return (
     <>
@@ -276,6 +555,7 @@ export const FactSpan = ({
       {open &&
         createPortal(
           <div
+            ref={cardRef}
             id={hoverId}
             role="tooltip"
             style={cardStyle}
@@ -285,11 +565,18 @@ export const FactSpan = ({
             )}
           >
             <div className="flex flex-col px-3 py-2.5">
-              <div className="flex items-baseline justify-between gap-3 pb-2 shadow-[inset_0_-1px_0_0_rgba(0,0,0,0.06)]">
-                <span className="min-w-0 truncate text-[11px] font-medium text-zinc-900">
-                  {fact.label}
-                </span>
-                <span className="shrink-0 text-[10px] text-zinc-400">Fact</span>
+              <div className="pt-0.5 pb-1">
+                <div className="flex items-center justify-between gap-2.5">
+                  <span className="block min-w-0 flex-1 truncate text-[11px] font-medium text-zinc-900">
+                    {header.title}
+                  </span>
+                  {verification ? <FactVerificationRing verification={verification} /> : null}
+                </div>
+                {header.subtitle && (
+                  <p className="mt-1 min-w-0 truncate text-[10px] text-zinc-500">
+                    {header.subtitle}
+                  </p>
+                )}
               </div>
               <div className="flex flex-col py-1.5">
                 {budgetGroups.map((group) => (
@@ -302,12 +589,12 @@ export const FactSpan = ({
                     </div>
                     <dl className="flex flex-col">
                       {group.rows.map((item) => (
-                        <div key={item.label} className="py-0.5">
+                        <div key={item.label} className={cn('py-0.5', item.hidden && 'hidden')}>
                           {item.tone === 'formula' ? (
                             <div className="flex flex-col gap-1">
                               <dt className="text-[11px] text-zinc-400">{item.label}</dt>
                               <dd>
-                                <FactFormula tex={item.value} />
+                                <FactFormula tex={item.value ?? ''} />
                               </dd>
                             </div>
                           ) : (

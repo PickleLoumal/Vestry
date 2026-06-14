@@ -86,8 +86,9 @@ def test_skill_runtime_section_has_general_blocking_mandate() -> None:
 
 
 def test_skill_runtime_section_injects_recommended_ids() -> None:
-    # Layer 3 injection: when the fast classifier recommends skills, the
-    # protocol surfaces them as a strong (but non-coercive) hint block.
+    # Layer 3 injection: classifier matches count as matched skills under
+    # blocking rule 2 — loading them is a blocking requirement, and loading
+    # fact-citation alone must not satisfy it.
     section = skill_runtime_section(
         catalog_markdown="- `demo`: demo skill",
         recommended_ids=["inv-stock-eval", "fs-dcf-model"],
@@ -95,6 +96,9 @@ def test_skill_runtime_section_injects_recommended_ids() -> None:
     assert "Recommended for this turn" in section
     assert "inv-stock-eval" in section
     assert "fs-dcf-model" in section
+    recommended_block = section.split("Recommended for this turn", 1)[1]
+    assert "BLOCKING REQUIREMENT" in recommended_block
+    assert "`fact-citation` alone does NOT satisfy" in recommended_block
 
 
 def test_skill_runtime_section_ignores_empty_recommendations() -> None:

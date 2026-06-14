@@ -40,6 +40,7 @@ import { proposalStatusBadgeVariant, proposalStatusLabel } from './shared/status
 import type { DraftValue } from './shared/types'
 import { renderSubscriptionCard } from './subscription'
 import {
+  type InvoiceCurrencyTotal,
   type InvoiceSectionSubtotal,
   TransactionProposalTable,
   buildInvoiceLineMeta,
@@ -295,42 +296,46 @@ export function useProposalGroupController({
     typeof proposalGroup.created_at === 'string' && proposalGroup.created_at.trim().length > 0
       ? new Date(proposalGroup.created_at).toLocaleDateString(undefined, { dateStyle: 'medium' })
       : null
-  const invoiceTotals = useMemo(() => {
+  const invoiceCurrencyTotals = useMemo((): InvoiceCurrencyTotal[] => {
     if (invoiceLines.length === 0) {
-      return null
+      return []
     }
-    let sum = 0
-    let income = 0
-    let expense = 0
-    let currency: string | null = null
-    let supportsDirectionalSummary = true
+    const totals = new Map<string, InvoiceCurrencyTotal>()
     for (const { line } of invoiceLines) {
       if (line.amountNumeric === null || line.currency === null) {
-        return null
+        return []
       }
-      if (currency === null) {
-        currency = line.currency
-      } else if (currency !== line.currency) {
-        return null
+      const current = totals.get(line.currency) ?? {
+        currency: line.currency,
+        sum: 0,
+        income: 0,
+        expense: 0,
       }
-      sum += line.amountNumeric
+      current.sum += line.amountNumeric
       if (line.transactionType === 'income') {
-        income += line.amountNumeric
+        current.income += line.amountNumeric
       } else if (line.transactionType === 'expense') {
-        expense += line.amountNumeric
-      } else {
-        supportsDirectionalSummary = false
+        current.expense += line.amountNumeric
       }
+      totals.set(line.currency, current)
     }
-    return {
-      sum,
-      income,
-      expense,
-      net: income - expense,
-      currency,
-      showDirectionalSummary: supportsDirectionalSummary && income > 0 && expense > 0,
-    }
+    return Array.from(totals.values())
   }, [invoiceLines])
+  const invoiceTotals = useMemo(() => {
+    if (invoiceCurrencyTotals.length !== 1) {
+      return null
+    }
+    const [total] = invoiceCurrencyTotals
+    const supportsDirectionalSummary = total.sum === total.income + total.expense
+    return {
+      sum: total.sum,
+      income: total.income,
+      expense: total.expense,
+      net: total.income - total.expense,
+      currency: total.currency,
+      showDirectionalSummary: supportsDirectionalSummary && total.income > 0 && total.expense > 0,
+    }
+  }, [invoiceCurrencyTotals])
   const visibleInvoiceLines = useMemo(
     () =>
       invoiceTotals?.showDirectionalSummary
@@ -599,6 +604,7 @@ export function useProposalGroupController({
     handleBudgetPlanReject,
     invoiceDate,
     invoiceTotals,
+    invoiceCurrencyTotals,
     visibleInvoiceLines,
     invoiceSectionSubtotals,
     editingItem,
@@ -625,6 +631,7 @@ export function useProposalGroupController({
 
 export const ProposalGroupCard = (props: ProposalCardProps) => {
   const controller = useProposalGroupController(props)
+  const compactTransactionTable = Boolean(props.compactTransactionTable)
   const {
     proposalGroup,
     canAct,
@@ -661,6 +668,7 @@ export const ProposalGroupCard = (props: ProposalCardProps) => {
     handleBudgetPlanReject,
     invoiceDate,
     invoiceTotals,
+    invoiceCurrencyTotals,
     visibleInvoiceLines,
     invoiceSectionSubtotals,
     categoryLabelById,
@@ -686,6 +694,85 @@ export const ProposalGroupCard = (props: ProposalCardProps) => {
         inlineFactCtx={inlineFactCtx}
         allocationPalette={props.budgetAllocationPalette}
       />
+    )
+  }
+
+  // Instalments render as standalone schedule cards — no generic Proposal shell,
+  // header, status badge, or memo. The schedule is the object under review.
+  if (isInstallmentGroup) {
+    return (
+      <Card className="overflow-hidden rounded-[18px] border-transparent bg-card shadow-[0_0_0_1px_rgba(0,0,0,0.025),0_10px_24px_rgba(0,0,0,0.04)]">
+        <CardContent className="flex flex-col gap-0 p-0">
+          <div className="overflow-x-auto px-6 py-6">
+            <div className="flex flex-col gap-4">
+              {items.map((item, index) => (
+                <Fragment key={item.item_id}>
+                  {index > 0 ? <Separator className="my-5 bg-zinc-100" decorative /> : null}
+                  {renderInstallmentCard(
+                    proposalGroup,
+                    item,
+                    editingItemId === item.item_id,
+                    editableFieldsForItem(item),
+                    draftValues,
+                    setDraftValues,
+                    startEdit,
+                    cancelEdit,
+                    saveEdit,
+                    savingEdit,
+                    canEdit,
+                    proposalLedgerDraftCtx,
+                    editingItemId === item.item_id && editingItemMissingRequiredTag,
+                    installmentPolicyTogglePending,
+                    canEdit && onEditProposalGroupItem
+                      ? (fieldKey) => {
+                          void toggleInstallmentPolicyField(item, fieldKey)
+                        }
+                      : undefined
+                  )}
+                </Fragment>
+              ))}
+            </div>
+          </div>
+        </CardContent>
+
+        {isPendingGroup && hasPendingItems ? (
+          <div className="flex flex-wrap items-center justify-end gap-1.5 bg-background px-6 pb-[22px] pt-2">
+            <Button
+              type="button"
+              variant="ghost"
+              size="sm"
+              className="h-7 gap-1.5 px-1.5 text-[12px] font-normal text-zinc-500 hover:text-zinc-800"
+              disabled={!canAct || pendingAction !== null || savingEdit || !onRejectProposalGroup}
+              aria-disabled={installmentPolicyTogglePending !== null}
+              aria-busy={pendingAction === 'reject'}
+              onClick={() => {
+                void handleGroupDecision(false)
+              }}
+            >
+              {pendingAction === 'reject' ? 'Rejecting…' : groupRejectLabel}
+            </Button>
+            <Button
+              type="button"
+              size="sm"
+              className="h-7 gap-1 rounded-md px-2.5 text-[12px] font-medium"
+              disabled={
+                !canAct ||
+                pendingAction !== null ||
+                savingEdit ||
+                hasMissingRequiredTags ||
+                !onApproveProposalGroup
+              }
+              aria-disabled={installmentPolicyTogglePending !== null}
+              aria-busy={pendingAction === 'approve'}
+              onClick={() => {
+                void handleGroupDecision(true)
+              }}
+            >
+              {pendingAction === 'approve' ? 'Approving…' : groupApproveLabel}
+            </Button>
+          </div>
+        ) : null}
+      </Card>
     )
   }
 
@@ -730,10 +817,7 @@ export const ProposalGroupCard = (props: ProposalCardProps) => {
                         size="sm"
                         className="h-7 gap-1.5 px-1.5 text-[12px] font-normal text-zinc-500 hover:text-zinc-800"
                         disabled={
-                          !canAct ||
-                          pendingAction !== null ||
-                          savingEdit ||
-                          !onRejectProposalGroup
+                          !canAct || pendingAction !== null || savingEdit || !onRejectProposalGroup
                         }
                         aria-busy={pendingAction === 'reject'}
                         onClick={() => {
@@ -747,10 +831,7 @@ export const ProposalGroupCard = (props: ProposalCardProps) => {
                         size="sm"
                         className="h-7 gap-1 rounded-md px-2.5 text-[12px] font-medium"
                         disabled={
-                          !canAct ||
-                          pendingAction !== null ||
-                          savingEdit ||
-                          !onApproveProposalGroup
+                          !canAct || pendingAction !== null || savingEdit || !onApproveProposalGroup
                         }
                         aria-busy={pendingAction === 'approve'}
                         onClick={() => {
@@ -826,7 +907,13 @@ export const ProposalGroupCard = (props: ProposalCardProps) => {
       ) : null}
 
       <CardContent className="flex flex-col gap-0 p-0">
-        <div className={cn('overflow-x-auto px-6 pb-5', isSubscriptionGroup && 'pb-30 pt-5')}>
+        <div
+          className={cn(
+            'overflow-x-auto pb-5',
+            compactTransactionTable ? 'px-4 md:px-5' : 'px-6',
+            isSubscriptionGroup && 'pb-30 pt-5'
+          )}
+        >
           {isInstallmentGroup ? (
             <div className="flex flex-col gap-4">
               {items.map((item) => (
@@ -881,9 +968,11 @@ export const ProposalGroupCard = (props: ProposalCardProps) => {
             <TransactionProposalTable
               proposalGroup={proposalGroup}
               items={items}
+              compact={compactTransactionTable}
               invoiceDate={invoiceDate}
               visibleInvoiceLines={visibleInvoiceLines}
               invoiceTotals={invoiceTotals}
+              invoiceCurrencyTotals={invoiceCurrencyTotals}
               invoiceSectionSubtotals={invoiceSectionSubtotals}
               editingItemId={editingItemId}
               canEdit={canEdit}

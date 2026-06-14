@@ -71,6 +71,46 @@ def test_citation_normalizer_module_exists() -> None:
     assert importlib.util.find_spec("vestry.orchestrator.citation_normalizer") is not None
 
 
+def test_final_fact_evidence_preserves_display_metadata() -> None:
+    from vestry.orchestrator.langgraph.nodes import _evidence_from_fact_rows
+    from vestry.presentation.schemas.streaming import FactRow
+
+    fact = FactRow(
+        id="q_014",
+        source="quant",
+        kind="metric",
+        label="Monthly Expense: 2026-04 (Groceries)",
+        numeric_value=2276.23,
+        display_value="2,276.23 HKD",
+        unit=None,
+        currency="HKD",
+        query_timestamp="2026-06-10T14:44:00Z",
+        tool_name="quant_get_expenses",
+        api_endpoint=None,
+        field_path="expense_breakdown.trend.0.amount",
+        raw_fields=None,
+        url=None,
+        calculation_method=None,
+        confidence=1,
+        fact_scope="user_financial",
+        group="expense_trend",
+        metadata={
+            "metric_type": "monthly_expense",
+            "period": "2026-04",
+            "category": "Groceries",
+        },
+        display_order=14,
+    )
+
+    evidence, _provenance = _evidence_from_fact_rows((fact,))
+
+    assert evidence[0].metadata["metadata"] == {
+        "metric_type": "monthly_expense",
+        "period": "2026-04",
+        "category": "Groceries",
+    }
+
+
 def test_citation_normalizer_normalizes_variants_and_buffers_tail() -> None:
     assert importlib.util.find_spec("vestry.orchestrator.citation_normalizer") is not None
 
@@ -661,7 +701,34 @@ async def test_synthesis_node_service_emits_structured_display_metadata_for_tool
                     "discovered_tool_names": ["risk_optimize_allocation"],
                 },
                 duration_ms=7,
-                facts=[],
+                facts=[
+                    {
+                        "id": "q_001",
+                        "source": "quant",
+                        "kind": "metric",
+                        "label": "Coffee expense (2026-06-10)",
+                        "numeric_value": 39.0,
+                        "display_value": "HKD 39.00",
+                        "unit": "currency",
+                        "currency": "HKD",
+                        "query_timestamp": "2026-06-10T14:00:00Z",
+                        "tool_name": "ledger_recent_spending_read",
+                        "api_endpoint": "GET /transactions/recent-spending",
+                        "field_path": "items.0.amount",
+                        "calculation_method": "Ledger expense transaction amount",
+                        "confidence": 1.0,
+                        "fact_scope": "user_financial",
+                        "group": "recent_spending_items",
+                        "metadata": {
+                            "transaction_id": "tx-1",
+                            "transaction_description": "Coffee",
+                            "transaction_type": "expense",
+                            "transaction_date": "2026-06-10",
+                            "account_id": "acct-1",
+                            "account_name": "HSBC Pulse HKD",
+                        },
+                    }
+                ],
             )
             yield RuntimeTextDelta(text="Display contract ready.")
             yield RuntimeCompleted(
@@ -731,3 +798,11 @@ async def test_synthesis_node_service_emits_structured_display_metadata_for_tool
     assert result_display["group"] == "runtime"
     assert result_display["collapse_kind"] == "search"
     assert result_display["label"] == "Discovered 1 deferred tool."
+    assert result_event.evidence[0].metadata["metadata"] == {
+        "transaction_id": "tx-1",
+        "transaction_description": "Coffee",
+        "transaction_type": "expense",
+        "transaction_date": "2026-06-10",
+        "account_id": "acct-1",
+        "account_name": "HSBC Pulse HKD",
+    }

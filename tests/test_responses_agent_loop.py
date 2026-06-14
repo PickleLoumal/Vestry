@@ -180,9 +180,9 @@ async def test_responses_agent_loop_executes_tool_cycle_and_resumes_previous_res
     assert non_reasoning_events[4] == RuntimeCompleted(
         response_id="resp_2",
         usage={
-            "input_tokens": 4,
-            "output_tokens": 14,
-            "reasoning_tokens": 1,
+            "input_tokens": 14,
+            "output_tokens": 22,
+            "reasoning_tokens": 3,
         },
     )
 

@@ -32,7 +32,7 @@ export function StatementStatusIcon({
   ringGap = 2.8,
   progressColorClassName = 'text-indigo-500',
   trackColorClassName = 'text-zinc-300',
-  doneColorClassName = 'text-zinc-300',
+  doneColorClassName = 'text-emerald-400',
   checkColorClassName = 'text-zinc-600',
   checkStrokeWidth = 3.7,
   checkShortArmLength = 6,

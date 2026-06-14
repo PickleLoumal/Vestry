@@ -28,6 +28,9 @@ def test_statement_model_defaults() -> None:
     assert statement.status == "closed"
     assert statement.source == "derived"
     assert statement.is_confirmed is False
+    assert statement.carry_forward_disabled is False
+    assert statement.carry_forward_note is None
+    assert statement.carry_forward_updated_at is None
 
 
 def test_statement_payment_model_links_statement_and_transaction() -> None:

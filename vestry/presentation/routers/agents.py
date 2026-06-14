@@ -491,6 +491,7 @@ def _submit_ws_op(actor_handle, op, *, actor: str) -> None:
                 user_id=actor,
                 provider=op.provider,
                 provider_model=op.provider_model,
+                provider_options=op.provider_options,
                 current_route=op.current_route,
                 active_ledger_id=op.active_ledger_id,
                 enable_web_search=op.enable_web_search,

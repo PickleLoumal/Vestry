@@ -9,9 +9,11 @@ from __future__ import annotations
 from fastapi import APIRouter, Depends, HTTPException, Path, Query
 
 from vestry.application.services.app_store import lookup_app_store_metadata
+from vestry.application.services.ledger_reads import LedgerReadService
 from vestry.application.services.subscription_icons import resolve_subscription_icon
 from vestry.presentation.dependencies import CurrentUser, get_current_user
 from vestry.presentation.dependencies.ledger import SubscriptionRepositoryDep
+from vestry.presentation.schemas.ledger_reads import LedgerSubscriptionsReadResponse
 from vestry.presentation.schemas.subscriptions import (
     SubscriptionAppStoreLookupResponse,
     SubscriptionAutoPostResponse,
@@ -39,6 +41,18 @@ async def list_subscriptions(
         items=[SubscriptionResponse.model_validate(row) for row in rows],
         total=len(rows),
     )
+
+
+@router.get(
+    "/read-summary",
+    response_model=LedgerSubscriptionsReadResponse,
+)
+async def read_subscriptions_summary(
+    _current_user: CurrentUser = Depends(get_current_user),
+    active_only: bool = Query(True),
+) -> LedgerSubscriptionsReadResponse:
+    payload = await LedgerReadService().subscriptions_summary(active_only=active_only)
+    return LedgerSubscriptionsReadResponse.model_validate(payload)
 
 
 @router.post("", response_model=SubscriptionResponse)

@@ -1,5 +1,5 @@
 import { useChatStream } from '@/components/chat/ChatStreamProvider'
-import { useCallback, type Dispatch, type SetStateAction } from 'react'
+import { type Dispatch, type SetStateAction, useCallback } from 'react'
 import { getModelById } from './chatModelSelection'
 import { chatPageActions } from './chatPageReducer'
 import { buildAskedQuestionTimelineEvent } from './chatStreamUtils'
@@ -76,6 +76,9 @@ const activeTipInteractionId = (messages: ChatMessage[]): string | null => {
 const mentionsStillPresent = (query: string, mentions: ChatMention[] | undefined): ChatMention[] =>
   (mentions ?? []).filter((mention) => query.includes(`@${mention.label_snapshot}`))
 
+const providerOptionsFor = (selectedModel: ReturnType<typeof getModelById>) =>
+  selectedModel.provider === 'glm' ? { thinking: selectedModel.id === 'glm-thinking' } : undefined
+
 export function useAgentAnalyzeStream({
   input,
   setInput,
@@ -124,17 +127,29 @@ export function useAgentAnalyzeStream({
       setMentions([])
 
       const selectedModel = getModelById(modelPreference)
+      const providerOptions = providerOptionsFor(selectedModel)
       sendUserTurn({
         op: 'user_turn',
         query,
         provider: selectedModel.provider,
         provider_model: selectedModel.providerModel,
+        ...(providerOptions ? { provider_options: providerOptions } : {}),
         enable_web_search: webSearchEnabled,
-        mentions: queryMentions as unknown as Array<Record<string, unknown>>,
+        mentions: queryMentions as unknown as Record<string, unknown>[],
         mode: 'new',
       })
     },
-    [input, mentions, modelPreference, sendUserTurn, sessionId, setInput, setMentions, store, webSearchEnabled]
+    [
+      input,
+      mentions,
+      modelPreference,
+      sendUserTurn,
+      sessionId,
+      setInput,
+      setMentions,
+      store,
+      webSearchEnabled,
+    ]
   )
 
   const handleEditMessage = useCallback(
@@ -158,6 +173,7 @@ export function useAgentAnalyzeStream({
       setInput('')
       setMentions([])
 
+      const providerOptions = providerOptionsFor(selectedModel)
       const requestId = crypto.randomUUID()
       store.startBranchTurn(sessionId, {
         requestId,
@@ -171,12 +187,22 @@ export function useAgentAnalyzeStream({
         query,
         provider: selectedModel.provider,
         provider_model: selectedModel.providerModel,
+        ...(providerOptions ? { provider_options: providerOptions } : {}),
         enable_web_search: webSearchEnabled,
-        mentions: (editedUserMessage.mentions ?? []) as unknown as Array<Record<string, unknown>>,
+        mentions: (editedUserMessage.mentions ?? []) as unknown as Record<string, unknown>[],
         expected_active_tip_interaction_id: expectedActiveTipInteractionId,
       })
     },
-    [chatHistory, modelPreference, sendUserTurn, sessionId, setInput, setMentions, store, webSearchEnabled]
+    [
+      chatHistory,
+      modelPreference,
+      sendUserTurn,
+      sessionId,
+      setInput,
+      setMentions,
+      store,
+      webSearchEnabled,
+    ]
   )
 
   const handleRegenerate = useCallback(
@@ -198,6 +224,7 @@ export function useAgentAnalyzeStream({
       }
 
       const selectedModel = getModelById(modelPreference)
+      const providerOptions = providerOptionsFor(selectedModel)
       const expectedActiveTipInteractionId = activeTipInteractionId(chatHistory)
       const requestId = crypto.randomUUID()
       store.startBranchTurn(sessionId, {
@@ -213,6 +240,7 @@ export function useAgentAnalyzeStream({
         query: userMessage.content,
         provider: selectedModel.provider,
         provider_model: selectedModel.providerModel,
+        ...(providerOptions ? { provider_options: providerOptions } : {}),
         enable_web_search: webSearchEnabled,
         expected_active_tip_interaction_id: expectedActiveTipInteractionId,
       })
@@ -256,7 +284,10 @@ export function useAgentAnalyzeStream({
         arguments: merged.arguments,
       })
       if (answeredQuestionStep) {
-        store.dispatch(sessionId, chatPageActions.appendThinkingChunks(messageId, [answeredQuestionStep]))
+        store.dispatch(
+          sessionId,
+          chatPageActions.appendThinkingChunks(messageId, [answeredQuestionStep])
+        )
       }
       sendToolPermission({
         op: 'tool_permission',

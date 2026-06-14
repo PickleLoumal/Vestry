@@ -116,6 +116,7 @@ def normalize_optional_identifier(value: str | None) -> str | None:
 class ProviderName(StrEnum):
     XAI = "xai"
     GEMINI = "gemini"
+    GLM = "glm"
 
 
 class GraphPhase(StrEnum):

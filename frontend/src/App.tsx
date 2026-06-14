@@ -1,4 +1,5 @@
 import { RequireUser } from '@/components/auth/RequireUser'
+import { UserDataCacheBoundary } from '@/components/auth/UserDataCacheBoundary'
 import { ChatStreamProvider } from '@/components/chat/ChatStreamProvider'
 import { Toaster } from '@/components/ui/sonner'
 import { AdminAuthProvider } from '@/contexts/AdminAuthContext'
@@ -91,9 +92,11 @@ function App() {
       <BrowserRouter>
         <AdminAuthProvider>
           <UserAuthProvider>
-            <ChatStreamProvider>
-              <AppContent />
-            </ChatStreamProvider>
+            <UserDataCacheBoundary>
+              <ChatStreamProvider>
+                <AppContent />
+              </ChatStreamProvider>
+            </UserDataCacheBoundary>
             <Toaster />
           </UserAuthProvider>
         </AdminAuthProvider>

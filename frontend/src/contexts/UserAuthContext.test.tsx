@@ -57,6 +57,26 @@ function meResponse() {
   }
 }
 
+function meResponseFor(id: string, username: string, displayName = username) {
+  return {
+    authenticated: true,
+    id,
+    username,
+    display_name: displayName,
+    avatar_url: null,
+    is_admin: false,
+    expires_in_seconds: null,
+  }
+}
+
+function deferred<T>() {
+  let resolve!: (value: T) => void
+  const promise = new Promise<T>((res) => {
+    resolve = res
+  })
+  return { promise, resolve }
+}
+
 describe('UserAuthContext Supabase auth', () => {
   beforeEach(() => {
     vi.clearAllMocks()
@@ -113,5 +133,31 @@ describe('UserAuthContext Supabase auth', () => {
       expect.anything()
     )
     expect(screen.getByTestId('status').textContent).toBe('unauthed')
+  })
+
+  it('does not let a stale in-flight profile refresh overwrite the newly signed-in user', async () => {
+    const oldUserRefresh = deferred<ReturnType<typeof meResponseFor>>()
+    userClientMocks.get
+      .mockReturnValueOnce(oldUserRefresh.promise)
+      .mockResolvedValueOnce(meResponseFor('auth-user-2', 'new@example.test', 'New User'))
+
+    render(
+      <UserAuthProvider>
+        <Harness />
+      </UserAuthProvider>
+    )
+
+    await act(async () => {
+      screen.getByText('login').click()
+    })
+
+    await waitFor(() => expect(screen.getByTestId('email').textContent).toBe('new@example.test'))
+
+    await act(async () => {
+      oldUserRefresh.resolve(meResponseFor('auth-user-1', 'old@example.test', 'Old User'))
+      await oldUserRefresh.promise
+    })
+
+    expect(screen.getByTestId('email').textContent).toBe('new@example.test')
   })
 })

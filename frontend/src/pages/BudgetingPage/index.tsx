@@ -1,7 +1,8 @@
 import { AccountsWorkspaceHeader } from '@/components/accounts/AccountsWorkspaceHeader'
 import { BudgetScopeTable, type BudgetScopeTableRow } from '@/components/budgeting/BudgetScopeTable'
+import { MonthlyPaceCard } from '@/components/budgeting/MonthlyPaceCard'
 import { Button } from '@/components/ui/Button'
-import { Card, CardContent, CardDescription, CardHeader, CardTitle } from '@/components/ui/Card'
+import { Card, CardContent } from '@/components/ui/Card'
 import { Input } from '@/components/ui/Input'
 import { Alert, AlertDescription, AlertTitle } from '@/components/ui/alert'
 import {
@@ -12,13 +13,11 @@ import {
   DialogHeader,
   DialogTitle,
 } from '@/components/ui/dialog'
-import { Field, FieldContent, FieldDescription, FieldLabel } from '@/components/ui/field'
+import { Label } from '@/components/ui/label'
 import { Skeleton } from '@/components/ui/skeleton'
 import { cn, formatCurrency } from '@/lib/utils'
 import {
   type BudgetPlanCategoryItem,
-  type BudgetPlanPace,
-  type BudgetPlanResponse,
   type BudgetPlanSaveScope,
   type BudgetPlanTagItem,
   getBudgetPlanQueryKey,
@@ -26,18 +25,11 @@ import {
   useSaveBudgetPlan,
 } from '@/shared/api/budgetPlan'
 import { useQueryClient } from '@tanstack/react-query'
-import { useEffect, useMemo, useRef, useState } from 'react'
+import { useEffect, useMemo, useState } from 'react'
 import { toast } from 'sonner'
 
 const DEFAULT_CURRENCY = 'HKD'
 const BUDGET_NUMERIC_PATTERN = /^-?(?:(?:\d{1,3}(?:,\d{3})+)|\d+)(?:\.\d+)?$|^-?\.\d+$/
-const PACE_TICK_FALLBACK_COUNT = 240
-const PACE_TICK_EMPTY_FILL = 'rgba(228, 228, 231, 0.7)'
-const PACE_TICK_MARKER_FILL = '#f2b705'
-const PACE_TICK_CRITICAL_FILL = '#dc2626'
-const PACE_TICK_WIDTH = 2
-const PACE_TICK_GAP = 2
-const PACE_TICK_HEIGHT = 12
 
 type CategoryDrafts = Record<string, string>
 type TagDrafts = Record<string, string>
@@ -65,23 +57,6 @@ function formatMonthLabel(monthValue: string): string {
   }).format(monthValueToDate(monthValue))
 }
 
-function formatShortDate(dateValue: string): string {
-  return new Intl.DateTimeFormat('en-US', {
-    month: 'short',
-    day: 'numeric',
-  }).format(new Date(`${dateValue}T00:00:00`))
-}
-
-function clampPercent(value: number): number {
-  if (!Number.isFinite(value)) return 0
-  return Math.min(100, Math.max(0, value))
-}
-
-function formatWholePercent(value: number): string {
-  if (!Number.isFinite(value)) return '0%'
-  return `${Math.round(Math.abs(value))}%`
-}
-
 function parseBudgetDraft(value: string): number | null {
   const trimmedValue = value.trim()
   if (!trimmedValue) return null
@@ -104,38 +79,6 @@ function getErrorMessage(error: unknown): string {
   return 'Request failed, please try again.'
 }
 
-function buildStatus(
-  budget: number,
-  remaining: number
-): Pick<BudgetScopeTableRow, 'statusLabel' | 'statusVariant' | 'statusClassName'> {
-  if (budget <= 0 && remaining < 0) {
-    return {
-      statusLabel: 'Over allocation',
-      statusVariant: 'destructive',
-      statusClassName: 'text-red-700',
-    }
-  }
-  if (budget <= 0) {
-    return {
-      statusLabel: 'Unallocated',
-      statusVariant: 'outline',
-      statusClassName: 'text-zinc-600',
-    }
-  }
-  if (remaining < 0) {
-    return {
-      statusLabel: 'Over allocation',
-      statusVariant: 'destructive',
-      statusClassName: 'text-red-700',
-    }
-  }
-  return {
-    statusLabel: 'Within allocation',
-    statusVariant: 'secondary',
-    statusClassName: 'text-emerald-700',
-  }
-}
-
 function getPlanSourceLabel(sourceType: string, effectiveMonth: string | null): string {
   if (sourceType === 'override') return 'This month override'
   if (sourceType === 'template' && effectiveMonth) {
@@ -144,156 +87,14 @@ function getPlanSourceLabel(sourceType: string, effectiveMonth: string | null): 
   return 'No saved plan'
 }
 
-function getPaceStatusLabel(pace: BudgetPlanPace): string {
-  if (pace.status === 'reserve') return `${formatWholePercent(pace.delta_pct)} in reserve`
-  if (pace.status === 'deficit') return `${formatWholePercent(pace.delta_pct)} over pace`
-  if (pace.status === 'past') return 'Period complete'
-  if (pace.status === 'future') return 'Planned month'
-  if (pace.status === 'no_budget') return 'No budget set'
-  return 'On pace'
-}
-
-function getPaceResetLabel(plan: BudgetPlanResponse): string | null {
-  const pace = plan.pace
-  if (pace.status === 'past' || pace.status === 'future' || pace.status === 'no_budget') {
-    return null
-  }
-  return `Resets in ${plan.remaining_day_count}d`
-}
-
-function getPaceOutcomeLabel(pace: BudgetPlanPace): string | null {
-  if (pace.status === 'past' || pace.status === 'future' || pace.status === 'no_budget') {
-    return null
-  }
-  if (pace.eta_status === 'runs_out_before_month_end' && pace.eta_date) {
-    return `Runs out ${formatShortDate(pace.eta_date)}`
-  }
-  if (pace.eta_status === 'already_over_budget') return 'Already over budget'
-  if (pace.eta_status === 'available_after_first_elapsed_day') {
-    return 'ETA pending'
-  }
-  return 'Lasts until reset'
-}
-
-function getPaceRunOutRiskPct(pace: BudgetPlanPace): number {
-  if (pace.historical_risk_pct != null) return pace.historical_risk_pct
-  if (
-    pace.eta_status === 'runs_out_before_month_end' ||
-    pace.eta_status === 'already_over_budget'
-  ) {
-    return 100
-  }
-  return 0
-}
-
-function paceTickFillColor(filledIndex: number, filledCount: number): string {
-  if (filledCount <= 0) return PACE_TICK_EMPTY_FILL
-  const t = filledIndex / Math.max(filledCount - 1, 1)
-  if (t < 0.35) return '#5a9a88'
-  if (t < 0.7) return '#6dad95'
-  return '#77bba6'
-}
-
-function BudgetPaceTickStrip({
-  ratio,
-  paceMarkerRatio,
-  criticalRisk = false,
-}: {
-  ratio: number
-  paceMarkerRatio?: number
-  criticalRisk?: boolean
-}) {
-  const stripRef = useRef<HTMLDivElement | null>(null)
-  const [tickCount, setTickCount] = useState(PACE_TICK_FALLBACK_COUNT)
-  const tickIndices = useMemo(() => Array.from({ length: tickCount }, (_, tick) => tick), [tickCount])
-  const r = Number.isFinite(ratio) ? Math.min(1, Math.max(0, ratio)) : 0
-  const marker =
-    paceMarkerRatio != null && Number.isFinite(paceMarkerRatio)
-      ? Math.min(1, Math.max(0, paceMarkerRatio))
-      : null
-  const filled = Math.round(r * tickCount)
-  const markerIdx =
-    marker == null
-      ? null
-      : Math.min(tickCount - 1, Math.max(0, Math.round(marker * tickCount) - 1))
-  const paceMarkerLabel =
-    marker == null ? '' : `, pace marker at ${(marker * 100).toFixed(0)} percent`
-
-  useEffect(() => {
-    const strip = stripRef.current
-    if (!strip) return
-
-    const updateTickCount = () => {
-      const width = strip.clientWidth
-      const nextTickCount = Math.max(
-        1,
-        Math.floor((width + PACE_TICK_GAP) / (PACE_TICK_WIDTH + PACE_TICK_GAP))
-      )
-      setTickCount((current) => (current === nextTickCount ? current : nextTickCount))
-    }
-
-    updateTickCount()
-
-    if (typeof ResizeObserver === 'undefined') {
-      window.addEventListener('resize', updateTickCount)
-      return () => window.removeEventListener('resize', updateTickCount)
-    }
-
-    const observer = new ResizeObserver(updateTickCount)
-    observer.observe(strip)
-    return () => observer.disconnect()
-  }, [])
-
-  return (
-    <div
-      className="flex w-full items-center py-0"
-      role="img"
-      aria-label={`About ${(r * 100).toFixed(0)} percent; ${filled} filled segments${paceMarkerLabel}`}
-    >
-      <div
-        ref={stripRef}
-        className="flex w-full items-end overflow-hidden"
-        style={{ gap: PACE_TICK_GAP }}
-        aria-hidden="true"
-      >
-        {tickIndices.map((tick) => {
-          const isPaceMarker = markerIdx === tick
-          const isCriticalOverPace =
-            criticalRisk && markerIdx != null && tick > markerIdx && tick < filled
-          return (
-            <span
-              key={`budget-pace-tick-${tick}`}
-              className="block shrink-0 rounded-full"
-              style={{
-                height: PACE_TICK_HEIGHT,
-                width: PACE_TICK_WIDTH,
-                backgroundColor: isPaceMarker
-                  ? PACE_TICK_MARKER_FILL
-                  : isCriticalOverPace
-                    ? PACE_TICK_CRITICAL_FILL
-                  : tick < filled
-                    ? paceTickFillColor(tick, filled)
-                    : PACE_TICK_EMPTY_FILL,
-              }}
-            />
-          )
-        })}
-      </div>
-    </div>
-  )
-}
-
 function BudgetPlanSkeleton() {
   return (
     <div className="flex flex-col gap-6">
       <div className="grid gap-4 md:grid-cols-2 xl:grid-cols-4">
         {Array.from({ length: 4 }).map((_, index) => (
           <Card key={`budget-plan-skeleton-${index}`} className="border-zinc-200/70 shadow-none">
-            <CardHeader className="gap-3">
-              <Skeleton className="h-4 w-20" />
-              <Skeleton className="h-4 w-16" />
-            </CardHeader>
-            <CardContent>
+            <CardContent className="p-6">
+              <Skeleton className="h-4 w-20 mb-2" />
               <Skeleton className="h-9 w-28" />
             </CardContent>
           </Card>
@@ -316,11 +117,11 @@ function MetricCard({
   tone?: 'default' | 'good' | 'bad'
 }) {
   return (
-    <Card className="border-zinc-200/70 shadow-none">
-      <CardHeader className="gap-2 pb-3">
-        <CardTitle className="text-sm font-medium tracking-tight text-zinc-700">{title}</CardTitle>
-      </CardHeader>
-      <CardContent className="flex flex-col gap-2">
+    <Card className="w-full min-w-0 overflow-hidden rounded-[18px] border border-zinc-200/20 bg-[#F7F7F7] px-1.5 pb-1.5 pt-0 text-left shadow-none">
+      <div className="flex h-[29px] w-full items-center px-1">
+        <span className="text-xs font-normal text-muted-foreground">{title}</span>
+      </div>
+      <CardContent className="min-w-0 overflow-hidden rounded-xl bg-white p-4 ring-1 ring-black/[0.02] shadow-[0_1px_2px_rgba(0,0,0,0.025),0_5px_14px_rgba(0,0,0,0.03)]">
         <div
           className={cn(
             'text-2xl font-light tracking-tight tabular-nums',
@@ -331,61 +132,8 @@ function MetricCard({
         >
           {value}
         </div>
-        <p className="text-xs text-zinc-500">{footer}</p>
+        <p className="mt-1 text-xs text-zinc-400">{footer}</p>
       </CardContent>
-    </Card>
-  )
-}
-
-function MonthlyPaceCard({ plan }: { plan: BudgetPlanResponse }) {
-  const pace = plan.pace
-  const actualPct = clampPercent(pace.actual_pct)
-  const expectedPct = clampPercent(pace.expected_pct)
-  const statusLabel = getPaceStatusLabel(pace)
-  const resetLabel = getPaceResetLabel(plan)
-  const outcomeLabel = getPaceOutcomeLabel(pace)
-  const criticalRisk = pace.historical_risk_band === 'critical'
-  const runOutRiskPct = getPaceRunOutRiskPct(pace)
-  const riskLabel = `≈ ${formatWholePercent(runOutRiskPct)} run-out risk`
-  const outcomeWithRisk = [outcomeLabel, riskLabel].filter(Boolean).join(' · ')
-
-  return (
-    <Card className="relative rounded-[18px] border border-zinc-200/20 bg-[#F7F7F7] px-1.5 pb-1.5 pt-0 text-left shadow-[0_1px_2px_rgba(0,0,0,0.02),0_4px_12px_rgba(0,0,0,0.025)]">
-      <div className="flex flex-col">
-        <div className="flex h-[29px] items-center justify-between gap-3 px-1 pb-0 pt-0">
-          <span className="min-w-0 truncate text-xs font-normal text-muted-foreground">
-            Monthly pace
-          </span>
-        </div>
-        <Card className="relative overflow-hidden rounded-xl border border-zinc-200/25 bg-white shadow-[0_1px_2px_rgba(0,0,0,0.025),0_5px_14px_rgba(0,0,0,0.03)] ring-1 ring-black/[0.02]">
-          <CardContent className="flex flex-col gap-5 p-4">
-            <BudgetPaceTickStrip
-              ratio={actualPct / 100}
-              paceMarkerRatio={expectedPct / 100}
-              criticalRisk={criticalRisk}
-            />
-
-            <div className="grid gap-x-6 gap-y-2 sm:grid-cols-[minmax(0,1fr)_auto]">
-              <p className="text-sm font-medium leading-tight tabular-nums text-zinc-900">
-                {formatWholePercent(pace.actual_pct)} used
-              </p>
-              {resetLabel ? (
-                <p className="text-sm font-normal leading-tight tabular-nums text-zinc-500 sm:text-right">
-                  {resetLabel}
-                </p>
-              ) : null}
-              <p className="text-sm font-normal leading-tight tabular-nums text-zinc-500">
-                {statusLabel}
-              </p>
-              {outcomeWithRisk ? (
-                <p className="text-sm font-normal leading-tight tabular-nums text-zinc-500 sm:text-right">
-                  {outcomeWithRisk}
-                </p>
-              ) : null}
-            </div>
-          </CardContent>
-        </Card>
-      </div>
     </Card>
   )
 }
@@ -447,12 +195,14 @@ export function BudgetingPage() {
         currency,
         editable: true,
         inputLabel: `Monthly allocation for ${category.category_name}`,
+        allocationPct: category.allocation_pct,
+        dailyBudget: category.daily_budget_amount,
+        periodDailyBudget: category.period_daily_budget_amount,
         onBudgetInputChange: (value: string) =>
           setCategoryDrafts((current) => ({
             ...current,
             [category.category_id]: value,
           })),
-        ...buildStatus(allocated, remaining),
       }
     })
   }, [categoryDrafts, currency, plan?.categories])
@@ -473,18 +223,22 @@ export function BudgetingPage() {
         currency,
         editable: true,
         inputLabel: `Monthly allocation for ${tag.tag}`,
+        allocationPct: tag.allocation_pct,
+        dailyBudget: tag.daily_budget_amount,
+        periodDailyBudget: tag.period_daily_budget_amount,
         onBudgetInputChange: (value: string) =>
           setTagDrafts((current) => ({
             ...current,
             [tag.tag]: value,
           })),
-        ...buildStatus(allocated, remaining),
       }
     })
   }, [currency, plan?.tags, tagDrafts])
 
   const allocatedAmount = roundToTwo(categoryRows.reduce((total, row) => total + row.budget, 0))
   const tagAllocatedAmount = roundToTwo(tagRows.reduce((total, row) => total + row.budget, 0))
+  const categoryBuffer = Math.max(0, roundToTwo(totalAmount - allocatedAmount))
+  const tagBuffer = Math.max(0, roundToTwo(totalAmount - tagAllocatedAmount))
   const spent = plan?.spent ?? 0
   const tagUnallocatedAmount =
     plan?.unallocated_amount ?? roundToTwo(totalAmount - tagAllocatedAmount)
@@ -563,7 +317,7 @@ export function BudgetingPage() {
       <AccountsWorkspaceHeader breadcrumbs={[{ label: 'Budgeting' }]} />
       <div className="min-h-0 flex-1 overflow-y-auto">
         <div className="mx-auto flex max-w-6xl flex-col gap-8 p-6 lg:p-8">
-          <header className="flex flex-col gap-3">
+          <header className="flex flex-col gap-2">
             <h1 className="text-2xl font-medium tracking-tight text-zinc-950">Budgeting</h1>
             <p className="max-w-3xl text-sm leading-6 text-zinc-500">
               Set one global monthly budget, then allocate it by root expense category and required
@@ -571,39 +325,36 @@ export function BudgetingPage() {
             </p>
           </header>
 
-          <section className="grid gap-4 lg:grid-cols-[minmax(0,1fr)_18rem]">
-            <Field>
-              <FieldLabel htmlFor="budget-month">Budget month</FieldLabel>
-              <FieldContent>
-                <Input
-                  id="budget-month"
-                  type="month"
-                  value={selectedMonth}
-                  onChange={(event) => setSelectedMonth(event.target.value)}
-                  className="max-w-[14rem]"
-                />
-                <FieldDescription>
-                  {plan
-                    ? getPlanSourceLabel(plan.source_type, plan.effective_month)
-                    : 'Loading budget plan'}
-                </FieldDescription>
-              </FieldContent>
-            </Field>
-            <Field>
-              <FieldLabel htmlFor="global-budget">Global monthly budget</FieldLabel>
-              <FieldContent>
-                <Input
-                  id="global-budget"
-                  inputMode="decimal"
-                  value={totalDraft}
-                  onChange={(event) => setTotalDraft(event.target.value)}
-                  placeholder="0.00"
-                  className="text-right tabular-nums"
-                  aria-label="Global monthly budget"
-                />
-              </FieldContent>
-            </Field>
-          </section>
+          <div className="grid grid-cols-1 gap-6 sm:grid-cols-2">
+            <div className="flex flex-col gap-2">
+              <Label htmlFor="budget-month">Budget month</Label>
+              <Input
+                id="budget-month"
+                type="text"
+                placeholder="YYYY-MM"
+                value={selectedMonth}
+                onChange={(event) => setSelectedMonth(event.target.value)}
+                className="w-full max-w-sm"
+              />
+              {plan && (
+                <p className="text-xs text-zinc-400">
+                  {getPlanSourceLabel(plan.source_type, plan.effective_month)}
+                </p>
+              )}
+            </div>
+            <div className="flex flex-col gap-2">
+              <Label htmlFor="global-budget">Global monthly budget</Label>
+              <Input
+                id="global-budget"
+                inputMode="decimal"
+                value={totalDraft}
+                onChange={(event) => setTotalDraft(event.target.value)}
+                placeholder="0.00"
+                className="w-full max-w-sm text-right tabular-nums"
+                aria-label="Global monthly budget"
+              />
+            </div>
+          </div>
 
           {planQuery.isLoading ? (
             <BudgetPlanSkeleton />
@@ -659,12 +410,12 @@ export function BudgetingPage() {
               <MonthlyPaceCard plan={plan} />
 
               <section className="flex flex-col gap-4">
-                <div className="flex flex-wrap items-center justify-between gap-3">
+                <div className="flex flex-wrap items-center justify-between gap-3 border-b border-zinc-100 pb-3">
                   <div>
-                    <h2 className="text-lg font-medium tracking-tight text-zinc-900">
+                    <h2 className="text-lg font-semibold tracking-tight text-zinc-950">
                       Category allocations
                     </h2>
-                    <p className="text-sm text-zinc-500">
+                    <p className="text-xs text-zinc-400 mt-0.5">
                       Allocate the global budget across root expense categories. Child category
                       spending rolls up automatically.
                     </p>
@@ -679,63 +430,45 @@ export function BudgetingPage() {
                   </Button>
                 </div>
 
-                <Card className="border-zinc-200/70 shadow-none">
-                  <CardHeader className="gap-2">
-                    <CardTitle className="text-xl font-medium tracking-tight text-zinc-900">
-                      Root category plan
-                    </CardTitle>
-                    <CardDescription>
-                      Categories with no allocation still show spending, so unplanned spend is
-                      visible instead of hidden.
-                    </CardDescription>
-                  </CardHeader>
-                  <CardContent className="pt-0">
-                    {categoryRows.length > 0 ? (
-                      <BudgetScopeTable rows={categoryRows} />
-                    ) : (
-                      <div className="py-8 text-center text-sm text-zinc-500">
-                        No budgetable root expense categories found.
-                      </div>
-                    )}
-                  </CardContent>
-                </Card>
+                <div className="min-w-0 overflow-x-auto">
+                  {categoryRows.length > 0 ? (
+                    <BudgetScopeTable
+                      rows={categoryRows}
+                      bufferAmount={categoryBuffer}
+                      mixLabel="Category mix"
+                    />
+                  ) : (
+                    <div className="py-8 text-center text-sm text-zinc-500">
+                      No budgetable root expense categories found.
+                    </div>
+                  )}
+                </div>
               </section>
 
               <section className="flex flex-col gap-4">
-                <div>
-                  <h2 className="text-lg font-medium tracking-tight text-zinc-900">
+                <div className="border-b border-zinc-100 pb-3">
+                  <h2 className="text-lg font-semibold tracking-tight text-zinc-950">
                     Business tag allocations
                   </h2>
-                  <p className="text-sm text-zinc-500">
+                  <p className="text-xs text-zinc-400 mt-0.5">
                     Required proposal tags use the same global monthly budget cap. This is an
                     allocation view, not a separate tag budget.
                   </p>
                 </div>
 
-                <Card className="border-zinc-200/70 shadow-none">
-                  <CardHeader className="gap-2">
-                    <CardTitle className="text-xl font-medium tracking-tight text-zinc-900">
-                      Required tag plan
-                    </CardTitle>
-                    <CardDescription>
-                      Tag allocations can help compare fixed, daily, unexpected, and custom tagged
-                      spend without creating a second budget total.
-                    </CardDescription>
-                  </CardHeader>
-                  <CardContent className="pt-0">
-                    {tagRows.length > 0 ? (
-                      <BudgetScopeTable rows={tagRows} />
-                    ) : (
-                      <div className="py-8 text-center text-sm text-zinc-500">
-                        No business tags found for this plan.
-                      </div>
-                    )}
-                  </CardContent>
-                </Card>
+                <div className="min-w-0 overflow-x-auto">
+                  {tagRows.length > 0 ? (
+                    <BudgetScopeTable rows={tagRows} bufferAmount={tagBuffer} mixLabel="Tag mix" />
+                  ) : (
+                    <div className="py-8 text-center text-sm text-zinc-500">
+                      No business tags found for this plan.
+                    </div>
+                  )}
+                </div>
               </section>
 
               <Dialog open={saveDialogOpen} onOpenChange={setSaveDialogOpen}>
-                <DialogContent>
+                <DialogContent className="sm:rounded-[18px] rounded-[18px]">
                   <DialogHeader>
                     <DialogTitle>Save budget changes</DialogTitle>
                     <DialogDescription>
@@ -743,7 +476,7 @@ export function BudgetingPage() {
                       {formatMonthLabel(selectedMonth)} onward.
                     </DialogDescription>
                   </DialogHeader>
-                  <DialogFooter className="gap-2 sm:space-x-0">
+                  <DialogFooter className="grid w-full grid-cols-1 gap-3 sm:grid-cols-3 sm:space-x-0">
                     <Button
                       type="button"
                       variant="outline"

@@ -69,6 +69,7 @@ export function SubscriptionDetailPage() {
   const [isFormOpen, setIsFormOpen] = useState(false)
   const [deleteOpen, setDeleteOpen] = useState(false)
   const [actionError, setActionError] = useState<string | null>(null)
+  const [successMessage, setSuccessMessage] = useState<string | null>(null)
 
   const { data, isLoading, isError } = useSubscriptions(false)
   const { data: accountsData } = useAccountsForType('expense')
@@ -106,6 +107,7 @@ export function SubscriptionDetailPage() {
     if (!subscription) return
     try {
       await deleteSubscription.mutateAsync({ id: subscription.id })
+      setSuccessMessage(null)
       setDeleteOpen(false)
       navigate('/subscriptions')
     } catch {
@@ -116,8 +118,14 @@ export function SubscriptionDetailPage() {
   const handleAutoPost = async () => {
     try {
       setActionError(null)
-      await runAutoPost.mutateAsync({ as_of: getTodayISO() })
+      const result = await runAutoPost.mutateAsync({ as_of: getTodayISO() })
+      setSuccessMessage(
+        result.posted_count > 0
+          ? `${result.posted_count} subscription ${result.posted_count === 1 ? 'charge' : 'charges'} posted automatically.`
+          : 'No subscription charges were due for auto-post.'
+      )
     } catch {
+      setSuccessMessage(null)
       setActionError('Auto-post failed. Please try again.')
     }
   }
@@ -287,6 +295,15 @@ export function SubscriptionDetailPage() {
             <Alert variant="destructive" className="border-rose-200 bg-rose-50 text-rose-700">
               <AlertTitle>Request failed</AlertTitle>
               <AlertDescription>{actionError}</AlertDescription>
+            </Alert>
+          )}
+
+          {!actionError && successMessage && (
+            <Alert className="border-emerald-200 bg-emerald-50/70 text-emerald-900">
+              <AlertTitle className="text-sm">Updated</AlertTitle>
+              <AlertDescription className="text-xs text-emerald-800/80">
+                {successMessage}
+              </AlertDescription>
             </Alert>
           )}
 

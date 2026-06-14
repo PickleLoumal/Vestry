@@ -112,6 +112,8 @@ const ThinkingSection = ({
         startTime={msg.thinkingStartTime ?? Date.now()}
         isComplete={false}
         reasoningText={msg.reasoningText}
+        usage={msg.usage}
+        pricingModelId={msg.providerModel}
       />
     )
   }
@@ -128,6 +130,8 @@ const ThinkingSection = ({
         isComplete={true}
         reasoningText={msg.reasoningText}
         completedDurationMs={msg.durationMs ?? null}
+        usage={msg.usage}
+        pricingModelId={msg.providerModel}
       />
     </div>
   )

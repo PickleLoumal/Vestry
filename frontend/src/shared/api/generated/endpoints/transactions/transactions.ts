@@ -27,7 +27,9 @@ import type {
   BusinessTagsResponse,
   GetAccountsForTypeTransactionsAccountsForTypeGetParams,
   HTTPValidationError,
+  LedgerRecentSpendingReadResponse,
   ListTransactionsTransactionsListGetParams,
+  RecentSpendingReadTransactionsRecentSpendingGetParams,
   TransactionCategoryBreakdownResponse,
   TransactionCategoryBreakdownTransactionsCategoryBreakdownGetParams,
   TransactionCreateRequest,
@@ -387,6 +389,203 @@ export function useTransactionsRawTransactionsRawGet<
   queryClient?: QueryClient
 ): UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData> } {
   const queryOptions = getTransactionsRawTransactionsRawGetQueryOptions(params, options)
+
+  const query = useQuery(queryOptions, queryClient) as UseQueryResult<TData, TError> & {
+    queryKey: DataTag<QueryKey, TData>
+  }
+
+  query.queryKey = queryOptions.queryKey
+
+  return query
+}
+
+/**
+ * @summary Recent Spending Read
+ */
+export type recentSpendingReadTransactionsRecentSpendingGetResponse200 = {
+  data: LedgerRecentSpendingReadResponse
+  status: 200
+}
+
+export type recentSpendingReadTransactionsRecentSpendingGetResponse422 = {
+  data: HTTPValidationError
+  status: 422
+}
+
+export type recentSpendingReadTransactionsRecentSpendingGetResponseSuccess =
+  recentSpendingReadTransactionsRecentSpendingGetResponse200 & {
+    headers: Headers
+  }
+export type recentSpendingReadTransactionsRecentSpendingGetResponseError =
+  recentSpendingReadTransactionsRecentSpendingGetResponse422 & {
+    headers: Headers
+  }
+
+export type recentSpendingReadTransactionsRecentSpendingGetResponse =
+  | recentSpendingReadTransactionsRecentSpendingGetResponseSuccess
+  | recentSpendingReadTransactionsRecentSpendingGetResponseError
+
+export const getRecentSpendingReadTransactionsRecentSpendingGetUrl = (
+  params?: RecentSpendingReadTransactionsRecentSpendingGetParams
+) => {
+  const normalizedParams = new URLSearchParams()
+
+  Object.entries(params || {}).forEach(([key, value]) => {
+    if (value !== undefined) {
+      normalizedParams.append(key, value === null ? 'null' : value.toString())
+    }
+  })
+
+  const stringifiedParams = normalizedParams.toString()
+
+  return stringifiedParams.length > 0
+    ? `/transactions/recent-spending?${stringifiedParams}`
+    : `/transactions/recent-spending`
+}
+
+export const recentSpendingReadTransactionsRecentSpendingGet = async (
+  params?: RecentSpendingReadTransactionsRecentSpendingGetParams,
+  options?: RequestInit
+): Promise<recentSpendingReadTransactionsRecentSpendingGetResponse> => {
+  return customFetch<recentSpendingReadTransactionsRecentSpendingGetResponse>(
+    getRecentSpendingReadTransactionsRecentSpendingGetUrl(params),
+    {
+      ...options,
+      method: 'GET',
+    }
+  )
+}
+
+export const getRecentSpendingReadTransactionsRecentSpendingGetQueryKey = (
+  params?: RecentSpendingReadTransactionsRecentSpendingGetParams
+) => {
+  return [`/transactions/recent-spending`, ...(params ? [params] : [])] as const
+}
+
+export const getRecentSpendingReadTransactionsRecentSpendingGetQueryOptions = <
+  TData = Awaited<ReturnType<typeof recentSpendingReadTransactionsRecentSpendingGet>>,
+  TError = HTTPValidationError,
+>(
+  params?: RecentSpendingReadTransactionsRecentSpendingGetParams,
+  options?: {
+    query?: Partial<
+      UseQueryOptions<
+        Awaited<ReturnType<typeof recentSpendingReadTransactionsRecentSpendingGet>>,
+        TError,
+        TData
+      >
+    >
+  }
+) => {
+  const { query: queryOptions } = options ?? {}
+
+  const queryKey =
+    queryOptions?.queryKey ?? getRecentSpendingReadTransactionsRecentSpendingGetQueryKey(params)
+
+  const queryFn: QueryFunction<
+    Awaited<ReturnType<typeof recentSpendingReadTransactionsRecentSpendingGet>>
+  > = ({ signal }) => recentSpendingReadTransactionsRecentSpendingGet(params, signal)
+
+  return { queryKey, queryFn, ...queryOptions } as UseQueryOptions<
+    Awaited<ReturnType<typeof recentSpendingReadTransactionsRecentSpendingGet>>,
+    TError,
+    TData
+  > & { queryKey: DataTag<QueryKey, TData> }
+}
+
+export type RecentSpendingReadTransactionsRecentSpendingGetQueryResult = NonNullable<
+  Awaited<ReturnType<typeof recentSpendingReadTransactionsRecentSpendingGet>>
+>
+export type RecentSpendingReadTransactionsRecentSpendingGetQueryError = HTTPValidationError
+
+export function useRecentSpendingReadTransactionsRecentSpendingGet<
+  TData = Awaited<ReturnType<typeof recentSpendingReadTransactionsRecentSpendingGet>>,
+  TError = HTTPValidationError,
+>(
+  params: undefined | RecentSpendingReadTransactionsRecentSpendingGetParams,
+  options: {
+    query: Partial<
+      UseQueryOptions<
+        Awaited<ReturnType<typeof recentSpendingReadTransactionsRecentSpendingGet>>,
+        TError,
+        TData
+      >
+    > &
+      Pick<
+        DefinedInitialDataOptions<
+          Awaited<ReturnType<typeof recentSpendingReadTransactionsRecentSpendingGet>>,
+          TError,
+          Awaited<ReturnType<typeof recentSpendingReadTransactionsRecentSpendingGet>>
+        >,
+        'initialData'
+      >
+  },
+  queryClient?: QueryClient
+): DefinedUseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData> }
+export function useRecentSpendingReadTransactionsRecentSpendingGet<
+  TData = Awaited<ReturnType<typeof recentSpendingReadTransactionsRecentSpendingGet>>,
+  TError = HTTPValidationError,
+>(
+  params?: RecentSpendingReadTransactionsRecentSpendingGetParams,
+  options?: {
+    query?: Partial<
+      UseQueryOptions<
+        Awaited<ReturnType<typeof recentSpendingReadTransactionsRecentSpendingGet>>,
+        TError,
+        TData
+      >
+    > &
+      Pick<
+        UndefinedInitialDataOptions<
+          Awaited<ReturnType<typeof recentSpendingReadTransactionsRecentSpendingGet>>,
+          TError,
+          Awaited<ReturnType<typeof recentSpendingReadTransactionsRecentSpendingGet>>
+        >,
+        'initialData'
+      >
+  },
+  queryClient?: QueryClient
+): UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData> }
+export function useRecentSpendingReadTransactionsRecentSpendingGet<
+  TData = Awaited<ReturnType<typeof recentSpendingReadTransactionsRecentSpendingGet>>,
+  TError = HTTPValidationError,
+>(
+  params?: RecentSpendingReadTransactionsRecentSpendingGetParams,
+  options?: {
+    query?: Partial<
+      UseQueryOptions<
+        Awaited<ReturnType<typeof recentSpendingReadTransactionsRecentSpendingGet>>,
+        TError,
+        TData
+      >
+    >
+  },
+  queryClient?: QueryClient
+): UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData> }
+/**
+ * @summary Recent Spending Read
+ */
+
+export function useRecentSpendingReadTransactionsRecentSpendingGet<
+  TData = Awaited<ReturnType<typeof recentSpendingReadTransactionsRecentSpendingGet>>,
+  TError = HTTPValidationError,
+>(
+  params?: RecentSpendingReadTransactionsRecentSpendingGetParams,
+  options?: {
+    query?: Partial<
+      UseQueryOptions<
+        Awaited<ReturnType<typeof recentSpendingReadTransactionsRecentSpendingGet>>,
+        TError,
+        TData
+      >
+    >
+  },
+  queryClient?: QueryClient
+): UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData> } {
+  const queryOptions = getRecentSpendingReadTransactionsRecentSpendingGetQueryOptions(
+    params,
+    options
+  )
 
   const query = useQuery(queryOptions, queryClient) as UseQueryResult<TData, TError> & {
     queryKey: DataTag<QueryKey, TData>

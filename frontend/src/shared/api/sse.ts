@@ -193,6 +193,7 @@ export const RunOutputSchema = z.object({
   artifacts: z.array(ArtifactPayloadSchema).default([]),
   usage: TokenUsageSchema.nullable().optional().default(null),
   duration_ms: z.number().int().min(0).nullable().optional().default(null),
+  provider_model: z.string().nullable().optional().default(null),
 })
 
 export const RunErrorSchema = z.object({

@@ -106,4 +106,5 @@ def test_build_unified_system_prompt_cold_start_minimal():
     out = build_unified_system_prompt()
     assert "## Conversation History" not in out
     assert "## CFO Decision Framework" not in out
+    assert "Do not use emoji anywhere in the response." in out
     assert out.strip()  # at least date + identity

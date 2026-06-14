@@ -87,6 +87,8 @@ export interface ChatMessage {
   toolPermissions?: ToolPermissionState[]
   /** Final token accounting for the assistant turn */
   usage?: UsageSummary | null
+  /** Synthesis model id used for run-level cost estimates */
+  providerModel?: string | null
   /** End-to-end pipeline duration */
   durationMs?: number | null
   /** Formula-to-fact linkage for evidence tracing */

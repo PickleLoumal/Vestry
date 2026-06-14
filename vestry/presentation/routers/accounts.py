@@ -10,6 +10,7 @@ from typing import Any
 
 from fastapi import APIRouter, HTTPException, Path
 
+from vestry.application.services.ledger_reads import LedgerReadService
 from vestry.application.services.reconciliation import (
     ReconciliationError,
     ReconciliationStaleBalanceError,
@@ -29,9 +30,14 @@ from vestry.presentation.schemas.accounts import (
     AccountResponse,
     AccountUpdateRequest,
     AccountUpdateResponse,
+    CreditCardStatementCarryForwardRequest,
     CreditCardStatementPaymentRequest,
     CreditCardStatementPaymentResponse,
     CreditCardStatementResponse,
+)
+from vestry.presentation.schemas.ledger_reads import (
+    LedgerAccountsReadResponse,
+    LedgerCardStatementReadResponse,
 )
 from vestry.presentation.schemas.reconciliations import (
     ReconciliationRecordResponse,
@@ -60,6 +66,7 @@ def _account_response_from_dict(account_data: dict[str, Any]) -> AccountResponse
         include_net_worth=account_data.get("include_net_worth", True),
         notes=account_data.get("notes"),
         card_network=account_data.get("card_network") or "generic",
+        card_last4=account_data.get("card_last4"),
         credit_card=account_data.get("credit_card"),
         last_activity_date=account_data.get("last_activity_date"),
     )
@@ -162,6 +169,34 @@ async def get_account_preview(
 
 
 @router.get(
+    "/read-summary",
+    response_model=LedgerAccountsReadResponse,
+)
+async def read_accounts_summary() -> LedgerAccountsReadResponse:
+    try:
+        payload = await LedgerReadService().accounts_summary()
+        return LedgerAccountsReadResponse.model_validate(payload)
+    except Exception as exc:
+        raise HTTPException(status_code=502, detail=str(exc)) from exc
+
+
+@router.get(
+    "/credit-cards/statement-preview",
+    response_model=LedgerCardStatementReadResponse,
+)
+async def read_credit_card_statement_preview(
+    account_id: str | None = None,
+) -> LedgerCardStatementReadResponse:
+    try:
+        payload = await LedgerReadService().card_statement_preview(
+            account_id=account_id
+        )
+        return LedgerCardStatementReadResponse.model_validate(payload)
+    except Exception as exc:
+        raise HTTPException(status_code=502, detail=str(exc)) from exc
+
+
+@router.get(
     "/{account_id}/statements",
     response_model=list[CreditCardStatementResponse],
 )
@@ -202,6 +237,30 @@ async def pay_credit_card_statement(
             decision=request.over_under_decision,
         )
         return CreditCardStatementPaymentResponse.model_validate(result)
+    except ValueError as exc:
+        raise HTTPException(status_code=400, detail=str(exc)) from exc
+    except Exception as exc:
+        raise HTTPException(status_code=502, detail=str(exc)) from exc
+
+
+@router.patch(
+    "/{account_id}/statements/{statement_id}/carry-forward",
+    response_model=CreditCardStatementResponse,
+)
+async def update_credit_card_statement_carry_forward(
+    request: CreditCardStatementCarryForwardRequest,
+    statement_repo: CreditCardStatementRepositoryDep,
+    account_id: str = Path(..., description="Ledger account ID"),
+    statement_id: str = Path(..., description="Credit-card statement ID"),
+) -> CreditCardStatementResponse:
+    try:
+        row = await statement_repo.update_carry_forward(
+            account_id=account_id,
+            statement_id=statement_id,
+            disabled=request.disabled,
+            note=request.note,
+        )
+        return CreditCardStatementResponse.model_validate(row)
     except ValueError as exc:
         raise HTTPException(status_code=400, detail=str(exc)) from exc
     except Exception as exc:
@@ -270,6 +329,11 @@ async def update_account(
             include_net_worth=request.include_net_worth,
             notes=request.notes,
             card_network=request.card_network,
+            card_last4=(
+                request.card_last4
+                if "card_last4" in request.model_fields_set
+                else _UNSET
+            ),
             subtype=(
                 request.subtype if "subtype" in request.model_fields_set else _UNSET
             ),
@@ -355,6 +419,7 @@ async def create_account(
             notes=request.notes,
             display_order=request.display_order,
             card_network=request.card_network,
+            card_last4=request.card_last4,
             credit_card=request.credit_card.model_dump()
             if request.credit_card is not None
             else None,

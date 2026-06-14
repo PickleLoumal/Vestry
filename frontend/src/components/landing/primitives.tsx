@@ -179,11 +179,39 @@ export function AppWindow({ children }: { children: ReactNode }) {
   )
 }
 
-/** Right-aligned chat bubble, mirroring the real chat surface. */
-export function UserBubble({ children }: { children: ReactNode }) {
+/** Chat bubble, mirroring the real chat surface. */
+export function UserBubble({
+  children,
+  align = 'right',
+  tone = 'soft',
+}: {
+  children: ReactNode
+  align?: 'left' | 'right'
+  tone?: 'soft' | 'paper'
+}) {
+  const alignment = align === 'left' ? 'justify-start' : 'justify-end'
+  const radius = align === 'left' ? 'rounded-bl-md' : 'rounded-br-md'
+  const surface =
+    tone === 'paper'
+      ? 'border border-transparent bg-card text-card-foreground shadow-[0_0_0_1px_rgba(0,0,0,0.02),0_6px_16px_rgba(0,0,0,0.025)]'
+      : 'bg-zinc-100 text-zinc-800'
+
   return (
-    <div className="flex justify-end">
-      <div className="max-w-[85%] rounded-2xl rounded-br-md bg-zinc-100 px-4 py-2.5 text-[14px] text-zinc-800 leading-[1.6] tracking-tight">
+    <div className={`flex ${alignment}`}>
+      <div
+        className={`max-w-[85%] rounded-2xl ${radius} ${surface} px-4 py-2.5 text-[14px] leading-[1.6] tracking-tight`}
+      >
+        {children}
+      </div>
+    </div>
+  )
+}
+
+/** Assistant/system reply bubble for compact landing-page chat excerpts. */
+export function AssistantBubble({ children }: { children: ReactNode }) {
+  return (
+    <div className="flex justify-start">
+      <div className="max-w-[85%] rounded-2xl rounded-bl-md bg-zinc-700 px-4 py-2.5 text-[14px] leading-[1.6] tracking-tight text-white shadow-[0_6px_16px_rgba(0,0,0,0.055)]">
         {children}
       </div>
     </div>
@@ -198,18 +226,26 @@ export function FeatureBlock({
   title,
   body,
   children,
+  textFooter,
+  bottomFooter,
+  textFooterGap = 'normal',
   reverse = false,
   delay = 0,
 }: {
   title: string
   body: string
   children: ReactNode
+  textFooter?: ReactNode
+  bottomFooter?: ReactNode
+  textFooterGap?: 'normal' | 'loose'
   reverse?: boolean
   delay?: number
 }) {
+  const textFooterMargin = textFooterGap === 'loose' ? 'mt-10' : 'mt-6'
+
   return (
     <ScrollReveal delay={delay}>
-      <div className="bg-[#f6f6f4] rounded-[24px] px-6 md:px-12 py-12 md:py-16">
+      <div className="relative bg-[#f6f6f4] rounded-[24px] px-6 md:px-12 py-12 md:py-16">
         <div className="grid grid-cols-1 lg:grid-cols-12 gap-10 lg:gap-16 items-center">
           <div className={`lg:col-span-5 ${reverse ? 'lg:order-2' : ''}`}>
             <h3 className="text-[24px] md:text-[30px] font-medium leading-[1.15] tracking-[-0.025em] text-zinc-900 text-balance">
@@ -218,9 +254,17 @@ export function FeatureBlock({
             <p className="mt-4 text-[14px] md:text-[15px] text-zinc-600 leading-[1.7] tracking-[-0.005em] max-w-[44ch]">
               {body}
             </p>
+            {textFooter ? (
+              <div className={`${textFooterMargin} max-w-[44ch]`}>{textFooter}</div>
+            ) : null}
           </div>
           <div className={`lg:col-span-7 min-w-0 ${reverse ? 'lg:order-1' : ''}`}>{children}</div>
         </div>
+        {bottomFooter ? (
+          <div className="mt-8 max-w-[44ch] lg:absolute lg:bottom-20 lg:left-12 lg:mt-0">
+            {bottomFooter}
+          </div>
+        ) : null}
       </div>
     </ScrollReveal>
   )

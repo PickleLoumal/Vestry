@@ -17,6 +17,7 @@ interface StructuredDocumentRendererProps {
   verifiedClaims?: VerifiedClaim[]
   selectedFactId?: string | null
   onFactSelect?: (factId: string) => void
+  factHoverScale?: number
 }
 
 interface FactRenderContext {
@@ -24,6 +25,7 @@ interface FactRenderContext {
   claimLookup: Map<string, VerifiedClaim>
   onFactSelect?: (factId: string) => void
   selectedFactId?: string | null
+  factHoverScale?: number
 }
 
 const FACT_TOKEN_REGEX = /[\{｛]{2}\s*FACT\s*:\s*([^}｝]+?)\s*[\}｝]{2}/gi
@@ -57,11 +59,16 @@ const containsFactNode = (node: ReactNode): boolean => {
   return containsFactNode(node.props.children)
 }
 
-const responsiveTableClassName = 'w-full table-auto'
+const responsiveTableClassName = 'w-full min-w-[42rem] table-fixed'
 const responsiveTableHeaderCellClassName =
-  'w-px whitespace-nowrap px-4 py-2.5 text-left text-[12px] font-medium text-zinc-500 tracking-tight last:w-auto last:whitespace-normal last:break-words'
+  'px-4 py-2.5 text-left align-top text-[12px] font-medium text-zinc-500 tracking-tight whitespace-normal break-words first:pl-0 last:pr-0'
 const responsiveTableCellClassName =
-  'w-px whitespace-nowrap px-4 py-2.5 text-[14px] font-normal text-zinc-900 last:w-auto last:whitespace-normal last:break-words'
+  'px-4 py-2.5 align-top text-[14px] font-normal text-zinc-900 whitespace-normal break-words first:pl-0 last:pr-0'
+const inlineArtifactTableBaseClassName = 'w-full table-auto border-collapse text-left'
+const unorderedListClassName = 'my-4 list-outside list-disc space-y-2.5 pl-5'
+const orderedListClassName = 'my-4 list-outside list-decimal space-y-2.5 pl-5'
+const listItemClassName =
+  'pl-1 text-[16px] font-normal text-zinc-900 leading-7 marker:font-normal marker:text-zinc-400 [&>ol]:mt-2 [&>p]:mb-2 [&>p:last-child]:mb-0 [&>ul]:mt-2'
 
 /**
  * Resolved FACT cites often leak legacy `[`/`［`; models may omit closing `]` when punctuation follows (`[-9.3% ,`).
@@ -107,6 +114,23 @@ const formatCellValue = (value: unknown): string => {
 const displayValueForColumn = (row: Record<string, unknown>, key: string): string =>
   formatCellValue(row[`${key}_display`] ?? row[key])
 
+const artifactTableMinWidthClassName = (columns: Record<string, unknown>[]): string =>
+  columns.length >= 8 ? 'min-w-[88rem]' : 'min-w-[42rem]'
+
+const artifactColumnWidthClassName = (column: Record<string, unknown>): string => {
+  const key = String(column.key ?? '')
+  const valueType = String(column.value_type ?? '')
+
+  if (key === 'verdict') return 'min-w-[24rem] whitespace-normal break-words'
+  if (key === 'label') return 'min-w-[9rem] whitespace-nowrap'
+  if (key === 'post_trip_liquid_assets') return 'min-w-[11rem] whitespace-nowrap'
+  if (valueType === 'currency') return 'min-w-[9.5rem] whitespace-nowrap'
+  if (valueType === 'percent') return 'min-w-[8rem] whitespace-nowrap'
+  if (valueType === 'months') return 'min-w-[7rem] whitespace-nowrap'
+  if (valueType === 'boolean') return 'min-w-[5rem] whitespace-nowrap'
+  return 'min-w-[8rem] whitespace-normal break-words'
+}
+
 const InlineTableArtifact = ({ artifact }: { artifact: ArtifactPayload }) => {
   if (artifact.kind !== 'table' || !isRecord(artifact.data)) {
     return null
@@ -125,7 +149,9 @@ const InlineTableArtifact = ({ artifact }: { artifact: ArtifactPayload }) => {
         </div>
       ) : null}
       <div className="w-full overflow-x-auto">
-        <table className={`${responsiveTableClassName} border-collapse text-left`}>
+        <table
+          className={`${inlineArtifactTableBaseClassName} ${artifactTableMinWidthClassName(columns)}`}
+        >
           <thead>
             <tr className="border-b border-border/55 bg-muted/25">
               {columns.map((column) => {
@@ -134,7 +160,7 @@ const InlineTableArtifact = ({ artifact }: { artifact: ArtifactPayload }) => {
                   <th
                     key={key}
                     scope="col"
-                    className="w-px whitespace-nowrap px-6 py-3 text-[11px] font-medium uppercase tracking-normal text-muted-foreground last:w-auto last:whitespace-normal last:break-words"
+                    className={`${artifactColumnWidthClassName(column)} px-6 py-3 text-left align-top text-[11px] font-medium uppercase tracking-normal text-muted-foreground`}
                   >
                     {String(column.label ?? key)}
                   </th>
@@ -155,7 +181,7 @@ const InlineTableArtifact = ({ artifact }: { artifact: ArtifactPayload }) => {
                     <td
                       key={key}
                       className={[
-                        'w-px whitespace-nowrap px-6 py-3.5 align-top text-[13px] leading-5 text-foreground last:w-auto last:whitespace-normal last:break-words',
+                        `${artifactColumnWidthClassName(column)} px-6 py-3.5 align-top text-[13px] leading-5 text-foreground`,
                         source === 'backend' ? 'tabular-nums' : '',
                       ].join(' ')}
                     >
@@ -222,6 +248,7 @@ const renderFactString = (
             selected={context.selectedFactId === fact.id}
             onSelect={context.onFactSelect}
             className={className}
+            hoverScale={context.factHoverScale}
           />
         ) : (
           <span
@@ -317,6 +344,7 @@ export const StructuredDocumentRenderer = ({
   verifiedClaims = [],
   selectedFactId,
   onFactSelect,
+  factHoverScale,
 }: StructuredDocumentRendererProps) => {
   const contentBlocks = useMemo(() => {
     const blocks: Array<
@@ -369,6 +397,7 @@ export const StructuredDocumentRenderer = ({
     claimLookup,
     onFactSelect,
     selectedFactId,
+    factHoverScale,
   }
 
   const withFactTokens = (children: ReactNode, key: string): ReactNode =>
@@ -406,12 +435,10 @@ export const StructuredDocumentRenderer = ({
             {withFactTokens(children, `${key}-h3`)}
           </h3>
         ),
-        ul: ({ children }) => <ul className="mb-4 list-disc space-y-2 pl-6">{children}</ul>,
-        ol: ({ children }) => <ol className="mb-4 list-decimal space-y-2 pl-6">{children}</ol>,
+        ul: ({ children }) => <ul className={unorderedListClassName}>{children}</ul>,
+        ol: ({ children }) => <ol className={orderedListClassName}>{children}</ol>,
         li: ({ children }) => (
-          <li className="text-[16px] font-normal text-zinc-900 leading-7">
-            {withFactTokens(children, `${key}-li`)}
-          </li>
+          <li className={listItemClassName}>{withFactTokens(children, `${key}-li`)}</li>
         ),
         blockquote: ({ children }) => (
           <blockquote className="my-6 border-l border-zinc-200 pl-4 text-zinc-700">
@@ -445,7 +472,7 @@ export const StructuredDocumentRenderer = ({
           )
         },
         table: ({ children }) => (
-          <div className="my-6 overflow-x-auto">
+          <div className="my-6 w-full max-w-full overflow-x-auto">
             <table className={responsiveTableClassName}>{children}</table>
           </div>
         ),
@@ -460,9 +487,7 @@ export const StructuredDocumentRenderer = ({
           </th>
         ),
         td: ({ children }) => (
-          <td className={responsiveTableCellClassName}>
-            {withFactTokens(children, `${key}-td`)}
-          </td>
+          <td className={responsiveTableCellClassName}>{withFactTokens(children, `${key}-td`)}</td>
         ),
       }}
     >

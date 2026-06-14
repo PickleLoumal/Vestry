@@ -61,6 +61,7 @@ class UserTurnOp:
     user_id: str | None
     provider: str | None
     provider_model: str | None
+    provider_options: dict[str, Any] | None = None
     current_route: str | None = None
     active_ledger_id: str | None = None
     enable_web_search: bool = False
@@ -395,6 +396,7 @@ class SessionActor:
         common = {
             "provider": op.provider,
             "provider_model": op.provider_model,
+            "provider_options": op.provider_options,
             "actor": op.actor,
             "user_id": op.user_id,
             "current_route": op.current_route,

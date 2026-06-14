@@ -23,10 +23,11 @@ export type ChatClientOp =
       query: string
       provider?: string | null
       provider_model?: string | null
+      provider_options?: { thinking?: boolean } | null
       current_route?: string | null
       active_ledger_id?: string | null
       enable_web_search?: boolean
-      mentions?: Array<Record<string, unknown>>
+      mentions?: Record<string, unknown>[]
       expected_active_tip_interaction_id?: string | null
       mode?: 'new' | 'edit' | 'regenerate'
       interaction_id?: string | null
@@ -243,8 +244,7 @@ export class ChatWsClient {
     if (!this.sessionId || this.connecting) return
     if (
       this.socket &&
-      (this.socket.readyState === WebSocket.OPEN ||
-        this.socket.readyState === WebSocket.CONNECTING)
+      (this.socket.readyState === WebSocket.OPEN || this.socket.readyState === WebSocket.CONNECTING)
     ) {
       return
     }

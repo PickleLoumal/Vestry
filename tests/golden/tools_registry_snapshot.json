@@ -5,6 +5,11 @@
     "bookkeeping_suggest_defaults",
     "budget_get_plan",
     "cashflow_project_runway",
+    "ledger_accounts_read",
+    "ledger_card_statement_read",
+    "ledger_recent_spending_read",
+    "ledger_subscriptions_read",
+    "ledger_upcoming_payments_read",
     "market_snapshot",
     "propose_budget_plan",
     "propose_goal_change",
@@ -67,6 +72,41 @@
       ],
       "fact_source_override": "calc",
       "summary": "Life event simulation"
+    },
+    "ledger_accounts_read": {
+      "extractors": [
+        "extract_accounts_read_facts"
+      ],
+      "fact_source_override": null,
+      "summary": "Ledger accounts"
+    },
+    "ledger_card_statement_read": {
+      "extractors": [
+        "extract_card_statement_read_facts"
+      ],
+      "fact_source_override": null,
+      "summary": "Card statement preview"
+    },
+    "ledger_recent_spending_read": {
+      "extractors": [
+        "extract_recent_spending_read_facts"
+      ],
+      "fact_source_override": null,
+      "summary": "Recent spending"
+    },
+    "ledger_subscriptions_read": {
+      "extractors": [
+        "extract_subscriptions_read_facts"
+      ],
+      "fact_source_override": null,
+      "summary": "Ledger subscriptions"
+    },
+    "ledger_upcoming_payments_read": {
+      "extractors": [
+        "extract_upcoming_payments_read_facts"
+      ],
+      "fact_source_override": null,
+      "summary": "Upcoming payments"
     },
     "market_fx_rates": {
       "extractors": [
@@ -296,6 +336,11 @@
     "cashflow_bankruptcy_prob",
     "cashflow_project_runway",
     "cashflow_simulate_life_event",
+    "ledger_accounts_read",
+    "ledger_card_statement_read",
+    "ledger_recent_spending_read",
+    "ledger_subscriptions_read",
+    "ledger_upcoming_payments_read",
     "market_fx_rates",
     "market_historical_returns",
     "market_macro_indicators",
@@ -344,6 +389,11 @@
     "cashflow_project_runway",
     "cashflow_simulate_life_event",
     "code_interpreter",
+    "ledger_accounts_read",
+    "ledger_card_statement_read",
+    "ledger_recent_spending_read",
+    "ledger_subscriptions_read",
+    "ledger_upcoming_payments_read",
     "market_fx_rates",
     "market_historical_returns",
     "market_macro_indicators",
@@ -603,7 +653,7 @@
         "reference_kind": "json_ref"
       },
       "spec": {
-        "description": "Read-only: infer likely source account, category, and tags from the last ~200 ledger rows that resemble the user's bookkeeping text. Call this before `propose_transaction` when the user did not name a payment account or category. Use returned `top_account.id` / `top_category.id` in the proposal when confidence is high or medium. Does not write to the ledger. If the user lists several spends in one message (e.g. comma-separated clauses with different amounts), call this **once per line**: pass only that segment as `query` and that line's numeric `amount`—not the entire message—so category signals stay accurate per row.",
+        "description": "Read-only: infer likely source account, category, and tags from the last ~200 ledger rows that resemble the user's bookkeeping text. Call this before `propose_transaction` when the user did not name a payment account or category. Do not use this to answer historical ledger questions such as 'what did I spend this week' or 'list my recent expenses'; use `ledger_recent_spending_read` for those read-only queries. Use returned `top_account.id` / `top_category.id` in the proposal when confidence is high or medium. Does not write to the ledger. If the user lists several spends in one message (e.g. comma-separated clauses with different amounts), call this **once per line**: pass only that segment as `query` and that line's numeric `amount`—not the entire message—so category signals stay accurate per row.",
         "name": "bookkeeping_suggest_defaults",
         "parameters": {
           "additionalProperties": false,
@@ -909,6 +959,272 @@
       },
       "spec": {
         "type": "code_interpreter"
+      }
+    },
+    {
+      "aliases": [],
+      "display": {
+        "collapse_kind": "read",
+        "group": "ledger",
+        "result_kind": "text",
+        "user_facing_name": "Ledger Accounts Read"
+      },
+      "facts": {
+        "default_summary": "Ledger accounts",
+        "extractors": [
+          "extract_accounts_read_facts"
+        ],
+        "fact_source_override": null
+      },
+      "is_native": false,
+      "name": "ledger_accounts_read",
+      "permission": {
+        "decision": "allow",
+        "reason": null,
+        "rule_id": null
+      },
+      "results": {
+        "fetch_tool_name": "tool_result_fetch",
+        "max_result_chars": 30000,
+        "never_persist": true,
+        "persist_above_chars": 12000,
+        "reference_kind": "json_ref"
+      },
+      "spec": {
+        "description": "Read-only: list the user's ledger accounts and credit-card repayment summaries. Use this for 'what accounts do I have' and 'when is my next card repayment'. Do not use quant_account_snapshot unless the user asks about one specific mentioned account.",
+        "name": "ledger_accounts_read",
+        "parameters": {
+          "additionalProperties": false,
+          "properties": {},
+          "type": "object"
+        },
+        "strict": false,
+        "type": "function"
+      }
+    },
+    {
+      "aliases": [],
+      "display": {
+        "collapse_kind": "read",
+        "group": "ledger",
+        "result_kind": "text",
+        "user_facing_name": "Ledger Card Statement Read"
+      },
+      "facts": {
+        "default_summary": "Card statement preview",
+        "extractors": [
+          "extract_card_statement_read_facts"
+        ],
+        "fact_source_override": null
+      },
+      "is_native": false,
+      "name": "ledger_card_statement_read",
+      "permission": {
+        "decision": "allow",
+        "reason": null,
+        "rule_id": null
+      },
+      "results": {
+        "fetch_tool_name": "tool_result_fetch",
+        "max_result_chars": 30000,
+        "never_persist": true,
+        "persist_above_chars": 12000,
+        "reference_kind": "json_ref"
+      },
+      "spec": {
+        "description": "Read-only: preview next credit-card statement amounts. The main result is the open-cycle forecast (next_statement_amount/new charges/cycle dates); pending closed statements may be included separately. Use this for 'how much is my next card bill'.",
+        "name": "ledger_card_statement_read",
+        "parameters": {
+          "additionalProperties": false,
+          "properties": {
+            "account_id": {
+              "description": "Optional card account id.",
+              "type": "string"
+            }
+          },
+          "type": "object"
+        },
+        "strict": false,
+        "type": "function"
+      }
+    },
+    {
+      "aliases": [],
+      "display": {
+        "collapse_kind": "read",
+        "group": "ledger",
+        "result_kind": "text",
+        "user_facing_name": "Ledger Recent Spending Read"
+      },
+      "facts": {
+        "default_summary": "Recent spending",
+        "extractors": [
+          "extract_recent_spending_read_facts"
+        ],
+        "fact_source_override": null
+      },
+      "is_native": false,
+      "name": "ledger_recent_spending_read",
+      "permission": {
+        "decision": "allow",
+        "reason": null,
+        "rule_id": null
+      },
+      "results": {
+        "fetch_tool_name": "tool_result_fetch",
+        "max_result_chars": 30000,
+        "never_persist": true,
+        "persist_above_chars": 12000,
+        "reference_kind": "json_ref"
+      },
+      "spec": {
+        "description": "Read-only: answer questions like 'list my latest X expenses' or 'what did I spend this week'. Defaults to this week in Asia/Hong_Kong with up to 20 expense rows. For 'latest X expenses', set period='recent' and limit=X instead of using quant_get_expenses. For merchant/item questions like '麦当劳呢' or 'how many times did I eat pizza', pass match_query; it uses the same transaction matcher as bookkeeping defaults. For preference/sample questions over a category family, such as '最近喜欢吃什么', pass category_names like ['Dining', 'Groceries', 'Coffee'] so the tool does not return unrelated expenses.",
+        "name": "ledger_recent_spending_read",
+        "parameters": {
+          "additionalProperties": false,
+          "properties": {
+            "account_id": {
+              "type": "string"
+            },
+            "category_id": {
+              "type": "string"
+            },
+            "category_names": {
+              "description": "Optional category names or path fragments to include. Use for sample questions about food/dining/groceries or another category family when exact category_id is unavailable.",
+              "items": {
+                "type": "string"
+              },
+              "type": "array"
+            },
+            "end_date": {
+              "description": "Inclusive YYYY-MM-DD.",
+              "type": "string"
+            },
+            "limit": {
+              "default": 20,
+              "maximum": 100,
+              "minimum": 1,
+              "type": "integer"
+            },
+            "match_query": {
+              "description": "Optional natural-language merchant/item/description query. Use this for follow-ups like 麦当劳, pizza, or 午餐.",
+              "type": "string"
+            },
+            "period": {
+              "default": "this_week",
+              "enum": [
+                "this_week",
+                "recent"
+              ],
+              "type": "string"
+            },
+            "start_date": {
+              "description": "Inclusive YYYY-MM-DD.",
+              "type": "string"
+            }
+          },
+          "type": "object"
+        },
+        "strict": false,
+        "type": "function"
+      }
+    },
+    {
+      "aliases": [],
+      "display": {
+        "collapse_kind": "read",
+        "group": "ledger",
+        "result_kind": "text",
+        "user_facing_name": "Ledger Subscriptions Read"
+      },
+      "facts": {
+        "default_summary": "Ledger subscriptions",
+        "extractors": [
+          "extract_subscriptions_read_facts"
+        ],
+        "fact_source_override": null
+      },
+      "is_native": false,
+      "name": "ledger_subscriptions_read",
+      "permission": {
+        "decision": "allow",
+        "reason": null,
+        "rule_id": null
+      },
+      "results": {
+        "fetch_tool_name": "tool_result_fetch",
+        "max_result_chars": 30000,
+        "never_persist": true,
+        "persist_above_chars": 12000,
+        "reference_kind": "json_ref"
+      },
+      "spec": {
+        "description": "Read-only: list recurring subscriptions and conservative duplicate groups. Use this for 'what subscriptions do I have' and 'which subscriptions are duplicated' instead of subscription_search unless the user is preparing a subscription edit.",
+        "name": "ledger_subscriptions_read",
+        "parameters": {
+          "additionalProperties": false,
+          "properties": {
+            "active_only": {
+              "default": true,
+              "type": "boolean"
+            }
+          },
+          "type": "object"
+        },
+        "strict": false,
+        "type": "function"
+      }
+    },
+    {
+      "aliases": [],
+      "display": {
+        "collapse_kind": "read",
+        "group": "ledger",
+        "result_kind": "text",
+        "user_facing_name": "Ledger Upcoming Payments Read"
+      },
+      "facts": {
+        "default_summary": "Upcoming payments",
+        "extractors": [
+          "extract_upcoming_payments_read_facts"
+        ],
+        "fact_source_override": null
+      },
+      "is_native": false,
+      "name": "ledger_upcoming_payments_read",
+      "permission": {
+        "decision": "allow",
+        "reason": null,
+        "rule_id": null
+      },
+      "results": {
+        "fetch_tool_name": "tool_result_fetch",
+        "max_result_chars": 30000,
+        "never_persist": true,
+        "persist_above_chars": 12000,
+        "reference_kind": "json_ref"
+      },
+      "spec": {
+        "description": "Read-only: aggregate upcoming and overdue obligations from installments, subscriptions, and credit-card statements. Defaults to overdue plus the next 7 days. Use this for 'what payments are due in the next 7 days'.",
+        "name": "ledger_upcoming_payments_read",
+        "parameters": {
+          "additionalProperties": false,
+          "properties": {
+            "horizon_days": {
+              "default": 7,
+              "maximum": 365,
+              "minimum": 0,
+              "type": "integer"
+            },
+            "include_overdue": {
+              "default": true,
+              "type": "boolean"
+            }
+          },
+          "type": "object"
+        },
+        "strict": false,
+        "type": "function"
       }
     },
     {
@@ -2401,7 +2717,7 @@
         "reference_kind": "json_ref"
       },
       "spec": {
-        "description": "Expense aggregation from the ledger: totals, category (or time-bucket) breakdown, optional period-over-period comparison, and optional transaction samples. Use group_by day/week/month for spend trends; category for ranking.",
+        "description": "Expense aggregation from the ledger: totals, category (or time-bucket) breakdown, optional period-over-period comparison, and optional transaction samples. Use group_by day/week/month for spend trends; category for ranking. Do not use this for merchant/item-specific transaction questions like '麦当劳呢', 'how many times did I eat pizza', or 'list recent expenses'; use ledger_recent_spending_read with match_query instead.",
         "name": "quant_get_expenses",
         "parameters": {
           "additionalProperties": false,

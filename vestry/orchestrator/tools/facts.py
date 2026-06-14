@@ -10,6 +10,13 @@ from collections.abc import Callable
 from dataclasses import dataclass
 from typing import Any, Literal
 
+from vestry.agents.ledger.facts import (
+    extract_accounts_read_facts,
+    extract_card_statement_read_facts,
+    extract_recent_spending_read_facts,
+    extract_subscriptions_read_facts,
+    extract_upcoming_payments_read_facts,
+)
 from vestry.agents.quant.engine_facts import (
     extract_account_snapshot_facts,
     extract_allocation_facts,
@@ -96,6 +103,26 @@ TOOL_FACT_CONFIGS: dict[str, ToolFactConfig] = {
     "quant_get_goals": ToolFactConfig(
         extractors=(extract_no_facts,),
         summary="Listing goals",
+    ),
+    "ledger_recent_spending_read": ToolFactConfig(
+        extractors=(extract_recent_spending_read_facts,),
+        summary="Recent spending",
+    ),
+    "ledger_accounts_read": ToolFactConfig(
+        extractors=(extract_accounts_read_facts,),
+        summary="Ledger accounts",
+    ),
+    "ledger_subscriptions_read": ToolFactConfig(
+        extractors=(extract_subscriptions_read_facts,),
+        summary="Ledger subscriptions",
+    ),
+    "ledger_card_statement_read": ToolFactConfig(
+        extractors=(extract_card_statement_read_facts,),
+        summary="Card statement preview",
+    ),
+    "ledger_upcoming_payments_read": ToolFactConfig(
+        extractors=(extract_upcoming_payments_read_facts,),
+        summary="Upcoming payments",
     ),
     "quant_eval_formula": ToolFactConfig(
         extractors=(extract_formula_facts,),

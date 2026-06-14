@@ -11,6 +11,7 @@ import type { AccountUpdateRequestAccountRole } from './accountUpdateRequestAcco
 import type { AccountUpdateRequestIncludeNetWorth } from './accountUpdateRequestIncludeNetWorth'
 import type { AccountUpdateRequestNotes } from './accountUpdateRequestNotes'
 import type { AccountUpdateRequestCardNetwork } from './accountUpdateRequestCardNetwork'
+import type { AccountUpdateRequestCardLast4 } from './accountUpdateRequestCardLast4'
 import type { AccountUpdateRequestSubtype } from './accountUpdateRequestSubtype'
 import type { AccountUpdateRequestCreditCard } from './accountUpdateRequestCreditCard'
 
@@ -30,6 +31,8 @@ export interface AccountUpdateRequest {
   notes?: AccountUpdateRequestNotes
   /** Payment card brand for UI (visa, mastercard, generic) */
   card_network?: AccountUpdateRequestCardNetwork
+  /** Safe display-only last four digits of the payment card */
+  card_last4?: AccountUpdateRequestCardLast4
   /** Optional semantic subtype for the account */
   subtype?: AccountUpdateRequestSubtype
   /** Credit-card specific profile metadata */

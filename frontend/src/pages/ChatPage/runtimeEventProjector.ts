@@ -25,8 +25,8 @@ import {
   upsertSourceRows,
 } from './chatStreamUtils'
 import type { ProposalGroupView } from './proposals/types'
-import { getTimeCode } from './utils'
 import type { ThinkingTimelineEvent, ToolPermissionState } from './types'
+import { getTimeCode } from './utils'
 
 export interface RuntimeEventProjectionState {
   hasCommittedParts: boolean
@@ -66,6 +66,7 @@ export type RuntimeEventProjectionEffect =
       proposalGroups: ProposalGroupView[]
       usage: UsageSummary | null
       durationMs: number | null
+      providerModel: string | null
       verifiedClaims: VerifiedClaim[]
     }
   | { type: 'run_failed'; errorMessage: string }
@@ -320,6 +321,7 @@ export const applyProjectionEffects = (
             proposalGroups: effect.proposalGroups,
             usage: effect.usage,
             durationMs: effect.durationMs,
+            providerModel: effect.providerModel,
             verifiedClaims: effect.verifiedClaims,
             formulas: {},
             formulaFactIds: {},
@@ -414,6 +416,7 @@ export const projectRuntimeEvent = (
         nextState,
         factRowsFromRuntimeRecords(event.evidence, event.provenance, {
           toolName: event.tool_name,
+          toolOutput: event.output,
         }),
         effects
       )
@@ -506,6 +509,7 @@ export const projectRuntimeEvent = (
         proposalGroups: [...nextState.collectedProposalGroups],
         usage: event.output.usage ?? null,
         durationMs: event.output.duration_ms ?? null,
+        providerModel: event.output.provider_model ?? null,
         verifiedClaims: nextState.collectedVerifiedClaims,
       })
       nextState = nextCommittedState

@@ -21,6 +21,7 @@ from vestry.ledger.db import session_scope
 from vestry.ledger.models import (
     AccountModel,
     CreditCardProfileModel,
+    CreditCardStatementModel,
     JournalEntryModel,
     LedgerModel,
     TransactionModel,
@@ -96,6 +97,7 @@ def compute_credit_card_statement_summary(
     opening_owed: Decimal = Decimal("0.00"),
     minimum_payment_rule: str | None = None,
     minimum_payment_fixed_amount: Decimal | None = None,
+    carry_forward_disabled_closing_dates: set[date] | None = None,
 ) -> dict[str, Any] | None:
     # Single source of truth: derive the open-cycle headline from the same
     # draft pipeline the statement list uses, so the top-of-page number and the
@@ -113,6 +115,7 @@ def compute_credit_card_statement_summary(
         account_id=account_id,
         first_cycle_start=first_cycle_start,
         minimum_payment_rule=minimum_payment_rule,
+        carry_forward_disabled_closing_dates=carry_forward_disabled_closing_dates,
     )
     open_draft = next((draft for draft in drafts if draft.is_open), None)
     if open_draft is None:
@@ -137,6 +140,17 @@ def _normalize_card_network(value: str | None) -> str:
         return "generic"
     candidate = str(value).strip().lower()
     return candidate if candidate in _CARD_NETWORKS else "generic"
+
+
+def _normalize_card_last4(value: str | None) -> str | None:
+    if value is None:
+        return None
+    candidate = str(value).strip()
+    if candidate == "":
+        return None
+    if len(candidate) != 4 or not candidate.isdigit():
+        raise ValueError("card_last4 must contain exactly 4 digits")
+    return candidate
 
 
 def _normalize_account_subtype(value: str | None) -> str | None:
@@ -305,6 +319,7 @@ class LedgerAccountRepository(LedgerRepositoryBase):
         notes: str | None = None,
         display_order: int = 0,
         card_network: str = "generic",
+        card_last4: str | None = None,
         credit_card: dict[str, Any] | None = None,
     ) -> dict[str, Any]:
         async with session_scope() as session:
@@ -344,6 +359,7 @@ class LedgerAccountRepository(LedgerRepositoryBase):
                 notes=notes,
                 display_order=display_order,
                 card_network=_normalize_card_network(card_network),
+                card_last4=_normalize_card_last4(card_last4),
             )
             session.add(account)
             await session.flush()
@@ -471,6 +487,7 @@ class LedgerAccountRepository(LedgerRepositoryBase):
         opening_balance: float | None = None,
         account_role: str | None = None,
         card_network: str | None = None,
+        card_last4: str | None | object = _UNSET,
         subtype: str | None | object = _UNSET,
         credit_card: dict[str, Any] | None | object = _UNSET,
     ) -> dict[str, Any] | None:
@@ -508,6 +525,8 @@ class LedgerAccountRepository(LedgerRepositoryBase):
                 account.opening_balance = self._to_decimal(opening_balance)
             if card_network is not None:
                 account.card_network = _normalize_card_network(card_network)
+            if card_last4 is not _UNSET:
+                account.card_last4 = _normalize_card_last4(card_last4)
             if subtype is not _UNSET:
                 account.subtype = _normalize_account_subtype(subtype)
             if account.subtype == "credit_card":
@@ -855,6 +874,9 @@ class LedgerAccountRepository(LedgerRepositoryBase):
         flows_by_account: dict[Any, list[dict[str, Any]]] = {
             account.id: [] for account in credit_accounts
         }
+        no_carry_by_account: dict[Any, set[date]] = {
+            account.id: set() for account in credit_accounts
+        }
         for row in rows:
             flow = {
                 "date": row.date,
@@ -875,6 +897,20 @@ class LedgerAccountRepository(LedgerRepositoryBase):
             ):
                 flows_by_account[row.counter_account_id].append(flow)
 
+        no_carry_rows = (
+            await session.execute(
+                select(
+                    CreditCardStatementModel.account_id,
+                    CreditCardStatementModel.closing_date,
+                ).where(
+                    CreditCardStatementModel.account_id.in_(account_ids),
+                    CreditCardStatementModel.carry_forward_disabled.is_(True),
+                )
+            )
+        ).all()
+        for account_id, closing_date in no_carry_rows:
+            no_carry_by_account.setdefault(account_id, set()).add(closing_date)
+
         for account in credit_accounts:
             profile = account.credit_card_profile
             opening_owed = max(
@@ -890,6 +926,9 @@ class LedgerAccountRepository(LedgerRepositoryBase):
                 opening_owed=opening_owed,
                 minimum_payment_rule=profile.minimum_payment_rule,
                 minimum_payment_fixed_amount=profile.minimum_payment_fixed_amount,
+                carry_forward_disabled_closing_dates=no_carry_by_account.get(
+                    account.id
+                ),
             )
         return summaries
 
@@ -930,6 +969,7 @@ class LedgerAccountRepository(LedgerRepositoryBase):
             "include_net_worth": account.include_in_net_worth,
             "notes": account.notes,
             "card_network": account.card_network or "generic",
+            "card_last4": account.card_last4,
             "credit_card": credit_card,
             "last_activity_date": last_activity_date,
         }

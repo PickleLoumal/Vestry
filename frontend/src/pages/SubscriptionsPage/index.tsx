@@ -163,6 +163,7 @@ export function SubscriptionsPage() {
   const [deleteTarget, setDeleteTarget] = useState<SubscriptionResponse | null>(null)
   const [filter, setFilter] = useState<FilterMode>('active')
   const [actionError, setActionError] = useState<string | null>(null)
+  const [successMessage, setSuccessMessage] = useState<string | null>(null)
 
   const { data, isLoading, isError } = useSubscriptions(false)
   const { data: accountsData } = useAccountsForType('expense')
@@ -201,12 +202,14 @@ export function SubscriptionsPage() {
 
   const openCreate = () => {
     setActionError(null)
+    setSuccessMessage(null)
     setEditing(null)
     setIsFormOpen(true)
   }
 
   const openEdit = (subscription: SubscriptionResponse) => {
     setActionError(null)
+    setSuccessMessage(null)
     setPreviewing(null)
     setEditing(subscription)
     setIsFormOpen(true)
@@ -214,11 +217,13 @@ export function SubscriptionsPage() {
 
   const openPreview = (subscription: SubscriptionResponse) => {
     setActionError(null)
+    setSuccessMessage(null)
     setPreviewing(subscription)
   }
 
   const handleDelete = (subscription: SubscriptionResponse) => {
     setActionError(null)
+    setSuccessMessage(null)
     setDeleteTarget(subscription)
   }
 
@@ -226,6 +231,7 @@ export function SubscriptionsPage() {
     if (!deleteTarget) return
     try {
       await deleteSubscription.mutateAsync({ id: deleteTarget.id })
+      setSuccessMessage(`Deleted ${deleteTarget.name}.`)
       setDeleteTarget(null)
     } catch {
       setActionError('Delete failed. Please try again.')
@@ -235,8 +241,14 @@ export function SubscriptionsPage() {
   const handleAutoPost = async () => {
     try {
       setActionError(null)
-      await runAutoPost.mutateAsync({ as_of: getTodayISO() })
+      const result = await runAutoPost.mutateAsync({ as_of: getTodayISO() })
+      setSuccessMessage(
+        result.posted_count > 0
+          ? `${result.posted_count} subscription ${result.posted_count === 1 ? 'charge' : 'charges'} posted automatically.`
+          : 'No subscription charges were due for auto-post.'
+      )
     } catch {
+      setSuccessMessage(null)
       setActionError('Auto-post failed. Please try again.')
     }
   }
@@ -289,6 +301,12 @@ export function SubscriptionsPage() {
           {(actionError || isError) && (
             <p className="border-l-2 border-rose-300 pl-4 text-[13px] leading-relaxed text-rose-700">
               {actionError ?? 'Failed to load subscriptions. Please refresh and retry.'}
+            </p>
+          )}
+
+          {!actionError && !isError && successMessage && (
+            <p className="border-l-2 border-emerald-300 pl-4 text-[13px] leading-relaxed text-emerald-700">
+              {successMessage}
             </p>
           )}
 

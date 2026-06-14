@@ -341,6 +341,13 @@ class CreditCardPaymentService(LedgerRepositoryBase):
                 "source": statement.source,
                 "is_confirmed": bool(statement.is_confirmed),
                 "is_open": statement.closing_date > date.today(),
+                "carry_forward_disabled": bool(statement.carry_forward_disabled),
+                "carry_forward_note": statement.carry_forward_note,
+                "carry_forward_updated_at": (
+                    statement.carry_forward_updated_at.isoformat()
+                    if statement.carry_forward_updated_at is not None
+                    else None
+                ),
                 "notes": statement.notes,
             },
             "transaction": transaction,

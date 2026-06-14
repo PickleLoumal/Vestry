@@ -233,6 +233,53 @@ def _amount_only_candidates(
     return [item for item in scored if item.amount_score >= 0.08]
 
 
+def rank_matching_transactions(
+    rows: list[Transaction],
+    *,
+    query: str,
+    amount: Decimal | str | float | int | None = None,
+    tags: list[str] | None = None,
+    limit: int | None = None,
+) -> list[_ScoredTransaction]:
+    """Rank ledger rows using the same text matcher as bookkeeping defaults."""
+    description = _strip_bookkeeping_prefix(query)
+    query_text = _normalize_match_text(description)
+    query_terms = _extract_match_terms(description)
+    has_desc_signal = bool(query_text or query_terms)
+    if not has_desc_signal:
+        return []
+
+    amount_dec = _coerce_amount(amount)
+    tags_set = _normalize_tag_set(tags)
+    scored = [
+        _score_transaction(
+            tx,
+            query_text=query_text,
+            query_terms=query_terms,
+            amount=amount_dec,
+            index=index,
+            candidate_source="provided_rows",
+        )
+        for index, tx in enumerate(rows)
+    ]
+    candidates = _text_candidates(scored)
+
+    if tags_set:
+        tag_hits = [
+            item for item in candidates if _tag_overlap(item.tx.tags, tags_set)
+        ]
+        if tag_hits:
+            candidates = tag_hits
+
+    if not candidates and amount_dec is not None:
+        candidates = _amount_only_candidates(scored)
+
+    candidates.sort(key=lambda item: item.score * item.recency_weight, reverse=True)
+    if limit is None:
+        return candidates
+    return candidates[: max(0, int(limit))]
+
+
 def _category_profile_suggestion(
     rows: list[Transaction],
     *,

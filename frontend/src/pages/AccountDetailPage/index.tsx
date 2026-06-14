@@ -8,7 +8,6 @@ import { useNavigate, useParams } from 'react-router-dom'
 
 import { AccountCardFace } from '@/components/accounts/AccountCardFace'
 import { AccountsWorkspaceHeader } from '@/components/accounts/AccountsWorkspaceHeader'
-import { MonthlyDayPickerField } from '@/components/accounts/MonthlyDayPickerField'
 import { StatementStatusIcon } from '@/components/accounts/StatementStatusIcon'
 import { AccountTransactionEditForm } from '@/components/transactions/AccountTransactionEditForm'
 import { invalidateLedgerDerivedQueries, useTransactionsList } from '@/components/transactions/api'
@@ -53,6 +52,8 @@ import {
   TableHeader,
   TableRow,
 } from '@/components/ui/table'
+import { Textarea } from '@/components/ui/textarea'
+import { Separator } from '@/components/ui/separator'
 import { cn, formatCurrency } from '@/lib/utils'
 import { type AccountUpdateRequest, ApiError, customFetch } from '@/shared/api'
 import { getListAccountsAccountsGetQueryKey } from '@/shared/api/generated/endpoints/accounts/accounts'
@@ -115,6 +116,9 @@ type CreditCardStatement = {
   source: string
   is_confirmed: boolean
   is_open: boolean
+  carry_forward_disabled?: boolean
+  carry_forward_note?: string | null
+  carry_forward_updated_at?: string | null
   notes?: string | null
 }
 
@@ -853,6 +857,7 @@ export function AccountDetailPage() {
   const [metadataCardNetwork, setMetadataCardNetwork] = useState<'generic' | 'visa' | 'mastercard'>(
     'generic'
   )
+  const [metadataCardLast4, setMetadataCardLast4] = useState('')
   const [metadataIssuer, setMetadataIssuer] = useState('')
   const [metadataCreditLimit, setMetadataCreditLimit] = useState('')
   const [metadataStatementDay, setMetadataStatementDay] = useState('')
@@ -875,6 +880,14 @@ export function AccountDetailPage() {
   const [payDecision, setPayDecision] = useState<OverUnderDecision>('carry')
   const [payBusy, setPayBusy] = useState(false)
   const [payError, setPayError] = useState<string | null>(null)
+  const [carryForwardDialogStatement, setCarryForwardDialogStatement] =
+    useState<CreditCardStatement | null>(null)
+  const [carryForwardNote, setCarryForwardNote] = useState('')
+  const [carryForwardBusy, setCarryForwardBusy] = useState(false)
+  const [carryForwardBusyStatementId, setCarryForwardBusyStatementId] = useState<string | null>(
+    null
+  )
+  const [carryForwardError, setCarryForwardError] = useState<string | null>(null)
 
   const { data: accountsRes } = useListAccountsAccountsGet()
   const updateAccount = useUpdateAccountAccountsAccountIdPut()
@@ -1142,6 +1155,7 @@ export function AccountDetailPage() {
     setMetadataRole(account.type)
     setCardMode(account.subtype === 'credit_card' ? 'credit_card' : 'standard')
     setMetadataCardNetwork(account.card_network ?? 'generic')
+    setMetadataCardLast4(account.card_last4 ?? '')
     setMetadataIssuer(account.credit_card?.issuer ?? '')
     setMetadataCreditLimit(
       account.credit_card?.credit_limit != null ? String(account.credit_card.credit_limit) : ''
@@ -1193,6 +1207,7 @@ export function AccountDetailPage() {
         account_role: cardMode === 'credit_card' ? 'liability' : metadataRole,
         subtype: cardMode === 'credit_card' ? 'credit_card' : null,
         card_network: metadataCardNetwork,
+        card_last4: metadataCardLast4.trim() || null,
         credit_card:
           cardMode === 'credit_card'
             ? {
@@ -1344,6 +1359,43 @@ export function AccountDetailPage() {
     }
   }
 
+  async function updateStatementCarryForward(
+    statement: CreditCardStatement,
+    disabled: boolean,
+    note?: string | null
+  ) {
+    if (!account || !statement.id) return
+    setCarryForwardBusy(true)
+    setCarryForwardBusyStatementId(statement.id)
+    setCarryForwardError(null)
+    try {
+      await customFetch<CreditCardStatement>(
+        `/accounts/${account.id}/statements/${statement.id}/carry-forward`,
+        {
+          method: 'PATCH',
+          body: {
+            disabled,
+            note: disabled ? note?.trim() || null : null,
+          },
+        }
+      )
+      await queryClient.invalidateQueries({ queryKey: getListAccountsAccountsGetQueryKey() })
+      await queryClient.invalidateQueries({ queryKey: statementsQueryKey })
+      await invalidateLedgerDerivedQueries(queryClient)
+      if (disabled) {
+        setCarryForwardDialogStatement(null)
+        setCarryForwardNote('')
+      }
+    } catch (error) {
+      setCarryForwardError(
+        error instanceof Error ? error.message : 'Failed to update carry forward.'
+      )
+    } finally {
+      setCarryForwardBusy(false)
+      setCarryForwardBusyStatementId(null)
+    }
+  }
+
   return (
     <div className="flex min-h-0 flex-1 flex-col bg-white font-sans text-foreground">
       <AccountsWorkspaceHeader
@@ -1487,7 +1539,14 @@ export function AccountDetailPage() {
               {reconcileFlash ? (
                 <div className="text-xs font-normal text-emerald-600">{reconcileFlash}</div>
               ) : null}
-              <Button type="button" variant="outline" size="sm" onClick={openSettingsEditor}>
+              <Button
+                type="button"
+                variant="outline"
+                size="sm"
+                className="gap-2"
+                onClick={openSettingsEditor}
+              >
+                <HugeiconsIcon icon={CreditCardIcon} size={14} strokeWidth={1.7} aria-hidden />
                 Card setup
               </Button>
               <Button
@@ -1669,7 +1728,7 @@ export function AccountDetailPage() {
                                     </span>{' '}
                                     <span className="font-normal">due</span>
                                   </button>
-                                  <dl className="pointer-events-none absolute right-0 top-full z-20 mt-2 hidden w-[320px] flex-col gap-1 rounded-md border border-zinc-200 bg-white px-3 py-2 text-xs tabular-nums shadow-lg group-hover:flex group-focus-within:flex">
+                                  <dl className="pointer-events-auto absolute right-0 top-full z-20 mt-2 hidden w-[340px] flex-col gap-1 rounded-md border border-zinc-200 bg-white px-3 py-2 text-xs tabular-nums shadow-lg group-hover:flex group-focus-within:flex">
                                     <div className="flex items-center justify-between gap-4 text-zinc-500">
                                       <dt>Previous balance</dt>
                                       <dd className="text-zinc-700">
@@ -1715,20 +1774,81 @@ export function AccountDetailPage() {
                                           : carry.kind === 'owing'
                                             ? 'Carried debt'
                                             : 'Settled'
+                                      const carryText =
+                                        carry.kind === 'settled'
+                                          ? formatMoney(0, account.currency_code)
+                                          : `${carry.kind === 'overpaid' ? '+' : '−'}${formatMoney(
+                                              carry.magnitude,
+                                              account.currency_code
+                                            )}`
+                                      const carryBusy =
+                                        carryForwardBusyStatementId === statement.id &&
+                                        carryForwardBusy
                                       return (
-                                        <div className="flex items-center justify-between gap-4 border-t border-zinc-200/70 pt-1">
-                                          <dt className="font-normal text-zinc-600">
-                                            Carry forward · {label}
-                                          </dt>
-                                          <dd className="font-normal text-zinc-900">
-                                            {carry.kind === 'settled'
-                                              ? formatMoney(0, account.currency_code)
-                                              : `${carry.kind === 'overpaid' ? '+' : '−'}${formatMoney(
-                                                  carry.magnitude,
-                                                  account.currency_code
-                                                )}`}
-                                          </dd>
-                                        </div>
+                                        <>
+                                          <div className="flex items-center justify-between gap-4 border-t border-zinc-200/70 pt-1">
+                                            <dt className="font-normal text-zinc-600">
+                                              {statement.carry_forward_disabled
+                                                ? `Would carry · ${label}`
+                                                : `Carry forward · ${label}`}
+                                            </dt>
+                                            <dd className="font-normal text-zinc-900">
+                                              {carryText}
+                                            </dd>
+                                          </div>
+                                          {statement.carry_forward_disabled ? (
+                                            <div className="flex flex-col gap-1 border-t border-zinc-200/70 pt-1">
+                                              <div className="flex items-center justify-between gap-4">
+                                                <dt className="font-normal text-zinc-600">
+                                                  Carry forward
+                                                </dt>
+                                                <dd className="font-normal text-zinc-900">
+                                                  Disabled
+                                                </dd>
+                                              </div>
+                                              {statement.carry_forward_note ? (
+                                                <div className="text-[11px] leading-4 text-zinc-500">
+                                                  {statement.carry_forward_note}
+                                                </div>
+                                              ) : null}
+                                              <Button
+                                                type="button"
+                                                variant="ghost"
+                                                size="sm"
+                                                className="mt-1 h-7 justify-start px-0 text-xs text-zinc-700 shadow-none hover:text-zinc-950"
+                                                disabled={carryBusy || !statement.id}
+                                                onClick={() =>
+                                                  void updateStatementCarryForward(
+                                                    statement,
+                                                    false,
+                                                    null
+                                                  )
+                                                }
+                                              >
+                                                {carryBusy
+                                                  ? 'Restoring...'
+                                                  : 'Restore carry forward'}
+                                              </Button>
+                                            </div>
+                                          ) : carry.kind !== 'settled' ? (
+                                            <div className="border-t border-zinc-200/70 pt-1">
+                                              <Button
+                                                type="button"
+                                                variant="ghost"
+                                                size="sm"
+                                                className="h-7 justify-start px-0 text-xs text-zinc-700 shadow-none hover:text-zinc-950"
+                                                disabled={carryBusy || !statement.id}
+                                                onClick={() => {
+                                                  setCarryForwardDialogStatement(statement)
+                                                  setCarryForwardNote('')
+                                                  setCarryForwardError(null)
+                                                }}
+                                              >
+                                                Disable carry forward
+                                              </Button>
+                                            </div>
+                                          ) : null}
+                                        </>
                                       )
                                     })()}
                                   </dl>
@@ -2050,6 +2170,95 @@ export function AccountDetailPage() {
           </Dialog>
 
           <Dialog
+            open={carryForwardDialogStatement !== null}
+            onOpenChange={(next) => {
+              if (!next && carryForwardBusy) return
+              if (!next) {
+                setCarryForwardDialogStatement(null)
+                setCarryForwardNote('')
+                setCarryForwardError(null)
+              }
+            }}
+          >
+            <DialogContent className="sm:max-w-md">
+              <DialogHeader>
+                <DialogTitle>Disable carry forward?</DialogTitle>
+                <DialogDescription>
+                  This keeps the statement history unchanged and stops its residual from entering
+                  the next cycle.
+                </DialogDescription>
+              </DialogHeader>
+              {carryForwardDialogStatement ? (
+                <div className="flex flex-col gap-4">
+                  {(() => {
+                    const carry = statementCarryForward(carryForwardDialogStatement)
+                    return (
+                      <div className="rounded-xl border border-zinc-200/70 bg-zinc-50/70 p-3 text-sm">
+                        <div className="font-normal text-zinc-900">
+                          {carryForwardDialogStatement.cycle_start_date} –{' '}
+                          {carryForwardDialogStatement.closing_date}
+                        </div>
+                        <div className="mt-1 text-zinc-500 tabular-nums">
+                          Would carry{' '}
+                          {carry.kind === 'settled'
+                            ? formatMoney(0, account.currency_code)
+                            : `${carry.kind === 'overpaid' ? '+' : '−'}${formatMoney(
+                                carry.magnitude,
+                                account.currency_code
+                              )}`}
+                        </div>
+                      </div>
+                    )
+                  })()}
+                  <div className="flex flex-col gap-2">
+                    <Label htmlFor="carry-forward-note">Note (optional)</Label>
+                    <Textarea
+                      id="carry-forward-note"
+                      value={carryForwardNote}
+                      onChange={(event) => setCarryForwardNote(event.target.value)}
+                      placeholder="e.g. Bank current balance already includes this outside the statement cycle"
+                      disabled={carryForwardBusy}
+                      className="min-h-24"
+                    />
+                  </div>
+                  {carryForwardError ? (
+                    <div className="text-xs font-normal text-red-600">{carryForwardError}</div>
+                  ) : null}
+                </div>
+              ) : null}
+              <DialogFooter>
+                <Button
+                  type="button"
+                  variant="outline"
+                  disabled={carryForwardBusy}
+                  onClick={() => {
+                    setCarryForwardDialogStatement(null)
+                    setCarryForwardNote('')
+                    setCarryForwardError(null)
+                  }}
+                >
+                  Cancel
+                </Button>
+                <Button
+                  type="button"
+                  disabled={carryForwardBusy || !carryForwardDialogStatement}
+                  onClick={() => {
+                    if (carryForwardDialogStatement) {
+                      void updateStatementCarryForward(
+                        carryForwardDialogStatement,
+                        true,
+                        carryForwardNote
+                      )
+                    }
+                  }}
+                >
+                  {carryForwardBusy ? 'Saving...' : 'Disable carry'}
+                </Button>
+              </DialogFooter>
+            </DialogContent>
+          </Dialog>
+
+          <Dialog
             open={settingsEditOpen}
             onOpenChange={(next) => {
               if (!next && settingsBusy) return
@@ -2057,221 +2266,259 @@ export function AccountDetailPage() {
               if (!next) setSettingsError(null)
             }}
           >
-            <DialogContent className="max-h-[90vh] overflow-y-auto sm:max-w-4xl">
+            <DialogContent className="max-h-[90vh] overflow-y-auto sm:max-w-2xl sm:rounded-[18px] rounded-[18px]">
               <DialogHeader>
-                <DialogTitle>Card setup</DialogTitle>
+                <DialogTitle className="flex items-center gap-2">
+                  <span className="flex size-7 items-center justify-center rounded-md border border-zinc-200 bg-white text-zinc-700">
+                    <HugeiconsIcon icon={CreditCardIcon} size={15} strokeWidth={1.7} aria-hidden />
+                  </span>
+                  Card setup
+                </DialogTitle>
                 <DialogDescription>
-                  Toggle whether this account behaves like a credit card and maintain its billing
-                  metadata here.
+                  Maintain the card identity and billing rules used by account summaries and
+                  statement activity.
                 </DialogDescription>
               </DialogHeader>
-              <div className="grid gap-4 py-1">
-                <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
-                  <div className="flex flex-col gap-2">
-                    <Label htmlFor="account-detail-role">Account role</Label>
-                    <Select value={metadataRole} onValueChange={setMetadataRole}>
-                      <SelectTrigger id="account-detail-role" className="w-full">
-                        <SelectValue placeholder="Select role" />
-                      </SelectTrigger>
-                      <SelectContent>
-                        <SelectGroup>
-                          <SelectItem value="asset">Asset</SelectItem>
-                          <SelectItem value="liability">Liability</SelectItem>
-                        </SelectGroup>
-                      </SelectContent>
-                    </Select>
+              <div className="space-y-6 py-1">
+                <div className="flex flex-col gap-4">
+                  <div>
+                    <h3 className="text-sm font-semibold text-zinc-950">Card Identity</h3>
+                    <p className="text-xs text-zinc-400 mt-0.5">
+                      {account.name} · {account.currency_code}
+                    </p>
                   </div>
-                  <div className="flex flex-col gap-2">
-                    <Label htmlFor="account-detail-card-mode">Card mode</Label>
-                    <Select
-                      value={cardMode}
-                      onValueChange={(value) => setCardMode(value as 'standard' | 'credit_card')}
-                    >
-                      <SelectTrigger id="account-detail-card-mode" className="w-full">
-                        <SelectValue placeholder="Select mode" />
-                      </SelectTrigger>
-                      <SelectContent>
-                        <SelectGroup>
-                          <SelectItem value="standard">Standard account</SelectItem>
-                          <SelectItem value="credit_card">Credit card</SelectItem>
-                        </SelectGroup>
-                      </SelectContent>
-                    </Select>
-                  </div>
-                  <div className="flex flex-col gap-2 sm:col-span-2">
-                    <Label htmlFor="account-detail-card-network">Card brand</Label>
-                    <Select
-                      value={metadataCardNetwork}
-                      onValueChange={(value) =>
-                        setMetadataCardNetwork(value as 'generic' | 'visa' | 'mastercard')
-                      }
-                    >
-                      <SelectTrigger id="account-detail-card-network" className="w-full">
-                        <SelectValue placeholder="Select card brand" />
-                      </SelectTrigger>
-                      <SelectContent>
-                        <SelectGroup>
-                          <SelectItem value="generic">None / other</SelectItem>
-                          <SelectItem value="visa">Visa</SelectItem>
-                          <SelectItem value="mastercard">Mastercard</SelectItem>
-                        </SelectGroup>
-                      </SelectContent>
-                    </Select>
+
+                  <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
+                    <div className="flex flex-col gap-2">
+                      <Label htmlFor="account-detail-card-mode">Mode</Label>
+                      <Select
+                        value={cardMode}
+                        onValueChange={(value) => {
+                          const nextMode = value as 'standard' | 'credit_card'
+                          setCardMode(nextMode)
+                          if (nextMode === 'credit_card') setMetadataRole('liability')
+                        }}
+                      >
+                        <SelectTrigger id="account-detail-card-mode" className="w-full">
+                          <SelectValue placeholder="Select mode" />
+                        </SelectTrigger>
+                        <SelectContent>
+                          <SelectGroup>
+                            <SelectItem value="standard">Standard account</SelectItem>
+                            <SelectItem value="credit_card">Credit card</SelectItem>
+                          </SelectGroup>
+                        </SelectContent>
+                      </Select>
+                    </div>
+                    <div className="flex flex-col gap-2">
+                      <Label htmlFor="account-detail-role">Account role</Label>
+                      <Select
+                        value={cardMode === 'credit_card' ? 'liability' : metadataRole}
+                        onValueChange={setMetadataRole}
+                        disabled={cardMode === 'credit_card'}
+                      >
+                        <SelectTrigger id="account-detail-role" className="w-full">
+                          <SelectValue placeholder="Select role" />
+                        </SelectTrigger>
+                        <SelectContent>
+                          <SelectGroup>
+                            <SelectItem value="asset">Asset</SelectItem>
+                            <SelectItem value="liability">Liability</SelectItem>
+                          </SelectGroup>
+                        </SelectContent>
+                      </Select>
+                    </div>
+                    <div className="flex flex-col gap-2">
+                      <Label htmlFor="account-detail-card-network">Card brand</Label>
+                      <Select
+                        value={metadataCardNetwork}
+                        onValueChange={(value) =>
+                          setMetadataCardNetwork(value as 'generic' | 'visa' | 'mastercard')
+                        }
+                      >
+                        <SelectTrigger id="account-detail-card-network" className="w-full">
+                          <SelectValue placeholder="Select card brand" />
+                        </SelectTrigger>
+                        <SelectContent>
+                          <SelectGroup>
+                            <SelectItem value="generic">None / other</SelectItem>
+                            <SelectItem value="visa">Visa</SelectItem>
+                            <SelectItem value="mastercard">Mastercard</SelectItem>
+                          </SelectGroup>
+                        </SelectContent>
+                      </Select>
+                    </div>
+                    <div className="flex flex-col gap-2">
+                      <Label htmlFor="account-detail-card-last4">Last 4 digits</Label>
+                      <Input
+                        id="account-detail-card-last4"
+                        value={metadataCardLast4}
+                        onChange={(event) =>
+                          setMetadataCardLast4(event.target.value.replace(/\D/g, '').slice(0, 4))
+                        }
+                        placeholder="1234"
+                        inputMode="numeric"
+                        maxLength={4}
+                        autoComplete="off"
+                      />
+                    </div>
                   </div>
                 </div>
 
                 {cardMode === 'credit_card' ? (
-                  <div className="grid grid-cols-1 gap-4 rounded-2xl border border-zinc-200/70 bg-zinc-50/70 p-4 lg:grid-cols-2">
-                    <div className="flex flex-col gap-2">
-                      <Label htmlFor="account-detail-issuer">Issuer</Label>
-                      <Input
-                        id="account-detail-issuer"
-                        value={metadataIssuer}
-                        onChange={(e) => setMetadataIssuer(e.target.value)}
-                        placeholder="e.g. HSBC"
-                        autoComplete="off"
-                      />
+                  <div className="flex flex-col gap-4">
+                    <Separator className="bg-zinc-100" />
+
+                    <div>
+                      <h3 className="text-sm font-semibold text-zinc-950">Billing Profile</h3>
                     </div>
-                    <div className="flex flex-col gap-2">
-                      <Label htmlFor="account-detail-credit-limit">Credit limit</Label>
-                      <Input
-                        id="account-detail-credit-limit"
-                        value={metadataCreditLimit}
-                        onChange={(e) => setMetadataCreditLimit(e.target.value)}
-                        placeholder="e.g. 50000"
-                        inputMode="decimal"
-                        autoComplete="off"
-                      />
-                    </div>
-                    <MonthlyDayPickerField
-                      id="account-detail-statement-day"
-                      label="Statement day"
-                      value={metadataStatementDay}
-                      onChange={setMetadataStatementDay}
-                      description="This remains a recurring monthly statement day stored as 1-31 in the backend."
-                      emptyLabel="No statement day selected"
-                    />
-                    <MonthlyDayPickerField
-                      id="account-detail-payment-due-day"
-                      label="Payment due day"
-                      value={metadataPaymentDueDay}
-                      onChange={setMetadataPaymentDueDay}
-                      description="This remains a recurring monthly due day stored as 1-31 in the backend."
-                      emptyLabel="No payment due day selected"
-                    />
-                    <div className="flex flex-col gap-2">
-                      <Label htmlFor="account-detail-grace-days">Grace period (days)</Label>
-                      <Input
-                        id="account-detail-grace-days"
-                        value={metadataGracePeriodDays}
-                        onChange={(e) => setMetadataGracePeriodDays(e.target.value)}
-                        placeholder="e.g. 25"
-                        inputMode="numeric"
-                        autoComplete="off"
-                      />
-                      <FieldDescription>
-                        Days between statement closing and the payment due date when paying the full
-                        statement balance should avoid interest.
-                      </FieldDescription>
-                    </div>
-                    <div className="flex flex-col gap-2">
-                      <Label htmlFor="account-detail-autopay">Autopay</Label>
-                      <Select
-                        value={metadataAutopayMode}
-                        onValueChange={(value) =>
-                          setMetadataAutopayMode(
-                            value as 'off' | 'minimum_due' | 'statement_balance' | 'full_balance'
-                          )
-                        }
-                      >
-                        <SelectTrigger id="account-detail-autopay" className="w-full">
-                          <SelectValue placeholder="Autopay" />
-                        </SelectTrigger>
-                        <SelectContent>
-                          <SelectGroup>
-                            {AUTOPAY_MODE_OPTIONS.map(({ value, label }) => (
-                              <SelectItem key={value} value={value}>
-                                {label}
-                              </SelectItem>
-                            ))}
-                          </SelectGroup>
-                        </SelectContent>
-                      </Select>
-                    </div>
-                    <div className="flex flex-col gap-2 sm:col-span-2">
-                      <Label htmlFor="account-detail-minimum-rule">Minimum payment rule</Label>
-                      <Select
-                        value={metadataMinimumPaymentRule}
-                        onValueChange={(value) =>
-                          setMetadataMinimumPaymentRule(value as 'issuer_default' | 'fixed_amount')
-                        }
-                      >
-                        <SelectTrigger id="account-detail-minimum-rule" className="w-full">
-                          <SelectValue placeholder="Minimum payment rule" />
-                        </SelectTrigger>
-                        <SelectContent>
-                          <SelectGroup>
-                            {MINIMUM_PAYMENT_RULE_OPTIONS.map(({ value, label }) => (
-                              <SelectItem key={value} value={value}>
-                                {label}
-                              </SelectItem>
-                            ))}
-                          </SelectGroup>
-                        </SelectContent>
-                      </Select>
-                      <FieldDescription>
-                        Issuer default uses the bank rule. Fixed amount requires a concrete amount
-                        below.
-                      </FieldDescription>
-                    </div>
-                    {metadataMinimumPaymentRule === 'fixed_amount' ? (
-                      <div className="flex flex-col gap-2 sm:col-span-2">
-                        <Label htmlFor="account-detail-minimum-fixed-amount">
-                          Fixed minimum payment amount
-                        </Label>
+
+                    <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
+                      <div className="flex flex-col gap-2">
+                        <Label htmlFor="account-detail-issuer">Issuer</Label>
                         <Input
-                          id="account-detail-minimum-fixed-amount"
-                          value={metadataMinimumPaymentFixedAmount}
-                          onChange={(e) => setMetadataMinimumPaymentFixedAmount(e.target.value)}
-                          placeholder="e.g. 500"
-                          inputMode="decimal"
-                          required={metadataMinimumPaymentRule === 'fixed_amount'}
+                          id="account-detail-issuer"
+                          value={metadataIssuer}
+                          onChange={(e) => setMetadataIssuer(e.target.value)}
+                          placeholder="e.g. HSBC"
                           autoComplete="off"
                         />
                       </div>
-                    ) : null}
-                    <div className="flex flex-col gap-2 sm:col-span-2">
-                      <Label htmlFor="account-detail-default-funding">
-                        Default funding account
-                      </Label>
-                      <Select
-                        value={metadataDefaultFundingAccountId}
-                        onValueChange={setMetadataDefaultFundingAccountId}
-                      >
-                        <SelectTrigger id="account-detail-default-funding" className="w-full">
-                          <SelectValue placeholder="Select funding account" />
-                        </SelectTrigger>
-                        <SelectContent>
-                          <SelectGroup>
-                            <SelectItem value="none">No default</SelectItem>
-                            {fundingAccounts.map((candidate) => (
-                              <SelectItem key={candidate.id} value={candidate.id}>
-                                {candidate.name} · {candidate.currency_code}
-                              </SelectItem>
-                            ))}
-                          </SelectGroup>
-                        </SelectContent>
-                      </Select>
-                      <FieldDescription>
-                        Used to prefill the payment dialog. You can still choose another account
-                        when paying.
-                      </FieldDescription>
-                    </div>
-                    <div className="sm:col-span-2">
-                      <FieldDescription>
-                        Statement day and payment due day are recurring monthly day numbers, not
-                        one-off dates. The calendar is only a safer way to pick that day-of-month.
-                      </FieldDescription>
+                      <div className="flex flex-col gap-2">
+                        <Label htmlFor="account-detail-credit-limit">Credit limit</Label>
+                        <Input
+                          id="account-detail-credit-limit"
+                          value={metadataCreditLimit}
+                          onChange={(e) => setMetadataCreditLimit(e.target.value)}
+                          placeholder="e.g. 50000"
+                          inputMode="decimal"
+                          autoComplete="off"
+                        />
+                      </div>
+                      <div className="flex flex-col gap-2">
+                        <Label htmlFor="account-detail-statement-day">Statement day</Label>
+                        <Input
+                          id="account-detail-statement-day"
+                          type="number"
+                          min={1}
+                          max={31}
+                          value={metadataStatementDay}
+                          onChange={(e) => setMetadataStatementDay(e.target.value)}
+                          placeholder="1-31"
+                          autoComplete="off"
+                        />
+                      </div>
+                      <div className="flex flex-col gap-2">
+                        <Label htmlFor="account-detail-payment-due-day">Payment due day</Label>
+                        <Input
+                          id="account-detail-payment-due-day"
+                          type="number"
+                          min={1}
+                          max={31}
+                          value={metadataPaymentDueDay}
+                          onChange={(e) => setMetadataPaymentDueDay(e.target.value)}
+                          placeholder="1-31"
+                          autoComplete="off"
+                        />
+                      </div>
+                      <div className="flex flex-col gap-2">
+                        <Label htmlFor="account-detail-grace-days">Grace period (days)</Label>
+                        <Input
+                          id="account-detail-grace-days"
+                          value={metadataGracePeriodDays}
+                          onChange={(e) => setMetadataGracePeriodDays(e.target.value)}
+                          placeholder="e.g. 25"
+                          inputMode="numeric"
+                          autoComplete="off"
+                        />
+                      </div>
+                      <div className="flex flex-col gap-2">
+                        <Label htmlFor="account-detail-autopay">Autopay</Label>
+                        <Select
+                          value={metadataAutopayMode}
+                          onValueChange={(value) =>
+                            setMetadataAutopayMode(
+                              value as 'off' | 'minimum_due' | 'statement_balance' | 'full_balance'
+                            )
+                          }
+                        >
+                          <SelectTrigger id="account-detail-autopay" className="w-full">
+                            <SelectValue placeholder="Autopay" />
+                          </SelectTrigger>
+                          <SelectContent>
+                            <SelectGroup>
+                              {AUTOPAY_MODE_OPTIONS.map(({ value, label }) => (
+                                <SelectItem key={value} value={value}>
+                                  {label}
+                                </SelectItem>
+                              ))}
+                            </SelectGroup>
+                          </SelectContent>
+                        </Select>
+                      </div>
+                      <div className="flex flex-col gap-2 sm:col-span-2">
+                        <Label htmlFor="account-detail-minimum-rule">Minimum payment rule</Label>
+                        <Select
+                          value={metadataMinimumPaymentRule}
+                          onValueChange={(value) =>
+                            setMetadataMinimumPaymentRule(
+                              value as 'issuer_default' | 'fixed_amount'
+                            )
+                          }
+                        >
+                          <SelectTrigger id="account-detail-minimum-rule" className="w-full">
+                            <SelectValue placeholder="Minimum payment rule" />
+                          </SelectTrigger>
+                          <SelectContent>
+                            <SelectGroup>
+                              {MINIMUM_PAYMENT_RULE_OPTIONS.map(({ value, label }) => (
+                                <SelectItem key={value} value={value}>
+                                  {label}
+                                </SelectItem>
+                              ))}
+                            </SelectGroup>
+                          </SelectContent>
+                        </Select>
+                      </div>
+                      {metadataMinimumPaymentRule === 'fixed_amount' ? (
+                        <div className="flex flex-col gap-2 sm:col-span-2">
+                          <Label htmlFor="account-detail-minimum-fixed-amount">
+                            Fixed minimum amount
+                          </Label>
+                          <Input
+                            id="account-detail-minimum-fixed-amount"
+                            value={metadataMinimumPaymentFixedAmount}
+                            onChange={(e) => setMetadataMinimumPaymentFixedAmount(e.target.value)}
+                            placeholder="e.g. 500"
+                            inputMode="decimal"
+                            required={metadataMinimumPaymentRule === 'fixed_amount'}
+                            autoComplete="off"
+                          />
+                        </div>
+                      ) : null}
+                      <div className="flex flex-col gap-2 sm:col-span-2">
+                        <Label htmlFor="account-detail-default-funding">
+                          Default funding account
+                        </Label>
+                        <Select
+                          value={metadataDefaultFundingAccountId}
+                          onValueChange={setMetadataDefaultFundingAccountId}
+                        >
+                          <SelectTrigger id="account-detail-default-funding" className="w-full">
+                            <SelectValue placeholder="Select funding account" />
+                          </SelectTrigger>
+                          <SelectContent>
+                            <SelectGroup>
+                              <SelectItem value="none">No default</SelectItem>
+                              {fundingAccounts.map((candidate) => (
+                                <SelectItem key={candidate.id} value={candidate.id}>
+                                  {candidate.name} · {candidate.currency_code}
+                                </SelectItem>
+                              ))}
+                            </SelectGroup>
+                          </SelectContent>
+                        </Select>
+                      </div>
                     </div>
                   </div>
                 ) : null}
@@ -2280,7 +2527,7 @@ export function AccountDetailPage() {
                   <div className="text-sm font-normal text-red-600">{settingsError}</div>
                 ) : null}
               </div>
-              <DialogFooter>
+              <DialogFooter className="grid w-full grid-cols-1 gap-3 sm:grid-cols-2">
                 <Button
                   type="button"
                   variant="outline"

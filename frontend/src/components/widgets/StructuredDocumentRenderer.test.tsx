@@ -1,4 +1,4 @@
-import { fireEvent, render, screen } from '@testing-library/react'
+import { act, fireEvent, render, screen } from '@testing-library/react'
 import { describe, expect, it, vi } from 'vitest'
 
 import { StructuredDocumentRenderer } from './StructuredDocumentRenderer'
@@ -52,6 +52,34 @@ describe('StructuredDocumentRenderer', () => {
     expect(screen.getByText(/after this purchase\./)).toBeInTheDocument()
   })
 
+  it('passes factHoverScale to generated fact hovercards', () => {
+    vi.useFakeTimers()
+
+    try {
+      render(
+        <StructuredDocumentRenderer
+          parts={[
+            { type: 'text', text: 'Runway is ' },
+            { type: 'ref', fact_id: 'fact_0001' },
+            { type: 'text', text: '.' },
+          ]}
+          facts={[buildFact()]}
+          factHoverScale={0.9}
+        />
+      )
+
+      fireEvent.mouseEnter(screen.getByRole('button', { name: 'USD 100' }))
+      act(() => vi.advanceTimersByTime(250))
+
+      expect(screen.getByRole('tooltip')).toHaveStyle({
+        transform: 'scale(0.9)',
+        transformOrigin: 'top left',
+      })
+    } finally {
+      vi.useRealTimers()
+    }
+  })
+
   it('replaces fact placeholders inside table cells and preserves surrounding text', () => {
     render(
       <StructuredDocumentRenderer
@@ -80,7 +108,7 @@ describe('StructuredDocumentRenderer', () => {
     expect(screen.getByRole('button', { name: '14%' })).toBeInTheDocument()
   })
 
-  it('renders markdown tables with compact value columns and a wrapping narrative column', () => {
+  it('renders markdown tables at full width with fixed columns and wrapping cells', () => {
     const { container } = render(
       <StructuredDocumentRenderer
         parts={[
@@ -98,14 +126,54 @@ describe('StructuredDocumentRenderer', () => {
 
     const table = container.querySelector('table')
     expect(table).toHaveClass('w-full')
-    expect(table).toHaveClass('table-auto')
+    expect(table).toHaveClass('min-w-[42rem]')
+    expect(table).toHaveClass('table-fixed')
 
     const cells = container.querySelectorAll('td')
-    expect(cells[0]?.className).toContain('w-px')
-    expect(cells[0]?.className).toContain('whitespace-nowrap')
-    expect(cells[3]?.className).toContain('last:w-auto')
-    expect(cells[3]?.className).toContain('last:whitespace-normal')
-    expect(cells[3]?.className).toContain('last:break-words')
+    expect(cells[0]?.className).not.toContain('w-px')
+    expect(cells[0]?.className).toContain('whitespace-normal')
+    expect(cells[0]?.className).toContain('break-words')
+    expect(cells[3]?.className).toContain('whitespace-normal')
+    expect(cells[3]?.className).toContain('break-words')
+  })
+
+  it('renders markdown lists with compact hanging indents and controlled loose-list spacing', () => {
+    const { container } = render(
+      <StructuredDocumentRenderer
+        parts={[
+          {
+            type: 'text',
+            text: [
+              '1. 心理框架与焦虑常态化',
+              '',
+              '   第一段说明。',
+              '',
+              '- 净资产：',
+              '',
+              '  {{FACT:fact_0001}}',
+            ].join('\n'),
+          },
+        ]}
+        facts={[buildFact({ display_value: 'HKD 326,008' })]}
+      />
+    )
+
+    const orderedList = container.querySelector('ol')
+    expect(orderedList).toHaveClass('list-decimal')
+    expect(orderedList).toHaveClass('pl-5')
+    expect(orderedList).toHaveClass('space-y-2.5')
+
+    const unorderedList = container.querySelector('ul')
+    expect(unorderedList).toHaveClass('list-disc')
+    expect(unorderedList).toHaveClass('pl-5')
+    expect(unorderedList).toHaveClass('space-y-2.5')
+
+    const orderedItem = orderedList?.querySelector('li')
+    expect(orderedItem).toHaveClass('pl-1')
+    expect(orderedItem?.className).toContain('marker:text-zinc-400')
+    expect(orderedItem?.className).toContain('[&>p]:mb-2')
+    expect(orderedItem?.className).toContain('[&>p:last-child]:mb-0')
+    expect(screen.getByRole('button', { name: 'HKD 326,008' })).toBeInTheDocument()
   })
 
   it('hides citation brackets wrapping a resolved FACT token (`[ … ]`), keeping inner FactSpan only', () => {
@@ -257,8 +325,8 @@ describe('StructuredDocumentRenderer', () => {
     expect(citedValue).toHaveClass('font-semibold')
   })
 
-  it('renders table artifacts inline between markdown text blocks', () => {
-    render(
+  it('renders table artifacts inline between markdown text blocks without compressing travel columns', () => {
+    const { container } = render(
       <StructuredDocumentRenderer
         parts={[
           { type: 'text', text: 'Intro paragraph.' },
@@ -277,16 +345,40 @@ describe('StructuredDocumentRenderer', () => {
               table_kind: 'travel_budget_affordability',
               columns: [
                 { key: 'label', label: '方案', source: 'input' },
+                { key: 'trip_total', label: '总预算', value_type: 'currency', source: 'input' },
                 { key: 'remaining_to_pay', label: '剩余待付', source: 'backend' },
+                {
+                  key: 'post_trip_liquid_assets',
+                  label: '旅行后流动资产',
+                  value_type: 'currency',
+                  source: 'backend',
+                },
+                {
+                  key: 'spend_to_liquid_assets_ratio',
+                  label: '占流动资产比例',
+                  value_type: 'percent',
+                  source: 'backend',
+                },
+                { key: 'recovery_months', label: '恢复周期', value_type: 'months', source: 'backend' },
+                { key: 'is_within_threshold', label: '达标', value_type: 'boolean', source: 'backend' },
                 { key: 'verdict', label: '判断', source: 'llm_text' },
               ],
               rows: [
                 {
                   scenario_id: 'user_budget',
                   label: '用户预算',
+                  trip_total: 25000,
+                  trip_total_display: 'HKD 25,000.00',
                   remaining_to_pay: 10000,
                   remaining_to_pay_display: 'HKD 10,000.00',
-                  verdict: 'Tight',
+                  post_trip_liquid_assets: 62500,
+                  post_trip_liquid_assets_display: 'HKD 62,500.00',
+                  spend_to_liquid_assets_ratio: 0.235,
+                  spend_to_liquid_assets_ratio_display: '23.5%',
+                  recovery_months: 9,
+                  recovery_months_display: '9 mo',
+                  is_within_threshold: true,
+                  verdict: '中度消耗，应急覆盖降至 2.5 个月，能覆盖东京基本吃住。',
                 },
               ],
             },
@@ -300,5 +392,14 @@ describe('StructuredDocumentRenderer', () => {
     expect(screen.getByRole('columnheader', { name: '剩余待付' })).toBeInTheDocument()
     expect(screen.getByText('HKD 10,000.00')).toBeInTheDocument()
     expect(screen.getByText('Follow-up analysis.')).toBeInTheDocument()
+
+    const table = container.querySelector('table')
+    expect(table).toHaveClass('table-auto')
+    expect(table).toHaveClass('min-w-[88rem]')
+    expect(table).not.toHaveClass('table-fixed')
+
+    const firstCell = container.querySelector('td')
+    expect(firstCell?.className).not.toContain('w-px')
+    expect(firstCell?.className).toContain('min-w-[9rem]')
   })
 })

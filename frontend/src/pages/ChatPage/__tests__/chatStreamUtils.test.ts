@@ -8,8 +8,10 @@ import {
   deriveMarkdownFromParts,
   deriveSourceUrlsFromFacts,
   ensureAnalysisParts,
+  estimateLlmRunCostUsd,
   factRowsFromRuntimeEvidence,
   formatReasoningTokenSummary,
+  formatRunCostSummary,
   getStorageItem,
   hasAnalysisParts,
   indicatorValuesFromToolEvidence,
@@ -153,6 +155,128 @@ describe('factRowsFromRuntimeEvidence', () => {
       group: 'Liquidity',
       display_order: 0,
       query_timestamp: expect.any(String),
+    })
+  })
+
+  it('preserves display metadata from runtime evidence for hover cards', () => {
+    const rows = factRowsFromRuntimeEvidence({
+      records: [
+        {
+          record_id: 'q_014',
+          kind: 'metric',
+          label: 'Monthly Expense: 2026-04 (Groceries)',
+          summary: '2,276.23 HKD',
+          value: 2276.23,
+          confidence: 1,
+          provenance_ids: ['prov-ledger-1'],
+          metadata: {
+            display_value: '2,276.23 HKD',
+            currency: 'HKD',
+            tool_name: 'quant_get_expenses',
+            field_path: 'expense_breakdown.trend.0.amount',
+            group: 'expense_trend',
+            metric_type: 'monthly_expense',
+            period: '2026-04',
+            category: 'Groceries',
+          },
+        },
+      ],
+      provenance: [
+        {
+          provenance_id: 'prov-ledger-1',
+          source_kind: 'ledger',
+          title: 'Monthly Expense: 2026-04 (Groceries)',
+          snippet: null,
+          locator: {
+            uri: 'ledger://quant_get_expenses/q_014',
+            path: 'expense_breakdown.trend.0.amount',
+            record_key: 'q_014',
+            start_char: null,
+            end_char: null,
+          },
+          metadata: {},
+        },
+      ],
+    })
+
+    expect(rows[0]).toMatchObject({
+      id: 'q_014',
+      tool_name: 'quant_get_expenses',
+      field_path: 'expense_breakdown.trend.0.amount',
+      group: 'expense_trend',
+      metadata: {
+        metric_type: 'monthly_expense',
+        period: '2026-04',
+        category: 'Groceries',
+      },
+    })
+  })
+
+  it('backfills recent spending summary metadata from tool output when evidence is flat', () => {
+    const rows = factRowsFromRuntimeEvidence(
+      {
+        records: [
+          {
+            record_id: 'q_001',
+            kind: 'metric',
+            label: 'Recent spending total (HKD)',
+            summary: 'HKD 248.00',
+            value: 248,
+            confidence: 1,
+            provenance_ids: ['prov-ledger-1'],
+            metadata: {
+              display_value: 'HKD 248.00',
+              tool_name: 'ledger_recent_spending_read',
+              field_path: 'currency_totals.0.amount',
+              group: 'recent_spending_summary',
+            },
+          },
+        ],
+        provenance: [
+          {
+            provenance_id: 'prov-ledger-1',
+            source_kind: 'ledger',
+            title: 'Recent spending total (HKD)',
+            snippet: null,
+            locator: {
+              uri: 'ledger://ledger_recent_spending_read/q_001',
+              path: 'currency_totals.0.amount',
+              record_key: 'q_001',
+              start_char: null,
+              end_char: null,
+            },
+            metadata: {},
+          },
+        ],
+      },
+      {
+        toolName: 'ledger_recent_spending_read',
+        toolOutput: {
+          currency_totals: [{ currency: 'HKD', amount: 248, count: 7 }],
+          period: {
+            mode: 'this_week',
+            start_date: '2026-06-08',
+            end_date: '2026-06-10',
+            timezone: 'Asia/Hong_Kong',
+          },
+          match: {
+            query: 'coffee',
+            matched_count: 7,
+          },
+        },
+      }
+    )
+
+    expect(rows[0]?.metadata).toMatchObject({
+      metric_type: 'recent_spending_total',
+      currency: 'HKD',
+      transaction_count: 7,
+      period_mode: 'this_week',
+      period_start_date: '2026-06-08',
+      period_end_date: '2026-06-10',
+      timezone: 'Asia/Hong_Kong',
+      match_query: 'coffee',
+      matched_count: 7,
     })
   })
 
@@ -1602,7 +1726,7 @@ describe('runtimeEventToThinkingTimeline — reasoning events', () => {
 })
 
 describe('runtimeEventToThinkingTimeline — skill discovery retrieval', () => {
-  it('renders a skill-source retrieval event as a "Loaded N skills" log step', async () => {
+  it('renders a skill-source retrieval event as a "Matched N skills" log step with skill ids', async () => {
     const { runtimeEventToThinkingTimeline } = await import('../chatStreamUtils')
     const steps = runtimeEventToThinkingTimeline(
       {
@@ -1623,7 +1747,11 @@ describe('runtimeEventToThinkingTimeline — skill discovery retrieval', () => {
     expect(steps[0]).toMatchObject({
       type: 'log',
       agent: 'orchestrator',
-      action: 'Loaded 2 skills',
+      action: 'Matched 2 skills',
+      metadata: {
+        source: 'skill',
+        skills: ['inv-stock-eval', 'fs-dcf-model'],
+      },
     })
   })
 
@@ -1716,6 +1844,36 @@ describe('formatReasoningTokenSummary', () => {
         reasoning_tokens: 1200,
       })
     ).toMatch(/1,?200/)
+  })
+})
+
+describe('estimateLlmRunCostUsd', () => {
+  it('prices Gemini 3.5 Flash with reasoning billed as output', () => {
+    const cost = estimateLlmRunCostUsd(
+      { input_tokens: 17_530, output_tokens: 16, reasoning_tokens: 340 },
+      'gemini-3.5-flash'
+    )
+    expect(cost).not.toBeNull()
+    expect(cost ?? 0).toBeCloseTo(0.0295, 3)
+  })
+
+  it('returns null when usage is empty', () => {
+    expect(estimateLlmRunCostUsd(null, 'gemini-3.5-flash')).toBeNull()
+    expect(
+      estimateLlmRunCostUsd(
+        { input_tokens: 0, output_tokens: 0, reasoning_tokens: 0 },
+        'gemini-3.5-flash'
+      )
+    ).toBeNull()
+  })
+
+  it('formats sub-cent estimates', () => {
+    expect(
+      formatRunCostSummary(
+        { input_tokens: 17_530, output_tokens: 16, reasoning_tokens: 340 },
+        'gemini-3.5-flash'
+      )
+    ).toBe('~$0.03')
   })
 })
 

@@ -19,6 +19,7 @@ import type { FactRowCalculationMethod } from './factRowCalculationMethod'
 import type { FactRowConfidence } from './factRowConfidence'
 import type { FactRowFactScope } from './factRowFactScope'
 import type { FactRowGroup } from './factRowGroup'
+import type { FactRowMetadata } from './factRowMetadata'
 import type { FactRowDisplayOrder } from './factRowDisplayOrder'
 
 /**
@@ -63,6 +64,8 @@ export interface FactRow {
   fact_scope: FactRowFactScope
   /** Optional UI grouping key */
   group?: FactRowGroup
+  /** Optional display metadata for provenance UI surfaces */
+  metadata?: FactRowMetadata
   /** Optional stable ordering within a group or section */
   display_order?: FactRowDisplayOrder
 }

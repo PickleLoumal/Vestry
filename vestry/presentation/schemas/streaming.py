@@ -192,6 +192,11 @@ class FactRow(BaseModel):
         description="Optional UI grouping key",
     )
 
+    metadata: dict[str, Any] | None = Field(
+        default=None,
+        description="Optional display metadata for provenance UI surfaces",
+    )
+
     display_order: int | None = Field(
         default=None,
         description="Optional stable ordering within a group or section",

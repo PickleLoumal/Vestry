@@ -23,8 +23,10 @@ import type {
 
 import type {
   HTTPValidationError,
+  LedgerSubscriptionsReadResponse,
   ListSubscriptionsSubscriptionsGetParams,
   LookupSubscriptionAppStoreUrlSubscriptionsAppStoreLookupGetParams,
+  ReadSubscriptionsSummarySubscriptionsReadSummaryGetParams,
   SubscriptionAppStoreLookupResponse,
   SubscriptionAutoPostResponse,
   SubscriptionAutoPostRunRequest,
@@ -320,6 +322,203 @@ export const useCreateSubscriptionSubscriptionsPost = <
 
   return useMutation(mutationOptions, queryClient)
 }
+/**
+ * @summary Read Subscriptions Summary
+ */
+export type readSubscriptionsSummarySubscriptionsReadSummaryGetResponse200 = {
+  data: LedgerSubscriptionsReadResponse
+  status: 200
+}
+
+export type readSubscriptionsSummarySubscriptionsReadSummaryGetResponse422 = {
+  data: HTTPValidationError
+  status: 422
+}
+
+export type readSubscriptionsSummarySubscriptionsReadSummaryGetResponseSuccess =
+  readSubscriptionsSummarySubscriptionsReadSummaryGetResponse200 & {
+    headers: Headers
+  }
+export type readSubscriptionsSummarySubscriptionsReadSummaryGetResponseError =
+  readSubscriptionsSummarySubscriptionsReadSummaryGetResponse422 & {
+    headers: Headers
+  }
+
+export type readSubscriptionsSummarySubscriptionsReadSummaryGetResponse =
+  | readSubscriptionsSummarySubscriptionsReadSummaryGetResponseSuccess
+  | readSubscriptionsSummarySubscriptionsReadSummaryGetResponseError
+
+export const getReadSubscriptionsSummarySubscriptionsReadSummaryGetUrl = (
+  params?: ReadSubscriptionsSummarySubscriptionsReadSummaryGetParams
+) => {
+  const normalizedParams = new URLSearchParams()
+
+  Object.entries(params || {}).forEach(([key, value]) => {
+    if (value !== undefined) {
+      normalizedParams.append(key, value === null ? 'null' : value.toString())
+    }
+  })
+
+  const stringifiedParams = normalizedParams.toString()
+
+  return stringifiedParams.length > 0
+    ? `/subscriptions/read-summary?${stringifiedParams}`
+    : `/subscriptions/read-summary`
+}
+
+export const readSubscriptionsSummarySubscriptionsReadSummaryGet = async (
+  params?: ReadSubscriptionsSummarySubscriptionsReadSummaryGetParams,
+  options?: RequestInit
+): Promise<readSubscriptionsSummarySubscriptionsReadSummaryGetResponse> => {
+  return customFetch<readSubscriptionsSummarySubscriptionsReadSummaryGetResponse>(
+    getReadSubscriptionsSummarySubscriptionsReadSummaryGetUrl(params),
+    {
+      ...options,
+      method: 'GET',
+    }
+  )
+}
+
+export const getReadSubscriptionsSummarySubscriptionsReadSummaryGetQueryKey = (
+  params?: ReadSubscriptionsSummarySubscriptionsReadSummaryGetParams
+) => {
+  return [`/subscriptions/read-summary`, ...(params ? [params] : [])] as const
+}
+
+export const getReadSubscriptionsSummarySubscriptionsReadSummaryGetQueryOptions = <
+  TData = Awaited<ReturnType<typeof readSubscriptionsSummarySubscriptionsReadSummaryGet>>,
+  TError = HTTPValidationError,
+>(
+  params?: ReadSubscriptionsSummarySubscriptionsReadSummaryGetParams,
+  options?: {
+    query?: Partial<
+      UseQueryOptions<
+        Awaited<ReturnType<typeof readSubscriptionsSummarySubscriptionsReadSummaryGet>>,
+        TError,
+        TData
+      >
+    >
+  }
+) => {
+  const { query: queryOptions } = options ?? {}
+
+  const queryKey =
+    queryOptions?.queryKey ?? getReadSubscriptionsSummarySubscriptionsReadSummaryGetQueryKey(params)
+
+  const queryFn: QueryFunction<
+    Awaited<ReturnType<typeof readSubscriptionsSummarySubscriptionsReadSummaryGet>>
+  > = ({ signal }) => readSubscriptionsSummarySubscriptionsReadSummaryGet(params, signal)
+
+  return { queryKey, queryFn, ...queryOptions } as UseQueryOptions<
+    Awaited<ReturnType<typeof readSubscriptionsSummarySubscriptionsReadSummaryGet>>,
+    TError,
+    TData
+  > & { queryKey: DataTag<QueryKey, TData> }
+}
+
+export type ReadSubscriptionsSummarySubscriptionsReadSummaryGetQueryResult = NonNullable<
+  Awaited<ReturnType<typeof readSubscriptionsSummarySubscriptionsReadSummaryGet>>
+>
+export type ReadSubscriptionsSummarySubscriptionsReadSummaryGetQueryError = HTTPValidationError
+
+export function useReadSubscriptionsSummarySubscriptionsReadSummaryGet<
+  TData = Awaited<ReturnType<typeof readSubscriptionsSummarySubscriptionsReadSummaryGet>>,
+  TError = HTTPValidationError,
+>(
+  params: undefined | ReadSubscriptionsSummarySubscriptionsReadSummaryGetParams,
+  options: {
+    query: Partial<
+      UseQueryOptions<
+        Awaited<ReturnType<typeof readSubscriptionsSummarySubscriptionsReadSummaryGet>>,
+        TError,
+        TData
+      >
+    > &
+      Pick<
+        DefinedInitialDataOptions<
+          Awaited<ReturnType<typeof readSubscriptionsSummarySubscriptionsReadSummaryGet>>,
+          TError,
+          Awaited<ReturnType<typeof readSubscriptionsSummarySubscriptionsReadSummaryGet>>
+        >,
+        'initialData'
+      >
+  },
+  queryClient?: QueryClient
+): DefinedUseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData> }
+export function useReadSubscriptionsSummarySubscriptionsReadSummaryGet<
+  TData = Awaited<ReturnType<typeof readSubscriptionsSummarySubscriptionsReadSummaryGet>>,
+  TError = HTTPValidationError,
+>(
+  params?: ReadSubscriptionsSummarySubscriptionsReadSummaryGetParams,
+  options?: {
+    query?: Partial<
+      UseQueryOptions<
+        Awaited<ReturnType<typeof readSubscriptionsSummarySubscriptionsReadSummaryGet>>,
+        TError,
+        TData
+      >
+    > &
+      Pick<
+        UndefinedInitialDataOptions<
+          Awaited<ReturnType<typeof readSubscriptionsSummarySubscriptionsReadSummaryGet>>,
+          TError,
+          Awaited<ReturnType<typeof readSubscriptionsSummarySubscriptionsReadSummaryGet>>
+        >,
+        'initialData'
+      >
+  },
+  queryClient?: QueryClient
+): UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData> }
+export function useReadSubscriptionsSummarySubscriptionsReadSummaryGet<
+  TData = Awaited<ReturnType<typeof readSubscriptionsSummarySubscriptionsReadSummaryGet>>,
+  TError = HTTPValidationError,
+>(
+  params?: ReadSubscriptionsSummarySubscriptionsReadSummaryGetParams,
+  options?: {
+    query?: Partial<
+      UseQueryOptions<
+        Awaited<ReturnType<typeof readSubscriptionsSummarySubscriptionsReadSummaryGet>>,
+        TError,
+        TData
+      >
+    >
+  },
+  queryClient?: QueryClient
+): UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData> }
+/**
+ * @summary Read Subscriptions Summary
+ */
+
+export function useReadSubscriptionsSummarySubscriptionsReadSummaryGet<
+  TData = Awaited<ReturnType<typeof readSubscriptionsSummarySubscriptionsReadSummaryGet>>,
+  TError = HTTPValidationError,
+>(
+  params?: ReadSubscriptionsSummarySubscriptionsReadSummaryGetParams,
+  options?: {
+    query?: Partial<
+      UseQueryOptions<
+        Awaited<ReturnType<typeof readSubscriptionsSummarySubscriptionsReadSummaryGet>>,
+        TError,
+        TData
+      >
+    >
+  },
+  queryClient?: QueryClient
+): UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData> } {
+  const queryOptions = getReadSubscriptionsSummarySubscriptionsReadSummaryGetQueryOptions(
+    params,
+    options
+  )
+
+  const query = useQuery(queryOptions, queryClient) as UseQueryResult<TData, TError> & {
+    queryKey: DataTag<QueryKey, TData>
+  }
+
+  query.queryKey = queryOptions.queryKey
+
+  return query
+}
+
 /**
  * @summary Lookup Subscription App Store Url
  */

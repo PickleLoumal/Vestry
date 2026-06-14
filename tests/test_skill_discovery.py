@@ -9,6 +9,7 @@ from typing import Any
 import pytest
 
 from vestry.orchestrator.langgraph.skill_discovery import (
+    build_skill_discovery_reminder,
     build_skill_retrieval_event,
     classify_skills,
     collect_recommendations,
@@ -100,6 +101,16 @@ def _manifests() -> list[SkillManifest]:
             when_to_use="When the user plans travel spending.",
         ),
     ]
+
+
+class _FakeSkillRegistry:
+    """Registry stub exposing only `.get(skill_id)` used by the reminder."""
+
+    def __init__(self, manifests: list[SkillManifest]) -> None:
+        self._by_id = {m.id: m for m in manifests}
+
+    def get(self, skill_id: str) -> SkillManifest | None:
+        return self._by_id.get(skill_id)
 
 
 @pytest.mark.asyncio
@@ -278,6 +289,48 @@ async def test_start_skill_discovery_empty_query_returns_none() -> None:
         settings=_Settings(enabled=True),
     )
     assert task is None
+
+
+@pytest.mark.asyncio
+async def test_classify_skills_default_cap_keeps_signal_tight() -> None:
+    # The default recommendation cap stays small (Claude Code-style top
+    # matches); a long list dilutes the activation signal until the model
+    # treats it as background noise.
+    many = [
+        SkillManifest(
+            id=f"skill-{i}",
+            display_name=f"Skill {i}",
+            description="desc",
+            when_to_use="wtu",
+        )
+        for i in range(8)
+    ]
+    client = _FakeXaiClient([m.id for m in many])
+    out = await classify_skills("q", many, client=client, model="m")
+    assert len(out) <= 5
+
+
+def test_build_skill_discovery_reminder_renders_matched_skills() -> None:
+    registry = _FakeSkillRegistry(_manifests())
+    reminder = build_skill_discovery_reminder(
+        ["inv-stock-eval", "bogus-id", "inv-stock-eval", "fs-dcf-model"],
+        registry=registry,
+    )
+    assert reminder.startswith("<system-reminder>")
+    assert reminder.rstrip().endswith("</system-reminder>")
+    # Known ids render one listing line each (deduped); unknown ids drop out.
+    assert reminder.count("- inv-stock-eval:") == 1
+    assert "- fs-dcf-model:" in reminder
+    assert "bogus-id" not in reminder
+    # Activation mandate mirrors the SkillTool prompt's blocking language.
+    assert "BLOCKING REQUIREMENT" in reminder
+    assert "`Skill`" in reminder
+
+
+def test_build_skill_discovery_reminder_empty_or_unknown_returns_blank() -> None:
+    registry = _FakeSkillRegistry(_manifests())
+    assert build_skill_discovery_reminder([], registry=registry) == ""
+    assert build_skill_discovery_reminder(["unknown-id"], registry=registry) == ""
 
 
 def test_build_skill_retrieval_event_shape() -> None:

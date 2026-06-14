@@ -40,6 +40,7 @@ from vestry.presentation.routers import (
     goals,
     health,
     installments,
+    landing,
     ledgers,
     market,
     memory,
@@ -222,6 +223,8 @@ def create_app() -> FastAPI:
     app.include_router(agents.router, prefix="/agents", tags=["Agents"])
     app.include_router(market.router, tags=["Market Data"])
     app.include_router(context.router, prefix="/context", tags=["Context"])
+    app.include_router(landing.router, tags=["Landing"])
+    app.include_router(landing.admin_router, tags=["Admin"])
 
     upload_root = Path(settings.user_avatar_upload_root).resolve()
     upload_root.mkdir(parents=True, exist_ok=True)

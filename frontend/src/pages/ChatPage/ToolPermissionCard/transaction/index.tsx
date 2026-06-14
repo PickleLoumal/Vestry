@@ -47,6 +47,13 @@ export type InvoiceSectionSubtotal = {
   currency: string
 }
 
+export type InvoiceCurrencyTotal = {
+  currency: string
+  sum: number
+  income: number
+  expense: number
+}
+
 export type InvoiceLineView = {
   item: ProposalItemView
   line: InvoiceLineMeta
@@ -101,6 +108,18 @@ const invoiceAmountClass = (transactionType: InvoiceLineMeta['transactionType'])
     default:
       return 'text-foreground'
   }
+}
+
+const invoiceCurrencyTotalDisplayMeta = (
+  total: InvoiceCurrencyTotal
+): { amount: number; className: string } => {
+  if (total.income > 0 && total.expense === 0) {
+    return { amount: total.income, className: invoiceAmountClass('income') }
+  }
+  if (total.expense > 0 && total.income === 0) {
+    return { amount: total.expense, className: invoiceAmountClass('expense') }
+  }
+  return { amount: total.sum, className: 'text-foreground' }
 }
 
 const signedAmountDisplay = (
@@ -208,6 +227,7 @@ export const buildInvoiceLineMeta = (item: ProposalItemView): InvoiceLineMeta =>
 export type TransactionProposalTableProps = {
   proposalGroup: ProposalGroupView
   items: ProposalItemView[]
+  compact?: boolean
   invoiceDate: string | null
   visibleInvoiceLines: InvoiceLineView[]
   invoiceTotals: {
@@ -218,6 +238,7 @@ export type TransactionProposalTableProps = {
     currency: string | null
     showDirectionalSummary: boolean
   } | null
+  invoiceCurrencyTotals: readonly InvoiceCurrencyTotal[]
   invoiceSectionSubtotals: ReadonlyMap<number, InvoiceSectionSubtotal>
   editingItemId: string | null
   canEdit: boolean
@@ -235,9 +256,11 @@ export type TransactionProposalTableProps = {
 export function TransactionProposalTable({
   proposalGroup,
   items,
+  compact = false,
   invoiceDate,
   visibleInvoiceLines,
   invoiceTotals,
+  invoiceCurrencyTotals,
   invoiceSectionSubtotals,
   editingItemId,
   canEdit,
@@ -252,8 +275,22 @@ export function TransactionProposalTable({
   transactionCategoryBucket,
 }: TransactionProposalTableProps) {
   return (
-    <table className="w-full min-w-[36rem] border-separate border-spacing-0 text-sm">
+    <table
+      className={cn(
+        'w-full border-separate border-spacing-0 text-sm',
+        compact ? 'table-fixed' : 'min-w-[36rem]'
+      )}
+    >
       <caption className="sr-only">{proposalKindLabel(proposalGroup)} line items</caption>
+      {compact ? (
+        <colgroup>
+          <col className="w-[45%]" />
+          <col className="w-[14%]" />
+          <col className="w-[18%]" />
+          <col className="w-[19%]" />
+          <col className="w-[4%]" />
+        </colgroup>
+      ) : null}
       <thead>
         <tr>
           <th colSpan={1} className="pb-[50px] pt-[19px] text-left align-top font-normal">
@@ -314,7 +351,7 @@ export function TransactionProposalTable({
           return (
             <Fragment key={item.item_id}>
               <tr className="border-b border-border/60 align-top">
-                <td className="min-w-[10rem] py-3.5 pr-3">
+                <td className={cn('py-3.5 pr-3', !compact && 'min-w-[10rem]')}>
                   <div className="flex min-w-0 flex-wrap items-center gap-x-2 gap-y-1">
                     <span className="min-w-0 font-medium leading-snug text-foreground">
                       {line.description}
@@ -360,6 +397,7 @@ export function TransactionProposalTable({
                 <td
                   className={cn(
                     'py-3.5 pr-0 text-right tabular-nums font-normal',
+                    compact && 'break-words text-[13px] leading-snug',
                     invoiceAmountClass(line.transactionType)
                   )}
                 >
@@ -557,6 +595,34 @@ export function TransactionProposalTable({
                 <span className="text-[11px] font-normal text-muted-foreground">Subtotal: </span>
                 <span className="tabular-nums text-base font-normal text-foreground">
                   {formatCellValue('amount', invoiceTotals.sum)} {invoiceTotals.currency}
+                </span>
+              </td>
+            </tr>
+          </>
+        ) : null}
+        {!invoiceTotals && invoiceCurrencyTotals.length > 0 ? (
+          <>
+            <tr>
+              <td colSpan={5} className="p-0 pt-4 pb-3 align-middle leading-none">
+                <div className="h-px w-full bg-border/60" />
+              </td>
+            </tr>
+            <tr>
+              <td colSpan={3} className="m-0 pt-0" />
+              <td colSpan={2} className="m-0 pt-0 text-right align-baseline">
+                <span className="text-[11px] font-normal text-muted-foreground">Subtotal: </span>
+                <span className="inline-flex flex-wrap items-baseline justify-end gap-x-3 gap-y-1">
+                  {invoiceCurrencyTotals.map((total) => {
+                    const displayMeta = invoiceCurrencyTotalDisplayMeta(total)
+                    return (
+                      <span
+                        key={total.currency}
+                        className={cn('tabular-nums text-base font-normal', displayMeta.className)}
+                      >
+                        {formatCellValue('amount', displayMeta.amount)} {total.currency}
+                      </span>
+                    )
+                  })}
                 </span>
               </td>
             </tr>

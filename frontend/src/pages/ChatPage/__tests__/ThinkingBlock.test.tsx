@@ -1,4 +1,4 @@
-import { render, screen } from '@testing-library/react'
+import { render, screen, within } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import type { ReactNode } from 'react'
 import { describe, expect, it, vi } from 'vitest'
@@ -266,5 +266,132 @@ describe('ThinkingBlock', () => {
     expect(screen.getByText('0.91')).toBeInTheDocument()
     expect(screen.getByText('recent rows / text similarity')).toBeInTheDocument()
     expect(screen.getByText('麦当劳, 晚餐')).toBeInTheDocument()
+  })
+
+  it('renders matched skill ids in the expanded skill-discovery row', async () => {
+    const user = userEvent.setup()
+
+    render(
+      <ThinkingBlock
+        steps={[
+          {
+            type: 'log',
+            agent: 'orchestrator',
+            action: 'Matched 2 skills',
+            timestamp: 2,
+            elapsed_ms: 40,
+            metadata: {
+              source: 'skill',
+              skills: ['inv-stock-eval', 'fs-dcf-model'],
+            },
+          },
+        ]}
+        startTime={0}
+        isComplete={false}
+      />
+    )
+
+    expect(screen.getAllByText('Matched 2 skills').length).toBeGreaterThan(0)
+    await user.click(screen.getAllByRole('button')[1])
+
+    expect(screen.getByText('Skills')).toBeInTheDocument()
+    expect(screen.getByText('inv-stock-eval')).toBeInTheDocument()
+    expect(screen.getByText('fs-dcf-model')).toBeInTheDocument()
+  })
+
+  it('renders every Skill load as its own Learned row (distinct call_ids)', () => {
+    const skillResultStep = (callId: string, friendlyName: string, timestamp: number) => ({
+      type: 'log' as const,
+      agent: 'orchestrator',
+      action: 'Completed Skill',
+      timestamp,
+      elapsed_ms: 50,
+      metadata: {
+        tool: 'Skill',
+        call_id: callId,
+        display: {
+          user_facing_name: friendlyName,
+          group: 'runtime',
+          collapse_kind: 'default',
+          result_kind: 'text',
+          transparent_wrapper: false,
+          render_grouped: false,
+          state: 'success',
+          label: null,
+        },
+      },
+    })
+
+    render(
+      <ThinkingBlock
+        steps={[
+          skillResultStep('call_1', 'fact citation & ref markers', 1),
+          skillResultStep('call_2', 'pf finance manager', 2),
+        ]}
+        startTime={0}
+        isComplete={false}
+      />
+    )
+
+    const timeline = within(screen.getByRole('region', { name: 'Thinking timeline' }))
+    expect(timeline.getAllByText('fact citation & ref markers').length).toBeGreaterThan(0)
+    expect(timeline.getAllByText('pf finance manager').length).toBeGreaterThan(0)
+  })
+
+  it('shows run cost on the collapsed thinking header when usage is present', () => {
+    render(
+      <ThinkingBlock
+        steps={[
+          {
+            type: 'log',
+            agent: 'orchestrator',
+            action: 'Calling quant_get_balance',
+            timestamp: 1,
+            elapsed_ms: 50,
+            metadata: { tool: 'quant_get_balance' },
+          },
+        ]}
+        startTime={0}
+        isComplete={true}
+        completedDurationMs={1200}
+        usage={{ input_tokens: 17_530, output_tokens: 16, reasoning_tokens: 340 }}
+        pricingModelId="gemini-3.5-flash"
+      />
+    )
+
+    expect(screen.getByTitle(/Estimated synthesis cost \(gemini-3.5-flash\)/)).toHaveTextContent(
+      /~\$0\.03/
+    )
+  })
+
+  it('still dedupes duplicate rows for the same tool invocation (same call_id)', () => {
+    const step = (timestamp: number) => ({
+      type: 'log' as const,
+      agent: 'orchestrator',
+      action: 'Completed Skill',
+      timestamp,
+      elapsed_ms: 50,
+      metadata: {
+        tool: 'Skill',
+        call_id: 'call_1',
+        display: {
+          user_facing_name: 'fact citation & ref markers',
+          group: 'runtime',
+          collapse_kind: 'default',
+          result_kind: 'text',
+          transparent_wrapper: false,
+          render_grouped: false,
+          state: 'success',
+          label: null,
+        },
+      },
+    })
+
+    render(
+      <ThinkingBlock steps={[step(1), step(2)]} startTime={0} isComplete={false} />
+    )
+
+    const timeline = within(screen.getByRole('region', { name: 'Thinking timeline' }))
+    expect(timeline.getAllByText('fact citation & ref markers')).toHaveLength(1)
   })
 })

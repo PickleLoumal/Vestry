@@ -29,6 +29,7 @@ function accountReportingBalance(account: AccountResponse): number {
 }
 
 function accountBadgeLabel(account: AccountResponse): string {
+  if (account.card_last4) return `•••• ${account.card_last4}`
   if (account.subtype === 'credit_card') return 'Credit card'
   if (account.subtype) return account.subtype.replaceAll('_', ' ')
   return account.currency_code
@@ -119,7 +120,7 @@ function GroupPanel({
       </div>
       <CardContent className="min-w-0 overflow-hidden rounded-xl bg-white p-0 ring-1 ring-black/[0.02]">
         {group.length > 0 ? (
-          <ul className="max-h-[360px] divide-y divide-zinc-100 overflow-y-auto">
+          <ul className="divide-y divide-zinc-100">
             {group.map((account) => (
               <AccountRosterListRow
                 key={account.id}
@@ -171,10 +172,7 @@ export function AccountsRoster({ accounts, reportingCurrency }: AccountsRosterPr
   if (mainPanels.length === 0 && secondaryPanels.length === 0) return null
 
   return (
-    <section
-      aria-label="Accounts roster"
-      className="flex w-full min-w-0 flex-col gap-4"
-    >
+    <section aria-label="Accounts roster" className="flex w-full min-w-0 flex-col gap-4">
       {mainPanels.length > 0 ? (
         <div className="grid min-w-0 grid-cols-1 gap-4 lg:grid-cols-2">
           {mainPanels.map(({ value, label }) => (

@@ -64,6 +64,14 @@ def _display_percent(value: float) -> str:
     return f"{value:.1f}%"
 
 
+def _clean_metadata(raw: dict[str, Any]) -> dict[str, str]:
+    return {
+        key: value.strip()
+        for key, value in raw.items()
+        if isinstance(value, str) and value.strip()
+    }
+
+
 def _nested_report(payload: dict[str, Any]) -> dict[str, Any] | None:
     report = payload.get("report")
     return report if isinstance(report, dict) else None
@@ -238,6 +246,14 @@ def _append_expense_breakdown_facts(
             "field_path": "expense_breakdown.total_expense",
             "api_endpoint": "ledger_sql/get_expenses_by_period",
             "group": "expense_total",
+            "metadata": _clean_metadata(
+                {
+                    "metric_type": "expense_total",
+                    "period": period,
+                    "categories": category_context,
+                    "group_by": str(group_by or ""),
+                }
+            ),
         }
         if calculation_context:
             total_fact["calculation_method"] = calculation_context
@@ -274,6 +290,14 @@ def _append_expense_breakdown_facts(
                 "raw_fields": [cat_name] if cat_name else [],
                 "api_endpoint": "ledger_sql/get_expenses_by_period",
                 "group": "expense_category",
+                "metadata": _clean_metadata(
+                    {
+                        "metric_type": "expense_category",
+                        "period": period,
+                        "category": cat_name,
+                        "categories": category_context,
+                    }
+                ),
             }
         )
 
@@ -294,6 +318,14 @@ def _append_expense_breakdown_facts(
                         + (f" ({period})" if period else "")
                     ),
                     "group": "expense_share",
+                    "metadata": _clean_metadata(
+                        {
+                            "metric_type": "expense_share",
+                            "period": period,
+                            "category": cat_name,
+                            "categories": category_context,
+                        }
+                    ),
                 }
             )
 
@@ -327,6 +359,15 @@ def _append_expense_breakdown_facts(
                 "raw_fields": raw_fields,
                 "api_endpoint": "ledger_sql/get_expenses_by_period",
                 "group": "expense_trend",
+                "metadata": _clean_metadata(
+                    {
+                        "metric_type": "monthly_expense",
+                        "period": trend_period,
+                        "category": category_context,
+                        "categories": category_context,
+                        "group_by": str(group_by or ""),
+                    }
+                ),
             }
         )
 

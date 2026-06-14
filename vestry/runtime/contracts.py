@@ -355,6 +355,10 @@ class RunOutput(RuntimeModel):
     artifacts: ArtifactTuple = Field(default_factory=tuple)
     usage: TokenUsage | None = Field(default=None)
     duration_ms: int | None = Field(default=None, ge=0)
+    provider_model: str | None = Field(
+        default=None,
+        description="Primary synthesis model id for run-level cost attribution.",
+    )
 
     @model_validator(mode="after")
     def validate_provenance_references(self) -> "RunOutput":

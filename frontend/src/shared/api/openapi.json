@@ -3386,6 +3386,202 @@
         }
       }
     },
+    "/transactions/recent-spending": {
+      "get": {
+        "tags": [
+          "Transactions"
+        ],
+        "summary": "Recent Spending Read",
+        "operationId": "recent_spending_read_transactions_recent_spending_get",
+        "parameters": [
+          {
+            "name": "limit",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "integer",
+              "maximum": 100,
+              "minimum": 1,
+              "default": 20,
+              "title": "Limit"
+            }
+          },
+          {
+            "name": "start_date",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string",
+                  "format": "date"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Start Date"
+            }
+          },
+          {
+            "name": "end_date",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string",
+                  "format": "date"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "End Date"
+            }
+          },
+          {
+            "name": "account_id",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Account Id"
+            }
+          },
+          {
+            "name": "category_id",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Category Id"
+            }
+          },
+          {
+            "name": "category_names",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "array",
+                  "items": {
+                    "type": "string"
+                  }
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "description": "Optional category names or path fragments to include, e.g. Dining, Groceries, Coffee.",
+              "title": "Category Names"
+            },
+            "description": "Optional category names or path fragments to include, e.g. Dining, Groceries, Coffee."
+          },
+          {
+            "name": "match_query",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "description": "Optional natural-language merchant/description query matched with the bookkeeping defaults transaction matcher.",
+              "title": "Match Query"
+            },
+            "description": "Optional natural-language merchant/description query matched with the bookkeeping defaults transaction matcher."
+          },
+          {
+            "name": "period",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "enum": [
+                "this_week",
+                "recent"
+              ],
+              "type": "string",
+              "default": "this_week",
+              "title": "Period"
+            }
+          },
+          {
+            "name": "authorization",
+            "in": "header",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Authorization"
+            }
+          },
+          {
+            "name": "vestry_session",
+            "in": "cookie",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Vestry Session"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/LedgerRecentSpendingReadResponse"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
     "/transactions/list": {
       "get": {
         "tags": [
@@ -4597,6 +4793,76 @@
         }
       }
     },
+    "/accounts/read-summary": {
+      "get": {
+        "tags": [
+          "Accounts"
+        ],
+        "summary": "Read Accounts Summary",
+        "operationId": "read_accounts_summary_accounts_read_summary_get",
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/LedgerAccountsReadResponse"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/accounts/credit-cards/statement-preview": {
+      "get": {
+        "tags": [
+          "Accounts"
+        ],
+        "summary": "Read Credit Card Statement Preview",
+        "operationId": "read_credit_card_statement_preview_accounts_credit_cards_statement_preview_get",
+        "parameters": [
+          {
+            "name": "account_id",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Account Id"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/LedgerCardStatementReadResponse"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
     "/accounts/{account_id}/statements": {
       "get": {
         "tags": [
@@ -4757,6 +5023,103 @@
               "application/json": {
                 "schema": {
                   "$ref": "#/components/schemas/CreditCardStatementPaymentResponse"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/accounts/{account_id}/statements/{statement_id}/carry-forward": {
+      "patch": {
+        "tags": [
+          "Accounts"
+        ],
+        "summary": "Update Credit Card Statement Carry Forward",
+        "operationId": "update_credit_card_statement_carry_forward_accounts__account_id__statements__statement_id__carry_forward_patch",
+        "parameters": [
+          {
+            "name": "account_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "description": "Ledger account ID",
+              "title": "Account Id"
+            },
+            "description": "Ledger account ID"
+          },
+          {
+            "name": "statement_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "description": "Credit-card statement ID",
+              "title": "Statement Id"
+            },
+            "description": "Credit-card statement ID"
+          },
+          {
+            "name": "authorization",
+            "in": "header",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Authorization"
+            }
+          },
+          {
+            "name": "vestry_session",
+            "in": "cookie",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Vestry Session"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/CreditCardStatementCarryForwardRequest"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/CreditCardStatementResponse"
                 }
               }
             }
@@ -6377,6 +6740,93 @@
         }
       }
     },
+    "/ledgers/upcoming-payments": {
+      "get": {
+        "tags": [
+          "Ledgers"
+        ],
+        "summary": "Read Upcoming Payments",
+        "operationId": "read_upcoming_payments_ledgers_upcoming_payments_get",
+        "parameters": [
+          {
+            "name": "horizon_days",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "integer",
+              "maximum": 365,
+              "minimum": 0,
+              "default": 7,
+              "title": "Horizon Days"
+            }
+          },
+          {
+            "name": "include_overdue",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "boolean",
+              "default": true,
+              "title": "Include Overdue"
+            }
+          },
+          {
+            "name": "authorization",
+            "in": "header",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Authorization"
+            }
+          },
+          {
+            "name": "vestry_session",
+            "in": "cookie",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Vestry Session"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/LedgerUpcomingPaymentsReadResponse"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
     "/ledgers/{ledger_id}": {
       "get": {
         "tags": [
@@ -7909,6 +8359,81 @@
               "application/json": {
                 "schema": {
                   "$ref": "#/components/schemas/SubscriptionResponse"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/subscriptions/read-summary": {
+      "get": {
+        "tags": [
+          "Subscriptions"
+        ],
+        "summary": "Read Subscriptions Summary",
+        "operationId": "read_subscriptions_summary_subscriptions_read_summary_get",
+        "parameters": [
+          {
+            "name": "active_only",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "boolean",
+              "default": true,
+              "title": "Active Only"
+            }
+          },
+          {
+            "name": "authorization",
+            "in": "header",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Authorization"
+            }
+          },
+          {
+            "name": "vestry_session",
+            "in": "cookie",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Vestry Session"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/LedgerSubscriptionsReadResponse"
                 }
               }
             }
@@ -10666,10 +11191,253 @@
           }
         }
       }
+    },
+    "/landing/access-requests": {
+      "post": {
+        "tags": [
+          "Landing",
+          "Landing"
+        ],
+        "summary": "Create Access Request",
+        "description": "Capture a waitlist email. Idempotent on the normalized address.",
+        "operationId": "create_access_request_landing_access_requests_post",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/AccessRequestCreate"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/AccessRequestResponse"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/admin/landing/access-requests": {
+      "get": {
+        "tags": [
+          "Admin",
+          "Admin"
+        ],
+        "summary": "List Access Requests",
+        "description": "Admin-only: list captured access requests, newest first.",
+        "operationId": "list_access_requests_admin_landing_access_requests_get",
+        "parameters": [
+          {
+            "name": "limit",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "integer",
+              "maximum": 1000,
+              "minimum": 1,
+              "default": 200,
+              "title": "Limit"
+            }
+          },
+          {
+            "name": "offset",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "integer",
+              "minimum": 0,
+              "default": 0,
+              "title": "Offset"
+            }
+          },
+          {
+            "name": "authorization",
+            "in": "header",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Authorization"
+            }
+          },
+          {
+            "name": "vestry_admin_session",
+            "in": "cookie",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Vestry Admin Session"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/AccessRequestListResponse"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
     }
   },
   "components": {
     "schemas": {
+      "AccessRequestCreate": {
+        "properties": {
+          "email": {
+            "type": "string",
+            "maxLength": 320,
+            "title": "Email"
+          },
+          "source": {
+            "type": "string",
+            "maxLength": 64,
+            "title": "Source",
+            "default": "landing"
+          }
+        },
+        "type": "object",
+        "required": [
+          "email"
+        ],
+        "title": "AccessRequestCreate",
+        "description": "Body for ``POST /landing/access-requests`` (public, no auth)."
+      },
+      "AccessRequestItem": {
+        "properties": {
+          "id": {
+            "type": "string",
+            "title": "Id"
+          },
+          "email": {
+            "type": "string",
+            "title": "Email"
+          },
+          "source": {
+            "type": "string",
+            "title": "Source"
+          },
+          "user_agent": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "User Agent"
+          },
+          "referrer": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Referrer"
+          },
+          "created_at": {
+            "type": "string",
+            "format": "date-time",
+            "title": "Created At"
+          }
+        },
+        "type": "object",
+        "required": [
+          "id",
+          "email",
+          "source",
+          "created_at"
+        ],
+        "title": "AccessRequestItem"
+      },
+      "AccessRequestListResponse": {
+        "properties": {
+          "items": {
+            "items": {
+              "$ref": "#/components/schemas/AccessRequestItem"
+            },
+            "type": "array",
+            "title": "Items"
+          },
+          "total": {
+            "type": "integer",
+            "title": "Total"
+          }
+        },
+        "type": "object",
+        "required": [
+          "items",
+          "total"
+        ],
+        "title": "AccessRequestListResponse"
+      },
+      "AccessRequestResponse": {
+        "properties": {
+          "status": {
+            "type": "string",
+            "title": "Status",
+            "default": "ok"
+          },
+          "already_registered": {
+            "type": "boolean",
+            "title": "Already Registered",
+            "default": false
+          }
+        },
+        "type": "object",
+        "title": "AccessRequestResponse",
+        "description": "Response for a submitted access request.\n\n``already_registered`` lets the client show a \"you're already on the list\"\nstyle confirmation without leaking whether brand-new rows were created."
+      },
       "AccountActivityDayPoint": {
         "properties": {
           "date": {
@@ -10824,6 +11592,18 @@
             "title": "Card Network",
             "description": "Payment card brand for UI (visa, mastercard, generic)",
             "default": "generic"
+          },
+          "card_last4": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Card Last4",
+            "description": "Safe display-only last four digits of the payment card"
           },
           "credit_card": {
             "anyOf": [
@@ -11143,6 +11923,18 @@
             "title": "Card Network",
             "description": "Payment card brand for UI (visa, mastercard, generic)"
           },
+          "card_last4": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Card Last4",
+            "description": "Safe display-only last four digits of the payment card"
+          },
           "credit_card": {
             "anyOf": [
               {
@@ -11259,6 +12051,18 @@
             ],
             "title": "Card Network",
             "description": "Payment card brand for UI (visa, mastercard, generic)"
+          },
+          "card_last4": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Card Last4",
+            "description": "Safe display-only last four digits of the payment card"
           },
           "subtype": {
             "anyOf": [
@@ -13461,6 +14265,31 @@
         ],
         "title": "CreditCardSeedStatementInput"
       },
+      "CreditCardStatementCarryForwardRequest": {
+        "properties": {
+          "disabled": {
+            "type": "boolean",
+            "title": "Disabled"
+          },
+          "note": {
+            "anyOf": [
+              {
+                "type": "string",
+                "maxLength": 1000
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Note"
+          }
+        },
+        "type": "object",
+        "required": [
+          "disabled"
+        ],
+        "title": "CreditCardStatementCarryForwardRequest"
+      },
       "CreditCardStatementPaymentRequest": {
         "properties": {
           "mode": {
@@ -13667,6 +14496,33 @@
           "is_open": {
             "type": "boolean",
             "title": "Is Open"
+          },
+          "carry_forward_disabled": {
+            "type": "boolean",
+            "title": "Carry Forward Disabled",
+            "default": false
+          },
+          "carry_forward_note": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Carry Forward Note"
+          },
+          "carry_forward_updated_at": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Carry Forward Updated At"
           },
           "notes": {
             "anyOf": [
@@ -17734,6 +18590,369 @@
         "title": "InteractionFeedbackResponse",
         "description": "Persisted feedback state for one interaction."
       },
+      "LedgerAccountReadItem": {
+        "properties": {
+          "id": {
+            "type": "string",
+            "title": "Id"
+          },
+          "name": {
+            "type": "string",
+            "title": "Name"
+          },
+          "type": {
+            "type": "string",
+            "title": "Type"
+          },
+          "subtype": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Subtype"
+          },
+          "currency_code": {
+            "type": "string",
+            "title": "Currency Code"
+          },
+          "current_balance": {
+            "type": "number",
+            "title": "Current Balance"
+          },
+          "current_balance_reporting": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Current Balance Reporting"
+          },
+          "reporting_currency": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Reporting Currency"
+          },
+          "account_role": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Account Role"
+          },
+          "include_net_worth": {
+            "type": "boolean",
+            "title": "Include Net Worth"
+          },
+          "notes": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Notes"
+          },
+          "card_network": {
+            "type": "string",
+            "title": "Card Network",
+            "default": "generic"
+          },
+          "card_last4": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Card Last4"
+          },
+          "credit_card": {
+            "anyOf": [
+              {
+                "additionalProperties": true,
+                "type": "object"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Credit Card"
+          },
+          "last_activity_date": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Last Activity Date"
+          },
+          "repayment_summary": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/LedgerAccountRepaymentSummary"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          }
+        },
+        "type": "object",
+        "required": [
+          "id",
+          "name",
+          "type",
+          "currency_code",
+          "current_balance",
+          "include_net_worth"
+        ],
+        "title": "LedgerAccountReadItem"
+      },
+      "LedgerAccountRepaymentSummary": {
+        "properties": {
+          "account_id": {
+            "type": "string",
+            "title": "Account Id"
+          },
+          "account_name": {
+            "type": "string",
+            "title": "Account Name"
+          },
+          "currency": {
+            "type": "string",
+            "title": "Currency"
+          },
+          "due_date": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Due Date"
+          },
+          "amount_due": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Amount Due"
+          },
+          "minimum_payment_due": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Minimum Payment Due"
+          },
+          "status": {
+            "type": "string",
+            "title": "Status"
+          },
+          "source": {
+            "type": "string",
+            "title": "Source"
+          }
+        },
+        "type": "object",
+        "required": [
+          "account_id",
+          "account_name",
+          "currency",
+          "status",
+          "source"
+        ],
+        "title": "LedgerAccountRepaymentSummary"
+      },
+      "LedgerAccountsReadResponse": {
+        "properties": {
+          "accounts": {
+            "items": {
+              "$ref": "#/components/schemas/LedgerAccountReadItem"
+            },
+            "type": "array",
+            "title": "Accounts"
+          },
+          "count": {
+            "type": "integer",
+            "title": "Count"
+          },
+          "credit_card_repayment_summaries": {
+            "items": {
+              "$ref": "#/components/schemas/LedgerAccountRepaymentSummary"
+            },
+            "type": "array",
+            "title": "Credit Card Repayment Summaries"
+          }
+        },
+        "type": "object",
+        "required": [
+          "accounts",
+          "count",
+          "credit_card_repayment_summaries"
+        ],
+        "title": "LedgerAccountsReadResponse"
+      },
+      "LedgerCardStatementForecast": {
+        "properties": {
+          "statement_amount": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Statement Amount"
+          },
+          "new_charges": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "New Charges"
+          },
+          "cycle_start": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Cycle Start"
+          },
+          "cycle_end": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Cycle End"
+          },
+          "due_date": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Due Date"
+          },
+          "source": {
+            "type": "string",
+            "title": "Source"
+          }
+        },
+        "type": "object",
+        "required": [
+          "source"
+        ],
+        "title": "LedgerCardStatementForecast"
+      },
+      "LedgerCardStatementPreviewItem": {
+        "properties": {
+          "account_id": {
+            "type": "string",
+            "title": "Account Id"
+          },
+          "account_name": {
+            "type": "string",
+            "title": "Account Name"
+          },
+          "currency": {
+            "type": "string",
+            "title": "Currency"
+          },
+          "forecast": {
+            "$ref": "#/components/schemas/LedgerCardStatementForecast"
+          },
+          "pending_statement": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/LedgerPendingCardStatement"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          }
+        },
+        "type": "object",
+        "required": [
+          "account_id",
+          "account_name",
+          "currency",
+          "forecast"
+        ],
+        "title": "LedgerCardStatementPreviewItem"
+      },
+      "LedgerCardStatementReadResponse": {
+        "properties": {
+          "cards": {
+            "items": {
+              "$ref": "#/components/schemas/LedgerCardStatementPreviewItem"
+            },
+            "type": "array",
+            "title": "Cards"
+          },
+          "count": {
+            "type": "integer",
+            "title": "Count"
+          }
+        },
+        "type": "object",
+        "required": [
+          "cards",
+          "count"
+        ],
+        "title": "LedgerCardStatementReadResponse"
+      },
       "LedgerCreateRequest": {
         "properties": {
           "name": {
@@ -17757,6 +18976,29 @@
         ],
         "title": "LedgerCreateRequest",
         "description": "Request payload for ledger creation."
+      },
+      "LedgerCurrencyTotal": {
+        "properties": {
+          "currency": {
+            "type": "string",
+            "title": "Currency"
+          },
+          "amount": {
+            "type": "number",
+            "title": "Amount"
+          },
+          "count": {
+            "type": "integer",
+            "title": "Count"
+          }
+        },
+        "type": "object",
+        "required": [
+          "currency",
+          "amount",
+          "count"
+        ],
+        "title": "LedgerCurrencyTotal"
       },
       "LedgerDeleteResponse": {
         "properties": {
@@ -17799,6 +19041,298 @@
         "title": "LedgerListResponse",
         "description": "List response for ledgers."
       },
+      "LedgerPendingCardStatement": {
+        "properties": {
+          "id": {
+            "type": "string",
+            "title": "Id"
+          },
+          "account_id": {
+            "type": "string",
+            "title": "Account Id"
+          },
+          "due_date": {
+            "type": "string",
+            "title": "Due Date"
+          },
+          "closing_date": {
+            "type": "string",
+            "title": "Closing Date"
+          },
+          "statement_balance": {
+            "type": "number",
+            "title": "Statement Balance"
+          },
+          "remaining_due": {
+            "type": "number",
+            "title": "Remaining Due"
+          },
+          "minimum_payment_due": {
+            "type": "number",
+            "title": "Minimum Payment Due"
+          },
+          "paid_amount": {
+            "type": "number",
+            "title": "Paid Amount"
+          },
+          "status": {
+            "type": "string",
+            "title": "Status"
+          },
+          "source": {
+            "type": "string",
+            "title": "Source"
+          },
+          "is_confirmed": {
+            "type": "boolean",
+            "title": "Is Confirmed"
+          }
+        },
+        "type": "object",
+        "required": [
+          "id",
+          "account_id",
+          "due_date",
+          "closing_date",
+          "statement_balance",
+          "remaining_due",
+          "minimum_payment_due",
+          "paid_amount",
+          "status",
+          "source",
+          "is_confirmed"
+        ],
+        "title": "LedgerPendingCardStatement"
+      },
+      "LedgerReadPeriod": {
+        "properties": {
+          "mode": {
+            "type": "string",
+            "title": "Mode"
+          },
+          "start_date": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Start Date"
+          },
+          "end_date": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "End Date"
+          },
+          "timezone": {
+            "type": "string",
+            "title": "Timezone"
+          }
+        },
+        "type": "object",
+        "required": [
+          "mode",
+          "timezone"
+        ],
+        "title": "LedgerReadPeriod"
+      },
+      "LedgerRecentSpendingItem": {
+        "properties": {
+          "id": {
+            "type": "string",
+            "title": "Id"
+          },
+          "amount": {
+            "type": "number",
+            "title": "Amount"
+          },
+          "currency": {
+            "type": "string",
+            "title": "Currency"
+          },
+          "transaction_date": {
+            "type": "string",
+            "title": "Transaction Date"
+          },
+          "description": {
+            "type": "string",
+            "title": "Description"
+          },
+          "source_account_id": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Source Account Id"
+          },
+          "source_account": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Source Account"
+          },
+          "destination_account_id": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Destination Account Id"
+          },
+          "destination_account": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Destination Account"
+          },
+          "category_id": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Category Id"
+          },
+          "category": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Category"
+          },
+          "tags": {
+            "items": {
+              "type": "string"
+            },
+            "type": "array",
+            "title": "Tags"
+          }
+        },
+        "type": "object",
+        "required": [
+          "id",
+          "amount",
+          "currency",
+          "transaction_date",
+          "description"
+        ],
+        "title": "LedgerRecentSpendingItem"
+      },
+      "LedgerRecentSpendingMatch": {
+        "properties": {
+          "query": {
+            "type": "string",
+            "title": "Query"
+          },
+          "strategy": {
+            "type": "string",
+            "title": "Strategy"
+          },
+          "matched_count": {
+            "type": "integer",
+            "title": "Matched Count"
+          },
+          "matched_terms": {
+            "items": {
+              "type": "string"
+            },
+            "type": "array",
+            "title": "Matched Terms"
+          },
+          "candidate_source": {
+            "type": "string",
+            "title": "Candidate Source"
+          }
+        },
+        "type": "object",
+        "required": [
+          "query",
+          "strategy",
+          "matched_count",
+          "candidate_source"
+        ],
+        "title": "LedgerRecentSpendingMatch"
+      },
+      "LedgerRecentSpendingReadResponse": {
+        "properties": {
+          "items": {
+            "items": {
+              "$ref": "#/components/schemas/LedgerRecentSpendingItem"
+            },
+            "type": "array",
+            "title": "Items"
+          },
+          "total": {
+            "type": "integer",
+            "title": "Total"
+          },
+          "limit": {
+            "type": "integer",
+            "title": "Limit"
+          },
+          "match": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/LedgerRecentSpendingMatch"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "currency_totals": {
+            "items": {
+              "$ref": "#/components/schemas/LedgerCurrencyTotal"
+            },
+            "type": "array",
+            "title": "Currency Totals"
+          },
+          "period": {
+            "$ref": "#/components/schemas/LedgerReadPeriod"
+          }
+        },
+        "type": "object",
+        "required": [
+          "items",
+          "total",
+          "limit",
+          "currency_totals",
+          "period"
+        ],
+        "title": "LedgerRecentSpendingReadResponse"
+      },
       "LedgerResponse": {
         "properties": {
           "id": {
@@ -17834,6 +19368,198 @@
         ],
         "title": "LedgerResponse",
         "description": "Ledger response model."
+      },
+      "LedgerSubscriptionDuplicateGroup": {
+        "properties": {
+          "group_id": {
+            "type": "string",
+            "title": "Group Id"
+          },
+          "reason": {
+            "type": "string",
+            "title": "Reason"
+          },
+          "subscriptions": {
+            "items": {
+              "additionalProperties": true,
+              "type": "object"
+            },
+            "type": "array",
+            "title": "Subscriptions"
+          }
+        },
+        "type": "object",
+        "required": [
+          "group_id",
+          "reason",
+          "subscriptions"
+        ],
+        "title": "LedgerSubscriptionDuplicateGroup"
+      },
+      "LedgerSubscriptionsReadResponse": {
+        "properties": {
+          "subscriptions": {
+            "items": {
+              "additionalProperties": true,
+              "type": "object"
+            },
+            "type": "array",
+            "title": "Subscriptions"
+          },
+          "count": {
+            "type": "integer",
+            "title": "Count"
+          },
+          "active_only": {
+            "type": "boolean",
+            "title": "Active Only"
+          },
+          "duplicate_groups": {
+            "items": {
+              "$ref": "#/components/schemas/LedgerSubscriptionDuplicateGroup"
+            },
+            "type": "array",
+            "title": "Duplicate Groups"
+          }
+        },
+        "type": "object",
+        "required": [
+          "subscriptions",
+          "count",
+          "active_only",
+          "duplicate_groups"
+        ],
+        "title": "LedgerSubscriptionsReadResponse"
+      },
+      "LedgerUpcomingPaymentItem": {
+        "properties": {
+          "source_type": {
+            "type": "string",
+            "enum": [
+              "installment",
+              "subscription",
+              "card_statement"
+            ],
+            "title": "Source Type"
+          },
+          "source_id": {
+            "type": "string",
+            "title": "Source Id"
+          },
+          "name": {
+            "type": "string",
+            "title": "Name"
+          },
+          "amount": {
+            "type": "number",
+            "title": "Amount"
+          },
+          "currency": {
+            "type": "string",
+            "title": "Currency"
+          },
+          "due_date": {
+            "type": "string",
+            "title": "Due Date"
+          },
+          "account_id": {
+            "type": "string",
+            "title": "Account Id"
+          },
+          "status": {
+            "type": "string",
+            "title": "Status"
+          }
+        },
+        "type": "object",
+        "required": [
+          "source_type",
+          "source_id",
+          "name",
+          "amount",
+          "currency",
+          "due_date",
+          "account_id",
+          "status"
+        ],
+        "title": "LedgerUpcomingPaymentItem"
+      },
+      "LedgerUpcomingPaymentSummary": {
+        "properties": {
+          "source_type": {
+            "type": "string",
+            "title": "Source Type"
+          },
+          "currency": {
+            "type": "string",
+            "title": "Currency"
+          },
+          "amount": {
+            "type": "number",
+            "title": "Amount"
+          },
+          "count": {
+            "type": "integer",
+            "title": "Count"
+          }
+        },
+        "type": "object",
+        "required": [
+          "source_type",
+          "currency",
+          "amount",
+          "count"
+        ],
+        "title": "LedgerUpcomingPaymentSummary"
+      },
+      "LedgerUpcomingPaymentsReadResponse": {
+        "properties": {
+          "obligations": {
+            "items": {
+              "$ref": "#/components/schemas/LedgerUpcomingPaymentItem"
+            },
+            "type": "array",
+            "title": "Obligations"
+          },
+          "count": {
+            "type": "integer",
+            "title": "Count"
+          },
+          "horizon_days": {
+            "type": "integer",
+            "title": "Horizon Days"
+          },
+          "include_overdue": {
+            "type": "boolean",
+            "title": "Include Overdue"
+          },
+          "as_of": {
+            "type": "string",
+            "title": "As Of"
+          },
+          "horizon_date": {
+            "type": "string",
+            "title": "Horizon Date"
+          },
+          "summary": {
+            "items": {
+              "$ref": "#/components/schemas/LedgerUpcomingPaymentSummary"
+            },
+            "type": "array",
+            "title": "Summary"
+          }
+        },
+        "type": "object",
+        "required": [
+          "obligations",
+          "count",
+          "horizon_days",
+          "include_overdue",
+          "as_of",
+          "horizon_date",
+          "summary"
+        ],
+        "title": "LedgerUpcomingPaymentsReadResponse"
       },
       "LedgerUpdateRequest": {
         "properties": {
@@ -22720,6 +24446,20 @@
             "description": "Optional UI grouping key",
             "title": "Group"
           },
+          "metadata": {
+            "anyOf": [
+              {
+                "additionalProperties": true,
+                "type": "object"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null,
+            "description": "Optional display metadata for provenance UI surfaces",
+            "title": "Metadata"
+          },
           "display_order": {
             "anyOf": [
               {
@@ -23805,6 +25545,19 @@
             ],
             "default": null,
             "title": "Duration Ms"
+          },
+          "provider_model": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null,
+            "description": "Primary synthesis model id for run-level cost attribution.",
+            "title": "Provider Model"
           }
         },
         "required": [

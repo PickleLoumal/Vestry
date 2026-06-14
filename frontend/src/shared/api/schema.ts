@@ -670,6 +670,23 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/transactions/recent-spending": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Recent Spending Read */
+        get: operations["recent_spending_read_transactions_recent_spending_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/transactions/list": {
         parameters: {
             query?: never;
@@ -957,6 +974,40 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/accounts/read-summary": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Read Accounts Summary */
+        get: operations["read_accounts_summary_accounts_read_summary_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/accounts/credit-cards/statement-preview": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Read Credit Card Statement Preview */
+        get: operations["read_credit_card_statement_preview_accounts_credit_cards_statement_preview_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/accounts/{account_id}/statements": {
         parameters: {
             query?: never;
@@ -989,6 +1040,23 @@ export interface paths {
         options?: never;
         head?: never;
         patch?: never;
+        trace?: never;
+    };
+    "/accounts/{account_id}/statements/{statement_id}/carry-forward": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        /** Update Credit Card Statement Carry Forward */
+        patch: operations["update_credit_card_statement_carry_forward_accounts__account_id__statements__statement_id__carry_forward_patch"];
         trace?: never;
     };
     "/accounts/{account_id}": {
@@ -1297,6 +1365,23 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/ledgers/upcoming-payments": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Read Upcoming Payments */
+        get: operations["read_upcoming_payments_ledgers_upcoming_payments_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/ledgers/{ledger_id}": {
         parameters: {
             query?: never;
@@ -1502,6 +1587,23 @@ export interface paths {
         put?: never;
         /** Create Subscription */
         post: operations["create_subscription_subscriptions_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/subscriptions/read-summary": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Read Subscriptions Summary */
+        get: operations["read_subscriptions_summary_subscriptions_read_summary_get"];
+        put?: never;
+        post?: never;
         delete?: never;
         options?: never;
         head?: never;
@@ -2133,10 +2235,107 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/landing/access-requests": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Create Access Request
+         * @description Capture a waitlist email. Idempotent on the normalized address.
+         */
+        post: operations["create_access_request_landing_access_requests_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/admin/landing/access-requests": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * List Access Requests
+         * @description Admin-only: list captured access requests, newest first.
+         */
+        get: operations["list_access_requests_admin_landing_access_requests_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
 }
 export type webhooks = Record<string, never>;
 export interface components {
     schemas: {
+        /**
+         * AccessRequestCreate
+         * @description Body for ``POST /landing/access-requests`` (public, no auth).
+         */
+        AccessRequestCreate: {
+            /** Email */
+            email: string;
+            /**
+             * Source
+             * @default landing
+             */
+            source: string;
+        };
+        /** AccessRequestItem */
+        AccessRequestItem: {
+            /** Id */
+            id: string;
+            /** Email */
+            email: string;
+            /** Source */
+            source: string;
+            /** User Agent */
+            user_agent?: string | null;
+            /** Referrer */
+            referrer?: string | null;
+            /**
+             * Created At
+             * Format: date-time
+             */
+            created_at: string;
+        };
+        /** AccessRequestListResponse */
+        AccessRequestListResponse: {
+            /** Items */
+            items: components["schemas"]["AccessRequestItem"][];
+            /** Total */
+            total: number;
+        };
+        /**
+         * AccessRequestResponse
+         * @description Response for a submitted access request.
+         *
+         *     ``already_registered`` lets the client show a "you're already on the list"
+         *     style confirmation without leaking whether brand-new rows were created.
+         */
+        AccessRequestResponse: {
+            /**
+             * Status
+             * @default ok
+             */
+            status: string;
+            /**
+             * Already Registered
+             * @default false
+             */
+            already_registered: boolean;
+        };
         /**
          * AccountActivityDayPoint
          * @description One calendar day of gross flow through a single ledger account (reporting currency).
@@ -2223,6 +2422,11 @@ export interface components {
              * @enum {string}
              */
             card_network: "generic" | "visa" | "mastercard";
+            /**
+             * Card Last4
+             * @description Safe display-only last four digits of the payment card
+             */
+            card_last4?: string | null;
             /** @description Credit-card specific profile metadata */
             credit_card?: components["schemas"]["CreditCardProfileInput"] | null;
             /** @description Optional confirmed previous statement to seed a new credit card */
@@ -2385,6 +2589,11 @@ export interface components {
              * @enum {string}
              */
             card_network: "generic" | "visa" | "mastercard";
+            /**
+             * Card Last4
+             * @description Safe display-only last four digits of the payment card
+             */
+            card_last4?: string | null;
             /** @description Credit-card specific profile metadata and derived indicators */
             credit_card?: components["schemas"]["CreditCardProfileResponse"] | null;
             /**
@@ -2428,6 +2637,11 @@ export interface components {
              * @description Payment card brand for UI (visa, mastercard, generic)
              */
             card_network?: ("generic" | "visa" | "mastercard") | null;
+            /**
+             * Card Last4
+             * @description Safe display-only last four digits of the payment card
+             */
+            card_last4?: string | null;
             /**
              * Subtype
              * @description Optional semantic subtype for the account
@@ -3338,6 +3552,13 @@ export interface components {
             /** Minimum Due */
             minimum_due: number;
         };
+        /** CreditCardStatementCarryForwardRequest */
+        CreditCardStatementCarryForwardRequest: {
+            /** Disabled */
+            disabled: boolean;
+            /** Note */
+            note?: string | null;
+        };
         /** CreditCardStatementPaymentRequest */
         CreditCardStatementPaymentRequest: {
             /**
@@ -3418,6 +3639,15 @@ export interface components {
             is_confirmed: boolean;
             /** Is Open */
             is_open: boolean;
+            /**
+             * Carry Forward Disabled
+             * @default false
+             */
+            carry_forward_disabled: boolean;
+            /** Carry Forward Note */
+            carry_forward_note?: string | null;
+            /** Carry Forward Updated At */
+            carry_forward_updated_at?: string | null;
             /** Notes */
             notes?: string | null;
         };
@@ -5116,6 +5346,106 @@ export interface components {
             /** Feedback Vote */
             feedback_vote: (1 | -1) | null;
         };
+        /** LedgerAccountReadItem */
+        LedgerAccountReadItem: {
+            /** Id */
+            id: string;
+            /** Name */
+            name: string;
+            /** Type */
+            type: string;
+            /** Subtype */
+            subtype?: string | null;
+            /** Currency Code */
+            currency_code: string;
+            /** Current Balance */
+            current_balance: number;
+            /** Current Balance Reporting */
+            current_balance_reporting?: number | null;
+            /** Reporting Currency */
+            reporting_currency?: string | null;
+            /** Account Role */
+            account_role?: string | null;
+            /** Include Net Worth */
+            include_net_worth: boolean;
+            /** Notes */
+            notes?: string | null;
+            /**
+             * Card Network
+             * @default generic
+             */
+            card_network: string;
+            /** Card Last4 */
+            card_last4?: string | null;
+            /** Credit Card */
+            credit_card?: {
+                [key: string]: unknown;
+            } | null;
+            /** Last Activity Date */
+            last_activity_date?: string | null;
+            repayment_summary?: components["schemas"]["LedgerAccountRepaymentSummary"] | null;
+        };
+        /** LedgerAccountRepaymentSummary */
+        LedgerAccountRepaymentSummary: {
+            /** Account Id */
+            account_id: string;
+            /** Account Name */
+            account_name: string;
+            /** Currency */
+            currency: string;
+            /** Due Date */
+            due_date?: string | null;
+            /** Amount Due */
+            amount_due?: number | null;
+            /** Minimum Payment Due */
+            minimum_payment_due?: number | null;
+            /** Status */
+            status: string;
+            /** Source */
+            source: string;
+        };
+        /** LedgerAccountsReadResponse */
+        LedgerAccountsReadResponse: {
+            /** Accounts */
+            accounts: components["schemas"]["LedgerAccountReadItem"][];
+            /** Count */
+            count: number;
+            /** Credit Card Repayment Summaries */
+            credit_card_repayment_summaries: components["schemas"]["LedgerAccountRepaymentSummary"][];
+        };
+        /** LedgerCardStatementForecast */
+        LedgerCardStatementForecast: {
+            /** Statement Amount */
+            statement_amount?: number | null;
+            /** New Charges */
+            new_charges?: number | null;
+            /** Cycle Start */
+            cycle_start?: string | null;
+            /** Cycle End */
+            cycle_end?: string | null;
+            /** Due Date */
+            due_date?: string | null;
+            /** Source */
+            source: string;
+        };
+        /** LedgerCardStatementPreviewItem */
+        LedgerCardStatementPreviewItem: {
+            /** Account Id */
+            account_id: string;
+            /** Account Name */
+            account_name: string;
+            /** Currency */
+            currency: string;
+            forecast: components["schemas"]["LedgerCardStatementForecast"];
+            pending_statement?: components["schemas"]["LedgerPendingCardStatement"] | null;
+        };
+        /** LedgerCardStatementReadResponse */
+        LedgerCardStatementReadResponse: {
+            /** Cards */
+            cards: components["schemas"]["LedgerCardStatementPreviewItem"][];
+            /** Count */
+            count: number;
+        };
         /**
          * LedgerCreateRequest
          * @description Request payload for ledger creation.
@@ -5128,6 +5458,15 @@ export interface components {
              * @default HKD
              */
             reporting_currency: string;
+        };
+        /** LedgerCurrencyTotal */
+        LedgerCurrencyTotal: {
+            /** Currency */
+            currency: string;
+            /** Amount */
+            amount: number;
+            /** Count */
+            count: number;
         };
         /**
          * LedgerDeleteResponse
@@ -5149,6 +5488,95 @@ export interface components {
             /** Total */
             total: number;
         };
+        /** LedgerPendingCardStatement */
+        LedgerPendingCardStatement: {
+            /** Id */
+            id: string;
+            /** Account Id */
+            account_id: string;
+            /** Due Date */
+            due_date: string;
+            /** Closing Date */
+            closing_date: string;
+            /** Statement Balance */
+            statement_balance: number;
+            /** Remaining Due */
+            remaining_due: number;
+            /** Minimum Payment Due */
+            minimum_payment_due: number;
+            /** Paid Amount */
+            paid_amount: number;
+            /** Status */
+            status: string;
+            /** Source */
+            source: string;
+            /** Is Confirmed */
+            is_confirmed: boolean;
+        };
+        /** LedgerReadPeriod */
+        LedgerReadPeriod: {
+            /** Mode */
+            mode: string;
+            /** Start Date */
+            start_date?: string | null;
+            /** End Date */
+            end_date?: string | null;
+            /** Timezone */
+            timezone: string;
+        };
+        /** LedgerRecentSpendingItem */
+        LedgerRecentSpendingItem: {
+            /** Id */
+            id: string;
+            /** Amount */
+            amount: number;
+            /** Currency */
+            currency: string;
+            /** Transaction Date */
+            transaction_date: string;
+            /** Description */
+            description: string;
+            /** Source Account Id */
+            source_account_id?: string | null;
+            /** Source Account */
+            source_account?: string | null;
+            /** Destination Account Id */
+            destination_account_id?: string | null;
+            /** Destination Account */
+            destination_account?: string | null;
+            /** Category Id */
+            category_id?: string | null;
+            /** Category */
+            category?: string | null;
+            /** Tags */
+            tags?: string[];
+        };
+        /** LedgerRecentSpendingMatch */
+        LedgerRecentSpendingMatch: {
+            /** Query */
+            query: string;
+            /** Strategy */
+            strategy: string;
+            /** Matched Count */
+            matched_count: number;
+            /** Matched Terms */
+            matched_terms?: string[];
+            /** Candidate Source */
+            candidate_source: string;
+        };
+        /** LedgerRecentSpendingReadResponse */
+        LedgerRecentSpendingReadResponse: {
+            /** Items */
+            items: components["schemas"]["LedgerRecentSpendingItem"][];
+            /** Total */
+            total: number;
+            /** Limit */
+            limit: number;
+            match?: components["schemas"]["LedgerRecentSpendingMatch"] | null;
+            /** Currency Totals */
+            currency_totals: components["schemas"]["LedgerCurrencyTotal"][];
+            period: components["schemas"]["LedgerReadPeriod"];
+        };
         /**
          * LedgerResponse
          * @description Ledger response model.
@@ -5162,6 +5590,80 @@ export interface components {
             reporting_currency: string;
             /** Created At */
             created_at?: string | null;
+        };
+        /** LedgerSubscriptionDuplicateGroup */
+        LedgerSubscriptionDuplicateGroup: {
+            /** Group Id */
+            group_id: string;
+            /** Reason */
+            reason: string;
+            /** Subscriptions */
+            subscriptions: {
+                [key: string]: unknown;
+            }[];
+        };
+        /** LedgerSubscriptionsReadResponse */
+        LedgerSubscriptionsReadResponse: {
+            /** Subscriptions */
+            subscriptions: {
+                [key: string]: unknown;
+            }[];
+            /** Count */
+            count: number;
+            /** Active Only */
+            active_only: boolean;
+            /** Duplicate Groups */
+            duplicate_groups: components["schemas"]["LedgerSubscriptionDuplicateGroup"][];
+        };
+        /** LedgerUpcomingPaymentItem */
+        LedgerUpcomingPaymentItem: {
+            /**
+             * Source Type
+             * @enum {string}
+             */
+            source_type: "installment" | "subscription" | "card_statement";
+            /** Source Id */
+            source_id: string;
+            /** Name */
+            name: string;
+            /** Amount */
+            amount: number;
+            /** Currency */
+            currency: string;
+            /** Due Date */
+            due_date: string;
+            /** Account Id */
+            account_id: string;
+            /** Status */
+            status: string;
+        };
+        /** LedgerUpcomingPaymentSummary */
+        LedgerUpcomingPaymentSummary: {
+            /** Source Type */
+            source_type: string;
+            /** Currency */
+            currency: string;
+            /** Amount */
+            amount: number;
+            /** Count */
+            count: number;
+        };
+        /** LedgerUpcomingPaymentsReadResponse */
+        LedgerUpcomingPaymentsReadResponse: {
+            /** Obligations */
+            obligations: components["schemas"]["LedgerUpcomingPaymentItem"][];
+            /** Count */
+            count: number;
+            /** Horizon Days */
+            horizon_days: number;
+            /** Include Overdue */
+            include_overdue: boolean;
+            /** As Of */
+            as_of: string;
+            /** Horizon Date */
+            horizon_date: string;
+            /** Summary */
+            summary: components["schemas"]["LedgerUpcomingPaymentSummary"][];
         };
         /**
          * LedgerUpdateRequest
@@ -7054,6 +7556,14 @@ export interface components {
              */
             group: string | null;
             /**
+             * Metadata
+             * @description Optional display metadata for provenance UI surfaces
+             * @default null
+             */
+            metadata: {
+                [key: string]: unknown;
+            } | null;
+            /**
              * Display Order
              * @description Optional stable ordering within a group or section
              * @default null
@@ -7604,6 +8114,12 @@ export interface components {
              * @default null
              */
             duration_ms: number | null;
+            /**
+             * Provider Model
+             * @description Primary synthesis model id for run-level cost attribution.
+             * @default null
+             */
+            provider_model: string | null;
         };
         /**
          * RunStartedEvent
@@ -9487,6 +10003,50 @@ export interface operations {
             };
         };
     };
+    recent_spending_read_transactions_recent_spending_get: {
+        parameters: {
+            query?: {
+                limit?: number;
+                start_date?: string | null;
+                end_date?: string | null;
+                account_id?: string | null;
+                category_id?: string | null;
+                /** @description Optional category names or path fragments to include, e.g. Dining, Groceries, Coffee. */
+                category_names?: string[] | null;
+                /** @description Optional natural-language merchant/description query matched with the bookkeeping defaults transaction matcher. */
+                match_query?: string | null;
+                period?: "this_week" | "recent";
+            };
+            header?: {
+                authorization?: string | null;
+            };
+            path?: never;
+            cookie?: {
+                vestry_session?: string | null;
+            };
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["LedgerRecentSpendingReadResponse"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
     list_transactions_transactions_list_get: {
         parameters: {
             query?: {
@@ -9982,6 +10542,57 @@ export interface operations {
             };
         };
     };
+    read_accounts_summary_accounts_read_summary_get: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["LedgerAccountsReadResponse"];
+                };
+            };
+        };
+    };
+    read_credit_card_statement_preview_accounts_credit_cards_statement_preview_get: {
+        parameters: {
+            query?: {
+                account_id?: string | null;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["LedgerCardStatementReadResponse"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
     list_credit_card_statements_accounts__account_id__statements_get: {
         parameters: {
             query?: never;
@@ -10047,6 +10658,48 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["CreditCardStatementPaymentResponse"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    update_credit_card_statement_carry_forward_accounts__account_id__statements__statement_id__carry_forward_patch: {
+        parameters: {
+            query?: never;
+            header?: {
+                authorization?: string | null;
+            };
+            path: {
+                /** @description Ledger account ID */
+                account_id: string;
+                /** @description Credit-card statement ID */
+                statement_id: string;
+            };
+            cookie?: {
+                vestry_session?: string | null;
+            };
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["CreditCardStatementCarryForwardRequest"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["CreditCardStatementResponse"];
                 };
             };
             /** @description Validation Error */
@@ -10825,6 +11478,42 @@ export interface operations {
             };
         };
     };
+    read_upcoming_payments_ledgers_upcoming_payments_get: {
+        parameters: {
+            query?: {
+                horizon_days?: number;
+                include_overdue?: boolean;
+            };
+            header?: {
+                authorization?: string | null;
+            };
+            path?: never;
+            cookie?: {
+                vestry_session?: string | null;
+            };
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["LedgerUpcomingPaymentsReadResponse"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
     get_ledger_ledgers__ledger_id__get: {
         parameters: {
             query?: never;
@@ -11525,6 +12214,41 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["SubscriptionResponse"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    read_subscriptions_summary_subscriptions_read_summary_get: {
+        parameters: {
+            query?: {
+                active_only?: boolean;
+            };
+            header?: {
+                authorization?: string | null;
+            };
+            path?: never;
+            cookie?: {
+                vestry_session?: string | null;
+            };
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["LedgerSubscriptionsReadResponse"];
                 };
             };
             /** @description Validation Error */
@@ -12836,6 +13560,75 @@ export interface operations {
                     "application/json": {
                         [key: string]: unknown;
                     };
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    create_access_request_landing_access_requests_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["AccessRequestCreate"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["AccessRequestResponse"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    list_access_requests_admin_landing_access_requests_get: {
+        parameters: {
+            query?: {
+                limit?: number;
+                offset?: number;
+            };
+            header?: {
+                authorization?: string | null;
+            };
+            path?: never;
+            cookie?: {
+                vestry_admin_session?: string | null;
+            };
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["AccessRequestListResponse"];
                 };
             };
             /** @description Validation Error */

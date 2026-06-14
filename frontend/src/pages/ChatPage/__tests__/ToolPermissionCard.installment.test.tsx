@@ -35,6 +35,46 @@ describe('ToolPermissionCard.installment', () => {
     expect(screen.getByText('Exclude from EI')).toBeInTheDocument()
   })
 
+  it('renders as a standalone schedule card without the generic proposal shell', () => {
+    render(
+      <ToolPermissionCard
+        proposalGroup={buildInstallmentProposalGroup()}
+        messageId={42}
+        canAct
+        onApproveProposalGroup={vi.fn()}
+        onRejectProposalGroup={vi.fn()}
+        onEditProposalGroupItem={vi.fn()}
+      />
+    )
+
+    expect(screen.queryByText('Proposal')).not.toBeInTheDocument()
+    expect(screen.queryByText('Pending review')).not.toBeInTheDocument()
+    expect(screen.queryByText('Memo')).not.toBeInTheDocument()
+    expect(
+      screen.queryByText('Review and approve the instalment schedule below.')
+    ).not.toBeInTheDocument()
+    expect(screen.getByRole('button', { name: 'Reject' })).toBeInTheDocument()
+    expect(screen.getByRole('button', { name: 'Approve' })).toBeInTheDocument()
+  })
+
+  it('promotes the total amount below the installment title', () => {
+    render(
+      <ToolPermissionCard
+        proposalGroup={buildInstallmentProposalGroup()}
+        messageId={42}
+        canAct
+        onApproveProposalGroup={vi.fn()}
+        onRejectProposalGroup={vi.fn()}
+        onEditProposalGroupItem={vi.fn()}
+      />
+    )
+
+    expect(screen.getByText('Amount')).toBeInTheDocument()
+    expect(screen.getByText('3,068.06')).toBeInTheDocument()
+    expect(screen.getByText('CNY')).toBeInTheDocument()
+    expect(screen.queryByText('Total amount')).not.toBeInTheDocument()
+  })
+
   it('falls back to ledger labels when installment revision details lose display names', () => {
     const group = buildInstallmentProposalGroup()
     const details = group.items[0].current_revision.details

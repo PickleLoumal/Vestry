@@ -1,5 +1,6 @@
 import { Pencil } from 'lucide-react'
 
+import mastercardSymbolUrl from '@/assets/cards/mastercard-symbol.svg'
 import { Button } from '@/components/ui/Button'
 import { Badge, badgeVariants } from '@/components/ui/badge'
 import { Checkbox } from '@/components/ui/checkbox'
@@ -12,6 +13,25 @@ import { initialDraftValueForField } from '../shared/drafts'
 import { formatCellValue, itemPrimarySummary } from '../shared/formatters'
 import type { DraftValue, ProposalFieldConfig } from '../shared/types'
 import { finalInstallmentDueDate } from './helpers'
+
+function InstallmentAccountValue({
+  value,
+  network,
+}: {
+  value: string
+  network: unknown
+}) {
+  if (network !== 'mastercard') {
+    return <>{value}</>
+  }
+
+  return (
+    <span className="inline-flex items-center gap-1.5 rounded-full border border-zinc-200/70 bg-white px-2 py-0.5 text-xs font-medium text-zinc-900">
+      <img src={mastercardSymbolUrl} alt="" className="h-3.5 w-auto shrink-0" draggable={false} />
+      <span>{value}</span>
+    </span>
+  )
+}
 
 export const renderInstallmentCard = (
   _proposalGroup: ProposalGroupView,
@@ -67,7 +87,22 @@ export const renderInstallmentCard = (
       <div className="flex flex-col gap-4">
         <div className="flex items-start justify-between gap-4">
           <div className="flex flex-col gap-1.5">
-            <h3 className="text-xl font-semibold tracking-tight text-zinc-900">{name}</h3>
+            <h3 className="text-xl font-medium tracking-tight text-zinc-900">{name}</h3>
+            {!isEditing ? (
+              <div className="mt-3 flex flex-col gap-1">
+                <span className="text-[13px] font-medium text-zinc-500">Amount</span>
+                <span className="inline-flex items-baseline gap-1.5 text-[30px] font-medium leading-none tracking-tight tabular-nums text-zinc-900">
+                  {totalAmount !== null ? (
+                    <>
+                      <span>{formatCellValue('amount', totalAmount)}</span>
+                      <span className="text-[0.78em] font-medium tracking-normal">{currency}</span>
+                    </>
+                  ) : (
+                    '—'
+                  )}
+                </span>
+              </div>
+            ) : null}
             {isEditing && (
               <div className="flex flex-wrap items-center gap-2 mt-1">
                 {installmentsTotal && (
@@ -104,6 +139,62 @@ export const renderInstallmentCard = (
             ) : null}
           </div>
         </div>
+        {!isEditing ? (
+          <div className="flex flex-wrap gap-2">
+            {policyFields.map((pf) => {
+              const on = Boolean(payload[pf.key])
+              const fieldEditable = editableFields.some((f) => f.key === pf.key)
+              const interactive =
+                Boolean(onTogglePolicyField) &&
+                canEdit &&
+                item.status === 'pending' &&
+                fieldEditable
+              const thisItemPolicyBusy =
+                policyTogglePending !== null && policyTogglePending.itemId === item.item_id
+              const busy = thisItemPolicyBusy || savingEdit
+              const badgeClass = cn(
+                badgeVariants({ variant: on ? 'partial' : 'muted', size: 'sm' }),
+                'px-2 py-0.5',
+                on && 'border-transparent bg-zinc-900 text-white hover:bg-zinc-900/90',
+                interactive && !busy && 'cursor-pointer',
+                interactive && !busy && !on && 'hover:opacity-90',
+                busy && 'pointer-events-none'
+              )
+              if (interactive && onTogglePolicyField) {
+                return (
+                  <button
+                    key={pf.key}
+                    type="button"
+                    className={cn(
+                      badgeClass,
+                      // badgeVariants 自带 focus:ring-2；点击后按钮仍获焦会留下粗环，这里去掉
+                      'border-0 bg-clip-padding outline-none focus:ring-0 focus:ring-offset-0 focus-visible:ring-0 focus-visible:ring-offset-0'
+                    )}
+                    title={pf.tooltip}
+                    aria-pressed={on}
+                    disabled={busy}
+                    onClick={() => {
+                      void onTogglePolicyField(pf.key)
+                    }}
+                  >
+                    {pf.label}
+                  </button>
+                )
+              }
+              return (
+                <Badge
+                  key={pf.key}
+                  variant={on ? 'partial' : 'muted'}
+                  size="sm"
+                  title={pf.tooltip}
+                  className={cn('px-2 py-0.5', on && 'border-transparent bg-zinc-900 text-white')}
+                >
+                  {pf.label}
+                </Badge>
+              )
+            })}
+          </div>
+        ) : null}
       </div>
 
       {/* Detail fields — read mode, directly under title (label left, value right) */}
@@ -125,10 +216,22 @@ export const renderInstallmentCard = (
             .map((row) => {
               const displayValue = row.value
               if (displayValue === '—' || !displayValue) return null
+              const displayNode =
+                row.key === 'account_id' ? (
+                  <InstallmentAccountValue
+                    value={displayValue}
+                    network={
+                      payload.account_card_network ??
+                      item.current_revision.details.account_card_network
+                    }
+                  />
+                ) : (
+                  displayValue
+                )
 
               return (
                 <div key={row.key} className="flex flex-row items-baseline gap-4 py-3">
-                  <span className="w-40 shrink-0 text-[13px] font-medium text-zinc-500 sm:w-44">
+                  <span className="w-40 shrink-0 text-[13px] font-normal text-zinc-500 sm:w-44">
                     {row.label}
                   </span>
                   <span
@@ -136,73 +239,18 @@ export const renderInstallmentCard = (
                       'min-w-0 flex-1 text-right text-sm text-zinc-900',
                       (row.key === 'amount' ||
                         row.key.endsWith('_amount') ||
-                        row.key.endsWith('_total') ||
-                        row.key.endsWith('_date')) &&
-                        'tabular-nums font-medium'
+                        row.key.endsWith('_total')) &&
+                        'tabular-nums font-medium',
+                      row.key.endsWith('_date') && 'tabular-nums'
                     )}
                   >
-                    {displayValue}
+                    {displayNode}
                   </span>
                 </div>
               )
             })}
         </div>
       )}
-
-      {/* Policy options — read mode: clickable toggles when editable; edit mode: Checkbox row in form grid */}
-      {!isEditing ? (
-        <div className="flex flex-wrap gap-2">
-          {policyFields.map((pf) => {
-            const on = Boolean(payload[pf.key])
-            const fieldEditable = editableFields.some((f) => f.key === pf.key)
-            const interactive =
-              Boolean(onTogglePolicyField) && canEdit && item.status === 'pending' && fieldEditable
-            const thisItemPolicyBusy =
-              policyTogglePending !== null && policyTogglePending.itemId === item.item_id
-            const busy = thisItemPolicyBusy || savingEdit
-            const badgeClass = cn(
-              badgeVariants({ variant: on ? 'partial' : 'muted', size: 'sm' }),
-              'px-3 py-1',
-              on && 'border-transparent bg-zinc-900 text-white hover:bg-zinc-900/90',
-              interactive && !busy && 'cursor-pointer',
-              interactive && !busy && !on && 'hover:opacity-90',
-              busy && 'pointer-events-none'
-            )
-            if (interactive && onTogglePolicyField) {
-              return (
-                <button
-                  key={pf.key}
-                  type="button"
-                  className={cn(
-                    badgeClass,
-                    // badgeVariants 自带 focus:ring-2；点击后按钮仍获焦会留下粗环，这里去掉
-                    'border-0 bg-clip-padding outline-none focus:ring-0 focus:ring-offset-0 focus-visible:ring-0 focus-visible:ring-offset-0'
-                  )}
-                  title={pf.tooltip}
-                  aria-pressed={on}
-                  disabled={busy}
-                  onClick={() => {
-                    void onTogglePolicyField(pf.key)
-                  }}
-                >
-                  {pf.label}
-                </button>
-              )
-            }
-            return (
-              <Badge
-                key={pf.key}
-                variant={on ? 'partial' : 'muted'}
-                size="sm"
-                title={pf.tooltip}
-                className={cn('px-3 py-1', on && 'border-transparent bg-zinc-900 text-white')}
-              >
-                {pf.label}
-              </Badge>
-            )
-          })}
-        </div>
-      ) : null}
 
       {/* Lifecycle Visualization (Read Mode) */}
       {!isEditing && (
@@ -307,13 +355,6 @@ export const renderInstallmentCard = (
                 </div>
               </div>
             ) : null}
-          </div>
-
-          <div className="flex justify-between items-center border-t border-zinc-100 pt-4">
-            <span className="text-[13px] font-medium text-zinc-900">Total amount</span>
-            <span className="text-base font-semibold tabular-nums text-zinc-900">
-              {totalAmount ? formatCellValue('amount', totalAmount) : '—'} {currency}
-            </span>
           </div>
         </div>
       )}

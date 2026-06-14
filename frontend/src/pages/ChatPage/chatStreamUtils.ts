@@ -256,6 +256,107 @@ const numberFromUnknownRecord = (
 const positiveNumberFromUnknown = (value: unknown): number | null =>
   typeof value === 'number' && Number.isFinite(value) && value > 0 ? value : null
 
+const FACT_EVIDENCE_RESERVED_METADATA_KEYS = new Set([
+  'tool_name',
+  'display_value',
+  'unit',
+  'currency',
+  'query_timestamp',
+  'api_endpoint',
+  'field_path',
+  'raw_fields',
+  'url',
+  'calculation_method',
+  'source',
+  'fact_kind',
+  'fact_scope',
+  'group',
+  'display_order',
+])
+
+const displayMetadataFromEvidenceMetadata = (
+  metadata: Record<string, unknown> | null
+): Record<string, unknown> | null => {
+  if (!metadata) {
+    return null
+  }
+
+  const nested = metadata.metadata
+  if (isPlainRecord(nested)) {
+    return nested
+  }
+
+  const displayMetadata = Object.fromEntries(
+    Object.entries(metadata).filter(([key, value]) => {
+      if (FACT_EVIDENCE_RESERVED_METADATA_KEYS.has(key)) {
+        return false
+      }
+      return value !== null && value !== undefined
+    })
+  )
+  return Object.keys(displayMetadata).length > 0 ? displayMetadata : null
+}
+
+const cleanDisplayMetadata = (raw: Record<string, unknown>): Record<string, unknown> | null => {
+  const cleaned = Object.fromEntries(
+    Object.entries(raw).filter(([, value]) => value !== null && value !== undefined && value !== '')
+  )
+  return Object.keys(cleaned).length > 0 ? cleaned : null
+}
+
+const currencyTotalIndexFromFieldPath = (fieldPath: string | null): number | null => {
+  const match = fieldPath?.match(/^currency_totals\.(\d+)\.amount$/)
+  if (!match) {
+    return null
+  }
+  const index = Number.parseInt(match[1], 10)
+  return Number.isInteger(index) && index >= 0 ? index : null
+}
+
+const recentSpendingSummaryMetadataFromToolOutput = (
+  toolOutput: unknown,
+  context: {
+    currency: string | null
+    fieldPath: string | null
+    group: string | null
+  }
+): Record<string, unknown> | null => {
+  const { currency, fieldPath, group } = context
+  const isSummary =
+    group === 'recent_spending_summary' || Boolean(fieldPath?.startsWith('currency_totals.'))
+  if (!isSummary || !isPlainRecord(toolOutput)) {
+    return null
+  }
+
+  const totals = Array.isArray(toolOutput.currency_totals) ? toolOutput.currency_totals : []
+  const indexedTotal = currencyTotalIndexFromFieldPath(fieldPath)
+  const totalFromPath = indexedTotal !== null ? totals[indexedTotal] : null
+  const total =
+    (isPlainRecord(totalFromPath) ? totalFromPath : null) ??
+    totals.find(
+      (candidate): candidate is Record<string, unknown> =>
+        isPlainRecord(candidate) &&
+        (!currency || stringFromUnknownRecord(candidate, 'currency') === currency)
+    ) ??
+    null
+
+  const period = isPlainRecord(toolOutput.period) ? toolOutput.period : null
+  const match = isPlainRecord(toolOutput.match) ? toolOutput.match : null
+  const summaryCurrency = stringFromUnknownRecord(total, 'currency') ?? currency
+
+  return cleanDisplayMetadata({
+    metric_type: 'recent_spending_total',
+    currency: summaryCurrency,
+    transaction_count: numberFromUnknownRecord(total, 'count'),
+    period_mode: stringFromUnknownRecord(period, 'mode'),
+    period_start_date: stringFromUnknownRecord(period, 'start_date'),
+    period_end_date: stringFromUnknownRecord(period, 'end_date'),
+    timezone: stringFromUnknownRecord(period, 'timezone'),
+    match_query: stringFromUnknownRecord(match, 'query'),
+    matched_count: numberFromUnknownRecord(match, 'matched_count'),
+  })
+}
+
 const durationMsFromRunCompletedHistory = (thinkingSteps: unknown): number | null => {
   if (!Array.isArray(thinkingSteps)) {
     return null
@@ -502,6 +603,7 @@ export const factRowsFromRuntimeRecords = (
     fallbackTimestamp?: string
     toolName?: string | null
     apiEndpoint?: string | null
+    toolOutput?: unknown
   } = {}
 ): FactRow[] => {
   if (!Array.isArray(records) || records.length === 0) {
@@ -518,6 +620,18 @@ export const factRowsFromRuntimeRecords = (
     const metadata = isPlainRecord(record.metadata) ? record.metadata : null
     const linkedProvenance = linkedRuntimeProvenance(record, provenanceIndex)
     const { displayValue, unit } = runtimeDisplayValueFromEvidence(record)
+    const fieldPath =
+      stringFromUnknownRecord(metadata, 'field_path') ??
+      stringFromUnknownRecord(linkedProvenance?.locator ?? null, 'path')
+    const group = stringFromUnknownRecord(metadata, 'group')
+    const currency = stringFromUnknownRecord(metadata, 'currency')
+    const displayMetadata =
+      displayMetadataFromEvidenceMetadata(metadata) ??
+      recentSpendingSummaryMetadataFromToolOutput(options.toolOutput, {
+        currency,
+        fieldPath,
+        group,
+      })
 
     rows.push({
       id: record.record_id,
@@ -527,7 +641,7 @@ export const factRowsFromRuntimeRecords = (
       numeric_value: runtimeNumericValueFromEvidence(record.value),
       display_value: displayValue,
       unit,
-      currency: stringFromUnknownRecord(metadata, 'currency'),
+      currency,
       query_timestamp: stringFromUnknownRecord(metadata, 'query_timestamp') ?? fallbackTimestamp,
       tool_name:
         stringFromUnknownRecord(metadata, 'tool_name') ??
@@ -535,9 +649,7 @@ export const factRowsFromRuntimeRecords = (
       api_endpoint:
         stringFromUnknownRecord(metadata, 'api_endpoint') ??
         (isNonEmptyString(options.apiEndpoint) ? options.apiEndpoint : null),
-      field_path:
-        stringFromUnknownRecord(metadata, 'field_path') ??
-        stringFromUnknownRecord(linkedProvenance?.locator ?? null, 'path'),
+      field_path: fieldPath,
       raw_fields: stringArrayFromUnknownRecord(metadata, 'raw_fields'),
       url: runtimeUrlFromEvidence(record, linkedProvenance),
       calculation_method:
@@ -545,7 +657,8 @@ export const factRowsFromRuntimeRecords = (
         (record.kind === 'calculation' ? record.summary : null),
       confidence: typeof record.confidence === 'number' ? record.confidence : null,
       fact_scope: runtimeFactScopeFromEvidence(record, linkedProvenance),
-      group: stringFromUnknownRecord(metadata, 'group'),
+      group,
+      metadata: displayMetadata,
       display_order: numberFromUnknownRecord(metadata, 'display_order') ?? index + 1,
     })
   }
@@ -559,6 +672,7 @@ export const factRowsFromRuntimeEvidence = (
     fallbackTimestamp?: string
     toolName?: string | null
     apiEndpoint?: string | null
+    toolOutput?: unknown
   } = {}
 ): FactRow[] => factRowsFromRuntimeRecords(evidence?.records, evidence?.provenance, options)
 
@@ -825,6 +939,9 @@ const metadataForRunCompleted = (event: RunCompletedEvent): Record<string, unkno
   if (event.output.usage) {
     meta.usage = event.output.usage
   }
+  if (event.output.provider_model) {
+    meta.provider_model = event.output.provider_model
+  }
   if (Array.isArray(evidence?.records) && evidence.records.length > 0) {
     meta.evidence_count = evidence.records.length
   }
@@ -889,9 +1006,10 @@ export const runtimeEventToThinkingTimeline = (
     }
 
     case 'retrieval': {
-      // Skill discovery (Layer 3) surfaces as a "Loaded N skills" step so the
-      // user sees which specialized protocols were activated this turn. RAG
-      // prefetch stays suppressed (noisy; context is still injected silently).
+      // Skill discovery (Layer 3) surfaces as a "Matched N skills" step — the
+      // classifier's recommendations, not actual loads. Real loads render as
+      // separate `Skill` tool rows ("Learned ..."). RAG prefetch stays
+      // suppressed (noisy; context is still injected silently).
       if (event.source === 'skill') {
         const count = Array.isArray(event.items) ? event.items.length : 0
         if (count <= 0) {
@@ -901,10 +1019,15 @@ export const runtimeEventToThinkingTimeline = (
           .map((item) => item.provenance?.title)
           .filter((title): title is string => typeof title === 'string')
         return [
-          buildRuntimeLog(`Loaded ${count} skills`, 'orchestrator', context, {
-            source: 'skill',
-            skills: skillIds,
-          }),
+          buildRuntimeLog(
+            `Matched ${count} ${count === 1 ? 'skill' : 'skills'}`,
+            'orchestrator',
+            context,
+            {
+              source: 'skill',
+              skills: skillIds,
+            }
+          ),
         ]
       }
       return []
@@ -1790,6 +1913,7 @@ export const upsertFactRows = (existing: FactRow[] | undefined, nextFact: FactRo
     calculation_method: nextFact.calculation_method ?? previousFact.calculation_method,
     confidence: nextFact.confidence ?? previousFact.confidence,
     group: nextFact.group ?? previousFact.group,
+    metadata: nextFact.metadata ?? previousFact.metadata,
     display_order: nextFact.display_order ?? previousFact.display_order,
   }
 
@@ -1863,6 +1987,80 @@ export const deriveMarkdownFromParts = (
     })
     .join('')
 }
+
+export type LlmPricingTier = {
+  inputPerMTok: number
+  outputPerMTok: number
+  /** When true, reasoning tokens bill at the output rate (Gemini). */
+  billReasoningAsOutput?: boolean
+}
+
+/** Published on-demand rates (USD / MTok). Update when provider price cards change. */
+export const LLM_PRICING_BY_MODEL: Record<string, LlmPricingTier> = {
+  'gemini-3.5-flash': { inputPerMTok: 1.5, outputPerMTok: 9.0, billReasoningAsOutput: true },
+  'gemini-3-flash-preview': { inputPerMTok: 0.5, outputPerMTok: 3.0, billReasoningAsOutput: true },
+  'grok-4.3-latest': { inputPerMTok: 1.25, outputPerMTok: 2.5 },
+  'grok-4.3': { inputPerMTok: 1.25, outputPerMTok: 2.5 },
+  'grok-4-1-fast-reasoning': { inputPerMTok: 1.25, outputPerMTok: 2.5 },
+}
+
+export const DEFAULT_LLM_PRICING_MODEL = 'grok-4.3-latest'
+
+export const resolveLlmPricingTier = (modelId?: string | null): LlmPricingTier => {
+  const normalized = modelId?.trim().toLowerCase() ?? ''
+  if (normalized && LLM_PRICING_BY_MODEL[normalized]) {
+    return LLM_PRICING_BY_MODEL[normalized]
+  }
+  for (const [key, tier] of Object.entries(LLM_PRICING_BY_MODEL)) {
+    if (normalized.includes(key)) {
+      return tier
+    }
+  }
+  return LLM_PRICING_BY_MODEL[DEFAULT_LLM_PRICING_MODEL]
+}
+
+export const estimateLlmRunCostUsd = (
+  usage: UsageSummary | null | undefined,
+  modelId?: string | null
+): number | null => {
+  if (!usage) {
+    return null
+  }
+  const inputTokens = usage.input_tokens ?? 0
+  const outputTokens = usage.output_tokens ?? 0
+  const reasoningTokens = usage.reasoning_tokens ?? 0
+  if (inputTokens + outputTokens + reasoningTokens <= 0) {
+    return null
+  }
+
+  const tier = resolveLlmPricingTier(modelId)
+  const billableOutput =
+    outputTokens + (tier.billReasoningAsOutput ? reasoningTokens : 0)
+  const inputCost = (inputTokens / 1_000_000) * tier.inputPerMTok
+  const outputCost = (billableOutput / 1_000_000) * tier.outputPerMTok
+  return inputCost + outputCost
+}
+
+export const formatUsdEstimate = (amount: number | null | undefined): string | null => {
+  if (amount == null || !Number.isFinite(amount) || amount <= 0) {
+    return null
+  }
+  if (amount < 0.001) {
+    return '< $0.001'
+  }
+  if (amount < 0.01) {
+    return `~$${amount.toFixed(3)}`
+  }
+  if (amount < 1) {
+    return `~$${amount.toFixed(2)}`
+  }
+  return `~$${amount.toFixed(2)}`
+}
+
+export const formatRunCostSummary = (
+  usage: UsageSummary | null | undefined,
+  modelId?: string | null
+): string | null => formatUsdEstimate(estimateLlmRunCostUsd(usage, modelId))
 
 export const formatReasoningTokenSummary = (
   usage: UsageSummary | null | undefined

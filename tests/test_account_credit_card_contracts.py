@@ -15,6 +15,7 @@ from vestry.ledger.repositories.account import (
 )
 from vestry.presentation.schemas.accounts import (
     AccountCreateRequest,
+    CreditCardStatementCarryForwardRequest,
     CreditCardStatementPaymentRequest,
     CreditCardStatementResponse,
 )
@@ -25,6 +26,7 @@ def test_account_create_request_accepts_credit_card_profile() -> None:
         name="HSBC Red",
         account_type="liability",
         subtype="credit_card",
+        card_last4="1234",
         credit_card={
             "issuer": "HSBC",
             "credit_limit": 50000,
@@ -39,6 +41,7 @@ def test_account_create_request_accepts_credit_card_profile() -> None:
     )
 
     assert request.subtype == "credit_card"
+    assert request.card_last4 == "1234"
     assert request.credit_card is not None
     assert request.credit_card.credit_limit == 50000
     assert request.credit_card.statement_day == 12
@@ -53,6 +56,17 @@ def test_account_create_rejects_card_profile_for_non_card_subtype():
             account_type="asset",
             subtype="checking",
             credit_card={"statement_day": 12},
+        )
+
+
+@pytest.mark.parametrize("card_last4", ["123", "12345", "12a4", "4242424242424242"])
+def test_account_create_request_rejects_invalid_card_last4(card_last4: str) -> None:
+    with pytest.raises(ValidationError):
+        AccountCreateRequest(
+            name="HSBC Red",
+            account_type="liability",
+            subtype="credit_card",
+            card_last4=card_last4,
         )
 
 
@@ -143,6 +157,13 @@ def test_credit_card_statement_api_schemas() -> None:
         source="derived",
         is_confirmed=False,
         is_open=False,
+        carry_forward_disabled=True,
+        carry_forward_note="Bank treats this as external balance only",
+        carry_forward_updated_at="2026-06-14T10:00:00",
+    )
+    carry_request = CreditCardStatementCarryForwardRequest(
+        disabled=True,
+        note="Bank treats this as external balance only",
     )
     payment = CreditCardStatementPaymentRequest(
         mode="custom",
@@ -152,6 +173,9 @@ def test_credit_card_statement_api_schemas() -> None:
     )
 
     assert statement.statement_balance == 2000
+    assert statement.carry_forward_disabled is True
+    assert statement.carry_forward_note == "Bank treats this as external balance only"
+    assert carry_request.disabled is True
     assert payment.mode == "custom"
     assert payment.over_under_decision == "carry"
 

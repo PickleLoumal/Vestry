@@ -3,14 +3,7 @@ import { invalidateLedgerDerivedQueries } from '@/components/transactions/api'
 import { useUserAuth } from '@/contexts/UserAuthContext'
 import { ApiError, customFetch } from '@/shared/api'
 import { useQueryClient } from '@tanstack/react-query'
-import {
-  useCallback,
-  useEffect,
-  useMemo,
-  useRef,
-  useState,
-  useSyncExternalStore,
-} from 'react'
+import { useCallback, useEffect, useMemo, useRef, useState, useSyncExternalStore } from 'react'
 import { useLocation, useNavigate } from 'react-router-dom'
 import { toast } from 'sonner'
 import { type ChatPageAction, chatPageActions } from './chatPageReducer'
@@ -30,7 +23,7 @@ import { useAgentAnalyzeStream } from './useAgentAnalyzeStream'
 import { useChatScroll } from './useChatScroll'
 
 const DEFAULT_MODEL = 'reasoning'
-const ALLOWED_MODELS = ['fast', 'reasoning', 'gemini', 'gemini-thinking']
+const ALLOWED_MODELS = ['fast', 'reasoning', 'gemini', 'gemini-thinking', 'glm', 'glm-thinking']
 const CHAT_DRAFT_PREFIX = 'vestry_chat_draft:'
 
 type InteractionFeedbackResponse = {
@@ -123,11 +116,14 @@ export function useChatPageController() {
     [store, sessionId]
   )
 
-  const setActiveSession = useCallback((id: string) => {
-    activeSessionIdRef.current = id
-    setSessionId(id)
-    setStorageItem(activeSessionStorageKey, id)
-  }, [activeSessionStorageKey])
+  const setActiveSession = useCallback(
+    (id: string) => {
+      activeSessionIdRef.current = id
+      setSessionId(id)
+      setStorageItem(activeSessionStorageKey, id)
+    },
+    [activeSessionStorageKey]
+  )
 
   const invalidateHistoryLoads = useCallback(() => {
     historyLoadVersionRef.current += 1
@@ -712,7 +708,9 @@ export function useChatPageController() {
             }
           }
           console.error('Failed to reject proposal group item:', error)
-          toast.error(error instanceof Error ? error.message : 'Could not reject. Please try again.')
+          toast.error(
+            error instanceof Error ? error.message : 'Could not reject. Please try again.'
+          )
           return
         }
       }

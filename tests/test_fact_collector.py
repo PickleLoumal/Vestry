@@ -58,6 +58,12 @@ _quant_facts_mod = _load_module(
 )
 extract_quant_facts = _quant_facts_mod.extract_quant_facts
 
+_ledger_facts_mod = _load_module(
+    "_test_vestry_agents_ledger_facts",
+    _root / "agents" / "ledger" / "facts.py",
+)
+extract_recent_spending_read_facts = _ledger_facts_mod.extract_recent_spending_read_facts
+
 
 def test_fact_collector_assigns_opaque_ids_and_display_order() -> None:
     collector = FactCollector()
@@ -116,6 +122,43 @@ def test_extract_quant_facts_emits_net_burn_runway_without_balance_duplication()
     assert rw["unit"] == "months"
     assert rw["display_value"] == "6.2个月"
     assert rw["calculation_method"] == "Liquid assets / avg monthly net burn (3-mo cash flow)"
+
+
+def test_recent_spending_summary_fact_preserves_period_and_match_metadata() -> None:
+    rows = extract_recent_spending_read_facts(
+        {
+            "items": [],
+            "currency_totals": [{"currency": "HKD", "amount": 248.0, "count": 7}],
+            "period": {
+                "mode": "this_week",
+                "start_date": "2026-06-08",
+                "end_date": "2026-06-10",
+                "timezone": "Asia/Hong_Kong",
+            },
+            "match": {
+                "query": "coffee",
+                "strategy": "bookkeeping_defaults_text_similarity",
+                "matched_count": 7,
+                "matched_terms": ["coffee"],
+                "candidate_source": "ledger_recent_spending_rows",
+            },
+        }
+    )
+
+    total = next(row for row in rows if row["group"] == "recent_spending_summary")
+    assert total["label"] == "Recent spending total (HKD)"
+    assert total["field_path"] == "currency_totals.0.amount"
+    assert total["metadata"] == {
+        "metric_type": "recent_spending_total",
+        "currency": "HKD",
+        "transaction_count": 7,
+        "period_mode": "this_week",
+        "period_start_date": "2026-06-08",
+        "period_end_date": "2026-06-10",
+        "timezone": "Asia/Hong_Kong",
+        "match_query": "coffee",
+        "matched_count": 7,
+    }
 
 
 def test_extract_quant_facts_does_not_own_market_payloads() -> None:
@@ -282,6 +325,16 @@ def test_extract_quant_facts_uses_expense_breakdown_and_skips_zero_light_report_
     total = next(r for r in rows if r["label"] == "Total Expense")
     assert total["numeric_value"] == pytest.approx(26_262.71)
     assert total["field_path"] == "expense_breakdown.total_expense"
+    assert total["metadata"] == {
+        "metric_type": "expense_total",
+        "period": "2026-02",
+    }
+    housing = next(r for r in rows if r["label"] == "Expense: 住房")
+    assert housing["metadata"] == {
+        "metric_type": "expense_category",
+        "period": "2026-02",
+        "category": "住房",
+    }
 
 
 def test_extract_quant_facts_emits_expense_trend_rows_with_filter_context() -> None:
@@ -319,6 +372,13 @@ def test_extract_quant_facts_emits_expense_trend_rows_with_filter_context() -> N
     assert march["field_path"] == "expense_breakdown.trend.0.amount"
     assert march["raw_fields"] == ["社交", "2026-03"]
     assert march["group"] == "expense_trend"
+    assert march["metadata"] == {
+        "metric_type": "monthly_expense",
+        "period": "2026-03",
+        "category": "社交",
+        "categories": "社交",
+        "group_by": "month",
+    }
 
     total = next(r for r in rows if r["label"] == "Total Expense")
     assert total["calculation_method"] == "period=last_3_months; categories=社交; group_by=month"

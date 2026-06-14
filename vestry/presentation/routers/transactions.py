@@ -11,6 +11,7 @@ from typing import Any, Literal
 
 from fastapi import APIRouter, Depends, HTTPException, Query
 
+from vestry.application.services.ledger_reads import LedgerReadService
 from vestry.application.services.transaction_write import TransactionWriteService
 from vestry.ledger.repositories.analytics import LedgerAnalyticsRepository
 from vestry.ledger.repositories.fx import MissingFxRatesError
@@ -22,6 +23,9 @@ from vestry.ledger.tag_query import (
 )
 from vestry.presentation.dependencies import get_current_user
 from vestry.presentation.fx_errors import missing_fx_http_exception
+from vestry.presentation.schemas.ledger_reads import (
+    LedgerRecentSpendingReadResponse,
+)
 from vestry.presentation.schemas.transactions import (
     AccountsForTypeResponse,
     AllAccountsResponse,
@@ -121,6 +125,51 @@ async def transactions_raw(
         raise HTTPException(status_code=502, detail=str(exc)) from exc
 
 
+@router.get(
+    "/recent-spending",
+    response_model=LedgerRecentSpendingReadResponse,
+    dependencies=[Depends(get_current_user)],
+)
+async def recent_spending_read(
+    limit: int = Query(20, ge=1, le=100),
+    start_date: date | None = Query(None),
+    end_date: date | None = Query(None),
+    account_id: str | None = Query(None),
+    category_id: str | None = Query(None),
+    category_names: list[str] | None = Query(
+        None,
+        description=(
+            "Optional category names or path fragments to include, e.g. Dining, "
+            "Groceries, Coffee."
+        ),
+    ),
+    match_query: str | None = Query(
+        None,
+        description=(
+            "Optional natural-language merchant/description query matched with the "
+            "bookkeeping defaults transaction matcher."
+        ),
+    ),
+    period: Literal["this_week", "recent"] = Query("this_week"),
+) -> LedgerRecentSpendingReadResponse:
+    try:
+        payload = await LedgerReadService().recent_spending(
+            limit=limit,
+            start_date=start_date,
+            end_date=end_date,
+            account_id=account_id,
+            category_id=category_id,
+            category_names=category_names,
+            match_query=match_query,
+            period=period,
+        )
+        return LedgerRecentSpendingReadResponse.model_validate(payload)
+    except Exception as exc:
+        if isinstance(exc, MissingFxRatesError):
+            raise missing_fx_http_exception(exc) from exc
+        raise HTTPException(status_code=502, detail=str(exc)) from exc
+
+
 @router.get("/list", dependencies=[Depends(get_current_user)])
 async def list_transactions(
     page: int = Query(1, ge=1, description="Page number"),
@@ -201,12 +250,28 @@ async def list_transactions(
                     reporting_currency=reporting_currency,
                     journal_entry_id=tx.journal_entry_id,
                     entry_kind=tx.entry_kind,
-                    original_amount=float(tx.original_amount) if tx.original_amount is not None else None,
+                    original_amount=(
+                        float(tx.original_amount)
+                        if tx.original_amount is not None
+                        else None
+                    ),
                     original_currency=tx.original_currency,
-                    settled_amount=float(tx.settled_amount) if tx.settled_amount is not None else None,
+                    settled_amount=(
+                        float(tx.settled_amount)
+                        if tx.settled_amount is not None
+                        else None
+                    ),
                     settled_currency=tx.settled_currency,
-                    executed_fx_rate=float(tx.executed_fx_rate) if tx.executed_fx_rate is not None else None,
-                    fx_fee_amount=float(tx.fx_fee_amount) if tx.fx_fee_amount is not None else None,
+                    executed_fx_rate=(
+                        float(tx.executed_fx_rate)
+                        if tx.executed_fx_rate is not None
+                        else None
+                    ),
+                    fx_fee_amount=(
+                        float(tx.fx_fee_amount)
+                        if tx.fx_fee_amount is not None
+                        else None
+                    ),
                     fx_fee_currency=tx.fx_fee_currency,
                     fx_rate_source=tx.fx_rate_source,
                     description=tx.description,
@@ -286,7 +351,10 @@ async def transaction_category_breakdown(
             tag=_normalize_tag(tag),
         )
         return TransactionCategoryBreakdownResponse(
-            items=[TransactionCategoryBreakdownItem(**item) for item in result["items"]],
+            items=[
+                TransactionCategoryBreakdownItem(**item)
+                for item in result["items"]
+            ],
             total=int(result["total"]),
             currency=str(result["currency"]),
         )

@@ -1,8 +1,11 @@
+import { MonthlyPaceCard } from '@/components/budgeting/MonthlyPaceCard'
 import { AskQuestionCard } from '@/pages/ChatPage/AskQuestionCard'
 import {
   ToolPermissionCard,
   ToolPermissionCardLookupDataProvider,
 } from '@/pages/ChatPage/ToolPermissionCard'
+import type { BudgetPlanResponse } from '@/shared/api/budgetPlan'
+import { Check } from 'lucide-react'
 import { FactSpan } from '../widgets/FactSpan'
 import {
   DEMO_ASK_QUESTION,
@@ -19,9 +22,25 @@ import {
   DEMO_VERIFICATIONS,
 } from './mockData'
 import { ScrollReveal } from './motion'
-import { AppWindow, BigTile, FeatureBlock, SectionTitle, SmallTile, UserBubble } from './primitives'
+import {
+  AppWindow,
+  AssistantBubble,
+  BigTile,
+  FeatureBlock,
+  SectionTitle,
+  SmallTile,
+  UserBubble,
+} from './primitives'
 
 const noop = () => undefined
+
+const INSTALLMENT_SETUP_CHECKS = [
+  'Card and category habits',
+  'Monthly posting schedule',
+  'Budget treatment',
+  'Auto-post preference',
+  'Ledger-ready entries',
+] as const
 
 // ---------------------------------------------------------------------------
 // Compact vignettes — white app-windows that live inside the gray tiles.
@@ -152,7 +171,7 @@ function SkillsVignette() {
   )
 }
 
-/** Independent audit table — the AI-critic verification pass. */
+/** Guardian verification table — every figure re-derived against its source record. */
 const AUDIT_ROWS = [
   { value: 'HK$214,580', label: 'Liquid balance', source: 'matches get_net_worth', ok: true },
   { value: 'HK$32,400', label: 'Monthly burn', source: 'matches get_burn_rate', ok: true },
@@ -164,7 +183,7 @@ function AuditVignette() {
   return (
     <AppWindow>
       <div className="text-[11px] text-zinc-400 tracking-tight mb-3.5">
-        Independent audit · runs before every answer
+        Guardian · verifies every number
       </div>
       <ul className="divide-y divide-zinc-100">
         {AUDIT_ROWS.map((row) => (
@@ -186,10 +205,23 @@ function AuditVignette() {
       </ul>
       <div className="mt-3 pt-3 border-t border-zinc-100">
         <span className="text-[11px] text-zinc-500 tracking-tight">
-          1 figure failed the audit → draft revised before delivery
+          1 figure had no source record → flagged before it reached you
         </span>
       </div>
     </AppWindow>
+  )
+}
+
+function InstallmentSetupChecklist() {
+  return (
+    <ul className="space-y-2.5">
+      {INSTALLMENT_SETUP_CHECKS.map((item) => (
+        <li key={item} className="flex items-center gap-3 text-[14px] text-zinc-800">
+          <Check className="size-4 shrink-0 text-vestry-accent" strokeWidth={2.5} />
+          <span className="leading-none tracking-tight">{item}</span>
+        </li>
+      ))}
+    </ul>
   )
 }
 
@@ -319,6 +351,91 @@ const SCENARIOS = [
   },
 ]
 
+const DEMO_APPROVAL_PACE_PLAN: BudgetPlanResponse = {
+  month: '2026-06',
+  source_type: 'template',
+  effective_month: '2026-06',
+  total_amount: 100000,
+  currency: 'HKD',
+  allocated_amount: 100000,
+  tag_allocated_amount: 92000,
+  unallocated_amount: 0,
+  spent: 92000,
+  remaining: 8000,
+  utilization_pct: 92,
+  period_start: '2026-06-01',
+  period_end: '2026-06-30',
+  as_of_date: '2026-06-15',
+  period_day_count: 30,
+  elapsed_day_count: 15,
+  remaining_day_count: 15,
+  period_daily_budget_amount: 3333.33,
+  daily_budget_amount: 533.33,
+  pace: {
+    status: 'deficit',
+    expected_pct: 50,
+    actual_pct: 95,
+    delta_pct: 45,
+    reserve_amount: 0,
+    deficit_amount: 45000,
+    eta_date: '2026-06-16',
+    eta_status: 'runs_out_before_month_end',
+    historical_risk_pct: 91.7,
+    historical_risk_band: 'critical',
+    historical_sample_count: 6,
+    historical_required_sample_count: 3,
+    historical_window_months: 6,
+    historical_unavailable_reason: null,
+  },
+  categories: [],
+  tags: [],
+}
+
+function BudgetApprovalPaceCard() {
+  return (
+    <ScrollReveal delay={0.03}>
+      <div className="grid grid-cols-1 gap-6 lg:grid-cols-[minmax(0,0.92fr)_minmax(0,1fr)] lg:items-end">
+        <div className="rounded-[20px] bg-[#f4f2f0] px-5 py-14 md:px-10 md:py-20">
+          <div className="mx-auto max-w-[540px]">
+            <div className="rounded-[18px] bg-white px-5 py-5 shadow-[0_18px_50px_-34px_rgba(0,0,0,0.35)] ring-1 ring-zinc-900/[0.04]">
+              <div className="flex items-center justify-between gap-4 border-b border-zinc-100 pb-4">
+                <div className="min-w-0">
+                  <p className="truncate text-[17px] font-medium tracking-tight text-zinc-950">
+                    Subscription renewal
+                  </p>
+                  <p className="mt-1 text-[12px] tracking-tight text-zinc-500">
+                    Approve against this month's budget pace
+                  </p>
+                </div>
+                <p className="shrink-0 text-[17px] font-normal tracking-tight text-zinc-500 tabular-nums">
+                  HK$25,000
+                </p>
+              </div>
+              <p className="mt-5 text-[24px] font-medium leading-[1.08] tracking-[-0.025em] text-zinc-950">
+                Approving this bill takes committed spend to 95%.
+              </p>
+              <MonthlyPaceCard
+                plan={DEMO_APPROVAL_PACE_PLAN}
+                className="mt-5 border-transparent bg-transparent px-0 pb-0 shadow-none"
+              />
+            </div>
+          </div>
+        </div>
+
+        <div className="lg:pb-2">
+          <h3 className="text-[28px] md:text-[34px] font-medium leading-[1.08] tracking-[-0.025em] text-zinc-950 text-balance">
+            Stop approving spend you'll regret.
+          </h3>
+          <p className="mt-4 max-w-[48ch] text-[18px] md:text-[21px] leading-[1.45] tracking-[-0.015em] text-zinc-500">
+            Every approval shows what's left, what's committed, and the context you need to make
+            the right call.
+          </p>
+        </div>
+      </div>
+    </ScrollReveal>
+  )
+}
+
 function ScenarioVignette() {
   return (
     <div className="flex flex-col gap-5">
@@ -373,6 +490,28 @@ function ScenarioVignette() {
           ))}
         </div>
       </AppWindow>
+    </div>
+  )
+}
+
+/** Destination research, with the cost band Guardian-verified against its sources. */
+function TravelResearchFooter() {
+  return (
+    <div className="rounded-2xl bg-white ring-1 ring-zinc-900/5 shadow-[0_1px_2px_rgba(0,0,0,0.04),0_8px_28px_rgba(0,0,0,0.06)] p-4">
+      <div className="text-[11px] text-zinc-400 tracking-tight mb-2">
+        Destination research · live, not recalled
+      </div>
+      <p className="text-[12.5px] text-zinc-700 leading-[1.6] tracking-tight">
+        A 10-day Tokyo budget researched to{' '}
+        <FactSpan fact={DEMO_FACTS.trip} verification={DEMO_VERIFICATIONS.trip} /> — built from hotel
+        ADR for Shinjuku in March, 2026 JR Pass repricing, and a three-source meal index.
+      </p>
+      <div className="mt-2.5 pt-2.5 border-t border-zinc-100 flex items-center gap-2">
+        <span className="w-1.5 h-1.5 rounded-full bg-emerald-600/80" />
+        <span className="text-[11px] text-zinc-500 tracking-tight">
+          Guardian verified — the cost band matches the researched sources
+        </span>
+      </div>
     </div>
   )
 }
@@ -467,6 +606,7 @@ function BooksSection() {
                 proposalGroup={DEMO_BOOKING_GROUP}
                 messageId={1}
                 canAct
+                compactTransactionTable
                 onApproveProposalGroup={noop}
                 onRejectProposalGroup={noop}
                 onEditProposalGroupItem={noop}
@@ -495,20 +635,27 @@ function BooksSection() {
 
         <div className="mt-5 flex flex-col gap-5">
           <FeatureBlock
-            title="Twelve charges, booked in one line."
-            body="You don’t enter twelve transactions or fill a single form. One sentence books the entire plan at once — Vestry lays out every month for you to approve in a glance."
+            title="Routine instalments, handled for you."
+            body="Describe it loosely in one sentence. Let Vestry handle the tedious setup."
+            textFooterGap="loose"
+            textFooter={
+              <div className="flex flex-col gap-4">
+                <UserBubble tone="paper">
+                  I bought an iPhone 17 Pro for HK$10,999 on my usual instalment card, split into 12
+                  interest-free monthly payments starting today.
+                </UserBubble>
+                <AssistantBubble>Please review the proposal.</AssistantBubble>
+              </div>
+            }
+            bottomFooter={<InstallmentSetupChecklist />}
           >
             <div className="flex flex-col gap-5">
-              <UserBubble>
-                i put the iphone 17 pro on the red card, 12 monthly instalments
-              </UserBubble>
               <ToolPermissionCard
                 proposalGroup={DEMO_INSTALLMENT_GROUP}
                 messageId={2}
                 canAct
                 onApproveProposalGroup={noop}
                 onRejectProposalGroup={noop}
-                onEditProposalGroupItem={noop}
               />
             </div>
           </FeatureBlock>
@@ -563,8 +710,8 @@ function TeamSection() {
           </BigTile>
           <BigTile
             delay={0.06}
-            title="A second AI checks the first."
-            body="Before an answer ships, an independent critic re-derives every standalone number against the record it cites. Anything unattributable sends the draft back — automatically."
+            title="Guardian verifies every number."
+            body="Before an answer ships, Guardian re-derives every standalone figure against the record it cites. Anything it can’t tie to a source is flagged before it reaches you. For high-stakes plans, an optional second-model critic can audit the draft too."
           >
             <AuditVignette />
           </BigTile>
@@ -629,11 +776,14 @@ function PlansSection() {
             />
           </FeatureBlock>
 
+          <BudgetApprovalPaceCard />
+
           <FeatureBlock
             reverse
             delay={0.04}
             title="Trips priced before you book."
             body="Destination costs are researched from live sources — never recalled from the model’s memory — then tested as lean, base and comfort scenarios against your actual position. The plan that fails tells you exactly why."
+            textFooter={<TravelResearchFooter />}
           >
             <ScenarioVignette />
           </FeatureBlock>

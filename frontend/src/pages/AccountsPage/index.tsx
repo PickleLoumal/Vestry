@@ -6,7 +6,6 @@ import {
   CategoryMatrixTable,
   type SelectedMatrixCell,
 } from '@/components/accounts/CategoryMatrixTable'
-import { MonthlyDayPickerField } from '@/components/accounts/MonthlyDayPickerField'
 import { useCategoryMatrix, useQuantDeepscan } from '@/components/transactions/api'
 import { Button } from '@/components/ui/Button'
 import { Card, CardContent } from '@/components/ui/Card'
@@ -313,7 +312,7 @@ export function AccountsPage() {
           if (!open) setAccountModal(null)
         }}
       >
-        <DialogContent className="max-h-[90vh] overflow-y-auto sm:max-w-4xl">
+        <DialogContent className="max-h-[90vh] overflow-y-auto sm:max-w-2xl sm:rounded-[18px] rounded-[18px]">
           <DialogHeader>
             <DialogTitle>{accountModal === 'create' ? 'New account' : 'Edit account'}</DialogTitle>
             <DialogDescription>
@@ -339,6 +338,7 @@ export function AccountsPage() {
                       include_net_worth: data.includeNetWorth,
                       notes: data.notes,
                       card_network: data.cardNetwork,
+                      card_last4: data.cardLast4,
                       credit_card:
                         data.subtype === 'credit_card' ? (data.creditCard ?? null) : null,
                       seed_statement:
@@ -356,6 +356,7 @@ export function AccountsPage() {
                       include_net_worth: data.includeNetWorth,
                       notes: data.notes,
                       card_network: data.cardNetwork,
+                      card_last4: data.cardLast4,
                       credit_card:
                         data.subtype === 'credit_card' ? (data.creditCard ?? null) : null,
                     }
@@ -403,6 +404,7 @@ function AccountForm({
     notes?: string
     subtype?: AccountSubtype | null
     cardNetwork: 'generic' | 'visa' | 'mastercard'
+    cardLast4?: string | null
     creditCard?: CreditCardProfilePayload
     seedStatement?: SeedStatementPayload
   }) => void
@@ -416,6 +418,7 @@ function AccountForm({
   const [cardNetwork, setCardNetwork] = useState<'generic' | 'visa' | 'mastercard'>(
     account?.card_network ?? 'generic'
   )
+  const [cardLast4, setCardLast4] = useState(account?.card_last4 ?? '')
   const [currencyCode, setCurrencyCode] = useState(account?.currency_code ?? 'HKD')
   const [openingBalance, setOpeningBalance] = useState(
     account ? String(account.current_balance) : '0'
@@ -464,6 +467,7 @@ function AccountForm({
   const isCreditCard = subtype === 'credit_card'
   const showCardBrandSelector = accountType === 'asset' || accountType === 'liability'
   const fundingAccounts = accounts.filter((candidate) => candidate.type === 'asset')
+  const normalizedCardLast4 = cardLast4.trim() || null
 
   return (
     <form
@@ -515,25 +519,26 @@ function AccountForm({
           includeNetWorth,
           notes: notes || undefined,
           cardNetwork,
+          cardLast4: normalizedCardLast4,
           creditCard: creditCardPayload,
           seedStatement: seedStatementPayload,
         })
       }}
-      className="flex flex-col gap-5"
+      className="flex flex-col gap-6"
     >
-      <div className="flex flex-col gap-2">
-        <Label htmlFor={nameInputId}>Account name</Label>
-        <Input
-          id={nameInputId}
-          value={name}
-          onChange={(e) => setName(e.target.value)}
-          placeholder="e.g. Chase Checking"
-          required
-          autoComplete="off"
-        />
-      </div>
+      <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
+        <div className="flex flex-col gap-2 sm:col-span-2">
+          <Label htmlFor={nameInputId}>Account name</Label>
+          <Input
+            id={nameInputId}
+            value={name}
+            onChange={(e) => setName(e.target.value)}
+            placeholder="e.g. Chase Checking"
+            required
+            autoComplete="off"
+          />
+        </div>
 
-      <div className="grid grid-cols-2 gap-4">
         <div className="flex flex-col gap-2">
           <Label htmlFor="account-type-select">Type</Label>
           <Select
@@ -560,6 +565,7 @@ function AccountForm({
             </SelectContent>
           </Select>
         </div>
+
         <div className="flex flex-col gap-2">
           <Label htmlFor="currency-select">Currency</Label>
           <Select value={currencyCode} onValueChange={setCurrencyCode}>
@@ -577,69 +583,78 @@ function AccountForm({
             </SelectContent>
           </Select>
         </div>
+
+        {subtypeOptions.length > 0 ? (
+          <div className="flex flex-col gap-2 sm:col-span-2">
+            <Label htmlFor="account-subtype-select">Subtype</Label>
+            <Select
+              value={subtype}
+              onValueChange={(value) => setSubtype(value as AccountSubtype | 'none')}
+            >
+              <SelectTrigger id="account-subtype-select" className="w-full">
+                <SelectValue placeholder="Select subtype" />
+              </SelectTrigger>
+              <SelectContent>
+                <SelectGroup>
+                  <SelectItem value="none">None</SelectItem>
+                  {subtypeOptions.map(({ value, label }) => (
+                    <SelectItem key={value} value={value}>
+                      {label}
+                    </SelectItem>
+                  ))}
+                </SelectGroup>
+              </SelectContent>
+            </Select>
+          </div>
+        ) : null}
+
+        {showCardBrandSelector ? (
+          <>
+            <div className="flex flex-col gap-2">
+              <Label htmlFor="card-network-select">Card brand</Label>
+              <Select
+                value={cardNetwork}
+                onValueChange={(v) => setCardNetwork(v as 'generic' | 'visa' | 'mastercard')}
+              >
+                <SelectTrigger id="card-network-select" className="w-full">
+                  <SelectValue placeholder="Card network" />
+                </SelectTrigger>
+                <SelectContent>
+                  <SelectGroup>
+                    {CARD_NETWORK_OPTIONS.map(({ value, label }) => (
+                      <SelectItem key={value} value={value}>
+                        {label}
+                      </SelectItem>
+                    ))}
+                  </SelectGroup>
+                </SelectContent>
+              </Select>
+            </div>
+            <div className="flex flex-col gap-2">
+              <Label htmlFor="card-last4-input">Last 4 digits</Label>
+              <Input
+                id="card-last4-input"
+                value={cardLast4}
+                onChange={(event) => setCardLast4(event.target.value.replace(/\D/g, '').slice(0, 4))}
+                placeholder="1234"
+                inputMode="numeric"
+                maxLength={4}
+                autoComplete="off"
+              />
+            </div>
+          </>
+        ) : null}
       </div>
 
-      {subtypeOptions.length > 0 ? (
-        <div className="flex flex-col gap-2">
-          <Label htmlFor="account-subtype-select">Subtype</Label>
-          <Select
-            value={subtype}
-            onValueChange={(value) => setSubtype(value as AccountSubtype | 'none')}
-          >
-            <SelectTrigger id="account-subtype-select" className="w-full">
-              <SelectValue placeholder="Select subtype" />
-            </SelectTrigger>
-            <SelectContent>
-              <SelectGroup>
-                <SelectItem value="none">None</SelectItem>
-                {subtypeOptions.map(({ value, label }) => (
-                  <SelectItem key={value} value={value}>
-                    {label}
-                  </SelectItem>
-                ))}
-              </SelectGroup>
-            </SelectContent>
-          </Select>
-        </div>
-      ) : null}
-
-      {showCardBrandSelector ? (
-        <div className="flex flex-col gap-2">
-          <Label htmlFor="card-network-select">Card brand</Label>
-          <Select
-            value={cardNetwork}
-            onValueChange={(v) => setCardNetwork(v as 'generic' | 'visa' | 'mastercard')}
-          >
-            <SelectTrigger id="card-network-select" className="w-full">
-              <SelectValue placeholder="Card network" />
-            </SelectTrigger>
-            <SelectContent>
-              <SelectGroup>
-                {CARD_NETWORK_OPTIONS.map(({ value, label }) => (
-                  <SelectItem key={value} value={value}>
-                    {label}
-                  </SelectItem>
-                ))}
-              </SelectGroup>
-            </SelectContent>
-          </Select>
-          <p className="text-xs text-muted-foreground">
-            {isCreditCard
-              ? 'Card brand stays visual. Limit, billing, and due-date behavior come from the credit-card profile below.'
-              : 'Visual only. This does not turn the account into a credit card by itself.'}
-          </p>
-        </div>
-      ) : null}
-
       {isCreditCard ? (
-        <div className="rounded-xl border border-zinc-200/70 bg-zinc-50/60 p-4">
-          <div className="mb-4">
-            <div className="text-sm font-medium text-zinc-900">Credit card profile</div>
-            <p className="text-xs text-zinc-500">
-              This stores limit and billing-cycle metadata on the account itself.
-            </p>
+        <div className="flex flex-col gap-5">
+          <Separator className="bg-zinc-100" />
+
+          <div>
+            <h3 className="text-sm font-semibold text-zinc-950">Credit Card Profile</h3>
           </div>
-          <div className="grid grid-cols-1 gap-4 lg:grid-cols-2">
+
+          <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
             <div className="flex flex-col gap-2">
               <Label htmlFor="credit-card-issuer">Issuer</Label>
               <Input
@@ -661,22 +676,32 @@ function AccountForm({
                 autoComplete="off"
               />
             </div>
-            <MonthlyDayPickerField
-              id="credit-card-statement-day"
-              label="Statement day"
-              value={statementDay}
-              onChange={setStatementDay}
-              description="Stored as a recurring day-of-month (1-31), not a one-off date."
-              emptyLabel="No statement day selected"
-            />
-            <MonthlyDayPickerField
-              id="credit-card-payment-due-day"
-              label="Payment due day"
-              value={paymentDueDay}
-              onChange={setPaymentDueDay}
-              description="Stored as a recurring day-of-month (1-31), not a one-off date."
-              emptyLabel="No payment due day selected"
-            />
+            <div className="flex flex-col gap-2">
+              <Label htmlFor="credit-card-statement-day">Statement day</Label>
+              <Input
+                id="credit-card-statement-day"
+                type="number"
+                min={1}
+                max={31}
+                value={statementDay}
+                onChange={(e) => setStatementDay(e.target.value)}
+                placeholder="1-31"
+                autoComplete="off"
+              />
+            </div>
+            <div className="flex flex-col gap-2">
+              <Label htmlFor="credit-card-payment-due-day">Payment due day</Label>
+              <Input
+                id="credit-card-payment-due-day"
+                type="number"
+                min={1}
+                max={31}
+                value={paymentDueDay}
+                onChange={(e) => setPaymentDueDay(e.target.value)}
+                placeholder="1-31"
+                autoComplete="off"
+              />
+            </div>
             <div className="flex flex-col gap-2">
               <Label htmlFor="credit-card-grace-days">Grace period (days)</Label>
               <Input
@@ -687,10 +712,6 @@ function AccountForm({
                 inputMode="numeric"
                 autoComplete="off"
               />
-              <FieldDescription>
-                Days between statement closing and the payment due date when paying the full
-                statement balance should avoid interest.
-              </FieldDescription>
             </div>
             <div className="flex flex-col gap-2">
               <Label htmlFor="credit-card-autopay-mode">Autopay</Label>
@@ -716,7 +737,7 @@ function AccountForm({
                 </SelectContent>
               </Select>
             </div>
-            <div className="flex flex-col gap-2 md:col-span-2">
+            <div className="flex flex-col gap-2 sm:col-span-2">
               <Label htmlFor="credit-card-minimum-payment-rule">Minimum payment rule</Label>
               <Select
                 value={minimumPaymentRule}
@@ -735,12 +756,9 @@ function AccountForm({
                   </SelectGroup>
                 </SelectContent>
               </Select>
-              <FieldDescription>
-                Issuer default uses the bank rule. Fixed amount requires a concrete amount below.
-              </FieldDescription>
             </div>
             {minimumPaymentRule === 'fixed_amount' ? (
-              <div className="flex flex-col gap-2 md:col-span-2">
+              <div className="flex flex-col gap-2 sm:col-span-2">
                 <Label htmlFor="credit-card-minimum-payment-fixed-amount">
                   Fixed minimum payment amount
                 </Label>
@@ -755,7 +773,7 @@ function AccountForm({
                 />
               </div>
             ) : null}
-            <div className="flex flex-col gap-2 md:col-span-2">
+            <div className="flex flex-col gap-2 sm:col-span-2">
               <Label htmlFor="credit-card-default-funding">Default funding account</Label>
               <Select value={defaultFundingAccountId} onValueChange={setDefaultFundingAccountId}>
                 <SelectTrigger id="credit-card-default-funding" className="w-full">
@@ -772,17 +790,13 @@ function AccountForm({
                   </SelectGroup>
                 </SelectContent>
               </Select>
-              <FieldDescription>
-                Used to prefill statement payments. You can still choose a different source later.
-              </FieldDescription>
             </div>
+
             {!account ? (
-              <div className="grid gap-4 rounded-xl border border-zinc-200/70 bg-white p-3 md:col-span-2 md:grid-cols-2">
-                <div className="md:col-span-2">
-                  <div className="text-sm font-medium text-zinc-900">Previous statement seed</div>
-                  <p className="text-xs text-zinc-500">
-                    Optional. Use this when the card already has a closed statement before Vestry.
-                  </p>
+              <div className="grid grid-cols-1 gap-4 sm:grid-cols-2 sm:col-span-2">
+                <div className="sm:col-span-2">
+                  <Separator className="bg-zinc-100 my-2" />
+                  <h4 className="text-sm font-semibold text-zinc-950 mt-2">Previous Statement Seed</h4>
                 </div>
                 <div className="flex flex-col gap-2">
                   <Label htmlFor="credit-card-seed-balance">Statement balance</Label>
@@ -810,18 +824,20 @@ function AccountForm({
                   <Label htmlFor="credit-card-seed-closing">Closing date</Label>
                   <Input
                     id="credit-card-seed-closing"
-                    type="date"
                     value={seedClosingDate}
                     onChange={(event) => setSeedClosingDate(event.target.value)}
+                    placeholder="YYYY-MM-DD"
+                    autoComplete="off"
                   />
                 </div>
                 <div className="flex flex-col gap-2">
                   <Label htmlFor="credit-card-seed-due">Due date</Label>
                   <Input
                     id="credit-card-seed-due"
-                    type="date"
                     value={seedDueDate}
                     onChange={(event) => setSeedDueDate(event.target.value)}
+                    placeholder="YYYY-MM-DD"
+                    autoComplete="off"
                   />
                 </div>
               </div>
@@ -829,6 +845,8 @@ function AccountForm({
           </div>
         </div>
       ) : null}
+
+      <Separator className="bg-zinc-100" />
 
       {!account && (
         <div className="flex flex-col gap-2">
@@ -844,12 +862,6 @@ function AccountForm({
             inputMode="decimal"
             autoComplete="off"
           />
-          {isCreditCard ? (
-            <FieldDescription>
-              Enter the owed amount as a positive number. Vestry stores it as a negative liability
-              opening balance.
-            </FieldDescription>
-          ) : null}
         </div>
       )}
 
@@ -859,7 +871,7 @@ function AccountForm({
           checked={includeNetWorth}
           onCheckedChange={(v) => setIncludeNetWorth(v === true)}
         />
-        <Label htmlFor={includeNetWorthId} className="cursor-pointer font-normal">
+        <Label htmlFor={includeNetWorthId} className="cursor-pointer font-normal text-sm text-zinc-600">
           Include in Net Worth calculation
         </Label>
       </div>
@@ -878,7 +890,7 @@ function AccountForm({
         />
       </div>
 
-      <Separator />
+      <Separator className="bg-zinc-100" />
 
       <DialogFooter className="grid w-full grid-cols-1 gap-3 sm:grid-cols-2">
         <Button type="button" variant="outline" onClick={onCancel}>

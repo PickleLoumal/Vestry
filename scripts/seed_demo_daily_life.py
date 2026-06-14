@@ -32,7 +32,9 @@ from vestry.ledger.models import (
     CategoryModel,
     CreditCardProfileModel,
     FxRateModel,
+    JournalEntryModel,
     LedgerModel,
+    SubscriptionModel,
     TransactionModel,
 )
 
@@ -55,6 +57,28 @@ class AccountSpec:
     display_order: int
     card_network: str = "generic"
     credit_card: dict[str, object] | None = None
+
+
+@dataclass(frozen=True)
+class CategorySpec:
+    name: str
+    type: str
+    icon_key: str
+
+
+@dataclass(frozen=True)
+class SubscriptionSpec:
+    name: str
+    amount: Decimal
+    currency: str
+    frequency: str
+    billing_anchor_date: date
+    category: str
+    account: str
+    tags: tuple[str, ...]
+    source_url: str | None = None
+    icon_source: str | None = None
+    auto_post: bool = True
 
 
 ACCOUNT_SPECS = (
@@ -93,24 +117,239 @@ ACCOUNT_SPECS = (
 )
 
 CATEGORY_SPECS = (
-    ("Salary", "income"),
-    ("Side Project", "income"),
-    ("Rent", "expense"),
-    ("Utilities", "expense"),
-    ("Internet & Mobile", "expense"),
-    ("Dining", "expense"),
-    ("Coffee", "expense"),
-    ("Groceries", "expense"),
-    ("Transport", "expense"),
-    ("Software", "expense"),
-    ("Fitness", "expense"),
-    ("Healthcare", "expense"),
-    ("Entertainment", "expense"),
-    ("Personal Care", "expense"),
-    ("Shopping", "expense"),
-    ("Gifts", "expense"),
-    ("Travel", "expense"),
-    ("Loan Payment", "expense"),
+    CategorySpec("Salary", "income", "Banknote"),
+    CategorySpec("Side Project", "income", "Archive"),
+    CategorySpec("Rent", "expense", "Home"),
+    CategorySpec("Utilities", "expense", "Home"),
+    CategorySpec("Internet & Mobile", "expense", "Smartphone"),
+    CategorySpec("Dining", "expense", "ForkKnife"),
+    CategorySpec("Coffee", "expense", "ForkKnife"),
+    CategorySpec("Groceries", "expense", "ShoppingBag"),
+    CategorySpec("Transport", "expense", "TrainFront"),
+    CategorySpec("Software", "expense", "Smartphone"),
+    CategorySpec("Fitness", "expense", "Heart"),
+    CategorySpec("Healthcare", "expense", "Heart"),
+    CategorySpec("Entertainment", "expense", "Plane"),
+    CategorySpec("Personal Care", "expense", "ShoppingBag"),
+    CategorySpec("Shopping", "expense", "ShoppingBag"),
+    CategorySpec("Gifts", "expense", "Gift"),
+    CategorySpec("Travel", "expense", "Plane"),
+    CategorySpec("Loan Payment", "expense", "CreditCard"),
+)
+
+SUBSCRIPTION_SPECS = (
+    SubscriptionSpec(
+        "ChatGPT",
+        Decimal("156.00"),
+        "HKD",
+        "monthly",
+        date(2026, 5, 8),
+        "Software",
+        "Amex Platinum",
+        ("demo-daily", "builder_productivity", "ai_subscription"),
+        icon_source="monogram",
+    ),
+    SubscriptionSpec(
+        "GitHub Copilot Pro",
+        Decimal("78.00"),
+        "HKD",
+        "monthly",
+        date(2026, 5, 12),
+        "Software",
+        "Amex Platinum",
+        ("demo-daily", "builder_productivity", "devtools"),
+        source_url="https://github.com/features/copilot/plans",
+    ),
+    SubscriptionSpec(
+        "Spotify Premium Individual",
+        Decimal("78.00"),
+        "HKD",
+        "monthly",
+        date(2026, 5, 15),
+        "Entertainment",
+        "Amex Platinum",
+        ("demo-daily", "lifestyle_recovery", "music"),
+        source_url="https://www.spotify.com/hk-en/premium/",
+    ),
+    SubscriptionSpec(
+        "Adobe Photography Plan",
+        Decimal("148.00"),
+        "HKD",
+        "monthly",
+        date(2026, 5, 18),
+        "Software",
+        "Amex Platinum",
+        ("demo-daily", "builder_productivity", "creative_tools"),
+        source_url="https://www.adobe.com/hk_zh/creativecloud/plans.html",
+    ),
+    SubscriptionSpec(
+        "Notion Plus",
+        Decimal("78.00"),
+        "HKD",
+        "monthly",
+        date(2026, 5, 21),
+        "Software",
+        "Amex Platinum",
+        ("demo-daily", "builder_productivity", "knowledge_work"),
+        source_url="https://www.notion.com/pricing",
+    ),
+    SubscriptionSpec(
+        "YouTube Premium",
+        Decimal("88.00"),
+        "HKD",
+        "monthly",
+        date(2026, 5, 22),
+        "Entertainment",
+        "Amex Platinum",
+        ("demo-daily", "lifestyle_recovery", "video"),
+        source_url="https://support.google.com/youtube/answer/16475192",
+    ),
+    SubscriptionSpec(
+        "Netflix Standard",
+        Decimal("78.00"),
+        "HKD",
+        "monthly",
+        date(2026, 5, 24),
+        "Entertainment",
+        "Amex Platinum",
+        ("demo-daily", "lifestyle_recovery", "streaming"),
+        source_url="https://www.netflix.com/hk-en/",
+    ),
+    SubscriptionSpec(
+        "iCloud+ 2TB",
+        Decimal("78.00"),
+        "HKD",
+        "monthly",
+        date(2026, 5, 28),
+        "Software",
+        "Amex Platinum",
+        ("demo-daily", "builder_productivity", "storage"),
+        source_url="https://www.apple.com/icloud/",
+    ),
+    SubscriptionSpec(
+        "Figma Professional",
+        Decimal("117.00"),
+        "HKD",
+        "monthly",
+        date(2026, 6, 4),
+        "Software",
+        "Amex Platinum",
+        ("demo-daily", "builder_productivity", "design"),
+        source_url="https://www.figma.com/pricing/",
+    ),
+)
+
+SUBSCRIPTION_PAYMENT_ROWS: tuple[dict[str, object], ...] = (
+    {
+        "ref": f"{REF_PREFIX}:subscription:20260508:chatgpt",
+        "account": "Amex Platinum",
+        "amount": 156,
+        "type": "expense",
+        "date": date(2026, 5, 8),
+        "category": "Software",
+        "description": "ChatGPT",
+        "subscription": "ChatGPT",
+        "tags": ["subscription", "auto_post", "demo-daily"],
+    },
+    {
+        "ref": f"{REF_PREFIX}:subscription:20260608:chatgpt",
+        "account": "Amex Platinum",
+        "amount": 156,
+        "type": "expense",
+        "date": date(2026, 6, 8),
+        "category": "Software",
+        "description": "ChatGPT",
+        "subscription": "ChatGPT",
+        "tags": ["subscription", "auto_post", "demo-daily"],
+    },
+    {
+        "ref": f"{REF_PREFIX}:subscription:20260512:github-copilot",
+        "account": "Amex Platinum",
+        "amount": 78,
+        "type": "expense",
+        "date": date(2026, 5, 12),
+        "category": "Software",
+        "description": "GitHub Copilot Pro",
+        "subscription": "GitHub Copilot Pro",
+        "tags": ["subscription", "auto_post", "demo-daily"],
+    },
+    {
+        "ref": f"{REF_PREFIX}:subscription:20260515:spotify",
+        "account": "Amex Platinum",
+        "amount": 78,
+        "type": "expense",
+        "date": date(2026, 5, 15),
+        "category": "Entertainment",
+        "description": "Spotify Premium Individual",
+        "subscription": "Spotify Premium Individual",
+        "tags": ["subscription", "auto_post", "demo-daily"],
+    },
+    {
+        "ref": f"{REF_PREFIX}:subscription:20260518:adobe",
+        "account": "Amex Platinum",
+        "amount": 148,
+        "type": "expense",
+        "date": date(2026, 5, 18),
+        "category": "Software",
+        "description": "Adobe Photography Plan",
+        "subscription": "Adobe Photography Plan",
+        "tags": ["subscription", "auto_post", "demo-daily"],
+    },
+    {
+        "ref": f"{REF_PREFIX}:subscription:20260521:notion",
+        "account": "Amex Platinum",
+        "amount": 78,
+        "type": "expense",
+        "date": date(2026, 5, 21),
+        "category": "Software",
+        "description": "Notion Plus",
+        "subscription": "Notion Plus",
+        "tags": ["subscription", "auto_post", "demo-daily"],
+    },
+    {
+        "ref": f"{REF_PREFIX}:subscription:20260522:youtube",
+        "account": "Amex Platinum",
+        "amount": 88,
+        "type": "expense",
+        "date": date(2026, 5, 22),
+        "category": "Entertainment",
+        "description": "YouTube Premium",
+        "subscription": "YouTube Premium",
+        "tags": ["subscription", "auto_post", "demo-daily"],
+    },
+    {
+        "ref": f"{REF_PREFIX}:subscription:20260524:netflix",
+        "account": "Amex Platinum",
+        "amount": 78,
+        "type": "expense",
+        "date": date(2026, 5, 24),
+        "category": "Entertainment",
+        "description": "Netflix Standard",
+        "subscription": "Netflix Standard",
+        "tags": ["subscription", "auto_post", "demo-daily"],
+    },
+    {
+        "ref": f"{REF_PREFIX}:subscription:20260528:icloud",
+        "account": "Amex Platinum",
+        "amount": 78,
+        "type": "expense",
+        "date": date(2026, 5, 28),
+        "category": "Software",
+        "description": "iCloud+ 2TB",
+        "subscription": "iCloud+ 2TB",
+        "tags": ["subscription", "auto_post", "demo-daily"],
+    },
+    {
+        "ref": f"{REF_PREFIX}:subscription:20260604:figma",
+        "account": "Amex Platinum",
+        "amount": 117,
+        "type": "expense",
+        "date": date(2026, 6, 4),
+        "category": "Software",
+        "description": "Figma Professional",
+        "subscription": "Figma Professional",
+        "tags": ["subscription", "auto_post", "demo-daily"],
+    },
 )
 
 MERCHANTS = {
@@ -125,7 +364,7 @@ MERCHANTS = {
         "Team dinner",
         "Dim sum brunch",
     ],
-    "Groceries": ["Wellcome", "Market Place", "Don Don Donki", "M&S Food"],
+    "Groceries": ["Marks & Spencer", "Market Place", "Don Don Donki", "M&S Food"],
     "Transport": ["MTR ride", "Minibus", "Taxi after dinner", "Airport Express"],
     "Entertainment": ["Movie night", "Cocktails with friends", "Exhibition ticket"],
     "Shopping": ["Muji household items", "Uniqlo basics", "Bookstore purchase"],
@@ -138,6 +377,109 @@ MONTHS = tuple(
     (year, month)
     for year, start_month, end_month in ((2025, 11, 12), (2026, 1, 5))
     for month in range(start_month, end_month + 1)
+)
+
+RECENT_TOP_UP_ROWS: tuple[dict[str, object], ...] = (
+    {
+        "ref": f"{REF_PREFIX}:20260609:coffee",
+        "account": "Amex Platinum",
+        "amount": 42,
+        "type": "expense",
+        "date": date(2026, 6, 9),
+        "category": "Coffee",
+        "description": "Office lobby coffee",
+        "tags": ["daily", "demo-daily"],
+    },
+    {
+        "ref": f"{REF_PREFIX}:20260609:lunch",
+        "account": "Amex Platinum",
+        "amount": 108,
+        "type": "expense",
+        "date": date(2026, 6, 9),
+        "category": "Dining",
+        "description": "Cantonese lunch",
+        "tags": ["daily", "demo-daily"],
+    },
+    {
+        "ref": f"{REF_PREFIX}:20260609:mtr",
+        "account": "Octopus",
+        "amount": 32,
+        "type": "expense",
+        "date": date(2026, 6, 9),
+        "category": "Transport",
+        "description": "MTR commute",
+        "tags": ["daily", "demo-daily"],
+    },
+    {
+        "ref": f"{REF_PREFIX}:20260609:groceries",
+        "account": "HSBC One",
+        "amount": 286,
+        "type": "expense",
+        "date": date(2026, 6, 9),
+        "category": "Groceries",
+        "description": "Marks & Spencer grocery run",
+        "tags": ["daily", "demo-daily"],
+    },
+    {
+        "ref": f"{REF_PREFIX}:20260609:dinner",
+        "account": "Amex Platinum",
+        "amount": 168,
+        "type": "expense",
+        "date": date(2026, 6, 9),
+        "category": "Dining",
+        "description": "Simple dinner",
+        "tags": ["daily", "demo-daily"],
+    },
+    {
+        "ref": f"{REF_PREFIX}:20260610:coffee",
+        "account": "Amex Platinum",
+        "amount": 39,
+        "type": "expense",
+        "date": date(2026, 6, 10),
+        "category": "Coffee",
+        "description": "Office lobby coffee",
+        "tags": ["daily", "demo-daily"],
+    },
+    {
+        "ref": f"{REF_PREFIX}:20260610:lunch",
+        "account": "Amex Platinum",
+        "amount": 96,
+        "type": "expense",
+        "date": date(2026, 6, 10),
+        "category": "Dining",
+        "description": "Wonton noodles",
+        "tags": ["daily", "demo-daily"],
+    },
+    {
+        "ref": f"{REF_PREFIX}:20260610:mtr",
+        "account": "Octopus",
+        "amount": 28,
+        "type": "expense",
+        "date": date(2026, 6, 10),
+        "category": "Transport",
+        "description": "MTR commute",
+        "tags": ["daily", "demo-daily"],
+    },
+    {
+        "ref": f"{REF_PREFIX}:20260610:groceries",
+        "account": "HSBC One",
+        "amount": 318,
+        "type": "expense",
+        "date": date(2026, 6, 10),
+        "category": "Groceries",
+        "description": "Marks & Spencer",
+        "tags": ["daily", "demo-daily"],
+    },
+    {
+        "ref": f"{REF_PREFIX}:20260610:movie",
+        "account": "Amex Platinum",
+        "amount": 218,
+        "type": "expense",
+        "date": date(2026, 6, 10),
+        "category": "Entertainment",
+        "description": "Movie night",
+        "tags": ["exceptional", "demo-daily"],
+    },
 )
 
 
@@ -279,19 +621,160 @@ async def ensure_categories(session, ledger_id: UUID) -> dict[tuple[str, str], U
         ).scalars()
     }
     out: dict[tuple[str, str], UUID] = {}
-    for name, category_type in CATEGORY_SPECS:
-        category = existing.get((name, category_type))
+    for spec in CATEGORY_SPECS:
+        category = existing.get((spec.name, spec.type))
         if category is None:
             category = CategoryModel(
                 ledger_id=ledger_id,
-                name=name,
-                type=category_type,
-                is_budgetable=category_type == "expense",
+                name=spec.name,
+                type=spec.type,
+                is_budgetable=spec.type == "expense",
+                icon_key=spec.icon_key,
             )
             session.add(category)
             await session.flush()
-        out[(name, category_type)] = category.id
+        elif category.icon_key != spec.icon_key:
+            category.icon_key = spec.icon_key
+        out[(spec.name, spec.type)] = category.id
     return out
+
+
+async def ensure_subscriptions(
+    session,
+    ledger_id: UUID,
+    accounts: dict[str, UUID],
+    categories: dict[tuple[str, str], UUID],
+) -> dict[str, UUID]:
+    existing = {
+        row.name.casefold(): row
+        for row in (
+            await session.execute(
+                select(SubscriptionModel).where(
+                    SubscriptionModel.ledger_id == ledger_id
+                )
+            )
+        ).scalars()
+    }
+    out: dict[str, UUID] = {}
+    for spec in SUBSCRIPTION_SPECS:
+        category_id = categories[(spec.category, "expense")]
+        account_id = accounts[spec.account]
+        created_at = datetime.combine(
+            spec.billing_anchor_date,
+            datetime.min.time(),
+            tzinfo=timezone.utc,
+        )
+        row = existing.get(spec.name.casefold())
+        if row is None:
+            row = SubscriptionModel(
+                ledger_id=ledger_id,
+                name=spec.name,
+                source_url=spec.source_url,
+                icon_source=spec.icon_source,
+                amount=spec.amount,
+                currency=spec.currency,
+                frequency=spec.frequency,
+                billing_anchor_date=spec.billing_anchor_date,
+                category_id=category_id,
+                account_id=account_id,
+                tags=list(spec.tags),
+                auto_post=spec.auto_post,
+                active=True,
+                created_at=created_at,
+            )
+            session.add(row)
+            await session.flush()
+        else:
+            row.name = spec.name
+            row.source_url = spec.source_url
+            row.icon_source = spec.icon_source
+            row.amount = spec.amount
+            row.currency = spec.currency
+            row.frequency = spec.frequency
+            row.billing_anchor_date = spec.billing_anchor_date
+            row.category_id = category_id
+            row.account_id = account_id
+            row.tags = list(spec.tags)
+            row.auto_post = spec.auto_post
+            row.active = True
+            if row.created_at != created_at:
+                row.created_at = created_at
+        out[spec.name] = row.id
+    return out
+
+
+async def ensure_subscription_charge_transactions(
+    session,
+    ledger_id: UUID,
+    subscriptions: dict[str, UUID],
+    accounts: dict[str, UUID],
+) -> int:
+    updated = 0
+    for spec in SUBSCRIPTION_SPECS:
+        subscription_id = subscriptions.get(spec.name)
+        if subscription_id is None:
+            continue
+        stale_rows = (
+            await session.execute(
+                select(TransactionModel, JournalEntryModel)
+                .outerjoin(
+                    JournalEntryModel,
+                    TransactionModel.journal_entry_id == JournalEntryModel.id,
+                )
+                .where(
+                    TransactionModel.ledger_id == ledger_id,
+                    TransactionModel.account_id == accounts[spec.account],
+                    TransactionModel.description == spec.name,
+                    TransactionModel.currency == spec.currency,
+                    TransactionModel.date < spec.billing_anchor_date,
+                    JournalEntryModel.entry_kind == "subscription_charge",
+                    JournalEntryModel.source_type == "subscription",
+                    JournalEntryModel.source_id == str(subscription_id),
+                )
+            )
+        ).all()
+        for tx, journal in stale_rows:
+            await session.delete(tx)
+            if journal is not None:
+                await session.delete(journal)
+            updated += 1
+        rows = (
+            await session.execute(
+                select(TransactionModel, JournalEntryModel)
+                .outerjoin(
+                    JournalEntryModel,
+                    TransactionModel.journal_entry_id == JournalEntryModel.id,
+                )
+                .where(
+                    TransactionModel.ledger_id == ledger_id,
+                    TransactionModel.account_id == accounts[spec.account],
+                    TransactionModel.description == spec.name,
+                    TransactionModel.amount == spec.amount,
+                    TransactionModel.currency == spec.currency,
+                    TransactionModel.date >= spec.billing_anchor_date,
+                )
+            )
+        ).all()
+        for tx, journal in rows:
+            external_ref = f"subscription:{subscription_id}:{tx.date.isoformat()}"
+            if tx.external_ref != external_ref:
+                tx.external_ref = external_ref
+                updated += 1
+            if journal is None:
+                continue
+            if journal.entry_kind != "subscription_charge":
+                journal.entry_kind = "subscription_charge"
+                updated += 1
+            if journal.source_type != "subscription":
+                journal.source_type = "subscription"
+                updated += 1
+            if str(journal.source_id or "") != str(subscription_id):
+                journal.source_id = str(subscription_id)
+                updated += 1
+            if journal.external_ref != external_ref:
+                journal.external_ref = external_ref
+                updated += 1
+    return updated
 
 
 def add_row(rows: list[dict[str, object]], **row: object) -> None:
@@ -629,6 +1112,12 @@ def build_rows() -> list[dict[str, object]]:
                 tags=["exceptional", "demo-daily"],
             )
 
+    for row in SUBSCRIPTION_PAYMENT_ROWS:
+        add_row(rows, **row)
+
+    for row in RECENT_TOP_UP_ROWS:
+        add_row(rows, **row)
+
     return rows
 
 
@@ -646,6 +1135,18 @@ async def insert_rows(
         await ensure_fx_rates(session, ledger.id)
         accounts = await ensure_accounts(session, ledger.id)
         categories = await ensure_categories(session, ledger.id)
+        subscriptions = await ensure_subscriptions(
+            session,
+            ledger.id,
+            accounts,
+            categories,
+        )
+        await ensure_subscription_charge_transactions(
+            session,
+            ledger.id,
+            subscriptions,
+            accounts,
+        )
         writer = TransactionWriteService(
             ledger_id=str(ledger.id),
             profile_signals=None,
@@ -661,23 +1162,57 @@ async def insert_rows(
                 )
             ).scalars()
         )
+        existing_signatures = {
+            (
+                str(account_id),
+                tx_date,
+                str(tx_type),
+                str(description),
+                money(float(amount)),
+                str(currency).upper(),
+            )
+            for account_id, tx_date, tx_type, description, amount, currency in (
+                await session.execute(
+                    select(
+                        TransactionModel.account_id,
+                        TransactionModel.date,
+                        TransactionModel.type,
+                        TransactionModel.description,
+                        TransactionModel.amount,
+                        TransactionModel.currency,
+                    ).where(TransactionModel.ledger_id == ledger.id)
+                )
+            ).all()
+        }
         inserted = 0
         skipped = 0
         for row in rows:
             ref = str(row["ref"])
-            if ref in existing_refs:
-                skipped += 1
-                continue
             tx_type = str(row["type"])
             category_id = None
             if row.get("category"):
                 category_id = categories[(str(row["category"]), tx_type)]
             account_id = str(accounts[str(row["account"])])
+            signature = (
+                account_id,
+                row["date"],
+                tx_type,
+                str(row["description"]),
+                money(float(row["amount"])),
+                str(row.get("currency", "HKD")).upper(),
+            )
+            if ref in existing_refs or signature in existing_signatures:
+                skipped += 1
+                continue
             counter_account_id = (
                 str(accounts[str(row["counter_account"])] )
                 if row.get("counter_account")
                 else None
             )
+            subscription_name = str(row.get("subscription") or "").strip()
+            subscription_id = subscriptions.get(subscription_name)
+            if subscription_id is not None:
+                ref = f"subscription:{subscription_id}:{row['date'].isoformat()}"
             payload = {
                 "type": tx_type,
                 "amount": money(float(row["amount"])),
@@ -693,12 +1228,21 @@ async def insert_rows(
                     account_id if tx_type == "income" else counter_account_id
                 ),
             }
+            if subscription_id is not None:
+                payload.update(
+                    {
+                        "entry_kind": "subscription_charge",
+                        "source_type": "subscription",
+                        "source_id": str(subscription_id),
+                    }
+                )
             await writer.create_transaction(
                 payload,
                 session=session,
                 ledger_id=ledger.id,
             )
             inserted += 1
+            existing_signatures.add(signature)
         await session.flush()
     return inserted, skipped, deleted_ledgers
 
