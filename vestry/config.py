@@ -129,6 +129,33 @@ class Settings(BaseSettings):
     )
 
     # =====================================================
+    # GLM / ZhipuAI Configuration (OpenAI-compatible chat)
+    # =====================================================
+
+    glm_api_key: str | None = Field(
+        default=None,
+        validation_alias=AliasChoices(
+            "glm_api_key",
+            "GLM_API_KEY",
+            "zai_api_key",
+            "ZAI_API_KEY",
+            "zhipu_api_key",
+            "ZHIPU_API_KEY",
+        ),
+        description="GLM/ZhipuAI API key.",
+    )
+    glm_base_url: str = Field(
+        default="https://api.z.ai/api/paas/v4/",
+        validation_alias=AliasChoices("glm_base_url", "GLM_BASE_URL"),
+        description="GLM OpenAI-compatible API base URL.",
+    )
+    glm_model: str = Field(
+        default="glm-5.1",
+        validation_alias=AliasChoices("glm_model", "GLM_MODEL"),
+        description="Default GLM chat model.",
+    )
+
+    # =====================================================
     # x.ai Agent Tools Configuration (Search & Research)
     # =====================================================
 

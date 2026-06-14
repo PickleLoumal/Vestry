@@ -1000,6 +1000,10 @@ class SynthesisNodeService:
             loop_kwargs["previous_response_id"] = resume_previous_response_id
         if context.provider.capabilities.supports_reasoning_encryption:
             loop_kwargs["include"] = ["reasoning.encrypted_content"]
+        if turn_context.provider_options:
+            loop_kwargs["extra_body"] = {
+                "provider_options": dict(turn_context.provider_options)
+            }
         metadata = turn_context.to_provider_metadata(
             provider=context.provider.name.value,
         )

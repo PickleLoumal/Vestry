@@ -75,6 +75,8 @@ _FACT_SCOPE_VALUES = {"user_financial", "external_market", "derived"}
 def _normalize_provider(provider: str | None) -> ProviderName:
     if provider == ProviderName.GEMINI.value:
         return ProviderName.GEMINI
+    if provider == ProviderName.GLM.value:
+        return ProviderName.GLM
     return ProviderName.XAI
 
 
@@ -1017,6 +1019,7 @@ class LangGraphChatService:
         provider: str | None,
         provider_model: str | None,
         actor: str,
+        provider_options: dict[str, Any] | None = None,
         user_id: str | None = None,
         current_route: str | None = None,
         active_ledger_id: str | None = None,
@@ -1050,6 +1053,7 @@ class LangGraphChatService:
             query=query,
             provider=_normalize_provider(provider),
             provider_model=provider_model,
+            provider_options=provider_options,
             session_id=session_id,
             actor=actor,
             user_id=data_user_id,
@@ -1177,6 +1181,7 @@ class LangGraphChatService:
         provider: str | None,
         provider_model: str | None,
         actor: str,
+        provider_options: dict[str, Any] | None = None,
         user_id: str | None = None,
         current_route: str | None = None,
         active_ledger_id: str | None = None,
@@ -1199,6 +1204,7 @@ class LangGraphChatService:
             session_id=session_id,
             provider=provider,
             provider_model=provider_model,
+            provider_options=provider_options,
             actor=actor,
             user_id=user_id,
             current_route=current_route,
@@ -1221,6 +1227,7 @@ class LangGraphChatService:
         provider: str | None,
         provider_model: str | None,
         actor: str,
+        provider_options: dict[str, Any] | None = None,
         user_id: str | None = None,
         current_route: str | None = None,
         active_ledger_id: str | None = None,
@@ -1242,6 +1249,7 @@ class LangGraphChatService:
             session_id=session_id,
             provider=provider,
             provider_model=provider_model,
+            provider_options=provider_options,
             actor=actor,
             user_id=user_id,
             current_route=current_route,

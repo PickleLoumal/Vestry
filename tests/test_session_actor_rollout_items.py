@@ -63,7 +63,11 @@ class _FakeStore:
 
 
 class _FakeChatService:
+    def __init__(self) -> None:
+        self.calls: list[dict[str, Any]] = []
+
     async def stream(self, **kwargs: Any):
+        self.calls.append(kwargs)
         run_id = "run-1"
         query = str(kwargs["query"])
         provider_input = "provider-visible query" if query == "/regenerate" else query
@@ -148,3 +152,31 @@ async def test_session_actor_persists_provider_visible_run_started_input() -> No
     )
 
     assert store.response_items[0]["content"] == "provider-visible query"
+
+
+@pytest.mark.asyncio
+async def test_session_actor_forwards_glm_provider_options_to_chat_service() -> None:
+    store = _FakeStore()
+    chat_service = _FakeChatService()
+    actor = SessionActor(
+        "session-1",
+        owner_user_id="dev-token",
+        chat_service=chat_service,  # type: ignore[arg-type]
+        event_store=store,  # type: ignore[arg-type]
+    )
+
+    await actor._run_turn(
+        UserTurnOp(
+            kind="user_turn",
+            query="use glm",
+            actor="dev-token",
+            user_id="dev-token",
+            provider="glm",
+            provider_model="glm-5.1",
+            provider_options={"thinking": True},
+        )
+    )
+
+    assert chat_service.calls[0]["provider"] == "glm"
+    assert chat_service.calls[0]["provider_model"] == "glm-5.1"
+    assert chat_service.calls[0]["provider_options"] == {"thinking": True}

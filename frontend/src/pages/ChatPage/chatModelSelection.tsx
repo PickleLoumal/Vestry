@@ -1,4 +1,4 @@
-import { type ReactNode } from 'react'
+import type { ReactNode } from 'react'
 
 import geminiIconUrl from '@/assets/icons/gemini.svg'
 
@@ -28,9 +28,34 @@ const GrokIcon = ({ size = 16 }: { size?: number }) => (
   </svg>
 )
 
+const GlmIcon = ({ size = 16 }: { size?: number }) => (
+  <svg
+    width={size}
+    height={size}
+    viewBox="0 0 24 24"
+    fill="none"
+    xmlns="http://www.w3.org/2000/svg"
+    aria-hidden="true"
+    focusable="false"
+  >
+    <path
+      d="M4.5 5.25h15v13.5h-15z"
+      stroke="currentColor"
+      strokeWidth="1.7"
+      strokeLinejoin="round"
+    />
+    <path
+      d="M8.25 9.25h7.5M8.25 12h7.5M8.25 14.75h4.5"
+      stroke="currentColor"
+      strokeWidth="1.7"
+      strokeLinecap="round"
+    />
+  </svg>
+)
+
 export type ModelSelection = {
   id: string
-  provider: 'xai' | 'gemini'
+  provider: 'xai' | 'gemini' | 'glm'
   providerModel: string
   label: string
 }
@@ -62,6 +87,15 @@ export const CHAT_MODEL_PROVIDERS: {
     thinkingId: 'gemini-thinking',
     thinkingModel: 'gemini-3.5-flash',
   },
+  {
+    provider: 'glm',
+    label: 'GLM 5.1',
+    icon: (s) => <GlmIcon size={s} />,
+    fastId: 'glm',
+    fastModel: 'glm-5.1',
+    thinkingId: 'glm-thinking',
+    thinkingModel: 'glm-5.1',
+  },
 ]
 
 function resolveModel(id: string): ModelSelection {
@@ -91,7 +125,8 @@ export function getModelById(id: string): ModelSelection {
 
 export function providerForChatModel(id: string) {
   return (
-    CHAT_MODEL_PROVIDERS.find((p) => p.fastId === id || p.thinkingId === id) ?? CHAT_MODEL_PROVIDERS[0]
+    CHAT_MODEL_PROVIDERS.find((p) => p.fastId === id || p.thinkingId === id) ??
+    CHAT_MODEL_PROVIDERS[0]
   )
 }
 

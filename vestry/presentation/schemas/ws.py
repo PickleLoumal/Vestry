@@ -38,8 +38,9 @@ class UserTurnOpModel(BaseModel):
     model_config = _OP_CONFIG
     op: Literal["user_turn"] = "user_turn"
     query: str = Field(min_length=1, max_length=20000)
-    provider: Literal["xai", "gemini"] | None = None
+    provider: Literal["xai", "gemini", "glm"] | None = None
     provider_model: str | None = None
+    provider_options: dict[str, bool] | None = None
     current_route: str | None = Field(default=None, max_length=512)
     active_ledger_id: str | None = Field(default=None, max_length=128)
     enable_web_search: bool = False

@@ -403,6 +403,7 @@ class ResponsesAgentLoop:
         max_tool_calls: int | None = None,
         metadata: dict[str, str] | None = None,
         previous_response_id: str | None = None,
+        extra_body: dict[str, Any] | None = None,
     ) -> AsyncGenerator[RuntimeEvent, None]:
         current_input = input
         current_previous_response_id = previous_response_id
@@ -449,6 +450,7 @@ class ResponsesAgentLoop:
                 max_tool_calls=max_tool_calls,
                 metadata=metadata,
                 previous_response_id=current_previous_response_id,
+                extra_body=extra_body,
                 stream=True,
             )
 

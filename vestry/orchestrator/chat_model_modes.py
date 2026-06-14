@@ -43,6 +43,20 @@ CHAT_MODEL_MODES: tuple[ChatModelMode, ...] = (
         label="Gemini 3.5 Flash",
         thinking=True,
     ),
+    ChatModelMode(
+        id="glm",
+        provider=ProviderName.GLM,
+        provider_model="glm-5.1",
+        label="GLM 5.1",
+        thinking=False,
+    ),
+    ChatModelMode(
+        id="glm-thinking",
+        provider=ProviderName.GLM,
+        provider_model="glm-5.1",
+        label="GLM 5.1",
+        thinking=True,
+    ),
 )
 
 
@@ -63,4 +77,3 @@ def resolve_chat_model_mode(mode_id: str | None) -> ChatModelMode:
 
 def coerce_chat_model_mode_id(value: object) -> str:
     return resolve_chat_model_mode(value if isinstance(value, str) else None).id
-

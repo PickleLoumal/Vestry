@@ -142,6 +142,35 @@ def test_provider_registry_resolves_gemini_adapter(monkeypatch: pytest.MonkeyPat
     assert resolved.capabilities.supports_non_streaming is False
 
 
+def test_provider_registry_resolves_glm_adapter(monkeypatch: pytest.MonkeyPatch) -> None:
+    from vestry.orchestrator.langgraph.providers import glm as glm_provider_module
+    from vestry.orchestrator.langgraph.providers.base import ProviderDefaults, ProviderRegistry
+    from vestry.orchestrator.langgraph.types import ProviderName
+
+    monkeypatch.setattr(
+        glm_provider_module,
+        "GLMResponsesClient",
+        lambda: _DummyClient("glm"),
+    )
+
+    registry = ProviderRegistry(
+        defaults=ProviderDefaults(
+            default_provider=ProviderName.XAI,
+            xai_model="grok-test",
+            gemini_model="gemini-test",
+            glm_model="glm-test",
+        )
+    )
+
+    resolved = registry.resolve(provider=ProviderName.GLM)
+
+    assert resolved.name is ProviderName.GLM
+    assert resolved.model == "glm-test"
+    assert resolved.client.label == "glm"
+    assert resolved.capabilities.supports_request_metadata is False
+    assert resolved.capabilities.supports_non_streaming is True
+
+
 def test_provider_registry_rejects_unknown_provider_name() -> None:
     from vestry.orchestrator.langgraph.providers.base import ProviderDefaults, ProviderRegistry
     from vestry.orchestrator.langgraph.types import ProviderName

@@ -120,6 +120,7 @@ class RuntimeTurnContext:
     query: str
     provider: str
     provider_model: str | None = None
+    provider_options: dict[str, JsonValue] | None = None
     session_id: str | None = None
     actor: str | None = None
     user_id: str | None = None
@@ -150,6 +151,7 @@ class RuntimeTurnContext:
         provider: ProviderName | str,
         provider_model: str | None,
         actor: str,
+        provider_options: Mapping[str, Any] | None = None,
         user_id: str | None = None,
         current_route: str | None = None,
         active_ledger_id: str | None = None,
@@ -167,6 +169,7 @@ class RuntimeTurnContext:
             query=query,
             provider=_provider_to_str(provider) or ProviderName.XAI.value,
             provider_model=_normalize_optional_str(provider_model),
+            provider_options=_coerce_json_object(provider_options),
             session_id=session_id,
             actor=actor,
             user_id=user_id or actor,
@@ -232,6 +235,7 @@ class RuntimeTurnContext:
             "user_id",
             "surface",
             "provider",
+            "provider_options",
             "current_route",
             "active_ledger_id",
             "mentions",
@@ -252,6 +256,7 @@ class RuntimeTurnContext:
             query=request.query,
             provider=_provider_to_str(request.provider) or ProviderName.XAI.value,
             provider_model=request.provider_model,
+            provider_options=_coerce_json_object(metadata.get("provider_options")),
             session_id=_normalize_optional_str(metadata.get("session_id"))
             or request.thread_id,
             actor=_normalize_optional_str(metadata.get("actor")),
@@ -321,6 +326,8 @@ class RuntimeTurnContext:
             self.parent_interaction_id,
         )
         self._set_if_present(metadata, "branch_origin_id", self.branch_origin_id)
+        if self.provider_options and self._metadata_key_allowed("provider_options"):
+            metadata["provider_options"] = dict(self.provider_options)
         if self.mentions and self._metadata_key_allowed("mentions"):
             metadata["mentions"] = [dict(mention) for mention in self.mentions]
         if self.mentioned_account_ids and self._metadata_key_allowed(

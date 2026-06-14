@@ -10,8 +10,8 @@
  */
 
 import type { RuntimeEnvelope, RuntimeStreamEvent } from '@/shared/api/streaming'
-import { act, renderHook, waitFor } from '@testing-library/react'
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query'
+import { act, renderHook, waitFor } from '@testing-library/react'
 import type { ReactNode } from 'react'
 import { MemoryRouter, useNavigate } from 'react-router-dom'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
@@ -200,6 +200,13 @@ describe('useChatPageController (event-sourced subscriber)', () => {
     expect(result.current.modelPreference).toBe('reasoning')
   })
 
+  it('accepts a stored GLM model preference', async () => {
+    storage[MODEL_STORAGE_KEY] = 'glm-thinking'
+    const { useChatPageController } = await import('../useChatPageController')
+    const { result } = renderHook(() => useChatPageController(), { wrapper })
+    expect(result.current.modelPreference).toBe('glm-thinking')
+  })
+
   it('starts a fresh session ready and empty when no session is stored', async () => {
     const { useChatPageController } = await import('../useChatPageController')
     const { result } = renderHook(() => useChatPageController(), { wrapper })
@@ -275,7 +282,7 @@ describe('useChatPageController (event-sourced subscriber)', () => {
     })
 
     await waitFor(() => {
-      expect((client()?.connect.mock.calls.length ?? 0)).toBeGreaterThan(callsBefore)
+      expect(client()?.connect.mock.calls.length ?? 0).toBeGreaterThan(callsBefore)
     })
     const newBoundId = client()?.connect.mock.calls.at(-1)?.[0] as string
     expect(newBoundId).not.toBe('old-session')

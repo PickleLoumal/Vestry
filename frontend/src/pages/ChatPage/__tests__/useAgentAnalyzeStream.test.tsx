@@ -19,8 +19,13 @@ import { useAgentAnalyzeStream } from '../useAgentAnalyzeStream'
 
 vi.mock('../chatModelSelection', () => ({
   getModelById: (modelId: string) => ({
-    provider: modelId.startsWith('gemini') ? 'gemini' : 'xai',
-    providerModel: modelId.startsWith('gemini') ? 'gemini-3-flash-preview' : 'grok-4.3-latest',
+    id: modelId,
+    provider: modelId.startsWith('gemini') ? 'gemini' : modelId.startsWith('glm') ? 'glm' : 'xai',
+    providerModel: modelId.startsWith('gemini')
+      ? 'gemini-3-flash-preview'
+      : modelId.startsWith('glm')
+        ? 'glm-5.1'
+        : 'grok-4.3-latest',
   }),
 }))
 
@@ -66,6 +71,7 @@ const SESSION_ID = 'session-1'
 interface HarnessOptions {
   input?: string
   chatHistory?: ChatMessage[]
+  modelPreference?: string
 }
 
 const setInput = vi.fn()
@@ -79,7 +85,7 @@ function useHarness(options: HarnessOptions = {}) {
     mentions: [],
     setMentions,
     sessionId: SESSION_ID,
-    modelPreference: 'reasoning',
+    modelPreference: options.modelPreference ?? 'reasoning',
     webSearchEnabled: false,
     chatHistory: options.chatHistory ?? [],
   })
@@ -135,6 +141,44 @@ describe('useAgentAnalyzeStream — send', () => {
     expect(setInput).toHaveBeenCalledWith('')
   })
 
+  it('sends GLM fast mode with thinking disabled', async () => {
+    const { result } = renderHook(
+      () => useHarness({ input: 'hello glm', modelPreference: 'glm' }),
+      { wrapper }
+    )
+
+    await act(async () => {
+      await result.current.analyze.handleSend()
+    })
+
+    expect(lastOp()).toMatchObject({
+      op: 'user_turn',
+      query: 'hello glm',
+      provider: 'glm',
+      provider_model: 'glm-5.1',
+      provider_options: { thinking: false },
+    })
+  })
+
+  it('sends GLM thinking mode with thinking enabled', async () => {
+    const { result } = renderHook(
+      () => useHarness({ input: 'hello glm thinking', modelPreference: 'glm-thinking' }),
+      { wrapper }
+    )
+
+    await act(async () => {
+      await result.current.analyze.handleSend()
+    })
+
+    expect(lastOp()).toMatchObject({
+      op: 'user_turn',
+      query: 'hello glm thinking',
+      provider: 'glm',
+      provider_model: 'glm-5.1',
+      provider_options: { thinking: true },
+    })
+  })
+
   it('does not send when the query is blank', async () => {
     const { result } = renderHook(() => useHarness({ input: '   ' }), { wrapper })
     await act(async () => {
@@ -152,10 +196,7 @@ describe('useAgentAnalyzeStream — edit & regenerate', () => {
   })
 
   it('edit branches from the target user row with mode=edit + expected tip', async () => {
-    const history = [
-      userMessage(1, 'original', 'int-1'),
-      strategistMessage(2, 'int-1'),
-    ]
+    const history = [userMessage(1, 'original', 'int-1'), strategistMessage(2, 'int-1')]
     const { result } = renderHook(() => useHarness({ chatHistory: history }), { wrapper })
 
     await act(async () => {
@@ -178,10 +219,7 @@ describe('useAgentAnalyzeStream — edit & regenerate', () => {
   })
 
   it('regenerate reuses the strategist row with mode=regenerate', async () => {
-    const history = [
-      userMessage(1, 'the question', 'int-1'),
-      strategistMessage(2, 'int-1'),
-    ]
+    const history = [userMessage(1, 'the question', 'int-1'), strategistMessage(2, 'int-1')]
     const { result } = renderHook(() => useHarness({ chatHistory: history }), { wrapper })
 
     await act(async () => {

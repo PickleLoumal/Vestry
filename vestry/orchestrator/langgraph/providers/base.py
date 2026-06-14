@@ -18,16 +18,21 @@ class ProviderDefaults:
     default_provider: ProviderName | str | None = None
     xai_model: str = field(default_factory=lambda: settings.xai_reasoning_model)
     gemini_model: str = field(default_factory=lambda: settings.gemini_model)
+    glm_model: str = field(default_factory=lambda: settings.glm_model)
 
     def __post_init__(self) -> None:
         normalized_xai_model = normalize_optional_model(self.xai_model)
         normalized_gemini_model = normalize_optional_model(self.gemini_model)
+        normalized_glm_model = normalize_optional_model(self.glm_model)
         if normalized_xai_model is None:
             raise ValueError("ProviderDefaults.xai_model must not be blank")
         if normalized_gemini_model is None:
             raise ValueError("ProviderDefaults.gemini_model must not be blank")
+        if normalized_glm_model is None:
+            raise ValueError("ProviderDefaults.glm_model must not be blank")
         object.__setattr__(self, "xai_model", normalized_xai_model)
         object.__setattr__(self, "gemini_model", normalized_gemini_model)
+        object.__setattr__(self, "glm_model", normalized_glm_model)
 
 
 class BaseProviderAdapter:
@@ -86,10 +91,12 @@ class ProviderRegistry:
         defaults: ProviderDefaults | None = None,
         xai_factory: Callable[[], ProviderClientProtocol] | None = None,
         gemini_factory: Callable[[], ProviderClientProtocol] | None = None,
+        glm_factory: Callable[[], ProviderClientProtocol] | None = None,
     ) -> None:
         self._defaults = defaults or ProviderDefaults()
         self._xai_factory = xai_factory
         self._gemini_factory = gemini_factory
+        self._glm_factory = glm_factory
         self._adapters: dict[ProviderName, BaseProviderAdapter] = {}
 
     def resolve(
@@ -143,6 +150,14 @@ class ProviderRegistry:
             return GeminiProviderAdapter(
                 client=client,
                 default_model=self._defaults.gemini_model,
+            )
+        if provider is ProviderName.GLM:
+            from .glm import GLMProviderAdapter
+
+            client = self._glm_factory() if self._glm_factory is not None else None
+            return GLMProviderAdapter(
+                client=client,
+                default_model=self._defaults.glm_model,
             )
 
         from .xai import XAIProviderAdapter

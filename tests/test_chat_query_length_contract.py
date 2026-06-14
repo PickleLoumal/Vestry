@@ -22,3 +22,21 @@ def test_chat_query_rejects_more_than_twenty_thousand_characters(model) -> None:
 
     with pytest.raises(ValidationError):
         model(**kwargs)
+
+
+def test_ws_user_turn_accepts_glm_provider_options() -> None:
+    op = UserTurnOpModel(
+        op="user_turn",
+        query="hello",
+        provider="glm",
+        provider_model="glm-5.1",
+        provider_options={"thinking": True},
+    )
+
+    assert op.provider == "glm"
+    assert op.provider_options == {"thinking": True}
+
+
+def test_sse_chat_request_does_not_accept_glm_provider() -> None:
+    with pytest.raises(ValidationError):
+        ChatStreamRequest(query="hello", provider="glm")
