@@ -1,5 +1,6 @@
 import { Pencil, Trash2 } from 'lucide-react'
 
+import mastercardSymbolUrl from '@/assets/cards/mastercard-symbol.svg'
 import { SubscriptionBrandMark } from '@/components/subscriptions/SubscriptionBrandMark'
 import { daysUntil } from '@/components/subscriptions/utils'
 import { Button } from '@/components/ui/Button'
@@ -207,6 +208,53 @@ const SUBSCRIPTION_BADGE_KEYS = new Set(['frequency', 'auto_post', 'category_id'
 
 type SubscriptionBadgeState = 'none' | 'new' | 'changed'
 type SubscriptionBadge = { key: string; label: string; state: SubscriptionBadgeState }
+
+function SubscriptionAccountValue({
+  value,
+  network,
+}: {
+  value: string
+  network: unknown
+}) {
+  const last4 = value.match(/(\d{4})\s*$/)?.[1]
+  const displayValue = last4 ? `•••• ${last4}` : value
+
+  if (network !== 'mastercard') {
+    return <>{displayValue}</>
+  }
+
+  return (
+    <span className="inline-flex items-center gap-1.5 rounded-full border border-zinc-200/70 bg-white px-2 py-0.5 text-xs font-medium text-zinc-900">
+      <img src={mastercardSymbolUrl} alt="" className="h-3.5 w-auto shrink-0" draggable={false} />
+      <span>{displayValue}</span>
+    </span>
+  )
+}
+
+const subscriptionAccountNetwork = (item: ProposalItemView): unknown => {
+  const payload = asRecord(item.current_revision.payload)
+  const details = asRecord(item.current_revision.details)
+  const current = asRecord(details.current_subscription)
+  const after = asRecord(details.after)
+  return (
+    payload.account_card_network ??
+    details.account_card_network ??
+    after.account_card_network ??
+    current.account_card_network
+  )
+}
+
+function SubscriptionHeroAmount({ value }: { value: string | null }) {
+  if (!value) return <>—</>
+  const match = value.match(/^(.+?)\s+([A-Z]{3})$/)
+  if (!match) return <>{value}</>
+  return (
+    <>
+      <span>{match[1]}</span>
+      <span className="text-[0.78em] font-medium tracking-normal">{match[2]}</span>
+    </>
+  )
+}
 
 /** Whether a badge field is newly set (green) or modified (amber) in this update. */
 const subscriptionBadgeState = (item: ProposalItemView, key: string): SubscriptionBadgeState => {
@@ -468,7 +516,7 @@ export const renderSubscriptionCard = (
         <div className="flex shrink-0 flex-col items-end gap-1.5">
           <div className="flex items-start gap-1.5">
             {billing ? (
-              <span className="flex h-12 flex-col items-center justify-center text-center">
+              <span className="invisible flex h-12 flex-col items-center justify-center text-center">
                 <span className="rounded-md bg-zinc-900 px-1.5 py-0.5 text-[9px] font-medium leading-none tracking-wide text-white shadow-sm">
                   {billing.month}
                 </span>
@@ -512,11 +560,11 @@ export const renderSubscriptionCard = (
               ) : (
                 <span
                   className={cn(
-                    'text-[28px] font-semibold leading-none tracking-tight tabular-nums text-zinc-900',
+                    'inline-flex items-baseline gap-1.5 text-[30px] font-medium leading-none tracking-tight tabular-nums text-zinc-900',
                     isDelete && 'text-zinc-400 line-through decoration-zinc-300'
                   )}
                 >
-                  {hero.after ?? '—'}
+                  <SubscriptionHeroAmount value={hero.after} />
                 </span>
               )}
               {isEditing && currencyEdit ? currencyEdit : null}
@@ -554,7 +602,7 @@ export const renderSubscriptionCard = (
                     variant="muted"
                     size="sm"
                     className={cn(
-                      'rounded-md px-2 py-0.5 text-[11px] font-normal',
+                      'px-2 py-0.5',
                       badge.state === 'new' && 'bg-emerald-50 text-emerald-700',
                       badge.state === 'changed' && 'bg-amber-50 text-amber-700'
                     )}
@@ -569,7 +617,7 @@ export const renderSubscriptionCard = (
 
         {/* Bottom meta — set 1.5cm below the middle; no divider of its own */}
         {showBottom ? (
-          <div className="mt-[1.5cm] flex flex-col gap-2.5">
+          <div className="mt-[1.5cm] flex flex-col divide-y divide-zinc-100">
             {bottomRows.map((row) => {
               const rowEdit = renderInlineEditControl(
                 row.key,
@@ -577,23 +625,38 @@ export const renderSubscriptionCard = (
                   ? 'w-44 [&_button]:h-8 [&_button]:text-[12px]'
                   : 'w-48 [&_button]:h-8 [&_button]:text-[12px] [&_input]:h-8 [&_input]:py-1 [&_input]:text-[12px]'
               )
+              const displayNode =
+                row.key === 'account_id' && row.after ? (
+                  <SubscriptionAccountValue
+                    value={row.after}
+                    network={subscriptionAccountNetwork(item)}
+                  />
+                ) : (
+                  row.after
+                )
               return (
                 <div
                   key={row.key}
-                  className="flex items-center gap-3 border-b border-zinc-100 pb-2.5"
+                  className="flex flex-row items-baseline gap-4 py-3"
                 >
-                  <span className="w-20 shrink-0 text-[12px] font-medium text-zinc-400 sm:w-24">
+                  <span className="w-40 shrink-0 text-[13px] font-normal text-zinc-500 sm:w-44">
                     {row.label}
                   </span>
-                  <div className="flex min-w-0 flex-1 items-center justify-end gap-2 text-right">
+                  <div className="flex min-w-0 flex-1 items-baseline justify-end gap-2 text-right">
                     {row.before && !rowEdit ? (
-                      <span className="truncate text-[13px] text-zinc-400 line-through decoration-zinc-300">
+                      <span className="truncate text-sm text-zinc-400 line-through decoration-zinc-300">
                         {row.before}
                       </span>
                     ) : null}
                     {rowEdit ?? (
-                      <span className="truncate text-[13px] font-medium text-zinc-700">
-                        {row.after ?? '—'}
+                      <span
+                        className={cn(
+                          'min-w-0 flex-1 text-right text-sm text-zinc-900',
+                          row.key === 'amount' && 'tabular-nums font-medium',
+                          row.key.endsWith('_date') && 'tabular-nums'
+                        )}
+                      >
+                        {displayNode ?? '—'}
                       </span>
                     )}
                   </div>
@@ -603,9 +666,9 @@ export const renderSubscriptionCard = (
             {editingExtraFields.map((field) => (
               <div
                 key={field.key}
-                className="flex items-center gap-3 border-b border-zinc-100 pb-2.5"
+                className="flex flex-row items-baseline gap-4 py-3"
               >
-                <span className="w-20 shrink-0 text-[12px] font-medium text-zinc-400 sm:w-24">
+                <span className="w-40 shrink-0 text-[13px] font-normal text-zinc-500 sm:w-44">
                   {field.label}
                 </span>
                 <div className="flex min-w-0 flex-1 items-center justify-end text-right">

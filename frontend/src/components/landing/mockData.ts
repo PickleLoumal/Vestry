@@ -1116,17 +1116,71 @@ export const DEMO_ASK_QUESTION: ToolPermissionState = {
   arguments: {
     questions: [
       {
-        question: '“300 on dinner last night” — which card, and which currency?',
-        header: 'Before this is booked',
+        question: 'Should both HKD entries post to HSBC Red?',
+        header: 'Transaction',
         multiSelect: false,
         options: [
           {
-            label: 'HK$300 on HSBC Red',
-            description: 'your usual card for dining',
+            label: 'Yes, HSBC Red',
+            description: 'use the same card for both HKD entries',
           },
           {
-            label: 'US$300 on HSBC One',
-            description: 'you used this card here once in April',
+            label: 'No, split cards',
+            description: 'ramen on HSBC Red, taxi on HSBC One',
+          },
+          {
+            label: 'Use HSBC One for both',
+            description: 'post both entries to the same current account',
+          },
+          {
+            label: 'Ask separately',
+            description: 'choose an account for each entry before posting',
+          },
+        ],
+      },
+      {
+        question: 'Which card should hold this instalment schedule?',
+        header: 'Instalment',
+        multiSelect: false,
+        options: [
+          {
+            label: 'HSBC Red',
+            description: 'your usual card for electronics instalments',
+          },
+          {
+            label: 'HSBC One',
+            description: 'use this if the statement should clear from your main account',
+          },
+          {
+            label: 'Standard Chartered',
+            description: 'keep this schedule away from the regular card',
+          },
+          {
+            label: 'Decide later',
+            description: 'save the plan without binding the card yet',
+          },
+        ],
+      },
+      {
+        question: 'Which billing day should this subscription use?',
+        header: 'Subscription',
+        multiSelect: false,
+        options: [
+          {
+            label: '15th of each month',
+            description: 'matches the date you gave in chat',
+          },
+          {
+            label: 'Today',
+            description: 'start the recurring bill from the current billing cycle',
+          },
+          {
+            label: 'End of month',
+            description: 'align the subscription with monthly close',
+          },
+          {
+            label: 'Next statement date',
+            description: 'start from the card statement cycle',
           },
         ],
       },
@@ -1136,14 +1190,14 @@ export const DEMO_ASK_QUESTION: ToolPermissionState = {
 
 // --- Proposal vignettes (real ToolPermissionCard, proposal-group form) --------
 
-/** "Say it. It's booked." — one sentence becomes one pending journal entry. */
+/** "Say it. It's booked." — one sentence becomes multiple pending HKD journal entries. */
 export const DEMO_BOOKING_GROUP: ProposalGroupView = {
   group_id: 'demo-group-booking',
   kind: 'transaction_batch',
   status: 'pending',
-  title: '1 transaction ready',
+  title: '2 transactions ready',
   summary:
-    'Parsed from one sentence — account, category and the executed JP¥→HK$ rate. Nothing posts until you approve.',
+    'Parsed from one sentence — two HKD entries, account, categories and dates. Nothing posts until you approve.',
   version: 1,
   created_at: '2026-06-09T13:41:00Z',
   approved_at: null,
@@ -1151,16 +1205,16 @@ export const DEMO_BOOKING_GROUP: ProposalGroupView = {
   expires_at: null,
   items: [
     {
-      item_id: 'demo-item-booking',
+      item_id: 'demo-item-booking-ramen',
       display_order: 1,
       action_type: 'create_transaction',
       status: 'pending',
       execution_result: null,
       legacy_proposal_id: null,
       current_revision: {
-        revision_id: 'demo-rev-booking',
+        revision_id: 'demo-rev-booking-ramen',
         supersedes_revision_id: null,
-        summary: 'Ichiran — Shibuya',
+        summary: 'Ramen — Tsim Sha Tsui',
         details: {
           type_display: 'Expense',
           category_display: 'Food & Dining / Restaurants',
@@ -1170,12 +1224,44 @@ export const DEMO_BOOKING_GROUP: ProposalGroupView = {
         impact_snapshot: {},
         payload: {
           type: 'expense',
-          amount: 5_980,
-          currency: 'JPY',
-          description: 'Ichiran — Shibuya',
+          amount: 128,
+          currency: 'HKD',
+          description: 'Ramen — Tsim Sha Tsui',
           date: '2026-06-09',
           source_account_id: 'demo-acct-red',
           category_id: 'demo-cat-dining',
+          tags: ['Everyday'],
+        },
+        status: 'pending',
+        created_at: '2026-06-09T13:41:00Z',
+      },
+    },
+    {
+      item_id: 'demo-item-booking-taxi',
+      display_order: 2,
+      action_type: 'create_transaction',
+      status: 'pending',
+      execution_result: null,
+      legacy_proposal_id: null,
+      current_revision: {
+        revision_id: 'demo-rev-booking-taxi',
+        supersedes_revision_id: null,
+        summary: 'Taxi home',
+        details: {
+          type_display: 'Expense',
+          category_display: 'Transport / Taxi',
+          accounts_display: 'From: HSBC One',
+          date_display: '2026-06-09',
+        },
+        impact_snapshot: {},
+        payload: {
+          type: 'expense',
+          amount: 86,
+          currency: 'HKD',
+          description: 'Taxi home',
+          date: '2026-06-09',
+          source_account_id: 'demo-acct-one',
+          category_id: 'demo-cat-transport',
           tags: ['Everyday'],
         },
         status: 'pending',
@@ -1268,7 +1354,10 @@ export const DEMO_SUBSCRIPTION_GROUP: ProposalGroupView = {
           frequency: 'monthly',
           billing_anchor_date: '2026-06-15',
           account_id: 'demo-acct-one',
+          account_display: '•••• 4821',
+          account_card_network: 'mastercard',
           category_id: 'demo-cat-streaming',
+          category_display: 'Entertainment / Streaming',
         },
         impact_snapshot: {},
         payload: {
@@ -1281,7 +1370,7 @@ export const DEMO_SUBSCRIPTION_GROUP: ProposalGroupView = {
           account_id: 'demo-acct-one',
           category_id: 'demo-cat-streaming',
           tags: ['Fixed'],
-          auto_post: false,
+          auto_post: true,
           active: true,
         },
         status: 'pending',
@@ -2152,6 +2241,8 @@ export const DEMO_LOOKUP_DATA: ToolPermissionCardLookupData = {
         type: 'liability',
         currency_code: 'HKD',
         current_balance: -12_450.32,
+        card_network: 'mastercard',
+        card_last4: '1638',
       },
       {
         id: 'demo-acct-one',
@@ -2159,6 +2250,8 @@ export const DEMO_LOOKUP_DATA: ToolPermissionCardLookupData = {
         type: 'asset',
         currency_code: 'HKD',
         current_balance: 214_580,
+        card_network: 'visa',
+        card_last4: '4821',
       },
       {
         id: 'demo-acct-savings',

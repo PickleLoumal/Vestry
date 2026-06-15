@@ -1,23 +1,17 @@
 import { AccountCardFace } from '@/components/accounts/AccountCardFace'
 import type { AccountResponse } from '@/shared/api'
+import type { ReactNode } from 'react'
 import { ScrollReveal } from './motion'
-import { AppWindow, SectionTitle, SmallTile } from './primitives'
+import { AppWindow, SectionTitle } from './primitives'
 
 /**
  * Everything that is deliberately *not* AI — the deterministic system of
- * record — compressed into one quiet grid: the wallet (production card art),
+ * record — laid out the way Apple stages "Take a closer look": a light-gray,
+ * horizontally-scrolling gallery of large rounded media tiles, each one a
+ * single ledger capability with a quiet caption beneath. Accounts and cards,
  * the renewal calendar, the net-worth trajectory, statement cycles, and the
- * double-entry invariants underneath. One section, no theatrics.
+ * double-entry invariants underneath. No carousel, no theatrics.
  */
-
-// --- Wallet marquee (production AccountCardFace art) -----------------------
-
-interface DemoWalletCard {
-  name: string
-  network?: 'visa' | 'mastercard'
-  caption: string
-  balance: string
-}
 
 const demoAccount = (name: string, network?: 'visa' | 'mastercard'): AccountResponse =>
   ({
@@ -28,55 +22,27 @@ const demoAccount = (name: string, network?: 'visa' | 'mastercard'): AccountResp
     credit_card: null,
   }) as unknown as AccountResponse
 
-const WALLET_CARDS: DemoWalletCard[] = [
-  { name: 'HSBC Red', network: 'mastercard', caption: 'Credit · Hong Kong', balance: '−HK$12,450' },
-  { name: 'HSBC One', network: 'visa', caption: 'Current · Hong Kong', balance: 'HK$214,580' },
-  {
-    name: 'Chase Sapphire',
-    network: 'visa',
-    caption: 'Credit · United States',
-    balance: '−US$1,206',
-  },
-  { name: 'SMBC', network: 'visa', caption: 'Current · Japan', balance: '¥482,300' },
-  { name: 'Suica', caption: 'Transit · Japan', balance: '¥3,840' },
-  {
-    name: 'Standard Chartered',
-    network: 'visa',
-    caption: 'Savings · Hong Kong',
-    balance: 'HK$96,000',
-  },
-  { name: 'Alipay', caption: 'Wallet · Mainland', balance: 'CN¥1,872' },
-  { name: 'Rakuten Card', network: 'visa', caption: 'Credit · Japan', balance: '−¥38,500' },
-  { name: 'Octopus', caption: 'Transit · Hong Kong', balance: 'HK$214' },
-  { name: 'WeChat Pay', caption: 'Wallet · Mainland', balance: 'CN¥640' },
-]
+// --- Accounts & cards (fanned production card art) ---------------------------
 
-function WalletCard({ card }: { card: DemoWalletCard }) {
+function AccountsVignette() {
   return (
-    <div className="w-[220px] md:w-[248px] shrink-0">
-      <AccountCardFace account={demoAccount(card.name, card.network)} />
-      <div className="mt-3.5 flex items-baseline justify-between gap-2 px-1">
+    <div className="relative mx-auto w-[208px]">
+      <div className="absolute -top-5 left-5 right-5 scale-[0.93] opacity-70">
+        <AccountCardFace account={demoAccount('Standard Chartered', 'visa')} />
+      </div>
+      <div className="relative">
+        <AccountCardFace account={demoAccount('HSBC One', 'visa')} />
+      </div>
+      <div className="mt-5 flex items-baseline justify-between gap-2 px-1">
         <div className="min-w-0">
           <div className="text-[12px] font-medium tracking-tight text-zinc-900 truncate">
-            {card.name}
+            8 accounts · 3 currencies
           </div>
-          <div className="text-[11px] text-zinc-400 tracking-tight">{card.caption}</div>
+          <div className="text-[11px] text-zinc-400 tracking-tight">Banks, cards and wallets</div>
         </div>
         <div className="text-[12px] text-zinc-700 tabular-nums tracking-tight shrink-0">
-          {card.balance}
+          HK$214,580
         </div>
-      </div>
-    </div>
-  )
-}
-
-function CardMarquee() {
-  return (
-    <div className="marquee-mask overflow-hidden">
-      <div className="marquee-track flex w-max gap-5 py-1">
-        {[...WALLET_CARDS, ...WALLET_CARDS].map((card, i) => (
-          <WalletCard key={`${card.name}-${i}`} card={card} />
-        ))}
       </div>
     </div>
   )
@@ -231,7 +197,85 @@ function StatementVignette() {
   )
 }
 
-// --- The section --------------------------------------------------------------
+// --- Double-entry integrity --------------------------------------------------
+
+function IntegrityVignette() {
+  const lines = [
+    { account: 'Food & Dining', debit: 'HK$312', credit: '' },
+    { account: 'HSBC Red', debit: '', credit: 'HK$312' },
+  ]
+  return (
+    <AppWindow>
+      <div className="flex items-baseline justify-between gap-3 mb-3.5">
+        <span className="text-[12px] font-medium tracking-tight text-zinc-900">
+          Journal entry #4,182
+        </span>
+        <span className="text-[11px] text-zinc-400 tracking-tight">Ichiran · Shibuya</span>
+      </div>
+      <div className="grid grid-cols-[1fr_auto_auto] gap-x-4 text-[11px] text-zinc-400 tracking-tight pb-2">
+        <span>Account</span>
+        <span className="w-[64px] text-right">Debit</span>
+        <span className="w-[64px] text-right">Credit</span>
+      </div>
+      <div className="divide-y divide-zinc-100">
+        {lines.map((l) => (
+          <div
+            key={l.account}
+            className="grid grid-cols-[1fr_auto_auto] gap-x-4 py-2.5 text-[12px] tracking-tight"
+          >
+            <span className="text-zinc-800 truncate">{l.account}</span>
+            <span className="w-[64px] text-right tabular-nums text-zinc-900">{l.debit || '—'}</span>
+            <span className="w-[64px] text-right tabular-nums text-zinc-900">
+              {l.credit || '—'}
+            </span>
+          </div>
+        ))}
+      </div>
+      <div className="mt-3 pt-3 border-t border-zinc-100 flex items-center gap-2">
+        <span className="w-1.5 h-1.5 rounded-full bg-emerald-600/80" />
+        <span className="text-[11px] text-zinc-500 tracking-tight">
+          Balanced — debits equal credits, or it never posts
+        </span>
+      </div>
+    </AppWindow>
+  )
+}
+
+// --- The gallery -------------------------------------------------------------
+
+interface GalleryTile {
+  title: string
+  body: string
+  visual: ReactNode
+}
+
+const GALLERY: GalleryTile[] = [
+  {
+    title: 'Every account, in one wallet.',
+    body: 'Banks, cards and wallets across borders — each reconciled into a single position you can actually read.',
+    visual: <AccountsVignette />,
+  },
+  {
+    title: 'The quiet leak, on a calendar.',
+    body: 'Every standing commitment on its real billing day — repricing flagged the moment it happens.',
+    visual: <CalendarVignette />,
+  },
+  {
+    title: 'Your trajectory, not just your balance.',
+    body: 'Net worth snapshotted monthly from the books — the same engine behind the in-app Quant page.',
+    visual: <TrajectoryVignette />,
+  },
+  {
+    title: 'Cards as statements, not blurs.',
+    body: 'Each card carries its real cycle — cut date, due date, posted versus pending — so “what do I owe?” has one answer.',
+    visual: <StatementVignette />,
+  },
+  {
+    title: 'Books that must balance.',
+    body: 'Every transaction posts to two accounts. If the books don’t agree, the system knows before you do.',
+    visual: <IntegrityVignette />,
+  },
+]
 
 const LEDGER_POINTS = [
   {
@@ -260,36 +304,39 @@ export function LedgerSection() {
         </div>
       </div>
 
-      <ScrollReveal delay={0.08} className="mt-12">
-        <CardMarquee />
-      </ScrollReveal>
-
-      <div className="px-6 md:px-12 mt-12">
-        <div className="max-w-[1200px] mx-auto">
-          <div className="grid grid-cols-1 md:grid-cols-3 gap-5">
-            <SmallTile
-              title="The quiet leak, on a calendar."
-              body="Every standing commitment on its real billing anchor — HK$1,180 a month all-in, HK$14,160 a year, repricing flagged the day it happens."
-            >
-              <CalendarVignette />
-            </SmallTile>
-            <SmallTile
-              delay={0.06}
-              title="Your trajectory, not just your balance."
-              body="Net worth snapshotted monthly from the books — the same engine behind the in-app Quant page."
-            >
-              <TrajectoryVignette />
-            </SmallTile>
-            <SmallTile
-              delay={0.12}
-              title="Credit cards as statements, not blurs."
-              body="Each card carries its real cycle — cut date, due date, posted versus pending — so “what do I owe?” has one exact answer."
-            >
-              <StatementVignette />
-            </SmallTile>
+      {/* Apple-style horizontal gallery: large light-gray media tiles, quiet
+          captions beneath, scrolling within the content column. */}
+      <div className="mt-12">
+        <div className="max-w-[1200px] mx-auto px-6 md:px-12">
+          <div className="-mx-6 md:-mx-12 overflow-x-auto scrollbar-hide snap-x snap-mandatory">
+            <div className="flex w-max gap-5 md:gap-6 px-6 md:px-12">
+              {GALLERY.map((tile, i) => (
+                <ScrollReveal
+                  key={tile.title}
+                  delay={0.05 * i}
+                  className="snap-start shrink-0 w-[284px] md:w-[360px]"
+                >
+                  <div className="flex h-[300px] md:h-[348px] items-center justify-center rounded-[28px] bg-[#f4f2f0] px-6 py-7 md:px-7">
+                    <div className="w-full">{tile.visual}</div>
+                  </div>
+                  <div className="mt-5 px-1">
+                    <h3 className="text-[16px] md:text-[17px] font-medium tracking-tight text-zinc-900 text-balance">
+                      {tile.title}
+                    </h3>
+                    <p className="mt-2 text-[13px] md:text-[14px] text-zinc-600 leading-[1.6] tracking-[-0.005em]">
+                      {tile.body}
+                    </p>
+                  </div>
+                </ScrollReveal>
+              ))}
+            </div>
           </div>
+        </div>
+      </div>
 
-          <div className="mt-12 grid grid-cols-1 md:grid-cols-3 gap-10 md:gap-12">
+      <div className="px-6 md:px-12 mt-16">
+        <div className="max-w-[1200px] mx-auto">
+          <div className="grid grid-cols-1 md:grid-cols-3 gap-10 md:gap-12">
             {LEDGER_POINTS.map((p, i) => (
               <ScrollReveal key={p.title} delay={0.06 * i}>
                 <div className="rule-top pt-6">

@@ -317,6 +317,8 @@ class AccountOption(BaseModel):
     account_type: Annotated[str, Field(alias="type")]
     currency_code: str
     current_balance: float
+    card_network: str = "generic"
+    card_last4: str | None = None
 
 
 class AccountsForTypeResponse(BaseModel):

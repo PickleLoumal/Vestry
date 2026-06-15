@@ -26,6 +26,7 @@ import { Separator } from '@/components/ui/separator'
 import { cn } from '@/lib/utils'
 import { useListCategoriesCategoriesGet } from '@/shared/api'
 import { type BusinessTagsPayload, ledgerBusinessTagCoveredByOptions } from '@/shared/businessTags'
+import { Check } from 'lucide-react'
 import type { ProposalItemView } from '../proposals/types'
 import type { BudgetPlanScope } from './budgetPlan'
 import { BudgetPlanCarousel } from './budgetPlan/BudgetPlanCarousel'
@@ -76,6 +77,25 @@ const transactionCategoryBucket = (txnType: string): 'income' | 'expense' =>
     .toLowerCase() === 'income'
     ? 'income'
     : 'expense'
+
+function ProposalStatusIndicator({ status }: { status: string }) {
+  if (status !== 'pending') {
+    return (
+      <Badge variant={proposalStatusBadgeVariant(status)} size="sm" className="shrink-0">
+        {proposalStatusLabel(status)}
+      </Badge>
+    )
+  }
+
+  return (
+    <div className="inline-flex shrink-0 items-center gap-1.5 text-[12px] font-medium leading-none text-orange-600">
+      <span className="inline-flex size-3.5 items-center justify-center rounded-full bg-orange-500 text-white">
+        <Check className="size-2.5" strokeWidth={3} aria-hidden />
+      </span>
+      <span>Flagged for review</span>
+    </div>
+  )
+}
 
 export function useProposalGroupController({
   proposalGroup,
@@ -632,6 +652,7 @@ export function useProposalGroupController({
 export const ProposalGroupCard = (props: ProposalCardProps) => {
   const controller = useProposalGroupController(props)
   const compactTransactionTable = Boolean(props.compactTransactionTable)
+  const hideActions = Boolean(props.hideActions)
   const {
     proposalGroup,
     canAct,
@@ -688,8 +709,10 @@ export const ProposalGroupCard = (props: ProposalCardProps) => {
         rejectScenario={handleBudgetPlanReject}
         pendingItemId={pendingBudgetItemId}
         pendingItemAction={pendingBudgetAction}
-        canApproveItem={canAct && isPendingGroup && Boolean(onApproveProposalGroupItem)}
-        canRejectItem={canAct && isPendingGroup && Boolean(onRejectProposalGroupItem)}
+        canApproveItem={
+          !hideActions && canAct && isPendingGroup && Boolean(onApproveProposalGroupItem)
+        }
+        canRejectItem={!hideActions && canAct && isPendingGroup && Boolean(onRejectProposalGroupItem)}
         categoryLabelById={categoryLabelById}
         inlineFactCtx={inlineFactCtx}
         allocationPalette={props.budgetAllocationPalette}
@@ -735,7 +758,7 @@ export const ProposalGroupCard = (props: ProposalCardProps) => {
           </div>
         </CardContent>
 
-        {isPendingGroup && hasPendingItems ? (
+        {!hideActions && isPendingGroup && hasPendingItems ? (
           <div className="flex flex-wrap items-center justify-end gap-1.5 bg-background px-6 pb-[22px] pt-2">
             <Button
               type="button"
@@ -809,7 +832,7 @@ export const ProposalGroupCard = (props: ProposalCardProps) => {
                       )}
                     </p>
                   ) : null}
-                  {isPendingGroup && hasPendingItems ? (
+                  {!hideActions && isPendingGroup && hasPendingItems ? (
                     <div className="flex flex-wrap items-center justify-end gap-1.5">
                       <Button
                         type="button"
@@ -871,13 +894,7 @@ export const ProposalGroupCard = (props: ProposalCardProps) => {
                 Proposal
               </CardTitle>
             </div>
-            <Badge
-              variant={proposalStatusBadgeVariant(proposalGroup.status)}
-              size="sm"
-              className="shrink-0"
-            >
-              {proposalStatusLabel(proposalGroup.status)}
-            </Badge>
+            <ProposalStatusIndicator status={proposalGroup.status} />
           </div>
         </CardHeader>
       ) : null}
@@ -990,7 +1007,7 @@ export const ProposalGroupCard = (props: ProposalCardProps) => {
         </div>
       </CardContent>
 
-      {isPendingGroup && hasPendingItems ? (
+      {!hideActions && isPendingGroup && hasPendingItems ? (
         <div className="flex flex-wrap items-center justify-end gap-1.5 bg-background px-6 pb-[22px] pt-2">
           <Button
             type="button"
@@ -1026,7 +1043,7 @@ export const ProposalGroupCard = (props: ProposalCardProps) => {
             {pendingAction === 'approve' ? 'Approving…' : groupApproveLabel}
           </Button>
         </div>
-      ) : !isPendingGroup && isSubscriptionGroup ? (
+      ) : !hideActions && !isPendingGroup && isSubscriptionGroup ? (
         <div className="flex items-center justify-end bg-background px-6 pb-[22px] pt-2">
           <Badge
             variant={proposalStatusBadgeVariant(proposalGroup.status)}

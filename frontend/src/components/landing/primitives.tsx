@@ -183,7 +183,7 @@ export function AppWindow({ children }: { children: ReactNode }) {
 export function UserBubble({
   children,
   align = 'right',
-  tone = 'soft',
+  tone = 'paper',
 }: {
   children: ReactNode
   align?: 'left' | 'right'
@@ -230,6 +230,7 @@ export function FeatureBlock({
   bottomFooter,
   textFooterGap = 'normal',
   reverse = false,
+  layout = 'split',
   delay = 0,
 }: {
   title: string
@@ -239,26 +240,55 @@ export function FeatureBlock({
   bottomFooter?: ReactNode
   textFooterGap?: 'normal' | 'loose'
   reverse?: boolean
+  layout?: 'split' | 'stack' | 'stack-visual-first'
   delay?: number
 }) {
   const textFooterMargin = textFooterGap === 'loose' ? 'mt-10' : 'mt-6'
+  const isStack = layout === 'stack' || layout === 'stack-visual-first'
+  const visualFirst = isStack
 
   return (
     <ScrollReveal delay={delay}>
       <div className="relative bg-[#f6f6f4] rounded-[24px] px-6 md:px-12 py-12 md:py-16">
-        <div className="grid grid-cols-1 lg:grid-cols-12 gap-10 lg:gap-16 items-center">
-          <div className={`lg:col-span-5 ${reverse ? 'lg:order-2' : ''}`}>
+        <div
+          className={
+            isStack
+              ? 'flex flex-col gap-10'
+              : 'grid grid-cols-1 lg:grid-cols-12 gap-10 lg:gap-16 items-center'
+          }
+        >
+          <div
+            className={
+              visualFirst
+                ? 'order-2 mx-auto w-full max-w-[520px]'
+                : isStack
+                  ? 'max-w-[58ch]'
+                  : `lg:col-span-5 ${reverse ? 'lg:order-2' : ''}`
+            }
+          >
             <h3 className="text-[24px] md:text-[30px] font-medium leading-[1.15] tracking-[-0.025em] text-zinc-900 text-balance">
               {title}
             </h3>
-            <p className="mt-4 text-[14px] md:text-[15px] text-zinc-600 leading-[1.7] tracking-[-0.005em] max-w-[44ch]">
+            <p
+              className="mt-4 text-[14px] md:text-[15px] text-zinc-600 leading-[1.7] tracking-[-0.005em] max-w-[44ch]"
+            >
               {body}
             </p>
             {textFooter ? (
               <div className={`${textFooterMargin} max-w-[44ch]`}>{textFooter}</div>
             ) : null}
           </div>
-          <div className={`lg:col-span-7 min-w-0 ${reverse ? 'lg:order-1' : ''}`}>{children}</div>
+          <div
+            className={
+              visualFirst
+                ? 'order-1 mx-auto w-full max-w-[520px] min-w-0'
+                : isStack
+                  ? 'min-w-0'
+                  : `lg:col-span-7 min-w-0 ${reverse ? 'lg:order-1' : ''}`
+            }
+          >
+            {children}
+          </div>
         </div>
         {bottomFooter ? (
           <div className="mt-8 max-w-[44ch] lg:absolute lg:bottom-20 lg:left-12 lg:mt-0">

@@ -18,6 +18,7 @@ export type ProposalCardProps = {
   selectedFactId?: string | null
   budgetAllocationPalette?: BudgetAllocationPaletteName
   compactTransactionTable?: boolean
+  hideActions?: boolean
   onFactSelect?: (factId: string) => void
   onApproveProposalGroup?: (
     messageId: number,

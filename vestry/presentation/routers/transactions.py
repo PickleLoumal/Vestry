@@ -514,6 +514,8 @@ async def get_accounts_for_type(
                     "account_type": acc["type"],
                     "currency_code": acc["currency_code"],
                     "current_balance": acc["current_balance"],
+                    "card_network": acc.get("card_network") or "generic",
+                    "card_last4": acc.get("card_last4"),
                 }
                 for acc in result["source_accounts"]
             ],
@@ -524,6 +526,8 @@ async def get_accounts_for_type(
                     "account_type": acc["type"],
                     "currency_code": acc["currency_code"],
                     "current_balance": acc["current_balance"],
+                    "card_network": acc.get("card_network") or "generic",
+                    "card_last4": acc.get("card_last4"),
                 }
                 for acc in result["destination_accounts"]
             ],
