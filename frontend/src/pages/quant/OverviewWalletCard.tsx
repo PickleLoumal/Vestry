@@ -1,5 +1,4 @@
-import mastercardSymbolUrl from '@/assets/cards/mastercard-symbol.svg'
-import visaLogoUrl from '@/assets/cards/visa-logo.svg'
+import { CardNetworkLogo } from '@/components/accounts/CardNetworkLogo'
 import { resolveCardNetwork } from '@/components/accounts/cardNetwork'
 import { Button } from '@/components/ui/Button'
 import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/Card'
@@ -43,14 +42,11 @@ function StackedCardFace({
     >
       <div className="flex items-start justify-between gap-2">
         <div className="shrink-0 pt-0.5">
-          {network === 'visa' ? (
-            <img src={visaLogoUrl} alt="" className="h-5 w-auto opacity-95" draggable={false} />
-          ) : network === 'mastercard' ? (
-            <img
-              src={mastercardSymbolUrl}
-              alt=""
-              className="h-6 w-auto opacity-95"
-              draggable={false}
+          {network !== 'generic' ? (
+            <CardNetworkLogo
+              network={network}
+              surface="dark"
+              className={network === 'visa' ? 'h-5 opacity-95' : 'h-6 opacity-95'}
             />
           ) : (
             <span className="text-xs font-medium tracking-wide">Card</span>
