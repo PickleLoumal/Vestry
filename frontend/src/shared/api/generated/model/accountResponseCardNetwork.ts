@@ -7,7 +7,7 @@
  */
 
 /**
- * Payment card brand for UI (visa, mastercard, generic)
+ * Payment card brand for UI (visa, mastercard, unionpay, generic)
  */
 export type AccountResponseCardNetwork =
   (typeof AccountResponseCardNetwork)[keyof typeof AccountResponseCardNetwork]
@@ -17,4 +17,5 @@ export const AccountResponseCardNetwork = {
   generic: 'generic',
   visa: 'visa',
   mastercard: 'mastercard',
+  unionpay: 'unionpay',
 } as const

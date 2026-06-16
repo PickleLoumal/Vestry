@@ -35,7 +35,7 @@ export interface AccountCreateRequest {
   notes?: AccountCreateRequestNotes
   /** @minimum 0 */
   display_order?: number
-  /** Payment card brand for UI (visa, mastercard, generic) */
+  /** Payment card brand for UI (visa, mastercard, unionpay, generic) */
   card_network?: AccountCreateRequestCardNetwork
   /** Safe display-only last four digits of the payment card */
   card_last4?: AccountCreateRequestCardLast4

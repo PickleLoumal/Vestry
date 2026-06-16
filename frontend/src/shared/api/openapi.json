@@ -11587,10 +11587,11 @@
             "enum": [
               "generic",
               "visa",
-              "mastercard"
+              "mastercard",
+              "unionpay"
             ],
             "title": "Card Network",
-            "description": "Payment card brand for UI (visa, mastercard, generic)",
+            "description": "Payment card brand for UI (visa, mastercard, unionpay, generic)",
             "default": "generic"
           },
           "card_last4": {
@@ -11709,6 +11710,22 @@
           "current_balance": {
             "type": "number",
             "title": "Current Balance"
+          },
+          "card_network": {
+            "type": "string",
+            "title": "Card Network",
+            "default": "generic"
+          },
+          "card_last4": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Card Last4"
           }
         },
         "type": "object",
@@ -11918,10 +11935,11 @@
             "enum": [
               "generic",
               "visa",
-              "mastercard"
+              "mastercard",
+              "unionpay"
             ],
             "title": "Card Network",
-            "description": "Payment card brand for UI (visa, mastercard, generic)"
+            "description": "Payment card brand for UI (visa, mastercard, unionpay, generic)"
           },
           "card_last4": {
             "anyOf": [
@@ -12042,7 +12060,8 @@
                 "enum": [
                   "generic",
                   "visa",
-                  "mastercard"
+                  "mastercard",
+                  "unionpay"
                 ]
               },
               {
@@ -12050,7 +12069,7 @@
               }
             ],
             "title": "Card Network",
-            "description": "Payment card brand for UI (visa, mastercard, generic)"
+            "description": "Payment card brand for UI (visa, mastercard, unionpay, generic)"
           },
           "card_last4": {
             "anyOf": [

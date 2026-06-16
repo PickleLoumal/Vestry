@@ -41,7 +41,7 @@ export interface AccountResponse {
   include_net_worth: boolean
   /** Account notes */
   notes?: AccountResponseNotes
-  /** Payment card brand for UI (visa, mastercard, generic) */
+  /** Payment card brand for UI (visa, mastercard, unionpay, generic) */
   card_network: AccountResponseCardNetwork
   /** Safe display-only last four digits of the payment card */
   card_last4?: AccountResponseCardLast4

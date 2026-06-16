@@ -2544,6 +2544,11 @@ export const getAccountsForTypeTransactionsAccountsForTypeGetHeader = zod.object
   authorization: zod.union([zod.string(), zod.null()]).optional(),
 })
 
+export const getAccountsForTypeTransactionsAccountsForTypeGetResponseSourceAccountsItemCardNetworkDefault =
+  'generic'
+export const getAccountsForTypeTransactionsAccountsForTypeGetResponseDestinationAccountsItemCardNetworkDefault =
+  'generic'
+
 export const getAccountsForTypeTransactionsAccountsForTypeGetResponse = zod
   .object({
     source_accounts: zod.array(
@@ -2554,6 +2559,12 @@ export const getAccountsForTypeTransactionsAccountsForTypeGetResponse = zod
           type: zod.string(),
           currency_code: zod.string(),
           current_balance: zod.number(),
+          card_network: zod
+            .string()
+            .default(
+              getAccountsForTypeTransactionsAccountsForTypeGetResponseSourceAccountsItemCardNetworkDefault
+            ),
+          card_last4: zod.union([zod.string(), zod.null()]).optional(),
         })
         .describe('Account option for dropdown selection.')
     ),
@@ -2565,6 +2576,12 @@ export const getAccountsForTypeTransactionsAccountsForTypeGetResponse = zod
           type: zod.string(),
           currency_code: zod.string(),
           current_balance: zod.number(),
+          card_network: zod
+            .string()
+            .default(
+              getAccountsForTypeTransactionsAccountsForTypeGetResponseDestinationAccountsItemCardNetworkDefault
+            ),
+          card_last4: zod.union([zod.string(), zod.null()]).optional(),
         })
         .describe('Account option for dropdown selection.')
     ),
@@ -2582,6 +2599,9 @@ export const getAllAccountsTransactionsAccountsAllGetHeader = zod.object({
   authorization: zod.union([zod.string(), zod.null()]).optional(),
 })
 
+export const getAllAccountsTransactionsAccountsAllGetResponseAccountsItemCardNetworkDefault =
+  'generic'
+
 export const getAllAccountsTransactionsAccountsAllGetResponse = zod
   .object({
     accounts: zod.array(
@@ -2592,6 +2612,12 @@ export const getAllAccountsTransactionsAccountsAllGetResponse = zod
           type: zod.string(),
           currency_code: zod.string(),
           current_balance: zod.number(),
+          card_network: zod
+            .string()
+            .default(
+              getAllAccountsTransactionsAccountsAllGetResponseAccountsItemCardNetworkDefault
+            ),
+          card_last4: zod.union([zod.string(), zod.null()]).optional(),
         })
         .describe('Account option for dropdown selection.')
     ),
@@ -2801,8 +2827,8 @@ export const getAccountPreviewAccountsAccountIdPreviewGetResponse = zod
         include_net_worth: zod.boolean().describe('Include in net worth'),
         notes: zod.union([zod.string(), zod.null()]).optional().describe('Account notes'),
         card_network: zod
-          .enum(['generic', 'visa', 'mastercard'])
-          .describe('Payment card brand for UI (visa, mastercard, generic)'),
+          .enum(['generic', 'visa', 'mastercard', 'unionpay'])
+          .describe('Payment card brand for UI (visa, mastercard, unionpay, generic)'),
         card_last4: zod
           .union([zod.string(), zod.null()])
           .optional()
@@ -3376,8 +3402,8 @@ export const getAccountAccountsAccountIdGetResponse = zod
     include_net_worth: zod.boolean().describe('Include in net worth'),
     notes: zod.union([zod.string(), zod.null()]).optional().describe('Account notes'),
     card_network: zod
-      .enum(['generic', 'visa', 'mastercard'])
-      .describe('Payment card brand for UI (visa, mastercard, generic)'),
+      .enum(['generic', 'visa', 'mastercard', 'unionpay'])
+      .describe('Payment card brand for UI (visa, mastercard, unionpay, generic)'),
     card_last4: zod
       .union([zod.string(), zod.null()])
       .optional()
@@ -3541,9 +3567,9 @@ export const updateAccountAccountsAccountIdPutBody = zod
       .describe('Whether to include this account in net worth calculation'),
     notes: zod.union([zod.string(), zod.null()]).optional().describe('Account notes'),
     card_network: zod
-      .union([zod.enum(['generic', 'visa', 'mastercard']), zod.null()])
+      .union([zod.enum(['generic', 'visa', 'mastercard', 'unionpay']), zod.null()])
       .optional()
-      .describe('Payment card brand for UI (visa, mastercard, generic)'),
+      .describe('Payment card brand for UI (visa, mastercard, unionpay, generic)'),
     card_last4: zod
       .union([zod.string(), zod.null()])
       .optional()
@@ -3673,8 +3699,8 @@ export const updateAccountAccountsAccountIdPutResponse = zod
             include_net_worth: zod.boolean().describe('Include in net worth'),
             notes: zod.union([zod.string(), zod.null()]).optional().describe('Account notes'),
             card_network: zod
-              .enum(['generic', 'visa', 'mastercard'])
-              .describe('Payment card brand for UI (visa, mastercard, generic)'),
+              .enum(['generic', 'visa', 'mastercard', 'unionpay'])
+              .describe('Payment card brand for UI (visa, mastercard, unionpay, generic)'),
             card_last4: zod
               .union([zod.string(), zod.null()])
               .optional()
@@ -3917,9 +3943,9 @@ export const createAccountAccountsPostBody = zod
     notes: zod.union([zod.string(), zod.null()]).optional(),
     display_order: zod.number().min(createAccountAccountsPostBodyDisplayOrderMin).optional(),
     card_network: zod
-      .enum(['generic', 'visa', 'mastercard'])
+      .enum(['generic', 'visa', 'mastercard', 'unionpay'])
       .default(createAccountAccountsPostBodyCardNetworkDefault)
-      .describe('Payment card brand for UI (visa, mastercard, generic)'),
+      .describe('Payment card brand for UI (visa, mastercard, unionpay, generic)'),
     card_last4: zod
       .union([zod.string(), zod.null()])
       .optional()
@@ -4048,8 +4074,8 @@ export const createAccountAccountsPostResponse = zod
             include_net_worth: zod.boolean().describe('Include in net worth'),
             notes: zod.union([zod.string(), zod.null()]).optional().describe('Account notes'),
             card_network: zod
-              .enum(['generic', 'visa', 'mastercard'])
-              .describe('Payment card brand for UI (visa, mastercard, generic)'),
+              .enum(['generic', 'visa', 'mastercard', 'unionpay'])
+              .describe('Payment card brand for UI (visa, mastercard, unionpay, generic)'),
             card_last4: zod
               .union([zod.string(), zod.null()])
               .optional()

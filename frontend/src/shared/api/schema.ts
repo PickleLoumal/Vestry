@@ -2417,11 +2417,11 @@ export interface components {
             display_order: number;
             /**
              * Card Network
-             * @description Payment card brand for UI (visa, mastercard, generic)
+             * @description Payment card brand for UI (visa, mastercard, unionpay, generic)
              * @default generic
              * @enum {string}
              */
-            card_network: "generic" | "visa" | "mastercard";
+            card_network: "generic" | "visa" | "mastercard" | "unionpay";
             /**
              * Card Last4
              * @description Safe display-only last four digits of the payment card
@@ -2481,6 +2481,13 @@ export interface components {
             currency_code: string;
             /** Current Balance */
             current_balance: number;
+            /**
+             * Card Network
+             * @default generic
+             */
+            card_network: string;
+            /** Card Last4 */
+            card_last4?: string | null;
         };
         /**
          * AccountPreviewResponse
@@ -2585,10 +2592,10 @@ export interface components {
             notes?: string | null;
             /**
              * Card Network
-             * @description Payment card brand for UI (visa, mastercard, generic)
+             * @description Payment card brand for UI (visa, mastercard, unionpay, generic)
              * @enum {string}
              */
-            card_network: "generic" | "visa" | "mastercard";
+            card_network: "generic" | "visa" | "mastercard" | "unionpay";
             /**
              * Card Last4
              * @description Safe display-only last four digits of the payment card
@@ -2634,9 +2641,9 @@ export interface components {
             notes?: string | null;
             /**
              * Card Network
-             * @description Payment card brand for UI (visa, mastercard, generic)
+             * @description Payment card brand for UI (visa, mastercard, unionpay, generic)
              */
-            card_network?: ("generic" | "visa" | "mastercard") | null;
+            card_network?: ("generic" | "visa" | "mastercard" | "unionpay") | null;
             /**
              * Card Last4
              * @description Safe display-only last four digits of the payment card
