@@ -463,7 +463,7 @@ export function AskQuestionCard({
   return (
     <div
       role="region"
-      aria-label="Questions"
+      aria-label="questions"
       tabIndex={-1}
       className={cn(
         'rounded-t-[10px] rounded-b-none border border-b-0 border-zinc-200/50 bg-white px-3 py-2.5 outline-none transition-opacity duration-200',
@@ -475,7 +475,7 @@ export function AskQuestionCard({
       <div className="flex flex-wrap items-center justify-between gap-2">
         <div className="flex min-w-0 items-center gap-1.5 text-zinc-500">
           <MessageCircleQuestion className="size-3.5 shrink-0" aria-hidden />
-          <span className="truncate text-[12px] font-medium text-zinc-600">Questions</span>
+          <span className="truncate text-[12px] font-medium text-zinc-600">questions</span>
         </div>
         <div className="flex items-center gap-0">
           <Button
@@ -485,7 +485,7 @@ export function AskQuestionCard({
             className="h-7 w-7 text-zinc-500"
             disabled={blocked || safeIndex <= 0}
             onClick={goPrev}
-            aria-label="Previous question"
+            aria-label="previous question"
           >
             <ChevronUp className="size-3" />
           </Button>
@@ -499,7 +499,7 @@ export function AskQuestionCard({
             className="h-7 w-7 text-zinc-500"
             disabled={blocked || safeIndex >= total - 1}
             onClick={goNext}
-            aria-label="Next question"
+            aria-label="next question"
           >
             <ChevronDown className="size-3" />
           </Button>
@@ -507,7 +507,7 @@ export function AskQuestionCard({
       </div>
 
       <div className="mt-2 space-y-1">
-        <p className="m-0 py-[3px] text-[10px] font-medium uppercase tracking-wide text-zinc-400">
+        <p className="m-0 py-[3px] text-[10px] font-medium text-zinc-400">
           {q.header}
         </p>
         <p className="m-0 flex items-center gap-2.5">
@@ -638,11 +638,11 @@ export function AskQuestionCard({
               id={otherCustomInputId}
               type="text"
               className="min-w-0 flex-1 border-0 bg-transparent py-0.5 text-[13px] leading-tight text-zinc-900 outline-none ring-0 placeholder:text-zinc-400 focus:ring-0 disabled:opacity-50"
-              placeholder="Other..."
+              placeholder="other..."
               value={otherText[activeSelectionKey] ?? ''}
               disabled={blocked}
               autoComplete="off"
-              aria-label="Other, type a custom answer"
+              aria-label="other, type a custom answer"
               onFocus={() => {
                 if (!blocked) {
                   setSingle(activeSelectionKey, OTHER_SENTINEL)
@@ -678,7 +678,7 @@ export function AskQuestionCard({
         >
           <span className="flex items-center gap-1.5">
             Skip
-            <span className="font-normal text-zinc-400">Esc</span>
+            <span className="font-normal text-zinc-400">esc</span>
           </span>
         </Button>
         <Button

@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import uuid
+from contextlib import asynccontextmanager
 from datetime import date
 from decimal import Decimal
 
@@ -47,6 +48,17 @@ def test_account_create_request_accepts_credit_card_profile() -> None:
     assert request.credit_card.statement_day == 12
     assert request.credit_card.minimum_payment_fixed_amount == 800
     assert request.credit_card.default_funding_account_id is not None
+
+
+def test_account_create_request_accepts_unionpay_card_network() -> None:
+    request = AccountCreateRequest(
+        name="BOC UnionPay",
+        account_type="liability",
+        subtype="credit_card",
+        card_network="unionpay",
+    )
+
+    assert request.card_network == "unionpay"
 
 
 def test_account_create_rejects_card_profile_for_non_card_subtype():
@@ -212,6 +224,97 @@ def test_account_repo_serializes_credit_card_metrics() -> None:
     assert payload["credit_card"] is not None
     assert payload["credit_card"]["available_credit"] == 3750.0
     assert payload["credit_card"]["utilization_pct"] == 25.0
+
+
+@pytest.mark.asyncio
+async def test_account_repo_accepts_null_credit_card_for_standard_update(
+    monkeypatch,
+) -> None:
+    account_id = uuid.uuid4()
+    account = AccountModel(
+        id=account_id,
+        ledger_id=uuid.uuid4(),
+        name="HSBC One",
+        type="asset",
+        subtype=None,
+        currency="HKD",
+        opening_balance=Decimal("0"),
+        include_in_net_worth=True,
+        display_order=0,
+        notes=None,
+        card_network="generic",
+        card_last4="1234",
+        is_system=False,
+    )
+
+    class _ScalarResult:
+        def first(self):
+            return account
+
+    class _ExecuteResult:
+        def scalars(self):
+            return _ScalarResult()
+
+    class _Session:
+        async def execute(self, _stmt):
+            return _ExecuteResult()
+
+        async def flush(self):
+            return None
+
+    @asynccontextmanager
+    async def _fake_session_scope():
+        yield _Session()
+
+    async def _fake_balances(_self, _session, accounts):
+        return {accounts[0].id: Decimal("0")}
+
+    async def _fake_statement_summaries(_self, _session, accounts):
+        return {accounts[0].id: []}
+
+    async def _fake_installment_exposures(_self, _session, accounts):
+        return {accounts[0].id: Decimal("0")}
+
+    async def _fake_last_activity(_self, _session, account_ids):
+        return dict.fromkeys(account_ids)
+
+    monkeypatch.setattr(
+        "vestry.ledger.repositories.account.session_scope", _fake_session_scope
+    )
+    monkeypatch.setattr(
+        LedgerAccountRepository,
+        "_balance_for_accounts_batch",
+        _fake_balances,
+    )
+    monkeypatch.setattr(
+        LedgerAccountRepository,
+        "_statement_summary_for_accounts_batch",
+        _fake_statement_summaries,
+    )
+    monkeypatch.setattr(
+        LedgerAccountRepository,
+        "_installment_exposure_for_accounts_batch",
+        _fake_installment_exposures,
+    )
+    monkeypatch.setattr(
+        LedgerAccountRepository,
+        "_last_activity_date_by_account_ids",
+        _fake_last_activity,
+    )
+
+    payload = await LedgerAccountRepository().update_account(
+        account_id=str(account_id),
+        card_network="unionpay",
+        card_last4="3197",
+        subtype=None,
+        credit_card=None,
+    )
+
+    assert payload is not None
+    assert payload["card_network"] == "unionpay"
+    assert payload["card_last4"] == "3197"
+    assert payload["subtype"] is None
+    assert payload["credit_card"] is None
 
 
 @pytest.mark.asyncio

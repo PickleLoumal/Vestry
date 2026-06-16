@@ -2,11 +2,11 @@ import { Link } from 'react-router-dom'
 
 const links = [
   { href: '#books', label: 'Books' },
-  { href: '#team', label: 'Team' },
-  { href: '#plans', label: 'Plans' },
+  { href: '#budget', label: 'Budget' },
+  { href: '#citation', label: 'Citation' },
   { href: '#memory', label: 'Memory' },
+  { href: '#goals', label: 'Goals' },
   { href: '#ledger', label: 'Ledger' },
-  { href: '#faq', label: 'FAQ' },
 ]
 
 export function LandingNav() {

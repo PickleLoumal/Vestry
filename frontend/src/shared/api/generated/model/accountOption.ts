@@ -5,6 +5,7 @@
  * AI-powered personal finance intelligence API
  * OpenAPI spec version: 0.2.0
  */
+import type { AccountOptionCardLast4 } from './accountOptionCardLast4'
 
 /**
  * Account option for dropdown selection.
@@ -15,4 +16,6 @@ export interface AccountOption {
   type: string
   currency_code: string
   current_balance: number
+  card_network?: string
+  card_last4?: AccountOptionCardLast4
 }

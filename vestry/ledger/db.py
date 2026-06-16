@@ -5,6 +5,7 @@ Async PostgreSQL database management for self-hosted ledger.
 from __future__ import annotations
 
 import asyncio
+import re
 from collections.abc import AsyncGenerator
 from contextlib import asynccontextmanager
 from urllib.parse import parse_qsl, urlencode, urlsplit, urlunsplit
@@ -26,6 +27,12 @@ logger = get_logger(__name__)
 _engine: AsyncEngine | None = None
 _session_factory: async_sessionmaker[AsyncSession] | None = None
 _engine_lock = asyncio.Lock()
+
+
+def _quote_schema_identifier(schema: str) -> str:
+    if not re.fullmatch(r"[A-Za-z_][A-Za-z0-9_]*", schema):
+        raise ValueError("LEDGER_DB_SCHEMA must be a simple PostgreSQL identifier")
+    return f'"{schema}"'
 
 
 def _normalize_ledger_dsn(raw_dsn: str) -> str:
@@ -113,7 +120,13 @@ def get_async_session_factory() -> async_sessionmaker[AsyncSession]:
     return _session_factory
 
 
-async def _apply_rls_context(session: AsyncSession) -> None:
+async def _apply_session_context(session: AsyncSession) -> None:
+    schema = settings.ledger_db_schema
+    if schema:
+        await session.execute(
+            text(f"SET search_path TO {_quote_schema_identifier(schema)}, public")
+        )
+
     owner_user_id = get_ledger_owner_user_id()
     if owner_user_id:
         await session.execute(
@@ -131,7 +144,7 @@ async def session_scope() -> AsyncGenerator[AsyncSession, None]:
     session_factory = get_async_session_factory()
     async with session_factory() as session:
         try:
-            await _apply_rls_context(session)
+            await _apply_session_context(session)
             yield session
             await session.commit()
         except Exception:
@@ -146,7 +159,7 @@ async def get_ledger_session() -> AsyncGenerator[AsyncSession, None]:
     await initialize_ledger_engine()
     session_factory = get_async_session_factory()
     async with session_factory() as session:
-        await _apply_rls_context(session)
+        await _apply_session_context(session)
         yield session
 
 

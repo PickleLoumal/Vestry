@@ -18,29 +18,3 @@
 .rule-top {
   border-top: 1px solid rgba(24, 24, 27, 0.1);
 }
-
-/* Wallet card marquee — continuous drift, pauses on hover */
-@keyframes landing-marquee {
-  from {
-    transform: translateX(0);
-  }
-  to {
-    transform: translateX(-50%);
-  }
-}
-.marquee-track {
-  animation: landing-marquee 56s linear infinite;
-  will-change: transform;
-}
-.marquee-mask:hover .marquee-track {
-  animation-play-state: paused;
-}
-.marquee-mask {
-  mask-image: linear-gradient(to right, transparent, black 6%, black 94%, transparent);
-  -webkit-mask-image: linear-gradient(to right, transparent, black 6%, black 94%, transparent);
-}
-@media (prefers-reduced-motion: reduce) {
-  .marquee-track {
-    animation: none;
-  }
-}

@@ -1031,6 +1031,15 @@ export const TOOL_PERMISSION_ACCOUNTS_DATA: AccountsForTypeResponse = {
       current_balance: 56000,
     },
     {
+      id: 'acct_unionpay',
+      name: '汇丰One',
+      type: 'asset',
+      currency_code: 'HKD',
+      current_balance: 56000,
+      card_network: 'unionpay',
+      card_last4: '3197',
+    },
+    {
       id: 'aaaaaaaa-bbbb-cccc-dddd-eeeeeeeeeeee',
       name: '花呗',
       type: 'liability',

@@ -53,8 +53,11 @@ vi.mock('@/components/transactions/useTransactionBusinessTags', () => ({
 }))
 
 export function setupToolPermissionCardMocks() {
-  transactionApiMocks.useAccountsForType.mockReturnValue({
-    data: TOOL_PERMISSION_ACCOUNTS_DATA,
+  transactionApiMocks.useAccountsForType.mockImplementation((_type, options) => {
+    if (options?.enabled === false) {
+      return { data: undefined }
+    }
+    return { data: TOOL_PERMISSION_ACCOUNTS_DATA }
   })
   sharedApiMocks.useListCategoriesCategoriesGet.mockReturnValue({
     data: {

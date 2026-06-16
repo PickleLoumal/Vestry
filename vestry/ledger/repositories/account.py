@@ -38,7 +38,7 @@ from vestry.ledger.services.installment_exposure import (
     load_active_installment_exposures,
 )
 
-_CARD_NETWORKS = frozenset({"generic", "visa", "mastercard"})
+_CARD_NETWORKS = frozenset({"generic", "visa", "mastercard", "unionpay"})
 _ACCOUNT_SUBTYPES = frozenset(
     {"checking", "savings", "cash", "credit_card", "loan", "line_of_credit"}
 )
@@ -537,20 +537,19 @@ class LedgerAccountRepository(LedgerRepositoryBase):
                 if credit_card is not _UNSET
                 else _UNSET
             )
-            if (
+            has_credit_card_payload = (
                 normalized_credit_card is not _UNSET
-                and account.subtype != "credit_card"
-            ):
+                and normalized_credit_card is not None
+            )
+            if has_credit_card_payload and account.subtype != "credit_card":
                 raise ValueError("credit_card metadata requires subtype='credit_card'")
-            if normalized_credit_card is not _UNSET:
+            if has_credit_card_payload:
                 await self._validate_default_funding_account_id(
                     session,
                     ledger_id=account.ledger_id,
                     funding_account_id=normalized_credit_card.get(
                         "default_funding_account_id"
-                    )
-                    if normalized_credit_card is not None
-                    else None,
+                    ),
                 )
             if account.subtype == "credit_card":
                 profile = account.credit_card_profile
@@ -558,7 +557,7 @@ class LedgerAccountRepository(LedgerRepositoryBase):
                     profile = CreditCardProfileModel(account_id=account.id)
                     session.add(profile)
                     account.credit_card_profile = profile
-                if normalized_credit_card is not _UNSET:
+                if has_credit_card_payload:
                     for field, value in normalized_credit_card.items():
                         setattr(profile, field, value)
             elif subtype is not _UNSET and account.credit_card_profile is not None:

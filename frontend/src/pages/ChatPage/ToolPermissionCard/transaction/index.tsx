@@ -2,10 +2,12 @@ import { Fragment } from 'react'
 
 import { Pencil } from 'lucide-react'
 
-import type { TransactionType } from '@/components/transactions/types'
+import { CardNetworkLogo } from '@/components/accounts/CardNetworkLogo'
+import { resolveCardNetwork } from '@/components/accounts/cardNetwork'
+import type { AccountOption, TransactionType } from '@/components/transactions/types'
 import { Button } from '@/components/ui/Button'
-import { Badge } from '@/components/ui/badge'
 import { cn } from '@/lib/utils'
+import { longBusinessTagLabel } from '@/shared/businessTags'
 import { proposalRowDisplayMeta } from '../../proposalTableDisplay'
 import type { ProposalGroupView, ProposalItemView } from '../../proposals/types'
 import {
@@ -25,15 +27,16 @@ import {
 } from '../shared/formatters'
 import { proposalKindLabel } from '../shared/statusLabels'
 import type { DraftValue } from '../shared/types'
-import { subscriptionActionLabel, subscriptionChangeDescriptionNote } from '../subscription'
+import { subscriptionChangeDescriptionNote } from '../subscription'
 
 export type InvoiceLineMeta = {
   description: string
   descriptionNote?: string
+  accountDisplay?: string
+  accountNetwork?: unknown
   /** Budget / ledger tags shown in the line-item column (expense & income only). */
   tagLabels: string[]
   tagsApplicable: boolean
-  typeLabel: string
   dateLabel: string
   amountDisplay: string
   amountNumeric: number | null
@@ -86,38 +89,14 @@ export const groupInvoiceLinesByDirectionalSection = (
   return sectionOrder.flatMap((type) => sections[type])
 }
 
-const invoiceTypeBadgeClass = (transactionType: InvoiceLineMeta['transactionType']): string => {
-  switch (transactionType) {
-    case 'income':
-      return 'border-emerald-200 bg-emerald-50 text-emerald-700'
-    case 'expense':
-      return 'border-rose-200 bg-rose-50 text-rose-700'
-    case 'transfer':
-      return 'border-zinc-200 bg-zinc-50 text-zinc-700'
-    default:
-      return 'border-border bg-background text-muted-foreground'
-  }
-}
-
-const invoiceAmountClass = (transactionType: InvoiceLineMeta['transactionType']): string => {
-  switch (transactionType) {
-    case 'income':
-      return 'text-emerald-600'
-    case 'expense':
-      return 'text-rose-600'
-    default:
-      return 'text-foreground'
-  }
-}
-
 const invoiceCurrencyTotalDisplayMeta = (
   total: InvoiceCurrencyTotal
 ): { amount: number; className: string } => {
   if (total.income > 0 && total.expense === 0) {
-    return { amount: total.income, className: invoiceAmountClass('income') }
+    return { amount: total.income, className: 'text-foreground' }
   }
   if (total.expense > 0 && total.income === 0) {
-    return { amount: total.expense, className: invoiceAmountClass('expense') }
+    return { amount: total.expense, className: 'text-foreground' }
   }
   return { amount: total.sum, className: 'text-foreground' }
 }
@@ -130,6 +109,125 @@ const signedAmountDisplay = (
   const sign = transactionType === 'income' ? '+' : transactionType === 'expense' ? '-' : ''
   return `${sign}${formatCellValue('amount', amount)} ${currency}`
 }
+
+function accountById(
+  accountsData: ProposalLedgerDraftCtx['accountsData'],
+  accountId: unknown
+): AccountOption | null {
+  if (typeof accountId !== 'string' || accountId.trim() === '') return null
+  const id = accountId.trim()
+  return (
+    accountsData?.source_accounts.find((account) => account.id === id) ??
+    accountsData?.destination_accounts.find((account) => account.id === id) ??
+    null
+  )
+}
+
+function cleanAccountFallback(value: unknown): string | null {
+  if (typeof value !== 'string') return null
+  const trimmed = value.trim()
+  if (!trimmed || trimmed === '—') return null
+  return trimmed.replace(/^(from|to):\s*/i, '')
+}
+
+function transactionAccountDisplay(
+  account: AccountOption | null,
+  fallback: unknown
+): string | null {
+  if (account?.card_last4) return `•••• ${account.card_last4}`
+  return cleanAccountFallback(fallback) ?? account?.name ?? null
+}
+
+function transactionAccountNetwork(account: AccountOption | null, fallback: unknown): unknown {
+  return account?.card_network ?? fallback
+}
+
+function TransactionAccountValue({
+  value,
+  network,
+}: {
+  value: string
+  network: unknown
+}) {
+  const resolvedNetwork = resolveCardNetwork(typeof network === 'string' ? network : null, '')
+  if (resolvedNetwork === 'generic') {
+    return <>{value}</>
+  }
+
+  return (
+    <span className="inline-flex items-center gap-1 rounded-full border border-zinc-200/70 bg-white px-1.5 py-px text-[10px] font-normal leading-none text-muted-foreground">
+      <CardNetworkLogo
+        network={resolvedNetwork}
+        className={cn(
+          'shrink-0',
+          resolvedNetwork === 'visa' ? 'h-1.5' : resolvedNetwork === 'unionpay' ? 'h-2' : 'h-2.5'
+        )}
+      />
+      <span>{value}</span>
+    </span>
+  )
+}
+
+function transactionAccountNode(
+  item: ProposalItemView,
+  accountsData: ProposalLedgerDraftCtx['accountsData']
+): React.ReactNode {
+  const payload = item.current_revision.payload as Record<string, unknown>
+  const details = item.current_revision.details as Record<string, unknown>
+  const sourceAccount = accountById(accountsData, payload.source_account_id)
+  const destinationAccount = accountById(accountsData, payload.destination_account_id)
+  const sourceDisplay = transactionAccountDisplay(
+    sourceAccount,
+    details.source_account_display ?? details.accounts_display
+  )
+  const destinationDisplay = transactionAccountDisplay(
+    destinationAccount,
+    details.destination_account_display
+  )
+  const transactionType = String(payload.type ?? '')
+    .trim()
+    .toLowerCase()
+
+  if (transactionType === 'transfer' && sourceDisplay && destinationDisplay) {
+    return (
+      <span className="inline-flex min-w-0 items-center gap-1.5">
+        <TransactionAccountValue
+          value={sourceDisplay}
+          network={transactionAccountNetwork(sourceAccount, details.source_account_card_network)}
+        />
+        <span className="text-zinc-300">→</span>
+        <TransactionAccountValue
+          value={destinationDisplay}
+          network={transactionAccountNetwork(
+            destinationAccount,
+            details.destination_account_card_network
+          )}
+        />
+      </span>
+    )
+  }
+
+  if (!sourceDisplay) return null
+  return (
+    <TransactionAccountValue
+      value={sourceDisplay}
+      network={transactionAccountNetwork(sourceAccount, details.source_account_card_network)}
+    />
+  )
+}
+
+function hashTagLabel(tag: string): string {
+  const raw = tag.trim().toLowerCase()
+  if (raw === 'everyday') return '#Daily'
+  const long = longBusinessTagLabel(tag)
+  const normalized = long.trim().toLowerCase()
+  if (normalized === 'daily expenses') return '#Daily'
+  if (normalized === 'fixed expenses') return '#Fixed'
+  if (normalized === 'unexpected expenses') return '#Unexpected'
+  const cleaned = tag.trim().replace(/^#/, '')
+  return cleaned ? `#${cleaned}` : '#'
+}
+
 export const buildInvoiceLineMeta = (item: ProposalItemView): InvoiceLineMeta => {
   const payload = item.current_revision.payload as Record<string, unknown>
   if (item.action_type === 'create_transaction') {
@@ -139,7 +237,7 @@ export const buildInvoiceLineMeta = (item: ProposalItemView): InvoiceLineMeta =>
       typeof payload.currency === 'string' && payload.currency.trim().length > 0
         ? payload.currency.trim()
         : 'HKD'
-    const noteParts = [meta.categoryDisplay, meta.accountsDisplay].filter((x) => x && x !== '—')
+    const noteParts = [meta.categoryDisplay].filter((x) => x && x !== '—')
     const txnType = String(payload.type ?? 'expense')
       .trim()
       .toLowerCase()
@@ -156,7 +254,6 @@ export const buildInvoiceLineMeta = (item: ProposalItemView): InvoiceLineMeta =>
       descriptionNote: noteParts.length > 0 ? noteParts.join(' · ') : undefined,
       tagLabels,
       tagsApplicable,
-      typeLabel: meta.typeDisplay,
       dateLabel: meta.dateDisplay,
       amountDisplay: amt !== null ? signedAmountDisplay(amt, cur, txnType as TransactionType) : '—',
       amountNumeric: amt,
@@ -202,7 +299,6 @@ export const buildInvoiceLineMeta = (item: ProposalItemView): InvoiceLineMeta =>
       descriptionNote: subscriptionChangeDescriptionNote(item),
       tagLabels: [],
       tagsApplicable: false,
-      typeLabel: subscriptionActionLabel(item.action_type),
       dateLabel,
       amountDisplay: amount !== null ? `${formatCellValue('amount', amount)} ${currency}` : '—',
       amountNumeric: amount,
@@ -215,7 +311,6 @@ export const buildInvoiceLineMeta = (item: ProposalItemView): InvoiceLineMeta =>
     description: itemPrimarySummary(item),
     tagLabels: [],
     tagsApplicable: false,
-    typeLabel: '—',
     dateLabel: '—',
     amountDisplay: fallback ?? '—',
     amountNumeric: null,
@@ -274,6 +369,9 @@ export function TransactionProposalTable({
   setDraftValues,
   transactionCategoryBucket,
 }: TransactionProposalTableProps) {
+  const showActionsColumn = canEdit
+  const tableColumnSpan = showActionsColumn ? 4 : 3
+
   return (
     <table
       className={cn(
@@ -284,11 +382,20 @@ export function TransactionProposalTable({
       <caption className="sr-only">{proposalKindLabel(proposalGroup)} line items</caption>
       {compact ? (
         <colgroup>
-          <col className="w-[45%]" />
-          <col className="w-[14%]" />
-          <col className="w-[18%]" />
-          <col className="w-[19%]" />
-          <col className="w-[4%]" />
+          {showActionsColumn ? (
+            <>
+              <col className="w-[56%]" />
+              <col className="w-[20%]" />
+              <col className="w-[20%]" />
+              <col className="w-[4%]" />
+            </>
+          ) : (
+            <>
+              <col className="w-[58%]" />
+              <col className="w-[20%]" />
+              <col className="w-[22%]" />
+            </>
+          )}
         </colgroup>
       ) : null}
       <thead>
@@ -305,20 +412,17 @@ export function TransactionProposalTable({
               {invoiceDate ?? '—'}
             </p>
           </th>
-          <th colSpan={3} className="pb-[50px] pt-[19px] text-left align-top font-normal" />
+          <th
+            colSpan={showActionsColumn ? 2 : 1}
+            className="pb-[50px] pt-[19px] text-left align-top font-normal"
+          />
         </tr>
         <tr>
           <th
             scope="col"
             className="pb-3 pt-0 text-left text-[11px] font-normal text-muted-foreground"
           >
-            Item description
-          </th>
-          <th
-            scope="col"
-            className="whitespace-nowrap pb-3 pt-0 text-left text-[11px] font-normal text-muted-foreground"
-          >
-            Type
+            Description
           </th>
           <th
             scope="col"
@@ -330,14 +434,16 @@ export function TransactionProposalTable({
             scope="col"
             className="whitespace-nowrap pb-3 pt-0 text-right text-[11px] font-normal text-muted-foreground"
           >
-            Total
+            Amount
           </th>
-          <th scope="col" className="w-[1%] pb-3 pt-0 whitespace-nowrap text-right">
-            <span className="sr-only">Actions</span>
-          </th>
+          {showActionsColumn ? (
+            <th scope="col" className="w-[1%] pb-3 pt-0 whitespace-nowrap text-right">
+              <span className="sr-only">Actions</span>
+            </th>
+          ) : null}
         </tr>
         <tr>
-          <td colSpan={5} className="p-0 pt-1 pb-3 align-middle leading-none">
+          <td colSpan={tableColumnSpan} className="p-0 pt-1 pb-3 align-middle leading-none">
             <div className="h-px w-full bg-border/60" />
           </td>
         </tr>
@@ -348,6 +454,10 @@ export function TransactionProposalTable({
           const isEditing = editingItemId === item.item_id
           const editableFields = editableFieldsForItem(item)
           const sectionSubtotal = invoiceSectionSubtotals.get(index)
+          const accountNode =
+            item.action_type === 'create_transaction'
+              ? transactionAccountNode(item, proposalLedgerDraftCtx.accountsData)
+              : null
           return (
             <Fragment key={item.item_id}>
               <tr className="border-b border-border/60 align-top">
@@ -359,13 +469,12 @@ export function TransactionProposalTable({
                     {line.tagsApplicable ? (
                       line.tagLabels.length > 0 ? (
                         line.tagLabels.map((tag) => (
-                          <Badge
+                          <span
                             key={tag}
-                            variant="outline"
-                            className="shrink-0 rounded-md border-border px-2 py-0 text-[11px] font-normal text-muted-foreground"
+                            className="inline-flex shrink-0 items-center rounded-sm bg-zinc-50 px-1.5 py-px text-[10px] font-normal leading-none text-muted-foreground"
                           >
-                            {tag}
-                          </Badge>
+                            {hashTagLabel(tag)}
+                          </span>
                         ))
                       ) : (
                         <span className="shrink-0 text-[11px] text-muted-foreground">
@@ -374,22 +483,12 @@ export function TransactionProposalTable({
                       )
                     ) : null}
                   </div>
-                  {line.descriptionNote ? (
-                    <div className="mt-1 text-xs leading-snug text-muted-foreground">
-                      {line.descriptionNote}
+                  {line.descriptionNote || accountNode ? (
+                    <div className="mt-1 flex min-w-0 flex-wrap items-center gap-x-1.5 gap-y-0.5 text-xs leading-snug text-muted-foreground">
+                      {line.descriptionNote ? <span>{line.descriptionNote}</span> : null}
+                      {accountNode}
                     </div>
                   ) : null}
-                </td>
-                <td className="py-3.5 pr-3">
-                  <Badge
-                    variant="outline"
-                    className={cn(
-                      'rounded-md px-2 py-0 text-[11px] font-normal',
-                      invoiceTypeBadgeClass(line.transactionType)
-                    )}
-                  >
-                    {line.typeLabel}
-                  </Badge>
                 </td>
                 <td className="whitespace-nowrap py-3.5 pr-3 tabular-nums text-muted-foreground">
                   {line.dateLabel}
@@ -398,34 +497,36 @@ export function TransactionProposalTable({
                   className={cn(
                     'py-3.5 pr-0 text-right tabular-nums font-normal',
                     compact && 'break-words text-[13px] leading-snug',
-                    invoiceAmountClass(line.transactionType)
+                    'text-foreground'
                   )}
                 >
                   {line.amountDisplay}
                 </td>
-                <td className="py-3.5 pr-0 pl-2 text-right align-top">
-                  <div className="flex items-start justify-end">
-                    {item.status === 'pending' &&
-                    canEdit &&
-                    editableFields.length > 0 &&
-                    !isEditing ? (
-                      <Button
-                        type="button"
-                        variant="ghost"
-                        size="icon-xs"
-                        className="size-5 shrink-0 rounded-md text-muted-foreground hover:text-foreground [&_svg]:size-2.5"
-                        aria-label="Edit line item"
-                        onClick={() => startEdit(item)}
-                      >
-                        <Pencil />
-                      </Button>
-                    ) : null}
-                  </div>
-                </td>
+                {showActionsColumn ? (
+                  <td className="py-3.5 pr-0 pl-2 text-right align-top">
+                    <div className="flex items-start justify-end">
+                      {item.status === 'pending' && editableFields.length > 0 && !isEditing ? (
+                        <Button
+                          type="button"
+                          variant="ghost"
+                          size="icon-xs"
+                          className="size-5 shrink-0 rounded-md text-muted-foreground hover:text-foreground [&_svg]:size-2.5"
+                          aria-label="Edit line item"
+                          onClick={() => startEdit(item)}
+                        >
+                          <Pencil />
+                        </Button>
+                      ) : null}
+                    </div>
+                  </td>
+                ) : null}
               </tr>
               {isEditing ? (
                 <tr>
-                  <td colSpan={5} className="border-b border-border/60 bg-muted/10 px-4 py-4">
+                  <td
+                    colSpan={tableColumnSpan}
+                    className="border-b border-border/60 bg-muted/10 px-4 py-4"
+                  >
                     <div className="flex flex-col gap-4">
                       <dl className="grid grid-cols-[minmax(0,9rem)_minmax(0,1fr)] gap-x-4 gap-y-3 text-left">
                         {rows.map((row) => {
@@ -547,22 +648,20 @@ export function TransactionProposalTable({
               {sectionSubtotal ? (
                 <>
                   <tr>
-                    <td colSpan={5} className="p-0 pt-4 pb-3 align-middle leading-none">
+                    <td
+                      colSpan={tableColumnSpan}
+                      className="p-0 pt-4 pb-3 align-middle leading-none"
+                    >
                       <div className="h-px w-full bg-border/60" />
                     </td>
                   </tr>
                   <tr>
-                    <td colSpan={3} className="m-0 pt-0" />
-                    <td colSpan={2} className="m-0 pt-0 text-right align-baseline">
+                    <td colSpan={tableColumnSpan - 1} className="m-0 pt-0" />
+                    <td className="m-0 pt-0 text-right align-baseline">
                       <span className="text-[11px] font-normal text-muted-foreground">
                         Subtotal:{' '}
                       </span>
-                      <span
-                        className={cn(
-                          'tabular-nums text-base font-normal',
-                          invoiceAmountClass(sectionSubtotal.transactionType)
-                        )}
-                      >
+                      <span className="tabular-nums text-base font-normal text-foreground">
                         {formatCellValue('amount', sectionSubtotal.amount)}{' '}
                         {sectionSubtotal.currency}
                       </span>
@@ -570,7 +669,7 @@ export function TransactionProposalTable({
                   </tr>
                   {index < visibleInvoiceLines.length - 1 ? (
                     <tr>
-                      <td colSpan={5} className="p-0 align-middle leading-none">
+                      <td colSpan={tableColumnSpan} className="p-0 align-middle leading-none">
                         <div data-section-subtotal-gap className="min-h-[1.25rem]" />
                       </td>
                     </tr>
@@ -585,13 +684,13 @@ export function TransactionProposalTable({
         {invoiceTotals && !invoiceTotals.showDirectionalSummary ? (
           <>
             <tr>
-              <td colSpan={5} className="p-0 pt-4 pb-3 align-middle leading-none">
+              <td colSpan={tableColumnSpan} className="p-0 pt-4 pb-3 align-middle leading-none">
                 <div className="h-px w-full bg-border/60" />
               </td>
             </tr>
             <tr>
-              <td colSpan={3} className="m-0 pt-0" />
-              <td colSpan={2} className="m-0 pt-0 text-right align-baseline">
+              <td colSpan={tableColumnSpan - 1} className="m-0 pt-0" />
+              <td className="m-0 pt-0 text-right align-baseline">
                 <span className="text-[11px] font-normal text-muted-foreground">Subtotal: </span>
                 <span className="tabular-nums text-base font-normal text-foreground">
                   {formatCellValue('amount', invoiceTotals.sum)} {invoiceTotals.currency}
@@ -603,13 +702,13 @@ export function TransactionProposalTable({
         {!invoiceTotals && invoiceCurrencyTotals.length > 0 ? (
           <>
             <tr>
-              <td colSpan={5} className="p-0 pt-4 pb-3 align-middle leading-none">
+              <td colSpan={tableColumnSpan} className="p-0 pt-4 pb-3 align-middle leading-none">
                 <div className="h-px w-full bg-border/60" />
               </td>
             </tr>
             <tr>
-              <td colSpan={3} className="m-0 pt-0" />
-              <td colSpan={2} className="m-0 pt-0 text-right align-baseline">
+              <td colSpan={tableColumnSpan - 1} className="m-0 pt-0" />
+              <td className="m-0 pt-0 text-right align-baseline">
                 <span className="text-[11px] font-normal text-muted-foreground">Subtotal: </span>
                 <span className="inline-flex flex-wrap items-baseline justify-end gap-x-3 gap-y-1">
                   {invoiceCurrencyTotals.map((total) => {
@@ -629,7 +728,7 @@ export function TransactionProposalTable({
           </>
         ) : null}
         <tr>
-          <td colSpan={5} className="p-0 align-top leading-none">
+          <td colSpan={tableColumnSpan} className="p-0 align-top leading-none">
             <div
               data-invoice-footer-spacer
               className="min-h-[4.5rem] px-6 pt-8 pb-2"

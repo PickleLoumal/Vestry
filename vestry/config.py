@@ -354,6 +354,14 @@ class Settings(BaseSettings):
         validation_alias=AliasChoices("ledger_db_dsn", "LEDGER_DB_DSN"),
         description="Legacy/custom PostgreSQL DSN override for the ledger database.",
     )
+    database_url: str | None = Field(
+        default=None,
+        validation_alias=AliasChoices("database_url", "DATABASE_URL"),
+        description=(
+            "Generic platform PostgreSQL DSN. Used only as a fallback when an "
+            "explicit ledger DSN is not configured."
+        ),
+    )
     ledger_db_local_dsn: str = Field(
         default="postgresql://vestry:vestry_password@localhost:5434/vestry_ledger",
         validation_alias=AliasChoices("ledger_db_local_dsn", "LEDGER_DB_LOCAL_DSN"),
@@ -1040,10 +1048,17 @@ class Settings(BaseSettings):
         if self.ledger_db_mode == "local":
             return self.ledger_db_local_dsn
         if self.ledger_db_mode == "cloud":
-            if not self.ledger_db_cloud_dsn:
-                raise ValueError("LEDGER_DB_MODE=cloud requires LEDGER_DB_CLOUD_DSN")
-            return self.ledger_db_cloud_dsn
-        return self.ledger_db_dsn_override or self.ledger_db_local_dsn
+            dsn = self.ledger_db_cloud_dsn or self.database_url
+            if not dsn:
+                raise ValueError(
+                    "LEDGER_DB_MODE=cloud requires LEDGER_DB_CLOUD_DSN or DATABASE_URL"
+                )
+            return dsn
+        return (
+            self.ledger_db_dsn_override
+            or self.database_url
+            or self.ledger_db_local_dsn
+        )
 
     @property
     def ledger_db_schema(self) -> str | None:

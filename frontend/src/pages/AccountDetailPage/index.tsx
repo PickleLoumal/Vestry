@@ -153,6 +153,7 @@ type OverUnderDecision = 'carry' | 'overpay' | 'reconcile'
 type PaymentProgressKind = 'paid' | 'overpaid'
 type StatementDisplayStatus = 'open' | 'current' | 'paid'
 type TimelineState = 'pending' | 'active' | 'inactive'
+type CardNetworkOption = 'generic' | 'visa' | 'mastercard' | 'unionpay'
 
 type CreditCardProfileUpdatePayload = NonNullable<AccountUpdateRequest['credit_card']> & {
   default_funding_account_id?: string
@@ -852,11 +853,10 @@ export function AccountDetailPage() {
   const [settingsBusy, setSettingsBusy] = useState(false)
   const [settingsFlash, setSettingsFlash] = useState<string | null>(null)
   const [settingsError, setSettingsError] = useState<string | null>(null)
+  const [metadataAccountName, setMetadataAccountName] = useState('')
   const [metadataRole, setMetadataRole] = useState('asset')
   const [cardMode, setCardMode] = useState<'standard' | 'credit_card'>('standard')
-  const [metadataCardNetwork, setMetadataCardNetwork] = useState<'generic' | 'visa' | 'mastercard'>(
-    'generic'
-  )
+  const [metadataCardNetwork, setMetadataCardNetwork] = useState<CardNetworkOption>('generic')
   const [metadataCardLast4, setMetadataCardLast4] = useState('')
   const [metadataIssuer, setMetadataIssuer] = useState('')
   const [metadataCreditLimit, setMetadataCreditLimit] = useState('')
@@ -1152,6 +1152,7 @@ export function AccountDetailPage() {
 
   function openSettingsEditor() {
     if (!account) return
+    setMetadataAccountName(account.name)
     setMetadataRole(account.type)
     setCardMode(account.subtype === 'credit_card' ? 'credit_card' : 'standard')
     setMetadataCardNetwork(account.card_network ?? 'generic')
@@ -1190,9 +1191,12 @@ export function AccountDetailPage() {
 
   async function submitAccountSettings() {
     if (!account) return
-    setSettingsBusy(true)
     setSettingsError(null)
     setSettingsFlash(null)
+    if (!metadataAccountName.trim()) {
+      setSettingsError('Enter a card name before saving.')
+      return
+    }
     if (
       cardMode === 'credit_card' &&
       metadataMinimumPaymentRule === 'fixed_amount' &&
@@ -1202,8 +1206,10 @@ export function AccountDetailPage() {
       setSettingsBusy(false)
       return
     }
+    setSettingsBusy(true)
     try {
       const updatePayload: AccountSettingsUpdatePayload = {
+        name: metadataAccountName.trim(),
         account_role: cardMode === 'credit_card' ? 'liability' : metadataRole,
         subtype: cardMode === 'credit_card' ? 'credit_card' : null,
         card_network: metadataCardNetwork,
@@ -2289,6 +2295,17 @@ export function AccountDetailPage() {
                   </div>
 
                   <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
+                    <div className="flex flex-col gap-2 sm:col-span-2">
+                      <Label htmlFor="account-detail-card-name">Card name</Label>
+                      <Input
+                        id="account-detail-card-name"
+                        value={metadataAccountName}
+                        onChange={(event) => setMetadataAccountName(event.target.value)}
+                        placeholder="e.g. HSBC Pulse"
+                        required
+                        autoComplete="off"
+                      />
+                    </div>
                     <div className="flex flex-col gap-2">
                       <Label htmlFor="account-detail-card-mode">Mode</Label>
                       <Select
@@ -2333,7 +2350,7 @@ export function AccountDetailPage() {
                       <Select
                         value={metadataCardNetwork}
                         onValueChange={(value) =>
-                          setMetadataCardNetwork(value as 'generic' | 'visa' | 'mastercard')
+                          setMetadataCardNetwork(value as CardNetworkOption)
                         }
                       >
                         <SelectTrigger id="account-detail-card-network" className="w-full">
@@ -2344,6 +2361,7 @@ export function AccountDetailPage() {
                             <SelectItem value="generic">None / other</SelectItem>
                             <SelectItem value="visa">Visa</SelectItem>
                             <SelectItem value="mastercard">Mastercard</SelectItem>
+                            <SelectItem value="unionpay">UnionPay / 银联</SelectItem>
                           </SelectGroup>
                         </SelectContent>
                       </Select>

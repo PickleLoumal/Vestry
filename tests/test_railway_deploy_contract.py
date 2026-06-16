@@ -33,11 +33,15 @@ def test_railway_config_uses_brain_dockerfile_and_healthcheck() -> None:
     assert config["build"]["dockerfilePath"] == "Dockerfile.brain"
     assert config["deploy"]["healthcheckPath"] == "/health"
     assert config["deploy"]["healthcheckTimeout"] >= 120
-    assert (
-        config["deploy"]["preDeployCommand"]
-        == "sh -c 'LEDGER_DB_DSN=\"$LEDGER_MIGRATION_DB_DSN\" "
-        "LEDGER_DB_SCHEMA=app alembic upgrade head'"
-    )
+    predeploy = config["deploy"]["preDeployCommand"]
+
+    assert "LEDGER_DB_MODE=cloud" in predeploy
+    assert "LEDGER_MIGRATION_DB_DSN" in predeploy
+    assert "DATABASE_URL" in predeploy
+    assert "Missing migration DB DSN" in predeploy
+    assert "LEDGER_DB_CLOUD_SCHEMA=\"${LEDGER_DB_CLOUD_SCHEMA:-app}\"" in predeploy
+    assert "alembic upgrade head" in predeploy
+    assert "LEDGER_MIGRATION_DB_DSN:-${DATABASE_URL:-}" in predeploy
 
 
 def test_brain_dockerfile_contains_alembic_runtime_for_predeploy() -> None:

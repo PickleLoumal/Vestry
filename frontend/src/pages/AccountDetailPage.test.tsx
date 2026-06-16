@@ -261,6 +261,53 @@ describe('AccountDetailPage', () => {
       }),
     })
   })
+
+  it('edits the account card name from card setup', async () => {
+    Object.assign(accountHooks.account, {
+      name: 'HSBC Visa',
+      type: 'liability',
+      subtype: 'credit_card',
+      currency_code: 'HKD',
+      current_balance: -1500,
+      account_role: 'liability',
+      card_network: 'visa',
+      card_last4: '8888',
+      credit_card: {
+        issuer: 'HSBC',
+        credit_limit: 10000,
+        statement_day: 14,
+        payment_due_day: 8,
+        grace_period_days: 24,
+        autopay_mode: 'off',
+        minimum_payment_rule: 'issuer_default',
+        minimum_payment_fixed_amount: null,
+        default_funding_account_id: null,
+        next_statement_amount: 500,
+        next_statement_new_charges: 500,
+        next_statement_cycle_start: '2026-05-14',
+        next_statement_cycle_end: '2026-06-14',
+      },
+    })
+
+    renderAccountDetailPage()
+
+    await userEvent.click(screen.getByRole('button', { name: 'Card setup' }))
+    const cardNameInput = screen.getByLabelText('Card name')
+    expect(cardNameInput).toHaveValue('HSBC Visa')
+
+    await userEvent.clear(cardNameInput)
+    await userEvent.type(cardNameInput, 'HSBC Pulse')
+    await userEvent.click(screen.getByRole('button', { name: 'Save setup' }))
+
+    expect(accountHooks.updateAccount.mutateAsync).toHaveBeenCalledWith({
+      accountId: 'acct_cash',
+      data: expect.objectContaining({
+        name: 'HSBC Pulse',
+        account_role: 'liability',
+        subtype: 'credit_card',
+      }),
+    })
+  })
 })
 
 function statementFixture(

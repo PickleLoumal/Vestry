@@ -19,10 +19,9 @@ import standardCharteredLogo from '@/assets/cards/issuers/standardchartered.svg'
 import suicaLogo from '@/assets/cards/issuers/suica.svg'
 import wechatLogo from '@/assets/cards/issuers/wechat.svg'
 import wellsFargoLogo from '@/assets/cards/issuers/wellsfargo.svg'
-import mastercardSymbolUrl from '@/assets/cards/mastercard-symbol.svg'
-import visaLogoUrl from '@/assets/cards/visa-logo.svg'
 import { cn } from '@/lib/utils'
 import type { AccountResponse } from '@/shared/api'
+import { CardNetworkLogo } from './CardNetworkLogo'
 import { type CardNetwork, resolveCardNetwork } from './cardNetwork'
 
 /**
@@ -358,27 +357,13 @@ function ContactlessMark({ className }: { className?: string }) {
 }
 
 function NetworkMark({ network }: { network: CardNetwork }) {
-  if (network === 'visa') {
-    return (
-      <img
-        src={visaLogoUrl}
-        alt=""
-        draggable={false}
-        className="h-4 w-auto select-none opacity-90"
-      />
-    )
-  }
-  if (network === 'mastercard') {
-    return (
-      <img
-        src={mastercardSymbolUrl}
-        alt=""
-        draggable={false}
-        className="h-7 w-auto select-none opacity-90"
-      />
-    )
-  }
-  return null
+  return (
+    <CardNetworkLogo
+      network={network}
+      surface="dark"
+      className={network === 'visa' ? 'h-4' : network === 'unionpay' ? 'h-6' : 'h-7'}
+    />
+  )
 }
 
 interface AccountCardFaceProps {

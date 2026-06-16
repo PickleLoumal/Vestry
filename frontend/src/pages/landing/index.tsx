@@ -1,19 +1,28 @@
 import './landing.css'
+import { ToolPermissionCardLookupDataProvider } from '@/pages/ChatPage/ToolPermissionCard'
 import { useEffect } from 'react'
 import { CtaSection } from '../../components/landing/CtaSection'
 import { FaqSection } from '../../components/landing/FaqSection'
-import { FeatureSections } from '../../components/landing/FeatureSections'
+import {
+  BooksSection,
+  BudgetSection,
+  CitationSection,
+  TeamSection,
+  TripExampleSection,
+} from '../../components/landing/FeatureSections'
+import { GoalsSection } from '../../components/landing/GoalsSection'
 import { HeroSection } from '../../components/landing/HeroSection'
 import { LandingNav } from '../../components/landing/LandingNav'
 import { LedgerSection } from '../../components/landing/LedgerSection'
 import { ManifestoSection } from '../../components/landing/ManifestoSection'
 import { MemoryDreamSection } from '../../components/landing/MemoryDreamSection'
 import { PrinciplesSection } from '../../components/landing/PrinciplesSection'
+import { DEMO_LOOKUP_DATA } from '../../components/landing/mockData'
 
-// Apple-tone, Ramp-structured: particle-ring hero → cited answer proof →
-// three design principles → three themed AI grids from the real product
-// surfaces (books / team / plans) → the memory + Dream subsystem → one dark
-// manifesto band → the deliberately-non-AI ledger → accordion FAQ → CTA.
+// Apple-staged, Ramp-structured: particle-ring hero → three design principles
+// → bookkeeping automation → budgets → a worked trip example → cited, verified
+// answers → the agent team → memory + Dream → one dark manifesto → goals →
+// the deliberately-non-AI ledger gallery → accordion FAQ → CTA.
 // Functional, not technical: no architecture talk.
 export function LandingPage() {
   useEffect(() => {
@@ -28,10 +37,17 @@ export function LandingPage() {
       <LandingNav />
       <HeroSection />
       <PrinciplesSection />
-      <FeatureSections />
-      <MemoryDreamSection />
-      <ManifestoSection />
-      <LedgerSection />
+      <ToolPermissionCardLookupDataProvider value={DEMO_LOOKUP_DATA}>
+        <BooksSection />
+        <BudgetSection />
+        <TripExampleSection />
+        <CitationSection />
+        <TeamSection />
+        <MemoryDreamSection />
+        <ManifestoSection />
+        <GoalsSection />
+        <LedgerSection />
+      </ToolPermissionCardLookupDataProvider>
       <FaqSection />
       <CtaSection />
     </div>

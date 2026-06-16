@@ -11,6 +11,8 @@ export interface AccountOption {
   type: string
   currency_code: string
   current_balance: number
+  card_network?: string | null
+  card_last4?: string | null
 }
 
 export interface CategoryOption {

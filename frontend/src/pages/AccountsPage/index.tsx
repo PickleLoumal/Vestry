@@ -384,7 +384,10 @@ const CARD_NETWORK_OPTIONS = [
   { value: 'generic', label: 'None / other' },
   { value: 'visa', label: 'Visa' },
   { value: 'mastercard', label: 'Mastercard' },
+  { value: 'unionpay', label: 'UnionPay / 银联' },
 ] as const
+
+type CardNetworkOption = (typeof CARD_NETWORK_OPTIONS)[number]['value']
 
 // biome-ignore lint/complexity/noExcessiveCognitiveComplexity: form owns both generic-account and credit-card profile inputs.
 function AccountForm({
@@ -403,7 +406,7 @@ function AccountForm({
     includeNetWorth?: boolean
     notes?: string
     subtype?: AccountSubtype | null
-    cardNetwork: 'generic' | 'visa' | 'mastercard'
+    cardNetwork: CardNetworkOption
     cardLast4?: string | null
     creditCard?: CreditCardProfilePayload
     seedStatement?: SeedStatementPayload
@@ -415,7 +418,7 @@ function AccountForm({
   const [subtype, setSubtype] = useState<AccountSubtype | 'none'>(
     (account?.subtype as AccountSubtype | undefined) ?? 'none'
   )
-  const [cardNetwork, setCardNetwork] = useState<'generic' | 'visa' | 'mastercard'>(
+  const [cardNetwork, setCardNetwork] = useState<CardNetworkOption>(
     account?.card_network ?? 'generic'
   )
   const [cardLast4, setCardLast4] = useState(account?.card_last4 ?? '')
@@ -614,7 +617,7 @@ function AccountForm({
               <Label htmlFor="card-network-select">Card brand</Label>
               <Select
                 value={cardNetwork}
-                onValueChange={(v) => setCardNetwork(v as 'generic' | 'visa' | 'mastercard')}
+                onValueChange={(v) => setCardNetwork(v as CardNetworkOption)}
               >
                 <SelectTrigger id="card-network-select" className="w-full">
                   <SelectValue placeholder="Card network" />
