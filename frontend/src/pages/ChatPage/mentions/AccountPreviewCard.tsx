@@ -1,11 +1,20 @@
 import { cn } from '@/lib/utils'
 import type { AccountPreviewResponse } from './types'
 
-function formatMoney(amount: number, currency: string) {
-  return `${currency} ${amount.toLocaleString(undefined, {
+function formatMoney(amount: number) {
+  return amount.toLocaleString(undefined, {
     minimumFractionDigits: 2,
     maximumFractionDigits: 2,
-  })}`
+  })
+}
+
+function MoneyText({ amount, currency }: { amount: number; currency: string }) {
+  return (
+    <span className="inline-flex items-baseline gap-1">
+      <span>{formatMoney(amount)}</span>
+      <span className="text-[0.78em] font-normal">{currency}</span>
+    </span>
+  )
 }
 
 export function AccountPreviewCard({
@@ -44,8 +53,8 @@ export function AccountPreviewCard({
   if (unavailable || !preview) {
     return (
       <div className="w-[20rem] rounded-xl border border-zinc-200 bg-white p-3.5 shadow-[0_16px_44px_-18px_rgba(24,24,27,0.28)]">
-        <div className="text-[13px] font-medium text-zinc-900">{labelSnapshot}</div>
-        <div className="mt-1 text-[12px] leading-5 text-zinc-500">
+        <div className="text-[13px] font-medium text-foreground">{labelSnapshot}</div>
+        <div className="mt-1 text-[12px] font-normal leading-5 text-muted-foreground">
           This account is deleted or unavailable. The historical mention is kept for readability.
         </div>
       </div>
@@ -57,23 +66,22 @@ export function AccountPreviewCard({
     <div className="w-[21rem] rounded-xl border border-zinc-200 bg-white p-3.5 shadow-[0_16px_44px_-18px_rgba(24,24,27,0.28)]">
       <div className="flex items-start justify-between gap-3">
         <div className="min-w-0">
-          <div className="truncate text-[13px] font-medium text-zinc-900">{account.name}</div>
-          <div className="mt-0.5 text-[11px] text-zinc-500">
-            {[account.type, account.subtype, account.currency_code].filter(Boolean).join(' · ')}
-          </div>
+          <div className="truncate text-[13px] font-medium text-foreground">{account.name}</div>
         </div>
         <div
           className={cn(
-            'shrink-0 tabular-nums text-[12px] font-medium',
-            account.current_balance < 0 ? 'text-rose-700' : 'text-zinc-900'
+            'shrink-0 text-[12px] font-normal',
+            account.current_balance < 0 ? 'text-rose-500' : 'text-foreground'
           )}
         >
-          {formatMoney(account.current_balance, account.currency_code)}
+          <MoneyText amount={account.current_balance} currency={account.currency_code} />
         </div>
       </div>
 
       <div className="mt-3 border-t border-zinc-100 pt-2">
-        <div className="mb-1.5 text-[11px] text-zinc-400">Recent transactions</div>
+        <div className="mb-1.5 text-[11px] font-normal text-muted-foreground">
+          Recent transactions
+        </div>
         {transactions.length === 0 ? (
           <div className="text-[12px] text-zinc-500">No recent transactions.</div>
         ) : (
@@ -81,13 +89,15 @@ export function AccountPreviewCard({
             {transactions.slice(0, 3).map((tx) => (
               <div key={tx.id} className="flex items-center justify-between gap-3 text-[12px]">
                 <div className="min-w-0">
-                  <div className="truncate text-zinc-700">
+                  <div className="truncate font-medium text-foreground">
                     {tx.description || tx.transaction_type}
                   </div>
-                  <div className="text-[11px] text-zinc-400">{tx.transaction_date}</div>
+                  <div className="text-[11px] font-normal text-muted-foreground">
+                    {tx.transaction_date}
+                  </div>
                 </div>
-                <div className="shrink-0 tabular-nums text-zinc-700">
-                  {formatMoney(tx.amount, tx.currency)}
+                <div className="shrink-0 font-normal text-foreground">
+                  <MoneyText amount={tx.amount} currency={tx.currency} />
                 </div>
               </div>
             ))}

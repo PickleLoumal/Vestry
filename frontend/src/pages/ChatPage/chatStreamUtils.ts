@@ -1620,6 +1620,8 @@ const historyMentions = (item: SessionHistoryItem): ChatMention[] | undefined =>
         account_type: typeof candidate.account_type === 'string' ? candidate.account_type : null,
         subtype: typeof candidate.subtype === 'string' ? candidate.subtype : null,
         currency_code: typeof candidate.currency_code === 'string' ? candidate.currency_code : null,
+        card_network: typeof candidate.card_network === 'string' ? candidate.card_network : null,
+        card_last4: typeof candidate.card_last4 === 'string' ? candidate.card_last4 : null,
       },
     ]
   })

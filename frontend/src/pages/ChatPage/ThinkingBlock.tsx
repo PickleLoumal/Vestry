@@ -2352,9 +2352,13 @@ const ThinkingBlockComponent = ({
   if (!hasContent && !isComplete) {
     return (
       <div ref={rootRef} className="my-4" data-thinking-panel>
-        <Shimmer as="span" className="text-sm">
-          Thinking
-        </Shimmer>
+        <span className="flex items-center text-left">
+          <span className="inline-flex items-baseline gap-1 text-sm text-zinc-800">
+            <span className="inline-flex items-baseline">
+              <Shimmer as="span">Thinking</Shimmer>
+            </span>
+          </span>
+        </span>
       </div>
     )
   }
@@ -2381,7 +2385,7 @@ const ThinkingBlockComponent = ({
               className="py-0 text-sm text-zinc-500 group-hover:text-zinc-800 transition-colors"
               title={runCostTitle}
             >
-              Thought for {elapsedSeconds}s{runCostLabel ? ` · ${runCostLabel}` : null}
+              Thought for {elapsedSeconds}s
             </span>
             <motion.span
               aria-hidden="true"

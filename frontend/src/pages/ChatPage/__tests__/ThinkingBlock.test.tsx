@@ -376,7 +376,7 @@ describe('ThinkingBlock', () => {
     expect(timeline.getAllByText('pf finance manager').length).toBeGreaterThan(0)
   })
 
-  it('shows run cost on the collapsed thinking header when usage is present', () => {
+  it('keeps run cost in the collapsed thinking title without showing it inline', () => {
     render(
       <ThinkingBlock
         steps={[
@@ -397,9 +397,10 @@ describe('ThinkingBlock', () => {
       />
     )
 
-    expect(screen.getByTitle(/Estimated synthesis cost \(gemini-3.5-flash\)/)).toHaveTextContent(
-      /~\$0\.03/
-    )
+    const header = screen.getByTitle(/Estimated synthesis cost \(gemini-3.5-flash\)/)
+    expect(header).toHaveTextContent('Thought for 0.1s')
+    expect(header).not.toHaveTextContent(/~\$0\.03/)
+    expect(header).toHaveAttribute('title', expect.stringMatching(/17,530 input/))
   })
 
   it('still dedupes duplicate rows for the same tool invocation (same call_id)', () => {

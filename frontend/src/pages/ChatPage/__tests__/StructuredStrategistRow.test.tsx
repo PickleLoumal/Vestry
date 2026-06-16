@@ -288,6 +288,8 @@ describe('StructuredStrategistRow', () => {
     expect(screen.getByTestId('thinking-block')).toHaveTextContent(
       '1:true|Used 30 reasoning tokens.'
     )
+    expect(screen.getByTestId('strategist-row-logo').querySelector('img')).toBeInTheDocument()
+    expect(screen.getByTestId('strategist-row-logo').querySelector('svg')).not.toBeInTheDocument()
     expect(screen.getByTestId('structured-document-renderer')).toBeInTheDocument()
     expect(screen.getByTestId('formula-accordion')).toHaveTextContent('runway_math')
     expect(screen.getByTestId('reference-list')).toHaveTextContent(
@@ -337,6 +339,8 @@ describe('StructuredStrategistRow', () => {
     expect(screen.getByTestId('thinking-block')).toHaveTextContent(
       '1:false|Used 30 reasoning tokens.'
     )
+    expect(screen.getByTestId('strategist-row-logo').querySelector('svg')).toBeInTheDocument()
+    expect(screen.getByTestId('strategist-row-logo').querySelector('img')).not.toBeInTheDocument()
     expect(screen.getByTestId('structured-document-renderer')).toBeInTheDocument()
     expect(screen.queryByTestId('reference-list')).not.toBeInTheDocument()
     expect(screen.queryByTestId('formula-accordion')).not.toBeInTheDocument()

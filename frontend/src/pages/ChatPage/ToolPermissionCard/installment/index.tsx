@@ -1,7 +1,6 @@
 import { Pencil } from 'lucide-react'
 
-import { CardNetworkLogo } from '@/components/accounts/CardNetworkLogo'
-import { resolveCardNetwork } from '@/components/accounts/cardNetwork'
+import { AccountCardPill } from '@/components/accounts/AccountCardPill'
 import { Button } from '@/components/ui/Button'
 import { Badge, badgeVariants } from '@/components/ui/badge'
 import { Checkbox } from '@/components/ui/checkbox'
@@ -14,29 +13,6 @@ import { initialDraftValueForField } from '../shared/drafts'
 import { formatCellValue, itemPrimarySummary } from '../shared/formatters'
 import type { DraftValue, ProposalFieldConfig } from '../shared/types'
 import { finalInstallmentDueDate } from './helpers'
-
-function InstallmentAccountValue({
-  value,
-  network,
-}: {
-  value: string
-  network: unknown
-}) {
-  const resolvedNetwork = resolveCardNetwork(typeof network === 'string' ? network : null, '')
-  if (resolvedNetwork === 'generic') {
-    return <>{value}</>
-  }
-
-  return (
-    <span className="inline-flex items-center gap-1.5 rounded-full border border-zinc-200/70 bg-white px-2 py-0.5 text-xs font-medium text-zinc-900">
-      <CardNetworkLogo
-        network={resolvedNetwork}
-        className={resolvedNetwork === 'visa' ? 'h-2.5 shrink-0' : 'h-3.5 shrink-0'}
-      />
-      <span>{value}</span>
-    </span>
-  )
-}
 
 export const renderInstallmentCard = (
   _proposalGroup: ProposalGroupView,
@@ -221,14 +197,14 @@ export const renderInstallmentCard = (
             .map((row) => {
               const displayValue = row.value
               if (displayValue === '—' || !displayValue) return null
+              const accountNetwork =
+                payload.account_card_network ?? item.current_revision.details.account_card_network
               const displayNode =
                 row.key === 'account_id' ? (
-                  <InstallmentAccountValue
+                  <AccountCardPill
                     value={displayValue}
-                    network={
-                      payload.account_card_network ??
-                      item.current_revision.details.account_card_network
-                    }
+                    network={typeof accountNetwork === 'string' ? accountNetwork : null}
+                    size="sm"
                   />
                 ) : (
                   displayValue

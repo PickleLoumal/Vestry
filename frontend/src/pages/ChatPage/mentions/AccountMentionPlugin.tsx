@@ -1,3 +1,4 @@
+import { formatMaskedCardLast4 } from '@/components/accounts/AccountCardPill'
 import { type AccountResponse, useListAccountsAccountsGet } from '@/shared/api'
 import { useLexicalComposerContext } from '@lexical/react/LexicalComposerContext'
 import { createDOMRange } from '@lexical/selection'
@@ -365,36 +366,40 @@ export function AccountMentionPlugin({
         ].join(' ')}
         style={{ left: menuLeft, width: MENTION_MENU_WIDTH_PX }}
       >
-        {candidates.map((account, index) => (
-          <button
-            key={account.id}
-            type="button"
-            data-mention-preview-row={account.id}
-            onMouseEnter={() => {
-              cancelHoverLeaveTimer()
-              setHoverAccountId(account.id)
-            }}
-            onMouseDown={(event) => {
-              event.preventDefault()
-              insertAccount(account)
-            }}
-            className={[
-              'flex w-full items-center justify-between rounded-lg px-2.5 py-2 text-left text-[13px]',
-              pointerInsideList && hoverAccountId != null
-                ? account.id === hoverAccountId
-                  ? 'bg-zinc-100 text-zinc-900'
-                  : 'text-zinc-600 hover:bg-zinc-50'
-                : activeIndex >= 0 && index === activeIndex
-                  ? 'bg-zinc-100 text-zinc-900'
-                  : 'text-zinc-600 hover:bg-zinc-50',
-            ].join(' ')}
-          >
-            <span className="min-w-0 truncate">{account.name}</span>
-            <span className="ml-3 shrink-0 text-[11px] text-zinc-400">
-              {[account.type, account.currency_code].filter(Boolean).join(' · ')}
-            </span>
-          </button>
-        ))}
+        {candidates.map((account, index) => {
+          const maskedLast4 = formatMaskedCardLast4(account.card_last4)
+
+          return (
+            <button
+              key={account.id}
+              type="button"
+              data-mention-preview-row={account.id}
+              onMouseEnter={() => {
+                cancelHoverLeaveTimer()
+                setHoverAccountId(account.id)
+              }}
+              onMouseDown={(event) => {
+                event.preventDefault()
+                insertAccount(account)
+              }}
+              className={[
+                'flex w-full items-center justify-between rounded-lg px-2.5 py-2 text-left text-[13px]',
+                pointerInsideList && hoverAccountId != null
+                  ? account.id === hoverAccountId
+                    ? 'bg-zinc-100 text-zinc-900'
+                    : 'text-zinc-600 hover:bg-zinc-50'
+                  : activeIndex >= 0 && index === activeIndex
+                    ? 'bg-zinc-100 text-zinc-900'
+                    : 'text-zinc-600 hover:bg-zinc-50',
+              ].join(' ')}
+            >
+              <span className="min-w-0 truncate">{account.name}</span>
+              {maskedLast4 ? (
+                <span className="ml-3 shrink-0 text-[11px] text-zinc-400">{maskedLast4}</span>
+              ) : null}
+            </button>
+          )
+        })}
       </div>
       {previewPanel}
     </>

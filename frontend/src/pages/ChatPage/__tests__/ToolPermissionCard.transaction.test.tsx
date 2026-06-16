@@ -171,28 +171,27 @@ describe('ToolPermissionCard.transaction', () => {
       />
     )
 
-    expect(screen.getByText('+2,000 HKD')).toBeInTheDocument()
-    expect(screen.getByText('-450 HKD')).toBeInTheDocument()
+    expect(container.textContent).toMatch(/\+2,000\s*HKD/)
+    expect(container.textContent).toMatch(/-450\s*HKD/)
     expect(screen.getAllByText('Subtotal:')).toHaveLength(2)
     expect(screen.queryByText('Income:')).not.toBeInTheDocument()
     expect(screen.queryByText('Expense:')).not.toBeInTheDocument()
     expect(screen.queryByText('Net:')).not.toBeInTheDocument()
 
     const normalizedText = (container.textContent ?? '').replace(/\s+/g, ' ')
-    expect(normalizedText.indexOf('+2,000 HKD')).toBeGreaterThan(-1)
-    expect(normalizedText.indexOf('Subtotal: 2,000 HKD')).toBeGreaterThan(-1)
+    const incomeIndex = normalizedText.search(/\+2,000\s*HKD/)
+    const incomeSubtotalIndex = normalizedText.search(/Subtotal:\s*2,000\s*HKD/)
+    const expenseIndex = normalizedText.search(/-450\s*HKD/)
+    const expenseSubtotalIndex = normalizedText.search(/Subtotal:\s*450\s*HKD/)
+
+    expect(incomeIndex).toBeGreaterThan(-1)
+    expect(incomeSubtotalIndex).toBeGreaterThan(-1)
     expect(normalizedText.indexOf('午餐')).toBeGreaterThan(-1)
-    expect(normalizedText.indexOf('-450 HKD')).toBeGreaterThan(-1)
-    expect(normalizedText.indexOf('Subtotal: 450 HKD')).toBeGreaterThan(-1)
-    expect(normalizedText.indexOf('+2,000 HKD')).toBeLessThan(
-      normalizedText.indexOf('Subtotal: 2,000 HKD')
-    )
-    expect(normalizedText.indexOf('Subtotal: 2,000 HKD')).toBeLessThan(
-      normalizedText.indexOf('午餐')
-    )
-    expect(normalizedText.indexOf('-450 HKD')).toBeLessThan(
-      normalizedText.indexOf('Subtotal: 450 HKD')
-    )
+    expect(expenseIndex).toBeGreaterThan(-1)
+    expect(expenseSubtotalIndex).toBeGreaterThan(-1)
+    expect(incomeIndex).toBeLessThan(incomeSubtotalIndex)
+    expect(incomeSubtotalIndex).toBeLessThan(normalizedText.indexOf('午餐'))
+    expect(expenseIndex).toBeLessThan(expenseSubtotalIndex)
     expect(container.querySelectorAll('[data-section-subtotal-gap]')).toHaveLength(1)
   })
 
@@ -209,20 +208,17 @@ describe('ToolPermissionCard.transaction', () => {
     )
 
     const normalizedText = (container.textContent ?? '').replace(/\s+/g, ' ')
+    const expenseSubtotalIndex = normalizedText.search(/Subtotal:\s*475\s*HKD/)
+    const incomeSubtotalIndex = normalizedText.search(/Subtotal:\s*2,000\s*HKD/)
+
     expect(normalizedText.indexOf('午餐')).toBeGreaterThan(-1)
     expect(normalizedText.indexOf('Coffee')).toBeGreaterThan(-1)
-    expect(normalizedText.indexOf('Subtotal: 475 HKD')).toBeGreaterThan(-1)
+    expect(expenseSubtotalIndex).toBeGreaterThan(-1)
     expect(normalizedText.indexOf('四月工资')).toBeGreaterThan(-1)
-    expect(normalizedText.indexOf('Subtotal: 2,000 HKD')).toBeGreaterThan(-1)
+    expect(incomeSubtotalIndex).toBeGreaterThan(-1)
     expect(normalizedText.indexOf('午餐')).toBeLessThan(normalizedText.indexOf('Coffee'))
-    expect(normalizedText.indexOf('Coffee')).toBeLessThan(
-      normalizedText.indexOf('Subtotal: 475 HKD')
-    )
-    expect(normalizedText.indexOf('Subtotal: 475 HKD')).toBeLessThan(
-      normalizedText.indexOf('四月工资')
-    )
-    expect(normalizedText.indexOf('四月工资')).toBeLessThan(
-      normalizedText.indexOf('Subtotal: 2,000 HKD')
-    )
+    expect(normalizedText.indexOf('Coffee')).toBeLessThan(expenseSubtotalIndex)
+    expect(expenseSubtotalIndex).toBeLessThan(normalizedText.indexOf('四月工资'))
+    expect(normalizedText.indexOf('四月工资')).toBeLessThan(incomeSubtotalIndex)
   })
 })
