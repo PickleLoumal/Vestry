@@ -91,7 +91,7 @@ export const getListCategoriesCategoriesGetQueryOptions = <
 
   const queryFn: QueryFunction<Awaited<ReturnType<typeof listCategoriesCategoriesGet>>> = ({
     signal,
-  }) => listCategoriesCategoriesGet(signal)
+  }) => listCategoriesCategoriesGet({ signal })
 
   return { queryKey, queryFn, ...queryOptions } as UseQueryOptions<
     Awaited<ReturnType<typeof listCategoriesCategoriesGet>>,
@@ -352,7 +352,7 @@ export const getGetCategoryCategoriesCategoryIdGetQueryOptions = <
 
   const queryFn: QueryFunction<Awaited<ReturnType<typeof getCategoryCategoriesCategoryIdGet>>> = ({
     signal,
-  }) => getCategoryCategoriesCategoryIdGet(categoryId, signal)
+  }) => getCategoryCategoriesCategoryIdGet(categoryId, { signal })
 
   return { queryKey, queryFn, enabled: !!categoryId, ...queryOptions } as UseQueryOptions<
     Awaited<ReturnType<typeof getCategoryCategoriesCategoryIdGet>>,

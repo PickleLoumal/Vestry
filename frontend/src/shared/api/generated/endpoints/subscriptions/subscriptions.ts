@@ -117,7 +117,7 @@ export const getListSubscriptionsSubscriptionsGetQueryOptions = <
 
   const queryFn: QueryFunction<Awaited<ReturnType<typeof listSubscriptionsSubscriptionsGet>>> = ({
     signal,
-  }) => listSubscriptionsSubscriptionsGet(params, signal)
+  }) => listSubscriptionsSubscriptionsGet(params, { signal })
 
   return { queryKey, queryFn, ...queryOptions } as UseQueryOptions<
     Awaited<ReturnType<typeof listSubscriptionsSubscriptionsGet>>,
@@ -407,7 +407,7 @@ export const getReadSubscriptionsSummarySubscriptionsReadSummaryGetQueryOptions 
 
   const queryFn: QueryFunction<
     Awaited<ReturnType<typeof readSubscriptionsSummarySubscriptionsReadSummaryGet>>
-  > = ({ signal }) => readSubscriptionsSummarySubscriptionsReadSummaryGet(params, signal)
+  > = ({ signal }) => readSubscriptionsSummarySubscriptionsReadSummaryGet(params, { signal })
 
   return { queryKey, queryFn, ...queryOptions } as UseQueryOptions<
     Awaited<ReturnType<typeof readSubscriptionsSummarySubscriptionsReadSummaryGet>>,
@@ -605,7 +605,7 @@ export const getLookupSubscriptionAppStoreUrlSubscriptionsAppStoreLookupGetQuery
 
   const queryFn: QueryFunction<
     Awaited<ReturnType<typeof lookupSubscriptionAppStoreUrlSubscriptionsAppStoreLookupGet>>
-  > = ({ signal }) => lookupSubscriptionAppStoreUrlSubscriptionsAppStoreLookupGet(params, signal)
+  > = ({ signal }) => lookupSubscriptionAppStoreUrlSubscriptionsAppStoreLookupGet(params, { signal })
 
   return { queryKey, queryFn, ...queryOptions } as UseQueryOptions<
     Awaited<ReturnType<typeof lookupSubscriptionAppStoreUrlSubscriptionsAppStoreLookupGet>>,
