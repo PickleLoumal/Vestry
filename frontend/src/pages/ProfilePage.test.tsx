@@ -12,6 +12,7 @@ const authMocks = vi.hoisted(() => ({
 
 const apiMocks = vi.hoisted(() => ({
   useListLedgersLedgersGet: vi.fn(),
+  useListAccountsAccountsGet: vi.fn(),
   mutateAsync: vi.fn(),
 }))
 
@@ -29,6 +30,7 @@ vi.mock('@/contexts/UserAuthContext', () => ({
 
 vi.mock('@/shared/api', () => ({
   useListLedgersLedgersGet: apiMocks.useListLedgersLedgersGet,
+  useListAccountsAccountsGet: apiMocks.useListAccountsAccountsGet,
   useUpdateLedgerLedgersLedgerIdPatch: () => ({
     mutateAsync: apiMocks.mutateAsync,
   }),
@@ -52,7 +54,9 @@ function renderProfilePage() {
 describe('ProfilePage', () => {
   beforeEach(() => {
     apiMocks.useListLedgersLedgersGet.mockReset()
+    apiMocks.useListAccountsAccountsGet.mockReset()
     apiMocks.mutateAsync.mockReset()
+    apiMocks.useListAccountsAccountsGet.mockReturnValue({ data: { data: [] } })
   })
 
   it('shows the full ISO catalog when reporting currency is already HKD', async () => {
@@ -68,12 +72,19 @@ describe('ProfilePage', () => {
         ],
       },
     })
+    apiMocks.useListAccountsAccountsGet.mockReturnValue({
+      data: {
+        data: [{ currency_code: 'HKD' }, { currency_code: 'CNY' }],
+      },
+    })
 
     renderProfilePage()
 
-    await userEvent.click(screen.getByRole('combobox', { name: /reporting currency/i }))
+    await userEvent.click(screen.getByRole('combobox'))
 
+    expect(screen.getByText('Your currency')).toBeInTheDocument()
     expect(screen.getByRole('option', { name: 'HKD' })).toBeInTheDocument()
+    expect(screen.getByRole('option', { name: 'CNY' })).toBeInTheDocument()
     expect(screen.getByRole('option', { name: 'USD' })).toBeInTheDocument()
     expect(screen.getByRole('option', { name: 'EUR' })).toBeInTheDocument()
   })
@@ -103,7 +114,7 @@ describe('ProfilePage', () => {
 
     renderProfilePage()
 
-    await userEvent.click(screen.getByRole('combobox', { name: /reporting currency/i }))
+    await userEvent.click(screen.getByRole('combobox'))
     await userEvent.click(screen.getByRole('option', { name: 'USD' }))
     await userEvent.click(screen.getByRole('button', { name: /save financial preferences/i }))
 
@@ -114,7 +125,9 @@ describe('ProfilePage', () => {
       })
     })
 
-    const invalidatedKeys = invalidateSpy.mock.calls.map(([arg]) => (arg as { queryKey?: unknown[] } | undefined)?.queryKey)
+    const invalidatedKeys = invalidateSpy.mock.calls.map(
+      ([arg]) => (arg as { queryKey?: unknown[] } | undefined)?.queryKey
+    )
     expect(invalidatedKeys).toContainEqual(['/ledgers'])
     expect(invalidatedKeys).toContainEqual(['transactions'])
     expect(invalidatedKeys).toContainEqual(['quant'])
