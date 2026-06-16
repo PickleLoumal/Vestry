@@ -1,3 +1,4 @@
+import { VestryLogo } from '@/components/brand/VestryLogo'
 import { Link } from 'react-router-dom'
 
 const links = [
@@ -19,10 +20,10 @@ export function LandingNav() {
             <div className="flex min-w-0 items-center gap-4">
               <Link
                 to="/"
-                className="inline-flex h-11 shrink-0 items-center text-[16px] font-medium leading-none tracking-[-0.02em] text-zinc-950"
+                className="inline-flex h-11 shrink-0 items-center justify-center"
                 aria-label="Vestry home"
               >
-                Vestry
+                <VestryLogo className="size-8" />
               </Link>
 
               <ul className="flex list-none items-center justify-start p-0">
@@ -58,10 +59,10 @@ export function LandingNav() {
           <div className="flex w-full items-center justify-between gap-4 lg:hidden">
             <Link
               to="/"
-              className="inline-flex h-11 items-center text-[16px] font-medium leading-none tracking-[-0.02em] text-zinc-950"
+              className="inline-flex h-11 items-center justify-center"
               aria-label="Vestry home"
             >
-              Vestry
+              <VestryLogo className="size-8" />
             </Link>
             <a
               href="#access"

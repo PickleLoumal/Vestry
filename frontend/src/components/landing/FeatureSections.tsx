@@ -1,4 +1,4 @@
-import mastercardSymbolUrl from '@/assets/cards/mastercard-symbol.svg'
+import { AccountCardPill } from '@/components/accounts/AccountCardPill'
 import { MonthlyPaceCard } from '@/components/budgeting/MonthlyPaceCard'
 import { ConfidenceMeter, type MatchConfidence } from '@/components/common'
 import { AskQuestionCard } from '@/pages/ChatPage/AskQuestionCard'
@@ -169,15 +169,13 @@ function MatchVignette() {
             </dt>
             <dd className="min-w-0 flex-1 text-[13px] text-zinc-800 tracking-tight">
               {field.label === 'Account' ? (
-                <span className="inline-flex items-center gap-1 rounded-full border border-zinc-200/70 bg-white px-1.5 py-px text-[11px] font-medium text-zinc-900">
-                  <img
-                    src={mastercardSymbolUrl}
-                    alt=""
-                    className="h-3 w-auto shrink-0"
-                    draggable={false}
-                  />
-                  <span>{field.value}</span>
-                </span>
+                <AccountCardPill
+                  value={field.value}
+                  network="mastercard"
+                  size="sm"
+                  className="gap-1 px-1.5 py-px text-[11px]"
+                  logoClassName="h-3"
+                />
               ) : (
                 <span className="block truncate">{field.value}</span>
               )}
