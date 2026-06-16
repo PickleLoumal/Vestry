@@ -16,6 +16,16 @@ def test_ledger_dsn_normalizer_maps_sslmode_for_sqlalchemy_asyncpg() -> None:
     )
 
 
+def test_ledger_dsn_normalizer_preserves_existing_ssl_query() -> None:
+    normalized = ledger_db._normalize_ledger_dsn(
+        "postgresql://user:pass@example.test:5432/postgres?sslmode=require&ssl=prefer"
+    )
+
+    assert normalized == (
+        "postgresql+asyncpg://user:pass@example.test:5432/postgres?ssl=prefer"
+    )
+
+
 class _FakeSession:
     def __init__(self) -> None:
         self.executed: list[tuple[str, dict[str, str] | None]] = []
@@ -59,3 +69,41 @@ async def test_session_scope_sets_transaction_local_rls_user_context(
         {"user_id": "auth-user-1"},
     ) in session.executed
     assert session.committed is True
+
+
+@pytest.mark.asyncio
+async def test_session_scope_sets_configured_schema_search_path(monkeypatch) -> None:
+    session = _FakeSession()
+
+    async def _initialize() -> object:
+        return object()
+
+    monkeypatch.setattr(ledger_db, "initialize_ledger_engine", _initialize)
+    monkeypatch.setattr(ledger_db, "get_async_session_factory", lambda: lambda: session)
+    monkeypatch.setattr(ledger_db.settings, "ledger_db_schema_override", "app")
+    monkeypatch.setattr(ledger_db.settings, "ledger_db_mode", "custom")
+    set_ledger_owner_user_id(None)
+
+    async with ledger_db.session_scope() as yielded:
+        assert yielded is session
+
+    assert ('SET search_path TO "app", public', None) in session.executed
+    assert session.committed is True
+
+
+@pytest.mark.asyncio
+async def test_session_scope_rejects_unsafe_schema_identifier(monkeypatch) -> None:
+    session = _FakeSession()
+
+    async def _initialize() -> object:
+        return object()
+
+    monkeypatch.setattr(ledger_db, "initialize_ledger_engine", _initialize)
+    monkeypatch.setattr(ledger_db, "get_async_session_factory", lambda: lambda: session)
+    monkeypatch.setattr(ledger_db.settings, "ledger_db_schema_override", "app;drop")
+    monkeypatch.setattr(ledger_db.settings, "ledger_db_mode", "custom")
+    set_ledger_owner_user_id(None)
+
+    with pytest.raises(ValueError, match="LEDGER_DB_SCHEMA"):
+        async with ledger_db.session_scope():
+            pass
