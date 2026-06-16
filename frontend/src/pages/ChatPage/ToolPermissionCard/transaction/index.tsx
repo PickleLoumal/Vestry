@@ -2,8 +2,8 @@ import { Fragment } from 'react'
 
 import { Pencil } from 'lucide-react'
 
-import mastercardSymbolUrl from '@/assets/cards/mastercard-symbol.svg'
-import visaLogoUrl from '@/assets/cards/visa-logo.svg'
+import { CardNetworkLogo } from '@/components/accounts/CardNetworkLogo'
+import { resolveCardNetwork } from '@/components/accounts/cardNetwork'
 import type { AccountOption, TransactionType } from '@/components/transactions/types'
 import { Button } from '@/components/ui/Button'
 import { cn } from '@/lib/utils'
@@ -130,7 +130,10 @@ function cleanAccountFallback(value: unknown): string | null {
   return trimmed.replace(/^(from|to):\s*/i, '')
 }
 
-function transactionAccountDisplay(account: AccountOption | null, fallback: unknown): string | null {
+function transactionAccountDisplay(
+  account: AccountOption | null,
+  fallback: unknown
+): string | null {
   if (account?.card_last4) return `•••• ${account.card_last4}`
   return cleanAccountFallback(fallback) ?? account?.name ?? null
 }
@@ -146,19 +149,19 @@ function TransactionAccountValue({
   value: string
   network: unknown
 }) {
-  const logoUrl =
-    network === 'mastercard' ? mastercardSymbolUrl : network === 'visa' ? visaLogoUrl : null
-  if (!logoUrl) {
+  const resolvedNetwork = resolveCardNetwork(typeof network === 'string' ? network : null, '')
+  if (resolvedNetwork === 'generic') {
     return <>{value}</>
   }
 
   return (
     <span className="inline-flex items-center gap-1 rounded-full border border-zinc-200/70 bg-white px-1.5 py-px text-[10px] font-normal leading-none text-muted-foreground">
-      <img
-        src={logoUrl}
-        alt=""
-        className={cn('w-auto shrink-0', network === 'visa' ? 'h-1.5' : 'h-2.5')}
-        draggable={false}
+      <CardNetworkLogo
+        network={resolvedNetwork}
+        className={cn(
+          'shrink-0',
+          resolvedNetwork === 'visa' ? 'h-1.5' : resolvedNetwork === 'unionpay' ? 'h-2' : 'h-2.5'
+        )}
       />
       <span>{value}</span>
     </span>
@@ -181,7 +184,9 @@ function transactionAccountNode(
     destinationAccount,
     details.destination_account_display
   )
-  const transactionType = String(payload.type ?? '').trim().toLowerCase()
+  const transactionType = String(payload.type ?? '')
+    .trim()
+    .toLowerCase()
 
   if (transactionType === 'transfer' && sourceDisplay && destinationDisplay) {
     return (
@@ -656,9 +661,7 @@ export function TransactionProposalTable({
                       <span className="text-[11px] font-normal text-muted-foreground">
                         Subtotal:{' '}
                       </span>
-                      <span
-                        className="tabular-nums text-base font-normal text-foreground"
-                      >
+                      <span className="tabular-nums text-base font-normal text-foreground">
                         {formatCellValue('amount', sectionSubtotal.amount)}{' '}
                         {sectionSubtotal.currency}
                       </span>

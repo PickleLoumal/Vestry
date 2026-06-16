@@ -138,6 +138,7 @@ export function useProposalGroupController({
   const isGoalGroup = proposalGroup.kind === 'goal'
   const isSubscriptionGroup =
     proposalGroup.kind === 'subscription_change' || proposalGroup.kind === 'create_subscription'
+  const isTransactionGroup = proposalGroup.kind === 'transaction_batch'
   const hasPendingItems = items.some((item) => item.status === 'pending')
   const canEdit = canAct && isPendingGroup && !!onEditProposalGroupItem
   const groupApproveLabel = items.length > 1 ? 'Approve all' : 'Approve'
@@ -420,6 +421,7 @@ export function useProposalGroupController({
     (editingItem?.action_type === 'create_subscription' ||
       editingItem?.action_type === 'update_subscription')
   const ledgerLookupActive =
+    isTransactionGroup ||
     ledgerEditActive ||
     installmentLedgerEditActive ||
     subscriptionLedgerEditActive ||
@@ -712,7 +714,9 @@ export const ProposalGroupCard = (props: ProposalCardProps) => {
         canApproveItem={
           !hideActions && canAct && isPendingGroup && Boolean(onApproveProposalGroupItem)
         }
-        canRejectItem={!hideActions && canAct && isPendingGroup && Boolean(onRejectProposalGroupItem)}
+        canRejectItem={
+          !hideActions && canAct && isPendingGroup && Boolean(onRejectProposalGroupItem)
+        }
         categoryLabelById={categoryLabelById}
         inlineFactCtx={inlineFactCtx}
         allocationPalette={props.budgetAllocationPalette}
@@ -992,7 +996,7 @@ export const ProposalGroupCard = (props: ProposalCardProps) => {
               invoiceCurrencyTotals={invoiceCurrencyTotals}
               invoiceSectionSubtotals={invoiceSectionSubtotals}
               editingItemId={editingItemId}
-              canEdit={canEdit}
+              canEdit={false}
               draftValues={draftValues}
               savingEdit={savingEdit}
               editingItemMissingRequiredTag={editingItemMissingRequiredTag}

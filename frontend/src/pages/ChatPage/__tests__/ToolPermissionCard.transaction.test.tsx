@@ -47,8 +47,43 @@ describe('ToolPermissionCard.transaction', () => {
     expect(
       screen.queryByText('Select a tag for each proposal before approving.')
     ).not.toBeInTheDocument()
-    expect(screen.getByText('固定支出')).toBeInTheDocument()
+    expect(screen.getByText('#Fixed')).toBeInTheDocument()
     expect(screen.queryByText('Not tagged')).not.toBeInTheDocument()
+  })
+
+  it('does not show an edit button while a transaction proposal is awaiting approval', () => {
+    render(
+      <ToolPermissionCard
+        proposalGroup={buildProposalGroup(['固定支出'])}
+        messageId={42}
+        canAct
+        onApproveProposalGroup={vi.fn()}
+        onRejectProposalGroup={vi.fn()}
+        onEditProposalGroupItem={vi.fn()}
+      />
+    )
+
+    expect(screen.getByRole('button', { name: 'Approve' })).toBeEnabled()
+    expect(screen.queryByRole('button', { name: 'Edit line item' })).not.toBeInTheDocument()
+  })
+
+  it('renders the account card network logo in transaction proposal account pills', () => {
+    const proposalGroup = buildProposalGroup(['固定支出'])
+    proposalGroup.items[0].current_revision.payload.source_account_id = 'acct_unionpay'
+
+    const { container } = render(
+      <ToolPermissionCard
+        proposalGroup={proposalGroup}
+        messageId={42}
+        canAct
+        onApproveProposalGroup={vi.fn()}
+        onRejectProposalGroup={vi.fn()}
+        onEditProposalGroupItem={vi.fn()}
+      />
+    )
+
+    expect(container.querySelector('[data-card-network="unionpay"]')).not.toBeNull()
+    expect(screen.getByText('•••• 3197')).toBeInTheDocument()
   })
 
   it('stretches the memo footer content instead of centering it', () => {
@@ -121,7 +156,7 @@ describe('ToolPermissionCard.transaction', () => {
     expect(container.querySelector('[data-invoice-footer-spacer]')).not.toBeNull()
     const spacerCell = container.querySelector('[data-invoice-footer-spacer]')?.closest('td')
     expect(spacerCell).not.toBeNull()
-    expect(spacerCell).toHaveAttribute('colspan', '5')
+    expect(spacerCell).toHaveAttribute('colspan', '3')
   })
 
   it('renders separate subtotals for income and expense sections in mixed batches', () => {

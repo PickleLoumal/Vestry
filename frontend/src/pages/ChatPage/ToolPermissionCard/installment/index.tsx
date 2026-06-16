@@ -1,6 +1,7 @@
 import { Pencil } from 'lucide-react'
 
-import mastercardSymbolUrl from '@/assets/cards/mastercard-symbol.svg'
+import { CardNetworkLogo } from '@/components/accounts/CardNetworkLogo'
+import { resolveCardNetwork } from '@/components/accounts/cardNetwork'
 import { Button } from '@/components/ui/Button'
 import { Badge, badgeVariants } from '@/components/ui/badge'
 import { Checkbox } from '@/components/ui/checkbox'
@@ -21,13 +22,17 @@ function InstallmentAccountValue({
   value: string
   network: unknown
 }) {
-  if (network !== 'mastercard') {
+  const resolvedNetwork = resolveCardNetwork(typeof network === 'string' ? network : null, '')
+  if (resolvedNetwork === 'generic') {
     return <>{value}</>
   }
 
   return (
     <span className="inline-flex items-center gap-1.5 rounded-full border border-zinc-200/70 bg-white px-2 py-0.5 text-xs font-medium text-zinc-900">
-      <img src={mastercardSymbolUrl} alt="" className="h-3.5 w-auto shrink-0" draggable={false} />
+      <CardNetworkLogo
+        network={resolvedNetwork}
+        className={resolvedNetwork === 'visa' ? 'h-2.5 shrink-0' : 'h-3.5 shrink-0'}
+      />
       <span>{value}</span>
     </span>
   )
