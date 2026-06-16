@@ -89,7 +89,7 @@ function buildCadenceMix(plans: InstallmentResponse[]): CadenceSlice[] {
     .sort((a, b) => b.amount - a.amount)
 }
 
-function CadenceMixPanel({
+export function CadenceMixPanel({
   installments,
   baseCurrency,
 }: {

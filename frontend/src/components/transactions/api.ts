@@ -300,6 +300,7 @@ export function useQuantDeepscan(cashFlowMonthsOrOptions: number | UseQuantDeeps
         cash_flow_months: cashFlowMonths,
         shock_income_drop_pct: 0.2,
         shock_expense_increase_pct: 0.15,
+        account_activity_days: accountActivityDays,
       }
       if (accountId) {
         body.account_id = accountId

@@ -1,5 +1,4 @@
 import { DEMO_MEMORY } from './mockData'
-import { ScrollReveal } from './motion'
 import { AppWindow, BigTile, SectionTitle, SmallTile } from './primitives'
 
 /**

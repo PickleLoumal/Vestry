@@ -429,7 +429,7 @@ const toBookkeepingMatchItems = (value: unknown): BookkeepingMatchItem[] => {
     return []
   }
   return value
-    .map((item) => {
+    .map((item): BookkeepingMatchItem | null => {
       const record = asRecord(item)
       if (!record) {
         return null

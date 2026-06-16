@@ -7,7 +7,7 @@
  * - No container wrapper, flows naturally with transcript
  */
 
-import type { MonetaryAmount, StrategicSimulationMatrix } from '@/shared/api'
+import type { MonetaryAmount, StrategicSimulationMatrix } from '@/shared/api/types'
 import type React from 'react'
 
 export type SimulationMatrixProps = StrategicSimulationMatrix

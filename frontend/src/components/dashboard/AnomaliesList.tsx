@@ -33,7 +33,8 @@ export function AnomaliesList({ anomalies }: AnomaliesListProps) {
                 <div className="text-[10px] font-medium tracking-tight opacity-70">
                   Expense Spike
                 </div>
-                {s.period}: {formatCurrency(s.expense)} (Z-Score: {s.zscore.toFixed(1)})
+                {s.period}: {formatCurrency(s.expense ?? 0)} (Z-Score:{' '}
+                {(s.zscore ?? 0).toFixed(1)})
               </li>
             ))}
             {dupes.map((d, i) => (
@@ -44,7 +45,7 @@ export function AnomaliesList({ anomalies }: AnomaliesListProps) {
                 <div className="text-[10px] font-medium tracking-tight opacity-70">
                   Possible Duplicate
                 </div>
-                {d.date}: {d.description} ({formatCurrency(d.amount)})
+                {d.date}: {d.description} ({formatCurrency(d.amount ?? 0)})
               </li>
             ))}
           </>

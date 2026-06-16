@@ -50,28 +50,121 @@ export type Anomaly = components['schemas']['Anomaly']
 // Historical Data
 export type MonthlySnapshot = components['schemas']['MonthlySnapshot']
 
-// Chat
-export type ChatAnalysisRequest = components['schemas']['ChatAnalysisRequest']
+// Chat v3 Contracts
+// These are legacy frontend-only render contracts. The current backend OpenAPI
+// schema no longer exposes them as named components, but stale contract widgets
+// still consume the shapes directly.
+export interface ChatAnalysisRequest {
+  query: string
+  context?: Record<string, unknown> | null
+}
 
-// Chat v3 Contracts (will be available after running `npm run codegen`)
-// These types are auto-generated from backend Pydantic models
-export type TacticalActionProtocol = components['schemas']['TacticalActionProtocol']
-export type StrategicSimulationMatrix = components['schemas']['StrategicSimulationMatrix']
-export type DeepContextFramework = components['schemas']['DeepContextFramework']
-export type GeneralAdviceResponse = components['schemas']['GeneralAdviceResponse']
+export interface MonetaryAmount {
+  amount?: number | string | null
+  currency?: string | null
+  confidence_interval?: string | null
+}
+
+export interface SummaryCard {
+  headline: string
+  primary_rationale: string
+  urgency_level: UrgencyLevel
+}
+
+export interface ExecutionStep {
+  step_number: number
+  action: string
+  details?: string | null
+  estimated_value?: MonetaryAmount | null
+}
+
+export interface ComplianceAudit {
+  blocked?: boolean
+  block_reason?: string | null
+  warnings?: string[]
+  guardian_verified?: boolean
+}
+
+export interface TacticalActionProtocol {
+  response_type?: 'tactical_action'
+  decision_id: string
+  intent?: IntentType | string
+  summary_card: SummaryCard
+  quantitative_impact: {
+    cash_inflow_estimate?: MonetaryAmount | null
+    tax_liability_reserved?: MonetaryAmount | null
+    [key: string]: unknown
+  }
+  execution_plan: ExecutionStep[]
+  compliance_audit?: ComplianceAudit
+  data_sources?: unknown
+}
+
+export interface Scenario {
+  scenario_id: string
+  scenario_name: string
+  description?: string
+  outcome: {
+    net_worth_outcome?: MonetaryAmount | null
+    liquidity_score?: number
+    risk_level?: 'low' | 'medium' | 'high' | string
+    key_assumptions?: string[]
+    [key: string]: unknown
+  }
+}
+
+export interface StrategicSimulationMatrix {
+  response_type?: 'simulation_matrix'
+  simulation_id?: string
+  simulation_title: string
+  simulation_horizon?: string | null
+  scenarios: Scenario[]
+  decision_metrics: {
+    recommended_scenario?: string | null
+    crossover_point?: string | null
+    break_even_horizon?: string | null
+    confidence_level?: number
+    [key: string]: unknown
+  }
+  sensitivity_analysis?: Array<{
+    variable?: string
+    impact_statement?: string
+    [key: string]: unknown
+  }>
+  monte_carlo_iterations?: number | null
+}
+
+export interface EligibilityItem {
+  requirement: string
+  status: EligibilityStatus
+  notes?: string | null
+}
+
+export interface DeepContextFramework {
+  response_type?: 'deep_context'
+  concept_id: string
+  concept_name: string
+  eli5_explanation: string
+  detailed_explanation?: string | null
+  eligibility_checklist?: EligibilityItem[]
+  guardian_warning?: string | null
+  related_concepts?: string[]
+  external_references?: string[]
+}
+
+export interface GeneralAdviceResponse {
+  response_type?: 'general_advice'
+  status?: string
+  advice?: string
+  assessment?: Record<string, unknown>
+  tactical_options?: string[]
+  [key: string]: unknown
+}
 export type ChatContractResponse =
   | TacticalActionProtocol
   | StrategicSimulationMatrix
   | DeepContextFramework
   | GeneralAdviceResponse
-
-// Contract Sub-types
-export type MonetaryAmount = components['schemas']['MonetaryAmount']
-export type ComplianceAudit = components['schemas']['ComplianceAudit']
-export type SummaryCard = components['schemas']['SummaryCard']
-export type ExecutionStep = components['schemas']['ExecutionStep']
-export type Scenario = components['schemas']['Scenario']
-export type EligibilityItem = components['schemas']['EligibilityItem']
 
 // ============================================================================
 // Legacy note

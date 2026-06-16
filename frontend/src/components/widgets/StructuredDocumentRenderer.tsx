@@ -135,8 +135,14 @@ const InlineTableArtifact = ({ artifact }: { artifact: ArtifactPayload }) => {
   if (artifact.kind !== 'table' || !isRecord(artifact.data)) {
     return null
   }
-  const columns = Array.isArray(artifact.data.columns) ? artifact.data.columns.filter(isRecord) : []
-  const rows = Array.isArray(artifact.data.rows) ? artifact.data.rows.filter(isRecord) : []
+  const rawColumns = artifact.data.columns
+  const rawRows = artifact.data.rows
+  const columns: Record<string, unknown>[] = Array.isArray(rawColumns)
+    ? (rawColumns as unknown[]).filter(isRecord)
+    : []
+  const rows: Record<string, unknown>[] = Array.isArray(rawRows)
+    ? (rawRows as unknown[]).filter(isRecord)
+    : []
   if (columns.length === 0 || rows.length === 0) {
     return null
   }

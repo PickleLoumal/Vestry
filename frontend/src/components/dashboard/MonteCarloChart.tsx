@@ -8,12 +8,21 @@ export interface MonteCarloChartProps {
   data: MonteCarloResult | undefined
 }
 
+type SimulationPathPoint = {
+  year: number
+  p10: number
+  p50: number
+  p90: number
+}
+
 export function MonteCarloChart({ data }: MonteCarloChartProps) {
   const chartPayload = useMemo(() => {
     if (!data?.simulated_paths?.length) {
       return { labels: [] as string[], p10: [] as number[], p50: [] as number[], p90: [] as number[] }
     }
-    const paths = [...data.simulated_paths].sort((a, b) => a.year - b.year)
+    const paths = (data.simulated_paths as SimulationPathPoint[])
+      .filter((p) => Number.isFinite(p.year))
+      .sort((a, b) => a.year - b.year)
     return {
       labels: paths.map((p) => `Year ${p.year}`),
       p10: paths.map((p) => p.p10),

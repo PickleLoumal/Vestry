@@ -27,7 +27,7 @@ export type BudgetPlanScope = '' | 'this_month' | 'from_month'
 
 const DEFAULT_BUDGET_PLAN_ALLOCATION_PALETTE: BudgetAllocationPaletteName = 'earth'
 type CategoryAllocationVisualMode = 'sankey' | 'delta_lines' | 'composition_strip'
-const CATEGORY_ALLOCATION_VISUAL_MODE: CategoryAllocationVisualMode = 'composition_strip'
+const CATEGORY_ALLOCATION_VISUAL_MODE = 'composition_strip' as CategoryAllocationVisualMode
 
 gsap.registerPlugin(useGSAP)
 
@@ -609,7 +609,7 @@ const BudgetPlanApproveScopeDialog = ({
 }) => {
   const [open, setOpen] = useState(false)
   const [scope, setScope] = useState<BudgetPlanScope>('')
-  const scopeInputName = `${item.id}-budget-plan-scope`
+  const scopeInputName = `${item.item_id}-budget-plan-scope`
 
   useEffect(() => {
     if (!open) {

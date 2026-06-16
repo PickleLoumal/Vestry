@@ -1,13 +1,14 @@
 import path from 'node:path'
 import react from '@vitejs/plugin-react'
 import { defineConfig } from 'vite'
+import type { IncomingMessage } from 'node:http'
 
 const apiProxyTarget = process.env.VESTRY_ADMIN_PROXY_TARGET || 'http://127.0.0.1:8000'
 const apiProxy = {
   target: apiProxyTarget,
   changeOrigin: true,
   secure: false,
-  bypass: (req) => {
+  bypass: (req: IncomingMessage) => {
     if (req.method === 'GET' && req.headers.accept?.includes('text/html')) {
       return '/index.html'
     }

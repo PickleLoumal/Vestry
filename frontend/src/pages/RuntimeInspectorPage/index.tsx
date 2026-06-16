@@ -58,12 +58,14 @@ const summarizeEvent = (event: RuntimeStreamEvent): string => {
       return `answer=${event.output.answer.text.length} chars · evidence=${event.output.evidence.records.length}`
     case 'run_failed':
       return event.error.message
+    default:
+      return event.event
   }
 }
 
 export function RuntimeInspectorPage() {
   const [query, setQuery] = useState(DEFAULT_QUERY)
-  const [sessionId, setSessionId] = useState(() => crypto.randomUUID())
+  const [sessionId, setSessionId] = useState<string>(() => crypto.randomUUID())
   const [provider, setProvider] = useState<'gemini' | 'xai'>('gemini')
   const [providerModel, setProviderModel] = useState<string>('gemini-3.5-flash')
   const [events, setEvents] = useState<EventEntry[]>([])

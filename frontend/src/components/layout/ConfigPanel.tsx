@@ -1,5 +1,4 @@
 import { Input } from '../ui'
-import { Select } from '../ui'
 
 export interface ConfigPanelProps {
   apiUrl: string
@@ -27,29 +26,29 @@ export function ConfigPanel({
         <div className="grid grid-cols-1 md:grid-cols-3 gap-6 p-6 pt-0 border-t border-brown-900/5 mt-2">
           <Input
             id="api-url"
-            label="API Endpoint"
+            aria-label="API Endpoint"
             type="text"
             value={apiUrl}
             onChange={(e) => onUrlChange(e.target.value)}
           />
           <Input
             id="api-token"
-            label="Access Token"
+            aria-label="Access Token"
             type="password"
             placeholder="vestry-brain-token…"
             value={apiToken}
             onChange={(e) => onTokenChange(e.target.value)}
           />
-          <Select
+          <select
             id="llm-provider"
-            label="LLM Provider"
             value={provider}
-            onChange={(value) => onProviderChange(value as 'xai' | 'gemini')}
-            options={[
-              { id: 'xai', name: 'xAI / Grok' },
-              { id: 'gemini', name: 'Google Gemini' },
-            ]}
-          />
+            aria-label="LLM Provider"
+            className="flex h-10 w-full rounded-md border border-input bg-background px-3 py-2 text-sm"
+            onChange={(event) => onProviderChange(event.target.value as 'xai' | 'gemini')}
+          >
+            <option value="xai">xAI / Grok</option>
+            <option value="gemini">Google Gemini</option>
+          </select>
         </div>
       </details>
     </section>

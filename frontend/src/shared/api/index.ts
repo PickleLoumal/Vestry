@@ -79,6 +79,17 @@ export type {
   // Chat types
   ChatResult,
   ChatResponse,
+  ChatAnalysisRequest,
+  TacticalActionProtocol,
+  StrategicSimulationMatrix,
+  DeepContextFramework,
+  GeneralAdviceResponse,
+  MonetaryAmount,
+  ComplianceAudit,
+  SummaryCard,
+  ExecutionStep,
+  Scenario,
+  EligibilityItem,
   // Legacy types
   PositionItem,
   Projection,

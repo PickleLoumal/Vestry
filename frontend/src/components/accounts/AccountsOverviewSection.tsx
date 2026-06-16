@@ -227,7 +227,7 @@ export function AccountsOverviewSection({ ledger, accounts }: AccountsOverviewSe
 
             <GrossCompositionStrip
               assetPct={assetPct}
-              aria-label={`Gross composition: ${assetPct.toFixed(0)}% assets, ${liabilityPct.toFixed(0)}% liabilities`}
+              ariaLabel={`Gross composition: ${assetPct.toFixed(0)}% assets, ${liabilityPct.toFixed(0)}% liabilities`}
             />
           </div>
         </div>
@@ -283,10 +283,12 @@ export function AccountsOverviewSection({ ledger, accounts }: AccountsOverviewSe
 
         <p className="sr-only" id="accounts-net-wealth-chart-summary">
           Net worth at the end of the trajectory series:{' '}
-          {formatCurrency(trajectorySummaryNet, m.reportingCurrency, {
-            minimumFractionDigits: 2,
-            maximumFractionDigits: 2,
-          })}
+          {trajectorySummaryNet == null
+            ? 'not available'
+            : formatCurrency(trajectorySummaryNet, m.reportingCurrency, {
+                minimumFractionDigits: 2,
+                maximumFractionDigits: 2,
+              })}
           .
         </p>
 
