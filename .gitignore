@@ -35,6 +35,7 @@ __pycache__/
 
 # Node/npm — never commit dependencies; use package-lock.json at package root only
 node_modules/
+.vercel/
 
 # Local DB snapshots (pg_dump custom-format dumps for SSD relocation; see justfile relocate/unpack)
 backups/
