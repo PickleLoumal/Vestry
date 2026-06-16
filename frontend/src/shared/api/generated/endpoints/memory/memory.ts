@@ -129,7 +129,7 @@ export const getListCuratedMemoryMemoryCuratedGetQueryOptions = <
 
   const queryFn: QueryFunction<Awaited<ReturnType<typeof listCuratedMemoryMemoryCuratedGet>>> = ({
     signal,
-  }) => listCuratedMemoryMemoryCuratedGet(params, { signal })
+  }) => listCuratedMemoryMemoryCuratedGet(params, signal)
 
   return { queryKey, queryFn, ...queryOptions } as UseQueryOptions<
     Awaited<ReturnType<typeof listCuratedMemoryMemoryCuratedGet>>,
@@ -394,7 +394,7 @@ export const getGetDreamProfileMemoryDreamProfileGetQueryOptions = <
 
   const queryFn: QueryFunction<
     Awaited<ReturnType<typeof getDreamProfileMemoryDreamProfileGet>>
-  > = ({ signal }) => getDreamProfileMemoryDreamProfileGet({ signal })
+  > = ({ signal }) => getDreamProfileMemoryDreamProfileGet(signal)
 
   return { queryKey, queryFn, ...queryOptions } as UseQueryOptions<
     Awaited<ReturnType<typeof getDreamProfileMemoryDreamProfileGet>>,
@@ -935,7 +935,7 @@ export const getListProfileSignalsMemoryProfileSignalsGetQueryOptions = <
 
   const queryFn: QueryFunction<
     Awaited<ReturnType<typeof listProfileSignalsMemoryProfileSignalsGet>>
-  > = ({ signal }) => listProfileSignalsMemoryProfileSignalsGet(params, { signal })
+  > = ({ signal }) => listProfileSignalsMemoryProfileSignalsGet(params, signal)
 
   return { queryKey, queryFn, ...queryOptions } as UseQueryOptions<
     Awaited<ReturnType<typeof listProfileSignalsMemoryProfileSignalsGet>>,
@@ -1109,7 +1109,7 @@ export const getGetDreamStatusMemoryDreamStatusGetQueryOptions = <
 
   const queryFn: QueryFunction<Awaited<ReturnType<typeof getDreamStatusMemoryDreamStatusGet>>> = ({
     signal,
-  }) => getDreamStatusMemoryDreamStatusGet({ signal })
+  }) => getDreamStatusMemoryDreamStatusGet(signal)
 
   return { queryKey, queryFn, ...queryOptions } as UseQueryOptions<
     Awaited<ReturnType<typeof getDreamStatusMemoryDreamStatusGet>>,
@@ -1514,7 +1514,7 @@ export const getListDreamRunsMemoryDreamRunsGetQueryOptions = <
 
   const queryFn: QueryFunction<Awaited<ReturnType<typeof listDreamRunsMemoryDreamRunsGet>>> = ({
     signal,
-  }) => listDreamRunsMemoryDreamRunsGet(params, { signal })
+  }) => listDreamRunsMemoryDreamRunsGet(params, signal)
 
   return { queryKey, queryFn, ...queryOptions } as UseQueryOptions<
     Awaited<ReturnType<typeof listDreamRunsMemoryDreamRunsGet>>,
@@ -1671,7 +1671,7 @@ export const getGetDreamRunMemoryDreamRunsRunIdGetQueryOptions = <
 
   const queryFn: QueryFunction<Awaited<ReturnType<typeof getDreamRunMemoryDreamRunsRunIdGet>>> = ({
     signal,
-  }) => getDreamRunMemoryDreamRunsRunIdGet(runId, { signal })
+  }) => getDreamRunMemoryDreamRunsRunIdGet(runId, signal)
 
   return { queryKey, queryFn, enabled: !!runId, ...queryOptions } as UseQueryOptions<
     Awaited<ReturnType<typeof getDreamRunMemoryDreamRunsRunIdGet>>,
@@ -1833,7 +1833,7 @@ export const getGetDreamRunEvidenceMemoryDreamRunsRunIdEvidenceGetQueryOptions =
 
   const queryFn: QueryFunction<
     Awaited<ReturnType<typeof getDreamRunEvidenceMemoryDreamRunsRunIdEvidenceGet>>
-  > = ({ signal }) => getDreamRunEvidenceMemoryDreamRunsRunIdEvidenceGet(runId, { signal })
+  > = ({ signal }) => getDreamRunEvidenceMemoryDreamRunsRunIdEvidenceGet(runId, signal)
 
   return { queryKey, queryFn, enabled: !!runId, ...queryOptions } as UseQueryOptions<
     Awaited<ReturnType<typeof getDreamRunEvidenceMemoryDreamRunsRunIdEvidenceGet>>,
@@ -2161,7 +2161,7 @@ export const getStreamDreamRunEventsMemoryDreamRunsRunIdEventsGetQueryOptions = 
 
   const queryFn: QueryFunction<
     Awaited<ReturnType<typeof streamDreamRunEventsMemoryDreamRunsRunIdEventsGet>>
-  > = ({ signal }) => streamDreamRunEventsMemoryDreamRunsRunIdEventsGet(runId, params, { signal })
+  > = ({ signal }) => streamDreamRunEventsMemoryDreamRunsRunIdEventsGet(runId, params, signal)
 
   return { queryKey, queryFn, enabled: !!runId, ...queryOptions } as UseQueryOptions<
     Awaited<ReturnType<typeof streamDreamRunEventsMemoryDreamRunsRunIdEventsGet>>,

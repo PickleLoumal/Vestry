@@ -118,7 +118,7 @@ export const getListInstallmentsInstallmentsGetQueryOptions = <
 
   const queryFn: QueryFunction<Awaited<ReturnType<typeof listInstallmentsInstallmentsGet>>> = ({
     signal,
-  }) => listInstallmentsInstallmentsGet(params, { signal })
+  }) => listInstallmentsInstallmentsGet(params, signal)
 
   return { queryKey, queryFn, ...queryOptions } as UseQueryOptions<
     Awaited<ReturnType<typeof listInstallmentsInstallmentsGet>>,
