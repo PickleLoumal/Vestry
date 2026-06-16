@@ -189,7 +189,7 @@ async def test_glm_stream_emits_reasoning_and_replays_tool_output() -> None:
         "output_tokens": 7,
         "reasoning_tokens": 2,
     }
-    assert requests[0]["thinking"] == {"type": "enabled"}
+    assert requests[0]["thinking"] == {"type": "enabled", "clear_thinking": False}
     assert requests[0]["tool_stream"] is True
 
     followup_stream = await client.create(
@@ -207,6 +207,18 @@ async def test_glm_stream_emits_reasoning_and_replays_tool_output() -> None:
     )
     _ = [event async for event in followup_stream]
 
+    assert requests[1]["messages"][-2] == {
+        "role": "assistant",
+        "content": "answer",
+        "reasoning_content": "think",
+        "tool_calls": [
+            {
+                "id": "call_1",
+                "type": "function",
+                "function": {"name": "lookup", "arguments": '{"x":1}'},
+            }
+        ],
+    }
     assert requests[1]["messages"][-1] == {
         "role": "tool",
         "tool_call_id": "call_1",
