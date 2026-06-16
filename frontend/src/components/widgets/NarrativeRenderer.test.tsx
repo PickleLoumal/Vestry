@@ -362,6 +362,44 @@ describe('Analysis widgets', () => {
     expect(within(tooltip).queryByText('Ledger account current balance')).not.toBeInTheDocument()
   })
 
+  it('renders period share facts in hovercards with readable target meta', () => {
+    const FactSpan = (widgets as { FactSpan?: ComponentType<Record<string, unknown>> }).FactSpan
+    vi.useFakeTimers()
+
+    render(
+      <FactSpan
+        fact={{
+          ...buildFact(),
+          id: 'q_008',
+          source: 'calc',
+          kind: 'ratio',
+          label: 'Expense Share: 住房',
+          display_value: '35.5%',
+          field_path: 'expense_breakdown.categories.0.share_pct',
+          tool_name: 'quant_get_expenses',
+          calculation_method: '住房 / total expense (this_month)',
+          group: 'expense_share',
+        }}
+      />
+    )
+
+    fireEvent.mouseEnter(screen.getByRole('button', { name: '35.5%' }))
+    act(() => vi.advanceTimersByTime(250))
+
+    const tooltip = screen.getByRole('tooltip')
+    expect(within(tooltip).getByText('Expense share')).toBeInTheDocument()
+    expect(within(tooltip).getByText('Category')).toBeInTheDocument()
+    expect(within(tooltip).getByText('住房')).toBeInTheDocument()
+    expect(within(tooltip).getByText('Period')).toBeInTheDocument()
+    expect(within(tooltip).getByText('this month')).toBeInTheDocument()
+    expect(within(tooltip).getByText('Expenses by period')).toBeInTheDocument()
+    expect(within(tooltip).queryByText('Expense Share: 住房')).not.toBeInTheDocument()
+    expect(within(tooltip).queryByText('quant_get_expenses')).not.toBeInTheDocument()
+    expect(
+      within(tooltip).queryByText('住房 / total expense (this_month)')
+    ).not.toBeInTheDocument()
+  })
+
   it('renders derived runway facts in hovercards with formula and window meta', () => {
     const FactSpan = (widgets as { FactSpan?: ComponentType<Record<string, unknown>> }).FactSpan
     vi.useFakeTimers()
@@ -648,6 +686,96 @@ describe('Analysis widgets', () => {
     expect(screen.queryByText('quant_get_budget_diagnostics')).not.toBeInTheDocument()
     expect(screen.queryByText('ledger_sql/get_budget_category_diagnostics')).not.toBeInTheDocument()
     expect(screen.queryByText(/period=last_3_complete_months/)).not.toBeInTheDocument()
+  })
+
+  it('renders period income and expense totals plus shares without raw tool metadata', () => {
+    const ReferenceList = (widgets as { ReferenceList?: ComponentType<Record<string, unknown>> })
+      .ReferenceList
+
+    render(
+      <ReferenceList
+        defaultOpen
+        facts={[
+          {
+            ...buildFact(),
+            id: 'q_001',
+            label: 'Total Income',
+            display_value: '15,838.00 HKD',
+            field_path: 'income_breakdown.total_income',
+            tool_name: 'quant_get_income',
+            api_endpoint: 'ledger_sql/get_income_by_period',
+            group: 'income_total',
+            query_timestamp: '2026-06-16T11:58:00',
+          },
+          {
+            ...buildFact(),
+            id: 'q_006',
+            label: 'Total Expense',
+            display_value: '14,655.09 HKD',
+            field_path: 'expense_breakdown.total_expense',
+            tool_name: 'quant_get_expenses',
+            api_endpoint: 'ledger_sql/get_expenses_by_period',
+            calculation_method: 'period=this_month; group_by=category',
+            group: 'expense_total',
+            query_timestamp: '2026-06-16T11:58:00',
+          },
+          {
+            ...buildFact(),
+            id: 'q_003',
+            source: 'calc',
+            kind: 'ratio',
+            label: 'Income Share: 工资',
+            display_value: '99.8%',
+            field_path: 'income_breakdown.sources.0.share_pct',
+            tool_name: 'quant_get_income',
+            calculation_method: '工资 / total income (this_month)',
+            group: 'income_share',
+            query_timestamp: '2026-06-16T11:58:00',
+            fact_scope: 'derived',
+          },
+          {
+            ...buildFact(),
+            id: 'q_008',
+            source: 'calc',
+            kind: 'ratio',
+            label: 'Expense Share: 住房',
+            display_value: '35.5%',
+            field_path: 'expense_breakdown.categories.0.share_pct',
+            tool_name: 'quant_get_expenses',
+            calculation_method: '住房 / total expense (this_month)',
+            group: 'expense_share',
+            query_timestamp: '2026-06-16T11:58:00',
+            fact_scope: 'derived',
+          },
+        ]}
+      />
+    )
+
+    expect(screen.getByText('Total income')).toBeInTheDocument()
+    expect(screen.getByText('Total expense')).toBeInTheDocument()
+    expect(screen.getByText('Income share')).toBeInTheDocument()
+    expect(screen.getByText('Expense share')).toBeInTheDocument()
+    expect(screen.getByText('Income source:')).toBeInTheDocument()
+    expect(screen.getByText('工资')).toBeInTheDocument()
+    expect(screen.getByText('Category:')).toBeInTheDocument()
+    expect(screen.getByText('住房')).toBeInTheDocument()
+    expect(screen.getAllByText('Period:')).toHaveLength(3)
+    expect(screen.getAllByText('this month')).toHaveLength(3)
+    expect(screen.getByText('Group by:')).toBeInTheDocument()
+    expect(screen.getByText('category')).toBeInTheDocument()
+    expect(screen.getAllByText('Income by period')).toHaveLength(2)
+    expect(screen.getAllByText('Expenses by period')).toHaveLength(2)
+    expect(screen.getAllByText('Jun 16, 11:58')).toHaveLength(4)
+    expect(screen.queryByText('q_001')).not.toBeInTheDocument()
+    expect(screen.queryByText('q_003')).not.toBeInTheDocument()
+    expect(screen.queryByText('q_006')).not.toBeInTheDocument()
+    expect(screen.queryByText('quant_get_income')).not.toBeInTheDocument()
+    expect(screen.queryByText('quant_get_expenses')).not.toBeInTheDocument()
+    expect(screen.queryByText('ledger_sql/get_income_by_period')).not.toBeInTheDocument()
+    expect(screen.queryByText('ledger_sql/get_expenses_by_period')).not.toBeInTheDocument()
+    expect(screen.queryByText('period=this_month; group_by=category')).not.toBeInTheDocument()
+    expect(screen.queryByText('工资 / total income (this_month)')).not.toBeInTheDocument()
+    expect(screen.queryByText('住房 / total expense (this_month)')).not.toBeInTheDocument()
   })
 
   it('renders common quant and account facts in the source list with stable titles and readable meta', () => {

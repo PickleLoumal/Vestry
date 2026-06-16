@@ -19,6 +19,8 @@ const distributionTitles = new Map([
 
 const calculationMetaLabels = new Map([
   ['period', 'Period'],
+  ['categories', 'Categories'],
+  ['group_by', 'Group by'],
   ['category_type', 'Category type'],
   ['active_months', 'Active months'],
   ['zero_months', 'Zero months'],
@@ -66,6 +68,8 @@ const readableSource = (fact: FactRow): string | null => {
     if (apiLabel) return apiLabel
   }
   if (fact.tool_name === 'ledger_accounts_read') return 'Account summary'
+  if (fact.tool_name === 'quant_get_income') return 'Income by period'
+  if (fact.tool_name === 'quant_get_expenses') return 'Expenses by period'
   if (fact.tool_name === 'quant_get_balance') return 'Net worth ledger'
   if (fact.tool_name === 'quant_deep_scan') return 'Financial scan'
   if (fact.tool_name === 'quant_get_budget_diagnostics') return 'Budget diagnostics'
@@ -267,6 +271,28 @@ const getDerivedCalcFactDisplay = (fact: FactRow): PresentedFactDisplay | null =
 
 const getCategoryFactDisplay = (fact: FactRow): PresentedFactDisplay | null => {
   if (
+    fact.group === 'income_total' ||
+    fact.field_path === 'income_breakdown.total_income' ||
+    /^Total Income$/i.test(fact.label)
+  ) {
+    return {
+      title: 'Total income',
+      meta: withSource(fact, calculationMetaRows(fact.calculation_method)),
+    }
+  }
+
+  if (
+    fact.group === 'expense_total' ||
+    fact.field_path === 'expense_breakdown.total_expense' ||
+    /^Total Expense$/i.test(fact.label)
+  ) {
+    return {
+      title: 'Total expense',
+      meta: withSource(fact, calculationMetaRows(fact.calculation_method)),
+    }
+  }
+
+  if (
     fact.group === 'expense_category' ||
     fact.api_endpoint === 'ledger_sql/get_expenses_by_period'
   ) {
@@ -284,6 +310,67 @@ const getCategoryFactDisplay = (fact: FactRow): PresentedFactDisplay | null => {
     return {
       title: 'Income total',
       meta: withSource(fact, [{ label: 'Income source', value: source }]),
+    }
+  }
+
+  return null
+}
+
+const shareTargetFromCalculationMethod = (
+  method: string | null | undefined,
+  denominator: string
+): string | null => {
+  const trimmed = method?.trim()
+  if (!trimmed) return null
+  const [rawTarget] = trimmed.split(new RegExp(`\\s*/\\s*${denominator}`, 'i'))
+  return nonEmpty(cleanDisplayValue(rawTarget ?? ''))
+}
+
+const sharePeriodFromCalculationMethod = (method: string | null | undefined): string | null => {
+  const match = method?.match(/\(([^)]+)\)\s*$/)
+  return match?.[1] ? cleanDisplayValue(match[1]) : null
+}
+
+const isIncomeShareFact = (fact: FactRow): boolean =>
+  fact.group === 'income_share' ||
+  (fact.field_path?.startsWith('income_breakdown.sources.') === true &&
+    fact.field_path.endsWith('.share_pct')) ||
+  /^Income Share(?::|$)/i.test(fact.label)
+
+const isExpenseShareFact = (fact: FactRow): boolean =>
+  fact.group === 'expense_share' ||
+  (fact.field_path?.startsWith('expense_breakdown.categories.') === true &&
+    fact.field_path.endsWith('.share_pct')) ||
+  /^Expense Share(?::|$)/i.test(fact.label)
+
+const getShareFactDisplay = (fact: FactRow): PresentedFactDisplay | null => {
+  if (isIncomeShareFact(fact)) {
+    const source =
+      rawFieldAt(fact, 0) ??
+      labelMatch(fact.label, /^Income Share:\s*(.+)$/i) ??
+      shareTargetFromCalculationMethod(fact.calculation_method, 'total income')
+    const period = sharePeriodFromCalculationMethod(fact.calculation_method)
+    return {
+      title: 'Income share',
+      meta: withSource(fact, [
+        source ? { label: 'Income source', value: source } : null,
+        period ? { label: 'Period', value: period } : null,
+      ]),
+    }
+  }
+
+  if (isExpenseShareFact(fact)) {
+    const category =
+      rawFieldAt(fact, 0) ??
+      labelMatch(fact.label, /^Expense Share:\s*(.+)$/i) ??
+      shareTargetFromCalculationMethod(fact.calculation_method, 'total expense')
+    const period = sharePeriodFromCalculationMethod(fact.calculation_method)
+    return {
+      title: 'Expense share',
+      meta: withSource(fact, [
+        category ? { label: 'Category', value: category } : null,
+        period ? { label: 'Period', value: period } : null,
+      ]),
     }
   }
 
@@ -323,4 +410,5 @@ export const getPresentedFactDisplay = (fact: FactRow): PresentedFactDisplay | n
   getCashflowFactDisplay(fact) ??
   getDerivedCalcFactDisplay(fact) ??
   getCategoryFactDisplay(fact) ??
+  getShareFactDisplay(fact) ??
   getAccountFactDisplay(fact)

@@ -1,5 +1,6 @@
 import mastercardSymbolUrl from '@/assets/cards/mastercard-symbol.svg'
 import { MonthlyPaceCard } from '@/components/budgeting/MonthlyPaceCard'
+import { ConfidenceMeter, type MatchConfidence } from '@/components/common'
 import { AskQuestionCard } from '@/pages/ChatPage/AskQuestionCard'
 import { ToolPermissionCard } from '@/pages/ChatPage/ToolPermissionCard'
 import type { ToolPermissionState } from '@/pages/ChatPage/types'
@@ -119,34 +120,6 @@ function ApprovalGateVignette() {
  * output (top_account / top_category / suggested_tags, per-field confidence,
  * matched_terms, match_count, match_basis, per-candidate score).
  */
-type MatchConfidence = 'high' | 'medium' | 'low'
-
-const CONFIDENCE_BARS: Record<MatchConfidence, number> = { high: 3, medium: 2, low: 1 }
-/** Restrained, single-step accents — emerald / amber / muted zinc. */
-const CONFIDENCE_STYLE: Record<MatchConfidence, { bar: string; text: string }> = {
-  high: { bar: 'bg-emerald-600/80', text: 'text-emerald-700' },
-  medium: { bar: 'bg-amber-500/80', text: 'text-amber-600' },
-  low: { bar: 'bg-zinc-400', text: 'text-zinc-500' },
-}
-
-function ConfidenceMeter({ level, percent }: { level: MatchConfidence; percent: number }) {
-  const filled = CONFIDENCE_BARS[level]
-  const style = CONFIDENCE_STYLE[level]
-  return (
-    <span className="inline-flex items-center gap-1.5">
-      <span className="flex items-end gap-[2px]" aria-hidden>
-        {[0, 1, 2].map((bar) => (
-          <span
-            key={bar}
-            className={cn('w-[3px] rounded-[1px]', bar < filled ? style.bar : 'bg-zinc-200')}
-            style={{ height: `${5 + bar * 2}px` }}
-          />
-        ))}
-      </span>
-      <span className={cn('text-[11px] tabular-nums tracking-tight', style.text)}>{percent}%</span>
-    </span>
-  )
-}
 
 const MATCH_FIELDS: { label: string; value: string; confidence: MatchConfidence; percent: number }[] =
   [
