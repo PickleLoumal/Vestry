@@ -1874,7 +1874,7 @@ export const appendThinkingSteps = (
     return []
   }
 
-  const combined = [...(existing ?? []), ...(next ?? [])]
+  const combined = coalesceAdjacentReasoningDeltas([...(existing ?? []), ...(next ?? [])])
   if (combined.length <= limit) {
     return combined
   }
@@ -1884,6 +1884,33 @@ export const appendThinkingSteps = (
   }
 
   return [combined[0], ...combined.slice(-(limit - 1))]
+}
+
+const isThinkingReasoningDelta = (
+  event: ThinkingTimelineEvent
+): event is Extract<ThinkingTimelineEvent, { type: 'reasoning_delta' }> =>
+  event.type === 'reasoning_delta'
+
+const coalesceAdjacentReasoningDeltas = (
+  steps: ThinkingTimelineEvent[]
+): ThinkingTimelineEvent[] => {
+  const out: ThinkingTimelineEvent[] = []
+
+  for (const step of steps) {
+    const previous = out[out.length - 1]
+    if (previous && isThinkingReasoningDelta(previous) && isThinkingReasoningDelta(step)) {
+      out[out.length - 1] = {
+        ...previous,
+        text: `${previous.text}${step.text}`,
+        timestamp: previous.timestamp || step.timestamp,
+        elapsed_ms: Math.max(previous.elapsed_ms ?? 0, step.elapsed_ms ?? 0),
+      }
+      continue
+    }
+    out.push(step)
+  }
+
+  return out
 }
 
 export const upsertFactRows = (existing: FactRow[] | undefined, nextFact: FactRow): FactRow[] => {
@@ -2034,8 +2061,7 @@ export const estimateLlmRunCostUsd = (
   }
 
   const tier = resolveLlmPricingTier(modelId)
-  const billableOutput =
-    outputTokens + (tier.billReasoningAsOutput ? reasoningTokens : 0)
+  const billableOutput = outputTokens + (tier.billReasoningAsOutput ? reasoningTokens : 0)
   const inputCost = (inputTokens / 1_000_000) * tier.inputPerMTok
   const outputCost = (billableOutput / 1_000_000) * tier.outputPerMTok
   return inputCost + outputCost

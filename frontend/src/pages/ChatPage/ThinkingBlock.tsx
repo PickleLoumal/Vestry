@@ -5,10 +5,7 @@ import { AnimatePresence, motion, useReducedMotion } from 'framer-motion'
 import { memo, useEffect, useId, useLayoutEffect, useMemo, useRef, useState } from 'react'
 import type { ReactNode } from 'react'
 import type { ReasoningDeltaEvent, ThinkingTimelineEvent } from './types'
-import {
-  formatRunCostSummary,
-  resolveLlmPricingTier,
-} from './chatStreamUtils'
+import { formatRunCostSummary, resolveLlmPricingTier } from './chatStreamUtils'
 
 type MetadataValue = Record<string, unknown>
 
@@ -70,8 +67,14 @@ const adjustThinkingToggleSpacer = (metrics: ThinkingToggleMetrics | null) => {
   if (!metrics) {
     return
   }
-  const { scroller, reserve, tailSpacer, beforeScrollTop, beforeScrollHeight, beforeTailSpacerHeight } =
-    metrics
+  const {
+    scroller,
+    reserve,
+    tailSpacer,
+    beforeScrollTop,
+    beforeScrollHeight,
+    beforeTailSpacerHeight,
+  } = metrics
   const heightDelta = scroller.scrollHeight - beforeScrollHeight
   if (reserve) {
     reserve.style.height = '0px'
@@ -448,8 +451,7 @@ const toBookkeepingMatchItems = (value: unknown): BookkeepingMatchItem[] => {
         date,
         sourceAccount:
           typeof record.source_account === 'string' ? record.source_account.trim() : null,
-        categoryPath:
-          typeof record.category_path === 'string' ? record.category_path.trim() : null,
+        categoryPath: typeof record.category_path === 'string' ? record.category_path.trim() : null,
       } satisfies BookkeepingMatchItem
     })
     .filter((item): item is BookkeepingMatchItem => item !== null)
@@ -568,9 +570,7 @@ const extractToolDisplayData = (toolName: string | null, meta: MetadataValue): T
         })
       }
       const runwayMonths =
-        typeof s.net_burn_runway_months === 'number'
-          ? s.net_burn_runway_months
-          : s.runway_months
+        typeof s.net_burn_runway_months === 'number' ? s.net_burn_runway_months : s.runway_months
       const mo = typeof runwayMonths === 'number' ? runwayMonths : null
       if (mo != null && Number.isFinite(mo)) {
         out.indicatorValues.push({
@@ -582,9 +582,7 @@ const extractToolDisplayData = (toolName: string | null, meta: MetadataValue): T
         })
       }
       const runwayStatus =
-        typeof s.net_burn_runway_status === 'string'
-          ? s.net_burn_runway_status
-          : s.runway_status
+        typeof s.net_burn_runway_status === 'string' ? s.net_burn_runway_status : s.runway_status
       if (typeof runwayStatus === 'string') {
         out.indicatorValues.push({ indicator: 'Net-Burn Status', value: runwayStatus })
       }
@@ -637,18 +635,8 @@ const extractToolDisplayData = (toolName: string | null, meta: MetadataValue): T
         'Zero-Income Coverage After Spend',
         fmtRunwayMo
       )
-      pushNum(
-        sim,
-        'net_burn_runway_post_months',
-        'Net-Burn Runway After Spend',
-        fmtRunwayMo
-      )
-      pushNum(
-        sim,
-        'recovery_months_to_restore_spend',
-        'Recovery To Restore Spend',
-        fmtRunwayMo
-      )
+      pushNum(sim, 'net_burn_runway_post_months', 'Net-Burn Runway After Spend', fmtRunwayMo)
+      pushNum(sim, 'recovery_months_to_restore_spend', 'Recovery To Restore Spend', fmtRunwayMo)
     }
   }
 
@@ -861,10 +849,7 @@ function structuredLabelRemainder(
   verb: string,
   state: ToolDisplayMetadata['state']
 ): string {
-  if (
-    state === 'success' &&
-    (verb === TOOL_FINISHED_VERB || verb === RUNTIME_SKILL_SUCCESS_VERB)
-  ) {
+  if (state === 'success' && (verb === TOOL_FINISHED_VERB || verb === RUNTIME_SKILL_SUCCESS_VERB)) {
     return stripFinishedCompletionPrefixes(label)
   }
   return stripStructuredVerbPrefix(label, verb)
@@ -1844,13 +1829,9 @@ const ToolStepRow = ({ step }: { step: LogChunk }) => {
         {isExpanded && (
           <motion.div
             id={panelId}
-            initial={
-              shouldReduceMotion ? false : { opacity: 0, maxHeight: 0 }
-            }
+            initial={shouldReduceMotion ? false : { opacity: 0, maxHeight: 0 }}
             animate={{ opacity: 1, maxHeight: TOOL_METADATA_PANEL_MAX_HEIGHT_PX }}
-            exit={
-              shouldReduceMotion ? { opacity: 0 } : { opacity: 0, maxHeight: 0 }
-            }
+            exit={shouldReduceMotion ? { opacity: 0 } : { opacity: 0, maxHeight: 0 }}
             transition={
               shouldReduceMotion
                 ? { duration: 0 }
@@ -1908,7 +1889,8 @@ const thinkingDurationMsFromTimestamps = (
   if (!Number.isFinite(thinkingStartMs) || thinkingStartMs < 1_000_000_000_000) return undefined
   let maxTs: number | undefined
   for (const s of steps) {
-    if (!('timestamp' in s) || typeof s.timestamp !== 'number' || !Number.isFinite(s.timestamp)) continue
+    if (!('timestamp' in s) || typeof s.timestamp !== 'number' || !Number.isFinite(s.timestamp))
+      continue
     if (s.timestamp < 1_000_000_000_000) continue
     if (maxTs === undefined || s.timestamp > maxTs) maxTs = s.timestamp
   }
@@ -2153,8 +2135,7 @@ const ThinkingBlockComponent = ({
             // distinct call_ids and must both render.
             const prevCallId = getCallId(prev.step)
             const callId = getCallId(event)
-            const sameInvocation =
-              prevCallId === null || callId === null || prevCallId === callId
+            const sameInvocation = prevCallId === null || callId === null || prevCallId === callId
             if (sameInvocation) continue
           }
         }
@@ -2162,17 +2143,30 @@ const ThinkingBlockComponent = ({
       }
     }
 
-    const hasReasoningDeltas = steps.some(isReasoningDelta)
-    if (!hasReasoningDeltas && reasoningText) {
-      segments.unshift({ kind: 'reasoning', text: reasoningText })
-    }
-    for (const seg of segments) {
+    const reasoningDeltaText = segments
+      .filter(
+        (seg): seg is Extract<InterleavedSegment, { kind: 'reasoning' }> => seg.kind === 'reasoning'
+      )
+      .map((seg) => seg.text)
+      .join('')
+    const cleanedReasoningText = reasoningText ? stripRetrievalContextNotices(reasoningText) : ''
+    const cleanedDeltaText = stripRetrievalContextNotices(reasoningDeltaText)
+    const shouldUseReasoningText =
+      cleanedReasoningText.length > 0 && cleanedReasoningText.length > cleanedDeltaText.length
+    const displaySegments = shouldUseReasoningText
+      ? [
+          { kind: 'reasoning' as const, text: cleanedReasoningText },
+          ...segments.filter((seg) => seg.kind !== 'reasoning'),
+        ]
+      : segments
+
+    for (const seg of displaySegments) {
       if (seg.kind === 'reasoning') {
         seg.text = stripRetrievalContextNotices(seg.text)
       }
     }
 
-    return segments
+    return displaySegments
   }, [steps, reasoningText])
 
   const currentStageLabel = useMemo((): string | null => {
@@ -2193,11 +2187,7 @@ const ThinkingBlockComponent = ({
           display.user_facing_name
         ) {
           headline = display.user_facing_name
-        } else if (
-          display?.state === 'running' &&
-          displayLabel &&
-          headline === displayLabel
-        ) {
+        } else if (display?.state === 'running' && displayLabel && headline === displayLabel) {
           const rest = stripStructuredVerbPrefix(displayLabel, 'Calling')
           if (rest.length > 0) {
             headline = rest
@@ -2391,8 +2381,7 @@ const ThinkingBlockComponent = ({
               className="py-0 text-sm text-zinc-500 group-hover:text-zinc-800 transition-colors"
               title={runCostTitle}
             >
-              Thought for {elapsedSeconds}s
-              {runCostLabel ? ` · ${runCostLabel}` : null}
+              Thought for {elapsedSeconds}s{runCostLabel ? ` · ${runCostLabel}` : null}
             </span>
             <motion.span
               aria-hidden="true"

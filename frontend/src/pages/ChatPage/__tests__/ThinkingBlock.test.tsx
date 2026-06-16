@@ -13,10 +13,9 @@ vi.mock('framer-motion', () => {
       get: (_target, prop) => {
         const key = String(prop)
         if (!cache.has(key)) {
-          cache.set(
-            key,
-            ({ children, ...props }: { children?: ReactNode }) => <div {...props}>{children}</div>
-          )
+          cache.set(key, ({ children, ...props }: { children?: ReactNode }) => (
+            <div {...props}>{children}</div>
+          ))
         }
         return cache.get(key)
       },
@@ -112,6 +111,45 @@ describe('ThinkingBlock', () => {
     )
 
     expect(screen.getByText(/\[ref:q_001\]/)).toBeInTheDocument()
+  })
+
+  it('uses accumulated reasoning text when retained timeline deltas are shorter', () => {
+    render(
+      <ThinkingBlock
+        steps={[
+          { type: 'reasoning_delta', text: 'last chunk', timestamp: 2, elapsed_ms: 2000 },
+          {
+            type: 'log',
+            agent: 'orchestrator',
+            action: 'Completed Skill',
+            timestamp: 3,
+            elapsed_ms: 2100,
+            metadata: {
+              tool: 'Skill',
+              call_id: 'skill_1',
+              display: {
+                user_facing_name: 'fact citation & ref markers',
+                group: 'runtime',
+                collapse_kind: 'default',
+                result_kind: 'text',
+                transparent_wrapper: false,
+                render_grouped: false,
+                state: 'success',
+                label: null,
+              },
+            },
+          },
+        ]}
+        startTime={0}
+        isComplete={false}
+        reasoningText="first chunk middle chunk last chunk"
+      />
+    )
+
+    const timeline = within(screen.getByRole('region', { name: 'Thinking timeline' }))
+    expect(screen.getByText(/first chunk middle chunk last chunk/)).toBeInTheDocument()
+    expect(screen.queryByText(/^last chunk$/)).not.toBeInTheDocument()
+    expect(timeline.getByText('fact citation & ref markers')).toBeInTheDocument()
   })
 
   it('prefers structured display labels for the live stage header', () => {
@@ -387,9 +425,7 @@ describe('ThinkingBlock', () => {
       },
     })
 
-    render(
-      <ThinkingBlock steps={[step(1), step(2)]} startTime={0} isComplete={false} />
-    )
+    render(<ThinkingBlock steps={[step(1), step(2)]} startTime={0} isComplete={false} />)
 
     const timeline = within(screen.getByRole('region', { name: 'Thinking timeline' }))
     expect(timeline.getAllByText('fact citation & ref markers')).toHaveLength(1)

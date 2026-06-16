@@ -711,6 +711,48 @@ describe('remaining extracted stream helpers', () => {
     expect(next.map((item) => item.action)).toEqual(['step-1', 'step-3', 'step-4', 'step-5'])
   })
 
+  it('coalesces adjacent reasoning deltas before applying the retention limit', async () => {
+    const { appendThinkingSteps } = (await import('../chatStreamUtils')) as unknown as {
+      appendThinkingSteps: (
+        existing: Array<{
+          type: 'reasoning_delta'
+          text: string
+          timestamp: number
+          elapsed_ms: number
+        }>,
+        next: Array<{
+          type: 'reasoning_delta'
+          text: string
+          timestamp: number
+          elapsed_ms: number
+        }>,
+        limit?: number
+      ) => Array<{ type: 'reasoning_delta'; text: string; timestamp: number; elapsed_ms: number }>
+    }
+
+    const delta = (text: string, elapsedMs: number) => ({
+      type: 'reasoning_delta' as const,
+      text,
+      timestamp: elapsedMs,
+      elapsed_ms: elapsedMs,
+    })
+
+    const next = appendThinkingSteps(
+      [delta('first ', 10), delta('second ', 20)],
+      [delta('third ', 30), delta('fourth', 40)],
+      2
+    )
+
+    expect(next).toEqual([
+      {
+        type: 'reasoning_delta',
+        text: 'first second third fourth',
+        timestamp: 10,
+        elapsed_ms: 40,
+      },
+    ])
+  })
+
   it('upserts sources by url', async () => {
     const { upsertSourceRows } = (await import('../chatStreamUtils')) as unknown as {
       upsertSourceRows: (existing: SourceRow[] | undefined, next: SourceRow) => SourceRow[]
@@ -1737,8 +1779,20 @@ describe('runtimeEventToThinkingTimeline — skill discovery retrieval', () => {
         source: 'skill',
         query: 'evaluate AAPL',
         items: [
-          { provenance: { provenance_id: 'skill:inv-stock-eval', source_kind: 'system', title: 'inv-stock-eval' } },
-          { provenance: { provenance_id: 'skill:fs-dcf-model', source_kind: 'system', title: 'fs-dcf-model' } },
+          {
+            provenance: {
+              provenance_id: 'skill:inv-stock-eval',
+              source_kind: 'system',
+              title: 'inv-stock-eval',
+            },
+          },
+          {
+            provenance: {
+              provenance_id: 'skill:fs-dcf-model',
+              source_kind: 'system',
+              title: 'fs-dcf-model',
+            },
+          },
         ],
       },
       { timestamp: 1000, elapsedMs: 50 }
