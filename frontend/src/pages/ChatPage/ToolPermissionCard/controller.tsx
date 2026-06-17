@@ -25,8 +25,9 @@ import { Badge } from '@/components/ui/badge'
 import { Separator } from '@/components/ui/separator'
 import { cn } from '@/lib/utils'
 import { useListCategoriesCategoriesGet } from '@/shared/api'
+import { Cancel01Icon, Tick02Icon } from '@hugeicons/core-free-icons'
+import { HugeiconsIcon } from '@hugeicons/react'
 import { type BusinessTagsPayload, ledgerBusinessTagCoveredByOptions } from '@/shared/businessTags'
-import { Check } from 'lucide-react'
 import type { ProposalItemView } from '../proposals/types'
 import type { BudgetPlanScope } from './budgetPlan'
 import { BudgetPlanCarousel } from './budgetPlan/BudgetPlanCarousel'
@@ -79,6 +80,28 @@ const transactionCategoryBucket = (txnType: string): 'income' | 'expense' =>
     : 'expense'
 
 function ProposalStatusIndicator({ status }: { status: string }) {
+  if (status === 'approved') {
+    return (
+      <div className="inline-flex shrink-0 items-center gap-1.5 text-[12px] font-medium leading-none text-emerald-700">
+        <span className="inline-flex size-3.5 items-center justify-center rounded-full bg-emerald-600 text-white">
+          <HugeiconsIcon icon={Tick02Icon} size={10} strokeWidth={3} aria-hidden />
+        </span>
+        <span>{proposalStatusLabel(status)}</span>
+      </div>
+    )
+  }
+
+  if (status === 'rejected') {
+    return (
+      <div className="inline-flex shrink-0 items-center gap-1.5 text-[12px] font-medium leading-none text-zinc-500">
+        <span className="inline-flex size-3.5 items-center justify-center rounded-full bg-zinc-400 text-white">
+          <HugeiconsIcon icon={Cancel01Icon} size={10} strokeWidth={3} aria-hidden />
+        </span>
+        <span>{proposalStatusLabel(status)}</span>
+      </div>
+    )
+  }
+
   if (status !== 'pending') {
     return (
       <Badge variant={proposalStatusBadgeVariant(status)} size="sm" className="shrink-0">
@@ -90,7 +113,7 @@ function ProposalStatusIndicator({ status }: { status: string }) {
   return (
     <div className="inline-flex shrink-0 items-center gap-1.5 text-[12px] font-medium leading-none text-orange-600">
       <span className="inline-flex size-3.5 items-center justify-center rounded-full bg-orange-500 text-white">
-        <Check className="size-2.5" strokeWidth={3} aria-hidden />
+        <HugeiconsIcon icon={Tick02Icon} size={10} strokeWidth={3} aria-hidden />
       </span>
       <span>Flagged for review</span>
     </div>

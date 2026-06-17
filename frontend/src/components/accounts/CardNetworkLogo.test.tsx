@@ -28,5 +28,15 @@ describe('CardNetworkLogo', () => {
     const logo = container.querySelector('img')
     expect(logo).not.toBeNull()
     expect(logo).toHaveAttribute('data-card-network', 'unionpay')
+    expect(logo).toHaveAttribute('data-card-logo-tone', 'brand')
+  })
+
+  it('keeps the UnionPay monochrome artwork available as a silver tone', () => {
+    const { container } = render(<CardNetworkLogo network="unionpay" tone="silver" />)
+
+    const logo = container.querySelector('img')
+    expect(logo).not.toBeNull()
+    expect(logo).toHaveAttribute('data-card-network', 'unionpay')
+    expect(logo).toHaveAttribute('data-card-logo-tone', 'silver')
   })
 })

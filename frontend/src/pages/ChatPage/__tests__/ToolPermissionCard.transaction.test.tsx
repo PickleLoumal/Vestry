@@ -67,6 +67,25 @@ describe('ToolPermissionCard.transaction', () => {
     expect(screen.queryByRole('button', { name: 'Edit line item' })).not.toBeInTheDocument()
   })
 
+  it('renders approved and rejected proposal statuses as inline status indicators', () => {
+    const approvedGroup = buildProposalGroup(['固定支出'])
+    approvedGroup.status = 'approved'
+    approvedGroup.items = approvedGroup.items.map((item) => ({ ...item, status: 'approved' }))
+    const rejectedGroup = buildProposalGroup(['固定支出'])
+    rejectedGroup.status = 'rejected'
+    rejectedGroup.items = rejectedGroup.items.map((item) => ({ ...item, status: 'rejected' }))
+
+    const { rerender } = render(
+      <ToolPermissionCard proposalGroup={approvedGroup} messageId={42} canAct />
+    )
+
+    expect(screen.getByText('Approved').parentElement).toHaveClass('inline-flex')
+
+    rerender(<ToolPermissionCard proposalGroup={rejectedGroup} messageId={42} canAct />)
+
+    expect(screen.getByText('Rejected').parentElement).toHaveClass('inline-flex')
+  })
+
   it('renders the account card network logo in transaction proposal account pills', () => {
     const proposalGroup = buildProposalGroup(['固定支出'])
     proposalGroup.items[0].current_revision.payload.source_account_id = 'acct_unionpay'

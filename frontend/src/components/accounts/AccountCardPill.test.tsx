@@ -10,7 +10,7 @@ describe('AccountCardPill', () => {
     )
 
     expect(container.querySelector('[data-card-network="unionpay"]')).not.toBeNull()
-    expect(container.querySelector('[data-card-logo-tone="silver"]')).not.toBeNull()
+    expect(container.querySelector('[data-card-logo-tone="brand"]')).not.toBeNull()
     expect(screen.getByText('•••• 3197')).toBeInTheDocument()
   })
 
