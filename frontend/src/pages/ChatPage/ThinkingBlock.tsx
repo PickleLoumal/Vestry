@@ -20,8 +20,25 @@ type TickerValueItem = {
 type IndicatorValueItem = {
   indicator: string
   value?: number | string | null
+  currency?: string | null
   /** FactRow.group from evidence; contiguous runs shape section breaks in the UI */
   group?: string | null
+  metadata?: Record<string, unknown> | null
+}
+
+type ExpenseTableRow = {
+  category: string
+  dateRange: string | null
+  amount: number | string | null
+  currency: string | null
+  share: number | string | null
+}
+
+type ExpenseTableData = {
+  total: number | string | null
+  totalCurrency: string | null
+  totalDateRange: string | null
+  rows: ExpenseTableRow[]
 }
 
 type AskedQuestionDisplayItem = {
@@ -213,11 +230,14 @@ const toIndicatorValues = (value: unknown): IndicatorValueItem[] =>
     .map((entry) => {
       const rawG = entry.group
       const group = typeof rawG === 'string' && rawG.trim() ? rawG.trim() : null
+      const metadata = asRecord(entry.metadata)
       return {
         indicator: toStringValue(entry.indicator) ?? '',
         value:
           typeof entry.value === 'number' || typeof entry.value === 'string' ? entry.value : null,
+        currency: toStringValue(entry.currency) ?? toStringValue(metadata?.currency),
         group,
+        metadata,
       }
     })
     .filter((entry) => entry.indicator.length > 0)
@@ -324,6 +344,280 @@ const indicatorValueToText = (item: IndicatorValueItem): string => {
   if (v == null) return '—'
   if (typeof v === 'number') return formatNumber(v)
   return v
+}
+
+const splitExpenseAmount = (
+  value: number | string | null,
+  currency: string | null | undefined
+): { numberText: string; currency: string | null } | null => {
+  const displayCurrency = currency?.trim() || null
+  if (value == null) return null
+  if (typeof value === 'number') {
+    return {
+      numberText: formatNumber(value, { maximumFractionDigits: 2 }),
+      currency: displayCurrency,
+    }
+  }
+  const trimmed = value.trim()
+  if (!trimmed) {
+    return null
+  }
+
+  const leadingCurrency = trimmed.match(/^([A-Z]{3})\s+(.+)$/)
+  if (leadingCurrency) {
+    return {
+      numberText: leadingCurrency[2].trim(),
+      currency: displayCurrency ?? leadingCurrency[1],
+    }
+  }
+
+  const trailingCurrency = trimmed.match(/^(.+?)\s+([A-Z]{3})$/)
+  if (trailingCurrency) {
+    return {
+      numberText: trailingCurrency[1].trim(),
+      currency: displayCurrency ?? trailingCurrency[2],
+    }
+  }
+
+  return { numberText: trimmed, currency: displayCurrency }
+}
+
+const renderExpenseAmount = (
+  value: number | string | null,
+  currency: string | null | undefined
+): ReactNode => {
+  const amount = splitExpenseAmount(value, currency)
+  if (!amount) {
+    return '—'
+  }
+
+  return (
+    <span className="inline-flex items-baseline justify-end gap-1 tabular-nums">
+      <span>{amount.numberText}</span>
+      {amount.currency ? (
+        <span className="text-[0.78em] font-medium tracking-normal">{amount.currency}</span>
+      ) : null}
+    </span>
+  )
+}
+
+const formatExpenseShare = (value: number | string | null): string => {
+  if (value == null) return '—'
+  if (typeof value === 'number') {
+    return `${formatNumber(value, { maximumFractionDigits: 1 })}%`
+  }
+  const trimmed = value.trim()
+  if (trimmed.endsWith('%')) {
+    return trimmed
+  }
+  const parsed = Number(trimmed)
+  if (Number.isFinite(parsed)) {
+    return `${formatNumber(parsed, { maximumFractionDigits: 1 })}%`
+  }
+  return trimmed
+}
+
+const stripIndicatorPrefix = (indicator: string, prefix: string): string | null => {
+  const normalized = indicator.trim()
+  const lower = normalized.toLowerCase()
+  const normalizedPrefix = prefix.toLowerCase()
+  if (!lower.startsWith(normalizedPrefix)) {
+    return null
+  }
+  return normalized.slice(prefix.length).replace(/^:\s*/, '').trim() || null
+}
+
+const formatExpensePeriodLabel = (value: string): string => {
+  const normalized = value.trim()
+  if (!normalized) {
+    return ''
+  }
+  return normalized.replace(/_to_/g, ' to ').replace(/_/g, ' ')
+}
+
+const expenseDateRangeFromMetadata = (
+  metadata: Record<string, unknown> | null | undefined
+): string | null => {
+  if (!metadata) {
+    return null
+  }
+  const start =
+    toStringValue(metadata.period_start_date) ??
+    toStringValue(metadata.start_date) ??
+    toStringValue(metadata.date_start)
+  const end =
+    toStringValue(metadata.period_end_date) ??
+    toStringValue(metadata.end_date) ??
+    toStringValue(metadata.date_end)
+  if (start && end) {
+    return `${start} to ${end}`
+  }
+  if (start) {
+    return `from ${start}`
+  }
+  if (end) {
+    return `until ${end}`
+  }
+  const period = toStringValue(metadata.period)
+  return period ? formatExpensePeriodLabel(period) : null
+}
+
+const expenseTableDataFromIndicators = (items: IndicatorValueItem[]): ExpenseTableData | null => {
+  let total: number | string | null = null
+  let totalCurrency: string | null = null
+  let totalDateRange: string | null = null
+  const rowsByCategory = new Map<string, ExpenseTableRow>()
+  const categoryOrder: string[] = []
+
+  const ensureRow = (
+    category: string,
+    dateRange: string | null,
+    currency: string | null
+  ): ExpenseTableRow => {
+    const existing = rowsByCategory.get(category)
+    if (existing) {
+      existing.dateRange = existing.dateRange ?? dateRange
+      existing.currency = existing.currency ?? currency
+      return existing
+    }
+    const row = { category, dateRange, amount: null, currency, share: null } satisfies ExpenseTableRow
+    rowsByCategory.set(category, row)
+    categoryOrder.push(category)
+    return row
+  }
+
+  for (const item of items) {
+    const group = item.group?.trim() || null
+    const indicatorLabel = item.indicator.trim().toLowerCase()
+    const dateRange = expenseDateRangeFromMetadata(item.metadata)
+    const currency = item.currency?.trim() || null
+    const totalLabel = stripIndicatorPrefix(item.indicator, 'Total Expense')
+    if (group === 'expense_total' || indicatorLabel === 'total expense' || totalLabel != null) {
+      total = item.value ?? null
+      totalCurrency = totalCurrency ?? currency
+      totalDateRange = totalDateRange ?? dateRange
+      continue
+    }
+
+    if (group === 'expense_category') {
+      const category = stripIndicatorPrefix(item.indicator, 'Expense') ?? item.indicator.trim()
+      if (category) {
+        ensureRow(category, dateRange, currency).amount = item.value ?? null
+      }
+      continue
+    }
+
+    if (group === 'expense_share') {
+      const category = stripIndicatorPrefix(item.indicator, 'Expense Share') ?? item.indicator.trim()
+      if (category) {
+        ensureRow(category, dateRange, currency).share = item.value ?? null
+      }
+      continue
+    }
+
+    const expenseShare = stripIndicatorPrefix(item.indicator, 'Expense Share')
+    if (expenseShare) {
+      ensureRow(expenseShare, dateRange, currency).share = item.value ?? null
+      continue
+    }
+
+    const expenseCategory = stripIndicatorPrefix(item.indicator, 'Expense')
+    if (expenseCategory) {
+      ensureRow(expenseCategory, dateRange, currency).amount = item.value ?? null
+    }
+  }
+
+  const rows = categoryOrder
+    .map((category) => rowsByCategory.get(category))
+    .filter((row): row is ExpenseTableRow => row != null)
+  totalCurrency = totalCurrency ?? rows.find((row) => row.currency)?.currency ?? null
+  totalDateRange = totalDateRange ?? rows.find((row) => row.dateRange)?.dateRange ?? null
+  if (total == null && rows.length === 0) {
+    return null
+  }
+  return { total, totalCurrency, totalDateRange, rows }
+}
+
+const renderExpenseTable = (data: ExpenseTableData): ReactNode => {
+  const showDateRange = Boolean(data.totalDateRange || data.rows.some((row) => row.dateRange))
+
+  return (
+    <div className="w-full">
+      <table
+        aria-label="Expense breakdown"
+        className="w-full table-fixed border-separate border-spacing-0 text-[12px]"
+      >
+        <colgroup>
+          <col className={showDateRange ? 'w-[38%]' : 'w-[58%]'} />
+          {showDateRange ? <col className="w-[26%]" /> : null}
+          <col className={showDateRange ? 'w-[22%]' : 'w-[24%]'} />
+          <col className={showDateRange ? 'w-[14%]' : 'w-[18%]'} />
+        </colgroup>
+        <thead>
+          <tr className="text-left text-[11px] text-zinc-500">
+            <th scope="col" className="border-b border-zinc-200 pb-1.5 font-medium">
+              Category
+            </th>
+            {showDateRange ? (
+              <th scope="col" className="border-b border-zinc-200 pb-1.5 font-medium">
+                Date range
+              </th>
+            ) : null}
+            <th scope="col" className="border-b border-zinc-200 pb-1.5 text-right font-medium">
+              Amount
+            </th>
+            <th scope="col" className="border-b border-zinc-200 pb-1.5 text-right font-medium">
+              Share
+            </th>
+          </tr>
+        </thead>
+        <tbody>
+          {data.rows.map((row) => (
+            <tr key={row.category} className="text-zinc-700">
+              <th
+                scope="row"
+                className="border-b border-zinc-100 py-1.5 pr-4 text-left font-normal"
+              >
+                {row.category}
+              </th>
+              {showDateRange ? (
+                <td className="border-b border-zinc-100 py-1.5 pr-4 text-zinc-500">
+                  {row.dateRange ?? data.totalDateRange ?? '—'}
+                </td>
+              ) : null}
+              <td className="border-b border-zinc-100 py-1.5 text-right tabular-nums">
+                {renderExpenseAmount(row.amount, row.currency ?? data.totalCurrency)}
+              </td>
+              <td className="border-b border-zinc-100 py-1.5 pl-4 text-right tabular-nums text-zinc-500">
+                {formatExpenseShare(row.share)}
+              </td>
+            </tr>
+          ))}
+          {data.total != null ? (
+            <tr className="text-zinc-800">
+              <th
+                scope="row"
+                className="border-b border-zinc-100 py-1.5 pr-4 text-left font-medium"
+              >
+                Total expense
+              </th>
+              {showDateRange ? (
+                <td className="border-b border-zinc-100 py-1.5 pr-4 text-zinc-500">
+                  {data.totalDateRange ?? '—'}
+                </td>
+              ) : null}
+              <td className="border-b border-zinc-100 py-1.5 text-right font-medium tabular-nums">
+                {renderExpenseAmount(data.total, data.totalCurrency)}
+              </td>
+              <td className="border-b border-zinc-100 py-1.5 pl-4 text-right tabular-nums text-zinc-500">
+                100%
+              </td>
+            </tr>
+          ) : null}
+        </tbody>
+      </table>
+    </div>
+  )
 }
 
 /** Group by key — stable insertion order via Map; items within each group keep their backend ordering. */
@@ -514,15 +808,42 @@ const extractToolDisplayData = (toolName: string | null, meta: MetadataValue): T
   if (prefix === 'quant_get_expenses') {
     const b = asRecord(meta.expense_breakdown)
     if (b) {
-      const cur = typeof b.currency === 'string' ? b.currency : 'HKD'
+      const cur = typeof b.currency === 'string' && b.currency.trim() ? b.currency.trim() : null
       const period = typeof b.period === 'string' ? b.period : ''
-      const f = fmtCur(cur)
-      pushNum(b, 'total_expense', `Total Expense${period ? ` (${period})` : ''}`, f)
+      const expenseMetadata = {
+        ...(period ? { period } : {}),
+        ...(typeof b.start_date === 'string' ? { period_start_date: b.start_date } : {}),
+        ...(typeof b.end_date === 'string' ? { period_end_date: b.end_date } : {}),
+      }
+      const totalValue = b.total_expense
+      if (typeof totalValue === 'number' && Number.isFinite(totalValue)) {
+        out.indicatorValues.push({
+          indicator: `Total Expense${period ? ` (${period})` : ''}`,
+          value: totalValue,
+          currency: cur,
+          group: 'expense_total',
+          metadata: expenseMetadata,
+        })
+      }
       const cats = Array.isArray(b.categories) ? b.categories : []
       for (const cat of cats.slice(0, 5)) {
         const c = asRecord(cat)
         if (c && typeof c.name === 'string' && typeof c.amount === 'number') {
-          out.indicatorValues.push({ indicator: c.name, value: f(c.amount) })
+          out.indicatorValues.push({
+            indicator: c.name,
+            value: c.amount,
+            currency: cur,
+            group: 'expense_category',
+            metadata: expenseMetadata,
+          })
+          if (typeof c.percentage === 'number' && Number.isFinite(c.percentage)) {
+            out.indicatorValues.push({
+              indicator: `Expense Share: ${c.name}`,
+              value: c.percentage,
+              group: 'expense_share',
+              metadata: expenseMetadata,
+            })
+          }
         }
       }
     }
@@ -740,8 +1061,6 @@ const THINKING_TIMELINE_FADE_SEC = 0.2
 
 /** Bounded height for motion (avoid `height: 'auto'` — repeated layout thrash when collapsing). */
 const TOOL_METADATA_PANEL_MAX_HEIGHT_PX = 560
-/** Preview: scroll region max-h-[140px] + spacing + gradient — upper bound for collapse animation */
-const THINKING_PREVIEW_PANEL_MAX_HEIGHT_PX = 280
 
 const COLLAPSE_TRANSITION_SEC = 0.18
 
@@ -765,7 +1084,7 @@ const renderMetaRow = (label: string, content: ReactNode) => (
   </div>
 )
 
-type InterleavedSegment = { kind: 'reasoning'; text: string } | { kind: 'tool'; step: LogChunk }
+type InterleavedSegment = { kind: 'tool'; step: LogChunk }
 
 /** Verb shown when a tool finishes; wire format stays `Completed <tool>` for logs/API. */
 const TOOL_FINISHED_VERB = 'Executed'
@@ -1459,6 +1778,7 @@ const ToolStepRow = ({ step }: { step: LogChunk }) => {
   const directIndicators = toIndicatorValues(metadata.indicator_values)
   const indicatorValues =
     directIndicators.length > 0 ? directIndicators : toolDisplay.indicatorValues
+  const expenseTableData = expenseTableDataFromIndicators(indicatorValues)
   const askedQuestionItems = toAskedQuestionDisplayItems(metadata.arguments)
   const durationMs = toNumberValue(metadata.duration_ms)
   const reasoning = toStringValue(metadata.reasoning) ?? toolDisplay.reasoning
@@ -1635,7 +1955,12 @@ const ToolStepRow = ({ step }: { step: LogChunk }) => {
         )}
       {showTickers && renderMetaRow('Tickers', tickers.join(', '))}
       {indicatorValues.length > 0 &&
-        renderMetaRow('Data', renderIndicatorValuesContent(indicatorValues))}
+        renderMetaRow(
+          'Data',
+          expenseTableData
+            ? renderExpenseTable(expenseTableData)
+            : renderIndicatorValuesContent(indicatorValues)
+        )}
       {showIndicators && renderMetaRow('Data', indicators.map(formatIndicatorLabel).join(', '))}
       {askedQuestionItems.length > 0 &&
         renderMetaRow(
@@ -1903,73 +2228,6 @@ const thinkingDurationMsFromTimestamps = (
 /** RAG "Retrieved … context" rows — hidden from the timeline (older sessions may still have them). */
 const RETRIEVED_CONTEXT_ACTION_RE = /^Retrieved [\w_]+ context$/
 
-/** Remove retrieval status lines echoed in model reasoning (plain or **bold**). */
-const stripRetrievalContextNotices = (text: string): string => {
-  const withoutBold = text.replace(/\*\*Retrieved [\w_]+ context\*\*/g, '')
-  return withoutBold
-    .split(/\r?\n/)
-    .filter((line) => !/^\s*Retrieved [\w_]+ context\s*$/.test(line))
-    .join('\n')
-}
-
-const BOLD_RE = /\*\*([^*]+)\*\*/g
-
-/**
- * After `**heading**`, drop newline runs before body — the heading is `display:block`, so extra `\n`
- * becomes visible blank lines under `whitespace-pre-wrap`.
- */
-const tightenAfterBoldHeadings = (text: string): string =>
-  text
-    .replace(/\*\*([^*]+)\*\*(?:\r?\n)+(?=\S)/g, '**$1**')
-    .replace(/\*\*([^*]+)\*\*(?:\r?\n)+[ \t]*$/g, '**$1**')
-
-/** Collapse 2+ newlines before a `**heading**` — models emit `\n\n\n**Section**` which renders as blank lines under `pre-wrap`. */
-const collapseBlankLinesBeforeBoldHeadings = (text: string): string =>
-  text.replace(/(?:\r?\n){2,}\s*(?=\*\*)/g, '\n')
-
-/** Normalize bold-heading newlines for `whitespace-pre-wrap` (same rules in stream and after complete). */
-const renderReasoningInline = (text: string): ReactNode[] => {
-  let cleaned = tightenAfterBoldHeadings(text)
-  cleaned = collapseBlankLinesBeforeBoldHeadings(cleaned)
-  cleaned = cleaned.replace(/(?:\r?\n|\u00a0)+$/g, '').trimEnd()
-  const parts: ReactNode[] = []
-  let lastIndex = 0
-  let boldOrdinal = 0
-  let trimStartAfterHeading = false
-  let match: RegExpExecArray | null
-  const re = new RegExp(BOLD_RE.source, 'g')
-  while ((match = re.exec(cleaned)) !== null) {
-    if (match.index > lastIndex) {
-      let chunk = cleaned.slice(lastIndex, match.index)
-      if (trimStartAfterHeading) {
-        chunk = chunk.replace(/^[ \t\r\n]+/, '')
-        trimStartAfterHeading = false
-      }
-      parts.push(chunk)
-    }
-    const headingMt = boldOrdinal === 0 && match.index === 0 ? 'mt-0' : 'mt-2'
-    boldOrdinal += 1
-    parts.push(
-      <span
-        key={match.index}
-        className={`block font-medium text-zinc-700 leading-snug ${headingMt} mb-0 whitespace-pre-wrap`}
-      >
-        {match[1]}
-      </span>
-    )
-    lastIndex = re.lastIndex
-    trimStartAfterHeading = true
-  }
-  if (lastIndex < cleaned.length) {
-    let tail = cleaned.slice(lastIndex)
-    if (trimStartAfterHeading) {
-      tail = tail.replace(/^[ \t\r\n]+/, '')
-    }
-    parts.push(tail)
-  }
-  return parts
-}
-
 interface ThinkingBlockProps {
   steps: ThinkingTimelineEvent[]
   startTime: number
@@ -1983,14 +2241,10 @@ interface ThinkingBlockProps {
   pricingModelId?: string | null
 }
 
-const THINKING_PREVIEW_HEIGHT_CLASS = 'max-h-[140px]'
-const THINKING_PREVIEW_SCROLL_EPSILON_PX = 12
-
 const ThinkingBlockComponent = ({
   steps,
   startTime,
   isComplete,
-  reasoningText,
   completedDurationMs,
   usage,
   pricingModelId,
@@ -2000,8 +2254,6 @@ const ThinkingBlockComponent = ({
   const panelId = useId()
   const shouldReduceMotion = useReducedMotion()
   const rootRef = useRef<HTMLDivElement | null>(null)
-  const previewScrollRef = useRef<HTMLDivElement | null>(null)
-  const shouldStickPreviewToBottomRef = useRef(true)
   const latestReserveRef = useRef<HTMLElement | null>(null)
   const pendingToggleMetricsRef = useRef<ThinkingToggleMetrics | null>(null)
   useLayoutEffect(() => {
@@ -2100,12 +2352,7 @@ const ThinkingBlockComponent = ({
     const segments: InterleavedSegment[] = []
     for (const event of steps) {
       if (isReasoningDelta(event)) {
-        const last = segments[segments.length - 1]
-        if (last?.kind === 'reasoning') {
-          last.text += event.text
-        } else {
-          segments.push({ kind: 'reasoning', text: event.text })
-        }
+        continue
       } else if (isLogChunk(event)) {
         if (event.action === 'Model reasoning') continue
         if (isGraphInfraNoise(event)) continue
@@ -2126,101 +2373,62 @@ const ThinkingBlockComponent = ({
           if (callId && askedQuestionCallIds.has(callId)) continue
         }
         const prev = segments[segments.length - 1]
-        if (prev?.kind === 'tool') {
-          const prevTool = getTool(prev.step)
-          if (prev.step.action === event.action && prevTool === getTool(event)) {
-            // Same action + tool is only a duplicate when it is the same
-            // invocation. Repeated calls of one tool (e.g. two `Skill` loads
-            // whose result rows share the action "Completed Skill") carry
-            // distinct call_ids and must both render.
-            const prevCallId = getCallId(prev.step)
-            const callId = getCallId(event)
-            const sameInvocation = prevCallId === null || callId === null || prevCallId === callId
-            if (sameInvocation) continue
-          }
+        const prevTool = prev ? getTool(prev.step) : null
+        if (prev?.step.action === event.action && prevTool === getTool(event)) {
+          // Same action + tool is only a duplicate when it is the same
+          // invocation. Repeated calls of one tool (e.g. two `Skill` loads
+          // whose result rows share the action "Completed Skill") carry
+          // distinct call_ids and must both render.
+          const prevCallId = getCallId(prev.step)
+          const callId = getCallId(event)
+          const sameInvocation = prevCallId === null || callId === null || prevCallId === callId
+          if (sameInvocation) continue
         }
         segments.push({ kind: 'tool', step: event })
       }
     }
 
-    const reasoningDeltaText = segments
-      .filter(
-        (seg): seg is Extract<InterleavedSegment, { kind: 'reasoning' }> => seg.kind === 'reasoning'
-      )
-      .map((seg) => seg.text)
-      .join('')
-    const cleanedReasoningText = reasoningText ? stripRetrievalContextNotices(reasoningText) : ''
-    const cleanedDeltaText = stripRetrievalContextNotices(reasoningDeltaText)
-    const shouldUseReasoningText =
-      cleanedReasoningText.length > 0 && cleanedReasoningText.length > cleanedDeltaText.length
-    const displaySegments = shouldUseReasoningText
-      ? [
-          { kind: 'reasoning' as const, text: cleanedReasoningText },
-          ...segments.filter((seg) => seg.kind !== 'reasoning'),
-        ]
-      : segments
-
-    for (const seg of displaySegments) {
-      if (seg.kind === 'reasoning') {
-        seg.text = stripRetrievalContextNotices(seg.text)
-      }
-    }
-
-    return displaySegments
-  }, [steps, reasoningText])
+    return segments
+  }, [steps])
 
   const currentStageLabel = useMemo((): string | null => {
     let result: string | null = null
     for (let i = interleaved.length - 1; i >= 0; i--) {
       const seg = interleaved[i]
-      if (seg.kind === 'tool') {
-        const meta = (seg.step.metadata ?? {}) as Record<string, unknown>
-        const display = toToolDisplayMetadata(meta.display)
-        const toolInternal = toStringValue(meta.tool)
-        const displayLabel = display?.label?.trim() || null
-        const summary =
-          typeof meta.summary === 'string' && meta.summary.trim() ? meta.summary.trim() : null
-        let headline = displayLabel ?? summary ?? seg.step.action
-        if (
-          toolInternal === SKILL_TOOL_INTERNAL_NAME &&
-          display?.state === 'success' &&
-          display.user_facing_name
-        ) {
+      const meta = (seg.step.metadata ?? {}) as Record<string, unknown>
+      const display = toToolDisplayMetadata(meta.display)
+      const toolInternal = toStringValue(meta.tool)
+      const displayLabel = display?.label?.trim() || null
+      const summary =
+        typeof meta.summary === 'string' && meta.summary.trim() ? meta.summary.trim() : null
+      let headline = displayLabel ?? summary ?? seg.step.action
+      if (
+        toolInternal === SKILL_TOOL_INTERNAL_NAME &&
+        display?.state === 'success' &&
+        display.user_facing_name
+      ) {
+        headline = display.user_facing_name
+      } else if (display?.state === 'running' && displayLabel && headline === displayLabel) {
+        const rest = stripStructuredVerbPrefix(displayLabel, 'Calling')
+        if (rest.length > 0) {
+          headline = rest
+        }
+      } else if (
+        display &&
+        display.state === 'success' &&
+        displayLabel &&
+        headline === displayLabel
+      ) {
+        const stripped = stripFinishedCompletionPrefixes(displayLabel)
+        const generic = TOOL_DEFAULT_SUMMARY_LABELS.has(stripped.toLowerCase())
+        const slugSame =
+          looseToolIdentityKey(stripped) === looseToolIdentityKey(display.user_facing_name)
+        if (generic || slugSame || stripped === display.user_facing_name) {
           headline = display.user_facing_name
-        } else if (display?.state === 'running' && displayLabel && headline === displayLabel) {
-          const rest = stripStructuredVerbPrefix(displayLabel, 'Calling')
-          if (rest.length > 0) {
-            headline = rest
-          }
-        } else if (
-          display &&
-          display.state === 'success' &&
-          displayLabel &&
-          headline === displayLabel
-        ) {
-          const stripped = stripFinishedCompletionPrefixes(displayLabel)
-          const generic = TOOL_DEFAULT_SUMMARY_LABELS.has(stripped.toLowerCase())
-          const slugSame =
-            looseToolIdentityKey(stripped) === looseToolIdentityKey(display.user_facing_name)
-          if (generic || slugSame || stripped === display.user_facing_name) {
-            headline = display.user_facing_name
-          }
-        }
-        result = headline
-        break
-      }
-      if (seg.kind === 'reasoning') {
-        const re = /\*\*([^*]+)\*\*/g
-        let last: string | null = null
-        let m: RegExpExecArray | null
-        while ((m = re.exec(seg.text)) !== null) {
-          last = m[1].trim()
-        }
-        if (last) {
-          result = last
-          break
         }
       }
+      result = headline
+      break
     }
     return result
   }, [interleaved])
@@ -2261,31 +2469,6 @@ const ThinkingBlockComponent = ({
     latestReserveRef.current = reserve
   })
 
-  useEffect(() => {
-    if (!isExpanded) {
-      return
-    }
-    const frame = requestAnimationFrame(() => {
-      const node = previewScrollRef.current
-      if (!node) {
-        return
-      }
-      if (!isComplete && shouldStickPreviewToBottomRef.current) {
-        node.scrollTop = node.scrollHeight
-      }
-    })
-    return () => cancelAnimationFrame(frame)
-  }, [isExpanded, isComplete, steps.length, currentStageLabel])
-
-  const handlePreviewScroll = () => {
-    const node = previewScrollRef.current
-    if (!node) {
-      return
-    }
-    shouldStickPreviewToBottomRef.current =
-      node.scrollTop + node.clientHeight >= node.scrollHeight - THINKING_PREVIEW_SCROLL_EPSILON_PX
-  }
-
   const timelineFadeTransition = shouldReduceMotion
     ? { duration: 0 }
     : { duration: THINKING_TIMELINE_FADE_SEC, ease: THINKING_TIMELINE_EASE }
@@ -2294,21 +2477,6 @@ const ThinkingBlockComponent = ({
     <div className="space-y-3 py-0.5">
       <AnimatePresence mode="popLayout">
         {interleaved.map((seg, i) => {
-          if (seg.kind === 'reasoning') {
-            return (
-              <motion.div
-                key={`r-${i}`}
-                layout={false}
-                initial={shouldReduceMotion ? false : { opacity: 0 }}
-                animate={{ opacity: 1 }}
-                exit={{ opacity: 0 }}
-                transition={{ opacity: timelineFadeTransition }}
-                className="text-[13px] leading-[1.6] text-zinc-500 whitespace-pre-wrap py-0"
-              >
-                {renderReasoningInline(seg.text)}
-              </motion.div>
-            )
-          }
           const step = seg.step
           return (
             <motion.div
@@ -2330,22 +2498,11 @@ const ThinkingBlockComponent = ({
   const previewWindow = isExpanded ? (
     <div
       id={panelId}
-      className="relative mt-3 overflow-hidden"
-      style={{ maxHeight: THINKING_PREVIEW_PANEL_MAX_HEIGHT_PX }}
+      role="region"
+      aria-label="Thinking timeline"
+      className="mt-3 pr-1"
     >
-      <div
-        ref={previewScrollRef}
-        role="region"
-        aria-label="Thinking timeline"
-        onScroll={handlePreviewScroll}
-        className={`${THINKING_PREVIEW_HEIGHT_CLASS} overflow-y-auto overscroll-y-contain scrollbar-hide pr-1`}
-      >
-        {timeline}
-      </div>
-      <div
-        aria-hidden="true"
-        className="pointer-events-none absolute inset-x-0 top-0 h-12 bg-gradient-to-b from-white/94 via-white/72 to-transparent"
-      />
+      {timeline}
     </div>
   ) : null
 
@@ -2370,10 +2527,6 @@ const ThinkingBlockComponent = ({
           <button
             type="button"
             onClick={(event) => {
-              const node = previewScrollRef.current
-              if (isExpanded && node) {
-                node.scrollTop = 0
-              }
               pendingToggleMetricsRef.current = captureThinkingToggleMetrics(event.currentTarget)
               setIsExpanded((value) => !value)
             }}
@@ -2403,10 +2556,6 @@ const ThinkingBlockComponent = ({
           <button
             type="button"
             onClick={(event) => {
-              const node = previewScrollRef.current
-              if (isExpanded && node) {
-                node.scrollTop = 0
-              }
               pendingToggleMetricsRef.current = captureThinkingToggleMetrics(event.currentTarget)
               setIsExpanded((v) => !v)
             }}

@@ -303,6 +303,8 @@ def test_extract_quant_facts_uses_expense_breakdown_and_skips_zero_light_report_
         },
         "expense_breakdown": {
             "period": "2026-02",
+            "start_date": "2026-02-01",
+            "end_date": "2026-02-28",
             "currency": "HKD",
             "total_expense": 26_262.71,
             "categories": [
@@ -328,11 +330,15 @@ def test_extract_quant_facts_uses_expense_breakdown_and_skips_zero_light_report_
     assert total["metadata"] == {
         "metric_type": "expense_total",
         "period": "2026-02",
+        "period_start_date": "2026-02-01",
+        "period_end_date": "2026-02-28",
     }
     housing = next(r for r in rows if r["label"] == "Expense: 住房")
     assert housing["metadata"] == {
         "metric_type": "expense_category",
         "period": "2026-02",
+        "period_start_date": "2026-02-01",
+        "period_end_date": "2026-02-28",
         "category": "住房",
     }
 

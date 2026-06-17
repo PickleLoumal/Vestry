@@ -17,6 +17,7 @@ import {
   indicatorValuesFromToolEvidence,
   isAbortError,
   metadataForToolEnd,
+  metadataForRuntimeToolResult,
   normalizeStoredAnalysisParts,
   normalizeThinkingTimeline,
   setStorageItem,
@@ -387,14 +388,137 @@ describe('metadataForToolEnd', () => {
       call_id: 'c1',
       duration_ms: 10,
       summary: '  done  ',
-      evidence: [{ label: 'x', display_value: 'y', display_order: 0 }],
+      evidence: [
+        {
+          label: 'x',
+          display_value: 'y',
+          currency: 'HKD',
+          display_order: 0,
+          metadata: {
+            metadata: {
+              period_start_date: '2026-06-01',
+              period_end_date: '2026-06-17',
+            },
+          },
+        },
+      ],
     })
     expect(meta.tool).toBe('quant')
     expect(meta.call_id).toBe('c1')
     expect(meta.duration_ms).toBe(10)
     expect(meta.evidence_count).toBe(1)
     expect(meta.summary).toBe('done')
-    expect(meta.indicator_values).toEqual([{ indicator: 'x', value: 'y', group: null }])
+    expect(meta.indicator_values).toEqual([
+      {
+        indicator: 'x',
+        value: 'y',
+        currency: 'HKD',
+        group: null,
+        metadata: {
+          period_start_date: '2026-06-01',
+          period_end_date: '2026-06-17',
+        },
+      },
+    ])
+  })
+})
+
+describe('metadataForRuntimeToolResult', () => {
+  it('projects runtime evidence through canonical fact rows', () => {
+    const meta = metadataForRuntimeToolResult({
+      event: 'tool_result',
+      run_id: 'run-1',
+      sequence: 1,
+      node: 'synthesis',
+      call_id: 'call-1',
+      tool_name: 'quant_get_expenses',
+      status: 'success',
+      summary: 'Expense breakdown ready.',
+      output: null,
+      provenance: [],
+      evidence: [
+        {
+          record_id: 'q_001',
+          kind: 'metric',
+          label: 'Total Expense',
+          summary: '16,743.69 HKD',
+          value: 16743.69,
+          confidence: null,
+          provenance_ids: [],
+          metadata: {
+            unit: 'currency',
+            group: 'expense_total',
+            currency: 'HKD',
+            display_value: '16,743.69 HKD',
+            query_timestamp: '2026-06-17T12:23:57.911576Z',
+            display_order: 1,
+            source: 'quant',
+            fact_kind: 'metric',
+            fact_scope: 'user_financial',
+            metadata: {
+              period: 'this_month',
+              period_start_date: '2026-06-01',
+              period_end_date: '2026-06-17',
+            },
+          },
+        },
+        {
+          record_id: 'q_002',
+          kind: 'metric',
+          label: 'Expense: 住房',
+          summary: '5,200.00 HKD',
+          value: 5200,
+          confidence: null,
+          provenance_ids: [],
+          metadata: {
+            unit: 'currency',
+            group: 'expense_category',
+            currency: 'HKD',
+            display_value: '5,200.00 HKD',
+            query_timestamp: '2026-06-17T12:23:57.911836Z',
+            display_order: 2,
+            source: 'quant',
+            fact_kind: 'metric',
+            fact_scope: 'user_financial',
+            metadata: {
+              period: 'this_month',
+              category: '住房',
+              period_start_date: '2026-06-01',
+              period_end_date: '2026-06-17',
+            },
+          },
+        },
+      ],
+      artifacts: [],
+      duration_ms: 59,
+      display: null,
+    })
+
+    expect(meta.indicator_values).toEqual([
+      {
+        indicator: 'Total Expense',
+        value: 16743.69,
+        currency: 'HKD',
+        group: 'expense_total',
+        metadata: {
+          period: 'this_month',
+          period_start_date: '2026-06-01',
+          period_end_date: '2026-06-17',
+        },
+      },
+      {
+        indicator: 'Expense: 住房',
+        value: 5200,
+        currency: 'HKD',
+        group: 'expense_category',
+        metadata: {
+          period: 'this_month',
+          category: '住房',
+          period_start_date: '2026-06-01',
+          period_end_date: '2026-06-17',
+        },
+      },
+    ])
   })
 })
 
@@ -412,12 +536,12 @@ describe('normalizeThinkingTimeline', () => {
     expect(normalizeThinkingTimeline([log])).toEqual([log])
   })
 
-  it('normalizes reasoning_delta', () => {
+  it('drops stored reasoning_delta entries', () => {
     expect(
       normalizeThinkingTimeline([
         { type: 'reasoning_delta', text: 'hi', timestamp: 5, elapsed_ms: 2 },
       ])
-    ).toEqual([{ type: 'reasoning_delta', text: 'hi', timestamp: 5, elapsed_ms: 2 }])
+    ).toEqual([])
   })
 
   it('drops thinking with reasoning_tokens', () => {
@@ -907,11 +1031,11 @@ describe('remaining extracted stream helpers', () => {
       ref: 'HIST-HIST',
       sourceUrls: ['https://existing.test/source'],
       formulas: { runway_math: '120-21' },
-      reasoningText: 'Stored reasoning',
       thinkingStartTime: 123,
       interactionId: 'hist-1',
       feedback: 'up',
     })
+    expect(messages[1]).not.toHaveProperty('reasoningText')
     expect(messages[1].thinkingSteps).toMatchObject([{ type: 'log', action: 'Calling quant_scan' }])
     expect(messages[1]).not.toHaveProperty('approvals')
   })
@@ -1715,7 +1839,7 @@ describe('reasoningTokensFromEvent', () => {
 })
 
 describe('runtimeEventToThinkingTimeline — reasoning events', () => {
-  it('maps reasoning_delta wire event to a reasoning_delta timeline step (full toEqual)', async () => {
+  it('drops reasoning_delta wire events from the visible timeline', async () => {
     const { runtimeEventToThinkingTimeline } = await import('../chatStreamUtils')
     const steps = runtimeEventToThinkingTimeline(
       {
@@ -1727,20 +1851,12 @@ describe('runtimeEventToThinkingTimeline — reasoning events', () => {
       },
       { timestamp: 5000, elapsedMs: 300 }
     )
-    expect(steps).toEqual([
-      {
-        type: 'reasoning_delta',
-        text: 'Checking burn rate...',
-        timestamp: 5000,
-        elapsed_ms: 300,
-      },
-    ])
+    expect(steps).toEqual([])
   })
 
-  it('produces the same output as reasoningDeltaToTimelineEvent (single mapping function)', async () => {
-    const { runtimeEventToThinkingTimeline, reasoningDeltaToTimelineEvent } = await import(
-      '../chatStreamUtils'
-    )
+  it('keeps the reasoningDeltaToTimelineEvent helper isolated from visible timeline mapping', async () => {
+    const { runtimeEventToThinkingTimeline, reasoningDeltaToTimelineEvent } =
+      await import('../chatStreamUtils')
     const event = {
       event: 'reasoning_delta' as const,
       run_id: 'run-1',
@@ -1751,7 +1867,11 @@ describe('runtimeEventToThinkingTimeline — reasoning events', () => {
     const context = { timestamp: 2000, elapsedMs: 100 }
     const fromTimeline = runtimeEventToThinkingTimeline(event, context)
     const fromDirect = reasoningDeltaToTimelineEvent(event, context)
-    expect(fromTimeline).toEqual([fromDirect])
+    expect(fromTimeline).toEqual([])
+    expect(fromDirect).toMatchObject({
+      type: 'reasoning_delta',
+      text: 'Consistent output.',
+    })
   })
 
   it('maps reasoning (token summary) wire event to empty timeline steps', async () => {
@@ -1839,18 +1959,15 @@ describe('runtimeEventToThinkingTimeline — skill discovery retrieval', () => {
 })
 
 describe('normalizeThinkingTimeline — reasoning events round-trip', () => {
-  it('preserves reasoning_delta entries stored in session history', () => {
+  it('drops reasoning_delta entries stored in session history', () => {
     const steps = normalizeThinkingTimeline([
       { type: 'reasoning_delta', text: 'First thought.', timestamp: 100, elapsed_ms: 50 },
       { type: 'reasoning_delta', text: 'Second thought.', timestamp: 200, elapsed_ms: 150 },
     ])
-    expect(steps).toEqual([
-      { type: 'reasoning_delta', text: 'First thought.', timestamp: 100, elapsed_ms: 50 },
-      { type: 'reasoning_delta', text: 'Second thought.', timestamp: 200, elapsed_ms: 150 },
-    ])
+    expect(steps).toEqual([])
   })
 
-  it('maps stored runtime reasoning_delta events into timeline steps (full toEqual)', () => {
+  it('drops stored runtime reasoning_delta events from timeline steps', () => {
     const steps = normalizeThinkingTimeline([
       {
         event: 'reasoning_delta',
@@ -1860,14 +1977,7 @@ describe('normalizeThinkingTimeline — reasoning events round-trip', () => {
         delta: 'Thinking about runway...',
       },
     ])
-    expect(steps).toEqual([
-      {
-        type: 'reasoning_delta',
-        text: 'Thinking about runway...',
-        timestamp: 0,
-        elapsed_ms: 0,
-      },
-    ])
+    expect(steps).toEqual([])
   })
 
   it('drops stored runtime reasoning (token-only) events from the timeline', () => {

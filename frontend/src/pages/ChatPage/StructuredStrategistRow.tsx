@@ -119,22 +119,20 @@ const ThinkingSection = ({
     )
   }
 
-  if (thinkingSteps.length === 0 && !msg.reasoningText) {
+  if (thinkingSteps.length === 0) {
     return null
   }
 
   return (
-    <div className="mb-6">
-      <ThinkingBlock
-        steps={thinkingSteps}
-        startTime={msg.thinkingStartTime ?? Date.now()}
-        isComplete={true}
-        reasoningText={msg.reasoningText}
-        completedDurationMs={msg.durationMs ?? null}
-        usage={msg.usage}
-        pricingModelId={msg.providerModel}
-      />
-    </div>
+    <ThinkingBlock
+      steps={thinkingSteps}
+      startTime={msg.thinkingStartTime ?? Date.now()}
+      isComplete={true}
+      reasoningText={msg.reasoningText}
+      completedDurationMs={msg.durationMs ?? null}
+      usage={msg.usage}
+      pricingModelId={msg.providerModel}
+    />
   )
 }
 

@@ -39,6 +39,7 @@ from vestry.runtime import (
     EvidenceRecord,
     ProvenanceRecord,
     ReasoningDeltaEvent,
+    ReasoningEvent,
     RetrievalEvent,
     RunCompletedEvent,
     RunError,
@@ -935,18 +936,19 @@ def _proposal_groups_from_events(
 def _reasoning_text_from_events(
     events: Iterable[RuntimeStreamEvent],
 ) -> str | None:
-    """Aggregate all ReasoningDeltaEvent deltas into a single reasoning_text string.
+    """Do not persist provider reasoning text."""
+    del events
+    return None
 
-    ReasoningEvent (terminal summary) carries only a token count, not the raw
-    text, so we reconstruct the full trace from the ordered delta stream.
-    Zero-token turns (bootstrap suppression) produce no deltas, so they are
-    naturally excluded.
-    """
-    parts: list[str] = []
-    for event in events:
-        if isinstance(event, ReasoningDeltaEvent) and event.delta:
-            parts.append(event.delta)
-    return "".join(parts) or None
+
+def _is_reasoning_runtime_event(event: RuntimeStreamEvent) -> bool:
+    return isinstance(event, ReasoningDeltaEvent | ReasoningEvent)
+
+
+def _public_runtime_events(
+    events: Iterable[RuntimeStreamEvent],
+) -> tuple[RuntimeStreamEvent, ...]:
+    return tuple(event for event in events if not _is_reasoning_runtime_event(event))
 
 
 def _tool_permission_history_query(tool_name: str, *, approved: bool) -> str:
@@ -1080,6 +1082,8 @@ class LangGraphChatService:
             try:
                 async for update in self._runtime_service.stream(request):
                     for event in update.events:
+                        if _is_reasoning_runtime_event(event):
+                            continue
                         emitted_events.append(event)
                         if (
                             isinstance(event, ToolPermissionRequestEvent)
@@ -1146,7 +1150,7 @@ class LangGraphChatService:
                     error=failure_event.error,
                 )
 
-            stream_events = (
+            stream_events = _public_runtime_events(
                 tuple(emitted_events) if emitted_events else final_result.events
             )
 
@@ -1529,6 +1533,7 @@ class LangGraphChatService:
         if self._memory_service is None:
             return
 
+        events = _public_runtime_events(events)
         markdown = self._markdown_from_result(result)
         success = result.status is GraphRunStatus.COMPLETED
         facts = (

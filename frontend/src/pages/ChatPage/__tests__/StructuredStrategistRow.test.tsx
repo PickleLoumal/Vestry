@@ -201,7 +201,6 @@ const buildMessage = (overrides: Partial<ChatMessage> = {}): ChatMessage => ({
     },
   ],
   thinkingStartTime: 1000,
-  reasoningText: 'Used 30 reasoning tokens.',
   parts: [
     { type: 'text', text: 'Runway is ' },
     { type: 'ref', fact_id: 'fact-1' },
@@ -285,9 +284,7 @@ describe('StructuredStrategistRow', () => {
       />
     )
 
-    expect(screen.getByTestId('thinking-block')).toHaveTextContent(
-      '1:true|Used 30 reasoning tokens.'
-    )
+    expect(screen.getByTestId('thinking-block')).toHaveTextContent('1:true|')
     expect(screen.getByTestId('strategist-row-logo').querySelector('img')).toBeInTheDocument()
     expect(screen.getByTestId('strategist-row-logo').querySelector('svg')).not.toBeInTheDocument()
     expect(screen.getByTestId('structured-document-renderer')).toBeInTheDocument()
@@ -336,9 +333,7 @@ describe('StructuredStrategistRow', () => {
       />
     )
 
-    expect(screen.getByTestId('thinking-block')).toHaveTextContent(
-      '1:false|Used 30 reasoning tokens.'
-    )
+    expect(screen.getByTestId('thinking-block')).toHaveTextContent('1:false|')
     expect(screen.getByTestId('strategist-row-logo').querySelector('svg')).toBeInTheDocument()
     expect(screen.getByTestId('strategist-row-logo').querySelector('img')).not.toBeInTheDocument()
     expect(screen.getByTestId('structured-document-renderer')).toBeInTheDocument()

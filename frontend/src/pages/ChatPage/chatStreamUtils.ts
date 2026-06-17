@@ -112,7 +112,13 @@ const FACT_SCOPE_VALUES = new Set<FactRow['fact_scope']>([
 
 export function indicatorValuesFromToolEvidence(
   evidence: unknown
-): Array<{ indicator: string; value: string; group: string | null }> {
+): Array<{
+  indicator: string
+  value: string
+  currency?: string
+  group: string | null
+  metadata?: Record<string, unknown>
+}> {
   if (!Array.isArray(evidence)) {
     return []
   }
@@ -130,7 +136,19 @@ export function indicatorValuesFromToolEvidence(
     .map((e) => {
       const g = e.group
       const group = typeof g === 'string' && g.trim() ? g.trim() : null
-      return { indicator: e.label as string, value: e.display_value as string, group }
+      const rawMetadata = isPlainRecord(e.metadata) ? e.metadata : null
+      const rawCurrency = typeof e.currency === 'string' ? e.currency.trim() : ''
+      const metadataCurrency =
+        typeof rawMetadata?.currency === 'string' ? rawMetadata.currency.trim() : ''
+      const currency = rawCurrency || metadataCurrency || null
+      const metadata = displayMetadataFromEvidenceMetadata(rawMetadata)
+      return {
+        indicator: e.label as string,
+        value: e.display_value as string,
+        ...(currency ? { currency } : {}),
+        group,
+        ...(metadata ? { metadata } : {}),
+      }
     })
 }
 
@@ -676,6 +694,30 @@ export const factRowsFromRuntimeEvidence = (
   } = {}
 ): FactRow[] => factRowsFromRuntimeRecords(evidence?.records, evidence?.provenance, options)
 
+type IndicatorValueProjection = {
+  indicator: string
+  value: string | number
+  currency?: string
+  group: string | null
+  metadata?: Record<string, unknown>
+}
+
+const indicatorValuesFromFactRows = (facts: FactRow[]): IndicatorValueProjection[] =>
+  [...facts]
+    .sort((a, b) => {
+      const da = typeof a.display_order === 'number' ? a.display_order : 10_000
+      const db = typeof b.display_order === 'number' ? b.display_order : 10_000
+      return da - db
+    })
+    .slice(0, TOOL_RESULT_PREVIEW_LIMIT)
+    .map((fact) => ({
+      indicator: fact.label,
+      value: typeof fact.numeric_value === 'number' ? fact.numeric_value : fact.display_value,
+      ...(fact.currency ? { currency: fact.currency } : {}),
+      group: fact.group ?? null,
+      ...(fact.metadata ? { metadata: fact.metadata } : {}),
+    }))
+
 export const sourceRowsFromRuntimeProvenance = (
   provenance: ProvenanceRecord[] | null | undefined
 ): SourceRow[] => {
@@ -718,39 +760,6 @@ const withRuntimeSourceMetadata = (
   }
 }
 
-const runtimeEvidencePreview = (
-  evidence: ToolResultEvent['evidence'] | null | undefined
-): Array<{ indicator: string; value: string; group: string | null }> => {
-  if (!Array.isArray(evidence)) {
-    return []
-  }
-
-  return evidence.slice(0, TOOL_RESULT_PREVIEW_LIMIT).map((record) => {
-    const value = record.value
-    let preview = record.summary
-
-    if (typeof value === 'string' || typeof value === 'number' || typeof value === 'boolean') {
-      preview = String(value)
-    } else if (value && typeof value === 'object' && !Array.isArray(value)) {
-      const firstPrimitive = Object.values(value).find(
-        (candidate) =>
-          typeof candidate === 'string' ||
-          typeof candidate === 'number' ||
-          typeof candidate === 'boolean'
-      )
-      if (firstPrimitive !== undefined) {
-        preview = String(firstPrimitive)
-      }
-    }
-
-    return {
-      indicator: record.label,
-      value: preview,
-      group: null,
-    }
-  })
-}
-
 export const metadataForRuntimeToolResult = (event: ToolResultEvent): Record<string, unknown> => {
   const evidence = Array.isArray(event.evidence) ? event.evidence : []
   const provenance = Array.isArray(event.provenance) ? event.provenance : []
@@ -767,7 +776,12 @@ export const metadataForRuntimeToolResult = (event: ToolResultEvent): Record<str
     meta.summary = event.summary.trim()
   }
 
-  const indicators = runtimeEvidencePreview(evidence)
+  const indicators = indicatorValuesFromFactRows(
+    factRowsFromRuntimeRecords(evidence, provenance, {
+      toolName: event.tool_name,
+      toolOutput: event.output,
+    })
+  )
   if (indicators.length > 0) {
     meta.indicator_values = indicators
   }
@@ -1151,11 +1165,9 @@ export const runtimeEventToThinkingTimeline = (
       ]
 
     case 'reasoning_delta':
-      // Delegate to the single mapping function so wire→internal shape is defined in one place.
-      return [reasoningDeltaToTimelineEvent(event, context)]
+      return []
 
     case 'reasoning':
-      // Token-count summary event — no timeline step; caller handles reasoningText separately.
       return []
 
     case 'answer_delta':
@@ -1167,10 +1179,8 @@ export const runtimeEventToThinkingTimeline = (
 
 /**
  * Maps a wire `reasoning_delta` SSE event to the internal `ReasoningDeltaEvent` timeline shape.
- * Single source of truth for the wire field name (`delta`) → internal field name (`text`) mapping.
- * `runtimeEventToThinkingTimeline` delegates here for `reasoning_delta` so no duplicate mapping exists.
- * `onReasoningDelta` in useAgentAnalyzeStream calls this directly instead of going through
- * `addRuntimeEvent` to avoid double-dispatching timeline steps for the same event.
+ * Kept only for compatibility with older direct tests/helpers; visible timeline projection drops
+ * reasoning deltas so provider reasoning text is not shown or replayed in the chat UI.
  */
 export const reasoningDeltaToTimelineEvent = (
   event: ReasoningDeltaEvent,
@@ -1189,7 +1199,7 @@ export const reasoningDeltaToTimelineEvent = (
 
 /**
  * Returns the reasoning token count from a wire `reasoning` event, or 0 if absent/undefined.
- * The caller uses this to append a token-count summary to `reasoningText`.
+ * UI projection intentionally does not turn this into visible thinking text.
  */
 export const reasoningTokensFromEvent = (event: ReasoningEvent): number =>
   event.reasoning_tokens ?? 0
@@ -1213,14 +1223,7 @@ export const normalizeThinkingTimeline = (value: unknown): ThinkingTimelineEvent
     }
 
     if (raw.type === 'reasoning_delta' && typeof raw.text === 'string') {
-      return [
-        {
-          type: 'reasoning_delta' as const,
-          text: raw.text,
-          timestamp: ts ?? 0,
-          elapsed_ms: typeof raw.elapsed_ms === 'number' ? raw.elapsed_ms : 0,
-        },
-      ]
+      return []
     }
 
     if (typeof raw.event === 'string') {
@@ -1730,9 +1733,6 @@ const mergeAskUserQuestionDecisionIntoPreviousMessage = (
         ...(strategistMessage.formulaFactIds ?? {}),
       },
       references: [...(candidate.references ?? []), ...(strategistMessage.references ?? [])],
-      reasoningText: strategistMessage.reasoningText?.trim().length
-        ? `${candidate.reasoningText ?? ''}${strategistMessage.reasoningText}`
-        : candidate.reasoningText,
       thinkingSteps: appendThinkingSteps(
         candidate.thinkingSteps,
         strategistMessage.thinkingSteps,
@@ -2256,7 +2256,6 @@ export const buildChatHistoryFromHistory = (
       ref: `HIST-${item.id.slice(0, 4).toUpperCase()}`,
       thinkingSteps: hasThinkingSteps ? thinkingSteps : undefined,
       thinkingStartTime: hasThinkingSteps ? thinkingStartTime : undefined,
-      reasoningText: typeof item.reasoning_text === 'string' ? item.reasoning_text : undefined,
     }
 
     const askUserQuestionDecisionMeta = isAskUserQuestionDecisionHistoryRow(item)

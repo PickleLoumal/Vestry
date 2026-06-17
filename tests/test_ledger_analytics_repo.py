@@ -328,6 +328,8 @@ async def test_expenses_by_period_root_category_match_includes_descendants(
     )
 
     assert result["total_expense"] == 350.0
+    assert result["start_date"] is not None
+    assert result["end_date"] is not None
     assert result["categories"] == [
         {"name": "社交", "amount": 350.0, "percentage": 100.0}
     ]
