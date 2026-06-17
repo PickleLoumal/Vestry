@@ -172,11 +172,11 @@ async def test_session_actor_forwards_glm_provider_options_to_chat_service() -> 
             actor="dev-token",
             user_id="dev-token",
             provider="glm",
-            provider_model="glm-5.1",
+            provider_model="glm-5.2",
             provider_options={"thinking": True},
         )
     )
 
     assert chat_service.calls[0]["provider"] == "glm"
-    assert chat_service.calls[0]["provider_model"] == "glm-5.1"
+    assert chat_service.calls[0]["provider_model"] == "glm-5.2"
     assert chat_service.calls[0]["provider_options"] == {"thinking": True}

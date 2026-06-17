@@ -1133,15 +1133,19 @@ async def test_retrieve_session_history_backfills_legacy_document_into_parts(mem
         await conn.execute(
             """
             INSERT INTO rag_conversations
-            (id, session_id, query, response_summary, tools_used, output_schema,
+            (id, session_id, user_id, query, response_summary, tools_used,
+             output_schema,
              markdown, source_urls, thinking_steps, thinking_start_ms,
-             approvals, "references", formulas, parts, document, facts, formula_fact_ids,
+             approvals, "references", formulas, parts, document, facts,
+             formula_fact_ids,
              stream_version, markdown_compat, embedding, success, created_at)
-            VALUES ($1, $2, $3, $4, $5, $6, NULL, $7, NULL, NULL, NULL, NULL, NULL,
-                    NULL, $8::jsonb, NULL, NULL, NULL, NULL, NULL, TRUE, NOW())
+            VALUES ($1, $2, $3, $4, $5, $6, $7, NULL, $8, NULL, NULL,
+                    NULL, NULL, NULL, NULL, $9::jsonb, NULL, NULL, NULL,
+                    NULL, NULL, TRUE, NOW())
             """,
             interaction_id,
             session_id,
+            memory_service._default_user_id,
             "legacy q",
             "legacy summary",
             [],

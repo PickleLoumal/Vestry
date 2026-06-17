@@ -46,15 +46,15 @@ CHAT_MODEL_MODES: tuple[ChatModelMode, ...] = (
     ChatModelMode(
         id="glm",
         provider=ProviderName.GLM,
-        provider_model="glm-5.1",
-        label="GLM 5.1",
+        provider_model="glm-5.2",
+        label="GLM 5.2",
         thinking=False,
     ),
     ChatModelMode(
         id="glm-thinking",
         provider=ProviderName.GLM,
-        provider_model="glm-5.1",
-        label="GLM 5.1",
+        provider_model="glm-5.2",
+        label="GLM 5.2",
         thinking=True,
     ),
 )

@@ -8,14 +8,16 @@ from __future__ import annotations
 
 from typing import Any
 
-from fastapi import APIRouter, HTTPException, Path
+from fastapi import APIRouter, Depends, HTTPException, Path
 
 from vestry.application.services.ledger_reads import LedgerReadService
 from vestry.application.services.reconciliation import (
     ReconciliationError,
     ReconciliationStaleBalanceError,
 )
-from vestry.ledger.repositories.account import _UNSET
+from vestry.ledger.repositories.account import _UNSET, LedgerAccountRepository
+from vestry.ledger.tenancy import ledger_owner_scope
+from vestry.presentation.dependencies.auth import CurrentUser, get_current_user
 from vestry.presentation.dependencies.ledger import (
     AccountReconciliationServiceDep,
     AccountRepositoryDep,
@@ -172,9 +174,14 @@ async def get_account_preview(
     "/read-summary",
     response_model=LedgerAccountsReadResponse,
 )
-async def read_accounts_summary() -> LedgerAccountsReadResponse:
+async def read_accounts_summary(
+    current_user: CurrentUser = Depends(get_current_user),
+) -> LedgerAccountsReadResponse:
     try:
-        payload = await LedgerReadService().accounts_summary()
+        with ledger_owner_scope(current_user.actor):
+            payload = await LedgerReadService(
+                account_repo=LedgerAccountRepository(owner_user_id=current_user.actor)
+            ).accounts_summary()
         return LedgerAccountsReadResponse.model_validate(payload)
     except Exception as exc:
         raise HTTPException(status_code=502, detail=str(exc)) from exc
@@ -185,12 +192,14 @@ async def read_accounts_summary() -> LedgerAccountsReadResponse:
     response_model=LedgerCardStatementReadResponse,
 )
 async def read_credit_card_statement_preview(
+    current_user: CurrentUser = Depends(get_current_user),
     account_id: str | None = None,
 ) -> LedgerCardStatementReadResponse:
     try:
-        payload = await LedgerReadService().card_statement_preview(
-            account_id=account_id
-        )
+        with ledger_owner_scope(current_user.actor):
+            payload = await LedgerReadService(
+                account_repo=LedgerAccountRepository(owner_user_id=current_user.actor)
+            ).card_statement_preview(account_id=account_id)
         return LedgerCardStatementReadResponse.model_validate(payload)
     except Exception as exc:
         raise HTTPException(status_code=502, detail=str(exc)) from exc

@@ -27,7 +27,10 @@ from vestry.presentation.dependencies import (
     get_current_user,
 )
 from vestry.presentation.routers import agents
-from vestry.presentation.schemas.agents import SessionSummary, SessionTitleLookupResponse
+from vestry.presentation.schemas.agents import (
+    SessionSummary,
+    SessionTitleLookupResponse,
+)
 from vestry.runtime import AnswerPayload, EvidencePayload, RunCompletedEvent, RunOutput
 from vestry.runtime.chat_service import LangGraphChatService
 
@@ -399,14 +402,46 @@ async def test_memory_service_title_writes_are_owner_guarded_and_can_insert() ->
     )
 
     assert did_write is True
-    assert "WHERE COALESCE(rag_session_meta.user_id, EXCLUDED.user_id)" in (
-        execute_calls[0][0]
-    )
+    assert "user_id = EXCLUDED.user_id" in execute_calls[0][0]
+    assert "WHERE rag_session_meta.user_id = EXCLUDED.user_id" in execute_calls[0][0]
     assert "INSERT INTO rag_session_meta" in fetchrow_calls[0][0]
     assert "ON CONFLICT (session_id) DO UPDATE SET" in fetchrow_calls[0][0]
+    assert "user_id = EXCLUDED.user_id" in fetchrow_calls[0][0]
+    assert "WHERE rag_session_meta.user_id = EXCLUDED.user_id" in (
+        fetchrow_calls[0][0]
+    )
     assert "COALESCE(rag_session_meta.title_source, '') <> 'manual'" in (
         fetchrow_calls[0][0]
     )
+
+
+@pytest.mark.asyncio
+async def test_memory_session_access_predicates_require_exact_owner() -> None:
+    fetch_calls: list[tuple[str, tuple[Any, ...]]] = []
+
+    class Connection:
+        async def fetch(self, query: str, *args: Any) -> list[dict[str, Any]]:
+            fetch_calls.append((query, args))
+            return []
+
+    memory = MemoryService(use_voyage_embeddings=False)
+
+    @asynccontextmanager
+    async def connection() -> Any:
+        yield Connection()
+
+    memory._connection = connection  # type: ignore[method-assign]
+
+    await memory.retrieve_session_history("legacy-session", user_id="user-1")
+    await memory.get_session_summaries(user_id="user-1")
+
+    sql = "\n".join(call[0] for call in fetch_calls)
+    assert "COALESCE(c.user_id" not in sql
+    assert "COALESCE(m.user_id" not in sql
+    assert "COALESCE(user_id, $2) = $2" not in sql
+    assert "c.user_id = $3" in sql
+    assert "WHERE user_id = $2" in sql
+    assert "m.user_id = $2" in sql
 
 
 @pytest.mark.asyncio

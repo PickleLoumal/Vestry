@@ -48,7 +48,7 @@ async def test_glm_non_stream_request_uses_zai_chat_completion_shape() -> None:
     client._http = httpx.AsyncClient(transport=httpx.MockTransport(handler))
 
     response = await client.create(
-        model="glm-5.1",
+        model="glm-5.2",
         input=[{"role": "user", "content": "hello"}],
         stream=False,
         text={"format": {"type": "json_schema", "schema": {"type": "object"}}},
@@ -58,10 +58,11 @@ async def test_glm_non_stream_request_uses_zai_chat_completion_shape() -> None:
     assert requests[0]["url"] == "https://api.z.ai/api/paas/v4/chat/completions"
     assert requests[0]["authorization"] == "Bearer test-key"
     assert requests[0]["body"] == {
-        "model": "glm-5.1",
+        "model": "glm-5.2",
         "messages": [{"role": "user", "content": "hello"}],
         "stream": False,
         "thinking": {"type": "disabled"},
+        "max_tokens": 100000,
         "response_format": {"type": "json_object"},
     }
     assert response["output"][0]["content"][0]["text"] == '{"ok":true}'
@@ -150,7 +151,7 @@ async def test_glm_stream_emits_reasoning_and_replays_tool_output() -> None:
     client._http = httpx.AsyncClient(transport=httpx.MockTransport(handler))
 
     stream = await client.create(
-        model="glm-5.1",
+        model="glm-5.2",
         input=[{"role": "user", "content": "use a tool"}],
         tools=[
             {
@@ -190,10 +191,12 @@ async def test_glm_stream_emits_reasoning_and_replays_tool_output() -> None:
         "reasoning_tokens": 2,
     }
     assert requests[0]["thinking"] == {"type": "enabled", "clear_thinking": False}
+    assert requests[0]["reasoning_effort"] == "max"
     assert requests[0]["tool_stream"] is True
+    assert requests[0]["max_tokens"] == 100000
 
     followup_stream = await client.create(
-        model="glm-5.1",
+        model="glm-5.2",
         input=[
             {
                 "type": "function_call_output",
@@ -225,5 +228,45 @@ async def test_glm_stream_emits_reasoning_and_replays_tool_output() -> None:
         "content": '{"result":"ok"}',
     }
     assert requests[1]["thinking"] == {"type": "disabled"}
+
+    await client.close()
+
+
+@pytest.mark.asyncio
+async def test_glm_request_accepts_explicit_reasoning_effort_and_top_p() -> None:
+    requests: list[dict[str, Any]] = []
+
+    async def handler(request: httpx.Request) -> httpx.Response:
+        requests.append(json.loads((await request.aread()).decode()))
+        return _json_response(
+            {
+                "choices": [{"message": {"role": "assistant", "content": "ok"}}],
+                "usage": {"prompt_tokens": 2, "completion_tokens": 1},
+            }
+        )
+
+    client = GLMResponsesClient(api_key="test-key")
+    client._http = httpx.AsyncClient(transport=httpx.MockTransport(handler))
+
+    await client.create(
+        model="glm-5.2",
+        input=[{"role": "user", "content": "hard problem"}],
+        stream=False,
+        temperature=1.0,
+        max_output_tokens=4096,
+        extra_body={
+            "provider_options": {
+                "thinking": True,
+                "reasoning_effort": "high",
+                "top_p": 0.95,
+            }
+        },
+    )
+
+    assert requests[0]["thinking"] == {"type": "enabled", "clear_thinking": False}
+    assert requests[0]["reasoning_effort"] == "high"
+    assert requests[0]["temperature"] == 1.0
+    assert requests[0]["top_p"] == 0.95
+    assert requests[0]["max_tokens"] == 100000
 
     await client.close()

@@ -24,7 +24,7 @@ vi.mock('../chatModelSelection', () => ({
     providerModel: modelId.startsWith('gemini')
       ? 'gemini-3-flash-preview'
       : modelId.startsWith('glm')
-        ? 'glm-5.1'
+        ? 'glm-5.2'
         : 'grok-4.3-latest',
   }),
 }))
@@ -155,7 +155,7 @@ describe('useAgentAnalyzeStream — send', () => {
       op: 'user_turn',
       query: 'hello glm',
       provider: 'glm',
-      provider_model: 'glm-5.1',
+      provider_model: 'glm-5.2',
       provider_options: { thinking: false },
     })
   })
@@ -174,8 +174,8 @@ describe('useAgentAnalyzeStream — send', () => {
       op: 'user_turn',
       query: 'hello glm thinking',
       provider: 'glm',
-      provider_model: 'glm-5.1',
-      provider_options: { thinking: true },
+      provider_model: 'glm-5.2',
+      provider_options: { thinking: true, reasoning_effort: 'max' },
     })
   })
 

@@ -29,6 +29,16 @@ from vestry.infrastructure.clients.responses_types import (
 from vestry.logging import get_logger
 
 logger = get_logger(__name__)
+_GLM_MAX_TOKENS = 100_000
+_GLM_REASONING_EFFORTS = {
+    "max",
+    "xhigh",
+    "high",
+    "medium",
+    "low",
+    "minimal",
+    "none",
+}
 
 
 @dataclass
@@ -272,6 +282,30 @@ class GLMResponsesClient:
             thinking["clear_thinking"] = False
         return thinking
 
+    @staticmethod
+    def _reasoning_effort(extra_body: Mapping[str, Any] | None) -> str | None:
+        options = _provider_options(extra_body)
+        if options.get("thinking") is not True:
+            return None
+        raw = options.get("reasoning_effort")
+        if isinstance(raw, str):
+            normalized = raw.strip().lower()
+            if normalized in _GLM_REASONING_EFFORTS:
+                return normalized
+        return "max"
+
+    @staticmethod
+    def _provider_float_option(
+        extra_body: Mapping[str, Any] | None,
+        key: str,
+    ) -> float | None:
+        value = _provider_options(extra_body).get(key)
+        if isinstance(value, bool):
+            return None
+        if isinstance(value, int | float):
+            return float(value)
+        return None
+
     def _initial_state(self, input_payload: Any) -> _GLMConversationState:
         if not isinstance(input_payload, list):
             raise TypeError("GLM expected list input on first turn")
@@ -360,14 +394,20 @@ class GLMResponsesClient:
             "stream": stream,
             "thinking": self._thinking_config(extra_body),
         }
+        _ = max_output_tokens
+        reasoning_effort = self._reasoning_effort(extra_body)
+        if reasoning_effort is not None:
+            body["reasoning_effort"] = reasoning_effort
         if openai_tools:
             body["tools"] = openai_tools
             if stream:
                 body["tool_stream"] = True
         if temperature is not None:
             body["temperature"] = temperature
-        if max_output_tokens is not None:
-            body["max_tokens"] = max_output_tokens
+        top_p = self._provider_float_option(extra_body, "top_p")
+        if top_p is not None:
+            body["top_p"] = top_p
+        body["max_tokens"] = _GLM_MAX_TOKENS
         if tool_choice is not None:
             body["tool_choice"] = tool_choice
         if parallel_tool_calls is not None:

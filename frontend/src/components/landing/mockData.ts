@@ -1190,14 +1190,13 @@ export const DEMO_ASK_QUESTION: ToolPermissionState = {
 
 // --- Proposal vignettes (real ToolPermissionCard, proposal-group form) --------
 
-/** "Say it. It's booked." — one sentence becomes multiple pending HKD journal entries. */
+/** One sentence becomes clean entries for review. */
 export const DEMO_BOOKING_GROUP: ProposalGroupView = {
   group_id: 'demo-group-booking',
   kind: 'transaction_batch',
   status: 'pending',
   title: '2 transactions ready',
-  summary:
-    'Parsed from one sentence — two HKD entries, account, categories and dates. Nothing posts until you approve.',
+  summary: 'Book last night: HK$128 ramen at Tsim Sha Tsui and HK$86 taxi home.',
   version: 1,
   created_at: '2026-06-09T13:41:00Z',
   approved_at: null,

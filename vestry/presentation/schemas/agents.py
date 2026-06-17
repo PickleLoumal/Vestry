@@ -45,6 +45,16 @@ class ChatMention(BaseModel):
         min_length=3,
         max_length=3,
     )
+    card_network: str | None = Field(
+        default=None,
+        description="Snapshot of the account card network, when available.",
+        max_length=32,
+    )
+    card_last4: str | None = Field(
+        default=None,
+        description="Snapshot of the account card last four digits, when available.",
+        max_length=32,
+    )
 
 
 class ChatStreamRequest(BaseModel):

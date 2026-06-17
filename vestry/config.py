@@ -150,7 +150,7 @@ class Settings(BaseSettings):
         description="GLM OpenAI-compatible API base URL.",
     )
     glm_model: str = Field(
-        default="glm-5.1",
+        default="glm-5.2",
         validation_alias=AliasChoices("glm_model", "GLM_MODEL"),
         description="Default GLM chat model.",
     )

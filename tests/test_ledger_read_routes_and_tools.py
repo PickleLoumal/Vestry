@@ -7,7 +7,7 @@ from fastapi.testclient import TestClient
 from vestry.application.services.facts import FactCollector
 from vestry.orchestrator.tool_runtime_handlers import build_runtime_tool_handlers
 from vestry.orchestrator.tools.handlers import ledger_reads as ledger_read_handlers
-from vestry.presentation.dependencies import get_current_user
+from vestry.presentation.dependencies import CurrentUser, get_current_user
 from vestry.presentation.routers import accounts, ledgers, subscriptions, transactions
 from vestry.runtime.chat_service import (
     _evidence_from_runtime_facts,
@@ -16,6 +16,9 @@ from vestry.runtime.chat_service import (
 
 
 class _FakeReadService:
+    def __init__(self, **_kwargs):
+        pass
+
     async def recent_spending(self, **_kwargs):
         return {
             "items": [],
@@ -56,14 +59,55 @@ class _FakeReadService:
         }
 
 
-def _app() -> FastAPI:
+def _app(*, override_current_user: bool = True) -> FastAPI:
     app = FastAPI()
-    app.dependency_overrides[get_current_user] = lambda: {"actor": "test-user"}
+    if override_current_user:
+        app.dependency_overrides[get_current_user] = lambda: CurrentUser(
+            id="test-user",  # type: ignore[arg-type]
+            username="test-user",
+            display_name=None,
+            avatar_url=None,
+            is_admin=False,
+        )
     app.include_router(transactions.router, prefix="/transactions")
     app.include_router(accounts.router, prefix="/accounts")
     app.include_router(subscriptions.router, prefix="/subscriptions")
     app.include_router(ledgers.router, prefix="/ledgers")
     return app
+
+
+def test_account_read_endpoints_require_authentication(monkeypatch) -> None:
+    monkeypatch.setattr(accounts, "LedgerReadService", _FakeReadService)
+    client = TestClient(_app(override_current_user=False))
+
+    assert client.get("/accounts/read-summary").status_code == 401
+    assert client.get("/accounts/credit-cards/statement-preview").status_code == 401
+
+
+def test_account_read_endpoints_construct_actor_scoped_read_service(
+    monkeypatch,
+) -> None:
+    captured_owner_user_ids: list[str | None] = []
+
+    class _CapturingReadService(_FakeReadService):
+        def __init__(self, *, account_repo=None, **_kwargs):
+            captured_owner_user_ids.append(
+                getattr(account_repo, "_owner_user_id", None)
+            )
+
+    monkeypatch.setattr(accounts, "LedgerReadService", _CapturingReadService)
+    client = TestClient(_app())
+    headers = {"Authorization": "Bearer dev-token"}
+
+    assert client.get("/accounts/read-summary", headers=headers).status_code == 200
+    assert (
+        client.get(
+            "/accounts/credit-cards/statement-preview",
+            headers=headers,
+        ).status_code
+        == 200
+    )
+    assert captured_owner_user_ids == ["test-user", "test-user"]
 
 
 def test_ledger_read_endpoints_return_response_models(monkeypatch) -> None:

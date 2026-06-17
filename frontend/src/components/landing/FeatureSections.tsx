@@ -45,10 +45,10 @@ const INSTALLMENT_SETUP_CHECKS = [
 ] as const
 
 const DIRECT_BOOKING_CHECKS = [
-  'Multiple HKD entries',
-  'Direct ledger posting',
+  'Each purchase split into a line',
+  'Amounts and dates extracted',
   'Account and category mapped',
-  'Review before approval',
+  'Original memo kept',
 ] as const
 
 const ASK_CARD_SPACING = 16
@@ -1000,20 +1000,20 @@ export function BooksSection() {
       <div className="max-w-[1200px] mx-auto">
         <SectionTitle
           title="Your books, written for you."
-          sub="Built by an accountant’s rules, run by conversation. One sentence becomes a proper double-entry record — and nothing posts until you approve it."
+          sub="Tell Vestry what happened in one sentence. It drafts the entries and waits for your approval."
         />
 
         <div className="mt-12 flex flex-col gap-5">
           <FeatureBlock
-            title="Say it once. The entries are ready."
-            body="A short note in chat becomes multiple pending HKD ledger entries — account, category, date and tags mapped in one pass. No currency special case, no forms, no spreadsheet cleanup."
+            title="One sentence becomes clean entries."
+            body="Write one simple sentence and Vestry turns it into clean entries for review."
             textFooterGap="loose"
             textFooter={
               <div className="flex flex-col gap-4">
                 <UserBubble tone="paper">
                   Book last night: HK$128 ramen at Tsim Sha Tsui and HK$86 taxi home.
                 </UserBubble>
-                <AssistantBubble>Two HKD entries are ready for review.</AssistantBubble>
+                <AssistantBubble>Ready to review before anything posts.</AssistantBubble>
               </div>
             }
             bottomFooter={<DirectBookingChecklist />}

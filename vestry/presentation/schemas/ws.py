@@ -20,6 +20,7 @@ from pydantic import BaseModel, ConfigDict, Field, TypeAdapter
 from vestry.presentation.schemas.agents import ChatMention
 
 _OP_CONFIG = ConfigDict(strict=True, extra="forbid", str_strip_whitespace=True)
+ProviderOptionValue = bool | str | int | float
 
 
 class SubscribeOp(BaseModel):
@@ -40,7 +41,7 @@ class UserTurnOpModel(BaseModel):
     query: str = Field(min_length=1, max_length=20000)
     provider: Literal["xai", "gemini", "glm"] | None = None
     provider_model: str | None = None
-    provider_options: dict[str, bool] | None = None
+    provider_options: dict[str, ProviderOptionValue] | None = None
     current_route: str | None = Field(default=None, max_length=512)
     active_ledger_id: str | None = Field(default=None, max_length=128)
     enable_web_search: bool = False
