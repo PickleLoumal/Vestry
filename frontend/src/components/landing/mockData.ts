@@ -1134,7 +1134,7 @@ export const DEMO_ASK_QUESTION: ToolPermissionState = {
           },
           {
             label: 'Ask separately',
-            description: 'choose an account for each entry before posting',
+            description: 'set an account on each entry',
           },
         ],
       },
@@ -1188,15 +1188,15 @@ export const DEMO_ASK_QUESTION: ToolPermissionState = {
   },
 }
 
-// --- Proposal vignettes (real ToolPermissionCard, proposal-group form) --------
+// --- Action vignettes (real ToolPermissionCard, proposal-group form) ----------
 
-/** One sentence becomes clean entries for review. */
+/** One sentence becomes ledger-mapped entries. */
 export const DEMO_BOOKING_GROUP: ProposalGroupView = {
   group_id: 'demo-group-booking',
   kind: 'transaction_batch',
   status: 'pending',
-  title: '2 transactions ready',
-  summary: 'Book last night: HK$128 ramen at Tsim Sha Tsui and HK$86 taxi home.',
+  title: '2 transactions',
+  summary: 'Ramen and taxi home.',
   version: 1,
   created_at: '2026-06-09T13:41:00Z',
   approved_at: null,
@@ -1213,10 +1213,10 @@ export const DEMO_BOOKING_GROUP: ProposalGroupView = {
       current_revision: {
         revision_id: 'demo-rev-booking-ramen',
         supersedes_revision_id: null,
-        summary: 'Ramen — Tsim Sha Tsui',
+        summary: 'Ramen',
         details: {
           type_display: 'Expense',
-          category_display: 'Food & Dining / Restaurants',
+          category_display: 'Food & Dining',
           accounts_display: 'From: HSBC Red',
           date_display: '2026-06-09',
         },
@@ -1225,7 +1225,7 @@ export const DEMO_BOOKING_GROUP: ProposalGroupView = {
           type: 'expense',
           amount: 128,
           currency: 'HKD',
-          description: 'Ramen — Tsim Sha Tsui',
+          description: 'Ramen',
           date: '2026-06-09',
           source_account_id: 'demo-acct-red',
           category_id: 'demo-cat-dining',
@@ -1248,7 +1248,7 @@ export const DEMO_BOOKING_GROUP: ProposalGroupView = {
         summary: 'Taxi home',
         details: {
           type_display: 'Expense',
-          category_display: 'Transport / Taxi',
+          category_display: 'Transport',
           accounts_display: 'From: HSBC One',
           date_display: '2026-06-09',
         },
@@ -1275,8 +1275,8 @@ export const DEMO_INSTALLMENT_GROUP: ProposalGroupView = {
   group_id: 'demo-group-installment',
   kind: 'create_installment',
   status: 'pending',
-  title: '1 instalment ready',
-  summary: 'Review and approve the instalment schedule below.',
+  title: 'Instalment schedule',
+  summary: 'Twelve monthly payments from the usual instalment card.',
   version: 1,
   created_at: '2026-06-09T13:44:00Z',
   approved_at: null,
@@ -1327,8 +1327,8 @@ export const DEMO_SUBSCRIPTION_GROUP: ProposalGroupView = {
   group_id: 'demo-group-subscription',
   kind: 'subscription_change',
   status: 'pending',
-  title: '1 subscription ready',
-  summary: 'Review and approve the subscription below.',
+  title: 'Netflix subscription',
+  summary: 'Netflix on HSBC One, HK$78 per month.',
   version: 1,
   created_at: '2026-06-09T13:47:00Z',
   approved_at: null,
@@ -1479,12 +1479,12 @@ const BUDGET_TAG_THREE_MONTH_AVERAGES = [
   { tag: 'Unexpected', amount: 1_600 },
 ]
 
-/** Two budget scenarios, both statistically defensible — you pick one, with scope. */
+/** Two budget scenarios, both statistically defensible, with scope. */
 export const DEMO_BUDGET_GROUP: ProposalGroupView = {
   group_id: 'demo-group-budget',
   kind: 'budget_plan',
   status: 'pending',
-  title: '2 budget plan options ready',
+  title: 'Two budget models',
   summary: '',
   version: 1,
   created_at: '2026-06-09T13:52:00Z',
@@ -1642,8 +1642,8 @@ export const DEMO_BATCH_GROUP: ProposalGroupView = {
   group_id: 'demo-group-batch',
   kind: 'transaction_batch',
   status: 'pending',
-  title: '3 transactions ready',
-  summary: 'Three things from one message — parsed, categorised, and waiting on your approval.',
+  title: '3 transactions',
+  summary: 'Three things from one message — parsed, categorised, and mapped to the ledger.',
   version: 1,
   created_at: '2026-06-09T18:10:00Z',
   approved_at: null,
@@ -1754,7 +1754,7 @@ export const DEMO_MULTI_CURRENCY_GROUP: ProposalGroupView = {
   group_id: 'demo-group-multi-currency',
   kind: 'transaction_batch',
   status: 'pending',
-  title: '3 transactions ready',
+  title: '3 multi-currency transactions',
   summary:
     'One trip, three currencies — each posted in its native currency at the executed rate, never silently converted.',
   version: 1,
@@ -1869,7 +1869,7 @@ export const DEMO_SETTLE_INSTALLMENT_GROUP: ProposalGroupView = {
   group_id: 'demo-group-settle-installment',
   kind: 'settle_installment',
   status: 'pending',
-  title: '1 instalment settlement ready',
+  title: 'Instalment settlement',
   summary: 'Settle the remaining balance early and close the schedule.',
   version: 1,
   created_at: '2026-06-09T18:30:00Z',
@@ -1919,13 +1919,13 @@ export const DEMO_SETTLE_INSTALLMENT_GROUP: ProposalGroupView = {
 
 // --- Subscription lifecycle (update / pause / resume / delete) ---------------
 
-/** Commitments change — reprice, pause, resume, cancel, all in one review. */
+/** Commitments change — reprice, pause, resume, cancel, all in one lifecycle. */
 export const DEMO_SUBSCRIPTION_LIFECYCLE_GROUP: ProposalGroupView = {
   group_id: 'demo-group-subscription-lifecycle',
   kind: 'subscription_change',
   status: 'pending',
-  title: '4 subscription changes ready',
-  summary: 'Review every change before it touches a single recurring charge.',
+  title: 'Subscription lifecycle',
+  summary: 'Price, pause, resume, and cancellation changes tied to the recurring charge.',
   version: 1,
   created_at: '2026-06-09T18:40:00Z',
   approved_at: null,
@@ -2034,7 +2034,7 @@ export const DEMO_SUBSCRIPTION_LIFECYCLE_GROUP: ProposalGroupView = {
           before: { name: 'Disney+ (unused)', amount: 73, currency: 'HKD' },
           after: { deleted: true },
           guardrail:
-            'Approval removes only the subscription plan. Past transactions and journal entries stay on the books.',
+            'Cancellation removes only the subscription plan. Past transactions and journal entries stay on the books.',
         },
         impact_snapshot: {},
         payload: { subscription_id: 'demo-sub-old' },
@@ -2052,7 +2052,7 @@ export const DEMO_SAVINGS_TRANSFER_GROUP: ProposalGroupView = {
   group_id: 'demo-group-savings-transfer',
   kind: 'savings_transfer',
   status: 'pending',
-  title: '1 savings transfer ready',
+  title: 'Savings transfer',
   summary:
     'Move HK$5,000 into the Tokyo fund. It leaves your current account and lands in a tracked savings goal — both sides recorded.',
   version: 1,
@@ -2102,7 +2102,7 @@ export const DEMO_GOAL_CREATE_GROUP: ProposalGroupView = {
   group_id: 'demo-group-goal-create',
   kind: 'goal',
   status: 'pending',
-  title: '1 goal ready',
+  title: 'Emergency fund goal',
   summary:
     'A quantified goal — Vestry scores it from your ledger every night and tells you when it slips.',
   version: 1,
@@ -2179,7 +2179,7 @@ export const DEMO_GOAL_UPDATE_GROUP: ProposalGroupView = {
   group_id: 'demo-group-goal-update',
   kind: 'goal',
   status: 'pending',
-  title: '1 goal update ready',
+  title: 'Goal update',
   summary: 'You’re ahead of plan — raise the target and Vestry re-scores it on the spot.',
   version: 1,
   created_at: '2026-06-09T19:05:00Z',

@@ -5,9 +5,14 @@ import { AskQuestionCard } from '@/pages/ChatPage/AskQuestionCard'
 import { ToolPermissionCard } from '@/pages/ChatPage/ToolPermissionCard'
 import type { ToolPermissionState } from '@/pages/ChatPage/types'
 import type { BudgetPlanResponse } from '@/shared/api/budgetPlan'
+import type { FactRow, VerifiedClaim } from '@/shared/api/streaming'
+import { RefreshIcon, Tick02Icon } from '@hugeicons/core-free-icons'
+import { HugeiconsIcon } from '@hugeicons/react'
+import cathayPacificLogoUrl from '@/assets/cathay-pacific-logo.svg'
+import shinjukuHotelRoomUrl from '@/assets/shinjuku-hotel-room.png'
+import tokyoMapUrl from '@/assets/tokyo-map.png'
 import { cn } from '@/lib/utils'
 import { type PanInfo, animate, motion, useMotionValue } from 'framer-motion'
-import { Check } from 'lucide-react'
 import { startTransition, useCallback, useEffect, useRef, useState } from 'react'
 import { FactSpan } from '../widgets/FactSpan'
 import {
@@ -41,14 +46,14 @@ const INSTALLMENT_SETUP_CHECKS = [
   'Monthly posting schedule',
   'Budget treatment',
   'Auto-post preference',
-  'Ledger-ready entries',
+  'Ledger entries mapped',
 ] as const
 
 const DIRECT_BOOKING_CHECKS = [
   'Each purchase split into a line',
   'Amounts and dates extracted',
   'Account and category mapped',
-  'Original memo kept',
+  'Historical match applied',
 ] as const
 
 const ASK_CARD_SPACING = 16
@@ -77,46 +82,12 @@ type AskCardMotionTarget = {
 // beyond the demo household used across the whole page.
 // ---------------------------------------------------------------------------
 
-/** The double gate: allow the action, then review the exact entries. */
-function ApprovalGateVignette() {
-  const steps = [
-    { n: '1', label: 'You allow the action', detail: 'record_transaction · approved' },
-    { n: '2', label: 'You review the entries', detail: '2 line items · edited 1' },
-    { n: '✓', label: 'Then it posts', detail: 'journal entry #4,182' },
-  ]
-  return (
-    <AppWindow>
-      <div className="text-[11px] text-zinc-400 tracking-tight mb-3.5">
-        Two approvals — nothing writes itself
-      </div>
-      <ul className="space-y-3">
-        {steps.map((s, i) => (
-          <li key={s.label} className="flex items-center gap-3">
-            <span
-              className={`shrink-0 w-5 h-5 rounded-full flex items-center justify-center text-[10px] tabular-nums ${
-                i === 2 ? 'bg-zinc-900 text-white' : 'bg-zinc-100 text-zinc-600'
-              }`}
-            >
-              {s.n}
-            </span>
-            <span className="text-[13px] text-zinc-800 tracking-tight">{s.label}</span>
-            <span className="ml-auto text-[10px] font-mono text-zinc-400 tracking-tight truncate">
-              {s.detail}
-            </span>
-          </li>
-        ))}
-      </ul>
-    </AppWindow>
-  )
-}
-
 /**
  * The bookkeeping-defaults matcher (BookkeepingDefaultsService). Every new
  * transaction is scored against your own history with fuzzy text + amount
  * similarity, and the account, category and tags are resolved *each with their
  * own confidence* — high / medium / low — derived from how strongly the top
- * candidate leads the field. It is a match, not a proposal: pre-filled for
- * review, never an action you approve. The shape below mirrors the real
+ * candidate leads the field. The shape below mirrors the real
  * output (top_account / top_category / suggested_tags, per-field confidence,
  * matched_terms, match_count, match_basis, per-candidate score).
  */
@@ -143,7 +114,7 @@ function MatchVignette() {
         <span className="text-[13px] font-medium tracking-tight text-zinc-900">Match</span>
         <div className="inline-flex shrink-0 items-center gap-1.5 text-[12px] font-medium leading-none text-emerald-700">
           <span className="inline-flex size-3.5 items-center justify-center rounded-full bg-emerald-600 text-white">
-            <Check className="size-2.5" strokeWidth={3} aria-hidden />
+            <HugeiconsIcon icon={Tick02Icon} size={10} strokeWidth={3} aria-hidden />
           </span>
           <span>Strong match</span>
         </div>
@@ -345,7 +316,13 @@ function InstallmentSetupChecklist() {
     <ul className="space-y-2.5">
       {INSTALLMENT_SETUP_CHECKS.map((item) => (
         <li key={item} className="flex items-center gap-3 text-[14px] text-zinc-800">
-          <Check className="size-4 shrink-0 text-vestry-accent" strokeWidth={2.5} />
+          <HugeiconsIcon
+            icon={Tick02Icon}
+            size={16}
+            strokeWidth={2.5}
+            className="shrink-0 text-vestry-accent"
+            aria-hidden
+          />
           <span className="leading-none tracking-tight">{item}</span>
         </li>
       ))}
@@ -358,7 +335,40 @@ function DirectBookingChecklist() {
     <ul className="space-y-2.5">
       {DIRECT_BOOKING_CHECKS.map((item) => (
         <li key={item} className="flex items-center gap-3 text-[14px] text-zinc-800">
-          <Check className="size-4 shrink-0 text-vestry-accent" strokeWidth={2.5} />
+          <HugeiconsIcon
+            icon={Tick02Icon}
+            size={16}
+            strokeWidth={2.5}
+            className="shrink-0 text-vestry-accent"
+            aria-hidden
+          />
+          <span className="leading-none tracking-tight">{item}</span>
+        </li>
+      ))}
+    </ul>
+  )
+}
+
+const DECISION_MODELING_CHECKS = [
+  'Real-time pricing fetched',
+  'Historical standards matched',
+  'Cash flow runway simulated',
+  'Asset allocation integrated',
+  'Balance sheet impact projected',
+] as const
+
+function DecisionModelingChecklist() {
+  return (
+    <ul className="space-y-2.5">
+      {DECISION_MODELING_CHECKS.map((item) => (
+        <li key={item} className="flex items-center gap-3 text-[14px] text-zinc-800">
+          <HugeiconsIcon
+            icon={Tick02Icon}
+            size={16}
+            strokeWidth={2.5}
+            className="shrink-0 text-vestry-accent"
+            aria-hidden
+          />
           <span className="leading-none tracking-tight">{item}</span>
         </li>
       ))}
@@ -735,29 +745,51 @@ function PipelineStrip() {
 // Travel scenario board (the travel-advisor toolchain, condensed).
 // ---------------------------------------------------------------------------
 
+// Trip cost = round-trip flight (13,028) + Ritz 10 nights (72,000) + 10 days
+// of dining and local transport, scaled per tier.
 const SCENARIOS = [
   {
     name: 'Lean',
-    total: 'HK$21,400',
-    buffer: '7.1 months after',
-    fits: true,
+    total: '95,000',
     pick: false,
+    runway: { before: '36.0 months', after: '35.1 months' },
+    recovery: '0.8 mo',
   },
   {
     name: 'Base',
-    total: 'HK$28,900',
-    buffer: '6.2 months after',
-    fits: true,
+    total: '120,000',
     pick: true,
+    runway: { before: '36.0 months', after: '34.5 months' },
+    recovery: '1.4 mo',
   },
   {
     name: 'Comfort',
-    total: 'HK$36,200',
-    buffer: '5.7 months after',
-    fits: false,
+    total: '225,000',
     pick: false,
+    runway: { before: '36.0 months', after: '32.2 months' },
+    recovery: '3.2 mo',
   },
-]
+] as const
+
+function ScenarioMetricDelta({
+  before,
+  after,
+}: {
+  before: string
+  after: string
+}) {
+  return (
+    <div className="flex items-baseline gap-1.5 shrink-0">
+      <span className="text-[11px] text-zinc-400 tabular-nums line-through">
+        {before}
+      </span>
+      <span className="text-[11px] text-zinc-300">→</span>
+      <span className="text-[12px] font-semibold tabular-nums text-zinc-900">
+        {after}
+      </span>
+    </div>
+  )
+}
 
 const DEMO_APPROVAL_PACE_PLAN: BudgetPlanResponse = {
   month: '2026-06',
@@ -812,7 +844,7 @@ function BudgetApprovalPaceCard() {
                     Subscription renewal
                   </p>
                   <p className="mt-1 text-[12px] tracking-tight text-zinc-500">
-                    Approve against this month's budget pace
+                    Budget pace impact
                   </p>
                 </div>
                 <p className="shrink-0 text-[17px] font-normal tracking-tight text-zinc-500 tabular-nums">
@@ -820,7 +852,7 @@ function BudgetApprovalPaceCard() {
                 </p>
               </div>
               <p className="mt-5 text-[24px] font-medium leading-[1.08] tracking-[-0.025em] text-zinc-950">
-                Approving this bill takes committed spend to 95%.
+                This bill takes committed spend to 95%.
               </p>
               <MonthlyPaceCard
                 plan={DEMO_APPROVAL_PACE_PLAN}
@@ -832,11 +864,11 @@ function BudgetApprovalPaceCard() {
 
         <div className="lg:pb-2">
           <h3 className="text-[28px] md:text-[34px] font-medium leading-[1.08] tracking-[-0.025em] text-zinc-950 text-balance">
-            Stop approving spend you'll regret.
+            See the budget impact in context.
           </h3>
           <p className="mt-4 max-w-[48ch] text-[18px] md:text-[21px] leading-[1.45] tracking-[-0.015em] text-zinc-500">
-            Every approval shows what's left, what's committed, and the context you need to make
-            the right call.
+            Each recurring bill is measured against remaining room, committed spend, and
+            month-end risk.
           </p>
         </div>
       </div>
@@ -847,54 +879,787 @@ function BudgetApprovalPaceCard() {
 function ScenarioVignette() {
   return (
     <div className="flex flex-col gap-5">
-      <UserBubble>price out 10 days in tokyo in march — what can I actually afford?</UserBubble>
+      <UserBubble>Model a 10-day trip to Tokyo this June with flights and lodging matching my usual standards.</UserBubble>
+      <TravelResearchFooter />
       <AppWindow>
-        <div className="flex items-center gap-2.5 pb-3.5 border-b border-zinc-100">
-          <span className="w-1.5 h-1.5 rounded-full bg-emerald-600/80" />
-          <span className="text-[13px] font-medium tracking-tight text-zinc-900">
-            Go — on the Base plan.
-          </span>
-          <span className="ml-auto text-[11px] text-zinc-400 tracking-tight">
-            3 scenarios tested
+        <div className="pb-3">
+          <div className="text-[13px] font-semibold tracking-tight text-zinc-900">
+            Optimal choice is the Base plan.
+          </div>
+          <p className="mt-1.5 text-[11px] leading-[1.6] text-zinc-500 tracking-tight">
+            I’ve cross-referenced live Tokyo rates against your travel history. While Comfort is technically affordable, its recovery period (3.2 mo) creates an unnecessary asset drag. The Base plan fully preserves your 36-month liquid runway while matching your historical Ritz-Carlton and Cathay cabin standards.
+          </p>
+        </div>
+        <div
+          className="relative mt-2"
+          style={{
+            WebkitMaskImage: 'linear-gradient(to bottom, transparent, white 55px, white calc(100% - 55px), transparent)',
+            maskImage: 'linear-gradient(to bottom, transparent, white 55px, white calc(100% - 55px), transparent)',
+          }}
+        >
+          <div className="divide-y divide-zinc-100">
+            {SCENARIOS.map((s) => (
+              <div
+                key={s.name}
+                className={`py-3 flex items-baseline gap-2.5 ${s.pick ? '' : 'opacity-80'}`}
+              >
+                <span className="inline-flex w-4 shrink-0 justify-center">
+                  {s.pick ? (
+                    <span className="inline-flex size-3.5 items-center justify-center rounded-full bg-emerald-600 text-white">
+                      <HugeiconsIcon icon={Tick02Icon} size={8} strokeWidth={3} aria-hidden />
+                    </span>
+                  ) : null}
+                </span>
+                <span className="w-[52px] shrink-0 text-[13px] font-medium tracking-tight text-zinc-900">
+                  {s.name}
+                </span>
+                <span className="w-[92px] shrink-0 text-[14px] text-zinc-900 tabular-nums tracking-tight">
+                  <HkdAmount amount={s.total} />
+                </span>
+                <div className="ml-auto flex items-center gap-4 shrink-0">
+                  <ScenarioMetricDelta
+                    before={s.runway.before}
+                    after={s.runway.after}
+                  />
+                  <div className="flex items-center gap-1 shrink-0 text-zinc-900">
+                    <HugeiconsIcon
+                      icon={RefreshIcon}
+                      size={12}
+                      strokeWidth={2}
+                      className="text-zinc-400"
+                      aria-hidden
+                    />
+                    <span className="text-[12px] font-semibold tabular-nums">
+                      {s.recovery}
+                    </span>
+                  </div>
+                </div>
+              </div>
+            ))}
+          </div>
+        </div>
+      </AppWindow>
+      <TravelSourcesStack />
+    </div>
+  )
+}
+
+/**
+ * Shared match signal — the green check that shows the system pulled this
+ * result from the user's own history. Placed in the same top-left position on
+ * every research card so the match reads consistently across them.
+ */
+function MatchBadge({ children }: { children: React.ReactNode }) {
+  return (
+    <span className="inline-flex items-center gap-1.5 text-[11px] font-medium leading-none text-emerald-700">
+      <span className="inline-flex size-3 items-center justify-center rounded-full bg-emerald-600 text-white">
+        <HugeiconsIcon icon={Tick02Icon} size={8} strokeWidth={3} aria-hidden />
+      </span>
+      <span>{children}</span>
+    </span>
+  )
+}
+
+/** Hotel rate, price-checked live against the researched ADR. */
+function HotelCheckCard() {
+  return (
+    <div className="flex items-start gap-4 rounded-2xl bg-white p-3 ring-1 ring-zinc-900/5 shadow-[0_1px_2px_rgba(0,0,0,0.04),0_8px_28px_rgba(0,0,0,0.06)]">
+      <img
+        src={shinjukuHotelRoomUrl}
+        alt="The Ritz-Carlton, Tokyo room"
+        className="size-[4.75rem] shrink-0 rounded object-cover outline outline-1 outline-black/10"
+        loading="lazy"
+      />
+      <div className="min-w-0 flex-1">
+        <div className="mb-2">
+          <MatchBadge>You have stayed at this hotel 2 times</MatchBadge>
+        </div>
+        <div className="flex items-end justify-between gap-3">
+          <div className="min-w-0">
+            <div className="truncate text-[14px] font-medium tracking-tight text-zinc-900">
+              The Ritz-Carlton, Tokyo
+            </div>
+            <div className="mt-0.5 text-[11px] tracking-tight text-zinc-400">Tokyo, Japan</div>
+          </div>
+          <span className="flex shrink-0 items-baseline gap-1.5">
+            <span className="text-[15px] font-medium tracking-tight text-zinc-900">
+              <HkdAmount amount="72,000" />
+            </span>
+            <span className="text-[11px] proportional-nums tracking-tight text-zinc-400">
+              / 10 night
+            </span>
           </span>
         </div>
-        <div className="divide-y divide-zinc-100">
-          {SCENARIOS.map((s) => (
-            <div
-              key={s.name}
-              className={`py-3 flex items-baseline gap-3 ${s.pick ? '' : 'opacity-75'}`}
-            >
-              <span className="w-[72px] shrink-0 text-[13px] font-medium tracking-tight text-zinc-900">
-                {s.name}
-                {s.pick ? (
-                  <span className="ml-1.5 text-[10px] font-normal text-emerald-700">✓</span>
+      </div>
+    </div>
+  )
+}
+
+/** Flight leg, boarding-pass style — the researched fare behind the trip budget. */
+function FlightCheckCard() {
+  // Distance (px) from the card's bottom edge up to the perforation line.
+  // Static demo content, so the notch position is pinned rather than measured.
+  const notchY = 54
+  const notchRadius = 8
+  const notchMask =
+    `radial-gradient(circle ${notchRadius}px at 0 calc(100% - ${notchY}px), transparent ${notchRadius}px, #000 ${notchRadius + 0.5}px),` +
+    `radial-gradient(circle ${notchRadius}px at 100% calc(100% - ${notchY}px), transparent ${notchRadius}px, #000 ${notchRadius + 0.5}px)`
+
+  return (
+    <div
+      className="[filter:drop-shadow(0_1px_2px_rgba(0,0,0,0.04))_drop-shadow(0_8px_28px_rgba(0,0,0,0.06))]"
+    >
+      <div
+        className="relative rounded-[18px] border border-zinc-900/[0.06] bg-white px-4 pt-4"
+        style={{
+          WebkitMaskImage: notchMask,
+          maskImage: notchMask,
+          WebkitMaskComposite: 'source-in',
+          maskComposite: 'intersect',
+          paddingBottom: `${notchY + 16}px`,
+        }}
+      >
+        <div className="flex items-start justify-between gap-5">
+          <div className="min-w-0">
+            <div className="text-[10px] tracking-tight text-zinc-400">Airlines</div>
+            <img
+              src={cathayPacificLogoUrl}
+              alt="Cathay Pacific"
+              className="mt-1 h-4 w-[118px] object-contain object-left"
+              loading="lazy"
+            />
+          </div>
+          <div className="shrink-0 text-right">
+            <div className="text-[10px] tracking-tight text-zinc-400">Fare Type</div>
+            <div className="mt-1 text-[13px] font-medium leading-none tracking-tight text-zinc-900">
+              Round-Trip
+            </div>
+          </div>
+        </div>
+
+        {/* Leg 1: Outbound (HKG -> NRT) */}
+        <div className="mt-4 flex items-end justify-between gap-3">
+          <div className="min-w-[64px]">
+            <div className="text-[10px] tracking-tight text-zinc-400">Wed, Jun 18</div>
+            <div className="mt-1 text-[23px] font-medium leading-none tabular-nums tracking-tight text-zinc-950">
+              08:15
+            </div>
+            <div className="mt-1.5 text-[11px] tracking-tight text-zinc-400">HKG T1</div>
+          </div>
+          <div className="flex min-w-0 flex-1 items-center self-center px-1">
+            <span className="h-px flex-1 border-t border-dashed border-zinc-300" aria-hidden />
+            <span className="mx-2 shrink-0 text-[10px] tabular-nums tracking-tight text-zinc-500">
+              5h 25m
+            </span>
+            <span className="h-px flex-1 border-t border-dashed border-zinc-300" aria-hidden />
+          </div>
+          <div className="min-w-[64px] text-right">
+            <div className="text-[10px] tracking-tight text-zinc-400">Wed, Jun 18</div>
+            <div className="mt-1 text-[23px] font-medium leading-none tabular-nums tracking-tight text-zinc-950">
+              13:40
+            </div>
+            <div className="mt-1.5 text-[11px] tracking-tight text-zinc-400">NRT T2</div>
+          </div>
+        </div>
+
+        {/* Minimal leg connector */}
+        <div className="my-3.5 border-t border-dashed border-zinc-100" />
+
+        {/* Leg 2: Inbound Return (NRT -> HKG) */}
+        <div className="flex items-end justify-between gap-3">
+          <div className="min-w-[64px]">
+            <div className="text-[10px] tracking-tight text-zinc-400">Sat, Jun 28</div>
+            <div className="mt-1 text-[23px] font-medium leading-none tabular-nums tracking-tight text-zinc-950">
+              16:25
+            </div>
+            <div className="mt-1.5 text-[11px] tracking-tight text-zinc-400">NRT T2</div>
+          </div>
+          <div className="flex min-w-0 flex-1 items-center self-center px-1">
+            <span className="h-px flex-1 border-t border-dashed border-zinc-300" aria-hidden />
+            <span className="mx-2 shrink-0 text-[10px] tabular-nums tracking-tight text-zinc-500">
+              5h 35m
+            </span>
+            <span className="h-px flex-1 border-t border-dashed border-zinc-300" aria-hidden />
+          </div>
+          <div className="min-w-[64px] text-right">
+            <div className="text-[10px] tracking-tight text-zinc-400">Sat, Jun 28</div>
+            <div className="mt-1 text-[23px] font-medium leading-none tabular-nums tracking-tight text-zinc-950">
+              21:00
+            </div>
+            <div className="mt-1.5 text-[11px] tracking-tight text-zinc-400">HKG T1</div>
+          </div>
+        </div>
+
+        <div
+          className="pointer-events-none absolute inset-x-4 border-t border-dashed border-zinc-200"
+          style={{ bottom: `${notchY}px` }}
+          aria-hidden
+        />
+        <div
+          className="absolute inset-x-4 flex items-center gap-2 pt-3.5"
+          style={{ bottom: '16px', height: `${notchY - 16}px` }}
+        >
+          <MatchBadge>You have flown this airline 9 times</MatchBadge>
+          <span className="ml-auto flex items-baseline gap-1">
+            <span className="text-[15px] font-medium tracking-tight text-zinc-900">
+              <HkdAmount amount="13,028" className="proportional-nums" />
+            </span>
+            <span className="text-[10px] tracking-tight text-zinc-400">/ round-trip</span>
+          </span>
+        </div>
+      </div>
+    </div>
+  )
+}
+
+/** Favicon stack preview — total source count shown separately. */
+const TRAVEL_SOURCE_STACK = [
+  'booking.com',
+  'cathaypacific.com',
+  'japan-guide.com',
+] as const
+
+const TRAVEL_SOURCE_COUNT = 8
+
+/** Destination research — live price-checked cards. */
+function TravelResearchFooter() {
+  return (
+    <div className="flex flex-col gap-3">
+      <HotelCheckCard />
+      <FlightCheckCard />
+      <DiningTransportCard />
+    </div>
+  )
+}
+
+function TravelSourcesStack() {
+  return (
+    <div className="flex items-center gap-2 text-[11px] tracking-tight text-zinc-400">
+      <div className="flex items-center">
+        {TRAVEL_SOURCE_STACK.map((domain, i) => (
+          <span
+            key={domain}
+            title={domain}
+            className={`inline-flex size-4 items-center justify-center overflow-hidden rounded-full bg-white ring-1 ring-zinc-900/10 ${
+              i > 0 ? '-ml-1' : ''
+            }`}
+            style={{ zIndex: TRAVEL_SOURCE_STACK.length - i }}
+          >
+            <img
+              src={`https://www.google.com/s2/favicons?sz=64&domain=${domain}`}
+              alt=""
+              className="size-full object-cover"
+              loading="lazy"
+              aria-hidden
+            />
+          </span>
+        ))}
+      </div>
+      {TRAVEL_SOURCE_COUNT} sources
+    </div>
+  )
+}
+
+/** Faint route-map backdrop — dotted itinerary lines + waypoints, decorative. */
+/** Dining + local transport — itemized over a faint route-map backdrop. */
+function DiningTransportCard() {
+  return (
+    <div className="relative flex min-h-[180px] flex-col justify-end overflow-hidden rounded-2xl bg-white ring-1 ring-zinc-900/5 shadow-[0_1px_2px_rgba(0,0,0,0.04),0_8px_28px_rgba(0,0,0,0.06)]">
+      {/* Real Tokyo map surface — Imperial Palace + Ritz-Carlton district. */}
+      <div className="pointer-events-none absolute inset-0" aria-hidden>
+        <img
+          src={tokyoMapUrl}
+          alt=""
+          className="size-full object-cover object-[center_58%] opacity-60"
+          loading="lazy"
+        />
+      </div>
+      {/* Frosted fade so the header reads cleanly over the map. */}
+      <div className="pointer-events-none absolute inset-x-0 bottom-0 h-full bg-gradient-to-t from-white via-white/95 to-transparent" />
+      <div className="relative p-4">
+        <div className="flex items-start justify-between gap-3">
+          <div className="min-w-0">
+            <div className="text-[13px] font-medium tracking-tight text-zinc-900">
+              Dining &amp; local transport
+            </div>
+            <div className="mt-1">
+              <MatchBadge>Estimated from your Tokyo spend history</MatchBadge>
+            </div>
+          </div>
+          <span className="shrink-0 flex items-baseline gap-1 text-right">
+            <span className="text-[15px] font-medium tracking-tight text-zinc-900">
+              <HkdAmount amount="35,000" className="proportional-nums" />
+            </span>
+            <span className="text-[10px] tracking-tight text-zinc-400">
+              / 10 days
+            </span>
+          </span>
+        </div>
+      </div>
+    </div>
+  )
+}
+
+/**
+ * Hatched fill for committed / drag segments — muted zinc strokes, not semantic red.
+ * Pair with a solid zinc fill for surplus / kept portions.
+ */
+const TICK_FILL_DRAG =
+  'repeating-linear-gradient(90deg, #a1a1aa 0, #a1a1aa 1px, transparent 1px, transparent 4px)'
+
+/** Shared track for segmented cash-flow composition bars — slight corner soften only. */
+const COMPOSITION_TRACK = 'flex w-full overflow-hidden rounded-[1.5px] bg-zinc-100'
+
+function HkdAmount({
+  amount,
+  className = '',
+}: {
+  amount: string
+  className?: string
+}) {
+  return (
+    <span className={cn('inline-flex items-baseline gap-1 whitespace-nowrap tabular-nums', className)}>
+      <span>{amount}</span>
+      <span className="text-[0.72em] font-medium leading-none tracking-normal opacity-70">HKD</span>
+    </span>
+  )
+}
+
+const AFFORDABILITY_FACT_TIMESTAMP = '2026-06-08T09:30:00Z'
+
+const affordabilityFact = (fact: Omit<FactRow, 'query_timestamp'>): FactRow => ({
+  query_timestamp: AFFORDABILITY_FACT_TIMESTAMP,
+  ...fact,
+})
+
+const AFFORDABILITY_FACTS = {
+  appleReserveIntact: affordabilityFact({
+    id: 'demo-afford-apple-reserve-intact',
+    source: 'calc',
+    kind: 'simulation',
+    label: 'Liquid reserve after Apple Vision Pro purchase',
+    display_value: '86.5% intact',
+    numeric_value: 86.5,
+    unit: '%',
+    tool_name: 'quant_simulate_spending',
+    field_path: 'simulation.liquid_reserve_after_purchase_pct',
+    calculation_method: 'post_spend_liquid_assets / starting_liquid_assets',
+    fact_scope: 'derived',
+    metadata: {
+      scenario: 'Apple Vision Pro one-time purchase',
+      basis: 'Liquid assets after purchase',
+    },
+  }),
+  appleEmergencyCoverage: affordabilityFact({
+    id: 'demo-afford-apple-emergency-coverage',
+    source: 'calc',
+    kind: 'simulation',
+    label: 'Emergency coverage after Apple Vision Pro purchase',
+    display_value: '5.7 months',
+    numeric_value: 5.7,
+    unit: 'months',
+    tool_name: 'quant_simulate_spending',
+    field_path: 'simulation.post_spend_emergency_coverage_months',
+    calculation_method: 'post_spend_liquid_assets / average_monthly_burn',
+    fact_scope: 'derived',
+    metadata: {
+      scenario: 'Apple Vision Pro one-time purchase',
+      basis: 'Emergency runway after cash drain',
+    },
+  }),
+  appleRecoveryTime: affordabilityFact({
+    id: 'demo-afford-apple-recovery-time',
+    source: 'calc',
+    kind: 'simulation',
+    label: 'Recovery time after Apple Vision Pro purchase',
+    display_value: '2.1 months',
+    numeric_value: 2.1,
+    unit: 'months',
+    tool_name: 'quant_simulate_spending',
+    field_path: 'simulation.recovery_months',
+    calculation_method: 'purchase_amount / monthly_savings_capacity',
+    fact_scope: 'derived',
+    metadata: {
+      scenario: 'Apple Vision Pro one-time purchase',
+      basis: 'Savings needed to rebuild cash',
+    },
+  }),
+  appleConcentrationRatio: affordabilityFact({
+    id: 'demo-afford-apple-concentration-ratio',
+    source: 'calc',
+    kind: 'ratio',
+    label: 'Apple Vision Pro concentration ratio',
+    display_value: '13.5%',
+    numeric_value: 13.5,
+    unit: '%',
+    tool_name: 'quant_simulate_spending',
+    field_path: 'simulation.concentration_ratio',
+    calculation_method: 'expense_amount / current_net_worth',
+    fact_scope: 'derived',
+    metadata: {
+      scenario: 'Apple Vision Pro one-time purchase',
+      basis: 'Purchase size relative to net worth',
+    },
+  }),
+  homeSavingsRateAfter: affordabilityFact({
+    id: 'demo-afford-home-savings-rate-after',
+    source: 'calc',
+    kind: 'ratio',
+    label: 'Savings rate after home move',
+    display_value: '31%',
+    numeric_value: 31,
+    unit: '%',
+    tool_name: 'housing_affordability_simulation',
+    field_path: 'simulation.after_move.savings_rate_pct',
+    calculation_method: 'monthly_surplus_after_move / monthly_income',
+    fact_scope: 'derived',
+    metadata: {
+      scenario: 'Larger flat with new mortgage',
+      basis: 'Monthly cash-flow simulation',
+    },
+  }),
+  homeFixedCostDrag: affordabilityFact({
+    id: 'demo-afford-home-fixed-cost-drag',
+    source: 'calc',
+    kind: 'ratio',
+    label: 'Fixed-cost drag after home move',
+    display_value: '69%',
+    numeric_value: 69,
+    unit: '%',
+    tool_name: 'housing_affordability_simulation',
+    field_path: 'simulation.after_move.fixed_cost_share_pct',
+    calculation_method: 'fixed_monthly_obligations / monthly_income',
+    fact_scope: 'derived',
+    metadata: {
+      scenario: 'Larger flat with new mortgage',
+      basis: 'Rent replaced by larger mortgage payment',
+    },
+  }),
+  homeEmergencyRunway: affordabilityFact({
+    id: 'demo-afford-home-emergency-runway',
+    source: 'calc',
+    kind: 'simulation',
+    label: 'Emergency runway after home move',
+    display_value: '3.4 months',
+    numeric_value: 3.4,
+    unit: 'months',
+    tool_name: 'housing_affordability_simulation',
+    field_path: 'simulation.after_move.emergency_runway_months',
+    calculation_method: 'post_down_payment_liquid_assets / after_move_monthly_burn',
+    fact_scope: 'derived',
+    metadata: {
+      scenario: 'Larger flat with new mortgage',
+      basis: 'Reserve coverage after down payment',
+    },
+  }),
+  rewardP90: affordabilityFact({
+    id: 'demo-afford-reward-p90',
+    source: 'calc',
+    kind: 'derived',
+    label: 'Reward category P90 threshold',
+    display_value: '8.2k HKD',
+    numeric_value: 8_200,
+    currency: 'HKD',
+    tool_name: 'budget_reallocation',
+    field_path: 'category_distribution.p90',
+    calculation_method: '90th percentile of matched category spend history',
+    fact_scope: 'derived',
+    metadata: {
+      scenario: 'Reward purchase',
+      basis: 'Category spend distribution',
+    },
+  }),
+  rewardBufferNeed: affordabilityFact({
+    id: 'demo-afford-reward-buffer-need',
+    source: 'calc',
+    kind: 'derived',
+    label: 'Buffer need after reward purchase',
+    display_value: '200 HKD',
+    numeric_value: 200,
+    currency: 'HKD',
+    tool_name: 'budget_reallocation',
+    field_path: 'category_distribution.buffer_need',
+    calculation_method: 'target_spend - allocated_budget_after_distribution_test',
+    fact_scope: 'derived',
+    metadata: {
+      scenario: 'Reward purchase',
+      basis: 'Budget elasticity after purchase',
+    },
+  }),
+  rewardLiquidityCoverage: affordabilityFact({
+    id: 'demo-afford-reward-liquidity-coverage',
+    source: 'calc',
+    kind: 'simulation',
+    label: 'Liquidity coverage after reward purchase',
+    display_value: '6.6 months',
+    numeric_value: 6.6,
+    unit: 'months',
+    tool_name: 'budget_reallocation',
+    field_path: 'simulation.liquidity_coverage_months',
+    calculation_method: 'post_purchase_liquid_assets / average_monthly_burn',
+    fact_scope: 'derived',
+    metadata: {
+      scenario: 'Reward purchase',
+      basis: 'Post-purchase liquidity coverage',
+    },
+  }),
+}
+
+const affordabilityVerification = (fact: FactRow): VerifiedClaim => ({
+  fact_id: fact.id,
+  label: fact.label,
+  source: fact.source as 'quant' | 'calc' | 'scout',
+  display_value: fact.display_value,
+  numeric_value: fact.numeric_value ?? null,
+  unit: fact.unit ?? null,
+  match_type: 'exact',
+  confidence: 1,
+  tooltip: `Matches ${fact.tool_name ?? 'calculation'} output exactly`,
+})
+
+const AFFORDABILITY_VERIFICATIONS: Record<keyof typeof AFFORDABILITY_FACTS, VerifiedClaim> = {
+  appleReserveIntact: affordabilityVerification(AFFORDABILITY_FACTS.appleReserveIntact),
+  appleEmergencyCoverage: affordabilityVerification(AFFORDABILITY_FACTS.appleEmergencyCoverage),
+  appleRecoveryTime: affordabilityVerification(AFFORDABILITY_FACTS.appleRecoveryTime),
+  appleConcentrationRatio: affordabilityVerification(AFFORDABILITY_FACTS.appleConcentrationRatio),
+  homeSavingsRateAfter: affordabilityVerification(AFFORDABILITY_FACTS.homeSavingsRateAfter),
+  homeFixedCostDrag: affordabilityVerification(AFFORDABILITY_FACTS.homeFixedCostDrag),
+  homeEmergencyRunway: affordabilityVerification(AFFORDABILITY_FACTS.homeEmergencyRunway),
+  rewardP90: affordabilityVerification(AFFORDABILITY_FACTS.rewardP90),
+  rewardBufferNeed: affordabilityVerification(AFFORDABILITY_FACTS.rewardBufferNeed),
+  rewardLiquidityCoverage: affordabilityVerification(AFFORDABILITY_FACTS.rewardLiquidityCoverage),
+}
+
+function AffordabilityFactSpan({ name }: { name: keyof typeof AFFORDABILITY_FACTS }) {
+  return (
+    <FactSpan
+      fact={AFFORDABILITY_FACTS[name]}
+      verification={AFFORDABILITY_VERIFICATIONS[name]}
+    />
+  )
+}
+
+function AffordabilityAnswerCard({ children }: { children: React.ReactNode }) {
+  return (
+    <div className="rounded-2xl bg-white px-4 py-3.5 text-[13px] leading-[1.75] tracking-tight text-zinc-700 shadow-[0_1px_2px_rgba(0,0,0,0.04),0_10px_24px_rgba(0,0,0,0.055)] ring-1 ring-zinc-900/5">
+      {children}
+    </div>
+  )
+}
+
+function AppleVisionProVignette() {
+  const rows: {
+    label: string
+    before?: string
+    after: string
+    note: React.ReactNode
+    money?: boolean
+  }[] = [
+    {
+      label: 'Liquid assets',
+      before: '214,580',
+      after: '185,581',
+      note: (
+        <>
+          Immediate <HkdAmount amount="28,999" /> cash drain
+        </>
+      ),
+      money: true,
+    },
+    { label: 'Emergency coverage', before: '6.6 months', after: '5.7 months', note: 'Runway based on current burn rate' },
+    { label: 'Net-burn runway', before: 'stable', after: 'stable', note: 'No monthly recurring expense added' },
+    { label: 'Recovery time', after: '2.1 mo', note: 'Months of savings needed to restore cash' },
+    { label: 'Concentration ratio', after: '13.5%', note: 'One purchase as a share of current net worth' },
+  ]
+
+  return (
+    <div className="flex flex-col gap-5">
+      <UserBubble>I want Apple Vision Pro as a one-time purchase. Can it fit?</UserBubble>
+      <AppWindow>
+        <div className="flex items-start justify-between gap-4 border-b border-zinc-100 pb-3">
+          <div>
+            <div className="text-[13px] font-medium tracking-tight text-zinc-900">
+              Spend-shock
+            </div>
+          </div>
+          <div className="text-right">
+            <div className="text-[20px] font-medium tabular-nums tracking-tight text-zinc-950">
+              <HkdAmount amount="28,999" />
+            </div>
+          </div>
+        </div>
+
+        {/* Reserve impact — solid kept vs ticked spent, flat & square */}
+        <div className="mt-5">
+          <div className="mb-2 flex items-baseline justify-between text-[11px] tracking-tight">
+            <span className="font-medium text-zinc-500">Liquid reserve after purchase</span>
+            <span className="tabular-nums text-zinc-400">86.5% intact</span>
+          </div>
+          <div className={`${COMPOSITION_TRACK} h-2.5`}>
+            <div className="h-full bg-zinc-500" style={{ width: '86.5%' }} />
+            <div className="h-full" style={{ width: '13.5%', backgroundImage: TICK_FILL_DRAG }} />
+          </div>
+          <div className="mt-2 flex items-baseline justify-between text-[10px] tracking-tight">
+            <span className="text-zinc-600 tabular-nums">
+              <HkdAmount amount="185,581" /> kept
+            </span>
+            <span className="text-zinc-400 tabular-nums">
+              <HkdAmount amount="28,999" /> spent
+            </span>
+          </div>
+        </div>
+
+        <dl className="mt-6 divide-y divide-zinc-100 border-t border-zinc-100">
+          {rows.map((row) => (
+            <div key={row.label} className="flex items-baseline justify-between py-3">
+              <div className="min-w-0 flex-1 pr-2">
+                <dt className="text-[12px] font-medium text-zinc-800 tracking-tight">
+                  {row.label}
+                </dt>
+                <dd className="text-[11px] text-zinc-400 mt-0.5">
+                  {row.note}
+                </dd>
+              </div>
+              <div className="flex items-baseline gap-2 shrink-0">
+                {row.before ? (
+                  <>
+                    <span className="text-[12px] text-zinc-400 tabular-nums line-through">
+                      {row.money ? <HkdAmount amount={row.before} /> : row.before}
+                    </span>
+                    <span className="text-[12px] text-zinc-400">→</span>
+                  </>
                 ) : null}
-              </span>
-              <span className="text-[14px] text-zinc-900 tabular-nums tracking-tight">
-                {s.total}
-              </span>
-              <span
-                className={`ml-auto shrink-0 text-[11px] tracking-tight ${
-                  s.fits ? 'text-zinc-500' : 'text-amber-600'
-                }`}
-              >
-                {s.buffer}
-              </span>
+                <span className="text-[13px] font-semibold text-zinc-900 tabular-nums">
+                  {row.money ? <HkdAmount amount={row.after} /> : row.after}
+                </span>
+              </div>
             </div>
           ))}
+        </dl>
+      </AppWindow>
+    </div>
+  )
+}
+
+function HomeMoveVignette() {
+  const stats: {
+    label: string
+    before: string
+    after: string
+    note?: string
+    meta?: { label: string; before: string; after: string }
+    money?: boolean
+  }[] = [
+    {
+      label: 'Monthly surplus',
+      before: '43,500',
+      after: '23,500',
+      meta: { label: 'Savings rate', before: '58%', after: '31%' },
+      money: true,
+    },
+    { label: 'Fixed-cost drag', before: '42%', after: '69%', note: 'rent replaced by a larger mortgage' },
+    { label: 'Emergency runway', before: '12.0 mo', after: '3.4 mo', note: 'after the down-payment outlay' },
+  ]
+
+  return (
+    <div className="flex flex-col gap-5">
+      <UserBubble>Can I move to a larger flat with a new mortgage?</UserBubble>
+      <AppWindow>
+        <div className="flex items-start justify-between gap-4 border-b border-zinc-100 pb-4">
+          <div>
+            <div className="text-[13px] font-medium tracking-tight text-zinc-900">
+              Monthly cash flow
+            </div>
+          </div>
         </div>
-        <div className="pt-3 border-t border-zinc-100 flex flex-wrap gap-1.5">
-          {[
-            'hotel ADR · Shinjuku, March',
-            'JR Pass repricing · 2026',
-            'meal index · 3 sources',
-          ].map((e) => (
-            <span
-              key={e}
-              className="text-[10px] font-mono text-zinc-500 bg-zinc-50 border border-zinc-200/70 rounded px-1.5 py-0.5 tracking-tight"
-            >
-              {e}
-            </span>
+
+        {/* Where the month goes — three-segment composition, current vs post-move.
+            Living (light) + Mortgage (ticked drag) + Surplus (solid dark zinc). */}
+        <div className="mt-6 space-y-5">
+          <div>
+            <div className="mb-2 text-[11px] tracking-tight">
+              <span className="text-zinc-400">Today</span>
+            </div>
+            <div className={`${COMPOSITION_TRACK} h-2.5`}>
+              <div className="h-full bg-zinc-200" style={{ width: '42%' }} />
+              <div className="h-full bg-zinc-500" style={{ width: '58%' }} />
+            </div>
+            <div className="mt-1.5 flex w-full text-[10px] tracking-tight text-zinc-400">
+              <span className="truncate" style={{ width: '42%' }}>
+                Living 42%
+              </span>
+              <span className="truncate text-zinc-600" style={{ width: '58%' }}>
+                Surplus 58%
+              </span>
+            </div>
+          </div>
+
+          <div>
+            <div className="mb-2 text-[11px] tracking-tight">
+              <span className="font-medium text-zinc-900">After the move</span>
+            </div>
+            <div className={`${COMPOSITION_TRACK} h-2.5`}>
+              <div className="h-full bg-zinc-200" style={{ width: '42%' }} />
+              <div
+                className="h-full"
+                style={{ width: '27%', backgroundImage: TICK_FILL_DRAG }}
+              />
+              <div className="h-full bg-zinc-500" style={{ width: '31%' }} />
+            </div>
+            <div className="mt-1.5 flex w-full text-[10px] tracking-tight text-zinc-400">
+              <span className="truncate" style={{ width: '42%' }}>
+                Living 42%
+              </span>
+              <span className="truncate text-zinc-500" style={{ width: '27%' }}>
+                + Mortgage 27%
+              </span>
+              <span className="truncate text-zinc-600" style={{ width: '31%' }}>
+                Surplus 31%
+              </span>
+            </div>
+          </div>
+        </div>
+
+        {/* The squeeze — what the move does to the future, before → after */}
+        <div className="mt-7 divide-y divide-zinc-100 border-t border-zinc-100">
+          {stats.map((row) => (
+            <div key={row.label} className="py-3">
+              <div className="flex items-baseline justify-between">
+                <div className="min-w-0 flex-1 pr-2">
+                  <span className="block text-[12px] font-medium tracking-tight text-zinc-800">
+                    {row.label}
+                  </span>
+                  {row.note ? (
+                    <span className="mt-0.5 block text-[11px] tracking-tight text-zinc-400">
+                      {row.note}
+                    </span>
+                  ) : null}
+                </div>
+                <div className="flex shrink-0 items-baseline gap-2">
+                  <span className="text-[12px] tabular-nums text-zinc-400 line-through">
+                    {row.money ? <HkdAmount amount={row.before} /> : row.before}
+                  </span>
+                  <span className="text-[12px] text-zinc-300" aria-hidden>
+                    →
+                  </span>
+                  <span className="text-[13px] font-semibold tabular-nums tracking-tight text-zinc-900">
+                    {row.money ? <HkdAmount amount={row.after} /> : row.after}
+                  </span>
+                </div>
+              </div>
+              {row.meta ? (
+                <div className="mt-1.5 flex items-baseline justify-between gap-3 text-[11px] tracking-tight">
+                  <span className="text-zinc-400">{row.meta.label}</span>
+                  <span className="flex shrink-0 items-baseline gap-1.5 tabular-nums">
+                    <span className="text-zinc-400 line-through">{row.meta.before}</span>
+                    <span className="text-zinc-300" aria-hidden>
+                      →
+                    </span>
+                    <span className="font-semibold text-zinc-700">{row.meta.after}</span>
+                  </span>
+                </div>
+              ) : null}
+            </div>
           ))}
         </div>
       </AppWindow>
@@ -902,91 +1667,102 @@ function ScenarioVignette() {
   )
 }
 
-/** Destination research, with the cost band Guardian-verified against its sources. */
-function TravelResearchFooter() {
+function RewardPurchaseVignette() {
+  const markers = [
+    { label: 'P75', value: '5.8k', left: '42%' },
+    { label: 'P90', value: '8.2k', left: '67%' },
+    { label: 'P95', value: '10.4k', left: '84%' },
+  ]
+
+  const stats: { label: string; value: string; money?: boolean }[] = [
+    { label: 'SD / CV', value: 'volatile' },
+    { label: 'buffer_need', value: '200', money: true },
+    { label: 'Savings rate', value: '21%' },
+    { label: 'Liquidity coverage', value: '6.6 mo' },
+  ]
+
+  const spendLeft = '65%'
+
   return (
-    <div className="rounded-2xl bg-white ring-1 ring-zinc-900/5 shadow-[0_1px_2px_rgba(0,0,0,0.04),0_8px_28px_rgba(0,0,0,0.06)] p-4">
-      <div className="text-[11px] text-zinc-400 tracking-tight mb-2">
-        Destination research · live, not recalled
-      </div>
-      <p className="text-[12.5px] text-zinc-700 leading-[1.6] tracking-tight">
-        A 10-day Tokyo budget researched to{' '}
-        <FactSpan fact={DEMO_FACTS.trip} verification={DEMO_VERIFICATIONS.trip} /> — built from hotel
-        ADR for Shinjuku in March, 2026 JR Pass repricing, and a three-source meal index.
-      </p>
-      <div className="mt-2.5 pt-2.5 border-t border-zinc-100 flex items-center gap-2">
-        <span className="w-1.5 h-1.5 rounded-full bg-emerald-600/80" />
-        <span className="text-[11px] text-zinc-500 tracking-tight">
-          Guardian verified — the cost band matches the researched sources
-        </span>
-      </div>
+    <div className="flex flex-col gap-5">
+      <UserBubble>
+        I hit a goal. Can I make an 8,000 HKD reward purchase?
+      </UserBubble>
+      <AppWindow>
+        <div className="flex items-start justify-between gap-4">
+          <div>
+            <div className="text-[13px] font-medium tracking-tight text-zinc-900">
+              Budget distribution test
+            </div>
+          </div>
+          <div className="text-right">
+            <div className="text-[20px] font-medium text-zinc-950 tabular-nums tracking-tight">
+              <HkdAmount amount="8,000" />
+            </div>
+            <div className="text-[11px] text-zinc-500 tracking-tight">inside reserve</div>
+          </div>
+        </div>
+
+        <div className="mt-9">
+          <div className="relative">
+            {/* spend marker — sharp pointer, no rounding */}
+            <div
+              className="absolute -top-2 z-10 -translate-x-1/2"
+              style={{ left: spendLeft }}
+              aria-hidden
+            >
+              <div className="mx-auto h-0 w-0 border-x-[4px] border-x-transparent border-t-[5px] border-t-zinc-950" />
+            </div>
+            <div
+              className="absolute -top-1 -bottom-1 z-10 w-px bg-zinc-950"
+              style={{ left: spendLeft }}
+              aria-hidden
+            />
+            {/* percentile band — tonal zinc, subtle rounded track */}
+            <div className={`${COMPOSITION_TRACK} h-[6px]`}>
+              <div className="h-full bg-zinc-200" style={{ width: '42%' }} />
+              <div className="h-full bg-zinc-300" style={{ width: '25%' }} />
+              <div className="h-full bg-zinc-400" style={{ width: '17%' }} />
+              <div className="h-full flex-1 bg-zinc-500/70" />
+            </div>
+          </div>
+          <div className="relative mt-4 h-5">
+            {markers.map((marker) => (
+              <div
+                key={marker.label}
+                className="absolute -translate-x-1/2 text-center"
+                style={{ left: marker.left }}
+              >
+                <div className="inline-flex items-baseline gap-1 whitespace-nowrap text-[10px] tracking-tight">
+                  <span className="text-zinc-500">{marker.label}</span>
+                  <span className="text-zinc-400">
+                    <HkdAmount amount={marker.value} />
+                  </span>
+                </div>
+              </div>
+            ))}
+          </div>
+        </div>
+
+        <div className="mt-2 grid grid-cols-2 border-t border-zinc-100">
+          {stats.map((stat, i) => (
+            <div
+              key={stat.label}
+              className={cn(
+                'py-3',
+                i % 2 === 0 ? 'pr-4' : 'border-l border-zinc-100 pl-4',
+                i >= 2 && 'border-t border-zinc-100'
+              )}
+            >
+              <div className="text-[10px] text-zinc-400 tracking-tight">{stat.label}</div>
+              <div className="mt-1 text-[13px] font-medium text-zinc-900 tabular-nums tracking-tight">
+                {stat.money ? <HkdAmount amount={stat.value} /> : stat.value}
+              </div>
+            </div>
+          ))}
+        </div>
+      </AppWindow>
     </div>
-  )
-}
-
-/** Recovery plan — written before the trip, not after the overrun. */
-function RecoveryVignette() {
-  return (
-    <AppWindow>
-      <div className="text-[11px] text-zinc-400 tracking-tight mb-3">
-        Recovery plan · written before you leave
-      </div>
-      <ul className="space-y-2.5">
-        {[
-          'If actuals run 15% over the Base plan…',
-          'Pause the Travel piggy-bank top-up for two months',
-          'Hold dining at its P50 — no austerity, just discipline',
-        ].map((t, i) => (
-          <li key={t} className="flex items-baseline gap-3">
-            <span className="shrink-0 text-[10px] text-zinc-400 tabular-nums w-3">{i + 1}</span>
-            <span className="text-[12px] text-zinc-700 leading-[1.55] tracking-tight">{t}</span>
-          </li>
-        ))}
-      </ul>
-      <div className="mt-3.5 pt-3 border-t border-zinc-100">
-        <span className="text-[11px] text-zinc-500 tracking-tight">
-          Six-month buffer restored by October — already computed
-        </span>
-      </div>
-    </AppWindow>
-  )
-}
-
-/** Monte Carlo mini-cone — bands, not promises. */
-function ConeVignette() {
-  return (
-    <AppWindow>
-      <div className="text-[11px] text-zinc-400 tracking-tight mb-2">
-        December, simulated 10,000 times
-      </div>
-      <svg viewBox="0 0 280 120" className="w-full h-auto" role="img" aria-label="Projection cone">
-        <line x1="10" y1="100" x2="270" y2="100" stroke="#f4f4f5" strokeWidth="1" />
-        <path d="M 10 70 Q 140 60 270 22 L 270 78 Q 140 82 10 70 Z" fill="#18181b" opacity="0.07" />
-        <path
-          d="M 10 70 Q 140 70 270 50"
-          fill="none"
-          stroke="#71717a"
-          strokeWidth="1.5"
-          strokeDasharray="3 5"
-          strokeLinecap="round"
-        />
-        <circle cx="10" cy="70" r="3" fill="#18181b" />
-        <text x="240" y="18" fontSize="10" fill="#a1a1aa">
-          P90
-        </text>
-        <text x="240" y="46" fontSize="10" fill="#52525b">
-          P50
-        </text>
-        <text x="240" y="92" fontSize="10" fill="#a1a1aa">
-          P10
-        </text>
-      </svg>
-      <div className="mt-2 pt-3 border-t border-zinc-100">
-        <span className="text-[11px] text-zinc-500 tracking-tight">
-          A band of outcomes — never a single confident guess
-        </span>
-      </div>
-    </AppWindow>
   )
 }
 
@@ -999,21 +1775,20 @@ export function BooksSection() {
     <section id="books" className="bg-white px-6 md:px-12 py-20 md:py-28">
       <div className="max-w-[1200px] mx-auto">
         <SectionTitle
-          title="Your books, written for you."
-          sub="Tell Vestry what happened in one sentence. It drafts the entries and waits for your approval."
+          title="No manual bookkeeping"
         />
 
         <div className="mt-12 flex flex-col gap-5">
           <FeatureBlock
-            title="One sentence becomes clean entries."
-            body="Write one simple sentence and Vestry turns it into clean entries for review."
+            title="It knows your patterns."
+            body="Vestry matches each note against your history, then pre-fills the account, category, and details for you."
             textFooterGap="loose"
             textFooter={
               <div className="flex flex-col gap-4">
                 <UserBubble tone="paper">
-                  Book last night: HK$128 ramen at Tsim Sha Tsui and HK$86 taxi home.
+                  Book last night: HK$128 ramen and HK$86 taxi home.
                 </UserBubble>
-                <AssistantBubble>Ready to review before anything posts.</AssistantBubble>
+                <AssistantBubble>Matched ramen and taxi to your usual cards.</AssistantBubble>
               </div>
             }
             bottomFooter={<DirectBookingChecklist />}
@@ -1042,7 +1817,7 @@ export function BooksSection() {
 
           <FeatureBlock
             title="Routine instalments, handled for you."
-            body="Describe it loosely in one sentence. Let Vestry handle the tedious setup."
+            body="Describe it in one sentence. Let Vestry handle the tedious setup."
             textFooterGap="loose"
             textFooter={
               <div className="flex flex-col gap-4">
@@ -1050,7 +1825,7 @@ export function BooksSection() {
                   I bought an iPhone 17 Pro for HK$10,999 on my usual instalment card, split into 12
                   interest-free monthly payments starting today.
                 </UserBubble>
-                <AssistantBubble>Please review the proposal.</AssistantBubble>
+                <AssistantBubble>Split across 12 monthly payments on the instalment card.</AssistantBubble>
               </div>
             }
             bottomFooter={<InstallmentSetupChecklist />}
@@ -1070,15 +1845,15 @@ export function BooksSection() {
           <FeatureBlock
             reverse
             delay={0.04}
-            title="A recurring bill, set up in one line."
-            body="No setup screen, no account to connect. Say it once and the subscription is on the books — name, price, card and billing day captured in a single pass."
+            title="It knows the billing cycle."
+            body="Say the subscription once. Vestry fills the merchant, amount, card, cadence, and billing day for you."
             textFooterGap="loose"
             textFooter={
               <div className="flex flex-col gap-4">
                 <UserBubble tone="paper">
-                  track netflix, hk$78 a month on hsbc one from the 15th
+                  I subscribed to Netflix today for HK$78 per month.
                 </UserBubble>
-                <AssistantBubble>Please review the subscription.</AssistantBubble>
+                <AssistantBubble>Netflix matched to HSBC One and a monthly billing cycle.</AssistantBubble>
               </div>
             }
           >
@@ -1090,15 +1865,14 @@ export function BooksSection() {
                 hideActions
                 onApproveProposalGroup={noop}
                 onRejectProposalGroup={noop}
-                onEditProposalGroupItem={noop}
               />
             </div>
           </FeatureBlock>
 
           <FeatureBlock
             layout="stack-visual-first"
-            title="It already knows where this goes."
-            body="Every transaction is matched against your own history — so the account, category and tags arrive pre-filled. The more you book, the less you decide. It’s a match, not a guess: shown for review, never posted on its own."
+            title="Continuous improvement, built into your books."
+            body="Vestry learns from your spending patterns, flags mismatches, and sharpens account, category, and tag mappings over time."
           >
             <div className="w-full">
               <MatchVignette />
@@ -1115,7 +1889,7 @@ export function BooksSection() {
 // Mirrors the real budget permission card chain (budgetPlan/index.tsx +
 // LedgerBudgetRepository): a 6-month per-allocation distribution
 // (mean / SD / CV / P75 / P90 / P95, active vs zero months), competing
-// scenarios with before→target deltas and approval scope, and the monthly
+// scenarios with before→target deltas and scope, and the monthly
 // pace + historical run-out risk band. Figures match DEMO_BUDGET_GROUP and
 // DEMO_APPROVAL_PACE_PLAN so the page stays internally consistent.
 // ---------------------------------------------------------------------------
@@ -1169,12 +1943,12 @@ const BUDGET_SCENARIOS = [
   },
 ]
 
-/** Competing plans, both statistically defensible — you choose one, with scope. */
+/** Competing plans, both statistically defensible, with scope. */
 function BudgetScenariosVignette() {
   return (
     <AppWindow>
       <div className="text-[11px] text-zinc-400 tracking-tight mb-3">
-        2 plans proposed — you choose
+        Two statistical scenarios
       </div>
       <ul className="space-y-3">
         {BUDGET_SCENARIOS.map((scenario) => (
@@ -1195,7 +1969,7 @@ function BudgetScenariosVignette() {
         ))}
       </ul>
       <div className="mt-3.5 pt-3 border-t border-zinc-100 flex flex-wrap items-center gap-x-2 gap-y-1.5">
-        <span className="text-[11px] text-zinc-400 tracking-tight">Approve for</span>
+        <span className="text-[11px] text-zinc-400 tracking-tight">Scope</span>
         {['This month', 'From now onward'].map((scope) => (
           <span
             key={scope}
@@ -1280,13 +2054,13 @@ export function BudgetSection() {
       <div className="max-w-[1200px] mx-auto">
         <SectionTitle
           title="Budgets you can actually keep."
-          sub="Built from your own spending statistics, proposed as competing plans you choose between, and paced against the month so you always know what’s left before you commit."
+          sub="Built from your own spending statistics, modeled as competing monthly caps, and paced against the month so the risk shows up early."
         />
 
         <div className="mt-12 flex flex-col gap-5">
           <FeatureBlock
-            title="Budgets are proposed — never imposed."
-            body="Ask for a budget and Vestry builds competing plans from your own spending statistics — every target defensible against its mean, P75 and P90 history. Approve one for this month or from here onward."
+            title="Budgets built with professional statistics."
+            body="Vestry builds budget options from your own spending statistics — more than a simple average."
           >
             <ToolPermissionCard
               proposalGroup={DEMO_BUDGET_GROUP}
@@ -1315,8 +2089,8 @@ export function BudgetSection() {
           </SmallTile>
           <SmallTile
             delay={0.06}
-            title="Two plans. You choose."
-            body="From the same statistics Vestry proposes competing scenarios, not one verdict. Pick the plan that fits — for this month only, or from now onward."
+            title="Competing statistical scenarios."
+            body="From the same spending distribution, Vestry models alternate caps with a concrete basis for each scenario."
           >
             <BudgetScenariosVignette />
           </SmallTile>
@@ -1334,7 +2108,7 @@ export function BudgetSection() {
 }
 
 // ---------------------------------------------------------------------------
-// Section — Trips priced before you book. (Example, not in nav.)
+// Section — Affordability scenarios. (Example, not in nav.)
 // ---------------------------------------------------------------------------
 
 export function TripExampleSection() {
@@ -1342,41 +2116,73 @@ export function TripExampleSection() {
     <section id="trip" className="bg-white px-6 md:px-12 py-20 md:py-28">
       <div className="max-w-[1200px] mx-auto">
         <SectionTitle
-          title="Plans, tested before you commit."
-          sub="Take a real question — ten days in Tokyo. Destination costs are researched from live sources, tested against your books as lean, base and comfort scenarios, and delivered with the working attached."
+          title="Guided by numbers, not your emotion."
         />
 
         <div className="mt-12 flex flex-col gap-5">
           <FeatureBlock
-            title="Trips priced before you book."
-            body="Destination costs are researched from live sources — never recalled from the model’s memory — then tested as lean, base and comfort scenarios against your actual position. The plan that fails tells you exactly why."
-            textFooter={<TravelResearchFooter />}
+            title="Model major decisions against your balance sheet."
+            body="A plan like a ten-day trip to Tokyo becomes a comprehensive test of your balance sheet. Vestry retrieves actual travel costs and automatically matches them against your past transaction history to build a personalized forecast. By projecting these expenses across your cash flow and asset allocation, you can see the true impact on your net worth long before you book."
+            bottomFooter={<DecisionModelingChecklist />}
           >
             <ScenarioVignette />
           </FeatureBlock>
-        </div>
 
-        <div className="mt-5 grid grid-cols-1 md:grid-cols-3 gap-5">
-          <SmallTile
-            title="A plan for the month it goes over."
-            body="Every trip ships with a recovery plan computed in advance — so an overrun is a step, not a spiral."
+          <FeatureBlock
+            title="One-time luxuries face a spend-shock test."
+            body="A large Apple Vision Pro purchase is not judged like groceries. Vestry tests post-spend emergency coverage, net-burn runway, recovery months, and concentration ratio before calling it affordable."
+            textFooter={
+              <AffordabilityAnswerCard>
+                Yes, it can fit, but only as a contained one-time shock. After the purchase, liquid
+                reserves still show <AffordabilityFactSpan name="appleReserveIntact" /> and emergency
+                coverage remains at <AffordabilityFactSpan name="appleEmergencyCoverage" />. The main
+                tradeoff is recovery: the purchase is <AffordabilityFactSpan name="appleConcentrationRatio" />{' '}
+                of current net worth and takes <AffordabilityFactSpan name="appleRecoveryTime" /> to
+                rebuild. Buy it only if the next two months do not already need that cash.
+              </AffordabilityAnswerCard>
+            }
+            reverse
+            delay={0.04}
           >
-            <RecoveryVignette />
-          </SmallTile>
-          <SmallTile
-            delay={0.06}
-            title="Honest about the future."
-            body="Projections run thousands of simulated paths through your cash flow and report percentile bands. If the answer is uncertain, you see the uncertainty."
+            <AppleVisionProVignette />
+          </FeatureBlock>
+
+          <FeatureBlock
+            title="Moving home gets the balance-sheet version."
+            body="A home move includes the down payment, closing costs, mortgage payment, fixed-cost share, debt-service load, net cash flow, and reserve coverage. The judgment is about monthly drag, not just cash on hand."
+            textFooter={
+              <AffordabilityAnswerCard>
+                Not yet. The move still leaves monthly surplus, but the quality of that surplus gets
+                weaker: savings rate falls to <AffordabilityFactSpan name="homeSavingsRateAfter" />,
+                fixed costs take <AffordabilityFactSpan name="homeFixedCostDrag" /> of income, and
+                emergency runway compresses to <AffordabilityFactSpan name="homeEmergencyRunway" />.
+                The decision is not blocked forever; it needs either a lower mortgage payment, a
+                larger cash reserve, or a higher income floor before the move is comfortable.
+              </AffordabilityAnswerCard>
+            }
+            delay={0.08}
           >
-            <ConeVignette />
-          </SmallTile>
-          <SmallTile
+            <HomeMoveVignette />
+          </FeatureBlock>
+
+          <FeatureBlock
+            title="Reward buys face your own distribution."
+            body="A reward purchase is checked against category percentiles, volatility, buffer_need, savings rate, and liquidity coverage. The question is whether the reward fits your history, not whether it feels deserved."
+            textFooter={
+              <AffordabilityAnswerCard>
+                Yes, with a hard cap. The spend lands close to your{' '}
+                <AffordabilityFactSpan name="rewardP90" /> category line, so it is high but still
+                inside your own history. The extra budget pressure is only{' '}
+                <AffordabilityFactSpan name="rewardBufferNeed" />, and liquidity remains at{' '}
+                <AffordabilityFactSpan name="rewardLiquidityCoverage" />. Treat it as a single reward
+                purchase; repeating it would turn a defensible exception into a new baseline.
+              </AffordabilityAnswerCard>
+            }
+            reverse
             delay={0.12}
-            title="Nothing moves without you."
-            body="Vestry is read-only by default. Recording anything takes two approvals — you allow the action, then review the exact entries."
           >
-            <ApprovalGateVignette />
-          </SmallTile>
+            <RewardPurchaseVignette />
+          </FeatureBlock>
         </div>
       </div>
     </section>

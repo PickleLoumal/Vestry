@@ -19,7 +19,7 @@ const faqs = [
   },
   {
     q: 'Can it spend or move my money?',
-    a: 'No. Vestry is read-only by default. When it wants to record something on your behalf, two separate approvals stand in the way: you allow the action first, then you review the exact entries before anything posts. Nothing changes without you seeing it.',
+    a: 'No. Vestry handles ledger records, calculations, schedules, and scenarios inside the app; it does not initiate bank transfers, card payments, or brokerage orders.',
   },
   {
     q: 'Does it connect to my bank?',
@@ -31,7 +31,7 @@ const faqs = [
   },
   {
     q: 'Where does my data live?',
-    a: 'In a dedicated ledger database under your account. The AI reads it through controlled, logged queries — it cannot silently alter your records, and your books never train anyone else’s model.',
+    a: 'In a dedicated ledger database under your account. The AI reads it through controlled, logged queries, and your books never train anyone else’s model.',
   },
   {
     q: 'How fast can I start?',
