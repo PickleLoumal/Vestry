@@ -63,7 +63,17 @@ describe('customFetch', () => {
     const headers = new Headers(calls[0]?.init.headers)
     expect(headers.get('Authorization')).toBe('Bearer supabase-access-token')
     expect(headers.get('Content-Type')).toBe('application/json')
+    expect(headers.get('X-Vestry-User')).toBe('1')
     expect(calls[0]?.init.credentials).toBe('omit')
+  })
+
+  it('does not add the user write header to generated reads', async () => {
+    const { calls } = captureFetch(async () => makeJsonResponse(200, { ok: true }))
+
+    await customFetch('/memory/curated', { method: 'GET' })
+
+    const headers = new Headers(calls[0]?.init.headers)
+    expect(headers.get('X-Vestry-User')).toBeNull()
   })
 
   it('does not force JSON content-type for FormData uploads', async () => {
@@ -76,6 +86,7 @@ describe('customFetch', () => {
     const headers = new Headers(calls[0]?.init.headers)
     expect(headers.get('Authorization')).toBe('Bearer supabase-access-token')
     expect(headers.get('Content-Type')).toBeNull()
+    expect(headers.get('X-Vestry-User')).toBe('1')
     expect(calls[0]?.init.body).toBe(body)
   })
 

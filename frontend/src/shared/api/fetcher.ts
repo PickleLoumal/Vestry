@@ -104,6 +104,10 @@ export async function customFetch<TResponse>(
   if (accessToken && !headers.has('Authorization')) {
     headers.set('Authorization', `Bearer ${accessToken}`)
   }
+  const method = String(restOptions.method ?? 'GET').toUpperCase()
+  if (!['GET', 'HEAD', 'OPTIONS'].includes(method) && !headers.has('X-Vestry-User')) {
+    headers.set('X-Vestry-User', '1')
+  }
 
   // Build request body
   // Orval-generated endpoints may pass an already-stringified JSON body.

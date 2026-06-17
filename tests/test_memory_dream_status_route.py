@@ -12,8 +12,10 @@ from vestry.application.services import memory_dream as memory_dream_service
 from vestry.application.services.dream_models import DreamRunEventItem, DreamRunSummary
 from vestry.infrastructure.rag.dream import DreamGate
 from vestry.infrastructure.rag.profile_signals import ProfileSignal
+from vestry.orchestrator.chat_model_modes import chat_model_mode_ids
 from vestry.presentation.dependencies import CurrentUser, get_current_user
 from vestry.presentation.dependencies import memory as memory_dependencies
+from vestry.presentation.dependencies.auth import USER_WRITE_HEADER_VALUE
 from vestry.presentation.routers import memory as memory_router
 
 
@@ -54,6 +56,48 @@ def _app(user_id) -> FastAPI:
 
     app.dependency_overrides[get_current_user] = _current_user
     return app
+
+
+@pytest.mark.parametrize(
+    ("method", "path", "json_body"),
+    [
+        (
+            "patch",
+            "/memory/dream/profile",
+            {"title": "Dream profile", "patches": []},
+        ),
+        (
+            "post",
+            "/memory/curated",
+            {
+                "memory_type": "feedback",
+                "title": "Tone",
+                "body": "Prefers concise updates.",
+            },
+        ),
+        (
+            "patch",
+            f"/memory/curated/{uuid4()}",
+            {"new_title": "Tone", "new_body": "Prefers concise updates."},
+        ),
+        ("delete", f"/memory/curated/{uuid4()}", None),
+        ("patch", "/memory/dream/status", {"mode": "fast"}),
+        ("post", "/memory/dream/runs", None),
+        ("post", f"/memory/dream/runs/{uuid4()}/cancel", None),
+    ],
+)
+def test_memory_mutations_require_user_write_header(
+    method: str,
+    path: str,
+    json_body: dict[str, object] | None,
+) -> None:
+    client = TestClient(_app(uuid4()))
+    request = getattr(client, method)
+
+    response = request(path, json=json_body) if json_body is not None else request(path)
+
+    assert response.status_code == 403
+    assert "X-Vestry-User" in response.json()["detail"]
 
 
 def _patch_services(monkeypatch, *, gate: DreamGate, enabled: bool = True) -> None:
@@ -125,7 +169,7 @@ def test_dream_status_returns_gate_and_next_eligible(
     assert body["user_id"] == str(user_id)
     assert body["enabled"] is True
     assert body["mode"] == "reasoning"
-    assert body["mode_options"] == ["fast", "reasoning", "gemini", "gemini-thinking"]
+    assert body["mode_options"] == chat_model_mode_ids()
     assert body["provider"] == "xai"
     assert body["provider_model"] == "grok-4.3-latest"
     assert body["model"] == "dream-model"
@@ -190,6 +234,7 @@ def test_dream_preferences_persist_chat_model_mode(
 
     response = TestClient(_app(actor_id)).patch(
         "/memory/dream/status",
+        headers={"X-Vestry-User": USER_WRITE_HEADER_VALUE},
         json={"mode": "gemini-thinking"},
     )
 

@@ -110,7 +110,8 @@ async def verify_bearer_token(
             status_code=503,
             detail=(
                 "Bearer auth unavailable: VESTRY_API_TOKEN is not configured. "
-                "Set VESTRY_DEV_BEARER_FALLBACK_ENABLED=true only for local development."
+                "Set VESTRY_DEV_BEARER_FALLBACK_ENABLED=true only for local "
+                "development."
             ),
         )
 
@@ -415,6 +416,20 @@ async def require_csrf_header(
             detail=(
                 f"Missing or invalid {CSRF_HEADER_NAME} header. "
                 "Set 'X-Vestry-Admin: 1' on admin write requests."
+            ),
+        )
+
+
+async def require_user_write_header(
+    x_vestry_user: str | None = Header(default=None, alias="X-Vestry-User"),
+) -> None:
+    """Reject current-user writes that do not carry the user CSRF header."""
+    if x_vestry_user != USER_WRITE_HEADER_VALUE:
+        raise HTTPException(
+            status_code=403,
+            detail=(
+                f"Missing or invalid {USER_WRITE_HEADER_NAME} header. "
+                "Set 'X-Vestry-User: 1' on current-user write requests."
             ),
         )
 
