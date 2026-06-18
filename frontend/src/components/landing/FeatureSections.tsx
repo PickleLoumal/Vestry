@@ -1,16 +1,17 @@
 import { AccountCardPill } from '@/components/accounts/AccountCardPill'
-import { MonthlyPaceCard } from '@/components/budgeting/MonthlyPaceCard'
+import { MonthlyPaceCard, BudgetPaceTickStrip } from '@/components/budgeting/MonthlyPaceCard'
 import { ConfidenceMeter, type MatchConfidence } from '@/components/common'
 import { AskQuestionCard } from '@/pages/ChatPage/AskQuestionCard'
 import { ToolPermissionCard } from '@/pages/ChatPage/ToolPermissionCard'
 import type { ToolPermissionState } from '@/pages/ChatPage/types'
 import type { BudgetPlanResponse } from '@/shared/api/budgetPlan'
 import type { FactRow, VerifiedClaim } from '@/shared/api/streaming'
-import { RefreshIcon, Tick02Icon } from '@hugeicons/core-free-icons'
+import { InformationCircleIcon, RefreshIcon, Tick02Icon } from '@hugeicons/core-free-icons'
 import { HugeiconsIcon } from '@hugeicons/react'
 import cathayPacificLogoUrl from '@/assets/cathay-pacific-logo.svg'
 import shinjukuHotelRoomUrl from '@/assets/shinjuku-hotel-room.png'
 import tokyoMapUrl from '@/assets/tokyo-map.png'
+import appleVisionProCaseUrl from '@/assets/apple-vision-pro-case-new.png'
 import { cn } from '@/lib/utils'
 import { type PanInfo, animate, motion, useMotionValue } from 'framer-motion'
 import { startTransition, useCallback, useEffect, useRef, useState } from 'react'
@@ -50,10 +51,11 @@ const INSTALLMENT_SETUP_CHECKS = [
 ] as const
 
 const DIRECT_BOOKING_CHECKS = [
-  'Each purchase split into a line',
-  'Amounts and dates extracted',
-  'Account and category mapped',
-  'Historical match applied',
+  'Exact merchant identification',
+  'Historical category matched',
+  'Payment cards auto-identified',
+  'Personal ledger mapping',
+  'Real-time buffer adjusted',
 ] as const
 
 const ASK_CARD_SPACING = 16
@@ -346,6 +348,150 @@ function DirectBookingChecklist() {
         </li>
       ))}
     </ul>
+  )
+}
+
+/** Bare receipt/screenshot thumbnail — used as a composer attachment chip. */
+function AttachmentThumb({ variant }: { variant: 'receipt' | 'screenshot' }) {
+  return (
+    <div className="relative shrink-0 w-[108px] h-[108px]">
+      <div className="absolute top-0 left-0 origin-top-left scale-[0.6] w-[180px] h-[180px] rounded-[24px] bg-zinc-200/40 flex items-center justify-center shadow-xs border border-zinc-200/30">
+        {variant === 'receipt' ? (
+          /* Tall "Item Receipt" Mockup (matching reference CleanShot) */
+          <div className="w-[72px] h-[160px] overflow-hidden rounded-lg bg-white shadow-[0_3px_12px_rgba(0,0,0,0.06),0_1px_3px_rgba(0,0,0,0.04)] ring-1 ring-zinc-950/5 flex flex-col p-2.5 select-none shrink-0 text-zinc-900 justify-between">
+            <div>
+              {/* Header */}
+              <div className="text-center font-semibold text-[6px] tracking-tight leading-none mt-1">
+                Item Receipt
+              </div>
+              <div className="text-center font-medium text-[5px] text-[#5ebb7a] leading-none mt-1">
+                RSVPay
+              </div>
+
+              {/* Item List Rows */}
+              <div className="mt-5 flex flex-col gap-2.5 shrink-0">
+                {/* Row 1 */}
+                <div className="flex justify-between items-center w-full">
+                  <span className="h-[2.5px] w-[26px] rounded-full bg-zinc-100" />
+                  <span className="h-[2.5px] w-[10px] rounded-full bg-zinc-100" />
+                </div>
+                {/* Row 2 */}
+                <div className="flex justify-between items-center w-full">
+                  <span className="h-[2.5px] w-[30px] rounded-full bg-zinc-100" />
+                  <span className="h-[2.5px] w-[12px] rounded-full bg-zinc-100" />
+                </div>
+                {/* Row 3 */}
+                <div className="flex justify-between items-center w-full">
+                  <span className="h-[2.5px] w-[14px] rounded-full bg-zinc-100" />
+                  <span className="h-[2.5px] w-[10px] rounded-full bg-zinc-100" />
+                </div>
+                {/* Row 4 */}
+                <div className="flex justify-between items-center w-full">
+                  <span className="h-[2.5px] w-[28px] rounded-full bg-zinc-100" />
+                  <span className="h-[2.5px] w-[11px] rounded-full bg-zinc-100" />
+                </div>
+                {/* Row 5 */}
+                <div className="flex justify-between items-center w-full">
+                  <span className="h-[2.5px] w-[26px] rounded-full bg-zinc-100" />
+                  <span className="h-[2.5px] w-[12px] rounded-full bg-zinc-100" />
+                </div>
+                {/* Row 6 */}
+                <div className="flex justify-between items-center w-full">
+                  <span className="h-[2.5px] w-[24px] rounded-full bg-zinc-100" />
+                  <span className="h-[2.5px] w-[8px] rounded-full bg-zinc-100" />
+                </div>
+              </div>
+            </div>
+
+            <div>
+              {/* Horizontal Divider */}
+              <div className="h-[0.5px] bg-zinc-100 my-2 w-full shrink-0" />
+
+              {/* Subtotal Row */}
+              <div className="flex justify-between items-center w-full shrink-0">
+                <span className="h-[2.5px] w-[16px] rounded-full bg-zinc-100" />
+                <span className="h-[2.5px] w-[10px] rounded-full bg-zinc-100" />
+              </div>
+
+              {/* Footer centered skeletons */}
+              <div className="mt-4 flex flex-col items-center gap-1 w-full shrink-0">
+                <span className="h-[2px] w-[12px] rounded-full bg-zinc-100" />
+                <span className="h-[1.5px] w-[20px] rounded-full bg-zinc-100/70" />
+              </div>
+            </div>
+          </div>
+        ) : (
+          /* Wide "Invoice" Mockup (matching reference CleanShot) */
+          <div className="w-[120px] h-[160px] overflow-hidden rounded-lg bg-white shadow-[0_3px_12px_rgba(0,0,0,0.06),0_1px_3px_rgba(0,0,0,0.04)] ring-1 ring-zinc-950/5 flex flex-col p-3.5 select-none shrink-0 text-zinc-900 justify-between">
+            <div>
+              {/* Top Header Left-aligned */}
+              <div className="font-semibold text-[7px] tracking-tight leading-none">
+                Invoice
+              </div>
+              <div className="font-medium text-[6px] text-[#5ebb7a] leading-none mt-1">
+                RSVPay
+              </div>
+
+              {/* Horizontal Divider */}
+              <div className="h-[0.5px] bg-zinc-100 mt-3 mb-2.5 w-full shrink-0" />
+
+              {/* Upper detail skeletons */}
+              <div className="flex justify-between items-center w-full shrink-0 mb-3">
+                <div className="flex flex-col gap-[3px]">
+                  <span className="h-[2px] w-[16px] rounded-full bg-zinc-100" />
+                  <span className="h-[2px] w-[20px] rounded-full bg-zinc-100/70" />
+                </div>
+                <div className="flex flex-col gap-[3px] items-end">
+                  <span className="h-[2px] w-[18px] rounded-full bg-zinc-100" />
+                  <span className="h-[2px] w-[22px] rounded-full bg-zinc-100/70" />
+                </div>
+              </div>
+
+              {/* Invoice total skeleton */}
+              <div className="flex justify-between items-center w-full shrink-0 mb-3">
+                <span className="h-[3px] w-[38px] rounded-full bg-zinc-100" />
+                <span className="h-[3px] w-[22px] rounded-full bg-zinc-100" />
+              </div>
+            </div>
+
+            <div>
+              {/* Upper skeleton detail circles/blocks */}
+              <div className="flex justify-between items-center w-full shrink-0 gap-3 mb-3">
+                <span className="h-[2.5px] w-[24px] rounded-full bg-zinc-100" />
+                <span className="h-[2.5px] w-[30px] rounded-full bg-zinc-100" />
+              </div>
+
+              {/* Left-aligned description block skeleton */}
+              <div className="flex flex-col gap-1.5 w-full shrink-0">
+                <span className="h-[2px] w-[36px] rounded-full bg-zinc-100" />
+                <span className="h-[2.5px] w-full rounded-full bg-zinc-100" />
+                <span className="h-[2.5px] w-full rounded-full bg-zinc-100" />
+                <span className="h-[2.5px] w-full rounded-full bg-zinc-100" />
+                <span className="h-[2.5px] w-[80%] rounded-full bg-zinc-100" />
+              </div>
+            </div>
+          </div>
+        )}
+      </div>
+    </div>
+  )
+}
+
+/** Composer mock — attachment thumbnails over an input field and tool row. */
+function ChatComposer() {
+  return (
+    <div className="flex flex-col items-end gap-2 w-full">
+      {/* Detached floating attachment row */}
+      <div className="flex flex-wrap gap-2 justify-end mr-2">
+        <AttachmentThumb variant="screenshot" />
+        <AttachmentThumb variant="receipt" />
+      </div>
+
+      {/* Separate user text bubble */}
+      <div className="max-w-[85%] rounded-2xl rounded-br-md border border-transparent bg-card text-card-foreground shadow-[0_0_0_1px_rgba(0,0,0,0.02),0_6px_16px_rgba(0,0,0,0.025)] px-4 py-2.5 text-[14px] leading-[1.6] tracking-tight">
+        Book the attached receipt and screenshot, plus last night's HK$128 ramen and HK$86 Uber.
+      </div>
+    </div>
   )
 }
 
@@ -1238,8 +1384,8 @@ const AFFORDABILITY_FACTS = {
     source: 'calc',
     kind: 'simulation',
     label: 'Liquid reserve after Apple Vision Pro purchase',
-    display_value: '86.5% intact',
-    numeric_value: 86.5,
+    display_value: '89.4%',
+    numeric_value: 89.4,
     unit: '%',
     tool_name: 'quant_simulate_spending',
     field_path: 'simulation.liquid_reserve_after_purchase_pct',
@@ -1255,8 +1401,8 @@ const AFFORDABILITY_FACTS = {
     source: 'calc',
     kind: 'simulation',
     label: 'Emergency coverage after Apple Vision Pro purchase',
-    display_value: '5.7 months',
-    numeric_value: 5.7,
+    display_value: '15.1 months',
+    numeric_value: 15.1,
     unit: 'months',
     tool_name: 'quant_simulate_spending',
     field_path: 'simulation.post_spend_emergency_coverage_months',
@@ -1272,8 +1418,8 @@ const AFFORDABILITY_FACTS = {
     source: 'calc',
     kind: 'simulation',
     label: 'Recovery time after Apple Vision Pro purchase',
-    display_value: '2.1 months',
-    numeric_value: 2.1,
+    display_value: '4.2 months',
+    numeric_value: 4.2,
     unit: 'months',
     tool_name: 'quant_simulate_spending',
     field_path: 'simulation.recovery_months',
@@ -1289,8 +1435,8 @@ const AFFORDABILITY_FACTS = {
     source: 'calc',
     kind: 'ratio',
     label: 'Apple Vision Pro concentration ratio',
-    display_value: '13.5%',
-    numeric_value: 13.5,
+    display_value: '10.6%',
+    numeric_value: 10.6,
     unit: '%',
     tool_name: 'quant_simulate_spending',
     field_path: 'simulation.concentration_ratio',
@@ -1447,6 +1593,99 @@ function AffordabilityAnswerCard({ children }: { children: React.ReactNode }) {
   )
 }
 
+function AppleVisionProCheckCard() {
+  return (
+    <div className="rounded-2xl bg-white p-3.5 ring-1 ring-zinc-900/5 shadow-[0_1px_2px_rgba(0,0,0,0.04),0_8px_28px_rgba(0,0,0,0.06)]">
+      <div className="flex items-center gap-4">
+        <div className="flex size-[92px] shrink-0 items-center justify-center rounded-xl bg-zinc-50">
+          <img
+            src={appleVisionProCaseUrl}
+            alt="Apple Vision Pro"
+            className="size-[78px] object-contain"
+            loading="lazy"
+          />
+        </div>
+        <div className="min-w-0 flex-1">
+          <div className="text-[15px] font-semibold leading-tight tracking-tight text-zinc-900">
+            Apple Vision Pro
+          </div>
+          <div className="mt-0.5 text-[12px] tracking-tight text-zinc-400">
+            Storage : 256GB
+          </div>
+          <div className="mt-1.5 flex items-baseline justify-between gap-2 text-[15px] font-medium proportional-nums tracking-tight text-zinc-900">
+            <HkdAmount amount="28,999" className="proportional-nums" />
+            <span className="text-[11px] font-normal text-zinc-400">x2</span>
+          </div>
+        </div>
+      </div>
+
+      <div className="my-3 border-t border-zinc-100" />
+
+      <div className="flex items-center justify-end gap-3">
+        <div className="text-right">
+          <div className="text-[10px] tracking-tight text-zinc-400">Estimate Total</div>
+          <div className="mt-0.5 text-[15px] font-medium proportional-nums tracking-tight text-zinc-900">
+            <HkdAmount amount="57,998" className="proportional-nums" />
+          </div>
+        </div>
+      </div>
+    </div>
+  )
+}
+
+const APPLE_VISION_SOURCE_STACK = [
+  'apple.com',
+  'fortress.com.hk',
+  'price.com.hk',
+] as const
+
+const APPLE_VISION_SOURCE_COUNT = 4
+
+function AppleVisionProSourcesStack() {
+  return (
+    <div className="flex items-center gap-2 text-[11px] tracking-tight text-zinc-400">
+      <div className="flex items-center">
+        {APPLE_VISION_SOURCE_STACK.map((domain, i) => (
+          <span
+            key={domain}
+            title={domain}
+            className={`inline-flex size-4 items-center justify-center overflow-hidden rounded-full bg-white ring-1 ring-zinc-900/10 ${
+              i > 0 ? '-ml-1' : ''
+            }`}
+            style={{ zIndex: APPLE_VISION_SOURCE_STACK.length - i }}
+          >
+            <img
+              src={`https://www.google.com/s2/favicons?sz=64&domain=${domain}`}
+              alt=""
+              className="size-full object-cover"
+              loading="lazy"
+              aria-hidden
+            />
+          </span>
+        ))}
+      </div>
+      {APPLE_VISION_SOURCE_COUNT} sources
+    </div>
+  )
+}
+
+function RowInfoHover({ note }: { note: React.ReactNode }) {
+  return (
+    <button
+      type="button"
+      className="group/info relative inline-flex size-4 shrink-0 cursor-help items-center justify-center rounded-full text-zinc-300 transition-colors hover:text-zinc-600 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-zinc-900/10"
+    >
+      <HugeiconsIcon icon={InformationCircleIcon} size={12} strokeWidth={1.7} aria-hidden />
+      <span
+        role="tooltip"
+        className="pointer-events-none absolute left-1/2 top-full z-30 mt-1.5 w-max max-w-[220px] -translate-x-1/2 rounded-md border border-zinc-200/80 bg-white px-2.5 py-1.5 text-[11px] font-normal leading-snug text-zinc-500 opacity-0 shadow-[0_1px_2px_rgba(0,0,0,0.04),0_8px_24px_rgba(0,0,0,0.08)] transition-opacity duration-150 group-hover/info:opacity-100 group-focus/info:opacity-100"
+      >
+        {note}
+      </span>
+    </button>
+  )
+}
+
 function AppleVisionProVignette() {
   const rows: {
     label: string
@@ -1457,24 +1696,25 @@ function AppleVisionProVignette() {
   }[] = [
     {
       label: 'Liquid assets',
-      before: '214,580',
-      after: '185,581',
+      before: '548,000',
+      after: '490,002',
       note: (
         <>
-          Immediate <HkdAmount amount="28,999" /> cash drain
+          Immediate <HkdAmount amount="57,998" /> cash drain
         </>
       ),
       money: true,
     },
-    { label: 'Emergency coverage', before: '6.6 months', after: '5.7 months', note: 'Runway based on current burn rate' },
+    { label: 'Emergency coverage', before: '16.9 months', after: '15.1 months', note: 'Runway based on current burn rate' },
     { label: 'Net-burn runway', before: 'stable', after: 'stable', note: 'No monthly recurring expense added' },
-    { label: 'Recovery time', after: '2.1 mo', note: 'Months of savings needed to restore cash' },
-    { label: 'Concentration ratio', after: '13.5%', note: 'One purchase as a share of current net worth' },
+    { label: 'Recovery time', after: '4.2 mo', note: 'Months of savings needed to restore cash' },
+    { label: 'Concentration ratio', after: '10.6%', note: 'Two purchases as a share of current net worth' },
   ]
 
   return (
     <div className="flex flex-col gap-5">
-      <UserBubble>I want Apple Vision Pro as a one-time purchase. Can it fit?</UserBubble>
+      <UserBubble>I want to buy two Apple Vision Pros, one for me and one for my wife. Can we afford it?</UserBubble>
+      <AppleVisionProCheckCard />
       <AppWindow>
         <div className="flex items-start justify-between gap-4 border-b border-zinc-100 pb-3">
           <div>
@@ -1484,27 +1724,26 @@ function AppleVisionProVignette() {
           </div>
           <div className="text-right">
             <div className="text-[20px] font-medium tabular-nums tracking-tight text-zinc-950">
-              <HkdAmount amount="28,999" />
+              <HkdAmount amount="57,998" />
             </div>
           </div>
         </div>
 
-        {/* Reserve impact — solid kept vs ticked spent, flat & square */}
+        {/* Reserve impact — BudgetPaceTickStrip */}
         <div className="mt-5">
           <div className="mb-2 flex items-baseline justify-between text-[11px] tracking-tight">
             <span className="font-medium text-zinc-500">Liquid reserve after purchase</span>
-            <span className="tabular-nums text-zinc-400">86.5% intact</span>
+            <span className="tabular-nums text-zinc-400">89.4% intact</span>
           </div>
-          <div className={`${COMPOSITION_TRACK} h-2.5`}>
-            <div className="h-full bg-zinc-500" style={{ width: '86.5%' }} />
-            <div className="h-full" style={{ width: '13.5%', backgroundImage: TICK_FILL_DRAG }} />
+          <div className="py-1">
+            <BudgetPaceTickStrip ratio={0.894} />
           </div>
           <div className="mt-2 flex items-baseline justify-between text-[10px] tracking-tight">
             <span className="text-zinc-600 tabular-nums">
-              <HkdAmount amount="185,581" /> kept
+              <HkdAmount amount="490,002" /> kept
             </span>
             <span className="text-zinc-400 tabular-nums">
-              <HkdAmount amount="28,999" /> spent
+              <HkdAmount amount="57,998" /> spent
             </span>
           </div>
         </div>
@@ -1513,12 +1752,10 @@ function AppleVisionProVignette() {
           {rows.map((row) => (
             <div key={row.label} className="flex items-baseline justify-between py-3">
               <div className="min-w-0 flex-1 pr-2">
-                <dt className="text-[12px] font-medium text-zinc-800 tracking-tight">
-                  {row.label}
+                <dt className="flex min-w-0 items-center gap-1.5 text-[12px] font-medium text-zinc-800 tracking-tight">
+                  <span className="truncate">{row.label}</span>
+                  <RowInfoHover note={row.note} />
                 </dt>
-                <dd className="text-[11px] text-zinc-400 mt-0.5">
-                  {row.note}
-                </dd>
               </div>
               <div className="flex items-baseline gap-2 shrink-0">
                 {row.before ? (
@@ -1537,6 +1774,7 @@ function AppleVisionProVignette() {
           ))}
         </dl>
       </AppWindow>
+      <AppleVisionProSourcesStack />
     </div>
   )
 }
@@ -1776,19 +2014,17 @@ export function BooksSection() {
       <div className="max-w-[1200px] mx-auto">
         <SectionTitle
           title="No manual bookkeeping"
+          sub="No manual entries, no raw logs. Vestry translates natural language directly into structured, verified ledger entries."
         />
 
         <div className="mt-12 flex flex-col gap-5">
           <FeatureBlock
-            title="It knows your patterns."
-            body="Vestry matches each note against your history, then pre-fills the account, category, and details for you."
+            title="Smart pattern mapping."
+            body="Natural inputs are instantly mapped to your multi-account ledger structure. Vestry automatically identifies merchant patterns, category rules, and payment accounts based on your history."
             textFooterGap="loose"
             textFooter={
-              <div className="flex flex-col gap-4">
-                <UserBubble tone="paper">
-                  Book last night: HK$128 ramen and HK$86 taxi home.
-                </UserBubble>
-                <AssistantBubble>Matched ramen and taxi to your usual cards.</AssistantBubble>
+              <div className="flex flex-col gap-3">
+                <ChatComposer />
               </div>
             }
             bottomFooter={<DirectBookingChecklist />}
@@ -1809,15 +2045,15 @@ export function BooksSection() {
           <FeatureBlock
             delay={0.03}
             layout="stack"
-            title="It asks before it guesses."
-            body="The same clarification surface covers everyday transactions, instalment schedules and recurring bills. Vestry asks the smallest question needed, then books the right thing."
+            title="Interactive validation, zero guesswork."
+            body="To maintain absolute ledger integrity, Vestry never guesses or assumes when details are missing. It prompts you with targeted micro-questions to clarify splits, cards, or terms before any entry is committed."
           >
             <AskQuestionToolShowcase />
           </FeatureBlock>
 
           <FeatureBlock
-            title="Routine instalments, handled for you."
-            body="Describe it in one sentence. Let Vestry handle the tedious setup."
+            title="Debt and amortization schedules."
+            body="Complex structures like interest-free installment loans are handled automatically. Vestry maps outstanding liabilities on your balance sheet and sets up the 12-month payment schedule from a single sentence."
             textFooterGap="loose"
             textFooter={
               <div className="flex flex-col gap-4">
@@ -1845,8 +2081,8 @@ export function BooksSection() {
           <FeatureBlock
             reverse
             delay={0.04}
-            title="It knows the billing cycle."
-            body="Say the subscription once. Vestry fills the merchant, amount, card, cadence, and billing day for you."
+            title="Subscription and commitment planning."
+            body="Recurring expenses are automatically mapped to their billing cycles, card statement dates, and posting rules, locking future cash commitments onto your balance sheet."
             textFooterGap="loose"
             textFooter={
               <div className="flex flex-col gap-4">
@@ -2129,16 +2365,16 @@ export function TripExampleSection() {
           </FeatureBlock>
 
           <FeatureBlock
-            title="One-time luxuries face a spend-shock test."
-            body="A large Apple Vision Pro purchase is not judged like groceries. Vestry tests post-spend emergency coverage, net-burn runway, recovery months, and concentration ratio before calling it affordable."
+            title="One-time purchases face a spend-shock test."
+            body="A major one-time purchase is not judged like groceries. Vestry tests post-spend emergency coverage, net-burn runway, recovery months, and concentration ratio before calling it affordable, to protect your long-term wealth trajectory."
             textFooter={
               <AffordabilityAnswerCard>
-                Yes, it can fit, but only as a contained one-time shock. After the purchase, liquid
-                reserves still show <AffordabilityFactSpan name="appleReserveIntact" /> and emergency
+                Yes, you can afford it, but only as a contained one-time shock. After the purchase, liquid
+                reserves still show <AffordabilityFactSpan name="appleReserveIntact" /> intact and emergency
                 coverage remains at <AffordabilityFactSpan name="appleEmergencyCoverage" />. The main
                 tradeoff is recovery: the purchase is <AffordabilityFactSpan name="appleConcentrationRatio" />{' '}
                 of current net worth and takes <AffordabilityFactSpan name="appleRecoveryTime" /> to
-                rebuild. Buy it only if the next two months do not already need that cash.
+                rebuild. Buy them only if the next two months do not already need that cash.
               </AffordabilityAnswerCard>
             }
             reverse

@@ -8,18 +8,18 @@ type PrincipleVisual = 'motion' | 'decisions' | 'computed'
 const principles = [
   {
     visual: 'motion' as const,
-    title: 'Built for financial motion.',
-    body: 'Your money does not sit still. Vestry tracks the changing shape of your cash flow, recurring bills, card cycles, goals, and commitments — so advice stays tied to the life you are actually living.',
+    title: 'Designed for constant change.',
+    body: 'Your financial life is fluid, not static. Vestry models the real shape of your daily cash flows, card cycles, and long-term goals in real time, making sure your guidance is always grounded in what is happening right now.',
   },
   {
     visual: 'decisions' as const,
-    title: 'Built for decisions.',
-    body: 'Ask before you spend, save, adjust a goal, or commit. Vestry turns the moving parts into scenarios, tradeoffs, and concrete next steps — so each answer helps you decide what to do now.',
+    title: 'Clear trade-offs, real decisions.',
+    body: 'Instead of vague advice, you get clear options. Whether you are contemplating a major purchase, adjusting a savings goal, or making an investment, Vestry simulates the direct impact on your liquid runway to help you move forward with confidence.',
   },
   {
     visual: 'computed' as const,
-    title: 'Computed, not guessed.',
-    body: 'Every balance, cash-flow read, and scenario comes from structured records or a quantitative engine — never from the language model. The AI supplies judgment, not invented numbers.',
+    title: 'Calculations are absolute.',
+    body: 'Numbers are too important to leave to probability. Vestry processes every balance, transaction, and projection through a strict mathematical ledger rather than letting an AI guess them. You get pure data for the numbers, and intelligent analysis for the context.',
   },
 ]
 
@@ -31,10 +31,8 @@ const principleIcons = {
 
 function PrincipleGlyph({ visual }: { visual: PrincipleVisual }) {
   return (
-    <div className="mb-7 flex h-[112px] w-full items-center">
-      <div className="flex size-16 items-center justify-center rounded-2xl bg-zinc-50 text-zinc-900 ring-1 ring-zinc-200/70">
-        <HugeiconsIcon icon={principleIcons[visual]} size={34} strokeWidth={1.55} aria-hidden />
-      </div>
+    <div className="mb-7 flex h-[112px] w-full items-center text-zinc-900">
+      <HugeiconsIcon icon={principleIcons[visual]} size={34} strokeWidth={1.55} aria-hidden />
     </div>
   )
 }
