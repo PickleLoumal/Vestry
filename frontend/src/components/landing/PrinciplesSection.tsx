@@ -13,13 +13,13 @@ const principles = [
   },
   {
     visual: 'decisions' as const,
-    title: 'Clear trade-offs, real decisions.',
-    body: 'Instead of vague advice, you get clear options. Whether you are contemplating a major purchase, adjusting a savings goal, or making an investment, Vestry simulates the direct impact on your liquid runway to help you move forward with confidence.',
+    title: 'Built around you.',
+    body: "Generic financial rules don't fit unique realities. Vestry adapts to your specific goals, habits, and lifestyle, delivering personalized insights that actually make sense for your day-to-day.",
   },
   {
     visual: 'computed' as const,
     title: 'Calculations are absolute.',
-    body: 'Numbers are too important to leave to probability. Vestry processes every balance, transaction, and projection through a strict mathematical ledger rather than letting an AI guess them. You get pure data for the numbers, and intelligent analysis for the context.',
+    body: 'Vestry processes every balance, transaction, and projection through a strict mathematical ledger rather than letting an AI guess them. You get pure data for the numbers, and intelligent analysis for the context.',
   },
 ]
 
@@ -56,7 +56,7 @@ export function PrinciplesSection() {
               <h3 className="text-[16px] font-medium tracking-tight text-zinc-900 mb-2.5">
                 {p.title}
               </h3>
-              <p className="text-justify text-[14px] text-zinc-600 leading-[1.65] tracking-[-0.005em] [text-align-last:left]">
+              <p className="text-left text-[14px] text-zinc-600 leading-[1.65] tracking-[-0.005em]">
                 {p.body}
               </p>
             </div>

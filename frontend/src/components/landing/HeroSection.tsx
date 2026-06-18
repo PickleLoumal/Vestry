@@ -1,4 +1,5 @@
 import type { AnalysisPart, FactRow, VerifiedClaim } from '@/shared/api/streaming'
+import { cn } from '@/lib/utils'
 import { StructuredDocumentRenderer } from '../widgets'
 import { ParticleRing } from './ParticleRing'
 import {
@@ -15,6 +16,13 @@ import {
   DEMO_TOKYO_VERIFICATIONS,
 } from './mockData'
 import { ScrollReveal } from './motion'
+
+/** Set false to hide the hero answer triptych while iterating on layout. */
+const SHOW_HERO_ANSWER_TRIPTYCH = false
+/** Set false to hide the particle ring while iterating on layout. */
+const SHOW_HERO_PARTICLE_RING = false
+/** Set false to hide the hero gradient background while iterating on layout. */
+const SHOW_HERO_GRADIENT_BG = false
 
 /** Each answer's markdown, wrapped as a single text part for the chat renderer. */
 const CHECKUP_PARTS: AnalysisPart[] = [{ type: 'text', text: DEMO_CHECKUP_MARKDOWN }]
@@ -98,8 +106,17 @@ function AnswerCard({
  */
 export function HeroSection() {
   return (
-    <section className="relative flex h-[calc(100svh-56px)] min-h-[680px] flex-col overflow-hidden bg-gradient-to-b from-[#dfe8f6] via-[#eef3fa] to-white">
-      <ParticleRing className="pointer-events-none absolute inset-0 h-full w-full opacity-50" />
+    <section
+      className={cn(
+        'relative flex h-[calc(100svh-56px)] min-h-[680px] flex-col overflow-hidden',
+        SHOW_HERO_GRADIENT_BG
+          ? 'bg-gradient-to-b from-[#dfe8f6] via-[#eef3fa] to-white'
+          : 'bg-white'
+      )}
+    >
+      {SHOW_HERO_PARTICLE_RING ? (
+        <ParticleRing className="pointer-events-none absolute inset-0 h-full w-full opacity-50" />
+      ) : null}
 
       {/* Top: the promise — translate-y shifts copy down without stealing flex
           space from the triptych below, so card feet stay pinned. */}
@@ -130,71 +147,72 @@ export function HeroSection() {
         </div>
       </div>
 
-      {/* Bottom: the triptych, rising into the fold as the hero visual */}
-      <div className="relative z-10 mt-8 min-h-0 flex-1 md:mt-10">
-        {/* Shared centred track: all three cards size to the same box; the
-            flanks are pulled outward by a translate so an identical-width card
-            peeks on each side and dissolves behind the centre via a mask. */}
-        <div className="relative mx-auto h-full w-full max-w-[1080px] origin-bottom scale-90 px-6 md:px-12">
-          {/* Left flank — Tokyo affordability. Same width as centre, shifted out
-              so only its outer edge peeks. The card dissolves at its inner edge
-              via a mask, but sits on an opaque white plate so the fade reveals
-              white — never the particle field behind. lg+ only. */}
-          <ScrollReveal
-            x={-48}
-            delay={0.42}
-            className="absolute inset-x-6 top-[60px] bottom-0 z-0 hidden -translate-x-[62%] opacity-70 md:inset-x-12 lg:block"
-          >
-            <div className="relative h-full">
-              <div className="absolute inset-0 rounded-t-[24px] bg-white" />
-              <div className="relative h-full [mask-image:linear-gradient(to_right,#000_0%,#000_42%,transparent_72%)] [-webkit-mask-image:linear-gradient(to_right,#000_0%,#000_42%,transparent_72%)]">
-                <AnswerCard
-                  question={DEMO_TOKYO_QUESTION}
-                  parts={TOKYO_PARTS}
-                  facts={DEMO_TOKYO_FACTS}
-                  verifiedClaims={DEMO_TOKYO_VERIFICATIONS}
-                  roomy
-                  questionAlign="left"
-                />
+      {SHOW_HERO_ANSWER_TRIPTYCH ? (
+        <div className="relative z-10 mt-8 min-h-0 flex-1 md:mt-10">
+          {/* Shared centred track: all three cards size to the same box; the
+              flanks are pulled outward by a translate so an identical-width card
+              peeks on each side and dissolves behind the centre via a mask. */}
+          <div className="relative mx-auto h-full w-full max-w-[1080px] origin-bottom scale-90 px-6 md:px-12">
+            {/* Left flank — Tokyo affordability. Same width as centre, shifted out
+                so only its outer edge peeks. The card dissolves at its inner edge
+                via a mask, but sits on an opaque white plate so the fade reveals
+                white — never the particle field behind. lg+ only. */}
+            <ScrollReveal
+              x={-48}
+              delay={0.42}
+              className="absolute inset-x-6 top-[60px] bottom-0 z-0 hidden -translate-x-[62%] opacity-70 md:inset-x-12 lg:block"
+            >
+              <div className="relative h-full">
+                <div className="absolute inset-0 rounded-t-[24px] bg-white" />
+                <div className="relative h-full [mask-image:linear-gradient(to_right,#000_0%,#000_42%,transparent_72%)] [-webkit-mask-image:linear-gradient(to_right,#000_0%,#000_42%,transparent_72%)]">
+                  <AnswerCard
+                    question={DEMO_TOKYO_QUESTION}
+                    parts={TOKYO_PARTS}
+                    facts={DEMO_TOKYO_FACTS}
+                    verifiedClaims={DEMO_TOKYO_VERIFICATIONS}
+                    roomy
+                    questionAlign="left"
+                  />
+                </div>
               </div>
-            </div>
-          </ScrollReveal>
+            </ScrollReveal>
 
-          {/* Right flank — idle-cash deployment. Mirror of the left flank. */}
-          <ScrollReveal
-            x={48}
-            delay={0.42}
-            className="absolute inset-x-6 top-[60px] bottom-0 z-0 hidden translate-x-[62%] opacity-70 md:inset-x-12 lg:block"
-          >
-            <div className="relative h-full">
-              <div className="absolute inset-0 rounded-t-[24px] bg-white" />
-              <div className="relative h-full [mask-image:linear-gradient(to_left,#000_0%,#000_42%,transparent_72%)] [-webkit-mask-image:linear-gradient(to_left,#000_0%,#000_42%,transparent_72%)]">
-                <AnswerCard
-                  question={DEMO_CASH_QUESTION}
-                  parts={CASH_PARTS}
-                  facts={DEMO_CASH_FACTS}
-                  verifiedClaims={DEMO_CASH_VERIFICATIONS}
-                  roomy
-                />
+            {/* Right flank — idle-cash deployment. Mirror of the left flank. */}
+            <ScrollReveal
+              x={48}
+              delay={0.42}
+              className="absolute inset-x-6 top-[60px] bottom-0 z-0 hidden translate-x-[62%] opacity-70 md:inset-x-12 lg:block"
+            >
+              <div className="relative h-full">
+                <div className="absolute inset-0 rounded-t-[24px] bg-white" />
+                <div className="relative h-full [mask-image:linear-gradient(to_left,#000_0%,#000_42%,transparent_72%)] [-webkit-mask-image:linear-gradient(to_left,#000_0%,#000_42%,transparent_72%)]">
+                  <AnswerCard
+                    question={DEMO_CASH_QUESTION}
+                    parts={CASH_PARTS}
+                    facts={DEMO_CASH_FACTS}
+                    verifiedClaims={DEMO_CASH_VERIFICATIONS}
+                    roomy
+                  />
+                </div>
               </div>
-            </div>
-          </ScrollReveal>
+            </ScrollReveal>
 
-          {/* Centre — full financial check-up, tallest, above the flanks. */}
-          <ScrollReveal y={32} delay={0.3} className="relative z-10 h-full">
-            <AnswerCard
-              question="Give me a full read on my finances — am I actually on track?"
-              parts={CHECKUP_PARTS}
-              facts={DEMO_CHECKUP_FACTS}
-              verifiedClaims={DEMO_CHECKUP_VERIFICATIONS}
-              roomy
-            />
-          </ScrollReveal>
+            {/* Centre — full financial check-up, tallest, above the flanks. */}
+            <ScrollReveal y={32} delay={0.3} className="relative z-10 h-full">
+              <AnswerCard
+                question="Give me a full read on my finances — am I actually on track?"
+                parts={CHECKUP_PARTS}
+                facts={DEMO_CHECKUP_FACTS}
+                verifiedClaims={DEMO_CHECKUP_VERIFICATIONS}
+                roomy
+              />
+            </ScrollReveal>
+          </div>
+
+          {/* Fade every card's foot into the page — part of the hero visual */}
+          <div className="pointer-events-none absolute inset-x-0 bottom-0 z-20 h-44 bg-gradient-to-b from-transparent via-white/80 to-white" />
         </div>
-
-        {/* Fade every card's foot into the page — part of the hero visual */}
-        <div className="pointer-events-none absolute inset-x-0 bottom-0 z-20 h-44 bg-gradient-to-b from-transparent via-white/80 to-white" />
-      </div>
+      ) : null}
     </section>
   )
 }
