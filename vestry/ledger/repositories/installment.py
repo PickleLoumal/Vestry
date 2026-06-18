@@ -14,11 +14,11 @@ from sqlalchemy import select
 from vestry.application.services.installment_policy import (
     derive_fee_inputs,
     normalize_frequency,
-    resolve_fee_amount_for_payment,
     validate_installment_tenor,
 )
 from vestry.application.services.recurring_journal import (
     build_installment_charge_payload,
+    build_installment_creation_adjustment_payload,
 )
 from vestry.application.services.transaction_write import TransactionWriteService
 from vestry.ledger.db import session_scope
@@ -148,7 +148,29 @@ class LedgerInstallmentRepository(LedgerRepositoryBase):
             )
             session.add(row)
             await session.flush()
-            return self._to_dict(row)
+            account = await session.get(AccountModel, account_uuid)
+            if account is None or account.ledger_id != ledger_id:
+                raise ValueError("Account not found in ledger")
+
+            adjustment_payload = build_installment_creation_adjustment_payload(
+                installment_id=self._uuid_str(row.id) or "",
+                name=row.name,
+                total_amount=row.total_amount,
+                currency=row.currency,
+                card_account_id=self._uuid_str(account.id) or account_id,
+                posted_date=row.start_date,
+            )
+            adjustment_result = await self._get_write_service().create_transaction(
+                adjustment_payload,
+                session=session,
+                ledger_id=ledger_id,
+            )
+
+            payload = self._to_dict(row)
+            payload["adjustment_transaction_id"] = adjustment_result["transaction"][
+                "id"
+            ]
+            return payload
 
     async def update(
         self,
@@ -280,14 +302,6 @@ class LedgerInstallmentRepository(LedgerRepositoryBase):
                 category_id=self._uuid_str(row.category_id),
                 settled_amount=settled_amount,
                 executed_fx_rate=executed_fx_rate,
-                fx_fee_amount=resolve_fee_amount_for_payment(
-                    installments_total=row.installments_total,
-                    payment_number=next_payment_number,
-                    fee_total=row.fee_total,
-                    fee_per_period=row.fee_per_period,
-                )
-                or None,
-                fx_fee_currency=account.currency if row.fee_total else None,
                 fx_rate_source="fx_rates" if executed_fx_rate is not None else None,
                 tags=normalize_tags_for_api(row.tags),
                 exclude_from_budget=row.exclude_from_budget,
@@ -384,14 +398,6 @@ class LedgerInstallmentRepository(LedgerRepositoryBase):
                     category_id=self._uuid_str(row.category_id),
                     settled_amount=settled_amount,
                     executed_fx_rate=executed_fx_rate,
-                    fx_fee_amount=resolve_fee_amount_for_payment(
-                        installments_total=row.installments_total,
-                        payment_number=next_payment_number,
-                        fee_total=row.fee_total,
-                        fee_per_period=row.fee_per_period,
-                    )
-                    or None,
-                    fx_fee_currency=account.currency if row.fee_total else None,
                     fx_rate_source="fx_rates" if executed_fx_rate is not None else None,
                     tags=normalize_tags_for_api(row.tags),
                     exclude_from_budget=row.exclude_from_budget,

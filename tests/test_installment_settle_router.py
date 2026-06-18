@@ -1,10 +1,11 @@
 from __future__ import annotations
 
+import pytest
 from fastapi import FastAPI
 from fastapi.testclient import TestClient
 from pydantic import ValidationError
-import pytest
 
+from vestry.presentation.dependencies import auth as auth_dep
 from vestry.presentation.routers import installments
 from vestry.presentation.schemas import installments as installment_schemas
 
@@ -31,6 +32,11 @@ def _payload() -> dict[str, object]:
         "auto_post": False,
         "notes": "Converted from card installment",
     }
+
+
+def _use_dev_auth(monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.setenv("VESTRY_API_TOKEN", "dev-token")
+    monkeypatch.setattr(auth_dep, "_supabase_auth_enabled", lambda: False)
 
 
 def test_settle_request_schemas_include_frequency_and_dates():
@@ -74,19 +80,52 @@ def test_installment_response_schema_includes_frequency():
     assert "frequency" in installment_schemas.InstallmentResponse.model_fields
 
 
-def test_settle_request_rejects_non_preset_tenor_and_conflicting_fee_modes():
+def test_settle_request_rejects_non_preset_tenor_and_inconsistent_fee_inputs():
     payload = _payload()
     payload["installments_total"] = 5
 
     with pytest.raises(ValidationError):
         installment_schemas.InstallmentSettleRequest.model_validate(payload)
 
-    conflicting_payload = _payload()
-    conflicting_payload["fee_total"] = 120
-    conflicting_payload["fee_per_period"] = 20
+    inconsistent_payload = _payload()
+    inconsistent_payload["fee_total"] = 120
+    inconsistent_payload["fee_per_period"] = 21
 
     with pytest.raises(ValidationError):
-        installment_schemas.InstallmentSettleRequest.model_validate(conflicting_payload)
+        installment_schemas.InstallmentSettleRequest.model_validate(inconsistent_payload)
+
+
+def test_installment_schemas_accept_one_cent_fee_rounding_difference():
+    settle_payload = _payload()
+    settle_payload["fee_total"] = 49.79
+    settle_payload["fee_per_period"] = 8.3
+
+    settle_request = installment_schemas.InstallmentSettleRequest.model_validate(
+        settle_payload
+    )
+
+    assert settle_request.fee_total == 49.79
+    assert settle_request.fee_per_period == 8.3
+
+    create_request = installment_schemas.InstallmentCreateRequest.model_validate(
+        {
+            "name": "购物分期",
+            "account_id": "account-1",
+            "category_id": "category-1",
+            "currency": "HKD",
+            "total_amount": 2963.8,
+            "installments_total": 6,
+            "installment_amount": 502.27,
+            "frequency": "monthly",
+            "start_date": "2026-06-18",
+            "next_due_date": "2026-07-18",
+            "fee_total": 49.79,
+            "fee_per_period": 8.3,
+        }
+    )
+
+    assert create_request.fee_total == 49.79
+    assert create_request.fee_per_period == 8.3
 
 
 def test_settle_preview_returns_confirmation_payload(monkeypatch):
@@ -124,7 +163,7 @@ def test_settle_preview_returns_confirmation_payload(monkeypatch):
                 "next_due_date": "2026-04-15",
             }
 
-    monkeypatch.delenv("VESTRY_API_TOKEN", raising=False)
+    _use_dev_auth(monkeypatch)
     monkeypatch.setattr(installments, "_service", lambda: _Service(), raising=False)
     client = TestClient(_installments_app())
 
@@ -178,7 +217,7 @@ def test_settle_returns_installment_and_confirmation_snapshot(monkeypatch):
                 },
             }
 
-    monkeypatch.delenv("VESTRY_API_TOKEN", raising=False)
+    _use_dev_auth(monkeypatch)
     monkeypatch.setattr(installments, "_service", lambda: _Service(), raising=False)
     client = TestClient(_installments_app())
 
@@ -225,7 +264,7 @@ def test_create_installment_passes_frequency_to_repository(monkeypatch):
                 "notes": None,
             }
 
-    monkeypatch.delenv("VESTRY_API_TOKEN", raising=False)
+    _use_dev_auth(monkeypatch)
     monkeypatch.setattr(installments, "_repo", lambda: _Repo(), raising=False)
     client = TestClient(_installments_app())
 

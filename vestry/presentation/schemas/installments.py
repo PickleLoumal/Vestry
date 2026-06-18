@@ -124,8 +124,12 @@ class InstallmentUpdateRequest(BaseModel):
     def validate_policy(self) -> "InstallmentUpdateRequest":
         if self.installments_total is not None:
             validate_installment_tenor(self.installments_total)
-        if self.fee_total is not None and self.fee_per_period is not None:
-            raise ValueError("fee_total and fee_per_period are mutually exclusive")
+            if self.fee_total is not None and self.fee_per_period is not None:
+                derive_fee_inputs(
+                    installments_total=self.installments_total,
+                    fee_total=self.fee_total,
+                    fee_per_period=self.fee_per_period,
+                )
         return self
 
 

@@ -78,6 +78,10 @@ export interface TransactionCreateRequest {
   destination_account_id?: string | null
   category_id?: string | null
   tags?: string[] | null
+  // biome-ignore lint/style/useNamingConvention: mirrors backend API wire shape.
+  exclude_from_budget?: boolean
+  // biome-ignore lint/style/useNamingConvention: mirrors backend API wire shape.
+  exclude_from_ei?: boolean
   notes?: string | null
 }
 

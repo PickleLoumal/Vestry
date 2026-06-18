@@ -4,17 +4,22 @@ Shared installment policy helpers for tenor, frequency, and fee allocation.
 
 from __future__ import annotations
 
-from decimal import Decimal, ROUND_DOWN
+from decimal import ROUND_DOWN, Decimal
 
 INSTALLMENT_TENOR_PRESETS: tuple[int, ...] = (3, 6, 12, 24)
 ALLOWED_INSTALLMENT_FREQUENCIES = frozenset({"weekly", "monthly", "yearly"})
+FEE_INPUT_ROUNDING_TOLERANCE = Decimal("0.01")
 
 _CENT = Decimal("0.01")
 _ZERO = Decimal("0")
 
 
-def quantize_money(value: Decimal) -> Decimal:
-    return Decimal(value).quantize(_CENT)
+def _decimal(value: Decimal | float | int | str) -> Decimal:
+    return Decimal(str(value))
+
+
+def quantize_money(value: Decimal | float | int | str) -> Decimal:
+    return _decimal(value).quantize(_CENT)
 
 
 def normalize_frequency(frequency: str | None) -> str:
@@ -40,14 +45,24 @@ def derive_fee_inputs(
 ) -> tuple[Decimal, Decimal]:
     validate_installment_tenor(installments_total)
     if fee_total is not None and fee_per_period is not None:
-        raise ValueError("fee_total and fee_per_period are mutually exclusive")
+        total = quantize_money(fee_total)
+        per_period = quantize_money(fee_per_period)
+        implied_total = quantize_money(per_period * Decimal(installments_total))
+        if abs(implied_total - total) > FEE_INPUT_ROUNDING_TOLERANCE:
+            raise ValueError(
+                "fee_total and fee_per_period differ by more than 0.01"
+            )
+        return (total, per_period)
 
     if fee_total is None and fee_per_period is None:
         return (_ZERO, _ZERO)
 
     if fee_total is not None:
         total = quantize_money(fee_total)
-        per_period = (total / Decimal(installments_total)).quantize(_CENT, rounding=ROUND_DOWN)
+        per_period = (total / Decimal(installments_total)).quantize(
+            _CENT,
+            rounding=ROUND_DOWN,
+        )
         return (total, per_period)
 
     per_period = quantize_money(fee_per_period or _ZERO)
@@ -66,14 +81,17 @@ def resolve_fee_amount_for_payment(
     if fee_total is not None:
         total = quantize_money(fee_total)
     elif fee_per_period is not None:
-        total = quantize_money(Decimal(fee_per_period) * Decimal(installments_total))
+        total = quantize_money(_decimal(fee_per_period) * Decimal(installments_total))
     else:
         total = _ZERO
 
     if fee_per_period is not None:
         base_per_period = quantize_money(fee_per_period)
     elif total > 0:
-        base_per_period = (total / Decimal(installments_total)).quantize(_CENT, rounding=ROUND_DOWN)
+        base_per_period = (total / Decimal(installments_total)).quantize(
+            _CENT,
+            rounding=ROUND_DOWN,
+        )
     else:
         base_per_period = _ZERO
 
@@ -81,7 +99,9 @@ def resolve_fee_amount_for_payment(
         return _ZERO
 
     if payment_number >= installments_total:
-        prior_total = quantize_money(base_per_period * Decimal(max(installments_total - 1, 0)))
+        prior_total = quantize_money(
+            base_per_period * Decimal(max(installments_total - 1, 0))
+        )
         return quantize_money(total - prior_total)
 
     return base_per_period

@@ -1,5 +1,5 @@
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query'
-import { render, screen } from '@testing-library/react'
+import { fireEvent, render, screen, waitFor } from '@testing-library/react'
 import { beforeEach, describe, expect, it, vi } from 'vitest'
 
 // Prevent localStorage access at module init (ApiClient singleton)
@@ -184,5 +184,58 @@ describe('AccountTransactionEditForm — business tag integration', () => {
 
     const tagTrigger = screen.getByRole('combobox', { name: /ledger tag/i })
     expect(tagTrigger).toBeInTheDocument()
+  })
+
+  it('submits the monthly income/expense exclusion flag', async () => {
+    businessTagsMocks.useTransactionBusinessTags.mockReturnValue({
+      data: BUSINESS_TAGS_PAYLOAD,
+      isLoading: false,
+    })
+    const mutateAsync = vi.fn().mockResolvedValue({
+      success: true,
+      transaction: {
+        ...BASE_TRANSACTION,
+        // biome-ignore lint/style/useNamingConvention: mirrors backend API wire shape.
+        exclude_from_ei: true,
+      },
+      message: '',
+    })
+    transactionApiMocks.useUpdateTransaction.mockReturnValue({
+      mutateAsync,
+      isPending: false,
+      isError: false,
+    })
+
+    const { AccountTransactionEditForm } = await import('./AccountTransactionEditForm')
+    renderWithClient(
+      <AccountTransactionEditForm
+        transaction={{
+          ...BASE_TRANSACTION,
+          // biome-ignore lint/style/useNamingConvention: mirrors backend API wire shape.
+          exclude_from_ei: false,
+        }}
+        onCancel={vi.fn()}
+        onSaved={vi.fn()}
+      />
+    )
+
+    const switchControl = screen.getByRole('switch', {
+      name: /include in monthly income\/expense/i,
+    })
+    expect(switchControl).toHaveAttribute('aria-checked', 'true')
+
+    fireEvent.click(switchControl)
+    expect(switchControl).toHaveAttribute('aria-checked', 'false')
+
+    fireEvent.click(screen.getByRole('button', { name: /save changes/i }))
+
+    await waitFor(() => expect(mutateAsync).toHaveBeenCalled())
+    expect(mutateAsync).toHaveBeenCalledWith(
+      expect.objectContaining({
+        id: 'tx-1',
+        // biome-ignore lint/style/useNamingConvention: mirrors backend API wire shape.
+        exclude_from_ei: true,
+      })
+    )
   })
 })
