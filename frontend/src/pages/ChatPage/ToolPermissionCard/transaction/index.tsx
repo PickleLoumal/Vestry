@@ -478,10 +478,9 @@ export function TransactionProposalTable({
                       )
                     ) : null}
                   </div>
-                  {line.descriptionNote || accountNode ? (
+                  {line.descriptionNote ? (
                     <div className="mt-1 flex min-w-0 flex-wrap items-center gap-x-1.5 gap-y-0.5 text-xs leading-snug text-muted-foreground">
-                      {line.descriptionNote ? <span>{line.descriptionNote}</span> : null}
-                      {accountNode}
+                      <span>{line.descriptionNote}</span>
                     </div>
                   ) : null}
                 </td>
@@ -495,7 +494,14 @@ export function TransactionProposalTable({
                     'text-foreground'
                   )}
                 >
-                  <AmountWithCurrency value={line.amountDisplay} />
+                  <div className="flex flex-col items-end gap-1">
+                    <AmountWithCurrency value={line.amountDisplay} />
+                    {accountNode ? (
+                      <span className="flex max-w-full justify-end overflow-hidden">
+                        {accountNode}
+                      </span>
+                    ) : null}
+                  </div>
                 </td>
                 {showActionsColumn ? (
                   <td className="py-3.5 pr-0 pl-2 text-right align-top">

@@ -105,6 +105,31 @@ describe('ToolPermissionCard.transaction', () => {
     expect(screen.getByText('•••• 3197')).toBeInTheDocument()
   })
 
+  it('places transaction account pills below the amount instead of the description', () => {
+    const proposalGroup = buildProposalGroup(['固定支出'])
+    proposalGroup.items[0].current_revision.payload.source_account_id = 'acct_unionpay'
+
+    render(
+      <ToolPermissionCard
+        proposalGroup={proposalGroup}
+        messageId={42}
+        canAct
+        onApproveProposalGroup={vi.fn()}
+        onRejectProposalGroup={vi.fn()}
+        onEditProposalGroupItem={vi.fn()}
+      />
+    )
+
+    const accountPill = screen.getByText('•••• 3197')
+    const amountCell = accountPill.closest('td')
+    const row = amountCell?.closest('tr')
+    const descriptionCell = row?.querySelector('td:first-child')
+
+    expect(amountCell).toHaveTextContent(/-450\s*CNY/)
+    expect(amountCell).toContainElement(accountPill)
+    expect(descriptionCell).not.toHaveTextContent('•••• 3197')
+  })
+
   it('stretches the memo footer content instead of centering it', () => {
     render(
       <ToolPermissionCard

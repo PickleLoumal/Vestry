@@ -30,7 +30,7 @@ describe('ToolPermissionCard.installment', () => {
     expect(screen.queryByText('bbbbbbbb-cccc-dddd-eeee-ffffffffffff')).not.toBeInTheDocument()
     expect(screen.queryByText('Source Transaction')).not.toBeInTheDocument()
     expect(screen.queryByText('Original Amount')).not.toBeInTheDocument()
-    expect(screen.getByText('Auto Post')).toBeInTheDocument()
+    expect(screen.getByText('Manual Posting')).toBeInTheDocument()
     expect(screen.getByText('Exclude from Budget')).toBeInTheDocument()
     expect(screen.getByText('Exclude from EI')).toBeInTheDocument()
   })
@@ -75,11 +75,55 @@ describe('ToolPermissionCard.installment', () => {
     expect(screen.queryByText('Total amount')).not.toBeInTheDocument()
   })
 
+  it('places the account card above the title in read mode', () => {
+    render(
+      <ToolPermissionCard
+        proposalGroup={buildInstallmentProposalGroup()}
+        messageId={42}
+        canAct
+        onApproveProposalGroup={vi.fn()}
+        onRejectProposalGroup={vi.fn()}
+        onEditProposalGroupItem={vi.fn()}
+      />
+    )
+
+    const accountCard = screen.getByText('花呗')
+    const title = screen.getByText('索尼相机分期')
+    const amountLabel = screen.getByText('Amount')
+
+    expect(
+      accountCard.compareDocumentPosition(title) & Node.DOCUMENT_POSITION_FOLLOWING
+    ).toBeTruthy()
+    expect(
+      title.compareDocumentPosition(amountLabel) & Node.DOCUMENT_POSITION_FOLLOWING
+    ).toBeTruthy()
+  })
+
+  it('places the posting behavior card below the installment schedule', () => {
+    render(
+      <ToolPermissionCard
+        proposalGroup={buildInstallmentProposalGroup()}
+        messageId={42}
+        canAct
+        onApproveProposalGroup={vi.fn()}
+        onRejectProposalGroup={vi.fn()}
+        onEditProposalGroupItem={vi.fn()}
+      />
+    )
+
+    const finalPeriod = screen.getByText('Period #12')
+    const postingCard = screen.getByText('Manual Posting')
+
+    expect(
+      finalPeriod.compareDocumentPosition(postingCard) & Node.DOCUMENT_POSITION_FOLLOWING
+    ).toBeTruthy()
+  })
+
   it('falls back to ledger labels when installment revision details lose display names', () => {
     const group = buildInstallmentProposalGroup()
     const details = group.items[0].current_revision.details
-    delete details.account_display
-    delete details.category_display
+    details.account_display = undefined
+    details.category_display = undefined
 
     render(
       <ToolPermissionCard
