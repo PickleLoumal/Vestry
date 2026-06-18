@@ -37,8 +37,8 @@ class AccessRequestCreate(BaseModel):
 class AccessRequestResponse(BaseModel):
     """Response for a submitted access request.
 
-    ``already_registered`` lets the client show a "you're already on the list"
-    style confirmation without leaking whether brand-new rows were created.
+    ``already_registered`` is retained for client compatibility but the public
+    endpoint does not set it based on stored lead existence.
     """
 
     status: str = "ok"
