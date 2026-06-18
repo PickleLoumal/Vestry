@@ -847,13 +847,23 @@ export type readAccountsSummaryAccountsReadSummaryGetResponse200 = {
   status: 200
 }
 
+export type readAccountsSummaryAccountsReadSummaryGetResponse422 = {
+  data: HTTPValidationError
+  status: 422
+}
+
 export type readAccountsSummaryAccountsReadSummaryGetResponseSuccess =
   readAccountsSummaryAccountsReadSummaryGetResponse200 & {
     headers: Headers
   }
+export type readAccountsSummaryAccountsReadSummaryGetResponseError =
+  readAccountsSummaryAccountsReadSummaryGetResponse422 & {
+    headers: Headers
+  }
 
 export type readAccountsSummaryAccountsReadSummaryGetResponse =
-  readAccountsSummaryAccountsReadSummaryGetResponseSuccess
+  | readAccountsSummaryAccountsReadSummaryGetResponseSuccess
+  | readAccountsSummaryAccountsReadSummaryGetResponseError
 
 export const getReadAccountsSummaryAccountsReadSummaryGetUrl = () => {
   return `/accounts/read-summary`
@@ -877,7 +887,7 @@ export const getReadAccountsSummaryAccountsReadSummaryGetQueryKey = () => {
 
 export const getReadAccountsSummaryAccountsReadSummaryGetQueryOptions = <
   TData = Awaited<ReturnType<typeof readAccountsSummaryAccountsReadSummaryGet>>,
-  TError = unknown,
+  TError = HTTPValidationError,
 >(options?: {
   query?: Partial<
     UseQueryOptions<
@@ -905,11 +915,11 @@ export const getReadAccountsSummaryAccountsReadSummaryGetQueryOptions = <
 export type ReadAccountsSummaryAccountsReadSummaryGetQueryResult = NonNullable<
   Awaited<ReturnType<typeof readAccountsSummaryAccountsReadSummaryGet>>
 >
-export type ReadAccountsSummaryAccountsReadSummaryGetQueryError = unknown
+export type ReadAccountsSummaryAccountsReadSummaryGetQueryError = HTTPValidationError
 
 export function useReadAccountsSummaryAccountsReadSummaryGet<
   TData = Awaited<ReturnType<typeof readAccountsSummaryAccountsReadSummaryGet>>,
-  TError = unknown,
+  TError = HTTPValidationError,
 >(
   options: {
     query: Partial<
@@ -932,7 +942,7 @@ export function useReadAccountsSummaryAccountsReadSummaryGet<
 ): DefinedUseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData> }
 export function useReadAccountsSummaryAccountsReadSummaryGet<
   TData = Awaited<ReturnType<typeof readAccountsSummaryAccountsReadSummaryGet>>,
-  TError = unknown,
+  TError = HTTPValidationError,
 >(
   options?: {
     query?: Partial<
@@ -955,7 +965,7 @@ export function useReadAccountsSummaryAccountsReadSummaryGet<
 ): UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData> }
 export function useReadAccountsSummaryAccountsReadSummaryGet<
   TData = Awaited<ReturnType<typeof readAccountsSummaryAccountsReadSummaryGet>>,
-  TError = unknown,
+  TError = HTTPValidationError,
 >(
   options?: {
     query?: Partial<
@@ -974,7 +984,7 @@ export function useReadAccountsSummaryAccountsReadSummaryGet<
 
 export function useReadAccountsSummaryAccountsReadSummaryGet<
   TData = Awaited<ReturnType<typeof readAccountsSummaryAccountsReadSummaryGet>>,
-  TError = unknown,
+  TError = HTTPValidationError,
 >(
   options?: {
     query?: Partial<
