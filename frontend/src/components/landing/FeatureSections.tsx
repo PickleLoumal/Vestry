@@ -1,21 +1,36 @@
+import appleVisionProCaseUrl from '@/assets/apple-vision-pro-case-new.png'
+import cathayPacificLogoUrl from '@/assets/cathay-pacific-logo.svg'
+import shinjukuHotelRoomUrl from '@/assets/shinjuku-hotel-room.png'
+import tokyoMapUrl from '@/assets/tokyo-map.png'
 import { AccountCardPill } from '@/components/accounts/AccountCardPill'
-import { MonthlyPaceCard, BudgetPaceTickStrip } from '@/components/budgeting/MonthlyPaceCard'
+import { BudgetPaceTickStrip, MonthlyPaceCard } from '@/components/budgeting/MonthlyPaceCard'
+import { chartCssVars } from '@/components/charts/chart-context'
+import { Grid } from '@/components/charts/grid'
+import { Line } from '@/components/charts/line'
+import { LineChart } from '@/components/charts/line-chart'
+import { ChartTooltip } from '@/components/charts/tooltip'
+import { XAxis } from '@/components/charts/x-axis'
 import { ConfidenceMeter, type MatchConfidence } from '@/components/common'
+import { cn } from '@/lib/utils'
 import { AskQuestionCard } from '@/pages/ChatPage/AskQuestionCard'
 import { ToolPermissionCard } from '@/pages/ChatPage/ToolPermissionCard'
 import type { ToolPermissionState } from '@/pages/ChatPage/types'
 import type { BudgetPlanResponse } from '@/shared/api/budgetPlan'
 import type { FactRow, VerifiedClaim } from '@/shared/api/streaming'
-import { InformationCircleIcon, RefreshIcon, Tick02Icon } from '@hugeicons/core-free-icons'
+import { ArrowDown01Icon, InformationCircleIcon, Tick02Icon } from '@hugeicons/core-free-icons'
 import { HugeiconsIcon } from '@hugeicons/react'
-import cathayPacificLogoUrl from '@/assets/cathay-pacific-logo.svg'
-import shinjukuHotelRoomUrl from '@/assets/shinjuku-hotel-room.png'
-import tokyoMapUrl from '@/assets/tokyo-map.png'
-import appleVisionProCaseUrl from '@/assets/apple-vision-pro-case-new.png'
-import { cn } from '@/lib/utils'
 import { type PanInfo, animate, motion, useMotionValue } from 'framer-motion'
 import { startTransition, useCallback, useEffect, useRef, useState } from 'react'
 import { FactSpan } from '../widgets/FactSpan'
+import {
+  EDUCATION_CURRENT_EARMARKED,
+  EDUCATION_DCF_COMPONENTS,
+  EDUCATION_MONTE_CARLO_POINTS,
+  EDUCATION_PRESENT_VALUE_GAP,
+  EDUCATION_PRESENT_VALUE_TARGET,
+  EDUCATION_REQUIRED_ANNUAL_CONTRIBUTION,
+  EDUCATION_TARGET_2038,
+} from './educationCapitalModel'
 import {
   DEMO_ASK_QUESTION,
   DEMO_BOOKING_GROUP,
@@ -891,29 +906,30 @@ function PipelineStrip() {
 // Travel scenario board (the travel-advisor toolchain, condensed).
 // ---------------------------------------------------------------------------
 
-// Trip cost = round-trip flight (13,028) + Ritz 10 nights (72,000) + 10 days
-// of dining and local transport, scaled per tier.
+// Trip cost = business flights x4 (80,000) + Aman 14 nights (210,000) + 14 days
+// of dining and local transport (60,000), scaled per tier. Drag = months the
+// outlay delays the user's portfolio deployment / compounding pace.
 const SCENARIOS = [
   {
-    name: 'Lean',
-    total: '95,000',
+    name: 'Comfort',
+    total: '490,000',
     pick: false,
-    runway: { before: '36.0 months', after: '35.1 months' },
-    recovery: '0.8 mo',
+    runway: { before: '36.0 mo', after: '32.6 mo' },
+    drag: '-2.4 mo',
   },
   {
     name: 'Base',
-    total: '120,000',
+    total: '350,000',
     pick: true,
-    runway: { before: '36.0 months', after: '34.5 months' },
-    recovery: '1.4 mo',
+    runway: { before: '36.0 mo', after: '34.4 mo' },
+    drag: '-1.2 mo',
   },
   {
-    name: 'Comfort',
-    total: '225,000',
+    name: 'Ultra',
+    total: '650,000',
     pick: false,
-    runway: { before: '36.0 months', after: '32.2 months' },
-    recovery: '3.2 mo',
+    runway: { before: '36.0 mo', after: '30.0 mo' },
+    drag: '-4.1 mo',
   },
 ] as const
 
@@ -1025,7 +1041,7 @@ function BudgetApprovalPaceCard() {
 function ScenarioVignette() {
   return (
     <div className="flex flex-col gap-5">
-      <UserBubble>Model a 10-day trip to Tokyo this June with flights and lodging matching my usual standards.</UserBubble>
+      <UserBubble>Model a 14-day family trip to Tokyo this June (2 adults, 2 kids) with business class flights and luxury suites matching our standards.</UserBubble>
       <TravelResearchFooter />
       <AppWindow>
         <div className="pb-3">
@@ -1033,7 +1049,7 @@ function ScenarioVignette() {
             Optimal choice is the Base plan.
           </div>
           <p className="mt-1.5 text-[11px] leading-[1.6] text-zinc-500 tracking-tight">
-            I’ve cross-referenced live Tokyo rates against your travel history. While Comfort is technically affordable, its recovery period (3.2 mo) creates an unnecessary asset drag. The Base plan fully preserves your 36-month liquid runway while matching your historical Ritz-Carlton and Cathay cabin standards.
+            I’ve cross-referenced live Tokyo rates against your travel history. The Ultra plan (Aman Suite, First Class) is liquid-supported, but funding its HK$650,000 outlay by trimming equity would trigger an estimated HK$42,000 in capital gains tax and push your portfolio deployment back by 4.1 months. The Base plan at HK$350,000, funded from your accumulated Q2 dividends, leaves your compounding untouched—investment delay stays at 1.2 months while matching your Aman and Cathay business-class standards.
           </p>
         </div>
         <div
@@ -1069,14 +1085,14 @@ function ScenarioVignette() {
                   />
                   <div className="flex items-center gap-1 shrink-0 text-zinc-900">
                     <HugeiconsIcon
-                      icon={RefreshIcon}
+                      icon={ArrowDown01Icon}
                       size={12}
                       strokeWidth={2}
                       className="text-zinc-400"
                       aria-hidden
                     />
                     <span className="text-[12px] font-semibold tabular-nums">
-                      {s.recovery}
+                      {s.drag}
                     </span>
                   </div>
                 </div>
@@ -1112,27 +1128,27 @@ function HotelCheckCard() {
     <div className="flex items-start gap-4 rounded-2xl bg-white p-3 ring-1 ring-zinc-900/5 shadow-[0_1px_2px_rgba(0,0,0,0.04),0_8px_28px_rgba(0,0,0,0.06)]">
       <img
         src={shinjukuHotelRoomUrl}
-        alt="The Ritz-Carlton, Tokyo room"
+        alt="Aman Tokyo Deluxe Suite"
         className="size-[4.75rem] shrink-0 rounded object-cover outline outline-1 outline-black/10"
         loading="lazy"
       />
       <div className="min-w-0 flex-1">
         <div className="mb-2">
-          <MatchBadge>You have stayed at this hotel 2 times</MatchBadge>
+          <MatchBadge>You have stayed at Aman properties 4 times</MatchBadge>
         </div>
         <div className="flex items-end justify-between gap-3">
           <div className="min-w-0">
             <div className="truncate text-[14px] font-medium tracking-tight text-zinc-900">
-              The Ritz-Carlton, Tokyo
+              Aman Tokyo
             </div>
             <div className="mt-0.5 text-[11px] tracking-tight text-zinc-400">Tokyo, Japan</div>
           </div>
           <span className="flex shrink-0 items-baseline gap-1.5">
             <span className="text-[15px] font-medium tracking-tight text-zinc-900">
-              <HkdAmount amount="72,000" />
+              <HkdAmount amount="210,000" />
             </span>
             <span className="text-[11px] proportional-nums tracking-tight text-zinc-400">
-              / 10 night
+              / 14 nights
             </span>
           </span>
         </div>
@@ -1178,7 +1194,7 @@ function FlightCheckCard() {
           <div className="shrink-0 text-right">
             <div className="text-[10px] tracking-tight text-zinc-400">Fare Type</div>
             <div className="mt-1 text-[13px] font-medium leading-none tracking-tight text-zinc-900">
-              Round-Trip
+              Business (x4)
             </div>
           </div>
         </div>
@@ -1245,12 +1261,12 @@ function FlightCheckCard() {
           className="absolute inset-x-4 flex items-center gap-2 pt-3.5"
           style={{ bottom: '16px', height: `${notchY - 16}px` }}
         >
-          <MatchBadge>You have flown this airline 9 times</MatchBadge>
+          <MatchBadge>You have flown this airline 12 times</MatchBadge>
           <span className="ml-auto flex items-baseline gap-1">
             <span className="text-[15px] font-medium tracking-tight text-zinc-900">
-              <HkdAmount amount="13,028" className="proportional-nums" />
+              <HkdAmount amount="80,000" className="proportional-nums" />
             </span>
-            <span className="text-[10px] tracking-tight text-zinc-400">/ round-trip</span>
+            <span className="text-[10px] tracking-tight text-zinc-400">/ 4 pax</span>
           </span>
         </div>
       </div>
@@ -1334,10 +1350,10 @@ function DiningTransportCard() {
           </div>
           <span className="shrink-0 flex items-baseline gap-1 text-right">
             <span className="text-[15px] font-medium tracking-tight text-zinc-900">
-              <HkdAmount amount="35,000" className="proportional-nums" />
+              <HkdAmount amount="60,000" className="proportional-nums" />
             </span>
             <span className="text-[10px] tracking-tight text-zinc-400">
-              / 10 days
+              / 14 days
             </span>
           </span>
         </div>
@@ -1582,6 +1598,546 @@ function AffordabilityFactSpan({ name }: { name: keyof typeof AFFORDABILITY_FACT
       fact={AFFORDABILITY_FACTS[name]}
       verification={AFFORDABILITY_VERIFICATIONS[name]}
     />
+  )
+}
+
+// ---------------------------------------------------------------------------
+// Education capital fixtures — the two-child HKIS + US/UK university reserve.
+// Model: HK$45M net-worth Emerging-HNW household, kids aged 6 and 9, HKIS
+// K-12 path, US/UK university optionality pool. Assumes 4% school inflation,
+// 4.5% university inflation, 4.5% education-portfolio return, 10% buffer.
+// 2038 target = K-12 stack + university stack + HKIS debenture + contingency.
+// ---------------------------------------------------------------------------
+
+const EDUCATION_FACTS = {
+  target2038: affordabilityFact({
+    id: 'demo-education-target-2038',
+    source: 'calc',
+    kind: 'simulation',
+    label: 'Education capital target by 2038',
+    display_value: 'HK$17.4M',
+    numeric_value: EDUCATION_TARGET_2038,
+    currency: 'HKD',
+    tool_name: 'quant_education_funding_plan',
+    field_path: 'plan.future_target_2038',
+    calculation_method: 'future education target required by 2038',
+    fact_scope: 'derived',
+    metadata: {
+      scenario: 'Two children · HKIS K-12 + US/UK university',
+      basis: 'Future capital target in the target year',
+    },
+  }),
+  presentValueToday: affordabilityFact({
+    id: 'demo-education-present-value-today',
+    source: 'calc',
+    kind: 'simulation',
+    label: 'DCF present value today',
+    display_value: formatHkdMillions(EDUCATION_PRESENT_VALUE_TARGET),
+    numeric_value: EDUCATION_PRESENT_VALUE_TARGET,
+    currency: 'HKD',
+    tool_name: 'quant_education_funding_plan',
+    field_path: 'plan.present_value_target_today',
+    calculation_method: '2038 target / (1 + conservative annual growth)^12',
+    fact_scope: 'derived',
+    metadata: {
+      scenario: 'Two children · HKIS K-12 + US/UK university',
+      basis: 'Present value of the 2038 target discounted to 2026',
+    },
+  }),
+  currentEarmarked: affordabilityFact({
+    id: 'demo-education-current-earmarked',
+    source: 'calc',
+    kind: 'simulation',
+    label: 'Education capital already earmarked',
+    display_value: 'HK$9.6M',
+    numeric_value: EDUCATION_CURRENT_EARMARKED,
+    currency: 'HKD',
+    tool_name: 'quant_education_funding_plan',
+    field_path: 'plan.current_earmarked_capital',
+    calculation_method: 'sum of accounts and holdings tagged to education',
+    fact_scope: 'derived',
+    metadata: {
+      scenario: 'Two children · HKIS K-12 + US/UK university',
+      basis: 'Capital already reserved against the target',
+    },
+  }),
+  fundingGap: affordabilityFact({
+    id: 'demo-education-funding-gap',
+    source: 'calc',
+    kind: 'derived',
+    label: 'DCF present-value gap',
+    display_value: formatHkdMillions(EDUCATION_PRESENT_VALUE_GAP),
+    numeric_value: EDUCATION_PRESENT_VALUE_GAP,
+    currency: 'HKD',
+    tool_name: 'quant_education_funding_plan',
+    field_path: 'plan.present_value_gap',
+    calculation_method: 'DCF present value today - current earmarked capital',
+    fact_scope: 'derived',
+    metadata: {
+      scenario: 'Two children · HKIS K-12 + US/UK university',
+      basis: 'Capital still to be set aside on a present-value basis',
+    },
+  }),
+  annualContribution: affordabilityFact({
+    id: 'demo-education-annual-contribution',
+    source: 'calc',
+    kind: 'cashflow',
+    label: 'Required annual top-up',
+    display_value: `${formatHkdThousands(EDUCATION_REQUIRED_ANNUAL_CONTRIBUTION)} / year`,
+    numeric_value: EDUCATION_REQUIRED_ANNUAL_CONTRIBUTION,
+    currency: 'HKD',
+    tool_name: 'quant_education_funding_plan',
+    field_path: 'plan.required_annual_contribution',
+    calculation_method: 'PMT to reach 2038 target at conservative annual growth',
+    fact_scope: 'derived',
+    metadata: {
+      scenario: 'Base accumulation path',
+      basis: 'Annual cash flow needed for P50 to reach HK$17.4M by 2038',
+    },
+  }),
+  debenture: affordabilityFact({
+    id: 'demo-education-debenture',
+    source: 'calc',
+    kind: 'derived',
+    label: 'HKIS debenture',
+    display_value: 'HK$3.0M',
+    numeric_value: EDUCATION_DCF_COMPONENTS.futureTargetComponents.debenture,
+    currency: 'HKD',
+    tool_name: 'quant_education_funding_plan',
+    field_path: 'plan.components.hkis_debenture',
+    calculation_method: 'future target component in 2038 target stack',
+    fact_scope: 'derived',
+    metadata: {
+      scenario: 'Two children · HKIS K-12 + US/UK university',
+      basis: 'Refundable admission debenture held against both placements',
+    },
+  }),
+  k12Pv: affordabilityFact({
+    id: 'demo-education-k12-pv',
+    source: 'calc',
+    kind: 'simulation',
+    label: 'K-12 2038 component',
+    display_value: 'HK$6.8M',
+    numeric_value: EDUCATION_DCF_COMPONENTS.futureTargetComponents.k12,
+    currency: 'HKD',
+    tool_name: 'quant_education_funding_plan',
+    field_path: 'plan.components.k12_future_component',
+    calculation_method: 'future target component in 2038 target stack',
+    fact_scope: 'derived',
+    metadata: {
+      scenario: 'Two children · HKIS K-12',
+      basis: 'Remaining HKIS years for both children',
+    },
+  }),
+  universityReserve: affordabilityFact({
+    id: 'demo-education-university-reserve',
+    source: 'calc',
+    kind: 'simulation',
+    label: 'University reserve',
+    display_value: 'HK$6.1M',
+    numeric_value: EDUCATION_DCF_COMPONENTS.futureTargetComponents.university,
+    currency: 'HKD',
+    tool_name: 'quant_education_funding_plan',
+    field_path: 'plan.components.university_reserve',
+    calculation_method: 'future target component in 2038 target stack',
+    fact_scope: 'derived',
+    metadata: {
+      scenario: 'US/UK university optionality pool',
+      basis: 'Four-year tuition and living costs for both children',
+    },
+  }),
+  buffer: affordabilityFact({
+    id: 'demo-education-buffer',
+    source: 'calc',
+    kind: 'derived',
+    label: 'Contingency buffer',
+    display_value: 'HK$1.5M',
+    numeric_value: EDUCATION_DCF_COMPONENTS.futureTargetComponents.contingency,
+    currency: 'HKD',
+    tool_name: 'quant_education_funding_plan',
+    field_path: 'plan.components.contingency_buffer',
+    calculation_method: '10% contingency on the funded education components',
+    fact_scope: 'derived',
+    metadata: {
+      scenario: 'Two children · HKIS K-12 + US/UK university',
+      basis: 'FX, fee-escalation and timing buffer',
+    },
+  }),
+}
+
+const EDUCATION_VERIFICATIONS: Record<keyof typeof EDUCATION_FACTS, VerifiedClaim> = {
+  target2038: affordabilityVerification(EDUCATION_FACTS.target2038),
+  presentValueToday: affordabilityVerification(EDUCATION_FACTS.presentValueToday),
+  currentEarmarked: affordabilityVerification(EDUCATION_FACTS.currentEarmarked),
+  fundingGap: affordabilityVerification(EDUCATION_FACTS.fundingGap),
+  annualContribution: affordabilityVerification(EDUCATION_FACTS.annualContribution),
+  debenture: affordabilityVerification(EDUCATION_FACTS.debenture),
+  k12Pv: affordabilityVerification(EDUCATION_FACTS.k12Pv),
+  universityReserve: affordabilityVerification(EDUCATION_FACTS.universityReserve),
+  buffer: affordabilityVerification(EDUCATION_FACTS.buffer),
+}
+
+function EducationFactSpan({ name }: { name: keyof typeof EDUCATION_FACTS }) {
+  return (
+    <FactSpan fact={EDUCATION_FACTS[name]} verification={EDUCATION_VERIFICATIONS[name]} />
+  )
+}
+
+const EDUCATION_LINE_SERIES = [
+  {
+    key: 'p0',
+    label: 'P0',
+    detail: 'floor',
+    stroke: chartCssVars.foregroundMuted,
+    strokeWidth: 1.1,
+  },
+  {
+    key: 'p10',
+    label: 'P10',
+    detail: 'downside',
+    stroke: chartCssVars.lineSecondary,
+    strokeWidth: 1.35,
+  },
+  {
+    key: 'p50',
+    label: 'P50',
+    detail: 'median',
+    stroke: chartCssVars.linePrimary,
+    strokeWidth: 2.2,
+  },
+  {
+    key: 'p90',
+    label: 'P90',
+    detail: 'upside',
+    stroke: chartCssVars.foreground,
+    strokeWidth: 1.35,
+  },
+] as const
+
+function formatHkdMillions(value: number) {
+  const millions = value / 1_000_000
+  const digits = Math.abs(millions) >= 10 ? 1 : 2
+  return `HK$${millions.toFixed(digits)}M`
+}
+
+function formatHkdThousands(value: number) {
+  return `HK$${Math.round(value / 1_000).toLocaleString('en-HK')}k`
+}
+
+/** Reserve composition — segments sum to the HK$17.4M 2038 target. */
+const EDUCATION_BREAKDOWN: {
+  label: string
+  amount: string
+  pct: number
+  fill: string
+  ticked?: boolean
+}[] = [
+  {
+    label: 'HKIS debenture',
+    amount: 'HK$3.0M',
+    pct: (EDUCATION_DCF_COMPONENTS.futureTargetComponents.debenture / EDUCATION_TARGET_2038) * 100,
+    fill: '',
+    ticked: true,
+  },
+  {
+    label: 'K-12 component',
+    amount: 'HK$6.8M',
+    pct: (EDUCATION_DCF_COMPONENTS.futureTargetComponents.k12 / EDUCATION_TARGET_2038) * 100,
+    fill: 'bg-zinc-500',
+  },
+  {
+    label: 'University reserve',
+    amount: 'HK$6.1M',
+    pct: (EDUCATION_DCF_COMPONENTS.futureTargetComponents.university / EDUCATION_TARGET_2038) * 100,
+    fill: 'bg-zinc-400',
+  },
+  {
+    label: 'Contingency buffer',
+    amount: 'HK$1.5M',
+    pct: (EDUCATION_DCF_COMPONENTS.futureTargetComponents.contingency / EDUCATION_TARGET_2038) * 100,
+    fill: 'bg-zinc-200',
+  },
+]
+
+/** Funding path — current reserve, present-value gap, and base annual top-up. */
+const EDUCATION_FUNDING_PATH: {
+  label: string
+  amount: string
+  detail: string
+  name: keyof typeof EDUCATION_FACTS
+}[] = [
+  {
+    label: 'Current earmarked reserve',
+    amount: 'HK$9.6M',
+    detail: 'Starting capital in 2026',
+    name: 'currentEarmarked',
+  },
+  {
+    label: 'DCF present-value gap',
+    amount: formatHkdMillions(EDUCATION_PRESENT_VALUE_GAP),
+    detail: 'Gap after discounting 2038 target',
+    name: 'fundingGap',
+  },
+  {
+    label: 'Annual top-up',
+    amount: formatHkdThousands(EDUCATION_REQUIRED_ANNUAL_CONTRIBUTION),
+    detail: 'Required at 4.5% base growth',
+    name: 'annualContribution',
+  },
+]
+
+const EDUCATION_SOURCE_STACK = [
+  'hkis.edu.hk',
+  'kellettschool.com',
+  'cdnis.edu.hk',
+  'harvard.edu',
+] as const
+
+const EDUCATION_SOURCE_COUNT = 6
+
+function EducationSourcesStack() {
+  return (
+    <div className="flex items-center gap-2 text-[11px] tracking-tight text-zinc-400">
+      <div className="flex items-center">
+        {EDUCATION_SOURCE_STACK.map((domain, i) => (
+          <span
+            key={domain}
+            title={domain}
+            className={`inline-flex size-4 items-center justify-center overflow-hidden rounded-full bg-white ring-1 ring-zinc-900/10 ${
+              i > 0 ? '-ml-1' : ''
+            }`}
+            style={{ zIndex: EDUCATION_SOURCE_STACK.length - i }}
+          >
+            <img
+              src={`https://www.google.com/s2/favicons?sz=64&domain=${domain}`}
+              alt=""
+              className="size-full object-cover"
+              loading="lazy"
+              aria-hidden
+            />
+          </span>
+        ))}
+      </div>
+      HKIS, Kellett &amp; CDNIS fees, Harvard, Oxford · {EDUCATION_SOURCE_COUNT} sources
+    </div>
+  )
+}
+
+/** Education reserve Monte Carlo path — bklit multi-line chart, no baseline area fill. */
+function EducationMonteCarloChart() {
+  return (
+    <div className="-mx-1">
+      <LineChart
+        data={EDUCATION_MONTE_CARLO_POINTS}
+        xDataKey="date"
+        aspectRatio="16 / 6"
+        margin={{ top: 14, right: 6, bottom: 26, left: 6 }}
+        revealSignature="education-monte-carlo"
+      >
+        <Grid horizontal numTicksRows={4} strokeOpacity={0.7} />
+        {EDUCATION_LINE_SERIES.map((series) => (
+          <Line
+            key={series.key}
+            dataKey={series.key}
+            fadeEdges={false}
+            stroke={series.stroke}
+            strokeWidth={series.strokeWidth}
+          />
+        ))}
+        <XAxis numTicks={5} />
+        <ChartTooltip
+          showDatePill={false}
+          indicatorColor={chartCssVars.foreground}
+          content={({ point }) => {
+            const year = point.year as number
+            const p0 = point.p0 as number
+            const p10 = point.p10 as number
+            const p50 = point.p50 as number
+            const p90 = point.p90 as number
+            const annualContribution = point.annualContribution as number
+            const isTargetYear = year === EDUCATION_DCF_COMPONENTS.targetYear
+
+            return (
+              <div className="min-w-[174px] px-3 py-2">
+                <div className="flex items-baseline justify-between gap-4">
+                  <div className="text-[11px] font-medium tracking-tight text-popover-foreground">
+                    {year}
+                  </div>
+                  {isTargetYear ? (
+                    <div className="text-[10px] font-medium tracking-tight text-zinc-500">
+                      target year
+                    </div>
+                  ) : null}
+                </div>
+                <dl className="mt-1.5 space-y-1">
+                  <div className="flex items-center justify-between gap-4">
+                    <dt className="text-[10px] tracking-tight text-zinc-500">P0</dt>
+                    <dd className="text-[11px] tabular-nums text-popover-foreground">
+                      {formatHkdMillions(p0)}
+                    </dd>
+                  </div>
+                  <div className="flex items-center justify-between gap-4">
+                    <dt className="text-[10px] tracking-tight text-zinc-500">P10</dt>
+                    <dd className="text-[11px] tabular-nums text-popover-foreground">
+                      {formatHkdMillions(p10)}
+                    </dd>
+                  </div>
+                  <div className="flex items-center justify-between gap-4">
+                    <dt className="text-[10px] tracking-tight text-zinc-500">P50</dt>
+                    <dd className="text-[11px] font-medium tabular-nums text-popover-foreground">
+                      {formatHkdMillions(p50)}
+                    </dd>
+                  </div>
+                  <div className="flex items-center justify-between gap-4">
+                    <dt className="text-[10px] tracking-tight text-zinc-500">P90</dt>
+                    <dd className="text-[11px] tabular-nums text-popover-foreground">
+                      {formatHkdMillions(p90)}
+                    </dd>
+                  </div>
+                </dl>
+                <div className="mt-2 border-t border-zinc-200/80 pt-1.5 text-[10px] tracking-tight text-zinc-500">
+                  Annual top-up: {formatHkdThousands(annualContribution)}
+                </div>
+              </div>
+            )
+          }}
+        />
+      </LineChart>
+      <div className="mt-2 flex flex-wrap items-center justify-between gap-x-3 gap-y-1 px-1">
+        {EDUCATION_LINE_SERIES.map((series) => (
+          <div key={series.key} className="inline-flex items-center gap-1.5">
+            <span
+              className="h-px w-4 shrink-0"
+              style={{ backgroundColor: series.stroke }}
+              aria-hidden
+            />
+            <span className="text-[10px] tabular-nums tracking-tight text-zinc-500">
+              {series.label} {series.detail}
+            </span>
+          </div>
+        ))}
+      </div>
+    </div>
+  )
+}
+
+function EducationCapitalVignette() {
+  return (
+    <div className="flex flex-col gap-5">
+      <UserBubble>
+        How much do we need to set aside now for both kids to go through HKIS and keep US/UK
+        university optionality?
+      </UserBubble>
+      <AppWindow>
+        <div className="flex items-start justify-between gap-4 border-b border-zinc-100 pb-3.5">
+          <div>
+            <div className="text-[13px] font-medium tracking-tight text-zinc-900">
+              Education capital plan
+            </div>
+            <p className="mt-1 text-[11px] leading-[1.6] tracking-tight text-zinc-500">
+              HKIS K-12 for two children, plus a US/UK university pool
+            </p>
+          </div>
+          <div className="shrink-0 text-right">
+            <div className="text-[20px] font-medium tabular-nums tracking-tight text-zinc-950">
+              <HkdAmount amount="17.4M" />
+            </div>
+            <div className="text-[11px] tracking-tight text-zinc-400">target by 2038</div>
+          </div>
+        </div>
+
+        {/* DCF accumulation path — current capital compounds toward the 2038 target. */}
+        <div className="mt-4">
+          <div className="mb-1 flex items-baseline justify-between text-[11px] tracking-tight">
+            <span className="font-medium text-zinc-500">DCF accumulation path to 2038</span>
+            <span className="tracking-tight text-zinc-400">
+              base growth {(EDUCATION_DCF_COMPONENTS.conservativeAnnualGrowth * 100).toFixed(1)}%
+            </span>
+          </div>
+          <EducationMonteCarloChart />
+        </div>
+
+        {/* Reserve composition — segments sum to the 2038 target. */}
+        <div className="mt-6">
+          <div className="mb-2 text-[11px] font-medium tracking-tight text-zinc-500">
+            What the target is made of
+          </div>
+          <div className={`${COMPOSITION_TRACK} h-2.5`}>
+            {EDUCATION_BREAKDOWN.map((seg) => (
+              <div
+                key={seg.label}
+                className={`h-full ${seg.fill}`}
+                style={{
+                  width: `${seg.pct}%`,
+                  ...(seg.ticked ? { backgroundImage: TICK_FILL_DRAG } : null),
+                }}
+              />
+            ))}
+          </div>
+          <dl className="mt-3 grid grid-cols-2 gap-x-5 gap-y-2">
+            {EDUCATION_BREAKDOWN.map((seg) => (
+              <div key={seg.label} className="flex items-baseline justify-between gap-2">
+                <dt className="flex min-w-0 items-center gap-1.5 text-[11px] tracking-tight text-zinc-500">
+                  <span
+                    className={`size-2 shrink-0 rounded-[2px] ${seg.fill}`}
+                    style={seg.ticked ? { backgroundImage: TICK_FILL_DRAG } : undefined}
+                    aria-hidden
+                  />
+                  <span className="truncate">{seg.label}</span>
+                </dt>
+                <dd className="shrink-0 text-[12px] tabular-nums tracking-tight text-zinc-800">
+                  {seg.amount}
+                </dd>
+              </div>
+            ))}
+          </dl>
+        </div>
+
+        {/* The gap — earmarked vs target, then how it gets funded. */}
+        <div className="mt-6 border-t border-zinc-100 pt-5">
+          <div className="mb-2 flex items-baseline justify-between text-[11px] tracking-tight">
+            <span className="font-medium text-zinc-500">Already earmarked vs DCF PV</span>
+            <span className="tabular-nums text-zinc-400">
+              {Math.round((EDUCATION_CURRENT_EARMARKED / EDUCATION_PRESENT_VALUE_TARGET) * 100)}%
+              of PV target
+            </span>
+          </div>
+          <div className="py-1">
+            <BudgetPaceTickStrip ratio={EDUCATION_CURRENT_EARMARKED / EDUCATION_PRESENT_VALUE_TARGET} />
+          </div>
+          <div className="mt-2 flex items-baseline justify-between text-[10px] tracking-tight">
+            <span className="tabular-nums text-zinc-600">
+              <HkdAmount amount="9.6M" /> earmarked
+            </span>
+            <span className="tabular-nums text-zinc-400">
+              {formatHkdMillions(EDUCATION_PRESENT_VALUE_GAP)} PV gap
+            </span>
+          </div>
+
+          <div className="mt-5 text-[11px] font-medium tracking-tight text-zinc-500">
+            How the DCF gap gets funded
+          </div>
+          <dl className="mt-2.5 divide-y divide-zinc-100 border-t border-zinc-100">
+            {EDUCATION_FUNDING_PATH.map((row) => (
+              <div key={row.label} className="flex items-baseline justify-between py-2.5">
+                <div className="min-w-0 flex-1 pr-2">
+                  <dt className="text-[12px] font-medium tracking-tight text-zinc-800">
+                    {row.label}
+                  </dt>
+                  <dd className="mt-0.5 text-[11px] tracking-tight text-zinc-400">
+                    {row.detail}
+                  </dd>
+                </div>
+                <span className="shrink-0 text-[13px] font-semibold tabular-nums tracking-tight text-zinc-900">
+                  {row.amount}
+                </span>
+              </div>
+            ))}
+          </dl>
+        </div>
+      </AppWindow>
+      <EducationSourcesStack />
+    </div>
   )
 }
 
@@ -2357,11 +2913,30 @@ export function TripExampleSection() {
 
         <div className="mt-12 flex flex-col gap-5">
           <FeatureBlock
-            title="Model major decisions against your balance sheet."
-            body="A plan like a ten-day trip to Tokyo becomes a comprehensive test of your balance sheet. Vestry retrieves actual travel costs and automatically matches them against your past transaction history to build a personalized forecast. By projecting these expenses across your cash flow and asset allocation, you can see the true impact on your net worth long before you book."
+            title="Model lifestyle upgrades against your asset allocation."
+            body="A major commitment like a 14-day family vacation to Tokyo becomes a rigorous test of your portfolio's momentum. Vestry retrieves live luxury travel rates and maps them against your historical standards. By projecting these outlays across your capital call schedules, tax obligations, and investment runway, you can see the true opportunity cost on your net worth long before you book."
             bottomFooter={<DecisionModelingChecklist />}
           >
             <ScenarioVignette />
+          </FeatureBlock>
+
+          <FeatureBlock
+            title="Reserve education capital without disrupting the portfolio."
+            body="Funding two children through HKIS and an open US/UK university path is the largest commitment most families ever model. Vestry sets the 2038 capital target, discounts it back to today's hurdle rate, then projects the accumulation path with conservative annual growth and percentile bands — so the question becomes the cash flow needed to reach the future target, not whether the target is already fully funded today."
+            textFooter={
+              <AffordabilityAnswerCard>
+                The 2038 education target is <EducationFactSpan name="target2038" />. Discounted at
+                a conservative 4.5% annual growth rate, today's DCF hurdle is{' '}
+                <EducationFactSpan name="presentValueToday" />. You already have{' '}
+                <EducationFactSpan name="currentEarmarked" /> earmarked, leaving a present-value
+                gap of <EducationFactSpan name="fundingGap" />. The base path reaches the 2038
+                target by adding <EducationFactSpan name="annualContribution" /> while the P0, P10,
+                P50 and P90 lines show how return uncertainty changes the glidepath.
+              </AffordabilityAnswerCard>
+            }
+            delay={0.02}
+          >
+            <EducationCapitalVignette />
           </FeatureBlock>
 
           <FeatureBlock
