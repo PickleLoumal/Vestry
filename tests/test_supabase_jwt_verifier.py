@@ -3,11 +3,15 @@ from __future__ import annotations
 import time
 from uuid import uuid4
 
+import httpx
 import jwt
 import pytest
 from cryptography.hazmat.primitives.asymmetric import ec
 
+from vestry.infrastructure.auth import supabase as supabase_auth
 from vestry.infrastructure.auth.supabase import SupabaseJwtError, SupabaseJwtVerifier
+
+_REAL_ASYNC_CLIENT = httpx.AsyncClient
 
 
 def _ec_private_key():
@@ -116,4 +120,53 @@ async def test_supabase_jwt_verifier_rejects_invalid_access_tokens(
     )
 
     with pytest.raises(SupabaseJwtError, match=expected):
+        await verifier.verify(token)
+
+
+@pytest.mark.asyncio
+async def test_supabase_jwt_verifier_rejects_malformed_signing_key() -> None:
+    issuer = "https://project-ref.supabase.co/auth/v1"
+    key = _ec_private_key()
+    token = _access_token(
+        key,
+        kid="kid-1",
+        subject=str(uuid4()),
+        issuer=issuer,
+    )
+    verifier = SupabaseJwtVerifier(
+        supabase_url="https://project-ref.supabase.co",
+        jwks_fetcher=lambda: {"keys": [{"kid": "kid-1", "kty": "EC"}]},
+    )
+
+    with pytest.raises(
+        SupabaseJwtError,
+        match="Supabase JWT signing key is malformed",
+    ):
+        await verifier.verify(token)
+
+
+@pytest.mark.asyncio
+async def test_supabase_jwt_verifier_wraps_jwks_fetch_failures(monkeypatch) -> None:
+    issuer = "https://project-ref.supabase.co/auth/v1"
+    key = _ec_private_key()
+    token = _access_token(
+        key,
+        kid="kid-1",
+        subject=str(uuid4()),
+        issuer=issuer,
+    )
+
+    def handler(request: httpx.Request) -> httpx.Response:
+        raise httpx.ConnectError("network unavailable", request=request)
+
+    monkeypatch.setattr(
+        supabase_auth.httpx,
+        "AsyncClient",
+        lambda **_kwargs: _REAL_ASYNC_CLIENT(
+            transport=httpx.MockTransport(handler),
+        ),
+    )
+    verifier = SupabaseJwtVerifier(supabase_url="https://project-ref.supabase.co")
+
+    with pytest.raises(SupabaseJwtError, match="Supabase JWKS fetch failed"):
         await verifier.verify(token)

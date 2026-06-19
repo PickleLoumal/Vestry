@@ -58,7 +58,10 @@ class SupabaseJwtVerifier:
             raise SupabaseJwtError("Unsupported Supabase JWT signing algorithm")
 
         jwk = await self._find_jwk(kid)
-        key = jwt.PyJWK(jwk).key
+        try:
+            key = jwt.PyJWK(jwk).key
+        except (jwt.InvalidKeyError, jwt.PyJWKError) as exc:
+            raise SupabaseJwtError("Supabase JWT signing key is malformed") from exc
         try:
             payload = jwt.decode(
                 token,
@@ -126,10 +129,15 @@ class SupabaseJwtVerifier:
             raw = self._jwks_fetcher()
             jwks = await raw if inspect.isawaitable(raw) else raw
         else:
-            async with httpx.AsyncClient(timeout=5.0) as client:
-                response = await client.get(self._jwks_url)
-                response.raise_for_status()
-                jwks = response.json()
+            try:
+                async with httpx.AsyncClient(timeout=5.0) as client:
+                    response = await client.get(self._jwks_url)
+                    response.raise_for_status()
+                    jwks = response.json()
+            except httpx.HTTPError as exc:
+                raise SupabaseJwtError("Supabase JWKS fetch failed") from exc
+            except ValueError as exc:
+                raise SupabaseJwtError("Supabase JWKS response is malformed") from exc
 
         if not isinstance(jwks, dict):
             raise SupabaseJwtError("Supabase JWKS response is malformed")
