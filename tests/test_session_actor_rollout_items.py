@@ -131,12 +131,18 @@ async def test_session_actor_persists_response_items_after_successful_turn() -> 
 @pytest.mark.asyncio
 async def test_session_actor_persists_provider_visible_run_started_input() -> None:
     store = _FakeStore()
+    chat_service = _FakeChatService()
     actor = SessionActor(
         "session-1",
         owner_user_id="dev-token",
-        chat_service=_FakeChatService(),  # type: ignore[arg-type]
+        chat_service=chat_service,  # type: ignore[arg-type]
         event_store=store,  # type: ignore[arg-type]
     )
+    mention = {
+        "type": "account",
+        "id": "acc-pluse",
+        "label_snapshot": "Pluse HKD",
+    }
 
     await actor._run_turn(
         UserTurnOp(
@@ -148,10 +154,12 @@ async def test_session_actor_persists_provider_visible_run_started_input() -> No
             provider_model="grok-test",
             mode="regenerate",
             interaction_id="turn-1",
+            mentions=(mention,),
         )
     )
 
     assert store.response_items[0]["content"] == "provider-visible query"
+    assert chat_service.calls[0]["mentions"] == [mention]
 
 
 @pytest.mark.asyncio

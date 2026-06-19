@@ -1236,6 +1236,7 @@ class LangGraphChatService:
         current_route: str | None = None,
         active_ledger_id: str | None = None,
         enable_web_search: bool = False,
+        mentions: list[dict[str, Any]] | None = None,
         expected_active_tip_interaction_id: str | None = None,
     ) -> AsyncGenerator[RuntimeStreamEvent, None]:
         target = await self._get_branch_target(
@@ -1259,7 +1260,7 @@ class LangGraphChatService:
             current_route=current_route,
             active_ledger_id=active_ledger_id,
             enable_web_search=enable_web_search,
-            mentions=None,
+            mentions=mentions,
             expected_active_tip_interaction_id=None,
             _surface="agents.regenerate.sse",
             _parent_interaction_id=target.parent_interaction_id,

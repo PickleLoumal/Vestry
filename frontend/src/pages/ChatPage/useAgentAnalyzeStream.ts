@@ -247,6 +247,7 @@ export function useAgentAnalyzeStream({
         provider_model: selectedModel.providerModel,
         ...(providerOptions ? { provider_options: providerOptions } : {}),
         enable_web_search: webSearchEnabled,
+        mentions: (userMessage.mentions ?? []) as unknown as Record<string, unknown>[],
         expected_active_tip_interaction_id: expectedActiveTipInteractionId,
       })
     },

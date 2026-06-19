@@ -14,6 +14,7 @@ import { ChatStreamProvider, useChatStream } from '@/components/chat/ChatStreamP
 import { act, renderHook } from '@testing-library/react'
 import type { ReactNode } from 'react'
 import { beforeEach, describe, expect, it, vi } from 'vitest'
+import type { ChatMention } from '../mentions/types'
 import type { ChatMessage, ToolPermissionState } from '../types'
 import { useAgentAnalyzeStream } from '../useAgentAnalyzeStream'
 
@@ -95,12 +96,18 @@ function useHarness(options: HarnessOptions = {}) {
 const sentOps = () => wsMocks.FakeChatWsClient.latest?.send.mock.calls.map((c) => c[0]) ?? []
 const lastOp = () => sentOps().at(-1) as Record<string, unknown> | undefined
 
-const userMessage = (id: number, content: string, interactionId: string): ChatMessage => ({
+const userMessage = (
+  id: number,
+  content: string,
+  interactionId: string,
+  mentions?: ChatMention[]
+): ChatMessage => ({
   id,
   role: 'user',
   content,
   timestamp: '10:00:00',
   interactionId,
+  mentions,
 })
 
 const strategistMessage = (id: number, interactionId: string): ChatMessage => ({
@@ -219,7 +226,22 @@ describe('useAgentAnalyzeStream — edit & regenerate', () => {
   })
 
   it('regenerate reuses the strategist row with mode=regenerate', async () => {
-    const history = [userMessage(1, 'the question', 'int-1'), strategistMessage(2, 'int-1')]
+    const mentions: ChatMention[] = [
+      {
+        type: 'account',
+        id: 'acc-pluse',
+        label_snapshot: 'Pluse HKD',
+        account_type: 'liability',
+        subtype: 'credit_card',
+        currency_code: 'HKD',
+        card_network: 'unionpay',
+        card_last4: '1785',
+      },
+    ]
+    const history = [
+      userMessage(1, '@Pluse HKD installment', 'int-1', mentions),
+      strategistMessage(2, 'int-1'),
+    ]
     const { result } = renderHook(() => useHarness({ chatHistory: history }), { wrapper })
 
     await act(async () => {
@@ -230,7 +252,8 @@ describe('useAgentAnalyzeStream — edit & regenerate', () => {
       op: 'user_turn',
       mode: 'regenerate',
       interaction_id: 'int-1',
-      query: 'the question',
+      query: '@Pluse HKD installment',
+      mentions,
     })
   })
 })
