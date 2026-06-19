@@ -9,6 +9,7 @@ import { cn } from '@/lib/utils'
 import { longBusinessTagLabel } from '@/shared/businessTags'
 import { proposalRowDisplayMeta } from '../../proposalTableDisplay'
 import type { ProposalGroupView, ProposalItemView } from '../../proposals/types'
+import { MoneyDisplayParts } from '../shared/MoneyParts'
 import {
   type ProposalLedgerDraftCtx,
   renderCreateTransactionDraftControl,
@@ -110,14 +111,7 @@ const signedAmountDisplay = (
 }
 
 function AmountWithCurrency({ value }: { value: string }) {
-  const match = value.match(/^(.+?)\s+([A-Z]{3})$/)
-  if (!match) return <>{value}</>
-  return (
-    <span className="inline-flex items-baseline justify-end gap-1">
-      <span>{match[1]}</span>
-      <span className="text-[0.78em] font-normal tracking-normal">{match[2]}</span>
-    </span>
-  )
+  return <MoneyDisplayParts value={value} className="inline-block text-right" />
 }
 
 function accountById(

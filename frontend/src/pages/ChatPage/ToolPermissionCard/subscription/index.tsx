@@ -7,6 +7,7 @@ import { Button } from '@/components/ui/Button'
 import { Badge } from '@/components/ui/badge'
 import { cn } from '@/lib/utils'
 import type { ProposalItemView } from '../../proposals/types'
+import { MoneyDisplayParts } from '../shared/MoneyParts'
 import { type ProposalLedgerDraftCtx, renderSubscriptionDraftControl } from '../shared/controls'
 import { initialDraftValueForField } from '../shared/drafts'
 import { asRecord, formatCellValue, humanizeKey } from '../shared/formatters'
@@ -223,15 +224,7 @@ const subscriptionAccountNetwork = (item: ProposalItemView): string | null => {
 }
 
 function SubscriptionHeroAmount({ value }: { value: string | null }) {
-  if (!value) return <>—</>
-  const match = value.match(/^(.+?)\s+([A-Z]{3})$/)
-  if (!match) return <>{value}</>
-  return (
-    <>
-      <span>{match[1]}</span>
-      <span className="text-[0.78em] font-medium tracking-normal">{match[2]}</span>
-    </>
-  )
+  return <MoneyDisplayParts value={value} />
 }
 
 /** Whether a badge field is newly set (green) or modified (amber) in this update. */
@@ -614,10 +607,7 @@ export const renderSubscriptionCard = (
                   row.after
                 )
               return (
-                <div
-                  key={row.key}
-                  className="flex flex-row items-baseline gap-4 py-3"
-                >
+                <div key={row.key} className="flex flex-row items-baseline gap-4 py-3">
                   <span className="w-40 shrink-0 text-[13px] font-normal text-zinc-500 sm:w-44">
                     {row.label}
                   </span>
@@ -643,10 +633,7 @@ export const renderSubscriptionCard = (
               )
             })}
             {editingExtraFields.map((field) => (
-              <div
-                key={field.key}
-                className="flex flex-row items-baseline gap-4 py-3"
-              >
+              <div key={field.key} className="flex flex-row items-baseline gap-4 py-3">
                 <span className="w-40 shrink-0 text-[13px] font-normal text-zinc-500 sm:w-44">
                   {field.label}
                 </span>

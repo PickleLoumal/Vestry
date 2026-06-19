@@ -1,4 +1,4 @@
-import { fireEvent, render, screen } from '@testing-library/react'
+import { fireEvent, render, screen, within } from '@testing-library/react'
 import { beforeEach, describe, expect, it, vi } from 'vitest'
 
 import './ToolPermissionCard.testSupport'
@@ -30,9 +30,11 @@ describe('ToolPermissionCard.installment', () => {
     expect(screen.queryByText('bbbbbbbb-cccc-dddd-eeee-ffffffffffff')).not.toBeInTheDocument()
     expect(screen.queryByText('Source Transaction')).not.toBeInTheDocument()
     expect(screen.queryByText('Original Amount')).not.toBeInTheDocument()
-    expect(screen.getByText('Manual Posting')).toBeInTheDocument()
-    expect(screen.getByText('Exclude from Budget')).toBeInTheDocument()
-    expect(screen.getByText('Exclude from EI')).toBeInTheDocument()
+    expect(screen.queryByText('Manual Posting')).not.toBeInTheDocument()
+    expect(screen.queryByText('Automatic Posting')).not.toBeInTheDocument()
+    expect(screen.queryByText('Auto Post')).not.toBeInTheDocument()
+    expect(screen.queryByText('Exclude from Budget')).not.toBeInTheDocument()
+    expect(screen.queryByText('Exclude from EI')).not.toBeInTheDocument()
   })
 
   it('renders as a standalone schedule card without the generic proposal shell', () => {
@@ -70,12 +72,39 @@ describe('ToolPermissionCard.installment', () => {
     )
 
     expect(screen.getByText('Amount')).toBeInTheDocument()
-    expect(screen.getByText('3,068.06')).toBeInTheDocument()
-    expect(screen.getByText('CNY')).toBeInTheDocument()
+    expect(screen.getByLabelText('3,068.06 CNY')).toBeInTheDocument()
     expect(screen.queryByText('Total amount')).not.toBeInTheDocument()
   })
 
-  it('places the account card above the title in read mode', () => {
+  it('renders frequency, installments, and fee currency as separate meta rows', () => {
+    const group = buildInstallmentProposalGroup()
+    group.items[0].current_revision.payload.fee_per_period = 8.3
+
+    render(
+      <ToolPermissionCard
+        proposalGroup={group}
+        messageId={42}
+        canAct
+        onApproveProposalGroup={vi.fn()}
+        onRejectProposalGroup={vi.fn()}
+        onEditProposalGroupItem={vi.fn()}
+      />
+    )
+
+    const frequencyRow = screen.getByText('Frequency').closest('div')
+    const installmentsRow = screen.getByText('Installments').closest('div')
+    const feeTotalRow = screen.getByText('Fee Total').closest('div')
+    const feePerPeriodRow = screen.getByText('Fee Per Period').closest('div')
+
+    expect(frequencyRow).toHaveTextContent('monthly')
+    expect(installmentsRow).toHaveTextContent('12')
+    expect(feeTotalRow).toHaveTextContent(/248\.15\s*CNY/)
+    expect(feePerPeriodRow).toHaveTextContent(/8\.3\s*CNY/)
+    expect(within(feeTotalRow as HTMLElement).getByLabelText('248.15 CNY')).toBeInTheDocument()
+    expect(within(feePerPeriodRow as HTMLElement).getByLabelText('8.3 CNY')).toBeInTheDocument()
+  })
+
+  it('places the account card below the installment schedule subtitle in read mode', () => {
     render(
       <ToolPermissionCard
         proposalGroup={buildInstallmentProposalGroup()}
@@ -88,21 +117,25 @@ describe('ToolPermissionCard.installment', () => {
     )
 
     const accountCard = screen.getByText('花呗')
-    const title = screen.getByText('索尼相机分期')
-    const amountLabel = screen.getByText('Amount')
+    const scheduleTitle = screen.getByText('Installment schedule')
+    const firstPeriod = screen.getByText('Period #1')
 
     expect(
-      accountCard.compareDocumentPosition(title) & Node.DOCUMENT_POSITION_FOLLOWING
+      scheduleTitle.compareDocumentPosition(accountCard) & Node.DOCUMENT_POSITION_FOLLOWING
     ).toBeTruthy()
     expect(
-      title.compareDocumentPosition(amountLabel) & Node.DOCUMENT_POSITION_FOLLOWING
+      accountCard.compareDocumentPosition(firstPeriod) & Node.DOCUMENT_POSITION_FOLLOWING
     ).toBeTruthy()
   })
 
-  it('places the posting behavior card below the installment schedule', () => {
-    render(
+  it('renders ledger card network and last4 in the installment account card', () => {
+    const group = buildInstallmentProposalGroup()
+    group.items[0].current_revision.details.account_display = 'Pluse HKD'
+    group.items[0].current_revision.payload.account_id = 'acct_unionpay'
+
+    const { container } = render(
       <ToolPermissionCard
-        proposalGroup={buildInstallmentProposalGroup()}
+        proposalGroup={group}
         messageId={42}
         canAct
         onApproveProposalGroup={vi.fn()}
@@ -111,12 +144,39 @@ describe('ToolPermissionCard.installment', () => {
       />
     )
 
-    const finalPeriod = screen.getByText('Period #12')
-    const postingCard = screen.getByText('Manual Posting')
+    expect(screen.getByText('•••• 3197 Pluse HKD')).toBeInTheDocument()
+    expect(container.querySelector('[data-card-network="unionpay"]')).not.toBeNull()
+    expect(screen.queryByText(/[*]{4}/)).not.toBeInTheDocument()
+  })
 
-    expect(
-      finalPeriod.compareDocumentPosition(postingCard) & Node.DOCUMENT_POSITION_FOLLOWING
-    ).toBeTruthy()
+  it('renders enabled policy metadata as muted tags', () => {
+    const group = buildInstallmentProposalGroup()
+    group.items[0].current_revision.payload.auto_post = true
+    group.items[0].current_revision.payload.exclude_from_budget = true
+    group.items[0].current_revision.payload.exclude_from_ei = false
+
+    render(
+      <ToolPermissionCard
+        proposalGroup={group}
+        messageId={42}
+        canAct
+        onApproveProposalGroup={vi.fn()}
+        onRejectProposalGroup={vi.fn()}
+        onEditProposalGroupItem={vi.fn()}
+      />
+    )
+
+    const autoPostTag = screen.getByText('Auto Post')
+    const budgetTag = screen.getByText('Exclude from Budget')
+
+    expect(autoPostTag).toBeInTheDocument()
+    expect(autoPostTag).toHaveClass('text-muted-foreground')
+    expect(autoPostTag).not.toHaveClass('text-white')
+    expect(budgetTag).toBeInTheDocument()
+    expect(budgetTag).toHaveClass('text-muted-foreground')
+    expect(screen.queryByText('Exclude from EI')).not.toBeInTheDocument()
+    expect(screen.queryByText('Manual Posting')).not.toBeInTheDocument()
+    expect(screen.queryByText('Automatic Posting')).not.toBeInTheDocument()
   })
 
   it('falls back to ledger labels when installment revision details lose display names', () => {
@@ -140,30 +200,6 @@ describe('ToolPermissionCard.installment', () => {
     expect(screen.getByText('购物 / 学习')).toBeInTheDocument()
     expect(screen.queryByText('aaaaaaaa-bbbb-cccc-dddd-eeeeeeeeeeee')).not.toBeInTheDocument()
     expect(screen.queryByText('bbbbbbbb-cccc-dddd-eeee-ffffffffffff')).not.toBeInTheDocument()
-  })
-
-  it('keeps footer actions visually stable while policy badge patch is pending', () => {
-    const onEditProposalGroupItem = vi.fn(() => new Promise<void>(() => {}))
-    const onApproveProposalGroup = vi.fn()
-    render(
-      <ToolPermissionCard
-        proposalGroup={buildInstallmentProposalGroup()}
-        messageId={42}
-        canAct
-        onApproveProposalGroup={onApproveProposalGroup}
-        onRejectProposalGroup={vi.fn()}
-        onEditProposalGroupItem={onEditProposalGroupItem}
-      />
-    )
-
-    fireEvent.click(screen.getByRole('button', { name: 'Auto Post' }))
-
-    const approve = screen.getByRole('button', { name: 'Approve' })
-    expect(approve).not.toBeDisabled()
-    expect(approve).toHaveAttribute('aria-disabled', 'true')
-
-    fireEvent.click(approve)
-    expect(onApproveProposalGroup).not.toHaveBeenCalled()
   })
 
   it('renders installment account, category, and tags as dropdown controls', () => {

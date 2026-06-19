@@ -1,22 +1,168 @@
 import { Pencil } from 'lucide-react'
 
-import { AccountCardPill, formatAccountCardPillLabel } from '@/components/accounts/AccountCardPill'
+import { AccountCardPill, formatMaskedCardLast4 } from '@/components/accounts/AccountCardPill'
 import { CardNetworkLogo } from '@/components/accounts/CardNetworkLogo'
 import { resolveCardNetwork } from '@/components/accounts/cardNetwork'
+import type { AccountOption } from '@/components/transactions/types'
 import { Button } from '@/components/ui/Button'
-import { Badge, badgeVariants } from '@/components/ui/badge'
+import { Badge } from '@/components/ui/badge'
 import { Checkbox } from '@/components/ui/checkbox'
 import { Label } from '@/components/ui/label'
 import { cn } from '@/lib/utils'
-import { ArrowRight01Icon, CreditCardIcon } from '@hugeicons/core-free-icons'
+import { ChevronDown, CreditCardIcon } from '@hugeicons/core-free-icons'
 import { HugeiconsIcon } from '@hugeicons/react'
 import type { ProposalGroupView, ProposalItemView } from '../../proposals/types'
+import { MoneyParts } from '../shared/MoneyParts'
 import { type ProposalLedgerDraftCtx, renderInstallmentDraftControl } from '../shared/controls'
 import { buildDisplayRows, buildInstallmentDisplayRows } from '../shared/displayRows'
 import { initialDraftValueForField } from '../shared/drafts'
 import { formatCellValue, itemPrimarySummary } from '../shared/formatters'
-import type { DraftValue, ProposalFieldConfig } from '../shared/types'
+import type { DraftValue, ProposalFieldConfig, ProposalFieldRow } from '../shared/types'
 import { finalInstallmentDueDate } from './helpers'
+
+function installmentAccountById(
+  accountsData: ProposalLedgerDraftCtx['accountsData'],
+  accountId: unknown
+): AccountOption | null {
+  if (typeof accountId !== 'string' || accountId.trim() === '') return null
+  const id = accountId.trim()
+  return (
+    accountsData?.source_accounts.find((account) => account.id === id) ??
+    accountsData?.destination_accounts.find((account) => account.id === id) ??
+    null
+  )
+}
+
+function renderPromotedInstallmentAccountCard({
+  item,
+  payload,
+  rows,
+  ledger,
+}: {
+  item: ProposalItemView
+  payload: Record<string, unknown>
+  rows: ProposalFieldRow[]
+  ledger: ProposalLedgerDraftCtx
+}) {
+  const details = item.current_revision.details
+  const account = installmentAccountById(ledger.accountsData, payload.account_id)
+  const accountName =
+    (typeof details.account_display === 'string' && details.account_display.trim()) ||
+    account?.name ||
+    (rows.find((r) => r.key === 'account_id')?.value as string | undefined) ||
+    'Card'
+  const accountNetwork =
+    account?.card_network ?? payload.account_card_network ?? details.account_card_network
+  const cardLast4 = account?.card_last4 ?? payload.card_last4 ?? details.card_last4
+  const network = resolveCardNetwork(
+    typeof accountNetwork === 'string' ? accountNetwork : null,
+    accountName
+  )
+  const maskedLast4 = typeof cardLast4 === 'string' ? formatMaskedCardLast4(cardLast4) : null
+  const accountLabel = maskedLast4 ? `${maskedLast4} ${accountName}` : accountName
+
+  return (
+    <div className="flex min-h-10 w-full items-center justify-between gap-3 rounded-xl border border-zinc-100 bg-zinc-50/70 px-3 py-2 shadow-[0_1px_2px_rgba(0,0,0,0.02)]">
+      <div className="flex min-w-0 items-center gap-2.5">
+        <div className="flex h-5 w-10 shrink-0 items-center justify-start">
+          {network !== 'generic' ? (
+            <CardNetworkLogo
+              network={network}
+              surface="light"
+              className={cn(
+                'w-auto',
+                network === 'visa' && 'h-3.5',
+                network === 'mastercard' && 'h-5',
+                network === 'unionpay' && 'h-[18px]'
+              )}
+            />
+          ) : (
+            <HugeiconsIcon
+              icon={CreditCardIcon}
+              size={16}
+              strokeWidth={1.8}
+              className="text-zinc-400"
+              aria-hidden
+            />
+          )}
+        </div>
+        <span className="min-w-0 truncate text-[15px] font-medium leading-5 text-zinc-900 tabular-nums">
+          {accountLabel}
+        </span>
+      </div>
+      <div className="shrink-0 select-none text-zinc-400">
+        <HugeiconsIcon icon={ChevronDown} size={16} strokeWidth={1.8} aria-hidden />
+      </div>
+    </div>
+  )
+}
+
+function InstallmentCurrencyAmount({
+  amount,
+  currency,
+}: {
+  amount: number
+  currency: string
+}) {
+  return (
+    <MoneyParts
+      amount={amount}
+      currency={currency}
+      className="inline-block text-right"
+      minorClassName="text-[0.72em]"
+    />
+  )
+}
+
+function installmentReadRowsWithFrequency(
+  rows: ProposalFieldRow[],
+  frequency: string
+): ProposalFieldRow[] {
+  if (rows.some((row) => row.key === 'frequency')) return rows
+  const frequencyRow: ProposalFieldRow = {
+    key: 'frequency',
+    label: 'Frequency',
+    kind: 'select',
+    value: frequency,
+  }
+  const installmentsIndex = rows.findIndex((row) => row.key === 'installments_total')
+  if (installmentsIndex < 0) return [...rows, frequencyRow]
+  return [...rows.slice(0, installmentsIndex), frequencyRow, ...rows.slice(installmentsIndex)]
+}
+
+function renderInstallmentMetaValue({
+  row,
+  item,
+  payload,
+  currency,
+}: {
+  row: ProposalFieldRow
+  item: ProposalItemView
+  payload: Record<string, unknown>
+  currency: string
+}) {
+  if (row.key === 'account_id') {
+    const accountNetwork =
+      payload.account_card_network ?? item.current_revision.details.account_card_network
+    return (
+      <AccountCardPill
+        value={row.value}
+        network={typeof accountNetwork === 'string' ? accountNetwork : null}
+        size="sm"
+      />
+    )
+  }
+
+  const amountValue = payload[row.key]
+  if (
+    (row.key === 'fee_total' || row.key === 'fee_per_period') &&
+    typeof amountValue === 'number'
+  ) {
+    return <InstallmentCurrencyAmount amount={amountValue} currency={currency} />
+  }
+
+  return row.value
+}
 
 export const renderInstallmentCard = (
   _proposalGroup: ProposalGroupView,
@@ -32,8 +178,8 @@ export const renderInstallmentCard = (
   canEdit: boolean,
   ledger: ProposalLedgerDraftCtx,
   missingRequiredTag: boolean,
-  policyTogglePending: { itemId: string; key: string } | null,
-  onTogglePolicyField?: (fieldKey: string) => void | Promise<void>
+  _policyTogglePending: { itemId: string; key: string } | null,
+  _onTogglePolicyField?: (fieldKey: string) => void | Promise<void>
 ) => {
   const payload = item.current_revision.payload as Record<string, unknown>
   const rows = isEditing ? buildDisplayRows(item) : buildInstallmentDisplayRows(item, ledger)
@@ -65,70 +211,17 @@ export const renderInstallmentCard = (
     },
   ]
   const policyKeys = policyFields.map((pf) => pf.key)
+  const visiblePolicyTags = policyFields.filter((pf) => payload[pf.key] === true)
 
   const promotedAccountCard = !isEditing
-    ? (() => {
-        const details = item.current_revision.details
-        const accountName =
-          (typeof details.account_display === 'string' && details.account_display.trim()) ||
-          (rows.find((r) => r.key === 'account_id')?.value as string | undefined) ||
-          'Card'
-        const accountNetwork = payload.account_card_network ?? details.account_card_network
-        const cardLast4 = payload.card_last4 ?? details.card_last4
-        const network = resolveCardNetwork(
-          typeof accountNetwork === 'string' ? accountNetwork : null,
-          accountName
-        )
-        const maskedLabel = formatAccountCardPillLabel({
-          value: accountName,
-          cardLast4: typeof cardLast4 === 'string' ? cardLast4 : null,
-        })
-        const showMasked = Boolean(maskedLabel?.startsWith('••••'))
-
-        return (
-          <div className="mb-1.5 flex items-center justify-between gap-3 rounded-[20px] border border-zinc-100 bg-white p-3 shadow-[0_1px_3px_rgba(0,0,0,0.02)]">
-            <div className="flex min-w-0 items-center gap-3.5">
-              <div className="flex h-10 w-14 shrink-0 items-center justify-center rounded-lg border border-zinc-200/60 bg-zinc-50">
-                {network !== 'generic' ? (
-                  <CardNetworkLogo
-                    network={network}
-                    surface="light"
-                    className={network === 'visa' ? 'h-4 w-auto' : 'h-6 w-auto'}
-                  />
-                ) : (
-                  <HugeiconsIcon
-                    icon={CreditCardIcon}
-                    size={16}
-                    strokeWidth={1.8}
-                    className="text-zinc-400"
-                    aria-hidden
-                  />
-                )}
-              </div>
-              <div className="flex min-w-0 flex-col text-left">
-                <span className="truncate text-base font-semibold leading-tight text-zinc-900">
-                  {accountName}
-                </span>
-                {showMasked ? (
-                  <span className="mt-0.5 truncate text-[13px] leading-tight text-zinc-400 tabular-nums">
-                    {maskedLabel}
-                  </span>
-                ) : null}
-              </div>
-            </div>
-            <div className="shrink-0 select-none text-zinc-300">
-              <HugeiconsIcon icon={ArrowRight01Icon} size={16} strokeWidth={1.8} aria-hidden />
-            </div>
-          </div>
-        )
-      })()
+    ? renderPromotedInstallmentAccountCard({ item, payload, rows, ledger })
     : null
+  const readRows = isEditing ? rows : installmentReadRowsWithFrequency(rows, frequency)
 
   return (
     <div className="flex flex-col gap-6 pt-2">
       {/* Hero Section */}
       <div className="flex flex-col gap-4">
-        {promotedAccountCard}
         <div className="flex items-start justify-between gap-4">
           <div className="flex min-w-0 flex-1 flex-col gap-1.5">
             <h3 className="text-xl font-medium tracking-tight text-zinc-900">{name}</h3>
@@ -172,89 +265,39 @@ export const renderInstallmentCard = (
           <div className="flex flex-col gap-1">
             <span className="text-[13px] font-medium text-zinc-500">Amount</span>
             <span className="inline-flex items-baseline gap-1.5 text-[30px] font-medium leading-none tracking-tight tabular-nums text-zinc-900">
-              {totalAmount !== null ? (
-                <>
-                  <span>{formatCellValue('amount', totalAmount)}</span>
-                  <span className="text-[0.78em] font-medium tracking-normal">{currency}</span>
-                </>
-              ) : (
-                '—'
-              )}
+              {totalAmount !== null ? <MoneyParts amount={totalAmount} currency={currency} /> : '—'}
             </span>
           </div>
         ) : null}
         {!isEditing ? (
-          <div className="flex flex-wrap gap-2">
-            {policyFields
-              .filter((pf) => pf.key !== 'auto_post')
-              .map((pf) => {
-                const on = Boolean(payload[pf.key])
-                const fieldEditable = editableFields.some((f) => f.key === pf.key)
-                const interactive =
-                  Boolean(onTogglePolicyField) &&
-                  canEdit &&
-                  item.status === 'pending' &&
-                  fieldEditable
-                const thisItemPolicyBusy =
-                  policyTogglePending !== null && policyTogglePending.itemId === item.item_id
-                const busy = thisItemPolicyBusy || savingEdit
-                const badgeClass = cn(
-                  badgeVariants({ variant: on ? 'partial' : 'muted', size: 'sm' }),
-                  'px-2 py-0.5',
-                  on && 'border-transparent bg-zinc-900 text-white hover:bg-zinc-900/90',
-                  interactive && !busy && 'cursor-pointer',
-                  interactive && !busy && !on && 'hover:opacity-90',
-                  busy && 'pointer-events-none'
-                )
-                if (interactive && onTogglePolicyField) {
-                  return (
-                    <button
-                      key={pf.key}
-                      type="button"
-                      className={cn(
-                        badgeClass,
-                        // badgeVariants 自带 focus:ring-2；点击后按钮仍获焦会留下粗环，这里去掉
-                        'border-0 bg-clip-padding outline-none focus:ring-0 focus:ring-offset-0 focus-visible:ring-0 focus-visible:ring-offset-0'
-                      )}
-                      title={pf.tooltip}
-                      aria-pressed={on}
-                      disabled={busy}
-                      onClick={() => {
-                        void onTogglePolicyField(pf.key)
-                      }}
-                    >
-                      {pf.label}
-                    </button>
-                  )
-                }
-                return (
-                  <Badge
-                    key={pf.key}
-                    variant={on ? 'partial' : 'muted'}
-                    size="sm"
-                    title={pf.tooltip}
-                    className={cn('px-2 py-0.5', on && 'border-transparent bg-zinc-900 text-white')}
-                  >
-                    {pf.label}
-                  </Badge>
-                )
-              })}
-          </div>
+          visiblePolicyTags.length > 0 ? (
+            <div className="flex flex-wrap gap-2">
+              {visiblePolicyTags.map((pf) => (
+                <Badge
+                  key={pf.key}
+                  variant="muted"
+                  size="sm"
+                  title={pf.tooltip}
+                  className="px-2 py-0.5"
+                >
+                  {pf.label}
+                </Badge>
+              ))}
+            </div>
+          ) : null
         ) : null}
       </div>
 
       {/* Detail fields — read mode, directly under title (label left, value right) */}
       {!isEditing && (
         <div className="flex flex-col divide-y divide-zinc-100">
-          {rows
+          {readRows
             .filter(
               (r) =>
                 ![
                   'name',
                   'total_amount',
                   'currency',
-                  'installments_total',
-                  'frequency',
                   'installment_amount',
                   'start_date',
                   'account_id',
@@ -263,18 +306,7 @@ export const renderInstallmentCard = (
             .map((row) => {
               const displayValue = row.value
               if (displayValue === '—' || !displayValue) return null
-              const accountNetwork =
-                payload.account_card_network ?? item.current_revision.details.account_card_network
-              const displayNode =
-                row.key === 'account_id' ? (
-                  <AccountCardPill
-                    value={displayValue}
-                    network={typeof accountNetwork === 'string' ? accountNetwork : null}
-                    size="sm"
-                  />
-                ) : (
-                  displayValue
-                )
+              const displayNode = renderInstallmentMetaValue({ row, item, payload, currency })
 
               return (
                 <div key={row.key} className="flex flex-row items-baseline gap-4 py-3">
@@ -301,10 +333,12 @@ export const renderInstallmentCard = (
 
       {/* Lifecycle Visualization (Read Mode) */}
       {!isEditing && (
-        <div className="flex flex-col gap-8 py-4">
+        <div className="flex flex-col py-4">
           <h4 className="text-[13px] font-medium text-zinc-900">Installment schedule</h4>
 
-          <div className="relative flex flex-col gap-8">
+          {promotedAccountCard ? <div className="mt-3">{promotedAccountCard}</div> : null}
+
+          <div className="relative mt-8 flex flex-col gap-8">
             {/* Period #1 */}
             <div className="relative z-10 flex items-stretch gap-4">
               <div className="relative flex w-5 shrink-0 flex-col items-center">
@@ -320,12 +354,15 @@ export const renderInstallmentCard = (
               <div className="min-w-0 flex-1 flex flex-col gap-1 pb-1">
                 <span className="text-[13px] font-medium text-zinc-900">Period #1</span>
                 <span className="text-[15px] font-medium tabular-nums text-zinc-900">
-                  {installmentAmount ? formatCellValue('amount', installmentAmount) : '—'}{' '}
-                  {currency}
+                  {installmentAmount !== null ? (
+                    <MoneyParts amount={installmentAmount} currency={currency} />
+                  ) : (
+                    '—'
+                  )}
                 </span>
                 {feePerPeriod && feePerPeriod > 0 ? (
-                  <span className="text-[11px] text-zinc-500 mt-0.5">
-                    Includes {formatCellValue('amount', feePerPeriod)} {currency} fee
+                  <span className="text-[11px] text-zinc-500 mt-0.5 tabular-nums">
+                    Includes <MoneyParts amount={feePerPeriod} currency={currency} /> fee
                   </span>
                 ) : null}
                 <span className="text-xs text-zinc-500 mt-0.5">
@@ -351,12 +388,15 @@ export const renderInstallmentCard = (
                     Period #2 to #{installmentsTotal - 1}
                   </span>
                   <span className="text-[15px] font-medium tabular-nums text-zinc-900">
-                    {installmentAmount ? formatCellValue('amount', installmentAmount) : '—'}{' '}
-                    {currency}
+                    {installmentAmount !== null ? (
+                      <MoneyParts amount={installmentAmount} currency={currency} />
+                    ) : (
+                      '—'
+                    )}
                   </span>
                   {feePerPeriod && feePerPeriod > 0 ? (
-                    <span className="text-[11px] text-zinc-500 mt-0.5">
-                      Includes {formatCellValue('amount', feePerPeriod)} {currency} fee
+                    <span className="text-[11px] text-zinc-500 mt-0.5 tabular-nums">
+                      Includes <MoneyParts amount={feePerPeriod} currency={currency} /> fee
                     </span>
                   ) : null}
                   <span className="text-xs text-zinc-500 mt-0.5">
@@ -390,12 +430,15 @@ export const renderInstallmentCard = (
                       : '—'}
                   </span>
                   <span className="text-[15px] font-medium tabular-nums text-zinc-900">
-                    {installmentAmount ? formatCellValue('amount', installmentAmount) : '—'}{' '}
-                    {currency}
+                    {installmentAmount !== null ? (
+                      <MoneyParts amount={installmentAmount} currency={currency} />
+                    ) : (
+                      '—'
+                    )}
                   </span>
                   {feePerPeriod && feePerPeriod > 0 ? (
-                    <span className="text-[11px] text-zinc-500 mt-0.5">
-                      Includes {formatCellValue('amount', feePerPeriod)} {currency} fee
+                    <span className="text-[11px] text-zinc-500 mt-0.5 tabular-nums">
+                      Includes <MoneyParts amount={feePerPeriod} currency={currency} /> fee
                     </span>
                   ) : null}
                   <span className="text-xs text-zinc-500 mt-0.5">Pending</span>
@@ -403,72 +446,6 @@ export const renderInstallmentCard = (
               </div>
             ) : null}
           </div>
-
-          {(() => {
-            const autoPostOn = Boolean(payload.auto_post)
-            const autoPostField = policyFields.find((f) => f.key === 'auto_post')
-            const autoPostEditable =
-              autoPostField && editableFields.some((f) => f.key === 'auto_post')
-            const autoPostInteractive =
-              Boolean(onTogglePolicyField) &&
-              canEdit &&
-              item.status === 'pending' &&
-              autoPostEditable
-            const autoPostBusy =
-              policyTogglePending !== null &&
-              policyTogglePending.itemId === item.item_id &&
-              policyTogglePending.key === 'auto_post'
-            const busy = autoPostBusy || savingEdit
-
-            const cardContent = (
-              <div className="flex flex-col gap-1 text-left">
-                <span className="text-[15px] font-semibold text-zinc-900 leading-none">
-                  {autoPostOn ? 'Automatic Posting' : 'Manual Posting'}
-                </span>
-                <span className="text-[13px] text-zinc-500 leading-relaxed mt-1">
-                  {autoPostOn
-                    ? 'Future installment charges will automatically post to your ledger on their due dates.'
-                    : 'You will need to manually review and approve each installment before it posts to your ledger.'}
-                </span>
-              </div>
-            )
-
-            const cardClass = cn(
-              'rounded-2xl border p-5 flex flex-col gap-1.5 transition-all text-left w-full',
-              autoPostOn
-                ? 'border-zinc-100 bg-white shadow-[0_1px_3px_rgba(0,0,0,0.02)]'
-                : 'border-dashed border-zinc-200 bg-zinc-50/50 opacity-75',
-              autoPostInteractive &&
-                !busy &&
-                'cursor-pointer hover:border-zinc-300 hover:opacity-100',
-              busy && 'pointer-events-none opacity-50'
-            )
-
-            return autoPostInteractive ? (
-              <button
-                type="button"
-                className={cn(
-                  cardClass,
-                  'border-0 bg-clip-padding outline-none focus:ring-0 focus:ring-offset-0 focus-visible:ring-0 focus-visible:ring-offset-0'
-                )}
-                title={autoPostField?.tooltip}
-                aria-pressed={autoPostOn}
-                aria-label="Auto Post"
-                disabled={busy}
-                onClick={() => {
-                  if (onTogglePolicyField) {
-                    void onTogglePolicyField('auto_post')
-                  }
-                }}
-              >
-                {cardContent}
-              </button>
-            ) : (
-              <div className={cardClass} title={autoPostField?.tooltip}>
-                {cardContent}
-              </div>
-            )
-          })()}
         </div>
       )}
 
