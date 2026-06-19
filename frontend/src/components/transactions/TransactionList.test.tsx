@@ -171,4 +171,31 @@ describe('TransactionCard — reporting currency display', () => {
     expect(screen.getByText(/Original HK\$1,000\.00/)).toBeInTheDocument()
     expect(screen.queryByText(/^-HK\$1,000\.00$/)).not.toBeInTheDocument()
   })
+
+  it('renders business tags in the transaction meta line', async () => {
+    const { TransactionCard } = await import('./TransactionCard')
+
+    renderWithClient(
+      <TransactionCard
+        transaction={{
+          id: 'tx-tags',
+          type: 'expense',
+          amount: 68,
+          currency: 'HKD',
+          amount_base: 68,
+          reporting_currency: 'HKD',
+          description: 'Coffee',
+          date: '2026-05-14',
+          source_account: 'HSBC',
+          source_account_id: 'acc-1',
+          destination_account: '',
+          destination_account_id: null,
+          category_name: 'Dining',
+          tags: ['Daily Expenses'],
+        }}
+      />
+    )
+
+    expect(screen.getByText('#Daily Expenses')).toBeInTheDocument()
+  })
 })

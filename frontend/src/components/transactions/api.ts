@@ -6,6 +6,7 @@
  */
 
 import { customFetch } from '@/shared/api/fetcher'
+import { paymentOccurrenceKeys } from '@/shared/api/paymentOccurrences'
 import type { QuantDeepScanRequest, QuantReport } from '@/shared/api/types'
 import {
   type QueryClient,
@@ -60,6 +61,7 @@ export async function invalidateLedgerDerivedQueries(queryClient: QueryClient) {
     queryClient.invalidateQueries({ queryKey: transactionKeys.all }),
     queryClient.invalidateQueries({ queryKey: ['quant'] }),
     queryClient.invalidateQueries({ queryKey: ['goals'] }),
+    queryClient.invalidateQueries({ queryKey: paymentOccurrenceKeys.all }),
     queryClient.invalidateQueries({ queryKey: ['/budgets/plan'] }),
     queryClient.invalidateQueries({ queryKey: ['/budgets/comparison'] }),
     queryClient.invalidateQueries({

@@ -30,4 +30,23 @@ describe('invalidateLedgerDerivedQueries', () => {
     const queryState = queryClient.getQueryState(['accounts', 'card-1', 'statements'])
     expect(queryState?.isInvalidated).toBe(true)
   })
+
+  it('invalidates payment occurrence caches after ledger transaction changes', async () => {
+    const queryClient = new QueryClient({
+      defaultOptions: { queries: { retry: false } },
+    })
+    queryClient.setQueryData(['payment-occurrences', '2026-06-01', '2026-07-19', '2026-06-19'], {
+      items: [],
+    })
+
+    await invalidateLedgerDerivedQueries(queryClient)
+
+    const queryState = queryClient.getQueryState([
+      'payment-occurrences',
+      '2026-06-01',
+      '2026-07-19',
+      '2026-06-19',
+    ])
+    expect(queryState?.isInvalidated).toBe(true)
+  })
 })

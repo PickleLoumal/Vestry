@@ -3,10 +3,10 @@ import { usePiggyBanks } from '@/components/savings'
 import { useQuantDeepscan } from '@/components/transactions/api'
 import { Separator } from '@/components/ui/separator'
 import { useMemo, useState } from 'react'
+import { ActivityTimelineCard } from './ActivityTimelineCard'
 import { type IncomeKpiWindow, OverviewKpiRow } from './OverviewKpiRow'
 import { OverviewSidebar } from './OverviewSidebar'
 import { OverviewWealthSpendPanel } from './OverviewWealthSpendPanel'
-import { RecentTransactionsCard } from './RecentTransactionsCard'
 import { OVERVIEW_CASHFLOW_MONTHS } from './SpendingSummaryCard'
 
 function getLocalIsoDate(date: Date): string {
@@ -67,7 +67,7 @@ export function QuantPage() {
             />
             <div className="grid w-full grid-cols-1 gap-8 lg:grid-cols-3 lg:gap-10">
               <div className="min-w-0 lg:col-span-2">
-                <RecentTransactionsCard />
+                <ActivityTimelineCard />
               </div>
               <OverviewSidebar className="min-w-0" />
             </div>

@@ -1,5 +1,7 @@
 from __future__ import annotations
 
+from datetime import date
+
 import pytest
 from fastapi import FastAPI
 from fastapi.testclient import TestClient
@@ -56,6 +58,31 @@ class _FakeReadService:
             "as_of": "2026-06-10",
             "horizon_date": "2026-06-17",
             "summary": [],
+        }
+
+    async def payment_occurrences(self, **_kwargs):
+        return {
+            "items": [
+                {
+                    "source_type": "subscription",
+                    "source_id": "sub-1",
+                    "occurrence_date": "2026-06-12",
+                    "status": "due",
+                    "name": "iCloud",
+                    "amount": 28.0,
+                    "currency": "HKD",
+                    "account_id": "card-1",
+                    "category_id": None,
+                    "tags": [],
+                    "payment_number": None,
+                    "installments_total": None,
+                    "transaction_id": None,
+                }
+            ],
+            "count": 1,
+            "start_date": "2026-06-10",
+            "end_date": "2026-07-10",
+            "as_of": "2026-06-10",
         }
 
 
@@ -133,6 +160,50 @@ def test_ledger_read_endpoints_return_response_models(monkeypatch) -> None:
         == 200
     )
     assert client.get("/ledgers/upcoming-payments", headers=headers).status_code == 200
+    assert (
+        client.get("/ledgers/payment-occurrences", headers=headers).status_code == 200
+    )
+
+
+def test_payment_occurrences_route_passes_date_window_and_as_of(monkeypatch) -> None:
+    captured_kwargs: list[dict[str, object]] = []
+
+    class _CapturingReadService(_FakeReadService):
+        async def payment_occurrences(self, **kwargs):
+            captured_kwargs.append(kwargs)
+            return await super().payment_occurrences(**kwargs)
+
+    monkeypatch.setattr(ledgers, "LedgerReadService", _CapturingReadService)
+    client = TestClient(_app())
+    headers = {"Authorization": "Bearer dev-token"}
+
+    response = client.get(
+        "/ledgers/payment-occurrences"
+        "?start_date=2026-06-01&end_date=2026-07-19&as_of=2026-06-19",
+        headers=headers,
+    )
+
+    assert response.status_code == 200
+    assert captured_kwargs == [
+        {
+            "start_date": date(2026, 6, 1),
+            "end_date": date(2026, 7, 19),
+            "as_of": date(2026, 6, 19),
+        }
+    ]
+
+
+def test_payment_occurrences_route_rejects_inverted_date_window() -> None:
+    client = TestClient(_app())
+    headers = {"Authorization": "Bearer dev-token"}
+
+    response = client.get(
+        "/ledgers/payment-occurrences?start_date=2026-07-01&end_date=2026-06-01",
+        headers=headers,
+    )
+
+    assert response.status_code == 400
+    assert response.json()["detail"] == "end_date must be on or after start_date"
 
 
 def test_ledger_read_tools_register_as_read_only() -> None:

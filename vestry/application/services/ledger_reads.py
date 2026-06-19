@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import calendar
 from collections import defaultdict
 from collections.abc import Callable
 from datetime import date, datetime, timedelta
@@ -347,6 +348,56 @@ class LedgerReadService:
             "summary": self._obligation_summary(obligations),
         }
 
+    async def payment_occurrences(
+        self,
+        *,
+        start_date: date | None = None,
+        end_date: date | None = None,
+        as_of: date | None = None,
+    ) -> dict[str, Any]:
+        start, end = self._bounded_payment_occurrence_range(
+            start_date=start_date,
+            end_date=end_date,
+        )
+        today = as_of or self._today()
+        items: list[dict[str, Any]] = []
+
+        for row in await self._subscription_repo.list(active_only=False):
+            items.extend(
+                self._subscription_payment_occurrences(
+                    row=row,
+                    start_date=start,
+                    end_date=end,
+                    today=today,
+                )
+            )
+
+        for row in await self._installment_repo.list(active_only=False):
+            items.extend(
+                self._installment_payment_occurrences(
+                    row=row,
+                    start_date=start,
+                    end_date=end,
+                    today=today,
+                )
+            )
+
+        items.sort(
+            key=lambda item: (
+                item["occurrence_date"],
+                item["source_type"],
+                item["name"],
+                item.get("payment_number") or 0,
+            )
+        )
+        return {
+            "items": items,
+            "count": len(items),
+            "start_date": start.isoformat(),
+            "end_date": end.isoformat(),
+            "as_of": today.isoformat(),
+        }
+
     async def _all_accounts(self) -> list[dict[str, Any]]:
         accounts: list[dict[str, Any]] = []
         for account_type in ("asset", "liability", "expense", "income"):
@@ -365,6 +416,8 @@ class LedgerReadService:
     def _parse_date(value: Any) -> date | None:
         if value is None:
             return None
+        if isinstance(value, datetime):
+            return value.date()
         if isinstance(value, date):
             return value
         try:
@@ -373,8 +426,376 @@ class LedgerReadService:
             return None
 
     @staticmethod
+    def _parse_iso_dateish(value: Any) -> date | None:
+        parsed = LedgerReadService._parse_date(value)
+        if parsed is not None:
+            return parsed
+        raw = str(value or "").strip()
+        if len(raw) < 10:
+            return None
+        try:
+            return date.fromisoformat(raw[:10])
+        except ValueError:
+            return None
+
+    @staticmethod
     def _normalize_amount(value: Any) -> float:
         return float(Decimal(str(value or 0)).quantize(Decimal("0.01")))
+
+    def _bounded_payment_occurrence_range(
+        self,
+        *,
+        start_date: date | None,
+        end_date: date | None,
+    ) -> tuple[date, date]:
+        today = self._today()
+        default_days = 30
+        max_days = 366
+
+        if start_date is None and end_date is None:
+            start = today
+            end = today + timedelta(days=default_days)
+        elif start_date is None:
+            end = end_date or today
+            start = end - timedelta(days=default_days)
+        elif end_date is None:
+            start = start_date
+            end = start + timedelta(days=default_days)
+        else:
+            start = start_date
+            end = end_date
+
+        if end < start:
+            raise ValueError("end_date must be on or after start_date")
+
+        bounded_end = min(end, start + timedelta(days=max_days))
+        return start, bounded_end
+
+    def _subscription_payment_occurrences(
+        self,
+        *,
+        row: dict[str, Any],
+        start_date: date,
+        end_date: date,
+        today: date,
+    ) -> list[dict[str, Any]]:
+        billing_anchor_date = self._parse_date(row.get("billing_anchor_date"))
+        if billing_anchor_date is None:
+            return []
+
+        frequency = str(row.get("frequency") or "monthly")
+        created_date = self._parse_iso_dateish(row.get("created_at"))
+        paid_dates = {
+            parsed
+            for value in row.get("paid_occurrence_dates") or []
+            if (parsed := self._parse_date(value)) is not None
+        }
+        paid_slots = self._subscription_paid_occurrence_slots(
+            paid_dates=paid_dates,
+            billing_anchor_date=billing_anchor_date,
+            frequency=frequency,
+            created_date=created_date or billing_anchor_date,
+            end_date=end_date,
+        )
+        occurrences: list[dict[str, Any]] = []
+
+        schedule_start = max(
+            start_date,
+            created_date or billing_anchor_date,
+        )
+        current = self._first_occurrence_on_or_after(
+            anchor_date=billing_anchor_date,
+            frequency=frequency,
+            start=schedule_start,
+        )
+        while current <= end_date:
+            is_paid = current in paid_slots
+            if is_paid or row.get("active", True) is not False:
+                occurrences.append(
+                    self._payment_occurrence_payload(
+                        source_type="subscription",
+                        source_id=str(row.get("id") or ""),
+                        occurrence_date=current,
+                        status="posted"
+                        if is_paid
+                        else self._open_status(
+                            occurrence_date=current,
+                            today=today,
+                        ),
+                        name=str(row.get("name") or "Subscription"),
+                        amount=row.get("amount"),
+                        currency=row.get("currency"),
+                        account_id=row.get("account_id"),
+                        category_id=row.get("category_id"),
+                        tags=row.get("tags"),
+                        transaction_id=None,
+                    )
+                )
+            current = self._advance_schedule_date(
+                current,
+                frequency=frequency,
+                anchor_day=billing_anchor_date.day,
+                allow_quarterly=True,
+            )
+
+        return occurrences
+
+    def _subscription_paid_occurrence_slots(
+        self,
+        *,
+        paid_dates: set[date],
+        billing_anchor_date: date,
+        frequency: str,
+        created_date: date,
+        end_date: date,
+    ) -> set[date]:
+        if not paid_dates:
+            return set()
+
+        schedule_end = max(end_date, max(paid_dates))
+        current = self._first_occurrence_on_or_after(
+            anchor_date=billing_anchor_date,
+            frequency=frequency,
+            start=created_date,
+        )
+        schedule: list[date] = []
+        while current <= schedule_end:
+            schedule.append(current)
+            current = self._advance_schedule_date(
+                current,
+                frequency=frequency,
+                anchor_day=billing_anchor_date.day,
+                allow_quarterly=True,
+            )
+
+        tolerance_days = self._paid_slot_match_tolerance_days(frequency)
+        paid_slots: set[date] = set()
+        for paid_date in paid_dates:
+            if not schedule:
+                continue
+            slot = min(schedule, key=lambda item: (abs((item - paid_date).days), item))
+            if abs((slot - paid_date).days) <= tolerance_days:
+                paid_slots.add(slot)
+        return paid_slots
+
+    @staticmethod
+    def _paid_slot_match_tolerance_days(frequency: str) -> int:
+        return 3 if (frequency or "monthly").lower().strip() == "weekly" else 7
+
+    def _installment_payment_occurrences(
+        self,
+        *,
+        row: dict[str, Any],
+        start_date: date,
+        end_date: date,
+        today: date,
+    ) -> list[dict[str, Any]]:
+        first_due_date = self._parse_date(row.get("start_date"))
+        if first_due_date is None:
+            return []
+
+        try:
+            installments_total = max(0, int(row.get("installments_total") or 0))
+            installments_paid = max(0, int(row.get("installments_paid") or 0))
+        except (TypeError, ValueError):
+            return []
+
+        installments_paid = min(installments_paid, installments_total)
+        occurrences: list[dict[str, Any]] = []
+        frequency = str(row.get("frequency") or "monthly")
+        paid_due_date = first_due_date
+
+        for payment_number in range(1, installments_paid + 1):
+            if start_date <= paid_due_date <= end_date:
+                occurrences.append(
+                    self._payment_occurrence_payload(
+                        source_type="installment",
+                        source_id=str(row.get("id") or ""),
+                        occurrence_date=paid_due_date,
+                        status="posted",
+                        name=str(row.get("name") or "Installment"),
+                        amount=row.get("installment_amount"),
+                        currency=row.get("currency"),
+                        account_id=row.get("account_id"),
+                        category_id=row.get("category_id"),
+                        tags=row.get("tags"),
+                        payment_number=payment_number,
+                        installments_total=installments_total,
+                        transaction_id=None,
+                    )
+                )
+            paid_due_date = self._advance_schedule_date(
+                paid_due_date,
+                frequency=frequency,
+                anchor_day=None,
+                allow_quarterly=False,
+            )
+
+        remaining = installments_total - installments_paid
+        if str(row.get("status") or "active") != "active" or remaining <= 0:
+            return occurrences
+
+        due_date = self._parse_date(row.get("next_due_date"))
+        if due_date is None:
+            return occurrences
+
+        for offset in range(remaining):
+            payment_number = installments_paid + offset + 1
+            if due_date > end_date:
+                break
+            if start_date <= due_date <= end_date:
+                occurrences.append(
+                    self._payment_occurrence_payload(
+                        source_type="installment",
+                        source_id=str(row.get("id") or ""),
+                        occurrence_date=due_date,
+                        status=self._open_status(
+                            occurrence_date=due_date,
+                            today=today,
+                        ),
+                        name=str(row.get("name") or "Installment"),
+                        amount=row.get("installment_amount"),
+                        currency=row.get("currency"),
+                        account_id=row.get("account_id"),
+                        category_id=row.get("category_id"),
+                        tags=row.get("tags"),
+                        payment_number=payment_number,
+                        installments_total=installments_total,
+                        transaction_id=None,
+                    )
+                )
+            due_date = self._advance_schedule_date(
+                due_date,
+                frequency=frequency,
+                anchor_day=None,
+                allow_quarterly=False,
+            )
+
+        return occurrences
+
+    @staticmethod
+    def _payment_occurrence_payload(
+        *,
+        source_type: str,
+        source_id: str,
+        occurrence_date: date,
+        status: str,
+        name: str,
+        amount: Any,
+        currency: Any,
+        account_id: Any,
+        category_id: Any,
+        tags: Any,
+        payment_number: int | None = None,
+        installments_total: int | None = None,
+        transaction_id: str | None = None,
+    ) -> dict[str, Any]:
+        return {
+            "source_type": source_type,
+            "source_id": source_id,
+            "occurrence_date": occurrence_date.isoformat(),
+            "status": status,
+            "name": name,
+            "amount": LedgerReadService._normalize_amount(amount),
+            "currency": str(currency or "HKD").upper(),
+            "account_id": str(account_id or ""),
+            "category_id": str(category_id) if category_id else None,
+            "tags": normalize_tags_for_api(tags),
+            "payment_number": payment_number,
+            "installments_total": installments_total,
+            "transaction_id": transaction_id,
+        }
+
+    @staticmethod
+    def _open_status(*, occurrence_date: date, today: date) -> str:
+        return "overdue" if occurrence_date < today else "due"
+
+    @staticmethod
+    def _first_occurrence_on_or_after(
+        *,
+        anchor_date: date,
+        frequency: str,
+        start: date,
+    ) -> date:
+        normalized = (frequency or "monthly").lower().strip()
+        if normalized == "weekly":
+            days_until_anchor = (anchor_date.weekday() - start.weekday()) % 7
+            return start + timedelta(days=days_until_anchor)
+        if normalized == "yearly":
+            candidate = LedgerReadService._clamped_date(
+                start.year,
+                anchor_date.month,
+                anchor_date.day,
+            )
+            if candidate < start:
+                candidate = LedgerReadService._clamped_date(
+                    start.year + 1,
+                    anchor_date.month,
+                    anchor_date.day,
+                )
+            return candidate
+
+        month_step = 3 if normalized == "quarterly" else 1
+        for month_offset in range(0, month_step + 12):
+            month_index = start.month - 1 + month_offset
+            year = start.year + month_index // 12
+            month = month_index % 12 + 1
+            if normalized == "quarterly" and (month - anchor_date.month) % 3 != 0:
+                continue
+            candidate = LedgerReadService._clamped_date(
+                year,
+                month,
+                anchor_date.day,
+            )
+            if candidate >= start:
+                return candidate
+        raise RuntimeError("Unable to compute payment occurrence")
+
+    @staticmethod
+    def _advance_schedule_date(
+        current: date,
+        *,
+        frequency: str,
+        anchor_day: int | None,
+        allow_quarterly: bool,
+    ) -> date:
+        normalized = (frequency or "monthly").lower().strip()
+        if normalized == "weekly":
+            return current + timedelta(days=7)
+        if normalized == "yearly":
+            return LedgerReadService._add_months(
+                current,
+                12,
+                anchor_day=anchor_day,
+            )
+        if normalized == "quarterly" and allow_quarterly:
+            return LedgerReadService._add_months(
+                current,
+                3,
+                anchor_day=anchor_day,
+            )
+        return LedgerReadService._add_months(
+            current,
+            1,
+            anchor_day=anchor_day,
+        )
+
+    @staticmethod
+    def _add_months(
+        current: date,
+        months: int,
+        *,
+        anchor_day: int | None,
+    ) -> date:
+        month_index = current.month - 1 + months
+        year = current.year + month_index // 12
+        month = month_index % 12 + 1
+        day = anchor_day or current.day
+        return LedgerReadService._clamped_date(year, month, day)
+
+    @staticmethod
+    def _clamped_date(year: int, month: int, day: int) -> date:
+        return date(year, month, min(day, calendar.monthrange(year, month)[1]))
 
     def _repayment_summary(
         self,

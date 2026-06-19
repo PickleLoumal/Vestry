@@ -338,3 +338,179 @@ async def test_upcoming_payments_merges_installments_and_subscriptions() -> None
         {"source_type": "installment", "currency": "HKD", "amount": 500.0, "count": 1},
         {"source_type": "subscription", "currency": "HKD", "amount": 28.0, "count": 1},
     ]
+
+
+@pytest.mark.asyncio
+async def test_payment_occurrences_maps_subscription_posted_due_and_overdue() -> None:
+    out = await _service(
+        subscriptions=[
+            {
+                "id": "sub-1",
+                "name": "Readwise",
+                "amount": 6.5,
+                "currency": "USD",
+                "frequency": "monthly",
+                "billing_anchor_date": "2026-04-08",
+                "created_at": "2026-04-01T00:00:00+00:00",
+                "paid_occurrence_dates": ["2026-04-08", "2026-06-08"],
+                "account_id": "card-1",
+                "category_id": "cat-software",
+                "tags": ["Fixed Expenses"],
+                "active": True,
+            }
+        ],
+    ).payment_occurrences(
+        start_date=date(2026, 4, 1),
+        end_date=date(2026, 7, 31),
+    )
+
+    items = out["items"]
+
+    assert [(item["occurrence_date"], item["status"]) for item in items] == [
+        ("2026-04-08", "posted"),
+        ("2026-05-08", "overdue"),
+        ("2026-06-08", "posted"),
+        ("2026-07-08", "due"),
+    ]
+    assert all(item["source_type"] == "subscription" for item in items)
+    assert items[0]["source_id"] == "sub-1"
+    assert items[0]["transaction_id"] is None
+    assert items[0]["payment_number"] is None
+
+
+@pytest.mark.asyncio
+async def test_payment_occurrences_uses_explicit_as_of_for_open_status() -> None:
+    svc = _service(
+        subscriptions=[
+            {
+                "id": "sub-1",
+                "name": "iCloud",
+                "amount": 28,
+                "currency": "HKD",
+                "frequency": "monthly",
+                "billing_anchor_date": "2026-06-08",
+                "created_at": "2026-06-01T00:00:00+00:00",
+                "paid_occurrence_dates": [],
+                "account_id": "card-1",
+                "active": True,
+            }
+        ],
+    )
+
+    due = await svc.payment_occurrences(
+        start_date=date(2026, 6, 1),
+        end_date=date(2026, 6, 30),
+        as_of=date(2026, 6, 1),
+    )
+    overdue = await svc.payment_occurrences(
+        start_date=date(2026, 6, 1),
+        end_date=date(2026, 6, 30),
+        as_of=date(2026, 6, 10),
+    )
+
+    assert due["items"][0]["status"] == "due"
+    assert overdue["items"][0]["status"] == "overdue"
+    assert due["as_of"] == "2026-06-01"
+    assert overdue["as_of"] == "2026-06-10"
+
+
+@pytest.mark.asyncio
+async def test_payment_occurrences_maps_paid_date_to_subscription_slot() -> None:
+    out = await _service(
+        subscriptions=[
+            {
+                "id": "sub-1",
+                "name": "Readwise",
+                "amount": 6.5,
+                "currency": "USD",
+                "frequency": "monthly",
+                "billing_anchor_date": "2026-06-08",
+                "created_at": "2026-06-01T00:00:00+00:00",
+                "paid_occurrence_dates": ["2026-06-07"],
+                "account_id": "card-1",
+                "active": True,
+            }
+        ],
+    ).payment_occurrences(
+        start_date=date(2026, 6, 1),
+        end_date=date(2026, 6, 30),
+        as_of=date(2026, 6, 10),
+    )
+
+    assert [(item["occurrence_date"], item["status"]) for item in out["items"]] == [
+        ("2026-06-08", "posted")
+    ]
+
+
+@pytest.mark.asyncio
+async def test_payment_occurrences_ignores_far_paid_subscription_date() -> None:
+    out = await _service(
+        subscriptions=[
+            {
+                "id": "sub-1",
+                "name": "Readwise",
+                "amount": 6.5,
+                "currency": "USD",
+                "frequency": "monthly",
+                "billing_anchor_date": "2026-06-08",
+                "created_at": "2026-06-01T00:00:00+00:00",
+                "paid_occurrence_dates": ["2026-06-20"],
+                "account_id": "card-1",
+                "active": True,
+            }
+        ],
+    ).payment_occurrences(
+        start_date=date(2026, 6, 1),
+        end_date=date(2026, 6, 30),
+        as_of=date(2026, 6, 21),
+    )
+
+    assert [(item["occurrence_date"], item["status"]) for item in out["items"]] == [
+        ("2026-06-08", "overdue")
+    ]
+
+
+@pytest.mark.asyncio
+async def test_payment_occurrences_maps_installment_paid_sequence() -> None:
+    out = await _service(
+        installments=[
+            {
+                "id": "ins-1",
+                "name": "Phone IPP",
+                "installment_amount": 500.0,
+                "currency": "HKD",
+                "frequency": "monthly",
+                "installments_total": 5,
+                "installments_paid": 2,
+                "start_date": "2026-04-01",
+                "next_due_date": "2026-06-01",
+                "account_id": "card-1",
+                "category_id": "cat-device",
+                "tags": ["Fixed Expenses"],
+                "status": "active",
+            }
+        ],
+    ).payment_occurrences(
+        start_date=date(2026, 4, 1),
+        end_date=date(2026, 9, 30),
+    )
+
+    items = out["items"]
+
+    assert [
+        (
+            item["occurrence_date"],
+            item["status"],
+            item["payment_number"],
+            item["installments_total"],
+        )
+        for item in items
+    ] == [
+        ("2026-04-01", "posted", 1, 5),
+        ("2026-05-01", "posted", 2, 5),
+        ("2026-06-01", "overdue", 3, 5),
+        ("2026-07-01", "due", 4, 5),
+        ("2026-08-01", "due", 5, 5),
+    ]
+    assert all(item["source_type"] == "installment" for item in items)
+    assert items[2]["transaction_id"] is None

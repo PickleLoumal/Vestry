@@ -6,6 +6,7 @@ Provides ledger settings and ledger-scoped analytics endpoints.
 
 from __future__ import annotations
 
+from datetime import date
 from typing import Any
 
 from fastapi import APIRouter, Depends, HTTPException, Path, Query
@@ -14,9 +15,11 @@ from vestry.application.services.ledger_reads import LedgerReadService
 from vestry.ledger.repositories.analytics import LedgerAnalyticsRepository
 from vestry.ledger.repositories.fx import MissingFxRatesError
 from vestry.ledger.repositories.ledger import LedgerRepository
+from vestry.ledger.tenancy import ledger_owner_scope
 from vestry.presentation.dependencies import CurrentUser, get_current_user
 from vestry.presentation.fx_errors import missing_fx_http_exception
 from vestry.presentation.schemas.ledger_reads import (
+    LedgerPaymentOccurrencesReadResponse,
     LedgerUpcomingPaymentsReadResponse,
 )
 from vestry.presentation.schemas.ledgers import (
@@ -71,6 +74,30 @@ async def read_upcoming_payments(
         include_overdue=include_overdue,
     )
     return LedgerUpcomingPaymentsReadResponse.model_validate(payload)
+
+
+@router.get(
+    "/payment-occurrences",
+    response_model=LedgerPaymentOccurrencesReadResponse,
+)
+async def read_payment_occurrences(
+    current_user: CurrentUser = Depends(get_current_user),
+    start_date: date | None = Query(None),
+    end_date: date | None = Query(None),
+    as_of: date | None = Query(None),
+) -> LedgerPaymentOccurrencesReadResponse:
+    try:
+        with ledger_owner_scope(current_user.actor):
+            payload = await LedgerReadService().payment_occurrences(
+                start_date=start_date,
+                end_date=end_date,
+                as_of=as_of,
+            )
+    except ValueError as exc:
+        raise HTTPException(status_code=400, detail=str(exc)) from exc
+    except Exception as exc:
+        raise HTTPException(status_code=502, detail=str(exc)) from exc
+    return LedgerPaymentOccurrencesReadResponse.model_validate(payload)
 
 
 @router.get(
