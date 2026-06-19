@@ -79,6 +79,21 @@ import { HugeiconsIcon } from '@hugeicons/react'
 
 Do not introduce new `lucide-react` icon imports. If a touched component already uses lucide icons, migrate the icons touched by the current change to Hugeicons unless the user explicitly asks to preserve a specific existing icon. Existing legacy lucide usage can remain outside the current slice, but do not expand it.
 
+## Frontend Title Casing
+
+For frontend UI titles, headings, card titles, tab labels, and section titles,
+use sentence case: capitalize only the first word unless a later word is a
+proper noun, product name, acronym, or required domain term.
+
+Do not use all-caps title text, title case, or Tailwind/CSS `uppercase` on
+titles. Prefer `Activity timeline`, `Installment payments`, and
+`Dream profile`; avoid `ACTIVITY TIMELINE`, `Activity Timeline`, and
+`Installment Payments`.
+
+Small metadata labels may keep existing uppercase styling only when they are
+not acting as a title and the current task does not touch that copy. Do not add
+new uppercase styling for title-like UI text.
+
 ## Frontend Inline Underlines
 
 For inline numeric or fact-like values that need a subtle underline affordance, reuse the `FactSpan` underline language:
