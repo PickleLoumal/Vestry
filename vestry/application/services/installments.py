@@ -13,7 +13,6 @@ from typing import Any
 from vestry.application.services.installment_policy import (
     derive_fee_inputs,
     normalize_frequency,
-    resolve_fee_amount_for_payment,
     validate_installment_tenor,
 )
 from vestry.application.services.reconciliation import (
@@ -27,7 +26,6 @@ from vestry.application.services.transaction_write import TransactionWriteServic
 from vestry.ledger.db import session_scope
 from vestry.ledger.models import (
     AccountModel,
-    CategoryModel,
     InstallmentConfirmationModel,
     InstallmentModel,
 )
@@ -409,12 +407,6 @@ class InstallmentSettlementService(LedgerRepositoryBase):
                             ledger_id=ledger_id,
                         )
 
-                    fee_amount = resolve_fee_amount_for_payment(
-                        installments_total=installment.installments_total,
-                        payment_number=1,
-                        fee_total=installment.fee_total,
-                        fee_per_period=installment.fee_per_period,
-                    )
                     payload = build_installment_charge_payload(
                         installment_id=self._uuid_str(installment.id) or "",
                         name=installment.name,
@@ -428,8 +420,6 @@ class InstallmentSettlementService(LedgerRepositoryBase):
                         category_id=self._uuid_str(installment.category_id),
                         settled_amount=settled_amount,
                         executed_fx_rate=executed_fx_rate,
-                        fx_fee_amount=fee_amount if fee_amount else None,
-                        fx_fee_currency=account.currency if fee_amount else None,
                         fx_rate_source="fx_rates" if executed_fx_rate is not None else None,
                         tags=[],
                         exclude_from_budget=installment.exclude_from_budget,

@@ -215,6 +215,8 @@ def _append_expense_breakdown_facts(
 ) -> None:
     currency = str(breakdown.get("currency") or base_currency_hint)
     period = str(breakdown.get("period") or "").strip()
+    period_start_date = str(breakdown.get("start_date") or "").strip()
+    period_end_date = str(breakdown.get("end_date") or "").strip()
     total_expense = _coerce_float(breakdown.get("total_expense"))
     filters = breakdown.get("filters") if isinstance(breakdown.get("filters"), dict) else {}
     filter_categories = filters.get("categories") if isinstance(filters, dict) else None
@@ -250,6 +252,8 @@ def _append_expense_breakdown_facts(
                 {
                     "metric_type": "expense_total",
                     "period": period,
+                    "period_start_date": period_start_date,
+                    "period_end_date": period_end_date,
                     "categories": category_context,
                     "group_by": str(group_by or ""),
                 }
@@ -294,6 +298,8 @@ def _append_expense_breakdown_facts(
                     {
                         "metric_type": "expense_category",
                         "period": period,
+                        "period_start_date": period_start_date,
+                        "period_end_date": period_end_date,
                         "category": cat_name,
                         "categories": category_context,
                     }
@@ -322,6 +328,8 @@ def _append_expense_breakdown_facts(
                         {
                             "metric_type": "expense_share",
                             "period": period,
+                            "period_start_date": period_start_date,
+                            "period_end_date": period_end_date,
                             "category": cat_name,
                             "categories": category_context,
                         }

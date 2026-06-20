@@ -278,7 +278,7 @@ describe('chatPageReducer', () => {
     expect(state[0]).not.toHaveProperty('approvals')
   })
 
-  it('falls back to reasoning token summary and clears stale fact selection on completion', async () => {
+  it('does not fall back to reasoning token summary and clears stale fact selection on completion', async () => {
     const { chatPageReducer, chatPageActions } = await loadReducerModule()
     const fact = buildFact({ id: 'fact-2', display_value: 'USD 200' })
 
@@ -302,9 +302,9 @@ describe('chatPageReducer', () => {
 
     expect(state[0]).toMatchObject({
       content: 'USD 200',
-      reasoningText: 'Used 99 reasoning tokens.',
       selectedFactId: null,
     })
+    expect(state[0]?.reasoningText).toBeUndefined()
   })
 
   it('preserves existing narrative when completion carries transient answer parts', async () => {

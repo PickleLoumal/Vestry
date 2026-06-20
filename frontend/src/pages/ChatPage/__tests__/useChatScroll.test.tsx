@@ -170,6 +170,48 @@ describe('useChatScroll (ChatGPT-style active turn lock)', () => {
     expect(tailSpacer.style.height).toBe('300px')
   })
 
+  it('clears the active-turn tail spacer when user scroll intent reaches the bottom', () => {
+    const scrollTo = vi.fn((options: ScrollToOptions) => {
+      if (typeof options.top === 'number') {
+        ;(container as { scrollTop: number }).scrollTop = options.top
+      }
+    })
+    const container = document.createElement('div')
+    ;(container as HTMLDivElement & { scrollTo: typeof scrollTo }).scrollTo = scrollTo
+    setScrollMetrics(container, {
+      scrollHeight: 1300,
+      scrollTop: 700,
+      clientHeight: 600,
+    })
+    const activeMessage = document.createElement('div')
+    const tailSpacer = document.createElement('div')
+    tailSpacer.style.height = '300px'
+    mockAnchorContentGeometry(container, activeMessage, 748, 0)
+    const nowSpy = vi.spyOn(Date, 'now').mockReturnValue(1_000)
+
+    const { result } = renderHook(() =>
+      useChatScroll({
+        chatHistory: [{ id: 1 }, { id: 2 }],
+        isProcessing: false,
+      })
+    )
+
+    assignRef(result.current.scrollContainerRef, container)
+    assignRef(result.current.activeMessageRef, activeMessage)
+    assignRef(result.current.tailSpacerRef, tailSpacer)
+
+    nowSpy.mockReturnValue(1_300)
+    act(() => {
+      result.current.handleUserScrollIntent()
+      result.current.handleScroll()
+    })
+
+    expect(scrollTo).toHaveBeenCalledWith({ top: 700, behavior: 'auto' })
+    expect(tailSpacer.style.height).toBe('0px')
+
+    nowSpy.mockRestore()
+  })
+
   it('retries the active-turn scroll when the anchor ref attaches on the next frame', () => {
     const scrollTo = vi.fn()
     const container = document.createElement('div')
@@ -190,9 +232,7 @@ describe('useChatScroll (ChatGPT-style active turn lock)', () => {
         rafCallbacks.push(callback)
         return rafCallbacks.length
       })
-    const cancelSpy = vi
-      .spyOn(window, 'cancelAnimationFrame')
-      .mockImplementation(() => {})
+    const cancelSpy = vi.spyOn(window, 'cancelAnimationFrame').mockImplementation(() => {})
 
     const { result, rerender } = renderHook(
       ({ chatHistory, isProcessing }) => useChatScroll({ chatHistory, isProcessing }),
@@ -417,8 +457,8 @@ describe('useChatScroll (ChatGPT-style active turn lock)', () => {
       result.current.handleScroll()
     })
 
-    expect(scrollTo).toHaveBeenLastCalledWith({ top: 1300, behavior: 'auto' })
-    expect(container.scrollTop).toBe(1300)
+    expect(scrollTo).toHaveBeenLastCalledWith({ top: 1100, behavior: 'auto' })
+    expect(container.scrollTop).toBe(1100)
 
     setScrollMetrics(container, {
       scrollHeight: 1300,
@@ -430,7 +470,7 @@ describe('useChatScroll (ChatGPT-style active turn lock)', () => {
       isProcessing: true,
     })
 
-    expect(scrollTo).toHaveBeenLastCalledWith({ top: 1300, behavior: 'auto' })
+    expect(scrollTo).toHaveBeenLastCalledWith({ top: 1100, behavior: 'auto' })
 
     nowSpy.mockRestore()
   })
@@ -466,6 +506,7 @@ describe('useChatScroll (ChatGPT-style active turn lock)', () => {
     assignRef(result.current.scrollContainerRef, container)
     assignRef(result.current.activeMessageRef, activeMessage)
     assignRef(result.current.tailSpacerRef, tailSpacer)
+    result.current.requestScrollToActiveMessage()
 
     nowSpy.mockReturnValue(1_200)
     act(() => {
@@ -661,8 +702,8 @@ describe('useChatScroll (ChatGPT-style active turn lock)', () => {
       isProcessing: true,
     })
 
-    expect(scrollTo).toHaveBeenLastCalledWith({ top: 5968, behavior: 'auto' })
-    expect(container.scrollTop).toBe(5968)
+    expect(scrollTo).toHaveBeenLastCalledWith({ top: 5969, behavior: 'auto' })
+    expect(container.scrollTop).toBe(5969)
 
     nowSpy.mockRestore()
   })
@@ -713,9 +754,7 @@ describe('useChatScroll (ChatGPT-style active turn lock)', () => {
         rafCallbacks.push(callback)
         return rafCallbacks.length
       })
-    const cancelSpy = vi
-      .spyOn(window, 'cancelAnimationFrame')
-      .mockImplementation(() => {})
+    const cancelSpy = vi.spyOn(window, 'cancelAnimationFrame').mockImplementation(() => {})
 
     const { result, rerender } = renderHook(
       ({ chatHistory, isProcessing }) => useChatScroll({ chatHistory, isProcessing }),
@@ -835,7 +874,7 @@ describe('useChatScroll (ChatGPT-style active turn lock)', () => {
       isProcessing: true,
     })
 
-    expect(container.scrollTop).toBe(1200)
+    expect(container.scrollTop).toBe(1000)
 
     nowSpy.mockReturnValue(1_300)
     act(() => {

@@ -13,10 +13,9 @@ vi.mock('framer-motion', () => {
       get: (_target, prop) => {
         const key = String(prop)
         if (!cache.has(key)) {
-          cache.set(
-            key,
-            ({ children, ...props }: { children?: ReactNode }) => <div {...props}>{children}</div>
-          )
+          cache.set(key, ({ children, ...props }: { children?: ReactNode }) => (
+            <div {...props}>{children}</div>
+          ))
         }
         return cache.get(key)
       },
@@ -71,7 +70,7 @@ describe('ThinkingBlock', () => {
     await user.click(screen.getByRole('button', { name: /Thought for 1\.0s/ }))
 
     expect(screen.getByRole('region', { name: 'Thinking timeline' })).toBeInTheDocument()
-    expect(screen.getByText(/\[ref:q_001\]/)).toBeInTheDocument()
+    expect(screen.queryByText(/\[ref:q_001\]/)).not.toBeInTheDocument()
 
     await user.click(screen.getByRole('button', { name: /Thought for 1\.0s/ }))
 
@@ -101,7 +100,7 @@ describe('ThinkingBlock', () => {
     await user.click(screen.getByRole('button', { name: /Thought for 2\.5s/ }))
   })
 
-  it('keeps inline ref markers visible in reasoning text', () => {
+  it('hides inline ref markers from stored reasoning text', () => {
     render(
       <ThinkingBlock
         steps={[]}
@@ -111,7 +110,46 @@ describe('ThinkingBlock', () => {
       />
     )
 
-    expect(screen.getByText(/\[ref:q_001\]/)).toBeInTheDocument()
+    expect(screen.queryByText(/\[ref:q_001\]/)).not.toBeInTheDocument()
+  })
+
+  it('ignores reasoning text and retained reasoning deltas while keeping tool rows', () => {
+    render(
+      <ThinkingBlock
+        steps={[
+          { type: 'reasoning_delta', text: 'last chunk', timestamp: 2, elapsed_ms: 2000 },
+          {
+            type: 'log',
+            agent: 'orchestrator',
+            action: 'Completed Skill',
+            timestamp: 3,
+            elapsed_ms: 2100,
+            metadata: {
+              tool: 'Skill',
+              call_id: 'skill_1',
+              display: {
+                user_facing_name: 'fact citation & ref markers',
+                group: 'runtime',
+                collapse_kind: 'default',
+                result_kind: 'text',
+                transparent_wrapper: false,
+                render_grouped: false,
+                state: 'success',
+                label: null,
+              },
+            },
+          },
+        ]}
+        startTime={0}
+        isComplete={false}
+        reasoningText="first chunk middle chunk last chunk"
+      />
+    )
+
+    const timeline = within(screen.getByRole('region', { name: 'Thinking timeline' }))
+    expect(screen.queryByText(/first chunk middle chunk last chunk/)).not.toBeInTheDocument()
+    expect(screen.queryByText(/^last chunk$/)).not.toBeInTheDocument()
+    expect(timeline.getByText('fact citation & ref markers')).toBeInTheDocument()
   })
 
   it('prefers structured display labels for the live stage header', () => {
@@ -299,6 +337,109 @@ describe('ThinkingBlock', () => {
     expect(screen.getByText('fs-dcf-model')).toBeInTheDocument()
   })
 
+  it('renders quant expense data as a lightweight table', async () => {
+    const user = userEvent.setup()
+
+    render(
+      <ThinkingBlock
+        steps={[
+          {
+            type: 'log',
+            agent: 'orchestrator',
+            action: 'Completed quant_get_expenses',
+            timestamp: 2,
+            elapsed_ms: 81,
+            metadata: {
+              tool: 'quant_get_expenses',
+              indicator_values: [
+                {
+                  indicator: 'Total Expense',
+                  value: 14795.19,
+                  currency: 'HKD',
+                  metadata: {
+                    period_start_date: '2026-06-01',
+                    period_end_date: '2026-06-17',
+                  },
+                },
+                {
+                  indicator: 'Expense: 住房',
+                  value: 5200,
+                  currency: 'HKD',
+                  group: 'expense_category',
+                  metadata: {
+                    period_start_date: '2026-06-01',
+                    period_end_date: '2026-06-17',
+                  },
+                },
+                {
+                  indicator: 'Expense Share: 住房',
+                  value: 35.14655776640922,
+                  group: 'expense_share',
+                  metadata: {
+                    period_start_date: '2026-06-01',
+                    period_end_date: '2026-06-17',
+                  },
+                },
+                {
+                  indicator: 'Expense: 身体 / 运动与健身',
+                  value: 2469,
+                  currency: 'HKD',
+                  group: 'expense_category',
+                  metadata: {
+                    period_start_date: '2026-06-01',
+                    period_end_date: '2026-06-17',
+                  },
+                },
+                {
+                  indicator: 'Expense Share: 身体 / 运动与健身',
+                  value: 16.687855985627776,
+                  group: 'expense_share',
+                  metadata: {
+                    period_start_date: '2026-06-01',
+                    period_end_date: '2026-06-17',
+                  },
+                },
+              ],
+            },
+          },
+        ]}
+        startTime={0}
+        isComplete={false}
+      />
+    )
+
+    const timeline = within(screen.getByRole('region', { name: 'Thinking timeline' }))
+    await user.click(timeline.getByRole('button', { name: /Executedquant_get_expenses/ }))
+
+    const tableElement = timeline.getByRole('table', { name: 'Expense breakdown' })
+    expect(tableElement.parentElement).toHaveClass('w-full')
+    expect(tableElement.parentElement).not.toHaveClass('max-w-2xl')
+
+    const table = within(tableElement)
+    expect(table.getAllByRole('rowheader').map((header) => header.textContent)).toEqual([
+      '住房',
+      '身体 / 运动与健身',
+      'Total expense',
+    ])
+    expect(table.getByRole('rowheader', { name: 'Total expense' })).toBeInTheDocument()
+    expect(table.getByText('14,795.19')).toBeInTheDocument()
+    const currencyTokens = table.getAllByText('HKD')
+    expect(currencyTokens.length).toBeGreaterThanOrEqual(3)
+    expect(currencyTokens[0]).toHaveClass('text-[0.78em]')
+    expect(table.getByText('100%')).toBeInTheDocument()
+    expect(table.getByRole('columnheader', { name: 'Category' })).toBeInTheDocument()
+    expect(table.getByRole('columnheader', { name: 'Date range' })).toBeInTheDocument()
+    expect(table.getByRole('columnheader', { name: 'Amount' })).toBeInTheDocument()
+    expect(table.getByRole('columnheader', { name: 'Share' })).toBeInTheDocument()
+    expect(table.getAllByText('2026-06-01 to 2026-06-17').length).toBeGreaterThan(0)
+    expect(table.getByRole('rowheader', { name: '住房' })).toBeInTheDocument()
+    expect(table.getByText('5,200')).toBeInTheDocument()
+    expect(table.getByText('35.1%')).toBeInTheDocument()
+    expect(table.getByRole('rowheader', { name: '身体 / 运动与健身' })).toBeInTheDocument()
+    expect(table.getByText('16.7%')).toBeInTheDocument()
+    expect(timeline.queryByText(/Expense Share: 住房/)).not.toBeInTheDocument()
+  })
+
   it('renders every Skill load as its own Learned row (distinct call_ids)', () => {
     const skillResultStep = (callId: string, friendlyName: string, timestamp: number) => ({
       type: 'log' as const,
@@ -338,7 +479,7 @@ describe('ThinkingBlock', () => {
     expect(timeline.getAllByText('pf finance manager').length).toBeGreaterThan(0)
   })
 
-  it('shows run cost on the collapsed thinking header when usage is present', () => {
+  it('keeps run cost in the collapsed thinking title without showing it inline', () => {
     render(
       <ThinkingBlock
         steps={[
@@ -359,9 +500,10 @@ describe('ThinkingBlock', () => {
       />
     )
 
-    expect(screen.getByTitle(/Estimated synthesis cost \(gemini-3.5-flash\)/)).toHaveTextContent(
-      /~\$0\.03/
-    )
+    const header = screen.getByTitle(/Estimated synthesis cost \(gemini-3.5-flash\)/)
+    expect(header).toHaveTextContent('Thought for 0.1s')
+    expect(header).not.toHaveTextContent(/~\$0\.03/)
+    expect(header).toHaveAttribute('title', expect.stringMatching(/17,530 input/))
   })
 
   it('still dedupes duplicate rows for the same tool invocation (same call_id)', () => {
@@ -387,9 +529,7 @@ describe('ThinkingBlock', () => {
       },
     })
 
-    render(
-      <ThinkingBlock steps={[step(1), step(2)]} startTime={0} isComplete={false} />
-    )
+    render(<ThinkingBlock steps={[step(1), step(2)]} startTime={0} isComplete={false} />)
 
     const timeline = within(screen.getByRole('region', { name: 'Thinking timeline' }))
     expect(timeline.getAllByText('fact citation & ref markers')).toHaveLength(1)

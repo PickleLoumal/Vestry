@@ -61,6 +61,12 @@ export interface TransactionResponse {
   exclude_from_ei?: boolean
   /** Journal entry kind; `"reconciliation"` = balance reconcile correction (read-only in UI). */
   entry_kind?: string | null
+  /** Source subscription display fields for posted subscription charges. */
+  subscription_id?: string | null
+  subscription_name?: string | null
+  subscription_source_url?: string | null
+  subscription_icon_key?: string | null
+  subscription_icon_url?: string | null
 }
 
 export function isBalanceReconciliationTransaction(
@@ -78,6 +84,10 @@ export interface TransactionCreateRequest {
   destination_account_id?: string | null
   category_id?: string | null
   tags?: string[] | null
+  // biome-ignore lint/style/useNamingConvention: mirrors backend API wire shape.
+  exclude_from_budget?: boolean
+  // biome-ignore lint/style/useNamingConvention: mirrors backend API wire shape.
+  exclude_from_ei?: boolean
   notes?: string | null
 }
 

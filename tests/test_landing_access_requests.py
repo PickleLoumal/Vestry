@@ -94,7 +94,7 @@ def test_create_access_request_duplicate_is_idempotent(monkeypatch) -> None:
     assert response.status_code == 200, response.text
     body = response.json()
     assert body["status"] == "ok"
-    assert body["already_registered"] is True
+    assert body["already_registered"] is False
 
 
 @pytest.mark.parametrize(

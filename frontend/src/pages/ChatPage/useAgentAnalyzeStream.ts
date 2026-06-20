@@ -77,7 +77,12 @@ const mentionsStillPresent = (query: string, mentions: ChatMention[] | undefined
   (mentions ?? []).filter((mention) => query.includes(`@${mention.label_snapshot}`))
 
 const providerOptionsFor = (selectedModel: ReturnType<typeof getModelById>) =>
-  selectedModel.provider === 'glm' ? { thinking: selectedModel.id === 'glm-thinking' } : undefined
+  selectedModel.provider === 'glm'
+    ? {
+        thinking: selectedModel.id === 'glm-thinking',
+        ...(selectedModel.id === 'glm-thinking' ? { reasoning_effort: 'max' as const } : {}),
+      }
+    : undefined
 
 export function useAgentAnalyzeStream({
   input,
@@ -242,6 +247,7 @@ export function useAgentAnalyzeStream({
         provider_model: selectedModel.providerModel,
         ...(providerOptions ? { provider_options: providerOptions } : {}),
         enable_web_search: webSearchEnabled,
+        mentions: (userMessage.mentions ?? []) as unknown as Record<string, unknown>[],
         expected_active_tip_interaction_id: expectedActiveTipInteractionId,
       })
     },

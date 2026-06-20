@@ -17,6 +17,29 @@ as $$
     select nullif(current_setting('app.current_user_id', true), '')
 $$;
 
+create table if not exists rag_documents (
+    id text primary key,
+    collection text not null,
+    document text not null,
+    metadata jsonb default '{}'::jsonb,
+    embedding vector(:embedding_dim),
+    created_at timestamptz default now(),
+    updated_at timestamptz default now()
+);
+
+create table if not exists rag_knowledge (
+    id text primary key,
+    category text not null,
+    source text not null,
+    title text not null,
+    content text not null,
+    tags text[] default '{}',
+    metadata jsonb default '{}'::jsonb,
+    embedding vector(:embedding_dim),
+    created_at timestamptz default now(),
+    updated_at timestamptz default now()
+);
+
 create table if not exists rag_conversations (
     id text primary key,
     user_id text,
@@ -114,6 +137,17 @@ create table if not exists rag_interaction_feedback (
     vote smallint not null check (vote in (-1, 1)),
     created_at timestamptz default now(),
     updated_at timestamptz default now()
+);
+
+create table if not exists chat_run_events (
+    global_seq bigserial primary key,
+    run_id text not null,
+    session_id text not null,
+    seq integer not null,
+    item_kind text not null default 'emitted_event',
+    event jsonb not null default '{}'::jsonb,
+    created_at timestamptz not null default now(),
+    user_id text
 );
 
 create table if not exists rag_memory_short (
@@ -268,6 +302,10 @@ create table if not exists rag_profile_signals (
     check (confidence >= 0.0 and confidence <= 1.0)
 );
 
+create index if not exists idx_rag_documents_collection on rag_documents (collection);
+create index if not exists idx_knowledge_category on rag_knowledge (category);
+create index if not exists idx_knowledge_source on rag_knowledge (source);
+create index if not exists idx_knowledge_tags on rag_knowledge using gin (tags);
 create index if not exists idx_conversations_session on rag_conversations (session_id);
 create index if not exists idx_conversations_user_session on rag_conversations (user_id, session_id);
 create index if not exists idx_conversations_created on rag_conversations (created_at desc);
@@ -275,6 +313,11 @@ create index if not exists idx_conversations_session_created on rag_conversation
 create index if not exists idx_dream_profile_revisions_user_created on rag_dream_profile_revisions (user_id, created_at desc);
 create index if not exists idx_interaction_feedback_session on rag_interaction_feedback (session_id);
 create index if not exists idx_interaction_feedback_user_session on rag_interaction_feedback (user_id, session_id);
+create unique index if not exists idx_chat_run_events_run_kind_seq on chat_run_events (run_id, item_kind, seq);
+create index if not exists idx_chat_run_events_session_seq on chat_run_events (session_id, global_seq);
+create index if not exists idx_chat_run_events_user_session_seq on chat_run_events (user_id, session_id, global_seq);
+create index if not exists idx_chat_run_events_session_created on chat_run_events (session_id, created_at);
+create index if not exists idx_chat_run_events_run on chat_run_events (run_id, seq);
 create index if not exists idx_short_session on rag_memory_short (session_id);
 create index if not exists idx_short_session_created on rag_memory_short (session_id, created_at desc);
 create index if not exists idx_short_created on rag_memory_short (created_at desc);
@@ -297,6 +340,24 @@ create index if not exists idx_dream_run_events_run_seq on rag_memory_dream_run_
 create unique index if not exists idx_dream_runs_one_legacy_per_user on rag_memory_dream_runs (user_id) where trigger = 'legacy';
 create unique index if not exists idx_profile_signals_unique_evidence on rag_profile_signals (user_id, signal_key, source_kind, source_id);
 create index if not exists idx_profile_signals_pending on rag_profile_signals (user_id, consolidated_at, observed_at desc) where consolidated_at is null;
+
+do $$
+begin
+    create index if not exists idx_rag_documents_embedding
+    on rag_documents using ivfflat (embedding vector_cosine_ops) with (lists = 100);
+exception when others then
+    null;
+end
+$$;
+
+do $$
+begin
+    create index if not exists idx_knowledge_embedding
+    on rag_knowledge using ivfflat (embedding vector_cosine_ops) with (lists = 50);
+exception when others then
+    null;
+end
+$$;
 
 do $$
 begin
@@ -339,11 +400,14 @@ declare
     table_name text;
 begin
     foreach table_name in array array[
+        'rag_documents',
+        'rag_knowledge',
         'rag_conversations',
         'rag_session_meta',
         'rag_dream_profile_blocks',
         'rag_dream_profile_revisions',
         'rag_interaction_feedback',
+        'chat_run_events',
         'rag_memory_curated',
         'rag_memory_consolidation_log',
         'rag_memory_dream_runs',
@@ -354,6 +418,14 @@ begin
     end loop;
 end
 $$;
+
+create policy rag_documents_owner_all on rag_documents
+for all using (current_memory_user_id() is not null)
+with check (current_memory_user_id() is not null);
+
+create policy rag_knowledge_owner_all on rag_knowledge
+for all using (current_memory_user_id() is not null)
+with check (current_memory_user_id() is not null);
 
 create policy rag_conversations_owner_all on rag_conversations
 for all using (user_id = current_memory_user_id())
@@ -372,6 +444,10 @@ for all using (user_id = current_memory_user_id())
 with check (user_id = current_memory_user_id());
 
 create policy rag_interaction_feedback_owner_all on rag_interaction_feedback
+for all using (user_id = current_memory_user_id())
+with check (user_id = current_memory_user_id());
+
+create policy chat_run_events_owner_all on chat_run_events
 for all using (user_id = current_memory_user_id())
 with check (user_id = current_memory_user_id());
 

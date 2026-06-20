@@ -416,6 +416,7 @@ class SessionActor:
             return self._chat_service.stream_regenerate(
                 session_id=self.session_id,
                 interaction_id=op.interaction_id,
+                mentions=[dict(m) for m in op.mentions],
                 expected_active_tip_interaction_id=op.expected_active_tip_interaction_id,
                 **common,
             )

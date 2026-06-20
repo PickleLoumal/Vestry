@@ -17,6 +17,7 @@ from vestry.infrastructure.rag.dream_profile import (
     DreamProfileConflictError,
 )
 from vestry.presentation.dependencies import CurrentUser, get_current_user
+from vestry.presentation.dependencies.auth import require_user_write_header
 from vestry.presentation.dependencies.memory import (
     curated_to_item,
     get_memory_dream_facade,
@@ -106,7 +107,11 @@ async def get_dream_profile(
     return _dream_profile_to_response(profile)
 
 
-@router.patch("/dream/profile", response_model=DreamProfileResponse)
+@router.patch(
+    "/dream/profile",
+    response_model=DreamProfileResponse,
+    dependencies=[Depends(require_user_write_header)],
+)
 async def patch_dream_profile(
     body: DreamProfilePatchRequest,
     current_user: CurrentUser = Depends(get_current_user),
@@ -126,7 +131,11 @@ async def patch_dream_profile(
     return _dream_profile_to_response(profile)
 
 
-@router.post("/curated", response_model=CreateCuratedResponse)
+@router.post(
+    "/curated",
+    response_model=CreateCuratedResponse,
+    dependencies=[Depends(require_user_write_header)],
+)
 async def create_curated_memory(
     body: CreateCuratedRequest,
     current_user: CurrentUser = Depends(get_current_user),
@@ -143,7 +152,11 @@ async def create_curated_memory(
     return CreateCuratedResponse(memory=curated_to_item(memory))
 
 
-@router.patch("/curated/{memory_id}", response_model=EditCuratedResponse)
+@router.patch(
+    "/curated/{memory_id}",
+    response_model=EditCuratedResponse,
+    dependencies=[Depends(require_user_write_header)],
+)
 async def edit_curated_memory(
     memory_id: UUID,
     body: EditCuratedRequest,
@@ -163,7 +176,10 @@ async def edit_curated_memory(
     return EditCuratedResponse(old_id=memory_id, new=curated_to_item(memory))
 
 
-@router.delete("/curated/{memory_id}")
+@router.delete(
+    "/curated/{memory_id}",
+    dependencies=[Depends(require_user_write_header)],
+)
 async def delete_curated_memory(
     memory_id: UUID,
     current_user: CurrentUser = Depends(get_current_user),
@@ -237,7 +253,11 @@ async def get_dream_status(
     )
 
 
-@router.patch("/dream/status", response_model=DreamPreferencesUpdateResponse)
+@router.patch(
+    "/dream/status",
+    response_model=DreamPreferencesUpdateResponse,
+    dependencies=[Depends(require_user_write_header)],
+)
 async def update_dream_preferences(
     body: DreamPreferencesUpdateRequest,
     current_user: CurrentUser = Depends(get_current_user),
@@ -268,7 +288,11 @@ async def update_dream_preferences(
     )
 
 
-@router.post("/dream/runs", response_model=DreamRunCreateResponse)
+@router.post(
+    "/dream/runs",
+    response_model=DreamRunCreateResponse,
+    dependencies=[Depends(require_user_write_header)],
+)
 async def create_dream_run(
     request: Request,
     current_user: CurrentUser = Depends(get_current_user),
@@ -353,7 +377,11 @@ async def get_dream_run_evidence(
     )
 
 
-@router.post("/dream/runs/{run_id}/cancel", response_model=DreamRunCancelResponse)
+@router.post(
+    "/dream/runs/{run_id}/cancel",
+    response_model=DreamRunCancelResponse,
+    dependencies=[Depends(require_user_write_header)],
+)
 async def cancel_dream_run(
     run_id: UUID,
     current_user: CurrentUser = Depends(get_current_user),

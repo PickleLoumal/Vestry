@@ -7,9 +7,10 @@ Create Date: 2026-05-31
 
 from __future__ import annotations
 
-from alembic import op
 import sqlalchemy as sa
 from sqlalchemy.dialects import postgresql
+
+from alembic import op
 
 revision = "20260531_0034"
 down_revision = "20260527_0033"
@@ -31,29 +32,53 @@ def _enable_all_policy(table: str, predicate: str) -> None:
     )
 
 
+def _add_default_funding_account_column() -> None:
+    op.execute(
+        """
+        ALTER TABLE IF EXISTS credit_card_profiles
+          ADD COLUMN IF NOT EXISTS default_funding_account_id uuid
+        """
+    )
+    op.execute(
+        """
+        DO $$
+        BEGIN
+            IF to_regclass('public.credit_card_profiles') IS NOT NULL
+               AND to_regclass('public.accounts') IS NOT NULL
+               AND NOT EXISTS (
+                   SELECT 1
+                   FROM pg_constraint
+                   WHERE conname = 'fk_credit_card_profiles_default_funding_account_id_accounts'
+               )
+            THEN
+                EXECUTE '
+                    ALTER TABLE credit_card_profiles
+                      ADD CONSTRAINT fk_credit_card_profiles_default_funding_account_id_accounts
+                      FOREIGN KEY (default_funding_account_id)
+                      REFERENCES accounts(id)
+                      ON DELETE SET NULL
+                ';
+            END IF;
+        END $$;
+        """
+    )
+    op.execute(
+        """
+        DO $$
+        BEGIN
+            IF to_regclass('public.credit_card_profiles') IS NOT NULL THEN
+                EXECUTE '
+                    CREATE INDEX IF NOT EXISTS ix_credit_card_profiles_default_funding_account_id
+                    ON credit_card_profiles (default_funding_account_id)
+                ';
+            END IF;
+        END $$;
+        """
+    )
+
+
 def upgrade() -> None:
-    op.add_column(
-        "credit_card_profiles",
-        sa.Column(
-            "default_funding_account_id",
-            postgresql.UUID(as_uuid=True),
-            nullable=True,
-        ),
-    )
-    op.create_foreign_key(
-        "fk_credit_card_profiles_default_funding_account_id_accounts",
-        "credit_card_profiles",
-        "accounts",
-        ["default_funding_account_id"],
-        ["id"],
-        ondelete="SET NULL",
-    )
-    op.create_index(
-        "ix_credit_card_profiles_default_funding_account_id",
-        "credit_card_profiles",
-        ["default_funding_account_id"],
-        unique=False,
-    )
+    _add_default_funding_account_column()
 
     op.create_table(
         "credit_card_statements",
@@ -214,13 +239,16 @@ def downgrade() -> None:
     op.drop_index("ix_credit_card_statements_account_id", table_name="credit_card_statements")
     op.drop_table("credit_card_statements")
 
-    op.drop_index(
-        "ix_credit_card_profiles_default_funding_account_id",
-        table_name="credit_card_profiles",
+    op.execute("DROP INDEX IF EXISTS ix_credit_card_profiles_default_funding_account_id")
+    op.execute(
+        """
+        ALTER TABLE IF EXISTS credit_card_profiles
+          DROP CONSTRAINT IF EXISTS fk_credit_card_profiles_default_funding_account_id_accounts
+        """
     )
-    op.drop_constraint(
-        "fk_credit_card_profiles_default_funding_account_id_accounts",
-        "credit_card_profiles",
-        type_="foreignkey",
+    op.execute(
+        """
+        ALTER TABLE IF EXISTS credit_card_profiles
+          DROP COLUMN IF EXISTS default_funding_account_id
+        """
     )
-    op.drop_column("credit_card_profiles", "default_funding_account_id")

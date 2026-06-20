@@ -2,14 +2,14 @@ import { Fragment } from 'react'
 
 import { Pencil } from 'lucide-react'
 
-import { CardNetworkLogo } from '@/components/accounts/CardNetworkLogo'
-import { resolveCardNetwork } from '@/components/accounts/cardNetwork'
+import { AccountCardPill, formatMaskedCardLast4 } from '@/components/accounts/AccountCardPill'
 import type { AccountOption, TransactionType } from '@/components/transactions/types'
 import { Button } from '@/components/ui/Button'
 import { cn } from '@/lib/utils'
 import { longBusinessTagLabel } from '@/shared/businessTags'
 import { proposalRowDisplayMeta } from '../../proposalTableDisplay'
 import type { ProposalGroupView, ProposalItemView } from '../../proposals/types'
+import { MoneyDisplayParts } from '../shared/MoneyParts'
 import {
   type ProposalLedgerDraftCtx,
   renderCreateTransactionDraftControl,
@@ -110,6 +110,10 @@ const signedAmountDisplay = (
   return `${sign}${formatCellValue('amount', amount)} ${currency}`
 }
 
+function AmountWithCurrency({ value }: { value: string }) {
+  return <MoneyDisplayParts value={value} className="inline-block text-right" />
+}
+
 function accountById(
   accountsData: ProposalLedgerDraftCtx['accountsData'],
   accountId: unknown
@@ -134,38 +138,20 @@ function transactionAccountDisplay(
   account: AccountOption | null,
   fallback: unknown
 ): string | null {
-  if (account?.card_last4) return `•••• ${account.card_last4}`
+  if (account?.card_last4) {
+    return (
+      formatMaskedCardLast4(account.card_last4) ?? cleanAccountFallback(fallback) ?? account.name
+    )
+  }
   return cleanAccountFallback(fallback) ?? account?.name ?? null
 }
 
-function transactionAccountNetwork(account: AccountOption | null, fallback: unknown): unknown {
-  return account?.card_network ?? fallback
-}
-
-function TransactionAccountValue({
-  value,
-  network,
-}: {
-  value: string
-  network: unknown
-}) {
-  const resolvedNetwork = resolveCardNetwork(typeof network === 'string' ? network : null, '')
-  if (resolvedNetwork === 'generic') {
-    return <>{value}</>
-  }
-
-  return (
-    <span className="inline-flex items-center gap-1 rounded-full border border-zinc-200/70 bg-white px-1.5 py-px text-[10px] font-normal leading-none text-muted-foreground">
-      <CardNetworkLogo
-        network={resolvedNetwork}
-        className={cn(
-          'shrink-0',
-          resolvedNetwork === 'visa' ? 'h-1.5' : resolvedNetwork === 'unionpay' ? 'h-2' : 'h-2.5'
-        )}
-      />
-      <span>{value}</span>
-    </span>
-  )
+function transactionAccountNetwork(
+  account: AccountOption | null,
+  fallback: unknown
+): string | null {
+  const network = account?.card_network ?? fallback
+  return typeof network === 'string' ? network : null
 }
 
 function transactionAccountNode(
@@ -191,17 +177,19 @@ function transactionAccountNode(
   if (transactionType === 'transfer' && sourceDisplay && destinationDisplay) {
     return (
       <span className="inline-flex min-w-0 items-center gap-1.5">
-        <TransactionAccountValue
+        <AccountCardPill
           value={sourceDisplay}
           network={transactionAccountNetwork(sourceAccount, details.source_account_card_network)}
+          size="xs"
         />
         <span className="text-zinc-300">→</span>
-        <TransactionAccountValue
+        <AccountCardPill
           value={destinationDisplay}
           network={transactionAccountNetwork(
             destinationAccount,
             details.destination_account_card_network
           )}
+          size="xs"
         />
       </span>
     )
@@ -209,9 +197,10 @@ function transactionAccountNode(
 
   if (!sourceDisplay) return null
   return (
-    <TransactionAccountValue
+    <AccountCardPill
       value={sourceDisplay}
       network={transactionAccountNetwork(sourceAccount, details.source_account_card_network)}
+      size="xs"
     />
   )
 }
@@ -483,10 +472,9 @@ export function TransactionProposalTable({
                       )
                     ) : null}
                   </div>
-                  {line.descriptionNote || accountNode ? (
+                  {line.descriptionNote ? (
                     <div className="mt-1 flex min-w-0 flex-wrap items-center gap-x-1.5 gap-y-0.5 text-xs leading-snug text-muted-foreground">
-                      {line.descriptionNote ? <span>{line.descriptionNote}</span> : null}
-                      {accountNode}
+                      <span>{line.descriptionNote}</span>
                     </div>
                   ) : null}
                 </td>
@@ -500,7 +488,14 @@ export function TransactionProposalTable({
                     'text-foreground'
                   )}
                 >
-                  {line.amountDisplay}
+                  <div className="flex flex-col items-end gap-1">
+                    <AmountWithCurrency value={line.amountDisplay} />
+                    {accountNode ? (
+                      <span className="flex max-w-full justify-end overflow-hidden">
+                        {accountNode}
+                      </span>
+                    ) : null}
+                  </div>
                 </td>
                 {showActionsColumn ? (
                   <td className="py-3.5 pr-0 pl-2 text-right align-top">
@@ -662,8 +657,11 @@ export function TransactionProposalTable({
                         Subtotal:{' '}
                       </span>
                       <span className="tabular-nums text-base font-normal text-foreground">
-                        {formatCellValue('amount', sectionSubtotal.amount)}{' '}
-                        {sectionSubtotal.currency}
+                        <AmountWithCurrency
+                          value={`${formatCellValue('amount', sectionSubtotal.amount)} ${
+                            sectionSubtotal.currency
+                          }`}
+                        />
                       </span>
                     </td>
                   </tr>
@@ -693,7 +691,11 @@ export function TransactionProposalTable({
               <td className="m-0 pt-0 text-right align-baseline">
                 <span className="text-[11px] font-normal text-muted-foreground">Subtotal: </span>
                 <span className="tabular-nums text-base font-normal text-foreground">
-                  {formatCellValue('amount', invoiceTotals.sum)} {invoiceTotals.currency}
+                  <AmountWithCurrency
+                    value={`${formatCellValue('amount', invoiceTotals.sum)} ${
+                      invoiceTotals.currency
+                    }`}
+                  />
                 </span>
               </td>
             </tr>
@@ -718,7 +720,11 @@ export function TransactionProposalTable({
                         key={total.currency}
                         className={cn('tabular-nums text-base font-normal', displayMeta.className)}
                       >
-                        {formatCellValue('amount', displayMeta.amount)} {total.currency}
+                        <AmountWithCurrency
+                          value={`${formatCellValue('amount', displayMeta.amount)} ${
+                            total.currency
+                          }`}
+                        />
                       </span>
                     )
                   })}

@@ -197,3 +197,31 @@ class LedgerUpcomingPaymentsReadResponse(BaseModel):
     as_of: str
     horizon_date: str
     summary: list[LedgerUpcomingPaymentSummary]
+
+
+class LedgerPaymentOccurrenceItem(BaseModel):
+    model_config = ConfigDict(strict=True)
+
+    source_type: Literal["installment", "subscription"]
+    source_id: str
+    occurrence_date: str
+    status: Literal["due", "posted", "overdue"]
+    name: str
+    amount: float
+    currency: str
+    account_id: str
+    category_id: str | None = None
+    tags: list[str] = Field(default_factory=list)
+    payment_number: int | None = None
+    installments_total: int | None = None
+    transaction_id: str | None = None
+
+
+class LedgerPaymentOccurrencesReadResponse(BaseModel):
+    model_config = ConfigDict(strict=True)
+
+    items: list[LedgerPaymentOccurrenceItem]
+    count: int
+    start_date: str
+    end_date: str
+    as_of: str

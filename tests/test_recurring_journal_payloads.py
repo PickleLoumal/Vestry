@@ -6,6 +6,7 @@ from decimal import Decimal
 from vestry.application.services.recurring_journal import (
     build_installment_adjustment_payload,
     build_installment_charge_payload,
+    build_installment_creation_adjustment_payload,
     build_subscription_charge_payload,
 )
 
@@ -54,7 +55,7 @@ def test_subscription_payload_preserves_user_business_tag_after_strip() -> None:
         fx_rate_source="fx_table",
         tags=["subscription", "auto_post", "固定支出"],
     )
-    assert payload["tags"] == ["固定支出"]
+    assert payload["tags"] == ["Fixed Expenses"]
 
 
 def test_installment_payload_keeps_payment_number_and_fee() -> None:
@@ -109,3 +110,27 @@ def test_installment_adjustment_payload_restores_card_balance_and_is_excluded() 
     assert payload["exclude_from_budget"] is True
     assert payload["exclude_from_ei"] is True
     assert payload["description"] == "Installment adjustment: March statement conversion"
+
+
+def test_installment_creation_adjustment_payload_is_same_card_income() -> None:
+    payload = build_installment_creation_adjustment_payload(
+        installment_id="inst-1",
+        name="购物分期",
+        total_amount=Decimal("2963.80"),
+        currency="HKD",
+        card_account_id="account-card",
+        posted_date=date(2026, 6, 18),
+    )
+
+    assert payload["type"] == "income"
+    assert payload["entry_kind"] == "income"
+    assert payload["source_account_id"] == "account-card"
+    assert payload["amount"] == Decimal("2963.80")
+    assert payload["currency"] == "HKD"
+    assert payload["source_type"] == "installment"
+    assert payload["source_id"] == "inst-1"
+    assert payload["external_ref"] == (
+        "installment_creation_adjustment:inst-1:2026-06-18"
+    )
+    assert payload["exclude_from_budget"] is True
+    assert payload["exclude_from_ei"] is True

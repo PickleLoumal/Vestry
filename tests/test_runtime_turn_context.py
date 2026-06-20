@@ -24,6 +24,8 @@ def test_chat_stream_context_round_trips_graph_metadata_shape() -> None:
             "account_type": "asset",
             "subtype": "checking",
             "currency_code": "HKD",
+            "card_network": "unionpay",
+            "card_last4": "1785",
         },
         {
             "type": "unsupported",
@@ -72,6 +74,8 @@ def test_chat_stream_context_round_trips_graph_metadata_shape() -> None:
                 "account_type": "asset",
                 "subtype": "checking",
                 "currency_code": "HKD",
+                "card_network": "unionpay",
+                "card_last4": "1785",
             }
         ],
         "mentioned_account_ids": ["acc-1"],

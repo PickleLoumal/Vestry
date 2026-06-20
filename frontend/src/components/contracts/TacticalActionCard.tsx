@@ -41,12 +41,10 @@ const formatAmount = (amount: MonetaryAmount | null | undefined): string => {
 
 export const TacticalActionCard: React.FC<TacticalActionProps> = ({
   decision_id,
-  intent: Intent, // Reserved for future use (action type display)
   summary_card,
   quantitative_impact,
   execution_plan,
-  compliance_audit,
-  data_sources: DataSources, // Reserved for future use (source citation)
+  compliance_audit = {},
 }) => {
   const isBlocked = compliance_audit?.blocked
 

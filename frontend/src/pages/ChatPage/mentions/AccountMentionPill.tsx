@@ -1,5 +1,5 @@
+import { AccountCardPill } from '@/components/accounts/AccountCardPill'
 import { cn } from '@/lib/utils'
-import { Landmark } from 'lucide-react'
 import { useRef, useState } from 'react'
 import { createPortal } from 'react-dom'
 import { useNavigate } from 'react-router-dom'
@@ -20,7 +20,10 @@ export function AccountMentionPill({
   const triggerRef = useRef<HTMLButtonElement | null>(null)
   const previewQuery = useAccountPreview(mention.id, open && !disabled)
   const unavailable = disabled || previewQuery.isError
-  const label = previewQuery.data?.account.name ?? mention.label_snapshot
+  const account = previewQuery.data?.account
+  const label = account?.name ?? mention.label_snapshot
+  const cardNetwork = account?.card_network ?? mention.card_network ?? null
+  const cardLast4 = account?.card_last4 ?? mention.card_last4 ?? null
   const computePreviewPosition = () => {
     const rect = triggerRef.current?.getBoundingClientRect()
     if (!rect) return null
@@ -84,21 +87,28 @@ export function AccountMentionPill({
           }
         }}
         className={cn(
-          'inline-flex items-center gap-1 rounded-md border-0 py-[5px] pl-1.5 pr-2 text-[0.92em] leading-none',
-          'bg-zinc-100 text-zinc-900 hover:bg-zinc-200/70',
+          'group inline-flex max-w-full items-center rounded-full border-0 bg-transparent p-0 text-[0.92em] leading-none',
           'focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-zinc-300 focus-visible:ring-offset-2',
-          unavailable &&
-            'cursor-not-allowed bg-zinc-50 text-zinc-400 hover:bg-zinc-50 focus-visible:ring-zinc-200'
+          unavailable && 'cursor-not-allowed focus-visible:ring-zinc-200'
         )}
         data-account-mention-id={mention.id}
         aria-label={`Account ${label}`}
       >
-        <Landmark
-          aria-hidden="true"
-          className={cn('size-3.5 shrink-0', unavailable ? 'text-zinc-400' : 'text-zinc-500')}
-          strokeWidth={1.5}
+        <AccountCardPill
+          variant="account"
+          value={label}
+          accountName={label}
+          cardLast4={cardLast4}
+          network={cardNetwork}
+          size="sm"
+          fallbackToText={false}
+          className={cn(
+            'border-0 bg-zinc-100 py-[5px] pl-1.5 pr-2 text-[0.92em] leading-none transition-colors group-hover:bg-zinc-200/70',
+            unavailable && 'bg-zinc-50 text-zinc-400 group-hover:bg-zinc-50'
+          )}
+          logoClassName={cn(unavailable && 'opacity-45 grayscale')}
+          textClassName="max-w-[16rem]"
         />
-        <span className="min-w-0 max-w-[16rem] truncate">{label}</span>
       </button>
       {open && previewPosition
         ? createPortal(

@@ -25,6 +25,12 @@ Classify existing dirty files as:
 
 Do not mix unrelated dirty files into the current task. If the task maps to Linear, name the issue in the working summary.
 
+## Tool Permission Boundaries
+
+Do not use Browser Use, the in-app browser, Chrome automation, or Computer Use in this repo unless the user explicitly authorizes that tool use for the current turn. Screenshots, browser comments, and page evidence are context only; they do not grant permission to control the browser or desktop.
+
+When local UI verification would normally use Browser Use or Computer Use but permission has not been granted, use non-interactive validation instead, such as targeted Vitest, TypeScript/Biome checks, `git diff --check`, local source inspection, or terminal logs. State clearly when visual/browser verification was skipped because tool permission was not granted.
+
 ## Dirty Diff To Linear
 
 When the user asks to organize an existing diff, commit work, or prepare release-tracked work, map the dirty tree to Linear before staging:
@@ -33,7 +39,9 @@ When the user asks to organize an existing diff, commit work, or prepare release
 - Search Linear for an active, exact issue for each slice. A completed issue can be cited as context, but do not attach new work to it unless the user explicitly says the work is a continuation of that completed issue.
 - If no active exact issue exists, create a new Chinese issue in the Vestry team and Product project before committing.
 - Record the issue key next to each slice in the working summary, then include the relevant `VES-xxx` in that slice's commit subject and body.
-- If one dirty tree contains multiple unrelated slices, make separate commits per issue instead of relying on one broad release key.
+- If one dirty tree contains multiple unrelated slices, create or reuse a separate Linear issue for each slice. Do not create one broad "catch-all" issue just because the user says "全部 git diff" or asks to commit everything.
+- Prefer separate commits per issue. If the user explicitly wants one combined commit after the slice mapping is clear, keep the Linear issues separate and include every relevant `VES-xxx` key in the combined commit subject and body.
+- When marking a round as `Ready to deploy`, update every Linear issue represented by the committed diff, not just the first or broadest issue.
 
 For user-visible local app data or calculation issues, inspect the local source of truth before theorizing or proposing a fix:
 - Prefer the running local API payload, local database rows, or repository/service function output that backs the current screen.
@@ -71,6 +79,21 @@ import { HugeiconsIcon } from '@hugeicons/react'
 
 Do not introduce new `lucide-react` icon imports. If a touched component already uses lucide icons, migrate the icons touched by the current change to Hugeicons unless the user explicitly asks to preserve a specific existing icon. Existing legacy lucide usage can remain outside the current slice, but do not expand it.
 
+## Frontend Title Casing
+
+For frontend UI titles, headings, card titles, tab labels, and section titles,
+use sentence case: capitalize only the first word unless a later word is a
+proper noun, product name, acronym, or required domain term.
+
+Do not use all-caps title text, title case, or Tailwind/CSS `uppercase` on
+titles. Prefer `Activity timeline`, `Installment payments`, and
+`Dream profile`; avoid `ACTIVITY TIMELINE`, `Activity Timeline`, and
+`Installment Payments`.
+
+Small metadata labels may keep existing uppercase styling only when they are
+not acting as a title and the current task does not touch that copy. Do not add
+new uppercase styling for title-like UI text.
+
 ## Frontend Inline Underlines
 
 For inline numeric or fact-like values that need a subtle underline affordance, reuse the `FactSpan` underline language:
@@ -80,6 +103,12 @@ className="inline rounded-sm underline decoration-zinc-300 underline-offset-2 tr
 ```
 
 Keep the underline on the value itself, not the label text. Do not simulate this with `border-b`; it sits too low and diverges from chat/fact styling.
+
+## Landing Product Copy
+
+For landing pages, product marketing copy, and UI polish used as a selling surface, do not present review, approval, confirmation, user choice, read-only behavior, "ready/prepared for you", or "will not write/post without you" as product benefits. Avoid phrases such as `review`, `for your review`, `proposal`, `proposed for your review`, `confirm`, `choose`, `prepared`, `ready`, and equivalent wording when the point is "the user can decide before writing" or "the system is waiting to show the user."
+
+Lead with Vestry's actual capability instead: history matching, professional statistics, ledger mapping, evidence-backed calculation, citation, reconciliation, subscription cadence detection, budget modeling, and traceable outputs. Functional labels may still use the domain terms required by the real workflow or component API, but marketing copy should not sell the holdback/review step.
 
 ## Vestry Hot Paths
 
@@ -178,6 +207,7 @@ Do not commit unless explicitly asked. When asked to commit only this round:
 - Stage only paths for the current slice.
 - Keep generated API changes separate unless the user asks for one combined commit.
 - Preserve unrelated dirty files.
+- If the user asks to commit all dirty tracked changes, still map and split the diff into Linear slices first. One physical commit may contain multiple slices only after each slice has its own issue and all issue keys are present in the commit message.
 - Use Conventional Commits subject plus a blank line and `-` bullet body.
 - Never leave a `Co-authored-by:` trailer in the message (see No Author Trailer below).
 
@@ -223,6 +253,8 @@ Release attribution depends on Linear seeing the issue key. Keep the relevant ke
 - PR title: same issue key in the title
 - PR body: `Fixes VES-149` or `Closes VES-149`
 - Merge commit title: preserve the PR title when possible
+
+If a single commit intentionally contains multiple reviewable slices, include all issue keys in the subject and body, for example `(VES-246, VES-247, VES-248)`, and ensure each issue has its own title, scope label, status, and release-readable description. Do not rely on one umbrella issue to represent unrelated backend, frontend, generated, or copy changes.
 
 If the issue is newly discovered during implementation, create or update the Linear issue before committing. Use the Product project and Vestry team unless the user says otherwise. Labels should reflect the work type, for example `Bug`, `Improvement`, `Feature`, and `PickleLoumal/Vestry`. If the user says the issue should be a sub-issue, respect that relationship; otherwise create it as an independent issue.
 

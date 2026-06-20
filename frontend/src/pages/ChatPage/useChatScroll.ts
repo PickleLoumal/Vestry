@@ -1,4 +1,12 @@
-import { type RefObject, useCallback, useEffect, useLayoutEffect, useMemo, useRef } from 'react'
+import {
+  type RefCallback,
+  type RefObject,
+  useCallback,
+  useEffect,
+  useLayoutEffect,
+  useMemo,
+  useRef,
+} from 'react'
 
 interface UseChatScrollOptions {
   chatHistory: readonly unknown[]
@@ -8,6 +16,7 @@ interface UseChatScrollOptions {
 interface UseChatScrollResult {
   activeMessageRef: RefObject<HTMLDivElement | null>
   scrollContainerRef: RefObject<HTMLDivElement | null>
+  scrollContentRef: RefCallback<HTMLDivElement>
   messagesEndRef: RefObject<HTMLDivElement | null>
   tailSpacerRef: RefObject<HTMLDivElement | null>
   handleScroll: () => void
@@ -16,6 +25,8 @@ interface UseChatScrollResult {
   requestScrollToActiveMessage: () => void
   scrollTranscriptToBottom: () => void
 }
+
+type FollowMode = 'bottom' | 'active-turn' | 'paused'
 
 const ACTIVE_TURN_TOP_OFFSET_PX = 48
 const PROGRAMMATIC_SCROLL_GUARD_MS = 150
@@ -29,6 +40,21 @@ const objectKeyCount = (value: unknown): number =>
   value && typeof value === 'object' && !Array.isArray(value) ? Object.keys(value).length : 0
 
 const stringValue = (value: unknown): string => (typeof value === 'string' ? value : '')
+
+const maxScrollTopFor = (container: HTMLElement) =>
+  Math.max(0, container.scrollHeight - container.clientHeight)
+
+const tailSpacerHeightFor = (tailSpacer: HTMLElement | null) => {
+  if (!tailSpacer) return 0
+  const inlineHeight = Number.parseFloat(tailSpacer.style.height)
+  if (Number.isFinite(inlineHeight)) return inlineHeight
+  return tailSpacer.getBoundingClientRect().height
+}
+
+const isAtBottom = (container: HTMLElement) => {
+  const maxScrollTop = maxScrollTopFor(container)
+  return maxScrollTop - Math.min(container.scrollTop, maxScrollTop) <= RESUME_SCROLL_THRESHOLD_PX
+}
 
 const messageLayoutSignature = (message: unknown): string => {
   if (!message || typeof message !== 'object' || Array.isArray(message)) {
@@ -58,30 +84,32 @@ const messageLayoutSignature = (message: unknown): string => {
 
 export function useChatScroll({
   chatHistory,
-  isProcessing: _isProcessing,
+  isProcessing,
 }: UseChatScrollOptions): UseChatScrollResult {
+  void isProcessing
   const activeMessageRef = useRef<HTMLDivElement>(null)
   const messagesEndRef = useRef<HTMLDivElement>(null)
   const tailSpacerRef = useRef<HTMLDivElement>(null)
   const scrollContainerRef = useRef<HTMLDivElement>(null)
-  const scrollAfterSend = useRef(false)
-  const shouldAutoFollow = useRef(true)
+  const resizeObserverRef = useRef<ResizeObserver | null>(null)
+  const followModeRef = useRef<FollowMode>('bottom')
   const lastProgrammaticScroll = useRef(0)
   const pendingFollowRaf = useRef<number | null>(null)
-  const pendingStabilizeRaf = useRef<number | null>(null)
   const lastUserScrollIntent = useRef(0)
+  const contentHeightRef = useRef<number | null>(null)
   const transcriptLayoutSignature = useMemo(
     () => chatHistory.map(messageLayoutSignature).join('|'),
     [chatHistory]
   )
 
-  const requestScrollToActiveMessage = useCallback(() => {
-    scrollAfterSend.current = true
-    shouldAutoFollow.current = true
+  const markProgrammaticScroll = useCallback(() => {
+    lastProgrammaticScroll.current = Date.now()
   }, [])
 
-  const markUserScrollIntent = useCallback(() => {
-    lastUserScrollIntent.current = Date.now()
+  const clearTailSpacer = useCallback(() => {
+    if (tailSpacerRef.current) {
+      tailSpacerRef.current.style.height = '0px'
+    }
   }, [])
 
   const clearPendingFollow = useCallback(() => {
@@ -89,78 +117,104 @@ export function useChatScroll({
       cancelAnimationFrame(pendingFollowRaf.current)
       pendingFollowRaf.current = null
     }
-    if (pendingStabilizeRaf.current !== null) {
-      cancelAnimationFrame(pendingStabilizeRaf.current)
-      pendingStabilizeRaf.current = null
-    }
   }, [])
 
-  const scrollContainerToBottom = useCallback((behavior: ScrollBehavior): boolean => {
-    const container = scrollContainerRef.current
-    if (!container) {
-      return false
-    }
-    if (tailSpacerRef.current) {
-      tailSpacerRef.current.style.height = '0px'
-    }
-    const targetTop = container.scrollHeight
-    container.scrollTo({ top: targetTop, behavior })
-    lastProgrammaticScroll.current = Date.now()
-    return true
-  }, [])
+  const scrollContainerToBottom = useCallback(
+    (behavior: ScrollBehavior): boolean => {
+      const container = scrollContainerRef.current
+      if (!container) {
+        return false
+      }
 
-  const scrollActiveTurnIntoView = useCallback((behavior: ScrollBehavior): boolean => {
-    const container = scrollContainerRef.current
-    const activeMessage = activeMessageRef.current
-    if (!container || !activeMessage) {
-      return false
-    }
-
-    const containerRect = container.getBoundingClientRect()
-    const activeRect = activeMessage.getBoundingClientRect()
-
-    const activeContentTop = activeRect.top - containerRect.top + container.scrollTop
-    const targetTop = Math.max(activeContentTop - ACTIVE_TURN_TOP_OFFSET_PX, 0)
-    const tailSpacer = tailSpacerRef.current
-    const currentTailSpacerHeight = tailSpacer?.getBoundingClientRect().height ?? 0
-    const baseScrollHeight = container.scrollHeight - currentTailSpacerHeight
-    const requiredTailSpacerHeight = Math.max(
-      0,
-      Math.ceil(targetTop + container.clientHeight - baseScrollHeight)
-    )
-    if (tailSpacer) {
-      tailSpacer.style.height = `${requiredTailSpacerHeight}px`
-    }
-
-    container.scrollTo({ top: targetTop, behavior })
-    lastProgrammaticScroll.current = Date.now()
-    return true
-  }, [])
-
-  const scheduleStabilizedActiveFollow = useCallback(() => {
-    if (pendingStabilizeRaf.current !== null) {
-      cancelAnimationFrame(pendingStabilizeRaf.current)
-    }
-    pendingStabilizeRaf.current = requestAnimationFrame(() => {
-      pendingStabilizeRaf.current = null
-      scrollActiveTurnIntoView('auto')
-    })
-  }, [scrollActiveTurnIntoView])
-
-  const shouldPinActiveTurn = useCallback((): boolean => {
-    const container = scrollContainerRef.current
-    const activeMessage = activeMessageRef.current
-    if (!container || !activeMessage) {
-      return false
-    }
-    if (scrollAfterSend.current) {
+      clearTailSpacer()
+      container.scrollTo({ top: maxScrollTopFor(container), behavior })
+      markProgrammaticScroll()
       return true
-    }
+    },
+    [clearTailSpacer, markProgrammaticScroll]
+  )
 
-    const containerTop = container.getBoundingClientRect().top
-    const activeTop = activeMessage.getBoundingClientRect().top
-    const activeIsAboveViewport = activeTop < containerTop - RESUME_SCROLL_THRESHOLD_PX
-    return !activeIsAboveViewport
+  const scrollActiveTurnIntoView = useCallback(
+    (behavior: ScrollBehavior): boolean => {
+      const container = scrollContainerRef.current
+      const activeMessage = activeMessageRef.current
+      if (!container || !activeMessage) {
+        return false
+      }
+
+      const containerRect = container.getBoundingClientRect()
+      const activeRect = activeMessage.getBoundingClientRect()
+      const activeContentTop = activeRect.top - containerRect.top + container.scrollTop
+      const targetTop = Math.max(activeContentTop - ACTIVE_TURN_TOP_OFFSET_PX, 0)
+      const tailSpacer = tailSpacerRef.current
+      const currentTailSpacerHeight = tailSpacerHeightFor(tailSpacer)
+      const baseScrollHeight = container.scrollHeight - currentTailSpacerHeight
+      const requiredTailSpacerHeight = Math.max(
+        0,
+        Math.ceil(targetTop + container.clientHeight - baseScrollHeight)
+      )
+      if (tailSpacer) {
+        tailSpacer.style.height = `${requiredTailSpacerHeight}px`
+      }
+
+      const effectiveMaxScrollTop = Math.max(
+        0,
+        baseScrollHeight + requiredTailSpacerHeight - container.clientHeight
+      )
+      container.scrollTo({ top: Math.min(targetTop, effectiveMaxScrollTop), behavior })
+      markProgrammaticScroll()
+      return true
+    },
+    [markProgrammaticScroll]
+  )
+
+  const followCurrentMode = useCallback(
+    (behavior: ScrollBehavior): boolean => {
+      if (followModeRef.current === 'active-turn') {
+        return scrollActiveTurnIntoView(behavior)
+      }
+      if (followModeRef.current === 'bottom') {
+        return scrollContainerToBottom(behavior)
+      }
+      return true
+    },
+    [scrollActiveTurnIntoView, scrollContainerToBottom]
+  )
+
+  const scheduleFollow = useCallback(
+    (behavior: ScrollBehavior, remainingFrames = FOLLOW_RETRY_FRAMES) => {
+      clearPendingFollow()
+
+      const run = (framesLeft: number) => {
+        const didScroll = followCurrentMode(behavior)
+        if (didScroll) {
+          return
+        }
+
+        if (framesLeft <= 0) {
+          if (followModeRef.current === 'bottom') {
+            messagesEndRef.current?.scrollIntoView({ behavior: 'auto', block: 'end' })
+          }
+          return
+        }
+
+        pendingFollowRaf.current = requestAnimationFrame(() => {
+          pendingFollowRaf.current = null
+          run(framesLeft - 1)
+        })
+      }
+
+      run(remainingFrames)
+    },
+    [clearPendingFollow, followCurrentMode]
+  )
+
+  const requestScrollToActiveMessage = useCallback(() => {
+    followModeRef.current = 'active-turn'
+  }, [])
+
+  const markUserScrollIntent = useCallback(() => {
+    lastUserScrollIntent.current = Date.now()
   }, [])
 
   const isActiveTurnStillPinned = useCallback((): boolean => {
@@ -176,42 +230,6 @@ export function useChatScroll({
     return distanceFromPinnedOffset <= ACTIVE_TURN_TOP_OFFSET_PX
   }, [])
 
-  const scheduleFollow = useCallback(
-    (behavior: ScrollBehavior, remainingFrames = FOLLOW_RETRY_FRAMES) => {
-      clearPendingFollow()
-
-      const requestedActiveTurnPin = scrollAfterSend.current
-      const willPinActiveTurn = shouldPinActiveTurn()
-      const didScroll = willPinActiveTurn
-        ? scrollActiveTurnIntoView(behavior)
-        : scrollContainerToBottom(behavior)
-      if (didScroll) {
-        scrollAfterSend.current = false
-        if (willPinActiveTurn && requestedActiveTurnPin) {
-          scheduleStabilizedActiveFollow()
-        }
-        return
-      }
-
-      if (remainingFrames <= 0) {
-        messagesEndRef.current?.scrollIntoView({ behavior: 'auto', block: 'end' })
-        scrollAfterSend.current = false
-        return
-      }
-
-      pendingFollowRaf.current = requestAnimationFrame(() => {
-        scheduleFollow(behavior, remainingFrames - 1)
-      })
-    },
-    [
-      clearPendingFollow,
-      scheduleStabilizedActiveFollow,
-      scrollActiveTurnIntoView,
-      scrollContainerToBottom,
-      shouldPinActiveTurn,
-    ]
-  )
-
   const handleScroll = useCallback(() => {
     if (Date.now() - lastProgrammaticScroll.current < PROGRAMMATIC_SCROLL_GUARD_MS) {
       return
@@ -222,63 +240,112 @@ export function useChatScroll({
       return
     }
 
-    const maxScroll = container.scrollHeight - container.clientHeight
-    const distanceFromBottom = maxScroll - container.scrollTop
     const hasRecentUserIntent =
       Date.now() - lastUserScrollIntent.current < USER_SCROLL_INTENT_WINDOW_MS
-    const isAtResumePoint = distanceFromBottom <= RESUME_SCROLL_THRESHOLD_PX
 
     if (!hasRecentUserIntent) {
       return
     }
 
-    if (isAtResumePoint) {
-      shouldAutoFollow.current = true
+    if (isAtBottom(container)) {
+      followModeRef.current = 'bottom'
+      scrollContainerToBottom('auto')
+      return
+    }
+
+    if (followModeRef.current === 'active-turn' && isActiveTurnStillPinned()) {
       scheduleFollow('auto', FOLLOW_RETRY_FRAMES)
       return
     }
 
-    if (shouldAutoFollow.current) {
-      if (isActiveTurnStillPinned()) {
+    followModeRef.current = 'paused'
+    clearPendingFollow()
+    clearTailSpacer()
+  }, [
+    clearPendingFollow,
+    clearTailSpacer,
+    isActiveTurnStillPinned,
+    scheduleFollow,
+    scrollContainerToBottom,
+  ])
+
+  const scrollTranscriptToBottom = useCallback(() => {
+    followModeRef.current = 'bottom'
+    clearPendingFollow()
+    scrollContainerToBottom('auto')
+    window.setTimeout(() => {
+      scrollContainerToBottom('auto')
+    }, 100)
+  }, [clearPendingFollow, scrollContainerToBottom])
+
+  const handleContentResize = useCallback(
+    (height: number) => {
+      const previousHeight = contentHeightRef.current
+      contentHeightRef.current = height
+      if (previousHeight === null || previousHeight === height) {
+        return
+      }
+
+      const container = scrollContainerRef.current
+      if (!container) {
+        return
+      }
+
+      if (followModeRef.current === 'bottom' || followModeRef.current === 'active-turn') {
         scheduleFollow('auto', FOLLOW_RETRY_FRAMES)
         return
       }
 
-      shouldAutoFollow.current = false
-      scrollAfterSend.current = false
-      // Do not clear tail spacer here: collapsing it changes scrollHeight/maxScroll and causes
-      // resumeBottom ↔ pause oscillation when auto-follow toggles.
-      return
-    }
-  }, [isActiveTurnStillPinned, scheduleFollow])
+      if (isAtBottom(container)) {
+        followModeRef.current = 'bottom'
+        scrollContainerToBottom('auto')
+      }
+    },
+    [scheduleFollow, scrollContainerToBottom]
+  )
 
-  const scrollTranscriptToBottom = useCallback(() => {
-    shouldAutoFollow.current = true
-    scrollAfterSend.current = false
-    window.setTimeout(() => {
-      scrollContainerToBottom('auto')
-    }, 100)
-  }, [scrollContainerToBottom])
+  const scrollContentRef = useCallback<RefCallback<HTMLDivElement>>(
+    (node) => {
+      resizeObserverRef.current?.disconnect()
+      resizeObserverRef.current = null
+      contentHeightRef.current = null
 
-  /** Follow transcript updates while auto-follow is on — ignore metadata-only changes like feedback votes. */
+      if (!node || typeof ResizeObserver === 'undefined') {
+        return
+      }
+
+      contentHeightRef.current = node.getBoundingClientRect().height
+      const observer = new ResizeObserver(([entry]) => {
+        if (!entry) {
+          return
+        }
+        handleContentResize(entry.contentRect.height)
+      })
+      observer.observe(node)
+      resizeObserverRef.current = observer
+    },
+    [handleContentResize]
+  )
+
+  /** Follow transcript updates while sticky mode is active; ResizeObserver covers non-state layout changes. */
   useLayoutEffect(() => {
-    // These values intentionally drive the effect even though the follow decision reads refs.
     void transcriptLayoutSignature
     void chatHistory.length
-    const shouldFollow = scrollAfterSend.current || shouldAutoFollow.current
 
-    if (!shouldFollow) {
+    if (followModeRef.current === 'paused') {
       return
     }
 
     scheduleFollow('auto', FOLLOW_RETRY_FRAMES)
   }, [transcriptLayoutSignature, scheduleFollow, chatHistory.length])
   // NOTE: `isProcessing` omitted from deps — it only caused extra layout passes when the stream
-  // flipped to idle while the transcript signature also updated a moment later (duplicate scheduleFollow).
+  // flipped to idle while the transcript signature also updated a moment later (duplicate follow).
 
   useEffect(
     () => () => {
       clearPendingFollow()
+      resizeObserverRef.current?.disconnect()
+      resizeObserverRef.current = null
     },
     [clearPendingFollow]
   )
@@ -286,6 +353,7 @@ export function useChatScroll({
   return {
     activeMessageRef,
     scrollContainerRef,
+    scrollContentRef,
     messagesEndRef,
     tailSpacerRef,
     handleScroll,

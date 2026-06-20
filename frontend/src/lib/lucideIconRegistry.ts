@@ -32,6 +32,6 @@ export function getLucideIconByName(name: string): LucideIcon | null {
   if (!name || !/^[A-Z][a-zA-Z0-9]*$/.test(name)) {
     return null
   }
-  const Icon = (Lucide as Record<string, LucideIcon | undefined>)[name]
+  const Icon = (Lucide as unknown as Record<string, LucideIcon | undefined>)[name]
   return Icon ?? null
 }

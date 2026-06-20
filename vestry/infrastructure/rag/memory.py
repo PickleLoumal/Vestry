@@ -1363,7 +1363,7 @@ class MemoryService:
                     """
                     SELECT 1
                     FROM rag_conversations
-                    WHERE id = $1 AND session_id = $2 AND COALESCE(user_id, $3) = $3
+                    WHERE id = $1 AND session_id = $2 AND user_id = $3
                     """,
                     interaction_id,
                     session_id,
@@ -1377,7 +1377,7 @@ class MemoryService:
                         """
                         DELETE FROM rag_interaction_feedback
                         WHERE interaction_id = $1 AND session_id = $2
-                          AND COALESCE(user_id, $3) = $3
+                          AND user_id = $3
                         """,
                         interaction_id,
                         session_id,
@@ -1410,7 +1410,7 @@ class MemoryService:
                     LEFT JOIN rag_interaction_feedback AS f
                         ON f.interaction_id = c.id
                     WHERE c.id = $1 AND c.session_id = $2
-                      AND COALESCE(c.user_id, $3) = $3
+                      AND c.user_id = $3
                     """,
                     interaction_id,
                     session_id,
@@ -1491,7 +1491,7 @@ class MemoryService:
                     """
                     SELECT active_branch_id, active_tip_interaction_id
                     FROM rag_session_meta
-                    WHERE session_id = $1 AND COALESCE(user_id, $2) = $2
+                    WHERE session_id = $1 AND user_id = $2
                     """,
                     interaction.session_id,
                     owner,
@@ -1616,12 +1616,11 @@ class MemoryService:
                     )
                     VALUES ($1, $2, '', $3, $4, NOW())
                     ON CONFLICT (session_id) DO UPDATE SET
-                        user_id = COALESCE(rag_session_meta.user_id, EXCLUDED.user_id),
+                        user_id = EXCLUDED.user_id,
                         active_branch_id = EXCLUDED.active_branch_id,
                         active_tip_interaction_id = EXCLUDED.active_tip_interaction_id,
                         updated_at = NOW()
-                    WHERE COALESCE(rag_session_meta.user_id, EXCLUDED.user_id)
-                        = EXCLUDED.user_id
+                    WHERE rag_session_meta.user_id = EXCLUDED.user_id
                     """,
                     interaction.session_id,
                     owner,
@@ -1991,7 +1990,7 @@ class MemoryService:
                 FROM rag_conversations AS c
                 LEFT JOIN rag_interaction_feedback AS f
                     ON f.interaction_id = c.id
-                WHERE c.session_id = $1 AND COALESCE(c.user_id, $3) = $3
+                WHERE c.session_id = $1 AND c.user_id = $3
                 ORDER BY c.created_at DESC
                 LIMIT $2
                 """,
@@ -2034,7 +2033,7 @@ class MemoryService:
                 """
                 SELECT active_branch_id, active_tip_interaction_id
                 FROM rag_session_meta
-                WHERE session_id = $1 AND COALESCE(user_id, $2) = $2
+                WHERE session_id = $1 AND user_id = $2
                 """,
                 session_id,
                 owner,
@@ -2053,14 +2052,14 @@ class MemoryService:
                 WITH RECURSIVE active_chain AS (
                     SELECT c.*, 0 AS depth, ARRAY[c.id] AS path
                     FROM rag_conversations AS c
-                    WHERE c.session_id = $1 AND c.id = $2 AND COALESCE(c.user_id, $4) = $4
+                    WHERE c.session_id = $1 AND c.id = $2 AND c.user_id = $4
                     UNION ALL
                     SELECT parent.*, active_chain.depth + 1 AS depth, active_chain.path || parent.id
                     FROM rag_conversations AS parent
                     JOIN active_chain
                         ON parent.id = active_chain.parent_interaction_id
                        AND parent.session_id = $1
-                       AND COALESCE(parent.user_id, $4) = $4
+                       AND parent.user_id = $4
                     WHERE NOT parent.id = ANY(active_chain.path)
                 )
                 SELECT c.*, f.vote AS feedback_vote
@@ -2090,7 +2089,7 @@ class MemoryService:
                         ON f.interaction_id = c.id
                     WHERE c.session_id = $1
                       AND c.branch_id = $2
-                      AND COALESCE(c.user_id, $4) = $4
+                      AND c.user_id = $4
                       AND c.created_at <= (
                         SELECT created_at
                         FROM rag_conversations
@@ -2161,7 +2160,7 @@ class MemoryService:
                 """
                 SELECT active_branch_id, active_tip_interaction_id
                 FROM rag_session_meta
-                WHERE session_id = $1 AND COALESCE(user_id, $2) = $2
+                WHERE session_id = $1 AND user_id = $2
                 """,
                 session_id,
                 owner,
@@ -2176,7 +2175,7 @@ class MemoryService:
                 WITH RECURSIVE active_chain AS (
                     SELECT c.id, c.parent_interaction_id, ARRAY[c.id] AS path
                     FROM rag_conversations AS c
-                    WHERE c.session_id = $1 AND c.id = $2 AND COALESCE(c.user_id, $3) = $3
+                    WHERE c.session_id = $1 AND c.id = $2 AND c.user_id = $3
                     UNION ALL
                     SELECT parent.id, parent.parent_interaction_id,
                            active_chain.path || parent.id
@@ -2184,7 +2183,7 @@ class MemoryService:
                     JOIN active_chain
                         ON parent.id = active_chain.parent_interaction_id
                        AND parent.session_id = $1
-                       AND COALESCE(parent.user_id, $3) = $3
+                       AND parent.user_id = $3
                     WHERE NOT parent.id = ANY(active_chain.path)
                 )
                 SELECT id FROM active_chain
@@ -2206,7 +2205,7 @@ class MemoryService:
                     FROM rag_conversations AS c
                     WHERE c.session_id = $1
                       AND c.branch_id = $2
-                      AND COALESCE(c.user_id, $3) = $3
+                      AND c.user_id = $3
                       AND c.created_at <= (
                         SELECT created_at
                         FROM rag_conversations
@@ -2225,7 +2224,7 @@ class MemoryService:
                     SELECT id
                     FROM rag_conversations
                     WHERE session_id = $1
-                      AND COALESCE(user_id, $2) = $2
+                      AND user_id = $2
                     ORDER BY created_at DESC, id DESC
                     """,
                     session_id,
@@ -2252,7 +2251,7 @@ class MemoryService:
                     ON f.interaction_id = c.id
                 WHERE c.session_id = $1
                   AND c.id = $2
-                  AND COALESCE(c.user_id, $3) = $3
+                  AND c.user_id = $3
                 """,
                 session_id,
                 interaction_id,
@@ -2280,7 +2279,7 @@ class MemoryService:
                 """
                 SELECT active_tip_interaction_id
                 FROM rag_session_meta
-                WHERE session_id = $1 AND COALESCE(user_id, $2) = $2
+                WHERE session_id = $1 AND user_id = $2
                 """,
                 session_id,
                 owner,
@@ -2338,7 +2337,7 @@ class MemoryService:
                     LEFT JOIN rag_interaction_feedback AS f
                         ON f.interaction_id = c.id
                     WHERE c.session_id != $3
-                      AND COALESCE(c.user_id, $4) = $4
+                      AND c.user_id = $4
                       AND COALESCE(c.interaction_kind, 'chat_turn') = 'chat_turn'
                     ORDER BY similarity DESC, c.embedding <=> $1::vector
                     LIMIT $2
@@ -2367,7 +2366,7 @@ class MemoryService:
                     FROM rag_conversations AS c
                     LEFT JOIN rag_interaction_feedback AS f
                         ON f.interaction_id = c.id
-                    WHERE COALESCE(c.user_id, $3) = $3
+                    WHERE c.user_id = $3
                       AND COALESCE(c.interaction_kind, 'chat_turn') = 'chat_turn'
                     ORDER BY similarity DESC, c.embedding <=> $1::vector
                     LIMIT $2
@@ -2605,7 +2604,7 @@ class MemoryService:
         where_clauses.append(
             "EXISTS ("
             "SELECT 1 FROM rag_session_meta AS m "
-            f"WHERE m.session_id = l.session_id AND COALESCE(m.user_id, ${len(params)}) = ${len(params)}"
+            f"WHERE m.session_id = l.session_id AND m.user_id = ${len(params)}"
             ")"
         )
         where_clause = f"WHERE {' AND '.join(where_clauses)}" if where_clauses else ""
@@ -2687,7 +2686,7 @@ class MemoryService:
                     SELECT 1
                     FROM rag_session_meta AS m
                     WHERE m.session_id = rag_memory_long.session_id
-                      AND COALESCE(m.user_id, $2) = $2
+                      AND m.user_id = $2
                   )
                 ORDER BY created_at DESC
                 LIMIT 1
@@ -2747,8 +2746,8 @@ class MemoryService:
         owner_param = len(params)
         filters.append(
             "("
-            f"EXISTS (SELECT 1 FROM rag_session_meta AS m WHERE m.session_id = source_session_id AND COALESCE(m.user_id, ${owner_param}) = ${owner_param}) "
-            f"OR EXISTS (SELECT 1 FROM rag_conversations AS c WHERE c.id = source_interaction_id AND COALESCE(c.user_id, ${owner_param}) = ${owner_param})"
+            f"EXISTS (SELECT 1 FROM rag_session_meta AS m WHERE m.session_id = source_session_id AND m.user_id = ${owner_param}) "
+            f"OR EXISTS (SELECT 1 FROM rag_conversations AS c WHERE c.id = source_interaction_id AND c.user_id = ${owner_param})"
             ")"
         )
         filter_sql = " AND ".join(filters)
@@ -3102,7 +3101,7 @@ class MemoryService:
                         SELECT 1
                         FROM rag_session_meta AS m
                         WHERE m.session_id = e.source_session_id
-                          AND COALESCE(m.user_id, $2) = $2
+                          AND m.user_id = $2
                       )
                     """,
                     session_id,
@@ -3116,7 +3115,7 @@ class MemoryService:
                         SELECT 1
                         FROM rag_session_meta AS m
                         WHERE m.session_id = s.session_id
-                          AND COALESCE(m.user_id, $2) = $2
+                          AND m.user_id = $2
                       )
                     """,
                     session_id,
@@ -3130,7 +3129,7 @@ class MemoryService:
                         SELECT 1
                         FROM rag_session_meta AS m
                         WHERE m.session_id = l.session_id
-                          AND COALESCE(m.user_id, $2) = $2
+                          AND m.user_id = $2
                       )
                     """,
                     session_id,
@@ -3139,7 +3138,7 @@ class MemoryService:
             await conn.execute(
                 """
                 DELETE FROM rag_session_meta
-                WHERE session_id = $1 AND COALESCE(user_id, $2) = $2
+                WHERE session_id = $1 AND user_id = $2
                 """,
                 session_id,
                 owner,
@@ -3147,7 +3146,7 @@ class MemoryService:
             result = await conn.execute(
                 """
                 DELETE FROM rag_conversations
-                WHERE session_id = $1 AND COALESCE(user_id, $2) = $2
+                WHERE session_id = $1 AND user_id = $2
                 """,
                 session_id,
                 owner,
@@ -3182,15 +3181,14 @@ class MemoryService:
                 )
                 VALUES ($1, $2, $3, $4, $5, $6, NOW(), NOW())
                 ON CONFLICT (session_id) DO UPDATE SET
-                    user_id = COALESCE(rag_session_meta.user_id, EXCLUDED.user_id),
+                    user_id = EXCLUDED.user_id,
                     title = EXCLUDED.title,
                     title_status = EXCLUDED.title_status,
                     title_source = EXCLUDED.title_source,
                     title_error = EXCLUDED.title_error,
                     title_updated_at = NOW(),
                     updated_at = NOW()
-                WHERE COALESCE(rag_session_meta.user_id, EXCLUDED.user_id)
-                    = EXCLUDED.user_id
+                WHERE rag_session_meta.user_id = EXCLUDED.user_id
                 """,
                 session_id,
                 owner,
@@ -3216,7 +3214,7 @@ class MemoryService:
                 """
                 SELECT session_id, title
                 FROM rag_session_meta
-                WHERE session_id = ANY($1::text[]) AND COALESCE(user_id, $2) = $2
+                WHERE session_id = ANY($1::text[]) AND user_id = $2
                 """,
                 session_ids,
                 owner,
@@ -3244,7 +3242,7 @@ class MemoryService:
                     title_error,
                     title_updated_at
                 FROM rag_session_meta
-                WHERE session_id = ANY($1::text[]) AND COALESCE(user_id, $2) = $2
+                WHERE session_id = ANY($1::text[]) AND user_id = $2
                 """,
                 session_ids,
                 owner,
@@ -3283,16 +3281,16 @@ class MemoryService:
                     FROM (
                         SELECT session_id, created_at AS last_activity
                         FROM rag_conversations
-                        WHERE COALESCE(user_id, $2) = $2
+                        WHERE user_id = $2
                         UNION ALL
                         SELECT session_id, updated_at AS last_activity
                         FROM rag_session_meta
-                        WHERE COALESCE(user_id, $2) = $2
+                        WHERE user_id = $2
                         UNION ALL
                         SELECT s.session_id, s.created_at AS last_activity
                         FROM rag_memory_short s
                         JOIN rag_session_meta m ON m.session_id = s.session_id
-                        WHERE COALESCE(m.user_id, $2) = $2
+                        WHERE m.user_id = $2
                           AND s.expires_at > NOW()
                     ) AS combined
                     GROUP BY session_id
@@ -3326,7 +3324,7 @@ class MemoryService:
                 FROM activity a
                 LEFT JOIN rag_session_meta m
                   ON m.session_id = a.session_id
-                 AND COALESCE(m.user_id, $2) = $2
+                 AND m.user_id = $2
                 LEFT JOIN proposal_kinds pk ON pk.session_id = a.session_id
                 ORDER BY a.last_activity_at DESC
                 """,
@@ -3382,7 +3380,7 @@ class MemoryService:
                     title_error,
                     title_updated_at
                 FROM rag_session_meta
-                WHERE session_id = ANY($1::text[]) AND COALESCE(user_id, $2) = $2
+                WHERE session_id = ANY($1::text[]) AND user_id = $2
                 """,
                 session_ids,
                 owner,
@@ -3415,7 +3413,7 @@ class MemoryService:
                     SELECT COUNT(*) AS cnt
                     FROM rag_conversations
                     WHERE session_id = $1
-                      AND COALESCE(user_id, $2) = $2
+                      AND user_id = $2
                       AND COALESCE(interaction_kind, 'chat_turn') = 'chat_turn'
                       AND success IS TRUE
                 ),
@@ -3428,7 +3426,7 @@ class MemoryService:
                         title_updated_at = NOW(),
                         updated_at = NOW()
                     WHERE session_id = $1
-                      AND COALESCE(user_id, $2) = $2
+                      AND user_id = $2
                       AND (SELECT cnt FROM completed_turns) = 1
                       AND COALESCE(title_source, '') <> 'manual'
                       AND (
@@ -3465,15 +3463,14 @@ class MemoryService:
                 )
                 VALUES ($1, $2, $3, $4, $5, $6, NOW(), NOW())
                 ON CONFLICT (session_id) DO UPDATE SET
-                    user_id = COALESCE(rag_session_meta.user_id, EXCLUDED.user_id),
+                    user_id = EXCLUDED.user_id,
                     title = EXCLUDED.title,
                     title_status = EXCLUDED.title_status,
                     title_source = EXCLUDED.title_source,
                     title_error = EXCLUDED.title_error,
                     title_updated_at = NOW(),
                     updated_at = NOW()
-                WHERE COALESCE(rag_session_meta.user_id, EXCLUDED.user_id)
-                    = EXCLUDED.user_id
+                WHERE rag_session_meta.user_id = EXCLUDED.user_id
                   AND COALESCE(rag_session_meta.title_source, '') <> 'manual'
                   AND (
                     COALESCE(rag_session_meta.title, '') = ''
@@ -3510,7 +3507,7 @@ class MemoryService:
                     title_updated_at = NOW(),
                     updated_at = NOW()
                 WHERE session_id = $1
-                  AND COALESCE(user_id, $2) = $2
+                  AND user_id = $2
                   AND COALESCE(title_source, '') <> 'manual'
                   AND COALESCE(title_status, '') = 'pending'
                 RETURNING 1 AS did_write
@@ -3541,7 +3538,7 @@ class MemoryService:
                     FROM rag_conversations AS c
                     LEFT JOIN rag_session_meta AS m
                         ON m.session_id = c.session_id
-                    WHERE COALESCE(c.user_id, $2) = $2
+                    WHERE c.user_id = $2
                       AND COALESCE(c.interaction_kind, 'chat_turn') = 'chat_turn'
                       AND c.success IS TRUE
                       AND COALESCE(m.title_source, '') <> 'manual'
@@ -3562,7 +3559,7 @@ class MemoryService:
                     FROM rag_conversations AS c
                     JOIN ranked_sessions AS r
                         ON r.session_id = c.session_id
-                    WHERE COALESCE(c.user_id, $2) = $2
+                    WHERE c.user_id = $2
                       AND COALESCE(c.interaction_kind, 'chat_turn') = 'chat_turn'
                       AND c.success IS TRUE
                     ORDER BY c.session_id, c.created_at ASC
@@ -3636,11 +3633,11 @@ class MemoryService:
                 FROM (
                     SELECT session_id, created_at AS last_activity
                     FROM rag_conversations
-                    WHERE COALESCE(user_id, $2) = $2
+                    WHERE user_id = $2
                     UNION ALL
                     SELECT session_id, updated_at AS last_activity
                     FROM rag_session_meta
-                    WHERE COALESCE(user_id, $2) = $2
+                    WHERE user_id = $2
                 ) AS combined
                 GROUP BY session_id
                 ORDER BY last_activity DESC
@@ -3677,10 +3674,9 @@ class MemoryService:
                 INSERT INTO rag_session_meta (session_id, user_id, title, updated_at)
                 VALUES ($1, $2, '', NOW())
                 ON CONFLICT (session_id) DO UPDATE SET
-                    user_id = COALESCE(rag_session_meta.user_id, EXCLUDED.user_id),
+                    user_id = EXCLUDED.user_id,
                     updated_at = NOW()
-                WHERE COALESCE(rag_session_meta.user_id, EXCLUDED.user_id)
-                    = EXCLUDED.user_id
+                WHERE rag_session_meta.user_id = EXCLUDED.user_id
                 """,
                 session_id,
                 owner,

@@ -14,10 +14,10 @@
  * live events into the same row (deduped by `global_seq`).
  */
 
-import type { ChatMention } from './mentions/types'
 import type { RuntimeEnvelope, RuntimeStreamEvent } from '@/shared/api/streaming'
 import { type ChatPageAction, chatPageActions, chatPageReducer } from './chatPageReducer'
 import { buildLoadingMessage, buildUserMessage } from './chatStreamUtils'
+import type { ChatMention } from './mentions/types'
 import {
   type RuntimeEventProjectionState,
   applyProjectionEffects,
@@ -79,7 +79,9 @@ const groupEnvelopesByRun = (envelopes: RuntimeEnvelope[]): RunGroup[] => {
   return groups
 }
 
-const mentionsFromRunStarted = (event: RunStartedEvent | null): ChatMention[] | undefined => {
+export const mentionsFromRunStarted = (
+  event: RunStartedEvent | null
+): ChatMention[] | undefined => {
   const raw = event?.metadata?.mentions
   if (!Array.isArray(raw) || raw.length === 0) {
     return undefined

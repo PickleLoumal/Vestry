@@ -1,6 +1,7 @@
 import NumberFlow, { type Format, NumberFlowGroup } from '@number-flow/react'
 import { useEffect, useMemo, useState } from 'react'
 import { cn } from '../../lib/utils'
+import { StatementTimeline } from '../timeline/StatementTimeline'
 import { DatePicker } from '../ui/DatePicker'
 import { Tabs, TabsList, TabsTrigger } from '../ui/tabs'
 import { type MonthCursor, type Period, PeriodSelector } from './PeriodSelector'
@@ -568,75 +569,36 @@ export function TransactionList({
 
         {/* List — statement-style day timeline: node, hairline rail, day header, rows */}
         {!showListSkeleton && !isError && groupedTransactions.length > 0 && (
-          <div
-            className="relative"
-            style={
-              {
-                '--timeline-x': '3px',
-                '--timeline-node-y': '18px',
-              } as React.CSSProperties
-            }
-          >
-            {groupedTransactions.map((group, index) => {
-              const isLastGroup = index >= groupedTransactions.length - 1
-              return (
-                <section key={group.date} className="grid grid-cols-[20px_minmax(0,1fr)] gap-2">
-                  {/* Rail — node per day, hairline segment to the next day */}
-                  <div className="relative">
-                    {!isLastGroup ? (
-                      <span
-                        aria-hidden
-                        className="absolute left-[var(--timeline-x)] top-[var(--timeline-node-y)] w-px -translate-x-1/2 bg-zinc-100"
-                        style={{ bottom: 'calc(-1 * var(--timeline-node-y))' }}
-                      />
+          <>
+            <StatementTimeline
+              days={groupedTransactions.map((group) => ({
+                key: group.date,
+                dateLabel: group.dateLabel,
+                weekday: group.weekday,
+                isToday: group.isToday,
+                count: group.transactions.length,
+                summary: (
+                  <div className="flex shrink-0 items-center gap-4 text-[12px] tabular-nums text-zinc-500">
+                    {group.totalIncome > 0 ? (
+                      <span>+{group.totalIncome.toLocaleString('en-HK', DAY_TOTAL_DECIMALS)}</span>
                     ) : null}
-                    <div className="relative h-9 w-full">
-                      <span
-                        aria-hidden
-                        className={cn(
-                          'absolute left-[var(--timeline-x)] top-1/2 z-10 size-1.5 -translate-x-1/2 -translate-y-1/2 rounded-full border',
-                          group.isToday ? 'border-zinc-900 bg-zinc-900' : 'border-zinc-300 bg-white'
-                        )}
-                      />
-                    </div>
+                    {group.totalExpense > 0 ? (
+                      <span>
+                        {'\u2212'}
+                        {group.totalExpense.toLocaleString('en-HK', DAY_TOTAL_DECIMALS)}
+                      </span>
+                    ) : null}
                   </div>
-
-                  <div className="min-w-0 pb-7">
-                    {/* Day header — date, weekday, count; right-aligned signed day totals */}
-                    <div className="flex h-9 items-center justify-between gap-3">
-                      <div className="flex min-w-0 items-baseline gap-2">
-                        <h3 className="whitespace-nowrap text-[14px] font-normal tracking-tight text-zinc-900 tabular-nums">
-                          {group.dateLabel}
-                        </h3>
-                        <span className="text-[13px] text-zinc-500">{group.weekday}</span>
-                        <span className="text-[12px] tabular-nums text-zinc-400">
-                          {group.transactions.length}
-                        </span>
-                      </div>
-                      <div className="flex shrink-0 items-center gap-4 text-[12px] tabular-nums text-zinc-500">
-                        {group.totalIncome > 0 ? (
-                          <span>
-                            +{group.totalIncome.toLocaleString('en-HK', DAY_TOTAL_DECIMALS)}
-                          </span>
-                        ) : null}
-                        {group.totalExpense > 0 ? (
-                          <span>
-                            {'\u2212'}
-                            {group.totalExpense.toLocaleString('en-HK', DAY_TOTAL_DECIMALS)}
-                          </span>
-                        ) : null}
-                      </div>
-                    </div>
-
-                    <div className="flex flex-col divide-y divide-zinc-100">
-                      {group.transactions.map((tx) => (
-                        <TransactionCard key={tx.id} transaction={tx} onEdit={onEdit} />
-                      ))}
-                    </div>
+                ),
+                children: (
+                  <div className="flex flex-col divide-y divide-zinc-100">
+                    {group.transactions.map((tx) => (
+                      <TransactionCard key={tx.id} transaction={tx} onEdit={onEdit} />
+                    ))}
                   </div>
-                </section>
-              )
-            })}
+                ),
+              }))}
+            />
 
             {/* Pagination - Only for longer periods (not monthly views) */}
             {data &&
@@ -666,7 +628,7 @@ export function TransactionList({
                   </div>
                 </div>
               )}
-          </div>
+          </>
         )}
       </div>
     </div>

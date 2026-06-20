@@ -22,6 +22,7 @@ from vestry.ledger.models import (
     FxExecutionContextModel,
     JournalEntryModel,
     LedgerModel,
+    SubscriptionModel,
     TransactionModel,
 )
 from vestry.ledger.repositories.account import LedgerAccountRepository
@@ -43,7 +44,9 @@ class LedgerTransactionRepository(LedgerRepositoryBase):
         """Distinct 长标签 with row counts (system/import tags ignored)."""
         async with session_scope() as session:
             ledger_id = await self._resolve_ledger_id(session)
-            stmt = select(TransactionModel.tags).where(TransactionModel.ledger_id == ledger_id)
+            stmt = select(TransactionModel.tags).where(
+                TransactionModel.ledger_id == ledger_id
+            )
             rows = (await session.execute(stmt)).all()
         counter: Counter[str] = Counter()
         total_tagged = 0
@@ -56,7 +59,9 @@ class LedgerTransactionRepository(LedgerRepositoryBase):
             total_tagged += 1
         items = [
             {"tag": tag, "count": count}
-            for tag, count in sorted(counter.items(), key=lambda item: (-item[1], item[0]))
+            for tag, count in sorted(
+                counter.items(), key=lambda item: (-item[1], item[0])
+            )
         ]
         return {
             "tags": items,
@@ -100,7 +105,9 @@ class LedgerTransactionRepository(LedgerRepositoryBase):
                 literals = business_tag_literals_for_filter(normalized_tag)
                 if literals:
                     conditions.append(
-                        or_(*[TransactionModel.tags.contains([lit]) for lit in literals])
+                        or_(
+                            *[TransactionModel.tags.contains([lit]) for lit in literals]
+                        )
                     )
         return conditions
 
@@ -108,9 +115,14 @@ class LedgerTransactionRepository(LedgerRepositoryBase):
         total_limit = max(1, limit) * max(1, max_pages)
         async with session_scope() as session:
             ledger_id = await self._resolve_ledger_id(session)
-            stmt = select(TransactionModel).order_by(
-                TransactionModel.date.desc(), TransactionModel.created_at.desc()
-            ).where(TransactionModel.ledger_id == ledger_id).limit(total_limit)
+            stmt = (
+                select(TransactionModel)
+                .order_by(
+                    TransactionModel.date.desc(), TransactionModel.created_at.desc()
+                )
+                .where(TransactionModel.ledger_id == ledger_id)
+                .limit(total_limit)
+            )
             rows = (await session.execute(stmt)).scalars().all()
             return await self._map_many(session, rows)
 
@@ -183,7 +195,9 @@ class LedgerTransactionRepository(LedgerRepositoryBase):
             stmt = (
                 select(TransactionModel)
                 .where(and_(*conditions))
-                .order_by(TransactionModel.date.desc(), TransactionModel.created_at.desc())
+                .order_by(
+                    TransactionModel.date.desc(), TransactionModel.created_at.desc()
+                )
             )
             rows = (await session.execute(stmt)).scalars().all()
             return await self._map_many(session, rows)
@@ -225,7 +239,9 @@ class LedgerTransactionRepository(LedgerRepositoryBase):
             count_stmt = select(func.count(TransactionModel.id))
             list_stmt = (
                 select(TransactionModel)
-                .order_by(TransactionModel.date.desc(), TransactionModel.created_at.desc())
+                .order_by(
+                    TransactionModel.date.desc(), TransactionModel.created_at.desc()
+                )
                 .offset(offset)
                 .limit(safe_limit)
             )
@@ -282,12 +298,20 @@ class LedgerTransactionRepository(LedgerRepositoryBase):
                                 "currency_code": tx.currency,
                                 "journal_entry_id": tx.journal_entry_id,
                                 "entry_kind": tx.entry_kind,
-                                "original_amount": str(tx.original_amount) if tx.original_amount is not None else None,
+                                "original_amount": str(tx.original_amount)
+                                if tx.original_amount is not None
+                                else None,
                                 "original_currency": tx.original_currency,
-                                "settled_amount": str(tx.settled_amount) if tx.settled_amount is not None else None,
+                                "settled_amount": str(tx.settled_amount)
+                                if tx.settled_amount is not None
+                                else None,
                                 "settled_currency": tx.settled_currency,
-                                "executed_fx_rate": str(tx.executed_fx_rate) if tx.executed_fx_rate is not None else None,
-                                "fx_fee_amount": str(tx.fx_fee_amount) if tx.fx_fee_amount is not None else None,
+                                "executed_fx_rate": str(tx.executed_fx_rate)
+                                if tx.executed_fx_rate is not None
+                                else None,
+                                "fx_fee_amount": str(tx.fx_fee_amount)
+                                if tx.fx_fee_amount is not None
+                                else None,
                                 "fx_fee_currency": tx.fx_fee_currency,
                                 "fx_rate_source": tx.fx_rate_source,
                                 "source_name": tx.source_account,
@@ -334,7 +358,9 @@ class LedgerTransactionRepository(LedgerRepositoryBase):
                 "date": self._to_date(tx_date).isoformat(),
                 "transaction_date": self._to_date(tx_date).isoformat(),
                 "source_account_id": self._uuid_str(self._coerce_uuid(source_id)),
-                "destination_account_id": self._uuid_str(self._coerce_uuid(destination_id)),
+                "destination_account_id": self._uuid_str(
+                    self._coerce_uuid(destination_id)
+                ),
                 "category_id": category_id,
                 "tags": tags or [],
             }
@@ -370,7 +396,9 @@ class LedgerTransactionRepository(LedgerRepositoryBase):
         if source_id is not None:
             payload["source_account_id"] = self._uuid_str(self._coerce_uuid(source_id))
         if destination_id is not None:
-            payload["destination_account_id"] = self._uuid_str(self._coerce_uuid(destination_id))
+            payload["destination_account_id"] = self._uuid_str(
+                self._coerce_uuid(destination_id)
+            )
         if category_id is not None:
             payload["category_id"] = category_id
         if tags is not None:
@@ -383,33 +411,43 @@ class LedgerTransactionRepository(LedgerRepositoryBase):
         return self._payload_to_domain_transaction(tx_payload)
 
     async def delete_transaction(self, transaction_id: str) -> bool:
-        return await TransactionWriteService(self._ledger_id).delete_transaction(transaction_id)
+        return await TransactionWriteService(self._ledger_id).delete_transaction(
+            transaction_id
+        )
 
-    async def get_accounts_for_type(self, transaction_type: str) -> dict[str, list[dict[str, Any]]]:
+    async def get_accounts_for_type(
+        self, transaction_type: str
+    ) -> dict[str, list[dict[str, Any]]]:
         repo = LedgerAccountRepository(ledger_id=self._ledger_id)
         return await repo.get_accounts_for_type(transaction_type)
 
     async def get_all_ledgers(self) -> list[dict[str, Any]]:
         async with session_scope() as session:
             rows = (
-                await session.execute(
-                    select(LedgerModel).order_by(LedgerModel.name.asc())
+                (
+                    await session.execute(
+                        select(LedgerModel).order_by(LedgerModel.name.asc())
+                    )
                 )
-            ).scalars().all()
+                .scalars()
+                .all()
+            )
             return [
                 {
-                    "id": self._uuid_str(l.id),
-                    "name": l.name,
-                    "reporting_currency": l.reporting_currency,
+                    "id": self._uuid_str(ledger.id),
+                    "name": ledger.name,
+                    "reporting_currency": ledger.reporting_currency,
                 }
-                for l in rows
+                for ledger in rows
             ]
 
     async def get_reporting_currency(self) -> str:
         async with session_scope() as session:
             ledger_id = await self._resolve_ledger_id(session)
             currency = await session.scalar(
-                select(LedgerModel.reporting_currency).where(LedgerModel.id == ledger_id)
+                select(LedgerModel.reporting_currency).where(
+                    LedgerModel.id == ledger_id
+                )
             )
             return (currency or "HKD").upper()
 
@@ -421,12 +459,16 @@ class LedgerTransactionRepository(LedgerRepositoryBase):
         async with session_scope() as session:
             ledger_id = await self._resolve_ledger_id(session)
             rows = (
-                await session.execute(
-                    select(CategoryModel)
-                    .where(CategoryModel.ledger_id == ledger_id)
-                    .order_by(CategoryModel.name.asc())
+                (
+                    await session.execute(
+                        select(CategoryModel)
+                        .where(CategoryModel.ledger_id == ledger_id)
+                        .order_by(CategoryModel.name.asc())
+                    )
                 )
-            ).scalars().all()
+                .scalars()
+                .all()
+            )
             rows = [row for row in rows if not is_internal_category_name(row.name)]
             row_by_id = {row.id: row for row in rows}
             child_ids = {row.parent_id for row in rows if row.parent_id is not None}
@@ -496,12 +538,40 @@ class LedgerTransactionRepository(LedgerRepositoryBase):
 
         return row.id
 
-    async def _map_many(self, session, rows: list[TransactionModel]) -> list[Transaction]:
+    async def _map_many(
+        self, session, rows: list[TransactionModel]
+    ) -> list[Transaction]:
         out: list[Transaction] = []
         for row in rows:
             mapped = await self._map_one(session, row)
             out.append(mapped)
         return out
+
+    def _subscription_source_id(
+        self,
+        *,
+        journal_row: JournalEntryModel | None,
+        transaction_row: TransactionModel,
+    ):
+        if (
+            journal_row is not None
+            and journal_row.source_type == "subscription"
+            and journal_row.source_id
+        ):
+            return self._coerce_uuid(journal_row.source_id)
+
+        external_ref = (
+            journal_row.external_ref
+            if journal_row is not None and journal_row.external_ref
+            else transaction_row.external_ref
+        )
+        if not external_ref:
+            return None
+
+        parts = str(external_ref).split(":", 2)
+        if len(parts) < 2 or parts[0] != "subscription":
+            return None
+        return self._coerce_uuid(parts[1])
 
     async def _map_one(self, session, row: TransactionModel) -> Transaction:
         source_account_name = None
@@ -535,6 +605,15 @@ class LedgerTransactionRepository(LedgerRepositoryBase):
             if row.journal_entry_id is not None
             else None
         )
+        subscription_row = None
+        subscription_id = self._subscription_source_id(
+            journal_row=journal_row,
+            transaction_row=row,
+        )
+        if subscription_id is not None:
+            candidate = await session.get(SubscriptionModel, subscription_id)
+            if candidate is not None and candidate.ledger_id == row.ledger_id:
+                subscription_row = candidate
         fx_row = (
             await session.scalar(
                 select(FxExecutionContextModel).where(
@@ -563,17 +642,44 @@ class LedgerTransactionRepository(LedgerRepositoryBase):
             source_account_id=self._uuid_str(row.account_id),
             destination_account_id=self._uuid_str(row.counter_account_id),
             source_type=source.type if source is not None else None,
-            destination_type=destination.type if row.counter_account_id and destination_account_name else None,
+            destination_type=destination.type
+            if row.counter_account_id and destination_account_name
+            else None,
             tags=row.tags or [],
             external_id=row.external_ref,
             journal_entry_id=self._uuid_str(row.journal_entry_id),
             entry_kind=journal_row.entry_kind if journal_row is not None else row.type,
-            original_amount=self._to_decimal(fx_row.original_amount) if fx_row is not None else None,
+            subscription_id=self._uuid_str(subscription_row.id)
+            if subscription_row is not None
+            else None,
+            subscription_name=subscription_row.name
+            if subscription_row is not None
+            else None,
+            subscription_source_url=subscription_row.source_url
+            if subscription_row is not None
+            else None,
+            subscription_icon_key=subscription_row.icon_key
+            if subscription_row is not None
+            else None,
+            subscription_icon_url=subscription_row.icon_url
+            if subscription_row is not None
+            else None,
+            original_amount=self._to_decimal(fx_row.original_amount)
+            if fx_row is not None
+            else None,
             original_currency=fx_row.original_currency if fx_row is not None else None,
-            settled_amount=self._to_decimal(fx_row.settled_amount) if fx_row is not None else self._to_decimal(row.amount),
-            settled_currency=fx_row.settled_currency if fx_row is not None else row.currency,
-            executed_fx_rate=self._to_decimal(fx_row.executed_rate) if fx_row is not None else None,
-            fx_fee_amount=self._to_decimal(fx_row.fee_amount) if fx_row is not None and fx_row.fee_amount is not None else None,
+            settled_amount=self._to_decimal(fx_row.settled_amount)
+            if fx_row is not None
+            else self._to_decimal(row.amount),
+            settled_currency=fx_row.settled_currency
+            if fx_row is not None
+            else row.currency,
+            executed_fx_rate=self._to_decimal(fx_row.executed_rate)
+            if fx_row is not None
+            else None,
+            fx_fee_amount=self._to_decimal(fx_row.fee_amount)
+            if fx_row is not None and fx_row.fee_amount is not None
+            else None,
             fx_fee_currency=fx_row.fee_currency if fx_row is not None else None,
             fx_rate_source=fx_row.source if fx_row is not None else None,
             exclude_from_budget=bool(row.exclude_from_budget),
@@ -608,12 +714,25 @@ class LedgerTransactionRepository(LedgerRepositoryBase):
             tags=list(payload.get("tags") or []),
             journal_entry_id=payload.get("journal_entry_id"),
             entry_kind=payload.get("entry_kind"),
-            original_amount=self._to_decimal(payload.get("original_amount")) if payload.get("original_amount") is not None else None,
+            subscription_id=payload.get("subscription_id"),
+            subscription_name=payload.get("subscription_name"),
+            subscription_source_url=payload.get("subscription_source_url"),
+            subscription_icon_key=payload.get("subscription_icon_key"),
+            subscription_icon_url=payload.get("subscription_icon_url"),
+            original_amount=self._to_decimal(payload.get("original_amount"))
+            if payload.get("original_amount") is not None
+            else None,
             original_currency=payload.get("original_currency"),
-            settled_amount=self._to_decimal(payload.get("settled_amount")) if payload.get("settled_amount") is not None else None,
+            settled_amount=self._to_decimal(payload.get("settled_amount"))
+            if payload.get("settled_amount") is not None
+            else None,
             settled_currency=payload.get("settled_currency"),
-            executed_fx_rate=self._to_decimal(payload.get("executed_fx_rate")) if payload.get("executed_fx_rate") is not None else None,
-            fx_fee_amount=self._to_decimal(payload.get("fx_fee_amount")) if payload.get("fx_fee_amount") is not None else None,
+            executed_fx_rate=self._to_decimal(payload.get("executed_fx_rate"))
+            if payload.get("executed_fx_rate") is not None
+            else None,
+            fx_fee_amount=self._to_decimal(payload.get("fx_fee_amount"))
+            if payload.get("fx_fee_amount") is not None
+            else None,
             fx_fee_currency=payload.get("fx_fee_currency"),
             fx_rate_source=payload.get("fx_rate_source"),
             exclude_from_budget=bool(payload.get("exclude_from_budget", False)),

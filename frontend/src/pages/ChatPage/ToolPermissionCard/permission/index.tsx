@@ -14,6 +14,7 @@ import {
 } from '@/components/ui/table'
 import { cn } from '@/lib/utils'
 import type { ToolPermissionState } from '../../types'
+import { MoneyParts } from '../shared/MoneyParts'
 import { formatCellValue, humanizeKey } from '../shared/formatters'
 import { permissionStatusBadgeClass, permissionStatusLabel } from '../shared/statusLabels'
 import type { PermissionCardProps } from '../types'
@@ -155,7 +156,11 @@ export const PermissionRequestCard = ({ permission, onDecision }: PermissionCard
                   Total
                 </TableHead>
                 <TableCell className="px-5 py-3 text-sm font-semibold tabular-nums text-foreground">
-                  {formatCellValue('amount', amountRaw)} {String(currencyRaw).trim()}
+                  <MoneyParts
+                    amount={amountRaw}
+                    currency={String(currencyRaw).trim()}
+                    className="inline-block text-right"
+                  />
                 </TableCell>
               </TableRow>
             </tfoot>

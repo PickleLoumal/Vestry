@@ -28,7 +28,7 @@ const envelope = (globalSeq: number, raw: Record<string, unknown>): RuntimeEnvel
 
 const runStarted = (
   runId: string,
-  options: { input?: string; sequence?: number } = {}
+  options: { input?: string; sequence?: number; metadata?: Record<string, unknown> } = {}
 ): Record<string, unknown> => ({
   event: 'run_started',
   run_id: runId,
@@ -37,7 +37,7 @@ const runStarted = (
   graph: 'vestry',
   ...(options.input !== undefined ? { input: options.input } : {}),
   thread_id: 'thread-1',
-  metadata: {},
+  metadata: options.metadata ?? {},
 })
 
 const answerDelta = (runId: string, delta: string, sequence = 2): Record<string, unknown> => ({
@@ -215,6 +215,39 @@ describe('ChatTranscriptStore — live ingest', () => {
     expect(snapshot.messages).toHaveLength(2)
     expect(snapshot.messages[0]).toMatchObject({ role: 'user', content: 'Remote prompt' })
     expect(snapshot.messages[1]).toMatchObject({ role: 'strategist', isLoading: true })
+  })
+
+  it('preserves run_started mention metadata when building a remote user row', () => {
+    const mentions: ChatMention[] = [
+      {
+        type: 'account',
+        id: 'acc-pluse',
+        label_snapshot: 'Pluse HKD',
+        account_type: 'liability',
+        subtype: 'credit_card',
+        currency_code: 'HKD',
+        card_network: 'unionpay',
+        card_last4: '1785',
+      },
+    ]
+
+    store.ingestEnvelope(
+      'sess-1',
+      envelope(
+        1,
+        runStarted('run-mentions', {
+          input: '@Pluse HKD installment',
+          metadata: { mentions },
+        })
+      )
+    )
+
+    const snapshot = store.getSnapshot('sess-1')
+    expect(snapshot.messages[0]).toMatchObject({
+      role: 'user',
+      content: '@Pluse HKD installment',
+      mentions,
+    })
   })
 
   it('adopts a matching optimistic tail instead of duplicating user + loading rows', () => {

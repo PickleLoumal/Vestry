@@ -7,6 +7,11 @@
  */
 import type { TransactionResponseJournalEntryId } from './transactionResponseJournalEntryId'
 import type { TransactionResponseEntryKind } from './transactionResponseEntryKind'
+import type { TransactionResponseSubscriptionId } from './transactionResponseSubscriptionId'
+import type { TransactionResponseSubscriptionName } from './transactionResponseSubscriptionName'
+import type { TransactionResponseSubscriptionSourceUrl } from './transactionResponseSubscriptionSourceUrl'
+import type { TransactionResponseSubscriptionIconKey } from './transactionResponseSubscriptionIconKey'
+import type { TransactionResponseSubscriptionIconUrl } from './transactionResponseSubscriptionIconUrl'
 import type { TransactionResponseOriginalAmount } from './transactionResponseOriginalAmount'
 import type { TransactionResponseOriginalCurrency } from './transactionResponseOriginalCurrency'
 import type { TransactionResponseSettledAmount } from './transactionResponseSettledAmount'
@@ -37,6 +42,12 @@ export interface TransactionResponse {
   /** Ledger reporting currency used for amount_base. */
   reporting_currency: string
   entry_kind?: TransactionResponseEntryKind
+  /** Source subscription id when this row is a posted subscription charge. */
+  subscription_id?: TransactionResponseSubscriptionId
+  subscription_name?: TransactionResponseSubscriptionName
+  subscription_source_url?: TransactionResponseSubscriptionSourceUrl
+  subscription_icon_key?: TransactionResponseSubscriptionIconKey
+  subscription_icon_url?: TransactionResponseSubscriptionIconUrl
   original_amount?: TransactionResponseOriginalAmount
   original_currency?: TransactionResponseOriginalCurrency
   settled_amount?: TransactionResponseSettledAmount

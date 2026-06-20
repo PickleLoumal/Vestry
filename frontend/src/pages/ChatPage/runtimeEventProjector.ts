@@ -13,9 +13,7 @@ import {
   analysisPartsFromMarkdown,
   factRowsFromRuntimeEvidence,
   factRowsFromRuntimeRecords,
-  formatReasoningTokenSummary,
   proposalGroupFromToolOutput,
-  reasoningTokensFromEvent,
   runtimeEventToThinkingTimeline,
   sourceRowsFromRuntimeProvenance,
   toolPermissionFromRuntimeRequest,
@@ -36,8 +34,6 @@ export interface RuntimeEventProjectionState {
   collectedSources: SourceRow[]
   collectedArtifacts: ArtifactPayload[]
   collectedProposalGroups: ProposalGroupView[]
-  turnHasReasoningDelta: boolean
-  turnHasReasoningFallback: boolean
   /**
    * Highest `global_seq` already folded into this projection (VES-168). Used
    * to make projection idempotent across the replay→live boundary: a live
@@ -97,8 +93,6 @@ export const createRuntimeEventProjectionState = (): RuntimeEventProjectionState
   collectedSources: [],
   collectedArtifacts: [],
   collectedProposalGroups: [],
-  turnHasReasoningDelta: false,
-  turnHasReasoningFallback: false,
   maxSeenGlobalSeq: 0,
 })
 
@@ -420,11 +414,6 @@ export const projectRuntimeEvent = (
         }),
         effects
       )
-      nextState = {
-        ...nextState,
-        turnHasReasoningDelta: false,
-        turnHasReasoningFallback: false,
-      }
       break
     }
 
@@ -445,26 +434,10 @@ export const projectRuntimeEvent = (
       break
 
     case 'reasoning_delta':
-      nextState = { ...nextState, turnHasReasoningDelta: true }
-      effects.push({ type: 'reasoning_text', text: event.delta })
       break
 
-    case 'reasoning': {
-      const tokens = reasoningTokensFromEvent(event)
-      if (tokens > 0 && !nextState.turnHasReasoningDelta && !nextState.turnHasReasoningFallback) {
-        nextState = { ...nextState, turnHasReasoningFallback: true }
-        effects.push({
-          type: 'reasoning_text',
-          text:
-            formatReasoningTokenSummary({
-              input_tokens: 0,
-              output_tokens: 0,
-              reasoning_tokens: tokens,
-            }) ?? '',
-        })
-      }
+    case 'reasoning':
       break
-    }
 
     case 'artifact':
       nextState = withArtifacts(nextState, [event.artifact], effects)

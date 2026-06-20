@@ -13,7 +13,6 @@ import {
   appendThinkingSteps,
   deriveMarkdownFromParts,
   ensureAnalysisParts,
-  formatReasoningTokenSummary,
   upsertFactRows,
   upsertProposalGroups,
   upsertSourceRows,
@@ -165,7 +164,7 @@ const commitAssistantDone = (
       : null
   const persistedReasoningText = message.reasoningText?.trim().length
     ? message.reasoningText
-    : formatReasoningTokenSummary(payload.usage)
+    : undefined
 
   return {
     ...message,

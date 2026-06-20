@@ -41,10 +41,10 @@ export function InsightsPanel({ anomalies, rebalancing }: InsightsPanelProps) {
                 <div>
                   <span className="text-rose-900 font-medium block mb-1">Expense Spike</span>
                   <span className="text-rose-700/60 font-mono">
-                    {s.period} (Z: {s.zscore.toFixed(1)})
+                    {s.period} (Z: {(s.zscore ?? 0).toFixed(1)})
                   </span>
                 </div>
-                <span className="font-mono text-rose-900">{formatCurrency(s.expense)}</span>
+                <span className="font-mono text-rose-900">{formatCurrency(s.expense ?? 0)}</span>
               </div>
             ))}
             {dupes.map((d, i) => (
@@ -54,7 +54,9 @@ export function InsightsPanel({ anomalies, rebalancing }: InsightsPanelProps) {
                   <span className="truncate pr-4">
                     {d.date}: {d.description}
                   </span>
-                  <span className="font-mono whitespace-nowrap">{formatCurrency(d.amount)}</span>
+                  <span className="font-mono whitespace-nowrap">
+                    {formatCurrency(d.amount ?? 0)}
+                  </span>
                 </div>
               </div>
             ))}

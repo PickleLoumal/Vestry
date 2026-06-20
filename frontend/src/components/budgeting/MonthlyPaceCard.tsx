@@ -91,7 +91,7 @@ function paceTickFillColor(filledIndex: number, filledCount: number): string {
   return '#77bba6'
 }
 
-function BudgetPaceTickStrip({
+export function BudgetPaceTickStrip({
   ratio,
   paceMarkerRatio,
   criticalRisk = false,

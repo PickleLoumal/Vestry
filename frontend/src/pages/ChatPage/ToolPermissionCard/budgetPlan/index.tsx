@@ -15,6 +15,7 @@ import { HugeiconsIcon } from '@hugeicons/react'
 import gsap from 'gsap'
 import { type ReactNode, useEffect, useRef, useState } from 'react'
 import type { ProposalItemView } from '../../proposals/types'
+import { MoneyParts } from '../shared/MoneyParts'
 import { type InlineFactRenderCtx, renderInlineFactRefs } from '../shared/factRefs'
 import { formatCellValue } from '../shared/formatters'
 import {
@@ -27,7 +28,7 @@ export type BudgetPlanScope = '' | 'this_month' | 'from_month'
 
 const DEFAULT_BUDGET_PLAN_ALLOCATION_PALETTE: BudgetAllocationPaletteName = 'earth'
 type CategoryAllocationVisualMode = 'sankey' | 'delta_lines' | 'composition_strip'
-const CATEGORY_ALLOCATION_VISUAL_MODE: CategoryAllocationVisualMode = 'composition_strip'
+const CATEGORY_ALLOCATION_VISUAL_MODE = 'composition_strip' as CategoryAllocationVisualMode
 
 gsap.registerPlugin(useGSAP)
 
@@ -309,21 +310,13 @@ const BudgetPlanMoney = ({
   lineThrough?: boolean
   unitClassName?: string
 }) => (
-  <span className="inline-flex items-baseline justify-end gap-1 tabular-nums">
-    <span className={cn(lineThrough ? 'line-through decoration-zinc-300' : null)}>
-      {sign}
-      {formatCellValue('amount', Math.abs(amount))}
-    </span>
-    <span
-      className={cn(
-        'text-[0.78em] font-normal tracking-normal',
-        lineThrough ? 'line-through decoration-zinc-300' : null,
-        unitClassName
-      )}
-    >
-      {currency}
-    </span>
-  </span>
+  <MoneyParts
+    amount={amount}
+    currency={currency}
+    sign={sign}
+    className={cn('inline-block text-right', lineThrough && 'line-through decoration-zinc-300')}
+    minorClassName={unitClassName}
+  />
 )
 
 const BudgetPlanEmptyValue = () => (
@@ -383,12 +376,7 @@ const BudgetPlanVarianceValue = ({
 }: {
   amount: number
   currency: string
-}) => (
-  <span className="inline-flex items-baseline justify-end gap-1 tabular-nums">
-    <span>{formatCellValue('amount', amount)}</span>
-    <span className="text-[0.78em] font-normal tracking-normal">{currency}²</span>
-  </span>
-)
+}) => <MoneyParts amount={amount} currency={`${currency}²`} className="inline-block text-right" />
 
 const compactBudgetPlanRows = (
   rows: Array<BudgetPlanStatsHoverRow | null>
@@ -609,7 +597,7 @@ const BudgetPlanApproveScopeDialog = ({
 }) => {
   const [open, setOpen] = useState(false)
   const [scope, setScope] = useState<BudgetPlanScope>('')
-  const scopeInputName = `${item.id}-budget-plan-scope`
+  const scopeInputName = `${item.item_id}-budget-plan-scope`
 
   useEffect(() => {
     if (!open) {

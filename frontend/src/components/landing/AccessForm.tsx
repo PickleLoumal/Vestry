@@ -1,5 +1,5 @@
-import { type FormEvent, useState } from 'react'
 import { getApiBaseUrl } from '@/shared/api/runtime'
+import { type FormEvent, useState } from 'react'
 
 export const CONTACT_EMAIL = 'hello@vestry.app'
 
@@ -8,8 +8,8 @@ type Status = 'idle' | 'submitting' | 'success' | 'error'
 /**
  * Inline "Request access" capture. Posts the email to the public
  * `/landing/access-requests` endpoint (idempotent by normalized email) and
- * reflects success / already-registered / error states. The CTA label stays
- * "Request access"; the alpha list is still onboarded by hand.
+ * reflects success / error states. The CTA label stays "Request access"; the
+ * alpha list is still onboarded by hand.
  */
 export function AccessForm({
   id,
@@ -48,14 +48,8 @@ export function AccessForm({
         throw new Error(`Request failed: ${res.status}`)
       }
 
-      const data = (await res.json().catch(() => ({}))) as Record<string, unknown>
-      const alreadyRegistered = data.already_registered === true
       setStatus('success')
-      setMessage(
-        alreadyRegistered
-          ? 'You’re already on the list — we reply in small batches.'
-          : `You’re on the list — we reply from ${CONTACT_EMAIL} in small batches.`
-      )
+      setMessage(`You’re on the list — we reply from ${CONTACT_EMAIL} in small batches.`)
     } catch {
       setStatus('error')
       setMessage('Something went wrong on our end. Try again, or email us directly.')

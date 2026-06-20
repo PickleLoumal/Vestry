@@ -20,6 +20,7 @@ import {
 } from '@/components/ui/Select'
 import { Field, FieldContent, FieldError, FieldGroup, FieldLabel } from '@/components/ui/field'
 import { Spinner } from '@/components/ui/spinner'
+import { Switch } from '@/components/ui/switch'
 import { Tabs, TabsList, TabsTrigger } from '@/components/ui/tabs'
 import { cn, formatCurrency } from '@/lib/utils'
 import type { TransactionType } from './TransactionTypeSelector'
@@ -211,6 +212,7 @@ export function AccountTransactionEditForm({
     dest?: string
   } | null>(null)
   const [categoryId, setCategoryId] = useState(() => transaction.category_id || '')
+  const [includeInEi, setIncludeInEi] = useState(() => transaction.exclude_from_ei !== true)
   const [formTag, setFormTag] = useState<string>(() =>
     resolveFormTagFromTags(transaction.tags, [...BUSINESS_TAG_FALLBACK])
   )
@@ -352,6 +354,7 @@ export function AccountTransactionEditForm({
         ...(type === 'transfer' ? { destination_account_id: destinationAccountId } : {}),
         category_id: categoryId || null,
         tags: updateTags,
+        exclude_from_ei: !includeInEi,
       })
       if (result.success) {
         const updated = result.transaction
@@ -673,6 +676,26 @@ export function AccountTransactionEditForm({
                 </Select>
               </FieldContent>
             </Field>
+
+            {showType && (
+              <Field>
+                <FieldLabel htmlFor="acct-tx-include-ei">Monthly income/expense</FieldLabel>
+                <FieldContent>
+                  <div className="flex items-center justify-between gap-4 rounded-lg border border-zinc-100 px-3 py-2.5">
+                    <span className="text-sm font-medium text-zinc-700">
+                      {includeInEi ? 'Included' : 'Excluded'}
+                    </span>
+                    <Switch
+                      id="acct-tx-include-ei"
+                      aria-label="Include in monthly income/expense"
+                      checked={includeInEi}
+                      onCheckedChange={setIncludeInEi}
+                      disabled={updateTransaction.isPending}
+                    />
+                  </div>
+                </FieldContent>
+              </Field>
+            )}
           </FieldGroup>
         </div>
       </div>

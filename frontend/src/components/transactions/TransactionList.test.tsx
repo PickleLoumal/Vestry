@@ -171,4 +171,64 @@ describe('TransactionCard — reporting currency display', () => {
     expect(screen.getByText(/Original HK\$1,000\.00/)).toBeInTheDocument()
     expect(screen.queryByText(/^-HK\$1,000\.00$/)).not.toBeInTheDocument()
   })
+
+  it('renders business tags in the transaction meta line', async () => {
+    const { TransactionCard } = await import('./TransactionCard')
+
+    renderWithClient(
+      <TransactionCard
+        transaction={{
+          id: 'tx-tags',
+          type: 'expense',
+          amount: 68,
+          currency: 'HKD',
+          amount_base: 68,
+          reporting_currency: 'HKD',
+          description: 'Coffee',
+          date: '2026-05-14',
+          source_account: 'HSBC',
+          source_account_id: 'acc-1',
+          destination_account: '',
+          destination_account_id: null,
+          category_name: 'Dining',
+          tags: ['Daily Expenses'],
+        }}
+      />
+    )
+
+    expect(screen.getByText('#Daily Expenses')).toBeInTheDocument()
+  })
+
+  it('uses subscription icon metadata from the transaction response', async () => {
+    const { TransactionCard } = await import('./TransactionCard')
+
+    const { container } = renderWithClient(
+      <TransactionCard
+        transaction={{
+          id: 'tx-subscription',
+          type: 'expense',
+          amount: 20,
+          currency: 'USD',
+          amount_base: 156,
+          reporting_currency: 'HKD',
+          description: 'Subscription: Unknown vendor',
+          date: '2026-05-14',
+          source_account: 'HSBC',
+          source_account_id: 'acc-1',
+          destination_account: '',
+          destination_account_id: null,
+          entry_kind: 'subscription_charge',
+          subscription_id: 'sub-1',
+          subscription_name: 'Golf Lab',
+          subscription_icon_key: '6745569530',
+          subscription_icon_url: 'https://cdn.example.test/golf-lab.png',
+          tags: ['subscription'],
+        }}
+      />
+    )
+
+    const img = container.querySelector('img')
+    expect(img).not.toBeNull()
+    expect(img).toHaveAttribute('src', 'https://cdn.example.test/golf-lab.png')
+  })
 })

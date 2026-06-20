@@ -1,8 +1,7 @@
 from __future__ import annotations
 
 from contextlib import asynccontextmanager
-from datetime import date
-from datetime import datetime, timezone
+from datetime import date, datetime, timezone
 from decimal import Decimal
 from uuid import uuid4
 
@@ -128,7 +127,7 @@ async def test_settle_statement_conversion_creates_adjustment_and_derives_fee_pe
                 },
             }
 
-    async def _fake_resolve_ledger_id(self, _session):
+    async def _fake_resolve_ledger_id(_self, _session):
         return ledger_id
 
     monkeypatch.setattr(installment_service, "session_scope", _fake_session_scope)
@@ -191,7 +190,7 @@ async def test_settle_statement_conversion_creates_adjustment_and_derives_fee_pe
     assert captured_payloads[0]["exclude_from_budget"] is True
     assert captured_payloads[0]["exclude_from_ei"] is True
     assert captured_payloads[1]["entry_kind"] == "installment_charge"
-    assert captured_payloads[1]["fx_fee_amount"] == Decimal("33.00")
+    assert "fx_fee_amount" not in captured_payloads[1]
     assert result["adjustment_transaction_id"] == "txn-1"
     assert result["installment"]["fee_per_period"] == 33.0
     assert result["confirmation"]["snapshot"]["summary"]["conversion_context"]["statement_note"] == (
@@ -199,7 +198,7 @@ async def test_settle_statement_conversion_creates_adjustment_and_derives_fee_pe
     )
 
 
-def test_settle_command_rejects_non_preset_tenor_and_conflicting_fee_inputs():
+def test_settle_command_rejects_non_preset_tenor_and_inconsistent_fee_inputs():
     with pytest.raises(ValueError):
         InstallmentSettlementCommand.from_mapping(
             {
@@ -215,6 +214,25 @@ def test_settle_command_rejects_non_preset_tenor_and_conflicting_fee_inputs():
             }
         )
 
+    command = InstallmentSettlementCommand.from_mapping(
+        {
+            "name": "Rounded fee mode",
+            "total_amount": "2963.80",
+            "currency": "HKD",
+            "frequency": "monthly",
+            "installments_total": 6,
+            "installment_amount": "502.27",
+            "fee_total": "49.79",
+            "fee_per_period": "8.30",
+            "settle_date": "2026-06-18",
+            "first_due_date": "2026-07-18",
+            "account_id": str(uuid4()),
+        }
+    )
+
+    assert command.fee_total == Decimal("49.79")
+    assert command.fee_per_period == Decimal("8.30")
+
     with pytest.raises(ValueError):
         InstallmentSettlementCommand.from_mapping(
             {
@@ -225,7 +243,7 @@ def test_settle_command_rejects_non_preset_tenor_and_conflicting_fee_inputs():
                 "installments_total": 6,
                 "installment_amount": "166.67",
                 "fee_total": "120",
-                "fee_per_period": "20",
+                "fee_per_period": "21",
                 "settle_date": "2026-04-14",
                 "first_due_date": "2026-05-14",
                 "account_id": str(uuid4()),

@@ -41,23 +41,29 @@ function TooltipTrigger({
   if (!context) {
     return children
   }
+  const childProps = children.props as {
+    onBlur?: (event: React.FocusEvent<HTMLElement>) => void
+    onFocus?: (event: React.FocusEvent<HTMLElement>) => void
+    onMouseEnter?: (event: React.MouseEvent<HTMLElement>) => void
+    onMouseLeave?: (event: React.MouseEvent<HTMLElement>) => void
+  }
 
   const triggerProps = {
     'aria-describedby': context.open ? context.contentId : undefined,
     onBlur: (event: React.FocusEvent<HTMLElement>) => {
-      children.props.onBlur?.(event)
+      childProps.onBlur?.(event)
       context.setOpen(false)
     },
     onFocus: (event: React.FocusEvent<HTMLElement>) => {
-      children.props.onFocus?.(event)
+      childProps.onFocus?.(event)
       context.setOpen(true)
     },
     onMouseEnter: (event: React.MouseEvent<HTMLElement>) => {
-      children.props.onMouseEnter?.(event)
+      childProps.onMouseEnter?.(event)
       context.setOpen(true)
     },
     onMouseLeave: (event: React.MouseEvent<HTMLElement>) => {
-      children.props.onMouseLeave?.(event)
+      childProps.onMouseLeave?.(event)
       context.setOpen(false)
     },
   }

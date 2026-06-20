@@ -1,6 +1,7 @@
 import { useId } from 'react'
 import { Layer, Rectangle, ResponsiveContainer, Sankey } from 'recharts'
 
+import { splitMoneyDisplayValue } from '../shared/MoneyParts'
 import { formatCellValue } from '../shared/formatters'
 import type { BudgetPlanAllocationRow } from './index'
 
@@ -61,6 +62,32 @@ const DEFAULT_BUDGET_ALLOCATION_PALETTE: BudgetAllocationPaletteName = 'earth'
 
 const MAX_TARGETS = 6
 const MIN_TARGET_LABEL_HEIGHT = 16
+
+const renderSankeyMoneyTspans = (amount: number, currency: string, firstDx?: number) => {
+  const display = `${formatCellValue('amount', amount)} ${currency}`
+  const parts = splitMoneyDisplayValue(display)
+  if (!parts) return display
+
+  return (
+    <>
+      <tspan className="fill-zinc-500 tabular-nums" dx={firstDx}>
+        {parts.sign}
+        {parts.integer}
+      </tspan>
+      {parts.fraction ? (
+        <tspan className="fill-zinc-500 tabular-nums" fontSize="0.78em">
+          {parts.fraction}
+        </tspan>
+      ) : null}
+      {parts.currency ? (
+        <tspan className="fill-zinc-500 tabular-nums" fontSize="0.78em" fontWeight={400}>
+          {' '}
+          {parts.currency}
+        </tspan>
+      ) : null}
+    </>
+  )
+}
 
 const rankedTargets = (rows: BudgetPlanAllocationRow[]) => {
   const nonZero = rows.filter((r) => r.amount > 0).sort((a, b) => b.amount - a.amount)
@@ -279,7 +306,7 @@ const SankeyNode = ({
           className="fill-zinc-400 tabular-nums"
           fontSize={11}
         >
-          {formatCellValue('amount', value)} {currency}
+          {renderSankeyMoneyTspans(value, currency)}
         </text>
       </Layer>
     )
@@ -318,9 +345,7 @@ const SankeyNode = ({
         <tspan className="fill-zinc-600" fontWeight={500}>
           {name}
         </tspan>
-        <tspan className="fill-zinc-400 tabular-nums" dx={8}>
-          {formatCellValue('amount', value)} {currency}
-        </tspan>
+        {renderSankeyMoneyTspans(value, currency, 8)}
       </text>
     </Layer>
   )

@@ -1,13 +1,13 @@
 import { Pencil, Trash2 } from 'lucide-react'
 
-import { CardNetworkLogo } from '@/components/accounts/CardNetworkLogo'
-import { resolveCardNetwork } from '@/components/accounts/cardNetwork'
+import { AccountCardPill } from '@/components/accounts/AccountCardPill'
 import { SubscriptionBrandMark } from '@/components/subscriptions/SubscriptionBrandMark'
 import { daysUntil } from '@/components/subscriptions/utils'
 import { Button } from '@/components/ui/Button'
 import { Badge } from '@/components/ui/badge'
 import { cn } from '@/lib/utils'
 import type { ProposalItemView } from '../../proposals/types'
+import { MoneyDisplayParts } from '../shared/MoneyParts'
 import { type ProposalLedgerDraftCtx, renderSubscriptionDraftControl } from '../shared/controls'
 import { initialDraftValueForField } from '../shared/drafts'
 import { asRecord, formatCellValue, humanizeKey } from '../shared/formatters'
@@ -210,55 +210,21 @@ const SUBSCRIPTION_BADGE_KEYS = new Set(['frequency', 'auto_post', 'category_id'
 type SubscriptionBadgeState = 'none' | 'new' | 'changed'
 type SubscriptionBadge = { key: string; label: string; state: SubscriptionBadgeState }
 
-function SubscriptionAccountValue({
-  value,
-  network,
-}: {
-  value: string
-  network: unknown
-}) {
-  const last4 = value.match(/(\d{4})\s*$/)?.[1]
-  const displayValue = last4 ? `•••• ${last4}` : value
-  const resolvedNetwork = resolveCardNetwork(typeof network === 'string' ? network : null, '')
-
-  if (resolvedNetwork === 'generic') {
-    return <>{displayValue}</>
-  }
-
-  return (
-    <span className="inline-flex items-center gap-1.5 rounded-full border border-zinc-200/70 bg-white px-2 py-0.5 text-xs font-medium text-zinc-900">
-      <CardNetworkLogo
-        network={resolvedNetwork}
-        className={resolvedNetwork === 'visa' ? 'h-2.5 shrink-0' : 'h-3.5 shrink-0'}
-      />
-      <span>{displayValue}</span>
-    </span>
-  )
-}
-
-const subscriptionAccountNetwork = (item: ProposalItemView): unknown => {
+const subscriptionAccountNetwork = (item: ProposalItemView): string | null => {
   const payload = asRecord(item.current_revision.payload)
   const details = asRecord(item.current_revision.details)
   const current = asRecord(details.current_subscription)
   const after = asRecord(details.after)
-  return (
+  const network =
     payload.account_card_network ??
     details.account_card_network ??
     after.account_card_network ??
     current.account_card_network
-  )
+  return typeof network === 'string' ? network : null
 }
 
 function SubscriptionHeroAmount({ value }: { value: string | null }) {
-  if (!value) return <>—</>
-  const match = value.match(/^(.+?)\s+([A-Z]{3})$/)
-  if (!match) return <>{value}</>
-  return (
-    <>
-      <span>{match[1]}</span>
-      <span className="text-[0.78em] font-medium tracking-normal">{match[2]}</span>
-    </>
-  )
+  return <MoneyDisplayParts value={value} />
 }
 
 /** Whether a badge field is newly set (green) or modified (amber) in this update. */
@@ -632,18 +598,16 @@ export const renderSubscriptionCard = (
               )
               const displayNode =
                 row.key === 'account_id' && row.after ? (
-                  <SubscriptionAccountValue
+                  <AccountCardPill
                     value={row.after}
                     network={subscriptionAccountNetwork(item)}
+                    size="sm"
                   />
                 ) : (
                   row.after
                 )
               return (
-                <div
-                  key={row.key}
-                  className="flex flex-row items-baseline gap-4 py-3"
-                >
+                <div key={row.key} className="flex flex-row items-baseline gap-4 py-3">
                   <span className="w-40 shrink-0 text-[13px] font-normal text-zinc-500 sm:w-44">
                     {row.label}
                   </span>
@@ -669,10 +633,7 @@ export const renderSubscriptionCard = (
               )
             })}
             {editingExtraFields.map((field) => (
-              <div
-                key={field.key}
-                className="flex flex-row items-baseline gap-4 py-3"
-              >
+              <div key={field.key} className="flex flex-row items-baseline gap-4 py-3">
                 <span className="w-40 shrink-0 text-[13px] font-normal text-zinc-500 sm:w-44">
                   {field.label}
                 </span>

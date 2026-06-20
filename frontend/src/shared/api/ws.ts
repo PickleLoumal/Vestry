@@ -23,7 +23,10 @@ export type ChatClientOp =
       query: string
       provider?: string | null
       provider_model?: string | null
-      provider_options?: { thinking?: boolean } | null
+      provider_options?: {
+        thinking?: boolean
+        reasoning_effort?: 'high' | 'max'
+      } | null
       current_route?: string | null
       active_ledger_id?: string | null
       enable_web_search?: boolean

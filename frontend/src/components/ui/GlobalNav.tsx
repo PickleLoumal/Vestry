@@ -1,3 +1,4 @@
+import { VestryLogo } from '@/components/brand/VestryLogo'
 import { cn } from '@/lib/utils'
 import { WeatherIcon } from '@/pages/ChatPage/ContextBar'
 import { useEnvironmentContext } from '@/pages/ChatPage/useEnvironmentContext'
@@ -294,8 +295,8 @@ export function GlobalNav({ marketData, marketLoading = false }: GlobalNavProps)
           </div>
 
           <div className="globalnav-brand-container">
-            <Link to="/" className="globalnav-brand">
-              Vestry.
+            <Link to="/" className="globalnav-brand" aria-label="Vestry home">
+              <VestryLogo className="globalnav-brand-logo" />
             </Link>
           </div>
 

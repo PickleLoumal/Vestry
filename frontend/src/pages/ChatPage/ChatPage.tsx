@@ -6,7 +6,7 @@ import { cn } from '@/lib/utils'
 import { format } from 'date-fns'
 import { AnimatePresence, motion } from 'framer-motion'
 import { List, RotateCw } from 'lucide-react'
-import { type UIEvent, useCallback, useEffect, useMemo, useState } from 'react'
+import { type UIEvent, useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { useOutletContext } from 'react-router-dom'
 import { AskQuestionCard } from './AskQuestionCard'
 import { ChatInput } from './ChatInput'
@@ -38,6 +38,8 @@ export default function ChatPage() {
   const { me } = useUserAuth()
   const [suggestedTasks, setSuggestedTasks] = useState(() => pickRandomSuggestedTasks())
   const [transcriptView, setTranscriptView] = useState<ChatTranscriptView>('answer')
+  const [composerReservePx, setComposerReservePx] = useState(160)
+  const composerReserveObserverRef = useRef<ResizeObserver | null>(null)
   const greetingName = me?.displayName?.trim() || me?.username || 'there'
 
   const showNextSuggestedGroup = useCallback(() => {
@@ -83,6 +85,7 @@ export default function ChatPage() {
     messagesEndRef,
     tailSpacerRef,
     scrollContainerRef,
+    scrollContentRef,
   } = useChatPageController()
 
   const latestTurnAnchorIndex = useMemo(() => {
@@ -107,6 +110,33 @@ export default function ChatPage() {
       ;(activeMessageRef as { current: HTMLDivElement | null }).current = node
     },
     [activeMessageRef]
+  )
+
+  const handleComposerReserveRef = useCallback((node: HTMLDivElement | null) => {
+    composerReserveObserverRef.current?.disconnect()
+    composerReserveObserverRef.current = null
+
+    if (!node || typeof ResizeObserver === 'undefined') {
+      return
+    }
+
+    const updateReserve = () => {
+      const nextReserve = Math.max(104, Math.ceil(node.getBoundingClientRect().height + 32))
+      setComposerReservePx((current) => (current === nextReserve ? current : nextReserve))
+    }
+
+    updateReserve()
+    const observer = new ResizeObserver(updateReserve)
+    observer.observe(node)
+    composerReserveObserverRef.current = observer
+  }, [])
+
+  useEffect(
+    () => () => {
+      composerReserveObserverRef.current?.disconnect()
+      composerReserveObserverRef.current = null
+    },
+    []
   )
 
   /** Last strategist row in transcript — Facts / Sources tabs scope to this message only. */
@@ -383,52 +413,60 @@ export default function ChatPage() {
                       transcriptView === 'answer' ? 'z-[1]' : 'pointer-events-none invisible z-0'
                     )}
                   >
-                    <div className="mx-auto max-w-6xl px-8 pt-12 pb-48 md:px-16">
-                      <div className="space-y-16 md:space-y-24">
-                        <AnimatePresence initial={false}>
-                          {chatHistory.map((msg, index) => (
-                            <motion.div
-                              key={msg.id}
-                              initial={{ opacity: 0 }}
-                              animate={{ opacity: 1 }}
-                              transition={{
-                                duration: 0.5,
-                                ease: [0.23, 1, 0.32, 1],
-                                delay: index === chatHistory.length - 1 ? 0 : 0.1,
-                              }}
-                            >
-                              <div
-                                ref={
-                                  index === latestTurnAnchorIndex
-                                    ? handleActiveMessageRef
-                                    : undefined
-                                }
+                    <div
+                      ref={scrollContentRef}
+                      className="px-8 pt-12 md:px-16"
+                      style={{
+                        paddingBottom: `calc(${composerReservePx}px + env(safe-area-inset-bottom))`,
+                      }}
+                    >
+                      <div className="mx-auto w-full max-w-3xl">
+                        <div className="space-y-16 md:space-y-24">
+                          <AnimatePresence initial={false}>
+                            {chatHistory.map((msg, index) => (
+                              <motion.div
+                                key={msg.id}
+                                initial={{ opacity: 0 }}
+                                animate={{ opacity: 1 }}
+                                transition={{
+                                  duration: 0.5,
+                                  ease: [0.23, 1, 0.32, 1],
+                                  delay: index === chatHistory.length - 1 ? 0 : 0.1,
+                                }}
                               >
-                                {msg.role === 'strategist' ? (
-                                  <StructuredStrategistRow
-                                    msg={msg}
-                                    onFactSelect={handleFactSelect}
-                                    onApproveProposalGroup={handleApproveProposalGroup}
-                                    onApproveProposalGroupItem={handleApproveProposalGroupItem}
-                                    onRejectProposalGroup={handleRejectProposalGroup}
-                                    onRejectProposalGroupItem={handleRejectProposalGroupItem}
-                                    onEditProposalGroupItem={handleEditProposalGroupItem}
-                                    onFeedback={handleMessageFeedback}
-                                    onToolPermissionDecision={handleToolPermissionDecision}
-                                    onAskUserQuestionSubmit={handleAskUserQuestionSubmit}
-                                    onRegenerate={handleRegenerate}
-                                  />
-                                ) : (
-                                  <TranscriptRow msg={msg} onEditMessage={handleEditMessage} />
-                                )}
-                              </div>
-                            </motion.div>
-                          ))}
-                        </AnimatePresence>
+                                <div
+                                  ref={
+                                    index === latestTurnAnchorIndex
+                                      ? handleActiveMessageRef
+                                      : undefined
+                                  }
+                                >
+                                  {msg.role === 'strategist' ? (
+                                    <StructuredStrategistRow
+                                      msg={msg}
+                                      onFactSelect={handleFactSelect}
+                                      onApproveProposalGroup={handleApproveProposalGroup}
+                                      onApproveProposalGroupItem={handleApproveProposalGroupItem}
+                                      onRejectProposalGroup={handleRejectProposalGroup}
+                                      onRejectProposalGroupItem={handleRejectProposalGroupItem}
+                                      onEditProposalGroupItem={handleEditProposalGroupItem}
+                                      onFeedback={handleMessageFeedback}
+                                      onToolPermissionDecision={handleToolPermissionDecision}
+                                      onAskUserQuestionSubmit={handleAskUserQuestionSubmit}
+                                      onRegenerate={handleRegenerate}
+                                    />
+                                  ) : (
+                                    <TranscriptRow msg={msg} onEditMessage={handleEditMessage} />
+                                  )}
+                                </div>
+                              </motion.div>
+                            ))}
+                          </AnimatePresence>
+                        </div>
+                        <div ref={messagesEndRef} />
+                        <div ref={tailSpacerRef} data-chat-tail-spacer aria-hidden />
+                        <div data-chat-collapse-reserve aria-hidden />
                       </div>
-                      <div ref={messagesEndRef} />
-                      <div ref={tailSpacerRef} data-chat-tail-spacer aria-hidden />
-                      <div data-chat-collapse-reserve aria-hidden />
                     </div>
                   </div>
 
@@ -493,38 +531,48 @@ export default function ChatPage() {
                       aria-hidden
                     />
                   ) : null}
-                  <div className="pointer-events-none relative z-[1] flex w-full max-w-3xl flex-col">
+                  <div
+                    ref={handleComposerReserveRef}
+                    className="pointer-events-none relative z-[1] flex w-full max-w-3xl flex-col"
+                  >
                     {pendingAskQuestions.map(
-                      ({ messageId, permission, toolPermissions, facts, verifiedClaims, selectedFactId }) => (
-                      <div
-                        key={permission.callId}
-                        className="pointer-events-auto relative z-[2] mx-auto w-full max-w-[min(45rem,96%)] shrink-0"
-                      >
-                        <AskQuestionCard
-                          permission={permission}
-                          disabled={!handleAskUserQuestionSubmit}
-                          className="w-full"
-                          facts={facts}
-                          verifiedClaims={verifiedClaims}
-                          selectedFactId={selectedFactId}
-                          onFactSelect={(factId) => handleFactSelect(messageId, factId)}
-                          onSubmit={async (answers) => {
-                            if (!handleAskUserQuestionSubmit) return
-                            const latest =
-                              toolPermissions.find(
-                                (candidate) => candidate.callId === permission.callId
-                              ) ?? permission
-                            await handleAskUserQuestionSubmit(messageId, latest, answers)
-                          }}
-                          onCancel={async () => {
-                            const latest =
-                              toolPermissions.find(
-                                (candidate) => candidate.callId === permission.callId
-                              ) ?? permission
-                            await handleToolPermissionDecision(messageId, latest, false)
-                          }}
-                        />
-                      </div>
+                      ({
+                        messageId,
+                        permission,
+                        toolPermissions,
+                        facts,
+                        verifiedClaims,
+                        selectedFactId,
+                      }) => (
+                        <div
+                          key={permission.callId}
+                          className="pointer-events-auto relative z-[2] mx-auto w-full max-w-[min(45rem,96%)] shrink-0"
+                        >
+                          <AskQuestionCard
+                            permission={permission}
+                            disabled={!handleAskUserQuestionSubmit}
+                            className="w-full"
+                            facts={facts}
+                            verifiedClaims={verifiedClaims}
+                            selectedFactId={selectedFactId}
+                            onFactSelect={(factId) => handleFactSelect(messageId, factId)}
+                            onSubmit={async (answers) => {
+                              if (!handleAskUserQuestionSubmit) return
+                              const latest =
+                                toolPermissions.find(
+                                  (candidate) => candidate.callId === permission.callId
+                                ) ?? permission
+                              await handleAskUserQuestionSubmit(messageId, latest, answers)
+                            }}
+                            onCancel={async () => {
+                              const latest =
+                                toolPermissions.find(
+                                  (candidate) => candidate.callId === permission.callId
+                                ) ?? permission
+                              await handleToolPermissionDecision(messageId, latest, false)
+                            }}
+                          />
+                        </div>
                       )
                     )}
                     {transcriptView === 'answer' ? (

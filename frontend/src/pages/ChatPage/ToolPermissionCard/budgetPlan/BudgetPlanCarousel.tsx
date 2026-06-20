@@ -4,8 +4,8 @@ import { startTransition, useCallback, useEffect, useRef, useState } from 'react
 import { cn } from '@/lib/utils'
 import type { ProposalItemView } from '../../proposals/types'
 import type { InlineFactRenderCtx } from '../shared/factRefs'
+import type { BudgetAllocationPaletteName } from './BudgetAllocationSankey'
 import {
-  type BudgetAllocationPaletteName,
   type BudgetPlanScope,
   budgetPlanScenarioTitle,
   renderBudgetPlanScenarioCard,

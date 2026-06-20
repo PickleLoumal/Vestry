@@ -183,9 +183,11 @@ export function useChatPageController() {
     messagesEndRef,
     tailSpacerRef,
     scrollContainerRef,
+    scrollContentRef,
     handleScroll,
     handleUserScrollIntent,
     requestScrollToActiveMessage,
+    scrollTranscriptToBottom,
   } = useChatScroll({
     chatHistory,
     isProcessing,
@@ -277,7 +279,7 @@ export function useChatPageController() {
         const messages = history.length ? buildChatHistoryFromHistory(history, 1) : []
         const nextId = messages.length ? Math.max(...messages.map((m) => m.id)) + 1 : 1
         store.hydrateLegacy(id, messages, nextId)
-        requestScrollToActiveMessage()
+        scrollTranscriptToBottom()
       } catch (error) {
         if (isStale()) {
           return
@@ -286,7 +288,7 @@ export function useChatPageController() {
         store.hydrateLegacy(id, [], 1)
       }
     },
-    [store, requestScrollToActiveMessage]
+    [store, scrollTranscriptToBottom]
   )
 
   useEffect(() => {
@@ -415,8 +417,9 @@ export function useChatPageController() {
     async (id: string) => {
       setActiveSession(id)
       bindSession(id)
+      scrollTranscriptToBottom()
     },
-    [bindSession, setActiveSession]
+    [bindSession, scrollTranscriptToBottom, setActiveSession]
   )
 
   const handleNewSession = useCallback(() => {
@@ -827,5 +830,6 @@ export function useChatPageController() {
     messagesEndRef,
     tailSpacerRef,
     scrollContainerRef,
+    scrollContentRef,
   }
 }

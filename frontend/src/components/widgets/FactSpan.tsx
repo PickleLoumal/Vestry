@@ -11,7 +11,7 @@ import {
 } from 'react'
 import { createPortal } from 'react-dom'
 
-import { StatementStatusIcon } from '@/components/accounts/StatementStatusIcon'
+import { ConfidenceMeter, type MatchConfidence } from '@/components/common'
 import type { FactRow, VerifiedClaim } from '@/shared/api/streaming'
 import { cn } from '../../lib/utils'
 
@@ -341,29 +341,22 @@ const FactFormula = ({ tex }: { tex: string }) => {
   )
 }
 
-const FactVerificationRing = ({ verification }: { verification: VerifiedClaim }) => {
+const verificationConfidenceLevel = (confidence: number): MatchConfidence => {
+  if (confidence >= 0.9) return 'high'
+  if (confidence >= 0.7) return 'medium'
+  return 'low'
+}
+
+const FactVerificationIndicator = ({ verification }: { verification: VerifiedClaim }) => {
   const percent = Math.round(verification.confidence * 100)
-  const status = percent >= 100 ? 'paid' : percent <= 0 ? 'open' : 'partially_paid'
+  const label = `${percent}% ${verification.match_type}`
   return (
-    <span
-      className="inline-flex shrink-0 items-center justify-start gap-1.5"
-      title={`${percent}% ${verification.match_type}`}
-      aria-label={`${percent}% ${verification.match_type}`}
-    >
-      <StatementStatusIcon
-        progressPercent={percent}
-        status={status}
-        size={15.5}
-        radius={5.6}
-        strokeWidth={1.25}
-        badgeSize={11.5}
-        badgeIconSize={9.5}
-        badgeOffsetX={2.8}
-        badgeOffsetY={2}
-        checkStrokeWidth={3.3}
-      />
-      <span className="text-[10px] tabular-nums text-zinc-700">{percent}%</span>
-    </span>
+    <ConfidenceMeter
+      level={verificationConfidenceLevel(verification.confidence)}
+      percent={percent}
+      title={label}
+      aria-label={label}
+    />
   )
 }
 
@@ -570,7 +563,7 @@ export const FactSpan = ({
                   <span className="block min-w-0 flex-1 truncate text-[11px] font-medium text-zinc-900">
                     {header.title}
                   </span>
-                  {verification ? <FactVerificationRing verification={verification} /> : null}
+                  {verification ? <FactVerificationIndicator verification={verification} /> : null}
                 </div>
                 {header.subtitle && (
                   <p className="mt-1 min-w-0 truncate text-[10px] text-zinc-500">

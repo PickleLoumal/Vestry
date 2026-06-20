@@ -162,6 +162,7 @@ export const listCuratedMemoryMemoryCuratedGetResponse = zod
  * @summary Create Curated Memory
  */
 export const createCuratedMemoryMemoryCuratedPostHeader = zod.object({
+  'X-Vestry-User': zod.union([zod.string(), zod.null()]).optional(),
   authorization: zod.union([zod.string(), zod.null()]).optional(),
 })
 
@@ -257,6 +258,7 @@ export const getDreamProfileMemoryDreamProfileGetResponse = zod
  * @summary Patch Dream Profile
  */
 export const patchDreamProfileMemoryDreamProfilePatchHeader = zod.object({
+  'X-Vestry-User': zod.union([zod.string(), zod.null()]).optional(),
   authorization: zod.union([zod.string(), zod.null()]).optional(),
 })
 
@@ -319,6 +321,7 @@ export const editCuratedMemoryMemoryCuratedMemoryIdPatchParams = zod.object({
 })
 
 export const editCuratedMemoryMemoryCuratedMemoryIdPatchHeader = zod.object({
+  'X-Vestry-User': zod.union([zod.string(), zod.null()]).optional(),
   authorization: zod.union([zod.string(), zod.null()]).optional(),
 })
 
@@ -383,6 +386,7 @@ export const deleteCuratedMemoryMemoryCuratedMemoryIdDeleteQueryParams = zod.obj
 })
 
 export const deleteCuratedMemoryMemoryCuratedMemoryIdDeleteHeader = zod.object({
+  'X-Vestry-User': zod.union([zod.string(), zod.null()]).optional(),
   authorization: zod.union([zod.string(), zod.null()]).optional(),
 })
 
@@ -494,6 +498,7 @@ export const getDreamStatusMemoryDreamStatusGetResponse = zod
  * @summary Update Dream Preferences
  */
 export const updateDreamPreferencesMemoryDreamStatusPatchHeader = zod.object({
+  'X-Vestry-User': zod.union([zod.string(), zod.null()]).optional(),
   authorization: zod.union([zod.string(), zod.null()]).optional(),
 })
 
@@ -526,6 +531,7 @@ export const createDreamRunMemoryDreamRunsPostQueryParams = zod.object({
 })
 
 export const createDreamRunMemoryDreamRunsPostHeader = zod.object({
+  'X-Vestry-User': zod.union([zod.string(), zod.null()]).optional(),
   authorization: zod.union([zod.string(), zod.null()]).optional(),
 })
 
@@ -822,6 +828,7 @@ export const cancelDreamRunMemoryDreamRunsRunIdCancelPostQueryParams = zod.objec
 })
 
 export const cancelDreamRunMemoryDreamRunsRunIdCancelPostHeader = zod.object({
+  'X-Vestry-User': zod.union([zod.string(), zod.null()]).optional(),
   authorization: zod.union([zod.string(), zod.null()]).optional(),
 })
 
@@ -2986,6 +2993,10 @@ export const getAccountPreviewAccountsAccountIdPreviewGetResponse = zod
 /**
  * @summary Read Accounts Summary
  */
+export const readAccountsSummaryAccountsReadSummaryGetHeader = zod.object({
+  authorization: zod.union([zod.string(), zod.null()]).optional(),
+})
+
 export const readAccountsSummaryAccountsReadSummaryGetResponseAccountsItemCardNetworkDefault =
   'generic'
 
@@ -3047,6 +3058,11 @@ export const readAccountsSummaryAccountsReadSummaryGetResponse = zod.object({
 export const readCreditCardStatementPreviewAccountsCreditCardsStatementPreviewGetQueryParams =
   zod.object({
     account_id: zod.union([zod.string(), zod.null()]).optional(),
+  })
+
+export const readCreditCardStatementPreviewAccountsCreditCardsStatementPreviewGetHeader =
+  zod.object({
+    authorization: zod.union([zod.string(), zod.null()]).optional(),
   })
 
 export const readCreditCardStatementPreviewAccountsCreditCardsStatementPreviewGetResponse =
@@ -9021,7 +9037,7 @@ export const createAccessRequestLandingAccessRequestsPostResponse = zod
     already_registered: zod.boolean().optional(),
   })
   .describe(
-    'Response for a submitted access request.\n\n``already_registered`` lets the client show a "you\'re already on the list"\nstyle confirmation without leaking whether brand-new rows were created.'
+    'Response for a submitted access request.\n\n``already_registered`` is retained for client compatibility but the public\nendpoint does not set it based on stored lead existence.'
   )
 
 /**

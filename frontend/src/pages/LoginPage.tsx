@@ -1,3 +1,4 @@
+import { VestryLogo } from '@/components/brand/VestryLogo'
 import { Button } from '@/components/ui/Button'
 import { Input } from '@/components/ui/Input'
 import { useUserAuth } from '@/contexts/UserAuthContext'
@@ -9,8 +10,8 @@ const CONTACT_EMAIL = 'hello@vestry.app'
 
 function VestryMark() {
   return (
-    <span className="flex size-8 items-center justify-center rounded-full bg-zinc-950">
-      <img src="/vestry-icon.png" alt="" className="h-5 w-4 object-contain invert" />
+    <span className="flex size-8 items-center justify-center rounded-full bg-white">
+      <VestryLogo className="size-6" />
     </span>
   )
 }

@@ -2,17 +2,26 @@ from __future__ import annotations
 
 from datetime import date
 from decimal import Decimal
+from uuid import UUID
 
 from fastapi import FastAPI
 from fastapi.testclient import TestClient
 
 from vestry.domain.entities.transaction import Transaction, TransactionType
+from vestry.presentation.dependencies import CurrentUser, get_current_user
 from vestry.presentation.routers import transactions
 
 
 def _transactions_app() -> FastAPI:
     app = FastAPI()
     app.include_router(transactions.router, prefix="/transactions")
+    app.dependency_overrides[get_current_user] = lambda: CurrentUser(
+        id=UUID("00000000-0000-0000-0000-000000000001"),
+        username="dev-token",
+        display_name=None,
+        avatar_url=None,
+        is_admin=True,
+    )
     return app
 
 
@@ -47,6 +56,7 @@ def _service_result() -> dict[str, object]:
             "amount": 88.2,
             "currency": "HKD",
             "amount_base": 88.2,
+            "reporting_currency": "HKD",
             "entry_kind": "foreign_purchase",
             "original_amount": 1680.0,
             "original_currency": "JPY",
@@ -70,17 +80,23 @@ def _service_result() -> dict[str, object]:
     }
 
 
-def test_create_transaction_routes_multi_currency_fields_to_write_service(monkeypatch) -> None:
+def test_create_transaction_routes_multi_currency_fields_to_write_service(
+    monkeypatch,
+) -> None:
     class _WriteService:
         def __init__(self) -> None:
             self.payload: dict[str, object] | None = None
 
-        async def create_transaction(self, payload: dict[str, object]) -> dict[str, object]:
+        async def create_transaction(
+            self, payload: dict[str, object]
+        ) -> dict[str, object]:
             self.payload = payload
             return _service_result()
 
     service = _WriteService()
-    monkeypatch.setattr(transactions, "_get_write_service", lambda: service, raising=False)
+    monkeypatch.setattr(
+        transactions, "_get_write_service", lambda: service, raising=False
+    )
     client = TestClient(_transactions_app())
 
     response = client.post(
@@ -107,7 +123,9 @@ def test_create_transaction_routes_multi_currency_fields_to_write_service(monkey
     assert body["transaction"]["category_path"] == "Travel"
 
 
-def test_update_transaction_routes_multi_currency_fields_to_write_service(monkeypatch) -> None:
+def test_update_transaction_routes_multi_currency_fields_to_write_service(
+    monkeypatch,
+) -> None:
     class _WriteService:
         def __init__(self) -> None:
             self.payload: dict[str, object] | None = None
@@ -123,7 +141,9 @@ def test_update_transaction_routes_multi_currency_fields_to_write_service(monkey
             return _service_result()
 
     service = _WriteService()
-    monkeypatch.setattr(transactions, "_get_write_service", lambda: service, raising=False)
+    monkeypatch.setattr(
+        transactions, "_get_write_service", lambda: service, raising=False
+    )
     client = TestClient(_transactions_app())
 
     response = client.put(
@@ -148,14 +168,16 @@ def test_update_transaction_preserves_explicit_nulls_for_fx_reset(monkeypatch) -
 
         async def update_transaction(
             self,
-            transaction_id: str,
+            _transaction_id: str,
             payload: dict[str, object],
         ) -> dict[str, object]:
             self.payload = payload
             return _service_result()
 
     service = _WriteService()
-    monkeypatch.setattr(transactions, "_get_write_service", lambda: service, raising=False)
+    monkeypatch.setattr(
+        transactions, "_get_write_service", lambda: service, raising=False
+    )
     client = TestClient(_transactions_app())
     payload = _foreign_purchase_payload()
     payload.update(
@@ -187,11 +209,15 @@ def test_update_transaction_preserves_explicit_nulls_for_fx_reset(monkeypatch) -
 
 def test_create_transaction_rejects_legacy_category_name_contract(monkeypatch) -> None:
     class _WriteService:
-        async def create_transaction(self, payload: dict[str, object]) -> dict[str, object]:
+        async def create_transaction(
+            self, payload: dict[str, object]
+        ) -> dict[str, object]:
             raise AssertionError(f"write service should not run: {payload}")
 
     service = _WriteService()
-    monkeypatch.setattr(transactions, "_get_write_service", lambda: service, raising=False)
+    monkeypatch.setattr(
+        transactions, "_get_write_service", lambda: service, raising=False
+    )
     client = TestClient(_transactions_app())
     payload = _foreign_purchase_payload()
     payload.pop("category_id")
@@ -208,8 +234,15 @@ def test_create_transaction_rejects_legacy_category_name_contract(monkeypatch) -
 
 def test_list_transactions_includes_journal_fx_fields(monkeypatch) -> None:
     class _Repo:
-        async def get_page(self, page: int, limit: int, tag: str | None = None):
-            _ = page, limit, tag
+        async def get_page(
+            self,
+            page: int,
+            limit: int,
+            tag: str | None = None,
+            category_id: str | None = None,
+            include_descendants: bool = True,
+        ):
+            _ = page, limit, tag, category_id, include_descendants
             return (
                 [
                     Transaction(
@@ -225,6 +258,11 @@ def test_list_transactions_includes_journal_fx_fields(monkeypatch) -> None:
                         tags=["travel"],
                         journal_entry_id="journal-1",
                         entry_kind="foreign_purchase",
+                        subscription_id="sub-1",
+                        subscription_name="Claude Pro",
+                        subscription_source_url="https://apps.apple.com/us/app/claude-by-anthropic/id6473753684",
+                        subscription_icon_key="claude",
+                        subscription_icon_url="https://cdn.example.test/claude.png",
                         original_amount=Decimal("1680"),
                         original_currency="JPY",
                         settled_amount=Decimal("88.2"),
@@ -237,6 +275,9 @@ def test_list_transactions_includes_journal_fx_fields(monkeypatch) -> None:
                 ],
                 1,
             )
+
+        async def get_reporting_currency(self) -> str:
+            return "HKD"
 
     monkeypatch.setattr(transactions, "_get_repo", lambda: _Repo(), raising=False)
     client = TestClient(_transactions_app())
@@ -251,6 +292,14 @@ def test_list_transactions_includes_journal_fx_fields(monkeypatch) -> None:
     tx = body["transactions"][0]
     assert tx["journal_entry_id"] == "journal-1"
     assert tx["entry_kind"] == "foreign_purchase"
+    assert tx["subscription_id"] == "sub-1"
+    assert tx["subscription_name"] == "Claude Pro"
+    assert (
+        tx["subscription_source_url"]
+        == "https://apps.apple.com/us/app/claude-by-anthropic/id6473753684"
+    )
+    assert tx["subscription_icon_key"] == "claude"
+    assert tx["subscription_icon_url"] == "https://cdn.example.test/claude.png"
     assert tx["original_currency"] == "JPY"
     assert tx["settled_currency"] == "HKD"
     assert tx["executed_fx_rate"] == 0.0525

@@ -358,8 +358,6 @@ describe('runtimeEventProjector', () => {
       'sources',
       'facts',
       'thinking_chunks',
-      'reasoning_text',
-      'thinking_chunks',
       'artifacts',
       'sources',
       'answer_delta',
@@ -404,9 +402,7 @@ describe('runtimeEventProjector', () => {
     ])
 
     const reasoningEffects = effects.filter((effect) => effect.type === 'reasoning_text')
-    expect(reasoningEffects).toEqual([
-      { type: 'reasoning_text', text: 'Checking the final answer.' },
-    ])
+    expect(reasoningEffects).toEqual([])
 
     const done = effects.find((effect) => effect.type === 'assistant_done')
     expect(done).toMatchObject({

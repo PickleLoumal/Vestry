@@ -53,6 +53,11 @@ class Transaction:
     external_id: str | None = None
     journal_entry_id: str | None = None
     entry_kind: str | None = None
+    subscription_id: str | None = None
+    subscription_name: str | None = None
+    subscription_source_url: str | None = None
+    subscription_icon_key: str | None = None
+    subscription_icon_url: str | None = None
     original_amount: Decimal | None = None
     original_currency: str | None = None
     settled_amount: Decimal | None = None
@@ -105,6 +110,11 @@ class Transaction:
             external_id=self.external_id,
             journal_entry_id=self.journal_entry_id,
             entry_kind=self.entry_kind,
+            subscription_id=self.subscription_id,
+            subscription_name=self.subscription_name,
+            subscription_source_url=self.subscription_source_url,
+            subscription_icon_key=self.subscription_icon_key,
+            subscription_icon_url=self.subscription_icon_url,
             original_amount=self.original_amount,
             original_currency=self.original_currency,
             settled_amount=self.settled_amount,
@@ -120,4 +130,7 @@ class Transaction:
 
     def __str__(self) -> str:
         """Human-readable representation."""
-        return f"{self.date} | {self.transaction_type.value} | {self.currency} {self.amount} | {self.description}"
+        return (
+            f"{self.date} | {self.transaction_type.value} | "
+            f"{self.currency} {self.amount} | {self.description}"
+        )

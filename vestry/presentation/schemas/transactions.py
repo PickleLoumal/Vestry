@@ -79,9 +79,12 @@ class TransactionCreateRequest(BaseModel):
     ]
     source_account_id: Annotated[str, Field(description="Source account ID")]
     destination_account_id: str | None = Field(
-        default=None, description="Destination account ID (optional, used for transfers)"
+        default=None,
+        description="Destination account ID (optional, used for transfers)",
     )
-    category_id: str | None = Field(default=None, description="Leaf category ID (optional)")
+    category_id: str | None = Field(
+        default=None, description="Leaf category ID (optional)"
+    )
     tags: list[str] = Field(default_factory=list, description="Optional tags")
     exclude_from_budget: bool = Field(
         default=False,
@@ -126,7 +129,7 @@ class TransactionParseRequest(BaseModel):
 
 
 class TransactionParseResponse(BaseModel):
-    """Parsed transaction - ready for create API. Same shape as TransactionCreateRequest."""
+    """Parsed transaction, ready for the create API."""
 
     model_config = ConfigDict(strict=True)
 
@@ -205,13 +208,26 @@ class TransactionResponse(BaseModel):
     currency: str
     amount_base: float = Field(
         ...,
-        description="Absolute flow magnitude in ledger reporting currency (for consistent E/I aggregates)",
+        description=(
+            "Absolute flow magnitude in ledger reporting currency "
+            "(for consistent E/I aggregates)"
+        ),
     )
     reporting_currency: str = Field(
         ...,
         description="Ledger reporting currency used for amount_base.",
     )
     entry_kind: str | None = None
+    subscription_id: str | None = Field(
+        default=None,
+        description=(
+            "Source subscription id when this row is a posted subscription charge."
+        ),
+    )
+    subscription_name: str | None = None
+    subscription_source_url: str | None = None
+    subscription_icon_key: str | None = None
+    subscription_icon_url: str | None = None
     original_amount: float | None = None
     original_currency: str | None = None
     settled_amount: float | None = None

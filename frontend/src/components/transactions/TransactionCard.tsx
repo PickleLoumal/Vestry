@@ -29,10 +29,15 @@ function TransactionMark({ transaction }: { transaction: TransactionResponse }) 
   const type = transaction.type
 
   if (kind === 'subscription_charge') {
-    const vendorName = (transaction.description ?? '').replace(SUBSCRIPTION_DESCRIPTION_PREFIX, '')
+    const vendorName =
+      transaction.subscription_name ??
+      (transaction.description ?? '').replace(SUBSCRIPTION_DESCRIPTION_PREFIX, '')
     return (
       <SubscriptionBrandMark
         name={vendorName || 'Subscription'}
+        sourceUrl={transaction.subscription_source_url}
+        iconKey={transaction.subscription_icon_key}
+        iconUrl={transaction.subscription_icon_url}
         size="sm"
         className="shadow-none ring-1 ring-inset ring-zinc-200/70"
       />
@@ -86,6 +91,7 @@ export function TransactionCard({ transaction, onEdit, className }: TransactionC
   const categoryLabel = categoryMeta
     ? [categoryMeta.parent, categoryMeta.child].filter(Boolean).join(' \u00b7 ')
     : null
+  const visibleTags = (transaction.tags ?? []).filter(Boolean)
 
   const type = transaction.type as 'expense' | 'income' | 'transfer'
 
@@ -154,7 +160,7 @@ export function TransactionCard({ transaction, onEdit, className }: TransactionC
         >
           {transaction.description || (readOnly ? 'Balance reconciliation' : '\u2014')}
         </div>
-        <div className="mt-1 flex min-w-0 items-center gap-3 text-[11px] leading-snug text-zinc-400">
+        <div className="mt-1 flex min-w-0 flex-wrap items-center gap-x-3 gap-y-1 text-[11px] leading-snug text-zinc-400">
           {categoryLabel ? <span className="truncate">{categoryLabel}</span> : null}
           {type === 'transfer' &&
           (transaction.source_account || transaction.destination_account) ? (
@@ -171,6 +177,18 @@ export function TransactionCard({ transaction, onEdit, className }: TransactionC
             </span>
           ) : transaction.source_account ? (
             <span className="truncate">{transaction.source_account}</span>
+          ) : null}
+          {visibleTags.length > 0 ? (
+            <span className="flex min-w-0 items-center gap-1.5">
+              {visibleTags.slice(0, 3).map((tag) => (
+                <span key={tag} className="max-w-[7rem] truncate">
+                  #{tag}
+                </span>
+              ))}
+              {visibleTags.length > 3 ? (
+                <span className="shrink-0 tabular-nums">+{visibleTags.length - 3}</span>
+              ) : null}
+            </span>
           ) : null}
         </div>
       </div>

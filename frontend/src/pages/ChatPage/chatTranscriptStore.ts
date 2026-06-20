@@ -13,7 +13,7 @@
  */
 
 import type { RuntimeEnvelope, RuntimeStreamEvent } from '@/shared/api/streaming'
-import { buildChatHistoryFromEvents } from './chatHistoryFromEvents'
+import { buildChatHistoryFromEvents, mentionsFromRunStarted } from './chatHistoryFromEvents'
 import { type ChatPageAction, chatPageActions, chatPageReducer } from './chatPageReducer'
 import {
   EMPTY_PARTS,
@@ -634,7 +634,9 @@ export class ChatTranscriptStore {
       if (query) {
         this.dispatchSilent(
           sessionId,
-          chatPageActions.appendUserMessage(buildUserMessage(userMessageId, query))
+          chatPageActions.appendUserMessage(
+            buildUserMessage(userMessageId, query, mentionsFromRunStarted(event))
+          )
         )
       }
       this.dispatchSilent(

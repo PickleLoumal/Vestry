@@ -317,7 +317,7 @@ export const getAdminMeAdminAuthMeGetQueryOptions = <
   const queryKey = queryOptions?.queryKey ?? getAdminMeAdminAuthMeGetQueryKey()
 
   const queryFn: QueryFunction<Awaited<ReturnType<typeof adminMeAdminAuthMeGet>>> = ({ signal }) =>
-    adminMeAdminAuthMeGet(signal)
+    adminMeAdminAuthMeGet({ signal })
 
   return { queryKey, queryFn, ...queryOptions } as UseQueryOptions<
     Awaited<ReturnType<typeof adminMeAdminAuthMeGet>>,
@@ -824,7 +824,7 @@ export const getAdminDiagMonthAdminDiagMonthGetQueryOptions = <
 
   const queryFn: QueryFunction<Awaited<ReturnType<typeof adminDiagMonthAdminDiagMonthGet>>> = ({
     signal,
-  }) => adminDiagMonthAdminDiagMonthGet(params, signal)
+  }) => adminDiagMonthAdminDiagMonthGet(params, { signal })
 
   return { queryKey, queryFn, ...queryOptions } as UseQueryOptions<
     Awaited<ReturnType<typeof adminDiagMonthAdminDiagMonthGet>>,
@@ -1006,7 +1006,7 @@ export const getAdminListCuratedMemoryAdminMemoryCuratedGetQueryOptions = <
 
   const queryFn: QueryFunction<
     Awaited<ReturnType<typeof adminListCuratedMemoryAdminMemoryCuratedGet>>
-  > = ({ signal }) => adminListCuratedMemoryAdminMemoryCuratedGet(params, signal)
+  > = ({ signal }) => adminListCuratedMemoryAdminMemoryCuratedGet(params, { signal })
 
   return { queryKey, queryFn, ...queryOptions } as UseQueryOptions<
     Awaited<ReturnType<typeof adminListCuratedMemoryAdminMemoryCuratedGet>>,
@@ -1334,7 +1334,7 @@ export const getAdminListProfileSignalsAdminMemoryProfileSignalsGetQueryOptions 
 
   const queryFn: QueryFunction<
     Awaited<ReturnType<typeof adminListProfileSignalsAdminMemoryProfileSignalsGet>>
-  > = ({ signal }) => adminListProfileSignalsAdminMemoryProfileSignalsGet(params, signal)
+  > = ({ signal }) => adminListProfileSignalsAdminMemoryProfileSignalsGet(params, { signal })
 
   return { queryKey, queryFn, ...queryOptions } as UseQueryOptions<
     Awaited<ReturnType<typeof adminListProfileSignalsAdminMemoryProfileSignalsGet>>,
@@ -1801,7 +1801,7 @@ export const getAdminListCuratedUsersAdminMemoryUsersGetQueryOptions = <
 
   const queryFn: QueryFunction<
     Awaited<ReturnType<typeof adminListCuratedUsersAdminMemoryUsersGet>>
-  > = ({ signal }) => adminListCuratedUsersAdminMemoryUsersGet(signal)
+  > = ({ signal }) => adminListCuratedUsersAdminMemoryUsersGet({ signal })
 
   return { queryKey, queryFn, ...queryOptions } as UseQueryOptions<
     Awaited<ReturnType<typeof adminListCuratedUsersAdminMemoryUsersGet>>,
@@ -2002,7 +2002,7 @@ export const getAdminCuratedMemoryHistoryAdminMemoryCuratedMemoryIdHistoryGetQue
   const queryFn: QueryFunction<
     Awaited<ReturnType<typeof adminCuratedMemoryHistoryAdminMemoryCuratedMemoryIdHistoryGet>>
   > = ({ signal }) =>
-    adminCuratedMemoryHistoryAdminMemoryCuratedMemoryIdHistoryGet(memoryId, params, signal)
+    adminCuratedMemoryHistoryAdminMemoryCuratedMemoryIdHistoryGet(memoryId, params, { signal })
 
   return { queryKey, queryFn, enabled: !!memoryId, ...queryOptions } as UseQueryOptions<
     Awaited<ReturnType<typeof adminCuratedMemoryHistoryAdminMemoryCuratedMemoryIdHistoryGet>>,
@@ -2331,7 +2331,7 @@ export const getAdminListDreamRunsAdminMemoryDreamRunsGetQueryOptions = <
 
   const queryFn: QueryFunction<
     Awaited<ReturnType<typeof adminListDreamRunsAdminMemoryDreamRunsGet>>
-  > = ({ signal }) => adminListDreamRunsAdminMemoryDreamRunsGet(params, signal)
+  > = ({ signal }) => adminListDreamRunsAdminMemoryDreamRunsGet(params, { signal })
 
   return { queryKey, queryFn, ...queryOptions } as UseQueryOptions<
     Awaited<ReturnType<typeof adminListDreamRunsAdminMemoryDreamRunsGet>>,
@@ -2510,7 +2510,7 @@ export const getAdminGetDreamRunAdminMemoryDreamRunsRunIdGetQueryOptions = <
 
   const queryFn: QueryFunction<
     Awaited<ReturnType<typeof adminGetDreamRunAdminMemoryDreamRunsRunIdGet>>
-  > = ({ signal }) => adminGetDreamRunAdminMemoryDreamRunsRunIdGet(runId, signal)
+  > = ({ signal }) => adminGetDreamRunAdminMemoryDreamRunsRunIdGet(runId, { signal })
 
   return { queryKey, queryFn, enabled: !!runId, ...queryOptions } as UseQueryOptions<
     Awaited<ReturnType<typeof adminGetDreamRunAdminMemoryDreamRunsRunIdGet>>,
@@ -2840,7 +2840,7 @@ export const getAdminStreamDreamRunEventsAdminMemoryDreamRunsRunIdEventsGetQuery
   const queryFn: QueryFunction<
     Awaited<ReturnType<typeof adminStreamDreamRunEventsAdminMemoryDreamRunsRunIdEventsGet>>
   > = ({ signal }) =>
-    adminStreamDreamRunEventsAdminMemoryDreamRunsRunIdEventsGet(runId, params, signal)
+    adminStreamDreamRunEventsAdminMemoryDreamRunsRunIdEventsGet(runId, params, { signal })
 
   return { queryKey, queryFn, enabled: !!runId, ...queryOptions } as UseQueryOptions<
     Awaited<ReturnType<typeof adminStreamDreamRunEventsAdminMemoryDreamRunsRunIdEventsGet>>,
@@ -3044,7 +3044,7 @@ export const getListAccessRequestsAdminLandingAccessRequestsGetQueryOptions = <
 
   const queryFn: QueryFunction<
     Awaited<ReturnType<typeof listAccessRequestsAdminLandingAccessRequestsGet>>
-  > = ({ signal }) => listAccessRequestsAdminLandingAccessRequestsGet(params, signal)
+  > = ({ signal }) => listAccessRequestsAdminLandingAccessRequestsGet(params, { signal })
 
   return { queryKey, queryFn, ...queryOptions } as UseQueryOptions<
     Awaited<ReturnType<typeof listAccessRequestsAdminLandingAccessRequestsGet>>,

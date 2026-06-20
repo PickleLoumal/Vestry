@@ -65,12 +65,12 @@ export const CHAT_MODEL_PROVIDERS: {
   },
   {
     provider: 'glm',
-    label: 'GLM 5.1',
+    label: 'GLM 5.2',
     icon: (s) => <BrandIcon src={zaiIconUrl} size={s} />,
     fastId: 'glm',
-    fastModel: 'glm-5.1',
+    fastModel: 'glm-5.2',
     thinkingId: 'glm-thinking',
-    thinkingModel: 'glm-5.1',
+    thinkingModel: 'glm-5.2',
   },
 ]
 

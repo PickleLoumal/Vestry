@@ -127,6 +127,36 @@ def build_installment_adjustment_payload(
     }
 
 
+def build_installment_creation_adjustment_payload(
+    *,
+    installment_id: str,
+    name: str,
+    total_amount: Decimal,
+    currency: str,
+    card_account_id: str,
+    posted_date: date,
+) -> dict[str, object]:
+    return {
+        "type": "income",
+        "amount": total_amount,
+        "currency": currency.upper(),
+        "entry_kind": "income",
+        "description": f"Installment adjustment: {name}",
+        "date": posted_date.isoformat(),
+        "transaction_date": posted_date.isoformat(),
+        "source_account_id": card_account_id,
+        "source_type": "installment",
+        "source_id": installment_id,
+        "external_ref": (
+            f"installment_creation_adjustment:{installment_id}:"
+            f"{posted_date.isoformat()}"
+        ),
+        "exclude_from_budget": True,
+        "exclude_from_ei": True,
+        "tags": normalize_transaction_tags_for_write([]),
+    }
+
+
 def _base_expense_payload(
     *,
     source_type: str,

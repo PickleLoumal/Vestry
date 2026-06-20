@@ -65,7 +65,9 @@ async def create_access_request(
         source=payload.source,
         created=result.created,
     )
-    return AccessRequestResponse(status="ok", already_registered=not result.created)
+    # Keep the public endpoint idempotent without turning it into an email
+    # enumeration oracle. Ops can still see duplicate/new state in structured logs.
+    return AccessRequestResponse(status="ok", already_registered=False)
 
 
 @admin_router.get("/access-requests", response_model=AccessRequestListResponse)

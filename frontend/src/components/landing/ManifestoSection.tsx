@@ -10,7 +10,7 @@ const STATEMENT =
 
 export function ManifestoSection() {
   return (
-    <section className="bg-zinc-950 px-6 md:px-12 py-28 md:py-40">
+    <section data-landing-nav-theme="dark" className="bg-zinc-950 px-6 md:px-12 py-28 md:py-40">
       <div className="max-w-[960px] mx-auto">
         <ScrollReveal>
           <div className="text-[13px] tracking-tight text-zinc-500 mb-8">Why it can be trusted</div>

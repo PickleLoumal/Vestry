@@ -22,6 +22,7 @@ const parseJson = <T,>(value: string): T => JSON.parse(value) as T
 const mocks = vi.hoisted(() => ({
   customFetch: vi.fn(),
   requestScrollToActiveMessage: vi.fn(),
+  scrollTranscriptToBottom: vi.fn(),
   handleScroll: vi.fn(),
   invalidateLedgerDerivedQueries: vi.fn(),
 }))
@@ -73,6 +74,7 @@ vi.mock('../useChatScroll', () => ({
     handleScroll: mocks.handleScroll,
     handleUserScrollIntent: vi.fn(),
     requestScrollToActiveMessage: mocks.requestScrollToActiveMessage,
+    scrollTranscriptToBottom: mocks.scrollTranscriptToBottom,
   }),
 }))
 
@@ -185,6 +187,7 @@ describe('useChatPageController (event-sourced subscriber)', () => {
     } as Storage)
     mocks.customFetch.mockReset()
     mocks.requestScrollToActiveMessage.mockReset()
+    mocks.scrollTranscriptToBottom.mockReset()
     vi.spyOn(console, 'error').mockImplementation(() => {})
   })
 

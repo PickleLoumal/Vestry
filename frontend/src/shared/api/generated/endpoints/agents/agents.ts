@@ -120,7 +120,7 @@ export const getGetProposalGroupAgentsProposalGroupsGroupIdGetQueryOptions = <
 
   const queryFn: QueryFunction<
     Awaited<ReturnType<typeof getProposalGroupAgentsProposalGroupsGroupIdGet>>
-  > = ({ signal }) => getProposalGroupAgentsProposalGroupsGroupIdGet(groupId, signal)
+  > = ({ signal }) => getProposalGroupAgentsProposalGroupsGroupIdGet(groupId, { signal })
 
   return { queryKey, queryFn, enabled: !!groupId, ...queryOptions } as UseQueryOptions<
     Awaited<ReturnType<typeof getProposalGroupAgentsProposalGroupsGroupIdGet>>,
@@ -1044,7 +1044,7 @@ export const getGetToolsCatalogAgentsToolsCatalogGetQueryOptions = <
 
   const queryFn: QueryFunction<
     Awaited<ReturnType<typeof getToolsCatalogAgentsToolsCatalogGet>>
-  > = ({ signal }) => getToolsCatalogAgentsToolsCatalogGet(signal)
+  > = ({ signal }) => getToolsCatalogAgentsToolsCatalogGet({ signal })
 
   return { queryKey, queryFn, ...queryOptions } as UseQueryOptions<
     Awaited<ReturnType<typeof getToolsCatalogAgentsToolsCatalogGet>>,
@@ -1341,7 +1341,7 @@ export const getGetSessionsAgentsSessionsGetQueryOptions = <
 
   const queryFn: QueryFunction<Awaited<ReturnType<typeof getSessionsAgentsSessionsGet>>> = ({
     signal,
-  }) => getSessionsAgentsSessionsGet(params, signal)
+  }) => getSessionsAgentsSessionsGet(params, { signal })
 
   return { queryKey, queryFn, ...queryOptions } as UseQueryOptions<
     Awaited<ReturnType<typeof getSessionsAgentsSessionsGet>>,
@@ -1866,7 +1866,7 @@ export const getGetSessionHistoryAgentsSessionsSessionIdHistoryGetQueryOptions =
 
   const queryFn: QueryFunction<
     Awaited<ReturnType<typeof getSessionHistoryAgentsSessionsSessionIdHistoryGet>>
-  > = ({ signal }) => getSessionHistoryAgentsSessionsSessionIdHistoryGet(sessionId, params, signal)
+  > = ({ signal }) => getSessionHistoryAgentsSessionsSessionIdHistoryGet(sessionId, params, { signal })
 
   return { queryKey, queryFn, enabled: !!sessionId, ...queryOptions } as UseQueryOptions<
     Awaited<ReturnType<typeof getSessionHistoryAgentsSessionsSessionIdHistoryGet>>,
@@ -2202,7 +2202,7 @@ export const getGetSkillsCatalogAgentsSkillsCatalogGetQueryOptions = <
 
   const queryFn: QueryFunction<
     Awaited<ReturnType<typeof getSkillsCatalogAgentsSkillsCatalogGet>>
-  > = ({ signal }) => getSkillsCatalogAgentsSkillsCatalogGet(signal)
+  > = ({ signal }) => getSkillsCatalogAgentsSkillsCatalogGet({ signal })
 
   return { queryKey, queryFn, ...queryOptions } as UseQueryOptions<
     Awaited<ReturnType<typeof getSkillsCatalogAgentsSkillsCatalogGet>>,
@@ -2372,7 +2372,7 @@ export const getGetSkillsPreferencesAgentsSkillsPreferencesGetQueryOptions = <
 
   const queryFn: QueryFunction<
     Awaited<ReturnType<typeof getSkillsPreferencesAgentsSkillsPreferencesGet>>
-  > = ({ signal }) => getSkillsPreferencesAgentsSkillsPreferencesGet(signal)
+  > = ({ signal }) => getSkillsPreferencesAgentsSkillsPreferencesGet({ signal })
 
   return { queryKey, queryFn, ...queryOptions } as UseQueryOptions<
     Awaited<ReturnType<typeof getSkillsPreferencesAgentsSkillsPreferencesGet>>,

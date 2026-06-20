@@ -29,6 +29,16 @@ from vestry.infrastructure.clients.responses_types import (
 from vestry.logging import get_logger
 
 logger = get_logger(__name__)
+_GLM_MAX_TOKENS = 100_000
+_GLM_REASONING_EFFORTS = {
+    "max",
+    "xhigh",
+    "high",
+    "medium",
+    "low",
+    "minimal",
+    "none",
+}
 
 
 @dataclass
@@ -194,6 +204,9 @@ class GLMResponsesClient:
                 item["tool_call_id"] = msg["tool_call_id"]
             if role == "assistant" and isinstance(msg.get("tool_calls"), list):
                 item["tool_calls"] = msg["tool_calls"]
+            reasoning_content = msg.get("reasoning_content")
+            if role == "assistant" and isinstance(reasoning_content, str):
+                item["reasoning_content"] = reasoning_content
             out.append(item)
         return out
 
@@ -256,9 +269,42 @@ class GLMResponsesClient:
         return None
 
     @staticmethod
-    def _thinking_config(extra_body: Mapping[str, Any] | None) -> dict[str, str]:
+    def _thinking_config(extra_body: Mapping[str, Any] | None) -> dict[str, str | bool]:
         options = _provider_options(extra_body)
-        return {"type": "enabled" if options.get("thinking") is True else "disabled"}
+        enabled = options.get("thinking") is True
+        thinking: dict[str, str | bool] = {
+            "type": "enabled" if enabled else "disabled"
+        }
+        raw_clear = options.get("clear_thinking")
+        if isinstance(raw_clear, bool):
+            thinking["clear_thinking"] = raw_clear
+        elif enabled:
+            thinking["clear_thinking"] = False
+        return thinking
+
+    @staticmethod
+    def _reasoning_effort(extra_body: Mapping[str, Any] | None) -> str | None:
+        options = _provider_options(extra_body)
+        if options.get("thinking") is not True:
+            return None
+        raw = options.get("reasoning_effort")
+        if isinstance(raw, str):
+            normalized = raw.strip().lower()
+            if normalized in _GLM_REASONING_EFFORTS:
+                return normalized
+        return "max"
+
+    @staticmethod
+    def _provider_float_option(
+        extra_body: Mapping[str, Any] | None,
+        key: str,
+    ) -> float | None:
+        value = _provider_options(extra_body).get(key)
+        if isinstance(value, bool):
+            return None
+        if isinstance(value, int | float):
+            return float(value)
+        return None
 
     def _initial_state(self, input_payload: Any) -> _GLMConversationState:
         if not isinstance(input_payload, list):
@@ -348,14 +394,20 @@ class GLMResponsesClient:
             "stream": stream,
             "thinking": self._thinking_config(extra_body),
         }
+        _ = max_output_tokens
+        reasoning_effort = self._reasoning_effort(extra_body)
+        if reasoning_effort is not None:
+            body["reasoning_effort"] = reasoning_effort
         if openai_tools:
             body["tools"] = openai_tools
             if stream:
                 body["tool_stream"] = True
         if temperature is not None:
             body["temperature"] = temperature
-        if max_output_tokens is not None:
-            body["max_tokens"] = max_output_tokens
+        top_p = self._provider_float_option(extra_body, "top_p")
+        if top_p is not None:
+            body["top_p"] = top_p
+        body["max_tokens"] = _GLM_MAX_TOKENS
         if tool_choice is not None:
             body["tool_choice"] = tool_choice
         if parallel_tool_calls is not None:
@@ -424,6 +476,9 @@ class GLMResponsesClient:
             "role": "assistant",
             "content": raw_message.get("content") or "",
         }
+        reasoning_content = raw_message.get("reasoning_content")
+        if isinstance(reasoning_content, str):
+            message["reasoning_content"] = reasoning_content
         tool_calls = raw_message.get("tool_calls")
         if isinstance(tool_calls, list) and tool_calls:
             message["tool_calls"] = tool_calls
@@ -492,6 +547,7 @@ class GLMResponsesClient:
 
         response_id = str(uuid.uuid4())
         assistant_content = ""
+        assistant_reasoning_content = ""
         reasoning_started = False
         tool_buffers = _ToolBuffers()
         usage = {"input_tokens": 0, "output_tokens": 0, "reasoning_tokens": 0}
@@ -542,6 +598,7 @@ class GLMResponsesClient:
                             if not reasoning_started:
                                 yield ResponseReasoningUpdate(reasoning_tokens=0)
                                 reasoning_started = True
+                            assistant_reasoning_content += event.text
                         elif isinstance(event, ResponseTextDelta):
                             assistant_content += event.text
                         yield event
@@ -558,6 +615,8 @@ class GLMResponsesClient:
         assistant_tool_calls = tool_buffers.assistant_tool_calls_openai()
         assistant_msg: dict[str, Any] = {"role": "assistant"}
         assistant_msg["content"] = assistant_content if assistant_content else None
+        if assistant_reasoning_content:
+            assistant_msg["reasoning_content"] = assistant_reasoning_content
         if assistant_tool_calls:
             assistant_msg["tool_calls"] = assistant_tool_calls
         elif assistant_msg["content"] is None:

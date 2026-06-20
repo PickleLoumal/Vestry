@@ -205,6 +205,7 @@ const CompositionStrip = ({
 
 type StatsRow = { label: string; value: ReactNode }
 type StatsGroup = { title: string; rows: StatsRow[] }
+const isStatsRow = (entry: StatsRow | null): entry is StatsRow => entry !== null
 
 function buildStatsGroups(row: BudgetScopeTableRow, shareTotal: number): StatsGroup[] {
   const share =
@@ -217,14 +218,14 @@ function buildStatsGroups(row: BudgetScopeTableRow, shareTotal: number): StatsGr
   const groups: StatsGroup[] = [
     {
       title: 'Allocation',
-      rows: [
+      rows: ([
         share ? { label: 'Share of budget', value: share } : null,
         { label: 'Target', value: <Money amount={row.budget} currency={row.currency} /> },
-      ].filter((entry): entry is StatsRow => entry !== null),
+      ] as Array<StatsRow | null>).filter(isStatsRow),
     },
     {
       title: 'Pace',
-      rows: [
+      rows: ([
         row.periodDailyBudget != null
           ? {
               label: 'Period / day',
@@ -237,7 +238,7 @@ function buildStatsGroups(row: BudgetScopeTableRow, shareTotal: number): StatsGr
               value: <Money amount={row.dailyBudget} currency={row.currency} />,
             }
           : null,
-      ].filter((entry): entry is StatsRow => entry !== null),
+      ] as Array<StatsRow | null>).filter(isStatsRow),
     },
     {
       title: 'Activity',

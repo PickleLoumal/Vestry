@@ -15,6 +15,7 @@ from vestry.orchestrator.langgraph.types import (
     GraphRunResult,
     GraphRunStatus,
     ProviderName,
+    thaw_json_value,
 )
 from vestry.runtime import (
     AnswerPayload,
@@ -311,6 +312,7 @@ async def test_edit_stream_creates_branch_from_target_parent() -> None:
     memory.get_interaction.assert_awaited_once_with(
         session_id="session-1",
         interaction_id="turn-2",
+        user_id="dev-token",
     )
     assert runtime.requests[0].query == "Edited question"
     assert len(stored) == 1
@@ -416,6 +418,16 @@ async def test_regenerate_stream_reuses_query_and_branches_from_target_parent() 
         side_effect=lambda interaction: stored.append(interaction)
     )
     runtime = _Runtime()
+    mention = {
+        "type": "account",
+        "id": "acc-pluse",
+        "label_snapshot": "Pluse HKD",
+        "account_type": "liability",
+        "subtype": "credit_card",
+        "currency_code": "HKD",
+        "card_network": "unionpay",
+        "card_last4": "1785",
+    }
 
     svc = LangGraphChatService(runtime_service=runtime, memory_service=memory)
 
@@ -425,10 +437,15 @@ async def test_regenerate_stream_reuses_query_and_branches_from_target_parent() 
         provider="xai",
         provider_model=None,
         actor="dev-token",
+        mentions=[mention],
     ):
         pass
 
     assert runtime.requests[0].query == "Original question"
+    assert thaw_json_value(runtime.requests[0].metadata["mentions"]) == [mention]
+    assert thaw_json_value(runtime.requests[0].metadata["mentioned_account_ids"]) == [
+        "acc-pluse"
+    ]
     assert len(stored) == 1
     assert stored[0].query == "Original question"
     assert stored[0].parent_interaction_id == "turn-1"

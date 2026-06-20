@@ -75,14 +75,19 @@
 }
 
 .globalnav-brand {
-  font-family: var(--globalnav-logo-font);
-  font-size: 28px;
-  font-weight: 400;
-  color: #000;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 36px;
+  height: 36px;
   text-decoration: none;
-  letter-spacing: -0.5px;
   line-height: 1;
   transition: opacity 0.2s ease;
+}
+
+.globalnav-brand-logo {
+  width: 36px;
+  height: 36px;
 }
 
 .globalnav-brand:hover {
@@ -211,7 +216,13 @@
   }
 
   .globalnav-brand {
-    font-size: 24px;
+    width: 32px;
+    height: 32px;
+  }
+
+  .globalnav-brand-logo {
+    width: 32px;
+    height: 32px;
   }
 }
 

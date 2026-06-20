@@ -1893,6 +1893,10 @@ class LedgerAnalyticsRepository(LedgerRepositoryBase):
 
             result: dict[str, Any] = {
                 "period": period_label,
+                "start_date": (
+                    start_bound.isoformat() if start_bound is not None else None
+                ),
+                "end_date": end_bound.isoformat() if end_bound is not None else None,
                 total_key: round(total_value, 2),
                 list_key: list_items,
                 "currency": currency,

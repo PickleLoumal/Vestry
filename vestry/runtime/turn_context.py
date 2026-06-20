@@ -64,7 +64,13 @@ def _sanitize_chat_mentions(
             "id": mention_id,
             "label_snapshot": label_snapshot,
         }
-        for key in ("account_type", "subtype", "currency_code"):
+        for key in (
+            "account_type",
+            "subtype",
+            "currency_code",
+            "card_network",
+            "card_last4",
+        ):
             value = _normalize_optional_str(raw.get(key))
             if value is not None:
                 mention[key] = value

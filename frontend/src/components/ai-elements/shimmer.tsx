@@ -1,9 +1,10 @@
 "use client";
 
 import { cn } from "@/lib/utils";
-import type { CSSProperties, ElementType } from "react";
+import type { CSSProperties, ElementType, HTMLAttributes, Ref } from "react";
 import { flushSync } from "react-dom";
 import {
+  createElement,
   memo,
   useEffect,
   useLayoutEffect,
@@ -188,27 +189,24 @@ const ShimmerComponent = ({
     };
   }, [children, prefersReducedMotion, textSwapOnChange, visibleText]);
 
-  const ComponentTag = Component as ElementType;
-
-  return (
-    <ComponentTag
-      ref={nodeRef as never}
-      className={cn(
+  return createElement(
+    Component,
+    {
+      ref: nodeRef as Ref<HTMLElement>,
+      className: cn(
         "t-text-swap relative inline-block bg-[length:250%_100%,auto] bg-clip-text text-transparent",
         "[--bg:linear-gradient(90deg,#0000_calc(50%-var(--spread)),var(--color-background),#0000_calc(50%+var(--spread)))] [background-repeat:no-repeat,padding-box]",
         className
-      )}
-      style={
+      ),
+      style:
         {
           "--spread": `${dynamicSpread}px`,
           backgroundImage:
             "var(--bg), linear-gradient(var(--color-muted-foreground), var(--color-muted-foreground))",
           backgroundPosition: "100% center, 100% center",
-        } as CSSProperties
-      }
-    >
-      {visibleText}
-    </ComponentTag>
+        } as CSSProperties,
+    } satisfies HTMLAttributes<HTMLElement> & { ref: Ref<HTMLElement> },
+    visibleText
   );
 };
 
