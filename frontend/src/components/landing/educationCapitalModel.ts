@@ -130,6 +130,55 @@ export function buildEducationDcfComponents(assumptions = EDUCATION_MODEL_ASSUMP
   }
 }
 
+export type EducationDcfForecastRow = {
+  year: number
+  opening: number
+  contribution: number
+  growth: number
+  closing: number
+  discountFactor: number
+  presentValue: number
+}
+
+/**
+ * Year-by-year DCF roll-forward of the earmarked education capital: opening
+ * balance compounds at the expected return, the required top-up is added, and
+ * the closing balance is discounted back to today. Mirrors a corporate DCF
+ * forecast (base year → projection periods → terminal), but every number is
+ * derived from the funding assumptions — no fabricated line items.
+ */
+export function buildEducationDcfForecast(
+  assumptions = EDUCATION_MODEL_ASSUMPTIONS
+): EducationDcfForecastRow[] {
+  const contribution = requiredAnnualContribution(assumptions)
+  const rows: EducationDcfForecastRow[] = []
+  let balance = assumptions.currentEarmarkedCapital
+
+  for (let year = assumptions.startYear; year <= assumptions.targetYear; year += 1) {
+    const isBase = year === assumptions.startYear
+    const opening = balance
+    const growth = isBase ? 0 : opening * assumptions.expectedReturn
+    const periodContribution = isBase ? 0 : contribution
+    const closing = isBase ? opening : opening + growth + periodContribution
+    balance = closing
+
+    const periods = year - assumptions.startYear
+    const discountFactor = 1 / compound(assumptions.discountRate, periods)
+
+    rows.push({
+      year,
+      opening: roundCurrency(opening),
+      contribution: roundCurrency(periodContribution),
+      growth: roundCurrency(growth),
+      closing: roundCurrency(closing),
+      discountFactor,
+      presentValue: roundCurrency(closing * discountFactor),
+    })
+  }
+
+  return rows
+}
+
 function createSeededRandom(seed: number) {
   let value = seed >>> 0
   return () => {
@@ -232,3 +281,4 @@ export const EDUCATION_PRESENT_VALUE_GAP = EDUCATION_DCF_COMPONENTS.presentValue
 export const EDUCATION_REQUIRED_ANNUAL_CONTRIBUTION =
   EDUCATION_DCF_COMPONENTS.requiredAnnualContribution
 export const EDUCATION_MONTE_CARLO_POINTS = buildEducationMonteCarloPoints()
+export const EDUCATION_DCF_FORECAST = buildEducationDcfForecast()

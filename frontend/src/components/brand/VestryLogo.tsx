@@ -8,8 +8,24 @@ export function VestryLogo({
 }: {
   className?: string
   imageClassName?: string
-  variant?: 'default' | 'muted'
+  variant?: 'default' | 'muted' | 'gray'
 }) {
+  if (variant === 'gray') {
+    return (
+      <span className={cn('inline-flex items-center justify-center overflow-hidden', className)}>
+        <img
+          src={vestryLogoUrl}
+          alt=""
+          draggable={false}
+          className={cn(
+            'block size-full object-contain opacity-70 grayscale brightness-[1.2] contrast-[0.45]',
+            imageClassName
+          )}
+        />
+      </span>
+    )
+  }
+
   if (variant === 'muted') {
     return (
       <span className={cn('inline-flex items-center justify-center overflow-hidden', className)}>

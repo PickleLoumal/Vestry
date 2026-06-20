@@ -1,5 +1,6 @@
-import type { AnalysisPart, FactRow, VerifiedClaim } from '@/shared/api/streaming'
 import { cn } from '@/lib/utils'
+import type { AnalysisPart, FactRow, VerifiedClaim } from '@/shared/api/streaming'
+import { VestryLogo } from '../brand/VestryLogo'
 import { StructuredDocumentRenderer } from '../widgets'
 import { ParticleRing } from './ParticleRing'
 import {
@@ -118,10 +119,23 @@ export function HeroSection() {
         <ParticleRing className="pointer-events-none absolute inset-0 h-full w-full opacity-50" />
       ) : null}
 
-      {/* Top: the promise — translate-y shifts copy down without stealing flex
-          space from the triptych below, so card feet stay pinned. */}
-      <div className="relative z-30 shrink-0 px-6 pt-16 text-center md:px-12 md:pt-24">
-        <div className="mx-auto w-full max-w-[860px] translate-y-16 md:translate-y-24">
+      {/* Top: the promise. When the answer triptych is hidden, this is the
+          whole hero composition, so centre it in the hero instead of keeping
+          the card-pinned offset used by the triptych layout. */}
+      <div
+        className={cn(
+          'relative z-30 px-6 text-center md:px-12',
+          SHOW_HERO_ANSWER_TRIPTYCH
+            ? 'shrink-0 pt-16 md:pt-24'
+            : 'flex min-h-0 flex-1 items-center justify-center'
+        )}
+      >
+        <div
+          className={cn(
+            'mx-auto w-full max-w-[860px]',
+            SHOW_HERO_ANSWER_TRIPTYCH && 'translate-y-16 md:translate-y-24'
+          )}
+        >
           <ScrollReveal y={24}>
             <h1 className="whitespace-nowrap text-[42px] font-medium leading-[1.0] tracking-[-0.035em] text-zinc-950 md:text-[68px]">
               Stop guessing with your finances.
@@ -130,7 +144,12 @@ export function HeroSection() {
 
           <ScrollReveal y={24} delay={0.08}>
             <p className="mx-auto mt-5 flex max-w-[52ch] items-center justify-center gap-2 text-balance text-[15px] leading-[1.5] tracking-[-0.01em] text-zinc-500 md:text-[17px]">
-              Ask Vestry before you spend, save, travel, or make the next move.
+              <span>Ask</span>
+              <span className="inline-flex items-center">
+                <VestryLogo variant="gray" className="size-8 shrink-0" />
+                <span>Vestry</span>
+              </span>
+              <span>before next move.</span>
             </p>
           </ScrollReveal>
 
