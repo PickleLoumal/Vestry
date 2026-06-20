@@ -106,7 +106,7 @@ export const DEMO_CHECKUP_FACTS: FactRow[] = [
     fact_scope: 'user_financial',
     display_order: 1,
     metadata: {
-      account_name: 'HSBC One · SC Savings · Citibank · Petty Cash',
+      account_name: 'HSBC Premier Mastercard · SC Savings · Citibank · Petty Cash',
       period: 'As at Jun 8, 2026',
       transaction_count: 4,
     },
@@ -124,7 +124,7 @@ export const DEMO_CHECKUP_FACTS: FactRow[] = [
     fact_scope: 'user_financial',
     display_order: 2,
     metadata: {
-      account_name: 'HSBC One · Petty Cash',
+      account_name: 'HSBC Premier Mastercard · Petty Cash',
       period: 'As at Jun 8, 2026',
       transaction_count: 2,
     },
@@ -159,7 +159,7 @@ export const DEMO_CHECKUP_FACTS: FactRow[] = [
     fact_scope: 'user_financial',
     display_order: 4,
     metadata: {
-      account_name: 'HSBC Red · Citibank Simplicity',
+      account_name: 'HSBC Premier Mastercard · Citibank Simplicity',
       period: 'As at Jun 8, 2026',
       transaction_count: 2,
     },
@@ -403,7 +403,7 @@ export const DEMO_CHECKUP_FACTS: FactRow[] = [
     fact_scope: 'derived',
     display_order: 18,
     metadata: {
-      account_name: 'HSBC One · Petty Cash',
+      account_name: 'HSBC Premier Mastercard · Petty Cash',
     },
   }),
   dxFact({
@@ -512,7 +512,7 @@ export const DEMO_TOKYO_FACTS: FactRow[] = [
     fact_scope: 'user_financial',
     display_order: 1,
     metadata: {
-      account_name: 'HSBC One · SC Savings',
+      account_name: 'HSBC Premier Mastercard · SC Savings',
       period: 'As at Jun 8, 2026',
       transaction_count: 2,
     },
@@ -571,7 +571,7 @@ export const DEMO_TOKYO_FACTS: FactRow[] = [
     calculation_method: 'liquid assets ÷ monthly spending',
     fact_scope: 'derived',
     display_order: 5,
-    metadata: { account_name: 'HSBC One · SC Savings' },
+    metadata: { account_name: 'HSBC Premier Mastercard · SC Savings' },
   }),
   // Reserve floor and headroom
   dxFact({
@@ -851,7 +851,7 @@ export const DEMO_CASH_FACTS: FactRow[] = [
     fact_scope: 'user_financial',
     display_order: 1,
     metadata: {
-      account_name: 'HSBC One (current)',
+      account_name: 'HSBC Premier Mastercard (current)',
       period: 'As at Jun 8, 2026',
     },
   }),
@@ -1116,21 +1116,21 @@ export const DEMO_ASK_QUESTION: ToolPermissionState = {
   arguments: {
     questions: [
       {
-        question: 'Should both HKD entries post to HSBC Red?',
+        question: 'Should both HKD entries post to HSBC Premier Mastercard?',
         header: 'Transaction',
         multiSelect: false,
         options: [
           {
-            label: 'Yes, HSBC Red',
+            label: 'Yes, HSBC Premier Mastercard',
             description: 'use the same card for both HKD entries',
           },
           {
             label: 'No, split cards',
-            description: 'ramen on HSBC Red, taxi on HSBC One',
+            description: 'ramen on Premier, taxi on Standard Chartered',
           },
           {
-            label: 'Use HSBC One for both',
-            description: 'post both entries to the same current account',
+            label: 'Use Standard Chartered for both',
+            description: 'post both entries to the alternate card',
           },
           {
             label: 'Ask separately',
@@ -1144,15 +1144,15 @@ export const DEMO_ASK_QUESTION: ToolPermissionState = {
         multiSelect: false,
         options: [
           {
-            label: 'HSBC Red',
+            label: 'HSBC Premier Mastercard',
             description: 'your usual card for electronics instalments',
           },
           {
-            label: 'HSBC One',
-            description: 'use this if the statement should clear from your main account',
+            label: 'Standard Chartered Visa Signature',
+            description: 'use this if the statement should clear from another card',
           },
           {
-            label: 'Standard Chartered',
+            label: 'Citibank PremierMiles',
             description: 'keep this schedule away from the regular card',
           },
           {
@@ -1217,7 +1217,7 @@ export const DEMO_BOOKING_GROUP: ProposalGroupView = {
         details: {
           type_display: 'Expense',
           category_display: 'Food & Dining',
-          accounts_display: 'From: HSBC Red',
+          accounts_display: 'From: HSBC Premier Mastercard',
           date_display: '2026-06-08',
         },
         impact_snapshot: {},
@@ -1249,7 +1249,7 @@ export const DEMO_BOOKING_GROUP: ProposalGroupView = {
         details: {
           type_display: 'Expense',
           category_display: 'Transport',
-          accounts_display: 'From: HSBC One',
+          accounts_display: 'From: HSBC Premier Mastercard',
           date_display: '2026-06-08',
         },
         impact_snapshot: {},
@@ -1281,7 +1281,7 @@ export const DEMO_BOOKING_GROUP: ProposalGroupView = {
         details: {
           type_display: 'Expense',
           category_display: 'Social',
-          accounts_display: 'From: HSBC Red',
+          accounts_display: 'From: HSBC Premier Mastercard',
           date_display: '2026-06-09',
         },
         impact_snapshot: {},
@@ -1313,7 +1313,7 @@ export const DEMO_BOOKING_GROUP: ProposalGroupView = {
         details: {
           type_display: 'Expense',
           category_display: 'Food & Dining',
-          accounts_display: 'From: HSBC One',
+          accounts_display: 'From: HSBC Premier Mastercard',
           date_display: '2026-06-09',
         },
         impact_snapshot: {},
@@ -1345,7 +1345,7 @@ export const DEMO_BOOKING_GROUP: ProposalGroupView = {
         details: {
           type_display: 'Expense',
           category_display: 'Food & Dining',
-          accounts_display: 'From: HSBC Red',
+          accounts_display: 'From: HSBC Premier Mastercard',
           date_display: '2026-06-09',
         },
         impact_snapshot: {},
@@ -1391,7 +1391,7 @@ export const DEMO_INSTALLMENT_GROUP: ProposalGroupView = {
         supersedes_revision_id: null,
         summary: 'iPhone 17 Pro',
         details: {
-          account_display: 'HSBC Red Mastercard',
+          account_display: 'HSBC Premier Mastercard',
           account_card_network: 'mastercard',
           category_display: 'Shopping / Electronics',
           tags_display: 'Fixed',
@@ -1426,7 +1426,7 @@ export const DEMO_SUBSCRIPTION_GROUP: ProposalGroupView = {
   kind: 'subscription_change',
   status: 'pending',
   title: 'Netflix subscription',
-  summary: 'Netflix on HSBC One, HK$78 per month.',
+  summary: 'Netflix on HSBC Premier Mastercard, HK$78 per month.',
   version: 1,
   created_at: '2026-06-09T13:47:00Z',
   approved_at: null,
@@ -1762,7 +1762,7 @@ export const DEMO_BATCH_GROUP: ProposalGroupView = {
         details: {
           type_display: 'Income',
           category_display: 'Income / Salary',
-          accounts_display: 'To: HSBC One',
+          accounts_display: 'To: HSBC Premier Mastercard',
           date_display: '2026-06-09',
         },
         impact_snapshot: {},
@@ -1794,7 +1794,7 @@ export const DEMO_BATCH_GROUP: ProposalGroupView = {
         details: {
           type_display: 'Expense',
           category_display: 'Food & Dining',
-          accounts_display: 'From: HSBC One',
+          accounts_display: 'From: HSBC Premier Mastercard',
           date_display: '2026-06-09',
         },
         impact_snapshot: {},
@@ -1826,7 +1826,7 @@ export const DEMO_BATCH_GROUP: ProposalGroupView = {
         details: {
           type_display: 'Expense',
           category_display: 'Transport',
-          accounts_display: 'From: HSBC Red',
+          accounts_display: 'From: HSBC Premier Mastercard',
           date_display: '2026-06-09',
         },
         impact_snapshot: {},
@@ -1875,7 +1875,7 @@ export const DEMO_MULTI_CURRENCY_GROUP: ProposalGroupView = {
         details: {
           type_display: 'Expense',
           category_display: 'Food & Dining / Restaurants',
-          accounts_display: 'From: HSBC Red',
+          accounts_display: 'From: HSBC Premier Mastercard',
           date_display: '2026-06-08',
         },
         impact_snapshot: {},
@@ -1907,7 +1907,7 @@ export const DEMO_MULTI_CURRENCY_GROUP: ProposalGroupView = {
         details: {
           type_display: 'Expense',
           category_display: 'Travel',
-          accounts_display: 'From: HSBC Red',
+          accounts_display: 'From: HSBC Premier Mastercard',
           date_display: '2026-06-08',
         },
         impact_snapshot: {},
@@ -1939,7 +1939,7 @@ export const DEMO_MULTI_CURRENCY_GROUP: ProposalGroupView = {
         details: {
           type_display: 'Expense',
           category_display: 'Transport',
-          accounts_display: 'From: HSBC One',
+          accounts_display: 'From: HSBC Premier Mastercard',
           date_display: '2026-06-08',
         },
         impact_snapshot: {},
@@ -2173,7 +2173,7 @@ export const DEMO_SAVINGS_TRANSFER_GROUP: ProposalGroupView = {
         details: {
           piggy_bank_display: 'Tokyo fund',
           direction: 'deposit',
-          from_account_display: 'HSBC One',
+          from_account_display: 'HSBC Premier Mastercard',
           to_account_display: 'Standard Chartered · Savings',
         },
         impact_snapshot: {},
@@ -2343,11 +2343,11 @@ export const DEMO_LOOKUP_DATA: ToolPermissionCardLookupData = {
       },
       {
         id: 'demo-acct-one',
-        name: 'HSBC One',
+        name: 'HSBC Premier Mastercard',
         type: 'asset',
         currency_code: 'HKD',
         current_balance: 214_580,
-        card_network: 'visa',
+        card_network: 'mastercard',
         card_last4: '4821',
       },
       {
