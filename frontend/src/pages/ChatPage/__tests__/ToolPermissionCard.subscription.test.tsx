@@ -198,7 +198,9 @@ describe('ToolPermissionCard.subscription', () => {
     // resulting badge only, so the old category label is intentionally not shown.
     expect(normalizedText).toContain('汇丰One')
     expect(normalizedText).toContain('信用卡')
+    expect(normalizedText).toContain('•••• 4821')
     expect(normalizedText).toContain('旅行')
+    expect(container.querySelector('[data-card-network="visa"]')).not.toBeNull()
     expect(normalizedText).not.toContain('aaaaaaaa-1111-1111-1111-111111111111')
     expect(normalizedText).not.toContain('aaaaaaaa-2222-2222-2222-222222222222')
     expect(normalizedText).not.toContain('cccccccc-1111-1111-1111-111111111111')

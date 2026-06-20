@@ -1,7 +1,10 @@
 import { Button } from '@/components/ui/Button'
+import { Tooltip, TooltipContent, TooltipTrigger } from '@/components/ui/tooltip'
 import { FactSpan } from '@/components/widgets/FactSpan'
 import { cn } from '@/lib/utils'
 import type { FactRow, VerifiedClaim } from '@/shared/api/streaming'
+import { InformationCircleIcon } from '@hugeicons/core-free-icons'
+import { HugeiconsIcon } from '@hugeicons/react'
 import { ChevronDown, ChevronUp, MessageCircleQuestion } from 'lucide-react'
 import { type KeyboardEvent, type ReactNode, useEffect, useId, useMemo, useState } from 'react'
 import type { ToolPermissionState } from './types'
@@ -69,6 +72,13 @@ const renderInlineFactRefs = (
   return nodes.length > 0 ? nodes : text
 }
 
+function capitalizeFirstVisibleLetter(text: string): string {
+  return text.replace(
+    /^(\s*)([a-z])/,
+    (_, leading: string, first: string) => `${leading}${first.toUpperCase()}`
+  )
+}
+
 function parseQuestions(args: Record<string, unknown>): AskQuestionItem[] | null {
   const raw = args.questions
   if (!Array.isArray(raw) || raw.length === 0) {
@@ -125,15 +135,65 @@ function optionLetter(index: number): string {
   return String.fromCharCode(65 + index)
 }
 
-function OptionCaption({ opt, inlineFactCtx }: { opt: AskQuestionOption; inlineFactCtx: InlineFactRenderCtx }) {
-  if (!opt.description) {
-    return <span className="text-zinc-800">{renderInlineFactRefs(opt.label, inlineFactCtx, `option-label-${opt.label}`)}</span>
-  }
+function OptionDescriptionTooltip({
+  description,
+  inlineFactCtx,
+  optionLabel,
+}: {
+  description: string
+  inlineFactCtx: InlineFactRenderCtx
+  optionLabel: string
+}) {
+  const displayDescription = capitalizeFirstVisibleLetter(description)
+
   return (
-    <>
-      <span className="text-zinc-800">{renderInlineFactRefs(opt.label, inlineFactCtx, `option-label-${opt.label}`)}</span>
-      <span className="text-zinc-500"> · {renderInlineFactRefs(opt.description, inlineFactCtx, `option-description-${opt.label}`)}</span>
-    </>
+    <Tooltip>
+      <TooltipTrigger asChild>
+        <span
+          className="inline-flex size-4 shrink-0 items-center justify-center rounded-full text-zinc-300 transition-colors hover:text-zinc-400 focus-visible:text-zinc-400 focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-zinc-300"
+          aria-hidden
+          onMouseDown={(event) => {
+            event.preventDefault()
+            event.stopPropagation()
+          }}
+        >
+          <HugeiconsIcon icon={InformationCircleIcon} size={12} strokeWidth={1.7} aria-hidden />
+        </span>
+      </TooltipTrigger>
+      <TooltipContent
+        side="top"
+        className="w-max max-w-[22rem] whitespace-normal px-2.5 py-1.5 text-[11px] leading-snug text-zinc-600"
+      >
+        {renderInlineFactRefs(
+          displayDescription,
+          inlineFactCtx,
+          `option-description-${optionLabel}`
+        )}
+      </TooltipContent>
+    </Tooltip>
+  )
+}
+
+function OptionCaption({
+  opt,
+  inlineFactCtx,
+}: {
+  opt: AskQuestionOption
+  inlineFactCtx: InlineFactRenderCtx
+}) {
+  return (
+    <span className="inline-flex min-w-0 max-w-full items-center gap-1.5 align-middle">
+      <span className="min-w-0 truncate text-zinc-800">
+        {renderInlineFactRefs(opt.label, inlineFactCtx, `option-label-${opt.label}`)}
+      </span>
+      {opt.description ? (
+        <OptionDescriptionTooltip
+          description={opt.description}
+          inlineFactCtx={inlineFactCtx}
+          optionLabel={opt.label}
+        />
+      ) : null}
+    </span>
   )
 }
 
@@ -156,9 +216,7 @@ function OptionLetterTile({ active, letter }: { active: boolean; letter: string 
 
 /** Same width/height as the question index cell so option captions align with question text. */
 function OptionLetterSlot({ children }: { children: ReactNode }) {
-  return (
-    <span className="flex h-6 w-6 shrink-0 items-center justify-center">{children}</span>
-  )
+  return <span className="flex h-6 w-6 shrink-0 items-center justify-center">{children}</span>
 }
 
 export interface AskQuestionCardProps {
@@ -291,18 +349,14 @@ export function AskQuestionCard({
       })),
   ]
 
-  const shouldRenderAnsweredState =
-    permission.status === 'allowed' && hasResolvedAnswers
+  const shouldRenderAnsweredState = permission.status === 'allowed' && hasResolvedAnswers
 
   if (shouldRenderAnsweredState) {
     return (
       <div
         role="region"
         aria-label="Answers"
-        className={cn(
-          'rounded-[10px] border border-zinc-200/50 bg-white px-3 py-3',
-          className
-        )}
+        className={cn('rounded-[10px] border border-zinc-200/50 bg-white px-3 py-3', className)}
       >
         <div className="flex min-w-0 items-center gap-1.5 text-zinc-500">
           <MessageCircleQuestion className="size-3.5 shrink-0" aria-hidden />
@@ -321,10 +375,18 @@ export function AskQuestionCard({
                 </span>
                 <div className="min-w-0 flex-1">
                   <p className="m-0 text-[13px] font-medium leading-snug text-zinc-900">
-                    {renderInlineFactRefs(item.question, inlineFactCtx, `answered-question-${item.index}`)}
+                    {renderInlineFactRefs(
+                      item.question,
+                      inlineFactCtx,
+                      `answered-question-${item.index}`
+                    )}
                   </p>
                   <p className="mt-1 text-[13px] leading-snug text-zinc-600">
-                    {renderInlineFactRefs(item.answer, inlineFactCtx, `answered-answer-${item.index}`)}
+                    {renderInlineFactRefs(
+                      item.answer,
+                      inlineFactCtx,
+                      `answered-answer-${item.index}`
+                    )}
                   </p>
                 </div>
               </div>
@@ -507,9 +569,7 @@ export function AskQuestionCard({
       </div>
 
       <div className="mt-2 space-y-1">
-        <p className="m-0 py-[3px] text-[10px] font-medium text-zinc-400">
-          {q.header}
-        </p>
+        <p className="m-0 py-[3px] text-[10px] font-medium text-zinc-400">{q.header}</p>
         <p className="m-0 flex items-center gap-2.5">
           <span className="flex h-6 w-6 shrink-0 items-center justify-start px-[7px]">
             <span className="block translate-y-px text-[13px] font-medium tabular-nums leading-none text-zinc-400">
@@ -549,7 +609,7 @@ export function AskQuestionCard({
                   disabled={blocked}
                   onChange={() => toggleMulti(activeSelectionKey, opt.label)}
                 />
-                <span className="min-w-0 flex-1 truncate text-[13px] leading-tight">
+                <span className="min-w-0 flex-1 text-[13px] leading-tight">
                   <OptionCaption opt={opt} inlineFactCtx={inlineFactCtx} />
                 </span>
               </label>
@@ -573,10 +633,7 @@ export function AskQuestionCard({
                   e.preventDefault()
                   const wasSelected = selections[activeSelectionKey] === opt.label
                   toggleSingleOption(activeSelectionKey, opt.label)
-                  if (
-                    !wasSelected &&
-                    safeIndex < total - 1
-                  ) {
+                  if (!wasSelected && safeIndex < total - 1) {
                     goNext()
                   }
                 }}
@@ -593,7 +650,7 @@ export function AskQuestionCard({
                   tabIndex={-1}
                   aria-checked={selected}
                 />
-                <span className="min-w-0 flex-1 truncate text-[13px] leading-tight">
+                <span className="min-w-0 flex-1 text-[13px] leading-tight">
                   <OptionCaption opt={opt} inlineFactCtx={inlineFactCtx} />
                 </span>
               </label>

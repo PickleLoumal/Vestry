@@ -3,6 +3,7 @@ import { Pencil, Trash2 } from 'lucide-react'
 import { AccountCardPill } from '@/components/accounts/AccountCardPill'
 import { SubscriptionBrandMark } from '@/components/subscriptions/SubscriptionBrandMark'
 import { daysUntil } from '@/components/subscriptions/utils'
+import type { AccountOption } from '@/components/transactions/types'
 import { Button } from '@/components/ui/Button'
 import { Badge } from '@/components/ui/badge'
 import { cn } from '@/lib/utils'
@@ -210,17 +211,72 @@ const SUBSCRIPTION_BADGE_KEYS = new Set(['frequency', 'auto_post', 'category_id'
 type SubscriptionBadgeState = 'none' | 'new' | 'changed'
 type SubscriptionBadge = { key: string; label: string; state: SubscriptionBadgeState }
 
-const subscriptionAccountNetwork = (item: ProposalItemView): string | null => {
+function subscriptionAccountById(
+  accountsData: ProposalLedgerDraftCtx['accountsData'],
+  accountId: unknown
+): AccountOption | null {
+  if (typeof accountId !== 'string' || accountId.trim() === '') return null
+  const id = accountId.trim()
+  return (
+    accountsData?.source_accounts.find((account) => account.id === id) ??
+    accountsData?.destination_accounts.find((account) => account.id === id) ??
+    null
+  )
+}
+
+const subscriptionAccount = (
+  item: ProposalItemView,
+  accountsData: ProposalLedgerDraftCtx['accountsData']
+): AccountOption | null =>
+  subscriptionAccountById(accountsData, subscriptionResultingRaw(item, 'account_id'))
+
+const subscriptionAccountNetwork = (
+  item: ProposalItemView,
+  account: AccountOption | null
+): string | null => {
   const payload = asRecord(item.current_revision.payload)
   const details = asRecord(item.current_revision.details)
   const current = asRecord(details.current_subscription)
   const after = asRecord(details.after)
   const network =
+    account?.card_network ??
     payload.account_card_network ??
     details.account_card_network ??
     after.account_card_network ??
     current.account_card_network
   return typeof network === 'string' ? network : null
+}
+
+const subscriptionAccountLast4 = (
+  item: ProposalItemView,
+  account: AccountOption | null
+): string | null => {
+  const payload = asRecord(item.current_revision.payload)
+  const details = asRecord(item.current_revision.details)
+  const current = asRecord(details.current_subscription)
+  const after = asRecord(details.after)
+  const last4 =
+    account?.card_last4 ??
+    payload.card_last4 ??
+    payload.account_card_last4 ??
+    details.card_last4 ??
+    details.account_card_last4 ??
+    after.card_last4 ??
+    after.account_card_last4 ??
+    current.card_last4 ??
+    current.account_card_last4
+  return typeof last4 === 'string' ? last4 : null
+}
+
+const subscriptionAccountName = (
+  displayValue: string | null | undefined,
+  account: AccountOption | null
+): string | null => {
+  if (account?.name?.trim()) return account.name.trim()
+
+  const display = displayValue?.trim()
+  if (!display) return null
+  return /^••••\s*\d{4}$/.test(display) ? null : display
 }
 
 function SubscriptionHeroAmount({ value }: { value: string | null }) {
@@ -590,6 +646,8 @@ export const renderSubscriptionCard = (
         {showBottom ? (
           <div className="mt-[1.5cm] flex flex-col divide-y divide-zinc-100">
             {bottomRows.map((row) => {
+              const account =
+                row.key === 'account_id' ? subscriptionAccount(item, ledger.accountsData) : null
               const rowEdit = renderInlineEditControl(
                 row.key,
                 row.key === 'tags'
@@ -599,8 +657,11 @@ export const renderSubscriptionCard = (
               const displayNode =
                 row.key === 'account_id' && row.after ? (
                   <AccountCardPill
-                    value={row.after}
-                    network={subscriptionAccountNetwork(item)}
+                    value={subscriptionAccountName(row.after, account)}
+                    accountName={subscriptionAccountName(row.after, account)}
+                    cardLast4={subscriptionAccountLast4(item, account)}
+                    network={subscriptionAccountNetwork(item, account)}
+                    variant="account"
                     size="sm"
                   />
                 ) : (

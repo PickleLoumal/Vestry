@@ -1059,6 +1059,8 @@ export const TOOL_PERMISSION_ACCOUNTS_DATA: AccountsForTypeResponse = {
       type: 'liability',
       currency_code: 'HKD',
       current_balance: -4200,
+      card_network: 'visa',
+      card_last4: '4821',
     },
   ],
   destination_accounts: [
