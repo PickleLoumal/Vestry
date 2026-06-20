@@ -273,7 +273,7 @@ export const getListAccountReconciliationsAccountsAccountIdReconciliationsGetQue
   const queryFn: QueryFunction<
     Awaited<ReturnType<typeof listAccountReconciliationsAccountsAccountIdReconciliationsGet>>
   > = ({ signal }) =>
-    listAccountReconciliationsAccountsAccountIdReconciliationsGet(accountId, signal)
+    listAccountReconciliationsAccountsAccountIdReconciliationsGet(accountId, { signal })
 
   return { queryKey, queryFn, enabled: !!accountId, ...queryOptions } as UseQueryOptions<
     Awaited<ReturnType<typeof listAccountReconciliationsAccountsAccountIdReconciliationsGet>>,
@@ -485,7 +485,7 @@ export const getGetAccountReconciliationAccountsAccountIdReconciliationsReconcil
       getAccountReconciliationAccountsAccountIdReconciliationsReconciliationIdGet(
         accountId,
         reconciliationId,
-        signal
+        { signal }
       )
 
     return {
@@ -727,7 +727,7 @@ export const getGetAccountPreviewAccountsAccountIdPreviewGetQueryOptions = <
 
   const queryFn: QueryFunction<
     Awaited<ReturnType<typeof getAccountPreviewAccountsAccountIdPreviewGet>>
-  > = ({ signal }) => getAccountPreviewAccountsAccountIdPreviewGet(accountId, signal)
+  > = ({ signal }) => getAccountPreviewAccountsAccountIdPreviewGet(accountId, { signal })
 
   return { queryKey, queryFn, enabled: !!accountId, ...queryOptions } as UseQueryOptions<
     Awaited<ReturnType<typeof getAccountPreviewAccountsAccountIdPreviewGet>>,
@@ -903,7 +903,7 @@ export const getReadAccountsSummaryAccountsReadSummaryGetQueryOptions = <
 
   const queryFn: QueryFunction<
     Awaited<ReturnType<typeof readAccountsSummaryAccountsReadSummaryGet>>
-  > = ({ signal }) => readAccountsSummaryAccountsReadSummaryGet(signal)
+  > = ({ signal }) => readAccountsSummaryAccountsReadSummaryGet({ signal })
 
   return { queryKey, queryFn, ...queryOptions } as UseQueryOptions<
     Awaited<ReturnType<typeof readAccountsSummaryAccountsReadSummaryGet>>,
@@ -1099,7 +1099,7 @@ export const getReadCreditCardStatementPreviewAccountsCreditCardsStatementPrevie
   const queryFn: QueryFunction<
     Awaited<ReturnType<typeof readCreditCardStatementPreviewAccountsCreditCardsStatementPreviewGet>>
   > = ({ signal }) =>
-    readCreditCardStatementPreviewAccountsCreditCardsStatementPreviewGet(params, signal)
+    readCreditCardStatementPreviewAccountsCreditCardsStatementPreviewGet(params, { signal })
 
   return { queryKey, queryFn, ...queryOptions } as UseQueryOptions<
     Awaited<
@@ -1312,7 +1312,7 @@ export const getListCreditCardStatementsAccountsAccountIdStatementsGetQueryOptio
 
   const queryFn: QueryFunction<
     Awaited<ReturnType<typeof listCreditCardStatementsAccountsAccountIdStatementsGet>>
-  > = ({ signal }) => listCreditCardStatementsAccountsAccountIdStatementsGet(accountId, signal)
+  > = ({ signal }) => listCreditCardStatementsAccountsAccountIdStatementsGet(accountId, { signal })
 
   return { queryKey, queryFn, enabled: !!accountId, ...queryOptions } as UseQueryOptions<
     Awaited<ReturnType<typeof listCreditCardStatementsAccountsAccountIdStatementsGet>>,
@@ -1780,7 +1780,7 @@ export const getGetAccountAccountsAccountIdGetQueryOptions = <
 
   const queryFn: QueryFunction<Awaited<ReturnType<typeof getAccountAccountsAccountIdGet>>> = ({
     signal,
-  }) => getAccountAccountsAccountIdGet(accountId, signal)
+  }) => getAccountAccountsAccountIdGet(accountId, { signal })
 
   return { queryKey, queryFn, enabled: !!accountId, ...queryOptions } as UseQueryOptions<
     Awaited<ReturnType<typeof getAccountAccountsAccountIdGet>>,
@@ -2181,7 +2181,7 @@ export const getListAccountsAccountsGetQueryOptions = <
 
   const queryFn: QueryFunction<Awaited<ReturnType<typeof listAccountsAccountsGet>>> = ({
     signal,
-  }) => listAccountsAccountsGet(params, signal)
+  }) => listAccountsAccountsGet(params, { signal })
 
   return { queryKey, queryFn, ...queryOptions } as UseQueryOptions<
     Awaited<ReturnType<typeof listAccountsAccountsGet>>,
