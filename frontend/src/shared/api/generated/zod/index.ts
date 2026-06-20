@@ -1910,6 +1910,14 @@ export const listTransactionsTransactionsListGetResponse = zod
             .string()
             .describe('Ledger reporting currency used for amount_base.'),
           entry_kind: zod.union([zod.string(), zod.null()]).optional(),
+          subscription_id: zod
+            .union([zod.string(), zod.null()])
+            .optional()
+            .describe('Source subscription id when this row is a posted subscription charge.'),
+          subscription_name: zod.union([zod.string(), zod.null()]).optional(),
+          subscription_source_url: zod.union([zod.string(), zod.null()]).optional(),
+          subscription_icon_key: zod.union([zod.string(), zod.null()]).optional(),
+          subscription_icon_url: zod.union([zod.string(), zod.null()]).optional(),
           original_amount: zod.union([zod.number(), zod.null()]).optional(),
           original_currency: zod.union([zod.string(), zod.null()]).optional(),
           settled_amount: zod.union([zod.number(), zod.null()]).optional(),
@@ -2263,6 +2271,14 @@ export const createTransactionTransactionsPostResponse = zod
               .string()
               .describe('Ledger reporting currency used for amount_base.'),
             entry_kind: zod.union([zod.string(), zod.null()]).optional(),
+            subscription_id: zod
+              .union([zod.string(), zod.null()])
+              .optional()
+              .describe('Source subscription id when this row is a posted subscription charge.'),
+            subscription_name: zod.union([zod.string(), zod.null()]).optional(),
+            subscription_source_url: zod.union([zod.string(), zod.null()]).optional(),
+            subscription_icon_key: zod.union([zod.string(), zod.null()]).optional(),
+            subscription_icon_url: zod.union([zod.string(), zod.null()]).optional(),
             original_amount: zod.union([zod.number(), zod.null()]).optional(),
             original_currency: zod.union([zod.string(), zod.null()]).optional(),
             settled_amount: zod.union([zod.number(), zod.null()]).optional(),
@@ -2471,6 +2487,14 @@ export const updateTransactionTransactionsTransactionIdPutResponse = zod
               .string()
               .describe('Ledger reporting currency used for amount_base.'),
             entry_kind: zod.union([zod.string(), zod.null()]).optional(),
+            subscription_id: zod
+              .union([zod.string(), zod.null()])
+              .optional()
+              .describe('Source subscription id when this row is a posted subscription charge.'),
+            subscription_name: zod.union([zod.string(), zod.null()]).optional(),
+            subscription_source_url: zod.union([zod.string(), zod.null()]).optional(),
+            subscription_icon_key: zod.union([zod.string(), zod.null()]).optional(),
+            subscription_icon_url: zod.union([zod.string(), zod.null()]).optional(),
             original_amount: zod.union([zod.number(), zod.null()]).optional(),
             original_currency: zod.union([zod.string(), zod.null()]).optional(),
             settled_amount: zod.union([zod.number(), zod.null()]).optional(),
@@ -5222,6 +5246,43 @@ export const readUpcomingPaymentsLedgersUpcomingPaymentsGetResponse = zod.object
       count: zod.number(),
     })
   ),
+})
+
+/**
+ * @summary Read Payment Occurrences
+ */
+export const readPaymentOccurrencesLedgersPaymentOccurrencesGetQueryParams = zod.object({
+  start_date: zod.union([zod.string().date(), zod.null()]).optional(),
+  end_date: zod.union([zod.string().date(), zod.null()]).optional(),
+  as_of: zod.union([zod.string().date(), zod.null()]).optional(),
+})
+
+export const readPaymentOccurrencesLedgersPaymentOccurrencesGetHeader = zod.object({
+  authorization: zod.union([zod.string(), zod.null()]).optional(),
+})
+
+export const readPaymentOccurrencesLedgersPaymentOccurrencesGetResponse = zod.object({
+  items: zod.array(
+    zod.object({
+      source_type: zod.enum(['installment', 'subscription']),
+      source_id: zod.string(),
+      occurrence_date: zod.string(),
+      status: zod.enum(['due', 'posted', 'overdue']),
+      name: zod.string(),
+      amount: zod.number(),
+      currency: zod.string(),
+      account_id: zod.string(),
+      category_id: zod.union([zod.string(), zod.null()]).optional(),
+      tags: zod.array(zod.string()).optional(),
+      payment_number: zod.union([zod.number(), zod.null()]).optional(),
+      installments_total: zod.union([zod.number(), zod.null()]).optional(),
+      transaction_id: zod.union([zod.string(), zod.null()]).optional(),
+    })
+  ),
+  count: zod.number(),
+  start_date: zod.string(),
+  end_date: zod.string(),
+  as_of: zod.string(),
 })
 
 /**

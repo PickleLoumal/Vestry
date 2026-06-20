@@ -32,9 +32,11 @@ import type {
   LedgerCreateRequest,
   LedgerDeleteResponse,
   LedgerListResponse,
+  LedgerPaymentOccurrencesReadResponse,
   LedgerResponse,
   LedgerUpcomingPaymentsReadResponse,
   LedgerUpdateRequest,
+  ReadPaymentOccurrencesLedgersPaymentOccurrencesGetParams,
   ReadUpcomingPaymentsLedgersUpcomingPaymentsGetParams,
 } from '../../model'
 
@@ -469,6 +471,203 @@ export function useReadUpcomingPaymentsLedgersUpcomingPaymentsGet<
   queryClient?: QueryClient
 ): UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData> } {
   const queryOptions = getReadUpcomingPaymentsLedgersUpcomingPaymentsGetQueryOptions(
+    params,
+    options
+  )
+
+  const query = useQuery(queryOptions, queryClient) as UseQueryResult<TData, TError> & {
+    queryKey: DataTag<QueryKey, TData>
+  }
+
+  query.queryKey = queryOptions.queryKey
+
+  return query
+}
+
+/**
+ * @summary Read Payment Occurrences
+ */
+export type readPaymentOccurrencesLedgersPaymentOccurrencesGetResponse200 = {
+  data: LedgerPaymentOccurrencesReadResponse
+  status: 200
+}
+
+export type readPaymentOccurrencesLedgersPaymentOccurrencesGetResponse422 = {
+  data: HTTPValidationError
+  status: 422
+}
+
+export type readPaymentOccurrencesLedgersPaymentOccurrencesGetResponseSuccess =
+  readPaymentOccurrencesLedgersPaymentOccurrencesGetResponse200 & {
+    headers: Headers
+  }
+export type readPaymentOccurrencesLedgersPaymentOccurrencesGetResponseError =
+  readPaymentOccurrencesLedgersPaymentOccurrencesGetResponse422 & {
+    headers: Headers
+  }
+
+export type readPaymentOccurrencesLedgersPaymentOccurrencesGetResponse =
+  | readPaymentOccurrencesLedgersPaymentOccurrencesGetResponseSuccess
+  | readPaymentOccurrencesLedgersPaymentOccurrencesGetResponseError
+
+export const getReadPaymentOccurrencesLedgersPaymentOccurrencesGetUrl = (
+  params?: ReadPaymentOccurrencesLedgersPaymentOccurrencesGetParams
+) => {
+  const normalizedParams = new URLSearchParams()
+
+  Object.entries(params || {}).forEach(([key, value]) => {
+    if (value !== undefined) {
+      normalizedParams.append(key, value === null ? 'null' : value.toString())
+    }
+  })
+
+  const stringifiedParams = normalizedParams.toString()
+
+  return stringifiedParams.length > 0
+    ? `/ledgers/payment-occurrences?${stringifiedParams}`
+    : `/ledgers/payment-occurrences`
+}
+
+export const readPaymentOccurrencesLedgersPaymentOccurrencesGet = async (
+  params?: ReadPaymentOccurrencesLedgersPaymentOccurrencesGetParams,
+  options?: RequestInit
+): Promise<readPaymentOccurrencesLedgersPaymentOccurrencesGetResponse> => {
+  return customFetch<readPaymentOccurrencesLedgersPaymentOccurrencesGetResponse>(
+    getReadPaymentOccurrencesLedgersPaymentOccurrencesGetUrl(params),
+    {
+      ...options,
+      method: 'GET',
+    }
+  )
+}
+
+export const getReadPaymentOccurrencesLedgersPaymentOccurrencesGetQueryKey = (
+  params?: ReadPaymentOccurrencesLedgersPaymentOccurrencesGetParams
+) => {
+  return [`/ledgers/payment-occurrences`, ...(params ? [params] : [])] as const
+}
+
+export const getReadPaymentOccurrencesLedgersPaymentOccurrencesGetQueryOptions = <
+  TData = Awaited<ReturnType<typeof readPaymentOccurrencesLedgersPaymentOccurrencesGet>>,
+  TError = HTTPValidationError,
+>(
+  params?: ReadPaymentOccurrencesLedgersPaymentOccurrencesGetParams,
+  options?: {
+    query?: Partial<
+      UseQueryOptions<
+        Awaited<ReturnType<typeof readPaymentOccurrencesLedgersPaymentOccurrencesGet>>,
+        TError,
+        TData
+      >
+    >
+  }
+) => {
+  const { query: queryOptions } = options ?? {}
+
+  const queryKey =
+    queryOptions?.queryKey ?? getReadPaymentOccurrencesLedgersPaymentOccurrencesGetQueryKey(params)
+
+  const queryFn: QueryFunction<
+    Awaited<ReturnType<typeof readPaymentOccurrencesLedgersPaymentOccurrencesGet>>
+  > = ({ signal }) => readPaymentOccurrencesLedgersPaymentOccurrencesGet(params, { signal })
+
+  return { queryKey, queryFn, ...queryOptions } as UseQueryOptions<
+    Awaited<ReturnType<typeof readPaymentOccurrencesLedgersPaymentOccurrencesGet>>,
+    TError,
+    TData
+  > & { queryKey: DataTag<QueryKey, TData> }
+}
+
+export type ReadPaymentOccurrencesLedgersPaymentOccurrencesGetQueryResult = NonNullable<
+  Awaited<ReturnType<typeof readPaymentOccurrencesLedgersPaymentOccurrencesGet>>
+>
+export type ReadPaymentOccurrencesLedgersPaymentOccurrencesGetQueryError = HTTPValidationError
+
+export function useReadPaymentOccurrencesLedgersPaymentOccurrencesGet<
+  TData = Awaited<ReturnType<typeof readPaymentOccurrencesLedgersPaymentOccurrencesGet>>,
+  TError = HTTPValidationError,
+>(
+  params: undefined | ReadPaymentOccurrencesLedgersPaymentOccurrencesGetParams,
+  options: {
+    query: Partial<
+      UseQueryOptions<
+        Awaited<ReturnType<typeof readPaymentOccurrencesLedgersPaymentOccurrencesGet>>,
+        TError,
+        TData
+      >
+    > &
+      Pick<
+        DefinedInitialDataOptions<
+          Awaited<ReturnType<typeof readPaymentOccurrencesLedgersPaymentOccurrencesGet>>,
+          TError,
+          Awaited<ReturnType<typeof readPaymentOccurrencesLedgersPaymentOccurrencesGet>>
+        >,
+        'initialData'
+      >
+  },
+  queryClient?: QueryClient
+): DefinedUseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData> }
+export function useReadPaymentOccurrencesLedgersPaymentOccurrencesGet<
+  TData = Awaited<ReturnType<typeof readPaymentOccurrencesLedgersPaymentOccurrencesGet>>,
+  TError = HTTPValidationError,
+>(
+  params?: ReadPaymentOccurrencesLedgersPaymentOccurrencesGetParams,
+  options?: {
+    query?: Partial<
+      UseQueryOptions<
+        Awaited<ReturnType<typeof readPaymentOccurrencesLedgersPaymentOccurrencesGet>>,
+        TError,
+        TData
+      >
+    > &
+      Pick<
+        UndefinedInitialDataOptions<
+          Awaited<ReturnType<typeof readPaymentOccurrencesLedgersPaymentOccurrencesGet>>,
+          TError,
+          Awaited<ReturnType<typeof readPaymentOccurrencesLedgersPaymentOccurrencesGet>>
+        >,
+        'initialData'
+      >
+  },
+  queryClient?: QueryClient
+): UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData> }
+export function useReadPaymentOccurrencesLedgersPaymentOccurrencesGet<
+  TData = Awaited<ReturnType<typeof readPaymentOccurrencesLedgersPaymentOccurrencesGet>>,
+  TError = HTTPValidationError,
+>(
+  params?: ReadPaymentOccurrencesLedgersPaymentOccurrencesGetParams,
+  options?: {
+    query?: Partial<
+      UseQueryOptions<
+        Awaited<ReturnType<typeof readPaymentOccurrencesLedgersPaymentOccurrencesGet>>,
+        TError,
+        TData
+      >
+    >
+  },
+  queryClient?: QueryClient
+): UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData> }
+/**
+ * @summary Read Payment Occurrences
+ */
+
+export function useReadPaymentOccurrencesLedgersPaymentOccurrencesGet<
+  TData = Awaited<ReturnType<typeof readPaymentOccurrencesLedgersPaymentOccurrencesGet>>,
+  TError = HTTPValidationError,
+>(
+  params?: ReadPaymentOccurrencesLedgersPaymentOccurrencesGetParams,
+  options?: {
+    query?: Partial<
+      UseQueryOptions<
+        Awaited<ReturnType<typeof readPaymentOccurrencesLedgersPaymentOccurrencesGet>>,
+        TError,
+        TData
+      >
+    >
+  },
+  queryClient?: QueryClient
+): UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData> } {
+  const queryOptions = getReadPaymentOccurrencesLedgersPaymentOccurrencesGetQueryOptions(
     params,
     options
   )

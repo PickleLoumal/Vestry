@@ -1382,6 +1382,23 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/ledgers/payment-occurrences": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Read Payment Occurrences */
+        get: operations["read_payment_occurrences_ledgers_payment_occurrences_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/ledgers/{ledger_id}": {
         parameters: {
             query?: never;
@@ -2321,8 +2338,8 @@ export interface components {
          * AccessRequestResponse
          * @description Response for a submitted access request.
          *
-         *     ``already_registered`` lets the client show a "you're already on the list"
-         *     style confirmation without leaking whether brand-new rows were created.
+         *     ``already_registered`` is retained for client compatibility but the public
+         *     endpoint does not set it based on stored lead existence.
          */
         AccessRequestResponse: {
             /**
@@ -5495,6 +5512,54 @@ export interface components {
             /** Total */
             total: number;
         };
+        /** LedgerPaymentOccurrenceItem */
+        LedgerPaymentOccurrenceItem: {
+            /**
+             * Source Type
+             * @enum {string}
+             */
+            source_type: "installment" | "subscription";
+            /** Source Id */
+            source_id: string;
+            /** Occurrence Date */
+            occurrence_date: string;
+            /**
+             * Status
+             * @enum {string}
+             */
+            status: "due" | "posted" | "overdue";
+            /** Name */
+            name: string;
+            /** Amount */
+            amount: number;
+            /** Currency */
+            currency: string;
+            /** Account Id */
+            account_id: string;
+            /** Category Id */
+            category_id?: string | null;
+            /** Tags */
+            tags?: string[];
+            /** Payment Number */
+            payment_number?: number | null;
+            /** Installments Total */
+            installments_total?: number | null;
+            /** Transaction Id */
+            transaction_id?: string | null;
+        };
+        /** LedgerPaymentOccurrencesReadResponse */
+        LedgerPaymentOccurrencesReadResponse: {
+            /** Items */
+            items: components["schemas"]["LedgerPaymentOccurrenceItem"][];
+            /** Count */
+            count: number;
+            /** Start Date */
+            start_date: string;
+            /** End Date */
+            end_date: string;
+            /** As Of */
+            as_of: string;
+        };
         /** LedgerPendingCardStatement */
         LedgerPendingCardStatement: {
             /** Id */
@@ -7201,6 +7266,19 @@ export interface components {
             reporting_currency: string;
             /** Entry Kind */
             entry_kind?: string | null;
+            /**
+             * Subscription Id
+             * @description Source subscription id when this row is a posted subscription charge.
+             */
+            subscription_id?: string | null;
+            /** Subscription Name */
+            subscription_name?: string | null;
+            /** Subscription Source Url */
+            subscription_source_url?: string | null;
+            /** Subscription Icon Key */
+            subscription_icon_key?: string | null;
+            /** Subscription Icon Url */
+            subscription_icon_url?: string | null;
             /** Original Amount */
             original_amount?: number | null;
             /** Original Currency */
@@ -8754,6 +8832,7 @@ export interface operations {
         parameters: {
             query?: never;
             header?: {
+                "X-Vestry-User"?: string | null;
                 authorization?: string | null;
             };
             path?: never;
@@ -8824,6 +8903,7 @@ export interface operations {
         parameters: {
             query?: never;
             header?: {
+                "X-Vestry-User"?: string | null;
                 authorization?: string | null;
             };
             path?: never;
@@ -8863,6 +8943,7 @@ export interface operations {
                 force?: boolean;
             };
             header?: {
+                "X-Vestry-User"?: string | null;
                 authorization?: string | null;
             };
             path: {
@@ -8900,6 +8981,7 @@ export interface operations {
         parameters: {
             query?: never;
             header?: {
+                "X-Vestry-User"?: string | null;
                 authorization?: string | null;
             };
             path: {
@@ -9007,6 +9089,7 @@ export interface operations {
         parameters: {
             query?: never;
             header?: {
+                "X-Vestry-User"?: string | null;
                 authorization?: string | null;
             };
             path?: never;
@@ -9083,6 +9166,7 @@ export interface operations {
                 retry_of_run_id?: string | null;
             };
             header?: {
+                "X-Vestry-User"?: string | null;
                 authorization?: string | null;
             };
             path?: never;
@@ -9188,6 +9272,7 @@ export interface operations {
                 reason?: string | null;
             };
             header?: {
+                "X-Vestry-User"?: string | null;
                 authorization?: string | null;
             };
             path: {
@@ -10552,9 +10637,13 @@ export interface operations {
     read_accounts_summary_accounts_read_summary_get: {
         parameters: {
             query?: never;
-            header?: never;
+            header?: {
+                authorization?: string | null;
+            };
             path?: never;
-            cookie?: never;
+            cookie?: {
+                vestry_session?: string | null;
+            };
         };
         requestBody?: never;
         responses: {
@@ -10567,6 +10656,15 @@ export interface operations {
                     "application/json": components["schemas"]["LedgerAccountsReadResponse"];
                 };
             };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
         };
     };
     read_credit_card_statement_preview_accounts_credit_cards_statement_preview_get: {
@@ -10574,9 +10672,13 @@ export interface operations {
             query?: {
                 account_id?: string | null;
             };
-            header?: never;
+            header?: {
+                authorization?: string | null;
+            };
             path?: never;
-            cookie?: never;
+            cookie?: {
+                vestry_session?: string | null;
+            };
         };
         requestBody?: never;
         responses: {
@@ -11508,6 +11610,43 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["LedgerUpcomingPaymentsReadResponse"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    read_payment_occurrences_ledgers_payment_occurrences_get: {
+        parameters: {
+            query?: {
+                start_date?: string | null;
+                end_date?: string | null;
+                as_of?: string | null;
+            };
+            header?: {
+                authorization?: string | null;
+            };
+            path?: never;
+            cookie?: {
+                vestry_session?: string | null;
+            };
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["LedgerPaymentOccurrencesReadResponse"];
                 };
             };
             /** @description Validation Error */
