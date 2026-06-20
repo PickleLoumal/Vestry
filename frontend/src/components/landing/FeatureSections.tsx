@@ -4,10 +4,9 @@ import shinjukuHotelRoomUrl from '@/assets/shinjuku-hotel-room.png'
 import tokyoMapUrl from '@/assets/tokyo-map.png'
 import { AccountCardPill } from '@/components/accounts/AccountCardPill'
 import { BudgetPaceTickStrip, MonthlyPaceCard } from '@/components/budgeting/MonthlyPaceCard'
+import { Area, AreaChart } from '@/components/charts/area-chart'
 import { chartCssVars } from '@/components/charts/chart-context'
 import { Grid } from '@/components/charts/grid'
-import { Line } from '@/components/charts/line'
-import { LineChart } from '@/components/charts/line-chart'
 import { ChartTooltip } from '@/components/charts/tooltip'
 import { XAxis } from '@/components/charts/x-axis'
 import { ConfidenceMeter, type MatchConfidence } from '@/components/common'
@@ -25,6 +24,8 @@ import { FactSpan } from '../widgets/FactSpan'
 import {
   EDUCATION_CURRENT_EARMARKED,
   EDUCATION_DCF_COMPONENTS,
+  EDUCATION_DCF_FORECAST,
+  EDUCATION_MODEL_ASSUMPTIONS,
   EDUCATION_MONTE_CARLO_POINTS,
   EDUCATION_PRESENT_VALUE_GAP,
   EDUCATION_PRESENT_VALUE_TARGET,
@@ -1788,29 +1789,29 @@ const EDUCATION_LINE_SERIES = [
     key: 'p0',
     label: 'P0',
     detail: 'floor',
-    stroke: chartCssVars.foregroundMuted,
-    strokeWidth: 1.1,
+    stroke: 'oklch(0.62 0.19 25)',
+    strokeWidth: 1.4,
   },
   {
     key: 'p10',
     label: 'P10',
     detail: 'downside',
-    stroke: chartCssVars.lineSecondary,
-    strokeWidth: 1.35,
+    stroke: 'oklch(0.70 0.15 70)',
+    strokeWidth: 1.4,
   },
   {
     key: 'p50',
     label: 'P50',
     detail: 'median',
-    stroke: chartCssVars.linePrimary,
+    stroke: 'oklch(0.55 0.20 264)',
     strokeWidth: 2.2,
   },
   {
     key: 'p90',
     label: 'P90',
     detail: 'upside',
-    stroke: chartCssVars.foreground,
-    strokeWidth: 1.35,
+    stroke: 'oklch(0.62 0.15 152)',
+    strokeWidth: 1.4,
   },
 ] as const
 
@@ -1818,6 +1819,10 @@ function formatHkdMillions(value: number) {
   const millions = value / 1_000_000
   const digits = Math.abs(millions) >= 10 ? 1 : 2
   return `HK$${millions.toFixed(digits)}M`
+}
+
+function formatHkdDcfMillions(value: number) {
+  return `HK$${(value / 1_000_000).toFixed(2)}M`
 }
 
 function formatHkdThousands(value: number) {
@@ -1859,32 +1864,10 @@ const EDUCATION_BREAKDOWN: {
   },
 ]
 
-/** Funding path — current reserve, present-value gap, and base annual top-up. */
-const EDUCATION_FUNDING_PATH: {
-  label: string
-  amount: string
-  detail: string
-  name: keyof typeof EDUCATION_FACTS
-}[] = [
-  {
-    label: 'Current earmarked reserve',
-    amount: 'HK$9.6M',
-    detail: 'Starting capital in 2026',
-    name: 'currentEarmarked',
-  },
-  {
-    label: 'DCF present-value gap',
-    amount: formatHkdMillions(EDUCATION_PRESENT_VALUE_GAP),
-    detail: 'Gap after discounting 2038 target',
-    name: 'fundingGap',
-  },
-  {
-    label: 'Annual top-up',
-    amount: formatHkdThousands(EDUCATION_REQUIRED_ANNUAL_CONTRIBUTION),
-    detail: 'Required at 4.5% base growth',
-    name: 'annualContribution',
-  },
-]
+const EDUCATION_DCF_YEARS =
+  EDUCATION_DCF_COMPONENTS.targetYear - EDUCATION_MODEL_ASSUMPTIONS.startYear
+const EDUCATION_DCF_FUNDED_RATIO = EDUCATION_CURRENT_EARMARKED / EDUCATION_PRESENT_VALUE_TARGET
+const EDUCATION_DCF_GAP_RATIO = EDUCATION_PRESENT_VALUE_GAP / EDUCATION_PRESENT_VALUE_TARGET
 
 const EDUCATION_SOURCE_STACK = [
   'hkis.edu.hk',
@@ -1925,25 +1908,65 @@ function EducationSourcesStack() {
 
 /** Education reserve Monte Carlo path — bklit multi-line chart, no baseline area fill. */
 function EducationMonteCarloChart() {
+  const seriesP0 = EDUCATION_LINE_SERIES.find((s) => s.key === 'p0')!
+  const seriesP10 = EDUCATION_LINE_SERIES.find((s) => s.key === 'p10')!
+  const seriesP50 = EDUCATION_LINE_SERIES.find((s) => s.key === 'p50')!
+  const seriesP90 = EDUCATION_LINE_SERIES.find((s) => s.key === 'p90')!
+
   return (
     <div className="-mx-1">
-      <LineChart
+      <AreaChart
         data={EDUCATION_MONTE_CARLO_POINTS}
         xDataKey="date"
         aspectRatio="16 / 6"
         margin={{ top: 14, right: 6, bottom: 26, left: 6 }}
         revealSignature="education-monte-carlo"
+        dateFormatter={(date) => String(date.getFullYear())}
       >
         <Grid horizontal numTicksRows={4} strokeOpacity={0.7} />
-        {EDUCATION_LINE_SERIES.map((series) => (
-          <Line
-            key={series.key}
-            dataKey={series.key}
-            fadeEdges={false}
-            stroke={series.stroke}
-            strokeWidth={series.strokeWidth}
-          />
-        ))}
+
+        {/* P90 (Upside) Band */}
+        <Area
+          dataKey="p90"
+          stroke={seriesP90.stroke}
+          strokeWidth={seriesP90.strokeWidth}
+          fill={seriesP90.stroke}
+          fillOpacity={0.08}
+          gradientToOpacity={0}
+          fadeEdges={false}
+        />
+
+        {/* P50 (Median) Band */}
+        <Area
+          dataKey="p50"
+          stroke={seriesP50.stroke}
+          strokeWidth={seriesP50.strokeWidth}
+          fill={seriesP50.stroke}
+          fillOpacity={0.14}
+          gradientToOpacity={0}
+          fadeEdges={false}
+        />
+
+        {/* P10 (Downside) Band */}
+        <Area
+          dataKey="p10"
+          stroke={seriesP10.stroke}
+          strokeWidth={seriesP10.strokeWidth}
+          fill={seriesP10.stroke}
+          fillOpacity={0.10}
+          gradientToOpacity={0}
+          fadeEdges={false}
+        />
+
+        {/* P0 (Floor) Line */}
+        <Area
+          dataKey="p0"
+          stroke={seriesP0.stroke}
+          strokeWidth={seriesP0.strokeWidth}
+          fillOpacity={0}
+          fadeEdges={false}
+        />
+
         <XAxis numTicks={5} />
         <ChartTooltip
           showDatePill={false}
@@ -2002,7 +2025,7 @@ function EducationMonteCarloChart() {
             )
           }}
         />
-      </LineChart>
+      </AreaChart>
       <div className="mt-2 flex flex-wrap items-center justify-between gap-x-3 gap-y-1 px-1">
         {EDUCATION_LINE_SERIES.map((series) => (
           <div key={series.key} className="inline-flex items-center gap-1.5">
@@ -2016,6 +2039,283 @@ function EducationMonteCarloChart() {
             </span>
           </div>
         ))}
+      </div>
+    </div>
+  )
+}
+
+/** DCF bridge rows — label, amount, and a real ratio against a stated basis. */
+const EDUCATION_DCF_ROWS: {
+  label: string
+  amount: string
+  ratioPct: number
+  basis: string
+}[] = [
+  {
+    label: '2038 target (future value)',
+    amount: formatHkdMillions(EDUCATION_TARGET_2038),
+    ratioPct: 100,
+    basis: 'of 2038',
+  },
+  {
+    label: 'Present value today',
+    amount: formatHkdDcfMillions(EDUCATION_PRESENT_VALUE_TARGET),
+    ratioPct: (EDUCATION_PRESENT_VALUE_TARGET / EDUCATION_TARGET_2038) * 100,
+    basis: 'of 2038',
+  },
+  {
+    label: 'Already earmarked',
+    amount: formatHkdDcfMillions(EDUCATION_CURRENT_EARMARKED),
+    ratioPct: EDUCATION_DCF_FUNDED_RATIO * 100,
+    basis: 'of PV',
+  },
+  {
+    label: 'Present-value gap',
+    amount: formatHkdDcfMillions(EDUCATION_PRESENT_VALUE_GAP),
+    ratioPct: EDUCATION_DCF_GAP_RATIO * 100,
+    basis: 'of PV',
+  },
+]
+
+/**
+ * Minimal grayscale progress ring — renders a real ratio as a filled arc.
+ * Swiss-minimal: zinc track + zinc-800 arc, no semantic color (the ratio is a
+ * share, not a trend). The percentage sits inside the ring for at-a-glance read.
+ */
+function RatioRing({ pct }: { pct: number }) {
+  const size = 34
+  const stroke = 3
+  const radius = (size - stroke) / 2
+  const circumference = 2 * Math.PI * radius
+  const clamped = Math.max(0, Math.min(100, pct))
+  const dashOffset = circumference * (1 - clamped / 100)
+
+  return (
+    <div className="relative shrink-0" style={{ width: size, height: size }}>
+      <svg width={size} height={size} viewBox={`0 0 ${size} ${size}`} className="-rotate-90" aria-hidden>
+        <circle
+          cx={size / 2}
+          cy={size / 2}
+          r={radius}
+          fill="none"
+          stroke="currentColor"
+          strokeWidth={stroke}
+          className="text-zinc-200"
+        />
+        <circle
+          cx={size / 2}
+          cy={size / 2}
+          r={radius}
+          fill="none"
+          stroke="currentColor"
+          strokeWidth={stroke}
+          strokeLinecap="round"
+          strokeDasharray={circumference}
+          strokeDashoffset={dashOffset}
+          className="text-zinc-800"
+        />
+      </svg>
+      <span className="absolute inset-0 flex items-center justify-center text-[9px] font-medium tabular-nums tracking-tight text-zinc-700">
+        {Math.round(clamped)}
+      </span>
+    </div>
+  )
+}
+
+type EducationForecastRow = (typeof EDUCATION_DCF_FORECAST)[number]
+
+/** Columns shown in the forecast table — base year, milestones, terminal. */
+const DCF_FORECAST_COLUMNS: { year: number; tag?: 'Base' | 'Terminal' }[] = [
+  { year: 2026, tag: 'Base' },
+  { year: 2029 },
+  { year: 2032 },
+  { year: 2035 },
+  { year: 2038, tag: 'Terminal' },
+]
+
+const DCF_FORECAST_LINES: {
+  label: string
+  strong?: boolean
+  cell: (row: EducationForecastRow) => string
+}[] = [
+  { label: 'Opening capital', cell: (r) => formatDcfTableMillions(r.opening) },
+  {
+    label: '+ Annual top-up',
+    cell: (r) => (r.contribution ? `+${formatDcfTableMillions(r.contribution)}` : '—'),
+  },
+  {
+    label: 'Investment growth',
+    cell: (r) => (r.growth ? `+${formatDcfTableMillions(r.growth)}` : '—'),
+  },
+  { label: 'Closing balance', strong: true, cell: (r) => formatDcfTableMillions(r.closing) },
+  { label: 'Discount factor', cell: (r) => r.discountFactor.toFixed(3) },
+  { label: 'Present value', strong: true, cell: (r) => formatDcfTableMillions(r.presentValue) },
+]
+
+function formatDcfTableMillions(value: number) {
+  return (value / 1_000_000).toFixed(2)
+}
+
+/**
+ * Professional DCF forecast table — base year compounds at the expected return,
+ * the required top-up is added each period, and the closing balance is
+ * discounted back to today. Mirrors a corporate DCF layout (FORECAST pill,
+ * base → milestones → terminal columns, emphasised closing/PV rows) but stays
+ * Swiss-minimal grayscale and every figure is derived from the funding model.
+ */
+function EducationDcfForecastTable() {
+  const byYear = new Map(EDUCATION_DCF_FORECAST.map((row) => [row.year, row]))
+  const columns = DCF_FORECAST_COLUMNS.map((column) => ({
+    ...column,
+    row: byYear.get(column.year),
+  }))
+
+  return (
+    <div className="mt-5 border-t border-zinc-100 pt-4">
+      <div className="mb-3 flex items-baseline justify-between">
+        <span className="rounded-md bg-zinc-100 px-2 py-1 text-[10px] font-semibold uppercase tracking-[0.08em] text-zinc-600">
+          DCF forecast
+        </span>
+        <span className="text-[10px] tracking-tight text-zinc-400">
+          HK$M · discount {(EDUCATION_MODEL_ASSUMPTIONS.discountRate * 100).toFixed(1)}%
+        </span>
+      </div>
+      <div className="-mx-1 overflow-x-auto">
+        <table className="w-full min-w-[360px] border-collapse text-right text-[11px] tabular-nums">
+          <thead>
+            <tr className="border-b border-zinc-200">
+              <th className="py-1.5 pr-2 text-left" aria-hidden />
+              {columns.map((column) => (
+                <th
+                  key={column.year}
+                  className={`px-1.5 py-1.5 font-medium ${column.tag ? 'bg-zinc-50' : ''}`}
+                >
+                  {column.tag ? (
+                    <span className="block text-[9px] font-normal tracking-tight text-zinc-400">
+                      {column.tag}
+                    </span>
+                  ) : null}
+                  <span className="text-zinc-600">{`'${String(column.year).slice(2)}`}</span>
+                </th>
+              ))}
+            </tr>
+          </thead>
+          <tbody className="divide-y divide-zinc-100">
+            {DCF_FORECAST_LINES.map((line) => (
+              <tr
+                key={line.label}
+                className={line.strong ? 'font-semibold text-zinc-900' : 'text-zinc-600'}
+              >
+                <td className="whitespace-nowrap py-1.5 pr-2 text-left font-normal text-zinc-500">
+                  {line.label}
+                </td>
+                {columns.map((column) => (
+                  <td
+                    key={column.year}
+                    className={`px-1.5 py-1.5 ${column.tag ? 'bg-zinc-50/60' : ''}`}
+                  >
+                    {column.row ? line.cell(column.row) : '—'}
+                  </td>
+                ))}
+              </tr>
+            ))}
+          </tbody>
+        </table>
+      </div>
+    </div>
+  )
+}
+
+/**
+ * Standalone DCF metric card — dashboard-style: two headline figures (funded
+ * ratio + required contribution) over a stat table where the right column is a
+ * real ratio (never a fabricated period-over-period delta). Sits as a sibling
+ * card beside the chat answer, not nested inside the AppWindow.
+ */
+function EducationDcfBridgeCard() {
+  const fundedPct = Math.round(EDUCATION_DCF_FUNDED_RATIO * 100)
+
+  return (
+    <div className="rounded-2xl bg-white p-5 ring-1 ring-zinc-900/[0.06] shadow-[0_1px_2px_rgba(0,0,0,0.04),0_8px_28px_rgba(0,0,0,0.06)]">
+      <div className="text-[13px] font-medium tracking-tight text-zinc-900">
+        Education capital, discounted to today
+      </div>
+
+      {/* Two headline figures. */}
+      <div className="mt-5 grid grid-cols-2 gap-5">
+        <div>
+          <div className="text-[36px] font-medium leading-none tabular-nums tracking-[-0.02em] text-zinc-950">
+            {fundedPct}%
+          </div>
+          <div className="mt-2 text-[13px] font-medium tracking-tight text-zinc-900">
+            Funded today
+          </div>
+          <div className="mt-1 text-[11px] tracking-tight text-zinc-500">
+            {formatHkdDcfMillions(EDUCATION_CURRENT_EARMARKED)} of{' '}
+            {formatHkdDcfMillions(EDUCATION_PRESENT_VALUE_TARGET)} PV target
+          </div>
+        </div>
+        <div className="border-l border-zinc-100 pl-5">
+          <div className="text-[36px] font-medium leading-none tabular-nums tracking-[-0.02em] text-zinc-950">
+            {formatHkdThousands(EDUCATION_REQUIRED_ANNUAL_CONTRIBUTION)}
+          </div>
+          <div className="mt-2 text-[13px] font-medium tracking-tight text-zinc-900">
+            Required contribution
+          </div>
+          <div className="mt-1 text-[11px] tracking-tight text-zinc-500">
+            per year, closing the gap by 2038
+          </div>
+        </div>
+      </div>
+
+      {/* Earmarked vs PV target — pace strip mirroring the in-app budget bar. */}
+      <div className="mt-5 border-t border-zinc-100 pt-4">
+        <div className="mb-2 flex items-baseline justify-between text-[11px] tracking-tight">
+          <span className="font-medium text-zinc-500">Earmarked vs PV target</span>
+          <span className="tabular-nums text-zinc-400">{fundedPct}% funded</span>
+        </div>
+        <div className="py-1">
+          <BudgetPaceTickStrip ratio={EDUCATION_DCF_FUNDED_RATIO} />
+        </div>
+        <div className="mt-2 flex items-baseline justify-between text-[10px] tracking-tight">
+          <span className="tabular-nums text-zinc-600">
+            {formatHkdDcfMillions(EDUCATION_CURRENT_EARMARKED)} earmarked
+          </span>
+          <span className="tabular-nums text-zinc-400">
+            {formatHkdDcfMillions(EDUCATION_PRESENT_VALUE_GAP)} gap
+          </span>
+        </div>
+      </div>
+
+      {/* Stat table — label · amount · real ratio against a stated basis. */}
+      <div className="mt-5 border-t border-zinc-100">
+        <div className="flex items-baseline justify-between gap-3 pt-3 pb-1.5">
+          <span className="text-[11px] tracking-tight text-zinc-400">Bridge</span>
+          <span className="text-[11px] tracking-tight text-zinc-400">Share</span>
+        </div>
+        <dl className="divide-y divide-zinc-100">
+          {EDUCATION_DCF_ROWS.map((row) => (
+            <div key={row.label} className="flex items-center justify-between gap-3 py-2.5">
+              <dt className="min-w-0 flex-1 truncate text-[12px] tracking-tight text-zinc-700">
+                {row.label}
+              </dt>
+              <dd className="shrink-0 text-[13px] font-medium tabular-nums tracking-tight text-zinc-900">
+                {row.amount}
+              </dd>
+              <dd className="flex shrink-0 items-center justify-end gap-2">
+                <span className="text-[10px] tracking-tight text-zinc-400">{row.basis}</span>
+                <RatioRing pct={row.ratioPct} />
+              </dd>
+            </div>
+          ))}
+        </dl>
+      </div>
+
+      <EducationDcfForecastTable />
+
+      <div className="mt-3 border-t border-zinc-100 pt-2.5 text-[10px] tracking-tight text-zinc-400">
+        Discounted at {(EDUCATION_DCF_COMPONENTS.conservativeAnnualGrowth * 100).toFixed(1)}% base
+        growth over {EDUCATION_DCF_YEARS} years
       </div>
     </div>
   )
@@ -2092,50 +2392,9 @@ function EducationCapitalVignette() {
             ))}
           </dl>
         </div>
-
-        {/* The gap — earmarked vs target, then how it gets funded. */}
-        <div className="mt-6 border-t border-zinc-100 pt-5">
-          <div className="mb-2 flex items-baseline justify-between text-[11px] tracking-tight">
-            <span className="font-medium text-zinc-500">Already earmarked vs DCF PV</span>
-            <span className="tabular-nums text-zinc-400">
-              {Math.round((EDUCATION_CURRENT_EARMARKED / EDUCATION_PRESENT_VALUE_TARGET) * 100)}%
-              of PV target
-            </span>
-          </div>
-          <div className="py-1">
-            <BudgetPaceTickStrip ratio={EDUCATION_CURRENT_EARMARKED / EDUCATION_PRESENT_VALUE_TARGET} />
-          </div>
-          <div className="mt-2 flex items-baseline justify-between text-[10px] tracking-tight">
-            <span className="tabular-nums text-zinc-600">
-              <HkdAmount amount="9.6M" /> earmarked
-            </span>
-            <span className="tabular-nums text-zinc-400">
-              {formatHkdMillions(EDUCATION_PRESENT_VALUE_GAP)} PV gap
-            </span>
-          </div>
-
-          <div className="mt-5 text-[11px] font-medium tracking-tight text-zinc-500">
-            How the DCF gap gets funded
-          </div>
-          <dl className="mt-2.5 divide-y divide-zinc-100 border-t border-zinc-100">
-            {EDUCATION_FUNDING_PATH.map((row) => (
-              <div key={row.label} className="flex items-baseline justify-between py-2.5">
-                <div className="min-w-0 flex-1 pr-2">
-                  <dt className="text-[12px] font-medium tracking-tight text-zinc-800">
-                    {row.label}
-                  </dt>
-                  <dd className="mt-0.5 text-[11px] tracking-tight text-zinc-400">
-                    {row.detail}
-                  </dd>
-                </div>
-                <span className="shrink-0 text-[13px] font-semibold tabular-nums tracking-tight text-zinc-900">
-                  {row.amount}
-                </span>
-              </div>
-            ))}
-          </dl>
-        </div>
       </AppWindow>
+
+      <EducationDcfBridgeCard />
       <EducationSourcesStack />
     </div>
   )
@@ -2645,7 +2904,7 @@ export function BooksSection() {
                 <UserBubble tone="paper">
                   I subscribed to Netflix today for HK$78 per month.
                 </UserBubble>
-                <AssistantBubble>Netflix matched to HSBC One and a monthly billing cycle.</AssistantBubble>
+                <AssistantBubble>Netflix matched to HSBC Premier Mastercard and a monthly billing cycle.</AssistantBubble>
               </div>
             }
           >

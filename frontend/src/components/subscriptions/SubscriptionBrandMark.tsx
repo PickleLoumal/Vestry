@@ -5,6 +5,7 @@ import {
   lookupSubscriptionAppStoreArtworkCached,
 } from './api'
 import { getAppStoreAppId, getSubscriptionBrandIconUrl } from './brandIcons'
+import { getSubscriptionIconPresentation } from './iconPresentation'
 import { getBrandTone, getMonogram } from './utils'
 
 interface SubscriptionBrandMarkProps {
@@ -56,12 +57,15 @@ export function SubscriptionBrandMark({
     fallbackIconUrl?.includes('/dashboard-icons/') || fallbackIconUrl?.includes('@lobehub/')
       ? fallbackIconUrl
       : null
-  const iconUrl = curatedIconUrl ?? storedIconUrl ?? fallbackIconUrl ?? cachedAppStoreIconUrl
+  const iconUrl = storedIconUrl ?? curatedIconUrl ?? fallbackIconUrl ?? cachedAppStoreIconUrl
   const [failedIconUrl, setFailedIconUrl] = useState<string | null>(null)
   const shouldShowIcon = iconUrl !== null && failedIconUrl !== iconUrl
   const isCuratedIcon =
     iconUrl?.includes('/dashboard-icons/') || iconUrl?.includes('@lobehub/') || false
-  const fullBleedIcon = shouldRenderFullBleed(iconUrl)
+  const [detectedPresentation, setDetectedPresentation] = useState<'logo' | 'native-app-icon'>(
+    'logo'
+  )
+  const fullBleedIcon = shouldRenderFullBleed(iconUrl) || detectedPresentation === 'native-app-icon'
 
   useEffect(() => {
     setCachedAppStoreIconUrl(getCachedSubscriptionAppStoreArtwork(appStoreUrl))
@@ -76,6 +80,20 @@ export function SubscriptionBrandMark({
       cancelled = true
     }
   }, [appStoreUrl, fallbackIconUrl, storedIconUrl])
+
+  useEffect(() => {
+    setDetectedPresentation('logo')
+    if (!iconUrl || !isCuratedIcon || !iconUrl.toLowerCase().includes('.svg')) return
+
+    let cancelled = false
+    getSubscriptionIconPresentation(iconUrl).then((presentation) => {
+      if (!cancelled) setDetectedPresentation(presentation)
+    })
+
+    return () => {
+      cancelled = true
+    }
+  }, [iconUrl, isCuratedIcon])
 
   return (
     <span

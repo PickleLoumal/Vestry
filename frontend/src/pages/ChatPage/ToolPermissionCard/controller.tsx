@@ -445,6 +445,7 @@ export function useProposalGroupController({
       editingItem?.action_type === 'update_subscription')
   const ledgerLookupActive =
     isTransactionGroup ||
+    isSubscriptionGroup ||
     ledgerEditActive ||
     installmentLedgerEditActive ||
     subscriptionLedgerEditActive ||

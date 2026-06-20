@@ -20,7 +20,7 @@ import { PrinciplesSection } from '../../components/landing/PrinciplesSection'
 import { DEMO_LOOKUP_DATA } from '../../components/landing/mockData'
 
 // Apple-staged, Ramp-structured: particle-ring hero → three design principles
-// → bookkeeping automation → budgets → a worked trip example → cited, verified
+// → a worked trip example → bookkeeping automation → budgets → cited, verified
 // answers → the agent team → memory + Dream → one dark manifesto → goals →
 // the deliberately-non-AI ledger gallery → accordion FAQ → CTA.
 // Functional, not technical: no architecture talk.
@@ -38,9 +38,9 @@ export function LandingPage() {
       <HeroSection />
       <PrinciplesSection />
       <ToolPermissionCardLookupDataProvider value={DEMO_LOOKUP_DATA}>
+        <TripExampleSection />
         <BooksSection />
         <BudgetSection />
-        <TripExampleSection />
         <CitationSection />
         <TeamSection />
         <MemoryDreamSection />

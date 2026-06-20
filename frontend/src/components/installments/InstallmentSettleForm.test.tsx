@@ -9,7 +9,7 @@ import { InstallmentSettleForm } from './InstallmentSettleForm'
 const ACCOUNTS: AccountResponse[] = [
   {
     id: 'acct-card',
-    name: 'HSBC Red',
+    name: 'HSBC Premier Mastercard',
     type: 'liability',
     currency_code: 'HKD',
     account_role: 'credit_card',

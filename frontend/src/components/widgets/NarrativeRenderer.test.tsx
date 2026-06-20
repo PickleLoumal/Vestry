@@ -338,7 +338,7 @@ describe('Analysis widgets', () => {
       <FactSpan
         fact={{
           ...buildFact(),
-          label: 'HSBC One account balance',
+          label: 'HSBC Premier Mastercard account balance',
           display_value: 'HKD 139,108.01',
           field_path: 'accounts.2.current_balance',
           tool_name: 'ledger_accounts_read',
@@ -354,9 +354,9 @@ describe('Analysis widgets', () => {
     const tooltip = screen.getByRole('tooltip')
     expect(within(tooltip).getByText('Account balance')).toBeInTheDocument()
     expect(within(tooltip).getByText('Account')).toBeInTheDocument()
-    expect(within(tooltip).getByText('HSBC One')).toBeInTheDocument()
+    expect(within(tooltip).getByText('HSBC Premier Mastercard')).toBeInTheDocument()
     expect(within(tooltip).getByText('Account summary')).toBeInTheDocument()
-    expect(within(tooltip).queryByText('HSBC One account balance')).not.toBeInTheDocument()
+    expect(within(tooltip).queryByText('HSBC Premier Mastercard account balance')).not.toBeInTheDocument()
     expect(within(tooltip).queryByText('ledger_accounts_read')).not.toBeInTheDocument()
     expect(within(tooltip).queryByText('GET /accounts/read-summary')).not.toBeInTheDocument()
     expect(within(tooltip).queryByText('Ledger account current balance')).not.toBeInTheDocument()
@@ -833,7 +833,7 @@ describe('Analysis widgets', () => {
           {
             ...buildFact(),
             id: 'q_024',
-            label: 'HSBC One account balance',
+            label: 'HSBC Premier Mastercard account balance',
             display_value: 'HKD 139,108.01',
             field_path: 'accounts.2.current_balance',
             tool_name: 'ledger_accounts_read',
@@ -876,7 +876,7 @@ describe('Analysis widgets', () => {
     expect(screen.getByText('Budget average income')).toBeInTheDocument()
     expect(screen.getByText('Rent')).toBeInTheDocument()
     expect(screen.getByText('Salary')).toBeInTheDocument()
-    expect(screen.getByText('HSBC One')).toBeInTheDocument()
+    expect(screen.getByText('HSBC Premier Mastercard')).toBeInTheDocument()
     expect(screen.getByText('Amex Platinum')).toBeInTheDocument()
     expect(screen.getAllByText('Jun 12, 13:50')).toHaveLength(7)
     expect(screen.queryByText('q_001')).not.toBeInTheDocument()

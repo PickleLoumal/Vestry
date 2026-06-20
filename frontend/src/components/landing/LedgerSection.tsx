@@ -31,7 +31,7 @@ function AccountsVignette() {
         <AccountCardFace account={demoAccount('Standard Chartered', 'visa')} />
       </div>
       <div className="relative">
-        <AccountCardFace account={demoAccount('HSBC One', 'visa')} />
+        <AccountCardFace account={demoAccount('HSBC Premier Mastercard', 'mastercard')} />
       </div>
       <div className="mt-5 flex items-baseline justify-between gap-2 px-1">
         <div className="min-w-0">
@@ -169,7 +169,7 @@ function StatementVignette() {
     <AppWindow>
       <div className="flex items-baseline justify-between gap-3">
         <span className="text-[12px] font-medium tracking-tight text-zinc-900">
-          HSBC Red · June statement
+          HSBC Premier Mastercard · June statement
         </span>
         <span className="text-[11px] text-zinc-400 tracking-tight">cut on the 18th</span>
       </div>
@@ -202,7 +202,7 @@ function StatementVignette() {
 function IntegrityVignette() {
   const lines = [
     { account: 'Food & Dining', debit: 'HK$312', credit: '' },
-    { account: 'HSBC Red', debit: '', credit: 'HK$312' },
+    { account: 'HSBC Premier Mastercard', debit: '', credit: 'HK$312' },
   ]
   return (
     <AppWindow>

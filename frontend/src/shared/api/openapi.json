@@ -430,6 +430,22 @@
         "operationId": "create_curated_memory_memory_curated_post",
         "parameters": [
           {
+            "name": "X-Vestry-User",
+            "in": "header",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "X-Vestry-User"
+            }
+          },
+          {
             "name": "authorization",
             "in": "header",
             "required": false,
@@ -568,6 +584,22 @@
         "operationId": "patch_dream_profile_memory_dream_profile_patch",
         "parameters": [
           {
+            "name": "X-Vestry-User",
+            "in": "header",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "X-Vestry-User"
+            }
+          },
+          {
             "name": "authorization",
             "in": "header",
             "required": false,
@@ -650,6 +682,22 @@
               "type": "string",
               "format": "uuid",
               "title": "Memory Id"
+            }
+          },
+          {
+            "name": "X-Vestry-User",
+            "in": "header",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "X-Vestry-User"
             }
           },
           {
@@ -743,6 +791,22 @@
               "type": "boolean",
               "default": false,
               "title": "Force"
+            }
+          },
+          {
+            "name": "X-Vestry-User",
+            "in": "header",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "X-Vestry-User"
             }
           },
           {
@@ -954,6 +1018,22 @@
         "operationId": "update_dream_preferences_memory_dream_status_patch",
         "parameters": [
           {
+            "name": "X-Vestry-User",
+            "in": "header",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "X-Vestry-User"
+            }
+          },
+          {
             "name": "authorization",
             "in": "header",
             "required": false,
@@ -1053,6 +1133,22 @@
                 }
               ],
               "title": "Retry Of Run Id"
+            }
+          },
+          {
+            "name": "X-Vestry-User",
+            "in": "header",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "X-Vestry-User"
             }
           },
           {
@@ -1385,6 +1481,22 @@
                 }
               ],
               "title": "Reason"
+            }
+          },
+          {
+            "name": "X-Vestry-User",
+            "in": "header",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "X-Vestry-User"
             }
           },
           {
@@ -4800,6 +4912,40 @@
         ],
         "summary": "Read Accounts Summary",
         "operationId": "read_accounts_summary_accounts_read_summary_get",
+        "parameters": [
+          {
+            "name": "authorization",
+            "in": "header",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Authorization"
+            }
+          },
+          {
+            "name": "vestry_session",
+            "in": "cookie",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Vestry Session"
+            }
+          }
+        ],
         "responses": {
           "200": {
             "description": "Successful Response",
@@ -4807,6 +4953,16 @@
               "application/json": {
                 "schema": {
                   "$ref": "#/components/schemas/LedgerAccountsReadResponse"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
                 }
               }
             }
@@ -4836,6 +4992,38 @@
                 }
               ],
               "title": "Account Id"
+            }
+          },
+          {
+            "name": "authorization",
+            "in": "header",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Authorization"
+            }
+          },
+          {
+            "name": "vestry_session",
+            "in": "cookie",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Vestry Session"
             }
           }
         ],
@@ -6810,6 +6998,122 @@
               "application/json": {
                 "schema": {
                   "$ref": "#/components/schemas/LedgerUpcomingPaymentsReadResponse"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/ledgers/payment-occurrences": {
+      "get": {
+        "tags": [
+          "Ledgers"
+        ],
+        "summary": "Read Payment Occurrences",
+        "operationId": "read_payment_occurrences_ledgers_payment_occurrences_get",
+        "parameters": [
+          {
+            "name": "start_date",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string",
+                  "format": "date"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Start Date"
+            }
+          },
+          {
+            "name": "end_date",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string",
+                  "format": "date"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "End Date"
+            }
+          },
+          {
+            "name": "as_of",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string",
+                  "format": "date"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "As Of"
+            }
+          },
+          {
+            "name": "authorization",
+            "in": "header",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Authorization"
+            }
+          },
+          {
+            "name": "vestry_session",
+            "in": "cookie",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Vestry Session"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/LedgerPaymentOccurrencesReadResponse"
                 }
               }
             }
@@ -11436,7 +11740,7 @@
         },
         "type": "object",
         "title": "AccessRequestResponse",
-        "description": "Response for a submitted access request.\n\n``already_registered`` lets the client show a \"you're already on the list\"\nstyle confirmation without leaking whether brand-new rows were created."
+        "description": "Response for a submitted access request.\n\n``already_registered`` is retained for client compatibility but the public\nendpoint does not set it based on stored lead existence."
       },
       "AccountActivityDayPoint": {
         "properties": {
@@ -19060,6 +19364,150 @@
         "title": "LedgerListResponse",
         "description": "List response for ledgers."
       },
+      "LedgerPaymentOccurrenceItem": {
+        "properties": {
+          "source_type": {
+            "type": "string",
+            "enum": [
+              "installment",
+              "subscription"
+            ],
+            "title": "Source Type"
+          },
+          "source_id": {
+            "type": "string",
+            "title": "Source Id"
+          },
+          "occurrence_date": {
+            "type": "string",
+            "title": "Occurrence Date"
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "due",
+              "posted",
+              "overdue"
+            ],
+            "title": "Status"
+          },
+          "name": {
+            "type": "string",
+            "title": "Name"
+          },
+          "amount": {
+            "type": "number",
+            "title": "Amount"
+          },
+          "currency": {
+            "type": "string",
+            "title": "Currency"
+          },
+          "account_id": {
+            "type": "string",
+            "title": "Account Id"
+          },
+          "category_id": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Category Id"
+          },
+          "tags": {
+            "items": {
+              "type": "string"
+            },
+            "type": "array",
+            "title": "Tags"
+          },
+          "payment_number": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Payment Number"
+          },
+          "installments_total": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Installments Total"
+          },
+          "transaction_id": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Transaction Id"
+          }
+        },
+        "type": "object",
+        "required": [
+          "source_type",
+          "source_id",
+          "occurrence_date",
+          "status",
+          "name",
+          "amount",
+          "currency",
+          "account_id"
+        ],
+        "title": "LedgerPaymentOccurrenceItem"
+      },
+      "LedgerPaymentOccurrencesReadResponse": {
+        "properties": {
+          "items": {
+            "items": {
+              "$ref": "#/components/schemas/LedgerPaymentOccurrenceItem"
+            },
+            "type": "array",
+            "title": "Items"
+          },
+          "count": {
+            "type": "integer",
+            "title": "Count"
+          },
+          "start_date": {
+            "type": "string",
+            "title": "Start Date"
+          },
+          "end_date": {
+            "type": "string",
+            "title": "End Date"
+          },
+          "as_of": {
+            "type": "string",
+            "title": "As Of"
+          }
+        },
+        "type": "object",
+        "required": [
+          "items",
+          "count",
+          "start_date",
+          "end_date",
+          "as_of"
+        ],
+        "title": "LedgerPaymentOccurrencesReadResponse"
+      },
       "LedgerPendingCardStatement": {
         "properties": {
           "id": {
@@ -23418,6 +23866,62 @@
               }
             ],
             "title": "Entry Kind"
+          },
+          "subscription_id": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Subscription Id",
+            "description": "Source subscription id when this row is a posted subscription charge."
+          },
+          "subscription_name": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Subscription Name"
+          },
+          "subscription_source_url": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Subscription Source Url"
+          },
+          "subscription_icon_key": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Subscription Icon Key"
+          },
+          "subscription_icon_url": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Subscription Icon Url"
           },
           "original_amount": {
             "anyOf": [

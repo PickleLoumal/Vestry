@@ -63,6 +63,8 @@ export interface AreaChartProps {
   style?: CSSProperties;
   /** Fires when the internal chart phase changes (e.g. OG capture readiness). */
   onPhaseChange?: (phase: ChartPhase) => void;
+  /** Custom date formatter for the x-axis and tooltips */
+  dateFormatter?: (date: Date) => string;
   /** Child components (Area, Grid, ChartTooltip, etc.) */
   children: ReactNode;
 }
@@ -130,6 +132,7 @@ interface ChartInnerProps {
   children: ReactNode;
   containerRef: React.RefObject<HTMLDivElement | null>;
   onPhaseChange: (phase: ChartPhase) => void;
+  dateFormatter?: (date: Date) => string;
 }
 
 function ChartInner({
@@ -152,6 +155,7 @@ function ChartInner({
   children,
   containerRef,
   onPhaseChange,
+  dateFormatter,
 }: ChartInnerProps) {
   const lines = useMemo(() => extractAreaConfigs(children), [children]);
 
@@ -177,6 +181,7 @@ function ChartInner({
       xDomainSlotCount={xDomainSlotCount}
       yDomainTween={yDomainTween}
       yDomainTweenDuration={yDomainTweenDuration}
+      dateFormatter={dateFormatter}
     >
       {children}
     </TimeSeriesChartInner>
@@ -202,6 +207,7 @@ export function AreaChart({
   tweenYDomainOnXDomainChange = false,
   style,
   onPhaseChange,
+  dateFormatter,
   children,
 }: AreaChartProps) {
   const containerRef = useRef<HTMLDivElement>(null);
@@ -252,6 +258,7 @@ export function AreaChart({
             xDomainSlotCount={xDomainSlotCount}
             yDomainTween={yDomainTween}
             yDomainTweenDuration={yDomainTweenDuration}
+            dateFormatter={dateFormatter}
           >
             {children}
           </ChartInner>

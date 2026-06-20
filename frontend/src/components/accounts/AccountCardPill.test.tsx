@@ -6,11 +6,10 @@ import { AccountCardPill, formatAccountCardPillLabel } from './AccountCardPill'
 describe('AccountCardPill', () => {
   it('renders a network logo with a masked last-four label', () => {
     const { container } = render(
-      <AccountCardPill value="HSBC One" cardLast4="3197" network="unionpay" />
+      <AccountCardPill value="HSBC Premier Mastercard" cardLast4="3197" network="mastercard" />
     )
 
-    expect(container.querySelector('[data-card-network="unionpay"]')).not.toBeNull()
-    expect(container.querySelector('[data-card-logo-tone="brand"]')).not.toBeNull()
+    expect(container.querySelector('[data-card-network="mastercard"]')).not.toBeNull()
     expect(screen.getByText('•••• 3197')).toBeInTheDocument()
   })
 

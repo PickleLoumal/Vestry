@@ -59,12 +59,11 @@ function renderPromotedInstallmentAccountCard({
     accountName
   )
   const maskedLast4 = typeof cardLast4 === 'string' ? formatMaskedCardLast4(cardLast4) : null
-  const accountLabel = maskedLast4 ? `${maskedLast4} ${accountName}` : accountName
 
   return (
     <div className="flex min-h-10 w-full items-center justify-between gap-3 rounded-xl border border-zinc-100 bg-zinc-50/70 px-3 py-2 shadow-[0_1px_2px_rgba(0,0,0,0.02)]">
       <div className="flex min-w-0 items-center gap-2.5">
-        <div className="flex h-5 w-10 shrink-0 items-center justify-start">
+        <div className="flex h-5 shrink-0 items-center justify-start">
           {network !== 'generic' ? (
             <CardNetworkLogo
               network={network}
@@ -86,8 +85,11 @@ function renderPromotedInstallmentAccountCard({
             />
           )}
         </div>
-        <span className="min-w-0 truncate text-[15px] font-medium leading-5 text-zinc-900 tabular-nums">
-          {accountLabel}
+        <span className="flex min-w-0 items-baseline gap-2 text-[15px] font-medium leading-5 text-zinc-900">
+          <span className="min-w-0 truncate">{accountName}</span>
+          {maskedLast4 ? (
+            <span className="shrink-0 tabular-nums font-normal text-zinc-400">{maskedLast4}</span>
+          ) : null}
         </span>
       </div>
       <div className="shrink-0 select-none text-zinc-400">

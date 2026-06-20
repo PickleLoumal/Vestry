@@ -307,6 +307,24 @@ PR body should contain:
 - GitHub references when relevant.
 - Exact validation commands that passed.
 
+When editing an existing PR body, never pipe generated content directly into
+`gh pr edit --body-file -`. A failed middle command, missing `python`, or a
+heredoc that consumes stdin can turn the body into an empty string and erase
+the PR description. Use a checked temporary file instead:
+
+```bash
+gh pr view <number> --json body -q .body > /tmp/pr-body.md
+# edit /tmp/pr-body.md with a deterministic script or manual patch
+test -s /tmp/pr-body.md
+gh pr edit <number> --body-file /tmp/pr-body.md
+```
+
+Before running `gh pr edit --body-file`, inspect or validate the temp file is
+non-empty and contains the expected section headings. If a script edits the PR
+body, use an interpreter that exists in the repo environment such as
+`venv/bin/python` or `python3`, and abort before `gh pr edit` if any command in
+the preparation pipeline fails.
+
 If the branch already exists or was pushed earlier, do not create duplicates. Reuse the current branch and update the existing PR.
 
 ### Merge And Sync

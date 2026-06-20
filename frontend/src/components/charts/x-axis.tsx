@@ -434,6 +434,7 @@ function buildDomainTicks({
   marginLeft,
   numTicks,
   xScale,
+  dateFormatter,
 }: {
   marginLeft: number;
   numTicks: number;
@@ -441,6 +442,7 @@ function buildDomainTicks({
     domain: () => Date[];
     (date: Date): number | undefined;
   };
+  dateFormatter?: (date: Date) => string;
 }): AxisTick[] {
   const domain = xScale.domain();
   const startDate = domain[0];
@@ -460,7 +462,7 @@ function buildDomainTicks({
   for (let i = 0; i < tickCount; i++) {
     const t = i / (tickCount - 1);
     const date = new Date(startTime + t * timeRange);
-    const label = shortDateFmt.format(date);
+    const label = dateFormatter ? dateFormatter(date) : shortDateFmt.format(date);
     if (seenLabels.has(label)) {
       continue;
     }
@@ -497,7 +499,7 @@ const XAxisInner = memo(function XAxisInner({
   tickMode = "domain",
   container,
 }: XAxisProps & { container: HTMLDivElement }) {
-  const { xScale, margin, tooltipData, data, xAccessor, dateLabels, xDomain } =
+  const { xScale, margin, tooltipData, data, xAccessor, dateLabels, xDomain, dateFormatter } =
     useChart();
 
   const labelsToShow = useMemo(() => {
@@ -517,6 +519,7 @@ const XAxisInner = memo(function XAxisInner({
       marginLeft: margin.left,
       numTicks,
       xScale,
+      dateFormatter,
     });
   }, [
     tickMode,
@@ -527,6 +530,7 @@ const XAxisInner = memo(function XAxisInner({
     xScale,
     margin.left,
     numTicks,
+    dateFormatter,
   ]);
 
   const isHovering = tooltipData !== null;
