@@ -61,6 +61,12 @@ export interface TransactionResponse {
   exclude_from_ei?: boolean
   /** Journal entry kind; `"reconciliation"` = balance reconcile correction (read-only in UI). */
   entry_kind?: string | null
+  /** Source subscription display fields for posted subscription charges. */
+  subscription_id?: string | null
+  subscription_name?: string | null
+  subscription_source_url?: string | null
+  subscription_icon_key?: string | null
+  subscription_icon_url?: string | null
 }
 
 export function isBalanceReconciliationTransaction(

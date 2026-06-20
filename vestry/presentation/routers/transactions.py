@@ -250,6 +250,11 @@ async def list_transactions(
                     reporting_currency=reporting_currency,
                     journal_entry_id=tx.journal_entry_id,
                     entry_kind=tx.entry_kind,
+                    subscription_id=tx.subscription_id,
+                    subscription_name=tx.subscription_name,
+                    subscription_source_url=tx.subscription_source_url,
+                    subscription_icon_key=tx.subscription_icon_key,
+                    subscription_icon_url=tx.subscription_icon_url,
                     original_amount=(
                         float(tx.original_amount)
                         if tx.original_amount is not None
@@ -352,8 +357,7 @@ async def transaction_category_breakdown(
         )
         return TransactionCategoryBreakdownResponse(
             items=[
-                TransactionCategoryBreakdownItem(**item)
-                for item in result["items"]
+                TransactionCategoryBreakdownItem(**item) for item in result["items"]
             ],
             total=int(result["total"]),
             currency=str(result["currency"]),

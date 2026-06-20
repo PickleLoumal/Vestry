@@ -9,7 +9,10 @@ from uuid import uuid4
 
 import pytest
 
-from vestry.application.services.transaction_write import TransactionWriteService
+from vestry.application.services.transaction_write import (
+    TransactionWriteService,
+    _source_identity_from_payload,
+)
 from vestry.ledger.models import CategoryModel, TransactionModel
 from vestry.presentation.schemas.transactions import TransactionCreateResponse
 
@@ -31,6 +34,22 @@ class _FakeFxService:
         assert from_currency == "USD"
         assert to_currency == "HKD"
         return Decimal("7.8")
+
+
+def test_source_identity_uses_explicit_source_fields() -> None:
+    assert _source_identity_from_payload(
+        {
+            "source_type": "subscription",
+            "source_id": "sub-1",
+            "external_ref": "subscription:other:2026-06-01",
+        }
+    ) == ("subscription", "sub-1")
+
+
+def test_source_identity_falls_back_to_subscription_external_ref() -> None:
+    assert _source_identity_from_payload(
+        {"external_ref": "subscription:sub-1:2026-06-01"}
+    ) == ("subscription", "sub-1")
 
 
 @pytest.mark.asyncio
@@ -131,7 +150,9 @@ async def test_ensure_fx_fee_category_repairs_existing_as_non_budgetable() -> No
 
 
 @pytest.mark.asyncio
-async def test_update_transaction_preserves_explicit_nulls_through_service(monkeypatch) -> None:
+async def test_update_transaction_preserves_explicit_nulls_through_service(
+    monkeypatch,
+) -> None:
     captured_payload: dict[str, object] = {}
 
     @asynccontextmanager
@@ -165,7 +186,9 @@ async def test_update_transaction_preserves_explicit_nulls_through_service(monke
         ),
     )
     monkeypatch.setattr(service, "_normalize_payload", _fake_normalize_payload)
-    monkeypatch.setattr(service, "_resolve_ledger_id", AsyncMock(return_value="ledger-1"))
+    monkeypatch.setattr(
+        service, "_resolve_ledger_id", AsyncMock(return_value="ledger-1")
+    )
 
     with pytest.raises(RuntimeError, match="stop-after-merge"):
         await service.update_transaction(

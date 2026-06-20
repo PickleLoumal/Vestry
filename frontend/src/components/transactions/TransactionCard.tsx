@@ -29,10 +29,15 @@ function TransactionMark({ transaction }: { transaction: TransactionResponse }) 
   const type = transaction.type
 
   if (kind === 'subscription_charge') {
-    const vendorName = (transaction.description ?? '').replace(SUBSCRIPTION_DESCRIPTION_PREFIX, '')
+    const vendorName =
+      transaction.subscription_name ??
+      (transaction.description ?? '').replace(SUBSCRIPTION_DESCRIPTION_PREFIX, '')
     return (
       <SubscriptionBrandMark
         name={vendorName || 'Subscription'}
+        sourceUrl={transaction.subscription_source_url}
+        iconKey={transaction.subscription_icon_key}
+        iconUrl={transaction.subscription_icon_url}
         size="sm"
         className="shadow-none ring-1 ring-inset ring-zinc-200/70"
       />
