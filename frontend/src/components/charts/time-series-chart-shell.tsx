@@ -195,6 +195,8 @@ export interface TimeSeriesChartInnerProps {
   /** Tween y-domain when the visible x-range changes during the ready phase. */
   tweenYDomainOnXDomainChange?: boolean;
   onPhaseChange?: (phase: ChartPhase) => void;
+  /** Custom date formatter for the x-axis and tooltips */
+  dateFormatter?: (date: Date) => string;
 }
 
 export function TimeSeriesChartInner(props: TimeSeriesChartInnerProps) {
@@ -235,6 +237,7 @@ const TimeSeriesChartCore = memo(function TimeSeriesChartCore({
   xDomainSlotCount,
   tweenYDomainOnXDomainChange = false,
   onPhaseChange,
+  dateFormatter,
 }: TimeSeriesChartInnerProps) {
   const staticPreview = useStaticChartPreview();
   const innerWidth = width - margin.left - margin.right;
@@ -391,8 +394,11 @@ const TimeSeriesChartCore = memo(function TimeSeriesChartCore({
   );
 
   const dateLabels = useMemo(
-    () => visiblePlotData.map((d) => shortDateFmt.format(xAccessor(d))),
-    [visiblePlotData, xAccessor]
+    () =>
+      visiblePlotData.map((d) =>
+        dateFormatter ? dateFormatter(xAccessor(d)) : shortDateFmt.format(xAccessor(d))
+      ),
+    [visiblePlotData, xAccessor, dateFormatter]
   );
 
   const canInteract = isLoaded && isChartInteractionPhase(chartPhase);
@@ -473,6 +479,7 @@ const TimeSeriesChartCore = memo(function TimeSeriesChartCore({
       notifyLoadingPulseComplete,
       xAccessor,
       dateLabels,
+      dateFormatter,
       xDomain,
       xDomainSlotCount,
       selection,
@@ -515,6 +522,7 @@ const TimeSeriesChartCore = memo(function TimeSeriesChartCore({
       notifyLoadingPulseComplete,
       xAccessor,
       dateLabels,
+      dateFormatter,
       xDomain,
       xDomainSlotCount,
       selection,
