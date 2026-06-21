@@ -314,8 +314,9 @@ const BudgetPlanMoney = ({
     amount={amount}
     currency={currency}
     sign={sign}
-    className={cn('inline-block text-right', lineThrough && 'line-through decoration-zinc-300')}
+    className="inline-block text-right"
     minorClassName={unitClassName}
+    lineThrough={lineThrough}
   />
 )
 
