@@ -4,6 +4,7 @@ import { ChatStreamProvider } from '@/components/chat/ChatStreamProvider'
 import { Toaster } from '@/components/ui/sonner'
 import { AdminAuthProvider } from '@/contexts/AdminAuthContext'
 import { UserAuthProvider } from '@/contexts/UserAuthContext'
+import { Analytics } from '@vercel/analytics/react'
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query'
 import { BrowserRouter, Route, Routes } from 'react-router-dom'
 import { AppLayout } from './components/layout/AppLayout'
@@ -101,6 +102,7 @@ function App() {
           </UserAuthProvider>
         </AdminAuthProvider>
       </BrowserRouter>
+      <Analytics />
     </QueryClientProvider>
   )
 }
