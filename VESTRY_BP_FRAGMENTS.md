@@ -7,12 +7,36 @@
 
 ---
 
-## 0. The whole-system thesis (antidote to "citation-only" narrowness)
+## 0. The thesis & the NARRATIVE RULE
 
-The product is NOT "an AI assistant with auditable citations." Citation/Guardian is **one of five**
-interlocking subsystems. The story is their combination and the emergent effect.
+### Narrative rule (read first — two founder corrections so far)
+- ❌ Do NOT pitch "an AI assistant with auditable citations." (too narrow — citation is one feature)
+- ❌ Do NOT pitch "deterministic ledger core + AI / dual-core." (that's implementation/tech, NOT a
+  professional product narrative — meaningless to a buyer/investor as a headline)
+- ✅ LEAD with the FUNCTION being democratized: **a family office — a private wealth office — for
+  people who could never afford one.** Talk about what it DOES for the user.
+- 🔒 The "deterministic ledger core / dual-core / how numbers are computed" content is **NOT product
+  narrative at all**. It lives ONLY as a footnote / FAQ answer to ONE question: *"where does the data
+  come from / why can the numbers be trusted?"* Never put it in positioning, hook, or vision.
 
-Five subsystems (all implemented in repo):
+### The thesis (professional product narrative)
+Until now, one thing separated the wealthy from everyone else with money: **a family office** — a
+private team that watches your entire financial life and does four things ordinary people never get:
+1. **Models every major decision before you make it**, against your real books (opportunity cost,
+   downside, recovery) — not after.
+2. **Continuously watches your whole position** — every account, currency, debt, cash flow, goal —
+   so "where do I actually stand?" always has an answer.
+3. **Turns vague wishes into quantified, guard-railed, continuously-scored plans.**
+4. **Runs disciplined professional playbooks** (budgeting, stress tests, rebalancing, funding plans)
+   instead of ad-hoc guessing.
+
+(Founder, Q1 = "以上都是": Vestry democratizes ALL FOUR.)
+
+**Vestry is that office, for everyone.** Not a budgeting app (that reports the past), not a chatbot
+(that guesses). A private wealth office that thinks with you, before you act.
+
+### How it delivers that (support layer — credibility, NOT the headline)
+Five interlocking subsystems (all implemented in repo) make the above trustworthy and personal:
 
 1. **Deterministic core** — PostgreSQL double-entry ledger (journal entries + signed postings) +
    quant engines: `CashFlowEngine` (runway, shock, bankruptcy prob), `RiskModelEngine` (CVaR, max
@@ -37,10 +61,12 @@ Five subsystems (all implemented in repo):
    statements + reconciliation, Transactions, Budgets, Categories, Subscriptions, Installments,
    Savings, Goals, Memory, Dream, Skills library UI, CLI.
 
-**Emergent capability (the actual pitch):**
-ledger ground-truth → deterministic math → numbers the model can't fabricate → trustworthy agent
-judgment → memory + Dream personalization → a data flywheel where every interaction sharpens the
-private profile → advice that compounds toward "better than a human advisor you can't afford."
+**Emergent capability (stated as user outcome, not architecture):**
+Vestry behaves like a private wealth office that (a) always knows your whole position, (b) models any
+decision before you make it, (c) holds you to your own goals and guardrails, and (d) gets sharper
+about *you* every night — at software cost, not advisor cost. The data flywheel (more use → richer
+private profile → better judgment → more use) is the compounding engine; the deterministic engines +
+verification are why its numbers can be trusted. Keep architecture as the "why trust it" footnote.
 
 **Accuracy guardrails (do NOT overclaim — from code review):**
 - Goal re-scoring is **on-demand** (API/UI button), not yet a nightly cron. Dream IS a nightly loop.
@@ -55,22 +81,56 @@ private profile → advice that compounds toward "better than a human advisor yo
 
 ## Module 1 — Industry status & user pain (the hook / 引子)
 
-[HAVE]
-- Personal financial life is fracturing into complexity: multi-account, multi-currency, cross-border,
-  cash flow, budgets, asset allocation, debt, tax, subscriptions, long-term goals — all interacting,
-  none solvable as an isolated single-point tool.
-- Two bad options today: (a) human advisors — expensive, fragmented, slow, gated to higher AUM;
-  (b) generic LLMs — conversational but no real ledger, hallucinate, no professional process.
-- The "impossible triangle" of financial services: **professional × fast × low-barrier** — you can
-  pick two. Vestry's claim is to collapse the triangle.
-- Substitutes are informal/fragmented: young adults assemble advice from friends/family, finance
-  websites, social media (Gallup 2025: 18–29 yo — 57% friends/family, 42% websites, 42% social).
+[HAVE — refined with fresh 2026 web research, sourced]
 
-❓GRILL M1:
-- What's the ONE visceral, specific moment of pain that made you build this? (a real story, not a
-  category. e.g. "I almost booked X / made decision Y and realized I had no way to know if I could
-  actually afford it across my accounts.")
-- Who exactly feels this most acutely first? Paint one real person.
+**(1) A behavioral wave just broke: people are ALREADY using AI as their financial advisor.**
+- TD Bank survey (2,500 consumers): Americans using LLMs (ChatGPT/Claude) for financial advice jumped
+  **10% (2025) → 55% (2026)**. That makes AI a *more popular* financial advisor than human advisors
+  (only ~40% of Americans consult a professional — Gallup 2025). 55% say they'd rather get a
+  recommendation from an AI agent. (American Banker / USA Today, 2026.)
+- This is the "why now": demand has already voted with its behavior. The question is no longer "will
+  people trust AI with money" — they already do. The question is "whose AI, and is it safe?"
+
+**(2) But generic AI is structurally blind and dangerous for money.**
+- It doesn't know YOUR books. Klaros/Kasisto (Zor Gorelov): *"'Can I afford a Tesla?' can be answered
+  in a polished, engaging way by ChatGPT, but without access to a person's full financial picture …
+  the output remains inherently shallow and potentially misleading."* ← perfectly frames Vestry's wedge.
+- Hallucination: finance-query hallucination rates cited **3–27% (some studies up to ~41–44%)**;
+  banks (JPMorgan, Wells Fargo, Goldman) banned ChatGPT-style tools internally over trust/verification.
+- It already costs people money: Pearl.com survey — **19% of Americans lost >$100** following AI
+  financial advice (**27% of Gen Z**). Outdated tax law, fabricated data, missing personal context.
+- Fix that experts name = exactly Vestry's design: ground in verified data (RAG), human-in-the-loop
+  for high-stakes, audit trails. (Use as "why trust" FAQ, NOT narrative.)
+
+**(3) The incumbent tools fail — for structural reasons, not lack of effort.**
+- Budgeting apps report the PAST, don't help you decide the future. Mint shut down (Mar 2024): 20M →
+  3.6M users (82% active decline); broken bank links eroded trust; users orphaned. Manual entry is the
+  #1 failure point (cognitive friction; BJ Fogg: >2-step behaviors don't stick); seeing budget-vs-
+  actual triggers shame→avoidance; novelty fades in ~2 weeks. Category is counter-cyclical crisis-ware:
+  users churn the moment they're stable (~7.9% avg monthly churn). Subscription fatigue (~2.8 subs/hh).
+- Human advice is gated: mass-affluent are "too complex for robo, not liquid enough for advisors"
+  (7-figure thresholds). Cerulli: **$25T, 46.9M US households** ($100k–$2M), younger & less advised.
+  UK: ~12.3M underserved adults; FCA created a new "targeted support" regime (April 2026) *specifically*
+  to bridge the advice gap — regulatory acknowledgment that the gap is real.
+
+**(4) The result is mass, low-grade financial anxiety driven by complexity, not just lack of money.**
+- PwC 2026 (3,500 employees): **59% financially stressed; 85% of Gen Z say it hurts their mental
+  health; 52% don't feel capable** of managing their finances. Corebridge 2026: ~1 in 4 "extremely/
+  very" stressed.
+- Root cause is structural: income, bills, savings, debt, goals, multiple accounts all collide; "every
+  dollar feels both available and already spoken for." Lack of separation/clarity → constant anxiety.
+  Finances are now multi-account, multi-currency, cross-border — none solvable as an isolated tool.
+
+**The Module-1 synthesis (the hook):** Demand already crossed the line — half the population now asks
+AI about money — but they're asking a tool that can't see their books, hallucinates, and is already
+losing them money; while the safe alternative (a real financial office that knows your whole picture
+and reasons before you act) has only ever existed for the wealthy. That gap is the opening.
+
+[Impossible triangle, optional framing] financial services = **professional × fast × low-barrier**;
+historically pick two. Vestry's claim: collapse the triangle.
+
+❓GRILL M1 (framing decisions only — NOT personal data):
+- Resolved by research above; remaining choice is EMOTIONAL CENTER of the opening (see live question).
 
 ## Module 2 — Structural inequality (advice only serves the few)
 
@@ -86,10 +146,11 @@ private profile → advice that compounds toward "better than a human advisor yo
   years when timely feedback matters most. (Founder's first-hand observation from inside a family
   office.)
 
-❓GRILL M2:
-- From inside a single family office: what do the wealthy actually GET that everyone else doesn't?
-  Name the specific capability/behavior you want to democratize (continuous monitoring? scenario
-  modeling before decisions? someone who knows their whole balance sheet?).
+✅ RESOLVED (founder, Round 1 Q1 = "以上都是"): the family-office function to democratize is ALL of:
+  (1) decision-pre-modeling against real books; (2) continuous whole-position monitoring;
+  (3) wishes → quantified goals + guardrails, continuously scored; (4) disciplined professional
+  playbooks. Vestry = "a family office for everyone." This is the BP's center of gravity.
+  → Need a concrete real scene from inside the family office for ONE of these (color for the deck).
 
 ## Module 3 — AI capability inflection (why the timing is now)
 
