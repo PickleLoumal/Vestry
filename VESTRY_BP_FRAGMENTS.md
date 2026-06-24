@@ -27,6 +27,37 @@
 - Decision scenarios are ALL real pains (travel / big purchase / home / idle cash / cross-border
   position). Angles A–D are ALL valid — weave them, don't pick one; order them so they read calmly.
 
+### CORE-OF-CORE (founder correction #5) — the HARNESS is the differentiation, not the ledger
+- The **ledger is only the foundation ("base of the base")** — ground truth. NOT the headline.
+- The TRUE core differentiation = **the finance-native harness + the professional skills library.**
+  What it actually is (verified in code, not guessed):
+  - A finance-native agent runtime, faithful to Claude Code's skill architecture, purpose-optimized
+    for financial reasoning. **3-layer skill activation**: (1) full catalog known; (2) general
+    blocking mandate; (3) concurrent fast-model **skill discovery** at bootstrap that semantically
+    routes the query to the top-5 skills, injected as a `<system-reminder>`
+    (`skill_discovery.py`). The `Skill` tool loads the real `SKILL.md` protocol on demand
+    (`skill_tool.py`), per-user enable/disable.
+  - **BLOCKING REQUIREMENT** (the key bit): a matched skill MUST be loaded and its protocol followed
+    BEFORE any user-visible conclusion; "Never claim a skill's method/framework without having called
+    `Skill` for its id." ⇒ the agent is *structurally prevented from faking a methodology*.
+  - **~86 professional finance playbooks** (the encoded "research"/IP): `fs-` institutional sell/buy-
+    side (initiating coverage, IC memo, tear sheet, equity research, model update, portfolio
+    rebalance/monitoring, macro-rates, FX carry, swap-curve, GL recon, unit economics), `inv-`
+    valuation/fundamental/technical/options, `lb-` legendary investors (Graham, Buffett moat,
+    behavioral finance, asset allocation, tax harvesting), `office-` family office (investment memo,
+    DCF), `pf-` planning/retirement/tax/net-worth/savings, `psy-` behavioral coaching.
+  - **Real financial engineering, not chat estimates** — proof = landing education module
+    (`educationCapitalModel.ts`): PV discounting of a 2038 target, annuity-based required annual
+    contribution, year-by-year DCF roll-forward, seeded 2,000-path Monte Carlo with p0/p10/p50/p90
+    bands. Deterministic engines compute; Guardian verifies; all on the user's own ledger.
+- **Differentiation sentence:** Vestry doesn't just show your numbers — it reasons over your own
+  books using the actual playbooks of institutional analysts, family offices, and legendary investors,
+  and is structurally prevented from faking a method it didn't run. (Ledger = trustworthy foundation;
+  cross-border = first market.)
+- ⚠️ Still avoid the GENERIC "deterministic ledger + AI / dual-core" phrasing (table-stakes, Origin
+  claims it). The non-generic, defensible framing is the **professional-methodology harness** above.
+  Whether it's a durable moat vs Origin's 150 tools = Module 8's job; here just state what it IS.
+
 ### The thesis (professional product narrative)
 Until now, one thing separated the wealthy from everyone else with money: **a family office** — a
 private team that watches your entire financial life and does four things ordinary people never get:
@@ -414,35 +445,41 @@ differentiator:
 - Boundary 1 (3a): **decision-support only — never moves the user's money.**
 - Boundary 2 (4b): licensing kept as a **future option** (not foreclosed); today deliberately non-RIA.
 
-### Module 4 — 叙事骨架 (grounded; A 领 + B 楔)
+### Module 4 — 叙事骨架 (grounded; 核心=harness/skills，账本=地基，跨境=楔子)
 
-**1. 一句话定位。** Vestry 是一个以你自己的账本为中心、在你行动前替你把账算清楚的私人财务办公室，面向那些
-财务已经复杂、却请不起家办的人：跨境、多账户、收入与资产在增长的 HENRY / 准富豪 / 中产以上。
+**1. 一句话定位。** Vestry 是一个以你自己的账本为基础、用真正的专业方法替你做财务判断的私人财务办公室，
+面向财务已经复杂、却请不起家办的人：跨境、多账户、收入与资产在增长的 HENRY / 准富豪 / 中产以上。
 
-**2. 核心差异（A）：它建立在一套真实的复式账本上，而不是一个聚合仪表盘。** 市面上的主流产品（Origin、
-Monarch、已关停的 Mint）本质是把银行数据"聚合 + 自动分类"。这条路的代价是众所周知的：连接频繁断开、转账
-被当成支出让净值"掉坑"、重连账户清掉历史——这些正是它们社区里最高频的抱怨。Vestry 走另一条路：每一笔都
-落到一套会平账的复式账本里（转账两边对冲、净值不受影响），所以它给出的数字是你敢拿来做决定的数字。
+**2. 真正的核心：一套为金融专门打造的推理框架（harness）+ 专业技能库。** 区别于"聊天 + 仪表盘"的，不是
+功能多少，而是 Vestry 在账本之上跑一套金融原生的推理框架：它把约 86 套真实的专业方法论编码成可调用的
+"技能"——从机构卖方/买方的覆盖发起、投资委员会备忘、估值与组合再平衡，到家族办公室投资备忘、传奇投资人
+（格雷厄姆、巴菲特护城河、行为金融）的框架、个人财务规划与税务。每次提问，系统用一个快速模型把问题路由到
+最相关的技能；而且——这点是关键——**匹配到的技能必须先被真正加载、按其协议执行，才能给出结论；不允许
+"假装用过某个方法"**。换句话说，它在结构上被强制用真正的专业方法，而不是即兴发挥。
 
-**3. 真正难的不是"建账本"，而是"让普通人愿意记账"。** 手动录入的摩擦，是记账类产品最大的死因（见 Module 1：
-两步以上的行为很难坚持）。这也是大多数产品宁可聚合、也不碰真账本的原因。Vestry 把这件事做顺了：你用一句话
-说出一笔开销，系统据此生成一条结构化的复式分录提案，账户、分类、标签依据你自己的历史自动预填；分期、订阅、
-外币交易都能从一句话变成账本上的一等记录；只有在信息真有歧义时，它才用一个有针对性的小问题向你确认，而不是
-凭空假设；你逐条核对、一键确认，未经你批准不会入账。换句话说，**自动化和录入体验，才是让"真账本"对普通人
-可用的关键工程**——这也是别人绕开它的原因。
+**3. 它做的是真正的金融工程，不是"聊天估算"。** 以教育金规划为例（landing 的教育模块即是证明）：系统不是
+给一句感性建议，而是把 2038 年的未来目标按贴现率折现到今天、用年金公式算出每年需要投入多少、再做逐年 DCF
+滚动，并跑 2000 次蒙特卡洛给出 p10/p50/p90 的区间。这类计算由确定性引擎完成，数字被逐一核验，且全部基于你
+自己的账本。这是家族办公室分析师会做的工作，被搬进了软件。
 
-**4. 市场楔子（B）：跨境 / 亚洲。** 同样的能力，先打一个被现有玩家忽视的市场。Origin 移动端只在美国，税务、
-投资、顾问都以美国体系为内核，最近才开始加"国际房产"这类边角功能。而一整批跨境理财工具的存在，本身说明
-"钱分布在多个国家"的人长期没人好好服务。Vestry 原生支持多币种与真实汇率，正好服务香港/亚洲的跨境 HENRY
-与外派人群——这也是创始人最了解的市场。
+**4. 账本是地基，不是卖点——但地基必须是真的。** 上面这套专业推理要站得住，前提是脚下有一套真实、准确的
+账本。Vestry 用的是会平账的复式账本（转账两边对冲、净值不受影响），而不是把可用性押在易断的银行聚合管道上
+（聚合正是 Origin、Monarch、已关停的 Mint 社区里"净值掉坑、历史被清、连接频繁断"等最高频抱怨的根源）。为
+让普通人真用得起这套账本，Vestry 做了大量录入自动化：一句话生成结构化复式分录提案、按你历史自动预填账户/
+分类/标签、分期与订阅与外币一句话成账、仅在真有歧义时定向追问、一键确认入账。**没有真实账本，再好的方法
+也是空中楼阁——这是地基，不是噱头。**
 
-**5. 一条清醒的边界：不动钱、不卖产品、（当前）不持牌。** Vestry 处理的是记录、计算、计划和情景，不替你
-转账、不下单、不卖任何金融产品。这带来三个好处：没有"推荐你买什么"的利益冲突、监管负担更轻、因此能跨境
-运作。（持牌不是被否决的选项，而是未来视市场再定；但"永不替用户动钱"是长期守住的红线。）
+**5. 市场楔子（B）：跨境 / 亚洲。** 同样的能力，先打一个被现有玩家忽视的市场。Origin 移动端只在美国，税务、
+投资、顾问都以美国体系为内核，最近才开始加"国际房产"这类边角功能。Vestry 原生支持多币种与真实汇率，服务
+香港/亚洲的跨境 HENRY 与外派人群——也是创始人最了解的市场。
 
-**6. 全局一句话。** 这套账本之上，还有一支分工协作的 AI 团队、一层对每个数字的核验、以及会随使用变得更懂你的
-长期画像（分别在 Module 5 / Module 8 展开）。但投资人需要记住的差异化只有一句：**一套普通人真用得起来的实账
-本 + 跨境，且没有利益冲突。**
+**6. 一条清醒的边界：不动钱、不卖产品、（当前）不持牌。** Vestry 处理记录、计算、计划与情景，不替你转账、
+不下单、不卖任何金融产品。好处有三：没有"推荐你买什么"的利益冲突、监管负担更轻、因此能跨境运作。（持牌是
+未来视市场再定的选项，但"永不替用户动钱"是长期红线。）
+
+**7. 全局一句话（核心）：** 投资人需要记住的差异化是——**Vestry 用机构分析师、家族办公室与传奇投资人真正
+在用的方法论，在你自己的账本上替你做判断，而且结构上无法伪造方法。** 真实账本是它可信的地基，跨境是它先打的
+市场。（这套方法论库是否构成持久壁垒，留到 Module 8。）
 
 ## Module 5 — Technical architecture (frontend UX + backend RAG/agentic)
 
