@@ -1,0 +1,333 @@
+# Vestry Business Plan — Raw Material (Fragments)
+
+> Working quarry for the full BP. Sources: landing page + core components, `VESTRY_QUICK_BP.md`,
+> `VESTRY_MARKET_RESEARCH_BRIEF.md`, and a code-grounded feature map of the repo.
+> `❓GRILL` = gap only the founder can fill; resolved answers get folded in as fragments.
+> Nothing here is final prose — it is material to be mined and shaped (writing-shape stage).
+
+---
+
+## 0. The whole-system thesis (antidote to "citation-only" narrowness)
+
+The product is NOT "an AI assistant with auditable citations." Citation/Guardian is **one of five**
+interlocking subsystems. The story is their combination and the emergent effect.
+
+Five subsystems (all implemented in repo):
+
+1. **Deterministic core** — PostgreSQL double-entry ledger (journal entries + signed postings) +
+   quant engines: `CashFlowEngine` (runway, shock, bankruptcy prob), `RiskModelEngine` (CVaR, max
+   drawdown, stress tests, allocation optimization), `ValuationEngine` (DSCR, amortization, prepay-
+   vs-invest NPV/IRR), `ScoringEngine` (burn mean/median/std/MAD/volatility, z-score anomalies,
+   liquidity scoring). Multi-currency/FX, credit-card statement cycles, installments, subscriptions,
+   budgets, piggy banks, reconciliation.
+2. **Probabilistic layer** — LangGraph pipeline: bootstrap → planning → retrieval → tool execution →
+   synthesis (Strategist) → verification → [AI critic] → finalize. ScoutAgent (web/x search, market
+   data) + QuantAgent + Strategist. **86 skill playbooks** loaded on demand (institutional finance
+   research, investing, personal finance, behavioral/psychology, travel).
+3. **Trust layer** — every quant/scout output materializes a `FactRow` with a stable ID; Guardian
+   deterministically matches numeric claims against facts and flags unsupported ones; optional LLM
+   AI-critic; all ledger mutations are **proposal + human-approval gated** (agent proposes, user
+   approves, only then the journal is written).
+4. **Personalization flywheel** — curated typed memory (4 types: user_profile, feedback,
+   financial_state, playbook) + **Dream** overnight consolidation that maintains a 5-section
+   financial profile (cashflow_profile, spending_pattern, risk_constraint_profile,
+   goals_upcoming_events, evidence_boundary) under an evidence gate (no source → no profile change) +
+   quantified goals with guardrails injected into the agent's reasoning.
+5. **Broad product surface** — Chat (WS streaming, visible steps), Quant dashboard, Accounts +
+   statements + reconciliation, Transactions, Budgets, Categories, Subscriptions, Installments,
+   Savings, Goals, Memory, Dream, Skills library UI, CLI.
+
+**Emergent capability (the actual pitch):**
+ledger ground-truth → deterministic math → numbers the model can't fabricate → trustworthy agent
+judgment → memory + Dream personalization → a data flywheel where every interaction sharpens the
+private profile → advice that compounds toward "better than a human advisor you can't afford."
+
+**Accuracy guardrails (do NOT overclaim — from code review):**
+- Goal re-scoring is **on-demand** (API/UI button), not yet a nightly cron. Dream IS a nightly loop.
+- CSV import today = admin/CLI "Cookie" format, not universal bank-feed ingestion. No live bank link.
+- AI critic defaults OFF; deterministic Guardian is always on.
+- No native mobile/desktop client in repo (web SPA + CLI). App Store code is only for sub icons.
+- Stage = technical MVP entering validation. No proven paid demand yet.
+
+---
+
+# PART I — WHY NOW
+
+## Module 1 — Industry status & user pain (the hook / 引子)
+
+[HAVE]
+- Personal financial life is fracturing into complexity: multi-account, multi-currency, cross-border,
+  cash flow, budgets, asset allocation, debt, tax, subscriptions, long-term goals — all interacting,
+  none solvable as an isolated single-point tool.
+- Two bad options today: (a) human advisors — expensive, fragmented, slow, gated to higher AUM;
+  (b) generic LLMs — conversational but no real ledger, hallucinate, no professional process.
+- The "impossible triangle" of financial services: **professional × fast × low-barrier** — you can
+  pick two. Vestry's claim is to collapse the triangle.
+- Substitutes are informal/fragmented: young adults assemble advice from friends/family, finance
+  websites, social media (Gallup 2025: 18–29 yo — 57% friends/family, 42% websites, 42% social).
+
+❓GRILL M1:
+- What's the ONE visceral, specific moment of pain that made you build this? (a real story, not a
+  category. e.g. "I almost booked X / made decision Y and realized I had no way to know if I could
+  actually afford it across my accounts.")
+- Who exactly feels this most acutely first? Paint one real person.
+
+## Module 2 — Structural inequality (advice only serves the few)
+
+[HAVE]
+- Advice gap is real: McKinsey projects 90k–110k US advisor shortfall by 2034; human advisory can't
+  hire its way downmarket. Advisors move upmarket; mass-affluent/emerging-wealth left in a void.
+- Cerulli: US $100k–$2M households = ~$25T opportunity, younger, less advised, want streamlined help.
+- Holistic-advice demand: McKinsey — share of US affluent/HNW seeking holistic advice 29% (2018) →
+  52% (2023).
+- The core injustice: high-quality financial judgment is gated behind high entry thresholds and long
+  response cycles. People only get professional judgment AFTER the problem happened. Financial
+  learning is trial-and-error, and the cost of error is highest exactly in the early wealth-building
+  years when timely feedback matters most. (Founder's first-hand observation from inside a family
+  office.)
+
+❓GRILL M2:
+- From inside a single family office: what do the wealthy actually GET that everyone else doesn't?
+  Name the specific capability/behavior you want to democratize (continuous monitoring? scenario
+  modeling before decisions? someone who knows their whole balance sheet?).
+
+## Module 3 — AI capability inflection (why the timing is now)
+
+[HAVE]
+- Supply-demand-infrastructure convergence (not just "AI is hot"): (1) finances complexifying;
+  (2) advisor capacity constrained; (3) Asia digital-advice acceptance rising (~80% would consider
+  remote/digital advisory; McKinsey); (4) data access institutionalizing (CFPB Personal Financial
+  Data Rights, staged from 2026); (5) incumbents validating AI in wealth workflows.
+- Incumbent validation: Morgan Stanley AI Assistant 98% advisor-team adoption; Citi AskWealth; BofA
+  Erica (non-LLM). BUT these are advisor-productivity / bank-contained tools — NOT user-owned
+  personal financial intelligence.
+- Agent capability crossing the threshold: models can now do tool-calling, multi-step reasoning,
+  retrieval, and route to deterministic engines — making "agentic financial engineering" viable
+  where a year ago it was a demo.
+
+❓GRILL M3:
+- Why couldn't this have been built 18 months ago, and why is it not trivially copyable now?
+  (Which specific model capability is the unlock — long-context tool orchestration? cheaper
+  reasoning tokens? something else you rely on?)
+
+---
+
+# PART II — THE WHAT
+
+## Module 4 — Positioning & core differentiation
+
+[HAVE]
+- One-liner candidates:
+  - "Ask Vestry before your next move." / "Stop guessing with your finances."
+  - A ledger-native personal financial intelligence system — a private CFO that reasons over YOUR
+    actual books.
+- Three product principles (landing): designed for constant change (real-time model of cash flows,
+  card cycles, goals); built around you (adapts to your goals/habits/lifestyle); calculations are
+  absolute (deterministic ledger, AI never guesses numbers).
+- Differentiation vs budgeting app: budgeting app reports the past (pie chart of last month); Vestry
+  reasons over a live double-entry ledger to answer "should I commit to this next quarter?"
+- Differentiation vs ChatGPT-about-money: no link to your books, no memory, will invent a number.
+  Vestry: figures computed by code, cited to source, verified before you read them.
+- Dual-core by design: deterministic ledger for the numbers, reasoning layer for the advice —
+  neither can do the other's job.
+
+❓GRILL M4:
+- If a competitor copied your UI and prompts tomorrow, what would they still NOT have? (forces the
+  real moat into the positioning)
+- Decision-support only, or eventually execution? Where's the line you won't cross (for now)?
+
+## Module 5 — Technical architecture (frontend UX + backend RAG/agentic)
+
+[HAVE]
+- Frontend: React/TS SPA (Vite), Apple-staged / Ramp-structured landing; chat with live-streamed
+  reasoning, tool-permission cards, proposal cards, @account mentions, runtime inspector. Quant
+  dashboard. "Functional, not technical" UX.
+- Backend agentic: LangGraph phases (bootstrap→planning→retrieval→tool_execution→synthesis→
+  verification→[ai_critic]→finalize). Tool registry, permission gates, parallel tool scheduler.
+  Providers: xAI, Gemini, GLM. Native provider tools: web_search, x_search, code_interpreter.
+- RAG: pgvector conversation memory + curated memory + knowledge/success-case store + Dream profile
+  injection + entity snapshots from quant.
+- Deterministic engines (numpy-financial, scipy, Riskfolio-Lib, mortgage) behind the agent.
+- ~180+ test modules; Postgres 16; docker-compose; Alembic migrations; OTEL tracing.
+
+❓GRILL M5:
+- Which architectural decision are you proudest of / is hardest to replicate? (e.g., the deterministic-
+  vs-probabilistic split, the fact/Guardian system, the skills runtime, the Dream loop?)
+- What's genuinely hard here that a generalist full-stack dev couldn't reproduce in a weekend?
+
+## Module 6 — Product demo (core flow)
+
+[HAVE]
+- Worked examples already designed (landing mock data): full financial check-up ("am I on track?");
+  Tokyo affordability (life-event opportunity cost on net worth); idle-cash deployment; education
+  funding (HKIS + US/UK, 2038 target discounted to hurdle rate, percentile bands); one-time-purchase
+  spend-shock test (emergency coverage, net-burn runway, recovery months, concentration ratio);
+  home-move balance-sheet test; reward-buy vs own distribution.
+- Bookkeeping flow: natural language → structured, validated, double-entry ledger entries; micro-
+  questions before committing; installments → 12-month schedule from one sentence; subscriptions →
+  billing cycle/card/posting rules locked to balance sheet.
+- The "watch the team work" flow: ledger queries, web searches, skill loads streamed live; numbers
+  underlined + cited; Guardian re-checks before answer ships.
+
+❓GRILL M6:
+- What is the SINGLE demo moment that makes people go "oh, this is different"? (the one flow to open
+  the pitch with)
+- `vestry-demo-assets/` — is there a recorded demo / screenshots we should reference?
+
+---
+
+# PART III — THE MARKET & THE MOAT
+
+## Module 7 — TAM / SAM / SOM
+
+[HAVE]
+- Personal finance apps market: ~$31.7B (2025) → ~$173.6B (2035), ~20.8% CAGR (Research Nester;
+  directional). AI-PFM: ~$1.62B (2025) → ~$2.55B (2030) (TBRC).
+- Asia affluent/mass-affluent ($100k–$1M investable): ~$2.7T (2021) → ~$4.7T (2026) (McKinsey).
+  HK private wealth AUM HKD 10.4T end-2024 (+15% YoY).
+- WealthTech flows: $500B–$700B new personal asset flows could move to WealthTechs by 2028 in APAC;
+  >75% from mass/affluent/HNWI (McKinsey). ~50% willing to pay 10–20% of traditional fees.
+- Use market-size reports LIGHTLY (definitions vary). Prefer bottoms-up.
+
+❓GRILL M7:
+- For a bottoms-up SOM: who is the beachhead user precisely, what's the price point, and how many of
+  them are reachable in your first market (HK/Asia digital mass-affluent)? Give me your real numbers
+  or best estimates so we don't lean on top-down TAM.
+
+## Module 8 — Competition & moat (data flywheel + technical barrier)
+
+[HAVE]
+- Comp set is NOT Mint/YNAB/robo. It's the emerging AI-financial-advisor / financial-OS category:
+  - Origin (SEC-regulated AI advisor, multi-agent, deterministic compute, 100+ compliance checks).
+  - Cross-border PFM: PocketSmith, Vissu, Borderless Budget, Spendly.
+  - Turoid (HK/SG family-office agentic AI).
+- Moat 1 — data flywheel: more ledger activity → richer quant metrics → stronger Dream profile
+  signals → better consolidation/retrieval → more accurate proposals/answers → more user corrections
+  → compounding personalization. Switching cost rises with ledger depth + memory.
+- Moat 2 — technical barrier: the deterministic-vs-probabilistic split + FactRow/Guardian +
+  approval-gated writes + 86-skill runtime + Dream is a hard, integrated system, not a prompt.
+
+❓GRILL M8:
+- Which competitor scares you most and why? What's your honest answer to "why won't Origin / a big
+  bank / OpenAI just do this?"
+- Is the moat the data, the workflow IP (skills), the ledger correctness, or distribution? Rank them.
+
+## Module 9 — Compliance framework & AI safety (financial-access barrier; was M13/14)
+
+[HAVE]
+- Safety-by-construction: the LLM never produces a number; it can only quote computed figures.
+  Guardian verifies every figure against source before release. Optional second-model critic.
+- No fund movement: handles records/calculations/schedules/scenarios; does NOT initiate transfers,
+  card payments, or brokerage orders. (Reduces regulatory surface.)
+- Human-in-the-loop: all ledger writes are proposal + approval gated.
+- Data: dedicated ledger DB per user; AI reads via controlled, logged queries; your books never
+  train anyone else's model.
+- Decision-support, not regulated advice — avoid "RIA/regulated" claims unless a license exists.
+
+❓GRILL M9:
+- What's your compliance posture by market? (HK SFC? US? EU?) Are you positioning as "tooling /
+  decision-support" to stay out of licensed-advice scope, and for how long?
+- Any plan for SOC2 / data-residency / audit that becomes a B2B enablement barrier later?
+
+---
+
+# PART IV — THE HOW
+
+## Module 10 — Data ingestion strategy (3rd-party API, clearing interfaces, private deployment)
+
+[HAVE]
+- Today: manual (type a sentence) + CSV import (admin/CLI Cookie format). Fast entry, seconds.
+- Roadmap (landing FAQ): direct bank connections "once we can do them properly in launch markets."
+- Infra tailwind: CFPB data rights / open banking standardizing permissioned access (staged 2026).
+
+❓GRILL M10:
+- What's the real sequencing? (manual/CSV → aggregator API e.g. Plaid/Finverse/Salt Edge → direct
+  bank / clearing → private/on-prem for institutions?) Which markets first?
+- Is private deployment a wedge into family offices / wealth firms (the long-term B2B from quick BP)?
+
+## Module 11 — Business model & unit economics (pricing + token-cost control)
+
+[HAVE]
+- Subscription only. No commissions, no product upsell, no selling attention/data. Early alpha cohort
+  free for life in exchange for brutal feedback.
+- Cost structure driver = LLM tokens. Architecture already mitigates: deterministic engines do heavy
+  math (not tokens); skills loaded on demand (not always-on context); context compaction; fast model
+  for skill discovery; buffered/streamed synthesis.
+
+❓GRILL M11:
+- Real pricing plan? (monthly price tiers, target ARPU.) Free tier?
+- Your actual/estimated token cost per active user per month, and gross margin target? How does the
+  deterministic-core offload change the cost curve vs a pure-LLM competitor?
+
+## Module 12 — Go-to-market (low-cost acquisition of early HNW / seed users)
+
+[HAVE]
+- Current: invite-only alpha, onboarded personally, small cohorts; waitlist on landing; "Investor?
+  we'll send the deck" footer. HK / Asia founder-market context (family office, cross-border).
+- Concierge beta fits the ICP (high-touch, high-complexity users).
+
+❓GRILL M12:
+- What are the concrete first 3 channels? (founder-led demos to finance pros? family-office network?
+  HK/expat communities? content/thought-leadership?) Which is cheapest and highest-intent for you?
+- What proof are you collecting in alpha that becomes the traction slide?
+
+---
+
+# PART V — THE WHO & THE ASK
+
+## Module 13 — Team (why we understand BOTH finance/econ AND AI/tech)
+
+[HAVE]
+- Founder: HKU Economics & Finance; currently building AI products at a single family office in HK.
+  First-hand view of how high-end wealth management runs AND why it can't serve more people.
+- Founder-market fit: lives the cross-border/multi-account complexity; uses the product themselves.
+
+❓GRILL M13:
+- Solo or team? Who built the backend agentic system / who built the frontend? Any co-founders,
+  early engineers, or advisors? Full-time vs nights/weekends?
+- What's the specific proof you can EXECUTE (this repo: ~180 tests, 86 skills, full ledger+agent
+  stack — built by whom, over what period)?
+
+## Module 14 — Key assumptions & validation plan (PoC milestones & results)
+
+[HAVE]
+- Stage: technical MVP, entering market validation.
+- Implemented & demonstrable: real ledger understanding, proactive questioning, quantitative
+  analysis, numeric traceability, skills process, long-term personalization (memory).
+- Riskiest assumptions to validate: (a) people will trust an AI for real money decisions; (b) they'll
+  make Vestry the decision entry point; (c) willingness to pay; (d) retention via flywheel.
+
+❓GRILL M14:
+- What have you ACTUALLY validated so far? Any users besides yourself? Any usage data, retention
+  signal, qualitative quotes? (Be honest — pre-traction is fine, we'll frame it as PoC.)
+- Define the next 2–3 falsifiable milestones (e.g., "N alpha users, X% weekly active, Y said they'd
+  pay $Z") that the raise is supposed to buy.
+
+## Module 15 — Financial projections (3–5yr P&L)
+
+[HAVE]
+- Inputs needed: pricing, conversion, CAC, token COGS, infra, headcount plan, churn.
+
+❓GRILL M15:
+- Do you have any numbers yet, or should I build a labeled bottoms-up model from assumptions (users,
+  price, conversion, COGS, burn) with explicit ranges? What headcount do you plan post-raise?
+- Target: when do you want to show breakeven vs. growth-stage burn?
+
+## Module 16 — Funding plan, milestones & exit strategy
+
+[HAVE]
+- Footer signals investor outreach already; quick BP describes short-term C-side, long-term B-side
+  (tax planning, cross-border, family-office, enterprise financial analysis).
+
+❓GRILL M16:
+- How much are you raising, at what stage (pre-seed/seed), and what milestone does it buy? Use of
+  funds split (eng / GTM / compliance / data)?
+- Runway target post-raise? Any exit thesis (strategic acquirers — wealth platforms, neobanks, family-
+  office software like Turoid; or long-term independent)? Investors will ask even if it's directional.
+
+---
+
+## Cross-cutting open questions
+- Brand/name: "Vestry" — keep? (origin/meaning worth a line in the deck?)
+- Geography in the deck: lead with HK/Asia, or global with HK as founder-market fit?
+- How much to reveal of the architecture publicly vs keep as trade secret?
