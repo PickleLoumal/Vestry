@@ -394,13 +394,55 @@ differentiator:
     does life-event modeling / Monte Carlo / "can I afford parental leave?". Keep as a core use case /
     demo, but do NOT claim it as differentiation.
 
-❓GRILL M4 (the key positioning call — clean options):
-- SPINE choice (whole-system still told, but one leads): A only / B only / A-lead + B-wedge / B-lead +
-  A-proof. (C = moat in M8; D = demo, not a claim.)
-- Plus a 4th positioning axis: "no money movement + no product-selling + NOT an SEC-RIA" — lighter
-  regulatory surface, cross-border-capable, no conflict of interest. Lead with this, or keep as support?
-- Boundary 1: decision-support only, or eventually execution (move money)? Where's the line?
-- Boundary 2: deliberately NOT take Origin's SEC-RIA "regulated advice" path? → ties to M9.
+✅ RESOLVED (founder):
+- SPINE = **③ A-lead (ledger-native) + B-wedge (cross-border/Asia)**. C(Dream)→M8 moat; D(decision
+  modeling)→demo only, not a claim.
+- **Add the "usable real ledger" automation story** (founder: "see my ToolPermission card"). The hard
+  part of a real ledger is entry friction (= Module 1's #1 reason budgeting apps die). Vestry's
+  automation that solves it (all implemented):
+  - one sentence → structured double-entry **proposal** (ToolPermissionCard / proposal card), account/
+    category/tags **pre-filled by `bookkeeping_suggest_defaults` + `HabitService`** (deterministic
+    fuzzy match vs your own recent rows; Chinese n-gram aware);
+  - installments / subscriptions / FX become first-class from a single sentence;
+  - **`ask_user_question`** asks a targeted micro-question ONLY when genuinely ambiguous
+    (account/amount/date/merchant/tag) — clarify-then-commit;
+  - inline-editable per item, **one-tap approve**; nothing posts until you approve.
+  This is the moat-grade work that makes "ledger-native" actually usable for a consumer — the reason
+  others chose aggregation (and inherited its fragility).
+- 4th axis (2a, STRONG parallel claim): **no money movement + no product-selling + not a licensed
+  advisor (today)** → no conflict of interest, lighter regulatory surface, cross-border-capable.
+- Boundary 1 (3a): **decision-support only — never moves the user's money.**
+- Boundary 2 (4b): licensing kept as a **future option** (not foreclosed); today deliberately non-RIA.
+
+### Module 4 — 叙事骨架 (grounded; A 领 + B 楔)
+
+**1. 一句话定位。** Vestry 是一个以你自己的账本为中心、在你行动前替你把账算清楚的私人财务办公室，面向那些
+财务已经复杂、却请不起家办的人：跨境、多账户、收入与资产在增长的 HENRY / 准富豪 / 中产以上。
+
+**2. 核心差异（A）：它建立在一套真实的复式账本上，而不是一个聚合仪表盘。** 市面上的主流产品（Origin、
+Monarch、已关停的 Mint）本质是把银行数据"聚合 + 自动分类"。这条路的代价是众所周知的：连接频繁断开、转账
+被当成支出让净值"掉坑"、重连账户清掉历史——这些正是它们社区里最高频的抱怨。Vestry 走另一条路：每一笔都
+落到一套会平账的复式账本里（转账两边对冲、净值不受影响），所以它给出的数字是你敢拿来做决定的数字。
+
+**3. 真正难的不是"建账本"，而是"让普通人愿意记账"。** 手动录入的摩擦，是记账类产品最大的死因（见 Module 1：
+两步以上的行为很难坚持）。这也是大多数产品宁可聚合、也不碰真账本的原因。Vestry 把这件事做顺了：你用一句话
+说出一笔开销，系统据此生成一条结构化的复式分录提案，账户、分类、标签依据你自己的历史自动预填；分期、订阅、
+外币交易都能从一句话变成账本上的一等记录；只有在信息真有歧义时，它才用一个有针对性的小问题向你确认，而不是
+凭空假设；你逐条核对、一键确认，未经你批准不会入账。换句话说，**自动化和录入体验，才是让"真账本"对普通人
+可用的关键工程**——这也是别人绕开它的原因。
+
+**4. 市场楔子（B）：跨境 / 亚洲。** 同样的能力，先打一个被现有玩家忽视的市场。Origin 移动端只在美国，税务、
+投资、顾问都以美国体系为内核，最近才开始加"国际房产"这类边角功能。而一整批跨境理财工具的存在，本身说明
+"钱分布在多个国家"的人长期没人好好服务。Vestry 原生支持多币种与真实汇率，正好服务香港/亚洲的跨境 HENRY
+与外派人群——这也是创始人最了解的市场。
+
+**5. 一条清醒的边界：不动钱、不卖产品、（当前）不持牌。** Vestry 处理的是记录、计算、计划和情景，不替你
+转账、不下单、不卖任何金融产品。这带来三个好处：没有"推荐你买什么"的利益冲突、监管负担更轻、因此能跨境
+运作。（持牌不是被否决的选项，而是未来视市场再定；但"永不替用户动钱"是长期守住的红线。）
+
+**6. 全局一句话。** 这套账本之上，还有一支分工协作的 AI 团队、一层对每个数字的核验、以及会随使用变得更懂你的
+长期画像（分别在 Module 5 / Module 8 展开）。但投资人需要记住的差异化只有一句：**一套普通人真用得起来的实账
+本 + 跨境，且没有利益冲突。**
 
 ## Module 5 — Technical architecture (frontend UX + backend RAG/agentic)
 
