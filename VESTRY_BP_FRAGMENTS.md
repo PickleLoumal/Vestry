@@ -19,6 +19,14 @@
   narrative at all**. It lives ONLY as a footnote / FAQ answer to ONE question: *"where does the data
   come from / why can the numbers be trusted?"* Never put it in positioning, hook, or vision.
 
+### STYLE RULE (founder correction #3) — 踏实 / grounded, never hyperbolic
+- Tone = calm, measured, factual. Let numbers and logic carry it. Same restraint as the landing page.
+- ❌ Banned: dramatic "tension" language, marketing adjectives, hype ("不可逆的浪潮", "撞上安全真空",
+  "该被打破的特权", "颠覆", "巨大", "击中"). No exclamation, no breathless framing.
+- ✅ Plain statements. Concrete. Attribute data. If a claim is uncertain, say so. Understatement > overclaim.
+- Decision scenarios are ALL real pains (travel / big purchase / home / idle cash / cross-border
+  position). Angles A–D are ALL valid — weave them, don't pick one; order them so they read calmly.
+
 ### The thesis (professional product narrative)
 Until now, one thing separated the wealthy from everyone else with money: **a family office** — a
 private team that watches your entire financial life and does four things ordinary people never get:
@@ -129,8 +137,34 @@ and reasons before you act) has only ever existed for the wealthy. That gap is t
 [Impossible triangle, optional framing] financial services = **professional × fast × low-barrier**;
 historically pick two. Vestry's claim: collapse the triangle.
 
-❓GRILL M1 (framing decisions only — NOT personal data):
-- Resolved by research above; remaining choice is EMOTIONAL CENTER of the opening (see live question).
+✅ RESOLVED (founder): all decision scenarios + all angles A–D are real pains → weave all, grounded tone.
+
+### Module 1 — 叙事骨架 (grounded draft, 踏实文风)
+
+**1. 个人财务在变复杂。** 过去十几年，普通人的财务从"收入—支出"两条线，变成多账户、多币种、跨地区，
+叠加信用卡账期、分期、订阅、债务、储蓄目标与长期规划，而且彼此牵连。一次旅行、一笔大额采购、一次搬家、
+一笔闲置现金的处置，都不再是孤立选择，而是同时牵动现金流、净值、应急储备和未来承诺的连锁问题。多数人
+手里没有能把这些放在一起看的工具，于是每个决定大多只能靠感觉。
+
+**2. 人们已经在把这些问题交给 AI。** 2026 年，用 ChatGPT、Claude 这类工具咨询财务问题的美国人，从一年
+前的 10% 升到 55%（TD Bank），已超过咨询真人顾问的比例（约 40%，Gallup）。需求是真实的，而且已经发生。
+
+**3. 但通用 AI 看不到你的账本。** 通用模型不掌握用户真实的财务数据。一位从业者的说法很有代表性："我买
+得起特斯拉吗"这类问题，ChatGPT 能答得很流畅，但在不了解你完整财务状况时，答案往往肤浅、甚至误导。金融类
+问题的幻觉率在不同研究中介于 3%–27%（部分高达约 44%）；已有 19% 的美国人因听从 AI 的财务建议亏损超过
+100 美元（Gen Z 为 27%）。
+
+**4. 原有的两类方案各有结构性缺口。** 记账类 App 记录的是已发生的事，帮不上"接下来该不该做"；它们依赖
+手动录入、留存率低，代表产品 Mint 已于 2024 年关停（用户从约 2000 万降至 360 万）。真人顾问能给判断，但
+成本高，通常只覆盖资产规模较高的人群——中产富裕层"对自动化太复杂，对传统顾问又不够有钱"，长期处在服务
+空白中（Cerulli 估算约 4690 万美国家庭、合计约 25 万亿美元资产）。
+
+**5. 结果是普遍的、由复杂度驱动的财务焦虑。** PwC 2026 调研显示 59% 的人对自身财务有压力，Gen Z 中 85%
+认为这影响了心理健康，52% 觉得自己没有能力管好财务。根源往往不是收入不足，而是缺少一个能理清全局、并在
+决定之前给出判断的角色。
+
+**收束（接 Module 2）：** 需求已经出现，供给却没跟上。能持续了解你全部情况、并在你行动前替你把账算清楚的
+"财务判断"，至今基本只属于请得起家族办公室的少数人。
 
 ## Module 2 — Structural inequality (advice only serves the few)
 
