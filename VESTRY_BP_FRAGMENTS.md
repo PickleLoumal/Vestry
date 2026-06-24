@@ -13,8 +13,8 @@
 - ❌ Do NOT pitch "an AI assistant with auditable citations." (too narrow — citation is one feature)
 - ❌ Do NOT pitch "deterministic ledger core + AI / dual-core." (that's implementation/tech, NOT a
   professional product narrative — meaningless to a buyer/investor as a headline)
-- ✅ LEAD with the FUNCTION being democratized: **a family office — a private wealth office — for
-  people who could never afford one.** Talk about what it DOES for the user.
+- ✅ LEAD with the FUNCTION: **family-office-grade financial judgment for the financially serious who
+  are priced out of a real one.** Talk about what it DOES for the user. NOT "平民化 / for everyone".
 - 🔒 The "deterministic ledger core / dual-core / how numbers are computed" content is **NOT product
   narrative at all**. It lives ONLY as a footnote / FAQ answer to ONE question: *"where does the data
   come from / why can the numbers be trusted?"* Never put it in positioning, hook, or vision.
@@ -38,10 +38,23 @@ private team that watches your entire financial life and does four things ordina
 4. **Runs disciplined professional playbooks** (budgeting, stress tests, rebalancing, funding plans)
    instead of ad-hoc guessing.
 
-(Founder, Q1 = "以上都是": Vestry democratizes ALL FOUR.)
+(Founder, Q1 = "以上都是": Vestry brings ALL FOUR to the underserved-but-serious segment.)
 
-**Vestry is that office, for everyone.** Not a budgeting app (that reports the past), not a chatbot
-(that guesses). A private wealth office that thinks with you, before you act.
+**Vestry brings that office down-market — to people who are financially serious and complex but
+priced out of a real one.** Not a budgeting app (reports the past), not a chatbot (guesses). And
+explicitly **NOT "for everyone"**: low-asset, paycheck-to-paycheck users without basic money habits
+are not the target — they won't adopt and aren't the wedge.
+
+### POSITIONING / ICP (founder correction #4 — pin this)
+- **Target customer:** 准富豪 (aspiring-affluent) + **HENRY** (High Earners, Not Rich Yet) + 中产以上
+  (upper-middle and above). Financially serious, digitally native, want control/transparency.
+- **Why them:** real complexity (multiple accounts, multi-currency, cross-border, equity comp, debt,
+  goals) + growing income/assets + willingness to engage — yet stuck in the gap: "too complex for
+  robo, not rich enough for a private bank / family office."
+- **Explicitly NOT:** low-asset / paycheck-to-paycheck / no basic financial literacy. Out of scope.
+- **Two framings, both kept (not "平民化"):** (a) professional financial judgment has long been gated
+  to HNW; (b) Vestry extends family-office-grade capability DOWN to the serious-but-priced-out — not
+  to the masses.
 
 ### How it delivers that (support layer — credibility, NOT the headline)
 Five interlocking subsystems (all implemented in repo) make the above trustworthy and personal:
@@ -218,7 +231,32 @@ version (a family office = the four behaviors above) is gated at ~$100M. → set
 delivery mechanism is the first thing whose cost does NOT scale with the number of clients, which is
 what makes breaking this floor possible. (Keep that as the bridge, not a hype line.)
 
-→ Module 2 skeleton: pending founder's framing choice (live question).
+### Module 2 — 叙事骨架 (grounded, D 组合：成本机制骨架 + 家办锚点收尾 + 规模点缀)
+
+**1. 谁能得到持续的财务判断，几乎只取决于他已经有多少钱。** 真人顾问能提供有价值的判断——有顾问的人在
+退休准备上的信心明显更高（覆盖必要开支的信心为 94% 对 83%）。但这套服务能否落到你头上，基本由一个变量
+决定：你的资产规模。
+
+**2. 原因是成本结构，不是意愿。** 服务一个客户的成本主要是人力，降不下来：美国一个受顾问服务的客户年成本
+中位约 6,000 美元、均值约 10,000 美元。靠人力交付意味着成本不随客户增多而摊薄，机构必须设资产门槛才能
+盈利。一家顾问公司就把最低门槛从 10 万美元提到 30 万美元，理由直白——"服务这些客户在亏钱"；门槛以下的
+客户被发现"占用过多时间、费率偏低、且极少升级"，于是被系统性地降级。
+
+**3. 于是形成一条清晰的排除阶梯。** 入门私人银行约 50 万–100 万美元起，中端 100 万–500 万，高端 500 万–
+2,500 万，家办层 2,500 万以上；一个真正的单一家族办公室（即那四件事的完整版）通常要到 1 亿–2.5 亿美元才
+划算（年运营成本 100 万–300 万美元以上）。判断质量越高，门槛越高；最完整的那一版，长期只属于最顶端的
+极少数人。
+
+**4. 被挡在门外的不是少数人。** 英国 2026 年的"建议缺口"达 1,460 万成年人（一年前为 1,200 万），涉及超过
+1 万亿英镑资产；美国约 90% 的人得不到专业财务建议。
+
+**5. 真正的空白在中间。** 我们关注的不是资产很低、尚无基本理财习惯的人群——他们本就不是这套服务的对象。
+真正被结构性辜负的，是收入与资产在快速增长、财务已经变复杂、却还没到私行/家办门槛的那群人：准富豪、
+HENRY（高收入未富裕）、中产以上。他们对自动化工具"太复杂"，对真人顾问又"还不够有钱"，长期处在无人服务的
+中间地带。
+
+**收束（接 Module 3）：** 问题的根子在交付方式——只要判断还得靠人力一对一交付，成本底线就降不下来，这条
+排除阶梯就会一直存在。要打破它，需要一种成本不随客户数量增长的新交付方式。
 
 ## Module 3 — AI capability inflection (why the timing is now)
 
