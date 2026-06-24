@@ -186,6 +186,40 @@ historically pick two. Vestry's claim: collapse the triangle.
   playbooks. Vestry = "a family office for everyone." This is the BP's center of gravity.
   → Need a concrete real scene from inside the family office for ONE of these (color for the deck).
 
+[HAVE — fresh 2026 web research, sourced]
+
+**The mechanism: cost-to-serve is labor-bound and does NOT scale down.**
+- Serving one advised client costs ~$6,000 median / ~$10,400 avg per year in the US (Fidelity);
+  ~£1,500–£4,000 in the UK. It's mostly human time, so it can't be cut to near-zero.
+- Therefore providers must set asset minimums to stay profitable — which mechanically excludes
+  everyone below the line. A real firm raised its minimum $100k → $300k because it "was losing money
+  serving clients whose revenue didn't justify the expense" (Kitces). Sub-minimum households "consume
+  disproportionate advisor time, generate below-average fees, and rarely graduate — most stay small
+  indefinitely," so the mass-affluent get "quietly de-prioritized" toward HNW/UHNW (Datos Insights).
+
+**The exclusion ladder (2026 thresholds):**
+- Entry private banking $500k–$1M → mid-tier $1M–$5M → premium UHNW $5M–$25M → family-office tier
+  $25M+ → **single-family office viable only at ~$100M–$250M+** (annual operating cost $1M–$3M+, avg
+  $3.2M per JPM 2026; $6.6M at $1B+; staff = ~67% of cost). The best version of the service starts at
+  ~$100M.
+
+**The scale of who's excluded:**
+- UK advice gap = **14.6M adults in 2026** (up from 12M in 2025), >£1tn in assets (Boring Money).
+- US: ~90% receive no professional advice; only ~41% use an advisor. Globally only ~41% of mass
+  affluent seek professional advice.
+
+**The service being withheld is valuable, not useless.**
+- People with an advisor are markedly more confident: 94% vs 83% confident covering essential
+  retirement costs; 86% vs 68% for nonessential (2025 Global Retirement Pulse). Exclusion has a cost.
+
+**The sharp point:** whether you get continuous financial judgment is decided by how much money you
+ALREADY have — because the delivery mechanism (human labor) has a fixed cost floor. The most complete
+version (a family office = the four behaviors above) is gated at ~$100M. → sets up Module 3: an AI
+delivery mechanism is the first thing whose cost does NOT scale with the number of clients, which is
+what makes breaking this floor possible. (Keep that as the bridge, not a hype line.)
+
+→ Module 2 skeleton: pending founder's framing choice (live question).
+
 ## Module 3 — AI capability inflection (why the timing is now)
 
 [HAVE]
