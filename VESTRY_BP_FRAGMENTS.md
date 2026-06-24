@@ -272,10 +272,46 @@ HENRY（高收入未富裕）、中产以上。他们对自动化工具"太复�
   retrieval, and route to deterministic engines — making "agentic financial engineering" viable
   where a year ago it was a demo.
 
-❓GRILL M3:
-- Why couldn't this have been built 18 months ago, and why is it not trivially copyable now?
-  (Which specific model capability is the unlock — long-context tool orchestration? cheaper
-  reasoning tokens? something else you rely on?)
+[HAVE — fresh 2026 web research, sourced]
+
+**Two inflections happened at once; together they answer Module 2's "delivery mechanism that doesn't
+scale with clients."**
+
+**(1) AI agents crossed from demo to production (2025→2026).**
+- 2026 widely called "the year of the AI agent": models crossed the threshold for reliable multi-step
+  autonomous work; orchestration tooling matured (LangGraph, CrewAI, AutoGen); MCP standardized
+  tool-calling (>9,400 published servers by Q2 2026).
+- Gartner: 40% of enterprise apps will embed AI agents by end of 2026 (up from <5% in 2025). Agentic
+  market ~$7.8B → $52B+ by 2030. Pilot→production conversion ~18%→31% in one quarter (Q1→Q2 2026).
+- Industry consensus (Forrester AEGIS; "harness engineering"): durable value is NOT raw model power —
+  it's the **harness** (verification loops, state, observability, policy/permission enforcement) that
+  makes autonomous systems trustworthy for consequential work. ← this is "why now" AND "why hard"
+  (sets up the moat in M8). Note: Vestry is built exactly this way; keep the build detail in FAQ.
+
+**(2) The cost of a fixed level of intelligence is collapsing (~10x/year).**
+- "LLMflation" (a16z): cost to hit a fixed capability bar falls ~10x/year. GPT-3.5-class: $20/M tokens
+  (Nov 2022) → $0.07/M (Oct 2024), ~280x in 2 yrs. GPT-4-equivalent: ~$60/M (2021) → ~$0.40/M (2026),
+  150–1000x. Driven by software/architecture (MoE, quantization, distillation), so it ships
+  continuously. Bifurcation: commodity inference approaching free; frontier reasoning holds a premium
+  (~31x). Pace likely moderating to ~3–5x/yr through 2027.
+- Honest caveat (→ M11 token control): agentic workloads use far more tokens per task, so total spend
+  can rise even as per-token falls. Vestry mitigates via deterministic engines (math off the LLM),
+  on-demand skill loading, context compaction.
+
+**(3) AI is already landing in financial workflows (validation, but the gap is the opening).**
+- Morgan Stanley AI assistant ~98% advisor-team adoption; Citi AskWealth. But these are advisor-
+  productivity / bank-contained tools — NOT user-owned financial intelligence for the M2 segment.
+
+**Module 3 logic:** the delivery mechanism whose cost doesn't scale per client now exists — agents
+reliable enough for consequential, multi-step financial work, plus collapsing cost of that
+intelligence. For the first time the four family-office behaviors can be delivered by software at
+near-zero marginal cost per client, which is what breaks the cost-to-serve floor from Module 2.
+
+**Risk to thread:** don't let "AI got cheap + capable" read as "anyone/OpenAI can do this." The unlock
+that's hard = domain integration + the trust harness, not the model. (Decide whether to pre-empt this
+here or in M8.)
+
+→ Module 3 skeleton: pending founder's framing choice (live question).
 
 ---
 
