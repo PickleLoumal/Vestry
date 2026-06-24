@@ -27,10 +27,23 @@
 - Decision scenarios are ALL real pains (travel / big purchase / home / idle cash / cross-border
   position). Angles A–D are ALL valid — weave them, don't pick one; order them so they read calmly.
 
-### CORE-OF-CORE (founder correction #5) — the HARNESS is the differentiation, not the ledger
+### META-RULE (founder correction #6) — OUTCOME not MECHANISM; never expose hole cards
+- The BP/deck describes **what it does + the value + the outcome**. NEVER the **how/mechanism**
+  (routing, blocking requirement, skill loading, fast-model classifier = architecture → BANNED in
+  narrative, FAQ-only at most).
+- **Hole cards (DO NOT EXPOSE):** the specific skill catalog, the exact professional methodologies,
+  the named frameworks, the count breakdown. In the BP, only *gesture* at "a proprietary library of
+  professional financial methodology" — never enumerate. Listing them hands competitors the recipe.
+- BP-safe way to say the core: "Vestry applies genuine, professional-grade financial methodology —
+  the rigor of an institutional desk / family office — reliably to a person's own finances, instead
+  of improvised AI commentary. This proprietary methodology layer is the core and the hardest part to
+  copy." (No lists. No mechanism.)
+
+### CORE-OF-CORE (founder correction #5) — ⚠️ INTERNAL ONLY (NOT for BP/deck; hole cards below)
 - The **ledger is only the foundation ("base of the base")** — ground truth. NOT the headline.
 - The TRUE core differentiation = **the finance-native harness + the professional skills library.**
-  What it actually is (verified in code, not guessed):
+  [INTERNAL reference only — in the BP describe ONLY as outcome per META-RULE above.] What it is
+  (verified in code):
   - A finance-native agent runtime, faithful to Claude Code's skill architecture, purpose-optimized
     for financial reasoning. **3-layer skill activation**: (1) full catalog known; (2) general
     blocking mandate; (3) concurrent fast-model **skill discovery** at bootstrap that semantically
@@ -50,13 +63,13 @@
     (`educationCapitalModel.ts`): PV discounting of a 2038 target, annuity-based required annual
     contribution, year-by-year DCF roll-forward, seeded 2,000-path Monte Carlo with p0/p10/p50/p90
     bands. Deterministic engines compute; Guardian verifies; all on the user's own ledger.
-- **Differentiation sentence:** Vestry doesn't just show your numbers — it reasons over your own
-  books using the actual playbooks of institutional analysts, family offices, and legendary investors,
-  and is structurally prevented from faking a method it didn't run. (Ledger = trustworthy foundation;
-  cross-border = first market.)
-- ⚠️ Still avoid the GENERIC "deterministic ledger + AI / dual-core" phrasing (table-stakes, Origin
-  claims it). The non-generic, defensible framing is the **professional-methodology harness** above.
-  Whether it's a durable moat vs Origin's 150 tools = Module 8's job; here just state what it IS.
+- **Differentiation sentence (BP-safe, OUTCOME-level):** Vestry brings genuine professional-grade
+  financial rigor — the kind a family office or institutional desk applies — to an ordinary person's
+  own finances, reliably and verifiably, instead of improvised AI commentary. That proprietary
+  methodology layer is the core and the hardest part to replicate. (Ledger = trustworthy foundation;
+  cross-border = first market.) — NO skill lists, NO mechanism.
+- ⚠️ Avoid BOTH: the generic "deterministic ledger + AI / dual-core" phrasing (table-stakes) AND any
+  mechanism/catalog detail (hole cards). State the outcome and the category, not the recipe.
 
 ### The thesis (professional product narrative)
 Until now, one thing separated the wealthy from everyone else with money: **a family office** — a
@@ -450,24 +463,21 @@ differentiator:
 **1. 一句话定位。** Vestry 是一个以你自己的账本为基础、用真正的专业方法替你做财务判断的私人财务办公室，
 面向财务已经复杂、却请不起家办的人：跨境、多账户、收入与资产在增长的 HENRY / 准富豪 / 中产以上。
 
-**2. 真正的核心：一套为金融专门打造的推理框架（harness）+ 专业技能库。** 区别于"聊天 + 仪表盘"的，不是
-功能多少，而是 Vestry 在账本之上跑一套金融原生的推理框架：它把约 86 套真实的专业方法论编码成可调用的
-"技能"——从机构卖方/买方的覆盖发起、投资委员会备忘、估值与组合再平衡，到家族办公室投资备忘、传奇投资人
-（格雷厄姆、巴菲特护城河、行为金融）的框架、个人财务规划与税务。每次提问，系统用一个快速模型把问题路由到
-最相关的技能；而且——这点是关键——**匹配到的技能必须先被真正加载、按其协议执行，才能给出结论；不允许
-"假装用过某个方法"**。换句话说，它在结构上被强制用真正的专业方法，而不是即兴发挥。
+**2. 真正的核心：把专业级的财务方法，可靠地用在普通人的钱上。** 大多数产品到"看清数字 + 对话"为止。Vestry
+的不同，不在于功能多少，而在于它处理你的财务问题时，依据的是专业机构和家族办公室真正在用的那套分析方法与
+判断标准，而不是 AI 的即兴发挥。同一个问题，它给出的不是一句"听起来合理"的建议，而是一份经得起专业推敲、
+可以让你据此做决定的分析。这套专有的专业方法体系，是 Vestry 最深、也最难被复制的部分。
 
-**3. 它做的是真正的金融工程，不是"聊天估算"。** 以教育金规划为例（landing 的教育模块即是证明）：系统不是
-给一句感性建议，而是把 2038 年的未来目标按贴现率折现到今天、用年金公式算出每年需要投入多少、再做逐年 DCF
-滚动，并跑 2000 次蒙特卡洛给出 p10/p50/p90 的区间。这类计算由确定性引擎完成，数字被逐一核验，且全部基于你
-自己的账本。这是家族办公室分析师会做的工作，被搬进了软件。
+**3. 它给出的是真正的分析，不是聊天估算。** 以教育金规划为例：Vestry 不会丢一句感性建议，而是把未来的教育
+目标折算到今天、给出从现在起每年需要投入多少，并模拟不同市场情形下的结果区间，让你看到"乐观、中性、保守"
+分别意味着什么。每个数字都基于你自己的账本、并经过核验。这是家族办公室分析师会替客户做的工作，被做进了
+软件、且让更多人用得到。
 
-**4. 账本是地基，不是卖点——但地基必须是真的。** 上面这套专业推理要站得住，前提是脚下有一套真实、准确的
-账本。Vestry 用的是会平账的复式账本（转账两边对冲、净值不受影响），而不是把可用性押在易断的银行聚合管道上
-（聚合正是 Origin、Monarch、已关停的 Mint 社区里"净值掉坑、历史被清、连接频繁断"等最高频抱怨的根源）。为
-让普通人真用得起这套账本，Vestry 做了大量录入自动化：一句话生成结构化复式分录提案、按你历史自动预填账户/
-分类/标签、分期与订阅与外币一句话成账、仅在真有歧义时定向追问、一键确认入账。**没有真实账本，再好的方法
-也是空中楼阁——这是地基，不是噱头。**
+**4. 账本是地基，不是卖点——但地基必须是真的。** 上面这套专业判断要站得住，前提是脚下有一套真实、准确的
+账本。Vestry 坚持用一套会平账的真账本（转账不会被误记成支出、净值不会平白"掉坑"），而不是把可靠性押在
+易断的银行聚合上——后者正是 Origin、Monarch、已关停的 Mint 社区里"净值掉坑、历史被清、连接频繁断"等最高频
+抱怨的根源。为了让普通人真愿意用，Vestry 在录入体验上下了很大功夫：用日常一句话说出一笔，它就帮你整理成
+规范账目，只在真有歧义时才问你一句。**没有真实账本，再好的方法也是空中楼阁——这是地基，不是噱头。**
 
 **5. 市场楔子（B）：跨境 / 亚洲。** 同样的能力，先打一个被现有玩家忽视的市场。Origin 移动端只在美国，税务、
 投资、顾问都以美国体系为内核，最近才开始加"国际房产"这类边角功能。Vestry 原生支持多币种与真实汇率，服务
@@ -477,9 +487,9 @@ differentiator:
 不下单、不卖任何金融产品。好处有三：没有"推荐你买什么"的利益冲突、监管负担更轻、因此能跨境运作。（持牌是
 未来视市场再定的选项，但"永不替用户动钱"是长期红线。）
 
-**7. 全局一句话（核心）：** 投资人需要记住的差异化是——**Vestry 用机构分析师、家族办公室与传奇投资人真正
-在用的方法论，在你自己的账本上替你做判断，而且结构上无法伪造方法。** 真实账本是它可信的地基，跨境是它先打的
-市场。（这套方法论库是否构成持久壁垒，留到 Module 8。）
+**7. 全局一句话（核心）：** 投资人需要记住的差异化是——**Vestry 把家族办公室和专业机构那种级别的财务分析
+与判断，可靠地用在了一个普通人自己的账本上。** 真实账本是它可信的地基，跨境是它先打的市场。（这套专业方法
+体系为什么难被复制，留到 Module 8。）
 
 ## Module 5 — Technical architecture (frontend UX + backend RAG/agentic)
 
