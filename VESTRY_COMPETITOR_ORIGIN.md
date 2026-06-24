@@ -114,6 +114,47 @@ Tendi、Parthean）**。这一层的共同特征：聚合账户 + 对话式 AI +
 
 ---
 
+## r/OriginFinancial 一手社区深挖（100 条热门帖，RSS 抓取）
+
+> Reddit 网页/JSON 被 403；改用 `top.rss` 拿到 100 条全年热帖原文。以下为去重后的真实信号。
+
+**子版性质：高度官方运营 + 高出货速度。** 多数热帖来自 Origin 员工（CEO `origin_matt_watson` = Matt
+Watson、CPO Atul、CTO Gustavo、多名 PM/Marketing），形式是"本周上线 / Feature Friday / 季度路线图"。
+几乎每周发版，并公开向社区征集需求（"'26 Features Request — Think BIG"）。**执行力与社区运营是其真实
+强项。** 注意：有用户发帖质疑"fake reddit accounts"（疑似水号/astroturf）[帖 100]。
+
+**用户最高频抱怨（对 Vestry 均为机会）：**
+- **同步延迟**：[帖 84]"最大槽点：交易要好几天才出现"，对比 Copilot 即时刷新；[帖 98] 才修好 Fidelity
+  同步。聚合管道的老问题。
+- **"那不是预算，是报告"**：[帖 25] 高赞批评——Origin 的"预算"只是每月重置的支出追踪器，缺 rollover /
+  信封 / 沉淀基金；[帖 43][69] 同诉求。后来才补 Budget 4.0 rollover。说明其规划能力是后补的。
+- **净值被聚合搞坏**：[帖 62] 重新连接账户会清掉历史余额；[帖 78] 大额转账让净值图"掉坑"，用户求
+  smoothing；[帖 67][73] 只能导入 2 年历史。**这一类问题正是聚合式架构的通病，真复式账本（转账两边
+  对冲、可重算）天然规避——是 Vestry 可演示的硬差异。**
+- **报税（April Tax 集成）翻车**：[帖 41]"极度失望"、[帖 66]"史上最烂报税流程"。2026 报税季口碑事故。
+- **无 MCP / API**：[帖 60] 用户想拿 Claude 在"Claude ↔ Origin AI"之间当参谋；[帖 67] UI 字太小
+  "只给年轻人用"（后补字号设置）。
+
+**用户称赞（要诚实承认对手的强项）：**
+- 聚合广度：[帖 22]"试过 Simplifi/Monarch/Empower，只有 Origin 抓全了我的全部支出"（Fidelity CMA、
+  AMEX、14 张信用卡、10 个投资账户、Coinbase）。
+- AI Advisor 质量与团队响应：[帖 97]"比 GPT/Claude 更懂我，有数据加持"；[帖 87]"响应速度让 Copilot/
+  Monarch 汗颜"；大量从 Mint/Personal Capital/Copilot/Monarch 转来的好评。
+
+**两个对 Vestry 至关重要的战略信号：**
+1. **"记忆"已被 Origin 补上**：[帖 18][77] AI Advisor 已支持"让我记住 X"（如"Chase 存款是买房首付"）。
+   ⇒ **"有记忆"不再是差异点**；Vestry 的边际优势必须落在 Dream 的"隔夜自动 + 证据门控 + 5 段画像 +
+   目标重算"的**深度**上，而非"有没有记忆"。
+2. **Origin 正在向跨境试探**：[帖 85]"国际房产追踪上线"（明确面向 expat），[帖 52] 国际房产。
+   ⇒ **跨境窗口不会永远敞开**（列入 12–18 个月风险）；但其美国税务/投资(DriveWealth)/CFP 内核短期
+   难以搬到跨境，Vestry 仍有可观先发空间。
+
+**净值-转账案例（最佳 demo 对比）**：聚合 App 把一笔账户间转账看成"支出/掉坑"（[帖 78] 抱怨），需要
+事后 smoothing；复式账本把它记为转账，两边对冲、净值不变。这是一个具体、可当场演示的"账本原生 > 聚合"
+证据点，建议放进 Module 6 Demo。
+
+---
+
 ## Research Gaps（待核实）
 
 - Origin Financial 的**真实最新融资与估值**（与伦敦同名公司混淆，需 Crunchbase/PitchBook 一手核实）。
