@@ -353,13 +353,49 @@ agent（2025 年还不到 5%）；试点转生产的比例一个季度内从 18%
   reasons over a live double-entry ledger to answer "should I commit to this next quarter?"
 - Differentiation vs ChatGPT-about-money: no link to your books, no memory, will invent a number.
   Vestry: figures computed by code, cited to source, verified before you read them.
-- Dual-core by design: deterministic ledger for the numbers, reasoning layer for the advice —
-  neither can do the other's job.
+- (Dual-core "deterministic ledger + AI" → FAQ-only, NOT differentiation; competitors already claim it.)
 
-❓GRILL M4:
-- If a competitor copied your UI and prompts tomorrow, what would they still NOT have? (forces the
-  real moat into the positioning)
+[HAVE — fresh 2026 competitive research, sourced]
+
+**The crowded field (4 tiers, 2026):** behavioral coach (Cleo — App Store 4.5→2.9, FTC settlement);
+subscription killer (Rocket Money); all-in-one dashboards (Monarch ~$25M ARR $99/yr; Copilot $95/yr);
+budgeting + AI tutor (YNAB); AI-first robo (Frec, Compound, Range); **AI financial advisors (closest):
+Origin + newcomers Hiro, Tendi, Parthean.**
+
+**⚠️ The two closest comps already own the messaging Vestry might have used:**
+- **Origin** = "first SEC-regulated AI financial advisor." Multi-agent (Claude/GPT/Gemini/Perplexity),
+  150+ MCP tools, **deterministic computational engines for the math**, 100–138 compliance checks per
+  answer. **CFP exam 98.3% over 6,000 Qs vs human CFP avg 79.5% (GPT-5 93.8%, Opus 4 91.4%).** SOC2 /
+  GDPR / SEC-registered, 100k+ users, $1 first yr then $99/yr. Tagline: "advisor-grade guidance once
+  reserved for the wealthy." US / Plaid-centric.
+- **Richify "Felix — AI CFO"** = "your personal CFO; a company has a CFO to keep the whole picture
+  straight, Felix does that on your numbers"; "coordinates a team of specialist agents"; multi-currency
+  default; "never tells you what to do — shows the picture only (no advice)." 25k+ users, global.
+
+**⇒ Conclusion for positioning:** "AI CFO / family office for everyone" metaphor (Richify) and
+"deterministic + multi-agent + advisor-grade" tech (Origin) are now TABLE STAKES, not differentiation.
+Vestry's real wedge must be elsewhere. Candidate wedges competitors genuinely lack:
+  - **(A) Ledger-native / true double-entry bookkeeping** — others aggregate + categorize Plaid feeds;
+    Vestry builds a real double-entry ledger, entries by sentence, installments/subscriptions/statement
+    cycles/FX as first-class. An accounting system, not a dashboard. ("numbers are real because the
+    books are real.")
+  - **(B) Cross-border / Asia-first** — Origin is US/SEC/Plaid-bound; a whole cohort (Richify, PopaDex,
+    Settel, InvestMates, MyMoneyTrends) exists because US-centric apps fail cross-border. Vestry
+    (HK/Asia, 178 currencies, FX execution) fits the HENRY/expat/Asia gap Origin doesn't serve.
+  - **(C) Memory + Dream longitudinal personalization** — no competitor consolidates sessions overnight
+    into a living, evidence-gated profile. Source of the data flywheel (→ M8 moat).
+  - **(D) Decision-before-you-act modeling** — most rivals track/categorize/chat; Vestry's core use is
+    running a specific upcoming decision against your whole position (trip opportunity cost, spend-shock
+    test, home-move balance sheet).
+
+❓GRILL M4 (the key positioning call):
+- Given Origin owns "regulated AI advisor + deterministic + CFP-beating" and Richify owns "AI CFO +
+  agent team + multi-currency, no advice" — what is Vestry's ONE-LINE wedge, and which of A/B/C/D is the
+  SPINE? (rank; whole-system story still gets told, but one must lead)
 - Decision-support only, or eventually execution? Where's the line you won't cross (for now)?
+- Origin took the SEC-RIA "regulated advice" path. Do we deliberately NOT do that (stay decision-
+  support tooling → lighter regulatory surface, cross-border-capable, no product-selling conflict)?
+  → ties to M9.
 
 ## Module 5 — Technical architecture (frontend UX + backend RAG/agentic)
 
