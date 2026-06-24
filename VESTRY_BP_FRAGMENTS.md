@@ -374,28 +374,33 @@ Origin + newcomers Hiro, Tendi, Parthean.**
 
 **⇒ Conclusion for positioning:** "AI CFO / family office for everyone" metaphor (Richify) and
 "deterministic + multi-agent + advisor-grade" tech (Origin) are now TABLE STAKES, not differentiation.
-Vestry's real wedge must be elsewhere. Candidate wedges competitors genuinely lack:
-  - **(A) Ledger-native / true double-entry bookkeeping** — others aggregate + categorize Plaid feeds;
-    Vestry builds a real double-entry ledger, entries by sentence, installments/subscriptions/statement
-    cycles/FX as first-class. An accounting system, not a dashboard. ("numbers are real because the
-    books are real.")
-  - **(B) Cross-border / Asia-first** — Origin is US/SEC/Plaid-bound; a whole cohort (Richify, PopaDex,
-    Settel, InvestMates, MyMoneyTrends) exists because US-centric apps fail cross-border. Vestry
-    (HK/Asia, 178 currencies, FX execution) fits the HENRY/expat/Asia gap Origin doesn't serve.
-  - **(C) Memory + Dream longitudinal personalization** — no competitor consolidates sessions overnight
-    into a living, evidence-gated profile. Source of the data flywheel (→ M8 moat).
-  - **(D) Decision-before-you-act modeling** — most rivals track/categorize/chat; Vestry's core use is
-    running a specific upcoming decision against your whole position (trip opportunity cost, spend-shock
-    test, home-move balance sheet).
+Vestry's real wedge must be elsewhere. After honest scrubbing against Origin's actual capabilities
+(subreddit research), only TWO are clean product/market differentiators; C is moat-only; D is NOT a
+differentiator:
+  - **(A) Ledger-native / true double-entry bookkeeping [CLEAN DIFFERENTIATOR]** — others aggregate +
+    categorize Plaid feeds; Vestry builds a real double-entry ledger, entries by sentence,
+    installments/subscriptions/statement cycles/FX as first-class. An accounting system, not a
+    dashboard. Directly fixes Origin's worst, recurring complaints: net-worth wrecked by transfers/
+    reconnects, history wipes, sync latency. ("numbers are real because the books are real.")
+  - **(B) Cross-border / Asia-first [CLEAN DIFFERENTIATOR]** — Origin is US/SEC/Plaid-bound (US-only
+    mobile; tax/investing/CFP US-core, only just adding intl property). A whole cohort (Richify,
+    PopaDex, Settel, InvestMates) exists because US apps fail cross-border. Vestry (HK/Asia, 178
+    currencies, FX execution) fits the HENRY/expat/Asia gap Origin doesn't serve.
+  - **(C) Dream-depth personalization + data flywheel [MOAT, not a M4 lead]** — Origin ALREADY shipped
+    basic "remember this" memory; so "has memory" is NOT a differentiator. Vestry's edge is only the
+    DEPTH (overnight, evidence-gated, 5-section profile, goal re-scoring). Treat as Module 8 moat, not
+    a Module 4 headline.
+  - **(D) Decision-before-you-act modeling [NOT a differentiator — founder correction]** — Origin also
+    does life-event modeling / Monte Carlo / "can I afford parental leave?". Keep as a core use case /
+    demo, but do NOT claim it as differentiation.
 
-❓GRILL M4 (the key positioning call):
-- Given Origin owns "regulated AI advisor + deterministic + CFP-beating" and Richify owns "AI CFO +
-  agent team + multi-currency, no advice" — what is Vestry's ONE-LINE wedge, and which of A/B/C/D is the
-  SPINE? (rank; whole-system story still gets told, but one must lead)
-- Decision-support only, or eventually execution? Where's the line you won't cross (for now)?
-- Origin took the SEC-RIA "regulated advice" path. Do we deliberately NOT do that (stay decision-
-  support tooling → lighter regulatory surface, cross-border-capable, no product-selling conflict)?
-  → ties to M9.
+❓GRILL M4 (the key positioning call — clean options):
+- SPINE choice (whole-system still told, but one leads): A only / B only / A-lead + B-wedge / B-lead +
+  A-proof. (C = moat in M8; D = demo, not a claim.)
+- Plus a 4th positioning axis: "no money movement + no product-selling + NOT an SEC-RIA" — lighter
+  regulatory surface, cross-border-capable, no conflict of interest. Lead with this, or keep as support?
+- Boundary 1: decision-support only, or eventually execution (move money)? Where's the line?
+- Boundary 2: deliberately NOT take Origin's SEC-RIA "regulated advice" path? → ties to M9.
 
 ## Module 5 — Technical architecture (frontend UX + backend RAG/agentic)
 
