@@ -491,24 +491,19 @@ differentiator:
 与判断，可靠地用在了一个普通人自己的账本上。** 真实账本是它可信的地基，跨境是它先打的市场。（这套专业方法
 体系为什么难被复制，留到 Module 8。）
 
-## Module 5 — Technical architecture (frontend UX + backend RAG/agentic)
+## Module 5 — 技术架构（=指向独立尽调文档）
 
-[HAVE]
-- Frontend: React/TS SPA (Vite), Apple-staged / Ramp-structured landing; chat with live-streamed
-  reasoning, tool-permission cards, proposal cards, @account mentions, runtime inspector. Quant
-  dashboard. "Functional, not technical" UX.
-- Backend agentic: LangGraph phases (bootstrap→planning→retrieval→tool_execution→synthesis→
-  verification→[ai_critic]→finalize). Tool registry, permission gates, parallel tool scheduler.
-  Providers: xAI, Gemini, GLM. Native provider tools: web_search, x_search, code_interpreter.
-- RAG: pgvector conversation memory + curated memory + knowledge/success-case store + Dream profile
-  injection + entity snapshots from quant.
-- Deterministic engines (numpy-financial, scipy, Riskfolio-Lib, mortgage) behind the agent.
-- ~180+ test modules; Postgres 16; docker-compose; Alembic migrations; OTEL tracing.
+✅ RESOLVED (founder corrections):
+- Module 5 NOT a narrative beat and NOT "极致体验/前端 + RAG/Agentic"。它是一份**独立的工程式"技术与
+  架构概览"尽调文档** → `VESTRY_TECH_ARCHITECTURE.md`（已写，分级开放：Tier0 pitch / Tier1 NDA / Tier2 走查）。
+- 写作层级 = 架构概览（组件 + 数据流 + 可靠/可扩展/安全）；**底牌（专有方法论清单/机制）只点名不展开**。
+- 依据 `pitch-deck`（12 页框架无独立技术页）+ `data-room`（技术架构属 Section 5 尽调材料、分级开放）。
 
-❓GRILL M5:
-- Which architectural decision are you proudest of / is hardest to replicate? (e.g., the deterministic-
-  vs-probabilistic split, the fact/Guardian system, the skills runtime, the Dream loop?)
-- What's genuinely hard here that a generalist full-stack dev couldn't reproduce in a weekend?
+### Module 5 — BP 正文用简述（一段，指向文档）
+Vestry 不是对话套壳，也不是账户聚合仪表盘，而是一套分层系统：底层是确定性的财务数据与计算（真实复式
+账本 + 金融工程引擎），其上是受约束的 AI 推理与专业方法论，再上是数字核验、人工批准闸门与面向用户的应用。
+工程成熟度可验证：200+ 测试模块、38 个数据库迁移、结构化日志与链路追踪——是生产级系统而非演示原型。完整的
+技术与架构概览、可靠性、安全与合规姿态，见独立尽调文档《技术与架构概览》（按意向分级开放）。
 
 ## Module 6 — Product demo (core flow)
 
