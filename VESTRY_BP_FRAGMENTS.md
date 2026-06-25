@@ -597,13 +597,62 @@ TAM 量级约 **\$30–74B/年且高速增长**——重点是增速与 AI 采�
   - Origin (SEC-regulated AI advisor, multi-agent, deterministic compute, 100+ compliance checks).
   - Cross-border PFM: PocketSmith, Vissu, Borderless Budget, Spendly.
   - Turoid (HK/SG family-office agentic AI).
-- Moat 1 — data flywheel: more ledger activity → richer quant metrics → stronger Dream profile
-  signals → better consolidation/retrieval → more accurate proposals/answers → more user corrections
-  → compounding personalization. Switching cost rises with ledger depth + memory.
-- Moat 2 — technical barrier: the deterministic-vs-probabilistic split + FactRow/Guardian +
-  approval-gated writes + 86-skill runtime + Dream is a hard, integrated system, not a prompt.
+[HAVE — fresh 2026 moat/defensibility research, sourced]
 
-❓GRILL M8:
+**The 2026 moat consensus (multiple VCs + Finch Capital "State of AI in FinTech"):**
+- Foundation models commoditizing (~10x/yr) → "thin wrapper" = NO moat. Aggregation/categorization/
+  insight are now commodity.
+- Only 3 real moat types: (1) **data network / usage→feedback flywheel** (compounds, hard to copy);
+  (2) **workflow ownership / system-of-record** → high org switching cost; (3) **embedded judgment +
+  compliance** ("process engineering is the last defensible advantage"; **better models COMPOUND this
+  layer, not erode it** — reliability/scaffolding lives here).
+- FinTech-specific: **"own the fin"** — own the ledger/risk, don't rent it. AI REINFORCES fintech moats
+  (Finch Capital: in the AI sell-off, fintech index −19% vs SaaS −32%).
+- Data caveat (honesty): "data alone is not a moat" — only when it feeds a decision loop a rival can't
+  replicate. Accumulation is a head start; the moat is the loop that refills faster than it's copied.
+
+**⚠️ THE REAL THREAT (must appear in BP as honest risk): the conversational-AI unbundling.**
+- "Unbundling of the budget app" (2026): OpenAI acquired Hiro Finance's team (Apr 2026) + Plaid
+  integration → the AI surface absorbs aggregation/categorization/net-worth/insight at ~zero marginal
+  cost. Of 7 PFM "jobs", only 3 survive: **methodology (friction-based behavior change), goal-commitment,
+  collaboration/relationship.** A pure "aggregate+insight" app gets hollowed out.
+- ⇒ Vestry must NOT rest on the 4 commodity jobs. Its value must live in the survivors + deeper:
+  **own-the-ledger (system of record), embedded professional methodology + verification (process
+  engineering), and the compounding personal profile (switching cost).** This is the strategic mandate,
+  not just defense.
+
+**Vestry's honest moat stack (mapped to the consensus):**
+- **(M1) System of record / "own the fin":** Vestry owns the user's real double-entry ledger (not
+  rented aggregation) → becomes the operational context of the household's finances → personal switching
+  cost (your whole financial history + memory live here). Strongest fintech moat per research.
+- **(M2) Embedded professional methodology + verification (process engineering):** the proprietary
+  methodology layer (named, not detailed) + reliability scaffolding — explicitly the "last defensible
+  advantage"; stronger as models improve. This is the honest answer to "why won't OpenAI do it."
+- **(M3) Compounding personal profile (Dream + memory):** a usage→knows-you-better loop → switching
+  cost. HONEST: this is a single-player data/lock-in effect, NOT a classic multi-user network effect;
+  frame as switching cost, don't overclaim "network effect."
+- **(M4) Structural positioning rivals can't easily copy:** cross-border / Asia (US-bound rivals can't
+  follow) + no-conflict / no-product-selling (Origin/banks would cannibalize their own revenue).
+
+**Honest "why won't X do it":**
+- **OpenAI / big labs:** they ARE absorbing the commodity layer (real threat to thin apps) — but won't
+  hold your real books as system-of-record, encode+enforce professional methodology with verification on
+  your data, take the no-conflict/trust posture, or go deep cross-border vertical. PF is a feature for
+  them, not a vertical product. Vestry survives by living in the defensible jobs.
+- **Origin:** US-bound (regulatory/Plaid/tax/DriveWealth); aggregation-based (ledger-native = foundational
+  rewrite); sells products (no-conflict cannibalizes); distribution moat is US employers.
+- **Big banks:** single-institution view, conflict of interest, slow, advisor-tools not user-owned,
+  can't be cross-institution-neutral.
+
+❓GRILL M8 (honest defensibility — investors attack hardest here):
+- Which moat leads (rank M1 system-of-record / M2 methodology-process-engineering / M3 compounding
+  profile / M4 cross-border+no-conflict)? My honest read: lead M2+M1 (hardest, model-proof), M3+M4 support.
+- Do you accept the strategic mandate: deliberately NOT compete on the 4 commodity jobs, live in the
+  defensible 3? (the OpenAI-unbundling answer)
+- How candid to be about the OpenAI-unbundling threat in the BP? (I recommend: name it + show why
+  Vestry is on the right side of it — candor builds credibility.)
+
+❓GRILL M8 (legacy prompts, fold in):
 - Which competitor scares you most and why? What's your honest answer to "why won't Origin / a big
   bank / OpenAI just do this?"
 - Is the moat the data, the workflow IP (skills), the ledger correctness, or distribution? Rank them.
