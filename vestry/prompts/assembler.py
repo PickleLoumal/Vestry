@@ -50,9 +50,20 @@ class PromptAssembler:
         del fallback
         component_vars: dict[str, str] = {}
         for component in components or []:
-            component_vars[self._component_to_var_name(component)] = get_prompt(
-                component
+            var_name = self._component_to_var_name(component)
+            if var_name in component_vars:
+                raise PromptTemplateError(
+                    f"Duplicate prompt component variable: {var_name}"
+                )
+            component_vars[var_name] = get_prompt(component)
+
+        reserved_vars = sorted(set(component_vars) & set(runtime_vars))
+        if reserved_vars:
+            raise PromptTemplateError(
+                "Runtime variables cannot override prompt component variables: "
+                + ", ".join(reserved_vars)
             )
+
         return get_prompt(prompt_name, vars={**component_vars, **runtime_vars})
 
     def get_prompt(
