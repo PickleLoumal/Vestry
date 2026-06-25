@@ -14,9 +14,16 @@ import type { FactRow, VerifiedClaim } from '@/shared/api/streaming'
 import { ArrowDown01Icon, InformationCircleIcon, Tick02Icon } from '@hugeicons/core-free-icons'
 import { HugeiconsIcon } from '@hugeicons/react'
 import { type PanInfo, animate, motion, useMotionValue } from 'framer-motion'
-import { startTransition, useCallback, useEffect, useRef, useState } from 'react'
+import { type ReactNode, startTransition, useCallback, useEffect, useRef, useState } from 'react'
+import { Link } from 'react-router-dom'
 import { FactSpan } from '../widgets/FactSpan'
-import { EducationMethodology } from './EducationMethodology'
+import {
+  EDUCATION_90_CONFIDENCE_ROLLFORWARD,
+  EDUCATION_BASE_LIABILITY,
+  EDUCATION_FEASIBILITY,
+  EDUCATION_HONEST,
+  splitEducationLiabilityByCurrency,
+} from './educationCapitalModel'
 import {
   DEMO_ASK_QUESTION,
   DEMO_BOOKING_GROUP,
@@ -1368,10 +1375,17 @@ function HkdAmount({
   return (
     <span className={cn('inline-flex items-baseline gap-1 whitespace-nowrap tabular-nums', className)}>
       <span>{amount}</span>
-      <span className="text-[0.72em] font-medium leading-none tracking-normal opacity-70">HKD</span>
+      <span className="text-[0.72em] font-normal leading-none tracking-normal opacity-70">HKD</span>
     </span>
   )
 }
+
+const hkdMAmount = (value: number) => `${(value / 1_000_000).toFixed(2)}M`
+const hkdKAmount = (value: number) => `${Math.round(value / 1_000)}k`
+const compactHkdM = (value: number) => <HkdAmount amount={hkdMAmount(value)} />
+const compactHkdK = (value: number) => <HkdAmount amount={hkdKAmount(value)} />
+const formatTableMillions = (value: number, sign = '') => `${sign}${hkdMAmount(value)}`
+const formatTablePct = (value: number) => `${(value * 100).toFixed(1)}%`
 
 const AFFORDABILITY_FACT_TIMESTAMP = '2026-06-08T09:30:00Z'
 
@@ -1500,57 +1514,6 @@ const AFFORDABILITY_FACTS = {
       basis: 'Reserve coverage after down payment',
     },
   }),
-  rewardP90: affordabilityFact({
-    id: 'demo-afford-reward-p90',
-    source: 'calc',
-    kind: 'derived',
-    label: 'Reward category P90 threshold',
-    display_value: '8.2k HKD',
-    numeric_value: 8_200,
-    currency: 'HKD',
-    tool_name: 'budget_reallocation',
-    field_path: 'category_distribution.p90',
-    calculation_method: '90th percentile of matched category spend history',
-    fact_scope: 'derived',
-    metadata: {
-      scenario: 'Reward purchase',
-      basis: 'Category spend distribution',
-    },
-  }),
-  rewardBufferNeed: affordabilityFact({
-    id: 'demo-afford-reward-buffer-need',
-    source: 'calc',
-    kind: 'derived',
-    label: 'Buffer need after reward purchase',
-    display_value: '200 HKD',
-    numeric_value: 200,
-    currency: 'HKD',
-    tool_name: 'budget_reallocation',
-    field_path: 'category_distribution.buffer_need',
-    calculation_method: 'target_spend - allocated_budget_after_distribution_test',
-    fact_scope: 'derived',
-    metadata: {
-      scenario: 'Reward purchase',
-      basis: 'Budget elasticity after purchase',
-    },
-  }),
-  rewardLiquidityCoverage: affordabilityFact({
-    id: 'demo-afford-reward-liquidity-coverage',
-    source: 'calc',
-    kind: 'simulation',
-    label: 'Liquidity coverage after reward purchase',
-    display_value: '6.6 months',
-    numeric_value: 6.6,
-    unit: 'months',
-    tool_name: 'budget_reallocation',
-    field_path: 'simulation.liquidity_coverage_months',
-    calculation_method: 'post_purchase_liquid_assets / average_monthly_burn',
-    fact_scope: 'derived',
-    metadata: {
-      scenario: 'Reward purchase',
-      basis: 'Post-purchase liquidity coverage',
-    },
-  }),
 }
 
 const affordabilityVerification = (fact: FactRow): VerifiedClaim => ({
@@ -1573,9 +1536,6 @@ const AFFORDABILITY_VERIFICATIONS: Record<keyof typeof AFFORDABILITY_FACTS, Veri
   homeSavingsRateAfter: affordabilityVerification(AFFORDABILITY_FACTS.homeSavingsRateAfter),
   homeFixedCostDrag: affordabilityVerification(AFFORDABILITY_FACTS.homeFixedCostDrag),
   homeEmergencyRunway: affordabilityVerification(AFFORDABILITY_FACTS.homeEmergencyRunway),
-  rewardP90: affordabilityVerification(AFFORDABILITY_FACTS.rewardP90),
-  rewardBufferNeed: affordabilityVerification(AFFORDABILITY_FACTS.rewardBufferNeed),
-  rewardLiquidityCoverage: affordabilityVerification(AFFORDABILITY_FACTS.rewardLiquidityCoverage),
 }
 
 function AffordabilityFactSpan({ name }: { name: keyof typeof AFFORDABILITY_FACTS }) {
@@ -1643,18 +1603,24 @@ const APPLE_VISION_SOURCE_STACK = [
 
 const APPLE_VISION_SOURCE_COUNT = 4
 
-function AppleVisionProSourcesStack() {
+function SourceIconStack({
+  domains,
+  count,
+}: {
+  domains: readonly string[]
+  count: number
+}) {
   return (
     <div className="flex items-center gap-2 text-[11px] tracking-tight text-zinc-400">
       <div className="flex items-center">
-        {APPLE_VISION_SOURCE_STACK.map((domain, i) => (
+        {domains.map((domain, i) => (
           <span
             key={domain}
             title={domain}
             className={`inline-flex size-4 items-center justify-center overflow-hidden rounded-full bg-white ring-1 ring-zinc-900/10 ${
               i > 0 ? '-ml-1' : ''
             }`}
-            style={{ zIndex: APPLE_VISION_SOURCE_STACK.length - i }}
+            style={{ zIndex: domains.length - i }}
           >
             <img
               src={`https://www.google.com/s2/favicons?sz=64&domain=${domain}`}
@@ -1666,9 +1632,13 @@ function AppleVisionProSourcesStack() {
           </span>
         ))}
       </div>
-      {APPLE_VISION_SOURCE_COUNT} sources
+      {count} sources
     </div>
   )
+}
+
+function AppleVisionProSourcesStack() {
+  return <SourceIconStack domains={APPLE_VISION_SOURCE_STACK} count={APPLE_VISION_SOURCE_COUNT} />
 }
 
 function RowInfoHover({ note }: { note: React.ReactNode }) {
@@ -1899,105 +1869,6 @@ function HomeMoveVignette() {
                   </span>
                 </div>
               ) : null}
-            </div>
-          ))}
-        </div>
-      </AppWindow>
-    </div>
-  )
-}
-
-function RewardPurchaseVignette() {
-  const markers = [
-    { label: 'P75', value: '5.8k', left: '42%' },
-    { label: 'P90', value: '8.2k', left: '67%' },
-    { label: 'P95', value: '10.4k', left: '84%' },
-  ]
-
-  const stats: { label: string; value: string; money?: boolean }[] = [
-    { label: 'SD / CV', value: 'volatile' },
-    { label: 'buffer_need', value: '200', money: true },
-    { label: 'Savings rate', value: '21%' },
-    { label: 'Liquidity coverage', value: '6.6 mo' },
-  ]
-
-  const spendLeft = '65%'
-
-  return (
-    <div className="flex flex-col gap-5">
-      <UserBubble>
-        I hit a goal. Can I make an 8,000 HKD reward purchase?
-      </UserBubble>
-      <AppWindow>
-        <div className="flex items-start justify-between gap-4">
-          <div>
-            <div className="text-[13px] font-medium tracking-tight text-zinc-900">
-              Budget distribution test
-            </div>
-          </div>
-          <div className="text-right">
-            <div className="text-[20px] font-medium text-zinc-950 tabular-nums tracking-tight">
-              <HkdAmount amount="8,000" />
-            </div>
-            <div className="text-[11px] text-zinc-500 tracking-tight">inside reserve</div>
-          </div>
-        </div>
-
-        <div className="mt-9">
-          <div className="relative">
-            {/* spend marker — sharp pointer, no rounding */}
-            <div
-              className="absolute -top-2 z-10 -translate-x-1/2"
-              style={{ left: spendLeft }}
-              aria-hidden
-            >
-              <div className="mx-auto h-0 w-0 border-x-[4px] border-x-transparent border-t-[5px] border-t-zinc-950" />
-            </div>
-            <div
-              className="absolute -top-1 -bottom-1 z-10 w-px bg-zinc-950"
-              style={{ left: spendLeft }}
-              aria-hidden
-            />
-            {/* percentile band — tonal zinc, subtle rounded track */}
-            <div className={`${COMPOSITION_TRACK} h-[6px]`}>
-              <div className="h-full bg-zinc-200" style={{ width: '42%' }} />
-              <div className="h-full bg-zinc-300" style={{ width: '25%' }} />
-              <div className="h-full bg-zinc-400" style={{ width: '17%' }} />
-              <div className="h-full flex-1 bg-zinc-500/70" />
-            </div>
-          </div>
-          <div className="relative mt-4 h-5">
-            {markers.map((marker) => (
-              <div
-                key={marker.label}
-                className="absolute -translate-x-1/2 text-center"
-                style={{ left: marker.left }}
-              >
-                <div className="inline-flex items-baseline gap-1 whitespace-nowrap text-[10px] tracking-tight">
-                  <span className="text-zinc-500">{marker.label}</span>
-                  <span className="text-zinc-400">
-                    <HkdAmount amount={marker.value} />
-                  </span>
-                </div>
-              </div>
-            ))}
-          </div>
-        </div>
-
-        <div className="mt-2 grid grid-cols-2 border-t border-zinc-100">
-          {stats.map((stat, i) => (
-            <div
-              key={stat.label}
-              className={cn(
-                'py-3',
-                i % 2 === 0 ? 'pr-4' : 'border-l border-zinc-100 pl-4',
-                i >= 2 && 'border-t border-zinc-100'
-              )}
-            >
-              <div className="text-[10px] text-zinc-400 tracking-tight">{stat.label}</div>
-              <div className="mt-1 text-[13px] font-medium text-zinc-900 tabular-nums tracking-tight">
-                {stat.money ? <HkdAmount amount={stat.value} /> : stat.value}
-              </div>
             </div>
           ))}
         </div>
@@ -2282,6 +2153,416 @@ function BudgetRiskVignette() {
   )
 }
 
+type EducationFundingColumn = {
+  year: number
+  tag?: string
+  highlight?: boolean
+  hkdK12: number
+  usdUniversity: number
+  totalOutflow: number
+  openingBalance: number
+  topUp: number
+  capitalAfterOutflow: number
+  stageReturn: number
+  growth: number
+  closingBalance: number
+}
+
+const EDUCATION_FUNDING_COLUMNS: EducationFundingColumn[] = [
+  { year: 2026, tag: 'Start' },
+  { year: 2029, tag: 'Two in HKIS' },
+  { year: 2038, tag: 'Transition' },
+  { year: 2042, tag: 'Peak outflow', highlight: true },
+  { year: 2045, tag: 'B final' },
+].map((column) => {
+  const totalOutflow = EDUCATION_BASE_LIABILITY[column.year]
+  const rollForward = EDUCATION_90_CONFIDENCE_ROLLFORWARD.find((row) => row.year === column.year)
+  const { hkdVal, usdVal } = splitEducationLiabilityByCurrency(column.year, totalOutflow)
+  const openingBalance = rollForward?.opening ?? 0
+  const topUp = rollForward?.contribution ?? 0
+  const capitalAfterOutflow = Math.max(0, openingBalance + topUp - totalOutflow)
+  const growth = rollForward?.growth ?? 0
+
+  return {
+    ...column,
+    hkdK12: hkdVal,
+    usdUniversity: usdVal,
+    totalOutflow,
+    openingBalance,
+    topUp,
+    capitalAfterOutflow,
+    stageReturn: capitalAfterOutflow > 0 ? growth / capitalAfterOutflow : 0,
+    growth,
+    closingBalance: rollForward?.closing ?? 0,
+  }
+})
+
+const EDUCATION_EXPENSE_DETAIL = Object.keys(EDUCATION_BASE_LIABILITY)
+  .map(Number)
+  .reduce(
+    (acc, year) => {
+      const totalOutflow = EDUCATION_BASE_LIABILITY[year]
+      const { hkdVal, usdVal } = splitEducationLiabilityByCurrency(year, totalOutflow)
+      return {
+        hkdK12: acc.hkdK12 + hkdVal,
+        usdUniversity: acc.usdUniversity + usdVal,
+        nominalTotal: acc.nominalTotal + totalOutflow,
+      }
+    },
+    { hkdK12: 0, usdUniversity: 0, nominalTotal: 0 }
+  )
+
+const EDUCATION_SOURCE_STACK = [
+  'hkis.edu.hk',
+  'collegeboard.org',
+  'jpmorgan.com',
+  'vanguard.com',
+] as const
+
+const EDUCATION_SOURCE_COUNT = 8
+
+function EducationSourcesStack() {
+  return <SourceIconStack domains={EDUCATION_SOURCE_STACK} count={EDUCATION_SOURCE_COUNT} />
+}
+
+const EDUCATION_FUNDING_LINES: {
+  label: string
+  focus?: boolean
+  strong?: boolean
+  cell: (column: EducationFundingColumn) => ReactNode
+}[] = [
+  {
+    label: 'Total outflow',
+    focus: true,
+    cell: (column) => formatTableMillions(column.totalOutflow),
+  },
+  { label: 'HKD K-12', cell: (column) => formatTableMillions(column.hkdK12) },
+  {
+    label: 'USD university',
+    cell: (column) => (column.usdUniversity ? formatTableMillions(column.usdUniversity) : '—'),
+  },
+  {
+    label: 'Opening capital',
+    cell: (column) => formatTableMillions(column.openingBalance),
+  },
+  {
+    label: 'Top-up',
+    cell: (column) => (column.topUp ? formatTableMillions(column.topUp, '+') : '—'),
+  },
+  {
+    label: 'Capital after outflow',
+    cell: (column) => formatTableMillions(column.capitalAfterOutflow),
+  },
+  {
+    label: 'Stage return μ',
+    cell: (column) => formatTablePct(column.stageReturn),
+  },
+  {
+    label: 'Investment growth',
+    cell: (column) => (column.growth ? formatTableMillions(column.growth, '+') : '—'),
+  },
+  {
+    label: 'Closing balance',
+    strong: true,
+    cell: (column) => formatTableMillions(column.closingBalance),
+  },
+]
+
+function EducationExpenseDetailCard() {
+  return (
+    <div className="rounded-2xl bg-white p-3.5 shadow-[0_1px_2px_rgba(0,0,0,0.04),0_8px_28px_rgba(0,0,0,0.06)] ring-1 ring-zinc-900/5">
+      <div className="flex items-center gap-4">
+        <div className="flex size-[92px] shrink-0 items-center justify-center rounded-xl bg-zinc-50">
+          <div className="flex h-[58px] w-[64px] items-end gap-1.5" aria-hidden>
+            <span className="h-[18px] flex-1 rounded-sm bg-zinc-300" />
+            <span className="h-[28px] flex-1 rounded-sm bg-zinc-300" />
+            <span className="h-[38px] flex-1 rounded-sm bg-zinc-500" />
+            <span className="h-[54px] flex-1 rounded-sm bg-zinc-900" />
+          </div>
+        </div>
+        <div className="min-w-0 flex-1">
+          <div className="text-[15px] font-semibold leading-tight tracking-tight text-zinc-900">
+            Education ladder
+          </div>
+          <div className="mt-0.5 text-[12px] tracking-tight text-zinc-400">
+            HKIS K-12 + US university
+          </div>
+          <div className="mt-1.5 flex items-baseline justify-between gap-2 text-[15px] font-medium proportional-nums tracking-tight text-zinc-900">
+            <HkdAmount amount={hkdMAmount(EDUCATION_HONEST.realPresentValue)} className="proportional-nums" />
+            <span className="text-[11px] font-normal text-zinc-400">
+              {EDUCATION_HONEST.horizonStart}–{EDUCATION_HONEST.horizonEnd}
+            </span>
+          </div>
+        </div>
+      </div>
+
+      <div className="my-3 border-t border-zinc-100" />
+
+      <div className="space-y-2 text-[11px] tracking-tight">
+        <div className="flex items-baseline justify-between gap-3">
+          <span className="text-zinc-500">HKIS K-12 nominal bills</span>
+          <span className="font-medium tabular-nums text-zinc-900">
+            <HkdAmount amount={hkdMAmount(EDUCATION_EXPENSE_DETAIL.hkdK12)} />
+          </span>
+        </div>
+        <div className="flex items-baseline justify-between gap-3">
+          <span className="text-zinc-500">US university nominal bills</span>
+          <span className="font-medium tabular-nums text-zinc-900">
+            <HkdAmount amount={hkdMAmount(EDUCATION_EXPENSE_DETAIL.usdUniversity)} />
+          </span>
+        </div>
+      </div>
+
+      <div className="mt-3 flex items-center justify-end gap-3 border-t border-zinc-100 pt-3">
+        <div className="text-right">
+          <div className="text-[10px] tracking-tight text-zinc-400">Nominal outflow total</div>
+          <div className="mt-0.5 text-[15px] font-medium proportional-nums tracking-tight text-zinc-900">
+            <HkdAmount amount={hkdMAmount(EDUCATION_EXPENSE_DETAIL.nominalTotal)} className="proportional-nums" />
+          </div>
+        </div>
+      </div>
+    </div>
+  )
+}
+
+function EducationLiabilityMiniFigure() {
+  const years = Object.keys(EDUCATION_BASE_LIABILITY)
+    .map(Number)
+    .sort((a, b) => a - b)
+  const max = Math.max(...years.map((year) => EDUCATION_BASE_LIABILITY[year]))
+  const width = 360
+  const height = 118
+  const padTop = 10
+  const padBottom = 20
+  const gap = 3
+  const barWidth = (width - (years.length - 1) * gap) / years.length
+  const plotHeight = height - padTop - padBottom
+  const labelYears = new Set([2026, 2038, 2042, 2045])
+
+  return (
+    <div className="mt-5">
+      <svg
+        viewBox={`0 0 ${width} ${height}`}
+        className="w-full"
+        role="img"
+        aria-label="Multi-currency education outflow from 2026 to 2045"
+      >
+        {years.map((year, index) => {
+          const totalValue = EDUCATION_BASE_LIABILITY[year]
+          const x = index * (barWidth + gap)
+          const isPeak = year === EDUCATION_HONEST.peakYear
+          const { hkdVal, usdVal } = splitEducationLiabilityByCurrency(year, totalValue)
+          const hkdHeight = (hkdVal / max) * plotHeight
+          const usdHeight = (usdVal / max) * plotHeight
+
+          return (
+            <g key={year}>
+              {hkdVal > 0 ? (
+                <rect
+                  x={x}
+                  y={padTop + plotHeight - hkdHeight}
+                  width={barWidth}
+                  height={hkdHeight}
+                  rx={1}
+                  className="fill-zinc-300"
+                />
+              ) : null}
+              {usdVal > 0 ? (
+                <rect
+                  x={x}
+                  y={padTop + plotHeight - hkdHeight - usdHeight}
+                  width={barWidth}
+                  height={usdHeight}
+                  rx={1}
+                  className={isPeak ? 'fill-zinc-800' : 'fill-zinc-500'}
+                />
+              ) : null}
+              {labelYears.has(year) ? (
+                <text
+                  x={x + barWidth / 2}
+                  y={height - 7}
+                  textAnchor="middle"
+                  className={cn('fill-zinc-400 text-[8px]', isPeak && 'fill-zinc-700')}
+                >
+                  {`'${String(year).slice(2)}`}
+                </text>
+              ) : null}
+            </g>
+          )
+        })}
+      </svg>
+      <div className="mt-2 flex flex-wrap gap-x-3 gap-y-1 text-[9px] tracking-tight text-zinc-400">
+        <span className="inline-flex items-center gap-1.5">
+          <span className="size-2 rounded-[2px] bg-zinc-300" aria-hidden />
+          HKD K-12
+        </span>
+        <span className="inline-flex items-center gap-1.5">
+          <span className="size-2 rounded-[2px] bg-zinc-500" aria-hidden />
+          USD university
+        </span>
+        <span className="inline-flex items-center gap-1.5">
+          <span className="size-2 rounded-[2px] bg-zinc-800" aria-hidden />
+          Peak 2042
+        </span>
+      </div>
+    </div>
+  )
+}
+
+function EducationFundingTable() {
+  return (
+    <div className="mt-5">
+      <div className="-mx-1 overflow-x-auto">
+        <table className="w-full min-w-[360px] border-collapse text-right text-[11px] tabular-nums">
+          <thead>
+            <tr className="border-b border-zinc-200">
+              <th className="py-1.5 pl-3 pr-2 text-left" aria-hidden />
+              {EDUCATION_FUNDING_COLUMNS.map((column) => (
+                <th
+                  key={column.year}
+                  className={cn('px-1.5 py-1.5 font-medium', column.highlight && 'bg-zinc-50')}
+                >
+                  {column.tag ? (
+                    <span className="block text-[9px] font-normal tracking-tight text-zinc-400">
+                      {column.tag}
+                    </span>
+                  ) : null}
+                  <span className="text-zinc-600">{`'${String(column.year).slice(2)}`}</span>
+                </th>
+              ))}
+            </tr>
+          </thead>
+          <tbody className="divide-y divide-zinc-100">
+            {EDUCATION_FUNDING_LINES.map((line) => (
+              <tr
+                key={line.label}
+                className={cn(
+                  line.focus
+                    ? 'bg-zinc-50 font-semibold text-zinc-950'
+                    : line.strong
+                      ? 'font-semibold text-zinc-900'
+                      : 'text-zinc-600'
+                )}
+              >
+                <td
+                  className={cn(
+                    'whitespace-nowrap py-1.5 pl-3 pr-2 text-left font-normal',
+                    line.focus ? 'text-zinc-900' : 'text-zinc-500'
+                  )}
+                >
+                  {line.label}
+                </td>
+                {EDUCATION_FUNDING_COLUMNS.map((column) => (
+                  <td
+                    key={column.year}
+                    className={cn(
+                      'px-1.5 py-1.5',
+                      column.highlight && !line.focus && 'bg-zinc-50/60'
+                    )}
+                  >
+                    {line.cell(column)}
+                  </td>
+                ))}
+              </tr>
+            ))}
+          </tbody>
+        </table>
+      </div>
+    </div>
+  )
+}
+
+function EducationGoalVignette() {
+  const fundedPct = Math.round(EDUCATION_HONEST.honestFundedRatio * 100)
+  const successRatePct = 90
+
+  const rows = [
+    {
+      label: 'PV tuition ladder',
+      value: compactHkdM(EDUCATION_HONEST.realPresentValue),
+      note: 'K-12 and university bills discounted into today’s money',
+    },
+    {
+      label: 'Annual top-up',
+      value: compactHkdK(EDUCATION_HONEST.contributionFor90),
+      note: (
+        <>
+          Annual contribution needed for about 90% confidence; 80% confidence is{' '}
+          {compactHkdK(EDUCATION_HONEST.contributionFor80)}/yr.
+        </>
+      ),
+    },
+    {
+      label: 'Guardrails',
+      value: '±20%',
+      note:
+        'Each year, compare saved capital with the tuition still left. If coverage falls too low, increase the top-up in small steps; if it runs well ahead, move more money into safer assets.',
+    },
+  ]
+
+  return (
+    <div className="flex flex-col gap-5">
+      <UserBubble>
+        I have 9.6M set aside today. If I need to cover HKIS K-12 and US university, how should I plan it?
+      </UserBubble>
+
+      <EducationExpenseDetailCard />
+
+      <AppWindow>
+        <div className="flex items-start justify-between gap-5 border-b border-zinc-100 pb-4">
+          <div>
+            <div className="text-[12px] font-medium tracking-tight text-zinc-500">
+              Education goal test
+            </div>
+          </div>
+          <div className="shrink-0 text-right">
+            <div className="text-[34px] font-medium leading-none tabular-nums tracking-[-0.03em] text-zinc-950">
+              {successRatePct}%
+            </div>
+            <div className="mt-1 text-[11px] tracking-tight text-zinc-400">success rate</div>
+          </div>
+        </div>
+
+        <div className="mt-5">
+          <div className="mb-2 flex items-baseline justify-between text-[11px] tracking-tight">
+            <span className="font-medium text-zinc-500">Coverage against future tuition</span>
+            <span className="tabular-nums text-zinc-400">{fundedPct}% covered</span>
+          </div>
+          <div className="py-1">
+            <BudgetPaceTickStrip ratio={EDUCATION_HONEST.honestFundedRatio} />
+          </div>
+          <div className="mt-2 flex items-baseline justify-between text-[10px] tracking-tight">
+            <span className="text-zinc-600 tabular-nums">
+              {compactHkdM(EDUCATION_HONEST.earmarked)} funded
+            </span>
+            <span className="text-zinc-400 tabular-nums">
+              {compactHkdM(EDUCATION_HONEST.presentValueGap)} PV gap
+            </span>
+          </div>
+        </div>
+
+        <dl className="mt-6 divide-y divide-zinc-100 border-t border-zinc-100">
+          {rows.map((row) => (
+            <div key={row.label} className="grid grid-cols-[1fr_auto] gap-4 py-3">
+              <dt className="flex min-w-0 items-center gap-1.5 text-[12px] font-medium tracking-tight text-zinc-800">
+                <span className="truncate">{row.label}</span>
+                <RowInfoHover note={row.note} />
+              </dt>
+              <dd className="self-start whitespace-nowrap text-right text-[13px] font-medium tabular-nums tracking-tight text-zinc-950">
+                {row.value}
+              </dd>
+            </div>
+          ))}
+        </dl>
+
+        <EducationLiabilityMiniFigure />
+        <EducationFundingTable />
+      </AppWindow>
+      <EducationSourcesStack />
+    </div>
+  )
+}
+
 // ---------------------------------------------------------------------------
 // Section B — Budgets you can actually keep.
 // ---------------------------------------------------------------------------
@@ -2366,7 +2647,38 @@ export function TripExampleSection() {
             <ScenarioVignette />
           </FeatureBlock>
 
-          <EducationMethodology />
+          <FeatureBlock
+            title="Model education as a dated liability."
+            body="A school goal is not one savings number. Vestry turns it into dated HKD and USD bills, checks what is funded today, prices the annual top-up, and shows how much confidence each contribution level buys before the university years arrive."
+            textFooter={
+              <div className="flex flex-col gap-3">
+                <AffordabilityAnswerCard>
+                  This education goal is workable, but not automatic. The family has{' '}
+                  {compactHkdM(EDUCATION_HONEST.earmarked)} set aside against a{' '}
+                  {compactHkdM(EDUCATION_HONEST.realPresentValue)} present-value tuition bill. The
+                  required yearly top-up is about {compactHkdK(EDUCATION_FEASIBILITY.requiredLevel)},
+                  while affordable capacity is about {compactHkdK(EDUCATION_FEASIBILITY.affordable)}.
+                  That is why φ ≈ 1.30 means roughly 30% room above the line.
+                </AffordabilityAnswerCard>
+                <Link
+                  to="/research#education-funding-methodology"
+                  className="group inline-flex w-fit items-center gap-2 rounded-md text-[13px] font-medium tracking-tight text-zinc-950 underline decoration-zinc-300 underline-offset-4 transition-colors hover:text-zinc-600 hover:decoration-zinc-600 focus:outline-none focus-visible:ring-2 focus-visible:ring-zinc-900/15"
+                >
+                  See how we came up with this result
+                  <span
+                    aria-hidden
+                    className="transition-transform group-hover:translate-x-0.5"
+                  >
+                    →
+                  </span>
+                </Link>
+              </div>
+            }
+            reverse
+            delay={0.03}
+          >
+            <EducationGoalVignette />
+          </FeatureBlock>
 
           <FeatureBlock
             title="One-time purchases face a spend-shock test."
@@ -2405,24 +2717,6 @@ export function TripExampleSection() {
             <HomeMoveVignette />
           </FeatureBlock>
 
-          <FeatureBlock
-            title="Reward buys face your own distribution."
-            body="A reward purchase is checked against category percentiles, volatility, buffer_need, savings rate, and liquidity coverage. The question is whether the reward fits your history, not whether it feels deserved."
-            textFooter={
-              <AffordabilityAnswerCard>
-                Yes, with a hard cap. The spend lands close to your{' '}
-                <AffordabilityFactSpan name="rewardP90" /> category line, so it is high but still
-                inside your own history. The extra budget pressure is only{' '}
-                <AffordabilityFactSpan name="rewardBufferNeed" />, and liquidity remains at{' '}
-                <AffordabilityFactSpan name="rewardLiquidityCoverage" />. Treat it as a single reward
-                purchase; repeating it would turn a defensible exception into a new baseline.
-              </AffordabilityAnswerCard>
-            }
-            reverse
-            delay={0.12}
-          >
-            <RewardPurchaseVignette />
-          </FeatureBlock>
         </div>
       </div>
     </section>

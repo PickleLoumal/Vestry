@@ -37,12 +37,9 @@ export function LandingNav() {
         overDark ? 'text-zinc-100' : 'text-zinc-950'
       )}
     >
-      <div className="absolute inset-0 backdrop-blur-[25px]" />
+      <div className={cn('absolute inset-0', overDark ? 'backdrop-blur-0' : 'backdrop-blur-[25px]')} />
       <nav
-        className={cn(
-          'fixed top-0 flex h-[62px] w-full flex-col justify-between px-6 md:px-12 transition-colors duration-150',
-          overDark ? 'bg-zinc-950/20' : 'bg-transparent'
-        )}
+        className="fixed top-0 flex h-[62px] w-full flex-col justify-between bg-transparent px-6 transition-colors duration-150 md:px-12"
       >
         <div className="relative mx-auto flex size-full max-w-[1200px] items-center transition-colors duration-150">
           <div className="hidden w-full items-center justify-between lg:flex">

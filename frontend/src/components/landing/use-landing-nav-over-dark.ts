@@ -7,32 +7,35 @@ const NAV_HEIGHT = 62
  * landing nav strip (top 62px of the viewport).
  */
 export function useLandingNavOverDark() {
-  const [overDark, setOverDark] = useState(false)
+  const [overDark, setOverDark] = useState(true)
 
   useEffect(() => {
-    const darkSections = document.querySelectorAll('[data-landing-nav-theme="dark"]')
-    if (darkSections.length === 0) return
+    let frame: number | null = null
 
-    let observer: IntersectionObserver | null = null
+    const sync = () => {
+      const darkSections = document.querySelectorAll('[data-landing-nav-theme="dark"]')
+      if (darkSections.length === 0) {
+        setOverDark(window.scrollY < window.innerHeight)
+        return
+      }
 
-    const createObserver = () => {
-      observer?.disconnect()
-      observer = new IntersectionObserver(
-        (entries) => {
-          setOverDark(entries.some((entry) => entry.isIntersecting))
-        },
-        {
-          rootMargin: `-${NAV_HEIGHT}px 0px ${NAV_HEIGHT - window.innerHeight}px 0px`,
-        }
-      )
-      darkSections.forEach((section) => observer?.observe(section))
+      const overDarkSection = Array.from(darkSections).some((section) => {
+        const rect = section.getBoundingClientRect()
+        return rect.top <= NAV_HEIGHT && rect.bottom >= 0
+      })
+      setOverDark(overDarkSection)
     }
 
-    createObserver()
-    window.addEventListener('resize', createObserver)
+    sync()
+    frame = window.requestAnimationFrame(sync)
+    window.addEventListener('scroll', sync, { passive: true })
+    window.addEventListener('resize', sync)
     return () => {
-      observer?.disconnect()
-      window.removeEventListener('resize', createObserver)
+      if (frame !== null) {
+        window.cancelAnimationFrame(frame)
+      }
+      window.removeEventListener('scroll', sync)
+      window.removeEventListener('resize', sync)
     }
   }, [])
 

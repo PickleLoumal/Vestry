@@ -377,6 +377,23 @@ export const EDUCATION_BASE_LIABILITY: Record<number, number> = {
   2045: 1_353_182,
 }
 
+export type EducationLiabilityCurrencySplit = {
+  hkdVal: number
+  usdVal: number
+}
+
+export function splitEducationLiabilityByCurrency(
+  year: number,
+  totalVal: number
+): EducationLiabilityCurrencySplit {
+  if (year <= 2037) return { hkdVal: totalVal, usdVal: 0 }
+  if (year === 2038) return { hkdVal: 450_000, usdVal: totalVal - 450_000 }
+  if (year === 2039) return { hkdVal: 470_000, usdVal: totalVal - 470_000 }
+  if (year === 2040) return { hkdVal: 490_000, usdVal: totalVal - 490_000 }
+  if (year === 2041) return { hkdVal: 510_000, usdVal: totalVal - 510_000 }
+  return { hkdVal: 0, usdVal: totalVal }
+}
+
 const HONEST_HORIZON_START = 2026
 const HONEST_HORIZON_END = 2045
 const HONEST_A0 = 9_600_000
@@ -476,12 +493,14 @@ export type EducationHonestRollRow = {
  * the annual top-up, tuition drawn down, glide-path growth, and the closing
  * balance. On the mean path the pool peaks ~2034 and is drawn to ~HK$2.2M by 2045.
  */
-export function buildEducationHonestRollForward(): EducationHonestRollRow[] {
+export function buildEducationHonestRollForward(
+  annualContribution = HONEST_CONTRIBUTION
+): EducationHonestRollRow[] {
   const rows: EducationHonestRollRow[] = []
   let balance = HONEST_A0
   for (let year = HONEST_HORIZON_START; year <= HONEST_HORIZON_END; year += 1) {
     const opening = balance
-    const contribution = year <= HONEST_SAVE_UNTIL ? HONEST_CONTRIBUTION : 0
+    const contribution = year <= HONEST_SAVE_UNTIL ? annualContribution : 0
     const tuition = EDUCATION_BASE_LIABILITY[year] ?? 0
     const afterPay = Math.max(0, opening + contribution - tuition)
     const [mu] = honestStageMuSigma(year)
@@ -501,6 +520,9 @@ export function buildEducationHonestRollForward(): EducationHonestRollRow[] {
 
 export const EDUCATION_HONEST_PATHS = buildEducationHonestPaths()
 export const EDUCATION_HONEST_ROLLFORWARD = buildEducationHonestRollForward()
+export const EDUCATION_90_CONFIDENCE_ROLLFORWARD = buildEducationHonestRollForward(
+  EDUCATION_HONEST.contributionFor90
+)
 
 // ---------------------------------------------------------------------------
 // Methodology exhibit constants — the paper-faithful inputs behind the five
@@ -523,15 +545,71 @@ export type EducationGlideStage = {
   cash: number
   mu: string
   sigma: string
+  engineMu: number
+  engineSigma: number
 }
 
 export const EDUCATION_GLIDE_PATH: EducationGlideStage[] = [
-  { yearsToGoal: '13+', equity: 85, bond: 12, cash: 3, mu: '5.5–6.5%', sigma: '12–13%' },
-  { yearsToGoal: '9–12', equity: 70, bond: 25, cash: 5, mu: '5.0–6.0%', sigma: '9–11%' },
-  { yearsToGoal: '6–8', equity: 55, bond: 38, cash: 7, mu: '5.0–5.5%', sigma: '7.5–9%' },
-  { yearsToGoal: '3–5', equity: 35, bond: 45, cash: 20, mu: '4.0–4.8%', sigma: '5–6%' },
-  { yearsToGoal: '1–2', equity: 18, bond: 42, cash: 40, mu: '3.5–4.5%', sigma: '3.5–4.5%' },
-  { yearsToGoal: '0 / paying', equity: 10, bond: 30, cash: 60, mu: '3.2–4.0%', sigma: '2.5–3.5%' },
+  {
+    yearsToGoal: '13+',
+    equity: 85,
+    bond: 12,
+    cash: 3,
+    mu: '5.5–6.5%',
+    sigma: '12–13%',
+    engineMu: 0.06,
+    engineSigma: 0.125,
+  },
+  {
+    yearsToGoal: '9–12',
+    equity: 70,
+    bond: 25,
+    cash: 5,
+    mu: '5.0–6.0%',
+    sigma: '9–11%',
+    engineMu: 0.055,
+    engineSigma: 0.105,
+  },
+  {
+    yearsToGoal: '6–8',
+    equity: 55,
+    bond: 38,
+    cash: 7,
+    mu: '5.0–5.5%',
+    sigma: '7.5–9%',
+    engineMu: 0.0525,
+    engineSigma: 0.0825,
+  },
+  {
+    yearsToGoal: '3–5',
+    equity: 35,
+    bond: 45,
+    cash: 20,
+    mu: '4.0–4.8%',
+    sigma: '5–6%',
+    engineMu: 0.044,
+    engineSigma: 0.055,
+  },
+  {
+    yearsToGoal: '1–2',
+    equity: 18,
+    bond: 42,
+    cash: 40,
+    mu: '3.5–4.5%',
+    sigma: '3.5–4.5%',
+    engineMu: 0.04,
+    engineSigma: 0.04,
+  },
+  {
+    yearsToGoal: '0 / paying',
+    equity: 10,
+    bond: 30,
+    cash: 60,
+    mu: '3.2–4.0%',
+    sigma: '2.5–3.5%',
+    engineMu: 0.036,
+    engineSigma: 0.03,
+  },
 ]
 
 /** Two ring-fenced, independently glided sleeves (PAPER §4.2; Das et al. 2010). */

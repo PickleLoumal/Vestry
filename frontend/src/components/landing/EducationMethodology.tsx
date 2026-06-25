@@ -25,6 +25,7 @@ import {
   EDUCATION_HONEST_PATHS,
   EDUCATION_PROVENANCE,
   EDUCATION_SLEEVES,
+  splitEducationLiabilityByCurrency,
 } from './educationCapitalModel'
 import { ScrollReveal } from './motion'
 
@@ -32,10 +33,14 @@ import { ScrollReveal } from './motion'
 // Formatters — tabular-nums HKD throughout.
 // ---------------------------------------------------------------------------
 
-const fmtM = (value: number) => `HK$${(value / 1_000_000).toFixed(2)}M`
-const fmtK = (value: number) => `HK$${Math.round(value / 1_000)}k`
+const fmtM = (value: number) => `${(value / 1_000_000).toFixed(2)}M HKD`
+const fmtK = (value: number) => `${Math.round(value / 1_000)}k HKD`
 const pct = (value: number) => `${(value * 100).toFixed(1)}%`
 const pct0 = (value: number) => `${Math.round(value * 100)}%`
+const pctSmart = (value: number) => {
+  const percent = value * 100
+  return `${Number.isInteger(percent) ? percent.toFixed(0) : percent.toFixed(1)}%`
+}
 
 // ---------------------------------------------------------------------------
 // KaTeX helpers — render LaTeX to zinc-styled HTML (katex inherits currentColor).
@@ -69,15 +74,6 @@ function KatexBlock({ tex, className }: { tex: string; className?: string }) {
 // ---------------------------------------------------------------------------
 // Figure 01 — Liability cash-flow ladder (per-year nominal outflow bars).
 // ---------------------------------------------------------------------------
-
-function splitEducationLiabilityByCurrency(year: number, totalVal: number) {
-  if (year <= 2037) return { hkdVal: totalVal, usdVal: 0 }
-  if (year === 2038) return { hkdVal: 450_000, usdVal: totalVal - 450_000 }
-  if (year === 2039) return { hkdVal: 470_000, usdVal: totalVal - 470_000 }
-  if (year === 2040) return { hkdVal: 490_000, usdVal: totalVal - 490_000 }
-  if (year === 2041) return { hkdVal: 510_000, usdVal: totalVal - 510_000 }
-  return { hkdVal: 0, usdVal: totalVal }
-}
 
 function LiabilityLadderFigure() {
   const years = Object.keys(EDUCATION_BASE_LIABILITY)
@@ -220,6 +216,157 @@ function GlidePathFigure() {
         <Swatch className="bg-zinc-200" label="Cash" />
       </div>
     </FigureFrame>
+  )
+}
+
+function LiabilityLadderEvidence() {
+  const sourceRows = [
+    {
+      label: 'Method basis',
+      value:
+        'PAPER §2.2 and §4.1 use LDI / ALM: value the education goal as a dated liability stream, then report funded status as assets divided by the present value of that stream.',
+    },
+    {
+      label: 'Theory source',
+      value:
+        'Sharpe & Tint 1990 supplies the surplus frame: the portfolio is judged against the liability, not as a standalone return target. BlackRock LDI and the SOA LDI Benchmark Model support cash-flow matching for near-certain payments.',
+    },
+    {
+      label: 'Data source',
+      value:
+        'PAPER §5.1 and worked_example_cashflows.py use HKIS 2026-27 tuition plus levy, College Board 2025 US private nonprofit COA, HKIS / sector fee-increase history, and JPMorgan College Planning Essentials for university inflation.',
+    },
+  ]
+
+  const calculationRows = [
+    {
+      step: 'Build annual bills',
+      calculation: 'Two children: HKIS 2026-2041, US university 2039-2045',
+      result: `${EDUCATION_HONEST.horizonStart}-${EDUCATION_HONEST.horizonEnd}`,
+    },
+    {
+      step: 'Escalate costs',
+      calculation: 'HKIS at 4% per year; university at 5% per year',
+      result: 'component-specific',
+    },
+    {
+      step: 'Sum nominal ladder',
+      calculation: 'Sum every annual outflow, excluding refundable debenture principal',
+      result: fmtM(EDUCATION_HONEST.realNominalLiability),
+    },
+    {
+      step: 'Discount by date',
+      calculation: `PV0(L) = sum Lt / (1 + ${pct(EDUCATION_HONEST.discountRate)})^t`,
+      result: fmtM(EDUCATION_HONEST.realPresentValue),
+    },
+    {
+      step: 'Compare funded status',
+      calculation: `${fmtM(EDUCATION_HONEST.earmarked)} / ${fmtM(
+        EDUCATION_HONEST.realPresentValue
+      )}`,
+      result: pct(EDUCATION_HONEST.honestFundedRatio),
+    },
+    {
+      step: 'Find liquidity peak',
+      calculation: 'Both children in university in the same calendar year',
+      result: `${fmtM(EDUCATION_HONEST.peakOutflowBase)} in ${EDUCATION_HONEST.peakYear}`,
+    },
+  ]
+
+  return (
+    <div className="mt-5 border-t border-zinc-100 pt-4">
+      <div className="grid gap-3 text-[11px] leading-[1.45] tracking-tight text-zinc-500">
+        {sourceRows.map((row) => (
+          <div key={row.label} className="grid gap-1.5 sm:grid-cols-[150px_minmax(0,1fr)]">
+            <div className="font-medium text-zinc-800">{row.label}</div>
+            <div>{row.value}</div>
+          </div>
+        ))}
+      </div>
+
+      <div className="mt-4 overflow-x-auto">
+        <table className="w-full min-w-[560px] border-collapse text-[10px] tracking-tight">
+          <thead>
+            <tr className="border-b border-zinc-100 text-left text-zinc-400">
+              <th className="py-1.5 pr-3 font-medium">Step</th>
+              <th className="py-1.5 pr-3 font-medium">Calculation</th>
+              <th className="py-1.5 text-right font-medium">Output</th>
+            </tr>
+          </thead>
+          <tbody className="divide-y divide-zinc-100">
+            {calculationRows.map((row) => (
+              <tr key={row.step}>
+                <td className="py-1.5 pr-3 font-medium text-zinc-800">{row.step}</td>
+                <td className="py-1.5 pr-3 text-zinc-500">{row.calculation}</td>
+                <td className="py-1.5 text-right tabular-nums text-zinc-800">{row.result}</td>
+              </tr>
+            ))}
+          </tbody>
+        </table>
+      </div>
+    </div>
+  )
+}
+
+function AssetAllocationEvidence() {
+  const sourceRows = [
+    {
+      label: 'Capital-market assumptions',
+      value:
+        'JPMorgan 2026 LTCMA and Vanguard VCMM Mar-2026 provide the equity, bond, and cash return range; the range stays visible because the houses diverge on US equity by about 2pp.',
+    },
+    {
+      label: 'Glide-path structure',
+      value:
+        'Vanguard target-enrollment / 529 methodology and current 529 practice de-risk as enrollment approaches, because tuition dates cannot be deferred after a late market drawdown.',
+    },
+    {
+      label: 'Portfolio architecture',
+      value:
+        'Das et al. 2010 licenses separate goal sleeves; Arnott and Estrada are kept as the warning that declining-equity glides are contested, so this is a liability-matching choice, not a guaranteed theorem.',
+    },
+  ]
+
+  return (
+    <div className="mt-5 border-t border-zinc-100 pt-4">
+      <div className="grid gap-3 text-[11px] leading-[1.45] tracking-tight text-zinc-500">
+        {sourceRows.map((row) => (
+          <div key={row.label} className="grid gap-1.5 sm:grid-cols-[150px_minmax(0,1fr)]">
+            <div className="font-medium text-zinc-800">{row.label}</div>
+            <div>{row.value}</div>
+          </div>
+        ))}
+      </div>
+
+      <div className="mt-4 overflow-x-auto">
+        <table className="w-full min-w-[520px] border-collapse text-[10px] tracking-tight">
+          <thead>
+            <tr className="border-b border-zinc-100 text-left text-zinc-400">
+              <th className="py-1.5 pr-3 font-medium">Years</th>
+              <th className="py-1.5 pr-3 font-medium">Equity / bond / cash</th>
+              <th className="py-1.5 pr-3 font-medium">Research μ range</th>
+              <th className="py-1.5 text-right font-medium">Engine μ / σ</th>
+            </tr>
+          </thead>
+          <tbody className="divide-y divide-zinc-100">
+            {EDUCATION_GLIDE_PATH.map((stage) => (
+              <tr key={stage.yearsToGoal}>
+                <td className="py-1.5 pr-3 font-medium tabular-nums text-zinc-800">
+                  {stage.yearsToGoal}
+                </td>
+                <td className="py-1.5 pr-3 tabular-nums text-zinc-500">
+                  {stage.equity}% / {stage.bond}% / {stage.cash}%
+                </td>
+                <td className="py-1.5 pr-3 tabular-nums text-zinc-600">{stage.mu}</td>
+                <td className="py-1.5 text-right tabular-nums text-zinc-800">
+                  {pctSmart(stage.engineMu)} / {pctSmart(stage.engineSigma)}
+                </td>
+              </tr>
+            ))}
+          </tbody>
+        </table>
+      </div>
+    </div>
   )
 }
 
@@ -442,6 +589,7 @@ type Component = {
   evidenceValue: string
   evidenceLabel: string
   figure: () => React.ReactElement
+  detail?: () => React.ReactElement
 }
 
 const COMPONENTS: Component[] = [
@@ -452,18 +600,23 @@ const COMPONENTS: Component[] = [
     plain:
       'Vestry will construct a detailed, year-by-year cash-flow ladder of your actual multi-currency tuition liabilities (HKD for HKIS K-12, USD for US university) from 2026 to 2045, escalated by component-specific inflation (4% for K-12, 5% for university). Guided by professional skill, this ensures every single payment is accounted for at the exact date and in the exact currency it comes due.',
     evidenceValue: pct(EDUCATION_HONEST.honestFundedRatio),
-    evidenceLabel: `funded today against the ${fmtM(EDUCATION_HONEST.realPresentValue)} PV target`,
+    evidenceLabel: `You have ${fmtM(EDUCATION_HONEST.earmarked)} set aside. Against the full ${fmtM(
+      EDUCATION_HONEST.realPresentValue
+    )} present-value tuition bill, that covers about 84% today.`,
     figure: LiabilityLadderFigure,
+    detail: LiabilityLadderEvidence,
   },
   {
     id: '02',
     name: 'Asset allocation: two-sleeve glide path',
     scholar: 'Arnott · Estrada · Das et al. 2010',
     plain:
-      'Vestry will segment your assets into two currency-matched, horizon-dependent sleeves (HKD sleeve for K-12, USD sleeve for university) to eliminate unhedged FX risk. Sleeve A (HKIS, HKD) is low-risk and cash-flow matched for near-term withdrawals. Sleeve B (US university, USD) is equity-heavy for long-term growth and de-risks gradually. Guided by professional skill, this maximizes growth while securing near-term liquidity.',
+      'Vestry will segment your assets into two currency-matched, horizon-dependent sleeves (HKD sleeve for K-12, USD sleeve for university) to reduce unhedged FX risk. Sleeve A is already close to withdrawal, so it is lower-risk and cash-flow matched. Sleeve B is 13–19 years away at the base date, so it can start equity-heavy and then de-risk into bonds and cash as tuition dates approach.',
     evidenceValue: '2 sleeves',
-    evidenceLabel: 'independently glided sleeves secure near-term cash matching',
+    evidenceLabel:
+      'The education money is split into two buckets: one HKD pool for K-12 bills and one USD pool for university, so each bucket can take the right amount of risk.',
     figure: GlidePathFigure,
+    detail: AssetAllocationEvidence,
   },
   {
     id: '03',
@@ -472,9 +625,9 @@ const COMPONENTS: Component[] = [
     plain:
       'Vestry can compare the required level contribution to your actual affordable savings capacity to compute a feasibility index (φ). Guided by professional skill, if there is a gap, Vestry will show you exactly how to adjust.',
     evidenceValue: `φ ≈ ${EDUCATION_FEASIBILITY.phi.toFixed(2)}`,
-    evidenceLabel: `${fmtK(EDUCATION_FEASIBILITY.requiredLevel)}/yr required · ${fmtK(
+    evidenceLabel: `This education goal needs about ${fmtK(EDUCATION_FEASIBILITY.requiredLevel)}/yr. You can carry about ${fmtK(
       EDUCATION_FEASIBILITY.affordable
-    )} affordable capacity`,
+    )}/yr, so φ ≈ 1.30 means the plan is not right on the line; it has about 30% room.`,
     figure: FeasibilityFigure,
   },
   {
@@ -484,9 +637,9 @@ const COMPONENTS: Component[] = [
     plain:
       'Vestry can simulate your wealth path under 20,000 market and inflation scenarios to ensure your plan stands up to real-world uncertainty. Guided by professional skill, Vestry will show you the exact contribution required to buy 80% or 90% funding confidence.',
     evidenceValue: '80% / 90%',
-    evidenceLabel: `confidence achieved at ${fmtK(EDUCATION_HONEST.contributionFor80)}/yr / ${fmtK(
+    evidenceLabel: `${fmtK(EDUCATION_HONEST.contributionFor80)}/yr buys roughly 80% confidence. ${fmtK(
       EDUCATION_HONEST.contributionFor90
-    )}/yr contributions`,
+    )}/yr buys roughly 90%, meaning the bills clear in 4 of 5 or 9 of 10 simulated futures.`,
     figure: MonteCarloFanFigure,
   },
   {
@@ -494,15 +647,25 @@ const COMPONENTS: Component[] = [
     name: 'Dynamic adjustment: funded-ratio guardrails',
     scholar: 'Guyton–Klinger 2006',
     plain:
-      'Vestry will set a funded-ratio guardrail band (±20%). Guided by professional skill, if market returns drift, Vestry can guide you with small, pre-committed adjustments (±10% contribution steps) to keep the plan on track without late-stage shocks.',
+      'Vestry checks whether your education fund still covers the remaining school bills. If coverage falls below the lower guardrail, it nudges the plan with a small contribution increase. If coverage rises above the upper guardrail, it can reduce investment risk. Inside the band, the plan stays the course.',
     evidenceValue: '±20%',
-    evidenceLabel: 'trigger band · ±10% contribution step',
+    evidenceLabel:
+      'The plan gets a 20% safety band. Below it, contributions rise in small steps; above it, Vestry can move more money into safer assets.',
     figure: GuardrailFigure,
   },
 ]
 
 function ComponentRow({ component, index }: { component: Component; index: number }) {
-  const { id, name, scholar, plain, evidenceValue, evidenceLabel, figure: Figure } = component
+  const {
+    id,
+    name,
+    scholar,
+    plain,
+    evidenceValue,
+    evidenceLabel,
+    figure: Figure,
+    detail: Detail,
+  } = component
   const equations = EDUCATION_EQUATIONS[id]
 
   return (
@@ -528,6 +691,7 @@ function ComponentRow({ component, index }: { component: Component; index: numbe
           <p className="mt-4 max-w-prose text-[13px] leading-[1.7] tracking-tight text-zinc-600">
             {plain}
           </p>
+          {Detail ? <Detail /> : null}
         </div>
         <div>
           <Figure />

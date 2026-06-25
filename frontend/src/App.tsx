@@ -28,6 +28,7 @@ import {
   MemoryManagerPage,
   ProfilePage,
   QuantPage,
+  ResearchPage,
   RuntimeInspectorPage,
   SavingsPage,
   SkillsPage,
@@ -54,6 +55,7 @@ function AppContent() {
   return (
     <Routes>
       <Route path="/" element={<LandingPage />} />
+      <Route path="/research" element={<ResearchPage />} />
       <Route path="/login" element={<LoginPage />} />
       <Route
         path="/quant/bloomberg"
