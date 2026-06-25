@@ -105,7 +105,7 @@ export const getListBudgetsBudgetsGetQueryOptions = <
   const queryKey = queryOptions?.queryKey ?? getListBudgetsBudgetsGetQueryKey(params)
 
   const queryFn: QueryFunction<Awaited<ReturnType<typeof listBudgetsBudgetsGet>>> = ({ signal }) =>
-    listBudgetsBudgetsGet(params, { signal })
+    listBudgetsBudgetsGet(params, signal)
 
   return { queryKey, queryFn, ...queryOptions } as UseQueryOptions<
     Awaited<ReturnType<typeof listBudgetsBudgetsGet>>,
@@ -376,7 +376,7 @@ export const getGetBudgetPlanBudgetsPlanGetQueryOptions = <
 
   const queryFn: QueryFunction<Awaited<ReturnType<typeof getBudgetPlanBudgetsPlanGet>>> = ({
     signal,
-  }) => getBudgetPlanBudgetsPlanGet(params, { signal })
+  }) => getBudgetPlanBudgetsPlanGet(params, signal)
 
   return { queryKey, queryFn, ...queryOptions } as UseQueryOptions<
     Awaited<ReturnType<typeof getBudgetPlanBudgetsPlanGet>>,
@@ -658,7 +658,7 @@ export const getBudgetComparisonBudgetsComparisonGetQueryOptions = <
 
   const queryFn: QueryFunction<
     Awaited<ReturnType<typeof budgetComparisonBudgetsComparisonGet>>
-  > = ({ signal }) => budgetComparisonBudgetsComparisonGet(params, { signal })
+  > = ({ signal }) => budgetComparisonBudgetsComparisonGet(params, signal)
 
   return { queryKey, queryFn, ...queryOptions } as UseQueryOptions<
     Awaited<ReturnType<typeof budgetComparisonBudgetsComparisonGet>>,

@@ -92,7 +92,7 @@ export const getGetDashboardMarketDataMarketDashboardGetQueryOptions = <
 
   const queryFn: QueryFunction<
     Awaited<ReturnType<typeof getDashboardMarketDataMarketDashboardGet>>
-  > = ({ signal }) => getDashboardMarketDataMarketDashboardGet({ signal })
+  > = ({ signal }) => getDashboardMarketDataMarketDashboardGet(signal)
 
   return { queryKey, queryFn, ...queryOptions } as UseQueryOptions<
     Awaited<ReturnType<typeof getDashboardMarketDataMarketDashboardGet>>,
@@ -268,7 +268,7 @@ export const getGetSingleQuoteMarketQuoteSymbolGetQueryOptions = <
 
   const queryFn: QueryFunction<Awaited<ReturnType<typeof getSingleQuoteMarketQuoteSymbolGet>>> = ({
     signal,
-  }) => getSingleQuoteMarketQuoteSymbolGet(symbol, { signal })
+  }) => getSingleQuoteMarketQuoteSymbolGet(symbol, signal)
 
   return { queryKey, queryFn, enabled: !!symbol, ...queryOptions } as UseQueryOptions<
     Awaited<ReturnType<typeof getSingleQuoteMarketQuoteSymbolGet>>,
