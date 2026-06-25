@@ -644,18 +644,44 @@ TAM 量级约 **\$30–74B/年且高速增长**——重点是增速与 AI 采�
 - **Big banks:** single-institution view, conflict of interest, slow, advisor-tools not user-owned,
   can't be cross-institution-neutral.
 
-❓GRILL M8 (honest defensibility — investors attack hardest here):
-- Which moat leads (rank M1 system-of-record / M2 methodology-process-engineering / M3 compounding
-  profile / M4 cross-border+no-conflict)? My honest read: lead M2+M1 (hardest, model-proof), M3+M4 support.
-- Do you accept the strategic mandate: deliberately NOT compete on the 4 commodity jobs, live in the
-  defensible 3? (the OpenAI-unbundling answer)
-- How candid to be about the OpenAI-unbundling threat in the BP? (I recommend: name it + show why
-  Vestry is on the right side of it — candor builds credibility.)
+✅ RESOLVED (founder): moat ranking = **M2 (methodology/process-engineering) + M1 (own-the-ledger) LEAD;
+M3 (compounding profile) + M4 (cross-border + no-conflict) SUPPORT.** Accept the strategic red line
+(don't compete on the 4 commodity jobs). Name + rebut the OpenAI-unbundling threat candidly (measured
+tone). Entry-automation = enabler of M1 + contributor to M3 (NOT a standalone moat).
 
-❓GRILL M8 (legacy prompts, fold in):
-- Which competitor scares you most and why? What's your honest answer to "why won't Origin / a big
-  bank / OpenAI just do this?"
-- Is the moat the data, the workflow IP (skills), the ledger correctness, or distribution? Rank them.
+### Module 8 — 叙事骨架 (grounded; 含诚实威胁)
+
+**1. 竞争格局:对手不是记账 App,而是正在成形的"AI 财务顾问 / 财务 OS"赛道。** 直接对手是 Origin(最接近:
+美国、SEC 注册、卖投资,自称"人人可用的顾问级判断");邻近有跨境理财工具(Richify、PocketSmith 等)与家办
+软件(Turoid)。而真正的"现状对手",是多数人今天用电子表格、银行 App、或免费但不可信的通用 AI 凑合。
+
+**2. 必须正视的最大威胁:对话式 AI 正在吃掉"商品化"的那部分。** 2026 年 OpenAI 收购了 Hiro Finance 团队
+并接入 Plaid,用对话界面以接近免费的方式提供账户聚合、自动分类、算净值、给洞察。结论很直接:**任何靠这四件
+事立身的产品,都会被掏空。我们不回避这一点。**
+
+**3. Vestry 的应对,不是和它拼这四件,而是建在它吃不到的一侧。** 个人理财里真正难被吃掉的,是需要摩擦的
+方法论、目标承诺与长期关系。Vestry 的价值正落在这里,而且更深。
+
+**4. 护城河(由强到弱):**
+- **(主)专业方法论 + 核验。** Vestry 用专业机构/家办真正在用的方法,在你的账本上做判断,并对每个数字
+  核验。这类"流程工程"是公认最难复制的护城河,而且**模型越强越值钱**——这正是"OpenAI 为什么不会顺手做掉
+  我们"的正面回答:它能把洞察做成免费,却不会替你持有真账本、不会把专业方法论嵌进你的数据并逐一核验、也
+  不会承担无利益冲突的信任定位。
+- **(主)拥有真账本 = 系统记录。** Vestry 成为你家庭财务的操作中枢,你全部财务历史都在这里——这是 fintech
+  最强的护城河("own the fin",拥有而非租用)。为让这个位置可达,Vestry 把记账摩擦做没了:用日常一句话记
+  一笔,系统据你自己的历史自动整理、越用越准。这既是真账本能被普通人采用的前提,也让你越用越离不开。
+- **(辅)越用越懂你的画像。** 随使用沉淀的个人理解,使切换成本随时间上升(诚实:这是单人锁定,不是多用户
+  网络效应)。
+- **(辅)结构性定位。** 跨境/亚洲是美国内核对手跟不过来的;不卖产品、不动钱、当前不持牌,是 Origin 和银行
+  抄了会自伤收入、因而改不动的。
+
+**5. 为什么这几家不会直接做掉我们:** OpenAI/大模型——吃商品层,但不会持有你的真账本、不会把专业方法论嵌进
+你的数据并核验、不会承担无利益冲突与跨境垂直(个人财务对它们是功能,不是产品);Origin——绑死美国、走聚合
+(改真账本是地基级重写)、卖产品(无利益冲突会自伤收入);大银行——单机构视角、利益冲突、慢、是给顾问的
+工具而非用户自有。
+
+**6. 收束。** 模型会越来越强、越来越便宜,但这只会让"在你真实账本上、用专业方法、可信地替你判断"这件事
+更值钱,而不是更不值钱。Vestry 建的就是这件事。
 
 ## Module 9 — Compliance framework & AI safety (financial-access barrier; was M13/14)
 
