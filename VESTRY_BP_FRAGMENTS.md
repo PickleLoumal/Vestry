@@ -559,12 +559,36 @@ needed now. (Keep the worked examples above as reference for what to record.)
 - **TAM (global):** global digitally-native mass-affluent + HENRY who'd pay for personal financial
   intelligence × ARPU; cross-checked against PFM/AI-PFM market size top-down.
 
-❓GRILL M7 (only founder can set these 3 — then I compute the numbers):
-1. **Beachhead definition + size:** exactly who is the first ICP (e.g., HK+SG digital mass-affluent,
-   age 28–45, multi-account/cross-border), and your estimate of how many are realistically reachable?
-2. **Price point:** target annual price / tiers / ARPU (vs Origin-Monarch $99)?
-3. **Penetration target:** what share of the beachhead in 3–5 yr is credible (be conservative)?
-4. Geography framing in the deck: lead HK/Asia, or global-with-Asia-beachhead?
+✅ DONE via `market-research` skill → full analysis in `VESTRY_MARKET_SIZING.md` (top-down + bottom-up +
+reconciliation + sensitivity + sources). Numbers below are assumption-based (ARPU $120/yr; HK+SG
+beachhead ~1M; penetration 1–3%) and recomputable if founder overrides the 3 knobs.
+
+### Module 7 — 叙事骨架 (grounded; 自下而上为主)
+
+**1. 市场(窄定义,不用虚荣 TAM)。** Vestry 面向数字化、财务已复杂的中产富裕与 HENRY 个人,提供订阅制
+AI 个人财务智能,跨境/亚洲优先。它替代的是他们今天在"$99/年级别的理财订阅"和"请不起的顾问 / 不可信的
+通用 AI"之间的凑合。
+
+**2. TAM。** 全球中产富裕约 6.13 亿人(持有全球 ~39% 财富,UBS),个人理财 App 品类约 \$31.7B(2025)、
+以 ~20.8% 年增速奔向 2035 年的 ~\$173.6B;其中 AI 理财是增长最快的窄口径。按"人数 × ARPU"自下而上,
+TAM 量级约 **\$30–74B/年且高速增长**——重点是增速与 AI 采用拐点(用 AI 问财务的人一年内由 10% 升到 55%),
+不是某个大数。
+
+**3. SAM(可服务:跨境/亚洲数字化中产富裕 + HENRY)。** 约 **2,000 万人**(假设,区间 1,500–3,000 万),
+对应 **≈ \$2–4B/年**——正好落在"当前 AI 理财 \$2.5B"与"个人理财 App \$31.7B"之间,口径一致。
+
+**4. SOM(滩头:香港 + 新加坡,3–5 年)。** 港新可触达的数字化中产富裕/HENRY 约 **100 万人**(港 25–44 岁
+在职 141 万、新富裕 164 万,取其中数字化、跨境、双语子集);保守渗透 1–3% = **1–3 万付费用户**,按
+\$120/年 ≈ **\$1.2–3.6M ARR**。即便三项假设同时取悲观端,SOM 仍在百万美元 ARR 量级——足以支撑 seed→A。
+
+**5. 扩张路径。** 港新 → 更广亚洲数字化中产富裕 → 全球跨境/外派 HENRY,每一步复用同一套跨境账本能力。
+
+**6. 诚实标注。** 以上为"基于明确假设 + 区间"的测算;WTP 与渗透率是最大不确定项,将在 alpha 阶段做成可
+验证里程碑(接 M14)。完整方法、来源与敏感性见《市场测算》文档。
+
+### 仍可由创始人覆盖(覆盖后重算全表)
+1. 滩头精确定义与可触达人数(默认 ~100 万)。 2. ARPU/定价(默认 \$120/年)。 3. 3–5 年渗透率(默认 1–3%)。
+4. deck 地理框:(a) 港/亚洲为主轴 ←默认 / (b) 全球叙事 + 亚洲滩头。
 
 ## Module 8 — Competition & moat (data flywheel + technical barrier)
 
