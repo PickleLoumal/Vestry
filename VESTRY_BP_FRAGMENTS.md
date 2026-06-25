@@ -519,10 +519,8 @@ Vestry 不是对话套壳，也不是账户聚合仪表盘，而是一套分层�
 - The "watch the team work" flow: ledger queries, web searches, skill loads streamed live; numbers
   underlined + cited; Guardian re-checks before answer ships.
 
-❓GRILL M6:
-- What is the SINGLE demo moment that makes people go "oh, this is different"? (the one flow to open
-  the pitch with)
-- `vestry-demo-assets/` — is there a recorded demo / screenshots we should reference?
+✅ SKIPPED (founder): M6 demo will be a recorded screen capture, produced later by founder. No BP prose
+needed now. (Keep the worked examples above as reference for what to record.)
 
 ---
 
@@ -539,10 +537,34 @@ Vestry 不是对话套壳，也不是账户聚合仪表盘，而是一套分层�
   >75% from mass/affluent/HNWI (McKinsey). ~50% willing to pay 10–20% of traditional fees.
 - Use market-size reports LIGHTLY (definitions vary). Prefer bottoms-up.
 
-❓GRILL M7:
-- For a bottoms-up SOM: who is the beachhead user precisely, what's the price point, and how many of
-  them are reachable in your first market (HK/Asia digital mass-affluent)? Give me your real numbers
-  or best estimates so we don't lean on top-down TAM.
+[HAVE — fresh 2026 bottoms-up research, sourced]
+
+**ICP population anchors (for bottoms-up, not top-down TAM):**
+- **HENRY (US):** ~27M households (strict, income $250k–500k, top 2–3%); ~36M (broad, $100k–250k);
+  high earners overall ~44M (~1/3 of US households).
+- **Asia mass-affluent + affluent wealth pool:** ~$4.7T by 2026 (from $2.7T in 2021) (McKinsey).
+- **Singapore affluent** (liquid $50k–$1M mass-affluent + HNW): ~1.64M people by 2026 (~35% of pop).
+- **Hong Kong:** affluent ≈ 56.7% of population (2021, GlobalData; incl. $50k–$1M mass-affluent);
+  multimillionaires (net assets >HKD10M) ≈ 395k (2025); USD-$1M-liquid HNWIs ≈ 188.3k (2025).
+- **Pricing benchmark:** Origin / Monarch ≈ $99/yr; premium AI-finance can support ~$100–300/yr.
+- ⚠️ HK professional **expat population down ~35–40% since 2020** → DON'T lean on "HK expats"; frame as
+  "digitally-native cross-border mass-affluent across Asia hubs (HK + SG + …)".
+- Top-down sanity check only (use lightly): PFM apps ~$31.7B (2025); AI-PFM ~$1.6–2.5B.
+
+**Bottoms-up TAM/SAM/SOM framework (fill with founder's beachhead + price + penetration):**
+- **SOM (beachhead, 3–5 yr):** HK + SG digitally-native mass-affluent/HENRY early adopters × penetration
+  × ARPU. (e.g., if reachable beachhead ≈ N people, at $X/yr, capture Y% → $ SOM.)
+- **SAM (serviceable):** cross-border / Asia-first digitally-native mass-affluent + HENRY (the segment
+  Vestry's cross-border + no-license positioning can actually serve).
+- **TAM (global):** global digitally-native mass-affluent + HENRY who'd pay for personal financial
+  intelligence × ARPU; cross-checked against PFM/AI-PFM market size top-down.
+
+❓GRILL M7 (only founder can set these 3 — then I compute the numbers):
+1. **Beachhead definition + size:** exactly who is the first ICP (e.g., HK+SG digital mass-affluent,
+   age 28–45, multi-account/cross-border), and your estimate of how many are realistically reachable?
+2. **Price point:** target annual price / tiers / ARPU (vs Origin-Monarch $99)?
+3. **Penetration target:** what share of the beachhead in 3–5 yr is credible (be conservative)?
+4. Geography framing in the deck: lead HK/Asia, or global-with-Asia-beachhead?
 
 ## Module 8 — Competition & moat (data flywheel + technical barrier)
 
