@@ -204,8 +204,6 @@ async def _read_upload_bytes_limited(
         if total > max_bytes:
             raise AvatarTooLargeError("Avatar file too large (max 2MB)")
         chunks.append(chunk)
-        if len(chunk) < UPLOAD_CHUNK_BYTES:
-            break
     return b"".join(chunks)
 
 
