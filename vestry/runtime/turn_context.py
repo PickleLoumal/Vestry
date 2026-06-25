@@ -415,6 +415,11 @@ class RuntimeTurnContext:
             skill_invocation_scope(
                 actor=self.actor or "anonymous",
                 memory_service=memory_service,
+                current_route=self.current_route,
+                active_ledger_id=self.active_ledger_id,
+                actor_role=self.extra_metadata.get("actor_role")
+                if isinstance(self.extra_metadata.get("actor_role"), str)
+                else None,
             ),
             ledger_owner_scope(self.user_id),
         ):

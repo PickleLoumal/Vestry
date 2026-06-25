@@ -90,6 +90,7 @@ from vestry.runtime.skills.catalog_formatter import (
 from vestry.runtime.skills.constants import SKILL_TOOL_NAME
 from vestry.runtime.skills.preferences import load_user_skill_preferences
 from vestry.runtime.skills.registry import get_skill_registry
+from vestry.runtime.skills.visibility import visible_skill_manifests
 from vestry.runtime.turn_context import RuntimeTurnContext
 
 from .graph import GraphNodeServices
@@ -837,6 +838,10 @@ class SynthesisNodeService:
         else:
             if get_settings().skill_discovery_enabled:
                 recommended_skill_ids = await collect_recommendations(run_id)
+                recommended_skill_ids = await self._filter_visible_skill_ids(
+                    turn_context,
+                    recommended_skill_ids,
+                )
             bookkeeping_schema: list[str] | None = None
             if self._bookkeeping_schema_provider is not None:
                 bookkeeping_schema = await self._bookkeeping_schema_provider()
@@ -1509,6 +1514,35 @@ class SynthesisNodeService:
             raise ValueError("Context compaction summarizer returned empty text")
         return text.strip()
 
+    async def _filter_visible_skill_ids(
+        self,
+        turn_context: RuntimeTurnContext,
+        skill_ids: list[str],
+    ) -> list[str]:
+        if not skill_ids:
+            return []
+        registry = get_skill_registry()
+        prefs = await load_user_skill_preferences(
+            self._memory_service,
+            actor=turn_context.actor or "",
+        )
+        visible_ids = {
+            manifest.id
+            for manifest in visible_skill_manifests(
+                registry,
+                prefs,
+                activation_ctx=turn_context.skill_activation_context(),
+            )
+        }
+        filtered: list[str] = []
+        for raw_id in skill_ids:
+            manifest = registry.get(str(raw_id).strip())
+            if manifest is None or manifest.id not in visible_ids:
+                continue
+            if manifest.id not in filtered:
+                filtered.append(manifest.id)
+        return filtered
+
     async def _build_system_prompt(
         self,
         context: GraphNodeContext,
@@ -1563,8 +1597,9 @@ class SynthesisNodeService:
         actor = turn_context.actor or ""
         prefs = await load_user_skill_preferences(self._memory_service, actor=actor)
         activation_ctx = turn_context.skill_activation_context()
+        registry = get_skill_registry()
         catalog_md = format_skill_catalog_markdown(
-            get_skill_registry(),
+            registry,
             prefs,
             context_window_tokens=None,
             activation_ctx=activation_ctx,

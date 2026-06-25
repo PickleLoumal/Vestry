@@ -220,6 +220,51 @@ async def test_skill_tool_disabled_by_preference() -> None:
 
 
 @pytest.mark.asyncio
+async def test_skill_tool_denies_path_hidden_skill(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    manifest = SkillManifest(
+        id="budget-only",
+        display_name="Budget only",
+        description="Budget route skill.",
+        when_to_use="Budget route requests.",
+        paths=("/budgets/**",),
+    )
+
+    class _Registry:
+        def get(self, skill_id: str) -> SkillManifest | None:
+            return manifest if skill_id == manifest.id else None
+
+        def load_body(self, skill_id: str) -> str | None:
+            _ = skill_id
+            return "# Budget only"
+
+        def skill_dir(self, skill_id: str) -> None:
+            _ = skill_id
+            return None
+
+    from vestry.runtime.skills import skill_tool as skill_tool_mod
+
+    monkeypatch.setattr(skill_tool_mod, "get_skill_registry", lambda: _Registry())
+
+    state = ToolRuntimeState()
+    token = set_active_tool_runtime_state(state)
+    try:
+        with skill_invocation_scope(
+            actor="test-actor",
+            memory_service=None,
+            current_route="/quant",
+        ):
+            result = await skill_tool_handler({"skill": "budget-only", "args": ""})
+    finally:
+        reset_active_tool_runtime_state(token)
+
+    assert result.get("error") is True
+    assert "not available in this context" in str(result.get("summary"))
+    assert len(state.invoked_skills) == 0
+
+
+@pytest.mark.asyncio
 async def test_save_load_user_skill_preferences_fake_memory() -> None:
     class FakeMem:
         _store: dict | None = None
