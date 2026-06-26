@@ -8,7 +8,7 @@ import remarkMath from 'remark-math'
 
 import type { AnalysisPart, ArtifactPayload, FactRow, VerifiedClaim } from '@/shared/api/streaming'
 
-import { FactSpan } from './FactSpan'
+import { type FactHoverTone, FactSpan } from './FactSpan'
 
 interface StructuredDocumentRendererProps {
   parts?: AnalysisPart[] | null
@@ -18,6 +18,8 @@ interface StructuredDocumentRendererProps {
   selectedFactId?: string | null
   onFactSelect?: (factId: string) => void
   factHoverScale?: number
+  factHoverTone?: FactHoverTone
+  pinnedFactId?: string | null
 }
 
 interface FactRenderContext {
@@ -26,6 +28,8 @@ interface FactRenderContext {
   onFactSelect?: (factId: string) => void
   selectedFactId?: string | null
   factHoverScale?: number
+  factHoverTone?: FactHoverTone
+  pinnedFactId?: string | null
 }
 
 const FACT_TOKEN_REGEX = /[\{｛]{2}\s*FACT\s*:\s*([^}｝]+?)\s*[\}｝]{2}/gi
@@ -255,6 +259,8 @@ const renderFactString = (
             onSelect={context.onFactSelect}
             className={className}
             hoverScale={context.factHoverScale}
+            hoverTone={context.factHoverTone}
+            pinned={context.pinnedFactId === factId}
           />
         ) : (
           <span
@@ -351,6 +357,8 @@ export const StructuredDocumentRenderer = ({
   selectedFactId,
   onFactSelect,
   factHoverScale,
+  factHoverTone,
+  pinnedFactId,
 }: StructuredDocumentRendererProps) => {
   const contentBlocks = useMemo(() => {
     const blocks: Array<
@@ -404,6 +412,8 @@ export const StructuredDocumentRenderer = ({
     onFactSelect,
     selectedFactId,
     factHoverScale,
+    factHoverTone,
+    pinnedFactId,
   }
 
   const withFactTokens = (children: ReactNode, key: string): ReactNode =>
