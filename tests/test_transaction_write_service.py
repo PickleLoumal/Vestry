@@ -13,7 +13,7 @@ from vestry.application.services.transaction_write import (
     TransactionWriteService,
     _source_identity_from_payload,
 )
-from vestry.ledger.models import CategoryModel, TransactionModel
+from vestry.ledger.models import CategoryModel, JournalEntryModel, TransactionModel
 from vestry.presentation.schemas.transactions import TransactionCreateResponse
 
 
@@ -215,6 +215,52 @@ async def test_update_transaction_preserves_explicit_nulls_through_service(
     assert captured_payload["fx_fee_amount"] is None
     assert captured_payload["fx_fee_currency"] is None
     assert captured_payload["fx_rate_source"] is None
+
+
+@pytest.mark.asyncio
+async def test_payload_from_existing_row_preserves_journal_source_identity() -> None:
+    account_id = uuid4()
+    journal_id = uuid4()
+    subscription_id = uuid4()
+    tx_row = SimpleNamespace(
+        type="expense",
+        amount=Decimal("80.10"),
+        currency="HKD",
+        description="Shadowrocket",
+        date=date(2026, 6, 26),
+        account_id=account_id,
+        counter_account_id=None,
+        category_id=None,
+        tags=["Fixed Expenses"],
+        external_ref=None,
+        exclude_from_budget=False,
+        exclude_from_ei=False,
+        journal_entry_id=journal_id,
+    )
+    journal_row = SimpleNamespace(
+        entry_kind="subscription_charge",
+        source_type="subscription",
+        source_id=str(subscription_id),
+        external_ref=f"subscription:{subscription_id}:2026-06-26",
+    )
+
+    class _Session:
+        async def scalar(self, _stmt):
+            return None
+
+        async def get(self, model, key):
+            if model is JournalEntryModel and key == journal_id:
+                return journal_row
+            return None
+
+    service = TransactionWriteService()
+
+    payload = await service._payload_from_existing_row(_Session(), tx_row)
+
+    assert payload["entry_kind"] == "subscription_charge"
+    assert payload["source_type"] == "subscription"
+    assert payload["source_id"] == str(subscription_id)
+    assert payload["external_ref"] == f"subscription:{subscription_id}:2026-06-26"
 
 
 @pytest.mark.asyncio

@@ -78,6 +78,17 @@ export function isBalanceReconciliationTransaction(
 export interface TransactionCreateRequest {
   type: TransactionType
   amount: number
+  /** Compatibility settlement currency for same-currency writes */
+  currency?: string
+  entry_kind?: string | null
+  original_amount?: number | null
+  original_currency?: string | null
+  settled_amount?: number | null
+  settled_currency?: string | null
+  executed_fx_rate?: number | null
+  fx_fee_amount?: number | null
+  fx_fee_currency?: string | null
+  fx_rate_source?: string | null
   description: string
   date: string // ISO date string YYYY-MM-DD
   source_account_id: string

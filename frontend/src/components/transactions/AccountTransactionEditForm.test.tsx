@@ -1,5 +1,6 @@
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query'
 import { fireEvent, render, screen, waitFor } from '@testing-library/react'
+import userEvent from '@testing-library/user-event'
 import { beforeEach, describe, expect, it, vi } from 'vitest'
 
 // Prevent localStorage access at module init (ApiClient singleton)
@@ -64,8 +65,12 @@ vi.mock('sonner', () => ({
 // ─── Fixtures ─────────────────────────────────────────────────────────────────
 
 const ACCOUNTS_DATA = {
-  source_accounts: [{ id: 'acc-1', name: 'HSBC Checking' }],
-  destination_accounts: [{ id: 'acc-2', name: 'Savings' }],
+  source_accounts: [
+    { id: 'acc-1', name: 'HSBC Checking', type: 'asset', currency_code: 'HKD', current_balance: 0 },
+  ],
+  destination_accounts: [
+    { id: 'acc-2', name: 'Savings', type: 'asset', currency_code: 'HKD', current_balance: 0 },
+  ],
 }
 
 const BUSINESS_TAGS_PAYLOAD = {
@@ -237,5 +242,139 @@ describe('AccountTransactionEditForm — business tag integration', () => {
         exclude_from_ei: true,
       })
     )
+  })
+
+  it('submits a changed transaction currency', async () => {
+    businessTagsMocks.useTransactionBusinessTags.mockReturnValue({
+      data: BUSINESS_TAGS_PAYLOAD,
+      isLoading: false,
+    })
+    const mutateAsync = vi.fn().mockResolvedValue({
+      success: true,
+      transaction: {
+        ...BASE_TRANSACTION,
+        currency: 'USD',
+      },
+      message: '',
+    })
+    transactionApiMocks.useUpdateTransaction.mockReturnValue({
+      mutateAsync,
+      isPending: false,
+      isError: false,
+    })
+
+    const { AccountTransactionEditForm } = await import('./AccountTransactionEditForm')
+    renderWithClient(
+      <AccountTransactionEditForm
+        transaction={BASE_TRANSACTION}
+        onCancel={vi.fn()}
+        onSaved={vi.fn()}
+      />
+    )
+
+    const user = userEvent.setup()
+    await user.click(screen.getByRole('combobox', { name: /currency/i }))
+    await user.click(await screen.findByRole('option', { name: 'USD' }))
+    fireEvent.click(screen.getByRole('button', { name: /save changes/i }))
+
+    await waitFor(() => expect(mutateAsync).toHaveBeenCalled())
+    expect(mutateAsync).toHaveBeenCalledWith(
+      expect.objectContaining({
+        id: 'tx-1',
+        currency: 'USD',
+        // biome-ignore lint/style/useNamingConvention: mirrors backend API wire shape.
+        entry_kind: null,
+        // biome-ignore lint/style/useNamingConvention: mirrors backend API wire shape.
+        original_amount: 150,
+        // biome-ignore lint/style/useNamingConvention: mirrors backend API wire shape.
+        original_currency: 'USD',
+        // biome-ignore lint/style/useNamingConvention: mirrors backend API wire shape.
+        settled_amount: null,
+        // biome-ignore lint/style/useNamingConvention: mirrors backend API wire shape.
+        executed_fx_rate: null,
+      })
+    )
+  })
+
+  it('preserves subscription entry kind when changing original currency', async () => {
+    businessTagsMocks.useTransactionBusinessTags.mockReturnValue({
+      data: BUSINESS_TAGS_PAYLOAD,
+      isLoading: false,
+    })
+    const mutateAsync = vi.fn().mockResolvedValue({
+      success: true,
+      transaction: {
+        ...BASE_TRANSACTION,
+        // biome-ignore lint/style/useNamingConvention: mirrors backend API wire shape.
+        entry_kind: 'subscription_charge',
+        currency: 'USD',
+      },
+      message: '',
+    })
+    transactionApiMocks.useUpdateTransaction.mockReturnValue({
+      mutateAsync,
+      isPending: false,
+      isError: false,
+    })
+
+    const { AccountTransactionEditForm } = await import('./AccountTransactionEditForm')
+    renderWithClient(
+      <AccountTransactionEditForm
+        transaction={{
+          ...BASE_TRANSACTION,
+          // biome-ignore lint/style/useNamingConvention: mirrors backend API wire shape.
+          entry_kind: 'subscription_charge',
+          // biome-ignore lint/style/useNamingConvention: mirrors backend API wire shape.
+          subscription_id: 'sub-1',
+          // biome-ignore lint/style/useNamingConvention: mirrors backend API wire shape.
+          subscription_name: 'Shadowrocket',
+        }}
+        onCancel={vi.fn()}
+        onSaved={vi.fn()}
+      />
+    )
+
+    const user = userEvent.setup()
+    await user.click(screen.getByRole('combobox', { name: /currency/i }))
+    await user.click(await screen.findByRole('option', { name: 'USD' }))
+    fireEvent.click(screen.getByRole('button', { name: /save changes/i }))
+
+    await waitFor(() => expect(mutateAsync).toHaveBeenCalled())
+    expect(mutateAsync).toHaveBeenCalledWith(
+      expect.objectContaining({
+        id: 'tx-1',
+        // biome-ignore lint/style/useNamingConvention: mirrors backend API wire shape.
+        entry_kind: 'subscription_charge',
+        // biome-ignore lint/style/useNamingConvention: mirrors backend API wire shape.
+        original_currency: 'USD',
+      })
+    )
+  })
+
+  it('edits the original money fields for an existing foreign purchase', async () => {
+    businessTagsMocks.useTransactionBusinessTags.mockReturnValue({
+      data: BUSINESS_TAGS_PAYLOAD,
+      isLoading: false,
+    })
+
+    const { AccountTransactionEditForm } = await import('./AccountTransactionEditForm')
+    renderWithClient(
+      <AccountTransactionEditForm
+        transaction={{
+          ...BASE_TRANSACTION,
+          amount: 675.1,
+          currency: 'HKD',
+          // biome-ignore lint/style/useNamingConvention: mirrors backend API wire shape.
+          original_amount: 86.51,
+          // biome-ignore lint/style/useNamingConvention: mirrors backend API wire shape.
+          original_currency: 'USD',
+        }}
+        onCancel={vi.fn()}
+        onSaved={vi.fn()}
+      />
+    )
+
+    expect(screen.getByRole('combobox', { name: /currency/i })).toHaveTextContent('USD')
+    expect(screen.getByDisplayValue('86.51')).toBeInTheDocument()
   })
 })
