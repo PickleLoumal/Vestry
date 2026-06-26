@@ -663,10 +663,30 @@ tone). Entry-automation = enabler of M1 + contributor to M3 (NOT a standalone mo
 方法论、目标承诺与长期关系。Vestry 的价值正落在这里,而且更深。
 
 **4. 护城河(由强到弱):**
-- **(主)专业方法论 + 核验。** Vestry 用专业机构/家办真正在用的方法,在你的账本上做判断,并对每个数字
-  核验。这类"流程工程"是公认最难复制的护城河,而且**模型越强越值钱**——这正是"OpenAI 为什么不会顺手做掉
-  我们"的正面回答:它能把洞察做成免费,却不会替你持有真账本、不会把专业方法论嵌进你的数据并逐一核验、也
-  不会承担无利益冲突的信任定位。
+- **(主)专业方法论 + 核验（流程工程）。**
+  大模型能把通用的财务分类、净值汇总和基础洞察做成免费，但它无法解决高净值/中产富裕家庭真正面临的复杂财务决策。Vestry 的核心壁垒在于**将机构级/家办级的专业方法论，通过确定性的流程工程（Process Engineering）固化为软件内核，并对 AI 产出的每一个数字进行严谨核验。**
+
+  1. **机构级专业方法论的软件化落地：**
+     - **负债驱动的现金流阶梯估值（LDI/ALM）：** 告别市面上将多重目标粗暴简化为“单一时间节点 bullet target”的零售理财做法。Vestry 引入目标导向财富管理（GBWM）标准，将家庭目标（如：2026-2038 港币计价的 K-12 国际学校学费，与 2034-2044 美元/英镑计价的英美大学费用）拆解为**多期限、多币种的 dated liability stream（负债流）**。对每一笔现金流在各自的期限上独立折现，计算出真正诚实的资金充裕率（Funded Ratio = 资产 ÷ 负债现值）。
+     - **目标细分的动态下滑轨道（Goal-Segmented Glide Path）：** 针对不同期限的负债流，独立匹配资产下滑轨道（如入学前 13 年配置 85% 权益，临近入学 de-risk 至 18% 权益/现金）。在临近支付期（0-5年）采用**持有至到期的债券/票据进行现金流匹配（Cash-flow Matching）**，中远期采用**久期匹配（Duration Matching）**，彻底规避债券基金在利率波动时的资本损失风险，并天然对冲汇率风险（如通过美元资产对冲港币/美元负债，通过英镑资产对冲英国学费负债）。
+     - **精算级现金流图计算（Actuarial Graph Computing）与凸优化：** 固化 `Cashflower` 等精算计算引擎，模型化家庭复杂的资金瀑布流（Waterfall flows，如“偿还房贷 -> 补足紧急准备金 -> 动态平衡定投 S&P 500”），这是传统 Excel 或通用 AI 无法动态处理的。未来将引入 `Riskfolio-Lib` 进行**凸优化（Convex Optimization）**，以最小化条件条件回撤（CDaR）为目标进行资产配置。
+     - **多维度的可行性与保障模型：** 引入人力资本模型（Human Capital, Ibbotson-Chen）评估家庭未来收入现金流；引入基于 DIME/HLV（人性价值法）精确计量的**人寿与失能保障缺口模型**，确保即便家庭经济支柱发生意外，教育/养老目标依然能通过保险保障足额兑现。
+     - **动态调整与行为护栏（Funded-Ratio Guardrails）：** 引入精细化的 funded-ratio 动态调整带（如 Guyton-Klinger 规则），当充裕率偏离安全区间时，自动触发“提高储蓄率/微调弹性教育支出”或“锁定收益/降低轨道风险”的确定性决策建议。
+
+  2. **零信任的核验与安全架构（The Harness）：**
+     - **双核架构（Dual-Core）：** 确定性的 headless 双核账本（Core A）确保 100% 数据完整性；概率性的大模型（Core B）只负责推理和意图识别，**严禁大模型直接进行数学计算或凭空产生数字**。
+     - **对抗式审计（Guardian Layer）：** 每一个呈现给用户的数字，必须由 Guardian 代理在沙盒中运行确定性 Python 代码（如 Quant 代理生成的计算脚本）进行独立复核。只有当 `abs(claim - fact) < epsilon` 时，数据才允许被渲染。
+     - **数据主权与隐私脱敏：** 采用 Microsoft Presidio 等脱敏管道对敏感 PII（个人身份信息）进行本地红线拦截，确保高净值用户的真实账本数据绝不泄露给公有云大模型用于训练。
+
+  **为什么这是最难复制的护城河？**
+  这种“流程工程”和专业方法论的深度整合，是通用大模型无法通过简单 Prompt 顺手做掉的。**大模型越强、推理成本越低，Vestry 的这套“脚手架（Harness）”和专业方法论库就越有价值**，因为更强的模型能够更完美、更低成本地执行这些复杂的、精算级的多步骤专业工作流。这正是“OpenAI 为什么不会顺手做掉我们”的正面回答。
+
+  3. **学术研究底座与研发闭环（The Academic & Research Base）：**
+     - **拒绝经验主义与黑盒直觉：** 竞品（如 YNAB 或 Origin）的底层逻辑大多建立在简单的经验法则（如 50/30/20）或粗糙的财务计算器上。Vestry 的每一个核心功能和算法，都有一篇严谨的、可证伪的学术研究论文（Research Paper）作为底层支撑。
+     - **学术级方法论的软件编译器：**
+       - 我们的《预算拟合框架研究》（`Beyond Static Budget Rules`）系统性地融合了行为经济学（Thaler 心理账户、Laibson 时间不一致性）、认知心理学（Mullainathan & Shafir 稀缺与带宽理论）以及高频现金流统计学（JPMCI 波动率数据），论证了“预算的正确性取决于用户上下文，而非方法本身”，并据此设计了多维度的动态拟合算法与无摩擦的 `ToolPermissionCard`。
+       - 我们的《多期限教育基金精算研究》（`Modeling a Multi-Horizon Household Education-Funding Goal`）则融合了 Merton 生命周期理论、Das-Markowitz-Scheid-Statman 目标效率理论、Redington 免疫理论以及 Sharpe-Tint 盈余优化模型，彻底推翻了传统理财软件的单节点 bullet target 估值，实现了多期限、多币种的负债驱动投资（LDI）与下滑轨道蒙特卡洛引擎。
+     - **研发与产品的闭环飞轮：** 我们的学术研究不是静态的营销白皮书，而是**指导软件工程的“研发蓝图”**。我们在 `docs/research/` 下沉淀的每一项研究，都直接编译为 `vestry/runtime/skills/` 下的确定性代码和前端的 `EducationMethodology.tsx` 交互组件。我们将这些深度方法论脱敏后，通过**公开学术研发博客（Research Blog）**和融资 Data Room 开放给公众与投资人。这种极度透明且严谨的学术底座，在 HENRY 和高净值人群中建立了无可替代的“专业信任（Professional Trust）”。
 - **(主)拥有真账本 = 系统记录。** Vestry 成为你家庭财务的操作中枢,你全部财务历史都在这里——这是 fintech
   最强的护城河("own the fin",拥有而非租用)。为让这个位置可达,Vestry 把记账摩擦做没了:用日常一句话记
   一笔,系统据你自己的历史自动整理、越用越准。这既是真账本能被普通人采用的前提,也让你越用越离不开。
@@ -685,20 +705,73 @@ tone). Entry-automation = enabler of M1 + contributor to M3 (NOT a standalone mo
 
 ## Module 9 — Compliance framework & AI safety (financial-access barrier; was M13/14)
 
-[HAVE]
-- Safety-by-construction: the LLM never produces a number; it can only quote computed figures.
-  Guardian verifies every figure against source before release. Optional second-model critic.
-- No fund movement: handles records/calculations/schedules/scenarios; does NOT initiate transfers,
-  card payments, or brokerage orders. (Reduces regulatory surface.)
-- Human-in-the-loop: all ledger writes are proposal + approval gated.
-- Data: dedicated ledger DB per user; AI reads via controlled, logged queries; your books never
-  train anyone else's model.
-- Decision-support, not regulated advice — avoid "RIA/regulated" claims unless a license exists.
+[HAVE — fresh 2026 regulatory research, sourced]
 
-❓GRILL M9:
-- What's your compliance posture by market? (HK SFC? US? EU?) Are you positioning as "tooling /
-  decision-support" to stay out of licensed-advice scope, and for how long?
-- Any plan for SOC2 / data-residency / audit that becomes a B2B enablement barrier later?
+**监管顺风（advice/guidance 边界正在被官方打开）：**
+- 英国 FCA「Targeted Support」：源自 HMT + FCA 联合的 Advice Guidance Boundary Review，宗旨是
+  解决 advice gap（普通人得不到财务帮助）。最终规则 2026-02-26 落定、**2026-04-06 生效**（COBS 9B），
+  首次以受规管活动形式，允许机构对“具有共同特征的人群”给出现成建议（ready-made suggestions），
+  **无需完整个人尽调**。FCA 另在 2026 Q1 进一步简化投顾规则。→ 监管在为这种产品形态修一条合法车道。
+
+**AI 安全 = 准入壁垒（监管收紧会清场）：**
+- 欧盟 AI Act：将“评估自然人信用 / 人寿健康险定价”的 AI 列为高风险（Annex III 5(b)(c)），强制
+  风险管理、数据治理、技术文档、全程可审计日志、透明可解释、人类监督可推翻、准确稳健（Art.9–15；
+  高风险义务 2026/8 起陆续生效）。
+- 诚实边界：Vestry 当前不做信用评分/保险定价，这套高风险义务当前不直接适用；但监管方向已明确——
+  触碰普通人财务的 AI 终将被要求“可审计、可解释、人类可推翻、数字不能瞎编”。Vestry 架构天生达标，
+  GPT 套壳竞品过不了这关 → 监管收紧反而追认我们这套架构、淘汰浅层对手。
+
+✅ RESOLVED (founder): 长期牌照战略 = **先纯工具零牌照起量、未来把 targeted-support/简化投顾类资质做成
+后来者必须翻越的双重墙（合规资质 + 已达标的可审计架构）**。BP 中**坦诚写明** advice/guidance 边界
+风险并给缓释。叙事锚点 = **FCA 为全球风向标 + EU AI Act 佐证，港/新以“纯工具”合规切入**。
+
+### Module 9 — 叙事骨架 (grounded; 从“防守”升级为“顺风 + 壁垒”)
+
+**1. 监管时机：那条“中间车道”刚刚被官方开通（接 M3「为什么是现在」）。**
+全球监管的共识不是“管死 AI 理财”，而是承认一个事实：绝大多数普通人，既请不起持牌顾问，又不该只能
+靠社交媒体和免费通用 AI 凑合——这就是 advice gap。英国 FCA 在 2026 年 4 月正式落地的「Targeted
+Support」，首次以法律形式允许机构对“具有共同特征的人群”给出现成建议而无需完整尽调，专门用来填补这条
+鸿沟。这与我们 M2 的论点完全重合，且由监管亲口背书。**监管不是我们的敌人，它正在为 Vestry 这种形态
+修一条合法车道。**
+
+**2. 当前合规定位：非持牌的“财务决策支持工具”，站在线下、稳健起量。**
+   - **红线与边界**：不碰钱、不代客操作、不卖产品、不荐具体标的（no specific tickers），不发起任何
+     资金划转、卡支付或券商下单。
+   - **合规安全区**：聚焦家庭资产负债表建模、多期限/多币种负债流折现（LDI/ALM）、下滑轨道、保险与
+     失能保障缺口精算、可行性与可持续储蓄率分析——在港、新及欧美均属“财务数学与决策支持工具”，不落入
+     受规管投资顾问范畴，从而以零牌照在滩头市场快速起量、规避前期监管成本。
+   - **天然信任**：不卖产品、不收佣金/产品分成（no conflict of interest），纯订阅，天然站在用户一侧。
+
+**3. AI 安全设计：不是成本项，而是准入壁垒（监管越严，我们越值钱）。**
+   监管的方向已经清楚——任何触碰普通人财务的 AI，终将被要求可审计、可解释、人类可推翻、数字不能瞎编
+   （欧盟 AI Act 对金融场景高风险 AI 的要求即是先声）。Vestry 把这些要求**从第一天就硬编码进了架构**：
+   - **大模型不产生数字**：大模型（Core B）只做意图识别与推理，所有数字由确定性精算/优化引擎（Core A）
+     算出，AI 只能“引用”不能“发明”→ 天生满足准确性 / 无幻觉要求。
+   - **对抗式核验（Guardian Layer）**：每个呈现给用户的数字都经 `abs(claim − fact) < epsilon` 核验，
+     报告与底层账本 100% 一致 → 天生满足可审计 / 可解释。
+   - **人机协同（Human-in-the-Loop）**：所有账本写入走“提案-审批”卡片（ToolPermissionCard），用户手动
+     确认，AI 无自主写入或改史权限 → 天生满足人类可推翻。
+   - 结论：当监管收紧时，它**淘汰的是 GPT 套壳的浅层竞品**（过不了审计/可解释关），反而**追认了 Vestry
+     这套“贵”架构**——把合规从成本变成壁垒。
+
+**4. 数据主权与隐私：本地优先 + 红线脱敏，把信任做成可证明的工程。**
+   - **本地优先（Local-First）**：主账本数据默认存于用户本地/私有沙盒/个人云，高净值用户对敏感数据有
+     绝对控制权。
+   - **红线脱敏（PII Masking）**：调用公有云大模型前，本地脱敏管道（如 Microsoft Presidio）拦截姓名、
+     账号、交易对手等 PII，大模型只看到脱敏上下文；用户账本绝不训练他人模型。
+   - **B2B 专有云**：为家办/高端财富机构提供完全私有化/专有云部署，作为机构采购的天然合规与安全壁垒。
+
+**5. 长期战略：把“不持牌”的灵活，演进为“持牌资质 + 已达标架构”的双重墙。**
+   早期以纯工具、零牌照在港/新滩头快速起量；中期在核心市场主动申请 targeted-support / 简化投顾类资质。
+   届时后来者要追上 Vestry，必须**同时**翻越两堵墙：拿到同等合规资质，且补齐一套已经过验证的可审计、
+   可核验、人类可监督的架构——而后者不是申请一张牌照能买到的。
+
+**6. 坦诚的风险与缓释（投资人会因坦诚而加分）。**
+   - **关键风险**：advice / guidance 的边界本身是模糊的；当 Vestry 给出越来越具体的“建议”（如“提高
+     供款 / 调整下滑轨道”）时，在某些司法区可能被认定触及受规管建议。
+   - **缓释**：(i) 红线设计——建议停留在方法论与分层结构、不挂具体产品/标的；(ii) 按市场分级——不同
+     司法区采用不同的“工具 vs 建议”边界；(iii) 备好法律意见与可演进路径——一旦某市场要求资质，我们的
+     架构与产品形态可平滑升级为 targeted-support / 简化投顾，而非推倒重来。完整风险登记见 M14。
 
 ---
 
@@ -706,29 +779,100 @@ tone). Entry-automation = enabler of M1 + contributor to M3 (NOT a standalone mo
 
 ## Module 10 — Data ingestion strategy (3rd-party API, clearing interfaces, private deployment)
 
-[HAVE]
-- Today: manual (type a sentence) + CSV import (admin/CLI Cookie format). Fast entry, seconds.
-- Roadmap (landing FAQ): direct bank connections "once we can do them properly in launch markets."
-- Infra tailwind: CFPB data rights / open banking standardizing permissioned access (staged 2026).
+[HAVE — fresh 2026 data-access research, sourced]
 
-❓GRILL M10:
-- What's the real sequencing? (manual/CSV → aggregator API e.g. Plaid/Finverse/Salt Edge → direct
-  bank / clearing → private/on-prem for institutions?) Which markets first?
-- Is private deployment a wedge into family offices / wealth firms (the long-term B2B from quick BP)?
+**滩头市场的聚合现状（自动直连是“残缺”的）：**
+- 新加坡 SGFinDex：MAS + GovTech 政府主导、基于 Singpass，接入 15+ 机构（DBS/OCBC/UOB/HSBC/Citi/
+  SCB/Maybank/SGX CDP + 7 家保险）+ CPF/HDB/IRAS；约 15 万用户、29 万账户。**但按月同步、偏余额快照、
+  需 Singpass、交易颗粒度有限。**
+- 香港 HKMA Open API：账户信息（Phase III）/ 交易（Phase IV）仍在推进，**银行自愿、无强制、各行进度
+  不一** → 无成熟强制聚合轨道。
+- 聚合商：Finverse（HK 总部、APAC 专精、覆盖港/新主流银行）；Plaid（机构数最多但偏北美/欧洲，亚洲
+  银行覆盖弱）；Salt Edge（73 国、偏欧洲）。**没有任何单一聚合商能覆盖一个跨境家庭的全部资产。**
+
+✅ RESOLVED (founder): (1) **通用录入（一句话→结构化入账 + 自动整理）= 永久地基；聚合 = 便利加速层**，
+非地基。(2) **当前刻意暂不接任何聚合**，先把通用录入 + CSV 体验打磨到极致（这是定力，不是缺口）。
+(3) 私有化/专有云部署 = **长期期权**，BP 里埋一句、不展开（不分散 C 端焦点）。
+
+### Module 10 — 叙事骨架 (grounded; 在割裂市场用对的方式接入)
+
+**1. 接入问题的真相：对跨境人群，自动直连本来就给不出完整账本。** Vestry 的目标用户是跨境、多司法区、
+多币种的富裕/HENRY 人群。而现实是：香港的开放银行自愿且不成熟、新加坡 SGFinDex 虽干净却是政府门控的
+月度余额快照、各家聚合商各自只覆盖一部分地区——**没有任何一种自动连接，能为这种人拼出完整的财务全貌。**
+美国对手靠 Plaid 一键直连的打法，在这里根本不成立。
+
+**2. 我们的内核：唯一一种“放之四海皆准”的接入方式——无摩擦的通用录入。** 用户用日常一句话记一笔，系统
+据其自身历史自动归类、补全、生成结构化账目，并以“提案-审批”卡片确认。这是**跨所有司法区、所有资产类型
+（现金、卡、跨境账户、私募/另类、保单、债券…）都成立的唯一方法**，也是把“真账本”这件事在跨境场景下变得
+可达的关键。它不是等待银行直连前的权宜之计——它是地基。
+
+**3. 当前的刻意取舍：先把地基做到最好，而不是急着铺管道。** 我们选择在现阶段集中把通用录入与 CSV 导入的
+体验打磨到极致（秒级、低摩擦、越用越准），而非过早接入一堆覆盖残缺的聚合 API。原因很简单：在我们的滩头，
+聚合给不出全貌，而录入体验是用户每天都要碰、且我们能 100% 掌控的护城河。
+
+**4. 路线图：聚合是“加速层”，按市场分层叠加（在体验成熟后）。** 当通用录入体验足够好，我们再把聚合作为
+便利层逐步叠上：APAC（Finverse 类）覆盖港/新银行、SGFinDex（经 Singpass）一次性带下新加坡主流银行与
+CPF/税务、Plaid/Salt Edge 覆盖跨境用户在美/欧持有的资产。每接一条轨道都只是“少打几个字”，而不改变
+“账本归用户所有、录入随时可手动兜底”的内核。开放银行/数据权在各市场的推进（如 SG 政府轨道、HK 渐进式
+Open API）是顺风，但我们不把命运押在它身上。
+
+**5. 长期期权：私有化/专有云部署面向家办与财富机构（B2B2C，期权而非当下重心）。** 我们的架构支持完全
+私有化部署，未来可作为家族办公室、高端财富机构的安全合规方案与潜在分销入口；当前阶段全力打 C 端跨境
+富裕人群，此项仅作为长期可选路径标注（详见 M11 商业模式与 M8 护城河）。
+
+**6. 把“弱点质疑”正面翻转。** 若被问“你没有 Plaid 那种银行直连是不是短板”——正面回答：对跨境人群，
+自动直连给不出完整账本；Vestry 的通用录入是唯一能拼出全貌的接入方式，聚合只是叠加的便利层。我们解决的
+是别人绕不开、却被结构性回避的“跨境接入”这道真问题。
 
 ## Module 11 — Business model & unit economics (pricing + token-cost control)
 
 [HAVE]
-- Subscription only. No commissions, no product upsell, no selling attention/data. Early alpha cohort
-  free for life in exchange for brutal feedback.
-- Cost structure driver = LLM tokens. Architecture already mitigates: deterministic engines do heavy
-  math (not tokens); skills loaded on demand (not always-on context); context compaction; fast model
-  for skill discovery; buffered/streamed synthesis.
+- Subscription only. No commissions, no product upsell, no selling attention/data → no conflict of
+  interest (ties to M4 axis-4 + M9 trust posture). Early alpha cohort free for life in exchange for
+  brutal feedback (excluded from the paid model).
 
-❓GRILL M11:
-- Real pricing plan? (monthly price tiers, target ARPU.) Free tier?
-- Your actual/estimated token cost per active user per month, and gross margin target? How does the
-  deterministic-core offload change the cost curve vs a pure-LLM competitor?
+✅ RESOLVED (founder, M11 grill):
+- **定价结构** = 主力 **Pro 订阅** + **限时全功能试用**（14–30 天）获客；**无永久免费层**（agentic 查询
+  烧 token，永久免费层会成本失血）。早期 alpha 终身免费仅换反馈。
+- **价位** = **$15–25/月（≈ $180–300/年）工作区间**；精确价位与真实付费意愿**不现在锁死**，做成
+  alpha 可验证里程碑（接 M14）。高端/跨境家庭 Premium 层 + B2B 私有化均为 **ARPU 上行选项**，BP 里
+  一句带过、不展开（接 M10 私有化期权）。
+- **毛利** = 暂无精测数据，按**标注假设**建模：成熟期目标 **80%+（SaaS 级）**，早期因 agentic token
+  较低（~60–70%），随规模与 LLMflation 改善。工作假设单活跃用户月推理成本个位数美元（~$2–4）。
+- **成本叙事的任务 = 拆弹，不是卖点。** 这段只回答"AI 产品的推理 COGS 会不会随规模吃掉订阅毛利、变成
+  结构性负毛利生意"。**删掉**"按需加载技能 / 上下文压缩"这类工程常识（不是产品特性，懂行投资人会看穿）。
+  确定性内核**首先是信任**（数字不瞎编，M8/M9 已用），**附带**降低把计算压给大模型的开销 → 仅一句带过，
+  不当毛利主线、不踩架构机制。
+
+### Module 11 — 叙事骨架 (grounded; 订阅制 + 单体经济拆弹)
+
+**1. 收入模式：纯订阅，单一来源，天然无利益冲突。** Vestry 只靠用户订阅赚钱——不收佣金、不卖任何金融
+产品、不做产品分成、不变卖用户注意力或数据。收入与"用户做出更好的财务判断"完全对齐，没有"推荐你买什么"
+的动机（与 M4 第四条边界、M9 信任姿态一脉相承）。
+
+**2. 定价：一条 Pro 主线，靠限时试用获客，不养永久免费层。** 主力是 Pro 订阅，工作区间 **$15–25/月
+（约 $180–300/年）**——对标 Origin/Monarch 的 $99/年但更高端、面向跨境复杂度更高的人群。获客用
+**14–30 天全功能试用**：让用户先在自己的真实账本上体验到价值，再转付费。**刻意不设永久免费层**——agentic
+查询每次都消耗推理成本，永久免费层会从源头造成 token 失血，也会吸引非目标的低意愿用户。早期 alpha 仅以
+"终身免费换深度反馈"运行，不计入付费模型。精确价位与真实付费意愿是当前最大不确定项，将在 alpha 做成可
+验证里程碑（接 M14）。高端/跨境家庭 Premium 层、以及面向家办的 B2B 私有化部署（接 M10），都是 ARPU 上行
+与第二曲线的**选项**，当前不展开。
+
+**3. 单体经济：这段要回答的，是"推理成本会不会随规模吃掉毛利"。** 这是所有"套大模型"产品都要正面回答的
+问题——经典 SaaS 边际成本近零，而 agentic 产品每次查询都在烧 token。Vestry 的回答有三条站得住的论据：
+   - **ARPU 远大于单用户推理成本。** Pro 年费 $180–300（月 $15–25），而单个活跃用户的月推理成本在个位数
+     美元量级——覆盖是数倍关系，不是擦边。这是毛利能成立的主论据。
+   - **成本曲线向下，且不靠我们努力。** 达到同等智能的推理价每年下降约一个数量级（LLMflation，见 M3，
+     有据）。时间站在毛利这边：今天偏紧的单体经济，会随模型持续降价自动改善。
+   - **结构上不养"免费白嫖者"。** 试用→订阅、无永久免费层，从源头掐掉了 agentic 产品最常见的免费层
+     token 失血。
+   据此建模：成熟期毛利目标 **80%+（SaaS 级）**，早期因 agentic 负载偏重而较低（约 60–70%），随规模摊薄
+   与推理降价收敛到目标区间。（确定性内核首先是为了"数字不瞎编"的可信，附带也降低了把计算压给大模型的
+   开销——但这是副产物，不是毛利的主线。）
+
+**4. 诚实标注。** 上述定价、毛利与 token 成本均为**基于明确假设的工作区间**，不是已验证的实测值。其中
+付费意愿（WTP）与转化率是最大不确定项，将在 alpha 阶段做成可证伪的里程碑（接 M14），并据此重算 M15 的
+3–5 年 P&L。
 
 ## Module 12 — Go-to-market (low-cost acquisition of early HNW / seed users)
 
@@ -737,10 +881,43 @@ tone). Entry-automation = enabler of M1 + contributor to M3 (NOT a standalone mo
   we'll send the deck" footer. HK / Asia founder-market context (family office, cross-border).
 - Concierge beta fits the ICP (high-touch, high-complexity users).
 
-❓GRILL M12:
-- What are the concrete first 3 channels? (founder-led demos to finance pros? family-office network?
-  HK/expat communities? content/thought-leadership?) Which is cheapest and highest-intent for you?
-- What proof are you collecting in alpha that becomes the traction slide?
+✅ RESOLVED (founder, M12 grill):
+- **前三渠道（优先级）** = ① 创始人主导的 concierge 高触达（金融圈 / 家办人脉）；② 港/亚洲跨境理财社区；
+  ③ 内容 / 思想领导力（research blog，复用 M8 学术底座做低成本高信任入口）。
+- **alpha 收集的证据（→ 未来 traction slide）** = 质化为主 + 关键行为信号：深度访谈引述、"是否把 Vestry
+  当决策入口"、周活留存、口头付费承诺；样本小但真实，接 M14 做成可验证里程碑。
+- 注意（接 M7 caveat）：HK 外派人口 2020 后降 ~35–40%，**不靠"HK expats"叙事**；框定为"亚洲枢纽
+  （港 + 新 + …）数字化跨境中产富裕"。
+
+### Module 12 — 叙事骨架 (grounded; 高触达起步 → 内容/口碑规模化)
+
+**1. 阶段化打法：concierge alpha → 口碑/社区 beta → 内容驱动规模化。** 当前处于 concierge alpha——
+邀请制、创始人亲自 onboard、小批量。早期目标不是冲量，而是在真实账本上打磨产品、拿深度反馈、攒下可信的
+早期案例与信任。
+
+**2. 前三个获客渠道，按优先级：**
+   - **① 创始人主导的 concierge 高触达（金融圈 / 家办人脉）。** 创始人身处 HK 家办、本就置身跨境复杂财务
+     的人群中。这是**最高意向、近零现金成本**的入口——但不可规模化，定位是"打磨 + 信任 + 早期案例"，
+     不是放量渠道。
+   - **② 港 / 亚洲跨境理财社区。** ICP 高度聚集、口碑密度高（跨境记账、外派理财、多币种等社区）。高意向、
+     低成本，靠真实价值口口相传。
+   - **③ 内容 / 思想领导力（research blog）。** **唯一可规模化的低成本、高信任入口**：把 M8 的学术研究
+     底座脱敏后公开成获客资产（方法论文章、研究博客）。这正契合 ICP 对"专业信任"的需求——用严谨内容建立
+     信任，而非性能广告。
+
+**3. CAC 哲学：先用创始人时间换信任与打磨，再把重心移到可复制的内容/口碑。** 早期获客主要是创始人投入
+（现金 CAC 近零，换来深度信任与产品迭代），随后把获客重心逐步转向内容与口碑这类可复制、低边际成本的渠道。
+**不靠付费广告烧钱起量**——对高客单、信任驱动的人群，性能广告效率低且不建立信任。
+
+**4. 为什么这套适配 ICP。** 目标人群高复杂度、高客单、决策审慎、信任驱动。对这种人，"高触达 + 公开的专业
+内容"建立信任的效率，远高于投流买量。渠道的设计本身就是定位的延伸：专业、可验证、不喧哗。
+
+**5. alpha 在收集什么（未来的 traction slide）。** 以质化与关键行为信号为主：深度访谈中的真实引述、用户
+"是否把 Vestry 当作财务决策入口"的行为、周活与留存、以及对价位的口头付费承诺。当前样本小但真实——
+pre-traction 阶段，这些会被框定为 PoC 信号，并在 M14 做成可证伪里程碑。
+
+**6. 诚实标注。** 以上为获客**计划 + 早期信号**，规模化获客效率（尤其渠道 ②③ 的 CAC 与转化）尚待 beta
+验证；当前不宣称已验证的增长引擎。
 
 ---
 
@@ -749,15 +926,40 @@ tone). Entry-automation = enabler of M1 + contributor to M3 (NOT a standalone mo
 ## Module 13 — Team (why we understand BOTH finance/econ AND AI/tech)
 
 [HAVE]
-- Founder: HKU Economics & Finance; currently building AI products at a single family office in HK.
-  First-hand view of how high-end wealth management runs AND why it can't serve more people.
-- Founder-market fit: lives the cross-border/multi-account complexity; uses the product themselves.
+- Founder: HKU Business School (Economics & Finance); works at a **top-tier Hong Kong family's
+  single-family office**. First-hand view of how high-end wealth management actually runs AND why it
+  can't serve more people (M2's cost mechanism is observed, not read).
+- Founder-market fit: lives the cross-border / multi-account / multi-currency complexity; uses the
+  product themselves.
 
-❓GRILL M13:
-- Solo or team? Who built the backend agentic system / who built the frontend? Any co-founders,
-  early engineers, or advisors? Full-time vs nights/weekends?
-- What's the specific proof you can EXECUTE (this repo: ~180 tests, 86 skills, full ledger+agent
-  stack — built by whom, over what period)?
+✅ RESOLVED (founder, M13 grill):
+- **构成** = Solo 全栈创始人，独立建成全栈（后端 agentic 编排 + 确定性 ledger + 前端），无联合创始人。
+- **本模块重点 = "为什么我们同时懂金融/经济 与 AI/技术"**（模块标题本意）；**不写**人数/全职兼职/投入状态。
+- 财务侧资历更新：**HKU 商学院（经济金融）+ 在香港头部家族的家族办公室工作**（比"一家家办"更强的锚）。
+
+### Module 13 — 叙事骨架 (grounded; spine = 稀有的双域交点)
+
+**1. 核心论点：做成 Vestry 需要同时深懂两个世界，而这两类人极少重叠。** 一边是专业财务与经济——家办/机构
+真正在用的那套方法论、以及触碰普通人财务的监管边界；另一边是能真正建出生产级 agentic 系统的工程能力。
+懂金融的人通常建不出可靠的多步 AI 系统；AI 工程师通常不懂家办级方法论与 advice/guidance 边界。Vestry 的
+创始人正好站在这个交点上。
+
+**2. 财务 / 经济这一侧：不是读来的，是亲眼所见。** 创始人毕业于 HKU 商学院（经济金融），现就职于香港
+**头部家族的家族办公室**——第一手看清高端财富管理实际如何运转，以及它**为什么在结构上服务不了更多人**
+（M2 的成本机制、排除阶梯，是工作现场的观察，而非二手资料）。这决定了 Vestry 把"家办四件事"对到了
+真问题上，也是产品里那套专业方法论的来源。
+
+**3. AI / 技术这一侧：一个人把全栈建了出来。** 创始人独立建成全栈系统——后端 agentic 编排、确定性复式
+账本与金融工程引擎、数字核验闸门、以及面向用户的完整应用与前端。执行力可客观验证（OUTCOME 级，不展开
+底牌）：200+ 测试模块、38 个数据库迁移、结构化日志与链路追踪的全栈 ledger + agent 系统——是生产级工程，
+不是演示原型。
+
+**4. 交点的意义：正因两侧都懂，才做得出这件难做的事。** 把家办级专业方法论"编译"成可信软件（M8 的核心
+护城河）、把数字核验与人审闸门做成天生合规的架构（M9）、并踩准 advice/guidance 的边界——这三件都要求
+同时具备金融判断与工程实现。单懂任一侧都不够。
+
+**5. 创始人-市场契合（founder-market fit）：本人就是用户。** 创始人自身就是跨境、多账户、多币种复杂度的
+当事人，自用产品、在自己的真实账本上迭代——既是建造者，也是第一个被服务的目标用户。
 
 ## Module 14 — Key assumptions & validation plan (PoC milestones & results)
 
@@ -768,21 +970,81 @@ tone). Entry-automation = enabler of M1 + contributor to M3 (NOT a standalone mo
 - Riskiest assumptions to validate: (a) people will trust an AI for real money decisions; (b) they'll
   make Vestry the decision entry point; (c) willingness to pay; (d) retention via flywheel.
 
-❓GRILL M14:
-- What have you ACTUALLY validated so far? Any users besides yourself? Any usage data, retention
-  signal, qualitative quotes? (Be honest — pre-traction is fine, we'll frame it as PoC.)
-- Define the next 2–3 falsifiable milestones (e.g., "N alpha users, X% weekly active, Y said they'd
-  pay $Z") that the raise is supposed to buy.
+✅ RESOLVED (founder, M14 grill):
+- **当前验证状态** = **仅创始人自用，尚无外部用户**（pure pre-traction）。诚实框为 PoC：**产品能力已证、
+  市场需求待验**，二者分清。
+- **raise 要买的 2–3 个可证伪里程碑** = ① N 名活跃 alpha（50–100）+ X% 周活留存；② Y% 把 Vestry 当决策
+  入口 / 口头愿付 $Z；③ 单体经济验证（实测单用户 token 成本落入毛利目标）。下方数字为工作目标值、可调。
+
+### Module 14 — 叙事骨架 (grounded; 诚实 PoC + 可证伪里程碑)
+
+**1. 阶段定性：技术 MVP 完成，进入市场验证；当前仅创始人自用。** 我们不夸大——除创始人本人在自己的真实
+账本上长期使用外，**尚无外部用户**。因此本模块严格区分两件事：**"产品能不能做到"已经被证明（技术 PoC）**，
+而**"市场会不会买"仍待验证（市场 PoC）**。把这条线划清楚，是这份计划的诚实底色。
+
+**2. 已验证的部分（技术 PoC，均可现场演示）。** 真实账本理解、主动澄清式提问、定量分析、每个数字可溯源、
+专业方法论的调用流程、以及随使用沉淀的长期个性化（记忆）——这些都已实现且可演示。也就是说，"一个软件能
+像专业财务办公室那样在真实账本上推理"这件事本身，已经不是假设。
+
+**3. 尚待验证的最危险假设（诚实列出）。** 真正的不确定性在市场侧：(a) 人是否愿意把真金白银的决策交给 AI；
+(b) 是否会把 Vestry 当作财务**决策入口**（而非偶尔一问）；(c) 付费意愿与价位；(d) 飞轮是否真能驱动留存。
+这四条决定生意是否成立，而它们目前都**尚未**被外部数据验证。
+
+**4. raise 要买的可证伪里程碑（达不到即为负信号）。**
+   - **里程碑一 — 真实使用与留存（验证 a + d）：** 招募并激活 **50–100 名活跃 alpha 用户**，周活留存
+     **≥ 40%**（工作目标，可调）。
+   - **里程碑二 — 决策入口与付费意愿（验证 b + c）：** **≥ 50%** 的活跃用户把 Vestry 当作某个真实财务
+     决策的入口，且对 **$180–300/年** 价位给出明确口头付费承诺（或试用转付费）。
+   - **里程碑三 — 单体经济验证（验证 M11 假设）：** 实测单活跃用户月推理成本落入毛利目标区间
+     （工作目标 ≤ $3–4/月，对应早期 ≥ 70% 毛利路径）。
+
+**5. 诚实标注。** 上述均为**计划中的验证里程碑**，不是已达成结果；具体数字为工作目标、将随 alpha 数据
+校准，并据此回填 M15 的财务预测。我们把"被证伪"当作有价值的信号，而非要规避的风险。
 
 ## Module 15 — Financial projections (3–5yr P&L)
 
 [HAVE]
 - Inputs needed: pricing, conversion, CAC, token COGS, infra, headcount plan, churn.
 
-❓GRILL M15:
-- Do you have any numbers yet, or should I build a labeled bottoms-up model from assumptions (users,
-  price, conversion, COGS, burn) with explicit ranges? What headcount do you plan post-raise?
-- Target: when do you want to show breakeven vs. growth-stage burn?
+✅ RESOLVED (founder, M15 grill): 按**标注假设建自下而上 3–5 年模型**（用户/价/转化/COGS/burn + 区间 +
+三情景），全部假设明标。下方为中性情景；悲观/乐观见敏感性。**这是假设模型，不是预测承诺**，alpha 数据
+（M14）落地后回填重算。
+
+### Module 15 — 模型假设（全部为假设，labeled）
+- **ARPU** = **$200/年**（M11 区间 $180–300 取中；Pro 订阅，试用转付费，无永久免费层）。
+- **付费用户爬坡（期末，中性）**：Y1 500 → Y2 2,500 → Y3 10,000 → Y4 25,000 → Y5 50,000。
+  锚定校验：Y5 的 50k ≈ 港新滩头可触达约 100 万人的 **~5%**，仍 ≪ SAM（~2,000 万）→ 不依赖乐观渗透。
+- **毛利率**（agentic token + 基础设施，随规模与 LLMflation 改善）：Y1 60% → Y2 68% → Y3 75% →
+  Y4 80% → Y5 83%。
+- **人数（中性）**：Y1 ~3（创始人 + 1–2 工程师）→ Y2 ~6 → Y3 ~12 → Y4 ~20 → Y5 ~30。
+- **OpEx**（人力为主 + GTM + 合规法律 + G&A）：Y1 $0.5M → Y2 $1.2M → Y3 $2.8M → Y4 $5.0M → Y5 $7.5M。
+- **流失/留存、转化、CAC**：以 M14 里程碑（周活留存 ≥40%、试用转付费、内容/口碑低 CAC）为隐含驱动，
+  数值待 alpha 校准。
+
+### Module 15 — 中性情景 P&L（USD，假设）
+
+| 年 | 付费用户(期末) | 营收 | 毛利率 | 毛利 | OpEx | EBIT |
+|---|---|---|---|---|---|---|
+| Y1 | 500 | $0.10M | 60% | $0.06M | $0.5M | −$0.44M |
+| Y2 | 2,500 | $0.50M | 68% | $0.34M | $1.2M | −$0.86M |
+| Y3 | 10,000 | $2.0M | 75% | $1.5M | $2.8M | −$1.3M |
+| Y4 | 25,000 | $5.0M | 80% | $4.0M | $5.0M | −$1.0M |
+| Y5 | 50,000 | $10.0M | 83% | $8.3M | $7.5M | **+$0.8M** |
+
+- **盈亏平衡**：中性情景约在 **Y5** 接近/转正。累计经营性消耗（Y1–Y4）约 **−$3.6M** → pre-seed 仅覆盖
+  Y1 的验证阶段，增长阶段需后续 seed / A 轮（接 M16）。
+
+### Module 15 — 敏感性（两个旋钮：用户爬坡 × ARPU）
+- **悲观**：爬坡减半（Y5 ~25k）、ARPU $150 → Y5 ARR ~**$3.75M**，Y5 仍未平衡，需更长 runway / 追加融资。
+- **中性**（上表）：Y5 ARR **$10M**，约 Y5 平衡。
+- **乐观**：爬坡更快（Y5 ~90k）、ARPU $240 → Y5 ARR ~**$21.6M**，约 **Y4** 平衡。
+
+### Module 15 — 叙事骨架 (grounded)
+**1.** 这是一个**自下而上、假设明标**的模型，不是预测承诺：先有可触达人群与单客价，再叠加毛利与人力
+节奏，而非自上而下套一个市场份额。**2.** 中性情景下，5 年营收约 $10M ARR、约 Y5 接近盈亏平衡；驱动力是
+订阅营收随付费用户爬坡，毛利随规模与推理降价（LLMflation）从早期 ~60% 收敛到 80%+。**3.** 最敏感的两个
+变量是付费用户爬坡与 ARPU——二者正是 M14 要用 alpha 验证的；数据落地后本表回填重算。**4.** pre-seed 只
+负责买到验证里程碑（M16），不假设它支撑到盈利；增长阶段的消耗由后续融资覆盖。
 
 ## Module 16 — Funding plan, milestones & exit strategy
 
@@ -790,11 +1052,33 @@ tone). Entry-automation = enabler of M1 + contributor to M3 (NOT a standalone mo
 - Footer signals investor outreach already; quick BP describes short-term C-side, long-term B-side
   (tax planning, cross-border, family-office, enterprise financial analysis).
 
-❓GRILL M16:
-- How much are you raising, at what stage (pre-seed/seed), and what milestone does it buy? Use of
-  funds split (eng / GTM / compliance / data)?
-- Runway target post-raise? Any exit thesis (strategic acquirers — wealth platforms, neobanks, family-
-  office software like Turoid; or long-term independent)? Investors will ask even if it's directional.
+✅ RESOLVED (founder, M16 grill):
+- **融资** = **Pre-seed，~$500k–$1M**，买 **12–18 个月 runway**，达成 M14 的三个里程碑（首批付费验证）。
+- **资金用途** = **工程为主（招 1–2 名工程师减 solo 瓶颈）+ GTM（内容 / concierge）+ 少量合规法律意见。**
+- ⚠️ **退出论 = 方向性默认（待创始人确认）**：战略收购方（财富平台 / 新银行 / 家办软件如 Turoid /
+  跨境 fintech）或长期独立订阅生意。
+
+### Module 16 — 叙事骨架 (grounded)
+
+**1. 融资本轮：pre-seed，$500k–$1M，买验证而非增长。** 本轮目标明确——用 12–18 个月跑出 M14 的三个
+可证伪里程碑（真实活跃与留存、决策入口与付费意愿、单体经济验证），把"市场会不会买"这条最大不确定性
+降下来，从而把下一轮 seed 的风险敞口收窄。pre-seed 不假设支撑到盈利（接 M15：它只覆盖 Y1 验证阶段）。
+
+**2. 资金用途（建议拆分，可调）。**
+   - **工程 / 产品 ~55%**：招 1–2 名工程师，减轻 solo 瓶颈，把已建成的全栈系统从技术 MVP 推向可规模化
+     服务首批付费用户。
+   - **GTM ~25%**：低成本、高信任渠道为主——research blog（复用 M8 学术底座）、跨境社区、创始人 concierge
+     （接 M12），不投流烧钱。
+   - **合规 / 法律意见 ~8%**：advice/guidance 边界的法律意见与分市场合规姿态（接 M9），把红线划清楚。
+   - **G&A / 储备 ~12%**：基础设施、运营与缓冲。
+
+**3. 里程碑—融资节奏对齐。** 本轮 pre-seed → 达成 M14 三里程碑 → 以"首批付费 + 单体经济验证"的证据去
+募 seed（增长阶段消耗，对应 M15 的 Y2–Y4）。每一轮买的都是下一组被证伪/被验证的事实，而非空泛增长。
+
+**4. 退出（方向性，投资人必问）。** Vestry 既可作为长期独立的订阅制生意持续经营，也具备清晰的战略退出
+路径：对**财富管理平台、新银行、家办 / 财富软件（如 Turoid）、跨境 fintech** 而言，一套"自有真账本 +
+专业方法论 + 合规可审计架构 + 跨境定位"的资产具有并购价值（补其所缺的用户侧智能与跨境能力）。此处为
+方向性陈述，具体退出策略待创始人确认后定稿。
 
 ---
 
