@@ -3,6 +3,8 @@ import cathayPacificLogoUrl from '@/assets/cathay-pacific-logo.svg'
 import shinjukuHotelRoomUrl from '@/assets/shinjuku-hotel-room.png'
 import tokyoMapUrl from '@/assets/tokyo-map.png'
 import { AccountCardPill } from '@/components/accounts/AccountCardPill'
+import { CardNetworkLogo } from '@/components/accounts/CardNetworkLogo'
+import type { CardNetwork } from '@/components/accounts/cardNetwork'
 import { BudgetPaceTickStrip, MonthlyPaceCard } from '@/components/budgeting/MonthlyPaceCard'
 import { ConfidenceMeter, type MatchConfidence } from '@/components/common'
 import { cn } from '@/lib/utils'
@@ -10,12 +12,22 @@ import { AskQuestionCard } from '@/pages/ChatPage/AskQuestionCard'
 import { ToolPermissionCard } from '@/pages/ChatPage/ToolPermissionCard'
 import type { ToolPermissionState } from '@/pages/ChatPage/types'
 import type { BudgetPlanResponse } from '@/shared/api/budgetPlan'
-import type { FactRow, VerifiedClaim } from '@/shared/api/streaming'
-import { ArrowDown01Icon, InformationCircleIcon, Tick02Icon } from '@hugeicons/core-free-icons'
+import type { AnalysisPart, FactRow, VerifiedClaim } from '@/shared/api/streaming'
+import {
+  Add01Icon,
+  ArrowDown01Icon,
+  ArrowLeft01Icon,
+  ArrowRight01Icon,
+  ArrowUp01Icon,
+  Globe02Icon,
+  InformationCircleIcon,
+  Tick02Icon,
+} from '@hugeicons/core-free-icons'
 import { HugeiconsIcon } from '@hugeicons/react'
 import { type PanInfo, animate, motion, useMotionValue } from 'framer-motion'
 import { type ReactNode, startTransition, useCallback, useEffect, useRef, useState } from 'react'
 import { Link } from 'react-router-dom'
+import { StructuredDocumentRenderer } from '../widgets'
 import { FactSpan } from '../widgets/FactSpan'
 import {
   EDUCATION_90_CONFIDENCE_ROLLFORWARD,
@@ -30,18 +42,18 @@ import {
   DEMO_BUDGET_FACTS,
   DEMO_BUDGET_GROUP,
   DEMO_BUDGET_VERIFICATIONS,
-  DEMO_FACTS,
+  DEMO_CHECKUP_FACTS,
+  DEMO_CHECKUP_MARKDOWN,
+  DEMO_CHECKUP_VERIFICATIONS,
   DEMO_INSTALLMENT_GROUP,
   DEMO_MEMORY,
   DEMO_SKILL_WALL,
   DEMO_SUBSCRIPTION_GROUP,
-  DEMO_VERIFICATIONS,
 } from './mockData'
 import { ScrollReveal } from './motion'
 import {
   AppWindow,
   AssistantBubble,
-  BigTile,
   FeatureBlock,
   SectionTitle,
   SmallTile,
@@ -72,6 +84,7 @@ const ASK_SCALE_STEP = 0.04
 const ASK_DRAG_THRESHOLD = 50
 const ASK_SCROLL_THRESHOLD = 12
 const ASK_SCROLL_COOLDOWN_MS = 260
+const ASK_AUTOPLAY_MS = 4200
 const ASK_STACK_TRANSITION = { type: 'spring', stiffness: 260, damping: 30 } as const
 const ASK_DRAG_RESET_TRANSITION = { type: 'spring', stiffness: 300, damping: 30 } as const
 const ASK_TOP_HEADROOM = ASK_CARD_SPACING * ASK_MAX_VISIBLE_BEHIND
@@ -102,12 +115,16 @@ type AskCardMotionTarget = {
  * matched_terms, match_count, match_basis, per-candidate score).
  */
 
-const MATCH_FIELDS: { label: string; value: string; confidence: MatchConfidence; percent: number }[] =
-  [
-    { label: 'Account', value: '•••• 1638', confidence: 'high', percent: 96 },
-    { label: 'Category', value: 'Food & Dining / Coffee', confidence: 'high', percent: 92 },
-    { label: 'Tag', value: '#Everyday', confidence: 'medium', percent: 71 },
-  ]
+const MATCH_FIELDS: {
+  label: string
+  value: string
+  confidence: MatchConfidence
+  percent: number
+}[] = [
+  { label: 'Account', value: '•••• 1638', confidence: 'high', percent: 96 },
+  { label: 'Category', value: 'Food & Dining / Coffee', confidence: 'high', percent: 92 },
+  { label: 'Tag', value: '#Everyday', confidence: 'medium', percent: 71 },
+]
 
 const MATCH_TERMS = ['starbucks', 'coffee']
 
@@ -280,47 +297,6 @@ function SkillsVignette() {
   )
 }
 
-/** Guardian verification table — every figure re-derived against its source record. */
-const AUDIT_ROWS = [
-  { value: 'HK$214,580', label: 'Liquid balance', source: 'matches get_net_worth', ok: true },
-  { value: 'HK$32,400', label: 'Monthly burn', source: 'matches get_burn_rate', ok: true },
-  { value: 'HK$28,900', label: 'Tokyo cost band', source: 'matches researched sources', ok: true },
-  { value: 'HK$1,200', label: '“typical” hotel rate', source: 'no source record', ok: false },
-]
-
-function AuditVignette() {
-  return (
-    <AppWindow>
-      <div className="text-[11px] text-zinc-400 tracking-tight mb-3.5">
-        Guardian · verifies every number
-      </div>
-      <ul className="divide-y divide-zinc-100">
-        {AUDIT_ROWS.map((row) => (
-          <li key={row.label} className="flex items-baseline gap-3 py-2.5">
-            <span
-              className={`shrink-0 w-1.5 h-1.5 rounded-full translate-y-[-1px] ${
-                row.ok ? 'bg-emerald-600/80' : 'bg-amber-500/90'
-              }`}
-            />
-            <span className="text-[13px] text-zinc-900 tracking-tight tabular-nums">
-              {row.value}
-            </span>
-            <span className="text-[12px] text-zinc-500 tracking-tight truncate">{row.label}</span>
-            <span className="ml-auto shrink-0 text-[11px] text-zinc-400 tracking-tight">
-              {row.source}
-            </span>
-          </li>
-        ))}
-      </ul>
-      <div className="mt-3 pt-3 border-t border-zinc-100">
-        <span className="text-[11px] text-zinc-500 tracking-tight">
-          1 figure had no source record → flagged before it reached you
-        </span>
-      </div>
-    </AppWindow>
-  )
-}
-
 function InstallmentSetupChecklist() {
   return (
     <ul className="space-y-2.5">
@@ -433,12 +409,8 @@ function AttachmentThumb({ variant }: { variant: 'receipt' | 'screenshot' }) {
           <div className="w-[120px] h-[160px] overflow-hidden rounded-lg bg-white shadow-[0_3px_12px_rgba(0,0,0,0.06),0_1px_3px_rgba(0,0,0,0.04)] ring-1 ring-zinc-950/5 flex flex-col p-3.5 select-none shrink-0 text-zinc-900 justify-between">
             <div>
               {/* Top Header Left-aligned */}
-              <div className="font-semibold text-[7px] tracking-tight leading-none">
-                Invoice
-              </div>
-              <div className="font-medium text-[6px] text-[#5ebb7a] leading-none mt-1">
-                RSVPay
-              </div>
+              <div className="font-semibold text-[7px] tracking-tight leading-none">Invoice</div>
+              <div className="font-medium text-[6px] text-[#5ebb7a] leading-none mt-1">RSVPay</div>
 
               {/* Horizontal Divider */}
               <div className="h-[0.5px] bg-zinc-100 mt-3 mb-2.5 w-full shrink-0" />
@@ -570,14 +542,6 @@ const askQuestionPermission = (question: unknown, index: number): ToolPermission
   },
 })
 
-const askQuestionTabLabel = (question: unknown, index: number): string => {
-  if (!question || typeof question !== 'object' || Array.isArray(question)) {
-    return `Clarification ${index + 1}`
-  }
-  const header = (question as Record<string, unknown>).header
-  return typeof header === 'string' && header.trim() ? header : `Clarification ${index + 1}`
-}
-
 function AskQuestionStack() {
   const questions = askQuestionItems()
   const [activeIndex, setActiveIndex] = useState(0)
@@ -641,6 +605,14 @@ function AskQuestionStack() {
       stage.removeEventListener('wheel', handleWheel)
     }
   }, [goTo, safeActive, total])
+
+  useEffect(() => {
+    if (total <= 1 || isDragging) return
+    const id = setInterval(() => {
+      goTo(safeActive + 1)
+    }, ASK_AUTOPLAY_MS)
+    return () => clearInterval(id)
+  }, [goTo, safeActive, total, isDragging])
 
   const reportHeight = useCallback((itemId: string, height: number) => {
     setHeights((current) =>
@@ -761,28 +733,73 @@ function AskQuestionStack() {
             </motion.div>
           )
         })}
-        <div
-          className="absolute top-1/2 -right-16 z-[200] flex -translate-y-1/2 flex-col items-center gap-1.5"
-          role="tablist"
-          aria-label="Clarification questions"
+      </div>
+    </div>
+  )
+}
+
+function ChatInputMock({
+  dark = false,
+  placeholder = 'Reply to confirm the billing day, or ask a follow-up…',
+}: {
+  dark?: boolean
+  placeholder?: string
+}) {
+  return (
+    <div
+      className={cn(
+        'w-full rounded-[20px]',
+        dark
+          ? 'bg-zinc-900 shadow-[0_2px_8px_rgba(0,0,0,0.5),0_18px_48px_-16px_rgba(0,0,0,0.7),inset_0_0_0_1px_rgba(255,255,255,0.04),inset_0_1px_0_rgba(255,255,255,0.07)]'
+          : 'border border-zinc-200/85 bg-white shadow-[0_8px_18px_-18px_rgba(0,0,0,0.18)]'
+      )}
+    >
+      <div className="px-4 pb-1 pt-3">
+        <p
+          className={cn(
+            'min-h-[38px] py-1 pl-1.5 text-[15px] leading-[1.5] tracking-[-0.01em]',
+            dark ? 'text-zinc-500' : 'text-zinc-400'
+          )}
         >
-          {questions.map((question, index) => {
-            const active = index === safeActive
-            return (
-              <button
-                key={`ask-question-tab-${index}`}
-                type="button"
-                role="tab"
-                aria-selected={active}
-                aria-label={askQuestionTabLabel(question, index)}
-                className={cn(
-                  'w-1.5 rounded-full transition-all duration-300',
-                  active ? 'h-5 bg-zinc-900' : 'h-1.5 bg-zinc-300 hover:bg-zinc-400'
-                )}
-                onClick={() => goTo(index)}
-              />
-            )
-          })}
+          {placeholder}
+        </p>
+      </div>
+      <div className="flex items-center justify-between px-4 pb-3 pt-0">
+        <div className="flex items-center gap-0.5">
+          <span
+            className={cn(
+              'flex size-8 items-center justify-center rounded-full',
+              dark ? 'text-zinc-500' : 'text-zinc-400'
+            )}
+          >
+            <HugeiconsIcon icon={Add01Icon} size={20} strokeWidth={1.5} aria-hidden />
+          </span>
+          <span
+            className={cn(
+              'flex size-8 items-center justify-center rounded-full',
+              dark ? 'text-zinc-500' : 'text-zinc-400'
+            )}
+          >
+            <HugeiconsIcon icon={Globe02Icon} size={18} strokeWidth={1.5} aria-hidden />
+          </span>
+        </div>
+        <div className="ml-1 flex items-center gap-1">
+          <span
+            className={cn(
+              'group flex size-7 items-center justify-center rounded-full transition-colors duration-150',
+              dark
+                ? 'bg-zinc-100 text-zinc-900 hover:bg-white'
+                : 'bg-zinc-900 text-white hover:bg-zinc-800'
+            )}
+          >
+            <HugeiconsIcon
+              icon={ArrowUp01Icon}
+              size={21}
+              strokeWidth={1.5}
+              className="opacity-90"
+              aria-hidden
+            />
+          </span>
         </div>
       </div>
     </div>
@@ -791,36 +808,91 @@ function AskQuestionStack() {
 
 function AskQuestionToolShowcase() {
   return (
-    <div className="w-full">
+    <div className="flex w-full flex-col gap-5">
       <AskQuestionStack />
+      <ChatInputMock />
     </div>
   )
 }
 
-/** Cited answer — production FactSpan underlines, verified footer. */
-function CitedAnswerVignette() {
+// ---------------------------------------------------------------------------
+// Mention showcase — typing @ surfaces a live account picker inline.
+// ---------------------------------------------------------------------------
+
+const MENTION_ACCOUNTS: { name: string; last4: string; network: CardNetwork }[] = [
+  { name: 'HSBC Premier Mastercard', last4: '4821', network: 'mastercard' },
+  { name: 'Standard Chartered Visa Signature', last4: '1638', network: 'visa' },
+  { name: 'Citibank PremierMiles', last4: '9920', network: 'mastercard' },
+  { name: 'DBS UnionPay Platinum', last4: '7705', network: 'unionpay' },
+  { name: 'BOC Great Wall Visa', last4: '5512', network: 'visa' },
+]
+
+function MentionShowcase() {
   return (
-    <AppWindow>
-      <div className="flex justify-end mb-4">
-        <div className="max-w-[85%] rounded-2xl rounded-br-md bg-zinc-100 px-4 py-2.5 text-[13px] text-zinc-800 leading-[1.6] tracking-tight">
-          Can I afford 10 days in Tokyo in March without touching the emergency fund?
-        </div>
+    <div className="mx-auto w-full max-w-[500px]">
+      <div className="rounded-[16px] border border-zinc-200/85 bg-white px-4 py-3.5 shadow-[0_8px_18px_-18px_rgba(0,0,0,0.18)]">
+        <p className="flex flex-wrap items-center gap-x-1.5 gap-y-1 text-[15px] leading-[1.5] tracking-[-0.01em] text-zinc-700">
+          <span>Book ramen 128</span>
+          <span className="inline-flex align-middle">
+            <AccountCardPill
+              variant="account"
+              value="Citibank PremierMiles"
+              accountName="Citibank PremierMiles"
+              cardLast4="9920"
+              network="mastercard"
+              size="sm"
+              fallbackToText={false}
+              className="border-0 bg-zinc-100 py-[5px] pl-1.5 pr-2 text-[0.92em] leading-none"
+            />
+          </span>
+          <span>and uber 278 using</span>
+          <span className="inline-flex items-center">
+            <span className="rounded-[5px] bg-amber-400/20 px-1 py-px font-medium leading-none text-amber-700">
+              @
+            </span>
+            <span className="ml-0.5 inline-block h-[1.05em] w-px bg-zinc-400" aria-hidden />
+          </span>
+        </p>
       </div>
-      <p className="text-[13px] text-zinc-700 leading-[1.75] tracking-tight">
-        Yes — comfortably. Your liquid balance is{' '}
-        <FactSpan fact={DEMO_FACTS.liquid} verification={DEMO_VERIFICATIONS.liquid} /> against an
-        average burn of <FactSpan fact={DEMO_FACTS.burn} verification={DEMO_VERIFICATIONS.burn} /> a
-        month. A researched 10-day Tokyo budget lands around{' '}
-        <FactSpan fact={DEMO_FACTS.trip} verification={DEMO_VERIFICATIONS.trip} />, which leaves
-        your six-month buffer intact in every scenario tested.
-      </p>
-      <div className="mt-4 pt-3.5 border-t border-zinc-100 flex items-center gap-2">
-        <span className="w-1.5 h-1.5 rounded-full bg-emerald-600/80" />
-        <span className="text-[11px] text-zinc-500 tracking-tight">
-          Verified — 3 of 3 figures match the books exactly
-        </span>
+
+      <div className="relative z-10 mt-2 rounded-[16px] border border-zinc-200/70 bg-white p-1.5 shadow-[0_24px_48px_-24px_rgba(0,0,0,0.18)]">
+        <p className="px-3 pb-1 pt-2 text-[13px] text-zinc-400">Mention account</p>
+        <ul className="flex flex-col">
+          {MENTION_ACCOUNTS.map((account, index) => (
+            <li key={account.name}>
+              <div
+                className={cn(
+                  'flex items-center gap-3 rounded-[11px] px-3 py-2.5',
+                  index === 0 && 'bg-zinc-100/80'
+                )}
+              >
+                <span className="flex size-9 shrink-0 items-center justify-center">
+                  <CardNetworkLogo
+                    network={account.network}
+                    surface="light"
+                    tone="brand"
+                    className={cn(
+                      'w-auto',
+                      account.network === 'mastercard'
+                        ? 'h-5'
+                        : account.network === 'visa'
+                          ? 'h-2'
+                          : 'h-4'
+                    )}
+                  />
+                </span>
+                <span className="min-w-0 flex-1 truncate text-[15px] text-zinc-800">
+                  {account.name}
+                </span>
+                <span className="shrink-0 text-[12px] tabular-nums text-zinc-400">
+                  •••• {account.last4}
+                </span>
+              </div>
+            </li>
+          ))}
+        </ul>
       </div>
-    </AppWindow>
+    </div>
   )
 }
 
@@ -935,13 +1007,9 @@ function ScenarioMetricDelta({
 }) {
   return (
     <div className="flex items-baseline gap-1.5 shrink-0">
-      <span className="text-[11px] text-zinc-400 tabular-nums line-through">
-        {before}
-      </span>
+      <span className="text-[11px] text-zinc-400 tabular-nums line-through">{before}</span>
       <span className="text-[11px] text-zinc-300">→</span>
-      <span className="text-[12px] font-semibold tabular-nums text-zinc-900">
-        {after}
-      </span>
+      <span className="text-[12px] font-semibold tabular-nums text-zinc-900">{after}</span>
     </div>
   )
 }
@@ -1022,8 +1090,8 @@ function BudgetApprovalPaceCard() {
             See the budget impact in context.
           </h3>
           <p className="mt-4 max-w-[48ch] text-[18px] md:text-[21px] leading-[1.45] tracking-[-0.015em] text-zinc-500">
-            Each recurring bill is measured against remaining room, committed spend, and
-            month-end risk.
+            Each recurring bill is measured against remaining room, committed spend, and month-end
+            risk.
           </p>
         </div>
       </div>
@@ -1034,7 +1102,10 @@ function BudgetApprovalPaceCard() {
 function ScenarioVignette() {
   return (
     <div className="flex flex-col gap-5">
-      <UserBubble>Model a 14-day family trip to Tokyo this June (2 adults, 2 kids) with business class flights and luxury suites matching our standards.</UserBubble>
+      <UserBubble>
+        Model a 14-day family trip to Tokyo this June (2 adults, 2 kids) with business class flights
+        and luxury suites matching our standards.
+      </UserBubble>
       <TravelResearchFooter />
       <AppWindow>
         <div className="pb-3">
@@ -1042,14 +1113,21 @@ function ScenarioVignette() {
             Optimal choice is the Base plan.
           </div>
           <p className="mt-1.5 text-[11px] leading-[1.6] text-zinc-500 tracking-tight">
-            I’ve cross-referenced live Tokyo rates against your travel history. The Ultra plan (Aman Suite, First Class) is liquid-supported, but funding its HK$650,000 outlay by trimming equity would trigger an estimated HK$42,000 in capital gains tax and push your portfolio deployment back by 4.1 months. The Base plan at HK$350,000, funded from your accumulated Q2 dividends, leaves your compounding untouched—investment delay stays at 1.2 months while matching your Aman and Cathay business-class standards.
+            I’ve cross-referenced live Tokyo rates against your travel history. The Ultra plan (Aman
+            Suite, First Class) is liquid-supported, but funding its HK$650,000 outlay by trimming
+            equity would trigger an estimated HK$42,000 in capital gains tax and push your portfolio
+            deployment back by 4.1 months. The Base plan at HK$350,000, funded from your accumulated
+            Q2 dividends, leaves your compounding untouched—investment delay stays at 1.2 months
+            while matching your Aman and Cathay business-class standards.
           </p>
         </div>
         <div
           className="relative mt-2"
           style={{
-            WebkitMaskImage: 'linear-gradient(to bottom, transparent, white 55px, white calc(100% - 55px), transparent)',
-            maskImage: 'linear-gradient(to bottom, transparent, white 55px, white calc(100% - 55px), transparent)',
+            WebkitMaskImage:
+              'linear-gradient(to bottom, transparent, white 55px, white calc(100% - 55px), transparent)',
+            maskImage:
+              'linear-gradient(to bottom, transparent, white 55px, white calc(100% - 55px), transparent)',
           }}
         >
           <div className="divide-y divide-zinc-100">
@@ -1072,10 +1150,7 @@ function ScenarioVignette() {
                   <HkdAmount amount={s.total} />
                 </span>
                 <div className="ml-auto flex items-center gap-4 shrink-0">
-                  <ScenarioMetricDelta
-                    before={s.runway.before}
-                    after={s.runway.after}
-                  />
+                  <ScenarioMetricDelta before={s.runway.before} after={s.runway.after} />
                   <div className="flex items-center gap-1 shrink-0 text-zinc-900">
                     <HugeiconsIcon
                       icon={ArrowDown01Icon}
@@ -1084,9 +1159,7 @@ function ScenarioVignette() {
                       className="text-zinc-400"
                       aria-hidden
                     />
-                    <span className="text-[12px] font-semibold tabular-nums">
-                      {s.drag}
-                    </span>
+                    <span className="text-[12px] font-semibold tabular-nums">{s.drag}</span>
                   </div>
                 </div>
               </div>
@@ -1161,9 +1234,7 @@ function FlightCheckCard() {
     `radial-gradient(circle ${notchRadius}px at 100% calc(100% - ${notchY}px), transparent ${notchRadius}px, #000 ${notchRadius + 0.5}px)`
 
   return (
-    <div
-      className="[filter:drop-shadow(0_1px_2px_rgba(0,0,0,0.04))_drop-shadow(0_8px_28px_rgba(0,0,0,0.06))]"
-    >
+    <div className="[filter:drop-shadow(0_1px_2px_rgba(0,0,0,0.04))_drop-shadow(0_8px_28px_rgba(0,0,0,0.06))]">
       <div
         className="relative rounded-[18px] border border-zinc-900/[0.06] bg-white px-4 pt-4"
         style={{
@@ -1268,11 +1339,7 @@ function FlightCheckCard() {
 }
 
 /** Favicon stack preview — total source count shown separately. */
-const TRAVEL_SOURCE_STACK = [
-  'booking.com',
-  'cathaypacific.com',
-  'japan-guide.com',
-] as const
+const TRAVEL_SOURCE_STACK = ['booking.com', 'cathaypacific.com', 'japan-guide.com'] as const
 
 const TRAVEL_SOURCE_COUNT = 8
 
@@ -1345,9 +1412,7 @@ function DiningTransportCard() {
             <span className="text-[15px] font-medium tracking-tight text-zinc-900">
               <HkdAmount amount="60,000" className="proportional-nums" />
             </span>
-            <span className="text-[10px] tracking-tight text-zinc-400">
-              / 14 days
-            </span>
+            <span className="text-[10px] tracking-tight text-zinc-400">/ 14 days</span>
           </span>
         </div>
       </div>
@@ -1373,7 +1438,9 @@ function HkdAmount({
   className?: string
 }) {
   return (
-    <span className={cn('inline-flex items-baseline gap-1 whitespace-nowrap tabular-nums', className)}>
+    <span
+      className={cn('inline-flex items-baseline gap-1 whitespace-nowrap tabular-nums', className)}
+    >
       <span>{amount}</span>
       <span className="text-[0.72em] font-normal leading-none tracking-normal opacity-70">HKD</span>
     </span>
@@ -1540,10 +1607,7 @@ const AFFORDABILITY_VERIFICATIONS: Record<keyof typeof AFFORDABILITY_FACTS, Veri
 
 function AffordabilityFactSpan({ name }: { name: keyof typeof AFFORDABILITY_FACTS }) {
   return (
-    <FactSpan
-      fact={AFFORDABILITY_FACTS[name]}
-      verification={AFFORDABILITY_VERIFICATIONS[name]}
-    />
+    <FactSpan fact={AFFORDABILITY_FACTS[name]} verification={AFFORDABILITY_VERIFICATIONS[name]} />
   )
 }
 
@@ -1571,9 +1635,7 @@ function AppleVisionProCheckCard() {
           <div className="text-[15px] font-semibold leading-tight tracking-tight text-zinc-900">
             Apple Vision Pro
           </div>
-          <div className="mt-0.5 text-[12px] tracking-tight text-zinc-400">
-            Storage : 256GB
-          </div>
+          <div className="mt-0.5 text-[12px] tracking-tight text-zinc-400">Storage : 256GB</div>
           <div className="mt-1.5 flex items-baseline justify-between gap-2 text-[15px] font-medium proportional-nums tracking-tight text-zinc-900">
             <HkdAmount amount="28,999" className="proportional-nums" />
             <span className="text-[11px] font-normal text-zinc-400">x2</span>
@@ -1595,11 +1657,7 @@ function AppleVisionProCheckCard() {
   )
 }
 
-const APPLE_VISION_SOURCE_STACK = [
-  'apple.com',
-  'fortress.com.hk',
-  'price.com.hk',
-] as const
+const APPLE_VISION_SOURCE_STACK = ['apple.com', 'fortress.com.hk', 'price.com.hk'] as const
 
 const APPLE_VISION_SOURCE_COUNT = 4
 
@@ -1677,22 +1735,36 @@ function AppleVisionProVignette() {
       ),
       money: true,
     },
-    { label: 'Emergency coverage', before: '16.9 months', after: '15.1 months', note: 'Runway based on current burn rate' },
-    { label: 'Net-burn runway', before: 'stable', after: 'stable', note: 'No monthly recurring expense added' },
+    {
+      label: 'Emergency coverage',
+      before: '16.9 months',
+      after: '15.1 months',
+      note: 'Runway based on current burn rate',
+    },
+    {
+      label: 'Net-burn runway',
+      before: 'stable',
+      after: 'stable',
+      note: 'No monthly recurring expense added',
+    },
     { label: 'Recovery time', after: '4.2 mo', note: 'Months of savings needed to restore cash' },
-    { label: 'Concentration ratio', after: '10.6%', note: 'Two purchases as a share of current net worth' },
+    {
+      label: 'Concentration ratio',
+      after: '10.6%',
+      note: 'Two purchases as a share of current net worth',
+    },
   ]
 
   return (
     <div className="flex flex-col gap-5">
-      <UserBubble>I want to buy two Apple Vision Pros, one for me and one for my wife. Can we afford it?</UserBubble>
+      <UserBubble>
+        I want to buy two Apple Vision Pros, one for me and one for my wife. Can we afford it?
+      </UserBubble>
       <AppleVisionProCheckCard />
       <AppWindow>
         <div className="flex items-start justify-between gap-4 border-b border-zinc-100 pb-3">
           <div>
-            <div className="text-[13px] font-medium tracking-tight text-zinc-900">
-              Spend-shock
-            </div>
+            <div className="text-[13px] font-medium tracking-tight text-zinc-900">Spend-shock</div>
           </div>
           <div className="text-right">
             <div className="text-[20px] font-medium tabular-nums tracking-tight text-zinc-950">
@@ -1767,8 +1839,18 @@ function HomeMoveVignette() {
       meta: { label: 'Savings rate', before: '58%', after: '31%' },
       money: true,
     },
-    { label: 'Fixed-cost drag', before: '42%', after: '69%', note: 'rent replaced by a larger mortgage' },
-    { label: 'Emergency runway', before: '12.0 mo', after: '3.4 mo', note: 'after the down-payment outlay' },
+    {
+      label: 'Fixed-cost drag',
+      before: '42%',
+      after: '69%',
+      note: 'rent replaced by a larger mortgage',
+    },
+    {
+      label: 'Emergency runway',
+      before: '12.0 mo',
+      after: '3.4 mo',
+      note: 'after the down-payment outlay',
+    },
   ]
 
   return (
@@ -1810,10 +1892,7 @@ function HomeMoveVignette() {
             </div>
             <div className={`${COMPOSITION_TRACK} h-2.5`}>
               <div className="h-full bg-zinc-200" style={{ width: '42%' }} />
-              <div
-                className="h-full"
-                style={{ width: '27%', backgroundImage: TICK_FILL_DRAG }}
-              />
+              <div className="h-full" style={{ width: '27%', backgroundImage: TICK_FILL_DRAG }} />
               <div className="h-full bg-zinc-500" style={{ width: '31%' }} />
             </div>
             <div className="mt-1.5 flex w-full text-[10px] tracking-tight text-zinc-400">
@@ -1882,6 +1961,20 @@ function HomeMoveVignette() {
 // ---------------------------------------------------------------------------
 
 export function BooksSection() {
+  const scrollerRef = useRef<HTMLDivElement | null>(null)
+  const carouselGutter = 'max(24px, calc(50% - 600px))'
+  const bookCardWidth = 'min(1200px, calc(100vw - 48px))'
+  // Stack-layout cards (centered, narrower content) hug their content so the
+  // inner→outer padding stays consistent with the wide split-layout cards.
+  const bookCardWidthNarrow = 'min(680px, calc(100vw - 48px))'
+  const scrollBooks = useCallback((direction: -1 | 1) => {
+    const scroller = scrollerRef.current
+    if (!scroller) return
+    const firstCard = scroller.querySelector<HTMLLIElement>('[data-books-card]')
+    const cardStep = firstCard ? firstCard.getBoundingClientRect().width + 20 : scroller.clientWidth
+    scroller.scrollBy({ left: direction * cardStep, behavior: 'smooth' })
+  }, [])
+
   return (
     <section id="books" className="bg-white px-6 md:px-12 py-20 md:py-28">
       <div className="max-w-[1200px] mx-auto">
@@ -1889,104 +1982,170 @@ export function BooksSection() {
           title="No manual bookkeeping"
           sub="No manual entries, no raw logs. Vestry translates natural language directly into structured, verified ledger entries."
         />
+      </div>
 
-        <div className="mt-12 flex flex-col gap-5">
-          <FeatureBlock
-            title="Smart pattern mapping."
-            body="Natural inputs are instantly mapped to your multi-account ledger structure. Vestry automatically identifies merchant patterns, category rules, and payment accounts based on your history."
-            textFooterGap="loose"
-            textFooter={
-              <div className="flex flex-col gap-3">
-                <ChatComposer />
-              </div>
-            }
-            bottomFooter={<DirectBookingChecklist />}
-          >
-            <div className="flex flex-col gap-5">
-              <ToolPermissionCard
-                proposalGroup={DEMO_BOOKING_GROUP}
-                messageId={1}
-                canAct
-                hideActions
-                compactTransactionTable
-                onApproveProposalGroup={noop}
-                onRejectProposalGroup={noop}
-              />
-            </div>
-          </FeatureBlock>
+      <div className="relative left-1/2 mt-12 w-screen -translate-x-1/2 overflow-hidden">
+        <div
+          ref={scrollerRef}
+          className="overflow-x-auto scroll-smooth snap-x snap-mandatory overscroll-x-contain [scrollbar-width:none] [&::-webkit-scrollbar]:hidden"
+          style={{ scrollPaddingInline: carouselGutter }}
+          aria-label="Bookkeeping feature cards"
+        >
+          <ul className="grid grid-flow-col gap-5 pb-12" style={{ paddingInline: carouselGutter }}>
+            <li data-books-card className="snap-start h-full" style={{ width: bookCardWidth }}>
+              <FeatureBlock
+                title="Smart pattern mapping."
+                body="Natural inputs are instantly mapped to your multi-account ledger structure. Vestry automatically identifies merchant patterns, category rules, and payment accounts based on your history."
+                textFooterGap="loose"
+                textFooter={
+                  <div className="flex flex-col gap-3">
+                    <ChatComposer />
+                  </div>
+                }
+                bottomFooter={<DirectBookingChecklist />}
+              >
+                <div className="flex flex-col gap-5">
+                  <ToolPermissionCard
+                    proposalGroup={DEMO_BOOKING_GROUP}
+                    messageId={1}
+                    canAct
+                    hideActions
+                    compactTransactionTable
+                    onApproveProposalGroup={noop}
+                    onRejectProposalGroup={noop}
+                  />
+                </div>
+              </FeatureBlock>
+            </li>
 
-          <FeatureBlock
-            delay={0.03}
-            layout="stack"
-            title="Interactive validation, zero guesswork."
-            body="To maintain absolute ledger integrity, Vestry never guesses or assumes when details are missing. It prompts you with targeted micro-questions to clarify splits, cards, or terms before any entry is committed."
-          >
-            <AskQuestionToolShowcase />
-          </FeatureBlock>
+            <li
+              data-books-card
+              className="snap-start h-full"
+              style={{ width: bookCardWidthNarrow }}
+            >
+              <FeatureBlock
+                delay={0.03}
+                layout="stack"
+                title="Interactive validation, zero guesswork."
+                body="To maintain absolute ledger integrity, Vestry never guesses or assumes when details are missing. It prompts you with targeted micro-questions to clarify splits, cards, or terms before any entry is committed."
+              >
+                <AskQuestionToolShowcase />
+              </FeatureBlock>
+            </li>
 
-          <FeatureBlock
-            title="Debt and amortization schedules."
-            body="Complex structures like interest-free installment loans are handled automatically. Vestry maps outstanding liabilities on your balance sheet and sets up the 12-month payment schedule from a single sentence."
-            textFooterGap="loose"
-            textFooter={
-              <div className="flex flex-col gap-4">
-                <UserBubble tone="paper">
-                  I bought an iPhone 17 Pro for HK$10,999 on my usual instalment card, split into 12
-                  interest-free monthly payments starting today.
-                </UserBubble>
-                <AssistantBubble>Split across 12 monthly payments on the instalment card.</AssistantBubble>
-              </div>
-            }
-            bottomFooter={<InstallmentSetupChecklist />}
-          >
-            <div className="flex flex-col gap-5">
-              <ToolPermissionCard
-                proposalGroup={DEMO_INSTALLMENT_GROUP}
-                messageId={2}
-                canAct
-                hideActions
-                onApproveProposalGroup={noop}
-                onRejectProposalGroup={noop}
-              />
-            </div>
-          </FeatureBlock>
+            <li data-books-card className="snap-start h-full" style={{ width: bookCardWidth }}>
+              <FeatureBlock
+                title="Debt and amortization schedules."
+                body="Complex structures like interest-free installment loans are handled automatically. Vestry maps outstanding liabilities on your balance sheet and sets up the 12-month payment schedule from a single sentence."
+                textFooterGap="loose"
+                textFooter={
+                  <div className="flex flex-col gap-4">
+                    <UserBubble tone="paper">
+                      I bought an iPhone 17 Pro for HK$10,999 on my usual instalment card, split
+                      into 12 interest-free monthly payments starting today.
+                    </UserBubble>
+                    <AssistantBubble>
+                      Split across 12 monthly payments on the instalment card.
+                    </AssistantBubble>
+                  </div>
+                }
+                bottomFooter={<InstallmentSetupChecklist />}
+              >
+                <div className="flex flex-col gap-5">
+                  <ToolPermissionCard
+                    proposalGroup={DEMO_INSTALLMENT_GROUP}
+                    messageId={2}
+                    canAct
+                    hideActions
+                    onApproveProposalGroup={noop}
+                    onRejectProposalGroup={noop}
+                  />
+                </div>
+              </FeatureBlock>
+            </li>
 
-          <FeatureBlock
-            reverse
-            delay={0.04}
-            title="Subscription and commitment planning."
-            body="Recurring expenses are automatically mapped to their billing cycles, card statement dates, and posting rules, locking future cash commitments onto your balance sheet."
-            textFooterGap="loose"
-            textFooter={
-              <div className="flex flex-col gap-4">
-                <UserBubble tone="paper">
-                  I subscribed to Netflix today for HK$78 per month.
-                </UserBubble>
-                <AssistantBubble>Netflix matched to HSBC Premier Mastercard and a monthly billing cycle.</AssistantBubble>
-              </div>
-            }
-          >
-            <div className="flex flex-col gap-5">
-              <ToolPermissionCard
-                proposalGroup={DEMO_SUBSCRIPTION_GROUP}
-                messageId={3}
-                canAct
-                hideActions
-                onApproveProposalGroup={noop}
-                onRejectProposalGroup={noop}
-              />
-            </div>
-          </FeatureBlock>
+            <li data-books-card className="snap-start h-full" style={{ width: bookCardWidth }}>
+              <FeatureBlock
+                reverse
+                delay={0.04}
+                title="Subscription and commitment planning."
+                body="Recurring expenses are automatically mapped to their billing cycles, card statement dates, and posting rules, locking future cash commitments onto your balance sheet."
+                textFooterGap="loose"
+                textFooter={
+                  <div className="flex flex-col gap-4">
+                    <UserBubble tone="paper">
+                      I subscribed to Netflix today for HK$78 per month.
+                    </UserBubble>
+                    <AssistantBubble>
+                      Netflix matched to HSBC Premier Mastercard and a monthly billing cycle.
+                    </AssistantBubble>
+                  </div>
+                }
+              >
+                <ToolPermissionCard
+                  proposalGroup={DEMO_SUBSCRIPTION_GROUP}
+                  messageId={3}
+                  canAct
+                  hideActions
+                  onApproveProposalGroup={noop}
+                  onRejectProposalGroup={noop}
+                />
+              </FeatureBlock>
+            </li>
 
-          <FeatureBlock
-            layout="stack-visual-first"
-            title="Continuous improvement, built into your books."
-            body="Vestry learns from your spending patterns, flags mismatches, and sharpens account, category, and tag mappings over time."
+            <li
+              data-books-card
+              className="snap-start h-full"
+              style={{ width: bookCardWidthNarrow }}
+            >
+              <FeatureBlock
+                layout="stack-visual-first"
+                title="Continuous improvement, built into your books."
+                body="Vestry learns from your spending patterns, flags mismatches, and sharpens account, category, and tag mappings over time."
+              >
+                <div className="w-full">
+                  <MatchVignette />
+                </div>
+              </FeatureBlock>
+            </li>
+
+            <li
+              data-books-card
+              className="snap-start h-full"
+              style={{ width: bookCardWidthNarrow }}
+            >
+              <FeatureBlock
+                layout="stack"
+                delay={0.05}
+                title="Mention any account, mid-sentence."
+                body="Type @ to pull up a live picker of your cards and accounts. Vestry resolves the exact ledger target inline, so every entry posts to the right place — no menus, no ambiguity."
+              >
+                <MentionShowcase />
+              </FeatureBlock>
+            </li>
+          </ul>
+        </div>
+
+        <div
+          className="mx-auto flex max-w-[1200px] justify-end gap-3 px-0"
+          style={{ paddingInline: carouselGutter }}
+        >
+          <button
+            type="button"
+            onClick={() => scrollBooks(-1)}
+            className="inline-flex size-11 items-center justify-center rounded-full bg-zinc-100 text-zinc-500 transition hover:bg-zinc-200 hover:text-zinc-800 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-zinc-900/15"
+            aria-label="Previous bookkeeping card"
           >
-            <div className="w-full">
-              <MatchVignette />
-            </div>
-          </FeatureBlock>
+            <HugeiconsIcon icon={ArrowLeft01Icon} size={20} strokeWidth={2.25} aria-hidden />
+          </button>
+          <button
+            type="button"
+            onClick={() => scrollBooks(1)}
+            className="inline-flex size-11 items-center justify-center rounded-full bg-zinc-100 text-zinc-500 transition hover:bg-zinc-200 hover:text-zinc-800 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-zinc-900/15"
+            aria-label="Next bookkeeping card"
+          >
+            <HugeiconsIcon icon={ArrowRight01Icon} size={20} strokeWidth={2.25} aria-hidden />
+          </button>
         </div>
       </div>
     </section>
@@ -2017,7 +2176,9 @@ function BudgetStatsVignette() {
   return (
     <AppWindow>
       <div className="flex items-baseline justify-between gap-3">
-        <span className="text-[13px] font-medium tracking-tight text-zinc-900">Food &amp; Dining</span>
+        <span className="text-[13px] font-medium tracking-tight text-zinc-900">
+          Food &amp; Dining
+        </span>
         <span className="text-[11px] text-zinc-500 tracking-tight">Variable · CV 20%</span>
       </div>
       <dl className="mt-3.5 grid grid-cols-2 gap-x-5 gap-y-2.5">
@@ -2056,9 +2217,7 @@ const BUDGET_SCENARIOS = [
 function BudgetScenariosVignette() {
   return (
     <AppWindow>
-      <div className="text-[11px] text-zinc-400 tracking-tight mb-3">
-        Two statistical scenarios
-      </div>
+      <div className="text-[11px] text-zinc-400 tracking-tight mb-3">Two statistical scenarios</div>
       <ul className="space-y-3">
         {BUDGET_SCENARIOS.map((scenario) => (
           <li key={scenario.name} className="flex flex-col gap-0.5">
@@ -2288,7 +2447,10 @@ function EducationExpenseDetailCard() {
             HKIS K-12 + US university
           </div>
           <div className="mt-1.5 flex items-baseline justify-between gap-2 text-[15px] font-medium proportional-nums tracking-tight text-zinc-900">
-            <HkdAmount amount={hkdMAmount(EDUCATION_HONEST.realPresentValue)} className="proportional-nums" />
+            <HkdAmount
+              amount={hkdMAmount(EDUCATION_HONEST.realPresentValue)}
+              className="proportional-nums"
+            />
             <span className="text-[11px] font-normal text-zinc-400">
               {EDUCATION_HONEST.horizonStart}–{EDUCATION_HONEST.horizonEnd}
             </span>
@@ -2317,7 +2479,10 @@ function EducationExpenseDetailCard() {
         <div className="text-right">
           <div className="text-[10px] tracking-tight text-zinc-400">Nominal outflow total</div>
           <div className="mt-0.5 text-[15px] font-medium proportional-nums tracking-tight text-zinc-900">
-            <HkdAmount amount={hkdMAmount(EDUCATION_EXPENSE_DETAIL.nominalTotal)} className="proportional-nums" />
+            <HkdAmount
+              amount={hkdMAmount(EDUCATION_EXPENSE_DETAIL.nominalTotal)}
+              className="proportional-nums"
+            />
           </div>
         </div>
       </div>
@@ -2495,15 +2660,15 @@ function EducationGoalVignette() {
     {
       label: 'Guardrails',
       value: '±20%',
-      note:
-        'Each year, compare saved capital with the tuition still left. If coverage falls too low, increase the top-up in small steps; if it runs well ahead, move more money into safer assets.',
+      note: 'Each year, compare saved capital with the tuition still left. If coverage falls too low, increase the top-up in small steps; if it runs well ahead, move more money into safer assets.',
     },
   ]
 
   return (
     <div className="flex flex-col gap-5">
       <UserBubble>
-        I have 9.6M set aside today. If I need to cover HKIS K-12 and US university, how should I plan it?
+        I have 9.6M set aside today. If I need to cover HKIS K-12 and US university, how should I
+        plan it?
       </UserBubble>
 
       <EducationExpenseDetailCard />
@@ -2554,7 +2719,9 @@ function EducationGoalVignette() {
             </div>
           ))}
         </dl>
+      </AppWindow>
 
+      <AppWindow>
         <EducationLiabilityMiniFigure />
         <EducationFundingTable />
       </AppWindow>
@@ -2631,92 +2798,140 @@ export function BudgetSection() {
 // ---------------------------------------------------------------------------
 
 export function TripExampleSection() {
+  const scrollerRef = useRef<HTMLDivElement | null>(null)
+  const carouselGutter = 'max(24px, calc(50% - 600px))'
+  const tripCardWidth = 'min(1200px, calc(100vw - 48px))'
+  const scrollTrip = useCallback((direction: -1 | 1) => {
+    const scroller = scrollerRef.current
+    if (!scroller) return
+    const firstCard = scroller.querySelector<HTMLLIElement>('[data-trip-card]')
+    const cardStep = firstCard ? firstCard.getBoundingClientRect().width + 20 : scroller.clientWidth
+    scroller.scrollBy({ left: direction * cardStep, behavior: 'smooth' })
+  }, [])
+
   return (
     <section id="trip" className="bg-white px-6 md:px-12 py-20 md:py-28">
       <div className="max-w-[1200px] mx-auto">
-        <SectionTitle
-          title="Guided by numbers, not your emotion."
-        />
+        <SectionTitle title="Guided by numbers, not your emotion." />
+      </div>
 
-        <div className="mt-12 flex flex-col gap-5">
-          <FeatureBlock
-            title="Model lifestyle upgrades against your asset allocation."
-            body="A major commitment like a 14-day family vacation to Tokyo becomes a rigorous test of your portfolio's momentum. Vestry retrieves live luxury travel rates and maps them against your historical standards. By projecting these outlays across your capital call schedules, tax obligations, and investment runway, you can see the true opportunity cost on your net worth long before you book."
-            bottomFooter={<DecisionModelingChecklist />}
-          >
-            <ScenarioVignette />
-          </FeatureBlock>
+      <div className="relative left-1/2 mt-12 w-screen -translate-x-1/2 overflow-hidden">
+        <div
+          ref={scrollerRef}
+          className="overflow-x-auto scroll-smooth snap-x snap-mandatory overscroll-x-contain [scrollbar-width:none] [&::-webkit-scrollbar]:hidden"
+          style={{ scrollPaddingInline: carouselGutter }}
+          aria-label="Decision modeling feature cards"
+        >
+          <ul className="grid grid-flow-col gap-5 pb-12" style={{ paddingInline: carouselGutter }}>
+            <li data-trip-card className="snap-start h-full" style={{ width: tripCardWidth }}>
+              <FeatureBlock
+                title="Model lifestyle upgrades against your asset allocation."
+                body="A major commitment like a 14-day family vacation to Tokyo becomes a rigorous test of your portfolio's momentum. Vestry retrieves live luxury travel rates and maps them against your historical standards. By projecting these outlays across your capital call schedules, tax obligations, and investment runway, you can see the true opportunity cost on your net worth long before you book."
+                bottomFooter={<DecisionModelingChecklist />}
+              >
+                <ScenarioVignette />
+              </FeatureBlock>
+            </li>
 
-          <FeatureBlock
-            title="Model education as a dated liability."
-            body="A school goal is not one savings number. Vestry turns it into dated HKD and USD bills, checks what is funded today, prices the annual top-up, and shows how much confidence each contribution level buys before the university years arrive."
-            textFooter={
-              <div className="flex flex-col gap-3">
-                <AffordabilityAnswerCard>
-                  This education goal is workable, but not automatic. The family has{' '}
-                  {compactHkdM(EDUCATION_HONEST.earmarked)} set aside against a{' '}
-                  {compactHkdM(EDUCATION_HONEST.realPresentValue)} present-value tuition bill. The
-                  required yearly top-up is about {compactHkdK(EDUCATION_FEASIBILITY.requiredLevel)},
-                  while affordable capacity is about {compactHkdK(EDUCATION_FEASIBILITY.affordable)}.
-                  That is why φ ≈ 1.30 means roughly 30% room above the line.
-                </AffordabilityAnswerCard>
-                <Link
-                  to="/research#education-funding-methodology"
-                  className="group inline-flex w-fit items-center gap-2 rounded-md text-[13px] font-medium tracking-tight text-zinc-950 underline decoration-zinc-300 underline-offset-4 transition-colors hover:text-zinc-600 hover:decoration-zinc-600 focus:outline-none focus-visible:ring-2 focus-visible:ring-zinc-900/15"
-                >
-                  See how we came up with this result
-                  <span
-                    aria-hidden
-                    className="transition-transform group-hover:translate-x-0.5"
+            <li data-trip-card className="snap-start h-full" style={{ width: tripCardWidth }}>
+              <FeatureBlock
+                title="Model long-term plans as dated liabilities."
+                body="A long-term plan is not a single savings number. Vestry turns multi-decade goals—from education ladders to retirement and family trusts—into dated cash flow schedules, checks what is funded today, prices the required annual top-up, and shows how much confidence each contribution level buys across the entire horizon."
+                afterTitle={
+                  <Link
+                    to="/research#education-funding-methodology"
+                    className="group inline-flex w-fit items-center gap-2 rounded-md text-[13px] font-medium tracking-tight text-vestry-accent underline decoration-vestry-accent/40 underline-offset-4 transition-colors hover:decoration-vestry-accent focus:outline-none focus-visible:ring-2 focus-visible:ring-vestry-accent/40"
                   >
-                    →
-                  </span>
-                </Link>
-              </div>
-            }
-            reverse
-            delay={0.03}
-          >
-            <EducationGoalVignette />
-          </FeatureBlock>
+                    See how we came up with this result
+                    <span aria-hidden className="transition-transform group-hover:translate-x-0.5">
+                      →
+                    </span>
+                  </Link>
+                }
+                textFooter={
+                  <AffordabilityAnswerCard>
+                    This long-term plan is workable, but not automatic. The family has{' '}
+                    {compactHkdM(EDUCATION_HONEST.earmarked)} set aside against a{' '}
+                    {compactHkdM(EDUCATION_HONEST.realPresentValue)} present-value liability ladder.
+                    The required yearly top-up is about{' '}
+                    {compactHkdK(EDUCATION_FEASIBILITY.requiredLevel)}, while affordable capacity is
+                    about {compactHkdK(EDUCATION_FEASIBILITY.affordable)}. That is why φ ≈ 1.30
+                    means roughly 30% room above the line.
+                  </AffordabilityAnswerCard>
+                }
+                reverse
+                delay={0.03}
+              >
+                <EducationGoalVignette />
+              </FeatureBlock>
+            </li>
 
-          <FeatureBlock
-            title="One-time purchases face a spend-shock test."
-            body="A major one-time purchase is not judged like groceries. Vestry tests post-spend emergency coverage, net-burn runway, recovery months, and concentration ratio before calling it affordable, to protect your long-term wealth trajectory."
-            textFooter={
-              <AffordabilityAnswerCard>
-                Yes, you can afford it, but only as a contained one-time shock. After the purchase, liquid
-                reserves still show <AffordabilityFactSpan name="appleReserveIntact" /> intact and emergency
-                coverage remains at <AffordabilityFactSpan name="appleEmergencyCoverage" />. The main
-                tradeoff is recovery: the purchase is <AffordabilityFactSpan name="appleConcentrationRatio" />{' '}
-                of current net worth and takes <AffordabilityFactSpan name="appleRecoveryTime" /> to
-                rebuild. Buy them only if the next two months do not already need that cash.
-              </AffordabilityAnswerCard>
-            }
-            reverse
-            delay={0.04}
-          >
-            <AppleVisionProVignette />
-          </FeatureBlock>
+            <li data-trip-card className="snap-start h-full" style={{ width: tripCardWidth }}>
+              <FeatureBlock
+                title="One-time purchases face a spend-shock test."
+                body="A major one-time purchase is not judged like groceries. Vestry tests post-spend emergency coverage, net-burn runway, recovery months, and concentration ratio before calling it affordable, to protect your long-term wealth trajectory."
+                textFooter={
+                  <AffordabilityAnswerCard>
+                    Yes, you can afford it, but only as a contained one-time shock. After the
+                    purchase, liquid reserves still show{' '}
+                    <AffordabilityFactSpan name="appleReserveIntact" /> intact and emergency
+                    coverage remains at <AffordabilityFactSpan name="appleEmergencyCoverage" />. The
+                    main tradeoff is recovery: the purchase is{' '}
+                    <AffordabilityFactSpan name="appleConcentrationRatio" /> of current net worth
+                    and takes <AffordabilityFactSpan name="appleRecoveryTime" /> to rebuild. Buy
+                    them only if the next two months do not already need that cash.
+                  </AffordabilityAnswerCard>
+                }
+                reverse
+                delay={0.04}
+              >
+                <AppleVisionProVignette />
+              </FeatureBlock>
+            </li>
 
-          <FeatureBlock
-            title="Moving home gets the balance-sheet version."
-            body="A home move includes the down payment, closing costs, mortgage payment, fixed-cost share, debt-service load, net cash flow, and reserve coverage. The judgment is about monthly drag, not just cash on hand."
-            textFooter={
-              <AffordabilityAnswerCard>
-                Not yet. The move still leaves monthly surplus, but the quality of that surplus gets
-                weaker: savings rate falls to <AffordabilityFactSpan name="homeSavingsRateAfter" />,
-                fixed costs take <AffordabilityFactSpan name="homeFixedCostDrag" /> of income, and
-                emergency runway compresses to <AffordabilityFactSpan name="homeEmergencyRunway" />.
-                The decision is not blocked forever; it needs either a lower mortgage payment, a
-                larger cash reserve, or a higher income floor before the move is comfortable.
-              </AffordabilityAnswerCard>
-            }
-            delay={0.08}
-          >
-            <HomeMoveVignette />
-          </FeatureBlock>
+            <li data-trip-card className="snap-start h-full" style={{ width: tripCardWidth }}>
+              <FeatureBlock
+                title="Moving home gets the balance-sheet version."
+                body="A home move includes the down payment, closing costs, mortgage payment, fixed-cost share, debt-service load, net cash flow, and reserve coverage. The judgment is about monthly drag, not just cash on hand."
+                textFooter={
+                  <AffordabilityAnswerCard>
+                    Not yet. The move still leaves monthly surplus, but the quality of that surplus
+                    gets weaker: savings rate falls to{' '}
+                    <AffordabilityFactSpan name="homeSavingsRateAfter" />, fixed costs take{' '}
+                    <AffordabilityFactSpan name="homeFixedCostDrag" /> of income, and emergency
+                    runway compresses to <AffordabilityFactSpan name="homeEmergencyRunway" />. The
+                    decision is not blocked forever; it needs either a lower mortgage payment, a
+                    larger cash reserve, or a higher income floor before the move is comfortable.
+                  </AffordabilityAnswerCard>
+                }
+                delay={0.08}
+              >
+                <HomeMoveVignette />
+              </FeatureBlock>
+            </li>
+          </ul>
+        </div>
 
+        <div
+          className="mx-auto flex max-w-[1200px] justify-end gap-3 px-0"
+          style={{ paddingInline: carouselGutter }}
+        >
+          <button
+            type="button"
+            onClick={() => scrollTrip(-1)}
+            className="inline-flex size-11 items-center justify-center rounded-full bg-zinc-100 text-zinc-500 transition hover:bg-zinc-200 hover:text-zinc-800 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-zinc-900/15"
+            aria-label="Previous decision modeling card"
+          >
+            <HugeiconsIcon icon={ArrowLeft01Icon} size={20} strokeWidth={2.25} aria-hidden />
+          </button>
+          <button
+            type="button"
+            onClick={() => scrollTrip(1)}
+            className="inline-flex size-11 items-center justify-center rounded-full bg-zinc-100 text-zinc-500 transition hover:bg-zinc-200 hover:text-zinc-800 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-zinc-900/15"
+            aria-label="Next decision modeling card"
+          >
+            <HugeiconsIcon icon={ArrowRight01Icon} size={20} strokeWidth={2.25} aria-hidden />
+          </button>
         </div>
       </div>
     </section>
@@ -2724,33 +2939,72 @@ export function TripExampleSection() {
 }
 
 // ---------------------------------------------------------------------------
-// Section C — Answers you can trust, to the number.
+// Citation spotlight — a dimmed wall of verified answer behind one bright,
+// pinned citation source card. Mirrors the production chat surface: the
+// background is the real StructuredDocumentRenderer answer; the foreground
+// is a static blow-up of a single FactSpan source popover.
 // ---------------------------------------------------------------------------
 
-export function CitationSection() {
-  return (
-    <section id="citation" className="bg-white px-6 md:px-12 py-20 md:py-28">
-      <div className="max-w-[1200px] mx-auto">
-        <SectionTitle
-          title="Answers you can trust — to the number."
-          sub="The model reasons about your money but never invents a figure. Every number in an answer is cited to the record it came from, and re-checked against your books before you read it."
-        />
+const SPOTLIGHT_ANSWER_PARTS: AnalysisPart[] = [{ type: 'text', text: DEMO_CHECKUP_MARKDOWN }]
 
-        <div className="mt-12 grid grid-cols-1 lg:grid-cols-2 gap-5">
-          <BigTile
-            title="Every figure, underlined and cited."
-            body="The model reasons about your money — it never invents a number. Each figure in the answer cites the exact record it came from; tap it to see the source."
-          >
-            <CitedAnswerVignette />
-          </BigTile>
-          <BigTile
-            delay={0.06}
-            title="Guardian verifies every number."
-            body="Before an answer ships, Guardian re-derives every standalone figure against the record it cites. Anything it can’t tie to a source is flagged before it reaches you. For high-stakes plans, an optional second-model critic can audit the draft too."
-          >
-            <AuditVignette />
-          </BigTile>
-        </div>
+// Local typographic scale-down so the chat surface reads as a dense background
+// document rather than the 16px production size. Colours are inverted to light
+// because the spotlight wall is a dark surface (the renderer ships dark text).
+const SPOTLIGHT_ANSWER_TYPOGRAPHY = [
+  '[&>div]:!text-[13px] [&>div]:!leading-[1.55]',
+  '[&_p]:!text-[13px] [&_p]:!leading-[1.55] [&_p]:!mb-2.5 [&_p]:!text-zinc-300',
+  '[&_li]:!text-[13px] [&_li]:!leading-[1.55] [&_li]:!text-zinc-300',
+  '[&_ul]:!my-2.5 [&_ol]:!my-2.5 [&_ul]:!space-y-1.5 [&_ol]:!space-y-1.5',
+  '[&_h1]:!text-[18px] [&_h1]:!mb-3 [&_h1]:!text-white',
+  '[&_h2]:!text-[14px] [&_h2]:!mt-5 [&_h2]:!mb-2 [&_h2]:!text-zinc-100',
+  '[&_h3]:!text-[13px] [&_h3]:!mt-4 [&_h3]:!mb-2 [&_h3]:!text-zinc-200',
+  '[&_strong]:!text-white',
+  '[&_table]:!my-3 [&_td]:!py-1.5 [&_td]:!text-[12.5px] [&_td]:!text-zinc-300 [&_th]:!py-1.5 [&_th]:!text-zinc-400',
+  '[&_thead]:!border-white/10 [&_tr]:!border-white/10',
+  '[&_button]:!text-zinc-200',
+].join(' ')
+
+export function CitationSpotlightSection() {
+  return (
+    <section
+      id="citation"
+      data-landing-nav-theme="dark"
+      className="relative overflow-hidden bg-zinc-950 px-6 py-24 md:px-12 md:py-32"
+    >
+      <div className="relative z-10 mx-auto max-w-[1100px]">
+        <ScrollReveal className="mx-auto max-w-[900px] text-center">
+          <p className="mb-2 text-[14px] font-medium tracking-tight text-[#FF791B] md:text-[15px]">
+            Citation
+          </p>
+          <h2 className="text-[44px] font-medium leading-[1.02] tracking-[-0.025em] text-white text-balance md:text-[72px]">
+            Tap any number. See exactly where it came from.
+          </h2>
+        </ScrollReveal>
+
+        <ScrollReveal y={32} delay={0.1} className="relative mx-auto mt-16 max-w-[760px] md:mt-20">
+          {/* The real answer surface in full — no chrome, sitting directly on the
+              black section. Its FactSpan numbers carry their own source popovers,
+              so hovering any figure reveals its citation. */}
+          <div className="relative max-h-[760px] overflow-hidden">
+            <div className={SPOTLIGHT_ANSWER_TYPOGRAPHY}>
+              <StructuredDocumentRenderer
+                parts={SPOTLIGHT_ANSWER_PARTS}
+                facts={DEMO_CHECKUP_FACTS}
+                verifiedClaims={DEMO_CHECKUP_VERIFICATIONS}
+                factHoverTone="dark"
+                pinnedFactId="net_worth"
+              />
+            </div>
+            {/* Fade the top and bottom of the message into the black section. */}
+            <div className="pointer-events-none absolute inset-x-0 top-0 h-28 bg-gradient-to-b from-zinc-950 to-transparent" />
+            <div className="pointer-events-none absolute inset-x-0 bottom-0 h-28 bg-gradient-to-t from-zinc-950 to-transparent" />
+          </div>
+
+          {/* Chat input below the answer — dark, sitting on the black section. */}
+          <div className="mt-6">
+            <ChatInputMock dark placeholder="Ask a follow-up about your finances…" />
+          </div>
+        </ScrollReveal>
       </div>
     </section>
   )

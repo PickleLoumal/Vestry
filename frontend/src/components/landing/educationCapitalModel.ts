@@ -650,11 +650,114 @@ export const EDUCATION_FEASIBILITY = {
   gap: 1_860_844,
   requiredLevel: 184_000,
   requiredGrowing: 156_000,
+  requiredInclDebenture: 327_000,
+  requiredElite: 377_000,
   growthRate: 0.03,
   affordable: 240_000,
   phi: 1.3,
+  phiDebenture: 0.73,
+  phiNaive: 3.3,
   buildYears: 13,
   fundingRate: 0.045,
+} as const
+
+/**
+ * The naive single-bullet DCF baseline the paper dismantles (§5.2). One 2038
+ * lump sum discounted at a flat 4.5%, producing the "94% funded" artifact.
+ */
+export const EDUCATION_NAIVE = {
+  bulletYear: 2038,
+  target: 17_400_000,
+  discountRate: 0.045,
+  presentValue: 10_260_000,
+  fundedRatio: 0.936,
+  requiredAnnual: 72_000,
+} as const
+
+/**
+ * Discount-rate sensitivity of the honest funded ratio (§5.4 Table). Holding the
+ * real ladder fixed and varying r_d across the base (US-average) and elite (US
+ * Ivy) university paths. Audited output of worked_example_cashflows.py.
+ */
+export const EDUCATION_DISCOUNT_SENSITIVITY = [
+  {
+    scenario: 'Base (US-average)',
+    nominal: 19_103_220,
+    pv45: 11_460_844,
+    fr45: 0.838,
+    pv30: 13_480_000,
+    fr30: 0.712,
+    pv20: 15_080_000,
+    fr20: 0.636,
+  },
+  {
+    scenario: 'High (US elite)',
+    nominal: 23_060_000,
+    pv45: 13_410_000,
+    fr45: 0.716,
+    pv30: 15_940_000,
+    fr30: 0.602,
+    pv20: 17_960_000,
+    fr20: 0.535,
+  },
+] as const
+
+/**
+ * Debenture correction (§5.5). The HK$3.0M HKIS debenture is a restricted,
+ * par-refundable deposit; only its opportunity cost enters the plan.
+ */
+export const EDUCATION_DEBENTURE = {
+  face: 3_000_000,
+  holdYears: 15,
+  redemptionYear: 2041,
+  opportunityCost: 1_450_000,
+  effectivePvBase: 12_910_000,
+  fundedRatioBase: 0.744,
+  effectivePvElite: 14_860_000,
+  fundedRatioElite: 0.646,
+} as const
+
+/**
+ * Glide-path-conditioned Monte Carlo outcomes (§5.8 Table), 20,000 seeded paths.
+ * A path "succeeds" only if every 2026–2045 payment is met in full. Computed
+ * output of monte_carlo_engine.py (seed 20,260,621).
+ */
+export const EDUCATION_STOCHASTIC = [
+  {
+    contribution: 184_000,
+    note: 'Deterministic “fully funded”',
+    pSucc: 0.559,
+    gcMean: 0.903,
+    gcP10: 0.663,
+  },
+  {
+    contribution: 240_000,
+    note: 'Illustrative affordable',
+    pSucc: 0.626,
+    gcMean: 0.924,
+    gcP10: 0.712,
+  },
+  {
+    contribution: 327_000,
+    note: 'Debenture-inclusive target',
+    pSucc: 0.724,
+    gcMean: 0.951,
+    gcP10: 0.786,
+  },
+] as const
+
+/**
+ * Decomposition of the 9.8-point funded-ratio drop (§6.1): how much is target
+ * undercounting / horizon truncation versus pure mis-dating of counted flows.
+ */
+export const EDUCATION_DECOMPOSITION = {
+  dropPts: 9.8,
+  redistributedPv: 10_440_000,
+  redistributedFr: 0.92,
+  undercountPts: 8.2,
+  undercountSharePct: 83,
+  misdatingPts: 1.6,
+  misdatingSharePct: 17,
 } as const
 
 /**
@@ -778,6 +881,250 @@ export const EDUCATION_PROVENANCE: string[] = [
   'JPMorgan 2026 LTCMA · Vanguard VCMM (Mar 2026)',
   'worked_example_cashflows.py · monte_carlo_engine.py — seeded, byte-reproducible',
   'FX HK$7.8 / US$1',
+]
+
+/**
+ * APA 7th-style reference list. `source` is the italicised journal/publisher
+ * portion; `detail` carries volume/issue/pages and DOI. Verified against primary
+ * sources at the Stage 2.5 integrity pass (PAPER-draft-v3 References).
+ */
+export type AcademicReference = {
+  authors: string
+  year: string
+  title: string
+  source: string
+  detail?: string
+}
+
+export const EDUCATION_REFERENCES: AcademicReference[] = [
+  {
+    authors: 'Ang, A., Chen, B., & Sundaresan, S.',
+    year: '2013',
+    title: 'Liability-driven investment with downside risk',
+    source: 'Journal of Portfolio Management, 40',
+    detail: '(1), 71–87.',
+  },
+  {
+    authors: 'Arnott, R. D., Sherrerd, K. F., & Wu, L.',
+    year: '2013',
+    title: 'The glidepath illusion … and potential solutions',
+    source: 'Journal of Retirement, 1',
+    detail: '(2), 13–28. https://doi.org/10.3905/jor.2013.1.2.013',
+  },
+  {
+    authors: 'Bengen, W. P.',
+    year: '1994',
+    title: 'Determining withdrawal rates using historical data',
+    source: 'Journal of Financial Planning, 7',
+    detail: '(4), 171–180.',
+  },
+  {
+    authors: 'Blanchett, D., & Kaplan, P.',
+    year: '2013',
+    title: 'Alpha, beta, and now… gamma',
+    source: 'Journal of Retirement, 1',
+    detail: '(2), 29–45. https://doi.org/10.3905/jor.2013.1.2.029',
+  },
+  {
+    authors: 'Brunel, J. L. P.',
+    year: '2015',
+    title:
+      'Goals-based wealth management: An integrated and practical approach to changing the structure of wealth advisory practices',
+    source: 'Wiley.',
+  },
+  {
+    authors: 'Chhabra, A. B.',
+    year: '2005',
+    title: 'Beyond Markowitz: A comprehensive wealth allocation framework for individual investors',
+    source: 'Journal of Wealth Management, 7',
+    detail: '(4), 8–34.',
+  },
+  {
+    authors: 'Das, S., Markowitz, H., Scheid, J., & Statman, M.',
+    year: '2010',
+    title: 'Portfolio optimization with mental accounts',
+    source: 'Journal of Financial and Quantitative Analysis, 45',
+    detail: '(2), 311–334. https://doi.org/10.1017/S0022109010000141',
+  },
+  {
+    authors: 'DeGennaro, R. P.',
+    year: '2003',
+    title: 'Asset allocation and section 529 plans (Working Paper No. 2003-1)',
+    source: 'Federal Reserve Bank of Atlanta.',
+  },
+  {
+    authors: 'Estrada, J.',
+    year: '2014',
+    title: 'The glidepath illusion: An international perspective',
+    source: 'Journal of Portfolio Management, 40',
+    detail: '(4), 52–64.',
+  },
+  {
+    authors: 'Fong, H. G., & Vasicek, O. A.',
+    year: '1984',
+    title: 'A risk minimizing strategy for portfolio immunization',
+    source: 'Journal of Finance, 39',
+    detail: '(5), 1541–1546. https://doi.org/10.1111/j.1540-6261.1984.tb04923.x',
+  },
+  {
+    authors: 'Frank, L. R., & Blanchett, D.',
+    year: '2010',
+    title: 'The dynamic implications of sequence risk on a distribution portfolio',
+    source: 'Journal of Financial Planning, 23',
+    detail: '(6), 52–61.',
+  },
+  {
+    authors: 'Guyton, J. T., & Klinger, W. J.',
+    year: '2006',
+    title: 'Decision rules and maximum initial withdrawal rates',
+    source: 'Journal of Financial Planning, 19',
+    detail: '(3), 48–58.',
+  },
+  {
+    authors: 'Ibbotson, R. G., & Chen, P.',
+    year: '2006',
+    title: 'Lifetime financial advice: Human capital, asset allocation, and insurance',
+    source: 'CFA Institute Research Foundation.',
+  },
+  {
+    authors: 'Leibowitz, M. L., Kogelman, S., & Bader, L. N.',
+    year: '1992',
+    title: 'Asset performance and surplus control: A dual-shortfall approach',
+    source: 'Journal of Portfolio Management, 18',
+    detail: '(2), 28–37. https://doi.org/10.3905/jpm.1992.409395',
+  },
+  {
+    authors: 'Markowitz, H.',
+    year: '1952',
+    title: 'Portfolio selection',
+    source: 'Journal of Finance, 7',
+    detail: '(1), 77–91.',
+  },
+  {
+    authors: 'Merton, R. C.',
+    year: '1969',
+    title: 'Lifetime portfolio selection under uncertainty: The continuous-time case',
+    source: 'Review of Economics and Statistics, 51',
+    detail: '(3), 247–257.',
+  },
+  {
+    authors: 'Merton, R. C.',
+    year: '1971',
+    title: 'Optimum consumption and portfolio rules in a continuous-time model',
+    source: 'Journal of Economic Theory, 3',
+    detail: '(4), 373–413.',
+  },
+  {
+    authors: 'Mindlin, D.',
+    year: '2009',
+    title: 'The case for stochastic present values',
+    source: 'CDI Advisors Research.',
+  },
+  {
+    authors: 'Pfau, W. D., & Kitces, M. E.',
+    year: '2014',
+    title: 'Reducing retirement risk with a rising equity glide path',
+    source: 'Journal of Financial Planning, 27',
+    detail: '(1), 38–45.',
+  },
+  {
+    authors: 'Redington, F. M.',
+    year: '1952',
+    title: 'Review of the principles of life-office valuations',
+    source: 'Journal of the Institute of Actuaries, 78',
+    detail: '(3), 286–340.',
+  },
+  {
+    authors: 'Roy, A. D.',
+    year: '1952',
+    title: 'Safety first and the holding of assets',
+    source: 'Econometrica, 20',
+    detail: '(3), 431–449.',
+  },
+  {
+    authors: 'Sharpe, W. F., & Tint, L. G.',
+    year: '1990',
+    title: 'Liabilities—A new approach',
+    source: 'Journal of Portfolio Management, 16',
+    detail: '(2), 5–10.',
+  },
+  {
+    authors: 'Shefrin, H., & Statman, M.',
+    year: '2000',
+    title: 'Behavioral portfolio theory',
+    source: 'Journal of Financial and Quantitative Analysis, 35',
+    detail: '(2), 127–151.',
+  },
+  {
+    authors: 'Telser, L. G.',
+    year: '1955',
+    title: 'Safety first and hedging',
+    source: 'Review of Economic Studies, 23',
+    detail: '(1), 1–16. https://doi.org/10.2307/2296146',
+  },
+  {
+    authors: 'Zhu, C., Li, J. J., & Mitchell, O. S.',
+    year: '2024',
+    title:
+      'Suboptimal household investment and information-processing frictions: Evidence from 529 college savings plans',
+    source: 'Journal of Financial Literacy and Wellbeing, 2',
+    detail: '(2), 142–170. https://doi.org/10.1017/flw.2024.19',
+  },
+]
+
+/** Primary data and institutional sources behind the worked example. */
+export const EDUCATION_DATA_SOURCES: AcademicReference[] = [
+  {
+    authors: 'College Board.',
+    year: '2025',
+    title: 'Trends in college pricing 2025',
+    source: 'College Board.',
+    detail: ' (Average COA US$65,470; private nonprofit four-year +4.0% for 2025-26.)',
+  },
+  {
+    authors: 'Hong Kong International School.',
+    year: '2026',
+    title: 'Tuition & fees 2026-27; debenture policy',
+    source: 'HKIS.',
+    detail: ' (HK$3.0M debenture, non-interest-bearing, par-refundable after a 15-year hold.)',
+  },
+  {
+    authors: 'Hong Kong Monetary Authority.',
+    year: '2026',
+    title: 'Linked Exchange Rate System (LERS), 7.75–7.85 currency board',
+    source: 'HKMA.',
+  },
+  {
+    authors: 'J.P. Morgan Asset Management.',
+    year: '2025',
+    title: '2026 long-term capital market assumptions; College planning essentials',
+    source: 'J.P. Morgan.',
+    detail: ' (Long-run education inflation ≈ 5.5–5.6%.)',
+  },
+  {
+    authors: 'Morningstar.',
+    year: '2026',
+    title: '529 landscape report',
+    source: 'Morningstar.',
+  },
+  {
+    authors: 'MSCI.',
+    year: '2014',
+    title: 'Goal-based asset allocation',
+    source: 'MSCI.',
+  },
+  {
+    authors: 'Society of Actuaries.',
+    year: '2019',
+    title: 'LDI benchmark model',
+    source: 'Society of Actuaries.',
+  },
+  {
+    authors: 'The Vanguard Group.',
+    year: '2026',
+    title: 'Vanguard Capital Markets Model (as of March 31, 2026); Target Enrollment glide path',
+    source: 'Vanguard.',
+  },
 ]
 
 export const EDUCATION_CASHFLOW_SCHEDULE = buildEducationCashflowSchedule()

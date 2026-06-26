@@ -237,10 +237,7 @@ export function HeroSection() {
           )}
         >
           <ScrollReveal y={24}>
-            <p className="mb-4 font-sans text-[12px] font-medium text-white/72 md:mb-5 md:text-[13px]">
-              AI for finance
-            </p>
-            <h1 className="font-serif whitespace-nowrap text-[44px] font-normal leading-[1.02] tracking-[-0.01em] text-white drop-shadow-[0_2px_24px_rgba(0,0,0,0.35)] md:text-[72px]">
+            <h1 className="font-sans whitespace-nowrap text-[44px] font-medium leading-[1.02] tracking-[-0.025em] text-white drop-shadow-[0_2px_24px_rgba(0,0,0,0.35)] md:text-[72px]">
               Stop guessing with your finances.
             </h1>
           </ScrollReveal>

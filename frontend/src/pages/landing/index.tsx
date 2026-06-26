@@ -6,15 +6,13 @@ import { FaqSection } from '../../components/landing/FaqSection'
 import {
   BooksSection,
   BudgetSection,
-  CitationSection,
-  TeamSection,
+  CitationSpotlightSection,
   TripExampleSection,
 } from '../../components/landing/FeatureSections'
 import { GoalsSection } from '../../components/landing/GoalsSection'
 import { HeroSection } from '../../components/landing/HeroSection'
 import { LandingNav } from '../../components/landing/LandingNav'
 import { LedgerSection } from '../../components/landing/LedgerSection'
-import { ManifestoSection } from '../../components/landing/ManifestoSection'
 import { MemoryDreamSection } from '../../components/landing/MemoryDreamSection'
 import { PrinciplesSection } from '../../components/landing/PrinciplesSection'
 import { DEMO_LOOKUP_DATA } from '../../components/landing/mockData'
@@ -41,10 +39,8 @@ export function LandingPage() {
         <TripExampleSection />
         <BooksSection />
         <BudgetSection />
-        <CitationSection />
-        <TeamSection />
+        <CitationSpotlightSection />
         <MemoryDreamSection />
-        <ManifestoSection />
         <GoalsSection />
         <LedgerSection />
       </ToolPermissionCardLookupDataProvider>

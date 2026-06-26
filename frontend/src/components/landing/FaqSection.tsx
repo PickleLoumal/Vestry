@@ -64,7 +64,7 @@ function FaqRow({
         <motion.span
           animate={{ rotate: open ? 45 : 0 }}
           transition={{ duration: 0.25, ease: [0.25, 0.1, 0.25, 1] }}
-          className="shrink-0 w-7 h-7 rounded-full border border-zinc-300 flex items-center justify-center text-zinc-500 text-[15px] leading-none"
+          className="shrink-0 w-7 h-7 flex items-center justify-center text-zinc-500 text-[20px] leading-none"
           aria-hidden
         >
           +

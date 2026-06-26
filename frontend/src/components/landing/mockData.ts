@@ -98,17 +98,17 @@ export const DEMO_CHECKUP_FACTS: FactRow[] = [
     source: 'quant',
     kind: 'metric',
     label: 'Total assets',
-    display_value: 'HK$92,400',
-    numeric_value: 92_400,
+    display_value: 'HK$18,450,000',
+    numeric_value: 18_450_000,
     currency: 'HKD',
     tool_name: 'get_net_worth',
     calculation_method: 'Sum of asset account balances',
     fact_scope: 'user_financial',
     display_order: 1,
     metadata: {
-      account_name: 'HSBC Premier Mastercard · SC Savings · Citibank · Petty Cash',
+      account_name: 'HSBC Premier Savings · SC Private Wealth · Citibank Wealth · Cash',
       period: 'As at Jun 8, 2026',
-      transaction_count: 4,
+      account_count: 4,
     },
   }),
   dxFact({
@@ -116,33 +116,33 @@ export const DEMO_CHECKUP_FACTS: FactRow[] = [
     source: 'quant',
     kind: 'metric',
     label: 'Liquid assets (cash on hand)',
-    display_value: 'HK$88,300',
-    numeric_value: 88_300,
+    display_value: 'HK$5,880,000',
+    numeric_value: 5_880_000,
     currency: 'HKD',
     tool_name: 'get_net_worth',
     calculation_method: 'Sum of cash and demand-deposit balances',
     fact_scope: 'user_financial',
     display_order: 2,
     metadata: {
-      account_name: 'HSBC Premier Mastercard · Petty Cash',
+      account_name: 'HSBC Premier Savings · Cash',
       period: 'As at Jun 8, 2026',
-      transaction_count: 2,
+      account_count: 2,
     },
   }),
   dxFact({
     id: 'invested',
     source: 'quant',
     kind: 'metric',
-    label: 'Invested and interest-bearing assets',
-    display_value: 'HK$4,100',
-    numeric_value: 4_100,
+    label: 'Invested assets (equities and bonds)',
+    display_value: 'HK$12,570,000',
+    numeric_value: 12_570_000,
     currency: 'HKD',
     tool_name: 'get_net_worth',
     calculation_method: 'Sum of non-cash, interest-bearing balances',
     fact_scope: 'user_financial',
     display_order: 3,
     metadata: {
-      account_name: 'SC Savings',
+      account_name: 'SC Private Wealth',
       period: 'As at Jun 8, 2026',
     },
   }),
@@ -150,18 +150,18 @@ export const DEMO_CHECKUP_FACTS: FactRow[] = [
     id: 'liabilities',
     source: 'quant',
     kind: 'metric',
-    label: 'Total liabilities (cards and consumer credit)',
-    display_value: 'HK$13,250',
-    numeric_value: 13_250,
+    label: 'Total liabilities (cards and credit)',
+    display_value: 'HK$650,000',
+    numeric_value: 650_000,
     currency: 'HKD',
     tool_name: 'get_net_worth',
     calculation_method: 'Sum of outstanding credit balances',
     fact_scope: 'user_financial',
     display_order: 4,
     metadata: {
-      account_name: 'HSBC Premier Mastercard · Citibank Simplicity',
+      account_name: 'HSBC Premier Mastercard · Outstanding margin',
       period: 'As at Jun 8, 2026',
-      transaction_count: 2,
+      account_count: 2,
     },
   }),
   // Cash flow averages
@@ -170,8 +170,8 @@ export const DEMO_CHECKUP_FACTS: FactRow[] = [
     source: 'quant',
     kind: 'cashflow',
     label: 'Average monthly income, last 6 months',
-    display_value: 'HK$31,800',
-    numeric_value: 31_800,
+    display_value: 'HK$380,000',
+    numeric_value: 380_000,
     currency: 'HKD',
     tool_name: 'get_income_statement',
     calculation_method: 'mean',
@@ -189,8 +189,8 @@ export const DEMO_CHECKUP_FACTS: FactRow[] = [
     source: 'quant',
     kind: 'cashflow',
     label: 'Average monthly spending, last 6 months',
-    display_value: 'HK$32,950',
-    numeric_value: 32_950,
+    display_value: 'HK$162,000',
+    numeric_value: 162_000,
     currency: 'HKD',
     tool_name: 'get_burn_rate',
     calculation_method: 'mean',
@@ -208,8 +208,8 @@ export const DEMO_CHECKUP_FACTS: FactRow[] = [
     source: 'quant',
     kind: 'metric',
     label: 'Total spending, trailing 3 months',
-    display_value: 'HK$98,850',
-    numeric_value: 98_850,
+    display_value: 'HK$486,000',
+    numeric_value: 486_000,
     currency: 'HKD',
     tool_name: 'get_expense_breakdown',
     calculation_method: 'Sum of all expense transactions',
@@ -225,8 +225,8 @@ export const DEMO_CHECKUP_FACTS: FactRow[] = [
     source: 'quant',
     kind: 'metric',
     label: 'Travel spending, trailing 3 months',
-    display_value: 'HK$41,200',
-    numeric_value: 41_200,
+    display_value: 'HK$185,000',
+    numeric_value: 185_000,
     currency: 'HKD',
     tool_name: 'get_expense_breakdown',
     field_path: 'expense_breakdown.categories.0.amount',
@@ -243,8 +243,8 @@ export const DEMO_CHECKUP_FACTS: FactRow[] = [
     source: 'quant',
     kind: 'metric',
     label: 'Housing spending, trailing 3 months',
-    display_value: 'HK$16,800',
-    numeric_value: 16_800,
+    display_value: 'HK$120,000',
+    numeric_value: 120_000,
     currency: 'HKD',
     tool_name: 'get_expense_breakdown',
     field_path: 'expense_breakdown.categories.1.amount',
@@ -261,8 +261,8 @@ export const DEMO_CHECKUP_FACTS: FactRow[] = [
     source: 'quant',
     kind: 'metric',
     label: 'Food and dining, trailing 3 months',
-    display_value: 'HK$11,900',
-    numeric_value: 11_900,
+    display_value: 'HK$68,000',
+    numeric_value: 68_000,
     currency: 'HKD',
     tool_name: 'get_expense_breakdown',
     field_path: 'expense_breakdown.categories.2.amount',
@@ -279,8 +279,8 @@ export const DEMO_CHECKUP_FACTS: FactRow[] = [
     source: 'quant',
     kind: 'metric',
     label: 'Health and fitness, trailing 3 months',
-    display_value: 'HK$9,400',
-    numeric_value: 9_400,
+    display_value: 'HK$28,500',
+    numeric_value: 28_500,
     currency: 'HKD',
     tool_name: 'get_expense_breakdown',
     field_path: 'expense_breakdown.categories.3.amount',
@@ -298,8 +298,8 @@ export const DEMO_CHECKUP_FACTS: FactRow[] = [
     source: 'quant',
     kind: 'metric',
     label: 'Spending so far this month (June)',
-    display_value: 'HK$12,480',
-    numeric_value: 12_480,
+    display_value: 'HK$42,150',
+    numeric_value: 42_150,
     currency: 'HKD',
     tool_name: 'get_budget_status',
     calculation_method: 'Running sum, month to date',
@@ -316,8 +316,8 @@ export const DEMO_CHECKUP_FACTS: FactRow[] = [
     source: 'scout',
     kind: 'price',
     label: 'HK 12-month time-deposit benchmark rate',
-    display_value: '2.85%',
-    numeric_value: 2.85,
+    display_value: '3.45%',
+    numeric_value: 3.45,
     unit: '%',
     tool_name: 'market_rate_search',
     url: 'https://www.hkma.gov.hk',
@@ -347,8 +347,8 @@ export const DEMO_CHECKUP_FACTS: FactRow[] = [
     source: 'calc',
     kind: 'derived',
     label: 'Net worth',
-    display_value: 'HK$79,150',
-    numeric_value: 79_150,
+    display_value: 'HK$17,800,000',
+    numeric_value: 17_800_000,
     currency: 'HKD',
     tool_name: 'get_net_worth',
     calculation_method: 'total assets − total liabilities',
@@ -363,8 +363,8 @@ export const DEMO_CHECKUP_FACTS: FactRow[] = [
     source: 'calc',
     kind: 'cashflow',
     label: 'Average monthly net cash flow',
-    display_value: '-HK$1,150',
-    numeric_value: -1_150,
+    display_value: 'HK$218,000',
+    numeric_value: 218_000,
     currency: 'HKD',
     tool_name: 'get_income_statement',
     calculation_method: 'income − spending',
@@ -379,8 +379,8 @@ export const DEMO_CHECKUP_FACTS: FactRow[] = [
     source: 'calc',
     kind: 'ratio',
     label: 'Savings rate, last 6 months',
-    display_value: '-3.6%',
-    numeric_value: -3.6,
+    display_value: '57.4%',
+    numeric_value: 57.4,
     unit: '%',
     tool_name: 'get_savings_rate',
     calculation_method: 'net cash flow ÷ income',
@@ -395,15 +395,15 @@ export const DEMO_CHECKUP_FACTS: FactRow[] = [
     source: 'calc',
     kind: 'simulation',
     label: 'Zero-income runway from liquid assets',
-    display_value: '2.7 months',
-    numeric_value: 2.7,
+    display_value: '36.3 months',
+    numeric_value: 36.3,
     unit: 'months',
     tool_name: 'survival_runway',
     calculation_method: 'liquid assets ÷ monthly spending',
     fact_scope: 'derived',
     display_order: 18,
     metadata: {
-      account_name: 'HSBC Premier Mastercard · Petty Cash',
+      account_name: 'HSBC Premier Savings',
     },
   }),
   dxFact({
@@ -411,8 +411,8 @@ export const DEMO_CHECKUP_FACTS: FactRow[] = [
     source: 'calc',
     kind: 'simulation',
     label: 'Net-burn runway (salary intact)',
-    display_value: '76.8 months',
-    numeric_value: 76.8,
+    display_value: 'Indefinite (Surplus)',
+    numeric_value: null,
     unit: 'months',
     tool_name: 'survival_runway',
     calculation_method: 'liquid assets ÷ monthly deficit',
@@ -455,37 +455,37 @@ This report integrates six months of ledger history with the current balance she
 
 ## Balance sheet
 
-Total assets stand at {{FACT:total_assets}}, of which {{FACT:liquid}} is held in cash and demand deposits. Interest-bearing and market-linked holdings account for only {{FACT:invested}}, placing liquidity concentration at approximately 95.5% of the asset base. Against {{FACT:liabilities}} of outstanding card and consumer-credit obligations, net worth is {{FACT:net_worth}}. The balance sheet is solvent and liquid; the structural weakness is asset composition, not scale.
+Total assets stand at {{FACT:total_assets}}, of which {{FACT:liquid}} is held in cash and demand deposits. Interest-bearing and market-linked holdings account for only {{FACT:invested}}, placing liquidity concentration at approximately 31.9% of the asset base. Against {{FACT:liabilities}} of outstanding card and consumer-credit obligations, net worth is {{FACT:net_worth}}. The balance sheet is solvent and liquid; the structural weakness is capital drag, not scale.
 
 ## Cash flow and savings rate
 
-The trailing six-month average reveals a marginal operating deficit.
+The trailing six-month average reveals a robust operating surplus.
 
 | Metric | Monthly average | Assessment |
 | --- | --- | --- |
-| Income | {{FACT:income}} | Stable; 92% salary-derived |
-| Expenditure | {{FACT:spend}} | Exceeds income |
-| Net cash flow | {{FACT:net_flow}} | Deficit position |
-| Savings rate | {{FACT:savings_rate}} | Negative; below any prudent threshold |
+| Income | {{FACT:income}} | High stability; diversified streams |
+| Expenditure | {{FACT:spend}} | Well within safe limits |
+| Net cash flow | {{FACT:net_flow}} | Strong surplus position |
+| Savings rate | {{FACT:savings_rate}} | Excellent; well above prudent thresholds |
 
-A negative savings rate indicates that net worth is being depleted rather than accumulated. The deficit is modest in absolute terms, but its compounding effect over time is the primary risk to long-term capital formation. Income concentration in a single salary source also means the cash-flow profile carries undiversified employment risk.
+A high savings rate indicates that net worth is compounding rapidly. The surplus is substantial, allowing for systematic capital deployment. This minimizes reliance on a single income source and builds robust long-term wealth.
 
 ## Expenditure analysis — trailing three months
 
-Total expenditure for the period was {{FACT:exp_3m}}. Travel represents the dominant variable cost at {{FACT:travel_3m}}, equivalent to 41.7% of trailing spend and the primary driver of the current deficit. Fixed housing costs of {{FACT:housing_3m}} are non-discretionary. Food and dining at {{FACT:dining_3m}} and health and fitness at {{FACT:fitness_3m}} constitute the next material lines. The remaining categories — shopping, transport, and subscriptions — are individually modest.
+Total expenditure for the period was {{FACT:exp_3m}}. Travel represents a key discretionary line at {{FACT:travel_3m}}, equivalent to 38.1% of trailing spend, consistent with your Aman and Cathay business-class standards. Fixed housing costs of {{FACT:housing_3m}} are fully optimized. Food and dining at {{FACT:dining_3m}} and health and fitness at {{FACT:fitness_3m}} constitute the remaining primary lines. The remaining categories are individually modest.
 
-Month-to-date expenditure in June stands at {{FACT:june_mtd}}. With the fixed housing draw already cleared, remaining budget pressure falls on discretionary categories.
+Month-to-date expenditure in June stands at {{FACT:june_mtd}}. Discretionary draw remains fully aligned with monthly projections.
 
 ## Reserve adequacy and liquidity runway
 
-Measured against current expenditure, liquid assets support a zero-income runway of {{FACT:runway_zero}} — materially below the {{FACT:buffer_norm}} reserve standard. This shortfall is the primary reason the emergency-fund objective remains unmet. With salary income maintained, the monthly deficit implies a net-burn runway of {{FACT:runway_net}} before liquid reserves are exhausted, which presents no near-term solvency risk, but represents a structurally deteriorating position absent corrective action.
+Measured against current expenditure, liquid assets support an exceptional zero-income runway of {{FACT:runway_zero}} — far exceeding the {{FACT:buffer_norm}} conventional reserve standard. This cash surplus represents a significant opportunity cost. With salary and dividend income maintained, the monthly surplus is added directly to your liquid reserves, indicating a highly liquid position but highlighting substantial capital drag.
 
 ## Strategic recommendations
 
-1. **Reserve restoration as first priority.** The zero-income runway of {{FACT:runway_zero}} must be extended to a minimum of three months before any capital is redeployed to investment assets. The shortfall is quantifiable and achievable within two to three payroll cycles under a disciplined expenditure constraint.
-2. **Pre-commitment savings structure.** A fixed proportion of salary — a minimum of 20% — should be allocated to a segregated account at the point of receipt, prior to any discretionary expenditure. This converts savings from a residual into a first-order budget line, which is the only mechanism that reliably sustains a positive savings rate across variable spending months.
-3. **Systematic capital deployment.** Once the reserve threshold is met, the excess cash position should be redeployed progressively. HK time deposits currently yield approximately {{FACT:deposit_rate}}; broad-market index instruments provide higher long-run return at acceptable risk for a multi-year horizon. Holding excess liquidity in cash beyond the operational reserve represents a quantifiable opportunity cost.
-4. **Operating review cadence.** A brief weekly reconciliation of positions against the monthly budget, combined with a monthly close that computes the realised savings rate, is sufficient to detect and correct expenditure drift before it compounds into a structural problem.`
+1. **Capital redeployment of idle cash.** The zero-income runway of {{FACT:runway_zero}} is excessive. A three-to-six month reserve of {{FACT:buffer_norm}} is sufficient, meaning a substantial portion of your {{FACT:liquid}} cash can be safely redeployed.
+2. **Systematic investment allocation.** Transferring excess liquid cash into interest-bearing instruments or index portfolios prevents cash drag. HK time deposits yield {{FACT:deposit_rate}} risk-free, while global broad-market ETFs target higher long-term nominal returns.
+3. **Pre-commitment savings structure.** Maintain a disciplined savings structure of at least 40% of income to ensure Q2 dividend pools and luxury travel outlays are fully funded from cash flows rather than trimming equity.
+4. **Operating review cadence.** A brief weekly reconciliation of positions against the monthly budget ensures high-end discretionary spending remains optimized without any structural drag.`
 
 // --- Side scenario A: Tokyo affordability ------------------------------------
 
@@ -1398,21 +1398,21 @@ export const DEMO_INSTALLMENT_GROUP: ProposalGroupView = {
           start_date: '2026-01-05',
         },
         impact_snapshot: {},
-          payload: {
-            name: 'iPhone 17 Pro',
-            total_amount: 10_999,
-            currency: 'HKD',
-            installments_total: 12,
-            installment_amount: 916.58,
-            frequency: 'monthly',
-            start_date: '2026-01-05',
-            next_due_date: '2026-07-05',
-            account_id: 'demo-acct-red',
-            category_id: 'demo-cat-electronics',
-            tags: ['Fixed'],
-            auto_post: true,
-            card_last4: '1638',
-          },
+        payload: {
+          name: 'iPhone 17 Pro',
+          total_amount: 10_999,
+          currency: 'HKD',
+          installments_total: 12,
+          installment_amount: 916.58,
+          frequency: 'monthly',
+          start_date: '2026-01-05',
+          next_due_date: '2026-07-05',
+          account_id: 'demo-acct-red',
+          category_id: 'demo-cat-electronics',
+          tags: ['Fixed'],
+          auto_post: true,
+          card_last4: '1638',
+        },
         status: 'pending',
         created_at: '2026-06-09T13:44:00Z',
       },
