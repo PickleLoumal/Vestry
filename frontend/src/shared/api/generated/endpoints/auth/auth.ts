@@ -272,7 +272,7 @@ export const getUserMeAuthMeGetQueryOptions = <
   const queryKey = queryOptions?.queryKey ?? getUserMeAuthMeGetQueryKey()
 
   const queryFn: QueryFunction<Awaited<ReturnType<typeof userMeAuthMeGet>>> = ({ signal }) =>
-    userMeAuthMeGet(signal)
+    userMeAuthMeGet({ signal })
 
   return { queryKey, queryFn, ...queryOptions } as UseQueryOptions<
     Awaited<ReturnType<typeof userMeAuthMeGet>>,

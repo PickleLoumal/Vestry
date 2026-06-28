@@ -113,7 +113,7 @@ export const getListBusinessTagsTransactionsBusinessTagsGetQueryOptions = <
 
   const queryFn: QueryFunction<
     Awaited<ReturnType<typeof listBusinessTagsTransactionsBusinessTagsGet>>
-  > = ({ signal }) => listBusinessTagsTransactionsBusinessTagsGet(signal)
+  > = ({ signal }) => listBusinessTagsTransactionsBusinessTagsGet({ signal })
 
   return { queryKey, queryFn, ...queryOptions } as UseQueryOptions<
     Awaited<ReturnType<typeof listBusinessTagsTransactionsBusinessTagsGet>>,
@@ -306,7 +306,7 @@ export const getTransactionsRawTransactionsRawGetQueryOptions = <
 
   const queryFn: QueryFunction<Awaited<ReturnType<typeof transactionsRawTransactionsRawGet>>> = ({
     signal,
-  }) => transactionsRawTransactionsRawGet(params, signal)
+  }) => transactionsRawTransactionsRawGet(params, { signal })
 
   return { queryKey, queryFn, ...queryOptions } as UseQueryOptions<
     Awaited<ReturnType<typeof transactionsRawTransactionsRawGet>>,
@@ -484,7 +484,7 @@ export const getRecentSpendingReadTransactionsRecentSpendingGetQueryOptions = <
 
   const queryFn: QueryFunction<
     Awaited<ReturnType<typeof recentSpendingReadTransactionsRecentSpendingGet>>
-  > = ({ signal }) => recentSpendingReadTransactionsRecentSpendingGet(params, signal)
+  > = ({ signal }) => recentSpendingReadTransactionsRecentSpendingGet(params, { signal })
 
   return { queryKey, queryFn, ...queryOptions } as UseQueryOptions<
     Awaited<ReturnType<typeof recentSpendingReadTransactionsRecentSpendingGet>>,
@@ -692,7 +692,7 @@ export const getListTransactionsTransactionsListGetQueryOptions = <
 
   const queryFn: QueryFunction<Awaited<ReturnType<typeof listTransactionsTransactionsListGet>>> = ({
     signal,
-  }) => listTransactionsTransactionsListGet(params, signal)
+  }) => listTransactionsTransactionsListGet(params, { signal })
 
   return { queryKey, queryFn, ...queryOptions } as UseQueryOptions<
     Awaited<ReturnType<typeof listTransactionsTransactionsListGet>>,
@@ -887,7 +887,7 @@ export const getTransactionSummaryTransactionsSummaryGetQueryOptions = <
 
   const queryFn: QueryFunction<
     Awaited<ReturnType<typeof transactionSummaryTransactionsSummaryGet>>
-  > = ({ signal }) => transactionSummaryTransactionsSummaryGet(params, signal)
+  > = ({ signal }) => transactionSummaryTransactionsSummaryGet(params, { signal })
 
   return { queryKey, queryFn, ...queryOptions } as UseQueryOptions<
     Awaited<ReturnType<typeof transactionSummaryTransactionsSummaryGet>>,
@@ -1083,7 +1083,7 @@ export const getTransactionCategoryBreakdownTransactionsCategoryBreakdownGetQuer
 
   const queryFn: QueryFunction<
     Awaited<ReturnType<typeof transactionCategoryBreakdownTransactionsCategoryBreakdownGet>>
-  > = ({ signal }) => transactionCategoryBreakdownTransactionsCategoryBreakdownGet(params, signal)
+  > = ({ signal }) => transactionCategoryBreakdownTransactionsCategoryBreakdownGet(params, { signal })
 
   return { queryKey, queryFn, ...queryOptions } as UseQueryOptions<
     Awaited<ReturnType<typeof transactionCategoryBreakdownTransactionsCategoryBreakdownGet>>,
@@ -1772,7 +1772,7 @@ export const getGetAccountsForTypeTransactionsAccountsForTypeGetQueryOptions = <
 
   const queryFn: QueryFunction<
     Awaited<ReturnType<typeof getAccountsForTypeTransactionsAccountsForTypeGet>>
-  > = ({ signal }) => getAccountsForTypeTransactionsAccountsForTypeGet(params, signal)
+  > = ({ signal }) => getAccountsForTypeTransactionsAccountsForTypeGet(params, { signal })
 
   return { queryKey, queryFn, ...queryOptions } as UseQueryOptions<
     Awaited<ReturnType<typeof getAccountsForTypeTransactionsAccountsForTypeGet>>,
@@ -1952,7 +1952,7 @@ export const getGetAllAccountsTransactionsAccountsAllGetQueryOptions = <
 
   const queryFn: QueryFunction<
     Awaited<ReturnType<typeof getAllAccountsTransactionsAccountsAllGet>>
-  > = ({ signal }) => getAllAccountsTransactionsAccountsAllGet(signal)
+  > = ({ signal }) => getAllAccountsTransactionsAccountsAllGet({ signal })
 
   return { queryKey, queryFn, ...queryOptions } as UseQueryOptions<
     Awaited<ReturnType<typeof getAllAccountsTransactionsAccountsAllGet>>,
