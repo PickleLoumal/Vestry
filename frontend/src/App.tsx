@@ -4,7 +4,9 @@ import { ChatStreamProvider } from '@/components/chat/ChatStreamProvider'
 import { Toaster } from '@/components/ui/sonner'
 import { AdminAuthProvider } from '@/contexts/AdminAuthContext'
 import { UserAuthProvider } from '@/contexts/UserAuthContext'
+import { beforeSendAnalyticsEvent } from '@/lib/analytics'
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query'
+import { Analytics } from '@vercel/analytics/react'
 import { BrowserRouter, Route, Routes } from 'react-router-dom'
 import { AppLayout } from './components/layout/AppLayout'
 import { useMarketData } from './hooks'
@@ -101,6 +103,7 @@ function App() {
           </UserAuthProvider>
         </AdminAuthProvider>
       </BrowserRouter>
+      <Analytics beforeSend={beforeSendAnalyticsEvent} />
     </QueryClientProvider>
   )
 }
