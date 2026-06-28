@@ -220,8 +220,7 @@ class CreditCardStatementRepository(LedgerRepositoryBase):
             if row is None:
                 raise ValueError("Credit card statement not found")
             if closed:
-                if effective_close_date < row.cycle_start_date:
-                    raise ValueError("Manual close date cannot precede cycle start")
+                self._validate_manual_close_date(row, effective_close_date)
                 row.manual_close_date = effective_close_date
                 row.manual_close_note = (note or "").strip() or None
             else:
@@ -233,6 +232,16 @@ class CreditCardStatementRepository(LedgerRepositoryBase):
                 row,
                 is_open=self._row_is_open(row, today),
             )
+
+    @staticmethod
+    def _validate_manual_close_date(
+        row: CreditCardStatementModel,
+        close_date: date,
+    ) -> None:
+        if close_date < row.cycle_start_date:
+            raise ValueError("Manual close date cannot precede cycle start")
+        if close_date > row.due_date:
+            raise ValueError("Manual close date cannot be later than due date")
 
     async def _load_credit_card_account(
         self,

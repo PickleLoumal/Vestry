@@ -4,6 +4,8 @@ import uuid
 from datetime import date, datetime
 from decimal import Decimal
 
+import pytest
+
 from vestry.ledger.models import CreditCardStatementModel
 from vestry.ledger.repositories.credit_card_statement import (
     CreditCardStatementRepository,
@@ -98,6 +100,33 @@ def test_row_is_open_tracks_closing_date_against_as_of() -> None:
     # closing_date == as_of means the cycle has closed (matches draft is_open).
     assert repo._row_is_open(on_closing, as_of) is False
     assert repo._row_is_open(manually_closed, as_of) is False
+
+
+def test_validate_manual_close_date_rejects_after_due_date() -> None:
+    row = CreditCardStatementModel(
+        id=uuid.uuid4(),
+        account_id=uuid.uuid4(),
+        ledger_id=uuid.uuid4(),
+        cycle_start_date=date(2026, 6, 14),
+        closing_date=date(2026, 7, 14),
+        due_date=date(2026, 8, 8),
+        previous_balance=Decimal("0.00"),
+        new_charges=Decimal("0.00"),
+        payments_credits=Decimal("0.00"),
+        statement_balance=Decimal("0.00"),
+        minimum_payment_due=Decimal("0.00"),
+        paid_amount=Decimal("0.00"),
+        status="open",
+        source="derived",
+        is_confirmed=False,
+    )
+
+    CreditCardStatementRepository._validate_manual_close_date(row, date(2026, 8, 8))
+    with pytest.raises(ValueError, match="later than due date"):
+        CreditCardStatementRepository._validate_manual_close_date(
+            row,
+            date(2026, 8, 9),
+        )
 
 
 def test_timeline_state_marks_latest_closed_statement_active() -> None:

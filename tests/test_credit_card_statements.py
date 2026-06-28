@@ -592,6 +592,48 @@ def test_build_statement_drafts_manual_close_moves_later_charge_to_next_cycle() 
     assert open_draft.new_charges == Decimal("200.00")
 
 
+def test_build_statement_drafts_manual_close_of_open_cycle_opens_next_cycle() -> None:
+    drafts = build_statement_drafts(
+        statement_day=14,
+        payment_due_day=8,
+        opening_owed=Decimal("0.00"),
+        minimum_payment_fixed_amount=Decimal("400.00"),
+        as_of=date(2026, 6, 30),
+        flows=[
+            {
+                "date": date(2026, 6, 20),
+                "type": "expense",
+                "amount": Decimal("800.00"),
+                "source_account_id": "card",
+                "destination_account_id": None,
+                "entry_kind": "expense",
+            },
+            {
+                "date": date(2026, 6, 29),
+                "type": "expense",
+                "amount": Decimal("200.00"),
+                "source_account_id": "card",
+                "destination_account_id": None,
+                "entry_kind": "expense",
+            },
+        ],
+        account_id="card",
+        first_cycle_start=date(2026, 5, 14),
+        manual_close_dates_by_closing_date={date(2026, 7, 14): date(2026, 6, 28)},
+    )
+
+    july_statement = next(
+        d for d in drafts if d.cycle.closing_date == date(2026, 7, 14)
+    )
+    open_draft = next(
+        d for d in drafts if d.cycle.closing_date == date(2026, 8, 14)
+    )
+    assert july_statement.is_open is False
+    assert july_statement.new_charges == Decimal("800.00")
+    assert open_draft.is_open is True
+    assert open_draft.new_charges == Decimal("200.00")
+
+
 def test_build_statement_drafts_charge_in_grace_window_belongs_to_next_cycle() -> None:
     # A purchase dated in [closing, due] is billed by the NEXT cycle, not the
     # one that just closed (spec: billed after grace).
