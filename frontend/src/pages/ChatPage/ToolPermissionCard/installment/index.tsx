@@ -61,7 +61,7 @@ function renderPromotedInstallmentAccountCard({
   const maskedLast4 = typeof cardLast4 === 'string' ? formatMaskedCardLast4(cardLast4) : null
 
   return (
-    <div className="flex min-h-10 w-full items-center justify-between gap-3 rounded-xl border border-zinc-100 bg-zinc-50/70 px-3 py-2 shadow-[0_1px_2px_rgba(0,0,0,0.02)]">
+    <div className="flex min-h-10 w-full items-center justify-between gap-3 rounded-full border border-zinc-100 px-3 py-2 shadow-[0_1px_2px_rgba(0,0,0,0.02)]">
       <div className="flex min-w-0 items-center gap-2.5">
         <div className="flex h-5 shrink-0 items-center justify-start">
           {network !== 'generic' ? (

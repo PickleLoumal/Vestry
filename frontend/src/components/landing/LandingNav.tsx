@@ -1,5 +1,6 @@
 import { VestryLogo } from '@/components/brand/VestryLogo'
 import { cn } from '@/lib/utils'
+import { useEffect, useState } from 'react'
 import { Link } from 'react-router-dom'
 import { useLandingNavOverDark } from './use-landing-nav-over-dark'
 
@@ -12,38 +13,126 @@ const links = [
   { href: '#ledger', label: 'Ledger' },
 ]
 
+/**
+ * True once the page has scrolled past a meaningful distance — roughly the
+ * first viewport — so the compact pill only appears after the hero, not on the
+ * first nudge of the wheel.
+ */
+function useScrolled(factor = 1.4) {
+  const [scrolled, setScrolled] = useState(false)
+  useEffect(() => {
+    const sync = () => setScrolled(window.scrollY > window.innerHeight * factor)
+    sync()
+    window.addEventListener('scroll', sync, { passive: true })
+    window.addEventListener('resize', sync)
+    return () => {
+      window.removeEventListener('scroll', sync)
+      window.removeEventListener('resize', sync)
+    }
+  }, [factor])
+  return scrolled
+}
+
 function LandingBrandMark({ overDark }: { overDark: boolean }) {
   return (
     <>
       <VestryLogo
         className="size-8"
-        imageClassName={cn(
-          'transition-[filter] duration-150',
-          overDark && 'brightness-0 invert'
-        )}
+        imageClassName={cn('transition-[filter] duration-150', overDark && 'brightness-0 invert')}
       />
       <span className="text-[15px] font-medium tracking-[-0.02em]">Vestry</span>
     </>
   )
 }
 
+function NavActions({ overDark, compact = false }: { overDark: boolean; compact?: boolean }) {
+  return (
+    <div className="flex items-center gap-3">
+      <a
+        href="#access"
+        className={cn(
+          'relative flex items-center justify-center text-center font-normal leading-[0.65rem] tracking-normal transition-colors duration-300 focus:outline-none',
+          compact ? 'rounded-full px-3 py-1.5 text-[13px]' : 'rounded-md px-3.5 py-2 text-[14px]',
+          overDark
+            ? 'bg-white text-zinc-950 hover:bg-zinc-100 focus:bg-zinc-100'
+            : 'bg-zinc-950 text-white hover:bg-zinc-800 focus:bg-zinc-800'
+        )}
+      >
+        Request access
+      </a>
+    </div>
+  )
+}
+
 export function LandingNav() {
   const overDark = useLandingNavOverDark()
+  const scrolled = useScrolled()
 
+  return (
+    <>
+      <LandingTopNav overDark={overDark} />
+      <LandingPillNav overDark={overDark} visible={scrolled} />
+    </>
+  )
+}
+
+/**
+ * Floating compact pill. Always mounted so it can animate; once scrolled past
+ * the hero it slides down into view (`translate-y-0`), and slides back up
+ * off-screen when returning to the top — mirroring Apple's local-nav reveal
+ * (`transition: transform ease-out`). `inert` keeps the hidden pill out of the
+ * tab order without unmounting it.
+ */
+function LandingPillNav({ overDark, visible }: { overDark: boolean; visible: boolean }) {
+  return (
+    <div
+      aria-hidden={!visible}
+      inert={!visible}
+      className={cn(
+        'fixed inset-x-0 top-0 z-[110] px-4 py-3 transition-[transform,opacity] duration-300 ease-out md:px-6',
+        visible ? 'translate-y-0 opacity-100' : 'pointer-events-none -translate-y-[150%] opacity-0'
+      )}
+    >
+      <div className="mx-auto max-w-[1100px]">
+        <div
+          className={cn(
+            'flex h-[54px] items-center justify-between rounded-2xl px-3 backdrop-blur-[25px] transition-colors duration-150 md:px-4',
+            overDark
+              ? 'bg-zinc-900/80 text-zinc-100 shadow-[0_8px_30px_-12px_rgba(0,0,0,0.6),inset_0_0_0_1px_rgba(255,255,255,0.08)]'
+              : 'bg-white/85 text-zinc-950 shadow-[0_8px_30px_-12px_rgba(0,0,0,0.18),inset_0_0_0_1px_rgba(0,0,0,0.06)]'
+          )}
+        >
+          <Link
+            to="/"
+            className="inline-flex h-11 shrink-0 items-center gap-1 pl-1"
+            aria-label="Vestry home"
+          >
+            <LandingBrandMark overDark={overDark} />
+          </Link>
+          <NavActions overDark={overDark} compact />
+        </div>
+      </div>
+    </div>
+  )
+}
+
+/**
+ * Full-width top nav. Positioned `absolute` (not `fixed`) so it scrolls away
+ * with the hero instead of staying pinned — matching Apple's global nav, which
+ * sits at the document top and disappears as the page scrolls.
+ */
+function LandingTopNav({ overDark }: { overDark: boolean }) {
   return (
     <header
       className={cn(
-        'fixed inset-x-0 top-0 z-50 h-[62px] transition-colors duration-150',
+        'absolute inset-x-0 top-0 z-[110] h-[62px] transition-colors duration-150',
         overDark ? 'text-zinc-100' : 'text-zinc-950'
       )}
     >
-      <div className="absolute inset-0 backdrop-blur-[25px]" />
-      <nav
-        className={cn(
-          'fixed top-0 flex h-[62px] w-full flex-col justify-between px-6 md:px-12 transition-colors duration-150',
-          overDark ? 'bg-zinc-950/20' : 'bg-transparent'
-        )}
-      >
+      <div
+        className={cn('absolute inset-0', overDark ? 'backdrop-blur-0' : 'backdrop-blur-[25px]')}
+      />
+      <nav className="absolute inset-0 flex h-[62px] w-full flex-col justify-between bg-transparent px-6 transition-colors duration-150 md:px-12">
         <div className="relative mx-auto flex size-full max-w-[1200px] items-center transition-colors duration-150">
           <div className="hidden w-full items-center justify-between lg:flex">
             <div className="flex min-w-0 items-center gap-4">
@@ -74,38 +163,11 @@ export function LandingNav() {
               </ul>
             </div>
 
-            <div className="flex items-center gap-4">
-              <Link
-                to="/login"
-                className={cn(
-                  'block rounded-md px-4 py-3 text-center text-[14px] font-normal leading-[0.65rem] tracking-normal transition-colors duration-150 focus:outline-none',
-                  overDark
-                    ? 'border border-white/25 bg-white/10 text-zinc-100 hover:bg-white hover:text-zinc-950 focus:bg-white focus:text-zinc-950'
-                    : 'bg-white/[0.05] text-zinc-950 shadow-[inset_0_0_2px_rgba(255,255,255,0.6)] hover:bg-zinc-950 hover:text-white focus:bg-zinc-950 focus:text-white'
-                )}
-              >
-                Sign in
-              </Link>
-              <a
-                href="#access"
-                className={cn(
-                  'relative flex items-center justify-center rounded-md px-4 py-3 text-center text-[14px] font-normal leading-[0.65rem] tracking-normal transition-colors duration-300 focus:outline-none',
-                  overDark
-                    ? 'bg-white text-zinc-950 hover:bg-zinc-100 focus:bg-zinc-100'
-                    : 'bg-zinc-950 text-white hover:bg-zinc-800 focus:bg-zinc-800'
-                )}
-              >
-                Request access
-              </a>
-            </div>
+            <NavActions overDark={overDark} />
           </div>
 
           <div className="flex w-full items-center justify-between gap-4 lg:hidden">
-            <Link
-              to="/"
-              className="inline-flex h-11 items-center"
-              aria-label="Vestry home"
-            >
+            <Link to="/" className="inline-flex h-11 items-center" aria-label="Vestry home">
               <LandingBrandMark overDark={overDark} />
             </Link>
             <a

@@ -3,13 +3,24 @@ from __future__ import annotations
 from fastapi import FastAPI
 from fastapi.testclient import TestClient
 
+from vestry.presentation.dependencies import get_current_user
 from vestry.presentation.routers import market
 
 
-def _market_client() -> TestClient:
+def _market_client(*, authenticated: bool = True) -> TestClient:
     app = FastAPI()
     app.include_router(market.router)
+    if authenticated:
+        app.dependency_overrides[get_current_user] = lambda: object()
     return TestClient(app)
+
+
+def test_market_routes_require_authentication_before_yfinance() -> None:
+    client = _market_client(authenticated=False)
+
+    response = client.get("/market/dashboard")
+
+    assert response.status_code == 401
 
 
 def test_single_quote_rejects_invalid_symbol_before_yfinance() -> None:

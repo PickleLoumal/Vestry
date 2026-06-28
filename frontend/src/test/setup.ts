@@ -14,6 +14,13 @@ if (!Element.prototype.scrollTo) {
   Element.prototype.scrollTo = vi.fn()
 }
 
+if (!HTMLElement.prototype.hasPointerCapture) {
+  Object.defineProperty(HTMLElement.prototype, 'hasPointerCapture', {
+    configurable: true,
+    value: () => false,
+  })
+}
+
 // Radix UI primitives (Select, Popover, etc.) read element sizes via
 // ResizeObserver, which jsdom doesn't ship. The minimal stub below is
 // enough for them to mount under tests.

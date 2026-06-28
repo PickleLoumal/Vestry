@@ -287,6 +287,12 @@ class CreditCardStatementModel(Base):
         DateTime(timezone=True),
         nullable=True,
     )
+    manual_close_date: Mapped[date | None] = mapped_column(Date, nullable=True)
+    manual_close_note: Mapped[str | None] = mapped_column(Text, nullable=True)
+    manual_close_updated_at: Mapped[datetime | None] = mapped_column(
+        DateTime(timezone=True),
+        nullable=True,
+    )
     created_at: Mapped[datetime] = mapped_column(
         DateTime(timezone=True),
         nullable=False,

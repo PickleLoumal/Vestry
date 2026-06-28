@@ -214,6 +214,56 @@ describe('AccountDetailPage', () => {
     ).not.toBeInTheDocument()
   })
 
+  it('manually closes a statement from statement details', async () => {
+    Object.assign(accountHooks.account, {
+      name: 'HSBC Visa',
+      type: 'liability',
+      subtype: 'credit_card',
+      currency_code: 'HKD',
+      current_balance: -1500,
+      account_role: 'liability',
+      card_network: 'visa',
+      credit_card: {
+        credit_limit: 10000,
+        next_statement_amount: 1500,
+        next_statement_new_charges: 500,
+        next_statement_cycle_start: '2026-05-14',
+        next_statement_cycle_end: '2026-06-14',
+      },
+    })
+    vi.mocked(customFetch).mockImplementation((url: string, init?: { method?: string }) => {
+      if (url === '/accounts/acct_cash/statements' && init?.method === 'GET') {
+        return Promise.resolve([
+          statementFixture({
+            manually_closed: false,
+          }),
+        ])
+      }
+      if (url === '/accounts/acct_cash/statements/stmt-1/manual-close') {
+        return Promise.resolve(
+          statementFixture({
+            manually_closed: true,
+            manual_close_date: '2026-06-28',
+          })
+        )
+      }
+      return Promise.resolve([])
+    })
+
+    renderAccountDetailPage()
+
+    await userEvent.click(await screen.findByRole('button', { name: 'Close statement' }))
+
+    expect(customFetch).toHaveBeenCalledWith('/accounts/acct_cash/statements/stmt-1/manual-close', {
+      method: 'PATCH',
+      body: {
+        closed: true,
+        close_date: expect.stringMatching(/^\d{4}-\d{2}-\d{2}$/),
+        note: null,
+      },
+    })
+  })
+
   it('edits credit card last 4 digits from card setup', async () => {
     Object.assign(accountHooks.account, {
       name: 'HSBC Visa',
@@ -339,6 +389,10 @@ function statementFixture(
     carry_forward_disabled: false,
     carry_forward_note: null,
     carry_forward_updated_at: null,
+    manually_closed: false,
+    manual_close_date: null,
+    manual_close_note: null,
+    manual_close_updated_at: null,
     notes: null,
     ...overrides,
   }

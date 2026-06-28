@@ -226,6 +226,7 @@ export function FeatureBlock({
   title,
   body,
   children,
+  afterTitle,
   textFooter,
   bottomFooter,
   textFooterGap = 'normal',
@@ -236,6 +237,7 @@ export function FeatureBlock({
   title: string
   body: string
   children: ReactNode
+  afterTitle?: ReactNode
   textFooter?: ReactNode
   bottomFooter?: ReactNode
   textFooterGap?: 'normal' | 'loose'
@@ -248,13 +250,13 @@ export function FeatureBlock({
   const visualFirst = isStack
 
   return (
-    <ScrollReveal delay={delay}>
-      <div className="relative bg-[#f6f6f4] rounded-[24px] px-6 md:px-12 py-12 md:py-16">
+    <ScrollReveal delay={delay} className="h-full">
+      <div className="relative h-full bg-[#f6f6f4] rounded-[24px] px-6 md:px-12 py-12 md:py-16">
         <div
           className={
             isStack
-              ? 'flex flex-col gap-10'
-              : 'grid grid-cols-1 lg:grid-cols-12 gap-10 lg:gap-16 items-center'
+              ? 'flex h-full flex-col justify-center gap-10'
+              : 'grid h-full grid-cols-1 lg:grid-cols-12 gap-10 lg:gap-16 items-center'
           }
         >
           <div
@@ -269,9 +271,8 @@ export function FeatureBlock({
             <h3 className="text-[24px] md:text-[30px] font-medium leading-[1.15] tracking-[-0.025em] text-zinc-900 text-balance">
               {title}
             </h3>
-            <p
-              className="mt-4 text-[14px] md:text-[15px] text-zinc-600 leading-[1.7] tracking-[-0.005em] max-w-[44ch]"
-            >
+            {afterTitle ? <div className="mt-4 max-w-[44ch]">{afterTitle}</div> : null}
+            <p className="mt-4 text-[14px] md:text-[15px] text-zinc-600 leading-[1.7] tracking-[-0.005em] max-w-[44ch]">
               {body}
             </p>
             {textFooter ? (

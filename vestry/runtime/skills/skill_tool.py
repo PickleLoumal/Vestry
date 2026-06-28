@@ -11,6 +11,7 @@ from vestry.runtime.skills.context import get_skill_invocation_context
 from vestry.runtime.skills.hooks import get_skill_hook_engine
 from vestry.runtime.skills.preferences import load_user_skill_preferences
 from vestry.runtime.skills.registry import get_skill_registry
+from vestry.runtime.skills.visibility import skill_is_visible
 
 logger = get_logger(__name__)
 
@@ -59,14 +60,35 @@ async def skill_tool_handler(arguments: dict[str, Any]) -> dict[str, Any]:
         )
         return {
             "error": True,
-            "summary": f"Skill {_skill_label_for_user(skill_id)} is disabled for this account.",
+            "summary": (
+                f"Skill {_skill_label_for_user(skill_id)} is disabled for this "
+                "account."
+            ),
+        }
+    activation_ctx = ctx.activation_context() if ctx is not None else None
+    if not skill_is_visible(manifest, prefs, activation_ctx=activation_ctx):
+        logger.info(
+            "skill_denied",
+            skill_id=skill_id,
+            actor_prefix=actor[:12],
+            reason="activation_context_mismatch",
+        )
+        return {
+            "error": True,
+            "summary": (
+                f"Skill {_skill_label_for_user(skill_id)} is not available in "
+                "this context."
+            ),
         }
 
     body = registry.load_body(skill_id)
     if body is None or not body.strip():
         return {
             "error": True,
-            "summary": f"Skill {_skill_label_for_user(skill_id)} has no readable content.",
+            "summary": (
+                f"Skill {_skill_label_for_user(skill_id)} has no readable "
+                "content."
+            ),
         }
     skill_dir = registry.skill_dir(skill_id)
     if skill_dir is not None:

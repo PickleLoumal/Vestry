@@ -26,10 +26,12 @@ from __future__ import annotations
 import asyncio
 import json
 import time
+from collections.abc import Mapping
 from typing import Any
 
 from vestry.logging import get_logger
-from vestry.runtime.skills.models import SkillManifest
+from vestry.runtime.skills.models import SkillManifest, UserSkillPreferences
+from vestry.runtime.skills.visibility import skill_is_visible, visible_skill_manifests
 
 logger = get_logger(__name__)
 
@@ -221,14 +223,15 @@ def start_skill_discovery(
     query: str,
     provider_registry: Any,
     settings: Any | None = None,
+    activation_ctx: Mapping[str, Any] | None = None,
 ) -> asyncio.Task[list[str]] | None:
     """Fire-and-forget launcher used by the bootstrap node.
 
-    Checks the feature flag, resolves the xAI client, builds the enabled-by-
-    default manifest catalog, and schedules ``classify_skills`` as a background
-    task registered under ``run_id``. Returns the task (or ``None`` when
-    disabled / not launchable). Every failure path is swallowed so a broken
-    discovery launch can never destabilize the run.
+    Checks the feature flag, resolves the xAI client, builds the visible
+    enabled-by-default manifest catalog, and schedules ``classify_skills`` as a
+    background task registered under ``run_id``. Returns the task (or ``None``
+    when disabled / not launchable). Every failure path is swallowed so a
+    broken discovery launch can never destabilize the run.
     """
     if settings is None:
         from vestry.config import get_settings
@@ -243,11 +246,13 @@ def start_skill_discovery(
         from vestry.orchestrator.langgraph.types import ProviderName
         from vestry.runtime.skills.registry import get_skill_registry
 
-        manifests = [
-            m
-            for m in get_skill_registry().manifests_in_listing_order()
-            if m.enabled_by_default
-        ]
+        manifests = list(
+            visible_skill_manifests(
+                get_skill_registry(),
+                UserSkillPreferences(),
+                activation_ctx=activation_ctx,
+            )
+        )
         if not manifests:
             return None
         resolved = provider_registry.resolve(provider=ProviderName.XAI)
@@ -331,6 +336,8 @@ def build_skill_discovery_reminder(
     skill_ids: list[str] | tuple[str, ...],
     *,
     registry: Any | None = None,
+    prefs: UserSkillPreferences | None = None,
+    activation_ctx: Mapping[str, Any] | None = None,
 ) -> str:
     """Render the matched skills as a ``<system-reminder>`` user message.
 
@@ -359,6 +366,12 @@ def build_skill_discovery_reminder(
         seen.add(sid)
         manifest = registry.get(sid)
         if manifest is None:
+            continue
+        if prefs is not None and not skill_is_visible(
+            manifest,
+            prefs,
+            activation_ctx=activation_ctx,
+        ):
             continue
         lines.append(
             f"- {manifest.id}: {manifest.listing_line(max_chars=_REMINDER_DESC_CHARS)}"

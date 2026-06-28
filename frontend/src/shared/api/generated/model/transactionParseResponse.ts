@@ -13,7 +13,7 @@ import type { TransactionParseResponseCategoryName } from './transactionParseRes
 import type { TransactionParseResponseCategoryPath } from './transactionParseResponseCategoryPath'
 
 /**
- * Parsed transaction - ready for create API. Same shape as TransactionCreateRequest.
+ * Parsed transaction, ready for the create API.
  */
 export interface TransactionParseResponse {
   type: TransactionParseResponseType

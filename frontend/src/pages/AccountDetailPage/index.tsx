@@ -44,6 +44,7 @@ import {
   PaginationNext,
   PaginationPrevious,
 } from '@/components/ui/pagination'
+import { Separator } from '@/components/ui/separator'
 import {
   Table,
   TableBody,
@@ -53,7 +54,6 @@ import {
   TableRow,
 } from '@/components/ui/table'
 import { Textarea } from '@/components/ui/textarea'
-import { Separator } from '@/components/ui/separator'
 import { cn, formatCurrency } from '@/lib/utils'
 import { type AccountUpdateRequest, ApiError, customFetch } from '@/shared/api'
 import { getListAccountsAccountsGetQueryKey } from '@/shared/api/generated/endpoints/accounts/accounts'
@@ -119,6 +119,10 @@ type CreditCardStatement = {
   carry_forward_disabled?: boolean
   carry_forward_note?: string | null
   carry_forward_updated_at?: string | null
+  manually_closed?: boolean
+  manual_close_date?: string | null
+  manual_close_note?: string | null
+  manual_close_updated_at?: string | null
   notes?: string | null
 }
 
@@ -261,20 +265,38 @@ function localIsoDate(value: Date): string {
   return `${year}-${month}-${day}`
 }
 
+function statementEffectiveStart(
+  statement: CreditCardStatement,
+  previousStatement?: CreditCardStatement
+): string {
+  return previousStatement?.manual_close_date ?? statement.cycle_start_date
+}
+
+function statementEffectiveEnd(statement: CreditCardStatement): string {
+  return statement.manual_close_date ?? statement.closing_date
+}
+
 function transactionFallsInCreditCycle(
   tx: TransactionResponse,
-  statement: CreditCardStatement
+  statement: CreditCardStatement,
+  previousStatement?: CreditCardStatement
 ): boolean {
   const day = isoDateOnly(tx.date)
-  return day >= statement.cycle_start_date && day < statement.closing_date
+  const startsOn = statementEffectiveStart(statement, previousStatement)
+  const endsOn = statementEffectiveEnd(statement)
+  return day >= startsOn && day < endsOn
 }
 
 function transactionFallsInChargeCycle(
   tx: TransactionResponse,
-  statement: CreditCardStatement
+  statement: CreditCardStatement,
+  previousStatement?: CreditCardStatement
 ): boolean {
   const day = isoDateOnly(tx.date)
-  return day > statement.cycle_start_date && day <= statement.closing_date
+  const startsOn = statementEffectiveStart(statement, previousStatement)
+  const endsOn = statementEffectiveEnd(statement)
+  if (statement.manual_close_date) return day >= startsOn && day < endsOn
+  return day > startsOn && day <= endsOn
 }
 
 /** Money flowing INTO the card: a repayment/transfer-in or income booked on the card. */
@@ -299,10 +321,16 @@ function creditOwningStatement(
 ): CreditCardStatement | null {
   const day = isoDateOnly(tx.date)
   for (const statement of statements) {
-    if (day >= statement.closing_date && day <= statement.due_date) return statement
+    if (day >= statement.closing_date && day <= statement.due_date) {
+      const manualCloseDate = statement.manual_close_date
+      if (manualCloseDate && day >= manualCloseDate) continue
+      return statement
+    }
   }
-  for (const statement of statements) {
-    if (transactionFallsInCreditCycle(tx, statement)) return statement
+  for (const [index, statement] of statements.entries()) {
+    if (transactionFallsInCreditCycle(tx, statement, statements[index + 1])) {
+      return statement
+    }
   }
   return null
 }
@@ -888,6 +916,11 @@ export function AccountDetailPage() {
     null
   )
   const [carryForwardError, setCarryForwardError] = useState<string | null>(null)
+  const [manualCloseBusyStatementId, setManualCloseBusyStatementId] = useState<string | null>(null)
+  const [manualCloseError, setManualCloseError] = useState<{
+    statementId: string
+    message: string
+  } | null>(null)
 
   const { data: accountsRes } = useListAccountsAccountsGet()
   const updateAccount = useUpdateAccountAccountsAccountIdPut()
@@ -962,10 +995,14 @@ export function AccountDetailPage() {
       const isCharge = accountId ? isCardChargeTransaction(tx, accountId) : false
       const owner = isCredit
         ? (creditOwningStatement(tx, sorted) ??
-          sorted.find((statement) => transactionFallsInCreditCycle(tx, statement)) ??
+          sorted.find((statement, index) =>
+            transactionFallsInCreditCycle(tx, statement, sorted[index + 1])
+          ) ??
           null)
         : isCharge
-          ? (sorted.find((statement) => transactionFallsInChargeCycle(tx, statement)) ?? null)
+          ? (sorted.find((statement, index) =>
+              transactionFallsInChargeCycle(tx, statement, sorted[index + 1])
+            ) ?? null)
           : null
       if (!owner) continue
       const bucket = buckets.get(statementKeyFor(owner))
@@ -1399,6 +1436,35 @@ export function AccountDetailPage() {
     } finally {
       setCarryForwardBusy(false)
       setCarryForwardBusyStatementId(null)
+    }
+  }
+
+  async function updateStatementManualClose(statement: CreditCardStatement, closed: boolean) {
+    if (!account || !statement.id) return
+    setManualCloseBusyStatementId(statement.id)
+    setManualCloseError(null)
+    try {
+      await customFetch<CreditCardStatement>(
+        `/accounts/${account.id}/statements/${statement.id}/manual-close`,
+        {
+          method: 'PATCH',
+          body: {
+            closed,
+            close_date: closed ? localIsoDate(new Date()) : null,
+            note: null,
+          },
+        }
+      )
+      await queryClient.invalidateQueries({ queryKey: getListAccountsAccountsGetQueryKey() })
+      await queryClient.invalidateQueries({ queryKey: statementsQueryKey })
+      await invalidateLedgerDerivedQueries(queryClient)
+    } catch (error) {
+      setManualCloseError({
+        statementId: statement.id,
+        message: error instanceof Error ? error.message : 'Failed to update statement close.',
+      })
+    } finally {
+      setManualCloseBusyStatementId(null)
     }
   }
 
@@ -1857,6 +1923,58 @@ export function AccountDetailPage() {
                                         </>
                                       )
                                     })()}
+                                    {(() => {
+                                      const manualCloseBusy =
+                                        manualCloseBusyStatementId === statement.id
+                                      return statement.manually_closed ? (
+                                        <div className="flex flex-col gap-1 border-t border-zinc-200/70 pt-1">
+                                          <div className="flex items-center justify-between gap-4">
+                                            <dt className="font-normal text-zinc-600">
+                                              Statement closed
+                                            </dt>
+                                            <dd className="font-normal text-zinc-900">
+                                              {statement.manual_close_date
+                                                ? formatTimelineDateLabel(
+                                                    statement.manual_close_date
+                                                  )
+                                                : 'Manual'}
+                                            </dd>
+                                          </div>
+                                          <Button
+                                            type="button"
+                                            variant="ghost"
+                                            size="sm"
+                                            className="mt-1 h-7 justify-start px-0 text-xs text-zinc-700 shadow-none hover:text-zinc-950"
+                                            disabled={manualCloseBusy || !statement.id}
+                                            onClick={() =>
+                                              void updateStatementManualClose(statement, false)
+                                            }
+                                          >
+                                            {manualCloseBusy ? 'Reopening...' : 'Reopen statement'}
+                                          </Button>
+                                        </div>
+                                      ) : (
+                                        <div className="border-t border-zinc-200/70 pt-1">
+                                          <Button
+                                            type="button"
+                                            variant="ghost"
+                                            size="sm"
+                                            className="h-7 justify-start px-0 text-xs text-zinc-700 shadow-none hover:text-zinc-950"
+                                            disabled={manualCloseBusy || !statement.id}
+                                            onClick={() =>
+                                              void updateStatementManualClose(statement, true)
+                                            }
+                                          >
+                                            {manualCloseBusy ? 'Closing...' : 'Close statement'}
+                                          </Button>
+                                        </div>
+                                      )
+                                    })()}
+                                    {manualCloseError?.statementId === statement.id ? (
+                                      <div className="border-t border-zinc-200/70 pt-1 text-[11px] leading-4 text-red-600">
+                                        {manualCloseError.message}
+                                      </div>
+                                    ) : null}
                                   </dl>
                                 </div>
                                 {statement.id && statementRemainingDue(statement) > 0.005 ? (

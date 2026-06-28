@@ -140,6 +140,10 @@ class CreditCardStatementResponse(BaseModel):
     carry_forward_disabled: bool = False
     carry_forward_note: str | None = None
     carry_forward_updated_at: str | None = None
+    manually_closed: bool = False
+    manual_close_date: date | None = None
+    manual_close_note: str | None = None
+    manual_close_updated_at: str | None = None
     notes: str | None = None
 
 
@@ -147,6 +151,14 @@ class CreditCardStatementCarryForwardRequest(BaseModel):
     model_config = ConfigDict(strict=False)
 
     disabled: bool
+    note: str | None = Field(None, max_length=1000)
+
+
+class CreditCardStatementManualCloseRequest(BaseModel):
+    model_config = ConfigDict(strict=False)
+
+    closed: bool
+    close_date: date | None = None
     note: str | None = Field(None, max_length=1000)
 
 

@@ -33,6 +33,7 @@ from vestry.presentation.schemas.accounts import (
     AccountUpdateRequest,
     AccountUpdateResponse,
     CreditCardStatementCarryForwardRequest,
+    CreditCardStatementManualCloseRequest,
     CreditCardStatementPaymentRequest,
     CreditCardStatementPaymentResponse,
     CreditCardStatementResponse,
@@ -267,6 +268,31 @@ async def update_credit_card_statement_carry_forward(
             account_id=account_id,
             statement_id=statement_id,
             disabled=request.disabled,
+            note=request.note,
+        )
+        return CreditCardStatementResponse.model_validate(row)
+    except ValueError as exc:
+        raise HTTPException(status_code=400, detail=str(exc)) from exc
+    except Exception as exc:
+        raise HTTPException(status_code=502, detail=str(exc)) from exc
+
+
+@router.patch(
+    "/{account_id}/statements/{statement_id}/manual-close",
+    response_model=CreditCardStatementResponse,
+)
+async def update_credit_card_statement_manual_close(
+    request: CreditCardStatementManualCloseRequest,
+    statement_repo: CreditCardStatementRepositoryDep,
+    account_id: str = Path(..., description="Ledger account ID"),
+    statement_id: str = Path(..., description="Credit-card statement ID"),
+) -> CreditCardStatementResponse:
+    try:
+        row = await statement_repo.update_manual_close(
+            account_id=account_id,
+            statement_id=statement_id,
+            closed=request.closed,
+            close_date=request.close_date,
             note=request.note,
         )
         return CreditCardStatementResponse.model_validate(row)

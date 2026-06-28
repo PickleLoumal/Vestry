@@ -107,10 +107,14 @@ class _FakeSkillRegistry:
     """Registry stub exposing only `.get(skill_id)` used by the reminder."""
 
     def __init__(self, manifests: list[SkillManifest]) -> None:
+        self._manifests = tuple(manifests)
         self._by_id = {m.id: m for m in manifests}
 
     def get(self, skill_id: str) -> SkillManifest | None:
         return self._by_id.get(skill_id)
+
+    def manifests_in_listing_order(self) -> tuple[SkillManifest, ...]:
+        return self._manifests
 
 
 @pytest.mark.asyncio
@@ -280,6 +284,47 @@ async def test_start_skill_discovery_registers_and_classifies() -> None:
 
 
 @pytest.mark.asyncio
+async def test_start_skill_discovery_filters_path_hidden_manifests(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    from vestry.runtime.skills import registry as registry_mod
+
+    always = SkillManifest(
+        id="always-visible",
+        display_name="Always",
+        description="General skill.",
+        when_to_use="General requests.",
+    )
+    budget_only = SkillManifest(
+        id="budget-only",
+        display_name="Budget only",
+        description="Budget route skill.",
+        when_to_use="Budget route requests.",
+        paths=("/budgets/**",),
+    )
+    monkeypatch.setattr(
+        registry_mod,
+        "get_skill_registry",
+        lambda: _FakeSkillRegistry([always, budget_only]),
+    )
+    client = _FakeXaiClient(["budget-only", "always-visible"])
+    task = start_skill_discovery(
+        run_id="run-path",
+        query="q",
+        provider_registry=_FakeProviderRegistry(client),
+        settings=_Settings(enabled=True),
+        activation_ctx={"current_route": "/quant"},
+    )
+    assert task is not None
+
+    out = await collect_recommendations("run-path", timeout=2.0)
+    assert out == ["always-visible"]
+    user_prompt = client.calls[0]["input"][1]["content"]
+    assert "always-visible" in user_prompt
+    assert "budget-only" not in user_prompt
+
+
+@pytest.mark.asyncio
 async def test_start_skill_discovery_empty_query_returns_none() -> None:
     client = _FakeXaiClient(["inv-stock-eval"])
     task = start_skill_discovery(
@@ -331,6 +376,32 @@ def test_build_skill_discovery_reminder_empty_or_unknown_returns_blank() -> None
     registry = _FakeSkillRegistry(_manifests())
     assert build_skill_discovery_reminder([], registry=registry) == ""
     assert build_skill_discovery_reminder(["unknown-id"], registry=registry) == ""
+
+
+def test_build_skill_discovery_reminder_filters_hidden_context() -> None:
+    from vestry.runtime.skills.models import UserSkillPreferences
+
+    visible = SkillManifest(
+        id="always-visible",
+        display_name="Always",
+        description="General skill.",
+        when_to_use="General requests.",
+    )
+    hidden = SkillManifest(
+        id="budget-only",
+        display_name="Budget only",
+        description="Budget route skill.",
+        when_to_use="Budget route requests.",
+        paths=("/budgets/**",),
+    )
+    reminder = build_skill_discovery_reminder(
+        ["budget-only", "always-visible"],
+        registry=_FakeSkillRegistry([visible, hidden]),
+        activation_ctx={"current_route": "/quant"},
+        prefs=UserSkillPreferences(),
+    )
+    assert "always-visible" in reminder
+    assert "budget-only" not in reminder
 
 
 def test_build_skill_retrieval_event_shape() -> None:

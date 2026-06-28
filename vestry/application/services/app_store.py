@@ -19,7 +19,10 @@ class AppStoreMetadata:
 
 def extract_app_store_id(source_url: str) -> str | None:
     parsed = urlparse(source_url.strip())
-    host = parsed.netloc.lower()
+    if parsed.scheme != "https" or parsed.username or parsed.password:
+        return None
+
+    host = (parsed.hostname or "").lower()
     if host.startswith("www."):
         host = host[4:]
     if host not in {"apps.apple.com", "itunes.apple.com"}:

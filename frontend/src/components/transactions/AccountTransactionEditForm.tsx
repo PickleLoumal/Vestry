@@ -23,12 +23,13 @@ import { Spinner } from '@/components/ui/spinner'
 import { Switch } from '@/components/ui/switch'
 import { Tabs, TabsList, TabsTrigger } from '@/components/ui/tabs'
 import { cn, formatCurrency } from '@/lib/utils'
+import currencyCodes from '@/shared/currency-codes.json'
 import type { TransactionType } from './TransactionTypeSelector'
 import { useAccountsForType, useDeleteTransaction, useUpdateTransaction } from './api'
 import { resolveCategoryIcon } from './categoryResolve'
 import {
-  buildCategoryTree,
   CATEGORY_ICON_DISPLAY,
+  buildCategoryTree,
   resolveActiveParentCategoryId,
 } from './categoryUi'
 import type { AccountOption, AccountsForTypeResponse, TransactionResponse } from './types'
@@ -39,6 +40,26 @@ import {
   resolveFormTagFromTags,
   useTransactionBusinessTags,
 } from './useTransactionBusinessTags'
+
+const CURRENCIES = currencyCodes as string[]
+const SOURCE_LINKED_ENTRY_KINDS = new Set([
+  'subscription_charge',
+  'installment_charge',
+  'installment_adjustment',
+])
+
+function editableTransactionAmount(transaction: TransactionResponse): number {
+  return transaction.original_amount ?? transaction.amount
+}
+
+function editableTransactionCurrency(transaction: TransactionResponse): string {
+  return (transaction.original_currency || transaction.currency || 'HKD').toUpperCase()
+}
+
+function sourceLinkedEntryKind(transaction: TransactionResponse): string | null {
+  const kind = (transaction.entry_kind ?? '').trim().toLowerCase()
+  return SOURCE_LINKED_ENTRY_KINDS.has(kind) ? kind : null
+}
 
 function sourceIfInList(sources: AccountOption[], defaultAccountId: string | undefined): string {
   return defaultAccountId && sources.some((a) => a.id === defaultAccountId) ? defaultAccountId : ''
@@ -204,7 +225,8 @@ export function AccountTransactionEditForm({
   onSaved,
 }: AccountTransactionEditFormProps) {
   const [type, setType] = useState<TransactionType>(() => transaction.type as TransactionType)
-  const [amount, setAmount] = useState(() => String(transaction.amount))
+  const [amount, setAmount] = useState(() => String(editableTransactionAmount(transaction)))
+  const [currency, setCurrency] = useState(() => editableTransactionCurrency(transaction))
   const [description, setDescription] = useState(() => transaction.description)
   const [date, setDate] = useState(() => transaction.date)
   const [accountPickDraft, setAccountPickDraft] = useState<{
@@ -221,10 +243,7 @@ export function AccountTransactionEditForm({
   const updateTransaction = useUpdateTransaction()
   const deleteTransaction = useDeleteTransaction()
   const { data: businessTagsData } = useTransactionBusinessTags()
-  const tagOptions = useMemo(
-    () => resolveBusinessTagOptions(businessTagsData),
-    [businessTagsData]
-  )
+  const tagOptions = useMemo(() => resolveBusinessTagOptions(businessTagsData), [businessTagsData])
   const { data: categoriesRes } = useListCategoriesCategoriesGet()
 
   const transactionTagsKey = useMemo(
@@ -239,7 +258,7 @@ export function AccountTransactionEditForm({
 
   /** `narrowSymbol` maps HKD to bare "$" in V8 — use `symbol` so HKD stays "HK$". */
   const currencyLabel = useMemo(() => {
-    const code = (transaction.currency || 'USD').toUpperCase()
+    const code = (currency || 'USD').toUpperCase()
     try {
       const parts = new Intl.NumberFormat('en-US', {
         style: 'currency',
@@ -250,7 +269,12 @@ export function AccountTransactionEditForm({
     } catch {
       return code
     }
-  }, [transaction.currency])
+  }, [currency])
+
+  const currencyOptions = useMemo(() => {
+    if (CURRENCIES.includes(currency)) return CURRENCIES
+    return [currency, ...CURRENCIES]
+  }, [currency])
 
   const { parentCategories, subcategoryMap, categoryById } = useMemo(
     () => buildCategoryTree(categories, type),
@@ -312,7 +336,12 @@ export function AccountTransactionEditForm({
 
   const showType = type !== 'transfer'
   const sourceLabel = type === 'income' ? 'Source' : 'Account'
+  const sourceAccounts = accountsData?.source_accounts || []
   const destinationAccounts = accountsData?.destination_accounts || []
+  const selectedSourceAccount = sourceAccounts.find((account) => account.id === sourceAccountId)
+  const selectedDestinationAccount = destinationAccounts.find(
+    (account) => account.id === destinationAccountId
+  )
   const transferAccountsValid =
     type !== 'transfer' || (!!destinationAccountId && destinationAccountId !== sourceAccountId)
   const updateTags = mergeFormTagsForUpdate(transaction.tags, formTag, tagOptions)
@@ -343,11 +372,38 @@ export function AccountTransactionEditForm({
     if (submitDisabled) return
     const amt = Number.parseFloat(amount)
     if (!Number.isFinite(amt)) return
+    const initialAmount = editableTransactionAmount(transaction)
+    const initialCurrency = editableTransactionCurrency(transaction)
+    const amountChanged = Math.abs(amt - initialAmount) > 0.000001
+    const currencyChanged = currency !== initialCurrency
+    const originalMoneyChanged = amountChanged || currencyChanged
+    const settlementCurrency = (
+      type === 'transfer'
+        ? selectedDestinationAccount?.currency_code
+        : selectedSourceAccount?.currency_code
+    )?.toUpperCase()
+    const isForeignOriginalCurrency = Boolean(settlementCurrency && currency !== settlementCurrency)
+    const preservedSourceEntryKind = sourceLinkedEntryKind(transaction)
+    const originalMoneyPatch = originalMoneyChanged
+      ? {
+          entry_kind: preservedSourceEntryKind ?? (isForeignOriginalCurrency ? null : type),
+          original_amount: amt,
+          original_currency: currency,
+          settled_amount: null,
+          settled_currency: null,
+          executed_fx_rate: null,
+          fx_fee_amount: null,
+          fx_fee_currency: null,
+          fx_rate_source: null,
+        }
+      : {}
     try {
       const result = await updateTransaction.mutateAsync({
         id: transaction.id,
         type,
         amount: amt,
+        currency,
+        ...originalMoneyPatch,
         description,
         date,
         source_account_id: sourceAccountId,
@@ -359,8 +415,8 @@ export function AccountTransactionEditForm({
       if (result.success) {
         const updated = result.transaction
         const resolvedType = (updated?.type ?? type) as TransactionType
-        const resolvedAmount = updated?.amount ?? amt
-        const resolvedCurrency = updated?.currency ?? transaction.currency
+        const resolvedAmount = updated ? editableTransactionAmount(updated) : amt
+        const resolvedCurrency = updated ? editableTransactionCurrency(updated) : currency
         const resolvedDate = updated?.date ?? date
         const resolvedDescription = updated?.description ?? description
 
@@ -414,8 +470,6 @@ export function AccountTransactionEditForm({
     }
   }
 
-  const sourceAccounts = accountsData?.source_accounts || []
-
   return (
     <form onSubmit={(ev) => void handleSubmit(ev)} className="flex flex-col h-full">
       <div className="grid grid-cols-1 md:grid-cols-[1fr_380px] gap-10">
@@ -443,9 +497,36 @@ export function AccountTransactionEditForm({
 
           {/* Amount Input - The Hero */}
           <div className="relative flex items-baseline gap-2 border-b border-zinc-100 focus-within:border-zinc-900 transition-colors pb-2">
-            <span className="shrink-0 text-2xl font-medium tabular-nums text-muted-foreground mb-2">
-              {currencyLabel}
-            </span>
+            <Select
+              value={currency}
+              onValueChange={(value) => setCurrency(value.toUpperCase())}
+              disabled={updateTransaction.isPending}
+            >
+              <SelectTrigger
+                id="acct-tx-currency"
+                aria-label="Currency"
+                className={cn(
+                  'h-auto w-[6.75rem] shrink-0 border-0 bg-transparent px-0 py-0 text-muted-foreground shadow-none',
+                  'focus:ring-0 focus:ring-offset-0 disabled:opacity-50'
+                )}
+              >
+                <div className="flex min-w-0 flex-col items-start leading-none">
+                  <span className="text-2xl font-medium tabular-nums">{currencyLabel}</span>
+                  <span className="mt-0.5 text-[10px] font-semibold tracking-[0.14em]">
+                    {currency}
+                  </span>
+                </div>
+              </SelectTrigger>
+              <SelectContent>
+                <SelectGroup>
+                  {currencyOptions.map((item) => (
+                    <SelectItem key={item} value={item}>
+                      {item}
+                    </SelectItem>
+                  ))}
+                </SelectGroup>
+              </SelectContent>
+            </Select>
             <input
               type="text"
               inputMode="decimal"

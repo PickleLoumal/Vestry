@@ -1,5 +1,9 @@
+import heroBackgroundUrl from '@/assets/landing/hero-background.jpg'
 import { cn } from '@/lib/utils'
 import type { AnalysisPart, FactRow, VerifiedClaim } from '@/shared/api/streaming'
+import { ArrowUp01Icon } from '@hugeicons/core-free-icons'
+import { HugeiconsIcon } from '@hugeicons/react'
+import { useEffect, useState } from 'react'
 import { VestryLogo } from '../brand/VestryLogo'
 import { StructuredDocumentRenderer } from '../widgets'
 import { ParticleRing } from './ParticleRing'
@@ -22,8 +26,6 @@ import { ScrollReveal } from './motion'
 const SHOW_HERO_ANSWER_TRIPTYCH = false
 /** Set false to hide the particle ring while iterating on layout. */
 const SHOW_HERO_PARTICLE_RING = false
-/** Set false to hide the hero gradient background while iterating on layout. */
-const SHOW_HERO_GRADIENT_BG = false
 
 /** Each answer's markdown, wrapped as a single text part for the chat renderer. */
 const CHECKUP_PARTS: AnalysisPart[] = [{ type: 'text', text: DEMO_CHECKUP_MARKDOWN }]
@@ -46,6 +48,99 @@ const COMPACT_ANSWER_TYPOGRAPHY = [
   '[&_h3]:!text-[13.5px] [&_h3]:!mt-4 [&_h3]:!mb-2',
   '[&_table]:!my-3 [&_td]:!py-1.5 [&_td]:!text-[13px] [&_th]:!py-1.5',
 ].join(' ')
+
+/** Questions that cycle through the hero prompt box, typed character by character. */
+const HERO_PROMPTS = [
+  'How have tariffs impacted my portfolio?',
+  'Can I afford a two-week trip to Tokyo?',
+  'Am I on track to retire by 55?',
+  'Where is my money leaking each month?',
+  'Should I pay off my mortgage faster?',
+  'Is now a good time to rebalance?',
+] as const
+
+/**
+ * A non-interactive search bar that endlessly types finance questions, pauses,
+ * deletes, then moves to the next — implying the breadth of what Vestry answers.
+ * Purely decorative: clicking it routes to the access form like the CTA.
+ */
+function TypingPrompt() {
+  const [text, setText] = useState('')
+
+  useEffect(() => {
+    // All loop state lives in this closure so each StrictMode mount is fully
+    // isolated; `cancelled` + a single tracked timeout guarantee cleanup stops
+    // the chain. setText is called with a plain value (pure) — scheduling never
+    // happens inside a state updater, so StrictMode cannot fan out timers.
+    let timeout: ReturnType<typeof setTimeout>
+    let cancelled = false
+    let index = 0
+    let len = 0
+    let phase: 'typing' | 'pausing' | 'deleting' = 'typing'
+
+    const schedule = (ms: number) => {
+      if (cancelled) return
+      timeout = setTimeout(tick, ms)
+    }
+
+    const stepTyping = (full: string) => {
+      len += 1
+      setText(full.slice(0, len))
+      if (len >= full.length) {
+        phase = 'pausing'
+        schedule(1000)
+      } else {
+        schedule(38 + Math.random() * 42)
+      }
+    }
+
+    const stepDeleting = (full: string) => {
+      len -= 1
+      setText(full.slice(0, len))
+      if (len > 0) {
+        schedule(24 + Math.random() * 22)
+        return
+      }
+      phase = 'typing'
+      index = (index + 1) % HERO_PROMPTS.length
+      schedule(500)
+    }
+
+    const tick = () => {
+      if (cancelled) return
+      const full = HERO_PROMPTS[index]
+      if (phase === 'pausing') {
+        phase = 'deleting'
+        schedule(600)
+      } else if (phase === 'typing') {
+        stepTyping(full)
+      } else {
+        stepDeleting(full)
+      }
+    }
+
+    schedule(600)
+    return () => {
+      cancelled = true
+      clearTimeout(timeout)
+    }
+  }, [])
+
+  return (
+    <div
+      aria-hidden="true"
+      className="pointer-events-none mx-auto flex w-full max-w-[560px] select-none items-center gap-3 rounded-full border border-white/15 bg-white/10 py-3 pl-6 pr-2.5 text-left shadow-[0_18px_55px_rgba(0,0,0,0.28)] backdrop-blur-md"
+    >
+      <span className="min-w-0 flex-1 truncate text-[15px] leading-none tracking-[-0.01em] text-white/90 md:text-[16px]">
+        {text}
+        <span className="ml-0.5 inline-block h-[1em] w-px -translate-y-[0.06em] animate-pulse bg-white/80 align-middle" />
+      </span>
+      <span className="flex size-10 shrink-0 items-center justify-center rounded-full bg-white/20 text-white">
+        <HugeiconsIcon icon={ArrowUp01Icon} size={20} strokeWidth={2.25} aria-hidden />
+      </span>
+    </div>
+  )
+}
 
 interface AnswerCardProps {
   question: string
@@ -108,13 +203,18 @@ function AnswerCard({
 export function HeroSection() {
   return (
     <section
-      className={cn(
-        'relative flex h-[calc(100svh-56px)] min-h-[680px] flex-col overflow-hidden',
-        SHOW_HERO_GRADIENT_BG
-          ? 'bg-gradient-to-b from-[#dfe8f6] via-[#eef3fa] to-white'
-          : 'bg-white'
-      )}
+      data-landing-nav-theme="dark"
+      className="relative flex h-svh min-h-[680px] flex-col overflow-hidden bg-zinc-950"
     >
+      <img
+        src={heroBackgroundUrl}
+        alt=""
+        className="pointer-events-none absolute inset-0 h-full w-full scale-110 object-cover object-[58%_center] md:object-center"
+        draggable={false}
+      />
+      <div className="pointer-events-none absolute inset-0 bg-[linear-gradient(90deg,rgba(0,0,0,0.50)_0%,rgba(0,0,0,0.34)_44%,rgba(0,0,0,0.42)_100%)]" />
+      <div className="pointer-events-none absolute inset-x-0 bottom-0 h-56 bg-gradient-to-b from-transparent to-black" />
+
       {SHOW_HERO_PARTICLE_RING ? (
         <ParticleRing className="pointer-events-none absolute inset-0 h-full w-full opacity-50" />
       ) : null}
@@ -137,16 +237,19 @@ export function HeroSection() {
           )}
         >
           <ScrollReveal y={24}>
-            <h1 className="whitespace-nowrap text-[42px] font-medium leading-[1.0] tracking-[-0.035em] text-zinc-950 md:text-[68px]">
+            <h1 className="font-sans whitespace-nowrap text-[44px] font-medium leading-[1.02] tracking-[-0.025em] text-white drop-shadow-[0_2px_24px_rgba(0,0,0,0.35)] md:text-[72px]">
               Stop guessing with your finances.
             </h1>
           </ScrollReveal>
 
           <ScrollReveal y={24} delay={0.08}>
-            <p className="mx-auto mt-5 flex max-w-[52ch] items-center justify-center gap-2 text-balance text-[15px] leading-[1.5] tracking-[-0.01em] text-zinc-500 md:text-[17px]">
+            <p className="mx-auto mt-5 flex max-w-[52ch] items-center justify-center gap-2 text-balance text-[15px] leading-[1.5] tracking-[-0.01em] text-white/[0.78] drop-shadow-[0_1px_18px_rgba(0,0,0,0.35)] md:text-[17px]">
               <span>Ask</span>
               <span className="inline-flex items-center">
-                <VestryLogo variant="gray" className="size-8 shrink-0" />
+                <VestryLogo
+                  className="size-8 shrink-0"
+                  imageClassName="brightness-0 invert opacity-[0.85]"
+                />
                 <span>Vestry</span>
               </span>
               <span>before next move.</span>
@@ -157,10 +260,16 @@ export function HeroSection() {
             <div className="mt-7 flex justify-center">
               <a
                 href="#access"
-                className="relative z-10 flex items-center justify-center rounded-md bg-zinc-950 px-5 py-3 text-center text-[15px] font-medium leading-none tracking-[-0.01em] text-white transition-colors duration-300 hover:bg-zinc-800 focus:bg-zinc-800 focus:outline-none"
+                className="relative z-10 flex items-center justify-center rounded-md bg-white px-5 py-3 text-center text-[15px] font-medium leading-none tracking-[-0.01em] text-zinc-950 shadow-[0_18px_55px_rgba(0,0,0,0.28)] transition-colors duration-300 hover:bg-zinc-200 focus:bg-zinc-200 focus:outline-none"
               >
                 Request access
               </a>
+            </div>
+          </ScrollReveal>
+
+          <ScrollReveal y={24} delay={0.24}>
+            <div className="mt-7">
+              <TypingPrompt />
             </div>
           </ScrollReveal>
         </div>

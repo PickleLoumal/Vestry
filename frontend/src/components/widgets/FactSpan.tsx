@@ -12,6 +12,7 @@ import {
 import { createPortal } from 'react-dom'
 
 import { ConfidenceMeter, type MatchConfidence } from '@/components/common'
+import { MoneyDisplayParts } from '@/components/common/MoneyParts'
 import type { FactRow, VerifiedClaim } from '@/shared/api/streaming'
 import { cn } from '../../lib/utils'
 
@@ -25,6 +26,12 @@ interface FactSpanProps {
   selected?: boolean
   className?: string
   hoverScale?: number
+  hoverTone?: FactHoverTone
+  /**
+   * Pins the source card open as a static, always-visible popover anchored
+   * below the number (no hover required). Used for showcase surfaces.
+   */
+  pinned?: boolean
 }
 
 const HOVER_SHOW_MS = 200
@@ -128,6 +135,8 @@ type FactHoverRow = {
   value?: string
   tone?: 'default' | 'formula'
   hidden?: boolean
+  /** Render the value through MoneyDisplayParts (de-emphasised currency unit). */
+  money?: boolean
 }
 type FactHoverGroup = { title: string; rows: FactHoverRow[] }
 type FactHoverHeader = {
@@ -137,6 +146,14 @@ type FactHoverHeader = {
 
 const compactFactHoverRows = (rows: Array<FactHoverRow | null>): FactHoverRow[] =>
   rows.filter((row): row is FactHoverRow => row !== null)
+
+const ACCOUNT_NAME_SEPARATOR = /\s·\s/
+
+const accountNameList = (value: string): string[] =>
+  value
+    .split(ACCOUNT_NAME_SEPARATOR)
+    .map((part) => part.trim())
+    .filter(Boolean)
 
 const hasVisibleRows = (group: FactHoverGroup): boolean => group.rows.some((row) => !row.hidden)
 
@@ -238,6 +255,36 @@ const recentSpendingPeriodFromFact = (fact: FactRow): string | null => {
   return null
 }
 
+// Long descriptive labels read better as a concise title + a qualifier on the
+// meta line below. Split on a trailing parenthetical or the first comma.
+const splitFactLabel = (label: string): FactHoverHeader => {
+  const trimmed = label.trim()
+  const paren = trimmed.match(/^(.+?)\s*\(([^)]+)\)\s*$/)
+  if (paren?.[1] && paren[2]) {
+    return { title: paren[1].trim(), subtitle: paren[2].trim() }
+  }
+  const comma = trimmed.indexOf(',')
+  if (comma > 0 && comma < trimmed.length - 1) {
+    return {
+      title: trimmed.slice(0, comma).trim(),
+      subtitle: trimmed.slice(comma + 1).trim(),
+    }
+  }
+  return { title: trimmed }
+}
+
+// Canonical money rendering uses a trailing currency code ("31,800 HKD"), so
+// the unit can be de-emphasised by MoneyDisplayParts. Build that from the
+// numeric value + currency; fall back to the raw display string otherwise.
+const factMoneySuffix = (fact: FactRow): string | null => {
+  if (typeof fact.numeric_value !== 'number' || !fact.currency) return null
+  const sign = fact.numeric_value < 0 ? '-' : ''
+  const formatted = Math.abs(fact.numeric_value).toLocaleString('en-US', {
+    maximumFractionDigits: 2,
+  })
+  return `${sign}${formatted} ${fact.currency}`
+}
+
 const factHoverHeader = (fact: FactRow): FactHoverHeader => {
   const presentedDisplay = getPresentedFactDisplay(fact)
   if (presentedDisplay) {
@@ -249,7 +296,7 @@ const factHoverHeader = (fact: FactRow): FactHoverHeader => {
     if (title) {
       return { title, subtitle: expenseCategoryFromFact(fact) ?? undefined }
     }
-    return { title: fact.label }
+    return splitFactLabel(fact.label)
   }
 
   if (isRecentSpendingSummaryFact(fact)) {
@@ -360,6 +407,195 @@ const FactVerificationIndicator = ({ verification }: { verification: VerifiedCla
   )
 }
 
+/**
+ * The fact source popover body — the exact card shown on hover. Extracted so it
+ * can be reused statically (e.g. landing spotlights) without duplicating style.
+ */
+export type FactHoverTone = 'light' | 'dark'
+
+const FACT_HOVER_TONES: Record<
+  FactHoverTone,
+  {
+    surface: string
+    title: string
+    subtitle: string
+    groupLabel: string
+    divider: string
+    rowLabel: string
+    rowValue: string
+  }
+> = {
+  light: {
+    surface:
+      'border border-zinc-100 bg-white text-zinc-900 shadow-[0_1px_2px_rgba(0,0,0,0.04),0_8px_24px_rgba(0,0,0,0.08)]',
+    title: 'text-zinc-900',
+    subtitle: 'text-zinc-500',
+    groupLabel: 'text-zinc-400',
+    divider: 'bg-zinc-100',
+    rowLabel: 'text-zinc-400',
+    rowValue: 'text-zinc-700',
+  },
+  dark: {
+    surface:
+      'bg-zinc-900 text-zinc-100 shadow-[0_2px_8px_rgba(0,0,0,0.5),0_20px_52px_-12px_rgba(0,0,0,0.7),inset_0_0_0_1px_rgba(255,255,255,0.04),inset_0_1px_0_rgba(255,255,255,0.07)]',
+    title: 'text-white',
+    subtitle: 'text-zinc-400',
+    groupLabel: 'text-zinc-500',
+    divider: 'bg-white/10',
+    rowLabel: 'text-zinc-500',
+    rowValue: 'text-zinc-200',
+  },
+}
+
+export const FactHoverCard = ({
+  fact,
+  verification,
+  className,
+  tone = 'light',
+}: {
+  fact: FactRow
+  verification?: VerifiedClaim | null
+  className?: string
+  tone?: FactHoverTone
+}) => {
+  const t = FACT_HOVER_TONES[tone]
+  const timeStr = formatFactHoverTime(fact.query_timestamp)
+  const header = factHoverHeader(fact)
+  const presentedDisplay = getPresentedFactDisplay(fact)
+  const transactionDescription = stringFromFactMetadata(fact, 'transaction_description')
+  const accountName = stringFromFactMetadata(fact, 'account_name')
+  const transactionDate = transactionDateFromFact(fact)
+  const recentSpendingPeriod = recentSpendingPeriodFromFact(fact)
+  const expensePeriod = expensePeriodFromFact(fact) ?? recentSpendingPeriod
+  const expenseCategory = expenseCategoryFromFact(fact)
+  const transactionCount = displayStringFromFactMetadata(fact, 'transaction_count')
+  const accountCount = displayStringFromFactMetadata(fact, 'account_count')
+  const matchQuery = stringFromFactMetadata(fact, 'match_query')
+  const summaryCurrency = isRecentSpendingSummaryFact(fact)
+    ? stringFromFactMetadata(fact, 'currency')
+    : null
+  const budgetGroups: FactHoverGroup[] = (
+    presentedDisplay
+      ? [
+          {
+            title: 'Value',
+            rows: [
+              { label: 'Amount', value: factMoneySuffix(fact) ?? fact.display_value, money: true },
+            ],
+          },
+          {
+            title: 'Meta',
+            rows: presentedDisplay.meta,
+          },
+        ]
+      : [
+          {
+            title: 'Value',
+            rows: compactFactHoverRows([
+              transactionDescription
+                ? { label: 'Description', value: transactionDescription }
+                : null,
+              { label: 'Amount', value: factMoneySuffix(fact) ?? fact.display_value, money: true },
+              accountCount ? { label: 'Accounts', value: accountCount } : null,
+              transactionCount ? { label: 'Transactions', value: transactionCount } : null,
+              summaryCurrency ? { label: 'Currency', value: summaryCurrency } : null,
+            ]),
+          },
+          {
+            title: 'Source',
+            rows: compactFactHoverRows([
+              accountName ? { label: 'Account', value: accountName } : null,
+              transactionDate ? { label: 'Date', value: transactionDate } : null,
+              expensePeriod ? { label: 'Period', value: expensePeriod } : null,
+              matchQuery ? { label: 'Query', value: matchQuery } : null,
+              expenseCategory ? { label: 'Category', value: expenseCategory } : null,
+              timeStr ? { label: 'Captured', value: timeStr, hidden: true } : null,
+            ]),
+          },
+          {
+            title: 'Method',
+            rows: compactFactHoverRows([
+              ...factCalculationRows(fact),
+              fact.field_path ? { label: 'Field', value: humanizeFactPath(fact.field_path) } : null,
+              fact.tool_name ? { label: 'Tool', value: humanizeToolName(fact.tool_name) } : null,
+            ]),
+          },
+        ]
+  ).filter(hasVisibleRows)
+
+  return (
+    <div className={cn('w-64 rounded-md p-0 text-left', t.surface, className)}>
+      <div className="flex flex-col px-3 py-2.5">
+        <div className="pt-0.5 pb-1">
+          <div className="flex items-center justify-between gap-2.5">
+            <span className={cn('block min-w-0 flex-1 truncate text-[11px] font-medium', t.title)}>
+              {header.title}
+            </span>
+            {verification ? <FactVerificationIndicator verification={verification} /> : null}
+          </div>
+          {header.subtitle && (
+            <p className={cn('mt-1 min-w-0 truncate text-[10px]', t.subtitle)}>{header.subtitle}</p>
+          )}
+        </div>
+        <div className="flex flex-col py-1.5">
+          {budgetGroups.map((group) => (
+            <section key={group.title} className="py-1.5">
+              <div className="flex items-center gap-2 pb-1">
+                <p className={cn('shrink-0 text-[10px] font-medium tracking-normal', t.groupLabel)}>
+                  {group.title}
+                </p>
+                <div className={cn('h-px min-w-0 flex-1', t.divider)} />
+              </div>
+              <dl className="flex flex-col">
+                {group.rows.map((item) => {
+                  const accountItems =
+                    item.label === 'Account' && item.value ? accountNameList(item.value) : null
+
+                  return (
+                    <div key={item.label} className={cn('py-0.5', item.hidden && 'hidden')}>
+                      {accountItems && accountItems.length > 0 ? (
+                        <div className="flex items-start justify-between gap-3">
+                          <dt className={cn('shrink-0 text-[11px]', t.rowLabel)}>{item.label}</dt>
+                          <dd className={cn('max-w-[9.5rem] text-right text-[11px]', t.rowValue)}>
+                            <ul className="m-0 flex list-none flex-col gap-0.5 p-0">
+                              {accountItems.map((name) => (
+                                <li key={name}>{name}</li>
+                              ))}
+                            </ul>
+                          </dd>
+                        </div>
+                      ) : item.tone === 'formula' ? (
+                        <div className="flex flex-col gap-1">
+                          <dt className={cn('text-[11px]', t.rowLabel)}>{item.label}</dt>
+                          <dd>
+                            <FactFormula tex={item.value ?? ''} />
+                          </dd>
+                        </div>
+                      ) : (
+                        <div className="flex items-baseline justify-between gap-3">
+                          <dt className={cn('text-[11px]', t.rowLabel)}>{item.label}</dt>
+                          <dd
+                            className={cn(
+                              'max-w-[9.5rem] text-right text-[11px] tabular-nums',
+                              t.rowValue
+                            )}
+                          >
+                            {item.money ? <MoneyDisplayParts value={item.value} /> : item.value}
+                          </dd>
+                        </div>
+                      )}
+                    </div>
+                  )
+                })}
+              </dl>
+            </section>
+          ))}
+        </div>
+      </div>
+    </div>
+  )
+}
+
 export const FactSpan = ({
   fact,
   verification,
@@ -367,6 +603,8 @@ export const FactSpan = ({
   selected = false,
   className,
   hoverScale = 1,
+  hoverTone = 'light',
+  pinned = false,
 }: FactSpanProps) => {
   const triggerRef = useRef<HTMLButtonElement>(null)
   const cardRef = useRef<HTMLDivElement>(null)
@@ -396,8 +634,10 @@ export const FactSpan = ({
 
   useEffect(() => () => clearShowTimer(), [clearShowTimer])
 
-  useLayoutEffect(() => {
-    if (!open || !triggerRef.current) {
+  const isOpen = pinned || open
+
+  const updatePosition = useCallback(() => {
+    if (!triggerRef.current) {
       return
     }
 
@@ -449,81 +689,54 @@ export const FactSpan = ({
           }
         : null),
     })
-  }, [open, hoverScale])
+  }, [hoverScale])
+
+  useLayoutEffect(() => {
+    if (isOpen) {
+      updatePosition()
+    }
+  }, [isOpen, updatePosition])
 
   useEffect(() => {
-    if (!open) {
+    if (!isOpen) {
       return
     }
-    const close = () => setOpen(false)
-    window.addEventListener('scroll', close, true)
-    window.addEventListener('resize', close)
+    // Pinned cards track the number on scroll/resize; transient hover cards
+    // simply dismiss so they never end up detached from the page.
+    const handler = pinned ? () => updatePosition() : () => setOpen(false)
+    window.addEventListener('scroll', handler, true)
+    window.addEventListener('resize', handler)
     return () => {
-      window.removeEventListener('scroll', close, true)
-      window.removeEventListener('resize', close)
+      window.removeEventListener('scroll', handler, true)
+      window.removeEventListener('resize', handler)
     }
-  }, [open])
+  }, [isOpen, pinned, updatePosition])
+
+  // The pinned card mounts while the section's entrance animation (ScrollReveal
+  // transform) is still running, so a one-shot position would land misaligned.
+  // Re-measure every frame until the trigger's box settles, then idle.
+  useEffect(() => {
+    if (!pinned) {
+      return
+    }
+    let frame = 0
+    let stableFrames = 0
+    let lastKey = ''
+    const tick = () => {
+      const rect = triggerRef.current?.getBoundingClientRect()
+      const key = rect ? `${Math.round(rect.top)}:${Math.round(rect.left)}` : ''
+      stableFrames = key === lastKey ? stableFrames + 1 : 0
+      lastKey = key
+      updatePosition()
+      if (stableFrames < 8) {
+        frame = window.requestAnimationFrame(tick)
+      }
+    }
+    frame = window.requestAnimationFrame(tick)
+    return () => window.cancelAnimationFrame(frame)
+  }, [pinned, updatePosition])
 
   const hoverId = `fact-hover-${fact.id}`
-  const timeStr = formatFactHoverTime(fact.query_timestamp)
-  const header = factHoverHeader(fact)
-  const presentedDisplay = getPresentedFactDisplay(fact)
-  const transactionDescription = stringFromFactMetadata(fact, 'transaction_description')
-  const accountName = stringFromFactMetadata(fact, 'account_name')
-  const transactionDate = transactionDateFromFact(fact)
-  const recentSpendingPeriod = recentSpendingPeriodFromFact(fact)
-  const expensePeriod = expensePeriodFromFact(fact) ?? recentSpendingPeriod
-  const expenseCategory = expenseCategoryFromFact(fact)
-  const transactionCount = displayStringFromFactMetadata(fact, 'transaction_count')
-  const matchQuery = stringFromFactMetadata(fact, 'match_query')
-  const summaryCurrency = isRecentSpendingSummaryFact(fact)
-    ? stringFromFactMetadata(fact, 'currency')
-    : null
-  const budgetGroups: FactHoverGroup[] = (
-    presentedDisplay
-      ? [
-          {
-            title: 'Value',
-            rows: [{ label: 'Amount', value: fact.display_value }],
-          },
-          {
-            title: 'Meta',
-            rows: presentedDisplay.meta,
-          },
-        ]
-      : [
-          {
-            title: 'Value',
-            rows: compactFactHoverRows([
-              transactionDescription
-                ? { label: 'Description', value: transactionDescription }
-                : null,
-              { label: 'Amount', value: fact.display_value },
-              transactionCount ? { label: 'Transactions', value: transactionCount } : null,
-              summaryCurrency ? { label: 'Currency', value: summaryCurrency } : null,
-            ]),
-          },
-          {
-            title: 'Source',
-            rows: compactFactHoverRows([
-              accountName ? { label: 'Account', value: accountName } : null,
-              transactionDate ? { label: 'Date', value: transactionDate } : null,
-              expensePeriod ? { label: 'Period', value: expensePeriod } : null,
-              matchQuery ? { label: 'Query', value: matchQuery } : null,
-              expenseCategory ? { label: 'Category', value: expenseCategory } : null,
-              timeStr ? { label: 'Captured', value: timeStr, hidden: true } : null,
-            ]),
-          },
-          {
-            title: 'Method',
-            rows: compactFactHoverRows([
-              ...factCalculationRows(fact),
-              fact.field_path ? { label: 'Field', value: humanizeFactPath(fact.field_path) } : null,
-              fact.tool_name ? { label: 'Tool', value: humanizeToolName(fact.tool_name) } : null,
-            ]),
-          },
-        ]
-  ).filter(hasVisibleRows)
 
   return (
     <>
@@ -531,80 +744,35 @@ export const FactSpan = ({
         ref={triggerRef}
         type="button"
         data-fact-id={fact.id}
-        aria-describedby={open ? hoverId : undefined}
+        aria-describedby={isOpen ? hoverId : undefined}
         onClick={() => onSelect?.(fact.id)}
-        onMouseEnter={scheduleShow}
-        onMouseLeave={hideCard}
+        onMouseEnter={pinned ? undefined : scheduleShow}
+        onMouseLeave={pinned ? undefined : hideCard}
         className={cn(
           'inline rounded-sm text-zinc-900 tabular-nums underline underline-offset-2 transition-colors',
           verificationUnderline(verification),
           'hover:decoration-zinc-700 focus-visible:outline-none focus-visible:decoration-zinc-900',
-          selected && 'decoration-zinc-900',
+          (selected || isOpen) && 'decoration-zinc-900',
           className
         )}
       >
         {fact.display_value}
       </button>
-      {open &&
+      {isOpen &&
         createPortal(
           <div
             ref={cardRef}
             id={hoverId}
             role="tooltip"
             style={cardStyle}
-            className={cn(
-              'pointer-events-none w-64 rounded-md border border-zinc-100 bg-white p-0 text-zinc-900',
-              'text-left shadow-[0_1px_2px_rgba(0,0,0,0.04),0_8px_24px_rgba(0,0,0,0.08)]'
-            )}
+            className="pointer-events-none w-64 max-w-[calc(100vw-1.5rem)]"
           >
-            <div className="flex flex-col px-3 py-2.5">
-              <div className="pt-0.5 pb-1">
-                <div className="flex items-center justify-between gap-2.5">
-                  <span className="block min-w-0 flex-1 truncate text-[11px] font-medium text-zinc-900">
-                    {header.title}
-                  </span>
-                  {verification ? <FactVerificationIndicator verification={verification} /> : null}
-                </div>
-                {header.subtitle && (
-                  <p className="mt-1 min-w-0 truncate text-[10px] text-zinc-500">
-                    {header.subtitle}
-                  </p>
-                )}
-              </div>
-              <div className="flex flex-col py-1.5">
-                {budgetGroups.map((group) => (
-                  <section key={group.title} className="py-1.5">
-                    <div className="flex items-center gap-2 pb-1">
-                      <p className="shrink-0 text-[10px] font-medium tracking-normal text-zinc-400">
-                        {group.title}
-                      </p>
-                      <div className="h-px min-w-0 flex-1 bg-zinc-100" />
-                    </div>
-                    <dl className="flex flex-col">
-                      {group.rows.map((item) => (
-                        <div key={item.label} className={cn('py-0.5', item.hidden && 'hidden')}>
-                          {item.tone === 'formula' ? (
-                            <div className="flex flex-col gap-1">
-                              <dt className="text-[11px] text-zinc-400">{item.label}</dt>
-                              <dd>
-                                <FactFormula tex={item.value ?? ''} />
-                              </dd>
-                            </div>
-                          ) : (
-                            <div className="flex items-baseline justify-between gap-3">
-                              <dt className="text-[11px] text-zinc-400">{item.label}</dt>
-                              <dd className="max-w-[9.5rem] text-right text-[11px] tabular-nums text-zinc-700">
-                                {item.value}
-                              </dd>
-                            </div>
-                          )}
-                        </div>
-                      ))}
-                    </dl>
-                  </section>
-                ))}
-              </div>
-            </div>
+            <FactHoverCard
+              fact={fact}
+              verification={verification}
+              tone={hoverTone}
+              className="w-full"
+            />
           </div>,
           document.body
         )}

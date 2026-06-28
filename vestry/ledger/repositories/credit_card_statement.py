@@ -188,6 +188,61 @@ class CreditCardStatementRepository(LedgerRepositoryBase):
                 is_open=self._row_is_open(row, today),
             )
 
+    async def update_manual_close(
+        self,
+        *,
+        account_id: str,
+        statement_id: str,
+        closed: bool,
+        close_date: date | None = None,
+        note: str | None = None,
+        as_of: date | None = None,
+    ) -> dict[str, Any]:
+        today = as_of or date.today()
+        effective_close_date = close_date or today
+        async with session_scope() as session:
+            account = await self._load_credit_card_account(session, account_id)
+            if account is None:
+                raise ValueError("Credit card account not found")
+            row = (
+                (
+                    await session.execute(
+                        select(CreditCardStatementModel).where(
+                            CreditCardStatementModel.id
+                            == self._coerce_uuid(statement_id),
+                            CreditCardStatementModel.account_id == account.id,
+                        )
+                    )
+                )
+                .scalars()
+                .first()
+            )
+            if row is None:
+                raise ValueError("Credit card statement not found")
+            if closed:
+                self._validate_manual_close_date(row, effective_close_date)
+                row.manual_close_date = effective_close_date
+                row.manual_close_note = (note or "").strip() or None
+            else:
+                row.manual_close_date = None
+                row.manual_close_note = None
+            row.manual_close_updated_at = datetime.now()
+            await session.flush()
+            return self._statement_to_dict(
+                row,
+                is_open=self._row_is_open(row, today),
+            )
+
+    @staticmethod
+    def _validate_manual_close_date(
+        row: CreditCardStatementModel,
+        close_date: date,
+    ) -> None:
+        if close_date < row.cycle_start_date:
+            raise ValueError("Manual close date cannot precede cycle start")
+        if close_date > row.due_date:
+            raise ValueError("Manual close date cannot be later than due date")
+
     async def _load_credit_card_account(
         self,
         session,
@@ -233,6 +288,10 @@ class CreditCardStatementRepository(LedgerRepositoryBase):
             session,
             account=account,
         )
+        manual_close_dates = await self._manual_close_dates(
+            session,
+            account=account,
+        )
         opening_owed = max(-self._q2(account.opening_balance), Decimal("0.00"))
         return build_statement_drafts(
             statement_day=profile.statement_day,
@@ -246,6 +305,7 @@ class CreditCardStatementRepository(LedgerRepositoryBase):
             first_cycle_start=first_cycle_start,
             minimum_payment_rule=profile.minimum_payment_rule,
             carry_forward_disabled_closing_dates=no_carry_closings,
+            manual_close_dates_by_closing_date=manual_close_dates,
         )
 
     async def _carry_forward_disabled_closings(
@@ -263,6 +323,29 @@ class CreditCardStatementRepository(LedgerRepositoryBase):
             )
         ).scalars()
         return set(rows.all())
+
+    async def _manual_close_dates(
+        self,
+        session,
+        *,
+        account: AccountModel,
+    ) -> dict[date, date]:
+        rows = (
+            await session.execute(
+                select(
+                    CreditCardStatementModel.closing_date,
+                    CreditCardStatementModel.manual_close_date,
+                ).where(
+                    CreditCardStatementModel.account_id == account.id,
+                    CreditCardStatementModel.manual_close_date.is_not(None),
+                )
+            )
+        ).all()
+        return {
+            closing_date: manual_close_date
+            for closing_date, manual_close_date in rows
+            if manual_close_date is not None
+        }
 
     async def _flows_for_account(
         self,
@@ -390,6 +473,8 @@ class CreditCardStatementRepository(LedgerRepositoryBase):
         # Mirror DraftStatement.is_open (cycle.closing_date > as_of) so a row that
         # was persisted as the open cycle self-heals into a closed status once its
         # closing date passes.
+        if row.manual_close_date is not None and row.manual_close_date <= as_of:
+            return False
         return row.closing_date > as_of
 
     @staticmethod
@@ -537,6 +622,18 @@ class CreditCardStatementRepository(LedgerRepositoryBase):
             "carry_forward_updated_at": (
                 row.carry_forward_updated_at.isoformat()
                 if row.carry_forward_updated_at is not None
+                else None
+            ),
+            "manually_closed": row.manual_close_date is not None,
+            "manual_close_date": (
+                row.manual_close_date.isoformat()
+                if row.manual_close_date is not None
+                else None
+            ),
+            "manual_close_note": row.manual_close_note,
+            "manual_close_updated_at": (
+                row.manual_close_updated_at.isoformat()
+                if row.manual_close_updated_at is not None
                 else None
             ),
             "notes": row.notes,

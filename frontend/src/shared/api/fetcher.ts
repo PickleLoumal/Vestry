@@ -95,9 +95,18 @@ export async function customFetch<TResponse>(
 
   // Build headers
   const headers = new Headers(customHeaders)
-  const isFormBody =
-    typeof FormData !== 'undefined' && typeof body !== 'undefined' && body instanceof FormData
-  if (!isFormBody && !headers.has('Content-Type')) {
+  const hasBody = body !== undefined
+  const isFormBody = typeof FormData !== 'undefined' && body instanceof FormData
+  const isUrlSearchParamsBody =
+    typeof URLSearchParams !== 'undefined' && body instanceof URLSearchParams
+  const isBlobBody = typeof Blob !== 'undefined' && body instanceof Blob
+  if (
+    hasBody &&
+    !isFormBody &&
+    !isUrlSearchParamsBody &&
+    !isBlobBody &&
+    !headers.has('Content-Type')
+  ) {
     headers.set('Content-Type', 'application/json')
   }
   const accessToken = await getSupabaseAccessToken()
@@ -114,10 +123,7 @@ export async function customFetch<TResponse>(
   const requestBody =
     body === undefined
       ? undefined
-      : typeof body === 'string' ||
-          body instanceof FormData ||
-          body instanceof URLSearchParams ||
-          body instanceof Blob
+      : typeof body === 'string' || isFormBody || isUrlSearchParamsBody || isBlobBody
         ? body
         : JSON.stringify(body)
 

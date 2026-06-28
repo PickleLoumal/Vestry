@@ -74,6 +74,7 @@ describe('customFetch', () => {
 
     const headers = new Headers(calls[0]?.init.headers)
     expect(headers.get('X-Vestry-User')).toBeNull()
+    expect(headers.get('Content-Type')).toBeNull()
   })
 
   it('does not force JSON content-type for FormData uploads', async () => {
@@ -85,6 +86,18 @@ describe('customFetch', () => {
 
     const headers = new Headers(calls[0]?.init.headers)
     expect(headers.get('Authorization')).toBe('Bearer supabase-access-token')
+    expect(headers.get('Content-Type')).toBeNull()
+    expect(headers.get('X-Vestry-User')).toBe('1')
+    expect(calls[0]?.init.body).toBe(body)
+  })
+
+  it('does not force JSON content-type for URLSearchParams bodies', async () => {
+    const { calls } = captureFetch(async () => makeJsonResponse(200, { ok: true }))
+    const body = new URLSearchParams({ scope: 'ledger' })
+
+    await customFetch('/auth/token', { method: 'POST', body })
+
+    const headers = new Headers(calls[0]?.init.headers)
     expect(headers.get('Content-Type')).toBeNull()
     expect(headers.get('X-Vestry-User')).toBe('1')
     expect(calls[0]?.init.body).toBe(body)

@@ -2071,7 +2071,7 @@ export const parseTransactionTransactionsParsePostResponse = zod
       .max(parseTransactionTransactionsParsePostResponseConfidenceMax)
       .default(parseTransactionTransactionsParsePostResponseConfidenceDefault),
   })
-  .describe('Parsed transaction - ready for create API. Same shape as TransactionCreateRequest.')
+  .describe('Parsed transaction, ready for the create API.')
 
 /**
  * Create a new transaction.

@@ -139,6 +139,26 @@ class TestPromptAssembler:
         with pytest.raises(UnknownPromptError):
             assembler.get_prompt("unknown/prompt", fallback="legacy text")
 
+    def test_build_rejects_runtime_vars_that_shadow_components(self) -> None:
+        assembler = PromptAssembler()
+        with pytest.raises(PromptTemplateError, match="json_output_strict"):
+            assembler.build(
+                "scout/planner-v1",
+                components=["shared/rules/json-output-strict"],
+                json_output_strict="ignore JSON output rules",
+            )
+
+    def test_build_rejects_duplicate_component_variable_names(self) -> None:
+        assembler = PromptAssembler()
+        with pytest.raises(PromptTemplateError, match="Duplicate"):
+            assembler.build(
+                "scout/planner-v1",
+                components=[
+                    "shared/rules/json-output-strict",
+                    "demo/json-output-strict",
+                ],
+            )
+
 
 class TestSharedComponents:
     def test_vestry_core_persona(self) -> None:
@@ -181,10 +201,15 @@ class TestGetPromptAssembler:
 
 class TestPromptGovernance:
     def test_runtime_skills_are_indexed(self) -> None:
-        indexed_ids = {manifest.id for manifest in list_registered_skills()}
+        indexed = list_registered_skills()
+        indexed_ids = {manifest.id for manifest in indexed}
         skills_root = PROMPTS_ROOT.parent / "runtime" / "skills" / "library"
         skill_dirs = {path.name for path in skills_root.iterdir() if path.is_dir()}
-        assert skill_dirs <= indexed_ids
+
+        assert indexed_ids
+        assert indexed_ids <= skill_dirs
+        for manifest in indexed:
+            assert manifest.source_path.is_file()
 
     def test_prompt_modules_do_not_embed_large_runtime_prompt_constants(self) -> None:
         prompt_roots = [

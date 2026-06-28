@@ -1578,9 +1578,7 @@ export const getGetLedgerCategoryBreakdownLedgersLedgerIdAnalyticsCategoryBreakd
     > = ({ signal }) =>
       getLedgerCategoryBreakdownLedgersLedgerIdAnalyticsCategoryBreakdownGet(
         ledgerId,
-        params,
-        { signal }
-      )
+        params, { signal })
 
     return { queryKey, queryFn, enabled: !!ledgerId, ...queryOptions } as UseQueryOptions<
       Awaited<

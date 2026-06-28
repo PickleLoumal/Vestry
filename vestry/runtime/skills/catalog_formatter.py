@@ -14,6 +14,7 @@ from vestry.runtime.skills.constants import (
 from vestry.runtime.skills.models import SkillManifest, UserSkillPreferences
 from vestry.runtime.skills.path_matcher import match_skill_paths
 from vestry.runtime.skills.registry import SkillRegistry
+from vestry.runtime.skills.visibility import visible_skill_manifests
 
 logger = get_logger(__name__)
 
@@ -57,20 +58,25 @@ def format_skill_catalog_markdown(
         active_ledger_id = _coerce_optional_str(activation_ctx.get("active_ledger_id"))
         actor_role = _coerce_optional_str(activation_ctx.get("actor_role"))
 
-    visible: list[SkillManifest] = []
+    visible = list(
+        visible_skill_manifests(
+            registry,
+            prefs,
+            activation_ctx=activation_ctx,
+        )
+    )
     filtered_by_path = 0
-    for m in registry.manifests_in_listing_order():
-        if not prefs.is_enabled(m.id, m):
-            continue
-        if apply_path_filter and not match_skill_paths(
-            m.paths,
-            current_route=current_route,
-            active_ledger_id=active_ledger_id,
-            actor_role=actor_role,
-        ):
-            filtered_by_path += 1
-            continue
-        visible.append(m)
+    if apply_path_filter:
+        for m in registry.manifests_in_listing_order():
+            if not prefs.is_enabled(m.id, m):
+                continue
+            if not match_skill_paths(
+                m.paths,
+                current_route=current_route,
+                active_ledger_id=active_ledger_id,
+                actor_role=actor_role,
+            ):
+                filtered_by_path += 1
 
     if filtered_by_path:
         logger.debug(
@@ -174,7 +180,8 @@ def skill_runtime_section(
     return f"""## Runtime skills (Claude Code protocol)
 
 You have specialized **Skill** protocols shipped as `Skill` tool invocations.
-Full skill text is **not** in this message — you must call the **`Skill`** tool to load it before applying that protocol to user-visible conclusions.
+Full skill text is **not** in this message — you must call the **`Skill`** tool
+to load it before applying that protocol to user-visible conclusions.
 
 ### Available skills (discovery only)
 
@@ -182,11 +189,24 @@ Full skill text is **not** in this message — you must call the **`Skill`** too
 
 ### Blocking rules
 
-1. If this turn will call **quant / cashflow / market ledger** tools and your reply will include **numeric** conclusions, **`Skill` with `fact-citation` MUST be your first tool call** (once per turn is enough; skip only for pure chit-chat with no ledger tools). Load **fact-citation** before any other runtime skill when both apply.
-2. When the user's request matches **any** listed skill's purpose, invoking that `Skill` is a **BLOCKING REQUIREMENT** before you produce user-visible conclusions. Call **`Skill`** for that id (after **fact-citation** when rule 1 also applies), then follow that protocol for tool choice. Never claim a skill's method or framework without having called `Skill` for its id this turn.
-3. **Never** claim you applied a skill protocol if you did not successfully call `Skill` for that id in this turn.
-4. After each `Skill` returns, follow the loaded protocol; numeric output must still comply with **fact-citation** once you have loaded it.
-5. For affordability / travel / scenario spending: after **fact-citation**, prefer **`travel-budget`** when relevant, then ledger tools as that skill directs (including `cashflow_project_runway` when the user gives explicit income assumptions).
+1. If this turn will call **quant / cashflow / market ledger** tools and your
+reply will include **numeric** conclusions, **`Skill` with `fact-citation` MUST
+be your first tool call** (once per turn is enough; skip only for pure chit-chat
+with no ledger tools). Load **fact-citation** before any other runtime skill
+when both apply.
+2. When the user's request matches **any** listed skill's purpose, invoking that
+`Skill` is a **BLOCKING REQUIREMENT** before you produce user-visible
+conclusions. Call **`Skill`** for that id (after **fact-citation** when rule 1
+also applies), then follow that protocol for tool choice. Never claim a skill's
+method or framework without having called `Skill` for its id this turn.
+3. **Never** claim you applied a skill protocol if you did not successfully call
+`Skill` for that id in this turn.
+4. After each `Skill` returns, follow the loaded protocol; numeric output must
+still comply with **fact-citation** once you have loaded it.
+5. For affordability / travel / scenario spending: after **fact-citation**,
+prefer **`travel-budget`** when relevant, then ledger tools as that skill directs
+(including `cashflow_project_runway` when the user gives explicit income
+assumptions).
 {recommended_block}
 ### Skill tool parameters
 

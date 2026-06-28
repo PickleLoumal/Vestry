@@ -484,9 +484,7 @@ export const getGetAccountReconciliationAccountsAccountIdReconciliationsReconcil
     > = ({ signal }) =>
       getAccountReconciliationAccountsAccountIdReconciliationsReconciliationIdGet(
         accountId,
-        reconciliationId,
-        { signal }
-      )
+        reconciliationId, { signal })
 
     return {
       queryKey,

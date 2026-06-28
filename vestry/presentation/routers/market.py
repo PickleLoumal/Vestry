@@ -9,10 +9,16 @@ from __future__ import annotations
 import asyncio
 
 import yfinance as yf
-from fastapi import APIRouter, HTTPException
+from fastapi import APIRouter, Depends, HTTPException
 from pydantic import BaseModel, ConfigDict
 
-router = APIRouter(prefix="/market", tags=["Market Data"])
+from vestry.presentation.dependencies import get_current_user
+
+router = APIRouter(
+    prefix="/market",
+    tags=["Market Data"],
+    dependencies=[Depends(get_current_user)],
+)
 
 MAX_QUOTE_BATCH_SIZE = 12
 MAX_MARKET_SYMBOL_LENGTH = 20
@@ -218,7 +224,10 @@ async def get_single_quote(symbol: str) -> MarketQuote:
     result = await _fetch_quote(symbol, symbol)
 
     if result.error:
-        raise HTTPException(status_code=404, detail=f"Failed to fetch {symbol}: {result.error}")
+        raise HTTPException(
+            status_code=404,
+            detail=f"Failed to fetch {symbol}: {result.error}",
+        )
 
     return result
 

@@ -279,8 +279,14 @@ const subscriptionAccountName = (
   return /^••••\s*\d{4}$/.test(display) ? null : display
 }
 
-function SubscriptionHeroAmount({ value }: { value: string | null }) {
-  return <MoneyDisplayParts value={value} />
+function SubscriptionHeroAmount({
+  value,
+  lineThrough = false,
+}: {
+  value: string | null
+  lineThrough?: boolean
+}) {
+  return <MoneyDisplayParts value={value} lineThrough={lineThrough} />
 }
 
 /** Whether a badge field is newly set (green) or modified (amber) in this update. */
@@ -588,10 +594,10 @@ export const renderSubscriptionCard = (
                 <span
                   className={cn(
                     'inline-flex items-baseline gap-1.5 text-[30px] font-medium leading-none tracking-tight tabular-nums text-zinc-900',
-                    isDelete && 'text-zinc-400 line-through decoration-zinc-300'
+                    isDelete && 'text-zinc-400'
                   )}
                 >
-                  <SubscriptionHeroAmount value={hero.after} />
+                  <SubscriptionHeroAmount value={hero.after} lineThrough={isDelete} />
                 </span>
               )}
               {isEditing && currencyEdit ? currencyEdit : null}

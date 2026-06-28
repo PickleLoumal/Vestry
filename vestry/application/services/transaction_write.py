@@ -880,6 +880,10 @@ class TransactionWriteService(LedgerRepositoryBase):
             journal_row = await session.get(JournalEntryModel, tx_row.journal_entry_id)
             if journal_row is not None:
                 payload["entry_kind"] = journal_row.entry_kind
+                payload["source_type"] = journal_row.source_type
+                payload["source_id"] = journal_row.source_id
+                if journal_row.external_ref:
+                    payload["external_ref"] = journal_row.external_ref
             if fx_row is not None:
                 payload["original_amount"] = float(fx_row.original_amount)
                 payload["original_currency"] = fx_row.original_currency

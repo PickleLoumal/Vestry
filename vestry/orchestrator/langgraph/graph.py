@@ -24,6 +24,7 @@ from vestry.runtime import (
     ToolResultEvent,
     VerificationEvent,
 )
+from vestry.runtime.turn_context import RuntimeTurnContext
 
 from .providers.base import ProviderRegistry
 from .skill_discovery import start_skill_discovery
@@ -211,10 +212,12 @@ class LangGraphApp:
             # errors and returns None when the flag is off, so the run never
             # depends on it.
             try:
+                turn_context = RuntimeTurnContext.from_graph_request(request)
                 start_skill_discovery(
                     run_id=request.run_id,
                     query=request.query,
                     provider_registry=self._provider_registry,
+                    activation_ctx=turn_context.skill_activation_context(),
                 )
             except Exception as exc:
                 # Never destabilize bootstrap on a discovery launch failure.

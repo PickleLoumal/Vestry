@@ -4,13 +4,12 @@ export { PrinciplesSection } from './PrinciplesSection'
 export {
   BooksSection,
   BudgetSection,
-  CitationSection,
+  CitationSpotlightSection,
   TeamSection,
   TripExampleSection,
 } from './FeatureSections'
 export { GoalsSection } from './GoalsSection'
 export { MemoryDreamSection } from './MemoryDreamSection'
 export { LedgerSection } from './LedgerSection'
-export { ManifestoSection } from './ManifestoSection'
 export { FaqSection } from './FaqSection'
 export { CtaSection } from './CtaSection'

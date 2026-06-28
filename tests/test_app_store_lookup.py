@@ -11,8 +11,13 @@ from vestry.application.services.subscription_icons import resolve_subscription_
     ("source_url", "expected"),
     [
         ("https://apps.apple.com/us/app/chatgpt/id6448311069", "6448311069"),
+        ("https://apps.apple.com:443/us/app/chatgpt/id6448311069", "6448311069"),
         ("https://apps.apple.com/app/id6448311069?uo=4", "6448311069"),
         ("https://itunes.apple.com/lookup?id=6448311069", "6448311069"),
+        ("http://apps.apple.com/us/app/chatgpt/id6448311069", None),
+        ("javascript://apps.apple.com/us/app/chatgpt/id6448311069", None),
+        ("ftp://apps.apple.com/us/app/chatgpt/id6448311069", None),
+        ("https://example.com@apps.apple.com/us/app/chatgpt/id6448311069", None),
         ("https://example.com/app/id6448311069", None),
         ("not a url", None),
     ],

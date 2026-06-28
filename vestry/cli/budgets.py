@@ -19,23 +19,27 @@ from vestry.ledger.repositories.budget import LedgerBudgetRepository
 
 app = typer.Typer(help="Manage budgets.")
 
-_VALID_PERIOD_TYPES = {"week", "month", "year"}
+_VALID_LIST_PERIOD_TYPES = {"week", "month", "year"}
+_VALID_COMPARISON_PERIOD_TYPES = {"day", "week", "month", "quarter", "year"}
+_VALID_WRITABLE_PERIOD_TYPES = {"month"}
 
 
 def _repo(ledger_id: str | None) -> LedgerBudgetRepository:
     return LedgerBudgetRepository(ledger_id=ledger_id)
 
 
-def _normalize_period_type(period_type: str) -> str:
+def _normalize_period_type(period_type: str, *, valid_values: set[str]) -> str:
     normalized = period_type.lower().strip()
-    if normalized not in _VALID_PERIOD_TYPES:
-        fail("Period type must be one of: week, month, year.")
+    if normalized not in valid_values:
+        fail(f"Period type must be one of: {', '.join(sorted(valid_values))}.")
     return normalized
 
 
 @app.command("list")
 def list_budgets(
-    ledger_id: str | None = typer.Option(None, "--ledger-id", help="Optional ledger ID."),
+    ledger_id: str | None = typer.Option(
+        None, "--ledger-id", help="Optional ledger ID."
+    ),
     period_type: str | None = typer.Option(
         None, "--period-type", help="Optional period filter: week|month|year."
     ),
@@ -43,7 +47,9 @@ def list_budgets(
     """List budgets."""
     normalized_period_type: str | None = None
     if period_type is not None:
-        normalized_period_type = _normalize_period_type(period_type)
+        normalized_period_type = _normalize_period_type(
+            period_type, valid_values=_VALID_LIST_PERIOD_TYPES
+        )
 
     try:
         echo_json(run(_repo(ledger_id).list(period_type=normalized_period_type)))
@@ -53,17 +59,21 @@ def list_budgets(
 
 @app.command("create")
 def create_budget(
-    period_type: str = typer.Option(..., "--period-type", help="week|month|year."),
+    period_type: str = typer.Option(..., "--period-type", help="month."),
     period_value: str = typer.Option(..., "--period-value", help="Period value."),
     amount: str = typer.Option(..., "--amount", help="Budget amount."),
-    ledger_id: str | None = typer.Option(None, "--ledger-id", help="Optional ledger ID."),
+    ledger_id: str | None = typer.Option(
+        None, "--ledger-id", help="Optional ledger ID."
+    ),
     currency: str = typer.Option("HKD", "--currency", help="Currency code."),
     category_id: str | None = typer.Option(
         None, "--category-id", help="Optional category ID."
     ),
 ) -> None:
     """Create or update a budget target (upsert)."""
-    normalized_period_type = _normalize_period_type(period_type)
+    normalized_period_type = _normalize_period_type(
+        period_type, valid_values=_VALID_WRITABLE_PERIOD_TYPES
+    )
     amount_decimal = parse_decimal(amount, field_name="amount") or Decimal("0")
     if amount_decimal <= 0:
         fail("Amount must be greater than 0.")
@@ -87,12 +97,18 @@ def create_budget(
 
 @app.command("compare")
 def compare_budget(
-    period_type: str = typer.Option(..., "--period-type", help="week|month|year."),
+    period_type: str = typer.Option(
+        ..., "--period-type", help="day|week|month|quarter|year."
+    ),
     period_value: str = typer.Option(..., "--period-value", help="Period value."),
-    ledger_id: str | None = typer.Option(None, "--ledger-id", help="Optional ledger ID."),
+    ledger_id: str | None = typer.Option(
+        None, "--ledger-id", help="Optional ledger ID."
+    ),
 ) -> None:
     """Compare budgets against spending."""
-    normalized_period_type = _normalize_period_type(period_type)
+    normalized_period_type = _normalize_period_type(
+        period_type, valid_values=_VALID_COMPARISON_PERIOD_TYPES
+    )
 
     try:
         payload = run(
@@ -111,7 +127,9 @@ def compare_budget(
 @app.command("delete")
 def delete_budget(
     budget_id: str = typer.Argument(..., help="Budget ID."),
-    ledger_id: str | None = typer.Option(None, "--ledger-id", help="Optional ledger ID."),
+    ledger_id: str | None = typer.Option(
+        None, "--ledger-id", help="Optional ledger ID."
+    ),
     yes: bool = typer.Option(
         False, "--yes", help="Skip confirmation prompt for delete."
     ),
