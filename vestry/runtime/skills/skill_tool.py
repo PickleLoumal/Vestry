@@ -65,7 +65,7 @@ async def skill_tool_handler(arguments: dict[str, Any]) -> dict[str, Any]:
                 "account."
             ),
         }
-    activation_ctx = ctx.activation_context() if ctx is not None else {}
+    activation_ctx = ctx.activation_context() if ctx is not None else None
     if not skill_is_visible(manifest, prefs, activation_ctx=activation_ctx):
         logger.info(
             "skill_denied",

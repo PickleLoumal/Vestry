@@ -265,6 +265,47 @@ async def test_skill_tool_denies_path_hidden_skill(
 
 
 @pytest.mark.asyncio
+async def test_skill_tool_skips_path_gate_without_invocation_context(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    manifest = SkillManifest(
+        id="budget-only",
+        display_name="Budget only",
+        description="Budget route skill.",
+        when_to_use="Budget route requests.",
+        paths=("/budgets/**",),
+    )
+
+    class _Registry:
+        def get(self, skill_id: str) -> SkillManifest | None:
+            return manifest if skill_id == manifest.id else None
+
+        def load_body(self, skill_id: str) -> str | None:
+            _ = skill_id
+            return "# Budget only"
+
+        def skill_dir(self, skill_id: str) -> None:
+            _ = skill_id
+            return None
+
+    from vestry.runtime.skills import skill_tool as skill_tool_mod
+
+    monkeypatch.setattr(skill_tool_mod, "get_skill_registry", lambda: _Registry())
+
+    state = ToolRuntimeState()
+    token = set_active_tool_runtime_state(state)
+    try:
+        result = await skill_tool_handler({"skill": "budget-only", "args": ""})
+    finally:
+        reset_active_tool_runtime_state(token)
+
+    assert result.get("error") is not True
+    assert result.get("summary") == "Learning budget only skill"
+    assert result.get("protocol_markdown") == "# Budget only"
+    assert len(state.invoked_skills) == 1
+
+
+@pytest.mark.asyncio
 async def test_save_load_user_skill_preferences_fake_memory() -> None:
     class FakeMem:
         _store: dict | None = None
