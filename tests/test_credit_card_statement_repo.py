@@ -31,6 +31,9 @@ def test_statement_repo_serializes_closed_statement_row() -> None:
         carry_forward_disabled=True,
         carry_forward_note="Do not roll into July",
         carry_forward_updated_at=datetime(2026, 6, 14, 10, 0, 0),
+        manual_close_date=date(2026, 6, 20),
+        manual_close_note="Start July cycle early",
+        manual_close_updated_at=datetime(2026, 6, 20, 9, 30, 0),
     )
 
     payload = CreditCardStatementRepository()._statement_to_dict(row, is_open=False)
@@ -47,6 +50,10 @@ def test_statement_repo_serializes_closed_statement_row() -> None:
     assert payload["carry_forward_disabled"] is True
     assert payload["carry_forward_note"] == "Do not roll into July"
     assert payload["carry_forward_updated_at"] == "2026-06-14T10:00:00"
+    assert payload["manually_closed"] is True
+    assert payload["manual_close_date"] == "2026-06-20"
+    assert payload["manual_close_note"] == "Start July cycle early"
+    assert payload["manual_close_updated_at"] == "2026-06-20T09:30:00"
 
 
 def test_statement_repo_serializes_open_row_with_persisted_id() -> None:
@@ -83,11 +90,14 @@ def test_row_is_open_tracks_closing_date_against_as_of() -> None:
     open_row = _persisted_statement_row(date(2026, 6, 16))
     closed_row = _persisted_statement_row(date(2026, 5, 16))
     on_closing = _persisted_statement_row(date(2026, 5, 31))
+    manually_closed = _persisted_statement_row(date(2026, 6, 16))
+    manually_closed.manual_close_date = date(2026, 5, 20)
     as_of = date(2026, 5, 31)
     assert repo._row_is_open(open_row, as_of) is True
     assert repo._row_is_open(closed_row, as_of) is False
     # closing_date == as_of means the cycle has closed (matches draft is_open).
     assert repo._row_is_open(on_closing, as_of) is False
+    assert repo._row_is_open(manually_closed, as_of) is False
 
 
 def test_timeline_state_marks_latest_closed_statement_active() -> None:

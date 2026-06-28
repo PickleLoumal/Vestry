@@ -98,6 +98,7 @@ def compute_credit_card_statement_summary(
     minimum_payment_rule: str | None = None,
     minimum_payment_fixed_amount: Decimal | None = None,
     carry_forward_disabled_closing_dates: set[date] | None = None,
+    manual_close_dates_by_closing_date: dict[date, date] | None = None,
 ) -> dict[str, Any] | None:
     # Single source of truth: derive the open-cycle headline from the same
     # draft pipeline the statement list uses, so the top-of-page number and the
@@ -116,6 +117,7 @@ def compute_credit_card_statement_summary(
         first_cycle_start=first_cycle_start,
         minimum_payment_rule=minimum_payment_rule,
         carry_forward_disabled_closing_dates=carry_forward_disabled_closing_dates,
+        manual_close_dates_by_closing_date=manual_close_dates_by_closing_date,
     )
     open_draft = next((draft for draft in drafts if draft.is_open), None)
     if open_draft is None:
@@ -876,6 +878,9 @@ class LedgerAccountRepository(LedgerRepositoryBase):
         no_carry_by_account: dict[Any, set[date]] = {
             account.id: set() for account in credit_accounts
         }
+        manual_close_by_account: dict[Any, dict[date, date]] = {
+            account.id: {} for account in credit_accounts
+        }
         for row in rows:
             flow = {
                 "date": row.date,
@@ -910,6 +915,24 @@ class LedgerAccountRepository(LedgerRepositoryBase):
         for account_id, closing_date in no_carry_rows:
             no_carry_by_account.setdefault(account_id, set()).add(closing_date)
 
+        manual_close_rows = (
+            await session.execute(
+                select(
+                    CreditCardStatementModel.account_id,
+                    CreditCardStatementModel.closing_date,
+                    CreditCardStatementModel.manual_close_date,
+                ).where(
+                    CreditCardStatementModel.account_id.in_(account_ids),
+                    CreditCardStatementModel.manual_close_date.is_not(None),
+                )
+            )
+        ).all()
+        for account_id, closing_date, manual_close_date in manual_close_rows:
+            if manual_close_date is not None:
+                manual_close_by_account.setdefault(account_id, {})[
+                    closing_date
+                ] = manual_close_date
+
         for account in credit_accounts:
             profile = account.credit_card_profile
             opening_owed = max(
@@ -926,6 +949,9 @@ class LedgerAccountRepository(LedgerRepositoryBase):
                 minimum_payment_rule=profile.minimum_payment_rule,
                 minimum_payment_fixed_amount=profile.minimum_payment_fixed_amount,
                 carry_forward_disabled_closing_dates=no_carry_by_account.get(
+                    account.id
+                ),
+                manual_close_dates_by_closing_date=manual_close_by_account.get(
                     account.id
                 ),
             )

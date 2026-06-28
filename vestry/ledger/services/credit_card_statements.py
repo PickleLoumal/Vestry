@@ -279,6 +279,7 @@ def build_statement_drafts(
     first_cycle_start: date,
     minimum_payment_rule: str | None = None,
     carry_forward_disabled_closing_dates: set[date] | None = None,
+    manual_close_dates_by_closing_date: dict[date, date] | None = None,
 ) -> list[DraftStatement]:
     closed_cycles = enumerate_closed_cycles(
         statement_day=statement_day,
@@ -297,7 +298,20 @@ def build_statement_drafts(
     account_id_str = str(account_id)
     carried_balance = _q2(opening_owed)
     no_carry_closings = carry_forward_disabled_closing_dates or set()
+    manual_close_dates = manual_close_dates_by_closing_date or {}
     drafts: list[DraftStatement] = []
+
+    def manual_close_date(cycle: CardCycle) -> date | None:
+        return manual_close_dates.get(cycle.closing_date)
+
+    def effective_cycle_start(cycle_index: int) -> date:
+        if cycle_index <= 0:
+            return cycles[cycle_index].cycle_start
+        prior_manual_close = manual_close_date(cycles[cycle_index - 1])
+        return prior_manual_close or cycles[cycle_index].cycle_start
+
+    def effective_cycle_end(cycle: CardCycle) -> date:
+        return manual_close_date(cycle) or cycle.closing_date
 
     def is_card_charge(flow: dict[str, Any]) -> bool:
         tx_type = str(flow.get("type") or "").lower()
@@ -318,17 +332,28 @@ def build_statement_drafts(
         )
 
     def charge_cycle(flow_date: date) -> CardCycle | None:
-        for candidate in cycles:
-            if candidate.cycle_start <= flow_date <= candidate.closing_date:
+        for index, candidate in enumerate(cycles):
+            starts_on = effective_cycle_start(index)
+            ends_on = effective_cycle_end(candidate)
+            if manual_close_date(candidate) is not None:
+                if starts_on <= flow_date < ends_on:
+                    return candidate
+                continue
+            if starts_on <= flow_date <= ends_on:
                 return candidate
         return None
 
     def credit_cycle(flow_date: date) -> CardCycle | None:
         for candidate in cycles:
             if candidate.closing_date <= flow_date <= candidate.due_date:
+                closed_on = manual_close_date(candidate)
+                if closed_on is not None and flow_date >= closed_on:
+                    continue
                 return candidate
-        for candidate in cycles:
-            if candidate.cycle_start <= flow_date < candidate.closing_date:
+        for index, candidate in enumerate(cycles):
+            starts_on = effective_cycle_start(index)
+            ends_on = effective_cycle_end(candidate)
+            if starts_on <= flow_date < ends_on:
                 return candidate
         return None
 
@@ -365,7 +390,11 @@ def build_statement_drafts(
                 minimum_payment_fixed_amount,
                 minimum_payment_rule,
             ),
-            is_open=cycle.closing_date > as_of,
+            is_open=cycle.closing_date > as_of
+            and (
+                manual_close_date(cycle) is None
+                or manual_close_date(cycle) > as_of
+            ),
             paid_amount=_q2(payments),
         )
         drafts.append(draft)
