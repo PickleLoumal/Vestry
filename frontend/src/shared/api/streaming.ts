@@ -5,7 +5,7 @@
 import { z } from 'zod'
 
 import { getSupabaseAccessToken } from '@/lib/supabaseClient'
-import { getApiBaseUrl } from './runtime'
+import { getApiBaseUrl, isLocalAppMode } from './runtime'
 import type { SseParserOptions } from './sse'
 
 export const FactSourceSchema = z.enum(['quant', 'calc', 'scout'])
@@ -230,23 +230,32 @@ export async function createStreamRequest(
   body: Record<string, unknown>,
   options: StreamRequestOptions = {}
 ): Promise<Response> {
-  const { baseUrl = '', headers = {}, signal, accept = 'text/event-stream' } = options
+  const {
+    baseUrl = isLocalAppMode() ? getApiBaseUrl() : '',
+    headers = {},
+    signal,
+    accept = 'text/event-stream',
+  } = options
+  const resolvedBaseUrl = isLocalAppMode() ? getApiBaseUrl() : baseUrl
   const resolvedHeaders = new Headers({
     'Content-Type': 'application/json',
     Accept: accept,
     ...headers,
   })
-  const accessToken = await getSupabaseAccessToken()
+  const accessToken = isLocalAppMode() ? null : await getSupabaseAccessToken()
   if (accessToken && !resolvedHeaders.has('Authorization')) {
     resolvedHeaders.set('Authorization', `Bearer ${accessToken}`)
   }
+  if (!resolvedHeaders.has('X-Vestry-User')) {
+    resolvedHeaders.set('X-Vestry-User', '1')
+  }
 
-  return fetch(`${baseUrl}${endpoint}`, {
+  return fetch(`${resolvedBaseUrl}${endpoint}`, {
     method: 'POST',
     headers: resolvedHeaders,
     body: JSON.stringify(body),
     signal,
-    credentials: 'omit',
+    credentials: isLocalAppMode() ? 'include' : 'omit',
   })
 }
 

@@ -48,3 +48,26 @@ def test_cloud_ledger_dsn_takes_precedence_over_database_url() -> None:
     )
 
     assert settings.ledger_db_dsn == "postgresql://user:pass@cloud-dsn.test:5432/postgres"
+
+
+def test_local_app_runtime_forces_local_ledger_and_rag_profiles() -> None:
+    settings = _settings_from_clean_env(
+        {
+            "VESTRY_RUNTIME_MODE": "local_app",
+            "LEDGER_DB_MODE": "cloud",
+            "RAG_DB_MODE": "cloud",
+            "DATABASE_URL": "postgresql://user:pass@database-url.test:5432/postgres",
+            "LEDGER_DB_CLOUD_DSN": "postgresql://user:pass@cloud-ledger.test:5432/postgres",
+            "RAG_DB_CLOUD_DSN": "postgresql://user:pass@cloud-rag.test:5432/postgres",
+            "LEDGER_DB_LOCAL_DSN": "postgresql://local:pass@localhost:5434/vestry_ledger",
+            "RAG_DB_LOCAL_DSN": "postgresql://local:pass@localhost:5433/vestry_rag",
+        }
+    )
+
+    assert settings.runtime_mode == "local_app"
+    assert settings.is_local_app_runtime is True
+    assert settings.ledger_db_mode == "local"
+    assert settings.rag_db_mode == "local"
+    assert settings.ledger_db_dsn == "postgresql://local:pass@localhost:5434/vestry_ledger"
+    assert settings.rag_dsn == "postgresql://local:pass@localhost:5433/vestry_rag"
+    assert settings.memory_schema_bootstrap_enabled is True

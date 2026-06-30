@@ -1,16 +1,25 @@
 from __future__ import annotations
 
+from contextlib import asynccontextmanager
 from datetime import datetime, timezone
 from pathlib import Path
+from types import SimpleNamespace
 from uuid import uuid4
 
 import pytest
-from fastapi import HTTPException, Response
+from fastapi import HTTPException, Request, Response
 
 from vestry.application.services import product_auth
-from vestry.application.services.profiles import UserProfile
+from vestry.application.services import profiles as profile_service_module
+from vestry.application.services.profiles import (
+    LocalWorkspaceUserConflictError,
+    ProfileService,
+    UserProfile,
+)
 from vestry.application.services.users import AppUser, UserService
 from vestry.infrastructure.storage import avatars as avatar_storage
+from vestry.presentation import app as app_module
+from vestry.presentation.dependencies import auth as auth_dep
 from vestry.presentation.dependencies.auth import USER_WRITE_HEADER_VALUE, CurrentUser
 from vestry.presentation.routers import auth as auth_router
 from vestry.presentation.schemas.auth import UserLoginRequest, UserProfileUpdateRequest
@@ -137,6 +146,46 @@ async def test_avatar_persist_uses_supabase_storage(monkeypatch) -> None:
 
 
 @pytest.mark.asyncio
+async def test_local_app_avatar_storage_stays_local_when_supabase_is_configured(
+    monkeypatch,
+    tmp_path,
+) -> None:
+    uid = uuid4()
+
+    class FailingSupabaseStorageService:
+        def __init__(self, **_kwargs) -> None:
+            raise AssertionError("local_app must not use Supabase Storage")
+
+    monkeypatch.setattr(avatar_storage.settings, "runtime_mode", "local_app")
+    monkeypatch.setattr(
+        avatar_storage.settings,
+        "supabase_url",
+        "https://project.supabase.co",
+    )
+    monkeypatch.setattr(avatar_storage.settings, "supabase_secret_key", "server-secret")
+    monkeypatch.setattr(
+        avatar_storage.settings,
+        "user_avatar_upload_root",
+        str(tmp_path),
+    )
+    monkeypatch.setattr(
+        avatar_storage,
+        "SupabaseStorageService",
+        FailingSupabaseStorageService,
+    )
+
+    public_url = await avatar_storage.build_avatar_storage().upload_user_avatar(
+        user_id=uid,
+        raw=b"\x89PNG\r\n\x1a\navatar",
+    )
+
+    assert public_url.startswith(f"/uploads/avatars/{uid}.png?v=")
+    assert (tmp_path / "avatars" / f"{uid}.png").read_bytes() == (
+        b"\x89PNG\r\n\x1a\navatar"
+    )
+
+
+@pytest.mark.asyncio
 async def test_legacy_product_login_is_disabled_with_supabase(monkeypatch) -> None:
     monkeypatch.setattr(
         auth_router.settings,
@@ -154,6 +203,142 @@ async def test_legacy_product_login_is_disabled_with_supabase(monkeypatch) -> No
 
     assert exc_info.value.status_code == 410
     assert exc_info.value.detail == "Product login is handled by Supabase Auth"
+
+
+@pytest.mark.asyncio
+async def test_auth_me_sets_rolling_local_session_after_supabase_bootstrap(
+    monkeypatch,
+) -> None:
+    auth_user_id = uuid4()
+    monkeypatch.setenv("VESTRY_SESSION_SECRET", "test-session-secret")
+    request = Request(
+        {
+            "type": "http",
+            "method": "GET",
+            "path": "/auth/me",
+            "headers": [],
+            "scheme": "http",
+            "server": ("localhost", 8000),
+        }
+    )
+    response = Response()
+
+    result = await auth_router.user_me(
+        request=request,
+        response=response,
+        user=CurrentUser(
+            id=auth_user_id,
+            username="jjj",
+            display_name="J",
+            avatar_url=None,
+            is_admin=False,
+            via="supabase",
+        ),
+    )
+
+    assert result.id == str(auth_user_id)
+    set_cookie = response.headers["set-cookie"]
+    assert auth_dep.USER_SESSION_COOKIE_NAME in set_cookie
+    assert f"Max-Age={auth_dep.USER_SESSION_TTL_SECONDS}" in set_cookie
+    assert auth_dep.USER_SESSION_TTL_SECONDS == 30 * 24 * 3600
+
+
+def test_user_session_middleware_requires_write_header_for_cookie_writes(
+    monkeypatch,
+) -> None:
+    auth_user_id = uuid4()
+    monkeypatch.setenv("VESTRY_SESSION_SECRET", "test-session-secret")
+    cookie = auth_dep.issue_user_session_cookie(user_id=auth_user_id)
+    request = Request(
+        {
+            "type": "http",
+            "method": "POST",
+            "path": "/transactions",
+            "headers": [(b"cookie", f"vestry_session={cookie}".encode())],
+            "scheme": "http",
+            "server": ("localhost", 8000),
+        }
+    )
+
+    assert app_module._requires_user_write_header(request) is True
+
+
+def test_user_session_middleware_rolls_valid_cookie(monkeypatch) -> None:
+    auth_user_id = uuid4()
+    monkeypatch.setenv("VESTRY_SESSION_SECRET", "test-session-secret")
+    cookie = auth_dep.issue_user_session_cookie(user_id=auth_user_id)
+    request = Request(
+        {
+            "type": "http",
+            "method": "GET",
+            "path": "/transactions",
+            "headers": [(b"cookie", f"vestry_session={cookie}".encode())],
+            "scheme": "http",
+            "server": ("localhost", 8000),
+        }
+    )
+    response = Response()
+
+    app_module._refresh_user_session_cookie(request, response)
+
+    set_cookie = response.headers["set-cookie"]
+    assert auth_dep.USER_SESSION_COOKIE_NAME in set_cookie
+    assert f"Max-Age={auth_dep.USER_SESSION_TTL_SECONDS}" in set_cookie
+
+
+@pytest.mark.asyncio
+async def test_local_app_profile_bootstrap_rejects_different_existing_workspace_user(
+    monkeypatch,
+) -> None:
+    requested_auth_user_id = uuid4()
+    existing_auth_user_id = uuid4()
+    calls: list[dict[str, object]] = []
+
+    class MappingResult:
+        def mappings(self):
+            return self
+
+        def first(self):
+            return None
+
+    class ScalarResult:
+        def __init__(self, value) -> None:
+            self.value = value
+
+        def scalar_one_or_none(self):
+            return self.value
+
+    class FakeSession:
+        async def execute(self, query, params=None):
+            calls.append({"query": str(query), "params": params})
+            if len(calls) == 1:
+                return MappingResult()
+            if len(calls) == 2:
+                return ScalarResult(None)
+            return ScalarResult(existing_auth_user_id)
+
+    @asynccontextmanager
+    async def fake_session_scope():
+        yield FakeSession()
+
+    monkeypatch.setattr(profile_service_module, "session_scope", fake_session_scope)
+    monkeypatch.setattr(
+        profile_service_module,
+        "get_settings",
+        lambda: SimpleNamespace(is_local_app_runtime=True),
+    )
+
+    with pytest.raises(LocalWorkspaceUserConflictError) as exc_info:
+        await ProfileService().get_or_create_from_supabase_claims(
+            auth_user_id=requested_auth_user_id,
+            email="new@example.test",
+        )
+
+    assert exc_info.value.existing_auth_user_id == str(existing_auth_user_id)
+    assert len(calls) == 3
+    assert "local_workspace_owner" in calls[1]["query"]
+    assert "local_workspace_owner" in calls[2]["query"]
+    assert "INSERT INTO user_profiles" not in calls[-1]["query"]
 
 
 @pytest.mark.asyncio

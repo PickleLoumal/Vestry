@@ -14,6 +14,7 @@ from __future__ import annotations
 import asyncio
 import time
 from typing import Annotated, Any
+from urllib.parse import urlparse
 
 from fastapi import APIRouter, Depends, HTTPException, WebSocket, WebSocketDisconnect
 from fastapi.responses import JSONResponse
@@ -235,7 +236,28 @@ def _accepted_ws_subprotocol(websocket: WebSocket) -> str | None:
 
 
 def _has_legacy_bearer_subprotocol(websocket: WebSocket) -> bool:
-    return any(proto.startswith("bearer.") for proto in _parse_ws_subprotocols(websocket))
+    return any(
+        proto.startswith("bearer.") for proto in _parse_ws_subprotocols(websocket)
+    )
+
+
+def _is_local_ws_origin(origin: str) -> bool:
+    try:
+        parsed = urlparse(origin)
+    except Exception:
+        return False
+    return parsed.hostname in {"localhost", "127.0.0.1", "::1"}
+
+
+def _ws_origin_allowed(websocket: WebSocket) -> bool:
+    origin = websocket.headers.get("origin")
+    if not origin:
+        return True
+    if _is_local_ws_origin(origin):
+        return True
+    if settings.is_local_app_runtime:
+        return False
+    return origin in set(settings.cors_allowed_origins)
 
 
 async def _authorize_ws(
@@ -377,6 +399,9 @@ async def agents_ws(websocket: WebSocket) -> None:
     accepted = _accepted_ws_subprotocol(websocket)
     if _has_legacy_bearer_subprotocol(websocket):
         await websocket.close(code=4401)
+        return
+    if not _ws_origin_allowed(websocket):
+        await websocket.close(code=4403)
         return
 
     await websocket.accept(subprotocol=accepted)

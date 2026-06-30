@@ -1,5 +1,6 @@
 import { getSupabaseClient } from '@/lib/supabaseClient'
 import { UserApiError, onUserUnauthorized, userClient } from '@/lib/userClient'
+import { isLocalAppMode } from '@/shared/api/runtime'
 import {
   type ReactNode,
   createContext,
@@ -81,6 +82,10 @@ interface UserAuthContextValue {
 
 const UserAuthContext = createContext<UserAuthContextValue | null>(null)
 
+interface RefreshOptions {
+  authMode?: 'local-session' | 'supabase-bootstrap'
+}
+
 export function UserAuthProvider({ children }: { children: ReactNode }) {
   const [status, setStatus] = useState<UserAuthStatus>('loading')
   const [me, setMe] = useState<UserMe | null>(null)
@@ -127,10 +132,13 @@ export function UserAuthProvider({ children }: { children: ReactNode }) {
   }, [])
 
   const loadSessionForEpoch = useCallback(
-    async (epoch: number) => {
+    async (epoch: number, options: RefreshOptions = {}) => {
       try {
         const data = toUserMe(
-          await userClient.get<UserMeResponse>('/auth/me', { silentOn401: true })
+          await userClient.get<UserMeResponse>('/auth/me', {
+            silentOn401: true,
+            ...(options.authMode ? { authMode: options.authMode } : {}),
+          })
         )
         if (isCurrentAuthEpoch(epoch)) applyRefreshSuccess(data)
       } catch (err) {
@@ -140,19 +148,22 @@ export function UserAuthProvider({ children }: { children: ReactNode }) {
     [applyRefreshFailure, applyRefreshSuccess, isCurrentAuthEpoch]
   )
 
-  const refresh = useCallback(async () => {
-    const epoch = authEpochRef.current
-    if (inflightRef.current?.epoch === epoch) return inflightRef.current.promise
-    const promise = loadSessionForEpoch(epoch)
-    inflightRef.current = { epoch, promise }
-    try {
-      await promise
-    } finally {
-      if (inflightRef.current?.epoch === epoch && inflightRef.current.promise === promise) {
-        inflightRef.current = null
+  const refresh = useCallback(
+    async (options: RefreshOptions = {}) => {
+      const epoch = authEpochRef.current
+      if (inflightRef.current?.epoch === epoch) return inflightRef.current.promise
+      const promise = loadSessionForEpoch(epoch, options)
+      inflightRef.current = { epoch, promise }
+      try {
+        await promise
+      } finally {
+        if (inflightRef.current?.epoch === epoch && inflightRef.current.promise === promise) {
+          inflightRef.current = null
+        }
       }
-    }
-  }, [loadSessionForEpoch])
+    },
+    [loadSessionForEpoch]
+  )
 
   useEffect(() => {
     void refresh()
@@ -179,7 +190,7 @@ export function UserAuthProvider({ children }: { children: ReactNode }) {
         //   one of the sources of duplicate /auth/me calls.
         if (event === 'SIGNED_IN') {
           bumpAuthEpoch()
-          void refresh()
+          void refresh(isLocalAppMode() ? { authMode: 'supabase-bootstrap' } : {})
         }
       })
       unsubscribe = () => data.subscription.unsubscribe()
@@ -210,7 +221,7 @@ export function UserAuthProvider({ children }: { children: ReactNode }) {
         })
         if (authError) throw authError
         bumpAuthEpoch()
-        await refresh()
+        await refresh(isLocalAppMode() ? { authMode: 'supabase-bootstrap' } : {})
       } catch (err) {
         if (!mountedRef.current) return
         setError(loginErrorMessage(err))
@@ -222,6 +233,11 @@ export function UserAuthProvider({ children }: { children: ReactNode }) {
 
   const logout = useCallback(async () => {
     bumpAuthEpoch()
+    if (isLocalAppMode()) {
+      try {
+        await userClient.post('/auth/logout')
+      } catch {}
+    }
     try {
       await getSupabaseClient().auth.signOut()
     } catch {}

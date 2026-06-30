@@ -1,7 +1,8 @@
-import { getApiBaseUrl } from '@/shared/api/runtime'
+import { getApiBaseUrl, isLocalAppMode } from '@/shared/api/runtime'
 import { getSupabaseAccessToken } from './supabaseClient'
 
 const USER_UNAUTHORIZED_EVENT = 'user:unauthorized' as const
+const USER_AUTH_MODE_HEADER = 'X-Vestry-Auth-Mode' as const
 
 export interface UserUnauthorizedDetail {
   url: string
@@ -49,31 +50,57 @@ export function dispatchUserUnauthorized(url: string) {
   window.dispatchEvent(new CustomEvent(USER_UNAUTHORIZED_EVENT, { detail: { url } }))
 }
 
-type UserFetchOptions = Omit<RequestInit, 'body'> & { body?: unknown; silentOn401?: boolean }
+type UserFetchAuthMode = 'local-session' | 'supabase-bootstrap'
 
-export async function userFetch<T>(url: string, options: UserFetchOptions = {}) {
-  const { body, headers: customHeaders, silentOn401, ...rest } = options
-  const fullUrl =
-    url.startsWith('http://') || url.startsWith('https://') ? url : `${getApiBaseUrl()}${url}`
+type UserFetchOptions = Omit<RequestInit, 'body'> & {
+  authMode?: UserFetchAuthMode
+  body?: unknown
+  silentOn401?: boolean
+}
+
+function resolveUserFetchUrl(url: string): string {
+  return url.startsWith('http://') || url.startsWith('https://') ? url : `${getApiBaseUrl()}${url}`
+}
+
+function shouldUseSupabaseBearer(authMode: UserFetchAuthMode | undefined): boolean {
+  return !isLocalAppMode() || authMode === 'supabase-bootstrap'
+}
+
+async function buildUserFetchHeaders(
+  body: unknown,
+  customHeaders: HeadersInit | undefined,
+  method: string | undefined,
+  authMode: UserFetchAuthMode | undefined
+): Promise<Headers> {
   const headers = new Headers(customHeaders)
   const isFormData = typeof FormData !== 'undefined' && body instanceof FormData
   if (body !== undefined && body !== null && !isFormData && !headers.has('Content-Type')) {
     headers.set('Content-Type', 'application/json')
   }
-  const accessToken = await getSupabaseAccessToken()
+
+  const accessToken = shouldUseSupabaseBearer(authMode) ? await getSupabaseAccessToken() : null
   if (accessToken && !headers.has('Authorization')) {
     headers.set('Authorization', `Bearer ${accessToken}`)
   }
-  if (rest.method && rest.method !== 'GET' && !headers.has('X-Vestry-User')) {
+  if (authMode === 'supabase-bootstrap' && !headers.has(USER_AUTH_MODE_HEADER)) {
+    headers.set(USER_AUTH_MODE_HEADER, 'supabase-bootstrap')
+  }
+  if (method && method !== 'GET' && !headers.has('X-Vestry-User')) {
     headers.set('X-Vestry-User', '1')
   }
+  return headers
+}
 
+export async function userFetch<T>(url: string, options: UserFetchOptions = {}) {
+  const { authMode, body, headers: customHeaders, silentOn401, ...rest } = options
+  const fullUrl = resolveUserFetchUrl(url)
+  const headers = await buildUserFetchHeaders(body, customHeaders, rest.method, authMode)
   const resolvedBody = serializeUserFetchBody(body)
 
   const response = await fetch(fullUrl, {
     ...rest,
     headers,
-    credentials: rest.credentials ?? 'omit',
+    credentials: rest.credentials ?? (isLocalAppMode() ? 'include' : 'omit'),
     ...(resolvedBody !== undefined && { body: resolvedBody }),
   })
   if (response.status === 401 && !silentOn401) dispatchUserUnauthorized(fullUrl)

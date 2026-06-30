@@ -14,7 +14,7 @@
 
 import { getSupabaseAccessToken } from '@/lib/supabaseClient'
 import type { ZodError, ZodSchema } from 'zod'
-import { getApiBaseUrl } from './runtime'
+import { getApiBaseUrl, isLocalAppMode } from './runtime'
 
 /**
  * Custom error class for API errors.
@@ -109,7 +109,7 @@ export async function customFetch<TResponse>(
   ) {
     headers.set('Content-Type', 'application/json')
   }
-  const accessToken = await getSupabaseAccessToken()
+  const accessToken = isLocalAppMode() ? null : await getSupabaseAccessToken()
   if (accessToken && !headers.has('Authorization')) {
     headers.set('Authorization', `Bearer ${accessToken}`)
   }
@@ -131,7 +131,7 @@ export async function customFetch<TResponse>(
   const requestInit: RequestInit = {
     ...restOptions,
     headers,
-    credentials: restOptions.credentials ?? 'omit',
+    credentials: restOptions.credentials ?? (isLocalAppMode() ? 'include' : 'omit'),
     signal,
     ...(requestBody !== undefined && { body: requestBody }),
   }

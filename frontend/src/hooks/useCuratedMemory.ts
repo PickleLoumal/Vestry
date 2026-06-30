@@ -2,8 +2,8 @@
  * Current-user Memory hooks.
  *
  * This module intentionally talks to `/memory/*`, not `/admin/memory/*`.
- * The server derives ownership from the Supabase access token, so
- * callers must not pass a switchable `user_id`.
+ * The server derives ownership from the authenticated current user, so callers
+ * must not pass a switchable `user_id`.
  */
 
 import { getSupabaseAccessToken } from '@/lib/supabaseClient'
@@ -20,7 +20,7 @@ import type {
   EditCuratedResponse,
   SupersedeChainResponse,
 } from '@/shared/api/generated/model'
-import { getApiBaseUrl } from '@/shared/api/runtime'
+import { getApiBaseUrl, isLocalAppMode } from '@/shared/api/runtime'
 import type { components } from '@/shared/api/schema'
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 
@@ -563,14 +563,14 @@ export function subscribeDreamRunEvents(
   const fullUrl = `${getApiBaseUrl()}${url}`
   const done = (async () => {
     const headers = new Headers({ Accept: 'text/event-stream' })
-    const accessToken = await getSupabaseAccessToken()
+    const accessToken = isLocalAppMode() ? null : await getSupabaseAccessToken()
     if (accessToken) headers.set('Authorization', `Bearer ${accessToken}`)
     if (signal?.aborted) throw new DOMException('Aborted', 'AbortError')
 
     const response = await fetch(fullUrl, {
       method: 'GET',
       headers,
-      credentials: 'omit',
+      credentials: isLocalAppMode() ? 'include' : 'omit',
       signal,
     })
     if (!response.ok) {

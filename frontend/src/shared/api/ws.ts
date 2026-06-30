@@ -8,7 +8,7 @@
  */
 
 import { getSupabaseAccessToken } from '@/lib/supabaseClient'
-import { getApiBaseUrl } from './runtime'
+import { getApiBaseUrl, isLocalAppMode } from './runtime'
 import {
   type RuntimeEnvelope,
   type RuntimeStreamEvent,
@@ -257,7 +257,7 @@ export class ChatWsClient {
     this.connecting = true
     this.setStatus('connecting')
     try {
-      const token = (await getSupabaseAccessToken()) ?? ''
+      const token = isLocalAppMode() ? '' : ((await getSupabaseAccessToken()) ?? '')
       if (epoch !== this.connectEpoch || this.closedByCaller || !this.sessionId) return
       const protocols = [WS_MARKER_SUBPROTOCOL]
 

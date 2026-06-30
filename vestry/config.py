@@ -51,6 +51,19 @@ class Settings(BaseSettings):
         extra="ignore",
     )
 
+    runtime_mode: Literal["server", "local_app", "public_site"] = Field(
+        default="server",
+        validation_alias=AliasChoices(
+            "runtime_mode",
+            "VESTRY_RUNTIME_MODE",
+        ),
+        description=(
+            "Runtime deployment mode. local_app keeps product data on the "
+            "user's machine and treats Supabase as auth-only. public_site "
+            "serves Railway-hosted public pages without product data APIs."
+        ),
+    )
+
     # =====================================================
     # LLM Provider Configuration
     # =====================================================
@@ -67,17 +80,23 @@ class Settings(BaseSettings):
 
     grok_api_key: str | None = Field(
         default=None,
-        validation_alias=AliasChoices("grok_api_key", "GROK_API_KEY", "grok_llm_api_key", "GROK_LLM_API_KEY"),
+        validation_alias=AliasChoices(
+            "grok_api_key", "GROK_API_KEY", "grok_llm_api_key", "GROK_LLM_API_KEY"
+        ),
         description="Grok (xAI) API key",
     )
     grok_base_url: str = Field(
         default="https://api.x.ai/v1",
-        validation_alias=AliasChoices("grok_base_url", "GROK_BASE_URL", "grok_llm_base_url", "GROK_LLM_BASE_URL"),
+        validation_alias=AliasChoices(
+            "grok_base_url", "GROK_BASE_URL", "grok_llm_base_url", "GROK_LLM_BASE_URL"
+        ),
         description="Grok API base URL",
     )
     grok_model: str = Field(
         default="grok-4.3-latest",
-        validation_alias=AliasChoices("grok_model", "GROK_MODEL", "grok_llm_model", "GROK_LLM_MODEL"),
+        validation_alias=AliasChoices(
+            "grok_model", "GROK_MODEL", "grok_llm_model", "GROK_LLM_MODEL"
+        ),
         description="Grok model name",
     )
 
@@ -87,7 +106,9 @@ class Settings(BaseSettings):
 
     gemini_api_key: str | None = Field(
         default=None,
-        validation_alias=AliasChoices("gemini_api_key", "GEMINI_API_KEY", "GOOGLE_AI_API_KEY"),
+        validation_alias=AliasChoices(
+            "gemini_api_key", "GEMINI_API_KEY", "GOOGLE_AI_API_KEY"
+        ),
         description="Google Gemini API key",
     )
     gemini_model: str = Field(
@@ -124,7 +145,9 @@ class Settings(BaseSettings):
     )
     deepseek_reasoning_model: str = Field(
         default="deepseek-reasoner",
-        validation_alias=AliasChoices("deepseek_reasoning_model", "DEEPSEEK_REASONING_MODEL"),
+        validation_alias=AliasChoices(
+            "deepseek_reasoning_model", "DEEPSEEK_REASONING_MODEL"
+        ),
         description="DeepSeek reasoning model (CoT); coerced to chat model when tools are required",
     )
 
@@ -248,9 +271,7 @@ class Settings(BaseSettings):
         default=0.0,
         ge=0.0,
         le=2.0,
-        validation_alias=AliasChoices(
-            "ai_critic_temperature", "AI_CRITIC_TEMPERATURE"
-        ),
+        validation_alias=AliasChoices("ai_critic_temperature", "AI_CRITIC_TEMPERATURE"),
         description="Sampling temperature for the AI critic LLM.",
     )
     ai_critic_max_output_tokens: int = Field(
@@ -324,9 +345,7 @@ class Settings(BaseSettings):
     )
     skill_discovery_model: str | None = Field(
         default=None,
-        validation_alias=AliasChoices(
-            "skill_discovery_model", "SKILL_DISCOVERY_MODEL"
-        ),
+        validation_alias=AliasChoices("skill_discovery_model", "SKILL_DISCOVERY_MODEL"),
         description=(
             "Model id for the skill discovery classifier. When None, falls back "
             "to the AI critic model (cheap, fast, JSON-friendly)."
@@ -417,9 +436,7 @@ class Settings(BaseSettings):
             "ledger_db_cloud_pool_size",
             "LEDGER_DB_CLOUD_POOL_SIZE",
         ),
-        description=(
-            "Base SQLAlchemy connection pool size for cloud ledger DB."
-        ),
+        description=("Base SQLAlchemy connection pool size for cloud ledger DB."),
     )
     ledger_db_max_overflow_override: int | None = Field(
         default=None,
@@ -569,7 +586,9 @@ class Settings(BaseSettings):
 
     supabase_url: str | None = Field(
         default=None,
-        validation_alias=AliasChoices("supabase_url", "SUPABASE_URL", "VITE_SUPABASE_URL"),
+        validation_alias=AliasChoices(
+            "supabase_url", "SUPABASE_URL", "VITE_SUPABASE_URL"
+        ),
         description="Supabase project URL used to verify product-user access tokens.",
     )
     supabase_jwt_audience: str = Field(
@@ -624,7 +643,9 @@ class Settings(BaseSettings):
 
     default_reporting_currency: str = Field(
         default="HKD",
-        validation_alias=AliasChoices("default_reporting_currency", "DEFAULT_REPORTING_CURRENCY"),
+        validation_alias=AliasChoices(
+            "default_reporting_currency", "DEFAULT_REPORTING_CURRENCY"
+        ),
         description="Default reporting currency for financial calculations",
     )
     default_rates: dict[str, float] = Field(
@@ -688,8 +709,7 @@ class Settings(BaseSettings):
         default="postgresql://vestry:vestry_password@localhost:5433/vestry_rag",
         validation_alias=AliasChoices("rag_db_local_dsn", "RAG_DB_LOCAL_DSN"),
         description=(
-            "Local PostgreSQL DSN for the RAG/memory database "
-            "(pgvector container)."
+            "Local PostgreSQL DSN for the RAG/memory database (pgvector container)."
         ),
     )
     rag_db_cloud_dsn: str | None = Field(
@@ -787,9 +807,7 @@ class Settings(BaseSettings):
         default="default",
         min_length=1,
         max_length=64,
-        validation_alias=AliasChoices(
-            "default_user_id", "VESTRY_DEFAULT_USER_ID"
-        ),
+        validation_alias=AliasChoices("default_user_id", "VESTRY_DEFAULT_USER_ID"),
         description=(
             "Single-tenant identity that owns conversation history, "
             "curated memories, and entity rows. Plumbed into "
@@ -869,9 +887,7 @@ class Settings(BaseSettings):
         default=5,
         ge=1,
         le=200,
-        validation_alias=AliasChoices(
-            "dream_min_sessions", "DREAM_MIN_SESSIONS"
-        ),
+        validation_alias=AliasChoices("dream_min_sessions", "DREAM_MIN_SESSIONS"),
         description=(
             "Minimum distinct sessions the user has touched since the last "
             "consolidation before dream() is eligible to run. Mirrors CC's "
@@ -1003,15 +1019,29 @@ class Settings(BaseSettings):
         Tiered memory is the documented prerequisite, so we just turn
         it on instead of crashing the process.
         """
-        if (self.use_curated_memory or self.dream_enabled) and not self.use_tiered_memory:
+        if (
+            self.use_curated_memory or self.dream_enabled
+        ) and not self.use_tiered_memory:
             object.__setattr__(self, "use_tiered_memory", True)
         if self.dream_enabled and not self.use_curated_memory:
             object.__setattr__(self, "use_curated_memory", True)
+        if self.runtime_mode == "local_app":
+            object.__setattr__(self, "ledger_db_mode", "local")
+            object.__setattr__(self, "rag_db_mode", "local")
+            object.__setattr__(self, "rag_db_local_schema_bootstrap", True)
         return self
 
     # =====================================================
     # Computed Properties
     # =====================================================
+
+    @property
+    def is_local_app_runtime(self) -> bool:
+        return self.runtime_mode == "local_app"
+
+    @property
+    def is_public_site_runtime(self) -> bool:
+        return self.runtime_mode == "public_site"
 
     @property
     def is_llm_configured(self) -> bool:
@@ -1055,9 +1085,7 @@ class Settings(BaseSettings):
                 )
             return dsn
         return (
-            self.ledger_db_dsn_override
-            or self.database_url
-            or self.ledger_db_local_dsn
+            self.ledger_db_dsn_override or self.database_url or self.ledger_db_local_dsn
         )
 
     @property

@@ -1,5 +1,7 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 
+let localAppMode = false
+
 // Mock the async token fetch + base-url resolution so `connect()` is hermetic.
 // ws.ts imports `getApiBaseUrl` from `./runtime`, so the mock target below
 // resolves to the same module (`src/shared/api/runtime`).
@@ -8,6 +10,7 @@ vi.mock('@/lib/supabaseClient', () => ({
 }))
 vi.mock('../runtime', () => ({
   getApiBaseUrl: () => 'http://localhost:8000',
+  isLocalAppMode: () => localAppMode,
 }))
 
 import { ChatWsClient } from '../ws'
@@ -105,6 +108,7 @@ const runStartedEvent = (overrides: Record<string, unknown> = {}): Record<string
 describe('ChatWsClient (ws.ts) cursor + replay semantics (VES-168)', () => {
   beforeEach(() => {
     MockSocket.instances = []
+    localAppMode = false
     vi.stubGlobal('WebSocket', MockSocket as unknown as typeof WebSocket)
   })
 
@@ -133,6 +137,19 @@ describe('ChatWsClient (ws.ts) cursor + replay semantics (VES-168)', () => {
       session_id: 's9',
       after_seq: 3,
     })
+  })
+
+  it('does not send Supabase access_token in local-app mode', async () => {
+    localAppMode = true
+    const client = new ChatWsClient({})
+    const socket = await drive(client, 's-local')
+
+    expect(lastSubscribe(socket)).toMatchObject({
+      op: 'subscribe',
+      session_id: 's-local',
+      after_seq: 0,
+    })
+    expect(lastSubscribe(socket)).not.toHaveProperty('access_token')
   })
 
   it('advances the cursor on inbound events and fires onEnvelope with the global_seq', async () => {

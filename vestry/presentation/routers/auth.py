@@ -126,7 +126,28 @@ async def user_logout(request: Request, response: Response) -> Response:
 
 
 @router.get("/me")
-async def user_me(user: CurrentUser = Depends(get_current_user)) -> UserMeResponse:
+async def user_me(
+    request: Request,
+    response: Response,
+    user: CurrentUser = Depends(get_current_user),
+) -> UserMeResponse:
+    if user.via in {"session", "supabase"}:
+        try:
+            cookie_value = issue_user_session_cookie(user_id=user.id)
+        except RuntimeError:
+            raise HTTPException(
+                status_code=503,
+                detail="User session unavailable: session secret missing.",
+            ) from None
+        response.set_cookie(
+            key=USER_SESSION_COOKIE_NAME,
+            value=cookie_value,
+            max_age=USER_SESSION_TTL_SECONDS,
+            httponly=True,
+            samesite="strict",
+            secure=_is_secure_request(request),
+            path="/",
+        )
     return UserMeResponse(
         authenticated=True,
         id=str(user.id),

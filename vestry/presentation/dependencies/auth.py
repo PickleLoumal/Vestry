@@ -34,7 +34,10 @@ from uuid import UUID
 from fastapi import Cookie, Header, HTTPException, Request
 from itsdangerous import BadSignature, SignatureExpired, URLSafeTimedSerializer
 
-from vestry.application.services.profiles import ProfileService
+from vestry.application.services.profiles import (
+    LocalWorkspaceUserConflictError,
+    ProfileService,
+)
 from vestry.config import get_settings
 from vestry.infrastructure.auth.supabase import SupabaseJwtError, SupabaseJwtVerifier
 from vestry.logging import get_logger
@@ -52,8 +55,10 @@ SESSION_SALT = "vestry.admin.session.v1"
 CSRF_HEADER_NAME = "x-vestry-admin"
 CSRF_HEADER_VALUE = "1"
 USER_SESSION_COOKIE_NAME = "vestry_session"
-USER_SESSION_TTL_SECONDS = 7 * 24 * 3600
+USER_SESSION_TTL_SECONDS = 30 * 24 * 3600
 USER_SESSION_SALT = "vestry.user.session.v1"
+USER_AUTH_MODE_HEADER_NAME = "X-Vestry-Auth-Mode"
+USER_AUTH_MODE_SUPABASE_BOOTSTRAP = "supabase-bootstrap"
 USER_WRITE_HEADER_NAME = "x-vestry-user"
 USER_WRITE_HEADER_VALUE = "1"
 
@@ -163,6 +168,7 @@ class CurrentUser:
     display_name: str | None
     avatar_url: str | None
     is_admin: bool
+    via: Literal["bearer", "session", "supabase"] = "session"
 
     @property
     def actor(self) -> str:
@@ -285,9 +291,7 @@ async def _get_current_user_from_supabase(authorization: str | None) -> CurrentU
         raise HTTPException(status_code=401, detail=str(exc)) from exc
 
     if claims.role != "authenticated":
-        logger.warning(
-            "supabase_auth_401", reason="role_mismatch", role=claims.role
-        )
+        logger.warning("supabase_auth_401", reason="role_mismatch", role=claims.role)
         raise HTTPException(
             status_code=401,
             detail="Supabase token is not an authenticated user token",
@@ -307,7 +311,20 @@ async def _get_current_user_from_supabase(authorization: str | None) -> CurrentU
     from vestry.ledger.tenancy import set_ledger_owner_user_id
 
     set_ledger_owner_user_id(str(auth_user_id))
-    profile = await ProfileService().get_by_auth_user_id(claims.subject)
+    try:
+        profile = await ProfileService().get_or_create_from_supabase_claims(
+            auth_user_id=claims.subject,
+            email=claims.email,
+        )
+    except LocalWorkspaceUserConflictError as exc:
+        set_ledger_owner_user_id(None)
+        logger.warning(
+            "supabase_auth_409",
+            reason="local_workspace_user_conflict",
+            auth_user_id=str(auth_user_id),
+            existing_auth_user_id=exc.existing_auth_user_id,
+        )
+        raise HTTPException(status_code=409, detail=str(exc)) from exc
     if profile is None or not profile.is_active:
         set_ledger_owner_user_id(None)
         logger.warning(
@@ -321,19 +338,71 @@ async def _get_current_user_from_supabase(authorization: str | None) -> CurrentU
             detail="Supabase user profile is not active",
         )
 
+    from vestry.ledger.repositories.ledger import LedgerRepository
+
+    await LedgerRepository(owner_user_id=str(auth_user_id)).ensure_primary_ledger()
+
     return CurrentUser(
         id=profile.auth_user_id,
         username=profile.username,
         display_name=profile.display_name,
         avatar_url=profile.avatar_url,
         is_admin=profile.is_admin,
+        via="supabase",
     )
 
 
 async def get_current_user(
     authorization: str | None = Header(default=None),
     session_cookie: str | None = Cookie(default=None, alias=USER_SESSION_COOKIE_NAME),
+    user_auth_mode: str | None = Header(default=None, alias=USER_AUTH_MODE_HEADER_NAME),
 ) -> CurrentUser:
+    if _supabase_auth_enabled() and user_auth_mode == USER_AUTH_MODE_SUPABASE_BOOTSTRAP:
+        return await _get_current_user_from_supabase(authorization)
+
+    user_id = _verify_user_session_cookie(session_cookie)
+    if user_id is not None:
+        from vestry.ledger.tenancy import set_ledger_owner_user_id
+
+        set_ledger_owner_user_id(str(user_id))
+        if _supabase_auth_enabled():
+            profile = await ProfileService().get_by_auth_user_id(user_id)
+            if profile is None or not profile.is_active:
+                set_ledger_owner_user_id(None)
+                raise HTTPException(
+                    status_code=401,
+                    detail="User session is no longer active",
+                )
+            return CurrentUser(
+                id=profile.auth_user_id,
+                username=profile.username,
+                display_name=profile.display_name,
+                avatar_url=profile.avatar_url,
+                is_admin=profile.is_admin,
+                via="session",
+            )
+
+        from vestry.application.services.users import UserService
+        from vestry.presentation.dependencies.providers import get_memory_service
+
+        memory = get_memory_service()
+        if memory is None:
+            raise HTTPException(status_code=503, detail="memory service unavailable")
+        user = await UserService(memory).get_by_id(user_id)
+        if user is None or not user.is_active:
+            raise HTTPException(
+                status_code=401,
+                detail="User session is no longer active",
+            )
+        return CurrentUser(
+            id=user.id,
+            username=user.username,
+            display_name=user.display_name,
+            avatar_url=user.avatar_url,
+            is_admin=user.is_admin,
+            via="session",
+        )
+
     if _supabase_auth_enabled():
         return await _get_current_user_from_supabase(authorization)
 
@@ -348,30 +417,10 @@ async def get_current_user(
             display_name=None,
             avatar_url=None,
             is_admin=False,
+            via="bearer",
         )
 
-    user_id = _verify_user_session_cookie(session_cookie)
-    if user_id is None:
-        raise HTTPException(status_code=401, detail="Missing or invalid user session")
-    from vestry.application.services.users import UserService
-    from vestry.presentation.dependencies.providers import get_memory_service
-
-    memory = get_memory_service()
-    if memory is None:
-        raise HTTPException(status_code=503, detail="memory service unavailable")
-    user = await UserService(memory).get_by_id(user_id)
-    if user is None or not user.is_active:
-        raise HTTPException(status_code=401, detail="User session is no longer active")
-    from vestry.ledger.tenancy import set_ledger_owner_user_id
-
-    set_ledger_owner_user_id(str(user.id))
-    return CurrentUser(
-        id=user.id,
-        username=user.username,
-        display_name=user.display_name,
-        avatar_url=user.avatar_url,
-        is_admin=user.is_admin,
-    )
+    raise HTTPException(status_code=401, detail="Missing or invalid user session")
 
 
 async def verify_admin_principal(

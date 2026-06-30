@@ -1,5 +1,5 @@
 import { getSupabaseAccessToken } from '@/lib/supabaseClient'
-import { getApiBaseUrl } from '@/shared/api/runtime'
+import { getApiBaseUrl, isLocalApiBaseUrl, isLocalAppMode } from '@/shared/api/runtime'
 import type { HealthResponse, QuantReport } from '@/shared/api/types'
 import { useCallback, useState } from 'react'
 
@@ -24,9 +24,17 @@ function setStorageItem(key: string, value: string): void {
   }
 }
 
+function removeStorageItem(key: string): void {
+  try {
+    localStorage.removeItem(key)
+  } catch {
+    // Silently fail in incognito/private browsing mode
+  }
+}
+
 async function authHeaders(headers?: HeadersInit): Promise<Headers> {
   const nextHeaders = new Headers(headers)
-  const accessToken = await getSupabaseAccessToken()
+  const accessToken = isLocalAppMode() ? null : await getSupabaseAccessToken()
   if (accessToken && !nextHeaders.has('Authorization')) {
     nextHeaders.set('Authorization', `Bearer ${accessToken}`)
   }
@@ -35,11 +43,15 @@ async function authHeaders(headers?: HeadersInit): Promise<Headers> {
 
 export function useApi() {
   const [config, setConfig] = useState<ApiConfig>(() => ({
-    url: getStorageItem('vestry_api_url', getApiBaseUrl()),
+    url: isLocalAppMode() ? getApiBaseUrl() : getStorageItem('vestry_api_url', getApiBaseUrl()),
   }))
 
   const updateConfig = useCallback((newConfig: Partial<ApiConfig>) => {
     setConfig((prev) => {
+      if (newConfig.url && isLocalAppMode() && !isLocalApiBaseUrl(newConfig.url)) {
+        removeStorageItem('vestry_api_url')
+        return { ...prev, url: getApiBaseUrl() }
+      }
       const updated = { ...prev, ...newConfig }
       if (newConfig.url) setStorageItem('vestry_api_url', newConfig.url)
       return updated
@@ -49,7 +61,7 @@ export function useApi() {
   const healthCheck = useCallback(async (): Promise<HealthResponse> => {
     const res = await fetch(`${config.url.replace(/\/$/, '')}/health`, {
       headers: await authHeaders(),
-      credentials: 'omit',
+      credentials: isLocalAppMode() ? 'include' : 'omit',
     })
     if (!res.ok) throw new Error(`HTTP ${res.status}`)
     return res.json()
@@ -60,8 +72,9 @@ export function useApi() {
       method: 'POST',
       headers: await authHeaders({
         'Content-Type': 'application/json',
+        'X-Vestry-User': '1',
       }),
-      credentials: 'omit',
+      credentials: isLocalAppMode() ? 'include' : 'omit',
       body: JSON.stringify({
         limit: 500,
         max_pages: 10,

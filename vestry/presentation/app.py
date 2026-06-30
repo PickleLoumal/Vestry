@@ -15,6 +15,7 @@ from typing import TYPE_CHECKING
 
 from fastapi import FastAPI, Request, Response
 from fastapi.middleware.cors import CORSMiddleware
+from fastapi.responses import JSONResponse
 from fastapi.staticfiles import StaticFiles
 from structlog.contextvars import bind_contextvars, clear_contextvars
 
@@ -28,6 +29,14 @@ from vestry.ledger import (
 from vestry.ledger.repositories.subscription import LedgerSubscriptionRepository
 from vestry.ledger.tenancy import ledger_owner_scope
 from vestry.logging import configure_logging, get_logger
+from vestry.presentation.dependencies.auth import (
+    USER_SESSION_COOKIE_NAME,
+    USER_SESSION_TTL_SECONDS,
+    USER_WRITE_HEADER_NAME,
+    USER_WRITE_HEADER_VALUE,
+    _verify_user_session_cookie,
+    issue_user_session_cookie,
+)
 from vestry.presentation.routers import (
     accounts,
     admin,
@@ -66,6 +75,7 @@ def _try_rag_dsn_configured(settings_obj) -> bool:
     except Exception:
         return False
 
+
 # OpenTelemetry Imports
 try:
     from opentelemetry import trace
@@ -95,6 +105,21 @@ if TYPE_CHECKING:
 configure_logging()
 logger = get_logger(__name__)
 AUTO_POST_INTERVAL_SECONDS = 3600
+USER_DATA_WRITE_PREFIXES = (
+    "/accounts",
+    "/agents",
+    "/budgets",
+    "/categories",
+    "/goals",
+    "/installments",
+    "/ledgers",
+    "/memory",
+    "/piggy-banks",
+    "/quant",
+    "/subscriptions",
+    "/transactions",
+)
+USER_DATA_WRITE_METHODS = {"POST", "PUT", "PATCH", "DELETE"}
 
 
 async def _run_subscription_auto_post_once() -> dict[str, object]:
@@ -197,9 +222,17 @@ def create_app() -> FastAPI:
 
     # Add structured logging middleware
     app.middleware("http")(_logging_middleware)
+    app.middleware("http")(_user_session_middleware)
 
     # Include routers
     app.include_router(health.router, tags=["Health"])
+    if settings.is_public_site_runtime:
+        app.include_router(landing.router, tags=["Landing"])
+        app.include_router(landing.admin_router, tags=["Admin"])
+        logger.info("public_site_runtime_configured")
+        inject_schemas_to_openapi(app)
+        return app
+
     app.include_router(auth.router)
     app.include_router(memory.router)
     app.include_router(admin_auth.router)
@@ -370,6 +403,7 @@ def create_app() -> FastAPI:
     logger.info(
         "application_startup",
         env_summary={
+            "runtime_mode": settings.runtime_mode,
             "llm_provider": settings.llm_provider,
             "is_llm_configured": settings.is_llm_configured,
             "is_search_configured": settings.is_search_configured,
@@ -386,6 +420,64 @@ def create_app() -> FastAPI:
     )
 
     return app
+
+
+async def _user_session_middleware(
+    request: Request, call_next: Callable[[Request], Awaitable[Response]]
+) -> Response:
+    """Protect cookie-auth writes and roll local user sessions on activity."""
+    if _requires_user_write_header(request):
+        return JSONResponse(
+            status_code=403,
+            content={
+                "detail": (
+                    f"Missing or invalid {USER_WRITE_HEADER_NAME} header. "
+                    "Set 'X-Vestry-User: 1' on current-user write requests."
+                )
+            },
+        )
+
+    response = await call_next(request)
+    _refresh_user_session_cookie(request, response)
+    return response
+
+
+def _requires_user_write_header(request: Request) -> bool:
+    if request.method.upper() not in USER_DATA_WRITE_METHODS:
+        return False
+    path = request.url.path
+    if not any(
+        path == prefix or path.startswith(f"{prefix}/")
+        for prefix in USER_DATA_WRITE_PREFIXES
+    ):
+        return False
+    if not request.cookies.get(USER_SESSION_COOKIE_NAME):
+        return False
+    return request.headers.get(USER_WRITE_HEADER_NAME) != USER_WRITE_HEADER_VALUE
+
+
+def _refresh_user_session_cookie(request: Request, response: Response) -> None:
+    user_id = _verify_user_session_cookie(request.cookies.get(USER_SESSION_COOKIE_NAME))
+    if user_id is None:
+        return
+    try:
+        cookie_value = issue_user_session_cookie(user_id=user_id)
+    except RuntimeError:
+        return
+    response.set_cookie(
+        key=USER_SESSION_COOKIE_NAME,
+        value=cookie_value,
+        max_age=USER_SESSION_TTL_SECONDS,
+        httponly=True,
+        samesite="strict",
+        secure=_is_secure_request(request),
+        path="/",
+    )
+
+
+def _is_secure_request(request: Request) -> bool:
+    forwarded_proto = request.headers.get("x-forwarded-proto", "").split(",", 1)[0]
+    return request.url.scheme == "https" or forwarded_proto.strip().lower() == "https"
 
 
 async def _logging_middleware(

@@ -64,7 +64,11 @@ class SupabaseAvatarStorage:
 
 
 def build_avatar_storage() -> AvatarStorageService:
-    if settings.supabase_url and settings.supabase_secret_key:
+    if (
+        not settings.is_local_app_runtime
+        and settings.supabase_url
+        and settings.supabase_secret_key
+    ):
         return AvatarStorageService(
             SupabaseAvatarStorage(
                 supabase_url=settings.supabase_url,

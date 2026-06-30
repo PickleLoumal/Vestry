@@ -26,29 +26,39 @@ def test_brain_dockerfile_matches_repo_python_runtime() -> None:
     assert "FROM python:3.13-slim" in dockerfile
 
 
-def test_railway_config_uses_brain_dockerfile_and_healthcheck() -> None:
+def test_railway_config_runs_public_site_without_data_plane_predeploy() -> None:
     config = tomllib.loads((ROOT / "railway.toml").read_text())
 
     assert config["build"]["builder"] == "DOCKERFILE"
     assert config["build"]["dockerfilePath"] == "Dockerfile.brain"
     assert config["deploy"]["healthcheckPath"] == "/health"
     assert config["deploy"]["healthcheckTimeout"] >= 120
-    predeploy = config["deploy"]["preDeployCommand"]
-
-    assert "LEDGER_DB_MODE=cloud" in predeploy
-    assert "LEDGER_MIGRATION_DB_DSN" in predeploy
-    assert "DATABASE_URL" in predeploy
-    assert "Missing migration DB DSN" in predeploy
-    assert "LEDGER_DB_CLOUD_SCHEMA=\"${LEDGER_DB_CLOUD_SCHEMA:-app}\"" in predeploy
-    assert "alembic upgrade head" in predeploy
-    assert "LEDGER_MIGRATION_DB_DSN:-${DATABASE_URL:-}" in predeploy
+    assert "preDeployCommand" not in config["deploy"]
+    assert "VESTRY_RUNTIME_MODE=public_site" in config["deploy"]["startCommand"]
+    assert "LEDGER_DB_MODE=cloud" not in config["deploy"]["startCommand"]
+    assert "alembic upgrade head" not in config["deploy"]["startCommand"]
 
 
-def test_brain_dockerfile_contains_alembic_runtime_for_predeploy() -> None:
+def test_brain_dockerfile_can_still_run_repo_migrations_outside_railway() -> None:
     dockerfile = (ROOT / "Dockerfile.brain").read_text()
 
     assert "COPY alembic.ini /app/alembic.ini" in dockerfile
     assert "COPY alembic /app/alembic" in dockerfile
+
+
+def test_public_site_runtime_does_not_expose_product_data_routes(monkeypatch) -> None:
+    from vestry.presentation import app as app_module
+
+    monkeypatch.setattr(app_module.settings, "runtime_mode", "public_site")
+
+    app = app_module.create_app()
+    paths = {route.path for route in app.routes if hasattr(route, "path")}
+
+    assert "/health" in paths
+    assert "/landing/access-requests" in paths
+    assert "/transactions" not in paths
+    assert "/quant/deepscan" not in paths
+    assert "/agents/ws" not in paths
 
 
 def test_alembic_predeploy_commits_schema_search_path() -> None:
