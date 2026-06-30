@@ -25,18 +25,6 @@ const faqs = [
     q: 'Does it connect to my bank?',
     a: 'Not yet — and we won’t pretend otherwise. Today you bring data in by typing a sentence, or by importing CSV statements; entries take seconds. Direct bank connections are on the roadmap once we can do them properly in our launch markets.',
   },
-  {
-    q: 'What does it cost?',
-    a: 'Subscription only. No commissions, no product upsell, no selling your attention to whoever pays for it. The early alpha cohort keeps free access for life.',
-  },
-  {
-    q: 'Where does my data live?',
-    a: 'In a dedicated ledger database under your account. The AI reads it through controlled, logged queries, and your books never train anyone else’s model.',
-  },
-  {
-    q: 'How fast can I start?',
-    a: 'Minutes. Add your accounts, type or import your recent activity, and ask your first question. The books get richer as you go — there is no weeks-long setup project.',
-  },
 ]
 
 function FaqRow({

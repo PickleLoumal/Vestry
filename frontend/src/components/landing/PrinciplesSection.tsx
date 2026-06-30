@@ -1,25 +1,40 @@
-import { Activity03Icon, CalculateIcon, StrategyIcon } from '@hugeicons/core-free-icons'
+import {
+  Activity03Icon,
+  Book02Icon,
+  CalculateIcon,
+  LockIcon,
+  StrategyIcon,
+} from '@hugeicons/core-free-icons'
 import { HugeiconsIcon } from '@hugeicons/react'
-import { StaggerReveal } from './motion'
-import { SectionTitle } from './primitives'
+import { ScrollReveal, StaggerReveal } from './motion'
 
-type PrincipleVisual = 'motion' | 'decisions' | 'computed'
+type PrincipleVisual = 'motion' | 'decisions' | 'computed' | 'academic' | 'harness'
 
 const principles = [
   {
     visual: 'motion' as const,
-    title: 'Designed for constant change.',
-    body: 'Your financial life is fluid, not static. Vestry models the real shape of your daily cash flows, card cycles, and long-term goals in real time, making sure your guidance is always grounded in what is happening right now.',
+    title: 'Finance is a dynamic process.',
+    body: 'Your money is constantly in motion. Vestry models your daily cash flows and long-term goals in real time, keeping your financial plan aligned with what is actually happening right now.',
   },
   {
     visual: 'decisions' as const,
-    title: 'Built around you.',
-    body: "Generic financial rules don't fit unique realities. Vestry adapts to your specific goals, habits, and lifestyle, delivering personalized insights that actually make sense for your day-to-day.",
+    title: 'A living financial profile.',
+    body: 'Static rules cannot capture complex lives. Vestry continuously refines your financial profile based on your real decisions and habits, building a personalized context that grows more accurate over time.',
   },
   {
     visual: 'computed' as const,
-    title: 'Calculations are absolute.',
-    body: 'Vestry processes every balance, transaction, and projection through a strict mathematical ledger rather than letting an AI guess them. You get pure data for the numbers, and intelligent analysis for the context.',
+    title: 'Deterministic at the core.',
+    body: 'AI excels at reasoning but struggles with exact numbers. Vestry isolates deterministic calculations within a structured ledger, ensuring your financial analysis is always anchored in absolute mathematical truth.',
+  },
+  {
+    visual: 'academic' as const,
+    title: 'Academic-grade foundations.',
+    body: 'No generic rules of thumb. Vestry integrates advanced financial economics and decision science into system-level rules, backing your planning with professional-grade rigor.',
+  },
+  {
+    visual: 'harness' as const,
+    title: 'Harness designed for finance.',
+    body: 'AI requires boundaries to be trusted. Vestry wraps probabilistic reasoning in a deterministic control harness, keeping every insight bounded, auditable, and safe for serious decisions.',
   },
 ]
 
@@ -27,6 +42,8 @@ const principleIcons = {
   motion: Activity03Icon,
   decisions: StrategyIcon,
   computed: CalculateIcon,
+  academic: Book02Icon,
+  harness: LockIcon,
 } as const
 
 function PrincipleGlyph({ visual }: { visual: PrincipleVisual }) {
@@ -40,23 +57,30 @@ function PrincipleGlyph({ visual }: { visual: PrincipleVisual }) {
 export function PrinciplesSection() {
   return (
     <section className="bg-white px-6 md:px-12 py-20 md:py-28">
-      <div className="max-w-[1200px] mx-auto">
-        <SectionTitle
-          title="AI built for your money."
-          sub="A financial answer is only useful if you can stake a decision on it. Vestry is designed around three rules that make that possible."
-        />
+      <div className="max-w-[1700px] mx-auto">
+        <ScrollReveal>
+          <div className="scroll-mt-24 grid grid-cols-1 gap-8 md:grid-cols-[0.9fr_1.35fr] md:gap-14">
+            <h2 className="text-[20px] font-semibold leading-[1.18] tracking-[-0.02em] text-zinc-900 text-balance md:text-[24px]">
+              Financial Intelligence
+            </h2>
+            <p className="w-full text-[20px] font-semibold leading-[1.18] tracking-[-0.02em] text-zinc-900 md:text-[24px]">
+              Empowering prudent wealth managers with academic-grade financial engineering. Vestry
+              combines advanced reasoning with structured precision to back your serious decisions.
+            </p>
+          </div>
+        </ScrollReveal>
 
         <StaggerReveal
           staggerDelay={0.08}
-          className="mt-14 grid grid-cols-1 md:grid-cols-3 gap-10 md:gap-12"
+          className="mt-14 grid grid-cols-1 gap-10 sm:grid-cols-2 md:grid-cols-5 md:gap-12"
         >
           {principles.map((p) => (
             <div key={p.title}>
               <PrincipleGlyph visual={p.visual} />
-              <h3 className="text-[16px] font-medium tracking-tight text-zinc-900 mb-2.5">
+              <h3 className="mb-1.5 min-h-[22px] text-[18px] font-semibold leading-[1.18] tracking-[-0.02em] text-zinc-900 md:min-h-[24px] md:text-[20px]">
                 {p.title}
               </h3>
-              <p className="text-left text-[14px] text-zinc-600 leading-[1.65] tracking-[-0.005em]">
+              <p className="text-left text-[18px] font-semibold leading-[1.18] tracking-[-0.02em] text-zinc-400 md:text-[20px]">
                 {p.body}
               </p>
             </div>

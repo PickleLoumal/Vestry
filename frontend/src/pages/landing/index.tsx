@@ -12,16 +12,13 @@ import {
 import { GoalsSection } from '../../components/landing/GoalsSection'
 import { HeroSection } from '../../components/landing/HeroSection'
 import { LandingNav } from '../../components/landing/LandingNav'
-import { LedgerSection } from '../../components/landing/LedgerSection'
 import { MemoryDreamSection } from '../../components/landing/MemoryDreamSection'
 import { PrinciplesSection } from '../../components/landing/PrinciplesSection'
 import { DEMO_LOOKUP_DATA } from '../../components/landing/mockData'
 
 // Apple-staged, Ramp-structured: particle-ring hero → three design principles
 // → a worked trip example → bookkeeping automation → budgets → cited, verified
-// answers → the agent team → memory + Dream → one dark manifesto → goals →
-// the deliberately-non-AI ledger gallery → accordion FAQ → CTA.
-// Functional, not technical: no architecture talk.
+// answers → memory + Dream → goals → accordion FAQ → CTA.
 export function LandingPage() {
   useEffect(() => {
     window.scrollTo(0, 0)
@@ -31,7 +28,7 @@ export function LandingPage() {
   }, [])
 
   return (
-    <div className="min-h-screen select-none bg-white font-sans text-[16px] text-zinc-900 font-normal tracking-[-0.01em]">
+    <div className="min-h-screen bg-white font-sans text-[16px] text-zinc-900 font-normal tracking-[-0.01em]">
       <LandingNav />
       <HeroSection />
       <PrinciplesSection />
@@ -42,7 +39,6 @@ export function LandingPage() {
         <CitationSpotlightSection />
         <MemoryDreamSection />
         <GoalsSection />
-        <LedgerSection />
       </ToolPermissionCardLookupDataProvider>
       <FaqSection />
       <CtaSection />

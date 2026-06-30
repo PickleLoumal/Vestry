@@ -52,7 +52,7 @@ function NavActions({ overDark, compact = false }: { overDark: boolean; compact?
         href="#access"
         className={cn(
           'relative flex items-center justify-center text-center font-normal leading-[0.65rem] tracking-normal transition-colors duration-300 focus:outline-none',
-          compact ? 'rounded-full px-3 py-1.5 text-[13px]' : 'rounded-md px-3.5 py-2 text-[14px]',
+          compact ? 'rounded-full px-3 py-1.5 text-[13px]' : 'rounded-md px-3.5 py-1.5 text-[14px]',
           overDark
             ? 'bg-white text-zinc-950 hover:bg-zinc-100 focus:bg-zinc-100'
             : 'bg-zinc-950 text-white hover:bg-zinc-800 focus:bg-zinc-800'
@@ -132,8 +132,8 @@ function LandingTopNav({ overDark }: { overDark: boolean }) {
       <div
         className={cn('absolute inset-0', overDark ? 'backdrop-blur-0' : 'backdrop-blur-[25px]')}
       />
-      <nav className="absolute inset-0 flex h-[62px] w-full flex-col justify-between bg-transparent px-6 transition-colors duration-150 md:px-12">
-        <div className="relative mx-auto flex size-full max-w-[1200px] items-center transition-colors duration-150">
+      <nav className="absolute inset-0 flex h-[62px] w-full flex-col justify-between bg-transparent px-6 transition-colors duration-150 md:px-8">
+        <div className="relative flex size-full items-center transition-colors duration-150">
           <div className="hidden w-full items-center justify-between lg:flex">
             <div className="flex min-w-0 items-center gap-4">
               <Link

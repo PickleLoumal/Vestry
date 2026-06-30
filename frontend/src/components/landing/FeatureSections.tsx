@@ -29,6 +29,7 @@ import { type ReactNode, startTransition, useCallback, useEffect, useRef, useSta
 import { Link } from 'react-router-dom'
 import { StructuredDocumentRenderer } from '../widgets'
 import { FactSpan } from '../widgets/FactSpan'
+import { DecisionModelingCarousel } from './DecisionModelingCarousel'
 import {
   EDUCATION_90_CONFIDENCE_ROLLFORWARD,
   EDUCATION_BASE_LIABILITY,
@@ -182,26 +183,40 @@ function MatchVignette() {
           </div>
         ))}
       </dl>
+    </AppWindow>
+  )
+}
 
-      <div className="mt-4 pt-3.5 border-t border-zinc-100">
-        <div className="text-[11px] text-zinc-400 tracking-tight mb-2.5">
-          Evidence · 3 of 14 matched entries
-        </div>
-        <ul className="space-y-2">
-          {MATCH_EVIDENCE.map((row) => (
-            <li key={row.desc} className="flex items-baseline gap-3">
-              <span className="min-w-0 flex-1 truncate text-[12px] text-zinc-700 tracking-tight">
-                {row.desc}
-              </span>
-              <span className="shrink-0 text-[11px] text-zinc-400 tabular-nums tracking-tight">
-                {row.meta}
-              </span>
-              <span className="shrink-0 w-[28px] text-right text-[11px] text-zinc-500 tabular-nums tracking-tight">
-                {row.score}
-              </span>
-            </li>
-          ))}
-        </ul>
+function MatchEvidenceVignette() {
+  return (
+    <AppWindow>
+      <div className="flex items-baseline justify-between gap-3">
+        <span className="text-[13px] font-medium tracking-tight text-zinc-900">Evidence</span>
+        <span className="shrink-0 text-[11px] tracking-tight text-zinc-400">
+          3 of 14 matched entries
+        </span>
+      </div>
+
+      <ul className="mt-4 divide-y divide-zinc-100">
+        {MATCH_EVIDENCE.map((row) => (
+          <li key={row.desc} className="grid grid-cols-[1fr_auto_34px] items-baseline gap-3 py-2.5">
+            <span className="min-w-0 truncate text-[12px] tracking-tight text-zinc-700">
+              {row.desc}
+            </span>
+            <span className="shrink-0 text-[11px] tabular-nums tracking-tight text-zinc-400">
+              {row.meta}
+            </span>
+            <span className="shrink-0 text-right text-[11px] tabular-nums tracking-tight text-zinc-500">
+              {row.score}
+            </span>
+          </li>
+        ))}
+      </ul>
+
+      <div className="mt-3 border-t border-zinc-100 pt-3">
+        <span className="text-[11px] tracking-tight text-zinc-500">
+          Prior entries stay visible, so every mapping can be checked instead of trusted blindly.
+        </span>
       </div>
     </AppWindow>
   )
@@ -855,18 +870,18 @@ function MentionShowcase() {
         </p>
       </div>
 
-      <div className="relative z-10 mt-2 rounded-[16px] border border-zinc-200/70 bg-white p-1.5 shadow-[0_24px_48px_-24px_rgba(0,0,0,0.18)]">
-        <p className="px-3 pb-1 pt-2 text-[13px] text-zinc-400">Mention account</p>
+      <div className="relative z-10 mt-2 rounded-[16px] border border-zinc-200/70 bg-white px-1.5 py-1 shadow-[0_24px_48px_-24px_rgba(0,0,0,0.18)]">
+        <p className="px-3 pb-0.5 pt-1.5 text-[13px] text-zinc-400">Mention account</p>
         <ul className="flex flex-col">
           {MENTION_ACCOUNTS.map((account, index) => (
             <li key={account.name}>
               <div
                 className={cn(
-                  'flex items-center gap-3 rounded-[11px] px-3 py-2.5',
+                  'flex items-center gap-3 rounded-[11px] px-3 py-2',
                   index === 0 && 'bg-zinc-100/80'
                 )}
               >
-                <span className="flex size-9 shrink-0 items-center justify-center">
+                <span className="flex size-8 shrink-0 items-center justify-center">
                   <CardNetworkLogo
                     network={account.network}
                     surface="light"
@@ -2115,6 +2130,23 @@ export function BooksSection() {
               style={{ width: bookCardWidthNarrow }}
             >
               <FeatureBlock
+                layout="stack-visual-first"
+                delay={0.04}
+                title="Evidence trails for every match."
+                body="The historical entries behind each suggestion stay separate and inspectable, so you can see exactly why Vestry chose an account, category, or tag."
+              >
+                <div className="w-full">
+                  <MatchEvidenceVignette />
+                </div>
+              </FeatureBlock>
+            </li>
+
+            <li
+              data-books-card
+              className="snap-start h-full"
+              style={{ width: bookCardWidthNarrow }}
+            >
+              <FeatureBlock
                 layout="stack"
                 delay={0.05}
                 title="Mention any account, mid-sentence."
@@ -2638,32 +2670,6 @@ function EducationFundingTable() {
 }
 
 function EducationGoalVignette() {
-  const fundedPct = Math.round(EDUCATION_HONEST.honestFundedRatio * 100)
-  const successRatePct = 90
-
-  const rows = [
-    {
-      label: 'PV tuition ladder',
-      value: compactHkdM(EDUCATION_HONEST.realPresentValue),
-      note: 'K-12 and university bills discounted into today’s money',
-    },
-    {
-      label: 'Annual top-up',
-      value: compactHkdK(EDUCATION_HONEST.contributionFor90),
-      note: (
-        <>
-          Annual contribution needed for about 90% confidence; 80% confidence is{' '}
-          {compactHkdK(EDUCATION_HONEST.contributionFor80)}/yr.
-        </>
-      ),
-    },
-    {
-      label: 'Guardrails',
-      value: '±20%',
-      note: 'Each year, compare saved capital with the tuition still left. If coverage falls too low, increase the top-up in small steps; if it runs well ahead, move more money into safer assets.',
-    },
-  ]
-
   return (
     <div className="flex flex-col gap-5">
       <UserBubble>
@@ -2672,54 +2678,6 @@ function EducationGoalVignette() {
       </UserBubble>
 
       <EducationExpenseDetailCard />
-
-      <AppWindow>
-        <div className="flex items-start justify-between gap-5 border-b border-zinc-100 pb-4">
-          <div>
-            <div className="text-[12px] font-medium tracking-tight text-zinc-500">
-              Education goal test
-            </div>
-          </div>
-          <div className="shrink-0 text-right">
-            <div className="text-[34px] font-medium leading-none tabular-nums tracking-[-0.03em] text-zinc-950">
-              {successRatePct}%
-            </div>
-            <div className="mt-1 text-[11px] tracking-tight text-zinc-400">success rate</div>
-          </div>
-        </div>
-
-        <div className="mt-5">
-          <div className="mb-2 flex items-baseline justify-between text-[11px] tracking-tight">
-            <span className="font-medium text-zinc-500">Coverage against future tuition</span>
-            <span className="tabular-nums text-zinc-400">{fundedPct}% covered</span>
-          </div>
-          <div className="py-1">
-            <BudgetPaceTickStrip ratio={EDUCATION_HONEST.honestFundedRatio} />
-          </div>
-          <div className="mt-2 flex items-baseline justify-between text-[10px] tracking-tight">
-            <span className="text-zinc-600 tabular-nums">
-              {compactHkdM(EDUCATION_HONEST.earmarked)} funded
-            </span>
-            <span className="text-zinc-400 tabular-nums">
-              {compactHkdM(EDUCATION_HONEST.presentValueGap)} PV gap
-            </span>
-          </div>
-        </div>
-
-        <dl className="mt-6 divide-y divide-zinc-100 border-t border-zinc-100">
-          {rows.map((row) => (
-            <div key={row.label} className="grid grid-cols-[1fr_auto] gap-4 py-3">
-              <dt className="flex min-w-0 items-center gap-1.5 text-[12px] font-medium tracking-tight text-zinc-800">
-                <span className="truncate">{row.label}</span>
-                <RowInfoHover note={row.note} />
-              </dt>
-              <dd className="self-start whitespace-nowrap text-right text-[13px] font-medium tabular-nums tracking-tight text-zinc-950">
-                {row.value}
-              </dd>
-            </div>
-          ))}
-        </dl>
-      </AppWindow>
 
       <AppWindow>
         <EducationLiabilityMiniFigure />
@@ -2798,142 +2756,89 @@ export function BudgetSection() {
 // ---------------------------------------------------------------------------
 
 export function TripExampleSection() {
-  const scrollerRef = useRef<HTMLDivElement | null>(null)
-  const carouselGutter = 'max(24px, calc(50% - 600px))'
-  const tripCardWidth = 'min(1200px, calc(100vw - 48px))'
-  const scrollTrip = useCallback((direction: -1 | 1) => {
-    const scroller = scrollerRef.current
-    if (!scroller) return
-    const firstCard = scroller.querySelector<HTMLLIElement>('[data-trip-card]')
-    const cardStep = firstCard ? firstCard.getBoundingClientRect().width + 20 : scroller.clientWidth
-    scroller.scrollBy({ left: direction * cardStep, behavior: 'smooth' })
-  }, [])
-
   return (
-    <section id="trip" className="bg-white px-6 md:px-12 py-20 md:py-28">
+    <section id="trip" className="bg-white px-6 py-20 md:px-12 md:py-28">
       <div className="max-w-[1200px] mx-auto">
         <SectionTitle title="Guided by numbers, not your emotion." />
       </div>
 
-      <div className="relative left-1/2 mt-12 w-screen -translate-x-1/2 overflow-hidden">
-        <div
-          ref={scrollerRef}
-          className="overflow-x-auto scroll-smooth snap-x snap-mandatory overscroll-x-contain [scrollbar-width:none] [&::-webkit-scrollbar]:hidden"
-          style={{ scrollPaddingInline: carouselGutter }}
-          aria-label="Decision modeling feature cards"
+      <DecisionModelingCarousel>
+        <FeatureBlock
+          title="Model lifestyle upgrades against your asset allocation."
+          body="A major commitment like a 14-day family vacation to Tokyo becomes a rigorous test of your portfolio's momentum. Vestry retrieves live luxury travel rates and maps them against your historical standards. By projecting these outlays across your capital call schedules, tax obligations, and investment runway, you can see the true opportunity cost on your net worth long before you book."
+          bottomFooter={<DecisionModelingChecklist />}
         >
-          <ul className="grid grid-flow-col gap-5 pb-12" style={{ paddingInline: carouselGutter }}>
-            <li data-trip-card className="snap-start h-full" style={{ width: tripCardWidth }}>
-              <FeatureBlock
-                title="Model lifestyle upgrades against your asset allocation."
-                body="A major commitment like a 14-day family vacation to Tokyo becomes a rigorous test of your portfolio's momentum. Vestry retrieves live luxury travel rates and maps them against your historical standards. By projecting these outlays across your capital call schedules, tax obligations, and investment runway, you can see the true opportunity cost on your net worth long before you book."
-                bottomFooter={<DecisionModelingChecklist />}
-              >
-                <ScenarioVignette />
-              </FeatureBlock>
-            </li>
+          <ScenarioVignette />
+        </FeatureBlock>
 
-            <li data-trip-card className="snap-start h-full" style={{ width: tripCardWidth }}>
-              <FeatureBlock
-                title="Model long-term plans as dated liabilities."
-                body="A long-term plan is not a single savings number. Vestry turns multi-decade goals—from education ladders to retirement and family trusts—into dated cash flow schedules, checks what is funded today, prices the required annual top-up, and shows how much confidence each contribution level buys across the entire horizon."
-                afterTitle={
-                  <Link
-                    to="/research#education-funding-methodology"
-                    className="group inline-flex w-fit items-center gap-2 rounded-md text-[13px] font-medium tracking-tight text-vestry-accent underline decoration-vestry-accent/40 underline-offset-4 transition-colors hover:decoration-vestry-accent focus:outline-none focus-visible:ring-2 focus-visible:ring-vestry-accent/40"
-                  >
-                    See how we came up with this result
-                    <span aria-hidden className="transition-transform group-hover:translate-x-0.5">
-                      →
-                    </span>
-                  </Link>
-                }
-                textFooter={
-                  <AffordabilityAnswerCard>
-                    This long-term plan is workable, but not automatic. The family has{' '}
-                    {compactHkdM(EDUCATION_HONEST.earmarked)} set aside against a{' '}
-                    {compactHkdM(EDUCATION_HONEST.realPresentValue)} present-value liability ladder.
-                    The required yearly top-up is about{' '}
-                    {compactHkdK(EDUCATION_FEASIBILITY.requiredLevel)}, while affordable capacity is
-                    about {compactHkdK(EDUCATION_FEASIBILITY.affordable)}. That is why φ ≈ 1.30
-                    means roughly 30% room above the line.
-                  </AffordabilityAnswerCard>
-                }
-                reverse
-                delay={0.03}
-              >
-                <EducationGoalVignette />
-              </FeatureBlock>
-            </li>
-
-            <li data-trip-card className="snap-start h-full" style={{ width: tripCardWidth }}>
-              <FeatureBlock
-                title="One-time purchases face a spend-shock test."
-                body="A major one-time purchase is not judged like groceries. Vestry tests post-spend emergency coverage, net-burn runway, recovery months, and concentration ratio before calling it affordable, to protect your long-term wealth trajectory."
-                textFooter={
-                  <AffordabilityAnswerCard>
-                    Yes, you can afford it, but only as a contained one-time shock. After the
-                    purchase, liquid reserves still show{' '}
-                    <AffordabilityFactSpan name="appleReserveIntact" /> intact and emergency
-                    coverage remains at <AffordabilityFactSpan name="appleEmergencyCoverage" />. The
-                    main tradeoff is recovery: the purchase is{' '}
-                    <AffordabilityFactSpan name="appleConcentrationRatio" /> of current net worth
-                    and takes <AffordabilityFactSpan name="appleRecoveryTime" /> to rebuild. Buy
-                    them only if the next two months do not already need that cash.
-                  </AffordabilityAnswerCard>
-                }
-                reverse
-                delay={0.04}
-              >
-                <AppleVisionProVignette />
-              </FeatureBlock>
-            </li>
-
-            <li data-trip-card className="snap-start h-full" style={{ width: tripCardWidth }}>
-              <FeatureBlock
-                title="Moving home gets the balance-sheet version."
-                body="A home move includes the down payment, closing costs, mortgage payment, fixed-cost share, debt-service load, net cash flow, and reserve coverage. The judgment is about monthly drag, not just cash on hand."
-                textFooter={
-                  <AffordabilityAnswerCard>
-                    Not yet. The move still leaves monthly surplus, but the quality of that surplus
-                    gets weaker: savings rate falls to{' '}
-                    <AffordabilityFactSpan name="homeSavingsRateAfter" />, fixed costs take{' '}
-                    <AffordabilityFactSpan name="homeFixedCostDrag" /> of income, and emergency
-                    runway compresses to <AffordabilityFactSpan name="homeEmergencyRunway" />. The
-                    decision is not blocked forever; it needs either a lower mortgage payment, a
-                    larger cash reserve, or a higher income floor before the move is comfortable.
-                  </AffordabilityAnswerCard>
-                }
-                delay={0.08}
-              >
-                <HomeMoveVignette />
-              </FeatureBlock>
-            </li>
-          </ul>
-        </div>
-
-        <div
-          className="mx-auto flex max-w-[1200px] justify-end gap-3 px-0"
-          style={{ paddingInline: carouselGutter }}
+        <FeatureBlock
+          title="Model long-term plans as dated liabilities."
+          body="A long-term plan is not a single savings number. Vestry turns multi-decade goals—from education ladders to retirement and family trusts—into dated cash flow schedules, checks what is funded today, prices the required annual top-up, and shows how much confidence each contribution level buys across the entire horizon."
+          afterTitle={
+            <Link
+              to="/research#education-funding-methodology"
+              className="group inline-flex w-fit items-center gap-2 rounded-md text-[13px] font-medium tracking-tight text-vestry-accent underline decoration-vestry-accent/40 underline-offset-4 transition-colors hover:decoration-vestry-accent focus:outline-none focus-visible:ring-2 focus-visible:ring-vestry-accent/40"
+            >
+              See how we came up with this result
+              <span aria-hidden className="transition-transform group-hover:translate-x-0.5">
+                →
+              </span>
+            </Link>
+          }
+          textFooter={
+            <AffordabilityAnswerCard>
+              This long-term plan is workable, but not automatic. The family has{' '}
+              {compactHkdM(EDUCATION_HONEST.earmarked)} set aside against a{' '}
+              {compactHkdM(EDUCATION_HONEST.realPresentValue)} present-value liability ladder. The
+              required yearly top-up is about {compactHkdK(EDUCATION_FEASIBILITY.requiredLevel)},
+              while affordable capacity is about {compactHkdK(EDUCATION_FEASIBILITY.affordable)}.
+              That is why φ ≈ 1.30 means roughly 30% room above the line.
+            </AffordabilityAnswerCard>
+          }
+          reverse
+          delay={0.03}
         >
-          <button
-            type="button"
-            onClick={() => scrollTrip(-1)}
-            className="inline-flex size-11 items-center justify-center rounded-full bg-zinc-100 text-zinc-500 transition hover:bg-zinc-200 hover:text-zinc-800 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-zinc-900/15"
-            aria-label="Previous decision modeling card"
-          >
-            <HugeiconsIcon icon={ArrowLeft01Icon} size={20} strokeWidth={2.25} aria-hidden />
-          </button>
-          <button
-            type="button"
-            onClick={() => scrollTrip(1)}
-            className="inline-flex size-11 items-center justify-center rounded-full bg-zinc-100 text-zinc-500 transition hover:bg-zinc-200 hover:text-zinc-800 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-zinc-900/15"
-            aria-label="Next decision modeling card"
-          >
-            <HugeiconsIcon icon={ArrowRight01Icon} size={20} strokeWidth={2.25} aria-hidden />
-          </button>
-        </div>
-      </div>
+          <EducationGoalVignette />
+        </FeatureBlock>
+
+        <FeatureBlock
+          title="One-time purchases face a spend-shock test."
+          body="A major one-time purchase is not judged like groceries. Vestry tests post-spend emergency coverage, net-burn runway, recovery months, and concentration ratio before calling it affordable, to protect your long-term wealth trajectory."
+          textFooter={
+            <AffordabilityAnswerCard>
+              Yes, you can afford it, but only as a contained one-time shock. After the purchase,
+              liquid reserves still show <AffordabilityFactSpan name="appleReserveIntact" /> intact
+              and emergency coverage remains at{' '}
+              <AffordabilityFactSpan name="appleEmergencyCoverage" />. The main tradeoff is
+              recovery: the purchase is <AffordabilityFactSpan name="appleConcentrationRatio" /> of
+              current net worth and takes <AffordabilityFactSpan name="appleRecoveryTime" /> to
+              rebuild. Buy them only if the next two months do not already need that cash.
+            </AffordabilityAnswerCard>
+          }
+          reverse
+          delay={0.04}
+        >
+          <AppleVisionProVignette />
+        </FeatureBlock>
+
+        <FeatureBlock
+          title="Moving home gets the balance-sheet version."
+          body="A home move includes the down payment, closing costs, mortgage payment, fixed-cost share, debt-service load, net cash flow, and reserve coverage. The judgment is about monthly drag, not just cash on hand."
+          textFooter={
+            <AffordabilityAnswerCard>
+              Not yet. The move still leaves monthly surplus, but the quality of that surplus gets
+              weaker: savings rate falls to <AffordabilityFactSpan name="homeSavingsRateAfter" />,
+              fixed costs take <AffordabilityFactSpan name="homeFixedCostDrag" /> of income, and
+              emergency runway compresses to <AffordabilityFactSpan name="homeEmergencyRunway" />.
+              The decision is not blocked forever; it needs either a lower mortgage payment, a
+              larger cash reserve, or a higher income floor before the move is comfortable.
+            </AffordabilityAnswerCard>
+          }
+          delay={0.08}
+        >
+          <HomeMoveVignette />
+        </FeatureBlock>
+      </DecisionModelingCarousel>
     </section>
   )
 }
@@ -2969,7 +2874,7 @@ export function CitationSpotlightSection() {
     <section
       id="citation"
       data-landing-nav-theme="dark"
-      className="relative overflow-hidden bg-zinc-950 px-6 py-24 md:px-12 md:py-32"
+      className="relative overflow-hidden bg-zinc-950 px-6 py-32 md:px-12 md:py-44"
     >
       <div className="relative z-10 mx-auto max-w-[1100px]">
         <ScrollReveal className="mx-auto max-w-[900px] text-center">

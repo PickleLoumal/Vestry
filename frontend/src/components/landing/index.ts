@@ -10,6 +10,5 @@ export {
 } from './FeatureSections'
 export { GoalsSection } from './GoalsSection'
 export { MemoryDreamSection } from './MemoryDreamSection'
-export { LedgerSection } from './LedgerSection'
 export { FaqSection } from './FaqSection'
 export { CtaSection } from './CtaSection'
