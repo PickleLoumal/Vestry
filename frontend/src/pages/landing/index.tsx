@@ -17,8 +17,8 @@ import { PrinciplesSection } from '../../components/landing/PrinciplesSection'
 import { DEMO_LOOKUP_DATA } from '../../components/landing/mockData'
 
 // Apple-staged, Ramp-structured: particle-ring hero → three design principles
-// → a worked trip example → bookkeeping automation → budgets → cited, verified
-// answers → memory + Dream → goals → accordion FAQ → CTA.
+// → cited, verified answers → a worked trip example → bookkeeping automation
+// → budgets → memory + Dream → goals → accordion FAQ → CTA.
 export function LandingPage() {
   useEffect(() => {
     window.scrollTo(0, 0)
@@ -33,10 +33,10 @@ export function LandingPage() {
       <HeroSection />
       <PrinciplesSection />
       <ToolPermissionCardLookupDataProvider value={DEMO_LOOKUP_DATA}>
+        <CitationSpotlightSection />
         <TripExampleSection />
         <BooksSection />
         <BudgetSection />
-        <CitationSpotlightSection />
         <MemoryDreamSection />
         <GoalsSection />
       </ToolPermissionCardLookupDataProvider>

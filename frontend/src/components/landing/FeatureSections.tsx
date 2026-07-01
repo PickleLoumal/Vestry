@@ -24,7 +24,14 @@ import {
   Tick02Icon,
 } from '@hugeicons/core-free-icons'
 import { HugeiconsIcon } from '@hugeicons/react'
-import { type PanInfo, animate, motion, useMotionValue } from 'framer-motion'
+import {
+  type PanInfo,
+  animate,
+  motion,
+  useMotionValue,
+  useScroll,
+  useTransform,
+} from 'framer-motion'
 import { type ReactNode, startTransition, useCallback, useEffect, useRef, useState } from 'react'
 import { Link } from 'react-router-dom'
 import { StructuredDocumentRenderer } from '../widgets'
@@ -2764,8 +2771,8 @@ export function TripExampleSection() {
 
       <DecisionModelingCarousel>
         <FeatureBlock
-          title="Model lifestyle upgrades against your asset allocation."
-          body="A major commitment like a 14-day family vacation to Tokyo becomes a rigorous test of your portfolio's momentum. Vestry retrieves live luxury travel rates and maps them against your historical standards. By projecting these outlays across your capital call schedules, tax obligations, and investment runway, you can see the true opportunity cost on your net worth long before you book."
+          title="Stress-test discretionary decisions against your capital momentum."
+          body="Discretionary outlays are rarely isolated events. A major commitment, like a family vacation, is a direct pull on your portfolio's compounding momentum. Vestry maps these outlays against your actual capital call schedules and tax liabilities. Instead of guessing, you see the true opportunity cost on your net worth before making the commitment."
           bottomFooter={<DecisionModelingChecklist />}
         >
           <ScenarioVignette />
@@ -2870,13 +2877,24 @@ const SPOTLIGHT_ANSWER_TYPOGRAPHY = [
 ].join(' ')
 
 export function CitationSpotlightSection() {
+  const revealRef = useRef<HTMLElement>(null)
+  const { scrollYProgress } = useScroll({
+    target: revealRef,
+    offset: ['start end', 'start start'],
+  })
+  const revealY = useTransform(scrollYProgress, [0, 0.99], ['-80%', '0%'])
+
   return (
     <section
+      ref={revealRef}
       id="citation"
       data-landing-nav-theme="dark"
-      className="relative overflow-hidden bg-zinc-950 px-6 py-32 md:px-12 md:py-44"
+      className="landing-icomat-reveal-section relative overflow-hidden bg-zinc-950 px-6 py-32 md:px-12 md:py-44"
     >
-      <div className="relative z-10 mx-auto max-w-[1100px]">
+      <motion.div
+        className="landing-icomat-reveal-content relative z-10 mx-auto max-w-[1100px]"
+        style={{ y: revealY }}
+      >
         <ScrollReveal className="mx-auto max-w-[900px] text-center">
           <p className="mb-2 text-[14px] font-medium tracking-tight text-[#FF791B] md:text-[15px]">
             Citation
@@ -2910,7 +2928,7 @@ export function CitationSpotlightSection() {
             <ChatInputMock dark placeholder="Ask a follow-up about your finances…" />
           </div>
         </ScrollReveal>
-      </div>
+      </motion.div>
     </section>
   )
 }

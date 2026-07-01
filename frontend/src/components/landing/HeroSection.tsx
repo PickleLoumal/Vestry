@@ -578,9 +578,9 @@ export function HeroSection() {
 
             <ScrollReveal y={24}>
               <h1 className="max-w-[12em] text-left font-sans text-[clamp(44px,3.8vw,84px)] font-medium leading-[0.98] tracking-[-0.015em] text-white drop-shadow-[0_2px_24px_rgba(0,0,0,0.35)]">
-                AI wealth
+                Institutional
                 <br />
-                management.
+                financial intelligence.
               </h1>
             </ScrollReveal>
           </div>

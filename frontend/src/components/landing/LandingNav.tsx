@@ -5,9 +5,9 @@ import { Link } from 'react-router-dom'
 import { useLandingNavOverDark } from './use-landing-nav-over-dark'
 
 const links = [
+  { href: '#citation', label: 'Citation' },
   { href: '#books', label: 'Books' },
   { href: '#budget', label: 'Budget' },
-  { href: '#citation', label: 'Citation' },
   { href: '#memory', label: 'Memory' },
   { href: '#goals', label: 'Goals' },
   { href: '#ledger', label: 'Ledger' },
