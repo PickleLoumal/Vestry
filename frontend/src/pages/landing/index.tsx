@@ -6,8 +6,8 @@ import { CtaSection } from '../../components/landing/CtaSection'
 import { FaqSection } from '../../components/landing/FaqSection'
 import {
   BooksSection,
-  BudgetSection,
   CitationSpotlightSection,
+  LedgerSolutionSection,
   TripExampleSection,
 } from '../../components/landing/FeatureSections'
 import { GoalsSection } from '../../components/landing/GoalsSection'
@@ -18,8 +18,8 @@ import { PrinciplesSection } from '../../components/landing/PrinciplesSection'
 import { DEMO_LOOKUP_DATA } from '../../components/landing/mockData'
 
 // Apple-staged, Ramp-structured: particle-ring hero → three design principles
-// → cited, verified answers → a worked trip example → bookkeeping automation
-// → budgets → memory + Dream → goals → accordion FAQ → CTA.
+// → cited, verified answers → bookkeeping automation → a worked trip example
+// → memory + Dream → goals → accordion FAQ → CTA.
 export function LandingPage() {
   const location = useLocation()
 
@@ -48,9 +48,9 @@ export function LandingPage() {
       <PrinciplesSection />
       <ToolPermissionCardLookupDataProvider value={DEMO_LOOKUP_DATA}>
         <CitationSpotlightSection />
-        <TripExampleSection />
         <BooksSection />
-        <BudgetSection />
+        <LedgerSolutionSection />
+        <TripExampleSection />
         <MemoryDreamSection />
         <GoalsSection />
       </ToolPermissionCardLookupDataProvider>

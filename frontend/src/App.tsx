@@ -15,6 +15,7 @@ import {
   AccountsPage,
   ArticlesPage,
   BloombergQuantPage,
+  BudgetPage,
   BudgetingPage,
   CategoriesPage,
   ChangelogPage,
@@ -57,6 +58,7 @@ function AppContent() {
     <Routes>
       <Route path="/" element={<LandingPage />} />
       <Route path="/articles" element={<ArticlesPage />} />
+      <Route path="/budget" element={<BudgetPage />} />
       <Route path="/research" element={<ResearchPage />} />
       <Route path="/login" element={<LoginPage />} />
       <Route

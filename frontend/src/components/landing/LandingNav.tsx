@@ -1,13 +1,13 @@
 import { VestryLogo } from '@/components/brand/VestryLogo'
 import { cn } from '@/lib/utils'
+import { ChevronDown } from 'lucide-react'
 import { useEffect, useState } from 'react'
 import { Link, useLocation } from 'react-router-dom'
 import { useLandingNavOverDark } from './use-landing-nav-over-dark'
 
-const links = [
-  { to: '/', label: 'Product' },
-  { to: '/articles', label: 'Article' },
-]
+const links = [{ to: '/articles', label: 'Article' }]
+
+const productLinks = [{ to: '/budget', label: 'Budget' }]
 
 function accessAnchorHref(pathname: string) {
   return pathname === '/' ? '#access' : '/#access'
@@ -60,7 +60,7 @@ function NavActions({
         href={accessHref}
         className={cn(
           'relative flex items-center justify-center text-center font-normal leading-[0.65rem] tracking-normal transition-colors duration-300 focus:outline-none',
-          compact ? 'rounded-full px-3 py-1.5 text-[13px]' : 'rounded-md px-3.5 py-1.5 text-[14px]',
+          compact ? 'rounded-full px-2.5 py-1 text-[12px]' : 'rounded-md px-3.5 py-1.5 text-[14px]',
           overDark
             ? 'bg-white text-zinc-950 hover:bg-zinc-100 focus:bg-zinc-100'
             : 'bg-zinc-950 text-white hover:bg-zinc-800 focus:bg-zinc-800'
@@ -86,6 +86,52 @@ export function LandingNav({ theme = 'auto' }: { theme?: LandingNavTheme }) {
       <LandingTopNav overDark={overDark} accessHref={accessHref} />
       <LandingPillNav overDark={overDark} visible={scrolled} accessHref={accessHref} />
     </>
+  )
+}
+
+function ProductMenu({ overDark }: { overDark: boolean }) {
+  return (
+    <li className="group relative list-none shrink-0">
+      <button
+        type="button"
+        className={cn(
+          'inline-flex h-11 w-max cursor-pointer items-center justify-center gap-1 rounded-md px-3 text-[14px] font-normal leading-none tracking-normal transition-colors duration-150 focus:outline-none',
+          overDark
+            ? 'text-zinc-100 hover:text-zinc-300 focus:text-zinc-300'
+            : 'text-zinc-950 hover:text-zinc-600 focus:text-zinc-600'
+        )}
+      >
+        Product
+        <ChevronDown
+          className="size-3 transition-transform duration-150 group-hover:rotate-180 group-focus-within:rotate-180"
+          strokeWidth={1.8}
+          aria-hidden
+        />
+      </button>
+      <div className="absolute left-0 top-full hidden pt-1 group-hover:block group-focus-within:block">
+        <div
+          className={cn(
+            'min-w-[132px] rounded-lg p-1 shadow-[0_14px_40px_-22px_rgba(0,0,0,0.35)] backdrop-blur-[20px]',
+            overDark ? 'bg-zinc-950/85 ring-1 ring-white/10' : 'bg-white/95 ring-1 ring-zinc-950/10'
+          )}
+        >
+          {productLinks.map((item) => (
+            <Link
+              key={item.to}
+              to={item.to}
+              className={cn(
+                'flex h-9 items-center rounded-md px-3 text-[13px] leading-none tracking-normal transition-colors focus:outline-none',
+                overDark
+                  ? 'text-zinc-100 hover:bg-white/10 focus:bg-white/10'
+                  : 'text-zinc-950 hover:bg-zinc-100 focus:bg-zinc-100'
+              )}
+            >
+              {item.label}
+            </Link>
+          ))}
+        </div>
+      </div>
+    </li>
   )
 }
 
@@ -172,6 +218,7 @@ function LandingTopNav({
               </Link>
 
               <ul className="flex list-none items-center justify-start p-0">
+                <ProductMenu overDark={overDark} />
                 {links.map((l) => (
                   <li key={l.to} className="list-none shrink-0">
                     <Link

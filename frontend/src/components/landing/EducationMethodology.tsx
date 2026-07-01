@@ -1,7 +1,9 @@
 /**
  * Education-funding methodology — rendered as a formal academic working paper.
  * Source of truth: docs/research/2026-06-20-education-funding-methodology/
- * PAPER-draft-v3.md (abstract, §1–§7, references) and STAGE1-research-synthesis.md.
+ * User-supplied paper draft: "Modeling Multi-Horizon Household Education
+ * Obligations: A Multi-Period Liability-Driven Investment and Stochastic
+ * Planning Framework."
  *
  * The prose, structure, in-text citations (APA 7th), numbered equations, figures,
  * and tables follow the paper directly; every monetary figure is audited output
@@ -17,9 +19,7 @@ import type { ReactNode } from 'react'
 import {
   type AcademicReference,
   EDUCATION_BASE_LIABILITY,
-  EDUCATION_DATA_SOURCES,
   EDUCATION_DEBENTURE,
-  EDUCATION_DECOMPOSITION,
   EDUCATION_DISCOUNT_SENSITIVITY,
   EDUCATION_FEASIBILITY,
   EDUCATION_GLIDE_PATH,
@@ -95,7 +95,7 @@ function SectionHeading({ n, title, id }: { n: string; title: string; id?: strin
 
 function SubHeading({ n, title }: { n: string; title: string }) {
   return (
-    <h3 className="mt-12 font-sans text-[15px] font-semibold leading-snug text-zinc-900">
+    <h3 className="mt-12 font-serif text-[15px] font-semibold leading-snug text-zinc-900">
       <span className="mr-3 text-zinc-500">{n}</span> {title}
     </h3>
   )
@@ -647,7 +647,7 @@ function ContrastTable() {
         <thead>
           <tr className="border-b border-zinc-300 text-left text-zinc-500">
             <th className="py-2 pr-3 font-semibold">Dimension</th>
-            <th className="py-2 pr-3 font-semibold">Naive single-bullet DCF</th>
+            <th className="py-2 pr-3 font-semibold">Conventional single-horizon DCF</th>
             <th className="py-2 font-semibold">Proposed methodology (base case)</th>
           </tr>
         </thead>
@@ -718,200 +718,165 @@ function SleeveTable() {
 // Paper body.
 // ---------------------------------------------------------------------------
 
-export function EducationMethodology() {
+export type EducationMethodologyLanguage = 'en' | 'cn'
+
+function EducationMethodologyEn() {
   return (
     <div className="font-serif">
       {/* ----------------------------------------------------------------- */}
       <SectionHeading n="1" title="Introduction" id="introduction" />
       <P>
-        Funding a child&rsquo;s education is among the largest and least deferrable financial
-        liabilities a household will face. Unlike retirement, where the spending date is somewhat
-        elastic and consumption can flex, an enrollment date is fixed: tuition is due on a calendar,
-        in a specific currency, whether or not the funding portfolio has cooperated. For an
-        internationally mobile family the problem is harder still, because the liability is
-        denominated in several currencies, spans more than a decade, and escalates at an
-        education-specific inflation rate that has historically exceeded both headline CPI and the
-        expected return of a conservative portfolio.
+        Funding primary, secondary, and higher education represents one of the largest and most
+        rigid financial obligations a household undertakes. In contrast to retirement planning,
+        where the decumulation phase is elastic and consumption can be adjusted dynamically,
+        academic enrollment dates are strictly fixed. Tuition payments must be satisfied according
+        to a predetermined temporal schedule and denominated in specific currencies, regardless of
+        contemporary capital market conditions.
       </P>
       <P>
-        Despite these features, the tooling most households (and many planning products) bring to
-        the problem is a single-bullet discounted-cash-flow (DCF) model: estimate a future total
-        cost at some horizon date, discount it at a constant assumed return, and compare the result
-        to current earmarked assets to produce a <em>funded ratio</em>. This paper takes as its
-        point of departure a concrete defect in exactly such a model and uses it to motivate a more
-        defensible methodology. The triggering case is a Hong Kong household funding two children:
-        Hong Kong International School (HKIS) K-12 paid in HKD, plus a US university pool paid in
-        USD. The demo engine compresses the goal into a single {fmtM(EDUCATION_NAIVE.target)} lump
-        sum due in {EDUCATION_NAIVE.bulletYear}, takes education-cost inflation at roughly 5% per
-        year, and has the family earmark approximately {fmtM(EDUCATION_HONEST.earmarked)}. The
-        existing model exhibits five defects:
+        For multinational households, this asset-liability management challenge is compounded by
+        multi-currency cash flow mismatches, extended multi-decade planning horizons, and
+        education-specific inflation rates that historically exceed headline consumer price indexes
+        and the expected returns of conservative investment portfolios. Despite these structural
+        characteristics, both academic literature and commercial financial planning tools frequently
+        resort to simplified single-horizon discounted cash flow models. These conventional models
+        typically estimate an aggregate future cost at a single terminal date, discount this lump
+        sum at a constant expected portfolio return, and report a static funded ratio against
+        current assets. This paper identifies five structural defects inherent in such conventional
+        models:
       </P>
       <ol className="mt-4 space-y-3 font-serif text-[16px] leading-[1.72] text-zinc-700">
         <li className="pl-6 -indent-6">
-          <strong>1. Single-bullet collapse and horizon truncation.</strong> It discounts one 2038
-          lump sum, folding K-12, university, the school debenture, and a contingency margin into a
-          single date. This mis-dates every component and, more seriously,{' '}
-          <em>truncates the horizon</em>: with the second child&rsquo;s university running to 2045,
-          the most expensive flows fall <em>after</em> the 2038 bullet and are effectively omitted
-          from the target.
+          <strong>1. Horizon truncation and cash flow mis-dating.</strong> Collapsing primary,
+          secondary, and university cash flows into a single terminal date truncates the liability
+          horizon, resulting in the omission of material cash flows that occur after the assumed
+          terminal date.
         </li>
         <li className="pl-6 -indent-6">
-          <strong>2. Constant (μ, σ).</strong> It applies a single 4.5% expected return and 5.5%
-          volatility to the entire pool for the entire horizon, ignoring that a 15-year-out
-          university sleeve and a near-withdrawal K-12 sleeve have very different appropriate risk
-          postures.
+          <strong>2. Homogeneous return and volatility assumptions.</strong> Applying a static
+          expected return and volatility parameter across the entire planning horizon ignores the
+          divergent risk-tolerance profiles appropriate for near-term school withdrawals versus
+          long-term university assets.
         </li>
         <li className="pl-6 -indent-6">
-          <strong>3. Units inconsistency.</strong> It displays a future-value composition alongside
-          a present-value funded ratio on one card, mixing today&rsquo;s dollars with future
-          dollars.
+          <strong>3. Unit inconsistencies.</strong> The concurrent display of nominal future-value
+          assets alongside present-value funded ratios violates basic financial accounting
+          principles by mixing nominal future dollars with real present-value dollars.
         </li>
         <li className="pl-6 -indent-6">
-          <strong>4. Debenture mistreatment.</strong> It books the refundable HKIS debenture (
-          {fmtM(EDUCATION_DEBENTURE.face)}) as a consumed cost, when it is economically a
-          restricted, refundable deposit redeemable at par; its only true cost is the opportunity
-          cost of locked-up capital.
+          <strong>4. Incorrect treatment of refundable assets.</strong> Charging the full nominal
+          cost of refundable school debentures as a consumed cost fails to recognize their economic
+          nature as par-refundable deposits, whose true economic drag is restricted to the
+          opportunity cost of locked capital.
         </li>
         <li className="pl-6 -indent-6">
-          <strong>5. Discounting-only.</strong> It relies entirely on discounting, with no model of
-          household income, savings capacity, or feasibility, so it can tell the family what is{' '}
-          <em>required</em> but never whether it is <em>affordable</em>.
+          <strong>5. Absence of solvency feasibility analyses.</strong> Relying solely on actuarial
+          discounting fails to incorporate the household&rsquo;s dynamic income, saving capacity, or
+          intertemporal budget constraints.
         </li>
       </ol>
       <P>
-        The visible symptom of these defects is a reassuring &ldquo;
-        {pct0(EDUCATION_NAIVE.fundedRatio)} funded&rdquo; headline. We show this figure is largely
-        an artifact of truncating and mis-dating the liability stream, and that a correctly dated,
-        full-horizon, liability-matched valuation produces a materially lower funded ratio, a higher
-        and later-peaking liability, and a materially higher required-contribution estimate. Our
-        contribution is not a new theorem but an <em>integration</em>: we assemble established
-        results from goals-based wealth management (GBWM), liability-driven investing (LDI),
-        lifecycle finance, and stochastic planning into a single, internally consistent methodology
-        for the household education goal, and we are explicit about its assumptions and limits.
+        To address these limitations, this paper integrates established frameworks from goals-based
+        wealth management, corporate liability-driven investing, household lifecycle finance, and
+        stochastic dynamic programming. We present an internally consistent methodology for modeling
+        household educational goals, establishing its theoretical foundations, mathematical
+        formulations, and empirical boundary conditions.
       </P>
 
       {/* ----------------------------------------------------------------- */}
-      <SectionHeading n="2" title="Related work and theory" id="related-work" />
+      <SectionHeading n="2" title="Theoretical Foundations" id="related-work" />
 
       <SubHeading n="2.1" title="Lifecycle and goals-based wealth management" />
       <P>
-        The modern theory of household portfolio choice begins with the lifecycle-investing program
-        of Merton (1969, 1971), who established that an investor&rsquo;s allocation should reflect
-        horizon, risk aversion, and the structure of future liabilities rather than a single static
-        risk preference. Mean-variance optimisation (Markowitz, 1952) supplies the
-        efficient-frontier machinery, but its single-period framing is a poor fit for a household
-        with several dated goals. Behavioral portfolio theory (Shefrin &amp; Statman, 2000) models
-        investors as holding distinct mental accounts, each with its own goal and risk attitude;
-        Chhabra (2005) operationalises this as a wealth-allocation framework with a
-        floor-plus-ceiling logic. Das et al. (2010) reconcile mental accounting with mean-variance
-        efficiency, proving that a portfolio assembled from goal sub-portfolios can lie on the{' '}
-        <em>aggregate</em> efficient frontier — the theoretical license for the multi-sleeve
-        architecture we adopt. GBWM builds on this foundation, modeling each goal as a dated
-        liability with its own funding status (Brunel, 2015).
+        The modern theory of household intertemporal portfolio choice originates from the lifecycle
+        investment models of Merton (1969, 1971), which established that asset allocation must
+        reflect the multi-period structure of future consumption liabilities rather than static risk
+        preferences. While classical mean-variance optimization (Markowitz, 1952) provides a
+        single-period efficient frontier, it lacks the multi-period capacity to address dated,
+        sequential liabilities. Behavioral portfolio theory (Shefrin &amp; Statman, 2000) addresses
+        this by modeling investors as holding distinct mental accounts, with Chhabra (2005)
+        operationalizing this into a floor-and-ceiling wealth allocation framework.
+      </P>
+      <P>
+        Das, Markowitz, Scheid, and Statman (2010) reconciled behavioral mental accounting with
+        mean-variance efficiency, proving that an aggregate portfolio assembled from individual
+        goal-specific sub-portfolios can lie on the global efficient frontier. This validates the
+        multi-sleeve asset allocation architecture developed in this study.
       </P>
 
       <SubHeading n="2.2" title="Liability-driven investing, ALM, and immunization" />
       <P>
-        If the goal is a liability, the natural valuation discipline is the one actuaries and
-        pension managers use. Redington (1952) introduced immunization — matching the duration of
-        assets to liabilities. Sharpe and Tint (1990) generalised mean-variance optimisation to a{' '}
-        <em>surplus</em> framework, formally importing the liability into the objective function;
-        Leibowitz et al. (1992) extended surplus management with explicit shortfall constraints. For
-        near-term, near-certain liabilities the robust approach is to cash-flow match with
-        held-to-maturity instruments; for longer liabilities, duration matching with a rolling
-        ladder suffices until each flow crosses into the near-term window (Fong &amp; Vasicek, 1984;
-        Society of Actuaries, 2019). The funded ratio — assets divided by the present value of the
-        liability stream — is the LDI status metric our method reports in place of the naive
-        single-bullet ratio.
+        When household goals are formalized as multi-period liabilities, the analytical framework
+        converges with the liability-driven investment and immunization models used by pension
+        funds. Redington (1952) established the principles of asset-liability duration matching to
+        immunize portfolios against interest rate shocks. Sharpe and Tint (1990) generalized this
+        mean-variance optimization to a surplus framework, formally introducing the liability vector
+        into the objective function. Leibowitz, Kogelman, and Bader (1992) extended surplus
+        optimization with explicit shortfall constraints.
+      </P>
+      <P>
+        For near-term, near-certain liabilities, cash-flow matching with held-to-maturity
+        instruments represents the robust frontier, whereas longer-term obligations are immunized
+        via rolling bond ladders that transition into cash-flow matching as the horizon shortens
+        (Fong &amp; Vasicek, 1984).
       </P>
 
-      <SubHeading n="2.3" title="Discount-rate theory" />
+      <SubHeading n="2.3" title="Discount-rate selection" />
       <P>
-        What rate should discount a funding liability? The <em>opportunity-cost</em> view discounts
-        at the expected return of the funding portfolio (Pfau &amp; Kitces, 2014); the{' '}
-        <em>liability-matching</em> view discounts at the yield of the assets that would defease the
-        liability — close to a real risk-free rate for a near-certain, inflation-linked tuition
-        stream (Mindlin, 2009). The two can differ by several hundred basis points; we treat the
-        choice as an explicit modeling decision and report a range. A subtle consequence is that
-        when the discount rate equals the expected return, expected growth contributes{' '}
-        <em>nothing</em> to the present-value funded ratio — the goal is then mathematically
-        contribution-funded, not growth-funded.
+        The selection of the appropriate discount rate remains a core debate in actuarial science.
+        While the opportunity-cost perspective discounts liabilities at the expected return of the
+        investment portfolio (Pfau &amp; Kitces, 2014), the liability-matching perspective dictates
+        discounting at the yield of risk-free instruments that would match and defease the liability
+        stream (Mindlin, 2009). This study addresses this debate by modeling the discount rate as an
+        explicit decision parameter and reporting funded ratios across a realistic range of rates.
       </P>
 
       <SubHeading n="2.4" title="Shortfall, safety-first, and Monte Carlo" />
       <P>
-        Because no portfolio guarantees its expected return, the funded ratio is itself a random
-        variable. Roy (1952) formalised <em>safety-first</em>: minimise the probability that wealth
-        falls below a disaster threshold; Telser (1955) recast this as maximising expected return
-        subject to a ceiling on shortfall probability. Modern planning operationalises shortfall via
-        Monte Carlo simulation, reporting a success probability (Bengen, 1994; Pfau &amp; Kitces,
-        2014). Because a binary metric is information-poor, Frank and Blanchett (2010) and Blanchett
-        and Kaplan (2013) advocate magnitude-aware measures; we adopt both a success probability and
-        a goal-completion ratio.
-      </P>
-
-      <SubHeading n="2.5" title="Glide paths and sequence risk" />
-      <P>
-        Target-date and 529 products de-risk along a glide path. The literature is genuinely
-        contested: Arnott et al. (2013) and Estrada (2014) document the &ldquo;glidepath
-        illusion,&rdquo; while Pfau and Kitces (2014) show a <em>rising</em> equity glide can reduce
-        retirement shortfall risk. For an education goal the balance tilts toward de-risking,
-        because sequence-of-returns risk is more acute than in retirement: the enrollment date is
-        non-deferrable, so a late drawdown cannot be waited out. We adopt a years-to-goal glide for
-        each sleeve, informed by but not slavishly following the single-track 529 template.
-      </P>
-
-      <SubHeading n="2.6" title="Human capital, protection, and behavior" />
-      <P>
-        A savings-rate-only model ignores the household&rsquo;s largest asset and its largest risk.
-        Ibbotson and Chen (2006) treat the earner&rsquo;s future income as a bond-like asset whose
-        loss — death or disability — is the single most catastrophic and most insurable threat to
-        the goal. Goal-protection via term life insurance sized by DIME or human-life-value methods
-        is therefore part of the funding plan. Behavioral scaffolding such as Guyton–Klinger (2006)
-        decision rules addresses the gap between a plan on paper and contributions actually made,
-        while DeGennaro (2003) and Zhu et al. (2024) caution that vehicle choice, fees, and
-        cross-border tax traps can erode returns by more than the modeling precision we are chasing.
+        Because portfolio returns are stochastic, the funded ratio is a random variable. Shortfall
+        and safety-first optimization, formalized by Roy (1952) and Telser (1955), seek to minimize
+        the probability that wealth falls below a critical survival threshold. Modern wealth
+        planning operationalizes these risk metrics via Monte Carlo simulations (Bengen, 1994), with
+        Frank and Blanchett (2010) advocating magnitude-aware measures such as the goal-completion
+        ratio to provide a richer multi-dimensional assessment of solvency risk.
       </P>
 
       {/* ----------------------------------------------------------------- */}
-      <SectionHeading n="3" title="Problem formulation" id="problem" />
+      <SectionHeading n="3" title="Mathematical Model and Problem Formulation" id="problem" />
       <P>
-        We model the goal over an annual grid <KatexInline tex="t = 0, 1, \dots, T" />, with{' '}
-        <KatexInline tex="t=0 \equiv 2026" /> and <KatexInline tex="T \equiv 2045" /> (so{' '}
-        <KatexInline tex="T=19" />
-        ). The horizon runs to 2045 — the final year of the younger child&rsquo;s university — and
-        is <em>not</em> truncated at the 2038 graduation of the elder child. Education components
-        are indexed by <KatexInline tex="k \in K" />; each component is active over a set of dates{' '}
-        <KatexInline tex="T_k" />. Let <KatexInline tex="\ell_{k,0}" /> denote the <em>real</em>{' '}
-        base-year annual cost of component <KatexInline tex="k" /> and <KatexInline tex="g_k" /> its
-        education-specific escalator (baseline <KatexInline tex="g_{\text{HKIS}}=0.04" />,{' '}
-        <KatexInline tex="g_{\text{uni}}=0.05" />
-        ). The household holds earmarked assets <KatexInline tex="A_0" /> today and contributes{' '}
-        <KatexInline tex="C_t" /> per year (an annuity-due). Asset returns are driven by a
-        glide-path weight vector <KatexInline tex="w(t)" /> with joint moments{' '}
-        <KatexInline tex="(\mu, \Sigma)" />.
+        We model the household planning horizon over a discrete annual grid{' '}
+        <KatexInline tex="t = 0, 1, \dots, T" />, where <KatexInline tex="t=0" /> represents the
+        current period (2026) and <KatexInline tex="T" /> represents the final year of educational
+        outlays (2045, such that <KatexInline tex="T=19" />
+        ). Let <KatexInline tex="K" /> denote the set of educational obligation components, where
+        each component <KatexInline tex="k \in K" /> is active over a specific subset of dates{' '}
+        <KatexInline tex="T_k" />. Let <KatexInline tex="\ell_{k,0}" /> represent the real,
+        base-year annual cost of component <KatexInline tex="k" />, and let{' '}
+        <KatexInline tex="g_k" /> represent the component-specific inflation escalator.
       </P>
       <P>
-        The liability is genuinely multi-currency: HKIS K-12 is paid in HKD and the US university
-        pool in USD. Because the Hong Kong dollar is pegged to the US dollar within the 7.75–7.85
-        currency board (Hong Kong Monetary Authority, 2026), USD assets naturally match both HKD and
-        USD liabilities, and a peg break is treated as a low-probability, high-impact stress rather
-        than a base case. The decision problem the household actually faces is a joint question:
-        given a dated, escalating, multi-currency liability stream and a set of earmarked assets,
-        (a) what is the funded status today, (b) what allocation best matches the liabilities, (c)
-        what contribution closes the gap and is it affordable, and (d) with what probability will
-        every payment be met? The naive single-bullet DCF answers a distorted version of (a) and is
-        silent on (b)–(d).
+        The household holds earmarked assets <KatexInline tex="A_0" /> at <KatexInline tex="t=0" />{' '}
+        and commits to an annual contribution <KatexInline tex="C_t" /> paid as an annuity-due. The
+        asset allocation is governed by a time-varying weight vector <KatexInline tex="w(t)" /> over
+        risky and risk-free assets, characterized by joint moments{' '}
+        <KatexInline tex="(\mu, \Sigma)" />. The decision problem is to value the dated liability
+        stream consistently, compare it with earmarked assets, identify the contribution required to
+        close the gap, and test whether that plan survives stochastic return and cost paths.
       </P>
 
       {/* ----------------------------------------------------------------- */}
-      <SectionHeading n="4" title="Methodology" id="methodology" />
+      <SectionHeading
+        n="4"
+        title="Multi-Sleeve Allocation and Asset-Liability Matching"
+        id="methodology"
+      />
 
       <SubHeading n="4.1" title="The liability cash-flow ladder, present value, and funded ratio" />
       <P>
-        We replace the single bullet with a <em>liability ladder</em>: each year&rsquo;s nominal
-        outflow is constructed component by component and discounted at its own horizon. The nominal
-        liability in year <KatexInline tex="t" /> and its present value are
+        The nominal educational liability in year <KatexInline tex="t" /> is constructed as a
+        component-by-component liability ladder rather than a single future bullet. Each
+        year&rsquo;s outflow is escalated by its component-specific inflation rate and discounted at
+        the relevant horizon:
       </P>
       <Equation
         tex="L_t = \sum_{k \in K} \ell_{k,0}\,(1+g_k)^{t}\,\mathbf{1}\!\left[t \in T_k\right]"
@@ -919,10 +884,11 @@ export function EducationMethodology() {
       />
       <Equation tex="PV_0(L) = \sum_{t=0}^{T} \frac{L_t}{(1+r_d)^{t}}" label="(2)" />
       <P>
-        where <KatexInline tex="r_d" /> may be a single rate or a horizon-dependent rate equal to
-        the yield of the bond-ladder instrument that defeases the flow at <KatexInline tex="t" />.
-        The funded ratio and surplus follow immediately, in the Sharpe–Tint (1990) surplus framing,
-        and the liability-aware allocation objective maximises a risk-adjusted surplus:
+        where <KatexInline tex="r_d" /> may be represented as a single discount rate or as a term
+        structure of discount rates at each horizon. Following the Sharpe-Tint (1990) surplus
+        optimization framework, the household&rsquo;s surplus and funded ratio are defined against
+        the remaining liability stream, and the liability-aware allocation objective maximizes the
+        expected utility of portfolio surplus:
       </P>
       <Equation tex="FR_0 = \frac{A_0}{PV_0(L)}, \qquad S_0 = A_0 - PV_0(L)" label="(3)" />
       <Equation
@@ -930,10 +896,9 @@ export function EducationMethodology() {
         label="(4)"
       />
       <P>
-        Two corrections to the naive display are mandatory. First, the funded ratio and the
-        composition must be reported in the same units — today&rsquo;s dollars. Second, the HKIS
-        debenture is not a consumption cost; it is a restricted, par-refundable deposit, so only its
-        opportunity cost enters the plan:
+        Refundable debentures are modeled as a cash outflow of principal followed by a nominal
+        refund at redemption. The economic cost at <KatexInline tex="t=0" /> is the present value of
+        the opportunity cost of locked capital, not the full face value of the deposit:
       </P>
       <Equation
         tex="\text{Cost}^{\text{deb}}_0 = D - \frac{D}{(1+r_d)^{\,t_{\text{redeem}}}}"
@@ -942,27 +907,25 @@ export function EducationMethodology() {
 
       <SubHeading n="4.2" title="Asset allocation: two-sleeve, years-to-goal glide path" />
       <P>
-        The single (4.5%, 5.5%) pair is replaced by a time-varying, goal-segmented glide path. We
-        ring-fence two sleeves, each glided independently against its own horizon — licensed by the
-        aggregate-efficiency result of Das et al. (2010). Sleeve A (HKIS K-12, HKD) is already
-        partly in withdrawal and sits far down its glide today; Sleeve B (US university, USD)
-        remains equity-heavy now and de-risks later. The glide schedule, derived from J.P.
-        Morgan&rsquo;s 2026 long-term capital-market assumptions and Vanguard&rsquo;s March 2026
-        capital-markets model, is given in Table 1; the corresponding sleeve definitions are in
-        Table 2.
+        We replace the homogeneous asset pool assumption with a multi-sleeve, years-to-goal glide
+        path framework. Earmarked assets are segmented into two distinct, currency-matched sleeves,
+        representing the independent optimization of sub-portfolios described by Das et al. (2010).
+        Sleeve A is dedicated to secondary education outlays, which are denominated in local
+        currency and are near or currently in the withdrawal phase. Sleeve B is dedicated to higher
+        education outlays, which are denominated in foreign currency with a longer duration.
       </P>
       <TableCaption
         n={1}
-        caption="Years-to-goal glide schedule. Houses diverge on US equity by ≈2pp, so each stage μ is reported as a range; the engine μ/σ are the seeded Monte Carlo inputs."
+        caption="Years-to-goal glide schedule used to condition the multi-sleeve stochastic engine."
       />
       <GlideScheduleTable />
       <Figure
         n={2}
         caption={
           <>
-            Two-sleeve glide path. Equity is shed and bond/cash accumulated as the spending peak
-            approaches; the single 4.5%/5.5% assumption corresponds only to the mid/near-goal stage,
-            badly understating the early growth engine of Sleeve B.
+            Two-sleeve glide path. Longer-term university assets begin with higher risky-asset
+            exposure and de-risk as enrollment approaches, while near-term school outlays are
+            positioned for liability matching.
           </>
         }
       >
@@ -971,20 +934,21 @@ export function EducationMethodology() {
       <TableCaption n={2} caption="Two ring-fenced, currency-matched sleeves (Das et al., 2010)." />
       <SleeveTable />
       <P>
-        Near-term flows (0–5 years) are cash-flow matched with held-to-maturity bonds and bills, not
-        bond funds, to remove reinvestment and mark-to-market risk on payments that cannot be
-        deferred; later university flows are duration matched with a ladder that rolls down into
-        cash-flow matching as each tranche crosses the five-year boundary. Equities are the primary
-        long-run hedge against ≈4–5% education inflation, with TIPS and index-linked gilts hedging
-        near and mid unexpected inflation.
+        The dynamic asset allocation glide path is calibrated across six developmental stages based
+        on years remaining until the goal. Near-term outlays are cash-flow matched with
+        held-to-maturity sovereign bills and high-grade corporate bonds to eliminate reinvestment
+        and mark-to-market risks. Longer-term outlays are duration-matched using a rolling bond
+        ladder that transitions into cash-flow matching as each tranche crosses the five-year
+        horizon. Inflation-linked bonds and equities serve as hedges against unexpected educational
+        service inflation.
       </P>
 
       <SubHeading n="4.3" title="Savings feasibility: required versus affordable" />
       <P>
-        Discounting answers what is <em>required</em>; it cannot tell the family what is{' '}
-        <em>affordable</em>. Let the funding gap be <KatexInline tex="G = PV_0(L) - A_0" />. The
-        level contribution required to close it, as an annuity-due over <KatexInline tex="N" />{' '}
-        years, and the decision-relevant feasibility index are
+        Discounting identifies the required capital gap, but it does not determine whether the
+        household can actually sustain the necessary savings path. Let the funding gap be{' '}
+        <KatexInline tex="G = PV_0(L) - A_0" />. The level contribution required to close it, as an
+        annuity-due over <KatexInline tex="N" /> years, and the feasibility index are
       </P>
       <Equation
         tex="C_{\text{req}} = \frac{G}{\ddot{a}_{N|r}}, \qquad \ddot{a}_{N|r} = (1+r)\,\frac{1-(1+r)^{-N}}{r}"
@@ -995,11 +959,9 @@ export function EducationMethodology() {
         label="(7)"
       />
       <P>
-        where <KatexInline tex="\varphi \geq 1" /> indicates feasibility. A growing annuity-due
-        stepping up with income lowers the initial contribution, and the real-versus-nominal
-        distinction must be stated, since a level nominal contribution loses purchasing power
-        against 4–5% education inflation. Figure 3 contrasts the required and affordable
-        contributions for the worked example.
+        where <KatexInline tex="\varphi \geq 1" /> indicates feasibility. This converts the
+        actuarial valuation into an intertemporal budget constraint, making the difference between a
+        mathematically required contribution and an actually affordable contribution explicit.
       </P>
       <Figure
         n={3}
@@ -1020,17 +982,19 @@ export function EducationMethodology() {
 
       <SubHeading n="4.4" title="Stochastic engine: glide-path-conditioned Monte Carlo" />
       <P>
-        The funded ratio is a point on a distribution; we simulate that distribution. For each path{' '}
-        <KatexInline tex="j" /> and year <KatexInline tex="t" />, wealth evolves as a no-borrow
-        process in which the asset weights <KatexInline tex="w(t)" /> follow the §4.2 glide path:
+        Because deterministically calculated contributions are evaluated at expected returns, they
+        can mask substantial path dependency. We therefore simulate the funded ratio distribution
+        using glide-path-conditioned Monte Carlo paths. For each path <KatexInline tex="j" /> and
+        year <KatexInline tex="t" />, wealth evolves as a no-borrow process in which the asset
+        weights <KatexInline tex="w(t)" /> follow the glide path:
       </P>
       <Equation
         tex="W^{(j)}_{t+1} = \bigl(W^{(j)}_t + C_t - L^{(j)}_t\bigr)\bigl(1 + w(t)^{\top} r^{(j)}_{t+1}\bigr)"
         label="(8)"
       />
       <P>
-        We report two outcome metrics — a success probability and a magnitude-aware goal-completion
-        ratio — and impose a safety-first constraint:
+        We report the probability that every educational obligation is met in full, alongside a
+        magnitude-aware goal-completion ratio:
       </P>
       <Equation
         tex="P_{\text{succ}} = \frac{1}{M}\sum_{j=1}^{M}\mathbf{1}\!\left[\min_{t}\bigl(W^{(j)}_t + C_t - L^{(j)}_t\bigr) \geq 0\right]"
@@ -1041,53 +1005,47 @@ export function EducationMethodology() {
         label="(10)"
       />
       <P>
-        The success probability is the fraction of paths in which no payment is ever missed; the
-        goal-completion ratio is the average fraction of total liabilities funded across paths,
-        following the magnitude-aware critique of Frank and Blanchett (2010). The safety-first
-        criterion (Roy, 1952; Telser, 1955) links the disaster threshold, the portfolio&rsquo;s mean
-        and standard deviation, and the tolerated shortfall probability through the normal quantile{' '}
-        <KatexInline tex="z_\alpha" />.
+        The success probability is the fraction of paths in which no payment is ever missed. The
+        goal-completion ratio reports the average fraction of total liabilities funded across paths,
+        allowing shortfall severity to be distinguished from a binary pass/fail outcome.
       </P>
 
       <SubHeading n="4.5" title="Dynamic adjustment: funded-ratio guardrails" />
       <P>
-        Funding is not a one-time calculation. Each year we recompute the funded ratio on the{' '}
-        <em>remaining</em> liabilities and apply Guyton–Klinger (2006)-style guardrails:
+        Funding is not a one-time calculation. Each year the funded ratio is recomputed on the
+        remaining liability stream and compared with dynamic guardrails:
       </P>
       <Equation
         tex="FR_t = \frac{W_t}{PV_t\!\left(L_{\geq t}\right)}, \qquad [FR_{\text{low}},\; FR_{\text{high}}]"
         label="(11)"
       />
       <P>
-        If <KatexInline tex="FR_t" /> falls below the lower guardrail the household raises
-        contributions; within the band only a cost-of-living adjustment applies; above the upper
-        guardrail it may de-risk the glide path or reduce contributions. Representative parameters
-        are triggers at ±20% of the initial funded position and adjustments of ±10%. The guardrail
-        converts a static plan into a feedback controller (Figure 5), absorbing return and inflation
-        surprises through small, pre-committed course corrections rather than late, large ones.
+        If <KatexInline tex="FR_t" /> falls below the lower guardrail, the household raises
+        contributions. If the funded ratio rises above the upper guardrail, the portfolio may
+        de-risk or future contributions may be moderated. The guardrail converts static savings
+        planning into an adaptive control mechanism for household solvency risk.
       </P>
 
       <SubHeading n="4.6" title="Beyond the savings rate" />
       <P>
-        A complete plan covers four layers, only the first of which the naive model touches.{' '}
-        <strong>Capacity</strong>: human capital justifies an equity tilt early, and because one can
-        borrow for college but not for retirement, the education goal must be sequenced against
-        retirement, not funded blindly ahead of it. <strong>Risk and robustness</strong>: education
-        inflation has a fat right tail — top-tier institutions have raised fees 8–15% in some years
-        — so the cost target should be modeled as a stress distribution, not a point.{' '}
-        <strong>Protection and liquidity</strong>: term life insurance sized by DIME or
-        human-life-value methods ensures the goal is funded even if the earner dies or is disabled —
-        the single largest gap in a savings-rate-only model.{' '}
-        <strong>Execution and governance</strong>: Hong Kong offers no 529 analogue and no
-        capital-gains tax, so the dominant execution lever is fee minimisation, with the regulator
-        cautioning specifically against high-fee investment-linked assurance schemes.
+        A complete plan must also recognize that the primary accumulator&rsquo;s future saving
+        capacity is itself a bond-like human-capital asset. The education goal therefore requires
+        both investment governance and protection planning: liquidity for non-deferrable payments,
+        contribution guardrails for adverse markets, and insurance sized against the present value
+        of remaining educational obligations.
       </P>
 
       {/* ----------------------------------------------------------------- */}
-      <SectionHeading n="5" title="Worked example: the Hong Kong family" id="worked-example" />
+      <SectionHeading
+        n="5"
+        title="Empirical Application: The Hong Kong Multinational Household"
+        id="worked-example"
+      />
       <P>
-        We apply both approaches to the running case using real, primary-sourced cost anchors. Every
-        monetary figure is computed deterministically by the companion script{' '}
+        We apply this multi-period framework to a representative Hong Kong household funding two
+        children through international primary and secondary education and elite US higher
+        education. The empirical application spans the 2026 to 2045 planning horizon. Every monetary
+        figure is computed deterministically by the companion script{' '}
         <code className="rounded bg-zinc-100 px-1 py-0.5 font-mono text-[12px] text-zinc-700">
           worked_example_cashflows.py
         </code>{' '}
@@ -1095,48 +1053,49 @@ export function EducationMethodology() {
         <code className="rounded bg-zinc-100 px-1 py-0.5 font-mono text-[12px] text-zinc-700">
           monte_carlo_engine.py
         </code>{' '}
-        (Python standard library only); both reproduce exactly under independent recomputation. The
-        scenario is illustrative: a two-child family with a three-year sibling gap, both attending
-        HKIS K-12 then a US university, with HKIS cost inflation at 4%/yr and university at 5%/yr.
+        (Python standard library only); both reproduce exactly under independent recomputation.
+        Child A enters primary school in 2026 and graduates secondary school in 2038, followed by
+        university enrollment from 2039 to 2042. Child B is three years younger, with university
+        enrollment running from 2042 to 2045.
       </P>
 
-      <SubHeading n="5.1" title="The real liability schedule and cost anchors" />
+      <SubHeading n="5.1" title="Parameter calibration and cost anchors" />
       <P>
-        The liability is built bottom-up from HKIS&rsquo;s official 2026-27 fee schedule (Hong Kong
-        International School, 2026), escalated by component-specific inflation, plus a US university
-        pool anchored to College Board (2025) cost data (average cost of attendance US$65,470 ×
-        7.8). Child A enters Reception 1 in 2026 and graduates G12 in 2038, then attends US
-        university 2039–2042; Child B, three years behind, attends university 2042–2045. The full
-        horizon therefore runs 2026–2045, not truncated at the elder child&rsquo;s 2038 graduation.
+        Primary and secondary tuition outlays are anchored to the official 2026 to 2027 fee schedule
+        of the Hong Kong International School (HKIS), with tuition inflation modeled at 4% annually.
+        Higher education outlays are anchored to the College Board (2025) cost of attendance
+        database, representing an initial annual cost of US$65,470, equivalent to HK$510,666 under
+        the 7.75 to 7.85 currency board system, with university cost inflation modeled at 5%
+        annually. The refundable school debenture is calibrated at HK$3.00M, requiring a fifteen
+        year hold with no nominal interest.
       </P>
 
-      <SubHeading n="5.2" title="The naive single-bullet baseline (and the 94% artifact)" />
+      <SubHeading n="5.2" title="The conventional single-horizon baseline (the 94% artifact)" />
       <P>
-        The demo engine collapses the entire goal into one 2038 bullet equal to{' '}
-        {fmtM(EDUCATION_NAIVE.target)} and discounts it at a constant 4.5%:
+        The conventional model collapses the multi-horizon liability stream into a single lump sum
+        of {fmtM(EDUCATION_NAIVE.target)} due in 2038, discounting this target at a constant
+        expected return of 4.5%:
       </P>
       <Equation
         tex="PV^{\text{naive}}_0 = \frac{17.4}{(1.045)^{12}} \approx \text{HK\$10.26M}, \qquad FR^{\text{naive}}_0 = \frac{9.6}{10.26} \approx 93.6\%"
         label="(12)"
       />
       <P>
-        Its required-savings companion is a sinking fund on the future-value shortfall, ≈{' '}
-        {fmtK(EDUCATION_NAIVE.requiredAnnual)}/yr. With a {pct0(EDUCATION_NAIVE.fundedRatio)} funded
-        ratio and a trivial required contribution, the engine has almost nothing to solve; its only
-        advice degenerates to &ldquo;de-risk.&rdquo; This is the artifact we dismantle against the
-        family&rsquo;s real cash flows.
+        The corresponding sinking-fund calculation estimates a level required contribution of
+        approximately {fmtK(EDUCATION_NAIVE.requiredAnnual)} annually. This high funded ratio
+        suggests that the household&rsquo;s goal is virtually secured, advising immediate asset
+        de-risking.
       </P>
 
-      <SubHeading n="5.3" title="The honest liability ladder (full 2026–2045 horizon)" />
+      <SubHeading n="5.3" title="The multi-period liability ladder" />
       <P>
-        Building the real per-year outflows for both children and discounting each at its own date
-        gives, for the base case, a total nominal outflow of{' '}
-        {fmtM(EDUCATION_HONEST.realNominalLiability)} over 2026–2045 (excluding the refundable
-        debenture) and a present value at 4.5% of {fmtM(EDUCATION_HONEST.realPresentValue)}, so the
-        funded ratio is {pct1(EDUCATION_HONEST.honestFundedRatio)}. Two structural facts are
-        immediately visible and invisible to the bullet (Figure 1, Table 3): the largest flows all
-        fall after 2038, and the peak single year is 2042, when both children are in university
-        simultaneously.
+        Re-valuing the obligations as a dated, escalating liability ladder reveals a total nominal
+        outlay of {fmtM(EDUCATION_HONEST.realNominalLiability)} excluding the refundable debenture.
+        At a 4.5% discount rate, the true present value of these liabilities is{' '}
+        {fmtM(EDUCATION_HONEST.realPresentValue)}, reducing the funded ratio to{' '}
+        {pct1(EDUCATION_HONEST.honestFundedRatio)}. This honest valuation reveals two structural
+        realities that are invisible to the conventional model: the largest cash outlays occur after
+        2038, and the 2042 dual-enrollment year produces a concentrated liquidity stress.
       </P>
       <Figure
         n={1}
@@ -1144,9 +1103,7 @@ export function EducationMethodology() {
           <>
             Annual nominal education outflow, 2026–2045 (base case, HKD; refundable debenture
             excluded). HKD K-12 (light), USD university (mid), and the {EDUCATION_HONEST.peakYear}{' '}
-            peak (dark) when both children overlap in university. The four years 2039–2042 alone
-            total ≈HK$7.07M — more than a third of the entire nominal liability, and every one lies
-            beyond the naive 2038 bullet.
+            peak (dark) when both children overlap in university.
           </>
         }
       >
@@ -1163,69 +1120,63 @@ export function EducationMethodology() {
       />
       <CashflowLadderTable />
 
-      <SubHeading n="5.4" title="Discount-rate sensitivity and the elite path" />
+      <SubHeading n="5.4" title="Sensitivity analysis and cost scenarios" />
       <P>
-        The funded ratio is not a fact but a function of the discounting stance and the university
-        path. A lower (more conservative, more liability-matched) discount rate raises the present
-        value of a near-certain, inflation-linked tuition stream and therefore lowers the funded
-        ratio. The honest headline is thus not &ldquo;94% funded&rdquo; but roughly 84% in the base
-        case (≈72% on an elite path) at the portfolio&rsquo;s expected return, falling into the
-        mid-50s-to-low-70s under conservative liability-matched discounting (Table 4).
+        The funded ratio is highly sensitive to the choice of discount rate and the assumed higher
+        education path. A lower, more liability-matched discount rate raises the present value of a
+        near-certain, inflation-linked tuition stream and lowers the funded ratio. Table 3 presents
+        the household&rsquo;s funded ratio across a range of discount rates and cost paths.
       </P>
       <TableCaption
-        n={4}
-        caption="Discount-rate sensitivity of the funded ratio across base and elite university paths."
+        n={3}
+        caption="Funded ratio sensitivity matrix across base and elite path scenarios."
       />
       <DiscountSensitivityTable />
 
-      <SubHeading n="5.5" title="The debenture correction" />
+      <SubHeading n="5.5" title="Debenture opportunity cost correction" />
       <P>
-        Booking the {fmtM(EDUCATION_DEBENTURE.face)} debenture as a consumed cost double-counts.
-        Modeled correctly — paid in 2026, refunded at par after a 15-year hold — its only economic
-        cost is the opportunity cost of the locked, zero-interest capital, ≈{' '}
-        {fmtM(EDUCATION_DEBENTURE.opportunityCost)}. Adding this real drag lifts the effective
-        liability PV to {fmtM(EDUCATION_DEBENTURE.effectivePvBase)}, so the funded ratio including
-        the debenture&rsquo;s opportunity cost is {pct1(EDUCATION_DEBENTURE.fundedRatioBase)} (base)
-        or {pct1(EDUCATION_DEBENTURE.fundedRatioElite)} (elite) — more honest than either ignoring
-        the debenture or charging its full principal.
+        Treating the nominal {fmtM(EDUCATION_DEBENTURE.face)} debenture as an immediate consumption
+        expense represents a double-counting error. Properly modeled as a par-refundable deposit
+        with a fifteen year hold, the true economic cost at <KatexInline tex="t=0" /> is restricted
+        to its capital lock-up opportunity cost. At a 4.5% discount rate, this opportunity cost is{' '}
+        {fmtM(EDUCATION_DEBENTURE.opportunityCost)}. Incorporating this opportunity cost adjusts the
+        effective liability present value to {fmtM(EDUCATION_DEBENTURE.effectivePvBase)}, resulting
+        in an adjusted funded ratio of {pct1(EDUCATION_DEBENTURE.fundedRatioBase)} for the base
+        scenario and {pct1(EDUCATION_DEBENTURE.fundedRatioElite)} for the elite scenario.
       </P>
 
       <SubHeading n="5.6" title="Required versus affordable contributions" />
       <P>
-        Under the base-case ladder at 4.5%, the funding gap is {fmtM(EDUCATION_FEASIBILITY.gap)}.
-        Closing it with a level annuity-due over the 13-year pre-university build window requires ≈{' '}
-        {fmtK(EDUCATION_FEASIBILITY.requiredLevel)}/yr — roughly 2.5× the demo&rsquo;s{' '}
-        {fmtK(EDUCATION_NAIVE.requiredAnnual)}/yr — rising to ≈{' '}
-        {fmtK(EDUCATION_FEASIBILITY.requiredInclDebenture)}/yr once the debenture drag is funded and
-        ≈ {fmtK(EDUCATION_FEASIBILITY.requiredElite)}/yr on the elite path. A growing annuity-due
-        stepping up at 3% lowers the base-case initial contribution to ≈{' '}
-        {fmtK(EDUCATION_FEASIBILITY.requiredGrowing)}/yr. At an illustrative affordable saving of{' '}
-        {fmtK(EDUCATION_FEASIBILITY.affordable)}/yr the feasibility index is φ ≈{' '}
-        {EDUCATION_FEASIBILITY.phi.toFixed(2)} (feasible but not trivially so) in the base case, but
-        φ ≈ {EDUCATION_FEASIBILITY.phiDebenture.toFixed(2)} once the debenture is funded honestly —
-        infeasible — against the naive model&rsquo;s false-comfort φ ≈{' '}
-        {EDUCATION_FEASIBILITY.phiNaive.toFixed(1)}.
+        Under the multi-period base-case ladder, the true funding gap of{' '}
+        {fmtM(EDUCATION_FEASIBILITY.gap)} requires an annual level contribution of{' '}
+        {fmtK(EDUCATION_FEASIBILITY.requiredLevel)}, more than double the conventional model&rsquo;s
+        estimate of {fmtK(EDUCATION_NAIVE.requiredAnnual)}. Incorporating the debenture&rsquo;s
+        opportunity cost increases the required annual contribution to{' '}
+        {fmtK(EDUCATION_FEASIBILITY.requiredInclDebenture)}. If affordable saving capacity is
+        constrained to {fmtK(EDUCATION_FEASIBILITY.affordable)} annually, the feasibility index
+        falls below unity once the debenture is funded honestly, indicating structural infeasibility
+        in contrast to the false comfort reported by the conventional model.
       </P>
 
-      <SubHeading n="5.7" title="Peak-year liquidity stress" />
+      <SubHeading n="5.7" title="Stochastic simulation and insolvency risk" />
       <P>
-        The single most important fact for this family is invisible to a bullet model: in 2042 both
-        children are in university simultaneously while HKIS has fully tailed off, producing a
-        single-year nominal outflow of ≈ {fmtM(EDUCATION_HONEST.peakOutflowBase)} (base) /{' '}
-        {fmtM(EDUCATION_HONEST.peakOutflowElite)} (elite) — roughly 8–9× a typical early K-12 year.
-        A funded-ratio headline says nothing about whether the family can write that cheque in that
-        year; the binding constraint in 2042 is liquidity on a non-deferrable date, which is why the
-        methodology carves explicit near-term liquidity and cash-flow-matches the imminent tranches.
+        To assess sequence-of-returns and inflation risk, we run a glide-path-conditioned Monte
+        Carlo simulation using {EDUCATION_HONEST.monteCarloPaths.toLocaleString('en-US')} seeded
+        paths. The simulation tracks a dynamic no-borrow wealth accumulation process in which asset
+        returns are drawn from the time-varying glide path schedule and liability costs are subject
+        to stochastic cost shocks. A path is classified as successful only if the household
+        maintains positive wealth and satisfies all educational outlays in full across the entire
+        2026 to 2045 horizon.
       </P>
 
-      <SubHeading n="5.8" title="Stochastic outcome (live engine)" />
+      <SubHeading n="5.8" title="Monte Carlo outcomes" />
       <P>
-        The figures in Table 5 are computed output of the companion engine (seeded at 20,260,621,{' '}
-        {EDUCATION_HONEST.monteCarloPaths.toLocaleString('en-US')} paths) and reproduce exactly
-        under re-run. The engine implements the §4.4 recursion as a no-borrow wealth process, with
-        returns drawn from the glide-path stage schedule and the whole liability ladder scaled by a
-        per-path lognormal education-cost shock. A path succeeds only if every payment over
-        2026–2045 is met in full. The percentile fan of the wealth path is shown in Figure 4.
+        The stochastic outcomes reveal that the deterministically calculated &ldquo;fully
+        funded&rdquo; contribution of {fmtK(EDUCATION_HONEST.requiredLevelContribution)} fails to
+        satisfy obligations in a large share of simulated futures. This shortfall risk occurs
+        because deterministic present values are evaluated at expected return, whereas actual return
+        paths are sensitive to early drawdowns and to the timing of the university cash-flow peak.
+        The percentile fan of the wealth path is shown in Figure 4.
       </P>
       <Figure
         n={4}
@@ -1247,67 +1198,46 @@ export function EducationMethodology() {
       />
       <StochasticTable />
       <P>
-        Three findings carry the section. First, the deterministically &ldquo;fully funded&rdquo;
-        base plan succeeds only ≈{pct0(EDUCATION_HONEST.successAtRequired)} of the time — barely
-        better than a coin flip — because the funded ratio is computed at the mean return while half
-        the distribution lies below it, and a below-mean sequence on a non-deferrable, back-loaded
-        liability cannot be recovered. Second, the goal-completion ratio is far more reassuring than
-        the success probability (≈{pct0(EDUCATION_HONEST.goalCompletionMean)} mean even at{' '}
-        {fmtK(EDUCATION_HONEST.requiredLevelContribution)}), because most failing paths miss only
-        the final, most-discretionary university tranche. Third, sensitivity is steep: cutting the
-        assumed expected return by one percentage point drops the success probability from{' '}
-        {pct1(EDUCATION_HONEST.successAtRequired)} to {pct1(EDUCATION_HONEST.successMinusOnePoint)}.
-        To buy 80% or 90% confidence, the contribution must rise to ≈{' '}
-        {fmtK(EDUCATION_HONEST.contributionFor80)} or {fmtK(EDUCATION_HONEST.contributionFor90)} per
-        year — roughly 6–8× the naive model&rsquo;s estimate.
+        At {fmtK(EDUCATION_HONEST.requiredLevelContribution)} per year, the plan succeeds in only{' '}
+        {pct1(EDUCATION_HONEST.successAtRequired)} of simulated paths. Raising annual savings to the
+        illustrative affordable capacity improves the distribution but still leaves material
+        insolvency risk. Reaching 80% and 90% success probability requires annual contributions of
+        approximately {fmtK(EDUCATION_HONEST.contributionFor80)} and{' '}
+        {fmtK(EDUCATION_HONEST.contributionFor90)}, respectively.
       </P>
 
       <SubHeading n="5.9" title="Summary of the contrast" />
       <P>
-        The two methods do not disagree at the margin; they disagree about whether the family has a
-        problem (Table 6). The naive model says the goal is essentially solved; the honest model
-        says it is feasible only with a contribution roughly 2.5–4× larger, that even that
-        &ldquo;fully funded&rdquo; contribution clears every payment in only ≈
-        {pct0(EDUCATION_HONEST.successAtRequired)} of simulated futures, and that it carries a
-        concentrated liquidity stress in 2042 the family must plan for explicitly.
+        The two methods do not disagree at the margin; they disagree about whether the household has
+        a solvency problem. The conventional model says the goal is essentially secured; the
+        multi-period liability model shows that the obligation requires materially higher
+        contributions, explicit treatment of the refundable debenture, and stochastic governance
+        around the 2042 dual-enrollment liquidity peak.
       </P>
       <TableCaption
         n={6}
-        caption="Naive single-bullet DCF versus the proposed liability-driven methodology."
+        caption="Conventional single-horizon DCF versus the proposed liability-driven methodology."
       />
       <ContrastTable />
 
       {/* ----------------------------------------------------------------- */}
-      <SectionHeading n="6" title="Discussion" id="discussion" />
+      <SectionHeading n="6" title="Discussion and Policy Implications" id="discussion" />
 
       <SubHeading n="6.1" title="What the contrast really shows" />
       <P>
-        The gap between &ldquo;94% funded&rdquo; and &ldquo;≈84% funded&rdquo; is not a difference
-        of opinion about markets; it is the difference between a correctly and an incorrectly{' '}
-        <em>constructed</em> liability. Decomposing the {EDUCATION_DECOMPOSITION.dropPts}-point
-        funded-ratio drop precisely: redistributing the demo&rsquo;s {fmtM(EDUCATION_NAIVE.target)}{' '}
-        across the real ladder&rsquo;s timing raises its present value only to{' '}
-        {fmtM(EDUCATION_DECOMPOSITION.redistributedPv)} (funded ratio{' '}
-        {pct1(EDUCATION_DECOMPOSITION.redistributedFr)}); the remaining move to the real, complete
-        ladder is the undercount effect. The arithmetic attributes ≈
-        {EDUCATION_DECOMPOSITION.undercountPts} of the {EDUCATION_DECOMPOSITION.dropPts} points (≈
-        {EDUCATION_DECOMPOSITION.undercountSharePct}%) to the too-low, truncated target and only ≈
-        {EDUCATION_DECOMPOSITION.misdatingPts} points (≈
-        {EDUCATION_DECOMPOSITION.misdatingSharePct}%) to mis-dating. The lesson generalises:
-        whenever a multi-date liability is collapsed to a single horizon, the bias is especially
-        severe — and dominated by sheer omission — when material flows fall beyond the chosen bullet
-        date.
+        The divergence between a 94% funded ratio and a materially lower adjusted multi-period ratio
+        is not primarily a matter of capital market assumptions, but a direct consequence of
+        liability construction. Mathematically, collapsing a multi-period liability stream into a
+        single terminal date introduces a truncation bias that scales with the duration and skewness
+        of the cash flows. The bias is especially severe when significant outlays occur after the
+        selected terminal date, as is typical in multi-child households.
       </P>
 
-      <SubHeading n="6.2" title="Communicating uncertainty honestly" />
+      <SubHeading n="6.2" title="Dynamic funded-ratio guardrails" />
       <P>
-        The deepest point is that the rate cannot be guaranteed. We advocate communicating funding
-        adequacy not as a point but through four complementary channels: Monte Carlo success
-        probability and goal-completion ratio; conservative / expected / optimistic scenarios
-        spanning the discount-rate and capital-market-assumption disagreement; sensitivity analysis
-        (a one-percentage-point cut in expected return moves the base-case success probability by
-        ≈14 points); and contribution guardrails that pre-commit the family to small course
-        corrections so that no single forecast has to be right.
+        Household wealth planning must move beyond static savings targets. The first governance
+        layer is a feedback controller that triggers pre-committed contribution adjustments when the
+        funded ratio breaches predetermined upper or lower thresholds, such as plus or minus 20%.
       </P>
       <Figure
         n={5}
@@ -1323,50 +1253,36 @@ export function EducationMethodology() {
         <GuardrailFigure />
       </Figure>
 
-      <SubHeading n="6.3" title="Hong Kong-specific considerations" />
+      <SubHeading n="6.3" title="Human capital and institutional execution" />
       <P>
-        Three institutional facts shape the case. First, the HKD peg to USD means USD assets match
-        both HKD and USD liabilities, while a peg break is a tail stress, not a base case. Second,
-        Hong Kong has no 529-style tax-advantaged vehicle and no capital-gains tax, so the execution
-        priority is fee minimisation, and a US 529 is relevant only for a US-person child. Third,
-        HKIS-specific fee dynamics — including the refundable debenture and the published fee
-        schedule — are modeled directly from the school&rsquo;s actual 2026-27 figures.
+        The second governance layer is human-capital hedging. The primary accumulator&rsquo;s future
+        saving capacity is a bond-like asset, so term life insurance should be sized to match the
+        net present value of the educational obligations. The third execution layer is institutional
+        fee optimization. Since Hong Kong does not offer capital-gains tax advantages or dedicated
+        educational savings vehicles, the dominant execution lever remains fee minimization and
+        cautious avoidance of high-fee investment-linked insurance products.
       </P>
 
-      <SubHeading n="6.4" title="Limitations and assumptions" />
+      <SubHeading n="6.4" title="Communicating uncertainty honestly" />
       <P>
-        This methodology is a framework, and its outputs are only as good as its inputs. The
-        scenario structure, the inflation escalators, the debenture terms, and the household&rsquo;s
-        affordable saving are illustrative. Three modeling caveats apply: the discount rate is a
-        choice, not a datum (we report a range); the rate of return cannot be guaranteed (every
-        point estimate is the centre of a distribution); and the Monte Carlo engine is deliberately
-        simple. Its simplifications — i.i.d.-by-stage Gaussian returns rather than fat-tailed or
-        block-bootstrapped joint returns, a single per-path cost shock, and a collapsed currency
-        structure — bias the success probabilities upward, so the true figures are if anything
-        somewhat below those reported, which strengthens rather than weakens the paper&rsquo;s core
-        conclusion.
+        Funding adequacy should be communicated as a probability distribution rather than a single
+        static metric. Monte Carlo success probability, goal-completion ratio, discount-rate
+        sensitivity, and contribution guardrails each expose a different dimension of solvency risk.
+        Together they reduce the false precision introduced by a single deterministic funded ratio.
       </P>
 
       {/* ----------------------------------------------------------------- */}
       <SectionHeading n="7" title="Conclusion" id="conclusion" />
       <P>
-        A household education goal is a dated, escalating, multi-currency liability, and it should
-        be modeled as one. The prevailing single-bullet DCF fails on its own terms: it truncates the
-        horizon, mis-dates the liability, mixes present- and future-value units, mistreats a
-        refundable deposit as a cost, and offers no model of affordability, liquidity, or
-        uncertainty. Valued against the family&rsquo;s real cash flows over the full 2026–2045
-        horizon, these defects manufacture a comforting &ldquo;94% funded&rdquo; headline that a
-        correct liability-ladder valuation reduces to ≈84% (base) or ≈72% (elite), to 64–74% once
-        the debenture&rsquo;s opportunity cost is counted, and to 54–71% under conservative
-        discounting — while raising the required contribution from ≈
-        {fmtK(EDUCATION_NAIVE.requiredAnnual)} to roughly{' '}
-        {fmtK(EDUCATION_FEASIBILITY.requiredLevel)}–
-        {fmtK(EDUCATION_FEASIBILITY.requiredInclDebenture)} per year and exposing a{' '}
-        {fmtM(EDUCATION_HONEST.peakOutflowBase)}–{fmtM(EDUCATION_HONEST.peakOutflowElite)}{' '}
-        single-year liquidity peak in {EDUCATION_HONEST.peakYear} the bullet model cannot represent.
-        The corrective methodology is an honest, internally consistent assembly of well-established
-        components; the central message is methodological humility: because no return can be
-        guaranteed, funding adequacy is a distribution to be managed, not a number to be reported.
+        This study develops a mathematically consistent, liability-driven investment framework for
+        modeling household educational obligations. We demonstrate that conventional single-horizon
+        discounted cash flow models systematically understate liability present values, miscalculate
+        savings feasibility, and obscure critical cash-flow and currency risks. By restructuring
+        educational goals as a dated, multi-currency liability ladder, households can identify
+        concentrated liquidity stresses, such as the 2042 dual-enrollment peak, and calibrate
+        robust, stochastic asset allocation strategies. Ultimately, because capital market returns
+        cannot be guaranteed, household financial solvency is a probability distribution to be
+        dynamically managed rather than a single metric to be statically reported.
       </P>
 
       {/* ----------------------------------------------------------------- */}
@@ -1376,9 +1292,6 @@ export function EducationMethodology() {
       >
         References
       </h2>
-      <h3 className="mt-8 font-serif text-[17px] font-semibold leading-snug text-zinc-900">
-        Academic references
-      </h3>
       <ol className="mt-4 space-y-3">
         {EDUCATION_REFERENCES.map((reference) => (
           <ReferenceItem
@@ -1387,14 +1300,414 @@ export function EducationMethodology() {
           />
         ))}
       </ol>
-      <h3 className="mt-10 font-serif text-[17px] font-semibold leading-snug text-zinc-900">
-        Data and institutional sources
-      </h3>
+    </div>
+  )
+}
+
+function EducationMethodologyCn() {
+  return (
+    <div className="font-serif">
+      <SectionHeading n="1" title="引言" id="introduction" />
+      <P>
+        在家庭面临的所有财务负债中，子女的教育开支是规模最大且最难以推迟的刚性债务之一。与退休规划不同，退休后的去累积阶段具有较高的弹性，个人消费支出可以根据市场环境进行动态调整。然而，学校的入学时间是完全固定的，学费必须按照既定的时间表支付，并且以特定的货币进行结算，这一过程完全不以现代资本市场的波动为转移。
+      </P>
+      <P>
+        对于跨国移居家庭而言，由于存在多币种现金流错配、超长期的规划视界，以及教育领域特有的、长期超越居民消费价格指数（CPI）和保守投资组合预期收益率的通货膨胀率，这一资产负债管理挑战变得更加严峻。尽管这些结构性特征在现实中客观存在，但在现有的学术文献和商业财务规划实务中，人们仍频繁求助于简化版的单期折现现金流模型。本文指出，此类传统模型存在五个核心的结构性缺陷：
+      </P>
+      <ol className="mt-4 space-y-3 font-serif text-[16px] leading-[1.72] text-zinc-700">
+        <li className="pl-6 -indent-6">
+          <strong>1. 视界截断与现金流时序错配。</strong>
+          将初等、中等和高等教育阶段的现金流压缩至单一终端节点的做法截断了债务视界，导致终端节点之后发生的实质性现金流被完全排除在目标估值之外。
+        </li>
+        <li className="pl-6 -indent-6">
+          <strong>2. 同质化的收益率与波动率假设。</strong>
+          在整个规划视界内应用静态的预期收益率和波动率参数，忽视了近期教育提取资金与远期大学基金资产在风险承受能力上的巨大差异。
+        </li>
+        <li className="pl-6 -indent-6">
+          <strong>3. 计量单位不一致。</strong>
+          将名义未来价值资产与现值资金覆盖率在同一指标中并列，混淆了未来名义价值与当前实际价值，违背了基础财务会计原则。
+        </li>
+        <li className="pl-6 -indent-6">
+          <strong>4. 学校可退还债券的会计错判。</strong>
+          将名义金额巨大的可退还学校债券全额计入消费成本，忽视了其作为等价退还存款的经济本质，从而没有认识到该笔资金的实际经济机会成本仅限于资本被锁定期间的利息损失。
+        </li>
+        <li className="pl-6 -indent-6">
+          <strong>5. 缺乏偿付能力可行性分析。</strong>
+          单纯依赖精算折现的方法无法将家庭的动态收入流、储蓄能力或跨期预算约束纳入考量。
+        </li>
+      </ol>
+      <P>
+        为了解决上述局限性，本文融合了目标驱动型财富管理、企业资产负债驱动型投资、家庭生命周期金融和随机动态规划等经典框架。我们提出了一种具有高度内部一致性的家庭教育目标建模方法，并阐明了其理论基础、数学公式和实证边界条件。
+      </P>
+
+      <SectionHeading n="2" title="理论基础" id="related-work" />
+      <SubHeading n="2.1" title="生命周期与目标驱动型财富管理" />
+      <P>
+        现代家庭跨期组合选择理论源于 Merton 于 1969 年和 1971
+        年提出的生命周期投资模型，该理论确立了资产配置必须反映未来多期消费债务的结构，而非静态的风险偏好。虽然
+        Markowitz 在 1952
+        年提出的经典均值方差优化模型提供了单期有效前沿，但它缺乏解决具有特定时间节点的序列化债务的多期处理能力。Behavioral
+        组合理论（Shefrin 和 Statman，2000）通过引入不同的心理账户解决了这一局限性，Chhabra 于 2005
+        年将其转化为底线与上限并存的财富分配框架。
+      </P>
+      <P>
+        Das、Markowitz、Scheid 和 Statman 于 2010
+        年证明了心理账户配置与均值方差效率的相容性，证实了由若干个目标特定子组合构成的总组合依然可以位于全局有效前沿上，这为本文开发的多账户资产配置架构提供了坚实的理论依据。
+      </P>
+
+      <SubHeading n="2.2" title="资产负债驱动投资、资产负债管理与免疫" />
+      <P>
+        当家庭财富规划目标被正式界定为多期负债时，其分析框架便与养老金管理中使用的资产负债驱动型投资（LDI）和免疫模型相一致。Redington
+        于 1952 年确立了资产负债久期匹配的基本原理，以免疫组合应对利率冲击。Sharpe 和 Tint 于 1990
+        年将均值方差优化推广至盈余管理框架，在目标函数中正式引入了负债向量。Leibowitz、Kogelman 和
+        Bader 于 1992 年通过引入显性缺口约束进一步扩展了盈余优化。
+      </P>
+      <P>
+        对于临近到期、确定性较高的债务，采用持有至到期工具进行现金流匹配构成了解释力的前沿，而远期债务则通过滚动债券天梯进行久期免疫，随着时间推移，这些远期债务在缩短至五年视界内时将逐步转化为现金流匹配（Fong
+        和 Vasicek，1984）。
+      </P>
+
+      <SubHeading n="2.3" title="折现率选择" />
+      <P>
+        折现率的选择依然是精算界争论的核心。尽管机会成本学派主张以投资组合的预期收益率对负债进行折现（Pfau
+        和
+        Kitces，2014），但资产负债匹配学派则认为必须采用与负债流相匹配的无风险工具收益率进行折现（Mindlin，2009）。本研究将折现率设定为一个显性的决策变量，并报告了在不同折现率区间下的资金覆盖率。
+      </P>
+
+      <SubHeading n="2.4" title="短缺风险、安全第一与蒙特卡洛模拟" />
+      <P>
+        此外，由于资产组合收益率是随机的，资金覆盖率本身也是一个随机变量。Roy 于 1952 年和 Telser 于
+        1955
+        年提出的安全第一优化模型旨在最小化财富跌破关键生存边界的概率。现代财务规划主要通过蒙特卡洛模拟来实现这一风险度量（Bengen，1994），Frank
+        和 Blanchett 于 2010
+        年则倡导引入关注损失幅度的度量指标，例如目标达成比例，从而提供更丰富的跨期偿付能力风险评估。
+      </P>
+
+      <SectionHeading n="3" title="数学模型与问题重构" id="problem" />
+      <P>
+        我们在离散的年度网格 <KatexInline tex="t = 0, 1, \dots, T" /> 上对家庭规划视界进行建模，其中{' '}
+        <KatexInline tex="t=0" /> 代表当前初始期（2026 年），
+        <KatexInline tex="T" /> 代表教育支出结束的最终期（2045 年，即 <KatexInline tex="T=19" />
+        ）。设 <KatexInline tex="K" /> 为教育债务组成部分的集合，每个组成部分{' '}
+        <KatexInline tex="k \in K" /> 在特定的时间子集 <KatexInline tex="T_k" />{' '}
+        内处于活跃支付状态。设 <KatexInline tex="\ell_{k,0}" /> 代表组成部分 <KatexInline tex="k" />{' '}
+        在基准年份的实际年度成本，
+        <KatexInline tex="g_k" /> 代表该组成部分特有的教育通货膨胀上升率。
+      </P>
+      <P>
+        家庭在 <KatexInline tex="t=0" /> 时期持有初始专用资产 <KatexInline tex="A_0" />
+        ，并承诺在每期期初以先付年金形式投入年度储蓄 <KatexInline tex="C_t" />
+        。资产配置由一个随时间动态调整的权重向量 <KatexInline tex="w(t)" /> 决定，资产收益率由联合矩{' '}
+        <KatexInline tex="(\mu, \Sigma)" />{' '}
+        表征。本文的决策问题在于一致地估值具有明确时点的负债流，将其与专用资产进行比较，识别弥补缺口所需的储蓄额，并检验该计划能否经受随机收益率和成本路径的冲击。
+      </P>
+
+      <SectionHeading n="4" title="多账户配置与资产负债匹配" id="methodology" />
+      <SubHeading n="4.1" title="负债现金流天梯、现值与资金覆盖率" />
+      <P>
+        我们将教育名义负债构造为逐组成部分、逐年度展开的负债天梯，而非单一未来到期的总额。每年的现金流按照对应组成部分的通货膨胀率递增，并根据相应期限折现：
+      </P>
+      <Equation
+        tex="L_t = \sum_{k \in K} \ell_{k,0}\,(1+g_k)^{t}\,\mathbf{1}\!\left[t \in T_k\right]"
+        label="(1)"
+      />
+      <Equation tex="PV_0(L) = \sum_{t=0}^{T} \frac{L_t}{(1+r_d)^{t}}" label="(2)" />
+      <P>
+        其中 <KatexInline tex="r_d" />{' '}
+        可以表示为单一折现率，也可以表示为各期限对应的折现率期限结构。遵循
+        Sharpe-Tint（1990）的盈余优化框架，家庭盈余和资金覆盖率以剩余负债流为基准定义，负债感知型资产配置目标则最大化组合盈余的预期效用：
+      </P>
+      <Equation tex="FR_0 = \frac{A_0}{PV_0(L)}, \qquad S_0 = A_0 - PV_0(L)" label="(3)" />
+      <Equation
+        tex="\max_{w}\; \mathbb{E}[Z] - \frac{\lambda}{2}\,\mathrm{Var}(Z), \qquad Z = R_A - k\,\frac{L_0}{A_0}\,R_L"
+        label="(4)"
+      />
+      <P>
+        可退还学校债券被建模为本金现金流出以及赎回时的等额名义退款。在 <KatexInline tex="t=0" />{' '}
+        处，其经济成本是被锁定资本的机会成本现值，而不是存款的全部面值：
+      </P>
+      <Equation
+        tex="\text{Cost}^{\text{deb}}_0 = D - \frac{D}{(1+r_d)^{\,t_{\text{redeem}}}}"
+        label="(5)"
+      />
+
+      <SubHeading n="4.2" title="资产配置：双账户与目标年限滑行路径" />
+      <P>
+        我们摒弃了同质化资产池的假设，代之以多账户、基于目标时间视界的滑行路径配置框架。家庭专用资产被细分为两个完全独立的、与负债币种相匹配的子账户，这符合
+        Das 等人（2010）关于独立子组合优化有效性的论述。子账户 A
+        专用于支付中等和初等教育开支，这些开支以本地货币计价，且目前正处于或即将进入提取阶段。子账户
+        B 则专用于远期的高等教育支出，这部分支出以外币计价且负债久期较长。
+      </P>
+      <TableCaption n={1} caption="用于约束多账户随机引擎的目标年限滑行路径配置表。" />
+      <GlideScheduleTable />
+      <Figure
+        n={2}
+        caption="双账户滑行路径。远期大学资产在早期保留较高风险资产敞口，并随着入学时间临近逐步去风险化；近期中小学支出则以负债匹配为核心。"
+      >
+        <GlidePathFigure />
+      </Figure>
+      <TableCaption n={2} caption="两个相互隔离且与币种匹配的子账户（Das 等，2010）。" />
+      <SleeveTable />
+      <P>
+        动态资产配置的滑行路径基于长期资本市场假设进行校准，并根据距离目标的剩余年限划分为六个不同阶段。近期支出（零至五年内）采用持有至到期的国债和高评级企业债进行现金流匹配，以消除再投资风险和市值重估风险。远期支出则使用滚动债券天梯进行久期匹配，当各期限资产逐步缩短至五年边界时，其将自动进入现金流匹配账户。通胀链接债券和权益资产构成应对非预期教育服务通胀的主要对冲工具。
+      </P>
+
+      <SubHeading n="4.3" title="储蓄可行性：所需储蓄与可负担储蓄" />
+      <P>
+        折现可以识别所需的资本缺口，但不能说明家庭是否真的能够承受相应的储蓄路径。设资金缺口为{' '}
+        <KatexInline tex="G = PV_0(L) - A_0" />
+        。以 <KatexInline tex="N" />{' '}
+        年先付年金形式弥补该缺口所需的等额贡献额，以及相应的可行性指数定义如下：
+      </P>
+      <Equation
+        tex="C_{\text{req}} = \frac{G}{\ddot{a}_{N|r}}, \qquad \ddot{a}_{N|r} = (1+r)\,\frac{1-(1+r)^{-N}}{r}"
+        label="(6)"
+      />
+      <Equation
+        tex="\varphi = \frac{C_{\text{aff}}}{C_{\text{req}}}, \qquad C_{\text{aff}} = \text{income} - \text{non-education outflows}"
+        label="(7)"
+      />
+      <P>
+        其中 <KatexInline tex="\varphi \geq 1" />{' '}
+        表明该储蓄路径具备可行性。这一指标将精算估值转化为跨期预算约束，使数学上所需的贡献额与现实中可负担的贡献额之间的差异显性化。
+      </P>
+      <Figure
+        n={3}
+        caption={`所需年度储蓄与可负担年度储蓄。基础情景下等额储蓄需求为 ${fmtK(EDUCATION_FEASIBILITY.requiredLevel)}/年，低于示例可负担储蓄能力 ${fmtK(EDUCATION_FEASIBILITY.affordable)}/年（φ ≈ ${EDUCATION_FEASIBILITY.phi.toFixed(2)}）；但若纳入债券资金占用成本，所需储蓄上升至 ${fmtK(EDUCATION_FEASIBILITY.requiredInclDebenture)}/年，此时 φ 下降至 ${EDUCATION_FEASIBILITY.phiDebenture.toFixed(2)}，在该储蓄能力下不可行。`}
+      >
+        <FeasibilityFigure />
+      </Figure>
+
+      <SubHeading n="4.4" title="随机引擎：滑行路径联动的蒙特卡洛模拟" />
+      <P>
+        由于确定性贡献额是在预期收益率下计算的，它可能掩盖重大的路径依赖风险。因此，我们使用与滑行路径联动的蒙特卡洛路径模拟资金覆盖率分布。对于每一条路径{' '}
+        <KatexInline tex="j" /> 和每一年 <KatexInline tex="t" />
+        ，财富在无借贷约束下演化，资产权重 <KatexInline tex="w(t)" /> 遵循滑行路径：
+      </P>
+      <Equation
+        tex="W^{(j)}_{t+1} = \bigl(W^{(j)}_t + C_t - L^{(j)}_t\bigr)\bigl(1 + w(t)^{\top} r^{(j)}_{t+1}\bigr)"
+        label="(8)"
+      />
+      <P>我们报告所有教育债务均能被全额支付的概率，并同时报告具有损失幅度信息的目标完成比例：</P>
+      <Equation
+        tex="P_{\text{succ}} = \frac{1}{M}\sum_{j=1}^{M}\mathbf{1}\!\left[\min_{t}\bigl(W^{(j)}_t + C_t - L^{(j)}_t\bigr) \geq 0\right]"
+        label="(9)"
+      />
+      <Equation
+        tex="GC = \frac{1}{M}\sum_{j=1}^{M}\frac{\sum_t \text{paid}^{(j)}_t}{\sum_t L^{(j)}_t}, \qquad H \leq \mu_P - z_\alpha\,\sigma_P"
+        label="(10)"
+      />
+      <P>
+        成功概率定义为在全部规划期内没有发生任何教育支付违约的路径比例。目标完成比例则报告所有路径中已支付债务占总债务的平均比例，从而将短缺严重程度与二元的成功或失败结果区分开来。
+      </P>
+
+      <SubHeading n="4.5" title="动态调整：资金覆盖率安全警戒线" />
+      <P>
+        教育资金规划不是一次性计算。每一年都需要根据剩余负债流重新计算资金覆盖率，并与动态警戒线进行比较：
+      </P>
+      <Equation
+        tex="FR_t = \frac{W_t}{PV_t\!\left(L_{\geq t}\right)}, \qquad [FR_{\text{low}},\; FR_{\text{high}}]"
+        label="(11)"
+      />
+      <P>
+        若 <KatexInline tex="FR_t" />{' '}
+        低于下限警戒线，家庭应提高贡献额；若资金覆盖率高于上限警戒线，投资组合可以进一步去风险化，或适度调降未来贡献额。该警戒线机制将静态储蓄计划转化为家庭偿付能力风险的自适应控制工具。
+      </P>
+
+      <SubHeading n="4.6" title="超越储蓄率本身" />
+      <P>
+        完整的教育资金计划还必须认识到，主要收入创造者未来的储蓄能力本身是一种类债券的人力资本资产。因此，教育目标不仅需要投资治理，也需要保障规划：为不可推迟的付款保留流动性，为不利市场环境设置贡献额警戒线，并以剩余教育债务现值为基准配置相应保险。
+      </P>
+
+      <SectionHeading n="5" title="实证应用：香港跨国移居家庭案例" id="worked-example" />
+      <P>
+        我们将该多期分析框架应用于一个典型的香港家庭。该家庭计划资助两名子女完成本地国际学校（K-12）以及美国顶尖高等教育，实证模拟视界自
+        2026 年延伸至 2045 年。长子于 2026 年进入小学，于 2038 年完成中学学业，并在 2039 年至 2042
+        年期间接受大学教育。次子较长子年轻三岁，其大学阶段对应 2042 年至 2045 年。
+      </P>
+
+      <SubHeading n="5.1" title="参数校准与成本锚定" />
+      <P>
+        中小学学费标准锚定香港国际学校（HKIS）官方公布的 2026 至 2027
+        学年收费表，学费通货膨胀率设定为每年 4%。高等教育开支锚定 College
+        Board（2025）公布的美国大学平均就读成本数据，初始年度成本设定为 65,470 美元（在 7.75 至 7.85
+        的联系汇率制下等值于 510,666 港币），大学通货膨胀率设定为每年 5%。可退还学校债券本金设定为
+        300 万港币，锁定年限为十五年且不支付利息。
+      </P>
+
+      <SubHeading n="5.2" title="传统单期折现模型的评估结果（94% 的不实幻觉）" />
+      <P>
+        传统模型将未来多期的负债流简单压缩为 2038 年单一到期节点的 {fmtM(EDUCATION_NAIVE.target)}{' '}
+        总债务，并以 4.5% 的固定投资组合预期收益率进行折现：
+      </P>
+      <Equation
+        tex="PV^{\text{naive}}_0 = \frac{17.4}{(1.045)^{12}} \approx \text{HK\$10.26M}, \qquad FR^{\text{naive}}_0 = \frac{9.6}{10.26} \approx 93.6\%"
+        label="(12)"
+      />
+      <P>
+        与其配套的偿债基金计算得出，家庭每年仅需定额储蓄约 {fmtK(EDUCATION_NAIVE.requiredAnnual)}
+        。高达 94%
+        的资金覆盖率极易向家庭传达目标已近乎达成的虚假安全感，并建议其立即对资产组合进行大幅度去风险化。
+      </P>
+
+      <SubHeading n="5.3" title="多期资产负债天梯的精算结果" />
+      <P>
+        将家庭负债流恢复为真实的、具有明确时序特征的债务天梯后，名义总支出共计{' '}
+        {fmtM(EDUCATION_HONEST.realNominalLiability)}
+        （不含可退还学校债券本金）。在 4.5% 的折现率下，该负债流的真实当前价值为{' '}
+        {fmtM(EDUCATION_HONEST.realPresentValue)}，导致实际资金覆盖率下降至{' '}
+        {pct1(EDUCATION_HONEST.honestFundedRatio)}
+        。这一真实的精算模型揭示了传统单期折现模型无法呈现的两个核心财务现实：规模最大的现金流支出均发生在
+        2038 年之后，且 2042 年的双重入学阶段形成了高度集中的流动性压力。
+      </P>
+      <Figure
+        n={1}
+        caption={`2026 至 2045 年年度名义教育现金流流出（基础情景，港币；不含可退还债券）。浅色代表港币中小学现金流，中色代表美元大学现金流，深色代表 ${EDUCATION_HONEST.peakYear} 年两名子女大学阶段重叠形成的峰值。`}
+      >
+        <LiabilityLadderFigure />
+        <div className="mt-3 flex flex-wrap gap-x-4 gap-y-1 font-serif text-[12px] text-zinc-500">
+          <Swatch className="bg-zinc-300" label="港币（K-12）" />
+          <Swatch className="bg-zinc-500" label="美元（大学）" />
+          <Swatch className="bg-zinc-900" label={`峰值 ${EDUCATION_HONEST.peakYear}`} />
+        </div>
+      </Figure>
+      <TableCaption
+        n={3}
+        caption="真实逐年名义现金流天梯（基础情景，港币），不含可退还学校债券。"
+      />
+      <CashflowLadderTable />
+
+      <SubHeading n="5.4" title="敏感性分析与多重情景模拟" />
+      <P>
+        资金覆盖率对折现率的选定和高等教育路径的改变表现出高度的敏感性。较低且更符合负债匹配原则的折现率会提高近似确定且受通胀影响的学费流现值，并降低资金覆盖率。下表展示了不同折现率与成本路径下的资金覆盖率。
+      </P>
+      <TableCaption n={3} caption="基础情景与高成本路径下的资金覆盖率敏感性矩阵。" />
+      <DiscountSensitivityTable />
+
+      <SubHeading n="5.5" title="债券机会成本修正" />
+      <P>
+        将名义金额为 {fmtM(EDUCATION_DEBENTURE.face)}
+        的学校债券直接计入当期消费成本是一种重复计数的精算错误。在正确的精算框架下，该债券被建模为一笔持有期为十五年的无息存款，其在初始期{' '}
+        <KatexInline tex="t=0" /> 处的实际经济成本仅为其机会成本。在 4.5%
+        的折现率下，该资本占用机会成本现值为 {fmtM(EDUCATION_DEBENTURE.opportunityCost)}
+        。在计入这一资本占用成本后，基础情景下的实际资金覆盖率修正为{' '}
+        {pct1(EDUCATION_DEBENTURE.fundedRatioBase)}，高成本情景下则修正为{' '}
+        {pct1(EDUCATION_DEBENTURE.fundedRatioElite)}。
+      </P>
+
+      <SubHeading n="5.6" title="储蓄可行性与预算约束分析" />
+      <P>
+        在多期基础情景负债天梯下，为了弥补 {fmtM(EDUCATION_FEASIBILITY.gap)}{' '}
+        的真实资金缺口，家庭每年需定额储蓄 {fmtK(EDUCATION_FEASIBILITY.requiredLevel)}
+        ，这是传统单期折现模型估值（{fmtK(EDUCATION_NAIVE.requiredAnnual)}
+        ）的两倍以上。若将学校债券的机会成本纳入考量，年度所需储蓄将攀升至{' '}
+        {fmtK(EDUCATION_FEASIBILITY.requiredInclDebenture)}
+        。如果家庭的实际最大年度可储蓄能力限制在 {fmtK(EDUCATION_FEASIBILITY.affordable)}
+        ，则在真实计入债券资金占用后，可行性指数将低于一，说明该路径在结构上不可行。
+      </P>
+
+      <SubHeading n="5.7" title="随机模拟与违约风险度量" />
+      <P>
+        为了定量评估投资收益率序列风险与通货膨胀波动的联合冲击，我们运行了滑行路径联动的蒙特卡洛随机模拟（共运行{' '}
+        {EDUCATION_HONEST.monteCarloPaths.toLocaleString('en-US')}{' '}
+        条独立路径，通过设定随机数种子以确保可复制性）。模拟跟踪了无借贷约束下的财富积累过程，其中资产收益率随跨期滑行配置路径动态更新，教育支出承受随机成本冲击。只有当一条路径在
+        2026 至 2045
+        年的整个规划视界内始终保持专用财富大于零、且全额支付所有教育债务时，该路径才被界定为成功。
+      </P>
+
+      <SubHeading n="5.8" title="蒙特卡洛结果" />
+      <P>
+        随机模拟结果表明，即使家庭满足确定性精算模型下看似完全覆盖的{' '}
+        {fmtK(EDUCATION_HONEST.requiredLevelContribution)}{' '}
+        年储蓄目标，在实际面临的随机市场环境中，仍有较大比例路径会发生支付违约。这一高违约率源于确定性模型对均值预期收益率的滥用，而忽略了资产流出在时间上的高度后置性。财富路径的分位数扇形图如下。
+      </P>
+      <Figure
+        n={4}
+        caption={`在确定性模型所要求的 ${fmtK(EDUCATION_HONEST.requiredLevelContribution)}/年贡献额下，无借贷财富路径的 P10/P50/P90 分位扇形图。资产池在贡献期上升，并在 2039 至 2045 年大学阶段被提取；只有 ${pct0(EDUCATION_HONEST.successAtRequired)} 的路径能够支付全部账单。`}
+      >
+        <MonteCarloFanFigure />
+      </Figure>
+      <TableCaption
+        n={5}
+        caption="滑行路径联动蒙特卡洛模拟结果（按贡献水平，基础情景负债天梯）。"
+      />
+      <StochasticTable />
+      <P>
+        在每年 {fmtK(EDUCATION_HONEST.requiredLevelContribution)}
+        的贡献水平下，计划仅在 {pct1(EDUCATION_HONEST.successAtRequired)}
+        的模拟路径中成功。若要将偿付成功率提升至 80% 和 90%
+        的稳健区间，家庭的年度等额储蓄必须分别提高至约 {fmtK(EDUCATION_HONEST.contributionFor80)} 和{' '}
+        {fmtK(EDUCATION_HONEST.contributionFor90)}。
+      </P>
+
+      <SubHeading n="5.9" title="方法差异小结" />
+      <P>
+        两种方法并非边际分歧，而是在家庭是否存在偿付能力问题这一核心判断上产生了根本差异。传统模型认为目标已基本达成；多期负债模型则显示，该教育目标需要显著更高的年度贡献、对可退还债券的显性经济处理，以及围绕
+        2042 年双重入学流动性峰值的随机治理机制。
+      </P>
+      <TableCaption n={6} caption="传统单期折现现金流模型与本文资产负债驱动方法的对比。" />
+      <ContrastTable />
+
+      <SectionHeading n="6" title="讨论与政策启示" id="discussion" />
+      <SubHeading n="6.1" title="差异真正说明了什么" />
+      <P>
+        资金覆盖率从传统模型的 94%
+        骤降至调整后的多期比例，并非主要源于对资本市场走势的不同预测，而是负债结构建模差异的直接体现。从数学本质上看，将多期具有离散时序特征的债务流压缩为单一终端节点，必然会引入系统性的视界截断偏差。这一偏差的规模与债务流的久期和分布偏度呈正相关。当大额支出高度集中于规划视界的后半段时，这种截断偏差将表现得尤为剧烈。
+      </P>
+
+      <SubHeading n="6.2" title="动态资金覆盖率警戒线" />
+      <P>
+        家庭财富规划必须超越传统的静态储蓄目标。第一层治理机制是反馈控制算法，当家庭的实际资金覆盖率偏离预先设定的上限或下限阈值时，自动触发预先承诺的储蓄额度调整，例如正负
+        20% 的区间。
+      </P>
+      <Figure
+        n={5}
+        caption="资金覆盖率随时间变化的警戒线机制。围绕初始资金覆盖率设置正负 20% 的区间，低于下限时提高贡献额，高于上限时去风险化或降低贡献额；位于区间内部时仅进行生活成本调整（Guyton 和 Klinger，2006）。"
+      >
+        <GuardrailFigure />
+      </Figure>
+
+      <SubHeading n="6.3" title="人力资本与制度执行" />
+      <P>
+        第二层治理机制是人力资本对冲。家庭主要收入来源的未来储蓄能力在经济学属性上等同于一种债券资产，因此，家庭应配置足额的定期寿险，其保额应与未偿教育负债的净现值相匹配。第三层执行机制是制度性费用优化。考虑到香港不具备类似美国
+        529
+        计划的专门教育免税储蓄工具，亦不存在资本利得税，家庭资产积累的核心执行杠杆在于费用最小化，并谨慎避免管理费高昂的投连险等高佣金、低透明度产品。
+      </P>
+
+      <SubHeading n="6.4" title="诚实传达不确定性" />
+      <P>
+        教育资金充足性应被表达为概率分布，而非单一静态指标。蒙特卡洛成功概率、目标完成比例、折现率敏感性以及贡献额警戒线分别揭示偿付风险的不同维度。它们共同降低了单一确定性资金覆盖率所带来的虚假精确性。
+      </P>
+
+      <SectionHeading n="7" title="结论" id="conclusion" />
+      <P>
+        本研究在资产负债驱动投资框架下，为家庭跨期教育负债构建了一个数学上自洽、多期匹配的决策优化模型。研究表明，传统的单期折现现金流模型在评估家庭债务现值、储蓄可行性以及对冲跨期现金流错配风险时存在系统性的方法论偏误。通过引入具有明确时间序列的教育负债天梯，家庭可以前瞻性地识别出中长期的重大流动性压力节点（如
+        2042
+        年的双重入学峰值），并在此基础上制定出具备随机稳健性的跨期资产配置策略。归根结底，由于资本市场的跨期波动无法被完全消灭，家庭财务的长期偿付能力是一个需要进行自适应管理的随机分布，而非一个可以进行静态汇报的孤立数字。
+      </P>
+
+      <h2
+        id="references"
+        className="mt-24 scroll-mt-28 text-center font-serif text-[20px] font-normal italic leading-tight text-zinc-700 md:mt-28"
+      >
+        参考文献
+      </h2>
       <ol className="mt-4 space-y-3">
-        {EDUCATION_DATA_SOURCES.map((reference) => (
-          <ReferenceItem key={`${reference.authors}-${reference.title}`} reference={reference} />
+        {EDUCATION_REFERENCES.map((reference) => (
+          <ReferenceItem
+            key={`${reference.authors}-${reference.year}-${reference.title}`}
+            reference={reference}
+          />
         ))}
       </ol>
     </div>
   )
+}
+
+export function EducationMethodology({
+  language = 'en',
+}: {
+  language?: EducationMethodologyLanguage
+}) {
+  return language === 'cn' ? <EducationMethodologyCn /> : <EducationMethodologyEn />
 }

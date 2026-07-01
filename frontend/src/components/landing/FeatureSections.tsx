@@ -3,37 +3,16 @@ import cathayPacificLogoUrl from '@/assets/cathay-pacific-logo.svg'
 import citationBackgroundUrl from '@/assets/landing/citation-background.png'
 import shinjukuHotelRoomUrl from '@/assets/shinjuku-hotel-room.png'
 import tokyoMapUrl from '@/assets/tokyo-map.png'
-import { AccountCardPill } from '@/components/accounts/AccountCardPill'
-import { CardNetworkLogo } from '@/components/accounts/CardNetworkLogo'
-import type { CardNetwork } from '@/components/accounts/cardNetwork'
 import { BudgetPaceTickStrip, MonthlyPaceCard } from '@/components/budgeting/MonthlyPaceCard'
-import { ConfidenceMeter, type MatchConfidence } from '@/components/common'
 import { cn } from '@/lib/utils'
-import { AskQuestionCard } from '@/pages/ChatPage/AskQuestionCard'
 import { ToolPermissionCard } from '@/pages/ChatPage/ToolPermissionCard'
-import type { ToolPermissionState } from '@/pages/ChatPage/types'
 import type { BudgetPlanResponse } from '@/shared/api/budgetPlan'
 import type { AnalysisPart, FactRow, VerifiedClaim } from '@/shared/api/streaming'
-import {
-  Add01Icon,
-  ArrowDown01Icon,
-  ArrowLeft01Icon,
-  ArrowRight01Icon,
-  Globe02Icon,
-  InformationCircleIcon,
-  Tick02Icon,
-} from '@hugeicons/core-free-icons'
+import { ArrowDown01Icon, InformationCircleIcon, Tick02Icon } from '@hugeicons/core-free-icons'
 import { HugeiconsIcon } from '@hugeicons/react'
-import {
-  type PanInfo,
-  animate,
-  motion,
-  useMotionValue,
-  useScroll,
-  useTransform,
-} from 'framer-motion'
-import { ArrowUp } from 'lucide-react'
-import { type ReactNode, startTransition, useCallback, useEffect, useRef, useState } from 'react'
+import { motion, useScroll, useTransform } from 'framer-motion'
+import { gsap } from 'gsap'
+import { type CSSProperties, type ReactNode, useLayoutEffect, useRef } from 'react'
 import { Link } from 'react-router-dom'
 import { StructuredDocumentRenderer } from '../widgets'
 import { FactHoverCard, FactSpan } from '../widgets/FactSpan'
@@ -46,189 +25,27 @@ import {
   splitEducationLiabilityByCurrency,
 } from './educationCapitalModel'
 import {
-  DEMO_ASK_QUESTION,
-  DEMO_BOOKING_GROUP,
   DEMO_BUDGET_FACTS,
   DEMO_BUDGET_GROUP,
   DEMO_BUDGET_VERIFICATIONS,
   DEMO_CHECKUP_FACTS,
   DEMO_CHECKUP_MARKDOWN,
   DEMO_CHECKUP_VERIFICATIONS,
-  DEMO_INSTALLMENT_GROUP,
   DEMO_MEMORY,
   DEMO_SKILL_WALL,
-  DEMO_SUBSCRIPTION_GROUP,
 } from './mockData'
 import { ScrollReveal } from './motion'
-import {
-  AppWindow,
-  AssistantBubble,
-  FeatureBlock,
-  SectionTitle,
-  SmallTile,
-  UserBubble,
-} from './primitives'
+import { AppWindow, FeatureBlock, SectionTitle, SmallTile, UserBubble } from './primitives'
+
+export { LedgerSolutionSection } from './LedgerSolutionSection'
 
 const noop = () => undefined
-
-const INSTALLMENT_SETUP_CHECKS = [
-  'Card and category habits',
-  'Monthly posting schedule',
-  'Budget treatment',
-  'Auto-post preference',
-  'Ledger entries mapped',
-] as const
-
-const DIRECT_BOOKING_CHECKS = [
-  'Exact merchant identification',
-  'Historical category matched',
-  'Payment cards auto-identified',
-  'Personal ledger mapping',
-  'Real-time buffer adjusted',
-] as const
-
-const ASK_CARD_SPACING = 16
-const ASK_MAX_VISIBLE_BEHIND = 2
-const ASK_SCALE_STEP = 0.04
-const ASK_DRAG_THRESHOLD = 50
-const ASK_SCROLL_THRESHOLD = 12
-const ASK_SCROLL_COOLDOWN_MS = 260
-const ASK_AUTOPLAY_MS = 4200
-const ASK_STACK_TRANSITION = { type: 'spring', stiffness: 260, damping: 30 } as const
-const ASK_DRAG_RESET_TRANSITION = { type: 'spring', stiffness: 300, damping: 30 } as const
-const ASK_TOP_HEADROOM = ASK_CARD_SPACING * ASK_MAX_VISIBLE_BEHIND
-
-type AskCardMotionTarget = {
-  x: number
-  y: number
-  scale: number
-  opacity: number
-  zIndex: number
-  rotateX: number
-  rotateZ: number
-}
 
 // ---------------------------------------------------------------------------
 // Compact vignettes — white app-windows that live inside the gray tiles.
 // Every one mirrors a real product surface; none of the data is invented
 // beyond the demo household used across the whole page.
 // ---------------------------------------------------------------------------
-
-/**
- * The bookkeeping-defaults matcher (BookkeepingDefaultsService). Every new
- * transaction is scored against your own history with fuzzy text + amount
- * similarity, and the account, category and tags are resolved *each with their
- * own confidence* — high / medium / low — derived from how strongly the top
- * candidate leads the field. The shape below mirrors the real
- * output (top_account / top_category / suggested_tags, per-field confidence,
- * matched_terms, match_count, match_basis, per-candidate score).
- */
-
-const MATCH_FIELDS: {
-  label: string
-  value: string
-  confidence: MatchConfidence
-  percent: number
-}[] = [
-  { label: 'Account', value: '•••• 1638', confidence: 'high', percent: 96 },
-  { label: 'Category', value: 'Food & Dining / Coffee', confidence: 'high', percent: 92 },
-  { label: 'Tag', value: '#Everyday', confidence: 'medium', percent: 71 },
-]
-
-const MATCH_TERMS = ['starbucks', 'coffee']
-
-const MATCH_EVIDENCE = [
-  { desc: 'Starbucks · Causeway Bay', meta: 'HK$42 · Jun 2', score: '0.98' },
-  { desc: 'Starbucks · Central', meta: 'HK$38 · May 27', score: '0.94' },
-  { desc: 'Starbucks · Tsim Sha Tsui', meta: 'HK$45 · May 19', score: '0.91' },
-]
-
-function MatchVignette() {
-  return (
-    <AppWindow>
-      <div className="flex items-center justify-between gap-3">
-        <span className="text-[13px] font-medium tracking-tight text-zinc-900">Match</span>
-        <div className="inline-flex shrink-0 items-center gap-1.5 text-[12px] font-medium leading-none text-emerald-700">
-          <span className="inline-flex size-3.5 items-center justify-center rounded-full bg-emerald-600 text-white">
-            <HugeiconsIcon icon={Tick02Icon} size={10} strokeWidth={3} aria-hidden />
-          </span>
-          <span>Strong match</span>
-        </div>
-      </div>
-
-      <div className="mt-3 flex flex-wrap items-baseline gap-x-2 gap-y-1.5">
-        <span className="text-[11px] text-zinc-400 tracking-tight">Matched on</span>
-        {MATCH_TERMS.map((term) => (
-          <span
-            key={term}
-            className="text-[10px] font-mono text-zinc-500 bg-zinc-50 border border-zinc-200/70 rounded px-1.5 py-0.5 tracking-tight"
-          >
-            {term}
-          </span>
-        ))}
-      </div>
-
-      <dl className="mt-4 space-y-3">
-        {MATCH_FIELDS.map((field) => (
-          <div key={field.label} className="flex items-center gap-3">
-            <dt className="shrink-0 text-[11px] text-zinc-400 tracking-tight w-[64px]">
-              {field.label}
-            </dt>
-            <dd className="min-w-0 flex-1 text-[13px] text-zinc-800 tracking-tight">
-              {field.label === 'Account' ? (
-                <AccountCardPill
-                  value={field.value}
-                  network="mastercard"
-                  size="sm"
-                  className="gap-1 px-1.5 py-px text-[11px]"
-                  logoClassName="h-3"
-                />
-              ) : (
-                <span className="block truncate">{field.value}</span>
-              )}
-            </dd>
-            <ConfidenceMeter level={field.confidence} percent={field.percent} />
-          </div>
-        ))}
-      </dl>
-    </AppWindow>
-  )
-}
-
-function MatchEvidenceVignette() {
-  return (
-    <AppWindow>
-      <div className="flex items-baseline justify-between gap-3">
-        <span className="text-[13px] font-medium tracking-tight text-zinc-900">Evidence</span>
-        <span className="shrink-0 text-[11px] tracking-tight text-zinc-400">
-          3 of 14 matched entries
-        </span>
-      </div>
-
-      <ul className="mt-4 divide-y divide-zinc-100">
-        {MATCH_EVIDENCE.map((row) => (
-          <li key={row.desc} className="grid grid-cols-[1fr_auto_34px] items-baseline gap-3 py-2.5">
-            <span className="min-w-0 truncate text-[12px] tracking-tight text-zinc-700">
-              {row.desc}
-            </span>
-            <span className="shrink-0 text-[11px] tabular-nums tracking-tight text-zinc-400">
-              {row.meta}
-            </span>
-            <span className="shrink-0 text-right text-[11px] tabular-nums tracking-tight text-zinc-500">
-              {row.score}
-            </span>
-          </li>
-        ))}
-      </ul>
-
-      <div className="mt-3 border-t border-zinc-100 pt-3">
-        <span className="text-[11px] tracking-tight text-zinc-500">
-          Prior entries stay visible, so every mapping can be checked instead of trusted blindly.
-        </span>
-      </div>
-    </AppWindow>
-  )
-}
 
 /** Live tool-call log — the transparency surface of the chat stream. */
 function ToolLogVignette() {
@@ -320,184 +137,6 @@ function SkillsVignette() {
   )
 }
 
-function InstallmentSetupChecklist() {
-  return (
-    <ul className="space-y-2.5">
-      {INSTALLMENT_SETUP_CHECKS.map((item) => (
-        <li key={item} className="flex items-center gap-3 text-[14px] text-zinc-800">
-          <HugeiconsIcon
-            icon={Tick02Icon}
-            size={16}
-            strokeWidth={2.5}
-            className="shrink-0 text-vestry-accent"
-            aria-hidden
-          />
-          <span className="leading-none tracking-tight">{item}</span>
-        </li>
-      ))}
-    </ul>
-  )
-}
-
-function DirectBookingChecklist() {
-  return (
-    <ul className="space-y-2.5">
-      {DIRECT_BOOKING_CHECKS.map((item) => (
-        <li key={item} className="flex items-center gap-3 text-[14px] text-zinc-800">
-          <HugeiconsIcon
-            icon={Tick02Icon}
-            size={16}
-            strokeWidth={2.5}
-            className="shrink-0 text-vestry-accent"
-            aria-hidden
-          />
-          <span className="leading-none tracking-tight">{item}</span>
-        </li>
-      ))}
-    </ul>
-  )
-}
-
-/** Bare receipt/screenshot thumbnail — used as a composer attachment chip. */
-function AttachmentThumb({ variant }: { variant: 'receipt' | 'screenshot' }) {
-  return (
-    <div className="relative shrink-0 w-[108px] h-[108px]">
-      <div className="absolute top-0 left-0 origin-top-left scale-[0.6] w-[180px] h-[180px] rounded-[24px] bg-zinc-200/40 flex items-center justify-center shadow-xs border border-zinc-200/30">
-        {variant === 'receipt' ? (
-          /* Tall "Item Receipt" Mockup (matching reference CleanShot) */
-          <div className="w-[72px] h-[160px] overflow-hidden rounded-lg bg-white shadow-[0_3px_12px_rgba(0,0,0,0.06),0_1px_3px_rgba(0,0,0,0.04)] ring-1 ring-zinc-950/5 flex flex-col p-2.5 select-none shrink-0 text-zinc-900 justify-between">
-            <div>
-              {/* Header */}
-              <div className="text-center font-semibold text-[6px] tracking-tight leading-none mt-1">
-                Item Receipt
-              </div>
-              <div className="text-center font-medium text-[5px] text-[#5ebb7a] leading-none mt-1">
-                RSVPay
-              </div>
-
-              {/* Item List Rows */}
-              <div className="mt-5 flex flex-col gap-2.5 shrink-0">
-                {/* Row 1 */}
-                <div className="flex justify-between items-center w-full">
-                  <span className="h-[2.5px] w-[26px] rounded-full bg-zinc-100" />
-                  <span className="h-[2.5px] w-[10px] rounded-full bg-zinc-100" />
-                </div>
-                {/* Row 2 */}
-                <div className="flex justify-between items-center w-full">
-                  <span className="h-[2.5px] w-[30px] rounded-full bg-zinc-100" />
-                  <span className="h-[2.5px] w-[12px] rounded-full bg-zinc-100" />
-                </div>
-                {/* Row 3 */}
-                <div className="flex justify-between items-center w-full">
-                  <span className="h-[2.5px] w-[14px] rounded-full bg-zinc-100" />
-                  <span className="h-[2.5px] w-[10px] rounded-full bg-zinc-100" />
-                </div>
-                {/* Row 4 */}
-                <div className="flex justify-between items-center w-full">
-                  <span className="h-[2.5px] w-[28px] rounded-full bg-zinc-100" />
-                  <span className="h-[2.5px] w-[11px] rounded-full bg-zinc-100" />
-                </div>
-                {/* Row 5 */}
-                <div className="flex justify-between items-center w-full">
-                  <span className="h-[2.5px] w-[26px] rounded-full bg-zinc-100" />
-                  <span className="h-[2.5px] w-[12px] rounded-full bg-zinc-100" />
-                </div>
-                {/* Row 6 */}
-                <div className="flex justify-between items-center w-full">
-                  <span className="h-[2.5px] w-[24px] rounded-full bg-zinc-100" />
-                  <span className="h-[2.5px] w-[8px] rounded-full bg-zinc-100" />
-                </div>
-              </div>
-            </div>
-
-            <div>
-              {/* Horizontal Divider */}
-              <div className="h-[0.5px] bg-zinc-100 my-2 w-full shrink-0" />
-
-              {/* Subtotal Row */}
-              <div className="flex justify-between items-center w-full shrink-0">
-                <span className="h-[2.5px] w-[16px] rounded-full bg-zinc-100" />
-                <span className="h-[2.5px] w-[10px] rounded-full bg-zinc-100" />
-              </div>
-
-              {/* Footer centered skeletons */}
-              <div className="mt-4 flex flex-col items-center gap-1 w-full shrink-0">
-                <span className="h-[2px] w-[12px] rounded-full bg-zinc-100" />
-                <span className="h-[1.5px] w-[20px] rounded-full bg-zinc-100/70" />
-              </div>
-            </div>
-          </div>
-        ) : (
-          /* Wide "Invoice" Mockup (matching reference CleanShot) */
-          <div className="w-[120px] h-[160px] overflow-hidden rounded-lg bg-white shadow-[0_3px_12px_rgba(0,0,0,0.06),0_1px_3px_rgba(0,0,0,0.04)] ring-1 ring-zinc-950/5 flex flex-col p-3.5 select-none shrink-0 text-zinc-900 justify-between">
-            <div>
-              {/* Top Header Left-aligned */}
-              <div className="font-semibold text-[7px] tracking-tight leading-none">Invoice</div>
-              <div className="font-medium text-[6px] text-[#5ebb7a] leading-none mt-1">RSVPay</div>
-
-              {/* Horizontal Divider */}
-              <div className="h-[0.5px] bg-zinc-100 mt-3 mb-2.5 w-full shrink-0" />
-
-              {/* Upper detail skeletons */}
-              <div className="flex justify-between items-center w-full shrink-0 mb-3">
-                <div className="flex flex-col gap-[3px]">
-                  <span className="h-[2px] w-[16px] rounded-full bg-zinc-100" />
-                  <span className="h-[2px] w-[20px] rounded-full bg-zinc-100/70" />
-                </div>
-                <div className="flex flex-col gap-[3px] items-end">
-                  <span className="h-[2px] w-[18px] rounded-full bg-zinc-100" />
-                  <span className="h-[2px] w-[22px] rounded-full bg-zinc-100/70" />
-                </div>
-              </div>
-
-              {/* Invoice total skeleton */}
-              <div className="flex justify-between items-center w-full shrink-0 mb-3">
-                <span className="h-[3px] w-[38px] rounded-full bg-zinc-100" />
-                <span className="h-[3px] w-[22px] rounded-full bg-zinc-100" />
-              </div>
-            </div>
-
-            <div>
-              {/* Upper skeleton detail circles/blocks */}
-              <div className="flex justify-between items-center w-full shrink-0 gap-3 mb-3">
-                <span className="h-[2.5px] w-[24px] rounded-full bg-zinc-100" />
-                <span className="h-[2.5px] w-[30px] rounded-full bg-zinc-100" />
-              </div>
-
-              {/* Left-aligned description block skeleton */}
-              <div className="flex flex-col gap-1.5 w-full shrink-0">
-                <span className="h-[2px] w-[36px] rounded-full bg-zinc-100" />
-                <span className="h-[2.5px] w-full rounded-full bg-zinc-100" />
-                <span className="h-[2.5px] w-full rounded-full bg-zinc-100" />
-                <span className="h-[2.5px] w-full rounded-full bg-zinc-100" />
-                <span className="h-[2.5px] w-[80%] rounded-full bg-zinc-100" />
-              </div>
-            </div>
-          </div>
-        )}
-      </div>
-    </div>
-  )
-}
-
-/** Composer mock — attachment thumbnails over an input field and tool row. */
-function ChatComposer() {
-  return (
-    <div className="flex flex-col items-end gap-2 w-full">
-      {/* Detached floating attachment row */}
-      <div className="flex flex-wrap gap-2 justify-end mr-2">
-        <AttachmentThumb variant="screenshot" />
-        <AttachmentThumb variant="receipt" />
-      </div>
-
-      {/* Separate user text bubble */}
-      <div className="max-w-[85%] rounded-2xl rounded-br-md border border-transparent bg-card text-card-foreground shadow-[0_0_0_1px_rgba(0,0,0,0.02),0_6px_16px_rgba(0,0,0,0.025)] px-4 py-2.5 text-[14px] leading-[1.6] tracking-tight">
-        Book the attached receipt and screenshot, plus last night's HK$128 ramen and HK$86 Uber.
-      </div>
-    </div>
-  )
-}
-
 const DECISION_MODELING_CHECKS = [
   'Real-time pricing fetched',
   'Historical standards matched',
@@ -522,394 +161,6 @@ function DecisionModelingChecklist() {
         </li>
       ))}
     </ul>
-  )
-}
-
-const standaloneAskQuestionCard = (children: React.ReactNode) => (
-  <div className="rounded-2xl border border-zinc-200/70 bg-white px-5 py-5 shadow-[0_1px_2px_rgba(0,0,0,0.03),0_12px_28px_-12px_rgba(0,0,0,0.12)]">
-    {children}
-  </div>
-)
-
-const MeasuredAskQuestionCard = ({
-  onHeight,
-  children,
-}: {
-  onHeight: (height: number) => void
-  children: React.ReactNode
-}) => {
-  const ref = useRef<HTMLDivElement | null>(null)
-  useEffect(() => {
-    const el = ref.current
-    if (!el) return
-    const report = () => onHeight(el.offsetHeight)
-    report()
-    const ro = new ResizeObserver(report)
-    ro.observe(el)
-    return () => ro.disconnect()
-  }, [onHeight])
-  return <div ref={ref}>{standaloneAskQuestionCard(children)}</div>
-}
-
-const askQuestionItems = (): unknown[] => {
-  const raw = DEMO_ASK_QUESTION.arguments.questions
-  return Array.isArray(raw) ? raw : []
-}
-
-const askQuestionPermission = (question: unknown, index: number): ToolPermissionState => ({
-  ...DEMO_ASK_QUESTION,
-  callId: `${DEMO_ASK_QUESTION.callId}-${index + 1}`,
-  arguments: {
-    ...DEMO_ASK_QUESTION.arguments,
-    questions: [question],
-  },
-})
-
-function AskQuestionStack() {
-  const questions = askQuestionItems()
-  const [activeIndex, setActiveIndex] = useState(0)
-  const [heights, setHeights] = useState<Record<string, number>>({})
-  const [isDragging, setIsDragging] = useState(false)
-  const stageRef = useRef<HTMLDivElement | null>(null)
-  const scrollLockedRef = useRef(false)
-  const scrollCooldownRef = useRef<ReturnType<typeof setTimeout> | null>(null)
-  const dragging = useRef(false)
-  const dragX = useMotionValue(0)
-
-  const total = questions.length
-  const safeActive = total > 0 ? ((activeIndex % total) + total) % total : 0
-
-  const goTo = useCallback(
-    (next: number) => {
-      if (total <= 0) return
-      const normalizedNext = ((next % total) + total) % total
-      if (normalizedNext === safeActive) return
-
-      startTransition(() => {
-        setActiveIndex(normalizedNext)
-      })
-    },
-    [safeActive, total]
-  )
-
-  useEffect(
-    () => () => {
-      if (scrollCooldownRef.current) {
-        clearTimeout(scrollCooldownRef.current)
-      }
-    },
-    []
-  )
-
-  useEffect(() => {
-    const stage = stageRef.current
-    if (!stage || total <= 1) return
-
-    const handleWheel = (event: WheelEvent) => {
-      event.preventDefault()
-      event.stopPropagation()
-
-      if (scrollLockedRef.current) return
-
-      const delta = Math.abs(event.deltaY) >= Math.abs(event.deltaX) ? event.deltaY : event.deltaX
-      if (Math.abs(delta) < ASK_SCROLL_THRESHOLD) return
-
-      scrollLockedRef.current = true
-      goTo(delta > 0 ? safeActive + 1 : safeActive - 1)
-
-      scrollCooldownRef.current = setTimeout(() => {
-        scrollLockedRef.current = false
-        scrollCooldownRef.current = null
-      }, ASK_SCROLL_COOLDOWN_MS)
-    }
-
-    stage.addEventListener('wheel', handleWheel, { passive: false })
-    return () => {
-      stage.removeEventListener('wheel', handleWheel)
-    }
-  }, [goTo, safeActive, total])
-
-  useEffect(() => {
-    if (total <= 1 || isDragging) return
-    const id = setInterval(() => {
-      goTo(safeActive + 1)
-    }, ASK_AUTOPLAY_MS)
-    return () => clearInterval(id)
-  }, [goTo, safeActive, total, isDragging])
-
-  const reportHeight = useCallback((itemId: string, height: number) => {
-    setHeights((current) =>
-      current[itemId] === height ? current : { ...current, [itemId]: height }
-    )
-  }, [])
-
-  const handleDragEnd = useCallback(
-    (_e: unknown, info: PanInfo) => {
-      dragging.current = false
-      setIsDragging(false)
-
-      if (info.offset.x > ASK_DRAG_THRESHOLD) {
-        goTo(safeActive + 1)
-      } else if (info.offset.x < -ASK_DRAG_THRESHOLD) {
-        goTo(safeActive - 1)
-      }
-      animate(dragX, 0, ASK_DRAG_RESET_TRANSITION)
-    },
-    [goTo, safeActive, dragX]
-  )
-
-  const handleCardClick = useCallback(
-    (index: number) => {
-      if (index !== safeActive && !isDragging) {
-        goTo(index)
-      }
-    },
-    [goTo, isDragging, safeActive]
-  )
-
-  const getCardStyle = useCallback(
-    (index: number): AskCardMotionTarget => {
-      const offset = (((index - safeActive) % total) + total) % total
-      const depth = Math.min(offset, ASK_MAX_VISIBLE_BEHIND)
-      const hidden = offset > ASK_MAX_VISIBLE_BEHIND
-      return {
-        x: 0,
-        y: ASK_TOP_HEADROOM - depth * ASK_CARD_SPACING,
-        scale: 1 - depth * ASK_SCALE_STEP,
-        opacity: hidden ? 0 : 1,
-        zIndex: total - offset,
-        rotateX: 0,
-        rotateZ: 0,
-      }
-    },
-    [safeActive, total]
-  )
-
-  if (total <= 0) return null
-
-  if (total <= 1) {
-    return standaloneAskQuestionCard(
-      <AskQuestionCard
-        permission={askQuestionPermission(questions[0], 0)}
-        onSubmit={noop}
-        onCancel={noop}
-        className="rounded-none border-0"
-      />
-    )
-  }
-
-  const activeId = `ask-question-${safeActive}`
-  const activeHeight = heights[activeId] ?? 0
-  const stageHeight = activeHeight > 0 ? activeHeight + ASK_TOP_HEADROOM : undefined
-
-  return (
-    <div className="flex flex-col gap-5">
-      <div
-        ref={stageRef}
-        className="relative"
-        style={{ height: stageHeight, perspective: 1500, transition: 'height 300ms ease-out' }}
-      >
-        {questions.map((question, index) => {
-          const target = getCardStyle(index)
-          const isActive = index === safeActive
-          const offset = (((index - safeActive) % total) + total) % total
-          const hidden = offset > ASK_MAX_VISIBLE_BEHIND
-          const itemId = `ask-question-${index}`
-
-          return (
-            <motion.div
-              key={itemId}
-              className="absolute inset-x-0 top-0"
-              style={{
-                zIndex: target.zIndex,
-                transformOrigin: 'top center',
-                x: isActive ? dragX : 0,
-                pointerEvents: hidden ? 'none' : 'auto',
-                cursor: isActive ? 'grab' : 'pointer',
-                userSelect: 'none',
-                transformStyle: 'preserve-3d',
-              }}
-              animate={target}
-              transition={ASK_STACK_TRANSITION}
-              drag={isActive ? 'x' : false}
-              dragConstraints={{ left: 0, right: 0 }}
-              dragElastic={0.2}
-              whileDrag={{ cursor: 'grabbing' }}
-              onDragStart={() => {
-                dragging.current = true
-                setIsDragging(true)
-              }}
-              onDragEnd={handleDragEnd}
-              onClick={() => {
-                handleCardClick(index)
-              }}
-              aria-hidden={!isActive}
-            >
-              <MeasuredAskQuestionCard onHeight={(height) => reportHeight(itemId, height)}>
-                <AskQuestionCard
-                  permission={askQuestionPermission(question, index)}
-                  onSubmit={noop}
-                  onCancel={noop}
-                  className="rounded-none border-0"
-                />
-              </MeasuredAskQuestionCard>
-            </motion.div>
-          )
-        })}
-      </div>
-    </div>
-  )
-}
-
-function ChatInputMock({
-  dark = false,
-  placeholder = 'Reply to confirm the billing day, or ask a follow-up…',
-}: {
-  dark?: boolean
-  placeholder?: string
-}) {
-  return (
-    <div
-      className={cn(
-        'w-full rounded-[20px]',
-        dark
-          ? 'bg-zinc-900 shadow-[0_2px_8px_rgba(0,0,0,0.5),0_18px_48px_-16px_rgba(0,0,0,0.7),inset_0_0_0_1px_rgba(255,255,255,0.04),inset_0_1px_0_rgba(255,255,255,0.07)]'
-          : 'border border-zinc-200/85 bg-white shadow-[0_8px_18px_-18px_rgba(0,0,0,0.18)]'
-      )}
-    >
-      <div className="px-4 pb-1 pt-3">
-        <p
-          className={cn(
-            'min-h-[38px] py-1 pl-1.5 text-[15px] leading-[1.5] tracking-[-0.01em]',
-            dark ? 'text-zinc-500' : 'text-zinc-400'
-          )}
-        >
-          {placeholder}
-        </p>
-      </div>
-      <div className="flex items-center justify-between px-4 pb-3 pt-0">
-        <div className="flex items-center gap-0.5">
-          <span
-            className={cn(
-              'flex size-8 items-center justify-center rounded-full',
-              dark ? 'text-zinc-500' : 'text-zinc-400'
-            )}
-          >
-            <HugeiconsIcon icon={Add01Icon} size={20} strokeWidth={1.5} aria-hidden />
-          </span>
-          <span
-            className={cn(
-              'flex size-8 items-center justify-center rounded-full',
-              dark ? 'text-zinc-500' : 'text-zinc-400'
-            )}
-          >
-            <HugeiconsIcon icon={Globe02Icon} size={18} strokeWidth={1.5} aria-hidden />
-          </span>
-        </div>
-        <div className="ml-1 flex items-center gap-1">
-          <span
-            className={cn(
-              'group flex size-7 items-center justify-center rounded-full transition-colors duration-150',
-              dark
-                ? 'bg-zinc-100 text-zinc-900 hover:bg-white'
-                : 'bg-zinc-900 text-white hover:bg-zinc-800'
-            )}
-          >
-            <ArrowUp size={21} strokeWidth={1.5} className="opacity-90" aria-hidden />
-          </span>
-        </div>
-      </div>
-    </div>
-  )
-}
-
-function AskQuestionToolShowcase() {
-  return (
-    <div className="flex w-full flex-col gap-5">
-      <AskQuestionStack />
-      <ChatInputMock />
-    </div>
-  )
-}
-
-// ---------------------------------------------------------------------------
-// Mention showcase — typing @ surfaces a live account picker inline.
-// ---------------------------------------------------------------------------
-
-const MENTION_ACCOUNTS: { name: string; last4: string; network: CardNetwork }[] = [
-  { name: 'HSBC Premier Mastercard', last4: '4821', network: 'mastercard' },
-  { name: 'Standard Chartered Visa Signature', last4: '1638', network: 'visa' },
-  { name: 'Citibank PremierMiles', last4: '9920', network: 'mastercard' },
-  { name: 'DBS UnionPay Platinum', last4: '7705', network: 'unionpay' },
-  { name: 'BOC Great Wall Visa', last4: '5512', network: 'visa' },
-]
-
-function MentionShowcase() {
-  return (
-    <div className="mx-auto w-full max-w-[500px]">
-      <div className="rounded-[16px] border border-zinc-200/85 bg-white px-4 py-3.5 shadow-[0_8px_18px_-18px_rgba(0,0,0,0.18)]">
-        <p className="flex flex-wrap items-center gap-x-1.5 gap-y-1 text-[15px] leading-[1.5] tracking-[-0.01em] text-zinc-700">
-          <span>Book ramen 128</span>
-          <span className="inline-flex align-middle">
-            <AccountCardPill
-              variant="account"
-              value="Citibank PremierMiles"
-              accountName="Citibank PremierMiles"
-              cardLast4="9920"
-              network="mastercard"
-              size="sm"
-              fallbackToText={false}
-              className="border-0 bg-zinc-100 py-[5px] pl-1.5 pr-2 text-[0.92em] leading-none"
-            />
-          </span>
-          <span>and uber 278 using</span>
-          <span className="inline-flex items-center">
-            <span className="rounded-[5px] bg-amber-400/20 px-1 py-px font-medium leading-none text-amber-700">
-              @
-            </span>
-            <span className="ml-0.5 inline-block h-[1.05em] w-px bg-zinc-400" aria-hidden />
-          </span>
-        </p>
-      </div>
-
-      <div className="relative z-10 mt-2 rounded-[16px] border border-zinc-200/70 bg-white px-1.5 py-1 shadow-[0_24px_48px_-24px_rgba(0,0,0,0.18)]">
-        <p className="px-3 pb-0.5 pt-1.5 text-[13px] text-zinc-400">Mention account</p>
-        <ul className="flex flex-col">
-          {MENTION_ACCOUNTS.map((account, index) => (
-            <li key={account.name}>
-              <div
-                className={cn(
-                  'flex items-center gap-3 rounded-[11px] px-3 py-2',
-                  index === 0 && 'bg-zinc-100/80'
-                )}
-              >
-                <span className="flex size-8 shrink-0 items-center justify-center">
-                  <CardNetworkLogo
-                    network={account.network}
-                    surface="light"
-                    tone="brand"
-                    className={cn(
-                      'w-auto',
-                      account.network === 'mastercard'
-                        ? 'h-5'
-                        : account.network === 'visa'
-                          ? 'h-2'
-                          : 'h-4'
-                    )}
-                  />
-                </span>
-                <span className="min-w-0 flex-1 truncate text-[15px] text-zinc-800">
-                  {account.name}
-                </span>
-                <span className="shrink-0 text-[12px] tabular-nums text-zinc-400">
-                  •••• {account.last4}
-                </span>
-              </div>
-            </li>
-          ))}
-        </ul>
-      </div>
-    </div>
   )
 }
 
@@ -1978,210 +1229,99 @@ function HomeMoveVignette() {
 // ---------------------------------------------------------------------------
 
 export function BooksSection() {
-  const scrollerRef = useRef<HTMLDivElement | null>(null)
-  const carouselGutter = 'max(24px, calc(50% - 600px))'
-  const bookCardWidth = 'min(1200px, calc(100vw - 48px))'
-  // Stack-layout cards (centered, narrower content) hug their content so the
-  // inner→outer padding stays consistent with the wide split-layout cards.
-  const bookCardWidthNarrow = 'min(680px, calc(100vw - 48px))'
-  const scrollBooks = useCallback((direction: -1 | 1) => {
-    const scroller = scrollerRef.current
-    if (!scroller) return
-    const firstCard = scroller.querySelector<HTMLLIElement>('[data-books-card]')
-    const cardStep = firstCard ? firstCard.getBoundingClientRect().width + 20 : scroller.clientWidth
-    scroller.scrollBy({ left: direction * cardStep, behavior: 'smooth' })
-  }, [])
+  const booksLayoutStyle = {
+    '--books-vr': 'calc((100vw / 1440 * 16 * 0.5 + 8px + 100vh / 933 * 16 * 0.5 + 8px) / 2 / 16)',
+    '--books-grid-gutter-width': 'calc(20 * var(--books-vr))',
+    '--books-grid-column-width': 'calc((100vw - (var(--books-grid-gutter-width) * 13)) / 12)',
+    '--books-grid-unit': 'calc(var(--books-grid-column-width) + var(--books-grid-gutter-width))',
+  } as CSSProperties
 
   return (
-    <section id="books" className="bg-white px-6 md:px-12 py-20 md:py-28">
-      <div className="max-w-[1200px] mx-auto">
-        <SectionTitle
-          title="No manual bookkeeping"
-          sub="No manual entries, no raw logs. Vestry translates natural language directly into structured, verified ledger entries."
-        />
-      </div>
-
-      <div className="relative left-1/2 mt-12 w-screen -translate-x-1/2 overflow-hidden">
-        <div
-          ref={scrollerRef}
-          className="overflow-x-auto scroll-smooth snap-x snap-mandatory overscroll-x-contain [scrollbar-width:none] [&::-webkit-scrollbar]:hidden"
-          style={{ scrollPaddingInline: carouselGutter }}
-          aria-label="Bookkeeping feature cards"
-        >
-          <ul className="grid grid-flow-col gap-5 pb-12" style={{ paddingInline: carouselGutter }}>
-            <li data-books-card className="snap-start h-full" style={{ width: bookCardWidth }}>
-              <FeatureBlock
-                title="Smart pattern mapping."
-                body="Natural inputs are instantly mapped to your multi-account ledger structure. Vestry automatically identifies merchant patterns, category rules, and payment accounts based on your history."
-                textFooterGap="loose"
-                textFooter={
-                  <div className="flex flex-col gap-3">
-                    <ChatComposer />
-                  </div>
-                }
-                bottomFooter={<DirectBookingChecklist />}
-              >
-                <div className="flex flex-col gap-5">
-                  <ToolPermissionCard
-                    proposalGroup={DEMO_BOOKING_GROUP}
-                    messageId={1}
-                    canAct
-                    hideActions
-                    compactTransactionTable
-                    onApproveProposalGroup={noop}
-                    onRejectProposalGroup={noop}
-                  />
-                </div>
-              </FeatureBlock>
-            </li>
-
-            <li
-              data-books-card
-              className="snap-start h-full"
-              style={{ width: bookCardWidthNarrow }}
-            >
-              <FeatureBlock
-                delay={0.03}
-                layout="stack"
-                title="Interactive validation, zero guesswork."
-                body="To maintain absolute ledger integrity, Vestry never guesses or assumes when details are missing. It prompts you with targeted micro-questions to clarify splits, cards, or terms before any entry is committed."
-              >
-                <AskQuestionToolShowcase />
-              </FeatureBlock>
-            </li>
-
-            <li data-books-card className="snap-start h-full" style={{ width: bookCardWidth }}>
-              <FeatureBlock
-                title="Debt and amortization schedules."
-                body="Complex structures like interest-free installment loans are handled automatically. Vestry maps outstanding liabilities on your balance sheet and sets up the 12-month payment schedule from a single sentence."
-                textFooterGap="loose"
-                textFooter={
-                  <div className="flex flex-col gap-4">
-                    <UserBubble tone="paper">
-                      I bought an iPhone 17 Pro for HK$10,999 on my usual instalment card, split
-                      into 12 interest-free monthly payments starting today.
-                    </UserBubble>
-                    <AssistantBubble>
-                      Split across 12 monthly payments on the instalment card.
-                    </AssistantBubble>
-                  </div>
-                }
-                bottomFooter={<InstallmentSetupChecklist />}
-              >
-                <div className="flex flex-col gap-5">
-                  <ToolPermissionCard
-                    proposalGroup={DEMO_INSTALLMENT_GROUP}
-                    messageId={2}
-                    canAct
-                    hideActions
-                    onApproveProposalGroup={noop}
-                    onRejectProposalGroup={noop}
-                  />
-                </div>
-              </FeatureBlock>
-            </li>
-
-            <li data-books-card className="snap-start h-full" style={{ width: bookCardWidth }}>
-              <FeatureBlock
-                reverse
-                delay={0.04}
-                title="Subscription and commitment planning."
-                body="Recurring expenses are automatically mapped to their billing cycles, card statement dates, and posting rules, locking future cash commitments onto your balance sheet."
-                textFooterGap="loose"
-                textFooter={
-                  <div className="flex flex-col gap-4">
-                    <UserBubble tone="paper">
-                      I subscribed to Netflix today for HK$78 per month.
-                    </UserBubble>
-                    <AssistantBubble>
-                      Netflix matched to HSBC Premier Mastercard and a monthly billing cycle.
-                    </AssistantBubble>
-                  </div>
-                }
-              >
-                <ToolPermissionCard
-                  proposalGroup={DEMO_SUBSCRIPTION_GROUP}
-                  messageId={3}
-                  canAct
-                  hideActions
-                  onApproveProposalGroup={noop}
-                  onRejectProposalGroup={noop}
-                />
-              </FeatureBlock>
-            </li>
-
-            <li
-              data-books-card
-              className="snap-start h-full"
-              style={{ width: bookCardWidthNarrow }}
-            >
-              <FeatureBlock
-                layout="stack-visual-first"
-                title="Continuous improvement, built into your books."
-                body="Vestry learns from your spending patterns, flags mismatches, and sharpens account, category, and tag mappings over time."
-              >
-                <div className="w-full">
-                  <MatchVignette />
-                </div>
-              </FeatureBlock>
-            </li>
-
-            <li
-              data-books-card
-              className="snap-start h-full"
-              style={{ width: bookCardWidthNarrow }}
-            >
-              <FeatureBlock
-                layout="stack-visual-first"
-                delay={0.04}
-                title="Evidence trails for every match."
-                body="The historical entries behind each suggestion stay separate and inspectable, so you can see exactly why Vestry chose an account, category, or tag."
-              >
-                <div className="w-full">
-                  <MatchEvidenceVignette />
-                </div>
-              </FeatureBlock>
-            </li>
-
-            <li
-              data-books-card
-              className="snap-start h-full"
-              style={{ width: bookCardWidthNarrow }}
-            >
-              <FeatureBlock
-                layout="stack"
-                delay={0.05}
-                title="Mention any account, mid-sentence."
-                body="Type @ to pull up a live picker of your cards and accounts. Vestry resolves the exact ledger target inline, so every entry posts to the right place — no menus, no ambiguity."
-              >
-                <MentionShowcase />
-              </FeatureBlock>
-            </li>
-          </ul>
+    <section
+      id="books"
+      className="landing-icomat-cover-section -mt-24 bg-white pb-20 pt-44 md:-mt-32 md:pb-28 md:pt-60"
+      style={booksLayoutStyle}
+    >
+      <ScrollReveal className="w-full px-[var(--books-grid-gutter-width)]">
+        <div className="w-full lg:w-[calc(var(--books-grid-unit)*4)]">
+          <p className="text-[13px] font-semibold leading-none tracking-tight text-zinc-500 md:text-[14px]">
+            Operating model
+          </p>
+          <h2 className="mt-5 text-[34px] font-semibold leading-[0.98] tracking-[-0.02em] text-zinc-950 text-balance md:text-[50px] lg:text-[clamp(50px,calc(42*var(--books-vr)),60px)]">
+            You shouldn't have to choose between the convenience of auto-sync and the absolute
+            correctness of a manual ledger.
+          </h2>
         </div>
 
-        <div
-          className="mx-auto flex max-w-[1200px] justify-end gap-3 px-0"
-          style={{ paddingInline: carouselGutter }}
-        >
-          <button
-            type="button"
-            onClick={() => scrollBooks(-1)}
-            className="inline-flex size-11 items-center justify-center rounded-full bg-zinc-100 text-zinc-500 transition hover:bg-zinc-200 hover:text-zinc-800 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-zinc-900/15"
-            aria-label="Previous bookkeeping card"
-          >
-            <HugeiconsIcon icon={ArrowLeft01Icon} size={20} strokeWidth={2.25} aria-hidden />
-          </button>
-          <button
-            type="button"
-            onClick={() => scrollBooks(1)}
-            className="inline-flex size-11 items-center justify-center rounded-full bg-zinc-100 text-zinc-500 transition hover:bg-zinc-200 hover:text-zinc-800 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-zinc-900/15"
-            aria-label="Next bookkeeping card"
-          >
-            <HugeiconsIcon icon={ArrowRight01Icon} size={20} strokeWidth={2.25} aria-hidden />
-          </button>
+        <div className="mt-24 flex flex-col gap-7 text-[15px] font-semibold leading-[1.2] tracking-[-0.01em] text-zinc-500 md:mt-28 md:text-[17px] lg:ml-[calc(var(--books-grid-unit)*4)] lg:mt-[calc(113*var(--books-vr))] lg:flex-row lg:gap-[var(--books-grid-unit)] lg:text-[clamp(16px,calc(15*var(--books-vr)),19px)]">
+          <div className="w-full space-y-5 lg:w-[calc(var(--books-grid-unit)*3)]">
+            <p className="text-zinc-800">
+              Vestry gives you the absolute control of a manual ledger, without the manual work.
+            </p>
+            <p>
+              We provide an end-to-end solution that turns messy multi-region data into a pristine,
+              self-correcting ledger.
+            </p>
+            <p>
+              Our proprietary system combines matching algorithms, context memory, and deterministic
+              validation into one controlled ledger workflow.
+            </p>
+            <p>
+              It is tailored to your workflow. We automate the tedious parts while keeping you in
+              total control.
+            </p>
+          </div>
+
+          <div className="w-full space-y-5 lg:w-[calc(var(--books-grid-unit)*3-var(--books-grid-gutter-width))]">
+            <p className="text-zinc-800">For people managing wealth across multiple regions:</p>
+            <div>
+              <h3 className="text-zinc-900">Solid foundations</h3>
+              <p className="mt-1">
+                A broken API might delay a background sync, but it won't touch your core ledger,
+                your history, or your audit trail.
+              </p>
+            </div>
+            <div>
+              <h3 className="text-zinc-900">All your assets in one place</h3>
+              <p className="mt-1">
+                Bring offshore accounts, foreign brokerages, multi-currency flows, private holdings,
+                and local tax profiles into a single view.
+              </p>
+            </div>
+            <div>
+              <h3 className="text-zinc-900">Lower costs and zero lag</h3>
+              <p className="mt-1">
+                Vestry runs financial logic locally. This avoids the latency, state errors, and high
+                API costs of routing raw data through external models.
+              </p>
+            </div>
+          </div>
         </div>
-      </div>
+
+        <div className="mt-24 flex flex-col gap-6 text-[15px] font-semibold leading-[1.08] tracking-[-0.01em] md:mt-28 md:text-[17px] lg:ml-[calc(var(--books-grid-unit)*4)] lg:mt-[calc(150*var(--books-vr))] lg:flex-row lg:gap-[calc(21*var(--books-vr))] lg:text-[clamp(16px,calc(17*var(--books-vr)),22px)]">
+          <div className="w-full text-zinc-400 lg:w-[calc(var(--books-grid-unit)*4)]">
+            <p className="rounded-[6px] bg-zinc-100 px-6 py-4 font-mono text-[12px] font-medium uppercase leading-none tracking-[0.08em] text-zinc-500 md:text-[13px]">
+              Others
+            </p>
+            <ul className="mt-8 divide-y divide-zinc-200/80">
+              <li className="py-5">Fragmented financial records</li>
+              <li className="py-5">Broken syncs</li>
+              <li className="py-5">External models rebuilding state</li>
+            </ul>
+          </div>
+
+          <div className="w-full text-zinc-950 lg:w-[calc(var(--books-grid-unit)*4)]">
+            <p className="rounded-[6px] bg-zinc-950 px-6 py-4 font-mono text-[12px] font-medium uppercase leading-none tracking-[0.08em] text-white md:text-[13px]">
+              The Vestry Way
+            </p>
+            <ul className="mt-8 divide-y divide-zinc-300">
+              <li className="py-5">User-owned ledger state</li>
+              <li className="py-5">Local deterministic financial logic</li>
+              <li className="py-5">Validated execution environment</li>
+            </ul>
+          </div>
+        </div>
+      </ScrollReveal>
     </section>
   )
 }
@@ -2943,12 +2083,31 @@ export function CitationSpotlightSection() {
   })
   const revealY = useTransform(scrollYProgress, [0, 0.99], ['-34%', '0%'])
 
+  useLayoutEffect(() => {
+    const root = revealRef.current
+    if (!root) return
+
+    const reduceMotionQuery = window.matchMedia('(prefers-reduced-motion: reduce)')
+    let cleanup = setupCitationAdvantageTransitionAnimation(root, reduceMotionQuery.matches)
+
+    const handleReduceMotionChange = () => {
+      cleanup()
+      cleanup = setupCitationAdvantageTransitionAnimation(root, reduceMotionQuery.matches)
+    }
+
+    reduceMotionQuery.addEventListener('change', handleReduceMotionChange)
+    return () => {
+      reduceMotionQuery.removeEventListener('change', handleReduceMotionChange)
+      cleanup()
+    }
+  }, [])
+
   return (
     <section
       ref={revealRef}
       id="citation"
       data-landing-nav-theme="dark"
-      className="landing-icomat-reveal-section relative overflow-hidden bg-zinc-950 px-6 pb-32 pt-52 md:px-12 md:pb-44 md:pt-72 lg:pt-80"
+      className="landing-icomat-reveal-section relative overflow-hidden bg-zinc-950 px-6 pb-64 pt-52 md:px-12 md:pb-80 md:pt-72 lg:pb-96 lg:pt-80"
     >
       <div className="pointer-events-none absolute inset-0 z-0" aria-hidden>
         <img
@@ -2992,9 +2151,7 @@ export function CitationSpotlightSection() {
         </ScrollReveal>
 
         <ScrollReveal y={34} delay={0.06} className="mx-auto mt-24 max-w-[760px] md:mt-32">
-          <p className="mb-3 text-[14px] font-medium leading-none text-zinc-500">
-            The difference
-          </p>
+          <p className="mb-3 text-[14px] font-medium leading-none text-zinc-500">The difference</p>
           <p className="text-[20px] font-semibold leading-[1.18] text-zinc-500 md:text-[24px]">
             <span className="text-zinc-300">Ledger-native design.</span> Because Vestry is built on
             the ledger, numbers are never just floating figures. They move through your workflow as
@@ -3005,41 +2162,120 @@ export function CitationSpotlightSection() {
         <ScrollReveal
           y={36}
           delay={0.08}
-          className="mx-auto mt-32 grid w-full gap-14 md:mt-44 md:max-w-[calc(100%_-_288px)] md:grid-cols-[0.9fr_1fr] md:gap-24 lg:gap-36"
+          className="landing-advantage-transition-trigger mx-auto mt-32 w-full md:mt-44 md:max-w-[calc(100%_-_288px)]"
         >
-          <div className="max-w-[500px]">
-            <p className="text-[18px] font-semibold leading-tight text-zinc-300 md:text-[20px]">
-              Our advantage
-            </p>
-            <h2 className="mt-6 text-[40px] font-semibold leading-[0.95] text-zinc-200 text-balance md:text-[60px] lg:text-[72px]">
-              Ledger-native Intelligence
-            </h2>
-            <p className="mt-8 text-[20px] font-semibold leading-[1.1] text-zinc-400 md:text-[24px]">
-              By treating accounts, assets, tax identities, and decision histories as structured
-              objects, the platform creates a bounded financial state space for AI models. This
-              setup ensures that while the model works within a safe, structured arena, all
-              simulation and execution remain strictly deterministic.
-            </p>
-          </div>
+          <div className="landing-advantage-transition-content grid w-full gap-14 md:grid-cols-[0.9fr_1fr] md:gap-24 lg:gap-36">
+            <div className="max-w-[500px]">
+              <p className="text-[18px] font-semibold leading-tight text-zinc-300 md:text-[20px]">
+                Our advantage
+              </p>
+              <h2 className="mt-6 text-[40px] font-semibold leading-[0.95] text-zinc-200 text-balance md:text-[60px] lg:text-[72px]">
+                Ledger-native Intelligence
+              </h2>
+              <p className="mt-8 text-[20px] font-semibold leading-[1.1] text-zinc-400 md:text-[24px]">
+                By treating accounts, assets, tax identities, and decision histories as structured
+                objects, the platform creates a bounded financial state space for AI models. This
+                setup ensures that while the model works within a safe, structured arena, all
+                simulation and execution remain strictly deterministic.
+              </p>
+            </div>
 
-          <div className="max-w-[660px] md:justify-self-end md:pt-1">
-            <div className="space-y-9">
-              {LEDGER_ADVANTAGE_POINTS.map((point) => (
-                <div key={point.title}>
-                  <h3 className="text-[20px] font-semibold leading-none text-zinc-200 md:text-[22px]">
-                    {point.title}
-                  </h3>
-                  <p className="mt-2 text-[19px] font-semibold leading-[1.06] text-zinc-500 md:text-[21px]">
-                    {point.body}
-                  </p>
-                </div>
-              ))}
+            <div className="max-w-[660px] md:justify-self-end md:pt-1">
+              <div className="space-y-9">
+                {LEDGER_ADVANTAGE_POINTS.map((point) => (
+                  <div key={point.title}>
+                    <h3 className="text-[20px] font-semibold leading-none text-zinc-200 md:text-[22px]">
+                      {point.title}
+                    </h3>
+                    <p className="mt-2 text-[19px] font-semibold leading-[1.06] text-zinc-500 md:text-[21px]">
+                      {point.body}
+                    </p>
+                  </div>
+                ))}
+              </div>
             </div>
           </div>
         </ScrollReveal>
       </motion.div>
     </section>
   )
+}
+
+function citationAdvantageTransitionClamp(value: number, min = 0, max = 1) {
+  return Math.min(max, Math.max(min, value))
+}
+
+function citationAdvantageTransitionMapRange(
+  inMin: number,
+  inMax: number,
+  value: number,
+  outMin: number,
+  outMax: number,
+  clampValue = true
+) {
+  const normalized = (value - inMin) / (inMax - inMin)
+  const mapped = outMin + normalized * (outMax - outMin)
+  return clampValue
+    ? citationAdvantageTransitionClamp(mapped, Math.min(outMin, outMax), Math.max(outMin, outMax))
+    : mapped
+}
+
+function getCitationAdvantageEarlyExitProgress(element: HTMLElement) {
+  const rect = element.getBoundingClientRect()
+  const start = window.innerHeight * 0.86
+  return citationAdvantageTransitionClamp((start - rect.top) / (rect.height + start))
+}
+
+function setupCitationAdvantageTransitionAnimation(
+  root: HTMLElement,
+  reduceMotion: boolean
+): () => void {
+  const trigger = root.querySelector<HTMLElement>('.landing-advantage-transition-trigger')
+  const content = root.querySelector<HTMLElement>('.landing-advantage-transition-content')
+
+  if (!trigger || !content) {
+    return () => {}
+  }
+
+  const viewportQuery = window.matchMedia('(max-width: 767px)')
+  gsap.set(content, { scale: 1, yPercent: 0, transformOrigin: 'center center' })
+
+  if (reduceMotion) {
+    gsap.set(content, { clearProps: 'transform' })
+    return () => {
+      gsap.set(content, { clearProps: 'transform' })
+    }
+  }
+
+  let animationFrame = 0
+  let disposed = false
+
+  const update = () => {
+    const isMobile = viewportQuery.matches
+    const progress = getCitationAdvantageEarlyExitProgress(trigger)
+    const y = citationAdvantageTransitionMapRange(0, 1, progress, 0, 56)
+    const scale = isMobile ? 1 : citationAdvantageTransitionMapRange(0, 1, progress, 1, 0.76)
+    content.style.transform = `translate3d(0, ${y}%, 0) scale(${scale})`
+  }
+
+  const raf = () => {
+    if (disposed) return
+    update()
+    animationFrame = window.requestAnimationFrame(raf)
+  }
+
+  window.addEventListener('resize', update)
+  window.addEventListener('scroll', update, { passive: true })
+  update()
+  animationFrame = window.requestAnimationFrame(raf)
+
+  return () => {
+    disposed = true
+    window.cancelAnimationFrame(animationFrame)
+    window.removeEventListener('resize', update)
+    window.removeEventListener('scroll', update)
+    gsap.set(content, { clearProps: 'transform' })
+  }
 }
 
 // ---------------------------------------------------------------------------
