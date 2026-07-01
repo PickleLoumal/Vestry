@@ -61,11 +61,23 @@ class ToolPermissionResolution:
 
 class InMemoryToolPermissionStore:
     def __init__(self) -> None:
-        self._items: dict[tuple[str, str], PendingToolPermission] = {}
-        self._waiters: dict[tuple[str, str], asyncio.Future[ToolPermissionResolution]] = {}
+        self._items: dict[tuple[str, str, str], PendingToolPermission] = {}
+        self._waiters: dict[
+            tuple[str, str, str], asyncio.Future[ToolPermissionResolution]
+        ] = {}
+
+    @staticmethod
+    def _key(*, session_id: str, call_id: str, actor: str) -> tuple[str, str, str]:
+        return (actor, session_id, call_id)
 
     def put(self, pending: PendingToolPermission) -> PendingToolPermission:
-        self._items[(pending.session_id, pending.call_id)] = pending
+        self._items[
+            self._key(
+                session_id=pending.session_id,
+                call_id=pending.call_id,
+                actor=pending.actor,
+            )
+        ] = pending
         return pending
 
     def get(
@@ -75,7 +87,9 @@ class InMemoryToolPermissionStore:
         call_id: str,
         actor: str,
     ) -> PendingToolPermission:
-        pending = self._items.get((session_id, call_id))
+        pending = self._items.get(
+            self._key(session_id=session_id, call_id=call_id, actor=actor)
+        )
         if pending is None:
             raise KeyError(f"Pending tool permission {call_id!r} was not found")
         if pending.actor != actor:
@@ -90,8 +104,9 @@ class InMemoryToolPermissionStore:
         actor: str,
     ) -> PendingToolPermission:
         pending = self.get(session_id=session_id, call_id=call_id, actor=actor)
-        self._items.pop((session_id, call_id), None)
-        waiter = self._waiters.pop((session_id, call_id), None)
+        key = self._key(session_id=session_id, call_id=call_id, actor=actor)
+        self._items.pop(key, None)
+        waiter = self._waiters.pop(key, None)
         if waiter is not None and not waiter.done():
             waiter.cancel()
         return pending
@@ -104,7 +119,7 @@ class InMemoryToolPermissionStore:
         actor: str,
     ) -> ToolPermissionResolution:
         self.get(session_id=session_id, call_id=call_id, actor=actor)
-        key = (session_id, call_id)
+        key = self._key(session_id=session_id, call_id=call_id, actor=actor)
         waiter = self._waiters.get(key)
         if waiter is None or waiter.done():
             waiter = asyncio.get_running_loop().create_future()
@@ -126,7 +141,9 @@ class InMemoryToolPermissionStore:
         answers: dict[str, str] | None = None,
     ) -> bool:
         self.get(session_id=session_id, call_id=call_id, actor=actor)
-        waiter = self._waiters.get((session_id, call_id))
+        waiter = self._waiters.get(
+            self._key(session_id=session_id, call_id=call_id, actor=actor)
+        )
         if waiter is None or waiter.done():
             return False
         waiter.set_result(
@@ -213,7 +230,8 @@ class ToolPermissionRule:
         semantics = context.tool_def.semantics
         if (
             self.requires_user_interaction is not None
-            and semantics.requires_user_interaction is not self.requires_user_interaction
+            and semantics.requires_user_interaction
+            is not self.requires_user_interaction
         ):
             return False
 
