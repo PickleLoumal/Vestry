@@ -1,5 +1,6 @@
 import appleVisionProCaseUrl from '@/assets/apple-vision-pro-case-new.png'
 import cathayPacificLogoUrl from '@/assets/cathay-pacific-logo.svg'
+import citationBackgroundUrl from '@/assets/landing/citation-background.png'
 import shinjukuHotelRoomUrl from '@/assets/shinjuku-hotel-room.png'
 import tokyoMapUrl from '@/assets/tokyo-map.png'
 import { AccountCardPill } from '@/components/accounts/AccountCardPill'
@@ -18,7 +19,6 @@ import {
   ArrowDown01Icon,
   ArrowLeft01Icon,
   ArrowRight01Icon,
-  ArrowUp01Icon,
   Globe02Icon,
   InformationCircleIcon,
   Tick02Icon,
@@ -32,10 +32,11 @@ import {
   useScroll,
   useTransform,
 } from 'framer-motion'
+import { ArrowUp } from 'lucide-react'
 import { type ReactNode, startTransition, useCallback, useEffect, useRef, useState } from 'react'
 import { Link } from 'react-router-dom'
 import { StructuredDocumentRenderer } from '../widgets'
-import { FactSpan } from '../widgets/FactSpan'
+import { FactHoverCard, FactSpan } from '../widgets/FactSpan'
 import { DecisionModelingCarousel } from './DecisionModelingCarousel'
 import {
   EDUCATION_90_CONFIDENCE_ROLLFORWARD,
@@ -814,13 +815,7 @@ function ChatInputMock({
                 : 'bg-zinc-900 text-white hover:bg-zinc-800'
             )}
           >
-            <HugeiconsIcon
-              icon={ArrowUp01Icon}
-              size={21}
-              strokeWidth={1.5}
-              className="opacity-90"
-              aria-hidden
-            />
+            <ArrowUp size={21} strokeWidth={1.5} className="opacity-90" aria-hidden />
           </span>
         </div>
       </div>
@@ -2876,56 +2871,170 @@ const SPOTLIGHT_ANSWER_TYPOGRAPHY = [
   '[&_button]:!text-zinc-200',
 ].join(' ')
 
+const SPOTLIGHT_STATIC_CARDS = [
+  {
+    factId: 'liquid',
+    className: 'left-[-210px] top-[48px] scale-100',
+  },
+  {
+    factId: 'invested',
+    className: 'right-[-178px] top-[156px] scale-100',
+  },
+  {
+    factId: 'fitness_3m',
+    className: 'left-[96px] top-[486px] scale-100',
+  },
+] as const
+
+const spotlightVerificationByFactId = new Map(
+  DEMO_CHECKUP_VERIFICATIONS.map((verification) => [verification.fact_id, verification])
+)
+
+const LEDGER_ADVANTAGE_POINTS = [
+  {
+    title: 'Complete context',
+    body: 'Vestry consolidates financial facts, goals, account roles, and tax rules into a single ledger state, giving the model clear and complete boundaries.',
+  },
+  {
+    title: 'Efficient prompts',
+    body: 'The ledger isolates only the facts relevant to the current task. This minimizes prompt clutter and hallucination risks, while avoiding the cost of sending years of raw transaction history to the model.',
+  },
+  {
+    title: 'Deterministic validation',
+    body: 'Model outputs must compile directly into ledger operations. These operations then pass through deterministic validation checks to enforce permissions, resolve conflicts, and maintain audit integrity.',
+  },
+  {
+    title: 'Persistent context',
+    body: 'Vestry logs the context of every financial decision, capturing the underlying assumptions, why you accepted or ignored recommendations, and how multi-step plans should run.',
+  },
+  {
+    title: 'Scale without runaway costs',
+    body: 'As the ledger and decision history grow, the platform optimizes task routing, context reuse, and model selection. This structure makes the system more reliable over time, without causing token usage and compute costs to spike.',
+  },
+] as const
+
+function SpotlightStaticHoverCards() {
+  return (
+    <div className="pointer-events-none absolute inset-0 z-20 hidden lg:block" aria-hidden>
+      {SPOTLIGHT_STATIC_CARDS.map((card) => {
+        const fact = DEMO_CHECKUP_FACTS.find((item) => item.id === card.factId)
+        if (!fact) return null
+
+        return (
+          <div key={card.factId} className={cn('absolute origin-top-left', card.className)}>
+            <FactHoverCard
+              fact={fact}
+              verification={spotlightVerificationByFactId.get(card.factId)}
+              tone="glass"
+              className="w-[252px]"
+            />
+          </div>
+        )
+      })}
+    </div>
+  )
+}
+
 export function CitationSpotlightSection() {
   const revealRef = useRef<HTMLElement>(null)
   const { scrollYProgress } = useScroll({
     target: revealRef,
     offset: ['start end', 'start start'],
   })
-  const revealY = useTransform(scrollYProgress, [0, 0.99], ['-80%', '0%'])
+  const revealY = useTransform(scrollYProgress, [0, 0.99], ['-34%', '0%'])
 
   return (
     <section
       ref={revealRef}
       id="citation"
       data-landing-nav-theme="dark"
-      className="landing-icomat-reveal-section relative overflow-hidden bg-zinc-950 px-6 py-32 md:px-12 md:py-44"
+      className="landing-icomat-reveal-section relative overflow-hidden bg-zinc-950 px-6 pb-32 pt-52 md:px-12 md:pb-44 md:pt-72 lg:pt-80"
     >
+      <div className="pointer-events-none absolute inset-0 z-0" aria-hidden>
+        <img
+          src={citationBackgroundUrl}
+          alt=""
+          className="h-full w-full object-cover object-top opacity-70 saturate-[0.9]"
+        />
+        <div className="absolute inset-0 bg-zinc-950/32" />
+        <div className="absolute inset-0 bg-gradient-to-b from-zinc-950/5 via-zinc-950/42 to-zinc-950/92" />
+        <div className="absolute inset-0 bg-gradient-to-r from-zinc-950/38 via-transparent to-zinc-950/45" />
+      </div>
       <motion.div
-        className="landing-icomat-reveal-content relative z-10 mx-auto max-w-[1100px]"
+        className="landing-icomat-reveal-content relative z-10 w-full"
         style={{ y: revealY }}
       >
-        <ScrollReveal className="mx-auto max-w-[900px] text-center">
-          <p className="mb-2 text-[14px] font-medium tracking-tight text-[#FF791B] md:text-[15px]">
-            Citation
-          </p>
-          <h2 className="text-[44px] font-medium leading-[1.02] tracking-[-0.025em] text-white text-balance md:text-[72px]">
-            Tap any number. See exactly where it came from.
-          </h2>
-        </ScrollReveal>
-
-        <ScrollReveal y={32} delay={0.1} className="relative mx-auto mt-16 max-w-[760px] md:mt-20">
+        <ScrollReveal y={32} delay={0.1} className="relative mx-auto max-w-[760px]">
           {/* The real answer surface in full — no chrome, sitting directly on the
               black section. Its FactSpan numbers carry their own source popovers,
               so hovering any figure reveals its citation. */}
-          <div className="relative max-h-[760px] overflow-hidden">
-            <div className={SPOTLIGHT_ANSWER_TYPOGRAPHY}>
-              <StructuredDocumentRenderer
-                parts={SPOTLIGHT_ANSWER_PARTS}
-                facts={DEMO_CHECKUP_FACTS}
-                verifiedClaims={DEMO_CHECKUP_VERIFICATIONS}
-                factHoverTone="dark"
-                pinnedFactId="net_worth"
-              />
+          <div className="relative">
+            <div
+              className="relative max-h-[760px] overflow-hidden"
+              style={{
+                WebkitMaskImage:
+                  'linear-gradient(to bottom, transparent 0, black 56px, black calc(100% - 56px), transparent 100%)',
+                maskImage:
+                  'linear-gradient(to bottom, transparent 0, black 56px, black calc(100% - 56px), transparent 100%)',
+              }}
+            >
+              <div className={SPOTLIGHT_ANSWER_TYPOGRAPHY}>
+                <StructuredDocumentRenderer
+                  parts={SPOTLIGHT_ANSWER_PARTS}
+                  facts={DEMO_CHECKUP_FACTS}
+                  verifiedClaims={DEMO_CHECKUP_VERIFICATIONS}
+                  factHoverTone="dark"
+                />
+              </div>
             </div>
-            {/* Fade the top and bottom of the message into the black section. */}
-            <div className="pointer-events-none absolute inset-x-0 top-0 h-28 bg-gradient-to-b from-zinc-950 to-transparent" />
-            <div className="pointer-events-none absolute inset-x-0 bottom-0 h-28 bg-gradient-to-t from-zinc-950 to-transparent" />
+            <SpotlightStaticHoverCards />
+          </div>
+        </ScrollReveal>
+
+        <ScrollReveal y={34} delay={0.06} className="mx-auto mt-24 max-w-[760px] md:mt-32">
+          <p className="mb-3 text-[14px] font-medium leading-none text-zinc-500">
+            The difference
+          </p>
+          <p className="text-[20px] font-semibold leading-[1.18] text-zinc-500 md:text-[24px]">
+            <span className="text-zinc-300">Ledger-native design.</span> Because Vestry is built on
+            the ledger, numbers are never just floating figures. They move through your workflow as
+            active facts with their source attached, not as unlinked values.
+          </p>
+        </ScrollReveal>
+
+        <ScrollReveal
+          y={36}
+          delay={0.08}
+          className="mx-auto mt-32 grid w-full gap-14 md:mt-44 md:max-w-[calc(100%_-_288px)] md:grid-cols-[0.9fr_1fr] md:gap-24 lg:gap-36"
+        >
+          <div className="max-w-[500px]">
+            <p className="text-[18px] font-semibold leading-tight text-zinc-300 md:text-[20px]">
+              Our advantage
+            </p>
+            <h2 className="mt-6 text-[40px] font-semibold leading-[0.95] text-zinc-200 text-balance md:text-[60px] lg:text-[72px]">
+              Ledger-native Intelligence
+            </h2>
+            <p className="mt-8 text-[20px] font-semibold leading-[1.1] text-zinc-400 md:text-[24px]">
+              By treating accounts, assets, tax identities, and decision histories as structured
+              objects, the platform creates a bounded financial state space for AI models. This
+              setup ensures that while the model works within a safe, structured arena, all
+              simulation and execution remain strictly deterministic.
+            </p>
           </div>
 
-          {/* Chat input below the answer — dark, sitting on the black section. */}
-          <div className="mt-6">
-            <ChatInputMock dark placeholder="Ask a follow-up about your finances…" />
+          <div className="max-w-[660px] md:justify-self-end md:pt-1">
+            <div className="space-y-9">
+              {LEDGER_ADVANTAGE_POINTS.map((point) => (
+                <div key={point.title}>
+                  <h3 className="text-[20px] font-semibold leading-none text-zinc-200 md:text-[22px]">
+                    {point.title}
+                  </h3>
+                  <p className="mt-2 text-[19px] font-semibold leading-[1.06] text-zinc-500 md:text-[21px]">
+                    {point.body}
+                  </p>
+                </div>
+              ))}
+            </div>
           </div>
         </ScrollReveal>
       </motion.div>

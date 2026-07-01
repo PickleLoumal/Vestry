@@ -1,4 +1,5 @@
 export { LandingPage } from './landing'
+export { ArticlesPage } from './ArticlesPage'
 export { ResearchPage } from './ResearchPage'
 export { LoginPage } from './LoginPage'
 export { QuantPage } from './quant'

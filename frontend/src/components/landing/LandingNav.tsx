@@ -1,17 +1,17 @@
 import { VestryLogo } from '@/components/brand/VestryLogo'
 import { cn } from '@/lib/utils'
 import { useEffect, useState } from 'react'
-import { Link } from 'react-router-dom'
+import { Link, useLocation } from 'react-router-dom'
 import { useLandingNavOverDark } from './use-landing-nav-over-dark'
 
 const links = [
-  { href: '#citation', label: 'Citation' },
-  { href: '#books', label: 'Books' },
-  { href: '#budget', label: 'Budget' },
-  { href: '#memory', label: 'Memory' },
-  { href: '#goals', label: 'Goals' },
-  { href: '#ledger', label: 'Ledger' },
+  { to: '/', label: 'Product' },
+  { to: '/articles', label: 'Article' },
 ]
+
+function accessAnchorHref(pathname: string) {
+  return pathname === '/' ? '#access' : '/#access'
+}
 
 /**
  * True once the page has scrolled past a meaningful distance — roughly the
@@ -40,16 +40,24 @@ function LandingBrandMark({ overDark }: { overDark: boolean }) {
         className="size-8"
         imageClassName={cn('transition-[filter] duration-150', overDark && 'brightness-0 invert')}
       />
-      <span className="text-[15px] font-medium tracking-[-0.02em]">Vestry</span>
+      <span className="text-[15px] font-medium">Vestry</span>
     </>
   )
 }
 
-function NavActions({ overDark, compact = false }: { overDark: boolean; compact?: boolean }) {
+function NavActions({
+  overDark,
+  accessHref,
+  compact = false,
+}: {
+  overDark: boolean
+  accessHref: string
+  compact?: boolean
+}) {
   return (
     <div className="flex items-center gap-3">
       <a
-        href="#access"
+        href={accessHref}
         className={cn(
           'relative flex items-center justify-center text-center font-normal leading-[0.65rem] tracking-normal transition-colors duration-300 focus:outline-none',
           compact ? 'rounded-full px-3 py-1.5 text-[13px]' : 'rounded-md px-3.5 py-1.5 text-[14px]',
@@ -64,14 +72,19 @@ function NavActions({ overDark, compact = false }: { overDark: boolean; compact?
   )
 }
 
-export function LandingNav() {
-  const overDark = useLandingNavOverDark()
+type LandingNavTheme = 'auto' | 'light' | 'dark'
+
+export function LandingNav({ theme = 'auto' }: { theme?: LandingNavTheme }) {
+  const autoOverDark = useLandingNavOverDark()
+  const overDark = theme === 'auto' ? autoOverDark : theme === 'dark'
   const scrolled = useScrolled()
+  const { pathname } = useLocation()
+  const accessHref = accessAnchorHref(pathname)
 
   return (
     <>
-      <LandingTopNav overDark={overDark} />
-      <LandingPillNav overDark={overDark} visible={scrolled} />
+      <LandingTopNav overDark={overDark} accessHref={accessHref} />
+      <LandingPillNav overDark={overDark} visible={scrolled} accessHref={accessHref} />
     </>
   )
 }
@@ -83,7 +96,15 @@ export function LandingNav() {
  * (`transition: transform ease-out`). `inert` keeps the hidden pill out of the
  * tab order without unmounting it.
  */
-function LandingPillNav({ overDark, visible }: { overDark: boolean; visible: boolean }) {
+function LandingPillNav({
+  overDark,
+  visible,
+  accessHref,
+}: {
+  overDark: boolean
+  visible: boolean
+  accessHref: string
+}) {
   return (
     <div
       aria-hidden={!visible}
@@ -109,7 +130,7 @@ function LandingPillNav({ overDark, visible }: { overDark: boolean; visible: boo
           >
             <LandingBrandMark overDark={overDark} />
           </Link>
-          <NavActions overDark={overDark} compact />
+          <NavActions overDark={overDark} accessHref={accessHref} compact />
         </div>
       </div>
     </div>
@@ -121,7 +142,13 @@ function LandingPillNav({ overDark, visible }: { overDark: boolean; visible: boo
  * with the hero instead of staying pinned — matching Apple's global nav, which
  * sits at the document top and disappears as the page scrolls.
  */
-function LandingTopNav({ overDark }: { overDark: boolean }) {
+function LandingTopNav({
+  overDark,
+  accessHref,
+}: {
+  overDark: boolean
+  accessHref: string
+}) {
   return (
     <header
       className={cn(
@@ -146,9 +173,9 @@ function LandingTopNav({ overDark }: { overDark: boolean }) {
 
               <ul className="flex list-none items-center justify-start p-0">
                 {links.map((l) => (
-                  <li key={l.href} className="list-none shrink-0">
-                    <a
-                      href={l.href}
+                  <li key={l.to} className="list-none shrink-0">
+                    <Link
+                      to={l.to}
                       className={cn(
                         'inline-flex h-11 w-max cursor-pointer items-center justify-center rounded-md px-3 text-[14px] font-normal leading-none tracking-normal transition-colors duration-150 focus:outline-none',
                         overDark
@@ -157,13 +184,13 @@ function LandingTopNav({ overDark }: { overDark: boolean }) {
                       )}
                     >
                       {l.label}
-                    </a>
+                    </Link>
                   </li>
                 ))}
               </ul>
             </div>
 
-            <NavActions overDark={overDark} />
+            <NavActions overDark={overDark} accessHref={accessHref} />
           </div>
 
           <div className="flex w-full items-center justify-between gap-4 lg:hidden">
@@ -171,7 +198,7 @@ function LandingTopNav({ overDark }: { overDark: boolean }) {
               <LandingBrandMark overDark={overDark} />
             </Link>
             <a
-              href="#access"
+              href={accessHref}
               className={cn(
                 'relative flex h-[34px] items-center justify-center rounded-md px-4 text-center text-[14px] font-normal leading-none tracking-normal transition-colors duration-300 focus:outline-none',
                 overDark

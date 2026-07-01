@@ -1,12 +1,11 @@
 import heroBackgroundUrl from '@/assets/landing/hero-background.jpg'
 import heroBackgroundVideoUrl from '@/assets/landing/hero-background.mp4'
 import type { AnalysisPart, FactRow, VerifiedClaim } from '@/shared/api/streaming'
+import { ArrowUp } from 'lucide-react'
+import { useEffect, useLayoutEffect, useRef, useState } from 'react'
 import { gsap } from 'gsap'
 import Lenis from 'lenis'
 import 'lenis/dist/lenis.css'
-import { ArrowUp01Icon } from '@hugeicons/core-free-icons'
-import { HugeiconsIcon } from '@hugeicons/react'
-import { useEffect, useLayoutEffect, useRef, useState } from 'react'
 import { StructuredDocumentRenderer } from '../widgets'
 import { ParticleRing } from './ParticleRing'
 import {
@@ -168,13 +167,7 @@ function TypingPrompt() {
         <span className="ml-0.5 inline-block h-[1em] w-px -translate-y-[0.06em] animate-pulse bg-white/80 align-middle" />
       </span>
       <span className="group flex size-7 shrink-0 items-center justify-center rounded-full bg-white/20 text-white transition-colors duration-150">
-        <HugeiconsIcon
-          icon={ArrowUp01Icon}
-          size={21}
-          strokeWidth={1.5}
-          className="opacity-90"
-          aria-hidden
-        />
+        <ArrowUp size={21} strokeWidth={1.5} className="opacity-90" aria-hidden />
       </span>
     </div>
   )

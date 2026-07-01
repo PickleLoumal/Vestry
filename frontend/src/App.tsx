@@ -13,6 +13,7 @@ import { useMarketData } from './hooks'
 import {
   AccountDetailPage,
   AccountsPage,
+  ArticlesPage,
   BloombergQuantPage,
   BudgetingPage,
   CategoriesPage,
@@ -55,6 +56,7 @@ function AppContent() {
   return (
     <Routes>
       <Route path="/" element={<LandingPage />} />
+      <Route path="/articles" element={<ArticlesPage />} />
       <Route path="/research" element={<ResearchPage />} />
       <Route path="/login" element={<LoginPage />} />
       <Route

@@ -1,6 +1,7 @@
 import './landing.css'
 import { ToolPermissionCardLookupDataProvider } from '@/pages/ChatPage/ToolPermissionCard'
 import { useEffect } from 'react'
+import { useLocation } from 'react-router-dom'
 import { CtaSection } from '../../components/landing/CtaSection'
 import { FaqSection } from '../../components/landing/FaqSection'
 import {
@@ -20,12 +21,25 @@ import { DEMO_LOOKUP_DATA } from '../../components/landing/mockData'
 // → cited, verified answers → a worked trip example → bookkeeping automation
 // → budgets → memory + Dream → goals → accordion FAQ → CTA.
 export function LandingPage() {
+  const location = useLocation()
+
   useEffect(() => {
-    window.scrollTo(0, 0)
     if ('scrollRestoration' in history) {
       history.scrollRestoration = 'manual'
     }
-  }, [])
+
+    if (!location.hash) {
+      window.scrollTo(0, 0)
+      return
+    }
+
+    const id = decodeURIComponent(location.hash.slice(1))
+    const frame = window.requestAnimationFrame(() => {
+      document.getElementById(id)?.scrollIntoView({ block: 'start' })
+    })
+
+    return () => window.cancelAnimationFrame(frame)
+  }, [location.hash])
 
   return (
     <div className="min-h-screen bg-white font-sans text-[16px] text-zinc-900 font-normal tracking-[-0.01em]">

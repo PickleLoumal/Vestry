@@ -312,6 +312,188 @@ const factHoverHeader = (fact: FactRow): FactHoverHeader => {
   }
 }
 
+const latexCalculationRows = new Map<string, FactHoverRow[]>([
+  [
+    'Sum of asset account balances',
+    [{ label: 'Formula', value: String.raw`A=\sum_{i=1}^{n}a_i`, tone: 'formula' }],
+  ],
+  [
+    'Sum of cash and demand-deposit balances',
+    [{ label: 'Formula', value: String.raw`L=\sum_{i=1}^{n}c_i`, tone: 'formula' }],
+  ],
+  [
+    'Sum of non-cash, interest-bearing balances',
+    [{ label: 'Formula', value: String.raw`I=\sum_{i=1}^{n}m_i`, tone: 'formula' }],
+  ],
+  [
+    'Sum of outstanding credit balances',
+    [{ label: 'Formula', value: String.raw`D=\sum_{i=1}^{n}d_i`, tone: 'formula' }],
+  ],
+  [
+    'Sum of all expense transactions',
+    [{ label: 'Formula', value: String.raw`E=\sum_{i=1}^{n}e_i`, tone: 'formula' }],
+  ],
+  [
+    'Running sum, month to date',
+    [{ label: 'Formula', value: String.raw`E_{\mathrm{MTD}}=\sum_{t=1}^{d}e_t`, tone: 'formula' }],
+  ],
+  [
+    'total assets − total liabilities',
+    [{ label: 'Formula', value: String.raw`NW=A-D`, tone: 'formula' }],
+  ],
+  ['income − spending', [{ label: 'Formula', value: String.raw`NCF=Y-E`, tone: 'formula' }]],
+  [
+    'net cash flow ÷ income',
+    [{ label: 'Formula', value: String.raw`s=\frac{NCF}{Y}`, tone: 'formula' }],
+  ],
+  [
+    'liquid assets ÷ monthly spending',
+    [{ label: 'Formula', value: String.raw`R=\frac{L}{E_m}`, tone: 'formula' }],
+  ],
+  [
+    'liquid assets ÷ monthly deficit',
+    [{ label: 'Formula', value: String.raw`R=\frac{L}{\Delta_m}`, tone: 'formula' }],
+  ],
+  [
+    'three months × monthly spending',
+    [{ label: 'Formula', value: String.raw`F=3E_m`, tone: 'formula' }],
+  ],
+  [
+    'liquid balance − reserve floor',
+    [{ label: 'Formula', value: String.raw`S=L-F`, tone: 'formula' }],
+  ],
+  [
+    'current liquid − lean trip cost',
+    [
+      {
+        label: 'Formula',
+        value: String.raw`L_{\mathrm{post}}=L-C_{\mathrm{lean}}`,
+        tone: 'formula',
+      },
+    ],
+  ],
+  [
+    'current liquid − planned trip cost',
+    [
+      {
+        label: 'Formula',
+        value: String.raw`L_{\mathrm{post}}=L-C_{\mathrm{plan}}`,
+        tone: 'formula',
+      },
+    ],
+  ],
+  [
+    'current liquid − premium trip cost',
+    [
+      {
+        label: 'Formula',
+        value: String.raw`L_{\mathrm{post}}=L-C_{\mathrm{premium}}`,
+        tone: 'formula',
+      },
+    ],
+  ],
+  [
+    'post-lean liquid ÷ monthly spending',
+    [
+      {
+        label: 'Formula',
+        value: String.raw`R_{\mathrm{lean}}=\frac{L_{\mathrm{post}}}{E_m}`,
+        tone: 'formula',
+      },
+    ],
+  ],
+  [
+    'post-standard liquid ÷ monthly spending',
+    [
+      {
+        label: 'Formula',
+        value: String.raw`R_{\mathrm{std}}=\frac{L_{\mathrm{post}}}{E_m}`,
+        tone: 'formula',
+      },
+    ],
+  ],
+  [
+    'post-premium liquid ÷ monthly spending',
+    [
+      {
+        label: 'Formula',
+        value: String.raw`R_{\mathrm{premium}}=\frac{L_{\mathrm{post}}}{E_m}`,
+        tone: 'formula',
+      },
+    ],
+  ],
+  [
+    'planned budget ÷ 10 days',
+    [{ label: 'Formula', value: String.raw`b_d=\frac{B}{10}`, tone: 'formula' }],
+  ],
+  [
+    'cash balances above transactional float',
+    [
+      {
+        label: 'Formula',
+        value: String.raw`C_{\mathrm{idle}}=C-C_{\mathrm{float}}`,
+        tone: 'formula',
+      },
+    ],
+  ],
+  [
+    'idle cash × time-deposit rate',
+    [
+      {
+        label: 'Formula',
+        value: String.raw`OC=C_{\mathrm{idle}}\times r_{\mathrm{TD}}`,
+        tone: 'formula',
+      },
+    ],
+  ],
+  [
+    'annual opportunity cost ÷ 12',
+    [{ label: 'Formula', value: String.raw`OC_m=\frac{OC}{12}`, tone: 'formula' }],
+  ],
+  [
+    'idle cash − reserve floor',
+    [
+      {
+        label: 'Formula',
+        value: String.raw`D_{\mathrm{deploy}}=C_{\mathrm{idle}}-F`,
+        tone: 'formula',
+      },
+    ],
+  ],
+  [
+    'Tranche A × time-deposit rate',
+    [{ label: 'Formula', value: String.raw`Y_A=T_A\times r_{\mathrm{TD}}`, tone: 'formula' }],
+  ],
+  [
+    'Tranche B × (1 + 7%)^5',
+    [{ label: 'Formula', value: String.raw`FV_B=T_B(1+0.07)^5`, tone: 'formula' }],
+  ],
+  [
+    '(Tranche A × deposit rate + Tranche B × index rate) ÷ deployable surplus',
+    [
+      {
+        label: 'Formula',
+        value: String.raw`r_p=\frac{T_A r_{\mathrm{TD}}+T_B r_{\mathrm{idx}}}{S_{\mathrm{deploy}}}`,
+        tone: 'formula',
+      },
+    ],
+  ],
+  [
+    'near-term tranche; locked 12 months at time-deposit rate',
+    [
+      { label: 'Formula', value: String.raw`T_A=C_{\mathrm{near}}`, tone: 'formula' },
+      { label: 'Window', value: '12-month lock' },
+    ],
+  ],
+  [
+    'long-term tranche; 3–5 year horizon at index expected return',
+    [
+      { label: 'Formula', value: String.raw`T_B=C_{\mathrm{long}}`, tone: 'formula' },
+      { label: 'Window', value: '3-5 year horizon' },
+    ],
+  ],
+])
+
 const factCalculationRows = (fact: FactRow): FactHoverRow[] => {
   const method = fact.calculation_method?.trim() ?? ''
   if (method === 'mean') {
@@ -366,6 +548,10 @@ const factCalculationRows = (fact: FactRow): FactHoverRow[] => {
       { label: 'Window', value: 'Proposed budget month' },
     ]
   }
+  const latexRows = latexCalculationRows.get(method)
+  if (latexRows) {
+    return latexRows
+  }
   const structuredRows = structuredCalculationRows(method)
   if (structuredRows.length > 0) {
     return structuredRows
@@ -373,7 +559,13 @@ const factCalculationRows = (fact: FactRow): FactHoverRow[] => {
   return fact.calculation_method ? [{ label: 'Calculation', value: humanizeMethod(method) }] : []
 }
 
-const FactFormula = ({ tex }: { tex: string }) => {
+const FactFormula = ({
+  tex,
+  tone = 'light',
+}: {
+  tex: string
+  tone?: 'light' | 'dark' | 'glass'
+}) => {
   const html = useMemo(
     () => katex.renderToString(tex, { displayMode: true, throwOnError: false }),
     [tex]
@@ -381,7 +573,12 @@ const FactFormula = ({ tex }: { tex: string }) => {
 
   return (
     <div
-      className="rounded-sm bg-zinc-50 px-2 py-1 text-center text-[11px] text-zinc-800 [&_.katex-display]:my-0 [&_.katex]:text-[1em]"
+      className={cn(
+        'rounded-sm px-2 py-1 text-center text-[11px] [&_.katex-display]:my-0 [&_.katex]:text-[1em]',
+        tone === 'light' && 'bg-zinc-50 text-zinc-800',
+        tone === 'dark' && 'bg-white/[0.06] text-zinc-100 ring-1 ring-white/10',
+        tone === 'glass' && 'bg-white/[0.08] text-zinc-100 ring-1 ring-white/10'
+      )}
       // biome-ignore lint/security/noDangerouslySetInnerHtml: KaTeX-generated markup from controlled formula strings.
       dangerouslySetInnerHTML={{ __html: html }}
     />
@@ -411,7 +608,7 @@ const FactVerificationIndicator = ({ verification }: { verification: VerifiedCla
  * The fact source popover body — the exact card shown on hover. Extracted so it
  * can be reused statically (e.g. landing spotlights) without duplicating style.
  */
-export type FactHoverTone = 'light' | 'dark'
+export type FactHoverTone = 'light' | 'dark' | 'glass'
 
 const FACT_HOVER_TONES: Record<
   FactHoverTone,
@@ -444,6 +641,16 @@ const FACT_HOVER_TONES: Record<
     divider: 'bg-white/10',
     rowLabel: 'text-zinc-500',
     rowValue: 'text-zinc-200',
+  },
+  glass: {
+    surface:
+      'border border-white/10 bg-zinc-950/48 text-zinc-100 shadow-[0_18px_54px_-18px_rgba(0,0,0,0.75),inset_0_1px_0_rgba(255,255,255,0.12)] backdrop-blur-2xl backdrop-saturate-150',
+    title: 'text-white',
+    subtitle: 'text-zinc-300/80',
+    groupLabel: 'text-zinc-300/45',
+    divider: 'bg-white/12',
+    rowLabel: 'text-zinc-300/45',
+    rowValue: 'text-zinc-100/90',
   },
 }
 
@@ -568,7 +775,7 @@ export const FactHoverCard = ({
                         <div className="flex flex-col gap-1">
                           <dt className={cn('text-[11px]', t.rowLabel)}>{item.label}</dt>
                           <dd>
-                            <FactFormula tex={item.value ?? ''} />
+                            <FactFormula tex={item.value ?? ''} tone={tone} />
                           </dd>
                         </div>
                       ) : (

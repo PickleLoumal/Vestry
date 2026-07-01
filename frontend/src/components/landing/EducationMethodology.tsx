@@ -6,7 +6,7 @@
  * The prose, structure, in-text citations (APA 7th), numbered equations, figures,
  * and tables follow the paper directly; every monetary figure is audited output
  * of the companion scripts, surfaced through `educationCapitalModel.ts` so the
- * article cannot drift from the engine. Serif body for a journal reading feel;
+ * article cannot drift from the engine. Editorial serif body for the article reading experience;
  * zinc grayscale; KaTeX restyled to inherit currentColor.
  */
 
@@ -63,13 +63,13 @@ function KatexInline({ tex }: { tex: string }) {
 function Equation({ tex, label }: { tex: string; label: string }) {
   const html = katex.renderToString(tex, { throwOnError: false, displayMode: true })
   return (
-    <div className="my-6 flex items-center gap-4">
+    <div className="my-8 flex items-center gap-4">
       <div
         className="min-w-0 flex-1 overflow-x-auto text-[15px] leading-none text-zinc-800 [&_.katex-display]:my-0 [&_.katex]:text-inherit"
         // biome-ignore lint/security/noDangerouslySetInnerHtml: KaTeX-generated markup from controlled formula strings.
         dangerouslySetInnerHTML={{ __html: html }}
       />
-      <span className="shrink-0 font-serif text-[13px] tabular-nums text-zinc-400">{label}</span>
+      <span className="shrink-0 font-sans text-[12px] tabular-nums text-zinc-400">{label}</span>
     </div>
   )
 }
@@ -82,29 +82,27 @@ function SectionHeading({ n, title, id }: { n: string; title: string; id?: strin
   return (
     <h2
       id={id}
-      className="mt-16 scroll-mt-24 border-b border-zinc-200 pb-2 font-serif text-[22px] font-semibold leading-tight tracking-tight text-zinc-950 md:text-[24px]"
+      className="mt-24 flex scroll-mt-28 items-center justify-center gap-4 text-center font-sans text-[13px] leading-none md:mt-28"
     >
-      <span className="mr-3 tabular-nums text-zinc-400">{n}</span>
-      {title}
+      <span className="h-px w-10 bg-zinc-300" aria-hidden />
+      <span className="font-semibold text-zinc-950">{n.padStart(2, '0')}</span>
+      <span className="font-serif text-[18px] font-normal italic leading-tight text-zinc-700 md:text-[20px]">
+        {title}
+      </span>
     </h2>
   )
 }
 
 function SubHeading({ n, title }: { n: string; title: string }) {
   return (
-    <h3 className="mt-10 font-serif text-[17px] font-semibold leading-snug tracking-tight text-zinc-900">
-      <span className="mr-2.5 tabular-nums text-zinc-400">{n}</span>
-      {title}
+    <h3 className="mt-12 font-sans text-[15px] font-semibold leading-snug text-zinc-900">
+      <span className="mr-3 text-zinc-500">{n}</span> {title}
     </h3>
   )
 }
 
 function P({ children }: { children: ReactNode }) {
-  return (
-    <p className="mt-4 font-serif text-[16px] leading-[1.72] tracking-[-0.003em] text-zinc-700">
-      {children}
-    </p>
-  )
+  return <p className="mt-5 font-serif text-[18px] leading-[1.82] text-zinc-700">{children}</p>
 }
 
 function Figure({
@@ -117,9 +115,9 @@ function Figure({
   children: ReactNode
 }) {
   return (
-    <figure className="my-8">
-      <div className="rounded-lg border border-zinc-200 bg-white p-5">{children}</div>
-      <figcaption className="mt-3 font-serif text-[13.5px] leading-[1.55] text-zinc-500">
+    <figure className="my-14">
+      <div className="border-y border-zinc-200 bg-white py-6">{children}</div>
+      <figcaption className="mt-4 font-serif text-[14px] leading-[1.55] text-zinc-500">
         <span className="font-semibold text-zinc-700">Figure {n}.</span> {caption}
       </figcaption>
     </figure>
@@ -128,7 +126,7 @@ function Figure({
 
 function TableCaption({ n, caption }: { n: number; caption: ReactNode }) {
   return (
-    <div className="mb-3 font-serif text-[13.5px] leading-[1.55] text-zinc-500">
+    <div className="mb-3 mt-10 font-serif text-[14px] leading-[1.55] text-zinc-500">
       <span className="font-semibold text-zinc-700">Table {n}.</span> {caption}
     </div>
   )
@@ -1372,13 +1370,13 @@ export function EducationMethodology() {
       </P>
 
       {/* ----------------------------------------------------------------- */}
-      <SectionHeading n="" title="References" id="references" />
-      <P>
-        All academic references were verified against primary sources (publisher pages, DOIs, or
-        original PDFs) at the integrity-verification stage; data and institutional sources are
-        listed separately. Citation style: APA 7th.
-      </P>
-      <h3 className="mt-8 font-serif text-[15px] font-semibold uppercase tracking-[0.06em] text-zinc-500">
+      <h2
+        id="references"
+        className="mt-24 scroll-mt-28 text-center font-serif text-[20px] font-normal italic leading-tight text-zinc-700 md:mt-28"
+      >
+        References
+      </h2>
+      <h3 className="mt-8 font-serif text-[17px] font-semibold leading-snug text-zinc-900">
         Academic references
       </h3>
       <ol className="mt-4 space-y-3">
@@ -1389,7 +1387,7 @@ export function EducationMethodology() {
           />
         ))}
       </ol>
-      <h3 className="mt-10 font-serif text-[15px] font-semibold uppercase tracking-[0.06em] text-zinc-500">
+      <h3 className="mt-10 font-serif text-[17px] font-semibold leading-snug text-zinc-900">
         Data and institutional sources
       </h3>
       <ol className="mt-4 space-y-3">
@@ -1397,13 +1395,6 @@ export function EducationMethodology() {
           <ReferenceItem key={`${reference.authors}-${reference.title}`} reference={reference} />
         ))}
       </ol>
-      <p className="mt-10 border-t border-zinc-200 pt-5 font-serif text-[12.5px] leading-[1.6] text-zinc-400">
-        Deterministic figures computed by{' '}
-        <code className="font-mono">worked_example_cashflows.py</code>; stochastic figures by{' '}
-        <code className="font-mono">monte_carlo_engine.py</code> (Python standard library, seeded,
-        byte-reproducible). FX: HK$7.8 / US$1. Figures are illustrative of the methodology, not
-        advice for any specific family.
-      </p>
     </div>
   )
 }
