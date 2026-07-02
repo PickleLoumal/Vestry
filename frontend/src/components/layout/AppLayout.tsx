@@ -161,14 +161,22 @@ interface AppLayoutProps {
 }
 
 /** Ask Vestry (no section label); Core Ledger (Overview + ledger surfaces); config; quant */
-function buildSidebarSections({ showMemory }: { showMemory: boolean }): SidebarSection[] {
+function buildSidebarSections({
+  showMemory,
+  showTools,
+}: {
+  showMemory: boolean
+  showTools: boolean
+}): SidebarSection[] {
   const configurationItems: MenuItem[] = [
     { text: 'Categories', href: '/categories', icon: Layers02Icon },
     { text: 'Budgeting', href: '/budgeting', icon: ChartHistogramIcon },
     { text: 'Savings', href: '/savings', icon: WalletDone02Icon },
     { text: 'Skills', href: '/skills', icon: File02Icon },
-    { text: 'Tools', href: '/tools', icon: LayoutAlignLeftIcon },
   ]
+  if (showTools) {
+    configurationItems.push({ text: 'Tools', href: '/tools', icon: LayoutAlignLeftIcon })
+  }
   if (showMemory) {
     // Current-user memory entry; backend scopes records through the signed user session.
     configurationItems.push({ text: 'Memory', href: '/memory', icon: Bookmark02Icon })
@@ -878,6 +886,7 @@ export function AppLayout({ marketData, marketLoading = false }: AppLayoutProps)
   const [currentDate, setCurrentDate] = useState('')
   const env = useEnvironmentContext()
   const { allTickerItems, safeIndex } = useHeaderMarketTicker(marketData)
+  const { me } = useUserAuth()
   const { status: adminStatus, me: adminMe } = useAdminAuth()
   // Show the Memory entry whenever curated memory isn't *known* to be off.
   // - loading / unauthed / expired -> show it; clicking lands on /memory and
@@ -885,9 +894,10 @@ export function AppLayout({ marketData, marketLoading = false }: AppLayoutProps)
   //   discoverable entry point for an operator who hasn't logged in yet.
   // - authed -> respect the `curated_enabled` feature flag from /admin/auth/me.
   const showMemoryEntry = adminStatus === 'authed' ? Boolean(adminMe?.curated_enabled) : true
+  const showToolsEntry = Boolean(me?.isAdmin)
   const sidebarSections = useMemo(
-    () => buildSidebarSections({ showMemory: showMemoryEntry }),
-    [showMemoryEntry]
+    () => buildSidebarSections({ showMemory: showMemoryEntry, showTools: showToolsEntry }),
+    [showMemoryEntry, showToolsEntry]
   )
 
   useEffect(() => {

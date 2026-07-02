@@ -7,7 +7,7 @@ Provides CRUD operations for daily bookkeeping with self-hosted ledger.
 from __future__ import annotations
 
 from datetime import date
-from typing import Any, Literal
+from typing import Literal
 
 from fastapi import APIRouter, Depends, HTTPException, Query
 
@@ -95,30 +95,6 @@ async def list_business_tags() -> BusinessTagsResponse:
                 payload["total_transactions_with_business_tag"]
             ),
         )
-    except Exception as exc:
-        if isinstance(exc, MissingFxRatesError):
-            raise missing_fx_http_exception(exc) from exc
-        raise HTTPException(status_code=502, detail=str(exc)) from exc
-
-
-@router.get("/raw", dependencies=[Depends(get_current_user)])
-async def transactions_raw(
-    page: int = Query(1, ge=1, description="Page number"),
-    limit: int = Query(50, ge=1, le=500, description="Records per page"),
-) -> dict[str, Any]:
-    """
-    Fetch raw transactions.
-
-    Args:
-        page: Page number (1-indexed).
-        limit: Maximum records per page.
-
-    Returns:
-        Raw transaction payload.
-    """
-    try:
-        repo = _get_repo()
-        return await repo.get_raw_page(page=page, limit=limit)
     except Exception as exc:
         if isinstance(exc, MissingFxRatesError):
             raise missing_fx_http_exception(exc) from exc

@@ -68,6 +68,17 @@ describe('customFetch', () => {
     expect(calls[0]?.init.credentials).toBe('omit')
   })
 
+  it('uses the admin CSRF header for generated admin mutations', async () => {
+    const { calls } = captureFetch(async () => makeJsonResponse(200, { ok: true }))
+
+    await customFetch('/admin/accounts/reconcile-opening', { method: 'POST' })
+
+    const headers = new Headers(calls[0]?.init.headers)
+    expect(headers.get('Authorization')).toBe('Bearer supabase-access-token')
+    expect(headers.get('X-Vestry-Admin')).toBe('1')
+    expect(headers.get('X-Vestry-User')).toBeNull()
+  })
+
   it('keeps local-app generated REST calls on local origin with cookie auth', async () => {
     vi.stubEnv('VITE_VESTRY_RUNTIME_MODE', 'local_app')
     const { calls } = captureFetch(async () => makeJsonResponse(200, { ok: true }))

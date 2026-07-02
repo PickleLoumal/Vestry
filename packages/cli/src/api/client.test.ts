@@ -1,9 +1,46 @@
 import assert from "node:assert/strict";
+import fs from "node:fs";
+import os from "node:os";
+import path from "node:path";
 import test from "node:test";
 
-import { runHeadless } from "../headless";
-import type { AnalysisSseEvent, ApiClient } from "./client";
+import { ApiClient, type AnalysisSseEvent } from "./client";
 import { parseAnalysisSseFrames } from "./client";
+
+const config = {
+  apiUrl: "https://api.example.test",
+  token: "cli-token",
+  configPath: "/tmp/vestry-cli-test-config.json"
+};
+
+const getHeader = (headers: HeadersInit | undefined, name: string): string | null => {
+  if (!headers) {
+    return null;
+  }
+  if (headers instanceof Headers) {
+    return headers.get(name);
+  }
+  if (Array.isArray(headers)) {
+    const match = headers.find(([key]) => key.toLowerCase() === name.toLowerCase());
+    return match?.[1] ?? null;
+  }
+  for (const [key, value] of Object.entries(headers)) {
+    if (key.toLowerCase() === name.toLowerCase()) {
+      return String(value);
+    }
+  }
+  return null;
+};
+
+const fetchHeadersFromCall = (input: RequestInfo | URL, init?: RequestInit): HeadersInit | undefined => {
+  if (init?.headers) {
+    return init.headers;
+  }
+  if (input instanceof Request) {
+    return input.headers;
+  }
+  return undefined;
+};
 
 const buildAnswerDeltaEvent = (delta: string): AnalysisSseEvent => ({
   event: "answer_delta",
@@ -132,112 +169,62 @@ test("parseAnalysisSseFrames ignores malformed and mismatched frames while prese
   }
 });
 
-test("runHeadless prints the terminal answer text in text mode", async () => {
-  const writes: string[] = [];
-  const originalWrite = process.stdout.write;
-  let seenPath = "";
-  let seenBody: unknown;
-
-  const events: AnalysisSseEvent[] = [
-    buildRunCompletedEvent("# Final\n\nStable runway")
-  ];
-
-  process.stdout.write = ((chunk: string | Uint8Array) => {
-    writes.push(typeof chunk === "string" ? chunk : Buffer.from(chunk).toString("utf8"));
-    return true;
-  }) as typeof process.stdout.write;
-
-  const api = {
-    async streamSse(path: string, body: unknown, onEvent: (event: AnalysisSseEvent) => void) {
-      seenPath = path;
-      seenBody = body;
-      for (const event of events) {
-        onEvent(event);
-      }
-    }
-  } as unknown as ApiClient;
-
-  try {
-    await runHeadless(api, {
-      query: "How is my runway?",
-      provider: "xai",
-      providerModel: "grok-4.3-latest",
-      sessionId: "session-1",
-      outputFormat: "text"
+test("ApiClient sends admin CSRF header for JSON admin mutations", async (t) => {
+  const originalFetch = globalThis.fetch;
+  const calls: Array<{ input: RequestInfo | URL; init?: RequestInit }> = [];
+  globalThis.fetch = async (input, init) => {
+    calls.push({ input, init });
+    return new Response(JSON.stringify({ ok: true }), {
+      status: 200,
+      headers: { "content-type": "application/json" }
     });
-  } finally {
-    process.stdout.write = originalWrite;
-  }
-
-  assert.equal(seenPath, "/agents/analyze/sse");
-  assert.deepEqual(seenBody, {
-    query: "How is my runway?",
-    provider: "xai",
-    provider_model: "grok-4.3-latest",
-    session_id: "session-1"
+  };
+  t.after(() => {
+    globalThis.fetch = originalFetch;
   });
-  assert.equal(writes.join(""), "# Final\n\nStable runway\n");
+
+  const api = new ApiClient(config);
+  await api.post("/admin/accounts/reconcile-opening");
+
+  assert.equal(calls.length, 1);
+  const headers = fetchHeadersFromCall(calls[0]!.input, calls[0]!.init);
+  assert.equal(getHeader(headers, "Authorization"), "Bearer cli-token");
+  assert.equal(getHeader(headers, "X-Vestry-Admin"), "1");
 });
 
-test("runHeadless falls back to streamed answer deltas when the terminal answer is blank", async () => {
-  const writes: string[] = [];
-  const originalWrite = process.stdout.write;
-
-  process.stdout.write = ((chunk: string | Uint8Array) => {
-    writes.push(typeof chunk === "string" ? chunk : Buffer.from(chunk).toString("utf8"));
-    return true;
-  }) as typeof process.stdout.write;
-
-  const api = {
-    async streamSse(_path: string, _body: unknown, onEvent: (event: AnalysisSseEvent) => void) {
-      onEvent(buildAnswerDeltaEvent("Runway\n\nYour runway is "));
-      onEvent(buildAnswerDeltaEvent("7.5 months remaining."));
-      onEvent(buildRunCompletedEvent(""));
-    }
-  } as unknown as ApiClient;
-
-  try {
-    await runHeadless(api, {
-      query: "How is my runway?",
-      outputFormat: "text"
+test("ApiClient sends admin CSRF header for multipart admin mutations", async (t) => {
+  const originalFetch = globalThis.fetch;
+  const calls: Array<{ input: RequestInfo | URL; init?: RequestInit }> = [];
+  globalThis.fetch = async (input, init) => {
+    calls.push({ input, init });
+    return new Response(JSON.stringify({ ok: true }), {
+      status: 200,
+      headers: { "content-type": "application/json" }
     });
-  } finally {
-    process.stdout.write = originalWrite;
-  }
+  };
+  t.after(() => {
+    globalThis.fetch = originalFetch;
+  });
 
-  assert.equal(writes.join(""), "Runway\n\nYour runway is 7.5 months remaining.\n");
-});
+  const tmpDir = fs.mkdtempSync(path.join(os.tmpdir(), "vestry-cli-"));
+  t.after(() => {
+    fs.rmSync(tmpDir, { recursive: true, force: true });
+  });
+  const csvPath = path.join(tmpDir, "cookie.csv");
+  fs.writeFileSync(csvPath, "date,amount\n2026-01-01,1\n", "utf-8");
 
-test("runHeadless throws the run_failed message when the runtime ends in failure", async () => {
-  const api = {
-    async streamSse(_path: string, _body: unknown, onEvent: (event: AnalysisSseEvent) => void) {
-      onEvent(buildRunFailedEvent("Synthesis returned no answer text."));
-    }
-  } as unknown as ApiClient;
-
-  await assert.rejects(
-    () =>
-      runHeadless(api, {
-      query: "How is my runway?",
-      outputFormat: "text"
-      }),
-    /Synthesis returned no answer text\./
+  const api = new ApiClient(config);
+  await api.postMultipart(
+    "/admin/reset/run",
+    "file",
+    csvPath,
+    { apply: "true" },
+    { "X-Vestry-Admin-Confirm": "RESET" }
   );
-});
 
-test("runHeadless throws when the stream ends without a terminal event", async () => {
-  const api = {
-    async streamSse(_path: string, _body: unknown, onEvent: (event: AnalysisSseEvent) => void) {
-      onEvent(buildAnswerDeltaEvent("Partial answer"));
-    }
-  } as unknown as ApiClient;
-
-  await assert.rejects(
-    () =>
-      runHeadless(api, {
-        query: "How is my runway?",
-        outputFormat: "text"
-      }),
-    /LangGraph stream ended without a terminal event\./
-  );
+  assert.equal(calls.length, 1);
+  const headers = fetchHeadersFromCall(calls[0]!.input, calls[0]!.init);
+  assert.equal(getHeader(headers, "Authorization"), "Bearer cli-token");
+  assert.equal(getHeader(headers, "X-Vestry-Admin"), "1");
+  assert.equal(getHeader(headers, "X-Vestry-Admin-Confirm"), "RESET");
 });

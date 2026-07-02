@@ -20,7 +20,7 @@ const LOG_STEPS = [
   { text: "Searching current price of new Apple Vision Pro...", time: 5.8 },
   { text: "Starting quant_deep_scan", time: 6.0 },
   { text: "Running deep financial scan (Standard Profile)", time: 6.2 },
-  { text: "Fetching transaction data from Firefly", time: 6.5 },
+  { text: "Fetching ledger transaction data", time: 6.5 },
   { text: "Starting quant_get_cashflow", time: 7.0 },
   { text: "Fetching cash flow (12 months)", time: 7.2 },
   { text: "Cash flow analysis complete", time: 8.0, highlight: true },

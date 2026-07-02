@@ -50,7 +50,7 @@ def test_chat_stream_context_round_trips_graph_metadata_shape() -> None:
         active_ledger_id=" demo ",
         enable_web_search=True,
         mentions=mentions,
-        surface="agents.analyze.sse",
+        surface="agents.ws.user_turn",
         parent_interaction_id="parent-1",
         branch_id="branch-1",
         branch_origin_id="origin-1",
@@ -62,7 +62,7 @@ def test_chat_stream_context_round_trips_graph_metadata_shape() -> None:
         "session_id": "sess-1",
         "actor": "dev-token",
         "user_id": "tenant-1",
-        "surface": "agents.analyze.sse",
+        "surface": "agents.ws.user_turn",
         "branch_id": "branch-1",
         "parent_interaction_id": "parent-1",
         "branch_origin_id": "origin-1",
@@ -101,7 +101,7 @@ def test_chat_stream_context_round_trips_graph_metadata_shape() -> None:
         "session_id": "sess-1",
         "actor": "dev-token",
         "user_id": "tenant-1",
-        "surface": "agents.analyze.sse",
+            "surface": "agents.ws.user_turn",
         "branch_id": "branch-1",
         "parent_interaction_id": "parent-1",
         "branch_origin_id": "origin-1",
@@ -193,7 +193,7 @@ def test_permission_resume_context_preserves_resume_payload_and_runtime_state() 
     assert metadata["session_id"] == "sess-resume"
     assert metadata["actor"] == "dev-token"
     assert metadata["user_id"] == "tenant-1"
-    assert metadata["surface"] == "agents.tool-permissions.resolve.sse"
+    assert metadata["surface"] == "agents.ws.tool_permission"
     assert metadata["provider"] == "xai"
     assert "native_web_search_enabled" not in metadata
     assert thaw_json_value(metadata["tool_runtime_state"]) == tool_runtime_state
@@ -209,7 +209,7 @@ def test_permission_resume_context_preserves_resume_payload_and_runtime_state() 
         "session_id": "sess-resume",
         "actor": "dev-token",
         "user_id": "tenant-1",
-        "surface": "agents.tool-permissions.resolve.sse",
+        "surface": "agents.ws.tool_permission",
         "provider": "xai",
     }
 

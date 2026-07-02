@@ -16,6 +16,12 @@ import { getSupabaseAccessToken } from '@/lib/supabaseClient'
 import type { ZodError, ZodSchema } from 'zod'
 import { getApiBaseUrl, isLocalAppMode } from './runtime'
 
+const UNSAFE_METHODS = new Set(['POST', 'PUT', 'PATCH', 'DELETE'])
+
+function isAdminPath(url: string): boolean {
+  return url === '/admin' || url.startsWith('/admin/')
+}
+
 /**
  * Custom error class for API errors.
  * Includes status code and parsed error body.
@@ -114,7 +120,10 @@ export async function customFetch<TResponse>(
     headers.set('Authorization', `Bearer ${accessToken}`)
   }
   const method = String(restOptions.method ?? 'GET').toUpperCase()
-  if (!['GET', 'HEAD', 'OPTIONS'].includes(method) && !headers.has('X-Vestry-User')) {
+  const isUnsafe = UNSAFE_METHODS.has(method)
+  if (isUnsafe && isAdminPath(url) && !headers.has('X-Vestry-Admin')) {
+    headers.set('X-Vestry-Admin', '1')
+  } else if (isUnsafe && !headers.has('X-Vestry-User')) {
     headers.set('X-Vestry-User', '1')
   }
 

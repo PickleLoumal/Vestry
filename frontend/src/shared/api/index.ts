@@ -7,7 +7,7 @@
  * - Types: Auto-generated from OpenAPI via Orval
  * - Hooks: Auto-generated React Query hooks via Orval
  * - Fetcher: Custom fetch wrapper with auth (fetcher.ts)
- * - Streaming: Hand-written SSE transport/parser (`streaming.ts`, `sse.ts`)
+ * - Runtime events: Hand-written Zod schemas used by the WebSocket client
  *
  * Usage:
  *   // Orval-generated hooks (preferred)
@@ -33,8 +33,8 @@ export * from './generated/endpoints/accounts/accounts'
 export * from './generated/endpoints/ledgers/ledgers'
 export * from './generated/endpoints/categories/categories'
 export * from './generated/endpoints/installments/installments'
-// Agent endpoints are intentionally not barrel-exported:
-// `/agents/analyze/sse` requires the hand-written SSE client instead of `customFetch`.
+// Agent endpoints are intentionally not barrel-exported; chat uses the
+// resident WebSocket transport in `ws.ts`.
 
 // Types (auto-generated from Pydantic models)
 export type * from './generated/model'
@@ -53,7 +53,7 @@ export { customFetch, ApiError, ValidationError } from './fetcher'
 export { apiClient } from './client'
 
 /** @deprecated Use Orval-generated hooks instead */
-export { useHealthCheck, useTransactionsRaw } from './hooks'
+export { useHealthCheck } from './hooks'
 
 // ============================================================================
 // Frontend-only Types (not from OpenAPI)
@@ -97,7 +97,7 @@ export type {
 } from './types'
 
 // ============================================================================
-// Streaming (Hand-written with Zod validation)
+// Runtime event schemas (Hand-written with Zod validation)
 // ============================================================================
 
 export {
@@ -116,10 +116,6 @@ export {
   // Verification Schemas (Guardian Phase 2)
   VerifiedClaimSchema,
   VerificationMapSchema,
-  // Parser
-  parseSseResponse,
-  createStreamRequest,
-  streamAgentChat,
 } from './streaming'
 
 export type {
@@ -132,12 +128,9 @@ export type {
   SourceRow,
   UsageSummary,
   ApprovalRow,
-  // Streaming types
+  // Runtime event types
   LogChunk as StreamLogChunk, // Aliased to avoid conflict with generated LogChunk
-  StreamParserOptions,
-  UseAgentStreamOptions,
   DataReference,
-  AnalysisSseEvent,
   AnswerDeltaEvent,
   ArtifactEvent,
   ArtifactPayload,
@@ -154,7 +147,6 @@ export type {
   RunOutput,
   RunStartedEvent,
   RuntimeStreamEvent,
-  SseParserOptions,
   TokenUsage,
   ToolCallEvent,
   ToolPermissionRequestEvent,

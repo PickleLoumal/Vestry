@@ -60,7 +60,6 @@ tests/test_memory_context_curated.py
 tests/test_memory_extractor_node.py
 tests/test_memory_service_curated_wiring.py
 tests/test_memory_taxonomy_prompts.py
-tests/test_orchestrator_agent_migration.py
 tests/test_orchestrator_prompts_exports_migration.py
 tests/test_orchestrator_tools_fact_registry.py
 tests/test_piggy_bank_account_exclusivity.py
@@ -237,7 +236,6 @@ vestry/infrastructure/rag/models.py
 vestry/infrastructure/rag/store.py
 vestry/infrastructure/rag/loaders/__init__.py
 vestry/infrastructure/rag/loaders/case_loader.py
-vestry/infrastructure/rag/loaders/charlie_loader.py
 vestry/infrastructure/repositories/__init__.py
 vestry/ledger/__init__.py
 vestry/ledger/db.py
@@ -261,7 +259,6 @@ vestry/ledger/repositories/transaction.py
 vestry/ledger/services/account_balance.py
 vestry/ledger/services/installment_exposure.py
 vestry/orchestrator/__init__.py
-vestry/orchestrator/agent.py
 vestry/orchestrator/ask_user_question.py
 vestry/orchestrator/citation_normalizer.py
 vestry/orchestrator/models.py

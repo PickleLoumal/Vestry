@@ -31,7 +31,6 @@ import {
   ProfilePage,
   QuantPage,
   ResearchPage,
-  RuntimeInspectorPage,
   SavingsPage,
   SkillsPage,
   SubscriptionDetailPage,
@@ -73,7 +72,6 @@ function AppContent() {
           <Route path="/goals" element={<GoalsPage />} />
           <Route path="/chat" element={<ChatPage />} />
           <Route path="/chat/history" element={<ChatSessionHistoryPage />} />
-          <Route path="/chat/runtime-inspector" element={<RuntimeInspectorPage />} />
           <Route path="/changelog" element={<ChangelogPage />} />
           <Route path="/accounts" element={<AccountsPage />} />
           <Route path="/accounts/:id" element={<AccountDetailPage />} />

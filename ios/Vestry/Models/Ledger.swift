@@ -3,11 +3,11 @@ import Foundation
 struct LedgerResponse: Decodable, Identifiable, Hashable {
     let id: String
     let name: String
-    let baseCurrency: String
-    let createdAt: String
-    let updatedAt: String?
+    let reportingCurrency: String
+    let createdAt: String?
 }
 
 struct LedgerListResponse: Decodable {
-    let ledgers: [LedgerResponse]
+    let items: [LedgerResponse]
+    let total: Int
 }

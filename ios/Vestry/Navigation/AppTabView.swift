@@ -16,11 +16,6 @@ struct AppTabView: View {
                         Label("Dashboard", systemImage: "chart.bar")
                     }
                 
-                ChatView()
-                    .tabItem {
-                        Label("AI Chat", systemImage: "bubble.left")
-                    }
-                
                 MoreView()
                     .tabItem {
                         Label("More", systemImage: "square.grid.2x2")

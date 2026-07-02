@@ -28,7 +28,7 @@ class KnowledgeStore:
         store = KnowledgeStore()
         await store.initialize()
         await store.upsert(entries)
-        results = await store.search("runway target", category="cfo", source="charlie")
+        results = await store.search("runway target", category="cfo", source="finance_reference")
     """
 
     def __init__(

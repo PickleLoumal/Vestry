@@ -46,13 +46,23 @@ export type getDashboardMarketDataMarketDashboardGetResponse200 = {
   status: 200
 }
 
+export type getDashboardMarketDataMarketDashboardGetResponse422 = {
+  data: HTTPValidationError
+  status: 422
+}
+
 export type getDashboardMarketDataMarketDashboardGetResponseSuccess =
   getDashboardMarketDataMarketDashboardGetResponse200 & {
     headers: Headers
   }
+export type getDashboardMarketDataMarketDashboardGetResponseError =
+  getDashboardMarketDataMarketDashboardGetResponse422 & {
+    headers: Headers
+  }
 
 export type getDashboardMarketDataMarketDashboardGetResponse =
-  getDashboardMarketDataMarketDashboardGetResponseSuccess
+  | getDashboardMarketDataMarketDashboardGetResponseSuccess
+  | getDashboardMarketDataMarketDashboardGetResponseError
 
 export const getGetDashboardMarketDataMarketDashboardGetUrl = () => {
   return `/market/dashboard`
@@ -76,7 +86,7 @@ export const getGetDashboardMarketDataMarketDashboardGetQueryKey = () => {
 
 export const getGetDashboardMarketDataMarketDashboardGetQueryOptions = <
   TData = Awaited<ReturnType<typeof getDashboardMarketDataMarketDashboardGet>>,
-  TError = unknown,
+  TError = HTTPValidationError,
 >(options?: {
   query?: Partial<
     UseQueryOptions<
@@ -92,7 +102,7 @@ export const getGetDashboardMarketDataMarketDashboardGetQueryOptions = <
 
   const queryFn: QueryFunction<
     Awaited<ReturnType<typeof getDashboardMarketDataMarketDashboardGet>>
-  > = ({ signal }) => getDashboardMarketDataMarketDashboardGet({ signal })
+  > = ({ signal }) => getDashboardMarketDataMarketDashboardGet(signal)
 
   return { queryKey, queryFn, ...queryOptions } as UseQueryOptions<
     Awaited<ReturnType<typeof getDashboardMarketDataMarketDashboardGet>>,
@@ -104,11 +114,11 @@ export const getGetDashboardMarketDataMarketDashboardGetQueryOptions = <
 export type GetDashboardMarketDataMarketDashboardGetQueryResult = NonNullable<
   Awaited<ReturnType<typeof getDashboardMarketDataMarketDashboardGet>>
 >
-export type GetDashboardMarketDataMarketDashboardGetQueryError = unknown
+export type GetDashboardMarketDataMarketDashboardGetQueryError = HTTPValidationError
 
 export function useGetDashboardMarketDataMarketDashboardGet<
   TData = Awaited<ReturnType<typeof getDashboardMarketDataMarketDashboardGet>>,
-  TError = unknown,
+  TError = HTTPValidationError,
 >(
   options: {
     query: Partial<
@@ -131,7 +141,7 @@ export function useGetDashboardMarketDataMarketDashboardGet<
 ): DefinedUseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData> }
 export function useGetDashboardMarketDataMarketDashboardGet<
   TData = Awaited<ReturnType<typeof getDashboardMarketDataMarketDashboardGet>>,
-  TError = unknown,
+  TError = HTTPValidationError,
 >(
   options?: {
     query?: Partial<
@@ -154,7 +164,7 @@ export function useGetDashboardMarketDataMarketDashboardGet<
 ): UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData> }
 export function useGetDashboardMarketDataMarketDashboardGet<
   TData = Awaited<ReturnType<typeof getDashboardMarketDataMarketDashboardGet>>,
-  TError = unknown,
+  TError = HTTPValidationError,
 >(
   options?: {
     query?: Partial<
@@ -173,7 +183,7 @@ export function useGetDashboardMarketDataMarketDashboardGet<
 
 export function useGetDashboardMarketDataMarketDashboardGet<
   TData = Awaited<ReturnType<typeof getDashboardMarketDataMarketDashboardGet>>,
-  TError = unknown,
+  TError = HTTPValidationError,
 >(
   options?: {
     query?: Partial<
@@ -268,7 +278,7 @@ export const getGetSingleQuoteMarketQuoteSymbolGetQueryOptions = <
 
   const queryFn: QueryFunction<Awaited<ReturnType<typeof getSingleQuoteMarketQuoteSymbolGet>>> = ({
     signal,
-  }) => getSingleQuoteMarketQuoteSymbolGet(symbol, { signal })
+  }) => getSingleQuoteMarketQuoteSymbolGet(symbol, signal)
 
   return { queryKey, queryFn, enabled: !!symbol, ...queryOptions } as UseQueryOptions<
     Awaited<ReturnType<typeof getSingleQuoteMarketQuoteSymbolGet>>,

@@ -49,7 +49,6 @@ from vestry.presentation.schemas.agents import (
     ProposalEditItemRequest,
     ProposalGroupResponse,
     ProposalRejectItemRequest,
-    ProposalResponse,
     ProviderSelectionRequest,
     ProviderSelectionResponse,
     SessionDeleteResponse,
@@ -88,16 +87,6 @@ logger = get_logger(__name__)
 router = APIRouter()
 _DEFAULT_RUNTIME_PROVIDER = "xai"
 _TOOL_PLAYGROUND_REQUEST = ToolPoolRequest(route="tool_playground", mode="manual")
-
-
-def _proposal_response(record: object) -> ProposalResponse:
-    if hasattr(record, "model_dump"):
-        payload = record.model_dump(mode="json")
-    elif isinstance(record, dict):
-        payload = record
-    else:
-        raise TypeError("Unsupported proposal payload")
-    return ProposalResponse(**payload)
 
 
 def _resolve_provider_selection(
@@ -191,6 +180,14 @@ def _tool_result_metadata(tool_def: ToolDef) -> ToolResultMetadata:
         fact_source_override=tool_def.facts.fact_source_override,
         default_summary=tool_def.facts.default_summary,
     )
+
+
+def _require_tool_playground_admin(current_user: CurrentUser) -> None:
+    if not current_user.is_admin:
+        raise HTTPException(
+            status_code=403,
+            detail="Admin privileges are required to execute tools.",
+        )
 
 
 def _tool_catalog_item(tool_def: ToolDef) -> ToolCatalogItem:
@@ -815,7 +812,7 @@ async def get_tools_catalog(
 ) -> ToolCatalogResponse:
     """List all registered runtime tools for the authenticated actor."""
 
-    del current_user
+    _require_tool_playground_admin(current_user)
     items = sorted(
         (_tool_catalog_item(tool_def) for tool_def in registry.tool_defs),
         key=lambda item: (item.group, item.user_facing_name.lower(), item.name),
@@ -833,6 +830,8 @@ async def execute_tool_playground(
     registry: Annotated[ToolRegistry, Depends(get_tool_definition_registry)],
 ) -> ToolExecuteResponse:
     """Execute a registered read-only local tool outside the model runtime."""
+
+    _require_tool_playground_admin(current_user)
 
     tool_def = registry.get(body.tool_name.strip())
     if tool_def is None:

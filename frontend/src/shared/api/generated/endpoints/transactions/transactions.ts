@@ -41,8 +41,6 @@ import type {
   TransactionSummaryResponse,
   TransactionSummaryTransactionsSummaryGetParams,
   TransactionUpdateRequest,
-  TransactionsRawTransactionsRawGet200,
-  TransactionsRawTransactionsRawGetParams,
 } from '../../model'
 
 import { customFetch } from '../../../fetcher'
@@ -113,7 +111,7 @@ export const getListBusinessTagsTransactionsBusinessTagsGetQueryOptions = <
 
   const queryFn: QueryFunction<
     Awaited<ReturnType<typeof listBusinessTagsTransactionsBusinessTagsGet>>
-  > = ({ signal }) => listBusinessTagsTransactionsBusinessTagsGet({ signal })
+  > = ({ signal }) => listBusinessTagsTransactionsBusinessTagsGet(signal)
 
   return { queryKey, queryFn, ...queryOptions } as UseQueryOptions<
     Awaited<ReturnType<typeof listBusinessTagsTransactionsBusinessTagsGet>>,
@@ -219,187 +217,6 @@ export function useListBusinessTagsTransactionsBusinessTagsGet<
 }
 
 /**
- * Fetch raw transactions.
-
-Args:
-    page: Page number (1-indexed).
-    limit: Maximum records per page.
-
-Returns:
-    Raw transaction payload.
- * @summary Transactions Raw
- */
-export type transactionsRawTransactionsRawGetResponse200 = {
-  data: TransactionsRawTransactionsRawGet200
-  status: 200
-}
-
-export type transactionsRawTransactionsRawGetResponse422 = {
-  data: HTTPValidationError
-  status: 422
-}
-
-export type transactionsRawTransactionsRawGetResponseSuccess =
-  transactionsRawTransactionsRawGetResponse200 & {
-    headers: Headers
-  }
-export type transactionsRawTransactionsRawGetResponseError =
-  transactionsRawTransactionsRawGetResponse422 & {
-    headers: Headers
-  }
-
-export type transactionsRawTransactionsRawGetResponse =
-  | transactionsRawTransactionsRawGetResponseSuccess
-  | transactionsRawTransactionsRawGetResponseError
-
-export const getTransactionsRawTransactionsRawGetUrl = (
-  params?: TransactionsRawTransactionsRawGetParams
-) => {
-  const normalizedParams = new URLSearchParams()
-
-  Object.entries(params || {}).forEach(([key, value]) => {
-    if (value !== undefined) {
-      normalizedParams.append(key, value === null ? 'null' : value.toString())
-    }
-  })
-
-  const stringifiedParams = normalizedParams.toString()
-
-  return stringifiedParams.length > 0
-    ? `/transactions/raw?${stringifiedParams}`
-    : `/transactions/raw`
-}
-
-export const transactionsRawTransactionsRawGet = async (
-  params?: TransactionsRawTransactionsRawGetParams,
-  options?: RequestInit
-): Promise<transactionsRawTransactionsRawGetResponse> => {
-  return customFetch<transactionsRawTransactionsRawGetResponse>(
-    getTransactionsRawTransactionsRawGetUrl(params),
-    {
-      ...options,
-      method: 'GET',
-    }
-  )
-}
-
-export const getTransactionsRawTransactionsRawGetQueryKey = (
-  params?: TransactionsRawTransactionsRawGetParams
-) => {
-  return [`/transactions/raw`, ...(params ? [params] : [])] as const
-}
-
-export const getTransactionsRawTransactionsRawGetQueryOptions = <
-  TData = Awaited<ReturnType<typeof transactionsRawTransactionsRawGet>>,
-  TError = HTTPValidationError,
->(
-  params?: TransactionsRawTransactionsRawGetParams,
-  options?: {
-    query?: Partial<
-      UseQueryOptions<Awaited<ReturnType<typeof transactionsRawTransactionsRawGet>>, TError, TData>
-    >
-  }
-) => {
-  const { query: queryOptions } = options ?? {}
-
-  const queryKey = queryOptions?.queryKey ?? getTransactionsRawTransactionsRawGetQueryKey(params)
-
-  const queryFn: QueryFunction<Awaited<ReturnType<typeof transactionsRawTransactionsRawGet>>> = ({
-    signal,
-  }) => transactionsRawTransactionsRawGet(params, { signal })
-
-  return { queryKey, queryFn, ...queryOptions } as UseQueryOptions<
-    Awaited<ReturnType<typeof transactionsRawTransactionsRawGet>>,
-    TError,
-    TData
-  > & { queryKey: DataTag<QueryKey, TData> }
-}
-
-export type TransactionsRawTransactionsRawGetQueryResult = NonNullable<
-  Awaited<ReturnType<typeof transactionsRawTransactionsRawGet>>
->
-export type TransactionsRawTransactionsRawGetQueryError = HTTPValidationError
-
-export function useTransactionsRawTransactionsRawGet<
-  TData = Awaited<ReturnType<typeof transactionsRawTransactionsRawGet>>,
-  TError = HTTPValidationError,
->(
-  params: undefined | TransactionsRawTransactionsRawGetParams,
-  options: {
-    query: Partial<
-      UseQueryOptions<Awaited<ReturnType<typeof transactionsRawTransactionsRawGet>>, TError, TData>
-    > &
-      Pick<
-        DefinedInitialDataOptions<
-          Awaited<ReturnType<typeof transactionsRawTransactionsRawGet>>,
-          TError,
-          Awaited<ReturnType<typeof transactionsRawTransactionsRawGet>>
-        >,
-        'initialData'
-      >
-  },
-  queryClient?: QueryClient
-): DefinedUseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData> }
-export function useTransactionsRawTransactionsRawGet<
-  TData = Awaited<ReturnType<typeof transactionsRawTransactionsRawGet>>,
-  TError = HTTPValidationError,
->(
-  params?: TransactionsRawTransactionsRawGetParams,
-  options?: {
-    query?: Partial<
-      UseQueryOptions<Awaited<ReturnType<typeof transactionsRawTransactionsRawGet>>, TError, TData>
-    > &
-      Pick<
-        UndefinedInitialDataOptions<
-          Awaited<ReturnType<typeof transactionsRawTransactionsRawGet>>,
-          TError,
-          Awaited<ReturnType<typeof transactionsRawTransactionsRawGet>>
-        >,
-        'initialData'
-      >
-  },
-  queryClient?: QueryClient
-): UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData> }
-export function useTransactionsRawTransactionsRawGet<
-  TData = Awaited<ReturnType<typeof transactionsRawTransactionsRawGet>>,
-  TError = HTTPValidationError,
->(
-  params?: TransactionsRawTransactionsRawGetParams,
-  options?: {
-    query?: Partial<
-      UseQueryOptions<Awaited<ReturnType<typeof transactionsRawTransactionsRawGet>>, TError, TData>
-    >
-  },
-  queryClient?: QueryClient
-): UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData> }
-/**
- * @summary Transactions Raw
- */
-
-export function useTransactionsRawTransactionsRawGet<
-  TData = Awaited<ReturnType<typeof transactionsRawTransactionsRawGet>>,
-  TError = HTTPValidationError,
->(
-  params?: TransactionsRawTransactionsRawGetParams,
-  options?: {
-    query?: Partial<
-      UseQueryOptions<Awaited<ReturnType<typeof transactionsRawTransactionsRawGet>>, TError, TData>
-    >
-  },
-  queryClient?: QueryClient
-): UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData> } {
-  const queryOptions = getTransactionsRawTransactionsRawGetQueryOptions(params, options)
-
-  const query = useQuery(queryOptions, queryClient) as UseQueryResult<TData, TError> & {
-    queryKey: DataTag<QueryKey, TData>
-  }
-
-  query.queryKey = queryOptions.queryKey
-
-  return query
-}
-
-/**
  * @summary Recent Spending Read
  */
 export type recentSpendingReadTransactionsRecentSpendingGetResponse200 = {
@@ -484,7 +301,7 @@ export const getRecentSpendingReadTransactionsRecentSpendingGetQueryOptions = <
 
   const queryFn: QueryFunction<
     Awaited<ReturnType<typeof recentSpendingReadTransactionsRecentSpendingGet>>
-  > = ({ signal }) => recentSpendingReadTransactionsRecentSpendingGet(params, { signal })
+  > = ({ signal }) => recentSpendingReadTransactionsRecentSpendingGet(params, signal)
 
   return { queryKey, queryFn, ...queryOptions } as UseQueryOptions<
     Awaited<ReturnType<typeof recentSpendingReadTransactionsRecentSpendingGet>>,
@@ -692,7 +509,7 @@ export const getListTransactionsTransactionsListGetQueryOptions = <
 
   const queryFn: QueryFunction<Awaited<ReturnType<typeof listTransactionsTransactionsListGet>>> = ({
     signal,
-  }) => listTransactionsTransactionsListGet(params, { signal })
+  }) => listTransactionsTransactionsListGet(params, signal)
 
   return { queryKey, queryFn, ...queryOptions } as UseQueryOptions<
     Awaited<ReturnType<typeof listTransactionsTransactionsListGet>>,
@@ -887,7 +704,7 @@ export const getTransactionSummaryTransactionsSummaryGetQueryOptions = <
 
   const queryFn: QueryFunction<
     Awaited<ReturnType<typeof transactionSummaryTransactionsSummaryGet>>
-  > = ({ signal }) => transactionSummaryTransactionsSummaryGet(params, { signal })
+  > = ({ signal }) => transactionSummaryTransactionsSummaryGet(params, signal)
 
   return { queryKey, queryFn, ...queryOptions } as UseQueryOptions<
     Awaited<ReturnType<typeof transactionSummaryTransactionsSummaryGet>>,
@@ -1083,7 +900,7 @@ export const getTransactionCategoryBreakdownTransactionsCategoryBreakdownGetQuer
 
   const queryFn: QueryFunction<
     Awaited<ReturnType<typeof transactionCategoryBreakdownTransactionsCategoryBreakdownGet>>
-  > = ({ signal }) => transactionCategoryBreakdownTransactionsCategoryBreakdownGet(params, { signal })
+  > = ({ signal }) => transactionCategoryBreakdownTransactionsCategoryBreakdownGet(params, signal)
 
   return { queryKey, queryFn, ...queryOptions } as UseQueryOptions<
     Awaited<ReturnType<typeof transactionCategoryBreakdownTransactionsCategoryBreakdownGet>>,
@@ -1772,7 +1589,7 @@ export const getGetAccountsForTypeTransactionsAccountsForTypeGetQueryOptions = <
 
   const queryFn: QueryFunction<
     Awaited<ReturnType<typeof getAccountsForTypeTransactionsAccountsForTypeGet>>
-  > = ({ signal }) => getAccountsForTypeTransactionsAccountsForTypeGet(params, { signal })
+  > = ({ signal }) => getAccountsForTypeTransactionsAccountsForTypeGet(params, signal)
 
   return { queryKey, queryFn, ...queryOptions } as UseQueryOptions<
     Awaited<ReturnType<typeof getAccountsForTypeTransactionsAccountsForTypeGet>>,
@@ -1952,7 +1769,7 @@ export const getGetAllAccountsTransactionsAccountsAllGetQueryOptions = <
 
   const queryFn: QueryFunction<
     Awaited<ReturnType<typeof getAllAccountsTransactionsAccountsAllGet>>
-  > = ({ signal }) => getAllAccountsTransactionsAccountsAllGet({ signal })
+  > = ({ signal }) => getAllAccountsTransactionsAccountsAllGet(signal)
 
   return { queryKey, queryFn, ...queryOptions } as UseQueryOptions<
     Awaited<ReturnType<typeof getAllAccountsTransactionsAccountsAllGet>>,

@@ -98,7 +98,7 @@ export const getListPiggyBanksPiggyBanksListGetQueryOptions = <
 
   const queryFn: QueryFunction<Awaited<ReturnType<typeof listPiggyBanksPiggyBanksListGet>>> = ({
     signal,
-  }) => listPiggyBanksPiggyBanksListGet({ signal })
+  }) => listPiggyBanksPiggyBanksListGet(signal)
 
   return { queryKey, queryFn, ...queryOptions } as UseQueryOptions<
     Awaited<ReturnType<typeof listPiggyBanksPiggyBanksListGet>>,
@@ -257,7 +257,7 @@ export const getGetPiggyBankPiggyBanksPiggyBankIdGetQueryOptions = <
 
   const queryFn: QueryFunction<
     Awaited<ReturnType<typeof getPiggyBankPiggyBanksPiggyBankIdGet>>
-  > = ({ signal }) => getPiggyBankPiggyBanksPiggyBankIdGet(piggyBankId, { signal })
+  > = ({ signal }) => getPiggyBankPiggyBanksPiggyBankIdGet(piggyBankId, signal)
 
   return { queryKey, queryFn, enabled: !!piggyBankId, ...queryOptions } as UseQueryOptions<
     Awaited<ReturnType<typeof getPiggyBankPiggyBanksPiggyBankIdGet>>,
@@ -669,7 +669,7 @@ export const getGetPiggyBanksForAccountPiggyBanksAccountAccountIdGetQueryOptions
 
   const queryFn: QueryFunction<
     Awaited<ReturnType<typeof getPiggyBanksForAccountPiggyBanksAccountAccountIdGet>>
-  > = ({ signal }) => getPiggyBanksForAccountPiggyBanksAccountAccountIdGet(accountId, { signal })
+  > = ({ signal }) => getPiggyBanksForAccountPiggyBanksAccountAccountIdGet(accountId, signal)
 
   return { queryKey, queryFn, enabled: !!accountId, ...queryOptions } as UseQueryOptions<
     Awaited<ReturnType<typeof getPiggyBanksForAccountPiggyBanksAccountAccountIdGet>>,
@@ -856,7 +856,7 @@ export const getGetPiggyBankEventsPiggyBanksPiggyBankIdEventsGetQueryOptions = <
 
   const queryFn: QueryFunction<
     Awaited<ReturnType<typeof getPiggyBankEventsPiggyBanksPiggyBankIdEventsGet>>
-  > = ({ signal }) => getPiggyBankEventsPiggyBanksPiggyBankIdEventsGet(piggyBankId, { signal })
+  > = ({ signal }) => getPiggyBankEventsPiggyBanksPiggyBankIdEventsGet(piggyBankId, signal)
 
   return { queryKey, queryFn, enabled: !!piggyBankId, ...queryOptions } as UseQueryOptions<
     Awaited<ReturnType<typeof getPiggyBankEventsPiggyBanksPiggyBankIdEventsGet>>,

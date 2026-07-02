@@ -1171,7 +1171,7 @@ class GoalEvaluationSnapshotModel(Base):
 
 
 class ProposalLegacyRecordModel(Base):
-    """Single-proposal rows for POST /agents/approve (non-grouped tool path)."""
+    """Single-proposal rows retained for the legacy proposal-id alias."""
 
     __tablename__ = "proposal_legacy_records"
 

@@ -50,7 +50,7 @@ class ProposalItem(BaseModel):
     status: ItemStatus = "pending"
     current_revision_id: str
     execution_result: dict[str, Any] | None = None
-    """When set, POST /agents/approve can target this row via legacy proposal_id."""
+    """When set, WS proposal decisions can target this row via legacy proposal_id."""
     legacy_proposal_id: str | None = None
 
 
@@ -246,37 +246,9 @@ def grouped_tool_result(
     *,
     document: ProposalGroupDocument,
     summary: str,
-    include_legacy_single_proposal: bool,
 ) -> dict[str, Any]:
-    """
-    LLM/tool output: proposal_group plus optional legacy proposal for one-row groups
-    that carry legacy_proposal_id on the sole item.
-    """
-    out: dict[str, Any] = {
+    """LLM/tool output for grouped proposal approvals."""
+    return {
         "summary": summary,
         "proposal_group": document_to_proposal_group_api(document),
     }
-    if include_legacy_single_proposal and len(document.items) == 1:
-        item = document.items[0]
-        rev = document.get_current_revision(item)
-        if rev is not None and item.legacy_proposal_id:
-            out["proposal"] = {
-                "proposal_id": item.legacy_proposal_id,
-                "session_id": document.session_id,
-                "actor": document.actor,
-                "action_type": item.action_type,
-                "summary": rev.summary,
-                "details": rev.details,
-                "impact_snapshot": rev.impact_snapshot,
-                "payload": rev.payload,
-                "status": item.status if item.status != "superseded" else rev.status,
-                "created_at": document.created_at.isoformat(),
-                "approved_at": (
-                    document.approved_at.isoformat() if document.approved_at else None
-                ),
-                "executed_at": (
-                    document.executed_at.isoformat() if document.executed_at else None
-                ),
-                "execution_result": item.execution_result,
-            }
-    return out

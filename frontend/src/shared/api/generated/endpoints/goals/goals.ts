@@ -101,7 +101,7 @@ export const getListGoalsGoalsGetQueryOptions = <
   const queryKey = queryOptions?.queryKey ?? getListGoalsGoalsGetQueryKey(params)
 
   const queryFn: QueryFunction<Awaited<ReturnType<typeof listGoalsGoalsGet>>> = ({ signal }) =>
-    listGoalsGoalsGet(params, { signal })
+    listGoalsGoalsGet(params, signal)
 
   return { queryKey, queryFn, ...queryOptions } as UseQueryOptions<
     Awaited<ReturnType<typeof listGoalsGoalsGet>>,
@@ -348,7 +348,7 @@ export const getGetGoalGoalsGoalIdGetQueryOptions = <
   const queryKey = queryOptions?.queryKey ?? getGetGoalGoalsGoalIdGetQueryKey(goalId)
 
   const queryFn: QueryFunction<Awaited<ReturnType<typeof getGoalGoalsGoalIdGet>>> = ({ signal }) =>
-    getGoalGoalsGoalIdGet(goalId, { signal })
+    getGoalGoalsGoalIdGet(goalId, signal)
 
   return { queryKey, queryFn, enabled: !!goalId, ...queryOptions } as UseQueryOptions<
     Awaited<ReturnType<typeof getGoalGoalsGoalIdGet>>,

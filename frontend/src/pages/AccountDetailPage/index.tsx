@@ -276,6 +276,31 @@ function statementEffectiveEnd(statement: CreditCardStatement): string {
   return statement.manual_close_date ?? statement.closing_date
 }
 
+function earlyManualCloseDate(statement?: CreditCardStatement): string | null {
+  const manualCloseDate = statement?.manual_close_date
+  if (!statement || !manualCloseDate) return null
+  return manualCloseDate <= statement.closing_date ? manualCloseDate : null
+}
+
+function statementChargeStart(
+  statement: CreditCardStatement,
+  previousStatement?: CreditCardStatement
+): { date: string; includesStart: boolean } {
+  const priorEarlyClose = earlyManualCloseDate(previousStatement)
+  if (priorEarlyClose) return { date: priorEarlyClose, includesStart: true }
+  if (!previousStatement) return { date: statement.cycle_start_date, includesStart: true }
+  return { date: statement.cycle_start_date, includesStart: false }
+}
+
+function statementChargeEnd(statement: CreditCardStatement): {
+  date: string
+  includesEnd: boolean
+} {
+  const earlyClose = earlyManualCloseDate(statement)
+  if (earlyClose) return { date: earlyClose, includesEnd: false }
+  return { date: statement.closing_date, includesEnd: true }
+}
+
 function transactionFallsInCreditCycle(
   tx: TransactionResponse,
   statement: CreditCardStatement,
@@ -293,10 +318,12 @@ function transactionFallsInChargeCycle(
   previousStatement?: CreditCardStatement
 ): boolean {
   const day = isoDateOnly(tx.date)
-  const startsOn = statementEffectiveStart(statement, previousStatement)
-  const endsOn = statementEffectiveEnd(statement)
-  if (statement.manual_close_date) return day >= startsOn && day < endsOn
-  return day > startsOn && day <= endsOn
+  const startsOn = statementChargeStart(statement, previousStatement)
+  const endsOn = statementChargeEnd(statement)
+  if (day < startsOn.date || day > endsOn.date) return false
+  if (day === startsOn.date && !startsOn.includesStart) return false
+  if (day === endsOn.date && !endsOn.includesEnd) return false
+  return true
 }
 
 /** Money flowing INTO the card: a repayment/transfer-in or income booked on the card. */

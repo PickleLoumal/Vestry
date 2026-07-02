@@ -69,7 +69,7 @@ class ToolPermissionOpModel(BaseModel):
 
 
 class ProposalDecisionOpModel(BaseModel):
-    """Approve/reject a ledger proposal via the actor (replaces /agents/approve)."""
+    """Approve/reject a ledger proposal via the actor's legacy proposal-id alias."""
 
     model_config = _OP_CONFIG
     op: Literal["approve", "reject"]

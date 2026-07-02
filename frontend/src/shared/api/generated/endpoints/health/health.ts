@@ -66,7 +66,7 @@ export const getHealthHealthGetQueryOptions = <
   const queryKey = queryOptions?.queryKey ?? getHealthHealthGetQueryKey()
 
   const queryFn: QueryFunction<Awaited<ReturnType<typeof healthHealthGet>>> = ({ signal }) =>
-    healthHealthGet({ signal })
+    healthHealthGet(signal)
 
   return { queryKey, queryFn, ...queryOptions } as UseQueryOptions<
     Awaited<ReturnType<typeof healthHealthGet>>,

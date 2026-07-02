@@ -27,6 +27,7 @@ const accountHooks = vi.hoisted(() => {
 
   return {
     account,
+    transactions: [] as Record<string, unknown>[],
     updateAccount: { mutateAsync: vi.fn() },
   }
 })
@@ -42,7 +43,7 @@ vi.mock('@/shared/api/generated/endpoints/accounts/accounts', () => ({
 vi.mock('@/components/transactions/api', () => ({
   invalidateLedgerDerivedQueries: vi.fn(),
   useTransactionsList: () => ({
-    data: { transactions: [] },
+    data: { transactions: accountHooks.transactions },
     isLoading: false,
   }),
 }))
@@ -89,6 +90,7 @@ describe('AccountDetailPage', () => {
     accountHooks.updateAccount.mutateAsync.mockReset()
     vi.mocked(customFetch).mockReset()
     vi.mocked(customFetch).mockResolvedValue([])
+    accountHooks.transactions = []
     Object.assign(accountHooks.account, {
       id: 'acct_cash',
       name: 'Cash account',
@@ -264,6 +266,73 @@ describe('AccountDetailPage', () => {
     })
   })
 
+  it('keeps post-closing charges in the next statement when a prior statement is manually closed later', async () => {
+    Object.assign(accountHooks.account, {
+      name: 'Visa Gold',
+      type: 'liability',
+      subtype: 'credit_card',
+      currency_code: 'HKD',
+      current_balance: -5847.9,
+      account_role: 'liability',
+      card_network: 'visa',
+      credit_card: {
+        credit_limit: 10000,
+        next_statement_amount: 5847.9,
+        next_statement_new_charges: 5847.9,
+        next_statement_cycle_start: '2026-06-14',
+        next_statement_cycle_end: '2026-07-14',
+      },
+    })
+    accountHooks.transactions = [
+      transactionFixture({
+        id: 'tx-post-close-charge',
+        description: 'Post-close charge',
+        date: '2026-06-17',
+        source_account_id: 'acct_cash',
+        source_account: 'Visa Gold',
+        amount: 36,
+      }),
+    ]
+    vi.mocked(customFetch).mockImplementation((url: string, init?: { method?: string }) => {
+      if (url === '/accounts/acct_cash/statements' && init?.method === 'GET') {
+        return Promise.resolve([
+          statementFixture({
+            id: 'stmt-july',
+            cycle_start_date: '2026-06-14',
+            closing_date: '2026-07-14',
+            due_date: '2026-08-08',
+            new_charges: 36,
+            statement_balance: 36,
+            is_open: true,
+            status: 'open',
+            timeline_node_state: 'active',
+            timeline_segment_state: 'active',
+          }),
+          statementFixture({
+            id: 'stmt-june',
+            cycle_start_date: '2026-05-14',
+            closing_date: '2026-06-14',
+            due_date: '2026-07-08',
+            new_charges: 0,
+            statement_balance: 0,
+            paid_amount: 0,
+            status: 'paid',
+            timeline_node_state: 'inactive',
+            timeline_segment_state: 'inactive',
+            manually_closed: true,
+            manual_close_date: '2026-07-02',
+          }),
+        ])
+      }
+      return Promise.resolve([])
+    })
+
+    renderAccountDetailPage()
+
+    expect(await screen.findByText('Post-close charge')).toBeInTheDocument()
+    expect(await screen.findByRole('heading', { name: 'Statement July 2026' })).toBeInTheDocument()
+  })
+
   it('edits credit card last 4 digits from card setup', async () => {
     Object.assign(accountHooks.account, {
       name: 'HSBC Visa',
@@ -394,6 +463,45 @@ function statementFixture(
     manual_close_note: null,
     manual_close_updated_at: null,
     notes: null,
+    ...overrides,
+  }
+}
+
+function transactionFixture(
+  overrides: Partial<Record<string, unknown>> = {}
+): Record<string, unknown> {
+  return {
+    id: 'tx-1',
+    type: 'expense',
+    amount: 10,
+    currency: 'HKD',
+    amount_base: 10,
+    reporting_currency: 'HKD',
+    original_amount: null,
+    original_currency: null,
+    settled_amount: null,
+    settled_currency: null,
+    executed_fx_rate: null,
+    description: 'Transaction',
+    date: '2026-06-01',
+    source_account: 'Visa Gold',
+    source_account_id: 'acct_cash',
+    destination_account: '',
+    destination_account_id: null,
+    category: null,
+    category_id: null,
+    category_name: null,
+    category_path: null,
+    category_icon_key: null,
+    tags: [],
+    exclude_from_budget: false,
+    exclude_from_ei: false,
+    entry_kind: 'expense',
+    subscription_id: null,
+    subscription_name: null,
+    subscription_source_url: null,
+    subscription_icon_key: null,
+    subscription_icon_url: null,
     ...overrides,
   }
 }

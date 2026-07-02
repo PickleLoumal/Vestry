@@ -163,7 +163,7 @@ class RuntimeTurnContext:
         active_ledger_id: str | None = None,
         enable_web_search: bool = False,
         mentions: Iterable[Mapping[str, Any]] | None = None,
-        surface: str = "agents.analyze.sse",
+        surface: str = "agents.ws.user_turn",
         parent_interaction_id: str | None = None,
         branch_id: str | None = None,
         branch_origin_id: str | None = None,
@@ -203,7 +203,7 @@ class RuntimeTurnContext:
         provider_model: str | None,
         actor: str,
         user_id: str | None = None,
-        surface: str = "agents.tool-permissions.resolve.sse",
+        surface: str = "agents.ws.tool_permission",
         tool_runtime_state: Mapping[str, Any] | None = None,
         tool_permission_resume: Mapping[str, Any] | None = None,
     ) -> RuntimeTurnContext:

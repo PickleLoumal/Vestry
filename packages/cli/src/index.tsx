@@ -18,7 +18,6 @@ import { registerResetCommands } from "./commands/reset";
 import { registerSubscriptionCommands } from "./commands/subscription";
 import { registerTransactionCommands } from "./commands/tx";
 import { createApiFromArgv, handleError } from "./commands/runtime";
-import { runHeadless } from "./headless";
 
 async function launchInteractive(argv: Arguments, initialCommand?: string): Promise<void> {
   const api = createApiFromArgv(argv);
@@ -47,39 +46,12 @@ async function main(): Promise<void> {
       choices: ["json", "text"] as const,
       describe: "Output format"
     })
-    .option("p", {
-      type: "string",
-      describe: "Headless prompt mode: run analyze stream and print result"
-    })
-    .option("provider", {
-      choices: ["xai", "gemini"] as const,
-      describe: "LLM provider for -p (defaults to xai)"
-    })
-    .option("provider-model", {
-      type: "string",
-      describe: "Provider model ID for -p"
-    })
-    .option("session-id", {
-      type: "string",
-      describe: "Session ID for headless mode"
-    })
     .command(
       "$0",
-      "Interactive mode or headless mode",
+      "Interactive mode",
       (cmd) => cmd,
       async (argv) => {
         try {
-          if (argv.p) {
-            const api = createApiFromArgv(argv);
-            await runHeadless(api, {
-              query: String(argv.p),
-              provider: (argv.provider as "xai" | "gemini" | undefined) ?? undefined,
-              providerModel: (argv.providerModel as string | undefined) ?? undefined,
-              sessionId: (argv.sessionId as string | undefined) ?? undefined,
-              outputFormat: (argv.outputFormat as "json" | "text" | undefined) ?? "text"
-            });
-            return;
-          }
           await launchInteractive(argv);
         } catch (error) {
           handleError(error, "Failed to launch CLI");

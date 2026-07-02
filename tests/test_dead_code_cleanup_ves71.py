@@ -12,9 +12,31 @@ def test_dead_frontend_files_are_gone() -> None:
         "frontend/src/pages/ChatPage/LeftNavigation.tsx",
         "frontend/src/pages/ChatPage/NavIcon.tsx",
         "frontend/src/pages/ChatPage/constants.ts",
+        "frontend/src/components/ui/GlassSurface.jsx",
+        "frontend/src/components/ui/GlassSurface.css",
+        "frontend/src/components/ui/GlassSurface.d.ts",
     ]
 
     for relative_path in dead_files:
+        assert not (ROOT / relative_path).exists(), f"{relative_path} should be removed"
+
+
+def test_duplicate_frontend_app_router_is_gone() -> None:
+    assert not (ROOT / "frontend/src/app").exists()
+
+
+def test_legacy_firefly_scripts_are_gone() -> None:
+    dead_paths = [
+        "scripts/firefly",
+        "scripts/check_liabilities.py",
+        "scripts/full_financial_scan.py",
+        "scripts/fix_mariadb_permissions.sh",
+        "scripts/docker_rebuild.sh",
+        "scripts/test/quant_agent_test.py",
+        "scripts/test/scout_quant.py",
+    ]
+
+    for relative_path in dead_paths:
         assert not (ROOT / relative_path).exists(), f"{relative_path} should be removed"
 
 

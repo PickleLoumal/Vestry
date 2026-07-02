@@ -43,6 +43,7 @@ export const userLoginAuthLoginPostResponse = zod.object({
  */
 export const userMeAuthMeGetHeader = zod.object({
   authorization: zod.union([zod.string(), zod.null()]).optional(),
+  'X-Vestry-Auth-Mode': zod.union([zod.string(), zod.null()]).optional(),
 })
 
 export const userMeAuthMeGetResponse = zod.object({
@@ -61,6 +62,7 @@ export const userMeAuthMeGetResponse = zod.object({
 export const updateUserMeAuthMePatchHeader = zod.object({
   'x-vestry-user': zod.union([zod.string(), zod.null()]).optional(),
   authorization: zod.union([zod.string(), zod.null()]).optional(),
+  'X-Vestry-Auth-Mode': zod.union([zod.string(), zod.null()]).optional(),
 })
 
 export const updateUserMeAuthMePatchBodyUsernameMax = 80
@@ -95,6 +97,7 @@ export const updateUserMeAuthMePatchResponse = zod.object({
 export const uploadUserAvatarAuthMeAvatarPostHeader = zod.object({
   'x-vestry-user': zod.union([zod.string(), zod.null()]).optional(),
   authorization: zod.union([zod.string(), zod.null()]).optional(),
+  'X-Vestry-Auth-Mode': zod.union([zod.string(), zod.null()]).optional(),
 })
 
 export const uploadUserAvatarAuthMeAvatarPostBody = zod.object({
@@ -128,6 +131,7 @@ export const listCuratedMemoryMemoryCuratedGetQueryParams = zod.object({
 
 export const listCuratedMemoryMemoryCuratedGetHeader = zod.object({
   authorization: zod.union([zod.string(), zod.null()]).optional(),
+  'X-Vestry-Auth-Mode': zod.union([zod.string(), zod.null()]).optional(),
 })
 
 export const listCuratedMemoryMemoryCuratedGetResponse = zod
@@ -164,6 +168,7 @@ export const listCuratedMemoryMemoryCuratedGetResponse = zod
 export const createCuratedMemoryMemoryCuratedPostHeader = zod.object({
   'X-Vestry-User': zod.union([zod.string(), zod.null()]).optional(),
   authorization: zod.union([zod.string(), zod.null()]).optional(),
+  'X-Vestry-Auth-Mode': zod.union([zod.string(), zod.null()]).optional(),
 })
 
 export const createCuratedMemoryMemoryCuratedPostBodyTitleMax = 200
@@ -222,6 +227,7 @@ export const createCuratedMemoryMemoryCuratedPostResponse = zod
  */
 export const getDreamProfileMemoryDreamProfileGetHeader = zod.object({
   authorization: zod.union([zod.string(), zod.null()]).optional(),
+  'X-Vestry-Auth-Mode': zod.union([zod.string(), zod.null()]).optional(),
 })
 
 export const getDreamProfileMemoryDreamProfileGetResponseExistsDefault = false
@@ -260,6 +266,7 @@ export const getDreamProfileMemoryDreamProfileGetResponse = zod
 export const patchDreamProfileMemoryDreamProfilePatchHeader = zod.object({
   'X-Vestry-User': zod.union([zod.string(), zod.null()]).optional(),
   authorization: zod.union([zod.string(), zod.null()]).optional(),
+  'X-Vestry-Auth-Mode': zod.union([zod.string(), zod.null()]).optional(),
 })
 
 export const patchDreamProfileMemoryDreamProfilePatchBodyTitleMax = 200
@@ -323,6 +330,7 @@ export const editCuratedMemoryMemoryCuratedMemoryIdPatchParams = zod.object({
 export const editCuratedMemoryMemoryCuratedMemoryIdPatchHeader = zod.object({
   'X-Vestry-User': zod.union([zod.string(), zod.null()]).optional(),
   authorization: zod.union([zod.string(), zod.null()]).optional(),
+  'X-Vestry-Auth-Mode': zod.union([zod.string(), zod.null()]).optional(),
 })
 
 export const editCuratedMemoryMemoryCuratedMemoryIdPatchBodyNewTitleMax = 200
@@ -388,6 +396,7 @@ export const deleteCuratedMemoryMemoryCuratedMemoryIdDeleteQueryParams = zod.obj
 export const deleteCuratedMemoryMemoryCuratedMemoryIdDeleteHeader = zod.object({
   'X-Vestry-User': zod.union([zod.string(), zod.null()]).optional(),
   authorization: zod.union([zod.string(), zod.null()]).optional(),
+  'X-Vestry-Auth-Mode': zod.union([zod.string(), zod.null()]).optional(),
 })
 
 export const deleteCuratedMemoryMemoryCuratedMemoryIdDeleteResponse = zod.record(
@@ -411,6 +420,7 @@ export const listProfileSignalsMemoryProfileSignalsGetQueryParams = zod.object({
 
 export const listProfileSignalsMemoryProfileSignalsGetHeader = zod.object({
   authorization: zod.union([zod.string(), zod.null()]).optional(),
+  'X-Vestry-Auth-Mode': zod.union([zod.string(), zod.null()]).optional(),
 })
 
 export const listProfileSignalsMemoryProfileSignalsGetResponse = zod
@@ -462,6 +472,7 @@ Dream as an exceptional condition.
  */
 export const getDreamStatusMemoryDreamStatusGetHeader = zod.object({
   authorization: zod.union([zod.string(), zod.null()]).optional(),
+  'X-Vestry-Auth-Mode': zod.union([zod.string(), zod.null()]).optional(),
 })
 
 export const getDreamStatusMemoryDreamStatusGetResponseSessionsSinceLastDefault = 0
@@ -500,6 +511,7 @@ export const getDreamStatusMemoryDreamStatusGetResponse = zod
 export const updateDreamPreferencesMemoryDreamStatusPatchHeader = zod.object({
   'X-Vestry-User': zod.union([zod.string(), zod.null()]).optional(),
   authorization: zod.union([zod.string(), zod.null()]).optional(),
+  'X-Vestry-Auth-Mode': zod.union([zod.string(), zod.null()]).optional(),
 })
 
 export const updateDreamPreferencesMemoryDreamStatusPatchBody = zod
@@ -533,6 +545,7 @@ export const createDreamRunMemoryDreamRunsPostQueryParams = zod.object({
 export const createDreamRunMemoryDreamRunsPostHeader = zod.object({
   'X-Vestry-User': zod.union([zod.string(), zod.null()]).optional(),
   authorization: zod.union([zod.string(), zod.null()]).optional(),
+  'X-Vestry-Auth-Mode': zod.union([zod.string(), zod.null()]).optional(),
 })
 
 export const createDreamRunMemoryDreamRunsPostResponseRunForceDefault = false
@@ -594,6 +607,7 @@ export const listDreamRunsMemoryDreamRunsGetQueryParams = zod.object({
 
 export const listDreamRunsMemoryDreamRunsGetHeader = zod.object({
   authorization: zod.union([zod.string(), zod.null()]).optional(),
+  'X-Vestry-Auth-Mode': zod.union([zod.string(), zod.null()]).optional(),
 })
 
 export const listDreamRunsMemoryDreamRunsGetResponseRunsItemForceDefault = false
@@ -651,6 +665,7 @@ export const getDreamRunMemoryDreamRunsRunIdGetParams = zod.object({
 
 export const getDreamRunMemoryDreamRunsRunIdGetHeader = zod.object({
   authorization: zod.union([zod.string(), zod.null()]).optional(),
+  'X-Vestry-Auth-Mode': zod.union([zod.string(), zod.null()]).optional(),
 })
 
 export const getDreamRunMemoryDreamRunsRunIdGetResponseRunForceDefault = false
@@ -704,6 +719,7 @@ export const getDreamRunEvidenceMemoryDreamRunsRunIdEvidenceGetParams = zod.obje
 
 export const getDreamRunEvidenceMemoryDreamRunsRunIdEvidenceGetHeader = zod.object({
   authorization: zod.union([zod.string(), zod.null()]).optional(),
+  'X-Vestry-Auth-Mode': zod.union([zod.string(), zod.null()]).optional(),
 })
 
 export const getDreamRunEvidenceMemoryDreamRunsRunIdEvidenceGetResponseRunForceDefault = false
@@ -830,6 +846,7 @@ export const cancelDreamRunMemoryDreamRunsRunIdCancelPostQueryParams = zod.objec
 export const cancelDreamRunMemoryDreamRunsRunIdCancelPostHeader = zod.object({
   'X-Vestry-User': zod.union([zod.string(), zod.null()]).optional(),
   authorization: zod.union([zod.string(), zod.null()]).optional(),
+  'X-Vestry-Auth-Mode': zod.union([zod.string(), zod.null()]).optional(),
 })
 
 export const cancelDreamRunMemoryDreamRunsRunIdCancelPostResponseRunForceDefault = false
@@ -893,6 +910,7 @@ export const streamDreamRunEventsMemoryDreamRunsRunIdEventsGetQueryParams = zod.
 
 export const streamDreamRunEventsMemoryDreamRunsRunIdEventsGetHeader = zod.object({
   authorization: zod.union([zod.string(), zod.null()]).optional(),
+  'X-Vestry-Auth-Mode': zod.union([zod.string(), zod.null()]).optional(),
 })
 
 /**
@@ -1692,6 +1710,7 @@ export const adminStreamDreamRunEventsAdminMemoryDreamRunsRunIdEventsGetHeader =
  */
 export const listBusinessTagsTransactionsBusinessTagsGetHeader = zod.object({
   authorization: zod.union([zod.string(), zod.null()]).optional(),
+  'X-Vestry-Auth-Mode': zod.union([zod.string(), zod.null()]).optional(),
 })
 
 export const listBusinessTagsTransactionsBusinessTagsGetResponse = zod
@@ -1707,42 +1726,6 @@ export const listBusinessTagsTransactionsBusinessTagsGetResponse = zod
     total_transactions_with_business_tag: zod.number(),
   })
   .describe('Distinct business tags with transaction counts (system/import tags excluded).')
-
-/**
- * Fetch raw transactions.
-
-Args:
-    page: Page number (1-indexed).
-    limit: Maximum records per page.
-
-Returns:
-    Raw transaction payload.
- * @summary Transactions Raw
- */
-export const transactionsRawTransactionsRawGetQueryPageDefault = 1
-
-export const transactionsRawTransactionsRawGetQueryLimitDefault = 50
-export const transactionsRawTransactionsRawGetQueryLimitMax = 500
-
-export const transactionsRawTransactionsRawGetQueryParams = zod.object({
-  page: zod
-    .number()
-    .min(1)
-    .default(transactionsRawTransactionsRawGetQueryPageDefault)
-    .describe('Page number'),
-  limit: zod
-    .number()
-    .min(1)
-    .max(transactionsRawTransactionsRawGetQueryLimitMax)
-    .default(transactionsRawTransactionsRawGetQueryLimitDefault)
-    .describe('Records per page'),
-})
-
-export const transactionsRawTransactionsRawGetHeader = zod.object({
-  authorization: zod.union([zod.string(), zod.null()]).optional(),
-})
-
-export const transactionsRawTransactionsRawGetResponse = zod.record(zod.string(), zod.unknown())
 
 /**
  * @summary Recent Spending Read
@@ -1781,6 +1764,7 @@ export const recentSpendingReadTransactionsRecentSpendingGetQueryParams = zod.ob
 
 export const recentSpendingReadTransactionsRecentSpendingGetHeader = zod.object({
   authorization: zod.union([zod.string(), zod.null()]).optional(),
+  'X-Vestry-Auth-Mode': zod.union([zod.string(), zod.null()]).optional(),
 })
 
 export const recentSpendingReadTransactionsRecentSpendingGetResponse = zod.object({
@@ -1886,6 +1870,7 @@ export const listTransactionsTransactionsListGetQueryParams = zod.object({
 
 export const listTransactionsTransactionsListGetHeader = zod.object({
   authorization: zod.union([zod.string(), zod.null()]).optional(),
+  'X-Vestry-Auth-Mode': zod.union([zod.string(), zod.null()]).optional(),
 })
 
 export const listTransactionsTransactionsListGetResponseTransactionsItemExcludeFromBudgetDefault = false
@@ -1969,6 +1954,7 @@ export const transactionSummaryTransactionsSummaryGetQueryParams = zod.object({
 
 export const transactionSummaryTransactionsSummaryGetHeader = zod.object({
   authorization: zod.union([zod.string(), zod.null()]).optional(),
+  'X-Vestry-Auth-Mode': zod.union([zod.string(), zod.null()]).optional(),
 })
 
 export const transactionSummaryTransactionsSummaryGetResponseCurrencyDefault = 'HKD'
@@ -2003,6 +1989,7 @@ export const transactionCategoryBreakdownTransactionsCategoryBreakdownGetQueryPa
 
 export const transactionCategoryBreakdownTransactionsCategoryBreakdownGetHeader = zod.object({
   authorization: zod.union([zod.string(), zod.null()]).optional(),
+  'X-Vestry-Auth-Mode': zod.union([zod.string(), zod.null()]).optional(),
 })
 
 export const transactionCategoryBreakdownTransactionsCategoryBreakdownGetResponseCurrencyDefault =
@@ -2040,6 +2027,7 @@ Output is ready for create_transaction when source_account_id is set.
  */
 export const parseTransactionTransactionsParsePostHeader = zod.object({
   authorization: zod.union([zod.string(), zod.null()]).optional(),
+  'X-Vestry-Auth-Mode': zod.union([zod.string(), zod.null()]).optional(),
 })
 
 export const parseTransactionTransactionsParsePostBodyTextMax = 200
@@ -2090,6 +2078,7 @@ Returns:
  */
 export const createTransactionTransactionsPostHeader = zod.object({
   authorization: zod.union([zod.string(), zod.null()]).optional(),
+  'X-Vestry-Auth-Mode': zod.union([zod.string(), zod.null()]).optional(),
 })
 
 export const createTransactionTransactionsPostBodyAmountRegExpTwo = new RegExp(
@@ -2327,6 +2316,7 @@ export const updateTransactionTransactionsTransactionIdPutParams = zod.object({
 
 export const updateTransactionTransactionsTransactionIdPutHeader = zod.object({
   authorization: zod.union([zod.string(), zod.null()]).optional(),
+  'X-Vestry-Auth-Mode': zod.union([zod.string(), zod.null()]).optional(),
 })
 
 export const updateTransactionTransactionsTransactionIdPutBodyAmountRegExpTwo = new RegExp(
@@ -2542,6 +2532,7 @@ export const deleteTransactionTransactionsTransactionIdDeleteParams = zod.object
 
 export const deleteTransactionTransactionsTransactionIdDeleteHeader = zod.object({
   authorization: zod.union([zod.string(), zod.null()]).optional(),
+  'X-Vestry-Auth-Mode': zod.union([zod.string(), zod.null()]).optional(),
 })
 
 export const deleteTransactionTransactionsTransactionIdDeleteResponse = zod
@@ -2573,6 +2564,7 @@ export const getAccountsForTypeTransactionsAccountsForTypeGetQueryParams = zod.o
 
 export const getAccountsForTypeTransactionsAccountsForTypeGetHeader = zod.object({
   authorization: zod.union([zod.string(), zod.null()]).optional(),
+  'X-Vestry-Auth-Mode': zod.union([zod.string(), zod.null()]).optional(),
 })
 
 export const getAccountsForTypeTransactionsAccountsForTypeGetResponseSourceAccountsItemCardNetworkDefault =
@@ -2628,6 +2620,7 @@ Returns:
  */
 export const getAllAccountsTransactionsAccountsAllGetHeader = zod.object({
   authorization: zod.union([zod.string(), zod.null()]).optional(),
+  'X-Vestry-Auth-Mode': zod.union([zod.string(), zod.null()]).optional(),
 })
 
 export const getAllAccountsTransactionsAccountsAllGetResponseAccountsItemCardNetworkDefault =
@@ -2666,6 +2659,7 @@ export const reconcileAccountTargetBalanceAccountsAccountIdReconciliationsTarget
 export const reconcileAccountTargetBalanceAccountsAccountIdReconciliationsTargetBalancePostHeader =
   zod.object({
     authorization: zod.union([zod.string(), zod.null()]).optional(),
+    'X-Vestry-Auth-Mode': zod.union([zod.string(), zod.null()]).optional(),
   })
 
 export const reconcileAccountTargetBalanceAccountsAccountIdReconciliationsTargetBalancePostBodyCurrencyMin = 3
@@ -2744,6 +2738,7 @@ export const listAccountReconciliationsAccountsAccountIdReconciliationsGetParams
 
 export const listAccountReconciliationsAccountsAccountIdReconciliationsGetHeader = zod.object({
   authorization: zod.union([zod.string(), zod.null()]).optional(),
+  'X-Vestry-Auth-Mode': zod.union([zod.string(), zod.null()]).optional(),
 })
 
 export const listAccountReconciliationsAccountsAccountIdReconciliationsGetResponseItem = zod.object(
@@ -2778,6 +2773,7 @@ export const getAccountReconciliationAccountsAccountIdReconciliationsReconciliat
 export const getAccountReconciliationAccountsAccountIdReconciliationsReconciliationIdGetHeader =
   zod.object({
     authorization: zod.union([zod.string(), zod.null()]).optional(),
+    'X-Vestry-Auth-Mode': zod.union([zod.string(), zod.null()]).optional(),
   })
 
 export const getAccountReconciliationAccountsAccountIdReconciliationsReconciliationIdGetResponse =
@@ -2806,6 +2802,7 @@ export const getAccountPreviewAccountsAccountIdPreviewGetParams = zod.object({
 
 export const getAccountPreviewAccountsAccountIdPreviewGetHeader = zod.object({
   authorization: zod.union([zod.string(), zod.null()]).optional(),
+  'X-Vestry-Auth-Mode': zod.union([zod.string(), zod.null()]).optional(),
 })
 
 export const getAccountPreviewAccountsAccountIdPreviewGetResponseAccountCreditCardIssuerMaxOne = 255
@@ -3019,6 +3016,7 @@ export const getAccountPreviewAccountsAccountIdPreviewGetResponse = zod
  */
 export const readAccountsSummaryAccountsReadSummaryGetHeader = zod.object({
   authorization: zod.union([zod.string(), zod.null()]).optional(),
+  'X-Vestry-Auth-Mode': zod.union([zod.string(), zod.null()]).optional(),
 })
 
 export const readAccountsSummaryAccountsReadSummaryGetResponseAccountsItemCardNetworkDefault =
@@ -3087,6 +3085,7 @@ export const readCreditCardStatementPreviewAccountsCreditCardsStatementPreviewGe
 export const readCreditCardStatementPreviewAccountsCreditCardsStatementPreviewGetHeader =
   zod.object({
     authorization: zod.union([zod.string(), zod.null()]).optional(),
+    'X-Vestry-Auth-Mode': zod.union([zod.string(), zod.null()]).optional(),
   })
 
 export const readCreditCardStatementPreviewAccountsCreditCardsStatementPreviewGetResponse =
@@ -3136,6 +3135,7 @@ export const listCreditCardStatementsAccountsAccountIdStatementsGetParams = zod.
 
 export const listCreditCardStatementsAccountsAccountIdStatementsGetHeader = zod.object({
   authorization: zod.union([zod.string(), zod.null()]).optional(),
+  'X-Vestry-Auth-Mode': zod.union([zod.string(), zod.null()]).optional(),
 })
 
 export const listCreditCardStatementsAccountsAccountIdStatementsGetResponsePaymentProgressPaidPercentMin = 0
@@ -3144,6 +3144,7 @@ export const listCreditCardStatementsAccountsAccountIdStatementsGetResponsePayme
 export const listCreditCardStatementsAccountsAccountIdStatementsGetResponsePaymentProgressOverpaidPercentMinOne = 0
 
 export const listCreditCardStatementsAccountsAccountIdStatementsGetResponseCarryForwardDisabledDefault = false
+export const listCreditCardStatementsAccountsAccountIdStatementsGetResponseManuallyClosedDefault = false
 
 export const listCreditCardStatementsAccountsAccountIdStatementsGetResponseItem = zod.object({
   id: zod.union([zod.string(), zod.null()]).optional(),
@@ -3191,6 +3192,10 @@ export const listCreditCardStatementsAccountsAccountIdStatementsGetResponseItem 
   carry_forward_disabled: zod.boolean().optional(),
   carry_forward_note: zod.union([zod.string(), zod.null()]).optional(),
   carry_forward_updated_at: zod.union([zod.string(), zod.null()]).optional(),
+  manually_closed: zod.boolean().optional(),
+  manual_close_date: zod.union([zod.string().date(), zod.null()]).optional(),
+  manual_close_note: zod.union([zod.string(), zod.null()]).optional(),
+  manual_close_updated_at: zod.union([zod.string(), zod.null()]).optional(),
   notes: zod.union([zod.string(), zod.null()]).optional(),
 })
 export const listCreditCardStatementsAccountsAccountIdStatementsGetResponse = zod.array(
@@ -3210,6 +3215,7 @@ export const payCreditCardStatementAccountsAccountIdStatementsStatementIdPayPost
 export const payCreditCardStatementAccountsAccountIdStatementsStatementIdPayPostHeader = zod.object(
   {
     authorization: zod.union([zod.string(), zod.null()]).optional(),
+    'X-Vestry-Auth-Mode': zod.union([zod.string(), zod.null()]).optional(),
   }
 )
 
@@ -3239,6 +3245,7 @@ export const payCreditCardStatementAccountsAccountIdStatementsStatementIdPayPost
 export const payCreditCardStatementAccountsAccountIdStatementsStatementIdPayPostResponseStatementPaymentProgressOverpaidPercentMinOne = 0
 
 export const payCreditCardStatementAccountsAccountIdStatementsStatementIdPayPostResponseStatementCarryForwardDisabledDefault = false
+export const payCreditCardStatementAccountsAccountIdStatementsStatementIdPayPostResponseStatementManuallyClosedDefault = false
 
 export const payCreditCardStatementAccountsAccountIdStatementsStatementIdPayPostResponse =
   zod.object({
@@ -3288,6 +3295,10 @@ export const payCreditCardStatementAccountsAccountIdStatementsStatementIdPayPost
       carry_forward_disabled: zod.boolean().optional(),
       carry_forward_note: zod.union([zod.string(), zod.null()]).optional(),
       carry_forward_updated_at: zod.union([zod.string(), zod.null()]).optional(),
+      manually_closed: zod.boolean().optional(),
+      manual_close_date: zod.union([zod.string().date(), zod.null()]).optional(),
+      manual_close_note: zod.union([zod.string(), zod.null()]).optional(),
+      manual_close_updated_at: zod.union([zod.string(), zod.null()]).optional(),
       notes: zod.union([zod.string(), zod.null()]).optional(),
     }),
     transaction: zod.record(zod.string(), zod.unknown()),
@@ -3305,6 +3316,7 @@ export const updateCreditCardStatementCarryForwardAccountsAccountIdStatementsSta
 export const updateCreditCardStatementCarryForwardAccountsAccountIdStatementsStatementIdCarryForwardPatchHeader =
   zod.object({
     authorization: zod.union([zod.string(), zod.null()]).optional(),
+    'X-Vestry-Auth-Mode': zod.union([zod.string(), zod.null()]).optional(),
   })
 
 export const updateCreditCardStatementCarryForwardAccountsAccountIdStatementsStatementIdCarryForwardPatchBodyNoteMaxOne = 1000
@@ -3330,6 +3342,7 @@ export const updateCreditCardStatementCarryForwardAccountsAccountIdStatementsSta
 export const updateCreditCardStatementCarryForwardAccountsAccountIdStatementsStatementIdCarryForwardPatchResponsePaymentProgressOverpaidPercentMinOne = 0
 
 export const updateCreditCardStatementCarryForwardAccountsAccountIdStatementsStatementIdCarryForwardPatchResponseCarryForwardDisabledDefault = false
+export const updateCreditCardStatementCarryForwardAccountsAccountIdStatementsStatementIdCarryForwardPatchResponseManuallyClosedDefault = false
 
 export const updateCreditCardStatementCarryForwardAccountsAccountIdStatementsStatementIdCarryForwardPatchResponse =
   zod.object({
@@ -3378,6 +3391,105 @@ export const updateCreditCardStatementCarryForwardAccountsAccountIdStatementsSta
     carry_forward_disabled: zod.boolean().optional(),
     carry_forward_note: zod.union([zod.string(), zod.null()]).optional(),
     carry_forward_updated_at: zod.union([zod.string(), zod.null()]).optional(),
+    manually_closed: zod.boolean().optional(),
+    manual_close_date: zod.union([zod.string().date(), zod.null()]).optional(),
+    manual_close_note: zod.union([zod.string(), zod.null()]).optional(),
+    manual_close_updated_at: zod.union([zod.string(), zod.null()]).optional(),
+    notes: zod.union([zod.string(), zod.null()]).optional(),
+  })
+
+/**
+ * @summary Update Credit Card Statement Manual Close
+ */
+export const updateCreditCardStatementManualCloseAccountsAccountIdStatementsStatementIdManualClosePatchParams =
+  zod.object({
+    account_id: zod.string().describe('Ledger account ID'),
+    statement_id: zod.string().describe('Credit-card statement ID'),
+  })
+
+export const updateCreditCardStatementManualCloseAccountsAccountIdStatementsStatementIdManualClosePatchHeader =
+  zod.object({
+    authorization: zod.union([zod.string(), zod.null()]).optional(),
+    'X-Vestry-Auth-Mode': zod.union([zod.string(), zod.null()]).optional(),
+  })
+
+export const updateCreditCardStatementManualCloseAccountsAccountIdStatementsStatementIdManualClosePatchBodyNoteMaxOne = 1000
+
+export const updateCreditCardStatementManualCloseAccountsAccountIdStatementsStatementIdManualClosePatchBody =
+  zod.object({
+    closed: zod.boolean(),
+    close_date: zod.union([zod.string().date(), zod.null()]).optional(),
+    note: zod
+      .union([
+        zod
+          .string()
+          .max(
+            updateCreditCardStatementManualCloseAccountsAccountIdStatementsStatementIdManualClosePatchBodyNoteMaxOne
+          ),
+        zod.null(),
+      ])
+      .optional(),
+  })
+
+export const updateCreditCardStatementManualCloseAccountsAccountIdStatementsStatementIdManualClosePatchResponsePaymentProgressPaidPercentMin = 0
+export const updateCreditCardStatementManualCloseAccountsAccountIdStatementsStatementIdManualClosePatchResponsePaymentProgressPaidPercentMax = 100
+
+export const updateCreditCardStatementManualCloseAccountsAccountIdStatementsStatementIdManualClosePatchResponsePaymentProgressOverpaidPercentMinOne = 0
+
+export const updateCreditCardStatementManualCloseAccountsAccountIdStatementsStatementIdManualClosePatchResponseCarryForwardDisabledDefault = false
+export const updateCreditCardStatementManualCloseAccountsAccountIdStatementsStatementIdManualClosePatchResponseManuallyClosedDefault = false
+
+export const updateCreditCardStatementManualCloseAccountsAccountIdStatementsStatementIdManualClosePatchResponse =
+  zod.object({
+    id: zod.union([zod.string(), zod.null()]).optional(),
+    account_id: zod.string(),
+    ledger_id: zod.string(),
+    cycle_start_date: zod.string().date(),
+    closing_date: zod.string().date(),
+    due_date: zod.string().date(),
+    previous_balance: zod.number(),
+    new_charges: zod.number(),
+    payments_credits: zod.number(),
+    statement_balance: zod.number(),
+    minimum_payment_due: zod.number(),
+    paid_amount: zod.number(),
+    payment_progress_label: zod.string(),
+    payment_progress_kind: zod.enum(['paid', 'overpaid']),
+    payment_progress_paid_percent: zod
+      .number()
+      .min(
+        updateCreditCardStatementManualCloseAccountsAccountIdStatementsStatementIdManualClosePatchResponsePaymentProgressPaidPercentMin
+      )
+      .max(
+        updateCreditCardStatementManualCloseAccountsAccountIdStatementsStatementIdManualClosePatchResponsePaymentProgressPaidPercentMax
+      ),
+    payment_progress_overpaid_percent: zod
+      .union([
+        zod
+          .number()
+          .min(
+            updateCreditCardStatementManualCloseAccountsAccountIdStatementsStatementIdManualClosePatchResponsePaymentProgressOverpaidPercentMinOne
+          ),
+        zod.null(),
+      ])
+      .optional(),
+    status: zod.string(),
+    timeline_node_state: zod
+      .union([zod.enum(['pending', 'active', 'inactive']), zod.null()])
+      .optional(),
+    timeline_segment_state: zod
+      .union([zod.enum(['pending', 'active', 'inactive']), zod.null()])
+      .optional(),
+    source: zod.string(),
+    is_confirmed: zod.boolean(),
+    is_open: zod.boolean(),
+    carry_forward_disabled: zod.boolean().optional(),
+    carry_forward_note: zod.union([zod.string(), zod.null()]).optional(),
+    carry_forward_updated_at: zod.union([zod.string(), zod.null()]).optional(),
+    manually_closed: zod.boolean().optional(),
+    manual_close_date: zod.union([zod.string().date(), zod.null()]).optional(),
+    manual_close_note: zod.union([zod.string(), zod.null()]).optional(),
+    manual_close_updated_at: zod.union([zod.string(), zod.null()]).optional(),
     notes: zod.union([zod.string(), zod.null()]).optional(),
   })
 
@@ -3397,6 +3509,7 @@ export const getAccountAccountsAccountIdGetParams = zod.object({
 
 export const getAccountAccountsAccountIdGetHeader = zod.object({
   authorization: zod.union([zod.string(), zod.null()]).optional(),
+  'X-Vestry-Auth-Mode': zod.union([zod.string(), zod.null()]).optional(),
 })
 
 export const getAccountAccountsAccountIdGetResponseCreditCardIssuerMaxOne = 255
@@ -3575,6 +3688,7 @@ export const updateAccountAccountsAccountIdPutParams = zod.object({
 
 export const updateAccountAccountsAccountIdPutHeader = zod.object({
   authorization: zod.union([zod.string(), zod.null()]).optional(),
+  'X-Vestry-Auth-Mode': zod.union([zod.string(), zod.null()]).optional(),
 })
 
 export const updateAccountAccountsAccountIdPutBodyCreditCardIssuerMaxOne = 255
@@ -3892,6 +4006,7 @@ export const deleteAccountAccountsAccountIdDeleteParams = zod.object({
 
 export const deleteAccountAccountsAccountIdDeleteHeader = zod.object({
   authorization: zod.union([zod.string(), zod.null()]).optional(),
+  'X-Vestry-Auth-Mode': zod.union([zod.string(), zod.null()]).optional(),
 })
 
 export const deleteAccountAccountsAccountIdDeleteResponse = zod
@@ -3917,6 +4032,7 @@ export const listAccountsAccountsGetQueryParams = zod.object({
 
 export const listAccountsAccountsGetHeader = zod.object({
   authorization: zod.union([zod.string(), zod.null()]).optional(),
+  'X-Vestry-Auth-Mode': zod.union([zod.string(), zod.null()]).optional(),
 })
 
 export const listAccountsAccountsGetResponse = zod.record(zod.string(), zod.unknown())
@@ -3927,6 +4043,7 @@ export const listAccountsAccountsGetResponse = zod.record(zod.string(), zod.unkn
  */
 export const createAccountAccountsPostHeader = zod.object({
   authorization: zod.union([zod.string(), zod.null()]).optional(),
+  'X-Vestry-Auth-Mode': zod.union([zod.string(), zod.null()]).optional(),
 })
 
 export const createAccountAccountsPostBodyNameMax = 255
@@ -4258,6 +4375,7 @@ Returns:
  */
 export const listCategoriesCategoriesGetHeader = zod.object({
   authorization: zod.union([zod.string(), zod.null()]).optional(),
+  'X-Vestry-Auth-Mode': zod.union([zod.string(), zod.null()]).optional(),
 })
 
 export const listCategoriesCategoriesGetResponseItemsItemIsBudgetableDefault = true
@@ -4292,6 +4410,7 @@ export const listCategoriesCategoriesGetResponse = zod
  */
 export const createCategoryCategoriesPostHeader = zod.object({
   authorization: zod.union([zod.string(), zod.null()]).optional(),
+  'X-Vestry-Auth-Mode': zod.union([zod.string(), zod.null()]).optional(),
 })
 
 export const createCategoryCategoriesPostBodyNameMax = 255
@@ -4340,6 +4459,7 @@ export const getCategoryCategoriesCategoryIdGetParams = zod.object({
 
 export const getCategoryCategoriesCategoryIdGetHeader = zod.object({
   authorization: zod.union([zod.string(), zod.null()]).optional(),
+  'X-Vestry-Auth-Mode': zod.union([zod.string(), zod.null()]).optional(),
 })
 
 export const getCategoryCategoriesCategoryIdGetResponseIsBudgetableDefault = true
@@ -4371,6 +4491,7 @@ export const updateCategoryCategoriesCategoryIdPatchParams = zod.object({
 
 export const updateCategoryCategoriesCategoryIdPatchHeader = zod.object({
   authorization: zod.union([zod.string(), zod.null()]).optional(),
+  'X-Vestry-Auth-Mode': zod.union([zod.string(), zod.null()]).optional(),
 })
 
 export const updateCategoryCategoriesCategoryIdPatchBodyNameMaxOne = 255
@@ -4426,6 +4547,7 @@ export const deleteCategoryCategoriesCategoryIdDeleteParams = zod.object({
 
 export const deleteCategoryCategoriesCategoryIdDeleteHeader = zod.object({
   authorization: zod.union([zod.string(), zod.null()]).optional(),
+  'X-Vestry-Auth-Mode': zod.union([zod.string(), zod.null()]).optional(),
 })
 
 export const deleteCategoryCategoriesCategoryIdDeleteResponse = zod
@@ -4443,6 +4565,7 @@ Returns all virtual savings goals with their current progress.
  */
 export const listPiggyBanksPiggyBanksListGetHeader = zod.object({
   authorization: zod.union([zod.string(), zod.null()]).optional(),
+  'X-Vestry-Auth-Mode': zod.union([zod.string(), zod.null()]).optional(),
 })
 
 export const listPiggyBanksPiggyBanksListGetResponsePiggyBanksItemLinkedAccountsItemIncludeLedgerBalanceDefault = false
@@ -4511,6 +4634,7 @@ export const getPiggyBankPiggyBanksPiggyBankIdGetParams = zod.object({
 
 export const getPiggyBankPiggyBanksPiggyBankIdGetHeader = zod.object({
   authorization: zod.union([zod.string(), zod.null()]).optional(),
+  'X-Vestry-Auth-Mode': zod.union([zod.string(), zod.null()]).optional(),
 })
 
 export const getPiggyBankPiggyBanksPiggyBankIdGetResponseLinkedAccountsItemIncludeLedgerBalanceDefault = false
@@ -4563,6 +4687,7 @@ export const updatePiggyBankPiggyBanksPiggyBankIdPutParams = zod.object({
 
 export const updatePiggyBankPiggyBanksPiggyBankIdPutHeader = zod.object({
   authorization: zod.union([zod.string(), zod.null()]).optional(),
+  'X-Vestry-Auth-Mode': zod.union([zod.string(), zod.null()]).optional(),
 })
 
 export const updatePiggyBankPiggyBanksPiggyBankIdPutBodyNameMaxOne = 255
@@ -4697,6 +4822,7 @@ export const deletePiggyBankPiggyBanksPiggyBankIdDeleteParams = zod.object({
 
 export const deletePiggyBankPiggyBanksPiggyBankIdDeleteHeader = zod.object({
   authorization: zod.union([zod.string(), zod.null()]).optional(),
+  'X-Vestry-Auth-Mode': zod.union([zod.string(), zod.null()]).optional(),
 })
 
 export const deletePiggyBankPiggyBanksPiggyBankIdDeleteResponse = zod
@@ -4716,6 +4842,7 @@ export const getPiggyBanksForAccountPiggyBanksAccountAccountIdGetParams = zod.ob
 
 export const getPiggyBanksForAccountPiggyBanksAccountAccountIdGetHeader = zod.object({
   authorization: zod.union([zod.string(), zod.null()]).optional(),
+  'X-Vestry-Auth-Mode': zod.union([zod.string(), zod.null()]).optional(),
 })
 
 export const getPiggyBanksForAccountPiggyBanksAccountAccountIdGetResponsePiggyBanksItemLinkedAccountsItemIncludeLedgerBalanceDefault = false
@@ -4791,6 +4918,7 @@ export const getPiggyBankEventsPiggyBanksPiggyBankIdEventsGetParams = zod.object
 
 export const getPiggyBankEventsPiggyBanksPiggyBankIdEventsGetHeader = zod.object({
   authorization: zod.union([zod.string(), zod.null()]).optional(),
+  'X-Vestry-Auth-Mode': zod.union([zod.string(), zod.null()]).optional(),
 })
 
 export const getPiggyBankEventsPiggyBanksPiggyBankIdEventsGetResponse = zod
@@ -4821,6 +4949,7 @@ Initial amount defaults to 0 if not specified.
  */
 export const createPiggyBankPiggyBanksPostHeader = zod.object({
   authorization: zod.union([zod.string(), zod.null()]).optional(),
+  'X-Vestry-Auth-Mode': zod.union([zod.string(), zod.null()]).optional(),
 })
 
 export const createPiggyBankPiggyBanksPostBodyNameMax = 255
@@ -4978,6 +5107,7 @@ export const addMoneyToPiggyBankPiggyBanksPiggyBankIdAddPostParams = zod.object(
 
 export const addMoneyToPiggyBankPiggyBanksPiggyBankIdAddPostHeader = zod.object({
   authorization: zod.union([zod.string(), zod.null()]).optional(),
+  'X-Vestry-Auth-Mode': zod.union([zod.string(), zod.null()]).optional(),
 })
 
 export const addMoneyToPiggyBankPiggyBanksPiggyBankIdAddPostBodyAmountRegExpTwo = new RegExp(
@@ -5064,6 +5194,7 @@ export const removeMoneyFromPiggyBankPiggyBanksPiggyBankIdRemovePostParams = zod
 
 export const removeMoneyFromPiggyBankPiggyBanksPiggyBankIdRemovePostHeader = zod.object({
   authorization: zod.union([zod.string(), zod.null()]).optional(),
+  'X-Vestry-Auth-Mode': zod.union([zod.string(), zod.null()]).optional(),
 })
 
 export const removeMoneyFromPiggyBankPiggyBanksPiggyBankIdRemovePostBodyAmountRegExpTwo =
@@ -5145,6 +5276,7 @@ export const removeMoneyFromPiggyBankPiggyBanksPiggyBankIdRemovePostResponse = z
  */
 export const listLedgersLedgersGetHeader = zod.object({
   authorization: zod.union([zod.string(), zod.null()]).optional(),
+  'X-Vestry-Auth-Mode': zod.union([zod.string(), zod.null()]).optional(),
 })
 
 export const listLedgersLedgersGetResponse = zod
@@ -5168,6 +5300,7 @@ export const listLedgersLedgersGetResponse = zod
  */
 export const createLedgerLedgersPostHeader = zod.object({
   authorization: zod.union([zod.string(), zod.null()]).optional(),
+  'X-Vestry-Auth-Mode': zod.union([zod.string(), zod.null()]).optional(),
 })
 
 export const createLedgerLedgersPostBodyNameMax = 255
@@ -5218,6 +5351,7 @@ export const readUpcomingPaymentsLedgersUpcomingPaymentsGetQueryParams = zod.obj
 
 export const readUpcomingPaymentsLedgersUpcomingPaymentsGetHeader = zod.object({
   authorization: zod.union([zod.string(), zod.null()]).optional(),
+  'X-Vestry-Auth-Mode': zod.union([zod.string(), zod.null()]).optional(),
 })
 
 export const readUpcomingPaymentsLedgersUpcomingPaymentsGetResponse = zod.object({
@@ -5259,6 +5393,7 @@ export const readPaymentOccurrencesLedgersPaymentOccurrencesGetQueryParams = zod
 
 export const readPaymentOccurrencesLedgersPaymentOccurrencesGetHeader = zod.object({
   authorization: zod.union([zod.string(), zod.null()]).optional(),
+  'X-Vestry-Auth-Mode': zod.union([zod.string(), zod.null()]).optional(),
 })
 
 export const readPaymentOccurrencesLedgersPaymentOccurrencesGetResponse = zod.object({
@@ -5294,6 +5429,7 @@ export const getLedgerLedgersLedgerIdGetParams = zod.object({
 
 export const getLedgerLedgersLedgerIdGetHeader = zod.object({
   authorization: zod.union([zod.string(), zod.null()]).optional(),
+  'X-Vestry-Auth-Mode': zod.union([zod.string(), zod.null()]).optional(),
 })
 
 export const getLedgerLedgersLedgerIdGetResponse = zod
@@ -5314,6 +5450,7 @@ export const updateLedgerLedgersLedgerIdPatchParams = zod.object({
 
 export const updateLedgerLedgersLedgerIdPatchHeader = zod.object({
   authorization: zod.union([zod.string(), zod.null()]).optional(),
+  'X-Vestry-Auth-Mode': zod.union([zod.string(), zod.null()]).optional(),
 })
 
 export const updateLedgerLedgersLedgerIdPatchBodyNameMaxOne = 255
@@ -5356,6 +5493,7 @@ export const deleteLedgerLedgersLedgerIdDeleteParams = zod.object({
 
 export const deleteLedgerLedgersLedgerIdDeleteHeader = zod.object({
   authorization: zod.union([zod.string(), zod.null()]).optional(),
+  'X-Vestry-Auth-Mode': zod.union([zod.string(), zod.null()]).optional(),
 })
 
 export const deleteLedgerLedgersLedgerIdDeleteResponse = zod
@@ -5384,6 +5522,7 @@ export const getLedgerNetWorthLedgersLedgerIdAnalyticsNetWorthGetQueryParams = z
 
 export const getLedgerNetWorthLedgersLedgerIdAnalyticsNetWorthGetHeader = zod.object({
   authorization: zod.union([zod.string(), zod.null()]).optional(),
+  'X-Vestry-Auth-Mode': zod.union([zod.string(), zod.null()]).optional(),
 })
 
 export const getLedgerNetWorthLedgersLedgerIdAnalyticsNetWorthGetResponse = zod.record(
@@ -5411,6 +5550,7 @@ export const getLedgerCashflowLedgersLedgerIdAnalyticsCashflowGetQueryParams = z
 
 export const getLedgerCashflowLedgersLedgerIdAnalyticsCashflowGetHeader = zod.object({
   authorization: zod.union([zod.string(), zod.null()]).optional(),
+  'X-Vestry-Auth-Mode': zod.union([zod.string(), zod.null()]).optional(),
 })
 
 export const getLedgerCashflowLedgersLedgerIdAnalyticsCashflowGetResponse = zod.record(
@@ -5441,6 +5581,7 @@ export const getLedgerCategoryBreakdownLedgersLedgerIdAnalyticsCategoryBreakdown
 export const getLedgerCategoryBreakdownLedgersLedgerIdAnalyticsCategoryBreakdownGetHeader =
   zod.object({
     authorization: zod.union([zod.string(), zod.null()]).optional(),
+    'X-Vestry-Auth-Mode': zod.union([zod.string(), zod.null()]).optional(),
   })
 
 export const getLedgerCategoryBreakdownLedgersLedgerIdAnalyticsCategoryBreakdownGetResponse =
@@ -5459,6 +5600,7 @@ export const listBudgetsBudgetsGetQueryParams = zod.object({
 
 export const listBudgetsBudgetsGetHeader = zod.object({
   authorization: zod.union([zod.string(), zod.null()]).optional(),
+  'X-Vestry-Auth-Mode': zod.union([zod.string(), zod.null()]).optional(),
 })
 
 export const listBudgetsBudgetsGetResponseItemsItemScopeTypeDefault = 'total'
@@ -5496,6 +5638,7 @@ export const listBudgetsBudgetsGetResponse = zod
  */
 export const upsertBudgetBudgetsPutHeader = zod.object({
   authorization: zod.union([zod.string(), zod.null()]).optional(),
+  'X-Vestry-Auth-Mode': zod.union([zod.string(), zod.null()]).optional(),
 })
 
 export const upsertBudgetBudgetsPutBodyPeriodValueMin = 4
@@ -5593,6 +5736,7 @@ export const getBudgetPlanBudgetsPlanGetQueryParams = zod.object({
 
 export const getBudgetPlanBudgetsPlanGetHeader = zod.object({
   authorization: zod.union([zod.string(), zod.null()]).optional(),
+  'X-Vestry-Auth-Mode': zod.union([zod.string(), zod.null()]).optional(),
 })
 
 export const getBudgetPlanBudgetsPlanGetResponseTagAllocatedAmountDefault = 0
@@ -5675,6 +5819,7 @@ export const getBudgetPlanBudgetsPlanGetResponse = zod
  */
 export const saveBudgetPlanBudgetsPlanPutHeader = zod.object({
   authorization: zod.union([zod.string(), zod.null()]).optional(),
+  'X-Vestry-Auth-Mode': zod.union([zod.string(), zod.null()]).optional(),
 })
 
 export const saveBudgetPlanBudgetsPlanPutBodyMonthMin = 7
@@ -5821,6 +5966,7 @@ export const budgetComparisonBudgetsComparisonGetQueryParams = zod.object({
 
 export const budgetComparisonBudgetsComparisonGetHeader = zod.object({
   authorization: zod.union([zod.string(), zod.null()]).optional(),
+  'X-Vestry-Auth-Mode': zod.union([zod.string(), zod.null()]).optional(),
 })
 
 export const budgetComparisonBudgetsComparisonGetResponseItemsItemScopeTypeDefault = 'total'
@@ -5864,6 +6010,7 @@ export const deleteBudgetBudgetsBudgetIdDeleteParams = zod.object({
 
 export const deleteBudgetBudgetsBudgetIdDeleteHeader = zod.object({
   authorization: zod.union([zod.string(), zod.null()]).optional(),
+  'X-Vestry-Auth-Mode': zod.union([zod.string(), zod.null()]).optional(),
 })
 
 export const deleteBudgetBudgetsBudgetIdDeleteResponse = zod
@@ -5887,6 +6034,7 @@ export const listGoalsGoalsGetQueryParams = zod.object({
 
 export const listGoalsGoalsGetHeader = zod.object({
   authorization: zod.union([zod.string(), zod.null()]).optional(),
+  'X-Vestry-Auth-Mode': zod.union([zod.string(), zod.null()]).optional(),
 })
 
 export const listGoalsGoalsGetResponseGoalsItemPrimaryMetricMetricIdMax = 128
@@ -5990,6 +6138,7 @@ export const listGoalsGoalsGetResponse = zod.object({
  */
 export const createGoalGoalsPostHeader = zod.object({
   authorization: zod.union([zod.string(), zod.null()]).optional(),
+  'X-Vestry-Auth-Mode': zod.union([zod.string(), zod.null()]).optional(),
 })
 
 export const createGoalGoalsPostBodyTitleMax = 255
@@ -6190,6 +6339,7 @@ export const getGoalGoalsGoalIdGetParams = zod.object({
 
 export const getGoalGoalsGoalIdGetHeader = zod.object({
   authorization: zod.union([zod.string(), zod.null()]).optional(),
+  'X-Vestry-Auth-Mode': zod.union([zod.string(), zod.null()]).optional(),
 })
 
 export const getGoalGoalsGoalIdGetResponsePrimaryMetricMetricIdMax = 128
@@ -6290,6 +6440,7 @@ export const updateGoalGoalsGoalIdPatchParams = zod.object({
 
 export const updateGoalGoalsGoalIdPatchHeader = zod.object({
   authorization: zod.union([zod.string(), zod.null()]).optional(),
+  'X-Vestry-Auth-Mode': zod.union([zod.string(), zod.null()]).optional(),
 })
 
 export const updateGoalGoalsGoalIdPatchBodyTitleMaxOne = 255
@@ -6513,6 +6664,7 @@ export const updateGoalGoalsGoalIdPatchResponse = zod.object({
  */
 export const evaluateGoalsGoalsEvaluatePostHeader = zod.object({
   authorization: zod.union([zod.string(), zod.null()]).optional(),
+  'X-Vestry-Auth-Mode': zod.union([zod.string(), zod.null()]).optional(),
 })
 
 export const evaluateGoalsGoalsEvaluatePostBodyLimitDefault = 500
@@ -6628,6 +6780,7 @@ export const listSubscriptionsSubscriptionsGetQueryParams = zod.object({
 
 export const listSubscriptionsSubscriptionsGetHeader = zod.object({
   authorization: zod.union([zod.string(), zod.null()]).optional(),
+  'X-Vestry-Auth-Mode': zod.union([zod.string(), zod.null()]).optional(),
 })
 
 export const listSubscriptionsSubscriptionsGetResponse = zod
@@ -6665,6 +6818,7 @@ export const listSubscriptionsSubscriptionsGetResponse = zod
  */
 export const createSubscriptionSubscriptionsPostHeader = zod.object({
   authorization: zod.union([zod.string(), zod.null()]).optional(),
+  'X-Vestry-Auth-Mode': zod.union([zod.string(), zod.null()]).optional(),
 })
 
 export const createSubscriptionSubscriptionsPostBodyNameMax = 255
@@ -6739,6 +6893,7 @@ export const readSubscriptionsSummarySubscriptionsReadSummaryGetQueryParams = zo
 
 export const readSubscriptionsSummarySubscriptionsReadSummaryGetHeader = zod.object({
   authorization: zod.union([zod.string(), zod.null()]).optional(),
+  'X-Vestry-Auth-Mode': zod.union([zod.string(), zod.null()]).optional(),
 })
 
 export const readSubscriptionsSummarySubscriptionsReadSummaryGetResponse = zod.object({
@@ -6777,6 +6932,7 @@ export const lookupSubscriptionAppStoreUrlSubscriptionsAppStoreLookupGetQueryPar
 
 export const lookupSubscriptionAppStoreUrlSubscriptionsAppStoreLookupGetHeader = zod.object({
   authorization: zod.union([zod.string(), zod.null()]).optional(),
+  'X-Vestry-Auth-Mode': zod.union([zod.string(), zod.null()]).optional(),
 })
 
 export const lookupSubscriptionAppStoreUrlSubscriptionsAppStoreLookupGetResponse = zod
@@ -6798,6 +6954,7 @@ export const updateSubscriptionSubscriptionsSubscriptionIdPatchParams = zod.obje
 
 export const updateSubscriptionSubscriptionsSubscriptionIdPatchHeader = zod.object({
   authorization: zod.union([zod.string(), zod.null()]).optional(),
+  'X-Vestry-Auth-Mode': zod.union([zod.string(), zod.null()]).optional(),
 })
 
 export const updateSubscriptionSubscriptionsSubscriptionIdPatchBodyNameMaxOne = 255
@@ -6875,6 +7032,7 @@ export const deleteSubscriptionSubscriptionsSubscriptionIdDeleteParams = zod.obj
 
 export const deleteSubscriptionSubscriptionsSubscriptionIdDeleteHeader = zod.object({
   authorization: zod.union([zod.string(), zod.null()]).optional(),
+  'X-Vestry-Auth-Mode': zod.union([zod.string(), zod.null()]).optional(),
 })
 
 export const deleteSubscriptionSubscriptionsSubscriptionIdDeleteResponse = zod
@@ -6889,6 +7047,7 @@ export const deleteSubscriptionSubscriptionsSubscriptionIdDeleteResponse = zod
  */
 export const runSubscriptionAutoPostSubscriptionsAutoPostRunPostHeader = zod.object({
   authorization: zod.union([zod.string(), zod.null()]).optional(),
+  'X-Vestry-Auth-Mode': zod.union([zod.string(), zod.null()]).optional(),
 })
 
 export const runSubscriptionAutoPostSubscriptionsAutoPostRunPostBody = zod
@@ -6931,6 +7090,7 @@ export const listInstallmentsInstallmentsGetQueryParams = zod.object({
 
 export const listInstallmentsInstallmentsGetHeader = zod.object({
   authorization: zod.union([zod.string(), zod.null()]).optional(),
+  'X-Vestry-Auth-Mode': zod.union([zod.string(), zod.null()]).optional(),
 })
 
 export const listInstallmentsInstallmentsGetResponseItemsItemFrequencyDefault = 'monthly'
@@ -6986,6 +7146,7 @@ export const listInstallmentsInstallmentsGetResponse = zod
  */
 export const createInstallmentInstallmentsPostHeader = zod.object({
   authorization: zod.union([zod.string(), zod.null()]).optional(),
+  'X-Vestry-Auth-Mode': zod.union([zod.string(), zod.null()]).optional(),
 })
 
 export const createInstallmentInstallmentsPostBodyNameMax = 255
@@ -7094,6 +7255,7 @@ export const createInstallmentInstallmentsPostResponse = zod
  */
 export const previewInstallmentSettleInstallmentsSettlePreviewPostHeader = zod.object({
   authorization: zod.union([zod.string(), zod.null()]).optional(),
+  'X-Vestry-Auth-Mode': zod.union([zod.string(), zod.null()]).optional(),
 })
 
 export const previewInstallmentSettleInstallmentsSettlePreviewPostBodyNameMax = 255
@@ -7227,6 +7389,7 @@ export const previewInstallmentSettleInstallmentsSettlePreviewPostResponse = zod
  */
 export const settleInstallmentInstallmentsSettlePostHeader = zod.object({
   authorization: zod.union([zod.string(), zod.null()]).optional(),
+  'X-Vestry-Auth-Mode': zod.union([zod.string(), zod.null()]).optional(),
 })
 
 export const settleInstallmentInstallmentsSettlePostBodyNameMax = 255
@@ -7366,6 +7529,7 @@ export const updateInstallmentInstallmentsInstallmentIdPatchParams = zod.object(
 
 export const updateInstallmentInstallmentsInstallmentIdPatchHeader = zod.object({
   authorization: zod.union([zod.string(), zod.null()]).optional(),
+  'X-Vestry-Auth-Mode': zod.union([zod.string(), zod.null()]).optional(),
 })
 
 export const updateInstallmentInstallmentsInstallmentIdPatchBodyNameMaxOne = 255
@@ -7483,6 +7647,7 @@ export const deleteInstallmentInstallmentsInstallmentIdDeleteParams = zod.object
 
 export const deleteInstallmentInstallmentsInstallmentIdDeleteHeader = zod.object({
   authorization: zod.union([zod.string(), zod.null()]).optional(),
+  'X-Vestry-Auth-Mode': zod.union([zod.string(), zod.null()]).optional(),
 })
 
 export const deleteInstallmentInstallmentsInstallmentIdDeleteResponse = zod
@@ -7501,6 +7666,7 @@ export const payInstallmentInstallmentsInstallmentIdPayPostParams = zod.object({
 
 export const payInstallmentInstallmentsInstallmentIdPayPostHeader = zod.object({
   authorization: zod.union([zod.string(), zod.null()]).optional(),
+  'X-Vestry-Auth-Mode': zod.union([zod.string(), zod.null()]).optional(),
 })
 
 export const payInstallmentInstallmentsInstallmentIdPayPostBody = zod
@@ -7573,6 +7739,7 @@ export const payInstallmentInstallmentsInstallmentIdPayPostResponse = zod
  */
 export const runInstallmentAutoPostInstallmentsAutoPostPostHeader = zod.object({
   authorization: zod.union([zod.string(), zod.null()]).optional(),
+  'X-Vestry-Auth-Mode': zod.union([zod.string(), zod.null()]).optional(),
 })
 
 export const runInstallmentAutoPostInstallmentsAutoPostPostResponse = zod
@@ -7617,6 +7784,7 @@ Note:
  */
 export const quantDeepscanQuantDeepscanPostHeader = zod.object({
   authorization: zod.union([zod.string(), zod.null()]).optional(),
+  'X-Vestry-Auth-Mode': zod.union([zod.string(), zod.null()]).optional(),
 })
 
 export const quantDeepscanQuantDeepscanPostBodyLimitDefault = 500
@@ -8328,6 +8496,7 @@ export const quantCategoryMatrixQuantCategoryMatrixGetQueryParams = zod.object({
 
 export const quantCategoryMatrixQuantCategoryMatrixGetHeader = zod.object({
   authorization: zod.union([zod.string(), zod.null()]).optional(),
+  'X-Vestry-Auth-Mode': zod.union([zod.string(), zod.null()]).optional(),
 })
 
 export const quantCategoryMatrixQuantCategoryMatrixGetResponseRowsItemDepthDefault = 0
@@ -8443,6 +8612,7 @@ export const getProposalGroupAgentsProposalGroupsGroupIdGetParams = zod.object({
 
 export const getProposalGroupAgentsProposalGroupsGroupIdGetHeader = zod.object({
   authorization: zod.union([zod.string(), zod.null()]).optional(),
+  'X-Vestry-Auth-Mode': zod.union([zod.string(), zod.null()]).optional(),
 })
 
 export const getProposalGroupAgentsProposalGroupsGroupIdGetResponse = zod
@@ -8460,6 +8630,7 @@ export const approveAllProposalGroupAgentsProposalGroupsGroupIdApproveAllPostPar
 
 export const approveAllProposalGroupAgentsProposalGroupsGroupIdApproveAllPostHeader = zod.object({
   authorization: zod.union([zod.string(), zod.null()]).optional(),
+  'X-Vestry-Auth-Mode': zod.union([zod.string(), zod.null()]).optional(),
 })
 
 export const approveAllProposalGroupAgentsProposalGroupsGroupIdApproveAllPostBody = zod
@@ -8483,6 +8654,7 @@ export const rejectAllProposalGroupAgentsProposalGroupsGroupIdRejectAllPostParam
 
 export const rejectAllProposalGroupAgentsProposalGroupsGroupIdRejectAllPostHeader = zod.object({
   authorization: zod.union([zod.string(), zod.null()]).optional(),
+  'X-Vestry-Auth-Mode': zod.union([zod.string(), zod.null()]).optional(),
 })
 
 export const rejectAllProposalGroupAgentsProposalGroupsGroupIdRejectAllPostBody = zod
@@ -8509,6 +8681,7 @@ export const approveProposalGroupItemAgentsProposalGroupsGroupIdItemsItemIdAppro
 export const approveProposalGroupItemAgentsProposalGroupsGroupIdItemsItemIdApprovePostHeader =
   zod.object({
     authorization: zod.union([zod.string(), zod.null()]).optional(),
+    'X-Vestry-Auth-Mode': zod.union([zod.string(), zod.null()]).optional(),
   })
 
 export const approveProposalGroupItemAgentsProposalGroupsGroupIdItemsItemIdApprovePostBodySupersedePendingSiblingsDefault = false
@@ -8539,6 +8712,7 @@ export const rejectProposalGroupItemAgentsProposalGroupsGroupIdItemsItemIdReject
 export const rejectProposalGroupItemAgentsProposalGroupsGroupIdItemsItemIdRejectPostHeader =
   zod.object({
     authorization: zod.union([zod.string(), zod.null()]).optional(),
+    'X-Vestry-Auth-Mode': zod.union([zod.string(), zod.null()]).optional(),
   })
 
 export const rejectProposalGroupItemAgentsProposalGroupsGroupIdItemsItemIdRejectPostBody = zod
@@ -8563,6 +8737,7 @@ export const editProposalGroupItemAgentsProposalGroupsGroupIdItemsItemIdPatchPar
 
 export const editProposalGroupItemAgentsProposalGroupsGroupIdItemsItemIdPatchHeader = zod.object({
   authorization: zod.union([zod.string(), zod.null()]).optional(),
+  'X-Vestry-Auth-Mode': zod.union([zod.string(), zod.null()]).optional(),
 })
 
 export const editProposalGroupItemAgentsProposalGroupsGroupIdItemsItemIdPatchBody = zod
@@ -8584,6 +8759,7 @@ export const editProposalGroupItemAgentsProposalGroupsGroupIdItemsItemIdPatchRes
  */
 export const switchProviderAgentsProviderPostHeader = zod.object({
   authorization: zod.union([zod.string(), zod.null()]).optional(),
+  'X-Vestry-Auth-Mode': zod.union([zod.string(), zod.null()]).optional(),
 })
 
 export const switchProviderAgentsProviderPostBody = zod
@@ -8609,6 +8785,7 @@ export const switchProviderAgentsProviderPostResponse = zod
  */
 export const getToolsCatalogAgentsToolsCatalogGetHeader = zod.object({
   authorization: zod.union([zod.string(), zod.null()]).optional(),
+  'X-Vestry-Auth-Mode': zod.union([zod.string(), zod.null()]).optional(),
 })
 
 export const getToolsCatalogAgentsToolsCatalogGetResponse = zod
@@ -8659,6 +8836,7 @@ export const getToolsCatalogAgentsToolsCatalogGetResponse = zod
  */
 export const executeToolPlaygroundAgentsToolsExecutePostHeader = zod.object({
   authorization: zod.union([zod.string(), zod.null()]).optional(),
+  'X-Vestry-Auth-Mode': zod.union([zod.string(), zod.null()]).optional(),
 })
 
 export const executeToolPlaygroundAgentsToolsExecutePostBody = zod
@@ -8697,6 +8875,7 @@ export const getSessionsAgentsSessionsGetQueryParams = zod.object({
 
 export const getSessionsAgentsSessionsGetHeader = zod.object({
   authorization: zod.union([zod.string(), zod.null()]).optional(),
+  'X-Vestry-Auth-Mode': zod.union([zod.string(), zod.null()]).optional(),
 })
 
 export const getSessionsAgentsSessionsGetResponseTitleStatusDefault = 'ready'
@@ -8728,6 +8907,7 @@ export const getSessionsAgentsSessionsGetResponse = zod.array(
  */
 export const lookupSessionTitlesAgentsSessionTitlesPostHeader = zod.object({
   authorization: zod.union([zod.string(), zod.null()]).optional(),
+  'X-Vestry-Auth-Mode': zod.union([zod.string(), zod.null()]).optional(),
 })
 
 export const lookupSessionTitlesAgentsSessionTitlesPostBodySessionIdsMax = 2000
@@ -8769,6 +8949,7 @@ export const patchSessionAgentsSessionsSessionIdPatchParams = zod.object({
 
 export const patchSessionAgentsSessionsSessionIdPatchHeader = zod.object({
   authorization: zod.union([zod.string(), zod.null()]).optional(),
+  'X-Vestry-Auth-Mode': zod.union([zod.string(), zod.null()]).optional(),
 })
 
 export const patchSessionAgentsSessionsSessionIdPatchBodyTitleMax = 200
@@ -8794,6 +8975,7 @@ export const deleteSessionAgentsSessionsSessionIdDeleteParams = zod.object({
 
 export const deleteSessionAgentsSessionsSessionIdDeleteHeader = zod.object({
   authorization: zod.union([zod.string(), zod.null()]).optional(),
+  'X-Vestry-Auth-Mode': zod.union([zod.string(), zod.null()]).optional(),
 })
 
 export const deleteSessionAgentsSessionsSessionIdDeleteResponseDeletedMin = 0
@@ -8826,6 +9008,7 @@ export const getSessionHistoryAgentsSessionsSessionIdHistoryGetQueryParams = zod
 
 export const getSessionHistoryAgentsSessionsSessionIdHistoryGetHeader = zod.object({
   authorization: zod.union([zod.string(), zod.null()]).optional(),
+  'X-Vestry-Auth-Mode': zod.union([zod.string(), zod.null()]).optional(),
 })
 
 export const getSessionHistoryAgentsSessionsSessionIdHistoryGetResponseItem = zod.record(
@@ -8849,6 +9032,7 @@ export const setInteractionFeedbackAgentsSessionsSessionIdInteractionsInteractio
 export const setInteractionFeedbackAgentsSessionsSessionIdInteractionsInteractionIdFeedbackPutHeader =
   zod.object({
     authorization: zod.union([zod.string(), zod.null()]).optional(),
+    'X-Vestry-Auth-Mode': zod.union([zod.string(), zod.null()]).optional(),
   })
 
 export const setInteractionFeedbackAgentsSessionsSessionIdInteractionsInteractionIdFeedbackPutBody =
@@ -8876,6 +9060,7 @@ export const setInteractionFeedbackAgentsSessionsSessionIdInteractionsInteractio
  */
 export const getSkillsCatalogAgentsSkillsCatalogGetHeader = zod.object({
   authorization: zod.union([zod.string(), zod.null()]).optional(),
+  'X-Vestry-Auth-Mode': zod.union([zod.string(), zod.null()]).optional(),
 })
 
 export const getSkillsCatalogAgentsSkillsCatalogGetResponseItemsItemDescriptionDefault = ''
@@ -8906,6 +9091,7 @@ export const getSkillsCatalogAgentsSkillsCatalogGetResponse = zod.object({
  */
 export const getSkillsPreferencesAgentsSkillsPreferencesGetHeader = zod.object({
   authorization: zod.union([zod.string(), zod.null()]).optional(),
+  'X-Vestry-Auth-Mode': zod.union([zod.string(), zod.null()]).optional(),
 })
 
 export const getSkillsPreferencesAgentsSkillsPreferencesGetResponseVersionDefault = 1
@@ -8922,6 +9108,7 @@ export const getSkillsPreferencesAgentsSkillsPreferencesGetResponse = zod.object
  */
 export const putSkillsPreferencesAgentsSkillsPreferencesPutHeader = zod.object({
   authorization: zod.union([zod.string(), zod.null()]).optional(),
+  'X-Vestry-Auth-Mode': zod.union([zod.string(), zod.null()]).optional(),
 })
 
 export const putSkillsPreferencesAgentsSkillsPreferencesPutBody = zod.object({
@@ -8948,6 +9135,11 @@ Returns real-time quotes for:
 Uses yfinance for data fetching with parallel requests.
  * @summary Get Dashboard Market Data
  */
+export const getDashboardMarketDataMarketDashboardGetHeader = zod.object({
+  authorization: zod.union([zod.string(), zod.null()]).optional(),
+  'X-Vestry-Auth-Mode': zod.union([zod.string(), zod.null()]).optional(),
+})
+
 export const getDashboardMarketDataMarketDashboardGetResponseIndicesItemTrendDefault = 'neutral'
 export const getDashboardMarketDataMarketDashboardGetResponseFxRatesItemTrendDefault = 'neutral'
 export const getDashboardMarketDataMarketDashboardGetResponseCryptoItemTrendDefault = 'neutral'
@@ -9014,6 +9206,11 @@ export const getSingleQuoteMarketQuoteSymbolGetParams = zod.object({
   symbol: zod.string(),
 })
 
+export const getSingleQuoteMarketQuoteSymbolGetHeader = zod.object({
+  authorization: zod.union([zod.string(), zod.null()]).optional(),
+  'X-Vestry-Auth-Mode': zod.union([zod.string(), zod.null()]).optional(),
+})
+
 export const getSingleQuoteMarketQuoteSymbolGetResponseTrendDefault = 'neutral'
 
 export const getSingleQuoteMarketQuoteSymbolGetResponse = zod
@@ -9037,6 +9234,11 @@ Returns:
     List of MarketQuote objects.
  * @summary Get Multiple Quotes
  */
+export const getMultipleQuotesMarketQuotesPostHeader = zod.object({
+  authorization: zod.union([zod.string(), zod.null()]).optional(),
+  'X-Vestry-Auth-Mode': zod.union([zod.string(), zod.null()]).optional(),
+})
+
 export const getMultipleQuotesMarketQuotesPostBodyItem = zod.record(zod.string(), zod.string())
 export const getMultipleQuotesMarketQuotesPostBody = zod.array(
   getMultipleQuotesMarketQuotesPostBodyItem
@@ -9066,6 +9268,7 @@ Weather fetched from Open-Meteo (free, no API key). Cached for 5 min.
  */
 export const getEnvironmentContextEnvironmentGetHeader = zod.object({
   authorization: zod.union([zod.string(), zod.null()]).optional(),
+  'X-Vestry-Auth-Mode': zod.union([zod.string(), zod.null()]).optional(),
 })
 
 export const getEnvironmentContextEnvironmentGetResponse = zod.record(zod.string(), zod.unknown())

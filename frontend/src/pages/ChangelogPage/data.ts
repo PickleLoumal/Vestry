@@ -3931,10 +3931,6 @@ export const CHANGELOG_DATA: ChangelogEntry[] = [
             description: 'vestry/mcp_servers/scout/: Scout MCP server wrapping ScoutAgent',
           },
           {
-            title: 'vestry/orchestrator/agent',
-            description: 'vestry/orchestrator/agent.py: RAG-based tool planner',
-          },
-          {
             title: 'vestry/orchestrator/rag_retriever',
             description: 'vestry/orchestrator/rag_retriever.py: Tool retrieval from pgvector',
           },
@@ -5819,11 +5815,6 @@ export const CHANGELOG_DATA: ChangelogEntry[] = [
             title: 'vestry/infrastructure/rag/knowledge_store',
             description:
               'vestry/infrastructure/rag/knowledge_store.py: KnowledgeStore for rag_knowledge',
-          },
-          {
-            title: 'vestry/infrastructure/rag/loaders/charlie_loader',
-            description:
-              'vestry/infrastructure/rag/loaders/charlie_loader.py: Parse skill documents',
           },
           {
             title: 'Updated rag/models.py with KnowledgeEntry',

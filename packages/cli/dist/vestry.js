@@ -966,14 +966,18 @@ var ApiClient = class {
   getConfig() {
     return this.config;
   }
-  buildHeaders(extra) {
-    const headers = {
-      "Content-Type": "application/json"
-    };
+  buildHeaders(extra, options) {
+    const headers = {};
+    if (options?.json !== false) {
+      headers["Content-Type"] = "application/json";
+    }
     if (this.config.token) {
       headers.Authorization = `Bearer ${this.config.token}`;
     }
     return { ...headers, ...extra || {} };
+  }
+  adminMutationHeaders(path2) {
+    return path2 === "/admin" || path2.startsWith("/admin/") ? { "X-Vestry-Admin": "1" } : void 0;
   }
   toErrorMessage(status, payload) {
     if (typeof payload === "object" && payload !== null && "detail" in payload) {
@@ -1029,6 +1033,7 @@ var ApiClient = class {
           query: options?.query ?? {},
           path: options?.path ?? {}
         },
+        headers: this.buildHeaders(this.adminMutationHeaders(path2)),
         body: options?.body
       });
       if (error || !response.ok) {
@@ -1046,6 +1051,7 @@ var ApiClient = class {
           query: options?.query ?? {},
           path: options?.path ?? {}
         },
+        headers: this.buildHeaders(this.adminMutationHeaders(path2)),
         body: options?.body
       });
       if (error || !response.ok) {
@@ -1063,6 +1069,7 @@ var ApiClient = class {
           query: options?.query ?? {},
           path: options?.path ?? {}
         },
+        headers: this.buildHeaders(this.adminMutationHeaders(path2)),
         body: options?.body
       });
       if (error || !response.ok) {
@@ -1079,7 +1086,8 @@ var ApiClient = class {
         params: {
           query: options?.query ?? {},
           path: options?.path ?? {}
-        }
+        },
+        headers: this.buildHeaders(this.adminMutationHeaders(path2))
       });
       if (error || !response.ok) {
         const payload = error ?? await response.json().catch(() => void 0);
@@ -1097,10 +1105,7 @@ var ApiClient = class {
       for (const [key, value] of Object.entries(fields ?? {})) {
         form.append(key, value);
       }
-      const headers = {};
-      if (this.config.token) {
-        headers.Authorization = `Bearer ${this.config.token}`;
-      }
+      const headers = this.buildHeaders(this.adminMutationHeaders(path2), { json: false });
       if (extraHeaders) {
         for (const [key, value] of Object.entries(extraHeaders)) {
           headers[key] = value;
@@ -2257,59 +2262,6 @@ function registerTransactionCommands(yargs2) {
   );
 }
 
-// src/headless.ts
-import { randomUUID } from "node:crypto";
-async function runHeadless(api, opts) {
-  const sessionId = opts.sessionId || randomUUID();
-  let committedResult = null;
-  let failedResult = null;
-  let streamedAnswer = "";
-  const allEvents = [];
-  await api.streamSse(
-    "/agents/analyze/sse",
-    {
-      query: opts.query,
-      provider: opts.provider,
-      provider_model: opts.providerModel,
-      session_id: sessionId
-    },
-    (event) => {
-      allEvents.push(event);
-      if (opts.outputFormat === "json") {
-        printJson(event);
-      }
-      if (event.event === "answer_delta") {
-        streamedAnswer += event.data.delta;
-      }
-      if (event.event === "run_completed") {
-        committedResult = event.data;
-      }
-      if (event.event === "run_failed") {
-        failedResult = event.data;
-      }
-    }
-  );
-  const terminalFailure = failedResult;
-  if (terminalFailure !== null) {
-    throw new Error(terminalFailure.error.message);
-  }
-  const terminalResult = committedResult;
-  if (terminalResult === null) {
-    throw new Error("LangGraph stream ended without a terminal event.");
-  }
-  if (opts.outputFormat === "text") {
-    const terminalAnswer = terminalResult.output.answer.text;
-    const fallbackAnswer = terminalAnswer.trim().length > 0 ? terminalAnswer : streamedAnswer;
-    if (fallbackAnswer.length > 0) {
-      printText(fallbackAnswer);
-      return;
-    }
-    const tail = terminalResult ?? allEvents.at(-1);
-    printText(JSON.stringify(tail ?? {}, null, 2));
-    return;
-  }
-}
-
 // src/index.tsx
 import { jsx as jsx4 } from "react/jsx-runtime";
 async function launchInteractive(argv, initialCommand) {
@@ -2327,35 +2279,12 @@ async function main() {
   const cli = yargs(args).scriptName("vestry").parserConfiguration({ "camel-case-expansion": true }).option("api-url", { type: "string", describe: "API base URL" }).option("token", { type: "string", describe: "API bearer token" }).option("output-format", {
     choices: ["json", "text"],
     describe: "Output format"
-  }).option("p", {
-    type: "string",
-    describe: "Headless prompt mode: run analyze stream and print result"
-  }).option("provider", {
-    choices: ["xai", "gemini"],
-    describe: "LLM provider for -p (defaults to xai)"
-  }).option("provider-model", {
-    type: "string",
-    describe: "Provider model ID for -p"
-  }).option("session-id", {
-    type: "string",
-    describe: "Session ID for headless mode"
   }).command(
     "$0",
-    "Interactive mode or headless mode",
+    "Interactive mode",
     (cmd) => cmd,
     async (argv) => {
       try {
-        if (argv.p) {
-          const api = createApiFromArgv(argv);
-          await runHeadless(api, {
-            query: String(argv.p),
-            provider: argv.provider ?? void 0,
-            providerModel: argv.providerModel ?? void 0,
-            sessionId: argv.sessionId ?? void 0,
-            outputFormat: argv.outputFormat ?? "text"
-          });
-          return;
-        }
         await launchInteractive(argv);
       } catch (error) {
         handleError(error, "Failed to launch CLI");

@@ -2426,12 +2426,11 @@ def create_ledger_proposal_tools(
             payload=payload,
             details=details,
             impact_snapshot=impact_snapshot,
-            assign_legacy_id=True,
+            assign_legacy_id=False,
         )
         return grouped_tool_result(
             document=doc,
             summary=tool_summary,
-            include_legacy_single_proposal=True,
         )
 
     async def propose_transactions(
@@ -2470,7 +2469,6 @@ def create_ledger_proposal_tools(
         return grouped_tool_result(
             document=doc,
             summary=summary,
-            include_legacy_single_proposal=False,
         )
 
     async def propose_transaction(
@@ -2491,12 +2489,11 @@ def create_ledger_proposal_tools(
             title="1 transaction ready",
             summary=_proposal_group_memo_from_arguments(arguments),
             entries=[entry],
-            assign_legacy_ids_for_single_item=True,
+            assign_legacy_ids_for_single_item=False,
         )
         return grouped_tool_result(
             document=doc,
             summary="Create transaction proposal",
-            include_legacy_single_proposal=True,
         )
 
     async def budget_get_plan(
@@ -2591,7 +2588,6 @@ def create_ledger_proposal_tools(
                 if n > 1
                 else "Prepared 1 budget plan proposal"
             ),
-            include_legacy_single_proposal=False,
         )
 
     async def subscription_search(
@@ -2846,7 +2842,6 @@ def create_ledger_proposal_tools(
                 if n > 1
                 else "Prepared 1 subscription change proposal"
             ),
-            include_legacy_single_proposal=False,
         )
 
     async def propose_installment(

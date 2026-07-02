@@ -684,14 +684,24 @@ export class ApiClient {
     return this.config;
   }
 
-  private buildHeaders(extra?: HeadersInit): HeadersInit {
-    const headers: HeadersInit = {
-      "Content-Type": "application/json"
-    };
+  private buildHeaders(
+    extra?: Record<string, string>,
+    options?: { json?: boolean },
+  ): Record<string, string> {
+    const headers: Record<string, string> = {};
+    if (options?.json !== false) {
+      headers["Content-Type"] = "application/json";
+    }
     if (this.config.token) {
       headers.Authorization = `Bearer ${this.config.token}`;
     }
     return { ...headers, ...(extra || {}) };
+  }
+
+  private adminMutationHeaders(path: string): Record<string, string> | undefined {
+    return path === "/admin" || path.startsWith("/admin/")
+      ? { "X-Vestry-Admin": "1" }
+      : undefined;
   }
 
   private toErrorMessage(status: number, payload: unknown): string {
@@ -753,6 +763,7 @@ export class ApiClient {
           query: (options?.query ?? {}) as never,
           path: (options?.path ?? {}) as never
         },
+        headers: this.buildHeaders(this.adminMutationHeaders(path)) as never,
         body: options?.body as never
       } as never);
       if (error || !response.ok) {
@@ -771,6 +782,7 @@ export class ApiClient {
           query: (options?.query ?? {}) as never,
           path: (options?.path ?? {}) as never
         },
+        headers: this.buildHeaders(this.adminMutationHeaders(path)) as never,
         body: options?.body as never
       } as never);
       if (error || !response.ok) {
@@ -789,6 +801,7 @@ export class ApiClient {
           query: (options?.query ?? {}) as never,
           path: (options?.path ?? {}) as never
         },
+        headers: this.buildHeaders(this.adminMutationHeaders(path)) as never,
         body: options?.body as never
       } as never);
       if (error || !response.ok) {
@@ -806,7 +819,8 @@ export class ApiClient {
         params: {
           query: (options?.query ?? {}) as never,
           path: (options?.path ?? {}) as never
-        }
+        },
+        headers: this.buildHeaders(this.adminMutationHeaders(path)) as never
       } as never);
       if (error || !response.ok) {
         const payload = error ?? (await response.json().catch(() => undefined));
@@ -832,10 +846,7 @@ export class ApiClient {
         form.append(key, value);
       }
 
-      const headers: HeadersInit = {};
-      if (this.config.token) {
-        headers.Authorization = `Bearer ${this.config.token}`;
-      }
+      const headers = this.buildHeaders(this.adminMutationHeaders(path), { json: false });
       if (extraHeaders) {
         for (const [key, value] of Object.entries(extraHeaders)) {
           headers[key] = value;

@@ -68,11 +68,6 @@ export class ApiClient {
   async health() {
     return this.request<HealthResponse>('/health')
   }
-
-  // Transactions
-  async getTransactionsRaw(page = 1, limit = 50) {
-    return this.request<TransactionsRawResponse>(`/transactions/raw?page=${page}&limit=${limit}`)
-  }
 }
 
 // Types
@@ -80,19 +75,6 @@ export interface HealthResponse {
   status: string
   timestamp: string
   ledger_db_ok: boolean
-}
-
-export interface TransactionsRawResponse {
-  data: unknown[]
-  meta?: {
-    pagination?: {
-      total: number
-      count: number
-      per_page: number
-      current_page: number
-      total_pages: number
-    }
-  }
 }
 
 // Singleton instance

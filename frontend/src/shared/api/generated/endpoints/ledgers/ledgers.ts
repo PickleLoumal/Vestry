@@ -94,7 +94,7 @@ export const getListLedgersLedgersGetQueryOptions = <
   const queryKey = queryOptions?.queryKey ?? getListLedgersLedgersGetQueryKey()
 
   const queryFn: QueryFunction<Awaited<ReturnType<typeof listLedgersLedgersGet>>> = ({ signal }) =>
-    listLedgersLedgersGet({ signal })
+    listLedgersLedgersGet(signal)
 
   return { queryKey, queryFn, ...queryOptions } as UseQueryOptions<
     Awaited<ReturnType<typeof listLedgersLedgersGet>>,
@@ -372,7 +372,7 @@ export const getReadUpcomingPaymentsLedgersUpcomingPaymentsGetQueryOptions = <
 
   const queryFn: QueryFunction<
     Awaited<ReturnType<typeof readUpcomingPaymentsLedgersUpcomingPaymentsGet>>
-  > = ({ signal }) => readUpcomingPaymentsLedgersUpcomingPaymentsGet(params, { signal })
+  > = ({ signal }) => readUpcomingPaymentsLedgersUpcomingPaymentsGet(params, signal)
 
   return { queryKey, queryFn, ...queryOptions } as UseQueryOptions<
     Awaited<ReturnType<typeof readUpcomingPaymentsLedgersUpcomingPaymentsGet>>,
@@ -569,7 +569,7 @@ export const getReadPaymentOccurrencesLedgersPaymentOccurrencesGetQueryOptions =
 
   const queryFn: QueryFunction<
     Awaited<ReturnType<typeof readPaymentOccurrencesLedgersPaymentOccurrencesGet>>
-  > = ({ signal }) => readPaymentOccurrencesLedgersPaymentOccurrencesGet(params, { signal })
+  > = ({ signal }) => readPaymentOccurrencesLedgersPaymentOccurrencesGet(params, signal)
 
   return { queryKey, queryFn, ...queryOptions } as UseQueryOptions<
     Awaited<ReturnType<typeof readPaymentOccurrencesLedgersPaymentOccurrencesGet>>,
@@ -743,7 +743,7 @@ export const getGetLedgerLedgersLedgerIdGetQueryOptions = <
 
   const queryFn: QueryFunction<Awaited<ReturnType<typeof getLedgerLedgersLedgerIdGet>>> = ({
     signal,
-  }) => getLedgerLedgersLedgerIdGet(ledgerId, { signal })
+  }) => getLedgerLedgersLedgerIdGet(ledgerId, signal)
 
   return { queryKey, queryFn, enabled: !!ledgerId, ...queryOptions } as UseQueryOptions<
     Awaited<ReturnType<typeof getLedgerLedgersLedgerIdGet>>,
@@ -1149,7 +1149,7 @@ export const getGetLedgerNetWorthLedgersLedgerIdAnalyticsNetWorthGetQueryOptions
 
   const queryFn: QueryFunction<
     Awaited<ReturnType<typeof getLedgerNetWorthLedgersLedgerIdAnalyticsNetWorthGet>>
-  > = ({ signal }) => getLedgerNetWorthLedgersLedgerIdAnalyticsNetWorthGet(ledgerId, params, { signal })
+  > = ({ signal }) => getLedgerNetWorthLedgersLedgerIdAnalyticsNetWorthGet(ledgerId, params, signal)
 
   return { queryKey, queryFn, enabled: !!ledgerId, ...queryOptions } as UseQueryOptions<
     Awaited<ReturnType<typeof getLedgerNetWorthLedgersLedgerIdAnalyticsNetWorthGet>>,
@@ -1356,7 +1356,7 @@ export const getGetLedgerCashflowLedgersLedgerIdAnalyticsCashflowGetQueryOptions
 
   const queryFn: QueryFunction<
     Awaited<ReturnType<typeof getLedgerCashflowLedgersLedgerIdAnalyticsCashflowGet>>
-  > = ({ signal }) => getLedgerCashflowLedgersLedgerIdAnalyticsCashflowGet(ledgerId, params, { signal })
+  > = ({ signal }) => getLedgerCashflowLedgersLedgerIdAnalyticsCashflowGet(ledgerId, params, signal)
 
   return { queryKey, queryFn, enabled: !!ledgerId, ...queryOptions } as UseQueryOptions<
     Awaited<ReturnType<typeof getLedgerCashflowLedgersLedgerIdAnalyticsCashflowGet>>,
@@ -1578,7 +1578,9 @@ export const getGetLedgerCategoryBreakdownLedgersLedgerIdAnalyticsCategoryBreakd
     > = ({ signal }) =>
       getLedgerCategoryBreakdownLedgersLedgerIdAnalyticsCategoryBreakdownGet(
         ledgerId,
-        params, { signal })
+        params,
+        signal
+      )
 
     return { queryKey, queryFn, enabled: !!ledgerId, ...queryOptions } as UseQueryOptions<
       Awaited<
