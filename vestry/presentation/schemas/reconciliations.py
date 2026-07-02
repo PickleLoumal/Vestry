@@ -20,7 +20,12 @@ def _normalize_money_string(raw: str) -> str:
         d = Decimal(s)
     except InvalidOperation as exc:
         raise ValueError("amount must be a valid decimal") from exc
-    d = d.quantize(Decimal("0.01"), rounding=ROUND_HALF_EVEN)
+    if not d.is_finite():
+        raise ValueError("amount must be a finite decimal")
+    try:
+        d = d.quantize(Decimal("0.01"), rounding=ROUND_HALF_EVEN)
+    except InvalidOperation as exc:
+        raise ValueError("amount must be a valid decimal") from exc
     return format(d, "f")
 
 
