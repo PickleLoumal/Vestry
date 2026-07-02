@@ -1,3 +1,5 @@
+import Lenis from 'lenis'
+import 'lenis/dist/lenis.css'
 import {
   type RefCallback,
   type RefObject,
@@ -33,6 +35,7 @@ const PROGRAMMATIC_SCROLL_GUARD_MS = 150
 const FOLLOW_RETRY_FRAMES = 8
 const RESUME_SCROLL_THRESHOLD_PX = 10
 const USER_SCROLL_INTENT_WINDOW_MS = 900
+const ENABLE_CHAT_LENIS = import.meta.env.MODE !== 'test'
 
 const arrayLength = (value: unknown): number => (Array.isArray(value) ? value.length : 0)
 
@@ -92,6 +95,11 @@ export function useChatScroll({
   const tailSpacerRef = useRef<HTMLDivElement>(null)
   const scrollContainerRef = useRef<HTMLDivElement>(null)
   const resizeObserverRef = useRef<ResizeObserver | null>(null)
+  const lenisRef = useRef<Lenis | null>(null)
+  const lenisWrapperRef = useRef<HTMLDivElement | null>(null)
+  const lenisContentRef = useRef<HTMLDivElement | null>(null)
+  const lenisSetupRafRef = useRef<number | null>(null)
+  const scrollContentElementRef = useRef<HTMLDivElement | null>(null)
   const followModeRef = useRef<FollowMode>('bottom')
   const lastProgrammaticScroll = useRef(0)
   const pendingFollowRaf = useRef<number | null>(null)
@@ -106,6 +114,72 @@ export function useChatScroll({
     lastProgrammaticScroll.current = Date.now()
   }, [])
 
+  const clearPendingLenisSetup = useCallback(() => {
+    if (lenisSetupRafRef.current !== null) {
+      cancelAnimationFrame(lenisSetupRafRef.current)
+      lenisSetupRafRef.current = null
+    }
+  }, [])
+
+  const destroyChatLenis = useCallback(() => {
+    clearPendingLenisSetup()
+    lenisRef.current?.destroy()
+    lenisRef.current = null
+    lenisWrapperRef.current = null
+    lenisContentRef.current = null
+  }, [clearPendingLenisSetup])
+
+  const ensureChatLenis = useCallback(() => {
+    if (
+      !ENABLE_CHAT_LENIS ||
+      typeof window === 'undefined' ||
+      typeof ResizeObserver === 'undefined'
+    ) {
+      return
+    }
+
+    const wrapper = scrollContainerRef.current
+    const content = scrollContentElementRef.current
+    if (!wrapper || !content) {
+      return
+    }
+
+    if (
+      lenisRef.current &&
+      lenisWrapperRef.current === wrapper &&
+      lenisContentRef.current === content
+    ) {
+      lenisRef.current.resize()
+      return
+    }
+
+    destroyChatLenis()
+    lenisRef.current = new Lenis({
+      wrapper,
+      content,
+      eventsTarget: wrapper,
+      smoothWheel: true,
+      syncTouch: false,
+      lerp: 0.1,
+      autoRaf: true,
+      allowNestedScroll: true,
+    })
+    lenisWrapperRef.current = wrapper
+    lenisContentRef.current = content
+  }, [destroyChatLenis])
+
+  const scheduleChatLenisSetup = useCallback(() => {
+    if (!ENABLE_CHAT_LENIS || typeof window === 'undefined') {
+      return
+    }
+
+    clearPendingLenisSetup()
+    lenisSetupRafRef.current = window.requestAnimationFrame(() => {
+      lenisSetupRafRef.current = null
+      ensureChatLenis()
+    })
+  }, [clearPendingLenisSetup, ensureChatLenis])
+
   const clearTailSpacer = useCallback(() => {
     if (tailSpacerRef.current) {
       tailSpacerRef.current.style.height = '0px'
@@ -119,6 +193,23 @@ export function useChatScroll({
     }
   }, [])
 
+  const scrollContainerTo = useCallback(
+    (container: HTMLElement, top: number, behavior: ScrollBehavior) => {
+      const lenis = lenisRef.current
+      if (lenis && lenisWrapperRef.current === container) {
+        lenis.scrollTo(top, {
+          immediate: behavior !== 'smooth',
+          force: true,
+          duration: behavior === 'smooth' ? 0.45 : undefined,
+        })
+        return
+      }
+
+      container.scrollTo({ top, behavior })
+    },
+    []
+  )
+
   const scrollContainerToBottom = useCallback(
     (behavior: ScrollBehavior): boolean => {
       const container = scrollContainerRef.current
@@ -127,11 +218,11 @@ export function useChatScroll({
       }
 
       clearTailSpacer()
-      container.scrollTo({ top: maxScrollTopFor(container), behavior })
+      scrollContainerTo(container, maxScrollTopFor(container), behavior)
       markProgrammaticScroll()
       return true
     },
-    [clearTailSpacer, markProgrammaticScroll]
+    [clearTailSpacer, markProgrammaticScroll, scrollContainerTo]
   )
 
   const scrollActiveTurnIntoView = useCallback(
@@ -161,11 +252,11 @@ export function useChatScroll({
         0,
         baseScrollHeight + requiredTailSpacerHeight - container.clientHeight
       )
-      container.scrollTo({ top: Math.min(targetTop, effectiveMaxScrollTop), behavior })
+      scrollContainerTo(container, Math.min(targetTop, effectiveMaxScrollTop), behavior)
       markProgrammaticScroll()
       return true
     },
-    [markProgrammaticScroll]
+    [markProgrammaticScroll, scrollContainerTo]
   )
 
   const followCurrentMode = useCallback(
@@ -291,6 +382,8 @@ export function useChatScroll({
         return
       }
 
+      lenisRef.current?.resize()
+
       if (followModeRef.current === 'bottom' || followModeRef.current === 'active-turn') {
         scheduleFollow('auto', FOLLOW_RETRY_FRAMES)
         return
@@ -308,9 +401,11 @@ export function useChatScroll({
     (node) => {
       resizeObserverRef.current?.disconnect()
       resizeObserverRef.current = null
+      scrollContentElementRef.current = node
       contentHeightRef.current = null
 
       if (!node || typeof ResizeObserver === 'undefined') {
+        destroyChatLenis()
         return
       }
 
@@ -323,8 +418,9 @@ export function useChatScroll({
       })
       observer.observe(node)
       resizeObserverRef.current = observer
+      scheduleChatLenisSetup()
     },
-    [handleContentResize]
+    [destroyChatLenis, handleContentResize, scheduleChatLenisSetup]
   )
 
   /** Follow transcript updates while sticky mode is active; ResizeObserver covers non-state layout changes. */
@@ -346,8 +442,9 @@ export function useChatScroll({
       clearPendingFollow()
       resizeObserverRef.current?.disconnect()
       resizeObserverRef.current = null
+      destroyChatLenis()
     },
-    [clearPendingFollow]
+    [clearPendingFollow, destroyChatLenis]
   )
 
   return {
