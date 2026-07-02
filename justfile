@@ -36,8 +36,13 @@ fmt:
 
 # Lint code (check only, no changes)
 check:
+    python scripts/check_repo_hygiene.py
     ruff check .
     ruff format --check .
+
+# Fail when local secrets, snapshots, or tool artifacts drift back into repo root
+repo-hygiene:
+    python scripts/check_repo_hygiene.py
 
 # Clean up cache files
 clean:

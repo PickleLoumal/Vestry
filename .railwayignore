@@ -13,6 +13,8 @@ second_brain_site/
 vestry-demo-assets/
 packages/
 backups/
+data/tool_results/
+.claude_code_leaked/
 claude_code_leaked/
 docs/
 ios/

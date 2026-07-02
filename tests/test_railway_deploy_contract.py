@@ -103,6 +103,9 @@ def test_railway_upload_excludes_local_secrets_and_heavy_dev_artifacts() -> None
         assert "frontend/" in ignore_lines
         assert "frontend/node_modules/" in ignore_lines
         assert "data/" in ignore_lines
+        assert "data/tool_results/" in ignore_lines
+        assert "data-snapshots/" in ignore_lines
         assert "vestry-demo-assets/" in ignore_lines
         assert "packages/" in ignore_lines
         assert "backups/" in ignore_lines
+        assert ".claude_code_leaked/" in ignore_lines
