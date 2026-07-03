@@ -2,6 +2,7 @@ import { ArrowLeftRight, CalendarRange, Pencil, Scale, Trash2 } from 'lucide-rea
 import type { KeyboardEvent } from 'react'
 import { toast } from 'sonner'
 import { cn, formatCurrency } from '../../lib/utils'
+import { MoneyParts } from '../common/MoneyParts'
 import { SubscriptionBrandMark } from '../subscriptions/SubscriptionBrandMark'
 import { useDeleteTransaction } from './api'
 import { resolveCategoryIcon } from './categoryResolve'
@@ -16,6 +17,7 @@ interface TransactionCardProps {
   transaction: TransactionResponse
   onEdit?: (transaction: TransactionResponse) => void
   className?: string
+  amountFormat?: 'symbol' | 'parts'
 }
 
 /**
@@ -81,7 +83,12 @@ function TransactionMark({ transaction }: { transaction: TransactionResponse }) 
  * the sign — not colour — carries direction. Row click edits; quiet inline
  * actions surface on hover.
  */
-export function TransactionCard({ transaction, onEdit, className }: TransactionCardProps) {
+export function TransactionCard({
+  transaction,
+  onEdit,
+  className,
+  amountFormat = 'symbol',
+}: TransactionCardProps) {
   const deleteTransaction = useDeleteTransaction()
   const readOnly = isBalanceReconciliationTransaction(transaction)
   const canMutate = !readOnly && Boolean(onEdit)
@@ -120,8 +127,13 @@ export function TransactionCard({ transaction, onEdit, className }: TransactionC
 
   // Format amount with sign (journal list: always 2 decimal places)
   const magnitude = formatCurrency(reportingAmount, reportingCurrency, TX_LIST_DECIMALS)
+  const amountSign = type === 'expense' ? '\u2212' : type === 'income' ? '+' : ''
   const displayAmount =
-    type === 'expense' ? `\u2212${magnitude}` : type === 'income' ? `+${magnitude}` : magnitude
+    type === 'expense'
+      ? `${amountSign}${magnitude}`
+      : type === 'income'
+        ? `${amountSign}${magnitude}`
+        : magnitude
   const shouldShowOriginalAmount =
     originalCurrency.toUpperCase() !== reportingCurrency.toUpperCase()
   const originalAmountDisplay = shouldShowOriginalAmount
@@ -231,11 +243,29 @@ export function TransactionCard({ transaction, onEdit, className }: TransactionC
               readOnly ? 'text-zinc-500' : 'text-zinc-900'
             )}
           >
-            {displayAmount}
+            {amountFormat === 'parts' ? (
+              <MoneyParts
+                amount={reportingAmount}
+                currency={reportingCurrency}
+                options={TX_LIST_DECIMALS}
+                sign={amountSign}
+              />
+            ) : (
+              displayAmount
+            )}
           </span>
           {originalAmountDisplay ? (
             <span className="mt-0.5 text-[10px] text-zinc-400">
-              Original {originalAmountDisplay}
+              Original{' '}
+              {amountFormat === 'parts' ? (
+                <MoneyParts
+                  amount={originalAmount}
+                  currency={originalCurrency}
+                  options={TX_LIST_DECIMALS}
+                />
+              ) : (
+                originalAmountDisplay
+              )}
             </span>
           ) : null}
         </div>
