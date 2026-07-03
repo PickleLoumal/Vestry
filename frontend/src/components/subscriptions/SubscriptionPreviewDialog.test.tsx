@@ -30,6 +30,7 @@ function buildStats(): SubscriptionChargeStats {
       {
         date: '2026-06-01',
         amount: 475,
+        currency: 'HKD',
         drift: 0,
         driftPct: 0,
         transaction: {

@@ -7,8 +7,8 @@ import { useMemo } from 'react'
  * Subscription ↔ Ledger linkage (frontend-only heuristic).
  *
  * Backend auto-post writes transactions with `entry_kind === "subscription_charge"`.
- * Until the API exposes `external_ref` or a `subscription_id` filter, we combine that
- * journal marker with account/currency/name matching client-side.
+ * Newer rows expose a derived `subscription_id`; older rows fall back to the journal
+ * marker plus account/name matching client-side.
  */
 
 export interface LinkedCharge {
@@ -16,6 +16,8 @@ export interface LinkedCharge {
   transaction: TransactionResponse
   /** Charged amount in the subscription's currency (positive number). */
   amount: number
+  /** Currency used for amount and drift. Usually the subscription currency. */
+  currency: string
   /** Drift vs the subscription's expected amount. Positive = charged more than expected. */
   drift: number
   /** Drift expressed as a fraction of expected (0.05 = 5% over). */
@@ -45,25 +47,67 @@ const SUBSCRIPTION_CHARGE_ENTRY_KIND = 'subscription_charge'
 /**
  * Predicate: does this transaction look like a charge for this subscription?
  *
- * Match rules (all must hold):
- *   1. `entry_kind === "subscription_charge"`
- *   2. `source_account_id === subscription.account_id`
- *   3. `currency === subscription.currency`
- *   4. `description` is the subscription name, or uses the legacy `"Subscription: {name}"` prefix
+ * Match rules:
+ *   1. Explicit `subscription_id` wins, even when the settled transaction currency
+ *      differs from the subscription currency.
+ *   2. Legacy rows fall back to `entry_kind`, current account, and description/name
+ *      matching.
  *
  * This catches every transaction created by `application/services/recurring_journal.py::build_subscription_charge_payload`.
  */
 function matchesSubscription(tx: TransactionResponse, subscription: SubscriptionResponse): boolean {
-  if (tx.source_account_id !== subscription.account_id) return false
-  if (tx.currency !== subscription.currency) return false
-  if (!tx.description) return false
-  if (tx.entry_kind !== SUBSCRIPTION_CHARGE_ENTRY_KIND) return false
+  if (tx.subscription_id) {
+    return tx.subscription_id === subscription.id
+  }
+
   const description = tx.description.trim().toLowerCase()
   const expectedName = subscription.name.trim().toLowerCase()
   const legacyExpected = `${SUBSCRIPTION_DESCRIPTION_PREFIX} ${subscription.name}`
     .trim()
     .toLowerCase()
+
+  if (tx.source_account_id !== subscription.account_id) return false
+  if (tx.entry_kind !== SUBSCRIPTION_CHARGE_ENTRY_KIND) return false
+
   return description === expectedName || description.startsWith(legacyExpected)
+}
+
+function hasFiniteNumber(value: unknown): value is number {
+  return typeof value === 'number' && Number.isFinite(value)
+}
+
+function sameCurrency(a: string | null | undefined, b: string | null | undefined): boolean {
+  if (!a || !b) return false
+  return a.trim().toUpperCase() === b.trim().toUpperCase()
+}
+
+function chargeAmountInSubscriptionCurrency(
+  tx: TransactionResponse,
+  subscription: SubscriptionResponse
+): number {
+  if (
+    sameCurrency(tx.original_currency, subscription.currency) &&
+    hasFiniteNumber(tx.original_amount)
+  ) {
+    return Math.abs(tx.original_amount)
+  }
+
+  if (
+    sameCurrency(tx.settled_currency, subscription.currency) &&
+    hasFiniteNumber(tx.settled_amount)
+  ) {
+    return Math.abs(tx.settled_amount)
+  }
+
+  if (sameCurrency(tx.currency, subscription.currency)) {
+    return Math.abs(tx.amount)
+  }
+
+  if (tx.subscription_id === subscription.id && subscription.amount > 0) {
+    return Math.abs(subscription.amount)
+  }
+
+  return Math.abs(tx.amount)
 }
 
 function startOfYear(): Date {
@@ -89,11 +133,18 @@ export function computeSubscriptionStats(
 
   const charges: LinkedCharge[] = matched
     .map((tx) => {
-      const amount = Math.abs(tx.amount)
+      const amount = chargeAmountInSubscriptionCurrency(tx, subscription)
       const expected = subscription.amount || 0
       const drift = expected > 0 ? amount - expected : 0
       const driftPct = expected > 0 ? drift / expected : 0
-      return { transaction: tx, amount, drift, driftPct, date: tx.date }
+      return {
+        transaction: tx,
+        amount,
+        currency: subscription.currency,
+        drift,
+        driftPct,
+        date: tx.date,
+      }
     })
     .sort((a, b) => b.date.localeCompare(a.date))
 
