@@ -37,7 +37,7 @@ import {
 import { HugeiconsIcon } from '@hugeicons/react'
 import NumberFlow from '@number-flow/react'
 import { AnimatePresence, motion } from 'framer-motion'
-import type { MouseEvent } from 'react'
+import type { CSSProperties, KeyboardEvent, MouseEvent, PointerEvent } from 'react'
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { Link, Outlet, useLocation, useNavigate } from 'react-router-dom'
 import '@/components/ui/GlobalNav.css'
@@ -72,6 +72,26 @@ const CHAT_HISTORY_DATE_FILTERS: Array<{ value: ChatSessionDateFilter; label: st
   { value: '7d', label: '7 days' },
   { value: '30d', label: '30 days' },
 ]
+
+const SIDEBAR_WIDTH_STORAGE_KEY = 'vestry:app-sidebar-width'
+const SIDEBAR_DEFAULT_WIDTH = 248
+const SIDEBAR_MIN_WIDTH = 220
+const SIDEBAR_MAX_WIDTH = 360
+
+function clampSidebarWidth(width: number) {
+  return Math.min(SIDEBAR_MAX_WIDTH, Math.max(SIDEBAR_MIN_WIDTH, Math.round(width)))
+}
+
+function readStoredSidebarWidth() {
+  try {
+    if (typeof window === 'undefined') return SIDEBAR_DEFAULT_WIDTH
+    const raw = window.localStorage.getItem(SIDEBAR_WIDTH_STORAGE_KEY)
+    const parsed = raw ? Number.parseFloat(raw) : Number.NaN
+    return Number.isFinite(parsed) ? clampSidebarWidth(parsed) : SIDEBAR_DEFAULT_WIDTH
+  } catch {
+    return SIDEBAR_DEFAULT_WIDTH
+  }
+}
 
 function ChatHistoryFilterPopover({
   dateFilter,
@@ -483,7 +503,7 @@ function SidebarNavSections({
   collapsed?: boolean
 }) {
   return (
-    <div className="flex min-h-0 flex-1 flex-col gap-6 overflow-y-auto px-4 pb-4 pt-1.5">
+    <div className="flex min-h-0 flex-1 flex-col gap-4 overflow-y-auto px-4 pb-3 pt-1">
       {sections.map((section, sectionIndex) => (
         <div
           key={section.title ?? `sidebar-block-${sectionIndex}-${section.items[0]?.href}`}
@@ -492,7 +512,7 @@ function SidebarNavSections({
           {section.title ? (
             <div
               className={cn(
-                'mb-5 flex h-[13px] items-center px-2',
+                'mb-2.5 flex h-[13px] items-center px-2',
                 collapsed && 'w-9 justify-center px-0'
               )}
             >
@@ -505,19 +525,19 @@ function SidebarNavSections({
               )}
             </div>
           ) : null}
-          <ul className="flex flex-col gap-0.5">
+          <ul className="flex flex-col gap-0">
             {section.items.map((item) => {
               const isActive = isSidebarItemActive({ item, pathname, chatHistoryOpen })
               return (
-                <li key={item.href} className="relative h-9">
+                <li key={item.href} className="relative h-8">
                   <Link
                     to={item.href}
                     title={collapsed ? item.text : undefined}
                     aria-label={collapsed ? item.text : undefined}
                     className={cn(
-                      'flex min-h-9 select-none items-center gap-2.5 rounded-[12px] py-1.5 text-[13px] font-normal transition-colors duration-150',
+                      'flex min-h-8 select-none items-center gap-2.5 rounded-[10px] py-1 text-[13px] font-normal transition-colors duration-150',
                       !collapsed && '-ml-0.5 pr-2 pl-2.5',
-                      collapsed && 'absolute -left-0.5 size-9 justify-center gap-0 px-0 py-0',
+                      collapsed && 'absolute -left-0.5 size-8 justify-center gap-0 px-0 py-0',
                       isActive
                         ? 'bg-zinc-200/50 text-zinc-900'
                         : 'text-zinc-600 hover:bg-zinc-200/30 hover:text-zinc-900',
@@ -872,8 +892,11 @@ function AppLayoutTopBar({
 export function AppLayout({ marketData, marketLoading = false }: AppLayoutProps) {
   const [mobileMenuOpen, setMobileMenuOpen] = useState(false)
   const [sidebarCollapsed, setSidebarCollapsed] = useState(false)
+  const [sidebarWidth, setSidebarWidth] = useState(readStoredSidebarWidth)
+  const [sidebarResizing, setSidebarResizing] = useState(false)
   const [chatSessionApi, setChatSessionApi] = useState<ChatSessionPanelApi | null>(null)
   const [chatHistoryPanelOpen, setChatHistoryPanelOpen] = useState(false)
+  const sidebarResizeStartRef = useRef<{ startX: number; startWidth: number } | null>(null)
   const [fallbackChatSessionId] = useState(() => {
     try {
       return localStorage.getItem(SESSION_STORAGE_KEY) ?? ''
@@ -964,6 +987,92 @@ export function AppLayout({ marketData, marketLoading = false }: AppLayoutProps)
     setSidebarCollapsed((prev) => !prev)
   }, [])
 
+  useEffect(() => {
+    try {
+      window.localStorage.setItem(SIDEBAR_WIDTH_STORAGE_KEY, String(sidebarWidth))
+    } catch {
+      /* ignore unavailable storage */
+    }
+  }, [sidebarWidth])
+
+  useEffect(() => {
+    if (!sidebarResizing) return
+
+    const previousCursor = document.body.style.cursor
+    const previousUserSelect = document.body.style.userSelect
+    document.body.style.cursor = 'col-resize'
+    document.body.style.userSelect = 'none'
+
+    const handlePointerMove = (event: globalThis.PointerEvent) => {
+      const start = sidebarResizeStartRef.current
+      if (!start) return
+      setSidebarWidth(clampSidebarWidth(start.startWidth + event.clientX - start.startX))
+    }
+
+    const stopResize = () => {
+      sidebarResizeStartRef.current = null
+      setSidebarResizing(false)
+    }
+
+    window.addEventListener('pointermove', handlePointerMove)
+    window.addEventListener('pointerup', stopResize)
+    window.addEventListener('pointercancel', stopResize)
+
+    return () => {
+      document.body.style.cursor = previousCursor
+      document.body.style.userSelect = previousUserSelect
+      window.removeEventListener('pointermove', handlePointerMove)
+      window.removeEventListener('pointerup', stopResize)
+      window.removeEventListener('pointercancel', stopResize)
+    }
+  }, [sidebarResizing])
+
+  const beginSidebarResize = useCallback(
+    (event: PointerEvent<HTMLButtonElement>) => {
+      if (sidebarCollapsed) return
+      event.preventDefault()
+      sidebarResizeStartRef.current = {
+        startX: event.clientX,
+        startWidth: sidebarWidth,
+      }
+      setSidebarResizing(true)
+    },
+    [sidebarCollapsed, sidebarWidth]
+  )
+
+  const handleSidebarResizeKeyDown = useCallback(
+    (event: KeyboardEvent<HTMLButtonElement>) => {
+      if (sidebarCollapsed) return
+
+      if (event.key === 'Home') {
+        event.preventDefault()
+        setSidebarWidth(SIDEBAR_MIN_WIDTH)
+        return
+      }
+
+      if (event.key === 'End') {
+        event.preventDefault()
+        setSidebarWidth(SIDEBAR_MAX_WIDTH)
+        return
+      }
+
+      const delta = event.shiftKey ? 24 : 12
+      if (event.key === 'ArrowLeft') {
+        event.preventDefault()
+        setSidebarWidth((width) => clampSidebarWidth(width - delta))
+      }
+      if (event.key === 'ArrowRight') {
+        event.preventDefault()
+        setSidebarWidth((width) => clampSidebarWidth(width + delta))
+      }
+    },
+    [sidebarCollapsed]
+  )
+
+  const sidebarStyle = {
+    '--app-sidebar-width': `${sidebarWidth}px`,
+  } as CSSProperties
+
   return (
     <div className="flex h-screen w-full overflow-hidden bg-[#F7F7F7] text-zinc-900 font-sans">
       {/* ==========================================
@@ -984,10 +1093,12 @@ export function AppLayout({ marketData, marketLoading = false }: AppLayoutProps)
       <div className="flex min-h-0 min-w-0 flex-1">
         <aside
           data-app-sidebar
+          style={sidebarStyle}
           className={cn(
             // z-50: mobile drawer above scrim; md:z-0: flex sibling must not stack above main (static flex items still use z-index)
-            'fixed inset-y-0 left-0 z-50 flex w-[248px] flex-col overflow-hidden bg-[#F7F7F7] pt-14 transition-[width,transform] duration-300 ease-in-out md:static md:z-0 md:translate-x-0 md:relative',
-            sidebarCollapsed ? 'md:w-[65px]' : 'md:w-[248px]',
+            'fixed inset-y-0 left-0 z-50 flex w-[min(var(--app-sidebar-width),calc(100vw-28px))] flex-col overflow-hidden bg-[#F7F7F7] pt-14 transition-[width,transform] duration-300 ease-in-out md:static md:z-0 md:translate-x-0 md:relative',
+            sidebarCollapsed ? 'md:w-[65px]' : 'md:w-[var(--app-sidebar-width)]',
+            sidebarResizing && 'transition-transform md:transition-none',
             mobileMenuOpen ? 'translate-x-0' : '-translate-x-full md:translate-x-0'
           )}
         >
@@ -1006,6 +1117,29 @@ export function AppLayout({ marketData, marketLoading = false }: AppLayoutProps)
               strokeWidth={1.6}
             />
           </Button>
+          <button
+            type="button"
+            disabled={sidebarCollapsed}
+            aria-label="Resize navigation sidebar"
+            title="Resize navigation sidebar"
+            onPointerDown={beginSidebarResize}
+            onKeyDown={handleSidebarResizeKeyDown}
+            className={cn(
+              'group absolute right-0 top-0 z-[120] hidden h-full w-2 cursor-col-resize touch-none items-stretch justify-center outline-none md:flex',
+              'focus-visible:ring-2 focus-visible:ring-zinc-400 focus-visible:ring-offset-2 focus-visible:ring-offset-[#F7F7F7]',
+              sidebarCollapsed && 'pointer-events-none opacity-0',
+              sidebarResizing && 'cursor-col-resize'
+            )}
+          >
+            <span
+              className={cn(
+                'my-14 block w-px rounded-full bg-transparent transition-colors duration-150',
+                'group-hover:bg-zinc-300 group-focus-visible:bg-zinc-400',
+                sidebarResizing && 'bg-zinc-400'
+              )}
+              aria-hidden
+            />
+          </button>
           <div className="flex h-full min-h-0 w-full min-w-0 flex-col pb-2">
             <SidebarNavSections
               pathname={location.pathname}
