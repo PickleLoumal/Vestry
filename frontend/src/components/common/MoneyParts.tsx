@@ -1,4 +1,4 @@
-import { cn } from '@/lib/utils'
+import { type FormatCurrencyOptions, cn } from '@/lib/utils'
 
 const MONEY_VALUE_RE = /^([+\-−]?)([\d,]+)(\.\d+)?(?:\s+(\S+))?$/
 
@@ -19,6 +19,45 @@ export function splitMoneyDisplayValue(value: string): MoneyDisplayPartsValue | 
     fraction: fraction ?? null,
     currency: currency ?? null,
   }
+}
+
+function normalizeMoneyValue(value: number, maximumFractionDigits: number): number {
+  if (Object.is(value, -0) || value === 0) return 0
+  const zeroDisplayThreshold = 0.5 / 10 ** maximumFractionDigits
+  return Math.abs(value) < zeroDisplayThreshold ? 0 : value
+}
+
+export function normalizeMoneyCurrency(currency: string): string {
+  const value = currency.trim()
+  if (!value) return value
+
+  const upper = value.toUpperCase()
+  const compact = upper.replace(/\s+/g, '').replace('＄', '$').replace('￥', '¥')
+
+  if (compact === 'HK$' || compact === 'HKD$') return 'HKD'
+  if (compact === 'US$' || compact === 'USD$' || compact === '$') return 'USD'
+  if (compact === 'CN¥' || compact === 'CNY¥' || compact === 'RMB' || compact === 'RMB¥') {
+    return 'CNY'
+  }
+  if (compact === '¥') return 'CNY'
+
+  return upper
+}
+
+export function moneyDisplayString(
+  amount: number,
+  currency: string,
+  options?: FormatCurrencyOptions,
+  sign = ''
+): string {
+  const minFD = options?.minimumFractionDigits ?? 0
+  const maxFD = options?.maximumFractionDigits ?? minFD
+  const value = normalizeMoneyValue(sign ? Math.abs(amount) : amount, maxFD)
+  const number = new Intl.NumberFormat('en-HK', {
+    minimumFractionDigits: minFD,
+    maximumFractionDigits: maxFD,
+  }).format(value)
+  return `${sign}${number} ${normalizeMoneyCurrency(currency)}`
 }
 
 export function MoneyDisplayParts({
@@ -79,5 +118,41 @@ export function MoneyDisplayParts({
         />
       ) : null}
     </span>
+  )
+}
+
+export function MoneyParts({
+  amount,
+  currency,
+  sign = '',
+  options,
+  className,
+  integerClassName,
+  minorClassName,
+  currencyClassName,
+  lineThrough = false,
+  lineThroughClassName,
+}: {
+  amount: number
+  currency: string
+  sign?: string
+  options?: FormatCurrencyOptions
+  className?: string
+  integerClassName?: string
+  minorClassName?: string
+  currencyClassName?: string
+  lineThrough?: boolean
+  lineThroughClassName?: string
+}) {
+  return (
+    <MoneyDisplayParts
+      value={moneyDisplayString(amount, currency, options, sign)}
+      className={className}
+      integerClassName={integerClassName}
+      minorClassName={minorClassName}
+      currencyClassName={currencyClassName}
+      lineThrough={lineThrough}
+      lineThroughClassName={lineThroughClassName}
+    />
   )
 }

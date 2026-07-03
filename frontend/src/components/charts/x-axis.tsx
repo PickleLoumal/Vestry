@@ -18,8 +18,35 @@ export interface XAxisProps {
   /**
    * `"domain"` — evenly spaced ticks across the time domain (default).
    * `"data"` — one label per data row at its x value (better with sparse or monthly bars).
+   * `"nice"` — d3 time ticks at calendar boundaries (weeks, month starts); interior only, never glued to the edges.
    */
-  tickMode?: "domain" | "data";
+  tickMode?: "domain" | "data" | "nice";
+}
+
+const MS_PER_DAY = 86_400_000;
+
+/**
+ * Nice calendar tick dates for a time scale, snapped to the nearest UTC
+ * midnight so labels formatted with UTC getters stay on the intended day.
+ * Shared by `XAxis tickMode="nice"` and chart chrome layers so vertical
+ * gridlines and labels land on the same x positions.
+ */
+export function niceTimeTickDates(
+  xScale: { ticks?: (count: number) => Date[] },
+  count: number
+): Date[] {
+  const rawTicks = typeof xScale.ticks === "function" ? xScale.ticks(count) : [];
+  const seen = new Set<number>();
+  const dates: Date[] = [];
+  for (const tick of rawTicks) {
+    const snapped = Math.round(tick.getTime() / MS_PER_DAY) * MS_PER_DAY;
+    if (seen.has(snapped)) {
+      continue;
+    }
+    seen.add(snapped);
+    dates.push(new Date(snapped));
+  }
+  return dates;
 }
 
 interface AxisTick {
@@ -430,6 +457,41 @@ function buildDataAlignedTicks({
   return ticks;
 }
 
+function buildNiceTicks({
+  marginLeft,
+  numTicks,
+  xScale,
+  dateFormatter,
+}: {
+  marginLeft: number;
+  numTicks: number;
+  xScale: {
+    ticks?: (count: number) => Date[];
+    (date: Date): number | undefined;
+  };
+  dateFormatter?: (date: Date) => string;
+}): AxisTick[] {
+  const seenLabels = new Set<string>();
+  const ticks: AxisTick[] = [];
+
+  for (const date of niceTimeTickDates(xScale, numTicks)) {
+    const label = dateFormatter
+      ? dateFormatter(date)
+      : shortDateFmt.format(date);
+    if (seenLabels.has(label)) {
+      continue;
+    }
+    seenLabels.add(label);
+    ticks.push({
+      date,
+      label,
+      x: (xScale(date) ?? 0) + marginLeft,
+    });
+  }
+
+  return ticks;
+}
+
 function buildDomainTicks({
   marginLeft,
   numTicks,
@@ -512,6 +574,15 @@ const XAxisInner = memo(function XAxisInner({
         targetTickCount: numTicks,
         xAccessor,
         xScale,
+      });
+    }
+
+    if (tickMode === "nice") {
+      return buildNiceTicks({
+        marginLeft: margin.left,
+        numTicks,
+        xScale,
+        dateFormatter,
       });
     }
 

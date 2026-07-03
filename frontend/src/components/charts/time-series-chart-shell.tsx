@@ -136,6 +136,7 @@ const CLIP_EXCLUDED_COMPONENT_NAMES = new Set([
   "BarYAxis",
   "LiveXAxis",
   "LiveYAxis",
+  "BaselineDeltaChrome",
 ]);
 
 /** Grid and axes stay visible during series clip reveal (e.g. loading → ready). */
