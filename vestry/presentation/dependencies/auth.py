@@ -120,7 +120,7 @@ async def verify_bearer_token(
             ),
         )
 
-    if token != expected_token:
+    if not hmac.compare_digest(token, expected_token):
         raise HTTPException(status_code=401, detail="Invalid token")
 
     return token

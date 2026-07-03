@@ -306,6 +306,32 @@ async def test_get_current_user_keeps_local_bearer_fallback_without_supabase(
 
 
 @pytest.mark.asyncio
+async def test_get_current_user_uses_constant_time_configured_bearer_compare(
+    monkeypatch,
+) -> None:
+    seen: list[tuple[str, str]] = []
+    real_compare = auth_dep.hmac.compare_digest
+
+    def _record_compare(a: str, b: str) -> bool:
+        seen.append((a, b))
+        return real_compare(a, b)
+
+    monkeypatch.setattr(auth_dep, "_supabase_auth_enabled", lambda: False)
+    monkeypatch.setenv("VESTRY_API_TOKEN", "expected-token")
+    monkeypatch.setattr(auth_dep.hmac, "compare_digest", _record_compare)
+    set_ledger_owner_user_id(None)
+
+    user = await auth_dep.get_current_user(
+        authorization="Bearer expected-token",
+        session_cookie=None,
+    )
+
+    assert user.actor == "expected-token"
+    assert seen == [("expected-token", "expected-token")]
+    assert get_ledger_owner_user_id() == "expected-token"
+
+
+@pytest.mark.asyncio
 async def test_get_current_user_rejects_unconfigured_local_bearer_by_default(
     monkeypatch,
 ) -> None:
