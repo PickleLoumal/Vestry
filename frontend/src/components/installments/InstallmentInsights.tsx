@@ -1,4 +1,4 @@
-import { Card, CardContent } from '@/components/ui/Card'
+import { MetricCard } from '@/components/ui/MetricCard'
 import { cn } from '@/lib/utils'
 import type { InstallmentResponse } from '@/shared/api/generated/model'
 import { useMemo } from 'react'
@@ -29,15 +29,9 @@ function PanelShell({
   children: React.ReactNode
 }) {
   return (
-    <Card className="border-zinc-200/50 bg-[#F7F7F7] px-1.5 pb-1.5 pt-0 text-left shadow-none">
-      <div className="flex h-[29px] w-full items-center justify-between px-1">
-        <span className="text-xs font-normal text-muted-foreground">{label}</span>
-        {meta && <span className="text-[11px] tabular-nums text-muted-foreground/70">{meta}</span>}
-      </div>
-      <Card className="overflow-hidden border-zinc-200/80 bg-white shadow-sm">
-        <CardContent className="flex h-[280px] min-h-0 flex-col p-5">{children}</CardContent>
-      </Card>
-    </Card>
+    <MetricCard label={label} meta={meta} contentClassName="flex h-[280px] min-h-0 flex-col p-5">
+      {children}
+    </MetricCard>
   )
 }
 

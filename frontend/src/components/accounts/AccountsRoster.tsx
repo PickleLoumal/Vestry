@@ -1,4 +1,4 @@
-import { Card, CardContent } from '@/components/ui/Card'
+import { MetricCard } from '@/components/ui/MetricCard'
 import { cn, formatCurrency } from '@/lib/utils'
 import type { AccountResponse } from '@/shared/api'
 import { ChevronRight } from 'lucide-react'
@@ -101,41 +101,39 @@ function GroupPanel({
   }, [group])
 
   return (
-    <Card
-      className={cn(
-        'w-full min-w-0 overflow-hidden rounded-[18px] border border-zinc-200/20 bg-[#F7F7F7] px-1.5 pb-1.5 pt-0 text-left shadow-none',
-        className
-      )}
-    >
-      <div className="flex h-[29px] w-full items-center justify-between gap-3 px-1">
-        <div className="flex min-w-0 items-center gap-1.5 text-xs text-muted-foreground">
+    <MetricCard
+      label={
+        <span className="flex min-w-0 items-center gap-1.5">
           <span className="min-w-0 truncate font-normal text-zinc-700">{label}</span>
           <span className="shrink-0 tabular-nums text-muted-foreground/70">{group.length}</span>
-        </div>
-        {group.length > 0 ? (
+        </span>
+      }
+      headerEnd={
+        group.length > 0 ? (
           <span className="shrink-0 text-[11px] tabular-nums text-muted-foreground">
             {formatMoney(subtotal, reportingCurrency)}
           </span>
-        ) : null}
-      </div>
-      <CardContent className="min-w-0 overflow-hidden rounded-xl bg-white p-0 ring-1 ring-black/[0.02]">
-        {group.length > 0 ? (
-          <ul className="divide-y divide-zinc-100">
-            {group.map((account) => (
-              <AccountRosterListRow
-                key={account.id}
-                account={account}
-                reportingCurrency={reportingCurrency}
-              />
-            ))}
-          </ul>
-        ) : (
-          <div className="m-4 rounded-xl border border-dashed border-zinc-200 p-6 text-sm text-muted-foreground">
-            No {label.toLowerCase()} configured.
-          </div>
-        )}
-      </CardContent>
-    </Card>
+        ) : null
+      }
+      className={cn('w-full', className)}
+      contentClassName="p-0"
+    >
+      {group.length > 0 ? (
+        <ul className="divide-y divide-zinc-100">
+          {group.map((account) => (
+            <AccountRosterListRow
+              key={account.id}
+              account={account}
+              reportingCurrency={reportingCurrency}
+            />
+          ))}
+        </ul>
+      ) : (
+        <div className="m-4 rounded-xl border border-dashed border-zinc-200 p-6 text-sm text-muted-foreground">
+          No {label.toLowerCase()} configured.
+        </div>
+      )}
+    </MetricCard>
   )
 }
 

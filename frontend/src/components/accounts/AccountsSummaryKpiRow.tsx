@@ -1,4 +1,4 @@
-import { Card, CardContent } from '@/components/ui/Card'
+import { MetricCard } from '@/components/ui/MetricCard'
 import { cn, formatCurrency } from '@/lib/utils'
 
 /** Sentinel from the backend meaning "income-stable, non-depleting" runway. */
@@ -18,38 +18,32 @@ function KpiCard({
   tone?: 'neutral' | 'positive' | 'negative'
 }) {
   return (
-    <Card className="rounded-[18px] border border-zinc-200/20 bg-[#F7F7F7] px-1.5 pb-1.5 pt-0 text-left shadow-[0_1px_2px_rgba(0,0,0,0.02),0_4px_12px_rgba(0,0,0,0.025)]">
-      <div className="flex h-[29px] items-center justify-between gap-3 px-1">
-        <span className="min-w-0 truncate text-xs font-normal text-muted-foreground">{label}</span>
-        {meta ? (
-          <span className="shrink-0 text-[11px] tabular-nums text-muted-foreground/70">{meta}</span>
-        ) : null}
-      </div>
-      <Card className="relative overflow-hidden rounded-xl border border-zinc-200/25 bg-white shadow-[0_1px_2px_rgba(0,0,0,0.025),0_5px_14px_rgba(0,0,0,0.03)] ring-1 ring-black/[0.02]">
-        <CardContent className="flex h-[96px] flex-col justify-center gap-1.5 p-4">
-          <p
-            className={cn(
-              'min-w-0 truncate text-3xl font-light leading-none tabular-nums tracking-tight text-foreground',
-              tone === 'positive' && 'text-emerald-600',
-              tone === 'negative' && 'text-red-600'
-            )}
-          >
-            {value}
-          </p>
-          {sub ? (
-            <p
-              className={cn(
-                'min-w-0 truncate text-[11px] tabular-nums text-muted-foreground',
-                sub.tone === 'positive' && 'text-emerald-600',
-                sub.tone === 'negative' && 'text-rose-600'
-              )}
-            >
-              {sub.text}
-            </p>
-          ) : null}
-        </CardContent>
-      </Card>
-    </Card>
+    <MetricCard
+      label={label}
+      meta={meta}
+      contentClassName="flex h-[96px] flex-col justify-center gap-1.5 p-4"
+    >
+      <p
+        className={cn(
+          'min-w-0 truncate text-3xl font-light leading-none tabular-nums tracking-tight text-foreground',
+          tone === 'positive' && 'text-emerald-600',
+          tone === 'negative' && 'text-red-600'
+        )}
+      >
+        {value}
+      </p>
+      {sub ? (
+        <p
+          className={cn(
+            'min-w-0 truncate text-[11px] tabular-nums text-muted-foreground',
+            sub.tone === 'positive' && 'text-emerald-600',
+            sub.tone === 'negative' && 'text-rose-600'
+          )}
+        >
+          {sub.text}
+        </p>
+      ) : null}
+    </MetricCard>
   )
 }
 

@@ -1,5 +1,4 @@
-import { Card, CardContent } from '@/components/ui/Card'
-import { cn } from '@/lib/utils'
+import { MetricCard } from '@/components/ui/MetricCard'
 import type { InstallmentResponse } from '@/shared/api/generated/model'
 import { motion, useReducedMotion } from 'framer-motion'
 import { collectDueWithin, formatMoney, normalizeMonthlyAmount, outstandingAmount } from './utils'
@@ -29,25 +28,10 @@ function KpiCard({ label, value, meta, index }: KpiCardProps) {
           : { delay: 0.04 + index * 0.04, duration: 0.32, ease: 'easeOut' }
       }
     >
-      <Card
-        className={cn('border-zinc-200/50 bg-[#F7F7F7] px-1.5 pb-1.5 pt-0 text-left shadow-none')}
-      >
-        <div className="flex flex-col">
-          <div className="flex h-[29px] w-full items-center px-1">
-            <span className="min-w-0 truncate text-xs font-normal text-muted-foreground">
-              {label}
-            </span>
-          </div>
-          <Card className="border-zinc-200/80 bg-white shadow-sm">
-            <CardContent className="flex h-[130px] flex-col justify-between p-4">
-              <p className="text-4xl font-light tabular-nums tracking-tight text-foreground">
-                {value}
-              </p>
-              <p className="text-xs leading-snug text-muted-foreground">{meta}</p>
-            </CardContent>
-          </Card>
-        </div>
-      </Card>
+      <MetricCard label={label} contentClassName="flex h-[130px] flex-col justify-between p-4">
+        <p className="text-4xl font-light tabular-nums tracking-tight text-foreground">{value}</p>
+        <p className="text-xs leading-snug text-muted-foreground">{meta}</p>
+      </MetricCard>
     </motion.div>
   )
 }
