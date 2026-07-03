@@ -286,7 +286,7 @@ const factMoneySuffix = (fact: FactRow): string | null => {
 }
 
 const factHoverHeader = (fact: FactRow): FactHoverHeader => {
-  const presentedDisplay = getPresentedFactDisplay(fact)
+  const presentedDisplay = isLedgerRecentSpendingFact(fact) ? null : getPresentedFactDisplay(fact)
   if (presentedDisplay) {
     return { title: presentedDisplay.title }
   }
@@ -668,7 +668,7 @@ export const FactHoverCard = ({
   const t = FACT_HOVER_TONES[tone]
   const timeStr = formatFactHoverTime(fact.query_timestamp)
   const header = factHoverHeader(fact)
-  const presentedDisplay = getPresentedFactDisplay(fact)
+  const presentedDisplay = isLedgerRecentSpendingFact(fact) ? null : getPresentedFactDisplay(fact)
   const transactionDescription = stringFromFactMetadata(fact, 'transaction_description')
   const accountName = stringFromFactMetadata(fact, 'account_name')
   const transactionDate = transactionDateFromFact(fact)

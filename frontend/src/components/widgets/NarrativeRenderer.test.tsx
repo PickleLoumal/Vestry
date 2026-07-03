@@ -258,7 +258,7 @@ describe('Analysis widgets', () => {
     expect(within(tooltip).getByText('Budget monthly amount')).toBeInTheDocument()
     expect(within(tooltip).queryByText('Budget Monthly: Shopping 2026-04')).not.toBeInTheDocument()
     expect(within(tooltip).getByText('Amount')).toBeInTheDocument()
-    expect(within(tooltip).getByText('1,152.14 HKD')).toBeInTheDocument()
+    expect(within(tooltip).getByLabelText('1,152.14 HKD')).toBeInTheDocument()
     expect(within(tooltip).getByText('Meta')).toBeInTheDocument()
     expect(within(tooltip).getByText('Category')).toBeInTheDocument()
     expect(within(tooltip).getByText('Shopping')).toBeInTheDocument()
@@ -975,7 +975,7 @@ describe('Analysis widgets', () => {
     ).not.toBeInTheDocument()
   })
 
-  it('keeps non-budget facts in the source list unchanged', () => {
+  it('renders unpresented facts with the current source list style', () => {
     const ReferenceList = (widgets as { ReferenceList?: ComponentType<Record<string, unknown>> })
       .ReferenceList
 
@@ -997,10 +997,11 @@ describe('Analysis widgets', () => {
       />
     )
 
-    expect(screen.getByText('q_raw')).toBeInTheDocument()
+    expect(screen.queryByText('q_raw')).not.toBeInTheDocument()
     expect(screen.getByText('Monthly Expense: 2026-04 (Groceries)')).toBeInTheDocument()
-    expect(screen.getByText('quant_get_expenses')).toBeInTheDocument()
-    expect(screen.getByText('ledger_sql/get_expenses_by_period')).toBeInTheDocument()
+    expect(screen.getByText('Quant Get Expenses')).toBeInTheDocument()
+    expect(screen.queryByText('quant_get_expenses')).not.toBeInTheDocument()
+    expect(screen.queryByText('ledger_sql/get_expenses_by_period')).not.toBeInTheDocument()
     expect(
       screen.getByText('Sum of read-only expense transactions in the requested period')
     ).toBeInTheDocument()

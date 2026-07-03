@@ -20,17 +20,8 @@ import {
 import { PlaneTakeoff, Receipt, Wallet } from 'lucide-react'
 import { useEffect, useMemo, useRef, useState } from 'react'
 
-/** Matches greeting `<h1>` on ChatPage — serif for narrative only. */
-const SUMMARY_SERIF_STYLE = {
-  fontFamily: 'Georgia, "Times New Roman", serif',
-} as const
-
 function ProseSpan({ children, className }: { children: React.ReactNode; className?: string }) {
-  return (
-    <span className={className} style={SUMMARY_SERIF_STYLE}>
-      {children}
-    </span>
-  )
+  return <span className={className}>{children}</span>
 }
 
 type ChatPageSummaryInputs = {
@@ -365,7 +356,7 @@ function MetricSpan({
   return (
     <span
       className={cn(
-        'inline-flex items-baseline align-baseline px-[3px] font-sans text-[14px] font-medium leading-none tabular-nums text-zinc-900',
+        'inline-flex items-baseline align-baseline px-[3px] text-[14px] font-medium leading-none tabular-nums text-zinc-900 [font-family:var(--font-family-sans)]',
         className
       )}
     >
@@ -505,12 +496,10 @@ export function ChatPageSummary() {
     const netWorth = quantReport?.metrics?.net_worth
     const expenseMtdMonth = quantReport?.metrics?.expense_mtd_month
     const runway = quantReport?.metrics?.survival_runway
-    const todaySummaryCurrency = (todaySummary as { currency?: string } | null | undefined)?.currency
+    const todaySummaryCurrency = (todaySummary as { currency?: string } | null | undefined)
+      ?.currency
     const currency =
-      todaySummaryCurrency ??
-      netWorth?.reporting_currency ??
-      budgetPlan?.currency ??
-      'HKD'
+      todaySummaryCurrency ?? netWorth?.reporting_currency ?? budgetPlan?.currency ?? 'HKD'
 
     return buildChatPageSummary({
       todaySpent: todaySummary?.expense ?? null,

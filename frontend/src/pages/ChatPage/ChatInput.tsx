@@ -8,10 +8,7 @@ import {
   chatModelIsThinking,
   providerForChatModel,
 } from './chatModelSelection'
-import {
-  ChatComposer,
-  type ChatComposerPlaceholderVariant,
-} from './mentions/ChatComposer'
+import { ChatComposer, type ChatComposerPlaceholderVariant } from './mentions/ChatComposer'
 import type { ChatMention } from './mentions/types'
 
 interface ChatInputProps {
@@ -31,6 +28,7 @@ interface ChatInputProps {
   webSearchEnabled?: boolean
   onWebSearchEnabledChange?: (enabled: boolean) => void
   dropUp?: boolean
+  containerClassName?: string
   /** `welcome` — empty session (money + @). `followUp` — ongoing transcript. */
   composerPlaceholderVariant?: ChatComposerPlaceholderVariant
 }
@@ -51,6 +49,7 @@ export const ChatInput = ({
   webSearchEnabled = false,
   onWebSearchEnabledChange,
   dropUp = false,
+  containerClassName,
   composerPlaceholderVariant = 'followUp',
 }: ChatInputProps) => {
   const [showModelMenu, setShowModelMenu] = useState(false)
@@ -103,7 +102,7 @@ export const ChatInput = ({
 
   return (
     <div className="w-full pointer-events-none flex flex-col items-center">
-      <div className="w-full max-w-3xl pointer-events-auto relative">
+      <div className={cn('w-full max-w-3xl pointer-events-auto relative', containerClassName)}>
         <div
           className="
           relative flex flex-col
@@ -335,7 +334,10 @@ export const ChatInput = ({
                       className="group flex items-center justify-center size-7 rounded-full transition-colors duration-150 bg-zinc-900 text-white hover:bg-zinc-800"
                       aria-label="Stop generation"
                     >
-                      <span className="block size-2.5 shrink-0 rounded-[2px] bg-white" aria-hidden />
+                      <span
+                        className="block size-2.5 shrink-0 rounded-[2px] bg-white"
+                        aria-hidden
+                      />
                     </button>
                   )
                 ) : (
@@ -356,9 +358,7 @@ export const ChatInput = ({
                       strokeWidth={1.5}
                       className={cn(
                         'transition-opacity',
-                        input.trim()
-                          ? 'opacity-90 group-hover:opacity-100'
-                          : 'opacity-100'
+                        input.trim() ? 'opacity-90 group-hover:opacity-100' : 'opacity-100'
                       )}
                     />
                   </button>

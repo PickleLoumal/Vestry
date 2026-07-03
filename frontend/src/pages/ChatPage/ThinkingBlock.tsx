@@ -6,6 +6,7 @@ import { memo, useEffect, useId, useLayoutEffect, useMemo, useRef, useState } fr
 import type { ReactNode } from 'react'
 import type { ReasoningDeltaEvent, ThinkingTimelineEvent } from './types'
 import { formatRunCostSummary, resolveLlmPricingTier } from './chatStreamUtils'
+import { syncAnchorTailSpacerDom } from './useChatScroll'
 
 type MetadataValue = Record<string, unknown>
 
@@ -55,17 +56,13 @@ const readPixelHeight = (element: HTMLElement | null): number => {
 type ThinkingToggleMetrics = {
   scroller: HTMLElement
   reserve: HTMLElement | null
-  tailSpacer: HTMLElement | null
   beforeScrollTop: number
-  beforeScrollHeight: number
-  beforeTailSpacerHeight: number
 }
 
 const captureThinkingToggleMetrics = (button: HTMLElement): ThinkingToggleMetrics | null => {
   const thinkingPanel = button.closest('[data-thinking-panel]')
   const scroller = thinkingPanel?.closest('[data-chat-scroll-container]') as HTMLElement | null
   const reserve = scroller?.querySelector('[data-chat-collapse-reserve]') as HTMLElement | null
-  const tailSpacer = scroller?.querySelector('[data-chat-tail-spacer]') as HTMLElement | null
   if (!scroller) {
     return null
   }
@@ -73,32 +70,26 @@ const captureThinkingToggleMetrics = (button: HTMLElement): ThinkingToggleMetric
   return {
     scroller,
     reserve,
-    tailSpacer,
     beforeScrollTop: scroller.scrollTop,
-    beforeScrollHeight: scroller.scrollHeight,
-    beforeTailSpacerHeight: readPixelHeight(tailSpacer),
   }
 }
 
+/**
+ * Toggle compensation runs synchronously (layout effect) so a collapse near the
+ * max scroll position cannot clamp scrollTop before the spacer is fixed up. The
+ * spacer itself is recomputed with the shared absolute anchor formula — the old
+ * incremental (before − delta) math drifted and silently ate the anchor scroll
+ * bound whenever it clamped at 0 or a stream resize landed inside the window.
+ */
 const adjustThinkingToggleSpacer = (metrics: ThinkingToggleMetrics | null) => {
   if (!metrics) {
     return
   }
-  const {
-    scroller,
-    reserve,
-    tailSpacer,
-    beforeScrollTop,
-    beforeScrollHeight,
-    beforeTailSpacerHeight,
-  } = metrics
-  const heightDelta = scroller.scrollHeight - beforeScrollHeight
+  const { scroller, reserve, beforeScrollTop } = metrics
   if (reserve) {
     reserve.style.height = '0px'
   }
-  if (tailSpacer) {
-    tailSpacer.style.height = `${Math.max(0, beforeTailSpacerHeight - heightDelta)}px`
-  }
+  syncAnchorTailSpacerDom(scroller)
   scroller.scrollTop = beforeScrollTop
 }
 

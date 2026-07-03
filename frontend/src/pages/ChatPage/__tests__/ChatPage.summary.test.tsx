@@ -29,7 +29,8 @@ vi.mock('framer-motion', () => {
 
   return {
     motion,
-    ['AnimatePresence']: ({ children }: { children?: ReactNode }) => <>{children}</>,
+    // biome-ignore lint/style/useNamingConvention: mock must match the framer-motion export.
+    AnimatePresence: ({ children }: { children?: ReactNode }) => <>{children}</>,
   }
 })
 
@@ -54,15 +55,18 @@ vi.mock('@/shared/api/budgetPlan', () => ({
 }))
 
 vi.mock('../TranscriptRow', () => ({
-  ['TranscriptRow']: () => null,
+  // biome-ignore lint/style/useNamingConvention: mock must match the component export.
+  TranscriptRow: () => null,
 }))
 
 vi.mock('../StructuredStrategistRow', () => ({
-  ['StructuredStrategistRow']: () => null,
+  // biome-ignore lint/style/useNamingConvention: mock must match the component export.
+  StructuredStrategistRow: () => null,
 }))
 
 vi.mock('../ChatInput', () => ({
-  ['ChatInput']: ({
+  // biome-ignore lint/style/useNamingConvention: mock must match the component export.
+  ChatInput: ({
     input,
     setInput,
   }: {
@@ -123,20 +127,20 @@ describe('ChatPage summary', () => {
     dataMocks.useQuantDeepscan.mockReturnValue({
       data: {
         metrics: {
-          ['survival_runway']: {
+          survival_runway: {
             months: 7.5,
             status: 'Safe',
           },
-          ['net_worth']: {
-            ['total_assets']: 156500.23,
-            ['total_liabilities']: 32000,
-            ['net_worth']: 124500.23,
-            ['base_currency']: 'HKD',
-            ['assets_breakdown']: [],
+          net_worth: {
+            total_assets: 156500.23,
+            total_liabilities: 32000,
+            net_worth: 124500.23,
+            base_currency: 'HKD',
+            assets_breakdown: [],
           },
-          ['expense_mtd_month']: {
-            ['current_mtd_expense']: 3456.78,
-            ['prior_mtd_expense']: 2890.65,
+          expense_mtd_month: {
+            current_mtd_expense: 3456.78,
+            prior_mtd_expense: 2890.65,
           },
         },
       },
@@ -186,15 +190,15 @@ describe('ChatPage summary', () => {
     vi.useRealTimers()
   })
 
-  it('renders the editorial finance summary when real summary metrics are available', () => {
+  it('hides the editorial finance summary in the empty chat state', () => {
     const { container } = render(<ChatPage />)
 
-    expect(container.textContent).toContain(
-      "Today you've spent HK$128.50. Month to date, spending stands at HK$3,456.78, 19.6% versus the same point last month, with 43.2% of this month's budget used and HK$5,678.50 remaining.Income-stable runway stands at 7.5 months; net worth is HK$124,500.23, and liabilities are HK$32,000.00."
-    )
+    expect(container.textContent).not.toContain("Today you've spent")
+    expect(container.textContent).not.toContain('Month to date, spending stands at')
+    expect(container.textContent).not.toContain('Income-stable runway stands at')
   })
 
-  it('omits the budget clause when there is no usable monthly budget total', () => {
+  it('keeps the summary hidden when there is no usable monthly budget total', () => {
     dataMocks.useBudgetPlan.mockReturnValue({
       data: {
         month: '2026-04',
@@ -217,8 +221,8 @@ describe('ChatPage summary', () => {
 
     const { container } = render(<ChatPage />)
 
-    expect(container.textContent).toContain(
-      "Today you've spent HK$128.50. Month to date, spending stands at HK$3,456.78, 19.6% versus the same point last month.Income-stable runway stands at 7.5 months; net worth is HK$124,500.23, and liabilities are HK$32,000.00."
-    )
+    expect(container.textContent).not.toContain("Today you've spent")
+    expect(container.textContent).not.toContain('Month to date, spending stands at')
+    expect(container.textContent).not.toContain('Income-stable runway stands at')
   })
 })

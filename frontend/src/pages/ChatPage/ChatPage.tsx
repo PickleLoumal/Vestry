@@ -1,16 +1,26 @@
+import { VestryLogo } from '@/components/brand/VestryLogo'
 import type { AppLayoutChatOutletContext } from '@/components/layout/appLayoutChatOutletContext'
 import GradualBlur from '@/components/ui/GradualBlur'
 import { ReferenceList } from '@/components/widgets'
 import { useUserAuth } from '@/contexts/UserAuthContext'
 import { cn } from '@/lib/utils'
+import { ArrowMoveDownRightIcon } from '@hugeicons/core-free-icons'
+import { HugeiconsIcon } from '@hugeicons/react'
 import { format } from 'date-fns'
 import { AnimatePresence, motion } from 'framer-motion'
-import { List, RotateCw } from 'lucide-react'
-import { type UIEvent, useCallback, useEffect, useMemo, useRef, useState } from 'react'
+import { Shuffle } from 'lucide-react'
+import {
+  type CSSProperties,
+  type UIEvent,
+  useCallback,
+  useEffect,
+  useMemo,
+  useRef,
+  useState,
+} from 'react'
 import { useOutletContext } from 'react-router-dom'
 import { AskQuestionCard } from './AskQuestionCard'
 import { ChatInput } from './ChatInput'
-import { ChatPageSummary } from './ChatPageSummary'
 import { type ChatSourceBrowseEntry, ChatSourcesBrowsePanel } from './ChatSourcesBrowsePanel'
 import { ChatTranscriptTabs, type ChatTranscriptView } from './ChatTranscriptTabs'
 import { StructuredStrategistRow } from './StructuredStrategistRow'
@@ -18,6 +28,10 @@ import { TranscriptRow } from './TranscriptRow'
 import { deriveSourceUrlsFromFacts } from './chatStreamUtils'
 import { pickRandomSuggestedTasks } from './suggestedTasks'
 import { useChatPageController } from './useChatPageController'
+
+const EMPTY_STATE_SUGGESTION_COUNT = 3
+/** Lift empty-state anchor to optically center against AppLayout top chrome (date strip). */
+const EMPTY_STATE_CENTER_LIFT_PX = 64
 
 function getGreeting() {
   const hour = new Date().getHours()
@@ -36,16 +50,20 @@ function getGreeting() {
 export default function ChatPage() {
   const { setChatSessionApi } = useOutletContext<AppLayoutChatOutletContext>()
   const { me } = useUserAuth()
-  const [suggestedTasks, setSuggestedTasks] = useState(() => pickRandomSuggestedTasks())
+  const [suggestedTasks, setSuggestedTasks] = useState(() =>
+    pickRandomSuggestedTasks(EMPTY_STATE_SUGGESTION_COUNT)
+  )
   const [transcriptView, setTranscriptView] = useState<ChatTranscriptView>('answer')
   const [composerReservePx, setComposerReservePx] = useState(160)
+  const [emptyComposerHeightPx, setEmptyComposerHeightPx] = useState(92)
   const composerReserveObserverRef = useRef<ResizeObserver | null>(null)
+  const emptyComposerObserverRef = useRef<ResizeObserver | null>(null)
   const greetingName = me?.displayName?.trim() || me?.username || 'there'
 
   const showNextSuggestedGroup = useCallback(() => {
-    setSuggestedTasks(pickRandomSuggestedTasks())
+    setSuggestedTasks(pickRandomSuggestedTasks(EMPTY_STATE_SUGGESTION_COUNT))
   }, [])
-  // summaryText handled by ChatPageSummary component
+
   const {
     input,
     setInput,
@@ -131,10 +149,31 @@ export default function ChatPage() {
     composerReserveObserverRef.current = observer
   }, [])
 
+  const handleEmptyComposerRef = useCallback((node: HTMLDivElement | null) => {
+    emptyComposerObserverRef.current?.disconnect()
+    emptyComposerObserverRef.current = null
+
+    if (!node || typeof ResizeObserver === 'undefined') {
+      return
+    }
+
+    const updateHeight = () => {
+      const nextHeight = Math.max(92, Math.ceil(node.getBoundingClientRect().height))
+      setEmptyComposerHeightPx((current) => (current === nextHeight ? current : nextHeight))
+    }
+
+    updateHeight()
+    const observer = new ResizeObserver(updateHeight)
+    observer.observe(node)
+    emptyComposerObserverRef.current = observer
+  }, [])
+
   useEffect(
     () => () => {
       composerReserveObserverRef.current?.disconnect()
       composerReserveObserverRef.current = null
+      emptyComposerObserverRef.current?.disconnect()
+      emptyComposerObserverRef.current = null
     },
     []
   )
@@ -253,131 +292,162 @@ export default function ChatPage() {
     setChatSessionApi,
   ])
 
+  const emptyComposerHalfHeightPx = Math.ceil(emptyComposerHeightPx / 2)
+  const emptyStateAnchorStyle = {
+    '--empty-center-lift': `${EMPTY_STATE_CENTER_LIFT_PX}px`,
+  } as CSSProperties
+
+  const renderComposerStack = ({
+    composerPlaceholderVariant = 'followUp',
+    reserveRef,
+    showInput = true,
+  }: {
+    composerPlaceholderVariant?: 'welcome' | 'followUp'
+    reserveRef?: (node: HTMLDivElement | null) => void
+    showInput?: boolean
+  } = {}) => (
+    <div
+      ref={reserveRef}
+      className="pointer-events-none relative z-[1] flex w-full max-w-3xl flex-col"
+    >
+      {pendingAskQuestions.map(
+        ({ messageId, permission, toolPermissions, facts, verifiedClaims, selectedFactId }) => (
+          <div
+            key={permission.callId}
+            className="pointer-events-auto relative z-[2] mx-auto w-full max-w-[min(45rem,96%)] shrink-0"
+          >
+            <AskQuestionCard
+              permission={permission}
+              disabled={!handleAskUserQuestionSubmit}
+              className="w-full"
+              facts={facts}
+              verifiedClaims={verifiedClaims}
+              selectedFactId={selectedFactId}
+              onFactSelect={(factId) => handleFactSelect(messageId, factId)}
+              onSubmit={async (answers) => {
+                if (!handleAskUserQuestionSubmit) return
+                const latest =
+                  toolPermissions.find((candidate) => candidate.callId === permission.callId) ??
+                  permission
+                await handleAskUserQuestionSubmit(messageId, latest, answers)
+              }}
+              onCancel={async () => {
+                const latest =
+                  toolPermissions.find((candidate) => candidate.callId === permission.callId) ??
+                  permission
+                await handleToolPermissionDecision(messageId, latest, false)
+              }}
+            />
+          </div>
+        )
+      )}
+      {showInput ? (
+        <div className="pointer-events-auto relative z-[1] w-full">
+          <ChatInput
+            input={input}
+            setInput={setInput}
+            mentions={mentions}
+            setMentions={setMentions}
+            isProcessing={isProcessing}
+            handleSend={handleSend}
+            onStopGeneration={abortActiveStream}
+            isEditingMessage={isEditingMessage}
+            onCancelEdit={handleCancelMessageEdit}
+            focusKey={composerFocusKey}
+            model={modelPreference}
+            onModelChange={setModelPreference}
+            webSearchEnabled={webSearchEnabled}
+            onWebSearchEnabledChange={setWebSearchEnabled}
+            dropUp
+            composerPlaceholderVariant={composerPlaceholderVariant}
+          />
+        </div>
+      ) : null}
+    </div>
+  )
+
   return (
-    <div className="flex h-full min-h-0 flex-1 flex-col overflow-hidden bg-white font-sans text-[16px] font-normal tracking-[-0.01em] text-zinc-900 selection:bg-zinc-900 selection:text-white">
+    <div className="flex h-full min-h-0 flex-1 flex-col overflow-hidden bg-white text-[16px] font-normal tracking-[-0.01em] text-zinc-900 [font-family:var(--font-family-sans)] selection:bg-zinc-900 selection:text-white">
       <div className="flex min-h-0 flex-1 flex-col">
         <main className="relative flex min-h-0 min-w-0 flex-1 flex-col overflow-hidden bg-white">
           {isEmptySession ? (
-            /* EMPTY SESSION: Centered greeting + suggestions, bottom-aligned input */
-            <div className="flex-1 flex flex-col relative">
-              <div className="flex-1 overflow-y-auto scrollbar-hide flex flex-col items-center justify-center px-8 md:px-16">
-                <div className="w-full max-w-3xl pb-32">
-                  <motion.div
-                    initial={{ opacity: 0, y: 10 }}
-                    animate={{ opacity: 1, y: 0 }}
-                    transition={{ duration: 0.6, ease: [0.23, 1, 0.32, 1] }}
-                    className="flex flex-col"
-                  >
-                    <p className="text-[13px] text-zinc-400 font-medium mb-3">
-                      {format(new Date(), 'EEEE, MMMM d')}
-                    </p>
-                    <h1
-                      className="text-[40px] md:text-[48px] text-zinc-900 tracking-tight leading-[1.1] mb-10"
-                      style={{ fontFamily: 'Georgia, "Times New Roman", serif' }}
-                    >
-                      <span className="text-[#8BA382]">{getGreeting()}</span>, {greetingName}
-                    </h1>
-                    <ChatPageSummary />
-
-                    {/* Suggested queries: single gray shell; rows are white tiles (no nested card) */}
-                    <div className="rounded-[18px] border border-zinc-200/85 bg-[#F7F7F7] px-1.5 pb-1.5 pt-0 text-left text-card-foreground shadow-[0_12px_24px_-20px_rgba(0,0,0,0.24)]">
-                      <div className="flex min-h-9 items-center justify-between gap-2 px-1 pt-1 pb-0.5">
-                        <div className="flex min-w-0 items-center gap-2">
-                          <List
-                            className="size-4 shrink-0 translate-y-px text-zinc-500"
-                            aria-hidden="true"
-                          />
-                          <span className="text-[13px] font-medium text-zinc-500 [text-wrap:pretty]">
-                            Try asking something like…
-                          </span>
-                        </div>
-                        <button
-                          type="button"
-                          aria-label="Show next suggested queries"
-                          className="group inline-flex size-10 shrink-0 items-center justify-center rounded-full text-zinc-400 transition-[transform] active:scale-[0.96] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-zinc-400 focus-visible:ring-offset-2"
-                          onClick={showNextSuggestedGroup}
-                        >
-                          <span className="inline-flex size-8 items-center justify-center rounded-full transition-[background-color,color] group-hover:bg-zinc-200/60 group-hover:text-zinc-600">
-                            <RotateCw className="size-4 shrink-0" aria-hidden="true" />
-                          </span>
-                        </button>
-                      </div>
-
-                      <div className="flex flex-col gap-1.5">
-                        {suggestedTasks.map((task) => (
-                          <button
-                            key={task.id}
-                            type="button"
-                            className="flex min-h-12 w-full items-center rounded-xl bg-white px-4 py-3 text-left shadow-[0_1px_2px_rgba(0,0,0,0.04),0_6px_16px_rgba(0,0,0,0.04)] transition-[background-color,box-shadow,transform] hover:bg-zinc-50/90 hover:shadow-[0_1px_3px_rgba(0,0,0,0.05),0_8px_20px_rgba(0,0,0,0.055)] active:scale-[0.96] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-zinc-400 focus-visible:ring-offset-1"
-                            onClick={() => setInput(task.prompt)}
-                          >
-                            <span className="text-[14px] leading-snug text-zinc-700 [text-wrap:pretty]">
-                              {task.title}
-                            </span>
-                          </button>
-                        ))}
-                      </div>
-                    </div>
-                  </motion.div>
-                </div>
-              </div>
-
-              {/* FLOATING INPUT: isolate + high z so gradient never paints over the question card */}
-              <div className="pointer-events-none absolute bottom-0 left-0 right-0 z-[50] isolate flex flex-col items-center px-8 md:px-16 pb-4 pt-20">
+            /* EMPTY SESSION: composer center is the anchor; greeting above, suggestions below. */
+            <div className="relative flex min-h-0 flex-1 flex-col px-8 tracking-normal md:px-16">
+              <motion.div
+                initial={{ opacity: 0, y: 10 }}
+                animate={{ opacity: 1, y: 0 }}
+                transition={{ duration: 0.6, ease: [0.23, 1, 0.32, 1] }}
+                style={emptyStateAnchorStyle}
+                className="relative mx-auto min-h-0 w-full max-w-3xl flex-1"
+              >
                 <div
-                  className="pointer-events-none absolute inset-0 z-0 bg-gradient-to-t from-white via-white/95 to-transparent"
-                  aria-hidden
-                />
-                <div className="pointer-events-none relative z-[1] flex w-full max-w-3xl flex-col">
-                  {pendingAskQuestions.map(({ messageId, permission, toolPermissions }) => (
-                    <div
-                      key={permission.callId}
-                      className="pointer-events-auto relative z-[2] mx-auto w-full max-w-[min(45rem,96%)] shrink-0"
+                  className="absolute inset-x-0"
+                  style={{
+                    bottom: `calc(50% + var(--empty-center-lift) + ${emptyComposerHalfHeightPx + 28}px)`,
+                  }}
+                >
+                  <p className="mb-3 text-[13px] font-medium text-zinc-400">
+                    {format(new Date(), 'EEEE, MMMM d')}
+                  </p>
+                  <h1 className="mb-0 flex items-center gap-3 text-[40px] font-normal leading-[1.1] tracking-[-0.06em] text-zinc-900 [font-family:var(--font-family-sans)] md:text-[48px]">
+                    <motion.span
+                      className="inline-flex size-12 shrink-0 translate-y-px cursor-pointer items-center justify-center"
+                      whileHover={{ y: -2, scale: 1.08, rotate: -3 }}
+                      whileTap={{ scale: 0.96, rotate: 0 }}
+                      transition={{ type: 'spring', stiffness: 420, damping: 18, mass: 0.7 }}
                     >
-                      <AskQuestionCard
-                        permission={permission}
-                        disabled={!handleAskUserQuestionSubmit}
-                        className="w-full"
-                        onSubmit={async (answers) => {
-                          if (!handleAskUserQuestionSubmit) return
-                          const latest =
-                            toolPermissions.find(
-                              (candidate) => candidate.callId === permission.callId
-                            ) ?? permission
-                          await handleAskUserQuestionSubmit(messageId, latest, answers)
-                        }}
-                        onCancel={async () => {
-                          const latest =
-                            toolPermissions.find(
-                              (candidate) => candidate.callId === permission.callId
-                            ) ?? permission
-                          await handleToolPermissionDecision(messageId, latest, false)
-                        }}
-                      />
-                    </div>
-                  ))}
-                  <div className="pointer-events-auto relative z-[1] w-full">
-                    <ChatInput
-                      input={input}
-                      setInput={setInput}
-                      mentions={mentions}
-                      setMentions={setMentions}
-                      isProcessing={isProcessing}
-                      handleSend={handleSend}
-                      onStopGeneration={abortActiveStream}
-                      isEditingMessage={isEditingMessage}
-                      onCancelEdit={handleCancelMessageEdit}
-                      focusKey={composerFocusKey}
-                      model={modelPreference}
-                      onModelChange={setModelPreference}
-                      webSearchEnabled={webSearchEnabled}
-                      onWebSearchEnabledChange={setWebSearchEnabled}
-                      composerPlaceholderVariant="welcome"
-                      dropUp
-                    />
-                  </div>
+                      <VestryLogo className="size-full" />
+                    </motion.span>
+                    <span className="font-[200]">{getGreeting()}</span>,{' '}
+                    <span className="font-[400]">{greetingName}</span>
+                  </h1>
                 </div>
-              </div>
+
+                <div
+                  ref={handleEmptyComposerRef}
+                  className="absolute inset-x-0 z-[1] flex -translate-y-1/2 justify-center"
+                  style={{ top: `calc(50% - var(--empty-center-lift))` }}
+                >
+                  {renderComposerStack({ composerPlaceholderVariant: 'welcome' })}
+                </div>
+
+                {pendingAskQuestions.length === 0 ? (
+                  <div
+                    className="absolute inset-x-0"
+                    style={{
+                      top: `calc(50% - var(--empty-center-lift) + ${emptyComposerHalfHeightPx + 16}px)`,
+                    }}
+                  >
+                    <div className="flex w-full flex-col gap-2 px-[22px]">
+                      {suggestedTasks.map((task) => (
+                        <button
+                          key={task.id}
+                          type="button"
+                          className="group flex w-full items-start gap-2 rounded-lg px-0 py-0.5 text-left text-[15px] leading-[1.5] tracking-normal text-zinc-400 transition-colors hover:text-zinc-600 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-zinc-300 focus-visible:ring-offset-4"
+                          onClick={() => setInput(task.prompt)}
+                        >
+                          <HugeiconsIcon
+                            icon={ArrowMoveDownRightIcon}
+                            size={15}
+                            strokeWidth={1.6}
+                            className="mt-[3px] shrink-0 text-zinc-300 transition-colors group-hover:text-zinc-500"
+                            aria-hidden
+                          />
+                          <span className="[text-wrap:pretty]">{task.title}</span>
+                        </button>
+                      ))}
+                    </div>
+                    <button
+                      type="button"
+                      className="mx-auto mt-6 flex items-center gap-2 rounded-full px-3 py-2 text-[14px] font-medium tracking-normal text-zinc-500 transition-colors hover:text-zinc-900 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-zinc-300 focus-visible:ring-offset-4"
+                      onClick={showNextSuggestedGroup}
+                    >
+                      <Shuffle className="size-4" strokeWidth={1.7} aria-hidden />
+                      <span>Shuffle</span>
+                    </button>
+                  </div>
+                ) : null}
+              </motion.div>
             </div>
           ) : (
             /* ACTIVE SESSION: transcript tabs squeeze the scroll region from the top */
@@ -439,6 +509,9 @@ export default function ChatPage() {
                                     index === latestTurnAnchorIndex
                                       ? handleActiveMessageRef
                                       : undefined
+                                  }
+                                  data-chat-active-turn-anchor={
+                                    index === latestTurnAnchorIndex ? true : undefined
                                   }
                                 >
                                   {msg.role === 'strategist' ? (
@@ -531,72 +604,10 @@ export default function ChatPage() {
                       aria-hidden
                     />
                   ) : null}
-                  <div
-                    ref={handleComposerReserveRef}
-                    className="pointer-events-none relative z-[1] flex w-full max-w-3xl flex-col"
-                  >
-                    {pendingAskQuestions.map(
-                      ({
-                        messageId,
-                        permission,
-                        toolPermissions,
-                        facts,
-                        verifiedClaims,
-                        selectedFactId,
-                      }) => (
-                        <div
-                          key={permission.callId}
-                          className="pointer-events-auto relative z-[2] mx-auto w-full max-w-[min(45rem,96%)] shrink-0"
-                        >
-                          <AskQuestionCard
-                            permission={permission}
-                            disabled={!handleAskUserQuestionSubmit}
-                            className="w-full"
-                            facts={facts}
-                            verifiedClaims={verifiedClaims}
-                            selectedFactId={selectedFactId}
-                            onFactSelect={(factId) => handleFactSelect(messageId, factId)}
-                            onSubmit={async (answers) => {
-                              if (!handleAskUserQuestionSubmit) return
-                              const latest =
-                                toolPermissions.find(
-                                  (candidate) => candidate.callId === permission.callId
-                                ) ?? permission
-                              await handleAskUserQuestionSubmit(messageId, latest, answers)
-                            }}
-                            onCancel={async () => {
-                              const latest =
-                                toolPermissions.find(
-                                  (candidate) => candidate.callId === permission.callId
-                                ) ?? permission
-                              await handleToolPermissionDecision(messageId, latest, false)
-                            }}
-                          />
-                        </div>
-                      )
-                    )}
-                    {transcriptView === 'answer' ? (
-                      <div className="pointer-events-auto relative z-[1] w-full">
-                        <ChatInput
-                          input={input}
-                          setInput={setInput}
-                          mentions={mentions}
-                          setMentions={setMentions}
-                          isProcessing={isProcessing}
-                          handleSend={handleSend}
-                          onStopGeneration={abortActiveStream}
-                          isEditingMessage={isEditingMessage}
-                          onCancelEdit={handleCancelMessageEdit}
-                          focusKey={composerFocusKey}
-                          model={modelPreference}
-                          onModelChange={setModelPreference}
-                          webSearchEnabled={webSearchEnabled}
-                          onWebSearchEnabledChange={setWebSearchEnabled}
-                          dropUp
-                        />
-                      </div>
-                    ) : null}
-                  </div>
+                  {renderComposerStack({
+                    reserveRef: handleComposerReserveRef,
+                    showInput: transcriptView === 'answer',
+                  })}
                 </div>
               )}
             </>
