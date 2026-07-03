@@ -3,7 +3,7 @@ import { useTransactionCategoryBreakdown } from '@/components/transactions/api'
 import { resolveCategoryIcon } from '@/components/transactions/categoryResolve'
 import { CATEGORY_ICON_DISPLAY, splitCategoryPath } from '@/components/transactions/categoryUi'
 import type { TransactionCategoryBreakdownItem } from '@/components/transactions/types'
-import { Card, CardContent } from '@/components/ui/Card'
+import { MetricCard } from '@/components/ui/MetricCard'
 import {
   Select,
   SelectContent,
@@ -23,8 +23,8 @@ const SPEND_SUMMARY_CURRENCY: FormatCurrencyOptions = {
   minimumFractionDigits: 2,
   maximumFractionDigits: 2,
 }
-import { getLocalIsoDate } from '@/pages/quant/overviewBudgetPeriod'
 import type { IncomeKpiWindow } from '@/pages/quant/OverviewKpiRow'
+import { getLocalIsoDate } from '@/pages/quant/overviewBudgetPeriod'
 import type { ExpenseOverviewDayCategory } from '@/shared/api/generated/model/expenseOverviewDayCategory'
 import type { ExpenseOverviewOneMonth } from '@/shared/api/generated/model/expenseOverviewOneMonth'
 import type { IncomeOverviewOneMonth } from '@/shared/api/generated/model/incomeOverviewOneMonth'
@@ -441,11 +441,7 @@ type SpendHoverColumnProps = {
   tone: 'current' | 'prior'
 }
 
-function SpendHoverColumn({
-  dateLabel,
-  amount,
-  tone,
-}: SpendHoverColumnProps) {
+function SpendHoverColumn({ dateLabel, amount, tone }: SpendHoverColumnProps) {
   const isPrior = tone === 'prior'
   return (
     <div className="flex min-w-0 max-w-[220px] flex-col items-start text-left">
@@ -867,10 +863,7 @@ export function SpendingSummaryCard({
       y: {
         border: { display: false },
         grid: {
-          color:
-            flowMode === 'income'
-              ? 'rgba(156, 189, 143, 0.2)'
-              : 'rgba(161, 161, 170, 0.2)',
+          color: flowMode === 'income' ? 'rgba(156, 189, 143, 0.2)' : 'rgba(161, 161, 170, 0.2)',
           tickBorderDash: [4, 4],
         },
         ticks: {
@@ -983,250 +976,224 @@ export function SpendingSummaryCard({
     (period === '3m' || period === '6m' || period === '1y')
 
   return (
-    <Card
-      className={cn(
-        'rounded-[18px] border border-zinc-200/20 bg-[#F7F7F7] px-1.5 pb-1.5 pt-0 text-left shadow-[0_1px_2px_rgba(0,0,0,0.02),0_4px_12px_rgba(0,0,0,0.025)]',
-        className
-      )}
+    <MetricCard
+      label={summaryTitle}
+      className={className}
+      headerClassName="pr-[30px]"
+      contentClassName="p-0"
     >
-      <div className="flex min-w-0 flex-col">
-        <div className="flex h-[29px] w-full shrink-0 items-center px-1 pr-[30px] pb-0 pt-0">
-          <span className="text-xs font-normal text-muted-foreground">{summaryTitle}</span>
-        </div>
-        <Card className="min-w-0 overflow-hidden rounded-xl border border-zinc-200/25 bg-white shadow-[0_1px_2px_rgba(0,0,0,0.04),0_10px_24px_rgba(0,0,0,0.05)] ring-1 ring-black/[0.02]">
-          <CardContent className="min-w-0 p-0">
-            <div className="flex flex-col">
-              <div className="min-w-0 flex flex-col gap-4 px-5 pr-[30px] pt-5">
-                {isLoading ? (
-                  <>
-                    <SpendSummaryChartHeadlineReserve />
-                    <div className="flex min-w-0 flex-col gap-6 lg:flex-row lg:items-stretch">
-                      <div className="flex min-w-0 flex-1 flex-col">
-                        <Skeleton className="h-[320px] w-full rounded-lg bg-zinc-100" />
-                      </div>
-                      <Separator
-                        orientation="vertical"
-                        className="hidden lg:block lg:shrink-0"
-                        decorative
-                      />
-                      <aside
-                        className="flex w-full shrink-0 flex-col border-t border-zinc-100 pt-5 lg:w-[min(100%,260px)] lg:min-h-[320px] lg:border-t-0 lg:pt-0 lg:pl-6"
-                        aria-hidden
-                      >
-                        <Skeleton className="h-3 w-24 rounded-sm" />
-                        <Skeleton className="mt-2 h-2.5 w-32 rounded-sm" />
-                        <Skeleton className="mt-4 h-20 w-full rounded-sm" />
-                      </aside>
-                    </div>
-                  </>
-                ) : chartPoints.length === 0 ? (
-                  <SpendChartEmptyLayout
-                    message="No cash-flow data yet. Add transactions and run analysis."
-                    topCategoryCaption={topCategoryCaption}
-                    flowLabel={flowLabel}
-                  />
-                ) : !hasFlowSignal ? (
-                  <SpendChartEmptyLayout
-                    message={emptyRangeCopy}
-                    topCategoryCaption={topCategoryCaption}
-                    flowLabel={flowLabel}
-                  />
-                ) : (
-                  <>
-                    {headline ? (
-                      <div className="flex flex-row flex-wrap items-start justify-between gap-3 sm:flex-nowrap">
-                        <div className="min-w-0 shrink">
-                          <p className="text-3xl font-light tabular-nums tracking-tight text-foreground">
-                            {formatCurrency(headline.lastV, 'HKD', SPEND_SUMMARY_CURRENCY)}
-                          </p>
-                          <p
-                            className="mt-1.5 flex flex-wrap items-baseline gap-x-2 text-sm leading-5 tabular-nums"
-                            aria-hidden={
-                              !showHeadlineDeltaBand && !showHeadlineMultiMonthLabelOnly
-                                ? true
-                                : undefined
-                            }
-                          >
-                            {showHeadlineDeltaBand ? (
-                              <>
-                                <span
-                                  className={deltaToneClass(headline.delta ?? headline.pct ?? 0)}
-                                >
-                                  {headline.delta != null ? (
-                                    <>
-                                      {headline.delta >= 0 ? '+' : ''}
-                                      {formatCurrency(
-                                        headline.delta,
-                                        'HKD',
-                                        SPEND_SUMMARY_CURRENCY
-                                      )}
-                                    </>
-                                  ) : null}
-                                  {headline.pct != null ? (
-                                    <span className={headline.delta != null ? 'ml-1' : ''}>
-                                      ({headline.pct >= 0 ? '+' : ''}
-                                      {headline.pct.toFixed(1)}%)
-                                    </span>
-                                  ) : null}
-                                </span>
-                                <span className="text-muted-foreground">{headline.label}</span>
-                              </>
-                            ) : showHeadlineMultiMonthLabelOnly ? (
-                              <span className="text-muted-foreground">{headline.label}</span>
-                            ) : (
-                              <span className="invisible inline-flex items-baseline gap-x-2">
-                                +{formatCurrency(0, 'HKD', SPEND_SUMMARY_CURRENCY)}
-                                <span className="text-muted-foreground">
-                                  (0.0%) {headline.label}
-                                </span>
-                              </span>
-                            )}
-                          </p>
-                        </div>
-                        {focusValue != null ? (
-                          <div
-                            className="flex w-full shrink-0 flex-row items-start gap-5 border-t border-zinc-100 pt-3 text-left lg:w-[min(100%,260px)] lg:border-t-0 lg:pt-0 lg:pl-6"
-                            aria-live="polite"
-                          >
-                            <SpendHoverColumn
-                              tone="current"
-                              dateLabel={
-                                chartLabels.length > 0
-                                  ? (chartLabels[resolvedFocusIndex] ?? '')
-                                  : ''
-                              }
-                              amount={focusValue}
-                            />
-                          </div>
-                        ) : null}
-                      </div>
-                    ) : null}
-
-                    <div className="flex min-w-0 flex-col gap-6 lg:flex-row lg:items-stretch">
-                      <div className="flex min-w-0 flex-1 flex-col">
-                        <div
-                          className="relative h-[320px] w-full min-w-0"
-                          aria-label={`${flowLabel} from quant cash flow`}
-                          onMouseEnter={resumeSpendSummaryHover}
-                          onMouseLeave={clearSpendSummaryHover}
-                          onPointerEnter={resumeSpendSummaryHover}
-                          onPointerLeave={clearSpendSummaryHover}
-                        >
-                          {chartHoverPoint != null && focusValue != null && hoverLabel ? (
-                            <SpendChartHoverCard
-                              label={hoverLabel}
-                              amount={focusValue}
-                              flowLabel={flowLabel}
-                              categories={hoverCategories}
-                              x={chartHoverPoint.x}
-                              y={chartHoverPoint.y}
-                            />
-                          ) : null}
-                          <Line key={chartKey} data={lineChartData} options={lineChartOptions} />
-                        </div>
-                      </div>
-                      <Separator
-                        orientation="vertical"
-                        className="hidden lg:block lg:shrink-0"
-                        decorative
-                      />
-                      <aside
-                        className="flex w-full shrink-0 flex-col border-t border-zinc-100 pt-5 lg:w-[min(100%,260px)] lg:border-t-0 lg:pt-0 lg:pl-6"
-                        aria-label={
-                          flowMode === 'expense'
-                            ? 'Top expense categories for the selected period'
-                            : 'Top income categories for the selected period'
-                        }
-                      >
-                        <p className="text-xs font-medium text-foreground">Top categories</p>
-                        <p className="mt-0.5 text-[11px] leading-snug text-muted-foreground">
-                          {topCategoryCaption}
-                        </p>
-                        {topCategoryList.length === 0 ? (
-                          <p className="mt-4 text-xs text-muted-foreground">
-                            No category breakdown for this view.
-                          </p>
-                        ) : (
-                          <ul className="mt-4 flex flex-col gap-3.5">
-                            {topCategoryList.map((row) => {
-                              const label = iconLabelFromCategoryPath(row.categoryPath)
-                              const Icon = resolveCategoryIcon({
-                                iconKey: row.iconKey ?? null,
-                                label,
-                              })
-                              const money =
-                                row.amountDisplay != null
-                                  ? row.amountDisplay
-                                  : formatCurrency(row.amount, 'HKD', SPEND_SUMMARY_CURRENCY)
-                              return (
-                                <li key={row.key}>
-                                  <div className="flex items-center gap-2.5">
-                                    <span
-                                      className="flex shrink-0 text-muted-foreground"
-                                      aria-hidden
-                                    >
-                                      <Icon
-                                        {...CATEGORY_ICON_DISPLAY}
-                                        size={16}
-                                        className="block"
-                                      />
-                                    </span>
-                                    <div className="min-w-0 flex-1">
-                                      <p className="truncate text-xs font-medium leading-tight text-foreground">
-                                        {label}
-                                      </p>
-                                      <p className="mt-0.5 text-xs tabular-nums text-muted-foreground">
-                                        {money}
-                                      </p>
-                                    </div>
-                                  </div>
-                                </li>
-                              )
-                            })}
-                          </ul>
-                        )}
-                      </aside>
-                    </div>
-                  </>
-                )}
-              </div>
-              <div className="mt-2 flex flex-col gap-3 border-t border-border px-5 pb-4 pt-3 pr-[30px] sm:flex-row sm:flex-wrap sm:items-center sm:justify-start">
-                <div className="flex flex-col items-stretch gap-2 sm:flex-row sm:items-center sm:justify-start sm:gap-2">
-                  <Tabs
-                    value={flowMode}
-                    onValueChange={(v) => {
-                      if (v === 'expense' || v === 'income') setFlowMode(v)
-                    }}
-                    className="flex w-full justify-center sm:w-auto sm:justify-start"
-                    aria-label="Expense or income"
-                  >
-                    <TabsList className="relative flex h-10 overflow-hidden rounded-[12px] border-0 bg-[#F7F7F7] p-1 shadow-[0_1px_2px_rgba(0,0,0,0.018),0_3px_8px_rgba(0,0,0,0.018)]">
-                      <span
-                        aria-hidden
-                        className="pointer-events-none absolute inset-y-1 left-1 w-20 rounded-lg bg-white shadow-[0_1px_2px_rgba(0,0,0,0.03),0_5px_12px_rgba(0,0,0,0.03)] transition-transform duration-200 ease-[cubic-bezier(0.2,0,0,1)]"
-                        style={{ transform: `translateX(${flowModeIndex * 5}rem)` }}
-                      />
-                      <TabsTrigger
-                        value="expense"
-                        className="relative z-10 min-h-8 min-w-20 rounded-lg px-3 text-[12px] font-normal text-zinc-500 transition-colors duration-200 ease-[cubic-bezier(0.2,0,0,1)] data-[state=active]:bg-transparent data-[state=active]:text-zinc-900 data-[state=active]:shadow-none"
-                      >
-                        Expense
-                      </TabsTrigger>
-                      <TabsTrigger
-                        value="income"
-                        className="relative z-10 min-h-8 min-w-20 rounded-lg px-3 text-[12px] font-normal text-zinc-500 transition-colors duration-200 ease-[cubic-bezier(0.2,0,0,1)] data-[state=active]:bg-transparent data-[state=active]:text-zinc-900 data-[state=active]:shadow-none"
-                      >
-                        Income
-                      </TabsTrigger>
-                    </TabsList>
-                  </Tabs>
-                  {tagFilterControl}
+      <div className="flex flex-col">
+        <div className="min-w-0 flex flex-col gap-4 px-5 pr-[30px] pt-5">
+          {isLoading ? (
+            <>
+              <SpendSummaryChartHeadlineReserve />
+              <div className="flex min-w-0 flex-col gap-6 lg:flex-row lg:items-stretch">
+                <div className="flex min-w-0 flex-1 flex-col">
+                  <Skeleton className="h-[320px] w-full rounded-lg bg-zinc-100" />
                 </div>
+                <Separator
+                  orientation="vertical"
+                  className="hidden lg:block lg:shrink-0"
+                  decorative
+                />
+                <aside
+                  className="flex w-full shrink-0 flex-col border-t border-zinc-100 pt-5 lg:w-[min(100%,260px)] lg:min-h-[320px] lg:border-t-0 lg:pt-0 lg:pl-6"
+                  aria-hidden
+                >
+                  <Skeleton className="h-3 w-24 rounded-sm" />
+                  <Skeleton className="mt-2 h-2.5 w-32 rounded-sm" />
+                  <Skeleton className="mt-4 h-20 w-full rounded-sm" />
+                </aside>
               </div>
-            </div>
-          </CardContent>
-        </Card>
+            </>
+          ) : chartPoints.length === 0 ? (
+            <SpendChartEmptyLayout
+              message="No cash-flow data yet. Add transactions and run analysis."
+              topCategoryCaption={topCategoryCaption}
+              flowLabel={flowLabel}
+            />
+          ) : !hasFlowSignal ? (
+            <SpendChartEmptyLayout
+              message={emptyRangeCopy}
+              topCategoryCaption={topCategoryCaption}
+              flowLabel={flowLabel}
+            />
+          ) : (
+            <>
+              {headline ? (
+                <div className="flex flex-row flex-wrap items-start justify-between gap-3 sm:flex-nowrap">
+                  <div className="min-w-0 shrink">
+                    <p className="text-3xl font-light tabular-nums tracking-tight text-foreground">
+                      {formatCurrency(headline.lastV, 'HKD', SPEND_SUMMARY_CURRENCY)}
+                    </p>
+                    <p
+                      className="mt-1.5 flex flex-wrap items-baseline gap-x-2 text-sm leading-5 tabular-nums"
+                      aria-hidden={
+                        !showHeadlineDeltaBand && !showHeadlineMultiMonthLabelOnly
+                          ? true
+                          : undefined
+                      }
+                    >
+                      {showHeadlineDeltaBand ? (
+                        <>
+                          <span className={deltaToneClass(headline.delta ?? headline.pct ?? 0)}>
+                            {headline.delta != null ? (
+                              <>
+                                {headline.delta >= 0 ? '+' : ''}
+                                {formatCurrency(headline.delta, 'HKD', SPEND_SUMMARY_CURRENCY)}
+                              </>
+                            ) : null}
+                            {headline.pct != null ? (
+                              <span className={headline.delta != null ? 'ml-1' : ''}>
+                                ({headline.pct >= 0 ? '+' : ''}
+                                {headline.pct.toFixed(1)}%)
+                              </span>
+                            ) : null}
+                          </span>
+                          <span className="text-muted-foreground">{headline.label}</span>
+                        </>
+                      ) : showHeadlineMultiMonthLabelOnly ? (
+                        <span className="text-muted-foreground">{headline.label}</span>
+                      ) : (
+                        <span className="invisible inline-flex items-baseline gap-x-2">
+                          +{formatCurrency(0, 'HKD', SPEND_SUMMARY_CURRENCY)}
+                          <span className="text-muted-foreground">(0.0%) {headline.label}</span>
+                        </span>
+                      )}
+                    </p>
+                  </div>
+                  {focusValue != null ? (
+                    <div
+                      className="flex w-full shrink-0 flex-row items-start gap-5 border-t border-zinc-100 pt-3 text-left lg:w-[min(100%,260px)] lg:border-t-0 lg:pt-0 lg:pl-6"
+                      aria-live="polite"
+                    >
+                      <SpendHoverColumn
+                        tone="current"
+                        dateLabel={
+                          chartLabels.length > 0 ? (chartLabels[resolvedFocusIndex] ?? '') : ''
+                        }
+                        amount={focusValue}
+                      />
+                    </div>
+                  ) : null}
+                </div>
+              ) : null}
+
+              <div className="flex min-w-0 flex-col gap-6 lg:flex-row lg:items-stretch">
+                <div className="flex min-w-0 flex-1 flex-col">
+                  <div
+                    className="relative h-[320px] w-full min-w-0"
+                    aria-label={`${flowLabel} from quant cash flow`}
+                    onMouseEnter={resumeSpendSummaryHover}
+                    onMouseLeave={clearSpendSummaryHover}
+                    onPointerEnter={resumeSpendSummaryHover}
+                    onPointerLeave={clearSpendSummaryHover}
+                  >
+                    {chartHoverPoint != null && focusValue != null && hoverLabel ? (
+                      <SpendChartHoverCard
+                        label={hoverLabel}
+                        amount={focusValue}
+                        flowLabel={flowLabel}
+                        categories={hoverCategories}
+                        x={chartHoverPoint.x}
+                        y={chartHoverPoint.y}
+                      />
+                    ) : null}
+                    <Line key={chartKey} data={lineChartData} options={lineChartOptions} />
+                  </div>
+                </div>
+                <Separator
+                  orientation="vertical"
+                  className="hidden lg:block lg:shrink-0"
+                  decorative
+                />
+                <aside
+                  className="flex w-full shrink-0 flex-col border-t border-zinc-100 pt-5 lg:w-[min(100%,260px)] lg:border-t-0 lg:pt-0 lg:pl-6"
+                  aria-label={
+                    flowMode === 'expense'
+                      ? 'Top expense categories for the selected period'
+                      : 'Top income categories for the selected period'
+                  }
+                >
+                  <p className="text-xs font-medium text-foreground">Top categories</p>
+                  <p className="mt-0.5 text-[11px] leading-snug text-muted-foreground">
+                    {topCategoryCaption}
+                  </p>
+                  {topCategoryList.length === 0 ? (
+                    <p className="mt-4 text-xs text-muted-foreground">
+                      No category breakdown for this view.
+                    </p>
+                  ) : (
+                    <ul className="mt-4 flex flex-col gap-3.5">
+                      {topCategoryList.map((row) => {
+                        const label = iconLabelFromCategoryPath(row.categoryPath)
+                        const Icon = resolveCategoryIcon({
+                          iconKey: row.iconKey ?? null,
+                          label,
+                        })
+                        const money =
+                          row.amountDisplay != null
+                            ? row.amountDisplay
+                            : formatCurrency(row.amount, 'HKD', SPEND_SUMMARY_CURRENCY)
+                        return (
+                          <li key={row.key}>
+                            <div className="flex items-center gap-2.5">
+                              <span className="flex shrink-0 text-muted-foreground" aria-hidden>
+                                <Icon {...CATEGORY_ICON_DISPLAY} size={16} className="block" />
+                              </span>
+                              <div className="min-w-0 flex-1">
+                                <p className="truncate text-xs font-medium leading-tight text-foreground">
+                                  {label}
+                                </p>
+                                <p className="mt-0.5 text-xs tabular-nums text-muted-foreground">
+                                  {money}
+                                </p>
+                              </div>
+                            </div>
+                          </li>
+                        )
+                      })}
+                    </ul>
+                  )}
+                </aside>
+              </div>
+            </>
+          )}
+        </div>
+        <div className="mt-2 flex flex-col gap-3 border-t border-border px-5 pb-4 pt-3 pr-[30px] sm:flex-row sm:flex-wrap sm:items-center sm:justify-start">
+          <div className="flex flex-col items-stretch gap-2 sm:flex-row sm:items-center sm:justify-start sm:gap-2">
+            <Tabs
+              value={flowMode}
+              onValueChange={(v) => {
+                if (v === 'expense' || v === 'income') setFlowMode(v)
+              }}
+              className="flex w-full justify-center sm:w-auto sm:justify-start"
+              aria-label="Expense or income"
+            >
+              <TabsList className="relative flex h-10 overflow-hidden rounded-[12px] border-0 bg-[#F7F7F7] p-1 shadow-[0_1px_2px_rgba(0,0,0,0.018),0_3px_8px_rgba(0,0,0,0.018)]">
+                <span
+                  aria-hidden
+                  className="pointer-events-none absolute inset-y-1 left-1 w-20 rounded-lg bg-white shadow-[0_1px_2px_rgba(0,0,0,0.03),0_5px_12px_rgba(0,0,0,0.03)] transition-transform duration-200 ease-[cubic-bezier(0.2,0,0,1)]"
+                  style={{ transform: `translateX(${flowModeIndex * 5}rem)` }}
+                />
+                <TabsTrigger
+                  value="expense"
+                  className="relative z-10 min-h-8 min-w-20 rounded-lg px-3 text-[12px] font-normal text-zinc-500 transition-colors duration-200 ease-[cubic-bezier(0.2,0,0,1)] data-[state=active]:bg-transparent data-[state=active]:text-zinc-900 data-[state=active]:shadow-none"
+                >
+                  Expense
+                </TabsTrigger>
+                <TabsTrigger
+                  value="income"
+                  className="relative z-10 min-h-8 min-w-20 rounded-lg px-3 text-[12px] font-normal text-zinc-500 transition-colors duration-200 ease-[cubic-bezier(0.2,0,0,1)] data-[state=active]:bg-transparent data-[state=active]:text-zinc-900 data-[state=active]:shadow-none"
+                >
+                  Income
+                </TabsTrigger>
+              </TabsList>
+            </Tabs>
+            {tagFilterControl}
+          </div>
+        </div>
       </div>
-    </Card>
+    </MetricCard>
   )
 }

@@ -1,12 +1,12 @@
 import { AccountsWorkspaceHeader } from '@/components/accounts/AccountsWorkspaceHeader'
 import { usePiggyBanks } from '@/components/savings'
 import { useQuantDeepscan } from '@/components/transactions/api'
-import { Separator } from '@/components/ui/separator'
 import { useMemo, useState } from 'react'
-import { ActivityTimelineCard } from './ActivityTimelineCard'
+import { OverviewBudgetPaceCard } from './OverviewBudgetPaceCard'
 import { type IncomeKpiWindow, OverviewKpiRow } from './OverviewKpiRow'
 import { OverviewSidebar } from './OverviewSidebar'
-import { OverviewWealthSpendPanel } from './OverviewWealthSpendPanel'
+import { OverviewSpendingPanel, OverviewWealthTrendPanel } from './OverviewWealthSpendPanel'
+import { QuantOverviewChatDock } from './QuantOverviewChatDock'
 import { OVERVIEW_CASHFLOW_MONTHS } from './SpendingSummaryCard'
 
 function getLocalIsoDate(date: Date): string {
@@ -30,6 +30,7 @@ export function QuantPage() {
 
   const cashFlow = quantReport?.metrics?.cash_flow
   const expenseOverview1m = quantReport?.metrics?.expense_overview_1m
+  const incomeOverview1m = quantReport?.metrics?.income_overview_1m
   const monthlySnapshots = quantReport?.metrics?.monthly_snapshots
   const reportingCurrency = quantReport?.metrics?.net_worth?.reporting_currency ?? 'HKD'
 
@@ -37,41 +38,54 @@ export function QuantPage() {
     <div className="flex min-h-0 w-full flex-1 flex-col bg-white font-sans text-foreground">
       <AccountsWorkspaceHeader breadcrumbs={[{ label: 'Overview' }]} />
 
-      <div className="min-h-0 flex-1 overflow-y-auto">
+      <div className="scrollbar-hide min-h-0 flex-1 overflow-y-auto xl:overflow-hidden">
         <main
-          className="flex w-full flex-col gap-8 p-4 select-none [&_input]:select-text [&_textarea]:select-text"
+          className="mx-auto grid min-h-full w-full max-w-[82rem] grid-cols-1 gap-4 p-3 select-none xl:h-full xl:min-h-0 xl:grid-cols-[minmax(0,56rem)_minmax(0,25rem)] [&_input]:select-text [&_textarea]:select-text"
           aria-label="Overview"
         >
-          <OverviewKpiRow
-            report={quantReport}
-            isLoading={quantLoading || piggyLoading}
-            piggyBanks={piggyData?.piggy_banks}
-            piggySummary={piggyData}
-            kpiWindow={kpiWindow}
-            onKpiWindowChange={setKpiWindow}
-            periodAnchorDate={periodAnchorDate}
-            onPeriodAnchorDateChange={setPeriodAnchorDate}
-          />
+          <section className="relative flex min-h-[calc(100vh-7rem)] w-full max-w-4xl flex-col overflow-visible xl:min-h-0">
+            <div className="scrollbar-hide -mx-2 min-h-0 flex-1 overflow-visible px-2 xl:overflow-y-auto xl:pr-3">
+              <div className="-mt-2 flex flex-col gap-4 pb-40 pt-2">
+                <OverviewKpiRow
+                  report={quantReport}
+                  isLoading={quantLoading || piggyLoading}
+                  piggyBanks={piggyData?.piggy_banks}
+                  piggySummary={piggyData}
+                  kpiWindow={kpiWindow}
+                  onKpiWindowChange={setKpiWindow}
+                  periodAnchorDate={periodAnchorDate}
+                  onPeriodAnchorDateChange={setPeriodAnchorDate}
+                  cardGridClassName="xl:grid-cols-2"
+                />
 
-          <Separator className="bg-zinc-200/70" decorative />
-
-          <div className="flex w-full min-w-0 flex-col gap-8">
-            <OverviewWealthSpendPanel
-              cashFlow={cashFlow}
-              monthlySnapshots={monthlySnapshots}
-              isLoading={quantLoading}
-              expenseOverview1m={expenseOverview1m}
-              kpiWindow={kpiWindow}
-              periodAnchorDate={periodAnchorDate}
-              baseCurrency={reportingCurrency}
-            />
-            <div className="grid w-full grid-cols-1 gap-8 lg:grid-cols-3 lg:gap-10">
-              <div className="min-w-0 lg:col-span-2">
-                <ActivityTimelineCard />
+                <OverviewWealthTrendPanel
+                  monthlySnapshots={monthlySnapshots}
+                  expenseOverview1m={expenseOverview1m}
+                  incomeOverview1m={incomeOverview1m}
+                  periodAnchorDate={periodAnchorDate}
+                  isLoading={quantLoading}
+                  baseCurrency={reportingCurrency}
+                />
               </div>
-              <OverviewSidebar className="min-w-0" />
             </div>
-          </div>
+
+            <QuantOverviewChatDock />
+          </section>
+
+          <aside className="scrollbar-hide -mx-2 -mt-3 min-w-0 px-2 pt-3 xl:min-h-0 xl:overflow-y-auto">
+            <div className="flex min-w-0 flex-col gap-4 pb-4">
+              <OverviewBudgetPaceCard date={periodAnchorDate} />
+              <OverviewSpendingPanel
+                cashFlow={cashFlow}
+                expenseOverview1m={expenseOverview1m}
+                kpiWindow={kpiWindow}
+                periodAnchorDate={periodAnchorDate}
+                isLoading={quantLoading}
+                baseCurrency={reportingCurrency}
+              />
+              <OverviewSidebar className="min-w-0" baseCurrency={reportingCurrency} />
+            </div>
+          </aside>
         </main>
       </div>
     </div>
