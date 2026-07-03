@@ -1,5 +1,6 @@
-import { Card, CardContent } from '@/components/ui/Card'
-import { cn, formatCurrency } from '@/lib/utils'
+import { MoneyParts, moneyDisplayString } from '@/components/common/MoneyParts'
+import { MetricCard } from '@/components/ui/MetricCard'
+import { cn } from '@/lib/utils'
 import type { BudgetPlanPace, BudgetPlanResponse } from '@/shared/api/budgetPlan'
 import { useEffect, useMemo, useRef, useState } from 'react'
 
@@ -23,22 +24,17 @@ function clampPercent(value: number): number {
   return Math.min(100, Math.max(0, value))
 }
 
-function formatWholePercent(value: number): string {
-  if (!Number.isFinite(value)) return '0%'
-  return `${Math.round(Math.abs(value))}%`
-}
-
 function formatOneDecimalPercent(value: number): string {
   if (!Number.isFinite(value)) return '0.0%'
   return `${Math.abs(value).toFixed(1)}%`
 }
 
-function getPaceStatusLabel(pace: BudgetPlanPace): string {
+function getPaceStatusLabel(pace: BudgetPlanPace, currency: string): string {
   if (pace.status === 'reserve') {
-    return `${formatCurrency(pace.reserve_amount, 'HKD', { minimumFractionDigits: 2 })} reserve · ${formatOneDecimalPercent(pace.delta_pct)} under pace`
+    return `${moneyDisplayString(pace.reserve_amount, currency, { minimumFractionDigits: 2 })} reserve`
   }
   if (pace.status === 'deficit') {
-    return `${formatCurrency(pace.deficit_amount, 'HKD', { minimumFractionDigits: 2 })} deficit · ${formatOneDecimalPercent(pace.delta_pct)} over pace`
+    return `${moneyDisplayString(pace.deficit_amount, currency, { minimumFractionDigits: 2 })} deficit`
   }
   if (pace.status === 'past') return 'Period complete'
   if (pace.status === 'future') return 'Planned month'
@@ -46,12 +42,20 @@ function getPaceStatusLabel(pace: BudgetPlanPace): string {
   return 'On pace'
 }
 
-function getPaceResetLabel(plan: BudgetPlanResponse): string | null {
-  const pace = plan.pace
-  if (pace.status === 'past' || pace.status === 'future' || pace.status === 'no_budget') {
-    return null
+function getPacePositionAmountLabel(pace: BudgetPlanPace, currency: string): string {
+  if (pace.status === 'reserve') {
+    return moneyDisplayString(pace.reserve_amount, currency, { minimumFractionDigits: 2 })
   }
-  return `Resets in ${plan.remaining_day_count}d`
+  if (pace.status === 'deficit') {
+    return moneyDisplayString(pace.deficit_amount, currency, { minimumFractionDigits: 2 })
+  }
+  return getPaceStatusLabel(pace, currency)
+}
+
+function getPaceDeltaLabel(pace: BudgetPlanPace): string | null {
+  if (pace.status === 'reserve') return `${formatOneDecimalPercent(pace.delta_pct)} under pace`
+  if (pace.status === 'deficit') return `${formatOneDecimalPercent(pace.delta_pct)} over pace`
+  return null
 }
 
 function getPaceOutcomeLabel(pace: BudgetPlanPace): string | null {
@@ -95,14 +99,19 @@ export function BudgetPaceTickStrip({
   ratio,
   paceMarkerRatio,
   criticalRisk = false,
+  className,
 }: {
   ratio: number
   paceMarkerRatio?: number
   criticalRisk?: boolean
+  className?: string
 }) {
   const stripRef = useRef<HTMLDivElement | null>(null)
   const [tickCount, setTickCount] = useState(PACE_TICK_FALLBACK_COUNT)
-  const tickIndices = useMemo(() => Array.from({ length: tickCount }, (_, tick) => tick), [tickCount])
+  const tickIndices = useMemo(
+    () => Array.from({ length: tickCount }, (_, tick) => tick),
+    [tickCount]
+  )
   const r = Number.isFinite(ratio) ? Math.min(1, Math.max(0, ratio)) : 0
   const marker =
     paceMarkerRatio != null && Number.isFinite(paceMarkerRatio)
@@ -110,9 +119,7 @@ export function BudgetPaceTickStrip({
       : null
   const filled = Math.round(r * tickCount)
   const markerIdx =
-    marker == null
-      ? null
-      : Math.min(tickCount - 1, Math.max(0, Math.round(marker * tickCount) - 1))
+    marker == null ? null : Math.min(tickCount - 1, Math.max(0, Math.round(marker * tickCount) - 1))
   const paceMarkerLabel =
     marker == null ? '' : `, pace marker at ${(marker * 100).toFixed(0)} percent`
 
@@ -143,7 +150,7 @@ export function BudgetPaceTickStrip({
 
   return (
     <div
-      className="flex w-full items-center py-0"
+      className={cn('flex w-full items-center py-0', className)}
       role="img"
       aria-label={`About ${(r * 100).toFixed(0)} percent; ${filled} filled segments${paceMarkerLabel}`}
     >
@@ -190,65 +197,220 @@ export function MonthlyPaceCard({
   const pace = plan.pace
   const actualPct = clampPercent(pace.actual_pct)
   const expectedPct = clampPercent(pace.expected_pct)
-  const statusLabel = getPaceStatusLabel(pace)
-  const resetLabel = getPaceResetLabel(plan)
+  const statusLabel = getPaceStatusLabel(pace, plan.currency)
+  const deltaLabel = getPaceDeltaLabel(pace)
   const outcomeLabel = getPaceOutcomeLabel(pace)
   const criticalRisk = pace.historical_risk_band === 'critical'
   const runOutRiskPct = getPaceRunOutRiskPct(pace)
   const riskLabel =
-    pace.historical_risk_pct == null ? null : `${formatOneDecimalPercent(runOutRiskPct)} run-out risk`
+    pace.historical_risk_pct == null
+      ? null
+      : `${formatOneDecimalPercent(runOutRiskPct)} run-out risk`
   const riskBandLabel = getPaceRiskBandLabel(pace)
+  return (
+    <MetricCard
+      label="Monthly pace"
+      className={cn('relative w-full', className)}
+      contentClassName="p-5"
+    >
+      <div className="flex min-w-0 flex-col">
+        <div className="flex min-w-0 flex-wrap items-end gap-x-3 gap-y-1">
+          <p className="text-5xl leading-none text-zinc-950">
+            {formatOneDecimalPercent(pace.actual_pct)}
+          </p>
+          {deltaLabel ? (
+            <p
+              className={cn(
+                'mb-1 text-sm leading-tight',
+                pace.status === 'reserve' && 'text-emerald-700',
+                pace.status === 'deficit' && 'text-red-600'
+              )}
+            >
+              {deltaLabel}
+            </p>
+          ) : null}
+        </div>
+
+        <BudgetPaceTickStrip
+          ratio={actualPct / 100}
+          paceMarkerRatio={expectedPct / 100}
+          criticalRisk={criticalRisk}
+          className="mt-5 w-full"
+        />
+
+        <div className="mt-4 flex min-w-0 flex-col gap-2 sm:flex-row sm:items-start sm:justify-between sm:gap-6">
+          <p className="flex flex-wrap items-baseline gap-x-2 gap-y-1 text-sm text-zinc-900">
+            <span className="tabular-nums">
+              <MoneyParts amount={plan.spent} currency={plan.currency} />
+            </span>
+            <span className="text-zinc-400">/</span>
+            <span className="tabular-nums text-zinc-400">
+              <MoneyParts amount={plan.total_amount} currency={plan.currency} />
+            </span>
+            <span className="text-zinc-400">budget</span>
+          </p>
+
+          <div className="flex min-w-0 flex-col gap-1.5 text-sm leading-tight sm:items-end sm:text-right">
+            <p
+              className={cn(
+                'text-pretty',
+                pace.status === 'reserve' && 'text-emerald-700',
+                pace.status === 'deficit' && 'text-red-600',
+                pace.status !== 'reserve' && pace.status !== 'deficit' && 'text-zinc-500'
+              )}
+            >
+              {statusLabel}
+            </p>
+            {outcomeLabel ? <p className="text-zinc-500">{outcomeLabel}</p> : null}
+            {riskLabel ? <p className="text-zinc-500">{riskLabel}</p> : null}
+            {riskBandLabel ? <p className="text-zinc-500">{riskBandLabel}</p> : null}
+          </div>
+        </div>
+      </div>
+    </MetricCard>
+  )
+}
+
+function pacePositionClassName(status: BudgetPlanPace['status']): string {
+  if (status === 'reserve') return 'text-emerald-700'
+  if (status === 'deficit') return 'text-red-600'
+  return 'text-zinc-500'
+}
+
+function paceTrendArrow(status: BudgetPlanPace['status']): string | null {
+  if (status === 'reserve') return '↑'
+  if (status === 'deficit') return '↓'
+  return null
+}
+
+function isInlinePositionStatus(status: BudgetPlanPace['status']): boolean {
+  return status === 'reserve' || status === 'deficit'
+}
+
+function MonthlyPaceCompactHeadline({
+  pace,
+  positionLabel,
+  deltaLabel,
+}: {
+  pace: BudgetPlanPace
+  positionLabel: string
+  deltaLabel: string | null
+}) {
+  const inlinePosition = isInlinePositionStatus(pace.status)
+  const trendArrow = paceTrendArrow(pace.status)
+  const positionClassName = pacePositionClassName(pace.status)
 
   return (
-    <Card
+    <div className="flex min-w-0 flex-wrap items-end gap-x-2 gap-y-1">
+      <p className="text-[30px] font-light leading-none text-zinc-950">
+        {formatOneDecimalPercent(pace.actual_pct)}
+      </p>
+      {inlinePosition ? (
+        <p className={cn('mb-0.5 text-[11px] leading-tight', positionClassName)}>{positionLabel}</p>
+      ) : null}
+      {deltaLabel ? (
+        <p
+          className={cn(
+            'mb-0.5 inline-flex items-center gap-1 text-[11px] leading-tight',
+            positionClassName
+          )}
+        >
+          {trendArrow ? <span aria-hidden>{trendArrow}</span> : null}
+          {deltaLabel}
+        </p>
+      ) : null}
+    </div>
+  )
+}
+
+function MonthlyPaceCompactBottomMeta({
+  pace,
+  statusLabel,
+  outcomeLabel,
+}: {
+  pace: BudgetPlanPace
+  statusLabel: string
+  outcomeLabel: string | null
+}) {
+  const inlinePosition = isInlinePositionStatus(pace.status)
+  const showBottomMeta = !inlinePosition || Boolean(outcomeLabel)
+
+  if (!showBottomMeta) return null
+
+  return (
+    <div
       className={cn(
-        'relative rounded-[18px] border border-zinc-200/20 bg-[#F7F7F7] px-1.5 pb-1.5 pt-0 text-left shadow-[0_1px_2px_rgba(0,0,0,0.02),0_4px_12px_rgba(0,0,0,0.025)]',
-        className
+        'flex min-w-0 flex-wrap items-baseline gap-x-3 gap-y-1',
+        inlinePosition ? 'justify-end' : 'justify-between'
       )}
     >
-      <div className="flex flex-col">
-        <div className="flex h-[29px] items-center justify-between gap-3 px-1 pb-0 pt-0">
-          <span className="min-w-0 truncate text-xs font-normal text-muted-foreground">
-            Monthly pace
-          </span>
-        </div>
-        <Card className="relative overflow-hidden rounded-xl border border-zinc-200/25 bg-white shadow-[0_1px_2px_rgba(0,0,0,0.025),0_5px_14px_rgba(0,0,0,0.03)] ring-1 ring-black/[0.02]">
-          <CardContent className="flex flex-col gap-5 p-4">
-            <BudgetPaceTickStrip
-              ratio={actualPct / 100}
-              paceMarkerRatio={expectedPct / 100}
-              criticalRisk={criticalRisk}
-            />
+      {!inlinePosition ? (
+        <span className={cn('tabular-nums', pacePositionClassName(pace.status))}>
+          {statusLabel}
+        </span>
+      ) : null}
+      {outcomeLabel ? <span className="text-zinc-500">{outcomeLabel}</span> : null}
+    </div>
+  )
+}
 
-            <div className="grid gap-x-6 gap-y-2 sm:grid-cols-[minmax(0,1fr)_auto]">
-              <p className="text-sm font-medium leading-tight tabular-nums text-zinc-900">
-                {formatWholePercent(pace.actual_pct)} used
-              </p>
-              {resetLabel ? (
-                <p className="text-sm font-normal leading-tight tabular-nums text-zinc-500 sm:text-right">
-                  {resetLabel}
-                </p>
-              ) : null}
-              <p className="text-sm font-normal leading-tight tabular-nums text-zinc-500">
-                {statusLabel}
-              </p>
-              {outcomeLabel ? (
-                <p className="text-sm font-normal leading-tight tabular-nums text-zinc-500 sm:text-right">
-                  {outcomeLabel}
-                </p>
-              ) : null}
-              {riskLabel ? (
-                <p className="text-sm font-normal leading-tight tabular-nums text-zinc-500 sm:text-right">
-                  {riskLabel}
-                </p>
-              ) : null}
-              {riskBandLabel ? (
-                <p className="text-sm font-normal leading-tight text-zinc-500">{riskBandLabel}</p>
-              ) : null}
-            </div>
-          </CardContent>
-        </Card>
+export function MonthlyPaceCompactCard({
+  plan,
+  className,
+}: {
+  plan: BudgetPlanResponse
+  className?: string
+}) {
+  const pace = plan.pace
+  const actualPct = clampPercent(pace.actual_pct)
+  const expectedPct = clampPercent(pace.expected_pct)
+  const deltaLabel = getPaceDeltaLabel(pace)
+  const statusLabel = getPaceStatusLabel(pace, plan.currency)
+  const positionLabel = getPacePositionAmountLabel(pace, plan.currency)
+  const outcomeLabel = getPaceOutcomeLabel(pace)
+  const criticalRisk = pace.historical_risk_band === 'critical'
+
+  return (
+    <MetricCard
+      as="section"
+      label="Monthly pace"
+      className={cn('relative w-full', className)}
+      headerClassName="px-4"
+      contentClassName="px-4 pb-4 pt-2"
+    >
+      <div className="flex min-w-0 flex-col">
+        <MonthlyPaceCompactHeadline
+          pace={pace}
+          positionLabel={positionLabel}
+          deltaLabel={deltaLabel}
+        />
+
+        <BudgetPaceTickStrip
+          ratio={actualPct / 100}
+          paceMarkerRatio={expectedPct / 100}
+          criticalRisk={criticalRisk}
+          className="mt-3 w-full"
+        />
+
+        <div className="mt-3 flex min-w-0 flex-col gap-1.5 text-[11px] leading-tight">
+          <p className="flex flex-wrap items-baseline gap-x-1.5 gap-y-1 text-zinc-900">
+            <span className="tabular-nums">
+              <MoneyParts amount={plan.spent} currency={plan.currency} />
+            </span>
+            <span className="text-zinc-400">/</span>
+            <span className="tabular-nums text-zinc-400">
+              <MoneyParts amount={plan.total_amount} currency={plan.currency} />
+            </span>
+            <span className="text-zinc-400">budget</span>
+          </p>
+
+          <MonthlyPaceCompactBottomMeta
+            pace={pace}
+            statusLabel={statusLabel}
+            outcomeLabel={outcomeLabel}
+          />
+        </div>
       </div>
-    </Card>
+    </MetricCard>
   )
 }

@@ -1,3 +1,9 @@
+import {
+  BUDGET_COMPOSITION_BUFFER_COLOR,
+  BudgetCompositionStrip,
+  createBudgetCompositionColorMap,
+  formatBudgetCompositionShare,
+} from '@/components/budgeting/BudgetCompositionStrip'
 import { Input } from '@/components/ui/Input'
 import { Popover, PopoverAnchor, PopoverContent } from '@/components/ui/popover'
 import { cn } from '@/lib/utils'
@@ -31,30 +37,8 @@ type BudgetScopeTableProps = {
   mixLabel?: string
 }
 
-/** Earth palette — shared visual language with the proposal budget card. */
-const ALLOCATION_PALETTE = [
-  '#93A4ACCC',
-  '#B09580CC',
-  '#819C7BCC',
-  '#D8D0BECC',
-  '#C18E78CC',
-  '#D3AA77CC',
-  '#969696CC',
-  '#9D8BA2CC',
-  '#8FA0B8CC',
-  '#B8A76ECC',
-  '#B98C8CCC',
-  '#A5AD91CC',
-] as const
-const BUFFER_COLOR = '#e4e4e7'
-
 function colorByKey(rows: BudgetScopeTableRow[]): ReadonlyMap<string, string> {
-  const sorted = [...rows].sort(
-    (a, b) => Number(a.budget === 0) - Number(b.budget === 0) || b.budget - a.budget
-  )
-  return new Map(
-    sorted.map((row, index) => [row.key, ALLOCATION_PALETTE[index % ALLOCATION_PALETTE.length]])
-  )
+  return createBudgetCompositionColorMap(rows.map((row) => ({ key: row.key, amount: row.budget })))
 }
 
 function formatAmount(amount: number): string {
@@ -66,14 +50,6 @@ function formatAmount(amount: number): string {
 
 function formatPercent(value: number): string {
   return `${value.toFixed(1)}%`
-}
-
-function formatShare(share: number): string {
-  return new Intl.NumberFormat('en', {
-    style: 'percent',
-    minimumFractionDigits: 0,
-    maximumFractionDigits: share > 0 && share < 0.01 ? 1 : 0,
-  }).format(share)
 }
 
 const UtilizationRing = ({ pct, over }: { pct: number; over: boolean }) => {
@@ -123,86 +99,6 @@ const Money = ({
   </span>
 )
 
-type StripSegment = {
-  key: string
-  label: string
-  amount: number
-  color: string
-}
-
-const CompositionStrip = ({
-  rows,
-  bufferAmount,
-  colors,
-  highlightedKey,
-  setHighlightedKey,
-  ariaLabel,
-}: {
-  rows: BudgetScopeTableRow[]
-  bufferAmount: number | null
-  colors: ReadonlyMap<string, string>
-  highlightedKey: string | null
-  setHighlightedKey: (key: string | null) => void
-  ariaLabel: string
-}) => {
-  const segments: StripSegment[] = [
-    ...rows
-      .filter((row) => row.budget > 0)
-      .map((row) => ({
-        key: row.key,
-        label: row.label,
-        amount: row.budget,
-        color: colors.get(row.key) ?? BUFFER_COLOR,
-      })),
-    ...(bufferAmount !== null && bufferAmount > 0.005
-      ? [{ key: 'buffer', label: 'Unallocated', amount: bufferAmount, color: BUFFER_COLOR }]
-      : []),
-  ].sort((a, b) => b.amount - a.amount)
-
-  const total = segments.reduce((sum, segment) => sum + segment.amount, 0)
-  if (total <= 0) return null
-
-  let startPercent = 0
-  const positioned = segments.map((segment, index) => {
-    const widthPercent = (segment.amount / total) * 100
-    const entry = { ...segment, index, startPercent, widthPercent }
-    startPercent += widthPercent
-    return entry
-  })
-
-  return (
-    <div className="relative h-1.5 w-full rounded-full bg-zinc-100" aria-label={ariaLabel}>
-      {positioned.map((segment) => {
-        const leftGap = segment.index > 0 ? 1 : 0
-        const rightGap = segment.index < positioned.length - 1 ? 1 : 0
-        const active = highlightedKey === segment.key
-        const muted = highlightedKey !== null && !active
-        return (
-          <span
-            key={segment.key}
-            className="absolute top-0 h-full rounded-full transition-[filter,opacity,transform] duration-150"
-            onMouseEnter={() => setHighlightedKey(segment.key)}
-            onMouseLeave={() => setHighlightedKey(null)}
-            title={segment.label}
-            style={{
-              left:
-                leftGap > 0
-                  ? `calc(${segment.startPercent}% + ${leftGap}px)`
-                  : `${segment.startPercent}%`,
-              width: `max(2px, calc(${segment.widthPercent}% - ${leftGap + rightGap}px))`,
-              backgroundColor: segment.color,
-              filter: active ? 'saturate(1.1) brightness(0.94)' : undefined,
-              opacity: muted ? 0.42 : 1,
-              transform: active ? 'scaleY(1.7)' : undefined,
-              zIndex: active ? 1 : undefined,
-            }}
-          />
-        )
-      })}
-    </div>
-  )
-}
-
 type StatsRow = { label: string; value: ReactNode }
 type StatsGroup = { title: string; rows: StatsRow[] }
 const isStatsRow = (entry: StatsRow | null): entry is StatsRow => entry !== null
@@ -212,33 +108,37 @@ function buildStatsGroups(row: BudgetScopeTableRow, shareTotal: number): StatsGr
     row.allocationPct != null
       ? `${row.allocationPct.toFixed(1)}%`
       : shareTotal > 0
-        ? formatShare(Math.max(row.budget, 0) / shareTotal)
+        ? formatBudgetCompositionShare(Math.max(row.budget, 0) / shareTotal)
         : null
 
   const groups: StatsGroup[] = [
     {
       title: 'Allocation',
-      rows: ([
-        share ? { label: 'Share of budget', value: share } : null,
-        { label: 'Target', value: <Money amount={row.budget} currency={row.currency} /> },
-      ] as Array<StatsRow | null>).filter(isStatsRow),
+      rows: (
+        [
+          share ? { label: 'Share of budget', value: share } : null,
+          { label: 'Target', value: <Money amount={row.budget} currency={row.currency} /> },
+        ] as Array<StatsRow | null>
+      ).filter(isStatsRow),
     },
     {
       title: 'Pace',
-      rows: ([
-        row.periodDailyBudget != null
-          ? {
-              label: 'Period / day',
-              value: <Money amount={row.periodDailyBudget} currency={row.currency} />,
-            }
-          : null,
-        row.dailyBudget != null
-          ? {
-              label: 'Remaining / day',
-              value: <Money amount={row.dailyBudget} currency={row.currency} />,
-            }
-          : null,
-      ] as Array<StatsRow | null>).filter(isStatsRow),
+      rows: (
+        [
+          row.periodDailyBudget != null
+            ? {
+                label: 'Period / day',
+                value: <Money amount={row.periodDailyBudget} currency={row.currency} />,
+              }
+            : null,
+          row.dailyBudget != null
+            ? {
+                label: 'Remaining / day',
+                value: <Money amount={row.dailyBudget} currency={row.currency} />,
+              }
+            : null,
+        ] as Array<StatsRow | null>
+      ).filter(isStatsRow),
     },
     {
       title: 'Activity',
@@ -389,9 +289,9 @@ export function BudgetScopeTable({
         : undefined
   const highlightedShareLabel =
     highlightedKey === 'buffer' && bufferAmount && shareTotal > 0
-      ? formatShare(Math.max(bufferAmount, 0) / shareTotal)
+      ? formatBudgetCompositionShare(Math.max(bufferAmount, 0) / shareTotal)
       : highlightedRow && shareTotal > 0
-        ? formatShare(Math.max(highlightedRow.budget, 0) / shareTotal)
+        ? formatBudgetCompositionShare(Math.max(highlightedRow.budget, 0) / shareTotal)
         : '100%'
   const highlightedShareTitle =
     highlightedKey === 'buffer' ? 'Unallocated' : highlightedRow ? highlightedRow.label : undefined
@@ -408,12 +308,16 @@ export function BudgetScopeTable({
         </span>
       </div>
 
-      <CompositionStrip
-        rows={rows}
+      <BudgetCompositionStrip
+        segments={rows.map((row) => ({
+          key: row.key,
+          label: row.label,
+          amount: row.budget,
+        }))}
         bufferAmount={bufferAmount}
         colors={colors}
         highlightedKey={highlightedKey}
-        setHighlightedKey={setHighlightedKey}
+        onHighlightedKeyChange={setHighlightedKey}
         ariaLabel={`${mixLabel} composition`}
       />
 
@@ -461,7 +365,9 @@ export function BudgetScopeTable({
                   <span className="flex min-w-0 items-center gap-2">
                     <span
                       className="size-2.5 shrink-0 rounded-[3px]"
-                      style={{ backgroundColor: colors.get(row.key) ?? BUFFER_COLOR }}
+                      style={{
+                        backgroundColor: colors.get(row.key) ?? BUDGET_COMPOSITION_BUFFER_COLOR,
+                      }}
                     />
                     <span className="truncate">{row.label}</span>
                     <RowStatsPopover row={row} shareTotal={shareTotal} />
