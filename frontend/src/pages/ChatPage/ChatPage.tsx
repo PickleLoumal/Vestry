@@ -406,7 +406,7 @@ export default function ChatPage() {
                 <div
                   ref={handleEmptyComposerRef}
                   className="absolute inset-x-0 z-[1] flex -translate-y-1/2 justify-center"
-                  style={{ top: `calc(50% - var(--empty-center-lift))` }}
+                  style={{ top: 'calc(50% - var(--empty-center-lift))' }}
                 >
                   {renderComposerStack({ composerPlaceholderVariant: 'welcome' })}
                 </div>

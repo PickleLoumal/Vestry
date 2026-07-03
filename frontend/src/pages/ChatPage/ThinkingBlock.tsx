@@ -617,7 +617,7 @@ const groupIndicatorsByKey = (
 ): Array<{ key: string | null; rows: IndicatorValueItem[] }> => {
   const map = new Map<string | null, IndicatorValueItem[]>()
   for (const item of items) {
-    const k = item.group && item.group.trim() ? item.group : null
+    const k = item.group?.trim() ? item.group : null
     const arr = map.get(k)
     if (arr) {
       arr.push(item)
@@ -2342,86 +2342,82 @@ const ThinkingBlockComponent = ({
 
     const segments: InterleavedSegment[] = []
     for (const event of steps) {
-      if (isReasoningDelta(event)) {
-        continue
-      } else if (isLogChunk(event)) {
-        if (event.action === 'Model reasoning') continue
-        if (isGraphInfraNoise(event)) continue
-        if (RETRIEVED_CONTEXT_ACTION_RE.test(event.action.trim())) continue
-        if (event.action.startsWith('Calling ')) {
-          // Prefer call_id so a second in-flight call of an already-completed
-          // tool still renders; fall back to tool name for legacy rows.
-          const callId = getCallId(event)
-          if (callId) {
-            if (completedCallIds.has(callId)) continue
-          } else {
-            const tool = getTool(event)
-            if (tool && completedTools.has(tool)) continue
-          }
+      if (isReasoningDelta(event)) continue
+      if (!isLogChunk(event)) continue
+
+      if (event.action === 'Model reasoning') continue
+      if (isGraphInfraNoise(event)) continue
+      if (RETRIEVED_CONTEXT_ACTION_RE.test(event.action.trim())) continue
+      if (event.action.startsWith('Calling ')) {
+        // Prefer call_id so a second in-flight call of an already-completed
+        // tool still renders; fall back to tool name for legacy rows.
+        const callId = getCallId(event)
+        if (callId) {
+          if (completedCallIds.has(callId)) continue
+        } else {
+          const tool = getTool(event)
+          if (tool && completedTools.has(tool)) continue
         }
-        if (event.action === 'Asking question') {
-          const callId = getCallId(event)
-          if (callId && askedQuestionCallIds.has(callId)) continue
-        }
-        const prev = segments[segments.length - 1]
-        const prevTool = prev ? getTool(prev.step) : null
-        if (prev?.step.action === event.action && prevTool === getTool(event)) {
-          // Same action + tool is only a duplicate when it is the same
-          // invocation. Repeated calls of one tool (e.g. two `Skill` loads
-          // whose result rows share the action "Completed Skill") carry
-          // distinct call_ids and must both render.
-          const prevCallId = getCallId(prev.step)
-          const callId = getCallId(event)
-          const sameInvocation = prevCallId === null || callId === null || prevCallId === callId
-          if (sameInvocation) continue
-        }
-        segments.push({ kind: 'tool', step: event })
       }
+      if (event.action === 'Asking question') {
+        const callId = getCallId(event)
+        if (callId && askedQuestionCallIds.has(callId)) continue
+      }
+      const prev = segments[segments.length - 1]
+      const prevTool = prev ? getTool(prev.step) : null
+      if (prev?.step.action === event.action && prevTool === getTool(event)) {
+        // Same action + tool is only a duplicate when it is the same
+        // invocation. Repeated calls of one tool (e.g. two `Skill` loads
+        // whose result rows share the action "Completed Skill") carry
+        // distinct call_ids and must both render.
+        const prevCallId = getCallId(prev.step)
+        const callId = getCallId(event)
+        const sameInvocation = prevCallId === null || callId === null || prevCallId === callId
+        if (sameInvocation) continue
+      }
+      segments.push({ kind: 'tool', step: event })
     }
 
     return segments
   }, [steps])
 
   const currentStageLabel = useMemo((): string | null => {
-    let result: string | null = null
-    for (let i = interleaved.length - 1; i >= 0; i--) {
-      const seg = interleaved[i]
-      const meta = (seg.step.metadata ?? {}) as Record<string, unknown>
-      const display = toToolDisplayMetadata(meta.display)
-      const toolInternal = toStringValue(meta.tool)
-      const displayLabel = display?.label?.trim() || null
-      const summary =
-        typeof meta.summary === 'string' && meta.summary.trim() ? meta.summary.trim() : null
-      let headline = displayLabel ?? summary ?? seg.step.action
-      if (
-        toolInternal === SKILL_TOOL_INTERNAL_NAME &&
-        display?.state === 'success' &&
-        display.user_facing_name
-      ) {
-        headline = display.user_facing_name
-      } else if (display?.state === 'running' && displayLabel && headline === displayLabel) {
-        const rest = stripStructuredVerbPrefix(displayLabel, 'Calling')
-        if (rest.length > 0) {
-          headline = rest
-        }
-      } else if (
-        display &&
-        display.state === 'success' &&
-        displayLabel &&
-        headline === displayLabel
-      ) {
-        const stripped = stripFinishedCompletionPrefixes(displayLabel)
-        const generic = TOOL_DEFAULT_SUMMARY_LABELS.has(stripped.toLowerCase())
-        const slugSame =
-          looseToolIdentityKey(stripped) === looseToolIdentityKey(display.user_facing_name)
-        if (generic || slugSame || stripped === display.user_facing_name) {
-          headline = display.user_facing_name
-        }
+    const seg = interleaved.at(-1)
+    if (!seg) return null
+
+    const meta = (seg.step.metadata ?? {}) as Record<string, unknown>
+    const display = toToolDisplayMetadata(meta.display)
+    const toolInternal = toStringValue(meta.tool)
+    const displayLabel = display?.label?.trim() || null
+    const summary =
+      typeof meta.summary === 'string' && meta.summary.trim() ? meta.summary.trim() : null
+    let headline = displayLabel ?? summary ?? seg.step.action
+    if (
+      toolInternal === SKILL_TOOL_INTERNAL_NAME &&
+      display?.state === 'success' &&
+      display.user_facing_name
+    ) {
+      headline = display.user_facing_name
+    } else if (display?.state === 'running' && displayLabel && headline === displayLabel) {
+      const rest = stripStructuredVerbPrefix(displayLabel, 'Calling')
+      if (rest.length > 0) {
+        headline = rest
       }
-      result = headline
-      break
+    } else if (
+      display &&
+      display.state === 'success' &&
+      displayLabel &&
+      headline === displayLabel
+    ) {
+      const stripped = stripFinishedCompletionPrefixes(displayLabel)
+      const generic = TOOL_DEFAULT_SUMMARY_LABELS.has(stripped.toLowerCase())
+      const slugSame =
+        looseToolIdentityKey(stripped) === looseToolIdentityKey(display.user_facing_name)
+      if (generic || slugSame || stripped === display.user_facing_name) {
+        headline = display.user_facing_name
+      }
     }
-    return result
+    return headline
   }, [interleaved])
 
   const hasContent = interleaved.length > 0
@@ -2487,14 +2483,13 @@ const ThinkingBlockComponent = ({
   )
 
   const previewWindow = isExpanded ? (
-    <div
+    <section
       id={panelId}
-      role="region"
       aria-label="Thinking timeline"
       className="mt-3 pr-1"
     >
       {timeline}
-    </div>
+    </section>
   ) : null
 
   if (!hasContent && !isComplete) {
