@@ -2,6 +2,7 @@ import { Button } from '@/components/ui/Button'
 import { Popover, PopoverContent, PopoverTrigger } from '@/components/ui/popover'
 import { useAdminAuth } from '@/contexts/AdminAuthContext'
 import { useUserAuth } from '@/contexts/UserAuthContext'
+import { formatLongLocalDateKey, useLocalDateKey } from '@/hooks/useLocalDateKey'
 import { cn } from '@/lib/utils'
 import {
   CHAT_SESSION_TAG_FILTERS,
@@ -730,16 +731,6 @@ function ChatHistorySecondaryPanel({
   )
 }
 
-function getFormattedDate() {
-  const date = new Date()
-  return date.toLocaleDateString('en-US', {
-    weekday: 'long',
-    year: 'numeric',
-    month: 'long',
-    day: 'numeric',
-  })
-}
-
 const TOPBAR_TICK_PERCENT_FORMAT = {
   style: 'percent' as const,
   maximumFractionDigits: 2,
@@ -906,7 +897,8 @@ export function AppLayout({ marketData, marketLoading = false }: AppLayoutProps)
   })
   const location = useLocation()
   const navigate = useNavigate()
-  const [currentDate, setCurrentDate] = useState('')
+  const currentDateKey = useLocalDateKey()
+  const currentDate = useMemo(() => formatLongLocalDateKey(currentDateKey), [currentDateKey])
   const env = useEnvironmentContext()
   const { allTickerItems, safeIndex } = useHeaderMarketTicker(marketData)
   const { me } = useUserAuth()
@@ -922,10 +914,6 @@ export function AppLayout({ marketData, marketLoading = false }: AppLayoutProps)
     () => buildSidebarSections({ showMemory: showMemoryEntry, showTools: showToolsEntry }),
     [showMemoryEntry, showToolsEntry]
   )
-
-  useEffect(() => {
-    setCurrentDate(getFormattedDate())
-  }, [])
 
   const toggleMobileMenu = useCallback(() => {
     setMobileMenuOpen((prev) => !prev)

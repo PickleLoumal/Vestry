@@ -1,4 +1,5 @@
 import { VestryLogo } from '@/components/brand/VestryLogo'
+import { formatLongLocalDateKey, useLocalDateKey } from '@/hooks/useLocalDateKey'
 import { cn } from '@/lib/utils'
 import { WeatherIcon } from '@/pages/ChatPage/ContextBar'
 import { useEnvironmentContext } from '@/pages/ChatPage/useEnvironmentContext'
@@ -110,16 +111,6 @@ function SidebarMenu({ isOpen, onClose }: { isOpen: boolean; onClose: () => void
   )
 }
 
-function getFormattedDate() {
-  const date = new Date()
-  return date.toLocaleDateString('en-US', {
-    weekday: 'long',
-    year: 'numeric',
-    month: 'long',
-    day: 'numeric',
-  })
-}
-
 // Market display helper
 const formatChange = (change: number | null) => {
   if (change === null) return '—'
@@ -134,7 +125,8 @@ export function GlobalNav({ marketData, marketLoading = false }: GlobalNavProps)
   const [mobileMenuOpen, setMobileMenuOpen] = useState(false)
   const [tickerIndex, setTickerIndex] = useState(0)
   const location = useLocation()
-  const [currentDate, setCurrentDate] = useState('')
+  const currentDateKey = useLocalDateKey()
+  const currentDate = useMemo(() => formatLongLocalDateKey(currentDateKey), [currentDateKey])
   const env = useEnvironmentContext()
 
   // Memoize ticker items to prevent recreation on every render
@@ -176,10 +168,6 @@ export function GlobalNav({ marketData, marketLoading = false }: GlobalNavProps)
     }, TICKER_ROTATE_INTERVAL)
 
     return () => clearInterval(interval)
-  }, [])
-
-  useEffect(() => {
-    setCurrentDate(getFormattedDate())
   }, [])
 
   const toggleMobileMenu = useCallback(() => {
