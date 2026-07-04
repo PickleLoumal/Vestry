@@ -112,6 +112,21 @@ def _filter_session_context_interactions(
     ]
 
 
+# gen_random_uuid() is core since PG13; pgcrypto is created only when the
+# server actually ships it (the embedded pgembed PostgreSQL 17 does not).
+_PGCRYPTO_IF_AVAILABLE_SQL = """
+DO $$
+BEGIN
+    IF EXISTS (
+        SELECT 1 FROM pg_available_extensions WHERE name = 'pgcrypto'
+    ) THEN
+        CREATE EXTENSION IF NOT EXISTS pgcrypto;
+    END IF;
+END
+$$;
+"""
+
+
 class MemoryService:
     """
     Conversation memory backed by rag_conversations table.
@@ -203,7 +218,7 @@ class MemoryService:
         """Create the rag_conversations table if it doesn't exist."""
         # Enable pgvector extension
         await conn.execute("CREATE EXTENSION IF NOT EXISTS vector")
-        await conn.execute("CREATE EXTENSION IF NOT EXISTS pgcrypto")
+        await conn.execute(_PGCRYPTO_IF_AVAILABLE_SQL)
 
         # Create conversations table
         await conn.execute(f"""
@@ -410,7 +425,7 @@ class MemoryService:
                 updated_at TIMESTAMPTZ DEFAULT NOW()
             )
         """)
-        await conn.execute("CREATE EXTENSION IF NOT EXISTS pgcrypto")
+        await conn.execute(_PGCRYPTO_IF_AVAILABLE_SQL)
         await conn.execute("""
             CREATE TABLE IF NOT EXISTS rag_dream_profile_blocks (
                 id UUID PRIMARY KEY DEFAULT gen_random_uuid(),
@@ -726,7 +741,7 @@ class MemoryService:
         chained-updated without losing history.
         """
         dim = self._embedding_dim
-        await conn.execute("CREATE EXTENSION IF NOT EXISTS pgcrypto")
+        await conn.execute(_PGCRYPTO_IF_AVAILABLE_SQL)
         await conn.execute(f"""
             CREATE TABLE IF NOT EXISTS rag_memory_curated (
                 id UUID PRIMARY KEY DEFAULT gen_random_uuid(),
