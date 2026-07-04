@@ -47,6 +47,37 @@ async def test_build_runtime_tool_handlers_materializes_facts_and_wraps_errors()
 
 
 @pytest.mark.asyncio
+async def test_build_runtime_tool_handlers_dedupes_reused_fact_ids() -> None:
+    from vestry.application.services.facts import FactCollector
+    from vestry.orchestrator.tool_runtime_handlers import build_runtime_tool_handlers
+
+    fact = {
+        "source": "quant",
+        "kind": "metric",
+        "label": "Net Worth",
+        "display_value": "HKD 100",
+        "numeric_value": 100.0,
+        "unit": "currency",
+        "currency": "HKD",
+        "fact_scope": "user_financial",
+    }
+
+    async def _duplicate_fact_handler(
+        _arguments: dict[str, object],
+    ) -> dict[str, object]:
+        return {"facts": [fact, dict(fact)]}
+
+    handlers = build_runtime_tool_handlers(
+        custom_tool_handlers={"quant_deep_scan": _duplicate_fact_handler},
+        fact_collector=FactCollector(id_prefix="q", pad_width=3),
+    )
+
+    result = await handlers["quant_deep_scan"]({})
+
+    assert [row["id"] for row in result["facts"]] == ["q_001"]
+
+
+@pytest.mark.asyncio
 async def test_quant_deep_scan_handler_accepts_cashflow_months_alias(monkeypatch) -> None:
     from vestry.orchestrator.tools.handlers import quant as quant_handlers_module
 

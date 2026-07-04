@@ -296,6 +296,81 @@ async def test_synthesis_node_service_preserves_fact_contract_in_tool_evidence(
 
 
 @pytest.mark.asyncio
+async def test_synthesis_node_service_dedupes_duplicate_tool_fact_ids(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    from vestry.orchestrator.langgraph.nodes import SynthesisNodeService
+    from vestry.orchestrator.responses_loop import (
+        RuntimeCompleted,
+        RuntimeTextDelta,
+        RuntimeToolEnd,
+    )
+
+    duplicate_fact = {
+        "id": "q_176",
+        "source": "quant",
+        "kind": "metric",
+        "label": "Net Worth",
+        "display_value": "HKD 100",
+        "numeric_value": 100.0,
+        "unit": "currency",
+        "currency": "HKD",
+        "tool_name": "quant_deep_scan",
+        "field_path": "metrics.net_worth.net_worth",
+        "display_order": 176,
+    }
+
+    class _FakeResponsesAgentLoop:
+        def __init__(
+            self,
+            *,
+            client,
+            custom_tool_handlers,
+            tool_registry=None,
+            **kwargs,
+        ):
+            del client, custom_tool_handlers, tool_registry, kwargs
+
+        async def run(self, **kwargs):
+            del kwargs
+            yield RuntimeToolEnd(
+                call_id="call_quant_1",
+                tool_name="quant_deep_scan",
+                is_native=False,
+                summary="Deep scan ready",
+                output={},
+                duration_ms=8,
+                facts=[duplicate_fact, dict(duplicate_fact)],
+            )
+            yield RuntimeTextDelta(text="Net worth checked.")
+            yield RuntimeCompleted(
+                response_id="resp_duplicate_fact_1",
+                usage={"input_tokens": 1, "output_tokens": 1, "reasoning_tokens": 0},
+            )
+
+    monkeypatch.setattr(
+        "vestry.orchestrator.langgraph.nodes.get_stream_writer",
+        lambda: (lambda _event: None),
+    )
+    monkeypatch.setattr(
+        "vestry.orchestrator.langgraph.nodes.ResponsesAgentLoop",
+        _FakeResponsesAgentLoop,
+    )
+
+    service = SynthesisNodeService(
+        tool_registry=_empty_tool_registry(),
+        system_prompt_builder=lambda **_: "You are helpful.",
+    )
+
+    result = await service(_graph_context())
+
+    assert len(result.tool_results) == 1
+    tool_result = result.tool_results[0]
+    assert [record.record_id for record in tool_result.evidence] == ["q_176"]
+    assert [record.provenance_id for record in tool_result.provenance] == ["fact:q_176"]
+
+
+@pytest.mark.asyncio
 async def test_synthesis_node_service_finalizes_late_known_raw_refs(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
