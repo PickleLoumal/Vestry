@@ -1,0 +1,160 @@
+"""Tests for the desktop launcher building blocks (no real PostgreSQL)."""
+
+from __future__ import annotations
+
+from pathlib import Path
+
+import pytest
+from fastapi import FastAPI
+from fastapi.testclient import TestClient
+
+from vestry.desktop import serve
+from vestry.desktop.embedded_pg import PostgresRuntime, pick_port
+from vestry.desktop.spa import mount_spa
+
+
+class TestParseArgs:
+    def test_defaults(self) -> None:
+        args = serve.parse_args([])
+        assert args.port == serve.DEFAULT_API_PORT
+        assert args.pg_port == serve.DEFAULT_PG_PORT
+        assert args.no_embedded_pg is False
+        assert args.no_spa is False
+
+    def test_overrides(self, tmp_path: Path) -> None:
+        args = serve.parse_args(
+            [
+                "--home",
+                str(tmp_path),
+                "--port",
+                "9001",
+                "--no-embedded-pg",
+            ]
+        )
+        assert args.home == tmp_path
+        assert args.port == 9001
+        assert args.no_embedded_pg is True
+
+
+class TestSessionSecret:
+    def test_created_once_and_stable(self, tmp_path: Path) -> None:
+        first = serve._ensure_session_secret(tmp_path)
+        second = serve._ensure_session_secret(tmp_path)
+        assert first == second
+        assert len(first) >= 32
+        secret_file = tmp_path / "session_secret"
+        assert secret_file.exists()
+        assert (secret_file.stat().st_mode & 0o777) == 0o600
+
+
+class TestExportEnvironment:
+    def test_sets_local_app_env(self, tmp_path: Path, monkeypatch) -> None:
+        for var in (
+            "VESTRY_RUNTIME_MODE",
+            "LEDGER_DB_LOCAL_DSN",
+            "RAG_DB_LOCAL_DSN",
+            "VESTRY_SESSION_SECRET",
+            "VESTRY_USER_UPLOAD_ROOT",
+        ):
+            monkeypatch.delenv(var, raising=False)
+
+        import os
+
+        serve._export_environment(
+            tmp_path,
+            "postgresql://u:p@127.0.0.1:5842/vestry_ledger",
+            "postgresql://u:p@127.0.0.1:5842/vestry_rag",
+        )
+        assert os.environ["VESTRY_RUNTIME_MODE"] == "local_app"
+        assert os.environ["LEDGER_DB_LOCAL_DSN"].endswith("/vestry_ledger")
+        assert os.environ["RAG_DB_LOCAL_DSN"].endswith("/vestry_rag")
+        assert os.environ["VESTRY_SESSION_SECRET"]
+        assert os.environ["VESTRY_USER_UPLOAD_ROOT"] == str(tmp_path / "uploads")
+
+
+class TestPostgresRuntime:
+    def test_dsn_shape(self) -> None:
+        runtime = PostgresRuntime(
+            host="127.0.0.1",
+            port=5842,
+            user="postgres",
+            password="pw",
+            bin_dir=Path("/tmp"),
+            pgdata=Path("/tmp/pgdata"),
+            reused_existing=False,
+        )
+        assert (
+            runtime.dsn("vestry_ledger")
+            == "postgresql://postgres:pw@127.0.0.1:5842/vestry_ledger"
+        )
+
+
+class TestPickPort:
+    def test_returns_a_bindable_port(self) -> None:
+        port = pick_port(38_431)
+        assert 38_431 <= port < 38_451
+
+
+class TestResolvePgBinDir:
+    def test_pgembed_wheel_when_installed(self) -> None:
+        pytest.importorskip("pgembed")
+        from vestry.desktop.embedded_pg import resolve_pg_bin_dir
+
+        bin_dir = resolve_pg_bin_dir()
+        assert (bin_dir / "initdb").exists()
+        assert (bin_dir / "postgres").exists()
+
+
+class TestSpaMount:
+    @pytest.fixture()
+    def spa_app(self, tmp_path: Path) -> FastAPI:
+        (tmp_path / "index.html").write_text("<html>SPA</html>", encoding="utf-8")
+        assets = tmp_path / "assets"
+        assets.mkdir()
+        (assets / "app.js").write_text("console.log('hi')", encoding="utf-8")
+
+        app = FastAPI()
+
+        @app.get("/health")
+        async def health() -> dict[str, str]:
+            return {"status": "ok"}
+
+        mount_spa(app, tmp_path)
+        return app
+
+    def test_api_routes_win(self, spa_app: FastAPI) -> None:
+        client = TestClient(spa_app)
+        assert client.get("/health").json() == {"status": "ok"}
+
+    def test_index_served_at_root(self, spa_app: FastAPI) -> None:
+        client = TestClient(spa_app)
+        response = client.get("/")
+        assert response.status_code == 200
+        assert "SPA" in response.text
+
+    def test_browser_router_paths_fall_back_to_index(self, spa_app: FastAPI) -> None:
+        client = TestClient(spa_app)
+        response = client.get("/transactions")
+        assert response.status_code == 200
+        assert "SPA" in response.text
+
+    def test_real_asset_served(self, spa_app: FastAPI) -> None:
+        client = TestClient(spa_app)
+        response = client.get("/assets/app.js")
+        assert response.status_code == 200
+        assert "console.log" in response.text
+
+    def test_missing_asset_404s(self, spa_app: FastAPI) -> None:
+        client = TestClient(spa_app)
+        assert client.get("/assets/missing-hash.js").status_code == 404
+
+    def test_traversal_blocked(self, tmp_path: Path, spa_app: FastAPI) -> None:
+        secret = tmp_path.parent / "outside.txt"
+        secret.write_text("secret", encoding="utf-8")
+        client = TestClient(spa_app)
+        response = client.get("/../outside.txt")
+        assert "secret" not in response.text
+
+    def test_missing_build_raises(self, tmp_path: Path) -> None:
+        with pytest.raises(FileNotFoundError):
+            mount_spa(FastAPI(), tmp_path / "does-not-exist")
