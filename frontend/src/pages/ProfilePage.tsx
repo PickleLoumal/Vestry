@@ -1,3 +1,4 @@
+import { DesktopApiKeysCard, isDesktopApp } from '@/components/desktop/DesktopApiKeysCard'
 import { invalidateLedgerDerivedQueries } from '@/components/transactions/api'
 import { Button } from '@/components/ui/Button'
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from '@/components/ui/Card'
@@ -711,6 +712,8 @@ export function ProfilePage() {
             </form>
           </CardContent>
         </Card>
+
+        {isDesktopApp() ? <DesktopApiKeysCard /> : null}
       </div>
     </div>
   )

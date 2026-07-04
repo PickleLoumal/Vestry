@@ -13,6 +13,7 @@ import { WeatherIcon } from '@/pages/ChatPage/ContextBar'
 import { SESSION_STORAGE_KEY, setStorageItem } from '@/pages/ChatPage/chatStreamUtils'
 import { useEnvironmentContext } from '@/pages/ChatPage/useEnvironmentContext'
 import type { MarketDataResponse } from '@/shared/api/generated/model'
+import { isLocalAppMode } from '@/shared/api/runtime'
 import {
   Activity03Icon,
   Bookmark02Icon,
@@ -903,6 +904,8 @@ export function AppLayout({ marketData, marketLoading = false }: AppLayoutProps)
   const { allTickerItems, safeIndex } = useHeaderMarketTicker(marketData)
   const { me } = useUserAuth()
   const { status: adminStatus, me: adminMe } = useAdminAuth()
+  const isDesktopShell =
+    isLocalAppMode() || (typeof window !== 'undefined' && Boolean(window.vestryDesktop))
   // Show the Memory entry whenever curated memory isn't *known* to be off.
   // - loading / unauthed / expired -> show it; clicking lands on /memory and
   //   RequireAdmin renders the inline login card. Without this, there is no
@@ -1062,7 +1065,31 @@ export function AppLayout({ marketData, marketLoading = false }: AppLayoutProps)
   } as CSSProperties
 
   return (
-    <div className="flex h-screen w-full overflow-hidden bg-[#F7F7F7] text-zinc-900 font-sans">
+    <div className="relative flex h-screen w-full overflow-hidden bg-[#F7F7F7] text-zinc-900 font-sans">
+      {isDesktopShell ? (
+        /* Titlebar shell: drag layer behind, toggle on top. Parent is
+           pointer-events-none so only the drag strip + button receive hits —
+           avoids Electron app-region stealing clicks from the toggle when a
+           sibling drag region sits underneath at the same coordinates. */
+        <div className="electron-titlebar-h pointer-events-none absolute inset-x-0 top-0 z-[300] hidden md:block">
+          <div className="electron-drag-region pointer-events-auto absolute inset-0" />
+          <Button
+            type="button"
+            variant="ghost"
+            size="icon"
+            aria-label={sidebarCollapsed ? 'Expand sidebar' : 'Collapse sidebar'}
+            aria-expanded={!sidebarCollapsed}
+            onClick={toggleSidebarCollapsed}
+            className="electron-no-drag electron-titlebar-toggle-pos pointer-events-auto absolute z-[1] size-8 rounded-[9px] bg-transparent text-zinc-500 hover:bg-zinc-200/50 hover:text-zinc-900 aria-expanded:bg-transparent aria-expanded:text-zinc-500"
+          >
+            <HugeiconsIcon
+              icon={sidebarCollapsed ? LayoutAlignLeftIcon : LayoutAlignRightIcon}
+              size={16}
+              strokeWidth={1.6}
+            />
+          </Button>
+        </div>
+      ) : null}
       {/* ==========================================
           SIDEBAR (Persistent on Desktop, Drawer on Mobile)
           ========================================== */}
@@ -1084,12 +1111,23 @@ export function AppLayout({ marketData, marketLoading = false }: AppLayoutProps)
           style={sidebarStyle}
           className={cn(
             // z-50: mobile drawer above scrim; md:z-0: flex sibling must not stack above main (static flex items still use z-index)
-            'fixed inset-y-0 left-0 z-50 flex w-[min(var(--app-sidebar-width),calc(100vw-28px))] flex-col overflow-hidden bg-[#F7F7F7] pt-14 transition-[width,transform] duration-300 ease-in-out md:static md:z-0 md:translate-x-0 md:relative',
-            sidebarCollapsed ? 'md:w-[65px]' : 'md:w-[var(--app-sidebar-width)]',
+            'fixed inset-y-0 left-0 z-50 flex w-[min(var(--app-sidebar-width),calc(100vw-28px))] flex-col overflow-hidden bg-[#F7F7F7] transition-[width,transform] duration-300 ease-in-out md:static md:z-0 md:translate-x-0 md:relative',
+            isDesktopShell ? 'pt-14 md:pt-0' : 'pt-14',
+            // Desktop shell: collapse means fully hidden (Linear-style); web keeps the icon rail.
+            sidebarCollapsed
+              ? isDesktopShell
+                ? 'md:w-0'
+                : 'md:w-[65px]'
+              : 'md:w-[var(--app-sidebar-width)]',
             sidebarResizing && 'transition-transform md:transition-none',
             mobileMenuOpen ? 'translate-x-0' : '-translate-x-full md:translate-x-0'
           )}
         >
+          {isDesktopShell ? (
+            /* Height spacer only — window drag lives in the root titlebar shell
+               so it cannot block the collapse toggle via app-region hit test. */
+            <div className="electron-titlebar-h relative hidden w-full shrink-0 md:block" />
+          ) : null}
           <Button
             type="button"
             variant="ghost"
@@ -1097,7 +1135,11 @@ export function AppLayout({ marketData, marketLoading = false }: AppLayoutProps)
             aria-label={sidebarCollapsed ? 'Expand sidebar' : 'Collapse sidebar'}
             aria-expanded={!sidebarCollapsed}
             onClick={toggleSidebarCollapsed}
-            className="absolute top-2.5 left-3 z-[110] hidden size-10 rounded-[10px] bg-transparent text-zinc-500 hover:bg-transparent hover:text-zinc-900 aria-expanded:bg-transparent aria-expanded:text-zinc-500 dark:hover:bg-transparent md:inline-flex"
+            className={cn(
+              'electron-no-drag absolute z-[110] hidden bg-transparent text-zinc-500 hover:bg-transparent hover:text-zinc-900 aria-expanded:bg-transparent aria-expanded:text-zinc-500 dark:hover:bg-transparent md:inline-flex',
+              isDesktopShell && 'md:hidden',
+              'left-3 top-2.5 size-10 rounded-[10px]'
+            )}
           >
             <HugeiconsIcon
               icon={sidebarCollapsed ? LayoutAlignLeftIcon : LayoutAlignRightIcon}
@@ -1113,7 +1155,7 @@ export function AppLayout({ marketData, marketLoading = false }: AppLayoutProps)
             onPointerDown={beginSidebarResize}
             onKeyDown={handleSidebarResizeKeyDown}
             className={cn(
-              'group absolute right-0 top-0 z-[120] hidden h-full w-2 cursor-col-resize touch-none items-stretch justify-center outline-none md:flex',
+              'electron-no-drag group absolute right-0 top-0 z-[120] hidden h-full w-2 cursor-col-resize touch-none items-stretch justify-center outline-none md:flex',
               'focus-visible:ring-2 focus-visible:ring-zinc-400 focus-visible:ring-offset-2 focus-visible:ring-offset-[#F7F7F7]',
               sidebarCollapsed && 'pointer-events-none opacity-0',
               sidebarResizing && 'cursor-col-resize'
@@ -1128,17 +1170,25 @@ export function AppLayout({ marketData, marketLoading = false }: AppLayoutProps)
               aria-hidden
             />
           </button>
-          <div className="flex h-full min-h-0 w-full min-w-0 flex-col pb-2">
+          <div
+            className={cn(
+              'flex h-full min-h-0 w-full min-w-0 flex-col pb-2',
+              // Desktop shell: keep content at natural width so collapsing
+              // clips it like a curtain instead of squishing labels.
+              isDesktopShell &&
+                'md:w-[var(--app-sidebar-width)] md:min-w-[var(--app-sidebar-width)]'
+            )}
+          >
             <SidebarNavSections
               pathname={location.pathname}
               onNavigate={handlePrimaryNavigate}
               onOpenChatHistory={toggleChatHistoryPanel}
               chatHistoryOpen={chatHistoryPanelOpen}
               sections={sidebarSections}
-              collapsed={sidebarCollapsed}
+              collapsed={sidebarCollapsed && !isDesktopShell}
             />
             <SidebarProfileFooter
-              collapsed={sidebarCollapsed}
+              collapsed={sidebarCollapsed && !isDesktopShell}
               onNavigate={handlePrimaryNavigate}
               onOpenChatHistory={toggleChatHistoryPanel}
             />
@@ -1148,11 +1198,33 @@ export function AppLayout({ marketData, marketLoading = false }: AppLayoutProps)
         {/* ==========================================
           MAIN CONTENT AREA (Outlet)
           ========================================== */}
-        <div className="relative z-0 flex min-h-0 min-w-0 flex-1 flex-col bg-[#F7F7F7] pr-2 pb-2 md:z-10">
+        <div
+          className={cn(
+            'relative z-0 flex min-h-0 min-w-0 flex-1 flex-col bg-[#F7F7F7] pr-2 pb-2 md:z-10',
+            // Collapsed desktop shell: sidebar gutter is gone, mirror the right padding.
+            isDesktopShell && sidebarCollapsed && 'md:pl-2'
+          )}
+        >
           {/* TopBar: high z on desktop so flex sidebar never paints over the date strip; mobile stays below drawer (z-50) */}
           <div className="relative z-40 shrink-0 overflow-visible pt-2.5 pb-0 md:z-[100]">
-            <div className="mb-3.5 flex w-full min-w-0 flex-row items-center">
-              <div className="flex min-w-0 w-full max-w-[479px] shrink-0 items-center">
+            <div
+              className={cn(
+                'mb-3.5 flex w-full min-w-0 flex-row items-center',
+                // Animate the clearance padding with the SAME duration/easing as
+                // the sidebar width so the two stay in sync on toggle. Without
+                // this the padding drops to 0 instantly while the sidebar is
+                // still animating, so the toolbar snaps to the far-left (under
+                // the traffic lights) and only slides back as the sidebar grows.
+                isDesktopShell &&
+                  !sidebarResizing &&
+                  'transition-[padding] duration-300 ease-in-out',
+                // Clear the native traffic lights + persistent toggle via
+                // OS-reported geometry when the sidebar is fully collapsed.
+                // (No md: variant needed — the Electron window is always >= md.)
+                isDesktopShell && sidebarCollapsed && 'electron-titlebar-clear'
+              )}
+            >
+              <div className="electron-no-drag flex min-w-0 w-full max-w-[479px] shrink-0 items-center">
                 <AppLayoutTopBar
                   currentDate={currentDate}
                   env={env}
@@ -1162,7 +1234,13 @@ export function AppLayout({ marketData, marketLoading = false }: AppLayoutProps)
                   onOpenMobileMenu={toggleMobileMenu}
                 />
               </div>
-              <AppLayoutSpendToolbar className="ml-auto hidden w-auto min-w-0 shrink-0 md:flex" />
+              <div
+                className={cn(
+                  'hidden h-10 min-w-3 flex-1 md:block',
+                  isDesktopShell && 'electron-drag-region'
+                )}
+              />
+              <AppLayoutSpendToolbar className="electron-no-drag hidden w-auto min-w-0 shrink-0 md:flex" />
             </div>
           </div>
 

@@ -83,6 +83,57 @@
   }
 }
 
+@layer utilities {
+  .electron-drag-region {
+    -webkit-app-region: drag;
+    user-select: none;
+  }
+
+  /* Window Controls Overlay geometry (Electron titleBarOverlay in
+     desktop/src/main.ts). macOS reports where the traffic lights end
+     (titlebar-area-x) and the titlebar height (titlebar-area-height);
+     fallbacks mirror `titleBarOverlay.height` = 60. The max() keeps the
+     strip stable in fullscreen where the reported height drops to 0. */
+  .electron-titlebar-h {
+    height: max(env(titlebar-area-height, 60px), 60px);
+  }
+
+  /* Sidebar toggle: 6px right of the traffic lights, centered on the
+     titlebar's horizontal midline (button is 32px tall). */
+  .electron-titlebar-toggle-pos {
+    left: calc(env(titlebar-area-x, 72px) + 6px);
+    top: calc((max(env(titlebar-area-height, 60px), 60px) - 32px) / 2);
+    -webkit-app-region: no-drag;
+    pointer-events: auto;
+  }
+
+  /* Toolbar-row clearance when the sidebar is fully collapsed: traffic
+     lights + 6px gap + 32px toggle + breathing room (the main column's
+     own 8px padding supplies the rest). */
+  .electron-titlebar-clear {
+    padding-left: calc(env(titlebar-area-x, 72px) + 40px);
+  }
+
+  .electron-no-drag,
+  .electron-drag-region
+    :is(
+      a,
+      button,
+      input,
+      textarea,
+      select,
+      option,
+      [role="button"],
+      [role="link"],
+      [role="menuitem"],
+      [role="tab"],
+      [contenteditable="true"],
+      [data-electron-no-drag]
+    ) {
+    -webkit-app-region: no-drag;
+  }
+}
+
 @keyframes fadeInUp {
   0% {
     opacity: 0;
