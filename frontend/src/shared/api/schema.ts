@@ -2722,6 +2722,33 @@ export interface components {
             /** Duplicate Transactions */
             duplicate_transactions: components["schemas"]["Anomaly"][];
         };
+        /**
+         * ResilienceFloor
+         * @description Liquidity stress floor derived from necessary expenses and known near-term obligations.
+         */
+        ResilienceFloor: {
+            /** Value */
+            value: number;
+            /** Currency */
+            currency: string;
+            /** Necessary Monthly Expense */
+            necessary_monthly_expense: number;
+            /** Target Months */
+            target_months: number;
+            /** Upcoming Deterministic Payments 30D */
+            upcoming_deterministic_payments_30d: number;
+            /** Minimum Debt Service 30D */
+            minimum_debt_service_30d: number;
+            /**
+             * Horizon Days
+             * @default 30
+             */
+            horizon_days: number;
+            /** As Of */
+            as_of: string;
+            /** Method */
+            method: string;
+        };
         /** AssetBreakdownItem */
         AssetBreakdownItem: {
             /** Name */
@@ -6373,6 +6400,7 @@ export interface components {
             avg_monthly_expense?: number | null;
             /** Avg Monthly Net Flow */
             avg_monthly_net_flow?: number | null;
+            resilience_floor?: components["schemas"]["ResilienceFloor"] | null;
             /** Savings Rate */
             savings_rate?: number | null;
             /** Monthly Snapshots */
