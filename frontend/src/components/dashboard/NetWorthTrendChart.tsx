@@ -21,6 +21,10 @@ export interface NetWorthTrendChartProps {
   /** Backward-compatible alias used by older account surfaces. */
   reportingCurrency?: string
   variant?: 'default' | 'overview'
+  /** Explicit baseline for the shell line; defaults to visible-range P75 when omitted. */
+  baselineValue?: number | null
+  baselineLabel?: string
+  baselineTooltipLabel?: string
   /**
    * `"day"` when `data` carries daily points (ISO dates in `month`); the
    * series is used as-is and axis labels switch to day formatting.
@@ -211,6 +215,9 @@ export function NetWorthTrendChart({
   showPeriodSelector = true,
   baseCurrency: baseCurrencyProp,
   reportingCurrency,
+  baselineValue: externalBaselineValue,
+  baselineLabel: externalBaselineLabel,
+  baselineTooltipLabel = 'Vs P75',
   granularity = 'month',
 }: NetWorthTrendChartProps) {
   const [internalPeriod, setInternalPeriod] = useState<TrendPeriod>('6m')
@@ -229,7 +236,7 @@ export function NetWorthTrendChart({
     [data, period, granularity]
   )
 
-  const baselineValue = useMemo(
+  const fallbackBaselineValue = useMemo(
     () =>
       percentile(
         filteredData.map((row) => row.net_worth),
@@ -237,15 +244,19 @@ export function NetWorthTrendChart({
       ),
     [filteredData]
   )
+  const hasExternalBaseline =
+    typeof externalBaselineValue === 'number' && Number.isFinite(externalBaselineValue)
+  const baselineValue = hasExternalBaseline ? externalBaselineValue : fallbackBaselineValue
   const chartData = useMemo(
     () => buildNetWorthChartData(filteredData, baselineValue),
     [filteredData, baselineValue]
   )
   const baselineLabel = chartData.length
-    ? `P75 ${moneyDisplayString(baselineValue, baseCurrency, {
+    ? (externalBaselineLabel ??
+      `P75 ${moneyDisplayString(baselineValue, baseCurrency, {
         minimumFractionDigits: 0,
         maximumFractionDigits: 0,
-      })}`
+      })}`)
     : undefined
 
   const chartRows = useMemo(
@@ -262,12 +273,12 @@ export function NetWorthTrendChart({
         },
         {
           color: 'var(--chart-foreground-muted, #a1a1aa)',
-          label: 'Vs P75',
+          label: baselineTooltipLabel,
           value: moneyDisplayString(delta, baseCurrency, moneyOptions, delta >= 0 ? '+' : '-'),
         },
       ]
     },
-    [baseCurrency]
+    [baseCurrency, baselineTooltipLabel]
   )
   const tooltipDotColor = useMemo(
     () => (point: Record<string, unknown>) =>

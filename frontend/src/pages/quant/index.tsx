@@ -32,6 +32,7 @@ export function QuantPage() {
   const expenseOverview1m = quantReport?.metrics?.expense_overview_1m
   const incomeOverview1m = quantReport?.metrics?.income_overview_1m
   const monthlySnapshots = quantReport?.metrics?.monthly_snapshots
+  const resilienceFloor = quantReport?.metrics?.resilience_floor
   const reportingCurrency = quantReport?.metrics?.net_worth?.reporting_currency ?? 'HKD'
 
   return (
@@ -60,6 +61,7 @@ export function QuantPage() {
 
                 <OverviewWealthTrendPanel
                   monthlySnapshots={monthlySnapshots}
+                  resilienceFloor={resilienceFloor}
                   expenseOverview1m={expenseOverview1m}
                   incomeOverview1m={incomeOverview1m}
                   periodAnchorDate={periodAnchorDate}

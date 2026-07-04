@@ -2,7 +2,7 @@ import {
   BudgetCompositionStrip,
   createBudgetCompositionColorMap,
 } from '@/components/budgeting/BudgetCompositionStrip'
-import { MoneyParts } from '@/components/common/MoneyParts'
+import { MoneyParts, moneyDisplayString } from '@/components/common/MoneyParts'
 import {
   NetWorthTrendChart,
   type TrendPeriod,
@@ -19,6 +19,7 @@ import type { ExpenseOverviewDayCategory } from '@/shared/api/generated/model/ex
 import type { ExpenseOverviewOneMonth } from '@/shared/api/generated/model/expenseOverviewOneMonth'
 import type { IncomeOverviewOneMonth } from '@/shared/api/generated/model/incomeOverviewOneMonth'
 import type { MonthlySnapshot } from '@/shared/api/generated/model/monthlySnapshot'
+import type { ResilienceFloor } from '@/shared/api/generated/model/resilienceFloor'
 import type { CashFlowItem } from '@/shared/api/types'
 import { type ReactNode, useMemo, useState } from 'react'
 
@@ -32,6 +33,7 @@ type SpendOverviewCategory = {
 export interface OverviewWealthSpendPanelProps {
   cashFlow: CashFlowItem[] | null | undefined
   monthlySnapshots: MonthlySnapshot[] | null | undefined
+  resilienceFloor?: ResilienceFloor | null
   expenseOverview1m?: ExpenseOverviewOneMonth | null
   incomeOverview1m?: IncomeOverviewOneMonth | null
   kpiWindow: IncomeKpiWindow
@@ -43,6 +45,7 @@ export interface OverviewWealthSpendPanelProps {
 
 export interface OverviewWealthTrendPanelProps {
   monthlySnapshots: MonthlySnapshot[] | null | undefined
+  resilienceFloor?: ResilienceFloor | null
   /** Daily expense series — enables the day-granularity 1M trend view. */
   expenseOverview1m?: ExpenseOverviewOneMonth | null
   /** Daily income series — enables the day-granularity 1M trend view. */
@@ -425,11 +428,58 @@ const STAT_MONEY_OPTIONS = {
 function NetWorthStatsTable({
   stats,
   baseCurrency,
+  resilienceFloor,
 }: {
   stats: NetWorthPeriodStats
   baseCurrency: string
+  resilienceFloor?: ResilienceFloor | null
 }) {
-  const changeIsUp = stats.change >= 0
+  const floorCurrency = resilienceFloor?.currency ?? baseCurrency
+  const resilienceCells: Array<{ label: string; value: ReactNode; valueClassName?: string }> =
+    resilienceFloor
+      ? [
+          {
+            label: 'Safety floor',
+            value: (
+              <MoneyParts
+                amount={resilienceFloor.value}
+                currency={floorCurrency}
+                options={STAT_MONEY_OPTIONS}
+              />
+            ),
+          },
+          {
+            label: 'Necessary avg',
+            value: (
+              <MoneyParts
+                amount={resilienceFloor.necessary_monthly_expense}
+                currency={floorCurrency}
+                options={STAT_MONEY_OPTIONS}
+              />
+            ),
+          },
+          {
+            label: '30d payments',
+            value: (
+              <MoneyParts
+                amount={resilienceFloor.upcoming_deterministic_payments_30d}
+                currency={floorCurrency}
+                options={STAT_MONEY_OPTIONS}
+              />
+            ),
+          },
+          {
+            label: 'Min debt',
+            value: (
+              <MoneyParts
+                amount={resilienceFloor.minimum_debt_service_30d}
+                currency={floorCurrency}
+                options={STAT_MONEY_OPTIONS}
+              />
+            ),
+          },
+        ]
+      : []
   const cells: Array<{ label: string; value: ReactNode; valueClassName?: string }> = [
     {
       label: 'Start',
@@ -453,23 +503,7 @@ function NetWorthStatsTable({
         />
       ),
     },
-    {
-      label: 'Change',
-      value: (
-        <>
-          <MoneyParts
-            amount={stats.change}
-            currency={baseCurrency}
-            options={STAT_MONEY_OPTIONS}
-            sign={changeIsUp ? '+' : '-'}
-          />
-          {stats.changePct != null
-            ? ` (${changeIsUp ? '+' : '-'}${Math.abs(stats.changePct).toFixed(1)}%)`
-            : ''}
-        </>
-      ),
-      valueClassName: changeIsUp ? 'text-emerald-600' : 'text-rose-600',
-    },
+    ...resilienceCells,
     {
       label: 'Low',
       value: <MoneyParts amount={stats.low} currency={baseCurrency} options={STAT_MONEY_OPTIONS} />,
@@ -574,6 +608,7 @@ function WealthTrendHeader({
 
 function WealthTrendCard({
   monthlySnapshots,
+  resilienceFloor,
   baseCurrency,
   trendPeriod,
   onTrendPeriodChange,
@@ -583,6 +618,7 @@ function WealthTrendCard({
   isLoading,
 }: {
   monthlySnapshots: MonthlySnapshot[] | null | undefined
+  resilienceFloor?: ResilienceFloor | null
   baseCurrency: string
   trendPeriod: TrendPeriod
   onTrendPeriodChange: (value: TrendPeriod) => void
@@ -609,6 +645,21 @@ function WealthTrendCard({
     ? dailySnapshots
     : filterSnapshotsByPeriod(monthlySnapshots, trendPeriod)
   const stats = computeNetWorthPeriodStats(visibleSnapshots, monthlySnapshots)
+  const safetyFloorValue =
+    typeof resilienceFloor?.value === 'number' && Number.isFinite(resilienceFloor.value)
+      ? resilienceFloor.value
+      : null
+  const safetyFloorLabel =
+    safetyFloorValue != null
+      ? `Safety Floor ${moneyDisplayString(
+          safetyFloorValue,
+          resilienceFloor?.currency ?? baseCurrency,
+          {
+            minimumFractionDigits: 0,
+            maximumFractionDigits: 0,
+          }
+        )}`
+      : undefined
 
   return (
     <MetricCard label="Net worth trend" headerClassName="px-5 pr-[30px]" contentClassName="p-0">
@@ -631,12 +682,21 @@ function WealthTrendCard({
               showPeriodSelector={false}
               baseCurrency={baseCurrency}
               variant="overview"
+              baselineValue={safetyFloorValue}
+              baselineLabel={safetyFloorLabel}
+              baselineTooltipLabel={safetyFloorValue != null ? 'Vs Safety Floor' : undefined}
               granularity={isDaily ? 'day' : 'month'}
             />
           )}
         </div>
 
-        {stats ? <NetWorthStatsTable stats={stats} baseCurrency={baseCurrency} /> : null}
+        {stats ? (
+          <NetWorthStatsTable
+            stats={stats}
+            baseCurrency={baseCurrency}
+            resilienceFloor={resilienceFloor}
+          />
+        ) : null}
       </section>
     </MetricCard>
   )
@@ -699,6 +759,7 @@ function SpendingOverviewCard({
 
 export function OverviewWealthTrendPanel({
   monthlySnapshots,
+  resilienceFloor,
   expenseOverview1m,
   incomeOverview1m,
   periodAnchorDate,
@@ -712,6 +773,7 @@ export function OverviewWealthTrendPanel({
     <div className={cn('min-w-0', className)}>
       <WealthTrendCard
         monthlySnapshots={monthlySnapshots}
+        resilienceFloor={resilienceFloor}
         expenseOverview1m={expenseOverview1m}
         incomeOverview1m={incomeOverview1m}
         periodAnchorDate={periodAnchorDate}
@@ -755,6 +817,7 @@ export function OverviewSpendingPanel({
 export function OverviewWealthSpendPanel({
   cashFlow,
   monthlySnapshots,
+  resilienceFloor,
   expenseOverview1m,
   incomeOverview1m,
   kpiWindow,
@@ -772,6 +835,7 @@ export function OverviewWealthSpendPanel({
     >
       <OverviewWealthTrendPanel
         monthlySnapshots={monthlySnapshots}
+        resilienceFloor={resilienceFloor}
         expenseOverview1m={expenseOverview1m}
         incomeOverview1m={incomeOverview1m}
         periodAnchorDate={periodAnchorDate}

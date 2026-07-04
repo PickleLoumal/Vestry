@@ -145,6 +145,37 @@ describe('NetWorthTrendChart', () => {
     expect(Object.keys(chartSpy.tooltipProps ?? {}).sort()).toEqual(['dotColor', 'rows'])
   })
 
+  it('uses an explicit safety floor baseline when provided', () => {
+    render(
+      <NetWorthTrendChart
+        data={[snapshot('2026-01', 100), snapshot('2026-02', 200), snapshot('2026-03', 300)]}
+        period="all"
+        showPeriodSelector={false}
+        baseCurrency="USD"
+        baselineValue={180}
+        baselineLabel="Safety Floor 180 USD"
+        baselineTooltipLabel="Vs Safety Floor"
+      />
+    )
+
+    const points = chartSpy.areaChartProps?.data as Array<{
+      netWorth: number
+      delta: number
+    }>
+    expect(points.map((point) => point.delta)).toEqual([-80, 20, 120])
+    expect(chartSpy.chromeProps).toMatchObject({
+      baselineValue: 180,
+      baselineLabel: 'Safety Floor 180 USD',
+    })
+
+    const rows = chartSpy.tooltipProps?.rows as (point: Record<string, unknown>) => unknown[]
+    expect(rows(points[1])).toContainEqual({
+      color: 'var(--chart-foreground-muted, #a1a1aa)',
+      label: 'Vs Safety Floor',
+      value: '+20 USD',
+    })
+  })
+
   it('colors the tooltip dot by delta sign', () => {
     render(
       <NetWorthTrendChart

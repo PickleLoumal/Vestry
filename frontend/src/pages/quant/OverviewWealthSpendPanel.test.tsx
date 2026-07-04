@@ -7,6 +7,14 @@ import {
   deriveDailyNetWorthSnapshots,
 } from './OverviewWealthSpendPanel'
 
+const chartMock = vi.hoisted(
+  (): {
+    props: Record<string, unknown> | null
+  } => ({
+    props: null,
+  })
+)
+
 vi.mock('@/components/dashboard/NetWorthTrendChart', async () => {
   const actual = await vi.importActual<typeof import('@/components/dashboard/NetWorthTrendChart')>(
     '@/components/dashboard/NetWorthTrendChart'
@@ -14,7 +22,10 @@ vi.mock('@/components/dashboard/NetWorthTrendChart', async () => {
   return {
     ...actual,
     // biome-ignore lint/style/useNamingConvention: mocked React component export name.
-    NetWorthTrendChart: () => <div data-testid="net-worth-trend-chart" />,
+    NetWorthTrendChart: (props: Record<string, unknown>) => {
+      chartMock.props = props
+      return <div data-testid="net-worth-trend-chart" />
+    },
   }
 })
 
@@ -78,6 +89,45 @@ describe('OverviewWealthSpendPanel', () => {
     expect(screen.getByText('P90')).toBeInTheDocument()
     expect(screen.getByLabelText('38 USD')).toBeInTheDocument()
     expect(screen.getByLabelText('46 USD')).toBeInTheDocument()
+  })
+
+  it('shows the resilience floor and formula inputs in the net worth stats table', () => {
+    render(
+      <OverviewWealthTrendPanel
+        monthlySnapshots={[monthlySnapshot("Jun '26", 80000), monthlySnapshot("Jul '26", 90000)]}
+        resilienceFloor={{
+          value: 30200,
+          currency: 'HKD',
+          necessary_monthly_expense: 9000,
+          target_months: 3,
+          upcoming_deterministic_payments_30d: 1200,
+          minimum_debt_service_30d: 2000,
+          horizon_days: 30,
+          as_of: '2026-07-04',
+          method:
+            'necessary_monthly_expense * target_months + upcoming_deterministic_payments_30d + minimum_debt_service_30d',
+        }}
+        isLoading={false}
+        baseCurrency="HKD"
+      />
+    )
+
+    expect(screen.getByText('Safety floor')).toBeInTheDocument()
+    expect(screen.getByLabelText('30,200 HKD')).toBeInTheDocument()
+    expect(screen.getByText('Necessary avg')).toBeInTheDocument()
+    expect(screen.getByLabelText('9,000 HKD')).toBeInTheDocument()
+    expect(screen.getByText('30d payments')).toBeInTheDocument()
+    expect(screen.getByLabelText('1,200 HKD')).toBeInTheDocument()
+    expect(screen.getByText('Min debt')).toBeInTheDocument()
+    expect(screen.getByLabelText('2,000 HKD')).toBeInTheDocument()
+    expect(screen.queryByText('Change')).not.toBeInTheDocument()
+    expect(screen.queryByText('Target')).not.toBeInTheDocument()
+    expect(screen.queryByText('3 mo')).not.toBeInTheDocument()
+    expect(chartMock.props).toMatchObject({
+      baselineValue: 30200,
+      baselineLabel: 'Safety Floor 30,200 HKD',
+      baselineTooltipLabel: 'Vs Safety Floor',
+    })
   })
 })
 
