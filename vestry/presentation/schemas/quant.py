@@ -261,6 +261,39 @@ class Anomalies(BaseModel):
     )
 
 
+class ResilienceFloor(BaseModel):
+    """Liquidity stress floor from necessary expenses and known obligations."""
+
+    model_config = ConfigDict(strict=True)
+
+    value: float = Field(..., description="Safety floor value in reporting currency")
+    currency: str = Field(..., description="Ledger reporting currency")
+    necessary_monthly_expense: float = Field(
+        ...,
+        description="Average monthly necessary expense in reporting currency",
+    )
+    target_months: float = Field(
+        ...,
+        description="Target number of months to keep covered",
+    )
+    upcoming_deterministic_payments_30d: float = Field(
+        ...,
+        description="Known subscription payments due in the next 30 days",
+    )
+    minimum_debt_service_30d: float = Field(
+        ...,
+        description=(
+            "Minimum credit-card and installment service due in the next 30 days"
+        ),
+    )
+    horizon_days: int = Field(
+        default=30,
+        description="Forward-looking obligation window",
+    )
+    as_of: str = Field(..., description="ISO date used as the floor calculation anchor")
+    method: str = Field(..., description="Human-readable calculation method")
+
+
 class QuantMetrics(BaseModel):
     """Complete quantitative analysis metrics."""
 
@@ -314,6 +347,10 @@ class QuantMetrics(BaseModel):
     avg_monthly_net_flow: float | None = Field(
         default=None,
         description="Average monthly net cash flow",
+    )
+    resilience_floor: ResilienceFloor | None = Field(
+        default=None,
+        description="Safety floor / resilience floor calculation",
     )
     savings_rate: float | None = Field(
         default=None,

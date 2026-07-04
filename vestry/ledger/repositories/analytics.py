@@ -20,9 +20,13 @@ from vestry.ledger.db import initialize_ledger_engine, session_scope
 from vestry.ledger.models import (
     AccountModel,
     CategoryModel,
+    CreditCardStatementModel,
+    GoalModel,
+    InstallmentModel,
     JournalEntryModel,
     LedgerModel,
     PostingModel,
+    SubscriptionModel,
     TransactionModel,
 )
 from vestry.ledger.repositories.base import LedgerRepositoryBase
@@ -107,6 +111,70 @@ class LedgerAnalyticsRepository(LedgerRepositoryBase):
     def __init__(self, ledger_id: str | None = None, *, owner_user_id: str | None = None) -> None:
         super().__init__(ledger_id=ledger_id, owner_user_id=owner_user_id)
         self._fx_service = LedgerFxService(ledger_id=ledger_id)
+
+    @staticmethod
+    def _clamped_month_date(year: int, month: int, day: int) -> date:
+        return date(year, month, min(day, monthrange(year, month)[1]))
+
+    @classmethod
+    def _first_occurrence_on_or_after(
+        cls,
+        *,
+        anchor_date: date,
+        frequency: str,
+        start: date,
+    ) -> date:
+        normalized = (frequency or "monthly").lower().strip()
+        if normalized == "weekly":
+            days_until_anchor = (anchor_date.weekday() - start.weekday()) % 7
+            return start + timedelta(days=days_until_anchor)
+        if normalized == "yearly":
+            candidate = cls._clamped_month_date(
+                start.year,
+                anchor_date.month,
+                anchor_date.day,
+            )
+            if candidate < start:
+                candidate = cls._clamped_month_date(
+                    start.year + 1, anchor_date.month, anchor_date.day
+                )
+            return candidate
+
+        month_step = 3 if normalized == "quarterly" else 1
+        for month_offset in range(0, month_step + 12):
+            month_index = start.month - 1 + month_offset
+            year = start.year + month_index // 12
+            month = month_index % 12 + 1
+            if normalized == "quarterly" and (month - anchor_date.month) % 3 != 0:
+                continue
+            candidate = cls._clamped_month_date(year, month, anchor_date.day)
+            if candidate >= start:
+                return candidate
+        raise RuntimeError("Unable to compute payment occurrence")
+
+    @classmethod
+    def _advance_occurrence_date(
+        cls,
+        current: date,
+        *,
+        frequency: str,
+        anchor_day: int | None,
+        allow_quarterly: bool,
+    ) -> date:
+        normalized = (frequency or "monthly").lower().strip()
+        if normalized == "weekly":
+            return current + timedelta(days=7)
+        if normalized == "yearly":
+            return cls._clamped_month_date(
+                current.year + 1,
+                current.month,
+                anchor_day or current.day,
+            )
+        month_step = 3 if normalized == "quarterly" and allow_quarterly else 1
+        month_index = current.month - 1 + month_step
+        year = current.year + month_index // 12
+        month = month_index % 12 + 1
+        return cls._clamped_month_date(year, month, anchor_day or current.day)
 
     async def connect(self) -> None:
         await initialize_ledger_engine()
@@ -618,6 +686,210 @@ class LedgerAnalyticsRepository(LedgerRepositoryBase):
                     }
                 )
             return result
+
+    async def get_resilience_floor_inputs(
+        self,
+        *,
+        as_of: date | None = None,
+        horizon_days: int = 30,
+    ) -> dict[str, Any]:
+        anchor = as_of or date.today()
+        horizon = anchor + timedelta(days=max(1, int(horizon_days)))
+
+        async with session_scope() as session:
+            ledger_id = await self._analytics_ledger_id(session)
+            base_currency = await self._reporting_currency(session, ledger_id)
+            rate_cache: dict[tuple[str, str, str], Decimal] = {}
+
+            target_months = await self._resilience_target_months(session, ledger_id)
+            upcoming_subscriptions = await self._subscription_obligations_30d(
+                session=session,
+                ledger_id=ledger_id,
+                base_currency=base_currency,
+                rate_cache=rate_cache,
+                start=anchor,
+                end=horizon,
+            )
+            minimum_debt_service = await self._minimum_debt_service_30d(
+                session=session,
+                ledger_id=ledger_id,
+                base_currency=base_currency,
+                rate_cache=rate_cache,
+                start=anchor,
+                end=horizon,
+            )
+
+        return {
+            "currency": base_currency,
+            "target_months": target_months,
+            "upcoming_deterministic_payments_30d": round(
+                float(upcoming_subscriptions),
+                2,
+            ),
+            "minimum_debt_service_30d": round(float(minimum_debt_service), 2),
+            "horizon_days": (horizon - anchor).days,
+            "as_of": anchor.isoformat(),
+        }
+
+    async def _resilience_target_months(self, session, ledger_id) -> float | None:
+        rows = (
+            await session.execute(
+                select(GoalModel)
+                .where(GoalModel.ledger_id == ledger_id, GoalModel.status == "active")
+                .order_by(GoalModel.priority.asc(), GoalModel.created_at.asc())
+            )
+        ).scalars().all()
+
+        targets: list[float] = []
+        for goal in rows:
+            metrics = [goal.primary_metric] if goal.primary_metric else []
+            metrics.extend(list(goal.guardrails or []))
+            for metric in metrics:
+                if not isinstance(metric, dict):
+                    continue
+                if metric.get("enabled") is False:
+                    continue
+                metric_id = str(metric.get("metric_id") or "")
+                if not metric_id.endswith("liquidity_coverage_months"):
+                    continue
+                try:
+                    targets.append(float(metric.get("target_value")))
+                except (TypeError, ValueError):
+                    continue
+        return max(targets) if targets else None
+
+    async def _subscription_obligations_30d(
+        self,
+        *,
+        session,
+        ledger_id,
+        base_currency: str,
+        rate_cache: dict[tuple[str, str, str], Decimal],
+        start: date,
+        end: date,
+    ) -> Decimal:
+        rows = (
+            await session.execute(
+                select(SubscriptionModel).where(
+                    SubscriptionModel.ledger_id == ledger_id,
+                    SubscriptionModel.active.is_(True),
+                )
+            )
+        ).scalars().all()
+
+        total = Decimal("0")
+        for row in rows:
+            current = self._first_occurrence_on_or_after(
+                anchor_date=row.billing_anchor_date,
+                frequency=row.frequency,
+                start=max(start, row.billing_anchor_date),
+            )
+            while current <= end:
+                total += await self._convert_to_base(
+                    amount=Decimal(str(row.amount or 0)),
+                    currency=row.currency,
+                    base_currency=base_currency,
+                    as_of=current,
+                    session=session,
+                    ledger_id=ledger_id,
+                    rate_cache=rate_cache,
+                )
+                current = self._advance_occurrence_date(
+                    current,
+                    frequency=row.frequency,
+                    anchor_day=row.billing_anchor_date.day,
+                    allow_quarterly=True,
+                )
+        return total
+
+    async def _minimum_debt_service_30d(
+        self,
+        *,
+        session,
+        ledger_id,
+        base_currency: str,
+        rate_cache: dict[tuple[str, str, str], Decimal],
+        start: date,
+        end: date,
+    ) -> Decimal:
+        total = Decimal("0")
+
+        statement_rows = (
+            await session.execute(
+                select(CreditCardStatementModel, AccountModel.currency)
+                .join(
+                    AccountModel,
+                    AccountModel.id == CreditCardStatementModel.account_id,
+                )
+                .where(
+                    CreditCardStatementModel.ledger_id == ledger_id,
+                    CreditCardStatementModel.due_date >= start,
+                    CreditCardStatementModel.due_date <= end,
+                    CreditCardStatementModel.status.notin_(("paid", "settled")),
+                )
+            )
+        ).all()
+        for statement, currency in statement_rows:
+            remaining_minimum = max(
+                Decimal("0"),
+                Decimal(str(statement.minimum_payment_due or 0))
+                - Decimal(str(statement.paid_amount or 0)),
+            )
+            if remaining_minimum <= 0:
+                continue
+            total += await self._convert_to_base(
+                amount=remaining_minimum,
+                currency=currency or base_currency,
+                base_currency=base_currency,
+                as_of=statement.due_date,
+                session=session,
+                ledger_id=ledger_id,
+                rate_cache=rate_cache,
+            )
+
+        installment_rows = (
+            await session.execute(
+                select(InstallmentModel).where(
+                    InstallmentModel.ledger_id == ledger_id,
+                    InstallmentModel.status == "active",
+                    InstallmentModel.installments_paid
+                    < InstallmentModel.installments_total,
+                    InstallmentModel.next_due_date.is_not(None),
+                    InstallmentModel.next_due_date <= end,
+                )
+            )
+        ).scalars().all()
+        for row in installment_rows:
+            due = row.next_due_date
+            if due is None:
+                continue
+            remaining = max(
+                0,
+                int(row.installments_total or 0) - int(row.installments_paid or 0),
+            )
+            counted = 0
+            while due <= end and counted < remaining:
+                if due >= start:
+                    amount = Decimal(str(row.installment_amount or 0)) + Decimal(
+                        str(row.fee_per_period or 0)
+                    )
+                    total += await self._convert_to_base(
+                        amount=amount,
+                        currency=row.currency,
+                        base_currency=base_currency,
+                        as_of=due,
+                        session=session,
+                        ledger_id=ledger_id,
+                        rate_cache=rate_cache,
+                    )
+                due = self._advance_occurrence_date(
+                    due,
+                    frequency=row.frequency,
+                    anchor_day=None,
+                    allow_quarterly=False,
+                )
+                counted += 1
+        return total
 
     @staticmethod
     def _calendar_aligned_prior_month_day(d: date) -> date:

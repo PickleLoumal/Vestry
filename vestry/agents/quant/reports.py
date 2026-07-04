@@ -19,10 +19,10 @@ from vestry.agents.quant.models import (
     ExpenseOverviewDayCategory,
     ExpenseOverviewDayPoint,
     ExpenseOverviewOneMonth,
+    FinancialStructure,
     IncomeMtdMonthComparison,
     IncomeOverviewDayPoint,
     IncomeOverviewOneMonth,
-    FinancialStructure,
     MonteCarloResult,
     MonthlySnapshot,
     NetWorth,
@@ -30,6 +30,7 @@ from vestry.agents.quant.models import (
     QuantReport,
     RebalancingResult,
     RebalancingTarget,
+    ResilienceFloor,
     ShockCase,
     SurvivalRunway,
 )
@@ -75,6 +76,7 @@ def build_report(
     expense_mtd_month: dict[str, Any] | None = None,
     income_overview_1m: dict[str, Any] | None = None,
     income_mtd_month: dict[str, Any] | None = None,
+    resilience_floor: dict[str, Any] | None = None,
 ) -> QuantReport:
     """Assemble a structured report for Strategist consumption."""
 
@@ -301,6 +303,10 @@ def build_report(
             ),
         )
 
+    resilience_floor_model = (
+        ResilienceFloor(**resilience_floor) if resilience_floor is not None else None
+    )
+
     metrics = QuantMetrics(
         burn_rate=burn_rate_model,
         survival_runway=runway_model,
@@ -316,6 +322,7 @@ def build_report(
         avg_monthly_income=avg_inc,
         avg_monthly_expense=avg_exp,
         avg_monthly_net_flow=avg_net,
+        resilience_floor=resilience_floor_model,
         savings_rate=savings_rate_val,
         monthly_snapshots=monthly_snapshots,
         account_activity=account_activity,
