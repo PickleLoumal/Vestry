@@ -25,9 +25,9 @@ import { Badge } from '@/components/ui/badge'
 import { Separator } from '@/components/ui/separator'
 import { cn } from '@/lib/utils'
 import { useListCategoriesCategoriesGet } from '@/shared/api'
+import { type BusinessTagsPayload, ledgerBusinessTagCoveredByOptions } from '@/shared/businessTags'
 import { Cancel01Icon, Tick02Icon } from '@hugeicons/core-free-icons'
 import { HugeiconsIcon } from '@hugeicons/react'
-import { type BusinessTagsPayload, ledgerBusinessTagCoveredByOptions } from '@/shared/businessTags'
 import type { ProposalItemView } from '../proposals/types'
 import type { BudgetPlanScope } from './budgetPlan'
 import { BudgetPlanCarousel } from './budgetPlan/BudgetPlanCarousel'
@@ -290,6 +290,7 @@ export function useProposalGroupController({
       pendingAction !== null ||
       pendingBudgetItemId !== null ||
       savingEdit ||
+      item.status !== 'pending' ||
       !onApproveProposalGroupItem
     ) {
       return
@@ -317,6 +318,7 @@ export function useProposalGroupController({
       pendingAction !== null ||
       pendingBudgetItemId !== null ||
       savingEdit ||
+      item.status !== 'pending' ||
       !onRejectProposalGroupItem
     ) {
       return

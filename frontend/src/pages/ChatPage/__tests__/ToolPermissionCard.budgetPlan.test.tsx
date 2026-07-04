@@ -1,14 +1,47 @@
 import { fireEvent, render, screen } from '@testing-library/react'
+import { useEffect, useRef } from 'react'
 import { beforeEach, describe, expect, it, vi } from 'vitest'
 
 import './ToolPermissionCard.testSupport'
 import { ToolPermissionCard } from '../ToolPermissionCard'
 import { budgetAllocationColorByKey } from '../ToolPermissionCard/budgetPlan/BudgetAllocationSankey'
+import { useProposalGroupController } from '../ToolPermissionCard/controller'
+import type { ProposalGroupView } from '../proposals/types'
 import {
   PROPOSAL_FACTS,
   buildBudgetPlanProposalGroup,
   setupToolPermissionCardMocks,
 } from './ToolPermissionCard.testSupport'
+
+function BudgetPlanHandlerProbe({
+  proposalGroup,
+  onApproveProposalGroupItem,
+  onRejectProposalGroupItem,
+}: {
+  proposalGroup: ProposalGroupView
+  onApproveProposalGroupItem: ReturnType<typeof vi.fn>
+  onRejectProposalGroupItem: ReturnType<typeof vi.fn>
+}) {
+  const invoked = useRef(false)
+  const controller = useProposalGroupController({
+    proposalGroup,
+    messageId: 42,
+    canAct: true,
+    onApproveProposalGroupItem,
+    onRejectProposalGroupItem,
+  })
+
+  useEffect(() => {
+    if (invoked.current) {
+      return
+    }
+    invoked.current = true
+    void controller.handleBudgetPlanApprove(proposalGroup.items[0], 'this_month')
+    void controller.handleBudgetPlanReject(proposalGroup.items[0])
+  }, [controller, proposalGroup])
+
+  return null
+}
 
 describe('ToolPermissionCard.budgetPlan', () => {
   beforeEach(setupToolPermissionCardMocks)
@@ -218,5 +251,24 @@ describe('ToolPermissionCard.budgetPlan', () => {
     expect(rejectButton).toBeDisabled()
     expect(approveButton).toBeDisabled()
     expect(rejectButton.closest('.rounded-2xl')?.className).not.toContain('opacity-70')
+  })
+
+  it('does not submit stale item-level budget decisions for resolved scenarios', () => {
+    const proposalGroup = buildBudgetPlanProposalGroup()
+    proposalGroup.items[0].status = 'rejected'
+    proposalGroup.items[0].current_revision.status = 'rejected'
+    const onApproveProposalGroupItem = vi.fn()
+    const onRejectProposalGroupItem = vi.fn()
+
+    render(
+      <BudgetPlanHandlerProbe
+        proposalGroup={proposalGroup}
+        onApproveProposalGroupItem={onApproveProposalGroupItem}
+        onRejectProposalGroupItem={onRejectProposalGroupItem}
+      />
+    )
+
+    expect(onApproveProposalGroupItem).not.toHaveBeenCalled()
+    expect(onRejectProposalGroupItem).not.toHaveBeenCalled()
   })
 })
