@@ -2,20 +2,24 @@
   "name": "@vestry/desktop",
   "version": "0.1.0",
   "private": true,
-  "description": "Vestry — macOS desktop app",
+  "description": "Vestry — macOS desktop app (Electron shell + local Python sidecar)",
   "author": "Vestry",
+  "license": "AGPL-3.0-only",
   "main": "dist/main.js",
   "scripts": {
-    "dev": "tsup src/main.ts src/preload.ts --watch --onSuccess \"electron .\"",
-    "build": "tsup src/main.ts src/preload.ts",
+    "dev": "tsup --watch --onSuccess \"electron .\"",
+    "build": "tsup",
+    "typecheck": "tsc --noEmit",
     "start": "electron .",
-    "pack": "npm run build && electron-builder --dir",
-    "dist": "npm run build && electron-builder"
+    "prepare:resources": "bash scripts/prepare-resources.sh",
+    "pack": "npm run build && electron-builder --config electron-builder.yml --dir",
+    "dist": "npm run build && electron-builder --config electron-builder.yml"
   },
   "dependencies": {
     "electron-updater": "^6.3.0"
   },
   "devDependencies": {
+    "@types/node": "^22.13.0",
     "electron": "^35.0.0",
     "electron-builder": "^26.0.0",
     "tsup": "^8.4.0",

@@ -40,6 +40,11 @@ node_modules/
 # Local DB snapshots (pg_dump custom-format dumps for SSD relocation; see justfile relocate/unpack)
 backups/
 data-snapshots/
+
+# Desktop app build artifacts (Electron shell)
+desktop/dist/
+desktop/release/
+desktop/resources/
 claude_code_leaked/
 .claude_code_leaked/
 .tmp/

@@ -1,0 +1,58 @@
+# electron-builder configuration for the Vestry macOS desktop app.
+#
+# Prerequisite: run `npm run prepare:resources` first — it assembles
+# resources/{backend,python,frontend,pg} which are shipped OUTSIDE the
+# asar so the Python sidecar and PostgreSQL binaries stay executable.
+#
+# MVP ships unsigned (identity: null). Before public release:
+#   1. Join the Apple Developer Program.
+#   2. Remove `identity: null`, add notarize credentials (APPLE_ID /
+#      APPLE_APP_SPECIFIC_PASSWORD / APPLE_TEAM_ID env vars).
+
+appId: com.vestry.desktop
+productName: Vestry
+copyright: "Copyright (C) Vestry contributors — AGPL-3.0"
+
+directories:
+  output: release
+  buildResources: build
+
+files:
+  - dist/**
+  - package.json
+
+extraResources:
+  - from: resources/backend
+    to: backend
+  - from: resources/python
+    to: python
+  - from: resources/frontend
+    to: frontend
+  - from: resources/pg
+    to: pg
+  - from: config/app-config.json
+    to: app-config.json
+
+asar: true
+npmRebuild: false
+
+mac:
+  category: public.app-category.finance
+  minimumSystemVersion: "12.0"
+  identity: null
+  hardenedRuntime: false
+  target:
+    - target: dmg
+      arch: [arm64]
+    - target: zip
+      arch: [arm64]
+
+dmg:
+  writeUpdateInfo: false
+
+# electron-updater feed. Fill in the real owner/repo when the GitHub
+# repository is public, and set updates.enabled=true in app-config.json.
+publish:
+  provider: github
+  owner: VESTRY_GITHUB_OWNER
+  repo: VESTRY_GITHUB_REPO
