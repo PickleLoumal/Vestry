@@ -1,7 +1,7 @@
 import { useQuantDeepscan, useTransactionSummary } from '@/components/transactions/api'
+import { useLocalDateKey } from '@/hooks/useLocalDateKey'
 import { cn } from '@/lib/utils'
 import { ExpenseKpiToolbarPanel, buildExpenseKpiBlock } from '@/pages/quant/OverviewKpiRow'
-import { getCurrentBudgetMonthValue, getLocalIsoDate } from '@/pages/quant/overviewBudgetPeriod'
 import { useBudgetPlan } from '@/shared/api/budgetPlan'
 import NumberFlow from '@number-flow/react'
 import { useMemo } from 'react'
@@ -40,19 +40,22 @@ function MonthFlowMetric({
 }
 
 export function AppLayoutSpendToolbar({ className }: { className?: string }) {
-  const today = useMemo(() => getLocalIsoDate(), [])
-  const month = useMemo(() => getCurrentBudgetMonthValue(), [])
+  const today = useLocalDateKey()
+  const month = today.slice(0, 7)
 
-  const quantQuery = useQuantDeepscan()
+  const quantQuery = useQuantDeepscan({ overviewAnchorDate: today })
   const { data: report } = quantQuery
-  const { data: budgetPlan } = useBudgetPlan(month)
+  const { data: budgetPlan } = useBudgetPlan(month, { asOfDate: today })
   const todaySummaryQuery = useTransactionSummary({
     startDate: today,
     endDate: today,
   })
   const { data: todaySummary } = todaySummaryQuery
 
-  const block = useMemo(() => buildExpenseKpiBlock(report ?? null, budgetPlan ?? null), [report, budgetPlan])
+  const block = useMemo(
+    () => buildExpenseKpiBlock(report ?? null, budgetPlan ?? null),
+    [report, budgetPlan]
+  )
 
   const todayCurrency = budgetPlan?.currency ?? block.currency
   const monthCurrency = report?.metrics?.net_worth?.reporting_currency ?? todayCurrency

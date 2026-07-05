@@ -5,11 +5,11 @@ import { bisector, extent } from "d3-array";
 import type { Transition } from "motion/react";
 import {
   Children,
+  type ReactElement,
+  type ReactNode,
   cloneElement,
   isValidElement,
   memo,
-  type ReactElement,
-  type ReactNode,
   useCallback,
   useEffect,
   useMemo,
@@ -48,8 +48,8 @@ import { useAnimatedYDomains } from "./use-animated-y-domains";
 import { useChartInteraction } from "./use-chart-interaction";
 import { useChartPhaseOrchestrator } from "./use-chart-phase-orchestrator";
 import {
-  buildYScalesFromDomains,
   DEFAULT_Y_AXIS_ID,
+  buildYScalesFromDomains,
   getPrimaryYScale,
   groupLinesByYAxisId,
 } from "./y-axis-scales";
@@ -136,6 +136,7 @@ const CLIP_EXCLUDED_COMPONENT_NAMES = new Set([
   "BarYAxis",
   "LiveXAxis",
   "LiveYAxis",
+  "BaselineDeltaChrome",
 ]);
 
 /** Grid and axes stay visible during series clip reveal (e.g. loading → ready). */

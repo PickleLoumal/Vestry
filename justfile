@@ -36,8 +36,13 @@ fmt:
 
 # Lint code (check only, no changes)
 check:
+    python scripts/check_repo_hygiene.py
     ruff check .
     ruff format --check .
+
+# Fail when local secrets, snapshots, or tool artifacts drift back into repo root
+repo-hygiene:
+    python scripts/check_repo_hygiene.py
 
 # Clean up cache files
 clean:
@@ -245,6 +250,33 @@ db-reset:
     @echo "⏳ Waiting for database to initialize..."
     sleep 10
     docker-compose up -d
+
+# =====================================================
+# Desktop app (Electron + local Python sidecar)
+# =====================================================
+
+# One-time desktop setup: pgembed wheel + Electron deps
+vestry-setup:
+    . venv/bin/activate && pip install pgembed
+    cd desktop && npm install
+    @echo "✅ Desktop deps installed. Run 'just vestry' to launch."
+
+# Build the renderer bundle in local_app mode (rerun after frontend changes)
+vestry-build-ui:
+    cd frontend && npm run build:desktop
+
+# One-click launch the desktop app in dev mode (rebuilds UI, then Electron)
+vestry: vestry-build-ui
+    cd desktop && npm run dev
+
+# Package a distributable .dmg (assembles resources, then electron-builder)
+vestry-dist:
+    cd desktop && npm run prepare:resources && npm run dist
+
+# Import web-dev Docker data (ledger + RAG + uploads) into the desktop app DB.
+# Quit the desktop app first; this REPLACES the local desktop databases.
+vestry-import-data:
+    . venv/bin/activate && python scripts/desktop_import_webdev.py
 
 start:
     ./start.sh all

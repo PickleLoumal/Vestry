@@ -14,6 +14,7 @@ from __future__ import annotations
 import asyncio
 import time
 from typing import Annotated, Any
+from urllib.parse import urlparse
 
 from fastapi import APIRouter, Depends, HTTPException, WebSocket, WebSocketDisconnect
 from fastapi.responses import JSONResponse
@@ -48,7 +49,6 @@ from vestry.presentation.schemas.agents import (
     ProposalEditItemRequest,
     ProposalGroupResponse,
     ProposalRejectItemRequest,
-    ProposalResponse,
     ProviderSelectionRequest,
     ProviderSelectionResponse,
     SessionDeleteResponse,
@@ -87,16 +87,6 @@ logger = get_logger(__name__)
 router = APIRouter()
 _DEFAULT_RUNTIME_PROVIDER = "xai"
 _TOOL_PLAYGROUND_REQUEST = ToolPoolRequest(route="tool_playground", mode="manual")
-
-
-def _proposal_response(record: object) -> ProposalResponse:
-    if hasattr(record, "model_dump"):
-        payload = record.model_dump(mode="json")
-    elif isinstance(record, dict):
-        payload = record
-    else:
-        raise TypeError("Unsupported proposal payload")
-    return ProposalResponse(**payload)
 
 
 def _resolve_provider_selection(
@@ -192,6 +182,14 @@ def _tool_result_metadata(tool_def: ToolDef) -> ToolResultMetadata:
     )
 
 
+def _require_tool_playground_admin(current_user: CurrentUser) -> None:
+    if not current_user.is_admin:
+        raise HTTPException(
+            status_code=403,
+            detail="Admin privileges are required to execute tools.",
+        )
+
+
 def _tool_catalog_item(tool_def: ToolDef) -> ToolCatalogItem:
     disabled_reason = _tool_disabled_reason(tool_def)
     return ToolCatalogItem(
@@ -235,7 +233,28 @@ def _accepted_ws_subprotocol(websocket: WebSocket) -> str | None:
 
 
 def _has_legacy_bearer_subprotocol(websocket: WebSocket) -> bool:
-    return any(proto.startswith("bearer.") for proto in _parse_ws_subprotocols(websocket))
+    return any(
+        proto.startswith("bearer.") for proto in _parse_ws_subprotocols(websocket)
+    )
+
+
+def _is_local_ws_origin(origin: str) -> bool:
+    try:
+        parsed = urlparse(origin)
+    except Exception:
+        return False
+    return parsed.hostname in {"localhost", "127.0.0.1", "::1"}
+
+
+def _ws_origin_allowed(websocket: WebSocket) -> bool:
+    origin = websocket.headers.get("origin")
+    if not origin:
+        return True
+    if _is_local_ws_origin(origin):
+        return True
+    if settings.is_local_app_runtime:
+        return False
+    return origin in set(settings.cors_allowed_origins)
 
 
 async def _authorize_ws(
@@ -377,6 +396,9 @@ async def agents_ws(websocket: WebSocket) -> None:
     accepted = _accepted_ws_subprotocol(websocket)
     if _has_legacy_bearer_subprotocol(websocket):
         await websocket.close(code=4401)
+        return
+    if not _ws_origin_allowed(websocket):
+        await websocket.close(code=4403)
         return
 
     await websocket.accept(subprotocol=accepted)
@@ -790,7 +812,7 @@ async def get_tools_catalog(
 ) -> ToolCatalogResponse:
     """List all registered runtime tools for the authenticated actor."""
 
-    del current_user
+    _require_tool_playground_admin(current_user)
     items = sorted(
         (_tool_catalog_item(tool_def) for tool_def in registry.tool_defs),
         key=lambda item: (item.group, item.user_facing_name.lower(), item.name),
@@ -808,6 +830,8 @@ async def execute_tool_playground(
     registry: Annotated[ToolRegistry, Depends(get_tool_definition_registry)],
 ) -> ToolExecuteResponse:
     """Execute a registered read-only local tool outside the model runtime."""
+
+    _require_tool_playground_admin(current_user)
 
     tool_def = registry.get(body.tool_name.strip())
     if tool_def is None:

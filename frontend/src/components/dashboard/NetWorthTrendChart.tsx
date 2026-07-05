@@ -1,13 +1,15 @@
-import { Area, AreaChart } from '@/components/charts/area-chart'
-import { chartCssVars } from '@/components/charts/chart-context'
-import { Grid } from '@/components/charts/grid'
+import { AreaChart } from '@/components/charts/area-chart'
+import { BaselineDeltaChrome, BaselineDeltaSeries } from '@/components/charts/baseline-delta'
 import { ChartTooltip } from '@/components/charts/tooltip'
 import { XAxis } from '@/components/charts/x-axis'
-import { formatCurrency } from '@/lib/utils'
+import { moneyDisplayString } from '@/components/common/MoneyParts'
 import type { MonthlySnapshot } from '@/shared/api/generated/model'
-import { type CSSProperties, useMemo, useState } from 'react'
+import { useMemo, useState } from 'react'
 
-export type TrendPeriod = '3m' | '6m' | '1y' | 'all'
+export type TrendPeriod = '1m' | '3m' | '6m' | '1y' | 'all'
+
+/** Point spacing of the snapshot series feeding the chart. */
+export type TrendGranularity = 'month' | 'day'
 
 export interface NetWorthTrendChartProps {
   data: MonthlySnapshot[] | null | undefined
@@ -19,9 +21,19 @@ export interface NetWorthTrendChartProps {
   /** Backward-compatible alias used by older account surfaces. */
   reportingCurrency?: string
   variant?: 'default' | 'overview'
+  /** Explicit baseline for the shell line; defaults to visible-range P75 when omitted. */
+  baselineValue?: number | null
+  baselineLabel?: string
+  baselineTooltipLabel?: string
+  /**
+   * `"day"` when `data` carries daily points (ISO dates in `month`); the
+   * series is used as-is and axis labels switch to day formatting.
+   */
+  granularity?: TrendGranularity
 }
 
 const PERIOD_LABELS: Record<TrendPeriod, string> = {
+  '1m': '1 Month',
   '3m': '3 Months',
   '6m': '6 Months',
   '1y': '1 Year',
@@ -29,15 +41,15 @@ const PERIOD_LABELS: Record<TrendPeriod, string> = {
 }
 
 const PERIOD_MONTHS: Record<TrendPeriod, number> = {
+  '1m': 1,
   '3m': 3,
   '6m': 6,
   '1y': 12,
   all: Number.POSITIVE_INFINITY,
 }
 
-const NET_WORTH_CHART_STYLE = {
-  '--chart-line-primary': 'oklch(0.72 0.15 152)',
-} as CSSProperties
+export const NET_WORTH_UP_COLOR = '#059669'
+export const NET_WORTH_DOWN_COLOR = '#e11d48'
 
 const MONTH_ABBR_TO_INDEX: Record<string, number> = {
   jan: 0,
@@ -57,6 +69,8 @@ const MONTH_ABBR_TO_INDEX: Record<string, number> = {
 type NetWorthChartPoint = Record<string, unknown> & {
   date: Date
   netWorth: number
+  /** Net worth minus the visible-series baseline — keeps the shell's y-domain tight around the data. */
+  delta: number
 }
 
 /**
@@ -112,15 +126,54 @@ export function compareMonthlySnapshots(a: MonthlySnapshot, b: MonthlySnapshot):
   return a.month.localeCompare(b.month)
 }
 
-function buildNetWorthChartData(snapshots: MonthlySnapshot[]): NetWorthChartPoint[] {
+/** Chronologically sorted snapshots limited to the selected trend period. */
+export function filterSnapshotsByPeriod(
+  data: MonthlySnapshot[] | null | undefined,
+  period: TrendPeriod
+): MonthlySnapshot[] {
+  if (!data || data.length === 0) return []
+  const sorted = [...data].sort(compareMonthlySnapshots)
+  const months = PERIOD_MONTHS[period]
+  if (months === Number.POSITIVE_INFINITY) return sorted
+  return sorted.slice(-months)
+}
+
+export function percentile(values: number[], percentileValue: number): number {
+  if (values.length === 0) return 0
+  const sorted = [...values].sort((a, b) => a - b)
+  const p = Math.min(1, Math.max(0, percentileValue))
+  const rawIndex = (sorted.length - 1) * p
+  const lowerIndex = Math.floor(rawIndex)
+  const upperIndex = Math.ceil(rawIndex)
+  const lower = sorted[lowerIndex] ?? 0
+  const upper = sorted[upperIndex] ?? lower
+  return lower + (upper - lower) * (rawIndex - lowerIndex)
+}
+
+function buildNetWorthChartData(
+  snapshots: MonthlySnapshot[],
+  baselineValue: number
+): NetWorthChartPoint[] {
   const sorted = [...snapshots].sort(compareMonthlySnapshots)
   return sorted.map((row, index) => {
     const parsedDate = parseSnapshotMonth(row.month) ?? new Date(Date.UTC(1970, index, 1))
     return {
       date: parsedDate,
       netWorth: row.net_worth,
+      delta: row.net_worth - baselineValue,
     }
   })
+}
+
+function monthAxisLabel(date: Date): string {
+  const month = date.toLocaleString('en-US', { month: 'short', timeZone: 'UTC' })
+  const yy = String(date.getUTCFullYear() % 100).padStart(2, '0')
+  return `${month} '${yy}`
+}
+
+function dayAxisLabel(date: Date): string {
+  const month = date.toLocaleString('en-US', { month: 'short', timeZone: 'UTC' })
+  return `${month} ${date.getUTCDate()}`
 }
 
 function PeriodSelector({
@@ -162,6 +215,10 @@ export function NetWorthTrendChart({
   showPeriodSelector = true,
   baseCurrency: baseCurrencyProp,
   reportingCurrency,
+  baselineValue: externalBaselineValue,
+  baselineLabel: externalBaselineLabel,
+  baselineTooltipLabel = 'Vs P75',
+  granularity = 'month',
 }: NetWorthTrendChartProps) {
   const [internalPeriod, setInternalPeriod] = useState<TrendPeriod>('6m')
 
@@ -169,29 +226,66 @@ export function NetWorthTrendChart({
   const setPeriod = onPeriodChange ?? setInternalPeriod
   const baseCurrency = baseCurrencyProp ?? reportingCurrency ?? 'HKD'
 
-  const filteredData = useMemo(() => {
-    if (!data || data.length === 0) return []
-    const months = PERIOD_MONTHS[period]
-    if (months === Number.POSITIVE_INFINITY) return data
-    return data.slice(-months)
-  }, [data, period])
+  // Daily series arrive pre-windowed (e.g. current calendar month) — the
+  // month-count slice only applies to monthly snapshots.
+  const filteredData = useMemo(
+    () =>
+      granularity === 'day'
+        ? [...(data ?? [])].sort(compareMonthlySnapshots)
+        : filterSnapshotsByPeriod(data, period),
+    [data, period, granularity]
+  )
 
-  const chartData = useMemo(() => buildNetWorthChartData(filteredData), [filteredData])
+  const fallbackBaselineValue = useMemo(
+    () =>
+      percentile(
+        filteredData.map((row) => row.net_worth),
+        0.75
+      ),
+    [filteredData]
+  )
+  const hasExternalBaseline =
+    typeof externalBaselineValue === 'number' && Number.isFinite(externalBaselineValue)
+  const baselineValue = hasExternalBaseline ? externalBaselineValue : fallbackBaselineValue
+  const chartData = useMemo(
+    () => buildNetWorthChartData(filteredData, baselineValue),
+    [filteredData, baselineValue]
+  )
+  const baselineLabel = chartData.length
+    ? (externalBaselineLabel ??
+      `P75 ${moneyDisplayString(baselineValue, baseCurrency, {
+        minimumFractionDigits: 0,
+        maximumFractionDigits: 0,
+      })}`)
+    : undefined
+
   const chartRows = useMemo(
-    () => (point: Record<string, unknown>) => [
-      {
-        color: chartCssVars.linePrimary,
-        label: 'Net worth',
-        value:
-          typeof point.netWorth === 'number'
-            ? formatCurrency(point.netWorth, baseCurrency, {
-                minimumFractionDigits: 0,
-                maximumFractionDigits: 0,
-              })
-            : '—',
-      },
-    ],
-    [baseCurrency]
+    () => (point: Record<string, unknown>) => {
+      const netWorth = typeof point.netWorth === 'number' ? point.netWorth : null
+      const delta = typeof point.delta === 'number' ? point.delta : 0
+      const trendColor = delta >= 0 ? NET_WORTH_UP_COLOR : NET_WORTH_DOWN_COLOR
+      const moneyOptions = { minimumFractionDigits: 0, maximumFractionDigits: 0 } as const
+      return [
+        {
+          color: trendColor,
+          label: 'Net worth',
+          value: netWorth != null ? moneyDisplayString(netWorth, baseCurrency, moneyOptions) : '—',
+        },
+        {
+          color: 'var(--chart-foreground-muted, #a1a1aa)',
+          label: baselineTooltipLabel,
+          value: moneyDisplayString(delta, baseCurrency, moneyOptions, delta >= 0 ? '+' : '-'),
+        },
+      ]
+    },
+    [baseCurrency, baselineTooltipLabel]
+  )
+  const tooltipDotColor = useMemo(
+    () => (point: Record<string, unknown>) =>
+      typeof point.delta === 'number' && point.delta < 0
+        ? NET_WORTH_DOWN_COLOR
+        : NET_WORTH_UP_COLOR,
+    []
   )
   if (!data || data.length === 0) {
     return (
@@ -218,12 +312,21 @@ export function NetWorthTrendChart({
             xDataKey="date"
             aspectRatio={undefined}
             className="h-full min-h-[220px] w-full"
-            style={NET_WORTH_CHART_STYLE}
+            margin={{ top: 8, right: 0, bottom: 40, left: 0 }}
+            dateFormatter={granularity === 'day' ? dayAxisLabel : monthAxisLabel}
           >
-            <Grid horizontal />
-            <Area dataKey="netWorth" />
-            <XAxis />
-            <ChartTooltip rows={chartRows} />
+            <BaselineDeltaChrome
+              baselineValue={baselineValue}
+              baselineLabel={baselineLabel}
+              showVerticalGrid
+            />
+            <BaselineDeltaSeries
+              dataKey="delta"
+              upColor={NET_WORTH_UP_COLOR}
+              downColor={NET_WORTH_DOWN_COLOR}
+            />
+            <XAxis tickMode="nice" />
+            <ChartTooltip rows={chartRows} dotColor={tooltipDotColor} />
           </AreaChart>
         )}
       </div>

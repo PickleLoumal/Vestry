@@ -245,18 +245,6 @@ class ExecutionMetadata(BaseModel):
     )
 
 
-class ProposalDecisionRequest(BaseModel):
-    """Request schema for POST /agents/approve."""
-
-    model_config = ConfigDict(
-        strict=True,
-        extra="forbid",
-    )
-
-    proposal_id: str = Field(min_length=1)
-    approved: bool
-
-
 class ToolPermissionDecisionRequest(BaseModel):
     """Request schema for resolving a pending tool permission."""
 
@@ -380,34 +368,6 @@ class InteractionFeedbackResponse(BaseModel):
     interaction_id: str
     session_id: str
     feedback_vote: Literal[1, -1] | None
-
-
-class ProposalResponse(BaseModel):
-    """API-safe projection of a proposal record."""
-
-    model_config = ConfigDict(strict=True)
-
-    proposal_id: str
-    session_id: str
-    actor: str
-    action_type: str
-    summary: str
-    details: dict[str, Any] = Field(default_factory=dict)
-    impact_snapshot: dict[str, Any] = Field(default_factory=dict)
-    payload: dict[str, Any] = Field(default_factory=dict)
-    status: str
-    created_at: str
-    approved_at: str | None = None
-    executed_at: str | None = None
-    execution_result: dict[str, Any] | None = None
-
-
-class ProposalDecisionResponse(BaseModel):
-    """Response schema for proposal approve/reject endpoint."""
-
-    model_config = ConfigDict(strict=True)
-
-    proposal: ProposalResponse
 
 
 class ProposalApproveAllRequest(BaseModel):

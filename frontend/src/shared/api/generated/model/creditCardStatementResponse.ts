@@ -12,6 +12,9 @@ import type { CreditCardStatementResponseTimelineNodeState } from './creditCardS
 import type { CreditCardStatementResponseTimelineSegmentState } from './creditCardStatementResponseTimelineSegmentState'
 import type { CreditCardStatementResponseCarryForwardNote } from './creditCardStatementResponseCarryForwardNote'
 import type { CreditCardStatementResponseCarryForwardUpdatedAt } from './creditCardStatementResponseCarryForwardUpdatedAt'
+import type { CreditCardStatementResponseManualCloseDate } from './creditCardStatementResponseManualCloseDate'
+import type { CreditCardStatementResponseManualCloseNote } from './creditCardStatementResponseManualCloseNote'
+import type { CreditCardStatementResponseManualCloseUpdatedAt } from './creditCardStatementResponseManualCloseUpdatedAt'
 import type { CreditCardStatementResponseNotes } from './creditCardStatementResponseNotes'
 
 export interface CreditCardStatementResponse {
@@ -44,5 +47,9 @@ export interface CreditCardStatementResponse {
   carry_forward_disabled?: boolean
   carry_forward_note?: CreditCardStatementResponseCarryForwardNote
   carry_forward_updated_at?: CreditCardStatementResponseCarryForwardUpdatedAt
+  manually_closed?: boolean
+  manual_close_date?: CreditCardStatementResponseManualCloseDate
+  manual_close_note?: CreditCardStatementResponseManualCloseNote
+  manual_close_updated_at?: CreditCardStatementResponseManualCloseUpdatedAt
   notes?: CreditCardStatementResponseNotes
 }

@@ -51,6 +51,7 @@ describe('customFetch', () => {
   afterEach(() => {
     globalThis.fetch = ORIGINAL_FETCH
     vi.unstubAllGlobals()
+    vi.unstubAllEnvs()
     getSupabaseAccessTokenMock.mockReset()
   })
 
@@ -65,6 +66,33 @@ describe('customFetch', () => {
     expect(headers.get('Content-Type')).toBe('application/json')
     expect(headers.get('X-Vestry-User')).toBe('1')
     expect(calls[0]?.init.credentials).toBe('omit')
+  })
+
+  it('uses the admin CSRF header for generated admin mutations', async () => {
+    const { calls } = captureFetch(async () => makeJsonResponse(200, { ok: true }))
+
+    await customFetch('/admin/accounts/reconcile-opening', { method: 'POST' })
+
+    const headers = new Headers(calls[0]?.init.headers)
+    expect(headers.get('Authorization')).toBe('Bearer supabase-access-token')
+    expect(headers.get('X-Vestry-Admin')).toBe('1')
+    expect(headers.get('X-Vestry-User')).toBeNull()
+  })
+
+  it('keeps local-app generated REST calls on local origin with cookie auth', async () => {
+    vi.stubEnv('VITE_VESTRY_RUNTIME_MODE', 'local_app')
+    const { calls } = captureFetch(async () => makeJsonResponse(200, { ok: true }))
+
+    await customFetch('/quant/deepscan', { method: 'POST', body: { horizon: 12 } })
+
+    expect(calls[0]?.url).toBe('/quant/deepscan')
+    const headers = new Headers(calls[0]?.init.headers)
+    expect(headers.get('Authorization')).toBeNull()
+    expect(headers.get('Content-Type')).toBe('application/json')
+    expect(headers.get('X-Vestry-User')).toBe('1')
+    expect(calls[0]?.init.credentials).toBe('include')
+    expect(localStorage.removeItem).toHaveBeenCalledWith('vestry_api_url')
+    expect(getSupabaseAccessTokenMock).not.toHaveBeenCalled()
   })
 
   it('does not add the user write header to generated reads', async () => {

@@ -2,7 +2,7 @@
  * Transactions Page
  *
  * A minimalist, typographic-centric journal interface.
- * Split view: Left for entry (focus), Right for history (context).
+ * Overview-aligned split view with history and quick entry.
  */
 
 import { AccountsWorkspaceHeader } from '@/components/accounts/AccountsWorkspaceHeader'
@@ -13,58 +13,57 @@ import {
   DialogHeader,
   DialogTitle,
 } from '@/components/ui/dialog'
+import { FloatingChatInputDock } from '@/pages/ChatPage/FloatingChatInputDock'
 import { useState } from 'react'
 
 import {
   AccountTransactionEditForm,
   QuickAddForm,
   TransactionList,
-  type TransactionParseResponse,
   type TransactionResponse,
   isBalanceReconciliationTransaction,
 } from '../../components/transactions'
 
 export function TransactionsPage() {
   const [editingTransaction, setEditingTransaction] = useState<TransactionResponse | null>(null)
-  const [prefillFromParse, setPrefillFromParse] = useState<TransactionParseResponse | null>(null)
   const [activeTag, setActiveTag] = useState<string>('all')
 
   const handleEdit = (transaction: TransactionResponse) => {
     if (isBalanceReconciliationTransaction(transaction)) return
     setEditingTransaction(transaction)
-    setPrefillFromParse(null)
-    window.scrollTo({ top: 0, behavior: 'smooth' })
-  }
-
-  const handleParsed = (parsed: TransactionParseResponse) => {
-    setPrefillFromParse(parsed)
-    setEditingTransaction(null)
-    window.scrollTo({ top: 0, behavior: 'smooth' })
   }
 
   return (
-    <div className="flex min-h-0 flex-1 flex-col overflow-hidden bg-white font-sans text-[16px] font-normal tracking-[-0.01em] text-zinc-900 selection:bg-zinc-900 selection:text-white lg:flex lg:flex-col">
+    <div className="flex min-h-0 w-full flex-1 flex-col bg-white font-sans text-[16px] font-normal tracking-[-0.01em] text-zinc-900 selection:bg-zinc-900 selection:text-white">
       <AccountsWorkspaceHeader breadcrumbs={[{ label: 'Transactions' }]} />
-      <main className="flex min-h-0 w-full flex-1 flex-col lg:min-h-0 lg:flex-row">
-        {/* Desktop: two independent scroll regions so wheel over the form does not scroll the list */}
-        <aside className="z-10 w-full select-none overflow-y-auto overscroll-y-contain border-b border-zinc-100 bg-white [&_input]:select-text [&_textarea]:select-text lg:h-full lg:min-h-0 lg:w-5/12 lg:shrink-0 lg:border-b-0 lg:border-r xl:w-1/3">
-          <QuickAddForm
-            prefillFromParse={prefillFromParse}
-            selectedTag={activeTag}
-            onSuccess={() => {
-              setPrefillFromParse(null)
-            }}
-            onClearPrefill={() => setPrefillFromParse(null)}
-            onParsed={handleParsed}
-          />
-        </aside>
 
-        <div className="flex-1 bg-white px-8 py-10 overscroll-y-contain lg:h-full lg:min-h-0 lg:overflow-y-auto lg:px-14 lg:py-14">
-          <div className="max-w-4xl mx-auto">
-            <TransactionList onEdit={handleEdit} activeTag={activeTag} onTagChange={setActiveTag} />
-          </div>
-        </div>
-      </main>
+      <div className="scrollbar-hide min-h-0 flex-1 overflow-y-auto xl:overflow-hidden">
+        <main
+          className="mx-auto grid min-h-full w-full max-w-[82rem] grid-cols-1 gap-4 p-3 select-none xl:h-full xl:min-h-0 xl:grid-cols-[minmax(0,56rem)_minmax(0,25rem)] [&_input]:select-text [&_textarea]:select-text"
+          aria-label="Transactions"
+        >
+          <section className="relative flex min-h-[calc(100vh-7rem)] w-full max-w-4xl flex-col overflow-visible xl:min-h-0">
+            <div className="scrollbar-hide -mx-2 min-h-0 flex-1 overflow-visible px-2 xl:overflow-y-auto xl:pr-3">
+              <div className="-mt-2 flex flex-col pb-40 pt-2">
+                <TransactionList
+                  onEdit={handleEdit}
+                  activeTag={activeTag}
+                  onTagChange={setActiveTag}
+                />
+              </div>
+            </div>
+
+            <FloatingChatInputDock />
+          </section>
+
+          <aside className="scrollbar-hide -mx-2 -mt-3 min-w-0 px-2 pt-3 xl:min-h-0 xl:overflow-y-auto">
+            <QuickAddForm
+              className="justify-start px-4 py-4 lg:px-4 lg:py-4"
+              selectedTag={activeTag}
+            />
+          </aside>
+        </main>
+      </div>
 
       <Dialog
         open={editingTransaction !== null}

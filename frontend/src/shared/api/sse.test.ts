@@ -1,6 +1,6 @@
 import { describe, expect, it, vi } from 'vitest'
 
-import { parseSseResponse } from './streaming'
+import { parseSseResponse } from './sse'
 
 const encoder = new TextEncoder()
 

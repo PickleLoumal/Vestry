@@ -62,4 +62,88 @@ describe('ReferenceList grouping by fact_scope', () => {
     expect(screen.getByText('Net Worth')).toBeInTheDocument()
     expect(screen.getByText('Liquid Assets')).toBeInTheDocument()
   })
+
+  it('renders recent spending read summary facts with the current fact row style', () => {
+    const facts: FactRow[] = [
+      fact({
+        id: 'q_012',
+        fact_scope: 'user_financial',
+        label: 'Recent spending total (HKD)',
+        display_value: 'HKD 2,504.60',
+        tool_name: 'ledger_recent_spending_read',
+        api_endpoint: 'GET /transactions/recent-spending',
+        group: 'recent_spending_summary',
+        field_path: 'currency_totals.0.amount',
+        metadata: {
+          metric_type: 'recent_spending_total',
+          transaction_count: 12,
+          period_start_date: '2026-07-01',
+          period_end_date: '2026-07-03',
+        },
+      }),
+    ]
+
+    render(<ReferenceList layout="page" facts={facts} />)
+
+    expect(screen.queryByText('q_012')).not.toBeInTheDocument()
+    expect(screen.getByText('Recent spending total')).toBeInTheDocument()
+    expect(screen.getByText('HKD 2,504.60')).toBeInTheDocument()
+    expect(screen.getByText('2026-07-01 to 2026-07-03')).toBeInTheDocument()
+    expect(screen.getByText('Recent spending lookup')).toBeInTheDocument()
+    expect(screen.queryByText('ledger_recent_spending_read')).not.toBeInTheDocument()
+    expect(screen.queryByText('GET /transactions/recent-spending')).not.toBeInTheDocument()
+  })
+
+  it('renders recent spending read transaction facts without the q-id column', () => {
+    const facts: FactRow[] = [
+      fact({
+        id: 'q_013',
+        fact_scope: 'user_financial',
+        label: 'Codex expense (2026-07-03)',
+        display_value: 'HKD 780.00',
+        tool_name: 'ledger_recent_spending_read',
+        api_endpoint: 'GET /transactions/recent-spending',
+        group: 'recent_spending_items',
+        field_path: 'items.0.amount',
+        metadata: {
+          transaction_description: 'Codex',
+          transaction_type: 'expense',
+          transaction_date: '2026-07-03',
+          account_name: 'HSBC Mastercard',
+          category: 'Daily Expenses',
+        },
+      }),
+    ]
+
+    render(<ReferenceList layout="page" facts={facts} />)
+
+    expect(screen.queryByText('q_013')).not.toBeInTheDocument()
+    expect(screen.getByText('Expense transaction')).toBeInTheDocument()
+    expect(screen.getByText('Codex')).toBeInTheDocument()
+    expect(screen.getByText('Daily Expenses')).toBeInTheDocument()
+    expect(screen.getByText('HSBC Mastercard')).toBeInTheDocument()
+    expect(screen.getByText('HKD 780.00')).toBeInTheDocument()
+  })
+
+  it('keeps unpresented facts on the same compact row structure', () => {
+    const facts: FactRow[] = [
+      fact({
+        id: 'q_999',
+        fact_scope: 'derived',
+        label: 'Legacy Metric',
+        display_value: '42 HKD',
+        tool_name: 'custom_read_tool',
+        calculation_method: 'Recorded value',
+      }),
+    ]
+
+    render(<ReferenceList layout="page" facts={facts} />)
+
+    expect(screen.queryByText('q_999')).not.toBeInTheDocument()
+    expect(screen.getByText('Legacy Metric')).toBeInTheDocument()
+    expect(screen.getByText('42 HKD')).toBeInTheDocument()
+    expect(screen.getByText('Custom Read Tool')).toBeInTheDocument()
+    expect(screen.getByText('Recorded value')).toBeInTheDocument()
+    expect(screen.queryByText('custom_read_tool')).not.toBeInTheDocument()
+  })
 })

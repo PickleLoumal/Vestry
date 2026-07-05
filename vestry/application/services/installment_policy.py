@@ -22,6 +22,17 @@ def quantize_money(value: Decimal | float | int | str) -> Decimal:
     return _decimal(value).quantize(_CENT)
 
 
+def _quantize_non_negative_money(
+    value: Decimal | float | int | str,
+    *,
+    field_name: str,
+) -> Decimal:
+    decimal_value = _decimal(value)
+    if decimal_value < _ZERO:
+        raise ValueError(f"{field_name} must be non-negative")
+    return decimal_value.quantize(_CENT)
+
+
 def normalize_frequency(frequency: str | None) -> str:
     normalized = (frequency or "monthly").strip().lower()
     if normalized in ALLOWED_INSTALLMENT_FREQUENCIES:
@@ -45,8 +56,14 @@ def derive_fee_inputs(
 ) -> tuple[Decimal, Decimal]:
     validate_installment_tenor(installments_total)
     if fee_total is not None and fee_per_period is not None:
-        total = quantize_money(fee_total)
-        per_period = quantize_money(fee_per_period)
+        total = _quantize_non_negative_money(
+            fee_total,
+            field_name="fee_total",
+        )
+        per_period = _quantize_non_negative_money(
+            fee_per_period,
+            field_name="fee_per_period",
+        )
         implied_total = quantize_money(per_period * Decimal(installments_total))
         if abs(implied_total - total) > FEE_INPUT_ROUNDING_TOLERANCE:
             raise ValueError(
@@ -58,14 +75,20 @@ def derive_fee_inputs(
         return (_ZERO, _ZERO)
 
     if fee_total is not None:
-        total = quantize_money(fee_total)
+        total = _quantize_non_negative_money(
+            fee_total,
+            field_name="fee_total",
+        )
         per_period = (total / Decimal(installments_total)).quantize(
             _CENT,
             rounding=ROUND_DOWN,
         )
         return (total, per_period)
 
-    per_period = quantize_money(fee_per_period or _ZERO)
+    per_period = _quantize_non_negative_money(
+        fee_per_period or _ZERO,
+        field_name="fee_per_period",
+    )
     total = quantize_money(per_period * Decimal(installments_total))
     return (total, per_period)
 
@@ -79,14 +102,24 @@ def resolve_fee_amount_for_payment(
 ) -> Decimal:
     validate_installment_tenor(installments_total)
     if fee_total is not None:
-        total = quantize_money(fee_total)
+        total = _quantize_non_negative_money(
+            fee_total,
+            field_name="fee_total",
+        )
     elif fee_per_period is not None:
-        total = quantize_money(_decimal(fee_per_period) * Decimal(installments_total))
+        per_period_input = _quantize_non_negative_money(
+            fee_per_period,
+            field_name="fee_per_period",
+        )
+        total = quantize_money(per_period_input * Decimal(installments_total))
     else:
         total = _ZERO
 
     if fee_per_period is not None:
-        base_per_period = quantize_money(fee_per_period)
+        base_per_period = _quantize_non_negative_money(
+            fee_per_period,
+            field_name="fee_per_period",
+        )
     elif total > 0:
         base_per_period = (total / Decimal(installments_total)).quantize(
             _CENT,

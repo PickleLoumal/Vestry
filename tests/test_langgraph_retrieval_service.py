@@ -278,7 +278,7 @@ def _build_knowledge_entries() -> list[KnowledgeEntry]:
         KnowledgeEntry(
             id="knowledge_1",
             category="cfo",
-            source="charlie",
+            source="finance_reference",
             title="Runway discipline",
             content="Aim to preserve at least 12 months of runway.",
             tags=["runway", "planning"],
@@ -674,7 +674,7 @@ async def test_canonical_metadata_remains_authoritative_over_upstream_metadata()
                 KnowledgeEntry(
                     id="knowledge_override",
                     category="cfo",
-                    source="charlie",
+                    source="finance_reference",
                     title="Capital discipline",
                     content="Keep a strong runway buffer.",
                     similarity=0.94,
@@ -736,7 +736,7 @@ async def test_canonical_metadata_remains_authoritative_over_upstream_metadata()
     assert knowledge_item.metadata["retrieval_source"] == "knowledge"
     assert knowledge_item.metadata["item_kind"] == "knowledge_entry"
     assert knowledge_item.metadata["category"] == "cfo"
-    assert knowledge_item.metadata["knowledge_source"] == "charlie"
+    assert knowledge_item.metadata["knowledge_source"] == "finance_reference"
     assert knowledge_item.metadata["upstream_metadata"] == {
         "category": "raw-category",
         "knowledge_source": "raw-source",
@@ -745,7 +745,7 @@ async def test_canonical_metadata_remains_authoritative_over_upstream_metadata()
         "custom_flag": "keep-me",
     }
     assert knowledge_item.provenance.metadata["category"] == "cfo"
-    assert knowledge_item.provenance.metadata["knowledge_source"] == "charlie"
+    assert knowledge_item.provenance.metadata["knowledge_source"] == "finance_reference"
 
     assert success_case_item.metadata["retrieval_source"] == "success_cases"
     assert success_case_item.metadata["item_kind"] == "success_cases"
@@ -797,7 +797,7 @@ async def test_default_selection_interleaves_by_source_instead_of_fanout_order()
                 KnowledgeEntry(
                     id="knowledge_top",
                     category="cfo",
-                    source="charlie",
+                    source="finance_reference",
                     title="Knowledge top",
                     content="knowledge",
                     similarity=0.93,
@@ -931,7 +931,7 @@ def test_retrieved_item_preserves_content_whitespace_while_normalizing_title_and
         KnowledgeEntry(
             id="knowledge_whitespace",
             category="cfo",
-            source="charlie",
+            source="finance_reference",
             title="  Runway   memo\t",
             content="Alpha\t\tBeta[ref:note]\n  Keep\tindent[[Runway:8.2 months:ledger]]",
             similarity=0.91,
@@ -966,7 +966,7 @@ def test_content_preservation_survives_selected_context_item_construction() -> N
         KnowledgeEntry(
             id="knowledge_edge_whitespace",
             category="cfo",
-            source="charlie",
+            source="finance_reference",
             title="Edge spacing",
             content="  lead line\n\tbody stays indented\t\ntrail space  ",
             similarity=0.88,

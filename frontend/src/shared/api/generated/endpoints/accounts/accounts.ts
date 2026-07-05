@@ -30,6 +30,7 @@ import type {
   AccountUpdateRequest,
   AccountUpdateResponse,
   CreditCardStatementCarryForwardRequest,
+  CreditCardStatementManualCloseRequest,
   CreditCardStatementPaymentRequest,
   CreditCardStatementPaymentResponse,
   CreditCardStatementResponse,
@@ -273,7 +274,7 @@ export const getListAccountReconciliationsAccountsAccountIdReconciliationsGetQue
   const queryFn: QueryFunction<
     Awaited<ReturnType<typeof listAccountReconciliationsAccountsAccountIdReconciliationsGet>>
   > = ({ signal }) =>
-    listAccountReconciliationsAccountsAccountIdReconciliationsGet(accountId, { signal })
+    listAccountReconciliationsAccountsAccountIdReconciliationsGet(accountId, signal)
 
   return { queryKey, queryFn, enabled: !!accountId, ...queryOptions } as UseQueryOptions<
     Awaited<ReturnType<typeof listAccountReconciliationsAccountsAccountIdReconciliationsGet>>,
@@ -484,7 +485,9 @@ export const getGetAccountReconciliationAccountsAccountIdReconciliationsReconcil
     > = ({ signal }) =>
       getAccountReconciliationAccountsAccountIdReconciliationsReconciliationIdGet(
         accountId,
-        reconciliationId, { signal })
+        reconciliationId,
+        signal
+      )
 
     return {
       queryKey,
@@ -725,7 +728,7 @@ export const getGetAccountPreviewAccountsAccountIdPreviewGetQueryOptions = <
 
   const queryFn: QueryFunction<
     Awaited<ReturnType<typeof getAccountPreviewAccountsAccountIdPreviewGet>>
-  > = ({ signal }) => getAccountPreviewAccountsAccountIdPreviewGet(accountId, { signal })
+  > = ({ signal }) => getAccountPreviewAccountsAccountIdPreviewGet(accountId, signal)
 
   return { queryKey, queryFn, enabled: !!accountId, ...queryOptions } as UseQueryOptions<
     Awaited<ReturnType<typeof getAccountPreviewAccountsAccountIdPreviewGet>>,
@@ -901,7 +904,7 @@ export const getReadAccountsSummaryAccountsReadSummaryGetQueryOptions = <
 
   const queryFn: QueryFunction<
     Awaited<ReturnType<typeof readAccountsSummaryAccountsReadSummaryGet>>
-  > = ({ signal }) => readAccountsSummaryAccountsReadSummaryGet({ signal })
+  > = ({ signal }) => readAccountsSummaryAccountsReadSummaryGet(signal)
 
   return { queryKey, queryFn, ...queryOptions } as UseQueryOptions<
     Awaited<ReturnType<typeof readAccountsSummaryAccountsReadSummaryGet>>,
@@ -1097,7 +1100,7 @@ export const getReadCreditCardStatementPreviewAccountsCreditCardsStatementPrevie
   const queryFn: QueryFunction<
     Awaited<ReturnType<typeof readCreditCardStatementPreviewAccountsCreditCardsStatementPreviewGet>>
   > = ({ signal }) =>
-    readCreditCardStatementPreviewAccountsCreditCardsStatementPreviewGet(params, { signal })
+    readCreditCardStatementPreviewAccountsCreditCardsStatementPreviewGet(params, signal)
 
   return { queryKey, queryFn, ...queryOptions } as UseQueryOptions<
     Awaited<
@@ -1310,7 +1313,7 @@ export const getListCreditCardStatementsAccountsAccountIdStatementsGetQueryOptio
 
   const queryFn: QueryFunction<
     Awaited<ReturnType<typeof listCreditCardStatementsAccountsAccountIdStatementsGet>>
-  > = ({ signal }) => listCreditCardStatementsAccountsAccountIdStatementsGet(accountId, { signal })
+  > = ({ signal }) => listCreditCardStatementsAccountsAccountIdStatementsGet(accountId, signal)
 
   return { queryKey, queryFn, enabled: !!accountId, ...queryOptions } as UseQueryOptions<
     Awaited<ReturnType<typeof listCreditCardStatementsAccountsAccountIdStatementsGet>>,
@@ -1708,6 +1711,159 @@ export const useUpdateCreditCardStatementCarryForwardAccountsAccountIdStatements
     return useMutation(mutationOptions, queryClient)
   }
 /**
+ * @summary Update Credit Card Statement Manual Close
+ */
+export type updateCreditCardStatementManualCloseAccountsAccountIdStatementsStatementIdManualClosePatchResponse200 =
+  {
+    data: CreditCardStatementResponse
+    status: 200
+  }
+
+export type updateCreditCardStatementManualCloseAccountsAccountIdStatementsStatementIdManualClosePatchResponse422 =
+  {
+    data: HTTPValidationError
+    status: 422
+  }
+
+export type updateCreditCardStatementManualCloseAccountsAccountIdStatementsStatementIdManualClosePatchResponseSuccess =
+  updateCreditCardStatementManualCloseAccountsAccountIdStatementsStatementIdManualClosePatchResponse200 & {
+    headers: Headers
+  }
+export type updateCreditCardStatementManualCloseAccountsAccountIdStatementsStatementIdManualClosePatchResponseError =
+  updateCreditCardStatementManualCloseAccountsAccountIdStatementsStatementIdManualClosePatchResponse422 & {
+    headers: Headers
+  }
+
+export type updateCreditCardStatementManualCloseAccountsAccountIdStatementsStatementIdManualClosePatchResponse =
+  | updateCreditCardStatementManualCloseAccountsAccountIdStatementsStatementIdManualClosePatchResponseSuccess
+  | updateCreditCardStatementManualCloseAccountsAccountIdStatementsStatementIdManualClosePatchResponseError
+
+export const getUpdateCreditCardStatementManualCloseAccountsAccountIdStatementsStatementIdManualClosePatchUrl =
+  (accountId: string, statementId: string) => {
+    return `/accounts/${accountId}/statements/${statementId}/manual-close`
+  }
+
+export const updateCreditCardStatementManualCloseAccountsAccountIdStatementsStatementIdManualClosePatch =
+  async (
+    accountId: string,
+    statementId: string,
+    creditCardStatementManualCloseRequest: CreditCardStatementManualCloseRequest,
+    options?: RequestInit
+  ): Promise<updateCreditCardStatementManualCloseAccountsAccountIdStatementsStatementIdManualClosePatchResponse> => {
+    return customFetch<updateCreditCardStatementManualCloseAccountsAccountIdStatementsStatementIdManualClosePatchResponse>(
+      getUpdateCreditCardStatementManualCloseAccountsAccountIdStatementsStatementIdManualClosePatchUrl(
+        accountId,
+        statementId
+      ),
+      {
+        ...options,
+        method: 'PATCH',
+        headers: { 'Content-Type': 'application/json', ...options?.headers },
+        body: JSON.stringify(creditCardStatementManualCloseRequest),
+      }
+    )
+  }
+
+export const getUpdateCreditCardStatementManualCloseAccountsAccountIdStatementsStatementIdManualClosePatchMutationOptions =
+  <TError = HTTPValidationError, TContext = unknown>(options?: {
+    mutation?: UseMutationOptions<
+      Awaited<
+        ReturnType<
+          typeof updateCreditCardStatementManualCloseAccountsAccountIdStatementsStatementIdManualClosePatch
+        >
+      >,
+      TError,
+      { accountId: string; statementId: string; data: CreditCardStatementManualCloseRequest },
+      TContext
+    >
+  }): UseMutationOptions<
+    Awaited<
+      ReturnType<
+        typeof updateCreditCardStatementManualCloseAccountsAccountIdStatementsStatementIdManualClosePatch
+      >
+    >,
+    TError,
+    { accountId: string; statementId: string; data: CreditCardStatementManualCloseRequest },
+    TContext
+  > => {
+    const mutationKey = [
+      'updateCreditCardStatementManualCloseAccountsAccountIdStatementsStatementIdManualClosePatch',
+    ]
+    const { mutation: mutationOptions } = options
+      ? options.mutation && 'mutationKey' in options.mutation && options.mutation.mutationKey
+        ? options
+        : { ...options, mutation: { ...options.mutation, mutationKey } }
+      : { mutation: { mutationKey } }
+
+    const mutationFn: MutationFunction<
+      Awaited<
+        ReturnType<
+          typeof updateCreditCardStatementManualCloseAccountsAccountIdStatementsStatementIdManualClosePatch
+        >
+      >,
+      { accountId: string; statementId: string; data: CreditCardStatementManualCloseRequest }
+    > = (props) => {
+      const { accountId, statementId, data } = props ?? {}
+
+      return updateCreditCardStatementManualCloseAccountsAccountIdStatementsStatementIdManualClosePatch(
+        accountId,
+        statementId,
+        data
+      )
+    }
+
+    return { mutationFn, ...mutationOptions }
+  }
+
+export type UpdateCreditCardStatementManualCloseAccountsAccountIdStatementsStatementIdManualClosePatchMutationResult =
+  NonNullable<
+    Awaited<
+      ReturnType<
+        typeof updateCreditCardStatementManualCloseAccountsAccountIdStatementsStatementIdManualClosePatch
+      >
+    >
+  >
+export type UpdateCreditCardStatementManualCloseAccountsAccountIdStatementsStatementIdManualClosePatchMutationBody =
+  CreditCardStatementManualCloseRequest
+export type UpdateCreditCardStatementManualCloseAccountsAccountIdStatementsStatementIdManualClosePatchMutationError =
+  HTTPValidationError
+
+/**
+ * @summary Update Credit Card Statement Manual Close
+ */
+export const useUpdateCreditCardStatementManualCloseAccountsAccountIdStatementsStatementIdManualClosePatch =
+  <TError = HTTPValidationError, TContext = unknown>(
+    options?: {
+      mutation?: UseMutationOptions<
+        Awaited<
+          ReturnType<
+            typeof updateCreditCardStatementManualCloseAccountsAccountIdStatementsStatementIdManualClosePatch
+          >
+        >,
+        TError,
+        { accountId: string; statementId: string; data: CreditCardStatementManualCloseRequest },
+        TContext
+      >
+    },
+    queryClient?: QueryClient
+  ): UseMutationResult<
+    Awaited<
+      ReturnType<
+        typeof updateCreditCardStatementManualCloseAccountsAccountIdStatementsStatementIdManualClosePatch
+      >
+    >,
+    TError,
+    { accountId: string; statementId: string; data: CreditCardStatementManualCloseRequest },
+    TContext
+  > => {
+    const mutationOptions =
+      getUpdateCreditCardStatementManualCloseAccountsAccountIdStatementsStatementIdManualClosePatchMutationOptions(
+        options
+      )
+
+    return useMutation(mutationOptions, queryClient)
+  }
+/**
  * Fetch a single account by ID.
 
 Args:
@@ -1778,7 +1934,7 @@ export const getGetAccountAccountsAccountIdGetQueryOptions = <
 
   const queryFn: QueryFunction<Awaited<ReturnType<typeof getAccountAccountsAccountIdGet>>> = ({
     signal,
-  }) => getAccountAccountsAccountIdGet(accountId, { signal })
+  }) => getAccountAccountsAccountIdGet(accountId, signal)
 
   return { queryKey, queryFn, enabled: !!accountId, ...queryOptions } as UseQueryOptions<
     Awaited<ReturnType<typeof getAccountAccountsAccountIdGet>>,
@@ -2179,7 +2335,7 @@ export const getListAccountsAccountsGetQueryOptions = <
 
   const queryFn: QueryFunction<Awaited<ReturnType<typeof listAccountsAccountsGet>>> = ({
     signal,
-  }) => listAccountsAccountsGet(params, { signal })
+  }) => listAccountsAccountsGet(params, signal)
 
   return { queryKey, queryFn, ...queryOptions } as UseQueryOptions<
     Awaited<ReturnType<typeof listAccountsAccountsGet>>,

@@ -35,3 +35,31 @@ def test_supabase_user_profiles_schema_is_owned_by_alembic_migration() -> None:
     assert "legacy_app_user_id" in text
     assert "ENABLE ROW LEVEL SECURITY" in text
     assert "current_setting('app.current_user_id', true)" in text
+
+
+def test_user_profiles_rls_allows_owner_scoped_bootstrap_insert() -> None:
+    migration_text = "\n".join(
+        path.read_text()
+        for path in sorted((ROOT / "alembic/versions").glob("*.py"))
+        if "user_profiles" in path.read_text()
+    )
+
+    assert "user_profiles_owner_insert" in migration_text
+    assert "FOR INSERT" in migration_text
+    assert (
+        "auth_user_id::text = current_setting('app.current_user_id', true)"
+        in migration_text
+    )
+
+
+def test_local_workspace_owner_schema_is_owned_by_alembic_migration() -> None:
+    migration = (
+        ROOT / "alembic/versions/20260628_0040_user_profiles_owner_insert_policy.py"
+    )
+    text = migration.read_text()
+
+    assert "op.create_table(" in text
+    assert '"local_workspace_owner"' in text
+    assert "auth_user_id" in text
+    assert "ck_local_workspace_owner_singleton" in text
+    assert "id = 1" in text

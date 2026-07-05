@@ -3,7 +3,7 @@ import { useEffect, useMemo, useState } from 'react'
 import type { DataReference, FactRow, VerifiedClaim } from '@/shared/api/streaming'
 import { cn } from '../../lib/utils'
 
-import { getPresentedFactDisplay } from './factDisplayPresenter'
+import { type FactMetaRow, getPresentedFactDisplay } from './factDisplayPresenter'
 
 /** Scope sections, in display order. Facts carry `fact_scope`; we group by it. */
 const SCOPE_ORDER = ['user_financial', 'external_market', 'derived'] as const
@@ -84,6 +84,33 @@ const formatTimestamp = (value: string): string => {
     hour: '2-digit',
     minute: '2-digit',
   })
+}
+
+const humanizeIdentifier = (value: string): string => {
+  return value
+    .replace(/^GET\s+/i, '')
+    .replace(/[/_-]+/g, ' ')
+    .replace(/\s+/g, ' ')
+    .trim()
+    .replace(/\b\w/g, (match) => match.toUpperCase())
+}
+
+const fallbackSourceLabel = (fact: FactRow): string | null => {
+  if (fact.tool_name) return humanizeIdentifier(fact.tool_name)
+  if (fact.api_endpoint) return humanizeIdentifier(fact.api_endpoint)
+  if (fact.source) return humanizeIdentifier(fact.source)
+  return null
+}
+
+const fallbackFactMetaRows = (fact: FactRow): FactMetaRow[] => {
+  const source = fallbackSourceLabel(fact)
+  const rows: Array<FactMetaRow | null> = [
+    source ? { label: 'Source', value: source } : null,
+    fact.calculation_method ? { label: 'Method', value: fact.calculation_method } : null,
+    fact.url ? { label: 'Website', value: extractDomain(fact.url) } : null,
+  ]
+
+  return rows.filter((row): row is FactMetaRow => row !== null)
 }
 
 const getScopedPanelId = (kind: 'fact' | 'ref', itemId: string, scopeId?: string): string => {
@@ -212,70 +239,37 @@ export const ReferenceList = ({
       )
     }
 
+    const metaRows = [
+      ...fallbackFactMetaRows(fact),
+      fact.query_timestamp
+        ? { label: 'Captured', value: formatTimestamp(fact.query_timestamp) }
+        : null,
+    ].filter((row): row is FactMetaRow => row !== null)
+
     return (
       <div
         key={fact.id}
         id={getScopedPanelId('fact', fact.id, scopeId)}
-        className={cn(
-          'flex gap-3 text-[12px] leading-relaxed scroll-mt-24',
-          isSelected && 'text-zinc-900'
-        )}
+        className={cn('text-[12px] leading-relaxed scroll-mt-24', isSelected && 'text-zinc-900')}
       >
-        <span className="w-20 shrink-0 font-mono text-[11px] text-zinc-400 tracking-tight">
-          {fact.id}
-        </span>
-
-        <div className="min-w-0 flex-1">
+        <div className="min-w-0">
           <div className="flex items-baseline gap-x-2">
             <span className="min-w-0 break-words text-zinc-700">{fact.label}</span>
-            <span
-              className={cn(
-                'font-mono text-[11px] tracking-tight',
-                sourceStyles[fact.source] ?? 'text-zinc-500'
-              )}
-            >
-              {fact.source}
-            </span>
             {verificationBadge(claimLookup.get(fact.id))}
             <span className="ml-auto shrink-0 pl-3 text-zinc-900 tabular-nums">
               {fact.display_value}
             </span>
           </div>
 
-          <div className="mt-1 flex flex-wrap gap-x-2 gap-y-1 text-[11px] text-zinc-500">
-            {fact.tool_name && <span className="font-mono tracking-tight">{fact.tool_name}</span>}
-            {fact.api_endpoint && (
-              <>
-                <span className="text-zinc-300">·</span>
-                <span className="font-mono tracking-tight">{fact.api_endpoint}</span>
-              </>
-            )}
-            {fact.calculation_method && (
-              <>
-                <span className="text-zinc-300">·</span>
-                <span>{fact.calculation_method}</span>
-              </>
-            )}
-            {fact.url && (
-              <>
-                <span className="text-zinc-300">·</span>
-                <a
-                  href={fact.url}
-                  target="_blank"
-                  rel="noopener noreferrer"
-                  className="hover:text-zinc-700 hover:underline"
-                >
-                  {extractDomain(fact.url)}
-                </a>
-              </>
-            )}
-            {fact.query_timestamp && (
-              <>
-                <span className="text-zinc-300">·</span>
-                <span>{formatTimestamp(fact.query_timestamp)}</span>
-              </>
-            )}
-          </div>
+          {metaRows.length > 0 && (
+            <div className="mt-1 flex flex-wrap gap-x-2 gap-y-1 text-[11px] text-zinc-500">
+              {metaRows.map((row) => (
+                <span key={row.label}>
+                  <span className="text-zinc-400">{row.label}:</span> {row.value}
+                </span>
+              ))}
+            </div>
+          )}
         </div>
       </div>
     )

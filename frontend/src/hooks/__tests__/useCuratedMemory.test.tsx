@@ -95,6 +95,7 @@ describe('useCuratedMemory Dream hooks', () => {
   afterEach(() => {
     globalThis.fetch = ORIGINAL_FETCH
     vi.unstubAllEnvs()
+    getSupabaseAccessTokenMock.mockReset()
     vi.useRealTimers()
   })
 
@@ -349,6 +350,29 @@ describe('subscribeDreamRunEvents', () => {
     }).done
 
     expect(events).toEqual([{ seq: 5, message: 'Inventory loaded' }])
+  })
+
+  it('uses local session cookies for Dream event streams in local-app mode', async () => {
+    vi.stubEnv('VITE_VESTRY_RUNTIME_MODE', 'local_app')
+    getSupabaseAccessTokenMock.mockResolvedValue('supabase-access-token')
+    const calls: Array<{ url: string; init: RequestInit }> = []
+    globalThis.fetch = (async (input: RequestInfo | URL, init: RequestInit = {}) => {
+      const url = typeof input === 'string' ? input : input.toString()
+      calls.push({ url, init })
+      return streamResponse([
+        'event: dream_run_event',
+        'data: {"run_id":"run-1","seq":6,"event":"run_completed","phase":null,"message":"Done","payload":{},"created_at":"2026-05-03T00:00:00Z"}',
+        '',
+      ])
+    }) as typeof globalThis.fetch
+
+    await subscribeDreamRunEvents('run-1', { onEvent: vi.fn() }).done
+
+    expect(calls[0]?.url).toBe('/memory/dream/runs/run-1/events')
+    const headers = new Headers(calls[0]?.init.headers)
+    expect(headers.get('Authorization')).toBeNull()
+    expect(calls[0]?.init.credentials).toBe('include')
+    expect(getSupabaseAccessTokenMock).not.toHaveBeenCalled()
   })
 
   it('ignores non-Dream SSE event names', async () => {

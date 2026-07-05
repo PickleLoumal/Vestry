@@ -5,6 +5,7 @@ Ledger repository for ledger CRUD operations.
 from __future__ import annotations
 
 from typing import Any
+from uuid import UUID
 
 from sqlalchemy import func, select
 
@@ -17,6 +18,11 @@ from vestry.ledger.repositories.base import LedgerRepositoryBase
 class LedgerRepository(LedgerRepositoryBase):
     """CRUD operations for ledgers."""
 
+    async def ensure_primary_ledger(self) -> UUID:
+        """Ensure the owner-scoped canonical ledger exists."""
+        async with session_scope() as session:
+            return await self._resolve_ledger_id(session)
+
     async def list_ledgers(self) -> list[dict[str, Any]]:
         async with session_scope() as session:
             query = select(LedgerModel).order_by(
@@ -25,13 +31,7 @@ class LedgerRepository(LedgerRepositoryBase):
             )
             if self._owner_user_id:
                 query = query.where(LedgerModel.owner_user_id == self._owner_user_id)
-            rows = (
-                (
-                    await session.execute(query)
-                )
-                .scalars()
-                .all()
-            )
+            rows = (await session.execute(query)).scalars().all()
             return [self._to_dict(row) for row in rows]
 
     async def get_ledger(self, ledger_id: str) -> dict[str, Any] | None:
@@ -88,7 +88,9 @@ class LedgerRepository(LedgerRepositoryBase):
                 return False
             total_query = select(func.count(LedgerModel.id))
             if self._owner_user_id:
-                total_query = total_query.where(LedgerModel.owner_user_id == self._owner_user_id)
+                total_query = total_query.where(
+                    LedgerModel.owner_user_id == self._owner_user_id
+                )
             total = await session.scalar(total_query)
             if int(total or 0) <= 1:
                 return False

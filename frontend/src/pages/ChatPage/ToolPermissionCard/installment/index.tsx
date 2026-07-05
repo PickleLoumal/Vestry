@@ -9,7 +9,7 @@ import { Badge } from '@/components/ui/badge'
 import { Checkbox } from '@/components/ui/checkbox'
 import { Label } from '@/components/ui/label'
 import { cn } from '@/lib/utils'
-import { ChevronDown, CreditCardIcon } from '@hugeicons/core-free-icons'
+import { ChevronDown, Clock03Icon, CreditCardIcon } from '@hugeicons/core-free-icons'
 import { HugeiconsIcon } from '@hugeicons/react'
 import type { ProposalGroupView, ProposalItemView } from '../../proposals/types'
 import { MoneyParts } from '../shared/MoneyParts'
@@ -280,8 +280,11 @@ export const renderInstallmentCard = (
                   variant="muted"
                   size="sm"
                   title={pf.tooltip}
-                  className="px-2 py-0.5"
+                  className="inline-flex items-center gap-1.5 px-2 py-0.5"
                 >
+                  {pf.key === 'auto_post' ? (
+                    <HugeiconsIcon icon={Clock03Icon} size={12} strokeWidth={2} aria-hidden />
+                  ) : null}
                   {pf.label}
                 </Badge>
               ))}

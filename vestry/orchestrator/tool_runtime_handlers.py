@@ -42,12 +42,16 @@ def build_runtime_tool_handlers(
                 return output
 
             materialized: list[dict[str, Any]] = []
+            materialized_ids: set[str] = set()
             for raw_fact in raw_facts:
                 if not isinstance(raw_fact, dict):
                     continue
                 fact_payload = dict(raw_fact)
                 fact_payload.setdefault("tool_name", _name)
                 fact_row = fact_collector.add(**fact_payload)
+                if fact_row.id in materialized_ids:
+                    continue
+                materialized_ids.add(fact_row.id)
                 materialized.append(fact_row.model_dump(mode="json"))
 
             enriched = dict(output)

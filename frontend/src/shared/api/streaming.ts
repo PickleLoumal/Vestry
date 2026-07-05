@@ -1,12 +1,8 @@
 /**
- * Streaming API helpers for the SSE-only chat runtime.
+ * Runtime event schemas shared by the resident WebSocket chat runtime.
  */
 
 import { z } from 'zod'
-
-import { getSupabaseAccessToken } from '@/lib/supabaseClient'
-import { getApiBaseUrl } from './runtime'
-import type { SseParserOptions } from './sse'
 
 export const FactSourceSchema = z.enum(['quant', 'calc', 'scout'])
 export const FactKindSchema = z.enum([
@@ -208,79 +204,8 @@ export type SourceRow = z.infer<typeof SourceRowSchema>
 export type UsageSummary = z.infer<typeof UsageSummarySchema>
 export type ApprovalRow = z.infer<typeof ApprovalRowSchema>
 export type DataReference = z.infer<typeof DataReferenceSchema>
-export type StreamParserOptions = SseParserOptions
-
-export async function parseSseResponse(
-  response: Response,
-  options: StreamParserOptions
-): Promise<void> {
-  const { parseSseResponse: parseSse } = await import('./sse')
-  await parseSse(response, options)
-}
-
-export interface StreamRequestOptions {
-  baseUrl?: string
-  headers?: Record<string, string>
-  signal?: AbortSignal
-  accept?: string
-}
-
-export async function createStreamRequest(
-  endpoint: string,
-  body: Record<string, unknown>,
-  options: StreamRequestOptions = {}
-): Promise<Response> {
-  const { baseUrl = '', headers = {}, signal, accept = 'text/event-stream' } = options
-  const resolvedHeaders = new Headers({
-    'Content-Type': 'application/json',
-    Accept: accept,
-    ...headers,
-  })
-  const accessToken = await getSupabaseAccessToken()
-  if (accessToken && !resolvedHeaders.has('Authorization')) {
-    resolvedHeaders.set('Authorization', `Bearer ${accessToken}`)
-  }
-
-  return fetch(`${baseUrl}${endpoint}`, {
-    method: 'POST',
-    headers: resolvedHeaders,
-    body: JSON.stringify(body),
-    signal,
-    credentials: 'omit',
-  })
-}
-
-export interface UseAgentStreamOptions extends StreamParserOptions {
-  baseUrl?: string
-  token?: string
-}
-
-export async function streamAgentChat(
-  options: {
-    endpoint: string
-    body: Record<string, unknown>
-    token?: string
-    baseUrl?: string
-    signal?: AbortSignal
-  } & StreamParserOptions
-): Promise<void> {
-  const { endpoint, body, token, baseUrl, signal, ...parserOptions } = options
-  const resolvedBaseUrl = baseUrl ?? getApiBaseUrl()
-
-  const headers: Record<string, string> = {}
-
-  const response = await createStreamRequest(endpoint, body, {
-    baseUrl: resolvedBaseUrl,
-    headers,
-    signal,
-    accept: 'text/event-stream',
-  })
-
-  await parseSseResponse(response, parserOptions)
-}
 
 export type {
-  AnalysisSseEvent,
   AnswerDeltaEvent,
   ArtifactEvent,
   ArtifactPayload,
@@ -298,7 +223,6 @@ export type {
   RunStartedEvent,
   RuntimeEnvelope,
   RuntimeStreamEvent,
-  SseParserOptions,
   TokenUsage,
   ToolCallEvent,
   ToolPermissionRequestEvent,

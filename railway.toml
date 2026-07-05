@@ -4,7 +4,7 @@ dockerfilePath = "Dockerfile.brain"
 
 [deploy]
 healthcheckPath = "/health"
-healthcheckTimeout = 300
-preDeployCommand = "sh -c 'export LEDGER_DB_MODE=cloud; export LEDGER_DB_CLOUD_DSN=\"${LEDGER_MIGRATION_DB_DSN:-${DATABASE_URL:-}}\"; export LEDGER_DB_CLOUD_SCHEMA=\"${LEDGER_DB_CLOUD_SCHEMA:-app}\"; if [ -z \"$LEDGER_DB_CLOUD_DSN\" ]; then echo \"Missing migration DB DSN: set LEDGER_MIGRATION_DB_DSN or DATABASE_URL\" >&2; exit 1; fi; alembic upgrade head'"
+healthcheckTimeout = 120
+startCommand = "sh -c 'export VESTRY_RUNTIME_MODE=public_site; uvicorn vestry.presentation.app:app --host 0.0.0.0 --port ${PORT:-8000}'"
 restartPolicyType = "ON_FAILURE"
 restartPolicyMaxRetries = 3

@@ -18,6 +18,7 @@ import type { QuantMetricsLiquidAssetsBreakdown } from './quantMetricsLiquidAsse
 import type { QuantMetricsAvgMonthlyIncome } from './quantMetricsAvgMonthlyIncome'
 import type { QuantMetricsAvgMonthlyExpense } from './quantMetricsAvgMonthlyExpense'
 import type { QuantMetricsAvgMonthlyNetFlow } from './quantMetricsAvgMonthlyNetFlow'
+import type { QuantMetricsResilienceFloor } from './quantMetricsResilienceFloor'
 import type { QuantMetricsSavingsRate } from './quantMetricsSavingsRate'
 import type { QuantMetricsMonthlySnapshots } from './quantMetricsMonthlySnapshots'
 import type { QuantMetricsAccountActivity } from './quantMetricsAccountActivity'
@@ -46,6 +47,7 @@ export interface QuantMetrics {
   avg_monthly_income?: QuantMetricsAvgMonthlyIncome
   avg_monthly_expense?: QuantMetricsAvgMonthlyExpense
   avg_monthly_net_flow?: QuantMetricsAvgMonthlyNetFlow
+  resilience_floor?: QuantMetricsResilienceFloor
   savings_rate?: QuantMetricsSavingsRate
   monthly_snapshots?: QuantMetricsMonthlySnapshots
   account_activity?: QuantMetricsAccountActivity

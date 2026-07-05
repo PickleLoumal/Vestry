@@ -6,7 +6,7 @@ Replaces linear runway calculation with multi-scenario DAG-based projections.
 
 from __future__ import annotations
 
-from typing import TYPE_CHECKING, Literal
+from typing import TYPE_CHECKING
 
 import numpy as np
 
@@ -24,8 +24,35 @@ from vestry.agents.quant.engines.models import (
     SpendingRiskAssessment,
 )
 
+MAX_MONTE_CARLO_SIMULATIONS = 50_000
+MAX_MONTE_CARLO_MONTHS = 360
+
 if TYPE_CHECKING:
     from vestry.agents.quant.engines.market_data import MarketDataEngine
+
+
+def validate_monte_carlo_controls(
+    *,
+    num_simulations: int,
+    months: int,
+) -> tuple[int, int]:
+    try:
+        simulations = int(num_simulations)
+        horizon_months = int(months)
+    except (TypeError, ValueError) as exc:
+        raise ValueError("num_simulations and months must be integers") from exc
+
+    if simulations < 1 or simulations > MAX_MONTE_CARLO_SIMULATIONS:
+        raise ValueError(
+            "num_simulations must be between 1 and "
+            f"{MAX_MONTE_CARLO_SIMULATIONS}"
+        )
+    if horizon_months < 1 or horizon_months > MAX_MONTE_CARLO_MONTHS:
+        raise ValueError(
+            "months must be between 1 and "
+            f"{MAX_MONTE_CARLO_MONTHS}"
+        )
+    return simulations, horizon_months
 
 
 def _create_liquidity_runway_model():
@@ -504,11 +531,14 @@ class CashFlowEngine:
             - percentile_95: 95th percentile (best case)
             - num_simulations: Number of simulations run
         """
-        years = months // 12
+        num_simulations, months = validate_monte_carlo_controls(
+            num_simulations=num_simulations,
+            months=months,
+        )
         
         # Run Monte Carlo simulation
         bankruptcy_prob, final_assets, yearly_paths = self._monte_carlo_bankruptcy_detailed(
-            liquid_assets, monthly_income, monthly_expense, num_simulations, years
+            liquid_assets, monthly_income, monthly_expense, num_simulations, months
         )
         
         return {
@@ -526,7 +556,7 @@ class CashFlowEngine:
         monthly_income: float,
         monthly_expense: float,
         iterations: int,
-        years: int,
+        months: int,
     ) -> tuple[float, list[float], list[dict[str, float]]]:
         """
         Run Monte Carlo simulation for bankruptcy probability.
@@ -536,12 +566,14 @@ class CashFlowEngine:
         Returns:
             Tuple of (bankruptcy_probability, list of final assets, yearly_paths with p10/p50/p90)
         """
-        months = years * 12
         bankruptcies = 0
         final_assets_list = []
         
         # Track assets at each year-end for all simulations
-        yearly_snapshots: list[list[float]] = [[] for _ in range(years + 1)]  # year 0 to N
+        last_year_bucket = (months + 11) // 12
+        yearly_snapshots: list[list[float]] = [
+            [] for _ in range(last_year_bucket + 1)
+        ]
 
         # Volatility assumptions (calibrated for stable employment)
         income_volatility = 0.05  # 5% monthly income volatility (was 10%)
@@ -573,13 +605,13 @@ class CashFlowEngine:
                     went_bankrupt = True
                     # Fill remaining years with 0
                     current_year = (month // 12) + 1
-                    for y in range(current_year, years + 1):
+                    for y in range(current_year, last_year_bucket + 1):
                         yearly_snapshots[y].append(0.0)
                     break
                 
                 # Record year-end snapshots
-                if (month + 1) % 12 == 0:
-                    year_idx = (month + 1) // 12
+                if (month + 1) % 12 == 0 or month + 1 == months:
+                    year_idx = min((month + 12) // 12, last_year_bucket)
                     yearly_snapshots[year_idx].append(assets)
 
             # If didn't go bankrupt, record final assets
@@ -590,7 +622,7 @@ class CashFlowEngine:
 
         # Calculate percentiles for each year
         yearly_paths = []
-        for year_idx in range(years + 1):
+        for year_idx in range(last_year_bucket + 1):
             snapshots = yearly_snapshots[year_idx]
             if snapshots:
                 yearly_paths.append({
@@ -641,17 +673,14 @@ class CashFlowEngine:
         # 3. Post-Expense State
         liquid_post = current_liquid_assets - buffered_cost
         runway_post = 9999.0
-        theoretical_runway_post = 9999.0
 
         status = "Safe"
 
         if liquid_post <= 0:
             runway_post = 0.0
-            theoretical_runway_post = 0.0
             status = "Bankrupt"
         elif effective_burn > 0:
             runway_post = liquid_post / effective_burn
-            theoretical_runway_post = 9999.0 if monthly_burn <= 0 else runway_post
 
             # Status Logic based on 6-month safety line
             if runway_post < 3:

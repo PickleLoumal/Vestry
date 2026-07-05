@@ -22,7 +22,8 @@ import {
   useUpdateInstallment,
 } from '@/components/installments'
 import { Button } from '@/components/ui/Button'
-import { Card, CardContent } from '@/components/ui/Card'
+import { Card } from '@/components/ui/Card'
+import { MetricCard } from '@/components/ui/MetricCard'
 import { Alert, AlertDescription, AlertTitle } from '@/components/ui/alert'
 import { Separator } from '@/components/ui/separator'
 import { Skeleton } from '@/components/ui/skeleton'
@@ -331,10 +332,7 @@ export function InstallmentsPage() {
 
   return (
     <div className="flex min-h-0 w-full flex-1 flex-col bg-white font-sans text-foreground">
-      <AccountsWorkspaceHeader
-        breadcrumbs={[{ label: 'Installments' }]}
-        actions={headerActions}
-      />
+      <AccountsWorkspaceHeader breadcrumbs={[{ label: 'Installments' }]} actions={headerActions} />
 
       <div className="min-h-0 flex-1 overflow-y-auto">
         <main
@@ -377,22 +375,14 @@ export function InstallmentsPage() {
           {isLoading ? (
             <div className="grid items-start gap-4 sm:grid-cols-2 xl:grid-cols-4">
               {[0, 1, 2, 3].map((index) => (
-                <Card
+                <MetricCard
                   key={index}
-                  className="border-zinc-200/50 bg-[#F7F7F7] px-1.5 pb-1.5 pt-0 text-left shadow-none"
+                  label={<Skeleton className="h-3 w-24 rounded-md bg-zinc-200/80" />}
+                  contentClassName="flex h-[130px] flex-col justify-between p-4"
                 >
-                  <div className="flex flex-col">
-                    <div className="flex h-[29px] items-center px-1">
-                      <Skeleton className="h-3 w-24 rounded-md bg-zinc-200/80" />
-                    </div>
-                    <Card className="border-zinc-200/80 bg-white shadow-sm">
-                      <CardContent className="flex h-[130px] flex-col justify-between p-4">
-                        <Skeleton className="h-9 w-32 rounded-lg" />
-                        <Skeleton className="h-3 w-40 rounded" />
-                      </CardContent>
-                    </Card>
-                  </div>
-                </Card>
+                  <Skeleton className="h-9 w-32 rounded-lg" />
+                  <Skeleton className="h-3 w-40 rounded" />
+                </MetricCard>
               ))}
             </div>
           ) : (

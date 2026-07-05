@@ -7,6 +7,8 @@ import type { AccountOption } from '@/components/transactions/types'
 import { Button } from '@/components/ui/Button'
 import { Badge } from '@/components/ui/badge'
 import { cn } from '@/lib/utils'
+import { Clock03Icon } from '@hugeicons/core-free-icons'
+import { HugeiconsIcon } from '@hugeicons/react'
 import type { ProposalItemView } from '../../proposals/types'
 import { MoneyDisplayParts } from '../shared/MoneyParts'
 import { type ProposalLedgerDraftCtx, renderSubscriptionDraftControl } from '../shared/controls'
@@ -635,11 +637,14 @@ export const renderSubscriptionCard = (
                     variant="muted"
                     size="sm"
                     className={cn(
-                      'px-2 py-0.5',
+                      'inline-flex items-center gap-1.5 px-2 py-0.5',
                       badge.state === 'new' && 'bg-emerald-50 text-emerald-700',
                       badge.state === 'changed' && 'bg-amber-50 text-amber-700'
                     )}
                   >
+                    {badge.key === 'auto_post' ? (
+                      <HugeiconsIcon icon={Clock03Icon} size={12} strokeWidth={2} aria-hidden />
+                    ) : null}
                     {badge.label}
                   </Badge>
                 )

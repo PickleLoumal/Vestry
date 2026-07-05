@@ -281,61 +281,6 @@ class LedgerTransactionRepository(LedgerRepositoryBase):
         )
         return list(result["items"])
 
-    async def get_raw_page(self, page: int = 1, limit: int = 50) -> dict[str, Any]:
-        transactions, total = await self.get_page(page=page, limit=limit)
-        data = []
-        for tx in transactions:
-            data.append(
-                {
-                    "id": tx.id,
-                    "attributes": {
-                        "type": tx.transaction_type.value,
-                        "date": tx.date.isoformat(),
-                        "description": tx.description,
-                        "transactions": [
-                            {
-                                "amount": str(tx.amount),
-                                "currency_code": tx.currency,
-                                "journal_entry_id": tx.journal_entry_id,
-                                "entry_kind": tx.entry_kind,
-                                "original_amount": str(tx.original_amount)
-                                if tx.original_amount is not None
-                                else None,
-                                "original_currency": tx.original_currency,
-                                "settled_amount": str(tx.settled_amount)
-                                if tx.settled_amount is not None
-                                else None,
-                                "settled_currency": tx.settled_currency,
-                                "executed_fx_rate": str(tx.executed_fx_rate)
-                                if tx.executed_fx_rate is not None
-                                else None,
-                                "fx_fee_amount": str(tx.fx_fee_amount)
-                                if tx.fx_fee_amount is not None
-                                else None,
-                                "fx_fee_currency": tx.fx_fee_currency,
-                                "fx_rate_source": tx.fx_rate_source,
-                                "source_name": tx.source_account,
-                                "destination_name": tx.destination_account,
-                                "category_name": tx.category,
-                                "tags": tx.tags,
-                                "type": tx.transaction_type.value,
-                                "date": tx.date.isoformat(),
-                            }
-                        ],
-                    },
-                }
-            )
-        return {
-            "data": data,
-            "meta": {
-                "pagination": {
-                    "current_page": max(1, page),
-                    "per_page": max(1, limit),
-                    "total": total,
-                }
-            },
-        }
-
     async def create_transaction(
         self,
         transaction_type: str,

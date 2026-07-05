@@ -1141,6 +1141,8 @@ class QuantAgent:
                     expense_mtd_raw,
                     income_1m_raw,
                     income_mtd_raw,
+                    necessary_cash_flow,
+                    resilience_floor_inputs,
                 ) = await asyncio.gather(
                     _timed("monthly_cashflow", repo.get_monthly_cashflow(cash_flow_months, tag=tag_norm)),
                     _timed("category_breakdown_expense", repo.get_category_breakdown("Expense", tag=tag_norm)),
@@ -1149,6 +1151,14 @@ class QuantAgent:
                     _timed("expense_mtd_vs_prior", repo.get_expense_mtd_vs_prior_mtd(tag_norm)),
                     _timed("income_daily_windows_1m", repo.get_income_daily_windows_1m(tag_norm, anchor_date=overview_anchor)),
                     _timed("income_mtd_vs_prior", repo.get_income_mtd_vs_prior_mtd(tag_norm)),
+                    _timed(
+                        "necessary_fixed_cashflow",
+                        repo.get_monthly_cashflow(cash_flow_months, tag="Fixed Expenses"),
+                    ),
+                    _timed(
+                        "resilience_floor_inputs",
+                        repo.get_resilience_floor_inputs(as_of=overview_anchor, horizon_days=30),
+                    ),
                 )
                 parallel_elapsed_ms = int((time.time() - query_start) * 1000)
                 logger.info("quant_parallel_block_complete", elapsed_ms=parallel_elapsed_ms)
@@ -1197,6 +1207,60 @@ class QuantAgent:
                     avg_income = 0.0
 
                 avg_net = avg_income - avg_expense
+                cash_flow_periods = [str(row.get("period") or "") for row in cash_flow]
+                necessary_by_period = {
+                    str(row.get("period") or ""): float(row.get("expense", 0.0) or 0.0)
+                    for row in necessary_cash_flow
+                }
+                if cash_flow_periods:
+                    necessary_monthly_expense = sum(
+                        necessary_by_period.get(period, 0.0) for period in cash_flow_periods
+                    ) / len(cash_flow_periods)
+                elif necessary_by_period:
+                    necessary_monthly_expense = sum(necessary_by_period.values()) / len(
+                        necessary_by_period
+                    )
+                else:
+                    necessary_monthly_expense = 0.0
+
+                target_months = resilience_floor_inputs.get("target_months")
+                resilience_floor = None
+                if target_months is not None:
+                    target_months_float = float(target_months)
+                    upcoming_30d = float(
+                        resilience_floor_inputs.get("upcoming_deterministic_payments_30d", 0.0)
+                        or 0.0
+                    )
+                    debt_service_30d = float(
+                        resilience_floor_inputs.get("minimum_debt_service_30d", 0.0) or 0.0
+                    )
+                    floor_value = (
+                        necessary_monthly_expense * target_months_float
+                        + upcoming_30d
+                        + debt_service_30d
+                    )
+                    resilience_floor = {
+                        "value": round(floor_value, 2),
+                        "currency": resilience_floor_inputs.get(
+                            "currency", net_worth.get("reporting_currency", "HKD")
+                        ),
+                        "necessary_monthly_expense": round(necessary_monthly_expense, 2),
+                        "target_months": target_months_float,
+                        "upcoming_deterministic_payments_30d": round(upcoming_30d, 2),
+                        "minimum_debt_service_30d": round(debt_service_30d, 2),
+                        "horizon_days": int(resilience_floor_inputs.get("horizon_days", 30) or 30),
+                        "as_of": str(
+                            resilience_floor_inputs.get(
+                                "as_of",
+                                (overview_anchor or date.today()).isoformat(),
+                            )
+                        ),
+                        "method": (
+                            "necessary_monthly_expense * target_months "
+                            "+ upcoming_deterministic_payments_30d "
+                            "+ minimum_debt_service_30d"
+                        ),
+                    }
 
                 burn_series = [max(-cf["net"], 0.0) for cf in cash_flow]
                 if cash_flow_series:
@@ -1392,6 +1456,7 @@ class QuantAgent:
                     expense_mtd_month=expense_mtd_raw,
                     income_overview_1m=income_1m_raw,
                     income_mtd_month=income_mtd_raw,
+                    resilience_floor=resilience_floor,
                 )
 
             except Exception as e:

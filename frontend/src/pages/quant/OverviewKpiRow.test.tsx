@@ -64,7 +64,7 @@ describe('buildExpenseKpiBlock', () => {
     expect(screen.getAllByText('/')).toHaveLength(2)
     expect(
       screen.getByRole('img', {
-        name: /Daily budget pace HK\$322\.22, spent HK\$100\.00/,
+        name: /Daily budget pace 322\.22 HKD, spent 100\.00 HKD/,
       })
     ).toBeInTheDocument()
     expect(

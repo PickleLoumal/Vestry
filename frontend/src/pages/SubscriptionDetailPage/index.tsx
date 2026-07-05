@@ -16,7 +16,7 @@ import {
 } from '@/components/subscriptions'
 import { useAccountsForType } from '@/components/transactions/api'
 import { Button } from '@/components/ui/Button'
-import { Card, CardContent } from '@/components/ui/Card'
+import { MetricCard } from '@/components/ui/MetricCard'
 import { Alert, AlertDescription, AlertTitle } from '@/components/ui/alert'
 import {
   AlertDialog,
@@ -141,20 +141,14 @@ export function SubscriptionDetailPage() {
         <main className="min-h-0 flex-1 overflow-y-auto p-6 lg:p-8">
           <div className="grid items-start gap-4 sm:grid-cols-2 xl:grid-cols-4">
             {[0, 1, 2, 3].map((i) => (
-              <Card
+              <MetricCard
                 key={i}
-                className="border-zinc-200/50 bg-[#F7F7F7] px-1.5 pb-1.5 pt-0 shadow-none"
+                label={<Skeleton className="h-3 w-24 rounded-md bg-zinc-200/80" />}
+                contentClassName="flex h-[130px] flex-col justify-between p-4"
               >
-                <div className="flex h-[29px] items-center px-1">
-                  <Skeleton className="h-3 w-24 rounded-md bg-zinc-200/80" />
-                </div>
-                <Card className="border-zinc-200/80 bg-white shadow-sm">
-                  <CardContent className="flex h-[130px] flex-col justify-between p-4">
-                    <Skeleton className="h-9 w-32 rounded-lg" />
-                    <Skeleton className="h-3 w-40 rounded" />
-                  </CardContent>
-                </Card>
-              </Card>
+                <Skeleton className="h-9 w-32 rounded-lg" />
+                <Skeleton className="h-3 w-40 rounded" />
+              </MetricCard>
             ))}
           </div>
         </main>
@@ -454,7 +448,7 @@ export function SubscriptionDetailPage() {
                           </p>
                         </div>
                         <p className="whitespace-nowrap text-[13px] font-medium tabular-nums text-zinc-900">
-                          {formatMoney(charge.amount, charge.transaction.currency)}
+                          {formatMoney(charge.amount, charge.currency)}
                         </p>
                       </li>
                     ))}

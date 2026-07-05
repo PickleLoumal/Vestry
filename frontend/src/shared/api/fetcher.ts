@@ -14,7 +14,13 @@
 
 import { getSupabaseAccessToken } from '@/lib/supabaseClient'
 import type { ZodError, ZodSchema } from 'zod'
-import { getApiBaseUrl } from './runtime'
+import { getApiBaseUrl, isLocalAppMode } from './runtime'
+
+const UNSAFE_METHODS = new Set(['POST', 'PUT', 'PATCH', 'DELETE'])
+
+function isAdminPath(url: string): boolean {
+  return url === '/admin' || url.startsWith('/admin/')
+}
 
 /**
  * Custom error class for API errors.
@@ -109,12 +115,15 @@ export async function customFetch<TResponse>(
   ) {
     headers.set('Content-Type', 'application/json')
   }
-  const accessToken = await getSupabaseAccessToken()
+  const accessToken = isLocalAppMode() ? null : await getSupabaseAccessToken()
   if (accessToken && !headers.has('Authorization')) {
     headers.set('Authorization', `Bearer ${accessToken}`)
   }
   const method = String(restOptions.method ?? 'GET').toUpperCase()
-  if (!['GET', 'HEAD', 'OPTIONS'].includes(method) && !headers.has('X-Vestry-User')) {
+  const isUnsafe = UNSAFE_METHODS.has(method)
+  if (isUnsafe && isAdminPath(url) && !headers.has('X-Vestry-Admin')) {
+    headers.set('X-Vestry-Admin', '1')
+  } else if (isUnsafe && !headers.has('X-Vestry-User')) {
     headers.set('X-Vestry-User', '1')
   }
 
@@ -131,7 +140,7 @@ export async function customFetch<TResponse>(
   const requestInit: RequestInit = {
     ...restOptions,
     headers,
-    credentials: restOptions.credentials ?? 'omit',
+    credentials: restOptions.credentials ?? (isLocalAppMode() ? 'include' : 'omit'),
     signal,
     ...(requestBody !== undefined && { body: requestBody }),
   }

@@ -51,6 +51,7 @@ describe('userClient', () => {
   afterEach(() => {
     globalThis.fetch = ORIGINAL_FETCH
     vi.unstubAllGlobals()
+    vi.unstubAllEnvs()
     getSupabaseAccessTokenMock.mockReset()
   })
 
@@ -63,6 +64,32 @@ describe('userClient', () => {
     const headers = new Headers(calls[0]?.init.headers)
     expect(headers.get('Authorization')).toBe('Bearer supabase-access-token')
     expect(calls[0]?.init.credentials).toBe('omit')
+  })
+
+  it('uses local session cookies and clears stale remote API base in local-app mode', async () => {
+    vi.stubEnv('VITE_VESTRY_RUNTIME_MODE', 'local_app')
+    const { calls } = captureFetch(async () => makeJsonResponse(200, { ok: true }))
+
+    await userClient.get('/auth/me')
+
+    expect(calls[0]?.url).toBe('/auth/me')
+    const headers = new Headers(calls[0]?.init.headers)
+    expect(headers.get('Authorization')).toBeNull()
+    expect(calls[0]?.init.credentials).toBe('include')
+    expect(localStorage.removeItem).toHaveBeenCalledWith('vestry_api_url')
+    expect(getSupabaseAccessTokenMock).not.toHaveBeenCalled()
+  })
+
+  it('sends Supabase bearer and bootstrap mode header for local-app login bootstrap', async () => {
+    vi.stubEnv('VITE_VESTRY_RUNTIME_MODE', 'local_app')
+    const { calls } = captureFetch(async () => makeJsonResponse(200, { ok: true }))
+
+    await userClient.get('/auth/me', { authMode: 'supabase-bootstrap' })
+
+    const headers = new Headers(calls[0]?.init.headers)
+    expect(headers.get('Authorization')).toBe('Bearer supabase-access-token')
+    expect(headers.get('X-Vestry-Auth-Mode')).toBe('supabase-bootstrap')
+    expect(calls[0]?.init.credentials).toBe('include')
   })
 
   it('does not set JSON content-type for avatar FormData upload', async () => {

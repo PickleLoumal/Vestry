@@ -1,18 +1,13 @@
-"""Live LangGraph SSE contract coverage plus isolated legacy helper regressions."""
+"""Isolated legacy SSE helper regressions plus WS hard-cut route guards."""
 
 from __future__ import annotations
 
 import json
-from typing import Annotated, get_args, get_origin, get_type_hints
 
 from vestry.application.services.analysis import AnalysisService
 from vestry.application.services.pipeline import build_done_event, to_sse
 from vestry.presentation.app import app
-from vestry.presentation.routers.agents import (
-    _runtime_event_to_sse,
-    analyze_sse,
-    router as agents_router,
-)
+from vestry.presentation.routers.agents import router as agents_router
 from vestry.presentation.schemas.streaming import (
     FactRow,
     SourceRow,
@@ -20,8 +15,6 @@ from vestry.presentation.schemas.streaming import (
     SseDonePayload,
     SseTextPayload,
 )
-from vestry.runtime import RunStartedEvent
-from vestry.runtime.chat_service import LangGraphChatService
 
 
 def test_legacy_pipeline_to_sse_text_single_line_compact_json() -> None:
@@ -121,84 +114,22 @@ def test_legacy_pipeline_build_done_event_fields() -> None:
     assert "markdown_compat" not in dumped
 
 
-def _parse_sse_frame(frame: str) -> tuple[str, dict[str, object]]:
-    lines = [ln for ln in frame.split("\n") if ln]
-    assert len(lines) == 2
-    assert lines[0].startswith("event: ")
-    assert lines[1].startswith("data: ")
-    return lines[0].removeprefix("event: "), json.loads(lines[1][len("data: ") :])
-
-
-def test_runtime_event_to_sse_emits_runtime_event_name_and_payload() -> None:
-    frame = _runtime_event_to_sse(
-        RunStartedEvent(
-            run_id="run-123",
-            sequence=0,
-            graph="vestry_langgraph",
-            input="How is my runway?",
-            thread_id="session-123",
-        )
-    )
-
-    event_name, payload = _parse_sse_frame(frame)
-    assert event_name == "run_started"
-    assert payload["event"] == "run_started"
-    assert payload["run_id"] == "run-123"
-    assert payload["thread_id"] == "session-123"
-
-
 def test_analysis_service_is_history_only_surface() -> None:
     assert not hasattr(AnalysisService, "deep_scan_stream")
 
 
-def test_agents_router_exposes_only_sse_chat_stream() -> None:
+def test_agents_router_exposes_ws_chat_stream_without_legacy_sse() -> None:
     route_paths = {route.path for route in agents_router.routes}
-    assert "/analyze/sse" in route_paths
+    assert "/ws" in route_paths
+    assert "/analyze/sse" not in route_paths
     assert "/analyze/stream" not in route_paths
+    assert "/tool-permissions/resolve/sse" not in route_paths
     assert "/verify" not in route_paths
 
 
-def test_analyze_sse_route_uses_langgraph_chat_service_dependency() -> None:
-    annotation = get_type_hints(analyze_sse, include_extras=True)["chat_service"]
-    assert get_origin(annotation) is Annotated
-    assert get_args(annotation)[0] is LangGraphChatService
-
-
-def test_openapi_advertises_runtime_text_event_stream_contract() -> None:
+def test_openapi_no_longer_advertises_analyze_sse_endpoint() -> None:
     schema = app.openapi()
-    analyze_sse_operation = schema["paths"]["/agents/analyze/sse"]["post"]
-    success_content = analyze_sse_operation["responses"]["200"]["content"]
-
-    assert "text/event-stream" in success_content
-    assert "application/json" not in success_content
-    assert success_content["text/event-stream"]["schema"] == {
-        "$ref": "#/components/schemas/RuntimeStreamEvent"
-    }
-
-    runtime_components = schema["components"]["schemas"]
-    expected_names = {
-        "RuntimeStreamEvent",
-        "RunStartedEvent",
-        "PhaseEvent",
-        "RetrievalEvent",
-        "ToolCallEvent",
-        "ToolPermissionRequestEvent",
-        "ToolPermissionResolvedEvent",
-        "ToolResultEvent",
-        "VerificationEvent",
-        "ReasoningDeltaEvent",
-        "ReasoningEvent",
-        "AnswerDeltaEvent",
-        "ArtifactEvent",
-        "RunCompletedEvent",
-        "RunFailedEvent",
-    }
-    assert expected_names.issubset(runtime_components)
-    assert (
-        runtime_components["RuntimeStreamEvent"]["discriminator"]["propertyName"]
-        == "event"
-    )
-    assert len(runtime_components["RuntimeStreamEvent"]["oneOf"]) == 14
+    assert "/agents/analyze/sse" not in schema["paths"]
 
 
 def test_openapi_no_longer_advertises_dead_stream_models() -> None:

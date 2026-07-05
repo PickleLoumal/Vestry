@@ -173,6 +173,7 @@ export function useChatPageController() {
     mentions,
     setMentions: setComposerMentions,
     sessionId,
+    currentRoute: location.pathname,
     modelPreference,
     webSearchEnabled,
     chatHistory,

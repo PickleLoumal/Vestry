@@ -5,15 +5,18 @@ import { Toaster } from '@/components/ui/sonner'
 import { AdminAuthProvider } from '@/contexts/AdminAuthContext'
 import { UserAuthProvider } from '@/contexts/UserAuthContext'
 import { beforeSendAnalyticsEvent } from '@/lib/analytics'
+import { isLocalAppMode } from '@/shared/api/runtime'
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query'
 import { Analytics } from '@vercel/analytics/react'
-import { BrowserRouter, Route, Routes } from 'react-router-dom'
+import { BrowserRouter, Navigate, Route, Routes } from 'react-router-dom'
 import { AppLayout } from './components/layout/AppLayout'
 import { useMarketData } from './hooks'
 import {
   AccountDetailPage,
   AccountsPage,
+  ArticlesPage,
   BloombergQuantPage,
+  BudgetPage,
   BudgetingPage,
   CategoriesPage,
   ChangelogPage,
@@ -29,7 +32,6 @@ import {
   ProfilePage,
   QuantPage,
   ResearchPage,
-  RuntimeInspectorPage,
   SavingsPage,
   SkillsPage,
   SubscriptionDetailPage,
@@ -54,7 +56,12 @@ function AppContent() {
 
   return (
     <Routes>
-      <Route path="/" element={<LandingPage />} />
+      <Route
+        path="/"
+        element={isLocalAppMode() ? <Navigate to="/quant" replace /> : <LandingPage />}
+      />
+      <Route path="/articles" element={<ArticlesPage />} />
+      <Route path="/budget" element={<BudgetPage />} />
       <Route path="/research" element={<ResearchPage />} />
       <Route path="/login" element={<LoginPage />} />
       <Route
@@ -69,7 +76,6 @@ function AppContent() {
           <Route path="/goals" element={<GoalsPage />} />
           <Route path="/chat" element={<ChatPage />} />
           <Route path="/chat/history" element={<ChatSessionHistoryPage />} />
-          <Route path="/chat/runtime-inspector" element={<RuntimeInspectorPage />} />
           <Route path="/changelog" element={<ChangelogPage />} />
           <Route path="/accounts" element={<AccountsPage />} />
           <Route path="/accounts/:id" element={<AccountDetailPage />} />
@@ -105,7 +111,7 @@ function App() {
           </UserAuthProvider>
         </AdminAuthProvider>
       </BrowserRouter>
-      <Analytics beforeSend={beforeSendAnalyticsEvent} />
+      {!isLocalAppMode() && <Analytics beforeSend={beforeSendAnalyticsEvent} />}
     </QueryClientProvider>
   )
 }

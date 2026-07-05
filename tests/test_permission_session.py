@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import asyncio
+import contextlib
 from types import SimpleNamespace
 from unittest.mock import AsyncMock
 
@@ -153,6 +154,56 @@ async def test_permission_session_resolve_reports_live_waiter_status() -> None:
     resolution = await waiter
     assert resolution.approved is False
     assert resolution.answers == {"Proceed?": "No"}
+
+
+@pytest.mark.asyncio
+async def test_permission_store_isolates_same_call_id_by_actor() -> None:
+    store = InMemoryToolPermissionStore()
+    store.put(_pending(actor="actor-a"))
+    waiter_a = asyncio.create_task(
+        store.wait_for_resolution(
+            session_id="sess-perm-1",
+            call_id="call-perm-1",
+            actor="actor-a",
+        )
+    )
+    await asyncio.sleep(0)
+
+    store.put(_pending(actor="actor-b"))
+    waiter_b = asyncio.create_task(
+        store.wait_for_resolution(
+            session_id="sess-perm-1",
+            call_id="call-perm-1",
+            actor="actor-b",
+        )
+    )
+    await asyncio.sleep(0)
+
+    assert store.get(
+        session_id="sess-perm-1",
+        call_id="call-perm-1",
+        actor="actor-a",
+    ) == _pending(actor="actor-a")
+    assert store.get(
+        session_id="sess-perm-1",
+        call_id="call-perm-1",
+        actor="actor-b",
+    ) == _pending(actor="actor-b")
+
+    assert store.resolve(
+        session_id="sess-perm-1",
+        call_id="call-perm-1",
+        actor="actor-b",
+        approved=True,
+    )
+    resolution_b = await waiter_b
+    assert resolution_b.approved is True
+    await asyncio.sleep(0)
+    assert not waiter_a.done()
+
+    waiter_a.cancel()
+    with contextlib.suppress(asyncio.CancelledError):
+        await waiter_a
 
 
 @pytest.mark.asyncio

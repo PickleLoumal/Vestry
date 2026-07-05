@@ -4,7 +4,7 @@ import json
 import re
 import time
 import uuid
-from collections.abc import Awaitable, Callable, Mapping
+from collections.abc import Awaitable, Callable, Iterable, Mapping
 from contextlib import suppress
 from dataclasses import replace
 from typing import Any, Literal
@@ -620,6 +620,25 @@ def _evidence_from_fact_rows(
     return tuple(evidence_records), tuple(provenance_records)
 
 
+def _dedupe_runtime_fact_dicts(facts: Iterable[object]) -> list[dict[str, Any]]:
+    deduped: list[dict[str, Any]] = []
+    seen_ids: set[str] = set()
+
+    for fact in facts:
+        if not isinstance(fact, Mapping):
+            continue
+        fact_dict = dict(fact)
+        raw_id = fact_dict.get("id")
+        if raw_id:
+            fact_id = str(raw_id)
+            if fact_id in seen_ids:
+                continue
+            seen_ids.add(fact_id)
+        deduped.append(fact_dict)
+
+    return deduped
+
+
 def _retrieval_state_from_context(context: GraphNodeContext) -> RetrievalState | None:
     raw = context.context.get("retrieval")
     if raw is None:
@@ -1194,7 +1213,7 @@ class SynthesisNodeService:
                         loaded_skill_id = event.output.get("skill_id")
                         if isinstance(loaded_skill_id, str) and loaded_skill_id:
                             loaded_skill_ids.add(loaded_skill_id)
-                    facts = event.facts or []
+                    facts = _dedupe_runtime_fact_dicts(event.facts or [])
                     artifacts = _artifact_payloads_from_tool_output(event.output)
                     fresh_ids = {
                         str(fact.get("id"))

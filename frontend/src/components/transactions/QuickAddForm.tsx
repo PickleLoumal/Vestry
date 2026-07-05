@@ -5,7 +5,6 @@ import { toast } from 'sonner'
 import { cn } from '../../lib/utils'
 import { Button } from '../ui/Button'
 import { Spinner } from '../ui/spinner'
-import { AiParseInput } from './AiParseInput'
 import { type TransactionType, TransactionTypeSelector } from './TransactionTypeSelector'
 import { useAccountsForType, useCreateTransaction } from './api'
 import { resolveCategoryIcon } from './categoryResolve'
@@ -26,7 +25,6 @@ interface QuickAddFormProps {
   selectedTag?: string
   onSuccess?: () => void
   onClearPrefill?: () => void
-  onParsed?: (parsed: TransactionParseResponse) => void
   className?: string
 }
 
@@ -56,7 +54,6 @@ export function QuickAddForm({
   selectedTag = 'all',
   onSuccess,
   onClearPrefill,
-  onParsed,
   className,
 }: QuickAddFormProps) {
   // Form state
@@ -521,11 +518,6 @@ export function QuickAddForm({
             {createTransaction.error?.message || 'Something went wrong'}
           </p>
         )}
-
-        {/* AI Parse Input — ChatInput style, at bottom */}
-        <div className="border-t border-zinc-100 pt-10">
-          <AiParseInput selectedTag={formTag} onParsed={onParsed} />
-        </div>
       </form>
     </div>
   )

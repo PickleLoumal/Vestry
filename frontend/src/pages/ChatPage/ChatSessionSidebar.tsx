@@ -378,11 +378,11 @@ export function ChatSessionSidebar({
     const pendingTitle = isPendingTitle(session)
 
     return (
-      <div key={session.id} className="group relative flex min-h-[38px] items-stretch">
+      <div key={session.id} className="group relative flex h-8 items-stretch">
         <div
           aria-hidden
           className={cn(
-            'pointer-events-none absolute inset-x-4 inset-y-0.5 rounded-md transition-colors',
+            'pointer-events-none absolute inset-x-4 inset-y-0 rounded-[10px] transition-colors',
             pendingTitle
               ? 'animate-pulse bg-zinc-100'
               : isActive
@@ -391,9 +391,9 @@ export function ChatSessionSidebar({
           )}
         />
         {isEditing ? (
-          <div className="relative z-10 flex flex-1 items-center gap-2 px-6 py-2">
+          <div className="relative z-10 flex flex-1 items-center gap-2 px-6 py-1">
             <Input
-              className="h-9 rounded-sm border-zinc-200 text-[13px]"
+              className="h-8 rounded-sm border-zinc-200 text-[13px]"
               value={renameDraft}
               autoFocus
               maxLength={200}
@@ -461,7 +461,7 @@ export function ChatSessionSidebar({
         {!isEditing ? (
           <div
             className={cn(
-              'absolute inset-y-0.5 right-4 z-20 flex items-center gap-0.5 rounded-r-md pl-12 pr-2',
+              'absolute inset-y-0 right-4 z-20 flex items-center gap-0.5 rounded-r-[10px] pl-12 pr-2',
               'opacity-0 transition-opacity duration-150 group-hover:opacity-100 focus-within:opacity-100',
               isActive
                 ? 'bg-gradient-to-l from-[#ebebeb] via-[#ebebeb]/95 via-60% to-transparent'
@@ -523,10 +523,10 @@ export function ChatSessionSidebar({
 
       {/* Session List */}
       <div className="flex-1 overflow-y-auto scrollbar-hide">
-        <div className="flex flex-col gap-0.5 pt-2">
+        <div className="flex flex-col gap-0 pt-1">
           {isLoading ? (
             Array.from({ length: 5 }).map((_, i) => (
-              <Skeleton key={i} className="mx-6 my-1 h-9 rounded-sm" />
+              <Skeleton key={i} className="mx-6 my-0.5 h-8 rounded-sm" />
             ))
           ) : filteredSessions.length === 0 ? (
             <div className="px-6 py-12 text-center">
@@ -539,7 +539,7 @@ export function ChatSessionSidebar({
                   <div
                     className={cn(
                       'px-6 pb-1 text-[10px] font-medium text-zinc-400 tracking-[-0.01em]',
-                      index > 0 ? 'pt-5' : 'pt-3'
+                      index > 0 ? 'pt-4' : 'pt-2.5'
                     )}
                   >
                     {group.label}

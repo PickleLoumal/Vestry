@@ -2360,15 +2360,12 @@ async def test_all_tools_register_proposal_transaction_flow(
     )
 
     assert "proposal_group" in result
-    legacy = result.get("proposal")
-    assert isinstance(legacy, dict)
-    pid = legacy.get("proposal_id")
-    assert isinstance(pid, str) and pid.startswith("prop_")
-    assert legacy["action_type"] == "create_transaction"
+    assert "proposal" not in result
     assert result["summary"] == "Create transaction proposal"
     pg = result["proposal_group"]
     assert pg["group_id"].startswith("grp_")
     assert len(pg["items"]) == 1
+    assert pg["items"][0].get("legacy_proposal_id") is None
     assert pg["items"][0]["current_revision"]["payload"]["amount"] == 88.2
 
 

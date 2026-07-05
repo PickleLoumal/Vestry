@@ -467,6 +467,32 @@ class AccountActivitySeries(BaseModel):
     half_over_half_trend_pct: float | None = None
 
 
+class ResilienceFloor(BaseModel):
+    """Liquidity stress floor derived from necessary expenses and known near-term obligations."""
+
+    value: float = Field(..., description="Safety floor value in reporting currency")
+    currency: str = Field(..., description="Ledger reporting currency")
+    necessary_monthly_expense: float = Field(
+        ...,
+        description="Average monthly necessary expense in reporting currency",
+    )
+    target_months: float = Field(
+        ...,
+        description="Target number of months to keep covered",
+    )
+    upcoming_deterministic_payments_30d: float = Field(
+        ...,
+        description="Known subscription payments due in the next 30 days",
+    )
+    minimum_debt_service_30d: float = Field(
+        ...,
+        description="Minimum credit-card and installment service due in the next 30 days",
+    )
+    horizon_days: int = Field(default=30, description="Forward-looking obligation window")
+    as_of: str = Field(..., description="ISO date used as the floor calculation anchor")
+    method: str = Field(..., description="Human-readable calculation method")
+
+
 class QuantMetrics(BaseModel):
     """Aggregated Quant metrics for deep scan."""
 
@@ -489,6 +515,7 @@ class QuantMetrics(BaseModel):
     avg_monthly_income: float | None = None
     avg_monthly_expense: float | None = None
     avg_monthly_net_flow: float | None = None
+    resilience_floor: ResilienceFloor | None = None
     
     # Derived metrics (calculated in Quant, not in frontend)
     savings_rate: float | None = None  # (avg_net_flow / avg_income) * 100, or None if no income

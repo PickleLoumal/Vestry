@@ -17,6 +17,7 @@ interface UseAgentAnalyzeStreamOptions {
   mentions: ChatMention[]
   setMentions: (mentions: ChatMention[]) => void
   sessionId: string
+  currentRoute?: string | null
   modelPreference: string
   webSearchEnabled: boolean
   chatHistory: ChatMessage[]
@@ -90,6 +91,7 @@ export function useAgentAnalyzeStream({
   mentions,
   setMentions,
   sessionId,
+  currentRoute,
   modelPreference,
   webSearchEnabled,
   chatHistory,
@@ -139,6 +141,7 @@ export function useAgentAnalyzeStream({
         provider: selectedModel.provider,
         provider_model: selectedModel.providerModel,
         ...(providerOptions ? { provider_options: providerOptions } : {}),
+        current_route: currentRoute,
         enable_web_search: webSearchEnabled,
         mentions: queryMentions as unknown as Record<string, unknown>[],
         mode: 'new',
@@ -147,6 +150,7 @@ export function useAgentAnalyzeStream({
     [
       input,
       mentions,
+      currentRoute,
       modelPreference,
       sendUserTurn,
       sessionId,
@@ -193,6 +197,7 @@ export function useAgentAnalyzeStream({
         provider: selectedModel.provider,
         provider_model: selectedModel.providerModel,
         ...(providerOptions ? { provider_options: providerOptions } : {}),
+        current_route: currentRoute,
         enable_web_search: webSearchEnabled,
         mentions: (editedUserMessage.mentions ?? []) as unknown as Record<string, unknown>[],
         expected_active_tip_interaction_id: expectedActiveTipInteractionId,
@@ -200,6 +205,7 @@ export function useAgentAnalyzeStream({
     },
     [
       chatHistory,
+      currentRoute,
       modelPreference,
       sendUserTurn,
       sessionId,
@@ -246,12 +252,13 @@ export function useAgentAnalyzeStream({
         provider: selectedModel.provider,
         provider_model: selectedModel.providerModel,
         ...(providerOptions ? { provider_options: providerOptions } : {}),
+        current_route: currentRoute,
         enable_web_search: webSearchEnabled,
         mentions: (userMessage.mentions ?? []) as unknown as Record<string, unknown>[],
         expected_active_tip_interaction_id: expectedActiveTipInteractionId,
       })
     },
-    [chatHistory, modelPreference, sendUserTurn, sessionId, store, webSearchEnabled]
+    [chatHistory, currentRoute, modelPreference, sendUserTurn, sessionId, store, webSearchEnabled]
   )
 
   // VES-168 B4: the run is long-lived, so the in-process permission waiter is

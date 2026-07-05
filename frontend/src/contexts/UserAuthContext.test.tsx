@@ -8,6 +8,8 @@ const supabaseAuthMocks = vi.hoisted(() => ({
   onAuthStateChange: vi.fn(),
 }))
 
+const getSupabaseAccessTokenMock = vi.hoisted(() => vi.fn())
+
 const userClientMocks = vi.hoisted(() => ({
   get: vi.fn(),
   post: vi.fn(),
@@ -18,6 +20,7 @@ const userClientMocks = vi.hoisted(() => ({
 
 vi.mock('@/lib/supabaseClient', () => ({
   getSupabaseClient: () => ({ auth: supabaseAuthMocks }),
+  getSupabaseAccessToken: getSupabaseAccessTokenMock,
 }))
 
 vi.mock('@/lib/userClient', async () => {
@@ -80,11 +83,13 @@ function deferred<T>() {
 describe('UserAuthContext Supabase auth', () => {
   beforeEach(() => {
     vi.clearAllMocks()
+    vi.unstubAllEnvs()
     supabaseAuthMocks.signInWithPassword.mockResolvedValue({ data: {}, error: null })
     supabaseAuthMocks.signOut.mockResolvedValue({ error: null })
     supabaseAuthMocks.onAuthStateChange.mockReturnValue({
       data: { subscription: { unsubscribe: vi.fn() } },
     })
+    getSupabaseAccessTokenMock.mockResolvedValue('supabase-access-token')
     userClientMocks.get.mockResolvedValue(meResponse())
   })
 
@@ -111,6 +116,33 @@ describe('UserAuthContext Supabase auth', () => {
       expect.anything()
     )
     expect(screen.getByTestId('email').textContent).toBe('j@example.test')
+  })
+
+  it('bootstraps and clears the local session in local-app mode', async () => {
+    vi.stubEnv('VITE_VESTRY_RUNTIME_MODE', 'local_app')
+    render(
+      <UserAuthProvider>
+        <Harness />
+      </UserAuthProvider>
+    )
+
+    await waitFor(() => expect(screen.getByTestId('status').textContent).toBe('authed'))
+
+    await act(async () => {
+      screen.getByText('login').click()
+    })
+
+    expect(userClientMocks.get).toHaveBeenCalledWith('/auth/me', {
+      silentOn401: true,
+      authMode: 'supabase-bootstrap',
+    })
+
+    await act(async () => {
+      screen.getByText('logout').click()
+    })
+
+    expect(userClientMocks.post).toHaveBeenCalledWith('/auth/logout')
+    expect(supabaseAuthMocks.signOut).toHaveBeenCalled()
   })
 
   it('signs out through Supabase without calling the legacy cookie logout route', async () => {

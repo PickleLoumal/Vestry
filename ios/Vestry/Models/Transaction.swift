@@ -6,10 +6,10 @@ struct TransactionResponse: Decodable, Identifiable {
     let amount: Decimal
     let description: String?
     let date: String // "YYYY-MM-DD"
-    let sourceAccountId: String
+    let sourceAccountId: String?
     let destinationAccountId: String?
     let categoryId: String?
-    let createdAt: String
+    let createdAt: String?
 }
 
 struct TransactionCreateRequest: Encodable {
@@ -23,9 +23,19 @@ struct TransactionCreateRequest: Encodable {
 }
 
 struct TransactionListResponse: Decodable {
-    let items: [TransactionResponse]
+    let transactions: [TransactionResponse]
     let total: Int
     let page: Int
-    let size: Int
-    let pages: Int
+    let limit: Int
+
+    var items: [TransactionResponse] {
+        transactions
+    }
+
+    var pages: Int {
+        guard limit > 0 else {
+            return 1
+        }
+        return max(1, Int(ceil(Double(total) / Double(limit))))
+    }
 }

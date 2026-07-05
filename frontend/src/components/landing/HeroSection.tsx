@@ -1,10 +1,11 @@
 import heroBackgroundUrl from '@/assets/landing/hero-background.jpg'
-import { cn } from '@/lib/utils'
+import heroBackgroundVideoUrl from '@/assets/landing/hero-background.mp4'
 import type { AnalysisPart, FactRow, VerifiedClaim } from '@/shared/api/streaming'
-import { ArrowUp01Icon } from '@hugeicons/core-free-icons'
-import { HugeiconsIcon } from '@hugeicons/react'
-import { useEffect, useState } from 'react'
-import { VestryLogo } from '../brand/VestryLogo'
+import { ArrowUp } from 'lucide-react'
+import { useEffect, useLayoutEffect, useRef, useState } from 'react'
+import { gsap } from 'gsap'
+import Lenis from 'lenis'
+import 'lenis/dist/lenis.css'
 import { StructuredDocumentRenderer } from '../widgets'
 import { ParticleRing } from './ParticleRing'
 import {
@@ -51,27 +52,57 @@ const COMPACT_ANSWER_TYPOGRAPHY = [
 
 /** Questions that cycle through the hero prompt box, typed character by character. */
 const HERO_PROMPTS = [
-  'How have tariffs impacted my portfolio?',
-  'Can I afford a two-week trip to Tokyo?',
-  'Am I on track to retire by 55?',
-  'Where is my money leaking each month?',
-  'Should I pay off my mortgage faster?',
-  'Is now a good time to rebalance?',
+  'How will exercising my ISOs affect my AMT liability this year?',
+  'What is my consolidated net worth across USD, HKD, and SGD?',
+  'How much cash do I have left to spend this week?',
+  'How much cash do I need to reserve for my upcoming RSU vesting?',
+  'What is my actual cash runway right now?',
+  'Can my HKD cash flow safely cover my USD mortgage next quarter?',
+  'How much did I lose to foreign exchange fees last quarter?',
+  'What is my total asset allocation across my personal and holding entities?',
+] as const
+
+const STATEMENT_DOT_COLUMNS: {
+  id: string
+  dots: { id: string; mobileOnly?: boolean }[]
+}[] = [
+  {
+    id: 'outer-left',
+    dots: [
+      { id: 'top' },
+      { id: 'middle' },
+      { id: 'bottom' },
+      { id: 'mobile-bottom', mobileOnly: true },
+    ],
+  },
+  { id: 'inner-left', dots: [{ id: 'top' }, { id: 'middle' }, { id: 'bottom' }] },
+  { id: 'center', dots: [{ id: 'top' }, { id: 'bottom' }] },
+  { id: 'inner-right', dots: [{ id: 'top' }, { id: 'middle' }, { id: 'bottom' }] },
+  {
+    id: 'outer-right',
+    dots: [
+      { id: 'top' },
+      { id: 'middle' },
+      { id: 'bottom' },
+      { id: 'mobile-bottom', mobileOnly: true },
+    ],
+  },
+] as const
+
+const STATEMENT_LINES = [
+  ['Bridging', 'generative', 'AI'],
+  ['with', 'your', 'living', 'financial', 'context.'],
 ] as const
 
 /**
  * A non-interactive search bar that endlessly types finance questions, pauses,
  * deletes, then moves to the next — implying the breadth of what Vestry answers.
- * Purely decorative: clicking it routes to the access form like the CTA.
+ * Purely decorative.
  */
 function TypingPrompt() {
   const [text, setText] = useState('')
 
   useEffect(() => {
-    // All loop state lives in this closure so each StrictMode mount is fully
-    // isolated; `cancelled` + a single tracked timeout guarantee cleanup stops
-    // the chain. setText is called with a plain value (pure) — scheduling never
-    // happens inside a state updater, so StrictMode cannot fan out timers.
     let timeout: ReturnType<typeof setTimeout>
     let cancelled = false
     let index = 0
@@ -129,17 +160,293 @@ function TypingPrompt() {
   return (
     <div
       aria-hidden="true"
-      className="pointer-events-none mx-auto flex w-full max-w-[560px] select-none items-center gap-3 rounded-full border border-white/15 bg-white/10 py-3 pl-6 pr-2.5 text-left shadow-[0_18px_55px_rgba(0,0,0,0.28)] backdrop-blur-md"
+      className="pointer-events-none flex w-full select-none items-center gap-3 rounded-full border border-white/15 bg-white/10 py-2 pl-5 pr-2 text-left shadow-[0_18px_55px_rgba(0,0,0,0.28)] backdrop-blur-md"
     >
       <span className="min-w-0 flex-1 truncate text-[15px] leading-none tracking-[-0.01em] text-white/90 md:text-[16px]">
         {text}
         <span className="ml-0.5 inline-block h-[1em] w-px -translate-y-[0.06em] animate-pulse bg-white/80 align-middle" />
       </span>
-      <span className="flex size-10 shrink-0 items-center justify-center rounded-full bg-white/20 text-white">
-        <HugeiconsIcon icon={ArrowUp01Icon} size={20} strokeWidth={2.25} aria-hidden />
+      <span className="group flex size-7 shrink-0 items-center justify-center rounded-full bg-white/20 text-white transition-colors duration-150">
+        <ArrowUp size={21} strokeWidth={1.5} className="opacity-90" aria-hidden />
       </span>
     </div>
   )
+}
+
+function StatementDots() {
+  return (
+    <div className="hero-statement-dots" aria-hidden="true">
+      {STATEMENT_DOT_COLUMNS.map((column) => (
+        <div className="hero-statement-dot-column" key={column.id}>
+          {column.dots.map((dot) => (
+            <span
+              className={`hero-statement-dot${dot.mobileOnly ? ' hero-statement-dot--mobile' : ''}`}
+              key={`${column.id}-${dot.id}`}
+            />
+          ))}
+        </div>
+      ))}
+    </div>
+  )
+}
+
+function HeroStatementSection() {
+  return (
+    <section className="hero-statement-section relative overflow-hidden bg-white text-zinc-950">
+      <StatementDots />
+      <div className="hero-statement-heading-wrap relative z-10 mx-auto flex w-full max-w-[1200px] items-center justify-center px-6 md:px-12">
+        <h2 className="hero-statement-heading w-full max-w-[1100px] text-center font-sans text-[clamp(42px,5.2vw,106px)] font-medium leading-[0.96] tracking-[-0.015em]">
+          {STATEMENT_LINES.map((line, lineIndex) => (
+            <span className="hero-statement-line" key={line.join('-')}>
+              {line.map((word) => (
+                <span className="hero-statement-word" key={word}>
+                  {word}
+                </span>
+              ))}
+              {lineIndex < STATEMENT_LINES.length - 1 ? <br /> : null}
+            </span>
+          ))}
+        </h2>
+      </div>
+    </section>
+  )
+}
+
+interface HeroScrollAnimationElements {
+  hero: HTMLElement
+  media: HTMLElement
+  content: HTMLElement
+  statement: HTMLElement
+  headingWrap: HTMLElement
+  words: HTMLElement[]
+  dotColumns: HTMLElement[]
+}
+
+function getHeroScrollAnimationElements(root: HTMLElement): HeroScrollAnimationElements | null {
+  const hero = root.querySelector<HTMLElement>('.hero-scroll-section')
+  const media = root.querySelector<HTMLElement>('.hero-scroll-media')
+  const content = root.querySelector<HTMLElement>('.hero-scroll-content')
+  const statement = root.querySelector<HTMLElement>('.hero-statement-section')
+  const headingWrap = root.querySelector<HTMLElement>('.hero-statement-heading-wrap')
+  const words = Array.from(root.querySelectorAll<HTMLElement>('.hero-statement-word'))
+  const dotColumns = Array.from(root.querySelectorAll<HTMLElement>('.hero-statement-dot-column'))
+
+  if (
+    !hero ||
+    !media ||
+    !content ||
+    !statement ||
+    !headingWrap ||
+    words.length === 0 ||
+    dotColumns.length < 5
+  ) {
+    return null
+  }
+
+  return { hero, media, content, statement, headingWrap, words, dotColumns }
+}
+
+function clamp(value: number, min = 0, max = 1) {
+  return Math.min(max, Math.max(min, value))
+}
+
+function mapRange(
+  inMin: number,
+  inMax: number,
+  value: number,
+  outMin: number,
+  outMax: number,
+  clampValue = true
+) {
+  const normalized = (value - inMin) / (inMax - inMin)
+  const mapped = outMin + normalized * (outMax - outMin)
+  return clampValue ? clamp(mapped, Math.min(outMin, outMax), Math.max(outMin, outMax)) : mapped
+}
+
+function getTopTopToBottomTopProgress(element: HTMLElement) {
+  const rect = element.getBoundingClientRect()
+  return clamp((0 - rect.top) / rect.height)
+}
+
+function getTopCenterToBottomTopProgress(element: HTMLElement) {
+  const rect = element.getBoundingClientRect()
+  const start = window.innerHeight / 2
+  return clamp((start - rect.top) / (rect.height + start))
+}
+
+function getTopBottomToBottomTopProgress(element: HTMLElement) {
+  const rect = element.getBoundingClientRect()
+  const start = window.innerHeight
+  return clamp((start - rect.top) / (rect.height + start))
+}
+
+function getDesktopDots(column: HTMLElement) {
+  return Array.from(
+    column.querySelectorAll<HTMLElement>('.hero-statement-dot:not(.hero-statement-dot--mobile)')
+  )
+}
+
+function createStatementDotsTimeline(columns: HTMLElement[]) {
+  const [outerLeft, innerLeft, center, innerRight, outerRight] = columns
+  const timeline = gsap.timeline({ paused: true })
+
+  const outerLeftDots = getDesktopDots(outerLeft)
+  const innerLeftDots = getDesktopDots(innerLeft)
+  const centerDots = getDesktopDots(center)
+  const innerRightDots = getDesktopDots(innerRight)
+  const outerRightDots = getDesktopDots(outerRight)
+  const mobileOnlyDots = Array.from(
+    columns
+      .flatMap((column) =>
+        Array.from(column.querySelectorAll<HTMLElement>('.hero-statement-dot--mobile'))
+      )
+      .values()
+  )
+
+  outerLeftDots.forEach((dot, index) => {
+    timeline.fromTo(
+      dot,
+      { x: -300 },
+      { x: 0, duration: index === 1 ? 2 : 2.6, ease: 'power2.out' },
+      0
+    )
+  })
+  innerLeftDots.forEach((dot, index) => {
+    timeline.fromTo(
+      dot,
+      { x: -300 },
+      { x: 0, duration: index === 1 ? 1.3 : 1.69, ease: 'power2.out' },
+      0
+    )
+  })
+  centerDots.forEach((dot, index) => {
+    timeline.fromTo(
+      dot,
+      { y: index === 0 ? -100 : 100 },
+      { y: 0, duration: 2, ease: 'power2.out' },
+      0
+    )
+  })
+  innerRightDots.forEach((dot, index) => {
+    timeline.fromTo(
+      dot,
+      { x: 300 },
+      { x: 0, duration: index === 1 ? 1.3 : 1.69, ease: 'power2.out' },
+      0
+    )
+  })
+  outerRightDots.forEach((dot, index) => {
+    timeline.fromTo(
+      dot,
+      { x: 300 },
+      { x: 0, duration: index === 1 ? 2 : 2.6, ease: 'power2.out' },
+      0
+    )
+  })
+  mobileOnlyDots.forEach((dot, index) => {
+    timeline.fromTo(
+      dot,
+      { x: index === 0 ? -300 : 300 },
+      { x: 0, duration: 2.6, ease: 'power2.out' },
+      0
+    )
+  })
+
+  return timeline
+}
+
+function createStatementWordsTimeline(words: HTMLElement[]) {
+  return gsap.fromTo(
+    words,
+    { opacity: 0.2 },
+    {
+      opacity: 1,
+      delay: 0.3,
+      duration: 1,
+      ease: 'power2.out',
+      paused: true,
+      stagger: { amount: 1 },
+    }
+  )
+}
+
+function setupHeroScrollAnimation(root: HTMLElement, reduceMotion: boolean): () => void {
+  const elements = getHeroScrollAnimationElements(root)
+  if (!elements) return () => {}
+
+  const viewportQuery = window.matchMedia('(max-width: 767px)')
+  const dotsTimeline = createStatementDotsTimeline(elements.dotColumns)
+  const wordsTimeline = createStatementWordsTimeline(elements.words)
+
+  gsap.set(elements.media, { scale: 1.1, transformOrigin: 'center center' })
+  gsap.set(elements.content, { scale: 1, yPercent: 0, transformOrigin: 'center center' })
+
+  if (reduceMotion) {
+    gsap.set(elements.content, { clearProps: 'transform' })
+    dotsTimeline.progress(1)
+    wordsTimeline.progress(1)
+    return () => {
+      dotsTimeline.kill()
+      wordsTimeline.kill()
+    }
+  }
+
+  let animationFrame = 0
+  let disposed = false
+  const lenis = new Lenis({
+    lerp: 0.1,
+    smoothWheel: true,
+    syncTouch: false,
+  })
+
+  const update = () => {
+    const isMobile = viewportQuery.matches
+    const heroProgress = getTopTopToBottomTopProgress(elements.hero)
+    const heroY = mapRange(0, 1, heroProgress, 0, 40)
+    const heroScale = isMobile ? 1 : mapRange(0, 1, heroProgress, 1, 0.8)
+    elements.content.style.transform = `translate3d(0, ${heroY}%, 0) scale(${heroScale})`
+
+    const dotsProgress = getTopCenterToBottomTopProgress(elements.statement)
+    const dotsEnd = isMobile ? 0.3 : 0.8
+    dotsTimeline.progress(mapRange(0, dotsEnd, dotsProgress, 0, 1))
+
+    const wordsProgress = getTopBottomToBottomTopProgress(elements.headingWrap)
+    const wordsEnd = isMobile ? 1 : 0.8
+    wordsTimeline.progress(mapRange(0, wordsEnd, wordsProgress, 0, 1))
+  }
+
+  const raf = (time: number) => {
+    if (disposed) return
+    lenis.raf(time)
+    update()
+    animationFrame = window.requestAnimationFrame(raf)
+  }
+
+  const handleResize = () => {
+    lenis.resize()
+    update()
+  }
+
+  lenis.on('scroll', update)
+  window.addEventListener('resize', handleResize)
+  window.addEventListener('scroll', update, { passive: true })
+  update()
+  animationFrame = window.requestAnimationFrame(raf)
+
+  return () => {
+    disposed = true
+    window.cancelAnimationFrame(animationFrame)
+    window.removeEventListener('resize', handleResize)
+    window.removeEventListener('scroll', update)
+    lenis.off('scroll', update)
+    lenis.destroy()
+    dotsTimeline.kill()
+    wordsTimeline.kill()
+    gsap.set(elements.media, { clearProps: 'transform' })
+    gsap.set(elements.content, { clearProps: 'transform' })
+    gsap.set(elements.words, { clearProps: 'opacity' })
+    gsap.set(elements.dotColumns, { clearProps: 'transform' })
+  }
 }
 
 interface AnswerCardProps {
@@ -191,156 +498,155 @@ function AnswerCard({
 }
 
 /**
- * Hero. A single viewport: a compact headline on the tinted particle field,
- * with a triptych of real chat answers rising from the lower half as the hero
- * visual. The centre card is the full financial check-up; two shorter flanks —
- * a Tokyo affordability call and an idle-cash deployment plan — sit a touch
- * lower and tuck their inner edges behind the centre, implying a whole library
- * of verified answers. The flanks appear only at `lg` and up; below that the
- * centre card stands alone so the answer stays readable. All feet dissolve into
- * a shared gradient so the hero never exceeds one screen.
+ * Hero. A single viewport with the main promise anchored in the lower-left
+ * corner and supporting copy offset to the right, echoing an editorial poster
+ * composition over the cinematic background.
  */
 export function HeroSection() {
+  const transitionRef = useRef<HTMLDivElement>(null)
+
+  useLayoutEffect(() => {
+    const root = transitionRef.current
+    if (!root) return
+
+    const reduceMotionQuery = window.matchMedia('(prefers-reduced-motion: reduce)')
+    let cleanup = setupHeroScrollAnimation(root, reduceMotionQuery.matches)
+
+    const handleReduceMotionChange = () => {
+      cleanup()
+      cleanup = setupHeroScrollAnimation(root, reduceMotionQuery.matches)
+    }
+
+    reduceMotionQuery.addEventListener('change', handleReduceMotionChange)
+    return () => {
+      reduceMotionQuery.removeEventListener('change', handleReduceMotionChange)
+      cleanup()
+    }
+  }, [])
+
   return (
-    <section
-      data-landing-nav-theme="dark"
-      className="relative flex h-svh min-h-[680px] flex-col overflow-hidden bg-zinc-950"
-    >
-      <img
-        src={heroBackgroundUrl}
-        alt=""
-        className="pointer-events-none absolute inset-0 h-full w-full scale-110 object-cover object-[58%_center] md:object-center"
-        draggable={false}
-      />
-      <div className="pointer-events-none absolute inset-0 bg-[linear-gradient(90deg,rgba(0,0,0,0.50)_0%,rgba(0,0,0,0.34)_44%,rgba(0,0,0,0.42)_100%)]" />
-      <div className="pointer-events-none absolute inset-x-0 bottom-0 h-56 bg-gradient-to-b from-transparent to-black" />
-
-      {SHOW_HERO_PARTICLE_RING ? (
-        <ParticleRing className="pointer-events-none absolute inset-0 h-full w-full opacity-50" />
-      ) : null}
-
-      {/* Top: the promise. When the answer triptych is hidden, this is the
-          whole hero composition, so centre it in the hero instead of keeping
-          the card-pinned offset used by the triptych layout. */}
-      <div
-        className={cn(
-          'relative z-30 px-6 text-center md:px-12',
-          SHOW_HERO_ANSWER_TRIPTYCH
-            ? 'shrink-0 pt-16 md:pt-24'
-            : 'flex min-h-0 flex-1 items-center justify-center'
-        )}
+    <div ref={transitionRef} className="hero-transition">
+      <section
+        data-landing-nav-theme="dark"
+        className="hero-scroll-section relative flex h-[calc(100svh+2px)] min-h-[680px] flex-col overflow-hidden bg-zinc-950"
       >
-        <div
-          className={cn(
-            'mx-auto w-full max-w-[860px]',
-            SHOW_HERO_ANSWER_TRIPTYCH && 'translate-y-16 md:translate-y-24'
-          )}
+        <video
+          className="hero-scroll-media pointer-events-none absolute inset-0 h-full w-full object-cover object-[58%_center] md:object-center"
+          poster={heroBackgroundUrl}
+          autoPlay
+          muted
+          loop
+          playsInline
+          preload="auto"
         >
-          <ScrollReveal y={24}>
-            <h1 className="font-sans whitespace-nowrap text-[44px] font-medium leading-[1.02] tracking-[-0.025em] text-white drop-shadow-[0_2px_24px_rgba(0,0,0,0.35)] md:text-[72px]">
-              Stop guessing with your finances.
-            </h1>
-          </ScrollReveal>
+          <source src={heroBackgroundVideoUrl} type="video/mp4" />
+        </video>
+        <div className="pointer-events-none absolute inset-0 bg-[linear-gradient(90deg,rgba(0,0,0,0.50)_0%,rgba(0,0,0,0.34)_44%,rgba(0,0,0,0.42)_100%)]" />
+        <div className="pointer-events-none absolute inset-x-0 bottom-0 h-56 bg-gradient-to-b from-transparent to-black" />
 
-          <ScrollReveal y={24} delay={0.08}>
-            <p className="mx-auto mt-5 flex max-w-[52ch] items-center justify-center gap-2 text-balance text-[15px] leading-[1.5] tracking-[-0.01em] text-white/[0.78] drop-shadow-[0_1px_18px_rgba(0,0,0,0.35)] md:text-[17px]">
-              <span>Ask</span>
-              <span className="inline-flex items-center">
-                <VestryLogo
-                  className="size-8 shrink-0"
-                  imageClassName="brightness-0 invert opacity-[0.85]"
-                />
-                <span>Vestry</span>
-              </span>
-              <span>before next move.</span>
-            </p>
-          </ScrollReveal>
+        {SHOW_HERO_PARTICLE_RING ? (
+          <ParticleRing className="pointer-events-none absolute inset-0 h-full w-full opacity-50" />
+        ) : null}
 
-          <ScrollReveal y={24} delay={0.16}>
-            <div className="mt-7 flex justify-center">
-              <a
-                href="#access"
-                className="relative z-10 flex items-center justify-center rounded-md bg-white px-5 py-3 text-center text-[15px] font-medium leading-none tracking-[-0.01em] text-zinc-950 shadow-[0_18px_55px_rgba(0,0,0,0.28)] transition-colors duration-300 hover:bg-zinc-200 focus:bg-zinc-200 focus:outline-none"
-              >
-                Request access
-              </a>
-            </div>
-          </ScrollReveal>
+        <div className="hero-scroll-content relative z-30 flex min-h-0 flex-1 px-6 pb-10 pt-24 md:px-8 md:pb-12">
+          <div className="relative flex h-full w-full flex-col justify-end">
+            <ScrollReveal
+              y={24}
+              delay={0.08}
+              className="mb-10 max-w-[430px] text-left md:absolute md:right-0 md:top-[47%] md:mb-0 md:max-w-[620px] md:-translate-y-1/2"
+            >
+              <p className="text-[17px] font-semibold leading-[1.12] tracking-normal text-white drop-shadow-[0_1px_18px_rgba(0,0,0,0.35)] md:text-[22px] md:leading-[1.04]">
+                The only AI wealth office in the world grounding generative reasoning in a
+                deterministic ledger at scale.
+                <br />
+                <span className="text-white/60">
+                  Unlocking planning capability and decision clarity never thought possible.
+                </span>
+              </p>
 
-          <ScrollReveal y={24} delay={0.24}>
-            <div className="mt-7">
-              <TypingPrompt />
-            </div>
-          </ScrollReveal>
+              <div className="mt-8 w-full">
+                <TypingPrompt />
+              </div>
+            </ScrollReveal>
+
+            <ScrollReveal y={24}>
+              <h1 className="max-w-[12em] text-left font-sans text-[clamp(44px,3.8vw,84px)] font-medium leading-[0.98] tracking-[-0.015em] text-white drop-shadow-[0_2px_24px_rgba(0,0,0,0.35)]">
+                Institutional
+                <br />
+                financial intelligence.
+              </h1>
+            </ScrollReveal>
+          </div>
         </div>
-      </div>
 
-      {SHOW_HERO_ANSWER_TRIPTYCH ? (
-        <div className="relative z-10 mt-8 min-h-0 flex-1 md:mt-10">
-          {/* Shared centred track: all three cards size to the same box; the
+        {SHOW_HERO_ANSWER_TRIPTYCH ? (
+          <div className="relative z-10 mt-8 min-h-0 flex-1 md:mt-10">
+            {/* Shared centred track: all three cards size to the same box; the
               flanks are pulled outward by a translate so an identical-width card
               peeks on each side and dissolves behind the centre via a mask. */}
-          <div className="relative mx-auto h-full w-full max-w-[1080px] origin-bottom scale-90 px-6 md:px-12">
-            {/* Left flank — Tokyo affordability. Same width as centre, shifted out
+            <div className="relative mx-auto h-full w-full max-w-[1080px] origin-bottom scale-90 px-6 md:px-12">
+              {/* Left flank — Tokyo affordability. Same width as centre, shifted out
                 so only its outer edge peeks. The card dissolves at its inner edge
                 via a mask, but sits on an opaque white plate so the fade reveals
                 white — never the particle field behind. lg+ only. */}
-            <ScrollReveal
-              x={-48}
-              delay={0.42}
-              className="absolute inset-x-6 top-[60px] bottom-0 z-0 hidden -translate-x-[62%] opacity-70 md:inset-x-12 lg:block"
-            >
-              <div className="relative h-full">
-                <div className="absolute inset-0 rounded-t-[24px] bg-white" />
-                <div className="relative h-full [mask-image:linear-gradient(to_right,#000_0%,#000_42%,transparent_72%)] [-webkit-mask-image:linear-gradient(to_right,#000_0%,#000_42%,transparent_72%)]">
-                  <AnswerCard
-                    question={DEMO_TOKYO_QUESTION}
-                    parts={TOKYO_PARTS}
-                    facts={DEMO_TOKYO_FACTS}
-                    verifiedClaims={DEMO_TOKYO_VERIFICATIONS}
-                    roomy
-                    questionAlign="left"
-                  />
+              <ScrollReveal
+                x={-48}
+                delay={0.42}
+                className="absolute inset-x-6 top-[60px] bottom-0 z-0 hidden -translate-x-[62%] opacity-70 md:inset-x-12 lg:block"
+              >
+                <div className="relative h-full">
+                  <div className="absolute inset-0 rounded-t-[24px] bg-white" />
+                  <div className="relative h-full [mask-image:linear-gradient(to_right,#000_0%,#000_42%,transparent_72%)] [-webkit-mask-image:linear-gradient(to_right,#000_0%,#000_42%,transparent_72%)]">
+                    <AnswerCard
+                      question={DEMO_TOKYO_QUESTION}
+                      parts={TOKYO_PARTS}
+                      facts={DEMO_TOKYO_FACTS}
+                      verifiedClaims={DEMO_TOKYO_VERIFICATIONS}
+                      roomy
+                      questionAlign="left"
+                    />
+                  </div>
                 </div>
-              </div>
-            </ScrollReveal>
+              </ScrollReveal>
 
-            {/* Right flank — idle-cash deployment. Mirror of the left flank. */}
-            <ScrollReveal
-              x={48}
-              delay={0.42}
-              className="absolute inset-x-6 top-[60px] bottom-0 z-0 hidden translate-x-[62%] opacity-70 md:inset-x-12 lg:block"
-            >
-              <div className="relative h-full">
-                <div className="absolute inset-0 rounded-t-[24px] bg-white" />
-                <div className="relative h-full [mask-image:linear-gradient(to_left,#000_0%,#000_42%,transparent_72%)] [-webkit-mask-image:linear-gradient(to_left,#000_0%,#000_42%,transparent_72%)]">
-                  <AnswerCard
-                    question={DEMO_CASH_QUESTION}
-                    parts={CASH_PARTS}
-                    facts={DEMO_CASH_FACTS}
-                    verifiedClaims={DEMO_CASH_VERIFICATIONS}
-                    roomy
-                  />
+              {/* Right flank — idle-cash deployment. Mirror of the left flank. */}
+              <ScrollReveal
+                x={48}
+                delay={0.42}
+                className="absolute inset-x-6 top-[60px] bottom-0 z-0 hidden translate-x-[62%] opacity-70 md:inset-x-12 lg:block"
+              >
+                <div className="relative h-full">
+                  <div className="absolute inset-0 rounded-t-[24px] bg-white" />
+                  <div className="relative h-full [mask-image:linear-gradient(to_left,#000_0%,#000_42%,transparent_72%)] [-webkit-mask-image:linear-gradient(to_left,#000_0%,#000_42%,transparent_72%)]">
+                    <AnswerCard
+                      question={DEMO_CASH_QUESTION}
+                      parts={CASH_PARTS}
+                      facts={DEMO_CASH_FACTS}
+                      verifiedClaims={DEMO_CASH_VERIFICATIONS}
+                      roomy
+                    />
+                  </div>
                 </div>
-              </div>
-            </ScrollReveal>
+              </ScrollReveal>
 
-            {/* Centre — full financial check-up, tallest, above the flanks. */}
-            <ScrollReveal y={32} delay={0.3} className="relative z-10 h-full">
-              <AnswerCard
-                question="Give me a full read on my finances — am I actually on track?"
-                parts={CHECKUP_PARTS}
-                facts={DEMO_CHECKUP_FACTS}
-                verifiedClaims={DEMO_CHECKUP_VERIFICATIONS}
-                roomy
-              />
-            </ScrollReveal>
+              {/* Centre — full financial check-up, tallest, above the flanks. */}
+              <ScrollReveal y={32} delay={0.3} className="relative z-10 h-full">
+                <AnswerCard
+                  question="Give me a full read on my finances — am I actually on track?"
+                  parts={CHECKUP_PARTS}
+                  facts={DEMO_CHECKUP_FACTS}
+                  verifiedClaims={DEMO_CHECKUP_VERIFICATIONS}
+                  roomy
+                />
+              </ScrollReveal>
+            </div>
+
+            {/* Fade every card's foot into the page — part of the hero visual */}
+            <div className="pointer-events-none absolute inset-x-0 bottom-0 z-20 h-44 bg-gradient-to-b from-transparent via-white/80 to-white" />
           </div>
-
-          {/* Fade every card's foot into the page — part of the hero visual */}
-          <div className="pointer-events-none absolute inset-x-0 bottom-0 z-20 h-44 bg-gradient-to-b from-transparent via-white/80 to-white" />
-        </div>
-      ) : null}
-    </section>
+        ) : null}
+      </section>
+      <HeroStatementSection />
+    </div>
   )
 }

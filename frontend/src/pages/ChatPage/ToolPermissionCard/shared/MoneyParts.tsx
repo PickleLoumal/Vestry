@@ -1,6 +1,7 @@
 import {
   MoneyDisplayParts,
   type MoneyDisplayPartsValue,
+  normalizeMoneyCurrency,
   splitMoneyDisplayValue,
 } from '@/components/common/MoneyParts'
 import { formatCellValue } from './formatters'
@@ -11,7 +12,7 @@ export { MoneyDisplayParts, splitMoneyDisplayValue }
 export type { MoneyDisplayPartsValue }
 
 export function moneyDisplayString(amount: number, currency: string, sign = ''): string {
-  return `${sign}${formatCellValue('amount', Math.abs(amount))} ${currency}`
+  return `${sign}${formatCellValue('amount', Math.abs(amount))} ${normalizeMoneyCurrency(currency)}`
 }
 
 export function MoneyParts({

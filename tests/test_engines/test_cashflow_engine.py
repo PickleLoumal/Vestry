@@ -288,6 +288,49 @@ class TestCalculateBankruptcyProbability:
         
         assert result["num_simulations"] == 500
 
+    @pytest.mark.parametrize(
+        ("num_simulations", "months", "message"),
+        [
+            (0, 12, "num_simulations"),
+            (-1, 12, "num_simulations"),
+            (50_001, 12, "num_simulations"),
+            (100, 0, "months"),
+            (100, 361, "months"),
+        ],
+    )
+    def test_rejects_invalid_controls_at_engine_boundary(
+        self,
+        cashflow_engine: CashFlowEngine,
+        num_simulations: int,
+        months: int,
+        message: str,
+    ):
+        """Engine callers should get stable validation errors."""
+        with pytest.raises(ValueError, match=message):
+            cashflow_engine.calculate_bankruptcy_probability(
+                liquid_assets=100000.0,
+                monthly_income=50000.0,
+                monthly_expense=40000.0,
+                num_simulations=num_simulations,
+                months=months,
+            )
+
+    def test_subannual_horizon_simulates_requested_months(
+        self, cashflow_engine: CashFlowEngine
+    ):
+        """A one-month horizon should not floor to zero years."""
+        result = cashflow_engine.calculate_bankruptcy_probability(
+            liquid_assets=50.0,
+            monthly_income=0.0,
+            monthly_expense=100.0,
+            num_simulations=20,
+            months=1,
+        )
+
+        assert result["bankruptcy_probability"] == pytest.approx(1.0)
+        assert result["median_final_assets"] == pytest.approx(0.0)
+        assert result["yearly_paths"][-1]["p50"] == pytest.approx(0.0)
+
 
 class TestSimulateDiscreteExpense:
     """Tests for one-off expense simulation."""
@@ -496,4 +539,3 @@ class TestEdgeCases:
         
         # Should still return a valid result
         assert isinstance(result, RunwayProjection)
-

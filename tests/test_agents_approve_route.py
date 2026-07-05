@@ -21,7 +21,7 @@ from vestry.presentation.dependencies.providers import (
 from vestry.presentation.routers import agents
 
 
-def _agents_app() -> FastAPI:
+def _agents_app(*, is_admin: bool = True) -> FastAPI:
     app = FastAPI()
     app.include_router(agents.router, prefix="/agents")
     app.dependency_overrides[get_current_user] = lambda: CurrentUser(
@@ -29,7 +29,7 @@ def _agents_app() -> FastAPI:
         username="dev-token",
         display_name=None,
         avatar_url=None,
-        is_admin=True,
+        is_admin=is_admin,
     )
     return app
 
@@ -205,6 +205,20 @@ def test_agents_tools_catalog_lists_registry_and_execution_state() -> None:
     assert items["web_search"]["is_executable"] is False
 
 
+def test_agents_tools_catalog_requires_admin_user() -> None:
+    app = _agents_app(is_admin=False)
+    app.dependency_overrides[get_tool_definition_registry] = _tool_registry_fixture
+    client = TestClient(app)
+
+    response = client.get(
+        "/agents/tools/catalog",
+        headers={"Authorization": "Bearer dev-token"},
+    )
+
+    assert response.status_code == 403
+    assert "admin" in response.json()["detail"].lower()
+
+
 def test_agents_tools_execute_runs_read_only_handler() -> None:
     app = _agents_app()
     app.dependency_overrides[get_tool_definition_registry] = _tool_registry_fixture
@@ -228,6 +242,24 @@ def test_agents_tools_execute_runs_read_only_handler() -> None:
     assert body["output"]["owner_user_id"] == "00000000-0000-0000-0000-000000000001"
     assert body["facts"] == [{"id": "fact_1", "value": 42}]
     assert body["display"]["user_facing_name"] == "Sample Read"
+
+
+def test_agents_tools_execute_requires_admin_user() -> None:
+    app = _agents_app(is_admin=False)
+    app.dependency_overrides[get_tool_definition_registry] = _tool_registry_fixture
+    client = TestClient(app)
+
+    response = client.post(
+        "/agents/tools/execute",
+        json={
+            "tool_name": "sample_read",
+            "arguments": {"query": "balance"},
+        },
+        headers={"Authorization": "Bearer dev-token"},
+    )
+
+    assert response.status_code == 403
+    assert "admin" in response.json()["detail"].lower()
 
 
 def test_agents_tools_execute_rejects_non_executable_tools() -> None:

@@ -49,6 +49,7 @@ const sourceLabels = new Map([
   ['ledger_sql/get_monthly_cashflow', 'Monthly cash flow'],
   ['ledger_sql/get_expenses_by_period', 'Expenses by period'],
   ['ledger_sql/get_income_by_period', 'Income by period'],
+  ['GET /transactions/recent-spending', 'Recent spending lookup'],
   ['GET /accounts/read-summary', 'Account summary'],
 ])
 
@@ -62,6 +63,18 @@ const nonEmpty = (value: string | null | undefined): string | null => {
 const rawFieldAt = (fact: FactRow, index: number): string | null =>
   nonEmpty(fact.raw_fields?.[index] ?? null)
 
+const metadataString = (fact: FactRow, key: string): string | null => {
+  const value = fact.metadata?.[key]
+  return typeof value === 'string' ? nonEmpty(value) : null
+}
+
+const metadataDisplayValue = (fact: FactRow, key: string): string | null => {
+  const value = fact.metadata?.[key]
+  if (typeof value === 'string') return nonEmpty(value)
+  if (typeof value === 'number' && Number.isFinite(value)) return String(value)
+  return null
+}
+
 const readableSource = (fact: FactRow): string | null => {
   if (fact.api_endpoint) {
     const apiLabel = sourceLabels.get(fact.api_endpoint)
@@ -73,6 +86,7 @@ const readableSource = (fact: FactRow): string | null => {
   if (fact.tool_name === 'quant_get_balance') return 'Net worth ledger'
   if (fact.tool_name === 'quant_deep_scan') return 'Financial scan'
   if (fact.tool_name === 'quant_get_budget_diagnostics') return 'Budget diagnostics'
+  if (fact.tool_name === 'ledger_recent_spending_read') return 'Recent spending lookup'
   return null
 }
 
@@ -377,6 +391,80 @@ const getShareFactDisplay = (fact: FactRow): PresentedFactDisplay | null => {
   return null
 }
 
+const isLedgerRecentSpendingFact = (fact: FactRow): boolean =>
+  fact.tool_name === 'ledger_recent_spending_read' ||
+  fact.api_endpoint === 'GET /transactions/recent-spending'
+
+const isRecentSpendingSummaryFact = (fact: FactRow): boolean =>
+  fact.group === 'recent_spending_summary' ||
+  metadataString(fact, 'metric_type') === 'recent_spending_total' ||
+  Boolean(fact.field_path?.startsWith('currency_totals.'))
+
+const isRecentSpendingItemFact = (fact: FactRow): boolean =>
+  fact.group === 'recent_spending_items' || Boolean(fact.field_path?.startsWith('items.'))
+
+const recentSpendingPeriodFromFact = (fact: FactRow): string | null => {
+  const start = metadataString(fact, 'period_start_date')
+  const end = metadataString(fact, 'period_end_date')
+  if (start && end) return start === end ? start : `${start} to ${end}`
+  if (start) return `From ${start}`
+  if (end) return `Through ${end}`
+
+  const mode = metadataString(fact, 'period_mode')
+  if (mode === 'this_week') return 'This week'
+  if (mode === 'recent') return 'Recent transactions'
+  return null
+}
+
+const getRecentSpendingFactDisplay = (fact: FactRow): PresentedFactDisplay | null => {
+  if (!isLedgerRecentSpendingFact(fact)) return null
+
+  if (isRecentSpendingSummaryFact(fact)) {
+    const period = recentSpendingPeriodFromFact(fact)
+    const transactionCount = metadataDisplayValue(fact, 'transaction_count')
+    const query = metadataString(fact, 'match_query')
+
+    return {
+      title: 'Recent spending total',
+      meta: withSource(fact, [
+        period ? { label: 'Period', value: period } : null,
+        transactionCount ? { label: 'Transactions', value: transactionCount } : null,
+        query ? { label: 'Query', value: query } : null,
+      ]),
+    }
+  }
+
+  if (!isRecentSpendingItemFact(fact)) {
+    return {
+      title: 'Transaction',
+      meta: withSource(fact, []),
+    }
+  }
+
+  const transactionType = metadataString(fact, 'transaction_type')
+  const title =
+    transactionType === 'income'
+      ? 'Income transaction'
+      : transactionType === 'transfer'
+        ? 'Transfer transaction'
+        : 'Expense transaction'
+
+  const description = metadataString(fact, 'transaction_description')
+  const category = metadataString(fact, 'category')
+  const account = metadataString(fact, 'account_name')
+  const date = metadataString(fact, 'transaction_date')
+
+  return {
+    title,
+    meta: withSource(fact, [
+      description ? { label: 'Description', value: description } : null,
+      category ? { label: 'Category', value: category } : null,
+      account ? { label: 'Account', value: account } : null,
+      date ? { label: 'Date', value: date } : null,
+    ]),
+  }
+}
+
 const getAccountFactDisplay = (fact: FactRow): PresentedFactDisplay | null => {
   if (
     fact.tool_name !== 'ledger_accounts_read' &&
@@ -409,6 +497,7 @@ export const getPresentedFactDisplay = (fact: FactRow): PresentedFactDisplay | n
   getBalanceFactDisplay(fact) ??
   getCashflowFactDisplay(fact) ??
   getDerivedCalcFactDisplay(fact) ??
+  getRecentSpendingFactDisplay(fact) ??
   getCategoryFactDisplay(fact) ??
   getShareFactDisplay(fact) ??
   getAccountFactDisplay(fact)

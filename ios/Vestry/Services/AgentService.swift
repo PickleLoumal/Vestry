@@ -5,40 +5,21 @@ actor AgentService {
     
     private init() {}
     
-    struct AnalyzeRequest: Encodable {
-        let query: String
+    enum AgentServiceError: Error, LocalizedError {
+        case websocketRuntimeRequired
+
+        var errorDescription: String? {
+            switch self {
+            case .websocketRuntimeRequired:
+                return "iOS chat streaming requires the WebSocket chat runtime and is currently disabled."
+            }
+        }
     }
     
     func streamAnalysis(
-        query: String,
+        query _: String,
         ledgerId _: String
     ) async throws -> AsyncThrowingStream<StreamChunk, Error> {
-        let request = AnalyzeRequest(query: query)
-        let bytes = try await APIClient.shared.stream(
-            endpoint: "/agents/analyze/sse",
-            body: request
-        )
-        
-        return AsyncThrowingStream { continuation in
-            Task {
-                var decoder = StreamChunkDecoder(decoder: APIClient.vestryDecoder)
-
-                do {
-                    for try await line in bytes.lines {
-                        for chunk in try decoder.consume(line: line) {
-                            continuation.yield(chunk)
-                        }
-                    }
-
-                    for chunk in try decoder.finish() {
-                        continuation.yield(chunk)
-                    }
-
-                    continuation.finish()
-                } catch {
-                    continuation.finish(throwing: error)
-                }
-            }
-        }
+        throw AgentServiceError.websocketRuntimeRequired
     }
 }

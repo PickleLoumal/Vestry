@@ -245,7 +245,7 @@ export const getQuantCategoryMatrixQuantCategoryMatrixGetQueryOptions = <
 
   const queryFn: QueryFunction<
     Awaited<ReturnType<typeof quantCategoryMatrixQuantCategoryMatrixGet>>
-  > = ({ signal }) => quantCategoryMatrixQuantCategoryMatrixGet(params, { signal })
+  > = ({ signal }) => quantCategoryMatrixQuantCategoryMatrixGet(params, signal)
 
   return { queryKey, queryFn, ...queryOptions } as UseQueryOptions<
     Awaited<ReturnType<typeof quantCategoryMatrixQuantCategoryMatrixGet>>,

@@ -17,6 +17,7 @@ from langchain_core.tools import BaseTool, tool
 from pydantic import BaseModel
 
 from vestry.agents.quant.calc import FormulaError, safe_eval
+from vestry.agents.quant.engines.cashflow import validate_monte_carlo_controls
 from vestry.agents.quant.reports import build_report
 from vestry.domain.health import DataHealthReport
 from vestry.ledger.repositories.account import LedgerAccountRepository
@@ -35,8 +36,6 @@ logger = structlog.get_logger(__name__)
 DEFAULT_SHOCK_INCOME_DROP_PCT = 0.2
 DEFAULT_SHOCK_EXPENSE_INCREASE_PCT = 0.15
 MAX_MARKET_HISTORICAL_TICKERS = 10
-MAX_CASHFLOW_MONTE_CARLO_SIMULATIONS = 50_000
-MAX_CASHFLOW_MONTE_CARLO_MONTHS = 360
 _ALLOWED_MARKET_SYMBOL_CHARS = frozenset(
     "ABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789.-=^_"
 )
@@ -81,26 +80,6 @@ def _normalize_market_period(period: str) -> str:
             + ", ".join(sorted(_ALLOWED_MARKET_PERIODS))
         )
     return normalized
-
-
-def _validate_monte_carlo_controls(
-    *,
-    num_simulations: int,
-    months: int,
-) -> tuple[int, int]:
-    simulations = int(num_simulations)
-    horizon_months = int(months)
-    if simulations < 1 or simulations > MAX_CASHFLOW_MONTE_CARLO_SIMULATIONS:
-        raise ValueError(
-            "num_simulations must be between 1 and "
-            f"{MAX_CASHFLOW_MONTE_CARLO_SIMULATIONS}"
-        )
-    if horizon_months < 1 or horizon_months > MAX_CASHFLOW_MONTE_CARLO_MONTHS:
-        raise ValueError(
-            "months must be between 1 and "
-            f"{MAX_CASHFLOW_MONTE_CARLO_MONTHS}"
-        )
-    return simulations, horizon_months
 
 
 def _health_to_dict(health: DataHealthReport) -> dict[str, Any]:
@@ -872,7 +851,7 @@ async def cashflow_bankruptcy_prob_impl(
     num_simulations: int = 10000,
     months: int = 120,
 ) -> Any:
-    num_simulations, months = _validate_monte_carlo_controls(
+    num_simulations, months = validate_monte_carlo_controls(
         num_simulations=num_simulations,
         months=months,
     )

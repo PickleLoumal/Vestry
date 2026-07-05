@@ -1,0 +1,46 @@
+"""Static hosting of the built frontend inside the local FastAPI process.
+
+Serving the SPA from the same origin as the API keeps HttpOnly session
+cookies, SSE, and WebSockets working exactly like the Vite dev proxy —
+no file:// origin, no CORS, no SameSite exceptions.
+
+Registered after all API routers, so real endpoints always win; any
+other GET falls through to ``index.html`` for BrowserRouter routes.
+"""
+
+from __future__ import annotations
+
+from pathlib import Path
+
+from fastapi import FastAPI, HTTPException
+from fastapi.responses import FileResponse
+
+
+def mount_spa(app: FastAPI, static_root: Path) -> None:
+    static_root = static_root.resolve()
+    index_html = static_root / "index.html"
+    if not index_html.exists():
+        raise FileNotFoundError(
+            f"Frontend build not found at {static_root} (missing index.html). "
+            "Build it with: cd frontend && npm run build:desktop"
+        )
+
+    @app.get("/", include_in_schema=False)
+    async def spa_index() -> FileResponse:
+        return FileResponse(index_html)
+
+    @app.get("/{spa_path:path}", include_in_schema=False)
+    async def spa_catch_all(spa_path: str) -> FileResponse:
+        candidate = (static_root / spa_path).resolve()
+        # Path-traversal guard: only serve files physically under the root.
+        if candidate.is_file() and candidate.is_relative_to(static_root):
+            return FileResponse(candidate)
+        if _looks_like_asset(spa_path):
+            raise HTTPException(status_code=404, detail="Not found")
+        return FileResponse(index_html)
+
+
+def _looks_like_asset(path: str) -> bool:
+    """Missing hashed assets should 404, not silently return index.html."""
+    last_segment = path.rsplit("/", 1)[-1]
+    return "." in last_segment and not last_segment.endswith(".html")

@@ -2,7 +2,6 @@ import { AccountsWorkspaceHeader } from '@/components/accounts/AccountsWorkspace
 import { BudgetScopeTable, type BudgetScopeTableRow } from '@/components/budgeting/BudgetScopeTable'
 import { MonthlyPaceCard } from '@/components/budgeting/MonthlyPaceCard'
 import { Button } from '@/components/ui/Button'
-import { Card, CardContent } from '@/components/ui/Card'
 import { Input } from '@/components/ui/Input'
 import { Alert, AlertDescription, AlertTitle } from '@/components/ui/alert'
 import {
@@ -15,7 +14,6 @@ import {
 } from '@/components/ui/dialog'
 import { Label } from '@/components/ui/label'
 import { Skeleton } from '@/components/ui/skeleton'
-import { cn, formatCurrency } from '@/lib/utils'
 import {
   type BudgetPlanCategoryItem,
   type BudgetPlanSaveScope,
@@ -90,51 +88,8 @@ function getPlanSourceLabel(sourceType: string, effectiveMonth: string | null): 
 function BudgetPlanSkeleton() {
   return (
     <div className="flex flex-col gap-6">
-      <div className="grid gap-4 md:grid-cols-2 xl:grid-cols-4">
-        {Array.from({ length: 4 }).map((_, index) => (
-          <Card key={`budget-plan-skeleton-${index}`} className="border-zinc-200/70 shadow-none">
-            <CardContent className="p-6">
-              <Skeleton className="h-4 w-20 mb-2" />
-              <Skeleton className="h-9 w-28" />
-            </CardContent>
-          </Card>
-        ))}
-      </div>
       <Skeleton className="h-72 w-full rounded-lg" />
     </div>
-  )
-}
-
-function MetricCard({
-  title,
-  value,
-  footer,
-  tone = 'default',
-}: {
-  title: string
-  value: string
-  footer: string
-  tone?: 'default' | 'good' | 'bad'
-}) {
-  return (
-    <Card className="w-full min-w-0 overflow-hidden rounded-[18px] border border-zinc-200/20 bg-[#F7F7F7] px-1.5 pb-1.5 pt-0 text-left shadow-none">
-      <div className="flex h-[29px] w-full items-center px-1">
-        <span className="text-xs font-normal text-muted-foreground">{title}</span>
-      </div>
-      <CardContent className="min-w-0 overflow-hidden rounded-xl bg-white p-4 ring-1 ring-black/[0.02] shadow-[0_1px_2px_rgba(0,0,0,0.025),0_5px_14px_rgba(0,0,0,0.03)]">
-        <div
-          className={cn(
-            'text-2xl font-light tracking-tight tabular-nums',
-            tone === 'good' && 'text-emerald-700',
-            tone === 'bad' && 'text-red-600',
-            tone === 'default' && 'text-zinc-900'
-          )}
-        >
-          {value}
-        </div>
-        <p className="mt-1 text-xs text-zinc-400">{footer}</p>
-      </CardContent>
-    </Card>
   )
 }
 
@@ -239,12 +194,6 @@ export function BudgetingPage() {
   const tagAllocatedAmount = roundToTwo(tagRows.reduce((total, row) => total + row.budget, 0))
   const categoryBuffer = Math.max(0, roundToTwo(totalAmount - allocatedAmount))
   const tagBuffer = Math.max(0, roundToTwo(totalAmount - tagAllocatedAmount))
-  const spent = plan?.spent ?? 0
-  const tagUnallocatedAmount =
-    plan?.unallocated_amount ?? roundToTwo(totalAmount - tagAllocatedAmount)
-  const remaining = plan?.remaining ?? roundToTwo(totalAmount - spent)
-  const utilizationPct =
-    plan?.utilization_pct ?? (totalAmount > 0 ? roundToTwo((spent / totalAmount) * 100) : 0)
   const allocationExceeded = allocatedAmount > totalAmount || tagAllocatedAmount > totalAmount
 
   function validateDrafts(): boolean {
@@ -317,14 +266,6 @@ export function BudgetingPage() {
       <AccountsWorkspaceHeader breadcrumbs={[{ label: 'Budgeting' }]} />
       <div className="min-h-0 flex-1 overflow-y-auto">
         <div className="mx-auto flex max-w-6xl flex-col gap-8 p-6 lg:p-8">
-          <header className="flex flex-col gap-2">
-            <h1 className="text-2xl font-medium tracking-tight text-zinc-950">Budgeting</h1>
-            <p className="max-w-3xl text-sm leading-6 text-zinc-500">
-              Set one global monthly budget, then allocate it by root expense category and required
-              business tag. Both allocation views share the same global cap.
-            </p>
-          </header>
-
           <div className="grid grid-cols-1 gap-6 sm:grid-cols-2">
             <div className="flex flex-col gap-2">
               <Label htmlFor="budget-month">Budget month</Label>
@@ -374,38 +315,6 @@ export function BudgetingPage() {
                   </AlertDescription>
                 </Alert>
               ) : null}
-
-              <section className="grid gap-4 md:grid-cols-2 xl:grid-cols-4">
-                <MetricCard
-                  title="Global budget"
-                  value={formatCurrency(totalAmount, currency)}
-                  footer={
-                    plan
-                      ? `${formatCurrency(plan.daily_budget_amount, currency, {
-                          minimumFractionDigits: 2,
-                          maximumFractionDigits: 2,
-                        })} / day · ${plan.remaining_day_count} days left`
-                      : formatMonthLabel(selectedMonth)
-                  }
-                />
-                <MetricCard
-                  title="Allocated"
-                  value={formatCurrency(allocatedAmount, currency)}
-                  footer={`Categories: ${totalAmount > 0 ? ((allocatedAmount / totalAmount) * 100).toFixed(1) : '0.0'}%`}
-                />
-                <MetricCard
-                  title="Tag allocated"
-                  value={formatCurrency(tagAllocatedAmount, currency)}
-                  footer={`Tags: ${totalAmount > 0 ? ((tagAllocatedAmount / totalAmount) * 100).toFixed(1) : '0.0'}%`}
-                  tone={tagUnallocatedAmount < 0 ? 'bad' : 'default'}
-                />
-                <MetricCard
-                  title="Spent"
-                  value={formatCurrency(spent, currency)}
-                  footer={`${utilizationPct.toFixed(1)}% of global budget used`}
-                  tone={remaining < 0 ? 'bad' : 'default'}
-                />
-              </section>
 
               <MonthlyPaceCard plan={plan} />
 

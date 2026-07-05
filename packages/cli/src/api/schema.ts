@@ -643,25 +643,15 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
-    "/transactions/raw": {
+    "/transactions/recent-spending": {
         parameters: {
             query?: never;
             header?: never;
             path?: never;
             cookie?: never;
         };
-        /**
-         * Transactions Raw
-         * @description Fetch raw transactions.
-         *
-         *     Args:
-         *         page: Page number (1-indexed).
-         *         limit: Maximum records per page.
-         *
-         *     Returns:
-         *         Raw transaction payload.
-         */
-        get: operations["transactions_raw_transactions_raw_get"];
+        /** Recent Spending Read */
+        get: operations["recent_spending_read_transactions_recent_spending_get"];
         put?: never;
         post?: never;
         delete?: never;
@@ -679,13 +669,15 @@ export interface paths {
         };
         /**
          * List Transactions
-         * @description List transactions with pagination and optional date filtering.
+         * @description List transactions with pagination and optional date/category filtering.
          *
          *     Args:
          *         page: Page number (1-indexed).
          *         limit: Maximum records per page.
          *         start_date: Optional start date filter.
          *         end_date: Optional end date filter.
+         *         category_id: Optional category filter (matrix drill-down).
+         *         include_descendants: Roll a parent category into all descendant leaves.
          *
          *     Returns:
          *         Paginated list of transactions.
@@ -953,6 +945,108 @@ export interface paths {
         options?: never;
         head?: never;
         patch?: never;
+        trace?: never;
+    };
+    "/accounts/read-summary": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Read Accounts Summary */
+        get: operations["read_accounts_summary_accounts_read_summary_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/accounts/credit-cards/statement-preview": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Read Credit Card Statement Preview */
+        get: operations["read_credit_card_statement_preview_accounts_credit_cards_statement_preview_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/accounts/{account_id}/statements": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** List Credit Card Statements */
+        get: operations["list_credit_card_statements_accounts__account_id__statements_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/accounts/{account_id}/statements/{statement_id}/pay": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Pay Credit Card Statement */
+        post: operations["pay_credit_card_statement_accounts__account_id__statements__statement_id__pay_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/accounts/{account_id}/statements/{statement_id}/carry-forward": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        /** Update Credit Card Statement Carry Forward */
+        patch: operations["update_credit_card_statement_carry_forward_accounts__account_id__statements__statement_id__carry_forward_patch"];
+        trace?: never;
+    };
+    "/accounts/{account_id}/statements/{statement_id}/manual-close": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        /** Update Credit Card Statement Manual Close */
+        patch: operations["update_credit_card_statement_manual_close_accounts__account_id__statements__statement_id__manual_close_patch"];
         trace?: never;
     };
     "/accounts/{account_id}": {
@@ -1261,6 +1355,40 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/ledgers/upcoming-payments": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Read Upcoming Payments */
+        get: operations["read_upcoming_payments_ledgers_upcoming_payments_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/ledgers/payment-occurrences": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Read Payment Occurrences */
+        get: operations["read_payment_occurrences_ledgers_payment_occurrences_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/ledgers/{ledger_id}": {
         parameters: {
             query?: never;
@@ -1401,6 +1529,59 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/goals": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** List Goals */
+        get: operations["list_goals_goals_get"];
+        put?: never;
+        /** Create Goal */
+        post: operations["create_goal_goals_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/goals/{goal_id}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Get Goal */
+        get: operations["get_goal_goals__goal_id__get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        /** Update Goal */
+        patch: operations["update_goal_goals__goal_id__patch"];
+        trace?: never;
+    };
+    "/goals/evaluate": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Evaluate Goals */
+        post: operations["evaluate_goals_goals_evaluate_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/subscriptions": {
         parameters: {
             query?: never;
@@ -1413,6 +1594,40 @@ export interface paths {
         put?: never;
         /** Create Subscription */
         post: operations["create_subscription_subscriptions_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/subscriptions/read-summary": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Read Subscriptions Summary */
+        get: operations["read_subscriptions_summary_subscriptions_read_summary_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/subscriptions/app-store/lookup": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Lookup Subscription App Store Url */
+        get: operations["lookup_subscription_app_store_url_subscriptions_app_store_lookup_get"];
+        put?: never;
+        post?: never;
         delete?: never;
         options?: never;
         head?: never;
@@ -1592,108 +1807,24 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
-    "/agents/analyze/sse": {
+    "/quant/category-matrix": {
         parameters: {
             query?: never;
             header?: never;
             path?: never;
             cookie?: never;
         };
-        get?: never;
-        put?: never;
         /**
-         * Analyze Sse
-         * @description LangGraph-native SSE analysis stream.
+         * Quant Category Matrix
+         * @description Category x month matrix for the Accounts overview.
+         *
+         *     Returns per-category income/expense totals per month (with parent subtree
+         *     rollups), plus aligned ``cash_series`` and ``net_series`` for the summary
+         *     rows. Powers the Mercury-style ledger matrix on the Accounts page.
          */
-        post: operations["analyze_sse_agents_analyze_sse_post"];
-        delete?: never;
-        options?: never;
-        head?: never;
-        patch?: never;
-        trace?: never;
-    };
-    "/agents/sessions/{session_id}/interactions/{interaction_id}/edit/sse": {
-        parameters: {
-            query?: never;
-            header?: never;
-            path?: never;
-            cookie?: never;
-        };
-        get?: never;
+        get: operations["quant_category_matrix_quant_category_matrix_get"];
         put?: never;
-        /** Edit Interaction Sse */
-        post: operations["edit_interaction_sse_agents_sessions__session_id__interactions__interaction_id__edit_sse_post"];
-        delete?: never;
-        options?: never;
-        head?: never;
-        patch?: never;
-        trace?: never;
-    };
-    "/agents/sessions/{session_id}/interactions/{interaction_id}/regenerate/sse": {
-        parameters: {
-            query?: never;
-            header?: never;
-            path?: never;
-            cookie?: never;
-        };
-        get?: never;
-        put?: never;
-        /** Regenerate Interaction Sse */
-        post: operations["regenerate_interaction_sse_agents_sessions__session_id__interactions__interaction_id__regenerate_sse_post"];
-        delete?: never;
-        options?: never;
-        head?: never;
-        patch?: never;
-        trace?: never;
-    };
-    "/agents/tool-permissions/resolve": {
-        parameters: {
-            query?: never;
-            header?: never;
-            path?: never;
-            cookie?: never;
-        };
-        get?: never;
-        put?: never;
-        /** Resolve Tool Permission */
-        post: operations["resolve_tool_permission_agents_tool_permissions_resolve_post"];
-        delete?: never;
-        options?: never;
-        head?: never;
-        patch?: never;
-        trace?: never;
-    };
-    "/agents/tool-permissions/resolve/sse": {
-        parameters: {
-            query?: never;
-            header?: never;
-            path?: never;
-            cookie?: never;
-        };
-        get?: never;
-        put?: never;
-        /** Resolve Tool Permission Sse */
-        post: operations["resolve_tool_permission_sse_agents_tool_permissions_resolve_sse_post"];
-        delete?: never;
-        options?: never;
-        head?: never;
-        patch?: never;
-        trace?: never;
-    };
-    "/agents/approve": {
-        parameters: {
-            query?: never;
-            header?: never;
-            path?: never;
-            cookie?: never;
-        };
-        get?: never;
-        put?: never;
-        /**
-         * Approve Proposal
-         * @description Approve or reject a pending ledger proposal.
-         */
-        post: operations["approve_proposal_agents_approve_post"];
+        post?: never;
         delete?: never;
         options?: never;
         head?: never;
@@ -1762,6 +1893,23 @@ export interface paths {
         put?: never;
         /** Approve Proposal Group Item */
         post: operations["approve_proposal_group_item_agents_proposal_groups__group_id__items__item_id__approve_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/agents/proposal-groups/{group_id}/items/{item_id}/reject": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Reject Proposal Group Item */
+        post: operations["reject_proposal_group_item_agents_proposal_groups__group_id__items__item_id__reject_post"];
         delete?: never;
         options?: never;
         head?: never;
@@ -1854,10 +2002,10 @@ export interface paths {
         };
         /**
          * Get Sessions
-         * @description Get list of active session IDs.
+         * @description Get active chat history session rows.
          *
          *     Returns:
-         *         List of session IDs ordered by most recent activity.
+         *         Session rows ordered by most recent activity.
          */
         get: operations["get_sessions_agents_sessions_get"];
         put?: never;
@@ -2094,10 +2242,107 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/landing/access-requests": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Create Access Request
+         * @description Capture a waitlist email. Idempotent on the normalized address.
+         */
+        post: operations["create_access_request_landing_access_requests_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/admin/landing/access-requests": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * List Access Requests
+         * @description Admin-only: list captured access requests, newest first.
+         */
+        get: operations["list_access_requests_admin_landing_access_requests_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
 }
 export type webhooks = Record<string, never>;
 export interface components {
     schemas: {
+        /**
+         * AccessRequestCreate
+         * @description Body for ``POST /landing/access-requests`` (public, no auth).
+         */
+        AccessRequestCreate: {
+            /** Email */
+            email: string;
+            /**
+             * Source
+             * @default landing
+             */
+            source: string;
+        };
+        /** AccessRequestItem */
+        AccessRequestItem: {
+            /** Id */
+            id: string;
+            /** Email */
+            email: string;
+            /** Source */
+            source: string;
+            /** User Agent */
+            user_agent?: string | null;
+            /** Referrer */
+            referrer?: string | null;
+            /**
+             * Created At
+             * Format: date-time
+             */
+            created_at: string;
+        };
+        /** AccessRequestListResponse */
+        AccessRequestListResponse: {
+            /** Items */
+            items: components["schemas"]["AccessRequestItem"][];
+            /** Total */
+            total: number;
+        };
+        /**
+         * AccessRequestResponse
+         * @description Response for a submitted access request.
+         *
+         *     ``already_registered`` is retained for client compatibility but the public
+         *     endpoint does not set it based on stored lead existence.
+         */
+        AccessRequestResponse: {
+            /**
+             * Status
+             * @default ok
+             */
+            status: string;
+            /**
+             * Already Registered
+             * @default false
+             */
+            already_registered: boolean;
+        };
         /**
          * AccountActivityDayPoint
          * @description One calendar day of gross flow through a single ledger account (reporting currency).
@@ -2179,13 +2424,20 @@ export interface components {
             display_order: number;
             /**
              * Card Network
-             * @description Payment card brand for UI (visa, mastercard, generic)
+             * @description Payment card brand for UI (visa, mastercard, unionpay, generic)
              * @default generic
              * @enum {string}
              */
-            card_network: "generic" | "visa" | "mastercard";
+            card_network: "generic" | "visa" | "mastercard" | "unionpay";
+            /**
+             * Card Last4
+             * @description Safe display-only last four digits of the payment card
+             */
+            card_last4?: string | null;
             /** @description Credit-card specific profile metadata */
             credit_card?: components["schemas"]["CreditCardProfileInput"] | null;
+            /** @description Optional confirmed previous statement to seed a new credit card */
+            seed_statement?: components["schemas"]["CreditCardSeedStatementInput"] | null;
         };
         /**
          * AccountCreateResponse
@@ -2236,6 +2488,13 @@ export interface components {
             currency_code: string;
             /** Current Balance */
             current_balance: number;
+            /**
+             * Card Network
+             * @default generic
+             */
+            card_network: string;
+            /** Card Last4 */
+            card_last4?: string | null;
         };
         /**
          * AccountPreviewResponse
@@ -2340,10 +2599,15 @@ export interface components {
             notes?: string | null;
             /**
              * Card Network
-             * @description Payment card brand for UI (visa, mastercard, generic)
+             * @description Payment card brand for UI (visa, mastercard, unionpay, generic)
              * @enum {string}
              */
-            card_network: "generic" | "visa" | "mastercard";
+            card_network: "generic" | "visa" | "mastercard" | "unionpay";
+            /**
+             * Card Last4
+             * @description Safe display-only last four digits of the payment card
+             */
+            card_last4?: string | null;
             /** @description Credit-card specific profile metadata and derived indicators */
             credit_card?: components["schemas"]["CreditCardProfileResponse"] | null;
             /**
@@ -2384,9 +2648,14 @@ export interface components {
             notes?: string | null;
             /**
              * Card Network
-             * @description Payment card brand for UI (visa, mastercard, generic)
+             * @description Payment card brand for UI (visa, mastercard, unionpay, generic)
              */
-            card_network?: ("generic" | "visa" | "mastercard") | null;
+            card_network?: ("generic" | "visa" | "mastercard" | "unionpay") | null;
+            /**
+             * Card Last4
+             * @description Safe display-only last four digits of the payment card
+             */
+            card_last4?: string | null;
             /**
              * Subtype
              * @description Optional semantic subtype for the account
@@ -2620,6 +2889,47 @@ export interface components {
             utilization_pct: number;
             /** Allocation Pct */
             allocation_pct: number;
+            /** Period Daily Budget Amount */
+            period_daily_budget_amount: number;
+            /** Daily Budget Amount */
+            daily_budget_amount: number;
+        };
+        /**
+         * BudgetPlanPace
+         * @description Dynamic monthly budget pacing and historical run-out risk.
+         */
+        BudgetPlanPace: {
+            /**
+             * Status
+             * @enum {string}
+             */
+            status: "on_pace" | "reserve" | "deficit" | "past" | "future" | "no_budget";
+            /** Expected Pct */
+            expected_pct: number;
+            /** Actual Pct */
+            actual_pct: number;
+            /** Delta Pct */
+            delta_pct: number;
+            /** Reserve Amount */
+            reserve_amount: number;
+            /** Deficit Amount */
+            deficit_amount: number;
+            /** Eta Date */
+            eta_date?: string | null;
+            /** Eta Status */
+            eta_status: string;
+            /** Historical Risk Pct */
+            historical_risk_pct?: number | null;
+            /** Historical Risk Band */
+            historical_risk_band?: ("low" | "watch" | "high" | "critical") | null;
+            /** Historical Sample Count */
+            historical_sample_count: number;
+            /** Historical Required Sample Count */
+            historical_required_sample_count: number;
+            /** Historical Window Months */
+            historical_window_months: number;
+            /** Historical Unavailable Reason */
+            historical_unavailable_reason?: string | null;
         };
         /**
          * BudgetPlanResponse
@@ -2654,6 +2964,23 @@ export interface components {
             remaining: number;
             /** Utilization Pct */
             utilization_pct: number;
+            /** Period Start */
+            period_start: string;
+            /** Period End */
+            period_end: string;
+            /** As Of Date */
+            as_of_date: string;
+            /** Period Day Count */
+            period_day_count: number;
+            /** Elapsed Day Count */
+            elapsed_day_count: number;
+            /** Remaining Day Count */
+            remaining_day_count: number;
+            /** Period Daily Budget Amount */
+            period_daily_budget_amount: number;
+            /** Daily Budget Amount */
+            daily_budget_amount: number;
+            pace: components["schemas"]["BudgetPlanPace"];
             /** Categories */
             categories: components["schemas"]["BudgetPlanCategoryItem"][];
             /** Tags */
@@ -2710,6 +3037,10 @@ export interface components {
             utilization_pct: number;
             /** Allocation Pct */
             allocation_pct: number;
+            /** Period Daily Budget Amount */
+            period_daily_budget_amount: number;
+            /** Daily Budget Amount */
+            daily_budget_amount: number;
         };
         /**
          * BudgetResponse
@@ -2926,6 +3257,137 @@ export interface components {
             total: number;
         };
         /**
+         * CategoryMatrixCell
+         * @description A single category x month cell, in reporting currency.
+         */
+        CategoryMatrixCell: {
+            /**
+             * Period
+             * @description Period identifier (YYYY-MM)
+             */
+            period: string;
+            /**
+             * Income
+             * @description Income total for this category in the period
+             * @default 0
+             */
+            income: number;
+            /**
+             * Expense
+             * @description Expense total for this category in the period
+             * @default 0
+             */
+            expense: number;
+            /**
+             * Expense Mom Pct
+             * @description Month-over-month expense change percentage vs previous month; null when the previous month has no comparable expense
+             */
+            expense_mom_pct?: number | null;
+        };
+        /**
+         * CategoryMatrixResponse
+         * @description Category x month matrix for the Accounts overview page.
+         */
+        CategoryMatrixResponse: {
+            /**
+             * Months
+             * @description Ordered month labels (YYYY-MM)
+             */
+            months?: string[];
+            /**
+             * Currency
+             * @description Reporting currency
+             */
+            currency: string;
+            /**
+             * Cash Series
+             * @description Approx. liquid cash at each month-end, aligned to months[]
+             */
+            cash_series?: number[];
+            /**
+             * Net Series
+             * @description Net flow (income - expense) per month, aligned to months[]
+             */
+            net_series?: number[];
+            /**
+             * Burn Series
+             * @description Trailing-window avg net burn per month (mean of per-month max(expense - income, 0)), aligned to months[]
+             */
+            burn_series?: number[];
+            /**
+             * Expense Mom Pct Series
+             * @description Month-over-month total expense change percentage, aligned to months[]; None when the prior month has no comparable expense
+             */
+            expense_mom_pct_series?: (number | null)[];
+            /**
+             * Gross Runway Series
+             * @description Months of cash / trailing avg expense (liquidity coverage). None when there is no spend (never depletes). Aligned to months[]
+             */
+            gross_runway_series?: (number | null)[];
+            /**
+             * Net Runway Series
+             * @description Months of cash / trailing avg net burn (survival-runway basis). None when net burn is zero (surplus). Aligned to months[]
+             */
+            net_runway_series?: (number | null)[];
+            /**
+             * Stable Runway Series
+             * @description Months of cash / average net burn after income offsets expenses. None when average net flow is non-negative. Aligned to months[]
+             */
+            stable_runway_series?: (number | null)[];
+            /**
+             * Rows
+             * @description Category rows with subtree rollups
+             */
+            rows?: components["schemas"]["CategoryMatrixRow"][];
+        };
+        /**
+         * CategoryMatrixRow
+         * @description One category row in the Accounts overview matrix (subtree rollup).
+         */
+        CategoryMatrixRow: {
+            /**
+             * Category Id
+             * @description Category id; null for the Uncategorized bucket
+             */
+            category_id?: string | null;
+            /**
+             * Category Name
+             * @description Leaf/parent category display name
+             */
+            category_name: string;
+            /**
+             * Category Path
+             * @description Full path joined by ' / '
+             */
+            category_path: string;
+            /**
+             * Parent Id
+             * @description Parent category id for client-side tree building
+             */
+            parent_id?: string | null;
+            /**
+             * Type
+             * @description income or expense (matrix section)
+             */
+            type: string;
+            /**
+             * Icon Key
+             * @description Optional icon key
+             */
+            icon_key?: string | null;
+            /**
+             * Depth
+             * @description Depth in the category tree (0 = root)
+             * @default 0
+             */
+            depth: number;
+            /**
+             * Monthly
+             * @description Cells aligned 1:1 with months[]
+             */
+            monthly?: components["schemas"]["CategoryMatrixCell"][];
+        };
+        /**
          * CategoryResponse
          * @description Category response payload.
          */
@@ -2969,210 +3431,6 @@ export interface components {
             notes?: string | null;
             /** Icon Key */
             icon_key?: string | null;
-        };
-        /**
-         * ChatBranchEditRequest
-         * @description Request schema for editing a previous user turn and branching from it.
-         * @example {
-         *       "mentions": [
-         *         {
-         *           "account_type": "asset",
-         *           "currency_code": "HKD",
-         *           "id": "11111111-1111-4111-8111-111111111111",
-         *           "label_snapshot": "HSBC One",
-         *           "subtype": "checking",
-         *           "type": "account"
-         *         }
-         *       ],
-         *       "provider": "xai",
-         *       "provider_model": "grok-4",
-         *       "query": "How is my portfolio doing compared to inflation?",
-         *       "session_id": "550e8400-e29b-41d4-a716-446655440000"
-         *     }
-         */
-        ChatBranchEditRequest: {
-            /**
-             * Query
-             * @description User's question or command
-             */
-            query: string;
-            /**
-             * Session Id
-             * @description Ignored; the session id is carried in the route path.
-             */
-            session_id?: string | null;
-            /**
-             * Provider
-             * @description LLM provider for the LangGraph runtime (xAI or Gemini).
-             */
-            provider?: ("xai" | "gemini") | null;
-            /**
-             * Provider Model
-             * @description Optional provider-native model override. When omitted, the backend resolves the default model for the selected provider.
-             */
-            provider_model?: string | null;
-            /**
-             * Enable Web Search
-             * @description Whether this request explicitly enables the provider-native web search tool. Defaults to false so browsing is user-controlled.
-             * @default false
-             */
-            enable_web_search: boolean;
-            /**
-             * Current Route
-             * @description Frontend route the user is on when this request was issued (e.g. `/budgets/2026-04`). Used by the runtime skill catalog to filter skills whose `paths` frontmatter does not match. Optional for backward compatibility.
-             */
-            current_route?: string | null;
-            /**
-             * Active Ledger Id
-             * @description Identifier of the ledger the user is currently viewing. Used by the runtime skill catalog to gate skills whose `paths` frontmatter declares `ledger:<id>`. Optional.
-             */
-            active_ledger_id?: string | null;
-            /**
-             * Expected Active Tip Interaction Id
-             * @description Client-visible active tip when the request started.
-             */
-            expected_active_tip_interaction_id?: string | null;
-            /**
-             * Mentions
-             * @description Structured entity mentions selected in the chat composer.
-             */
-            mentions?: components["schemas"]["ChatMention"][];
-        };
-        /**
-         * ChatBranchRegenerateRequest
-         * @description Request schema for regenerating a previous assistant turn.
-         */
-        ChatBranchRegenerateRequest: {
-            /**
-             * Provider
-             * @description LLM provider for the LangGraph runtime (xAI or Gemini).
-             */
-            provider?: ("xai" | "gemini") | null;
-            /**
-             * Provider Model
-             * @description Optional provider-native model override.
-             */
-            provider_model?: string | null;
-            /**
-             * Enable Web Search
-             * @description Whether this request explicitly enables provider-native web search.
-             * @default false
-             */
-            enable_web_search: boolean;
-            /** Current Route */
-            current_route?: string | null;
-            /** Active Ledger Id */
-            active_ledger_id?: string | null;
-            /**
-             * Expected Active Tip Interaction Id
-             * @description Client-visible active tip when the branch action started.
-             */
-            expected_active_tip_interaction_id?: string | null;
-        };
-        /**
-         * ChatMention
-         * @description Structured entity mention carried alongside the user-visible query.
-         */
-        ChatMention: {
-            /**
-             * Type
-             * @description Mentioned entity type.
-             * @constant
-             */
-            type: "account";
-            /**
-             * Id
-             * @description Stable entity identifier.
-             */
-            id: string;
-            /**
-             * Label Snapshot
-             * @description Human label shown when the mention was inserted.
-             */
-            label_snapshot: string;
-            /**
-             * Account Type
-             * @description Snapshot of the ledger account type, when the mention is an account.
-             */
-            account_type?: string | null;
-            /**
-             * Subtype
-             * @description Snapshot of the account subtype, when available.
-             */
-            subtype?: string | null;
-            /**
-             * Currency Code
-             * @description Snapshot of the account currency, when available.
-             */
-            currency_code?: string | null;
-        };
-        /**
-         * ChatStreamRequest
-         * @description Request schema for SDUI chat streaming.
-         * @example {
-         *       "mentions": [
-         *         {
-         *           "account_type": "asset",
-         *           "currency_code": "HKD",
-         *           "id": "11111111-1111-4111-8111-111111111111",
-         *           "label_snapshot": "HSBC One",
-         *           "subtype": "checking",
-         *           "type": "account"
-         *         }
-         *       ],
-         *       "provider": "xai",
-         *       "provider_model": "grok-4",
-         *       "query": "How is my portfolio doing compared to inflation?",
-         *       "session_id": "550e8400-e29b-41d4-a716-446655440000"
-         *     }
-         */
-        ChatStreamRequest: {
-            /**
-             * Query
-             * @description User's question or command
-             */
-            query: string;
-            /**
-             * Session Id
-             * @description Session identifier for conversation memory. Auto-generated if not provided.
-             */
-            session_id?: string;
-            /**
-             * Provider
-             * @description LLM provider for the LangGraph runtime (xAI or Gemini).
-             */
-            provider?: ("xai" | "gemini") | null;
-            /**
-             * Provider Model
-             * @description Optional provider-native model override. When omitted, the backend resolves the default model for the selected provider.
-             */
-            provider_model?: string | null;
-            /**
-             * Enable Web Search
-             * @description Whether this request explicitly enables the provider-native web search tool. Defaults to false so browsing is user-controlled.
-             * @default false
-             */
-            enable_web_search: boolean;
-            /**
-             * Current Route
-             * @description Frontend route the user is on when this request was issued (e.g. `/budgets/2026-04`). Used by the runtime skill catalog to filter skills whose `paths` frontmatter does not match. Optional for backward compatibility.
-             */
-            current_route?: string | null;
-            /**
-             * Active Ledger Id
-             * @description Identifier of the ledger the user is currently viewing. Used by the runtime skill catalog to gate skills whose `paths` frontmatter declares `ledger:<id>`. Optional.
-             */
-            active_ledger_id?: string | null;
-            /**
-             * Expected Active Tip Interaction Id
-             * @description Client-visible active tip when the request started.
-             */
-            expected_active_tip_interaction_id?: string | null;
-            /**
-             * Mentions
-             * @description Structured entity mentions selected in the chat composer.
-             */
-            mentions?: components["schemas"]["ChatMention"][];
         };
         /**
          * CreateCuratedRequest
@@ -3224,9 +3482,11 @@ export interface components {
             /** Autopay Mode */
             autopay_mode?: ("off" | "minimum_due" | "statement_balance" | "full_balance") | null;
             /** Minimum Payment Rule */
-            minimum_payment_rule?: ("issuer_default" | "fixed_amount" | "percentage_of_balance") | null;
+            minimum_payment_rule?: ("issuer_default" | "fixed_amount") | null;
             /** Minimum Payment Fixed Amount */
             minimum_payment_fixed_amount?: number | null;
+            /** Default Funding Account Id */
+            default_funding_account_id?: string | null;
         };
         /** CreditCardProfileResponse */
         CreditCardProfileResponse: {
@@ -3243,9 +3503,11 @@ export interface components {
             /** Autopay Mode */
             autopay_mode?: ("off" | "minimum_due" | "statement_balance" | "full_balance") | null;
             /** Minimum Payment Rule */
-            minimum_payment_rule?: ("issuer_default" | "fixed_amount" | "percentage_of_balance") | null;
+            minimum_payment_rule?: ("issuer_default" | "fixed_amount") | null;
             /** Minimum Payment Fixed Amount */
             minimum_payment_fixed_amount?: number | null;
+            /** Default Funding Account Id */
+            default_funding_account_id?: string | null;
             /**
              * Installment Outstanding Amount
              * @description Remaining installment commitments not yet posted into the ledger balance
@@ -3272,6 +3534,11 @@ export interface components {
              */
             next_statement_amount?: number | null;
             /**
+             * Next Statement New Charges
+             * @description Open-cycle net new charges (excludes carryover from prior cycles)
+             */
+            next_statement_new_charges?: number | null;
+            /**
              * Next Statement Cycle Start
              * @description Inclusive start date for the open statement cycle
              */
@@ -3281,6 +3548,142 @@ export interface components {
              * @description Statement closing date for the open cycle
              */
             next_statement_cycle_end?: string | null;
+        };
+        /** CreditCardSeedStatementInput */
+        CreditCardSeedStatementInput: {
+            /** Statement Balance */
+            statement_balance: number;
+            /**
+             * Closing Date
+             * Format: date
+             */
+            closing_date: string;
+            /**
+             * Due Date
+             * Format: date
+             */
+            due_date: string;
+            /** Minimum Due */
+            minimum_due: number;
+        };
+        /** CreditCardStatementCarryForwardRequest */
+        CreditCardStatementCarryForwardRequest: {
+            /** Disabled */
+            disabled: boolean;
+            /** Note */
+            note?: string | null;
+        };
+        /** CreditCardStatementManualCloseRequest */
+        CreditCardStatementManualCloseRequest: {
+            /** Closed */
+            closed: boolean;
+            /** Close Date */
+            close_date?: string | null;
+            /** Note */
+            note?: string | null;
+        };
+        /** CreditCardStatementPaymentRequest */
+        CreditCardStatementPaymentRequest: {
+            /**
+             * Mode
+             * @enum {string}
+             */
+            mode: "minimum" | "full" | "custom";
+            /** Custom Amount */
+            custom_amount?: number | null;
+            /** Funding Account Id */
+            funding_account_id: string;
+            /** Over Under Decision */
+            over_under_decision?: ("carry" | "overpay" | "reconcile") | null;
+        };
+        /** CreditCardStatementPaymentResponse */
+        CreditCardStatementPaymentResponse: {
+            statement: components["schemas"]["CreditCardStatementResponse"];
+            /** Transaction */
+            transaction: {
+                [key: string]: unknown;
+            };
+        };
+        /** CreditCardStatementResponse */
+        CreditCardStatementResponse: {
+            /** Id */
+            id?: string | null;
+            /** Account Id */
+            account_id: string;
+            /** Ledger Id */
+            ledger_id: string;
+            /**
+             * Cycle Start Date
+             * Format: date
+             */
+            cycle_start_date: string;
+            /**
+             * Closing Date
+             * Format: date
+             */
+            closing_date: string;
+            /**
+             * Due Date
+             * Format: date
+             */
+            due_date: string;
+            /** Previous Balance */
+            previous_balance: number;
+            /** New Charges */
+            new_charges: number;
+            /** Payments Credits */
+            payments_credits: number;
+            /** Statement Balance */
+            statement_balance: number;
+            /** Minimum Payment Due */
+            minimum_payment_due: number;
+            /** Paid Amount */
+            paid_amount: number;
+            /** Payment Progress Label */
+            payment_progress_label: string;
+            /**
+             * Payment Progress Kind
+             * @enum {string}
+             */
+            payment_progress_kind: "paid" | "overpaid";
+            /** Payment Progress Paid Percent */
+            payment_progress_paid_percent: number;
+            /** Payment Progress Overpaid Percent */
+            payment_progress_overpaid_percent?: number | null;
+            /** Status */
+            status: string;
+            /** Timeline Node State */
+            timeline_node_state?: ("pending" | "active" | "inactive") | null;
+            /** Timeline Segment State */
+            timeline_segment_state?: ("pending" | "active" | "inactive") | null;
+            /** Source */
+            source: string;
+            /** Is Confirmed */
+            is_confirmed: boolean;
+            /** Is Open */
+            is_open: boolean;
+            /**
+             * Carry Forward Disabled
+             * @default false
+             */
+            carry_forward_disabled: boolean;
+            /** Carry Forward Note */
+            carry_forward_note?: string | null;
+            /** Carry Forward Updated At */
+            carry_forward_updated_at?: string | null;
+            /**
+             * Manually Closed
+             * @default false
+             */
+            manually_closed: boolean;
+            /** Manual Close Date */
+            manual_close_date?: string | null;
+            /** Manual Close Note */
+            manual_close_note?: string | null;
+            /** Manual Close Updated At */
+            manual_close_updated_at?: string | null;
+            /** Notes */
+            notes?: string | null;
         };
         /**
          * CuratedMemoryItem
@@ -3621,7 +4024,7 @@ export interface components {
         };
         /**
          * DreamRunSummary
-         * @description Summary row for Dream run history and status endpoints.
+         * @description Summary row for Dream run history and status use cases.
          */
         DreamRunSummary: {
             /**
@@ -3951,6 +4354,223 @@ export interface components {
             liquid_assets: number;
             /** Diagnosis Tags */
             diagnosis_tags: string[];
+        };
+        /**
+         * GoalCreateRequest
+         * @description Request body for creating a quantified goal draft or active guardrail.
+         */
+        GoalCreateRequest: {
+            /** Title */
+            title: string;
+            /** Template Id */
+            template_id: string;
+            /** @default draft */
+            status: components["schemas"]["GoalStatus"];
+            /** @default standard */
+            priority: components["schemas"]["GoalPriority"];
+            /** @default ledger */
+            scope_type: components["schemas"]["GoalScopeType"];
+            /** Scope Ref Id */
+            scope_ref_id?: string | null;
+            /** Scope Value */
+            scope_value?: string | null;
+            primary_metric?: components["schemas"]["GoalMetricTarget"] | null;
+            /** Guardrails */
+            guardrails?: components["schemas"]["GoalGuardrail"][];
+            /** Target Date */
+            target_date?: string | null;
+            /** Linked Piggy Bank Id */
+            linked_piggy_bank_id?: string | null;
+            /** Metadata */
+            metadata?: {
+                [key: string]: unknown;
+            };
+        };
+        /** GoalEvaluationResponse */
+        GoalEvaluationResponse: {
+            /** Snapshots */
+            snapshots: components["schemas"]["GoalEvaluationSnapshotResponse"][];
+            /** Total */
+            total: number;
+        };
+        /** GoalEvaluationSnapshotResponse */
+        GoalEvaluationSnapshotResponse: {
+            /** Id */
+            id: string;
+            /** Goal Id */
+            goal_id: string;
+            /**
+             * Evaluated At
+             * Format: date-time
+             */
+            evaluated_at: string;
+            /** Primary Metric Value */
+            primary_metric_value?: {
+                [key: string]: unknown;
+            };
+            /** Guardrail Values */
+            guardrail_values?: {
+                [key: string]: unknown;
+            }[];
+            /** Health Score */
+            health_score?: number | null;
+            /** Status */
+            status: string;
+            /** Blockers */
+            blockers?: {
+                [key: string]: unknown;
+            }[];
+            /** Quant Meta */
+            quant_meta?: {
+                [key: string]: unknown;
+            };
+            /**
+             * Created At
+             * Format: date-time
+             */
+            created_at: string;
+        };
+        /**
+         * GoalGuardrail
+         * @description Secondary diagnostic or guardrail metric for a goal.
+         */
+        GoalGuardrail: {
+            /** Metric Id */
+            metric_id: string;
+            /** @default gte */
+            operator: components["schemas"]["GoalMetricOperator"];
+            /** Target Value */
+            target_value: number;
+            /** Unit */
+            unit?: string | null;
+            /** Label */
+            label?: string | null;
+            /**
+             * Enabled
+             * @default true
+             */
+            enabled: boolean;
+        };
+        /** GoalListResponse */
+        GoalListResponse: {
+            /** Goals */
+            goals: components["schemas"]["GoalResponse"][];
+            /** Total */
+            total: number;
+        };
+        /**
+         * GoalMetricOperator
+         * @enum {string}
+         */
+        GoalMetricOperator: "gte" | "lte" | "eq";
+        /**
+         * GoalMetricTarget
+         * @description A metric threshold resolved from Quant/deepscan output.
+         */
+        GoalMetricTarget: {
+            /** Metric Id */
+            metric_id: string;
+            /** @default gte */
+            operator: components["schemas"]["GoalMetricOperator"];
+            /** Target Value */
+            target_value: number;
+            /** Unit */
+            unit?: string | null;
+            /** Label */
+            label?: string | null;
+        };
+        /** GoalMutationResponse */
+        GoalMutationResponse: {
+            /** Success */
+            success: boolean;
+            goal?: components["schemas"]["GoalResponse"] | null;
+            /** Message */
+            message: string;
+        };
+        /**
+         * GoalPriority
+         * @enum {string}
+         */
+        GoalPriority: "critical" | "standard" | "aspirational";
+        /**
+         * GoalResponse
+         * @description API projection of a goal definition.
+         */
+        GoalResponse: {
+            /** Id */
+            id: string;
+            /** Title */
+            title: string;
+            /** Template Id */
+            template_id: string;
+            status: components["schemas"]["GoalStatus"];
+            priority: components["schemas"]["GoalPriority"];
+            scope_type: components["schemas"]["GoalScopeType"];
+            /** Scope Ref Id */
+            scope_ref_id?: string | null;
+            /** Scope Value */
+            scope_value?: string | null;
+            primary_metric?: components["schemas"]["GoalMetricTarget"] | null;
+            /** Guardrails */
+            guardrails?: components["schemas"]["GoalGuardrail"][];
+            /** Target Date */
+            target_date?: string | null;
+            /** Linked Piggy Bank Id */
+            linked_piggy_bank_id?: string | null;
+            /** Metadata */
+            metadata?: {
+                [key: string]: unknown;
+            };
+            /** Latest Snapshot */
+            latest_snapshot?: {
+                [key: string]: unknown;
+            } | null;
+            /**
+             * Created At
+             * Format: date-time
+             */
+            created_at: string;
+            /**
+             * Updated At
+             * Format: date-time
+             */
+            updated_at: string;
+        };
+        /**
+         * GoalScopeType
+         * @enum {string}
+         */
+        GoalScopeType: "ledger" | "account" | "category" | "tag" | "piggy_bank";
+        /**
+         * GoalStatus
+         * @enum {string}
+         */
+        GoalStatus: "draft" | "active" | "paused" | "completed" | "archived";
+        /**
+         * GoalUpdateRequest
+         * @description Request body for manual edits to an existing goal.
+         */
+        GoalUpdateRequest: {
+            /** Title */
+            title?: string | null;
+            status?: components["schemas"]["GoalStatus"] | null;
+            priority?: components["schemas"]["GoalPriority"] | null;
+            scope_type?: components["schemas"]["GoalScopeType"] | null;
+            /** Scope Ref Id */
+            scope_ref_id?: string | null;
+            /** Scope Value */
+            scope_value?: string | null;
+            primary_metric?: components["schemas"]["GoalMetricTarget"] | null;
+            /** Guardrails */
+            guardrails?: components["schemas"]["GoalGuardrail"][] | null;
+            /** Target Date */
+            target_date?: string | null;
+            /** Linked Piggy Bank Id */
+            linked_piggy_bank_id?: string | null;
+            /** Metadata */
+            metadata?: {
+                [key: string]: unknown;
+            } | null;
         };
         /** HTTPValidationError */
         HTTPValidationError: {
@@ -4760,6 +5380,106 @@ export interface components {
             /** Feedback Vote */
             feedback_vote: (1 | -1) | null;
         };
+        /** LedgerAccountReadItem */
+        LedgerAccountReadItem: {
+            /** Id */
+            id: string;
+            /** Name */
+            name: string;
+            /** Type */
+            type: string;
+            /** Subtype */
+            subtype?: string | null;
+            /** Currency Code */
+            currency_code: string;
+            /** Current Balance */
+            current_balance: number;
+            /** Current Balance Reporting */
+            current_balance_reporting?: number | null;
+            /** Reporting Currency */
+            reporting_currency?: string | null;
+            /** Account Role */
+            account_role?: string | null;
+            /** Include Net Worth */
+            include_net_worth: boolean;
+            /** Notes */
+            notes?: string | null;
+            /**
+             * Card Network
+             * @default generic
+             */
+            card_network: string;
+            /** Card Last4 */
+            card_last4?: string | null;
+            /** Credit Card */
+            credit_card?: {
+                [key: string]: unknown;
+            } | null;
+            /** Last Activity Date */
+            last_activity_date?: string | null;
+            repayment_summary?: components["schemas"]["LedgerAccountRepaymentSummary"] | null;
+        };
+        /** LedgerAccountRepaymentSummary */
+        LedgerAccountRepaymentSummary: {
+            /** Account Id */
+            account_id: string;
+            /** Account Name */
+            account_name: string;
+            /** Currency */
+            currency: string;
+            /** Due Date */
+            due_date?: string | null;
+            /** Amount Due */
+            amount_due?: number | null;
+            /** Minimum Payment Due */
+            minimum_payment_due?: number | null;
+            /** Status */
+            status: string;
+            /** Source */
+            source: string;
+        };
+        /** LedgerAccountsReadResponse */
+        LedgerAccountsReadResponse: {
+            /** Accounts */
+            accounts: components["schemas"]["LedgerAccountReadItem"][];
+            /** Count */
+            count: number;
+            /** Credit Card Repayment Summaries */
+            credit_card_repayment_summaries: components["schemas"]["LedgerAccountRepaymentSummary"][];
+        };
+        /** LedgerCardStatementForecast */
+        LedgerCardStatementForecast: {
+            /** Statement Amount */
+            statement_amount?: number | null;
+            /** New Charges */
+            new_charges?: number | null;
+            /** Cycle Start */
+            cycle_start?: string | null;
+            /** Cycle End */
+            cycle_end?: string | null;
+            /** Due Date */
+            due_date?: string | null;
+            /** Source */
+            source: string;
+        };
+        /** LedgerCardStatementPreviewItem */
+        LedgerCardStatementPreviewItem: {
+            /** Account Id */
+            account_id: string;
+            /** Account Name */
+            account_name: string;
+            /** Currency */
+            currency: string;
+            forecast: components["schemas"]["LedgerCardStatementForecast"];
+            pending_statement?: components["schemas"]["LedgerPendingCardStatement"] | null;
+        };
+        /** LedgerCardStatementReadResponse */
+        LedgerCardStatementReadResponse: {
+            /** Cards */
+            cards: components["schemas"]["LedgerCardStatementPreviewItem"][];
+            /** Count */
+            count: number;
+        };
         /**
          * LedgerCreateRequest
          * @description Request payload for ledger creation.
@@ -4772,6 +5492,15 @@ export interface components {
              * @default HKD
              */
             reporting_currency: string;
+        };
+        /** LedgerCurrencyTotal */
+        LedgerCurrencyTotal: {
+            /** Currency */
+            currency: string;
+            /** Amount */
+            amount: number;
+            /** Count */
+            count: number;
         };
         /**
          * LedgerDeleteResponse
@@ -4793,6 +5522,143 @@ export interface components {
             /** Total */
             total: number;
         };
+        /** LedgerPaymentOccurrenceItem */
+        LedgerPaymentOccurrenceItem: {
+            /**
+             * Source Type
+             * @enum {string}
+             */
+            source_type: "installment" | "subscription";
+            /** Source Id */
+            source_id: string;
+            /** Occurrence Date */
+            occurrence_date: string;
+            /**
+             * Status
+             * @enum {string}
+             */
+            status: "due" | "posted" | "overdue";
+            /** Name */
+            name: string;
+            /** Amount */
+            amount: number;
+            /** Currency */
+            currency: string;
+            /** Account Id */
+            account_id: string;
+            /** Category Id */
+            category_id?: string | null;
+            /** Tags */
+            tags?: string[];
+            /** Payment Number */
+            payment_number?: number | null;
+            /** Installments Total */
+            installments_total?: number | null;
+            /** Transaction Id */
+            transaction_id?: string | null;
+        };
+        /** LedgerPaymentOccurrencesReadResponse */
+        LedgerPaymentOccurrencesReadResponse: {
+            /** Items */
+            items: components["schemas"]["LedgerPaymentOccurrenceItem"][];
+            /** Count */
+            count: number;
+            /** Start Date */
+            start_date: string;
+            /** End Date */
+            end_date: string;
+            /** As Of */
+            as_of: string;
+        };
+        /** LedgerPendingCardStatement */
+        LedgerPendingCardStatement: {
+            /** Id */
+            id: string;
+            /** Account Id */
+            account_id: string;
+            /** Due Date */
+            due_date: string;
+            /** Closing Date */
+            closing_date: string;
+            /** Statement Balance */
+            statement_balance: number;
+            /** Remaining Due */
+            remaining_due: number;
+            /** Minimum Payment Due */
+            minimum_payment_due: number;
+            /** Paid Amount */
+            paid_amount: number;
+            /** Status */
+            status: string;
+            /** Source */
+            source: string;
+            /** Is Confirmed */
+            is_confirmed: boolean;
+        };
+        /** LedgerReadPeriod */
+        LedgerReadPeriod: {
+            /** Mode */
+            mode: string;
+            /** Start Date */
+            start_date?: string | null;
+            /** End Date */
+            end_date?: string | null;
+            /** Timezone */
+            timezone: string;
+        };
+        /** LedgerRecentSpendingItem */
+        LedgerRecentSpendingItem: {
+            /** Id */
+            id: string;
+            /** Amount */
+            amount: number;
+            /** Currency */
+            currency: string;
+            /** Transaction Date */
+            transaction_date: string;
+            /** Description */
+            description: string;
+            /** Source Account Id */
+            source_account_id?: string | null;
+            /** Source Account */
+            source_account?: string | null;
+            /** Destination Account Id */
+            destination_account_id?: string | null;
+            /** Destination Account */
+            destination_account?: string | null;
+            /** Category Id */
+            category_id?: string | null;
+            /** Category */
+            category?: string | null;
+            /** Tags */
+            tags?: string[];
+        };
+        /** LedgerRecentSpendingMatch */
+        LedgerRecentSpendingMatch: {
+            /** Query */
+            query: string;
+            /** Strategy */
+            strategy: string;
+            /** Matched Count */
+            matched_count: number;
+            /** Matched Terms */
+            matched_terms?: string[];
+            /** Candidate Source */
+            candidate_source: string;
+        };
+        /** LedgerRecentSpendingReadResponse */
+        LedgerRecentSpendingReadResponse: {
+            /** Items */
+            items: components["schemas"]["LedgerRecentSpendingItem"][];
+            /** Total */
+            total: number;
+            /** Limit */
+            limit: number;
+            match?: components["schemas"]["LedgerRecentSpendingMatch"] | null;
+            /** Currency Totals */
+            currency_totals: components["schemas"]["LedgerCurrencyTotal"][];
+            period: components["schemas"]["LedgerReadPeriod"];
+        };
         /**
          * LedgerResponse
          * @description Ledger response model.
@@ -4806,6 +5672,80 @@ export interface components {
             reporting_currency: string;
             /** Created At */
             created_at?: string | null;
+        };
+        /** LedgerSubscriptionDuplicateGroup */
+        LedgerSubscriptionDuplicateGroup: {
+            /** Group Id */
+            group_id: string;
+            /** Reason */
+            reason: string;
+            /** Subscriptions */
+            subscriptions: {
+                [key: string]: unknown;
+            }[];
+        };
+        /** LedgerSubscriptionsReadResponse */
+        LedgerSubscriptionsReadResponse: {
+            /** Subscriptions */
+            subscriptions: {
+                [key: string]: unknown;
+            }[];
+            /** Count */
+            count: number;
+            /** Active Only */
+            active_only: boolean;
+            /** Duplicate Groups */
+            duplicate_groups: components["schemas"]["LedgerSubscriptionDuplicateGroup"][];
+        };
+        /** LedgerUpcomingPaymentItem */
+        LedgerUpcomingPaymentItem: {
+            /**
+             * Source Type
+             * @enum {string}
+             */
+            source_type: "installment" | "subscription" | "card_statement";
+            /** Source Id */
+            source_id: string;
+            /** Name */
+            name: string;
+            /** Amount */
+            amount: number;
+            /** Currency */
+            currency: string;
+            /** Due Date */
+            due_date: string;
+            /** Account Id */
+            account_id: string;
+            /** Status */
+            status: string;
+        };
+        /** LedgerUpcomingPaymentSummary */
+        LedgerUpcomingPaymentSummary: {
+            /** Source Type */
+            source_type: string;
+            /** Currency */
+            currency: string;
+            /** Amount */
+            amount: number;
+            /** Count */
+            count: number;
+        };
+        /** LedgerUpcomingPaymentsReadResponse */
+        LedgerUpcomingPaymentsReadResponse: {
+            /** Obligations */
+            obligations: components["schemas"]["LedgerUpcomingPaymentItem"][];
+            /** Count */
+            count: number;
+            /** Horizon Days */
+            horizon_days: number;
+            /** Include Overdue */
+            include_overdue: boolean;
+            /** As Of */
+            as_of: string;
+            /** Horizon Date */
+            horizon_date: string;
+            /** Summary */
+            summary: components["schemas"]["LedgerUpcomingPaymentSummary"][];
         };
         /**
          * LedgerUpdateRequest
@@ -5276,23 +6216,6 @@ export interface components {
             supersede_pending_siblings: boolean;
         };
         /**
-         * ProposalDecisionRequest
-         * @description Request schema for POST /agents/approve.
-         */
-        ProposalDecisionRequest: {
-            /** Proposal Id */
-            proposal_id: string;
-            /** Approved */
-            approved: boolean;
-        };
-        /**
-         * ProposalDecisionResponse
-         * @description Response schema for proposal approve/reject endpoint.
-         */
-        ProposalDecisionResponse: {
-            proposal: components["schemas"]["ProposalResponse"];
-        };
-        /**
          * ProposalEditItemRequest
          * @description Row edit request: patches bookkeeping fields into a new revision.
          */
@@ -5315,44 +6238,12 @@ export interface components {
             };
         };
         /**
-         * ProposalResponse
-         * @description API-safe projection of a proposal record.
+         * ProposalRejectItemRequest
+         * @description Request body for rejecting one proposal group row.
          */
-        ProposalResponse: {
-            /** Proposal Id */
-            proposal_id: string;
-            /** Session Id */
-            session_id: string;
-            /** Actor */
-            actor: string;
-            /** Action Type */
-            action_type: string;
-            /** Summary */
-            summary: string;
-            /** Details */
-            details?: {
-                [key: string]: unknown;
-            };
-            /** Impact Snapshot */
-            impact_snapshot?: {
-                [key: string]: unknown;
-            };
-            /** Payload */
-            payload?: {
-                [key: string]: unknown;
-            };
-            /** Status */
-            status: string;
-            /** Created At */
-            created_at: string;
-            /** Approved At */
-            approved_at?: string | null;
-            /** Executed At */
-            executed_at?: string | null;
-            /** Execution Result */
-            execution_result?: {
-                [key: string]: unknown;
-            } | null;
+        ProposalRejectItemRequest: {
+            /** Expected Version */
+            expected_version: number;
         };
         /**
          * ProviderSelectionRequest
@@ -5635,6 +6526,36 @@ export interface components {
             deleted: number;
         };
         /**
+         * SessionSummary
+         * @description One row for the chat history session list.
+         */
+        SessionSummary: {
+            /** Session Id */
+            session_id: string;
+            /** Title */
+            title?: string | null;
+            /**
+             * Title Status
+             * @default ready
+             * @enum {string}
+             */
+            title_status: "pending" | "ready" | "failed";
+            /**
+             * Title Source
+             * @default fallback
+             * @enum {string}
+             */
+            title_source: "auto" | "fallback" | "manual";
+            /** Title Error */
+            title_error?: string | null;
+            /** Title Updated At */
+            title_updated_at?: string | null;
+            /** Last Activity At */
+            last_activity_at?: string | null;
+            /** Proposal Kinds */
+            proposal_kinds?: string[];
+        };
+        /**
          * SessionTitleLookupRequest
          * @description Request body for POST /agents/session-titles.
          */
@@ -5748,6 +6669,22 @@ export interface components {
             items: components["schemas"]["SkillCatalogItem"][];
         };
         /**
+         * SubscriptionAppStoreLookupResponse
+         * @description Resolved App Store metadata for a subscription source URL.
+         */
+        SubscriptionAppStoreLookupResponse: {
+            /** App Id */
+            app_id: string;
+            /** Name */
+            name: string;
+            /** Artwork Url */
+            artwork_url?: string | null;
+            /** Bundle Id */
+            bundle_id?: string | null;
+            /** Source Url */
+            source_url: string;
+        };
+        /**
          * SubscriptionAutoPostItem
          * @description Single posted subscription event.
          */
@@ -5797,6 +6734,8 @@ export interface components {
         SubscriptionCreateRequest: {
             /** Name */
             name: string;
+            /** Source Url */
+            source_url?: string | null;
             /** Amount */
             amount: number;
             /**
@@ -5861,6 +6800,14 @@ export interface components {
             id: string;
             /** Name */
             name: string;
+            /** Source Url */
+            source_url?: string | null;
+            /** Icon Source */
+            icon_source?: string | null;
+            /** Icon Key */
+            icon_key?: string | null;
+            /** Icon Url */
+            icon_url?: string | null;
             /** Amount */
             amount: number;
             /** Currency */
@@ -5893,6 +6840,8 @@ export interface components {
         SubscriptionUpdateRequest: {
             /** Name */
             name?: string | null;
+            /** Source Url */
+            source_url?: string | null;
             /** Amount */
             amount?: number | null;
             /** Currency */
@@ -6057,40 +7006,6 @@ export interface components {
             facts?: {
                 [key: string]: unknown;
             }[];
-        };
-        /**
-         * ToolPermissionDecisionRequest
-         * @description Request schema for resolving a pending tool permission.
-         */
-        ToolPermissionDecisionRequest: {
-            /** Session Id */
-            session_id: string;
-            /** Call Id */
-            call_id: string;
-            /** Approved */
-            approved: boolean;
-            /**
-             * Answers
-             * @description For ask_user_question only: map of question text -> selected answer (multi-select: comma-separated labels). Ignored for other tools.
-             */
-            answers?: {
-                [key: string]: string;
-            } | null;
-        };
-        /**
-         * ToolPermissionDecisionResponse
-         * @description Acknowledgement for non-streaming tool permission resolution.
-         */
-        ToolPermissionDecisionResponse: {
-            /**
-             * Status
-             * @enum {string}
-             */
-            status: "live_waiter_notified" | "continuation_required";
-            /** Session Id */
-            session_id: string;
-            /** Call Id */
-            call_id: string;
         };
         /**
          * ToolResultMetadata
@@ -6304,7 +7219,7 @@ export interface components {
         };
         /**
          * TransactionParseResponse
-         * @description Parsed transaction - ready for create API. Same shape as TransactionCreateRequest.
+         * @description Parsed transaction, ready for the create API.
          */
         TransactionParseResponse: {
             /**
@@ -6361,6 +7276,19 @@ export interface components {
             reporting_currency: string;
             /** Entry Kind */
             entry_kind?: string | null;
+            /**
+             * Subscription Id
+             * @description Source subscription id when this row is a posted subscription charge.
+             */
+            subscription_id?: string | null;
+            /** Subscription Name */
+            subscription_name?: string | null;
+            /** Subscription Source Url */
+            subscription_source_url?: string | null;
+            /** Subscription Icon Key */
+            subscription_icon_key?: string | null;
+            /** Subscription Icon Url */
+            subscription_icon_url?: string | null;
             /** Original Amount */
             original_amount?: number | null;
             /** Original Currency */
@@ -6722,6 +7650,14 @@ export interface components {
              * @default null
              */
             group: string | null;
+            /**
+             * Metadata
+             * @description Optional display metadata for provenance UI surfaces
+             * @default null
+             */
+            metadata: {
+                [key: string]: unknown;
+            } | null;
             /**
              * Display Order
              * @description Optional stable ordering within a group or section
@@ -7168,7 +8104,7 @@ export interface components {
              * Source
              * @enum {string}
              */
-            source: "memory" | "knowledge" | "success_cases" | "domain_knowledge" | "web" | "market" | "ledger" | "other";
+            source: "memory" | "knowledge" | "success_cases" | "domain_knowledge" | "web" | "market" | "ledger" | "skill" | "other";
             /** Query */
             query: string;
             /** Items */
@@ -7273,6 +8209,12 @@ export interface components {
              * @default null
              */
             duration_ms: number | null;
+            /**
+             * Provider Model
+             * @description Primary synthesis model id for run-level cost attribution.
+             * @default null
+             */
+            provider_model: string | null;
         };
         /**
          * RunStartedEvent
@@ -7754,7 +8696,10 @@ export interface operations {
     user_me_auth_me_get: {
         parameters: {
             query?: never;
-            header?: never;
+            header?: {
+                authorization?: string | null;
+                "X-Vestry-Auth-Mode"?: string | null;
+            };
             path?: never;
             cookie?: {
                 vestry_session?: string | null;
@@ -7787,6 +8732,8 @@ export interface operations {
             query?: never;
             header?: {
                 "x-vestry-user"?: string | null;
+                authorization?: string | null;
+                "X-Vestry-Auth-Mode"?: string | null;
             };
             path?: never;
             cookie?: {
@@ -7824,6 +8771,8 @@ export interface operations {
             query?: never;
             header?: {
                 "x-vestry-user"?: string | null;
+                authorization?: string | null;
+                "X-Vestry-Auth-Mode"?: string | null;
             };
             path?: never;
             cookie?: {
@@ -7862,7 +8811,10 @@ export interface operations {
                 memory_type?: string | null;
                 limit?: number;
             };
-            header?: never;
+            header?: {
+                authorization?: string | null;
+                "X-Vestry-Auth-Mode"?: string | null;
+            };
             path?: never;
             cookie?: {
                 vestry_session?: string | null;
@@ -7893,7 +8845,11 @@ export interface operations {
     create_curated_memory_memory_curated_post: {
         parameters: {
             query?: never;
-            header?: never;
+            header?: {
+                "X-Vestry-User"?: string | null;
+                authorization?: string | null;
+                "X-Vestry-Auth-Mode"?: string | null;
+            };
             path?: never;
             cookie?: {
                 vestry_session?: string | null;
@@ -7928,7 +8884,10 @@ export interface operations {
     get_dream_profile_memory_dream_profile_get: {
         parameters: {
             query?: never;
-            header?: never;
+            header?: {
+                authorization?: string | null;
+                "X-Vestry-Auth-Mode"?: string | null;
+            };
             path?: never;
             cookie?: {
                 vestry_session?: string | null;
@@ -7959,7 +8918,11 @@ export interface operations {
     patch_dream_profile_memory_dream_profile_patch: {
         parameters: {
             query?: never;
-            header?: never;
+            header?: {
+                "X-Vestry-User"?: string | null;
+                authorization?: string | null;
+                "X-Vestry-Auth-Mode"?: string | null;
+            };
             path?: never;
             cookie?: {
                 vestry_session?: string | null;
@@ -7996,7 +8959,11 @@ export interface operations {
             query?: {
                 force?: boolean;
             };
-            header?: never;
+            header?: {
+                "X-Vestry-User"?: string | null;
+                authorization?: string | null;
+                "X-Vestry-Auth-Mode"?: string | null;
+            };
             path: {
                 memory_id: string;
             };
@@ -8031,7 +8998,11 @@ export interface operations {
     edit_curated_memory_memory_curated__memory_id__patch: {
         parameters: {
             query?: never;
-            header?: never;
+            header?: {
+                "X-Vestry-User"?: string | null;
+                authorization?: string | null;
+                "X-Vestry-Auth-Mode"?: string | null;
+            };
             path: {
                 memory_id: string;
             };
@@ -8070,7 +9041,10 @@ export interface operations {
             query?: {
                 limit?: number;
             };
-            header?: never;
+            header?: {
+                authorization?: string | null;
+                "X-Vestry-Auth-Mode"?: string | null;
+            };
             path?: never;
             cookie?: {
                 vestry_session?: string | null;
@@ -8101,7 +9075,10 @@ export interface operations {
     get_dream_status_memory_dream_status_get: {
         parameters: {
             query?: never;
-            header?: never;
+            header?: {
+                authorization?: string | null;
+                "X-Vestry-Auth-Mode"?: string | null;
+            };
             path?: never;
             cookie?: {
                 vestry_session?: string | null;
@@ -8132,7 +9109,11 @@ export interface operations {
     update_dream_preferences_memory_dream_status_patch: {
         parameters: {
             query?: never;
-            header?: never;
+            header?: {
+                "X-Vestry-User"?: string | null;
+                authorization?: string | null;
+                "X-Vestry-Auth-Mode"?: string | null;
+            };
             path?: never;
             cookie?: {
                 vestry_session?: string | null;
@@ -8170,7 +9151,10 @@ export interface operations {
                 limit?: number;
                 status?: string | null;
             };
-            header?: never;
+            header?: {
+                authorization?: string | null;
+                "X-Vestry-Auth-Mode"?: string | null;
+            };
             path?: never;
             cookie?: {
                 vestry_session?: string | null;
@@ -8204,7 +9188,11 @@ export interface operations {
                 force?: boolean;
                 retry_of_run_id?: string | null;
             };
-            header?: never;
+            header?: {
+                "X-Vestry-User"?: string | null;
+                authorization?: string | null;
+                "X-Vestry-Auth-Mode"?: string | null;
+            };
             path?: never;
             cookie?: {
                 vestry_session?: string | null;
@@ -8235,7 +9223,10 @@ export interface operations {
     get_dream_run_memory_dream_runs__run_id__get: {
         parameters: {
             query?: never;
-            header?: never;
+            header?: {
+                authorization?: string | null;
+                "X-Vestry-Auth-Mode"?: string | null;
+            };
             path: {
                 run_id: string;
             };
@@ -8268,7 +9259,10 @@ export interface operations {
     get_dream_run_evidence_memory_dream_runs__run_id__evidence_get: {
         parameters: {
             query?: never;
-            header?: never;
+            header?: {
+                authorization?: string | null;
+                "X-Vestry-Auth-Mode"?: string | null;
+            };
             path: {
                 run_id: string;
             };
@@ -8303,7 +9297,11 @@ export interface operations {
             query?: {
                 reason?: string | null;
             };
-            header?: never;
+            header?: {
+                "X-Vestry-User"?: string | null;
+                authorization?: string | null;
+                "X-Vestry-Auth-Mode"?: string | null;
+            };
             path: {
                 run_id: string;
             };
@@ -8338,7 +9336,10 @@ export interface operations {
             query?: {
                 after_seq?: number;
             };
-            header?: never;
+            header?: {
+                authorization?: string | null;
+                "X-Vestry-Auth-Mode"?: string | null;
+            };
             path: {
                 run_id: string;
             };
@@ -9052,7 +10053,10 @@ export interface operations {
     list_business_tags_transactions_business_tags_get: {
         parameters: {
             query?: never;
-            header?: never;
+            header?: {
+                authorization?: string | null;
+                "X-Vestry-Auth-Mode"?: string | null;
+            };
             path?: never;
             cookie?: {
                 vestry_session?: string | null;
@@ -9080,15 +10084,24 @@ export interface operations {
             };
         };
     };
-    transactions_raw_transactions_raw_get: {
+    recent_spending_read_transactions_recent_spending_get: {
         parameters: {
             query?: {
-                /** @description Page number */
-                page?: number;
-                /** @description Records per page */
                 limit?: number;
+                start_date?: string | null;
+                end_date?: string | null;
+                account_id?: string | null;
+                category_id?: string | null;
+                /** @description Optional category names or path fragments to include, e.g. Dining, Groceries, Coffee. */
+                category_names?: string[] | null;
+                /** @description Optional natural-language merchant/description query matched with the bookkeeping defaults transaction matcher. */
+                match_query?: string | null;
+                period?: "this_week" | "recent";
             };
-            header?: never;
+            header?: {
+                authorization?: string | null;
+                "X-Vestry-Auth-Mode"?: string | null;
+            };
             path?: never;
             cookie?: {
                 vestry_session?: string | null;
@@ -9102,9 +10115,7 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": {
-                        [key: string]: unknown;
-                    };
+                    "application/json": components["schemas"]["LedgerRecentSpendingReadResponse"];
                 };
             };
             /** @description Validation Error */
@@ -9131,8 +10142,15 @@ export interface operations {
                 end_date?: string | null;
                 /** @description Filter transactions by historical ledger tag. Use `__untagged__` for rows without any of: Fixed Expenses, Daily Expenses, Unexpected Expenses. */
                 tag?: string | null;
+                /** @description Filter by category id (Accounts matrix drill-down) */
+                category_id?: string | null;
+                /** @description When category_id is set, include all descendant categories. */
+                include_descendants?: boolean;
             };
-            header?: never;
+            header?: {
+                authorization?: string | null;
+                "X-Vestry-Auth-Mode"?: string | null;
+            };
             path?: never;
             cookie?: {
                 vestry_session?: string | null;
@@ -9170,7 +10188,10 @@ export interface operations {
                 /** @description Filter summary by historical ledger tag. Use `__untagged__` for rows without any of: Fixed Expenses, Daily Expenses, Unexpected Expenses. */
                 tag?: string | null;
             };
-            header?: never;
+            header?: {
+                authorization?: string | null;
+                "X-Vestry-Auth-Mode"?: string | null;
+            };
             path?: never;
             cookie?: {
                 vestry_session?: string | null;
@@ -9208,7 +10229,10 @@ export interface operations {
                 /** @description Filter breakdown by historical ledger tag. Use `__untagged__` for rows without any of: Fixed Expenses, Daily Expenses, Unexpected Expenses. */
                 tag?: string | null;
             };
-            header?: never;
+            header?: {
+                authorization?: string | null;
+                "X-Vestry-Auth-Mode"?: string | null;
+            };
             path?: never;
             cookie?: {
                 vestry_session?: string | null;
@@ -9239,7 +10263,10 @@ export interface operations {
     parse_transaction_transactions_parse_post: {
         parameters: {
             query?: never;
-            header?: never;
+            header?: {
+                authorization?: string | null;
+                "X-Vestry-Auth-Mode"?: string | null;
+            };
             path?: never;
             cookie?: {
                 vestry_session?: string | null;
@@ -9274,7 +10301,10 @@ export interface operations {
     create_transaction_transactions_post: {
         parameters: {
             query?: never;
-            header?: never;
+            header?: {
+                authorization?: string | null;
+                "X-Vestry-Auth-Mode"?: string | null;
+            };
             path?: never;
             cookie?: {
                 vestry_session?: string | null;
@@ -9309,7 +10339,10 @@ export interface operations {
     update_transaction_transactions__transaction_id__put: {
         parameters: {
             query?: never;
-            header?: never;
+            header?: {
+                authorization?: string | null;
+                "X-Vestry-Auth-Mode"?: string | null;
+            };
             path: {
                 transaction_id: string;
             };
@@ -9346,7 +10379,10 @@ export interface operations {
     delete_transaction_transactions__transaction_id__delete: {
         parameters: {
             query?: never;
-            header?: never;
+            header?: {
+                authorization?: string | null;
+                "X-Vestry-Auth-Mode"?: string | null;
+            };
             path: {
                 transaction_id: string;
             };
@@ -9382,7 +10418,10 @@ export interface operations {
                 /** @description Transaction type to get accounts for */
                 transaction_type: "expense" | "income" | "transfer";
             };
-            header?: never;
+            header?: {
+                authorization?: string | null;
+                "X-Vestry-Auth-Mode"?: string | null;
+            };
             path?: never;
             cookie?: {
                 vestry_session?: string | null;
@@ -9413,7 +10452,10 @@ export interface operations {
     get_all_accounts_transactions_accounts_all_get: {
         parameters: {
             query?: never;
-            header?: never;
+            header?: {
+                authorization?: string | null;
+                "X-Vestry-Auth-Mode"?: string | null;
+            };
             path?: never;
             cookie?: {
                 vestry_session?: string | null;
@@ -9444,7 +10486,10 @@ export interface operations {
     reconcile_account_target_balance_accounts__account_id__reconciliations_target_balance_post: {
         parameters: {
             query?: never;
-            header?: never;
+            header?: {
+                authorization?: string | null;
+                "X-Vestry-Auth-Mode"?: string | null;
+            };
             path: {
                 /** @description Ledger account ID */
                 account_id: string;
@@ -9482,7 +10527,10 @@ export interface operations {
     list_account_reconciliations_accounts__account_id__reconciliations_get: {
         parameters: {
             query?: never;
-            header?: never;
+            header?: {
+                authorization?: string | null;
+                "X-Vestry-Auth-Mode"?: string | null;
+            };
             path: {
                 /** @description Ledger account ID */
                 account_id: string;
@@ -9516,7 +10564,10 @@ export interface operations {
     get_account_reconciliation_accounts__account_id__reconciliations__reconciliation_id__get: {
         parameters: {
             query?: never;
-            header?: never;
+            header?: {
+                authorization?: string | null;
+                "X-Vestry-Auth-Mode"?: string | null;
+            };
             path: {
                 /** @description Ledger account ID */
                 account_id: string;
@@ -9552,7 +10603,10 @@ export interface operations {
     get_account_preview_accounts__account_id__preview_get: {
         parameters: {
             query?: never;
-            header?: never;
+            header?: {
+                authorization?: string | null;
+                "X-Vestry-Auth-Mode"?: string | null;
+            };
             path: {
                 /** @description Ledger account ID */
                 account_id: string;
@@ -9583,10 +10637,249 @@ export interface operations {
             };
         };
     };
+    read_accounts_summary_accounts_read_summary_get: {
+        parameters: {
+            query?: never;
+            header?: {
+                authorization?: string | null;
+                "X-Vestry-Auth-Mode"?: string | null;
+            };
+            path?: never;
+            cookie?: {
+                vestry_session?: string | null;
+            };
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["LedgerAccountsReadResponse"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    read_credit_card_statement_preview_accounts_credit_cards_statement_preview_get: {
+        parameters: {
+            query?: {
+                account_id?: string | null;
+            };
+            header?: {
+                authorization?: string | null;
+                "X-Vestry-Auth-Mode"?: string | null;
+            };
+            path?: never;
+            cookie?: {
+                vestry_session?: string | null;
+            };
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["LedgerCardStatementReadResponse"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    list_credit_card_statements_accounts__account_id__statements_get: {
+        parameters: {
+            query?: never;
+            header?: {
+                authorization?: string | null;
+                "X-Vestry-Auth-Mode"?: string | null;
+            };
+            path: {
+                /** @description Ledger account ID */
+                account_id: string;
+            };
+            cookie?: {
+                vestry_session?: string | null;
+            };
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["CreditCardStatementResponse"][];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    pay_credit_card_statement_accounts__account_id__statements__statement_id__pay_post: {
+        parameters: {
+            query?: never;
+            header?: {
+                authorization?: string | null;
+                "X-Vestry-Auth-Mode"?: string | null;
+            };
+            path: {
+                /** @description Ledger account ID */
+                account_id: string;
+                /** @description Credit-card statement ID */
+                statement_id: string;
+            };
+            cookie?: {
+                vestry_session?: string | null;
+            };
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["CreditCardStatementPaymentRequest"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["CreditCardStatementPaymentResponse"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    update_credit_card_statement_carry_forward_accounts__account_id__statements__statement_id__carry_forward_patch: {
+        parameters: {
+            query?: never;
+            header?: {
+                authorization?: string | null;
+                "X-Vestry-Auth-Mode"?: string | null;
+            };
+            path: {
+                /** @description Ledger account ID */
+                account_id: string;
+                /** @description Credit-card statement ID */
+                statement_id: string;
+            };
+            cookie?: {
+                vestry_session?: string | null;
+            };
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["CreditCardStatementCarryForwardRequest"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["CreditCardStatementResponse"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    update_credit_card_statement_manual_close_accounts__account_id__statements__statement_id__manual_close_patch: {
+        parameters: {
+            query?: never;
+            header?: {
+                authorization?: string | null;
+                "X-Vestry-Auth-Mode"?: string | null;
+            };
+            path: {
+                /** @description Ledger account ID */
+                account_id: string;
+                /** @description Credit-card statement ID */
+                statement_id: string;
+            };
+            cookie?: {
+                vestry_session?: string | null;
+            };
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["CreditCardStatementManualCloseRequest"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["CreditCardStatementResponse"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
     get_account_accounts__account_id__get: {
         parameters: {
             query?: never;
-            header?: never;
+            header?: {
+                authorization?: string | null;
+                "X-Vestry-Auth-Mode"?: string | null;
+            };
             path: {
                 /** @description Ledger account ID */
                 account_id: string;
@@ -9620,7 +10913,10 @@ export interface operations {
     update_account_accounts__account_id__put: {
         parameters: {
             query?: never;
-            header?: never;
+            header?: {
+                authorization?: string | null;
+                "X-Vestry-Auth-Mode"?: string | null;
+            };
             path: {
                 /** @description Ledger account ID */
                 account_id: string;
@@ -9658,7 +10954,10 @@ export interface operations {
     delete_account_accounts__account_id__delete: {
         parameters: {
             query?: never;
-            header?: never;
+            header?: {
+                authorization?: string | null;
+                "X-Vestry-Auth-Mode"?: string | null;
+            };
             path: {
                 /** @description Ledger account ID */
                 account_id: string;
@@ -9694,7 +10993,10 @@ export interface operations {
             query?: {
                 account_type?: string | null;
             };
-            header?: never;
+            header?: {
+                authorization?: string | null;
+                "X-Vestry-Auth-Mode"?: string | null;
+            };
             path?: never;
             cookie?: {
                 vestry_session?: string | null;
@@ -9727,7 +11029,10 @@ export interface operations {
     create_account_accounts__post: {
         parameters: {
             query?: never;
-            header?: never;
+            header?: {
+                authorization?: string | null;
+                "X-Vestry-Auth-Mode"?: string | null;
+            };
             path?: never;
             cookie?: {
                 vestry_session?: string | null;
@@ -9762,7 +11067,10 @@ export interface operations {
     list_categories_categories_get: {
         parameters: {
             query?: never;
-            header?: never;
+            header?: {
+                authorization?: string | null;
+                "X-Vestry-Auth-Mode"?: string | null;
+            };
             path?: never;
             cookie?: {
                 vestry_session?: string | null;
@@ -9793,7 +11101,10 @@ export interface operations {
     create_category_categories_post: {
         parameters: {
             query?: never;
-            header?: never;
+            header?: {
+                authorization?: string | null;
+                "X-Vestry-Auth-Mode"?: string | null;
+            };
             path?: never;
             cookie?: {
                 vestry_session?: string | null;
@@ -9828,7 +11139,10 @@ export interface operations {
     get_category_categories__category_id__get: {
         parameters: {
             query?: never;
-            header?: never;
+            header?: {
+                authorization?: string | null;
+                "X-Vestry-Auth-Mode"?: string | null;
+            };
             path: {
                 /** @description Category ID */
                 category_id: string;
@@ -9862,7 +11176,10 @@ export interface operations {
     delete_category_categories__category_id__delete: {
         parameters: {
             query?: never;
-            header?: never;
+            header?: {
+                authorization?: string | null;
+                "X-Vestry-Auth-Mode"?: string | null;
+            };
             path: {
                 /** @description Category ID */
                 category_id: string;
@@ -9896,7 +11213,10 @@ export interface operations {
     update_category_categories__category_id__patch: {
         parameters: {
             query?: never;
-            header?: never;
+            header?: {
+                authorization?: string | null;
+                "X-Vestry-Auth-Mode"?: string | null;
+            };
             path: {
                 /** @description Category ID */
                 category_id: string;
@@ -9934,7 +11254,10 @@ export interface operations {
     list_piggy_banks_piggy_banks_list_get: {
         parameters: {
             query?: never;
-            header?: never;
+            header?: {
+                authorization?: string | null;
+                "X-Vestry-Auth-Mode"?: string | null;
+            };
             path?: never;
             cookie?: {
                 vestry_session?: string | null;
@@ -9965,7 +11288,10 @@ export interface operations {
     get_piggy_bank_piggy_banks__piggy_bank_id__get: {
         parameters: {
             query?: never;
-            header?: never;
+            header?: {
+                authorization?: string | null;
+                "X-Vestry-Auth-Mode"?: string | null;
+            };
             path: {
                 piggy_bank_id: string;
             };
@@ -9998,7 +11324,10 @@ export interface operations {
     update_piggy_bank_piggy_banks__piggy_bank_id__put: {
         parameters: {
             query?: never;
-            header?: never;
+            header?: {
+                authorization?: string | null;
+                "X-Vestry-Auth-Mode"?: string | null;
+            };
             path: {
                 piggy_bank_id: string;
             };
@@ -10035,7 +11364,10 @@ export interface operations {
     delete_piggy_bank_piggy_banks__piggy_bank_id__delete: {
         parameters: {
             query?: never;
-            header?: never;
+            header?: {
+                authorization?: string | null;
+                "X-Vestry-Auth-Mode"?: string | null;
+            };
             path: {
                 piggy_bank_id: string;
             };
@@ -10068,7 +11400,10 @@ export interface operations {
     get_piggy_banks_for_account_piggy_banks_account__account_id__get: {
         parameters: {
             query?: never;
-            header?: never;
+            header?: {
+                authorization?: string | null;
+                "X-Vestry-Auth-Mode"?: string | null;
+            };
             path: {
                 account_id: string;
             };
@@ -10101,7 +11436,10 @@ export interface operations {
     get_piggy_bank_events_piggy_banks__piggy_bank_id__events_get: {
         parameters: {
             query?: never;
-            header?: never;
+            header?: {
+                authorization?: string | null;
+                "X-Vestry-Auth-Mode"?: string | null;
+            };
             path: {
                 piggy_bank_id: string;
             };
@@ -10134,7 +11472,10 @@ export interface operations {
     create_piggy_bank_piggy_banks_post: {
         parameters: {
             query?: never;
-            header?: never;
+            header?: {
+                authorization?: string | null;
+                "X-Vestry-Auth-Mode"?: string | null;
+            };
             path?: never;
             cookie?: {
                 vestry_session?: string | null;
@@ -10169,7 +11510,10 @@ export interface operations {
     add_money_to_piggy_bank_piggy_banks__piggy_bank_id__add_post: {
         parameters: {
             query?: never;
-            header?: never;
+            header?: {
+                authorization?: string | null;
+                "X-Vestry-Auth-Mode"?: string | null;
+            };
             path: {
                 piggy_bank_id: string;
             };
@@ -10206,7 +11550,10 @@ export interface operations {
     remove_money_from_piggy_bank_piggy_banks__piggy_bank_id__remove_post: {
         parameters: {
             query?: never;
-            header?: never;
+            header?: {
+                authorization?: string | null;
+                "X-Vestry-Auth-Mode"?: string | null;
+            };
             path: {
                 piggy_bank_id: string;
             };
@@ -10243,7 +11590,10 @@ export interface operations {
     list_ledgers_ledgers_get: {
         parameters: {
             query?: never;
-            header?: never;
+            header?: {
+                authorization?: string | null;
+                "X-Vestry-Auth-Mode"?: string | null;
+            };
             path?: never;
             cookie?: {
                 vestry_session?: string | null;
@@ -10274,7 +11624,10 @@ export interface operations {
     create_ledger_ledgers_post: {
         parameters: {
             query?: never;
-            header?: never;
+            header?: {
+                authorization?: string | null;
+                "X-Vestry-Auth-Mode"?: string | null;
+            };
             path?: never;
             cookie?: {
                 vestry_session?: string | null;
@@ -10306,10 +11659,88 @@ export interface operations {
             };
         };
     };
+    read_upcoming_payments_ledgers_upcoming_payments_get: {
+        parameters: {
+            query?: {
+                horizon_days?: number;
+                include_overdue?: boolean;
+            };
+            header?: {
+                authorization?: string | null;
+                "X-Vestry-Auth-Mode"?: string | null;
+            };
+            path?: never;
+            cookie?: {
+                vestry_session?: string | null;
+            };
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["LedgerUpcomingPaymentsReadResponse"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    read_payment_occurrences_ledgers_payment_occurrences_get: {
+        parameters: {
+            query?: {
+                start_date?: string | null;
+                end_date?: string | null;
+                as_of?: string | null;
+            };
+            header?: {
+                authorization?: string | null;
+                "X-Vestry-Auth-Mode"?: string | null;
+            };
+            path?: never;
+            cookie?: {
+                vestry_session?: string | null;
+            };
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["LedgerPaymentOccurrencesReadResponse"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
     get_ledger_ledgers__ledger_id__get: {
         parameters: {
             query?: never;
-            header?: never;
+            header?: {
+                authorization?: string | null;
+                "X-Vestry-Auth-Mode"?: string | null;
+            };
             path: {
                 /** @description Ledger ID */
                 ledger_id: string;
@@ -10343,7 +11774,10 @@ export interface operations {
     delete_ledger_ledgers__ledger_id__delete: {
         parameters: {
             query?: never;
-            header?: never;
+            header?: {
+                authorization?: string | null;
+                "X-Vestry-Auth-Mode"?: string | null;
+            };
             path: {
                 /** @description Ledger ID */
                 ledger_id: string;
@@ -10377,7 +11811,10 @@ export interface operations {
     update_ledger_ledgers__ledger_id__patch: {
         parameters: {
             query?: never;
-            header?: never;
+            header?: {
+                authorization?: string | null;
+                "X-Vestry-Auth-Mode"?: string | null;
+            };
             path: {
                 /** @description Ledger ID */
                 ledger_id: string;
@@ -10417,7 +11854,10 @@ export interface operations {
             query?: {
                 avg_monthly_expense?: number;
             };
-            header?: never;
+            header?: {
+                authorization?: string | null;
+                "X-Vestry-Auth-Mode"?: string | null;
+            };
             path: {
                 /** @description Ledger ID */
                 ledger_id: string;
@@ -10455,7 +11895,10 @@ export interface operations {
             query?: {
                 months?: number;
             };
-            header?: never;
+            header?: {
+                authorization?: string | null;
+                "X-Vestry-Auth-Mode"?: string | null;
+            };
             path: {
                 /** @description Ledger ID */
                 ledger_id: string;
@@ -10493,7 +11936,10 @@ export interface operations {
             query?: {
                 account_type?: string;
             };
-            header?: never;
+            header?: {
+                authorization?: string | null;
+                "X-Vestry-Auth-Mode"?: string | null;
+            };
             path: {
                 /** @description Ledger ID */
                 ledger_id: string;
@@ -10533,7 +11979,10 @@ export interface operations {
                 /** @description Filter by scope family: 'category' | 'tag' | 'all' (default: all) */
                 scope_family?: string | null;
             };
-            header?: never;
+            header?: {
+                authorization?: string | null;
+                "X-Vestry-Auth-Mode"?: string | null;
+            };
             path?: never;
             cookie?: {
                 vestry_session?: string | null;
@@ -10564,7 +12013,10 @@ export interface operations {
     upsert_budget_budgets_put: {
         parameters: {
             query?: never;
-            header?: never;
+            header?: {
+                authorization?: string | null;
+                "X-Vestry-Auth-Mode"?: string | null;
+            };
             path?: never;
             cookie?: {
                 vestry_session?: string | null;
@@ -10602,7 +12054,10 @@ export interface operations {
                 /** @description Budget month in YYYY-MM format */
                 month: string;
             };
-            header?: never;
+            header?: {
+                authorization?: string | null;
+                "X-Vestry-Auth-Mode"?: string | null;
+            };
             path?: never;
             cookie?: {
                 vestry_session?: string | null;
@@ -10633,7 +12088,10 @@ export interface operations {
     save_budget_plan_budgets_plan_put: {
         parameters: {
             query?: never;
-            header?: never;
+            header?: {
+                authorization?: string | null;
+                "X-Vestry-Auth-Mode"?: string | null;
+            };
             path?: never;
             cookie?: {
                 vestry_session?: string | null;
@@ -10677,7 +12135,10 @@ export interface operations {
                 /** @description Filter comparison to a scope family: 'category' | 'tag' | 'all' */
                 scope_family?: string | null;
             };
-            header?: never;
+            header?: {
+                authorization?: string | null;
+                "X-Vestry-Auth-Mode"?: string | null;
+            };
             path?: never;
             cookie?: {
                 vestry_session?: string | null;
@@ -10708,7 +12169,10 @@ export interface operations {
     delete_budget_budgets__budget_id__delete: {
         parameters: {
             query?: never;
-            header?: never;
+            header?: {
+                authorization?: string | null;
+                "X-Vestry-Auth-Mode"?: string | null;
+            };
             path: {
                 /** @description Budget ID */
                 budget_id: string;
@@ -10739,12 +12203,204 @@ export interface operations {
             };
         };
     };
+    list_goals_goals_get: {
+        parameters: {
+            query?: {
+                /** @description When true, return only active goals for chat guardrails. */
+                active_only?: boolean;
+            };
+            header?: {
+                authorization?: string | null;
+                "X-Vestry-Auth-Mode"?: string | null;
+            };
+            path?: never;
+            cookie?: {
+                vestry_session?: string | null;
+            };
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["GoalListResponse"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    create_goal_goals_post: {
+        parameters: {
+            query?: never;
+            header?: {
+                authorization?: string | null;
+                "X-Vestry-Auth-Mode"?: string | null;
+            };
+            path?: never;
+            cookie?: {
+                vestry_session?: string | null;
+            };
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["GoalCreateRequest"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["GoalMutationResponse"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    get_goal_goals__goal_id__get: {
+        parameters: {
+            query?: never;
+            header?: {
+                authorization?: string | null;
+                "X-Vestry-Auth-Mode"?: string | null;
+            };
+            path: {
+                goal_id: string;
+            };
+            cookie?: {
+                vestry_session?: string | null;
+            };
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["GoalResponse"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    update_goal_goals__goal_id__patch: {
+        parameters: {
+            query?: never;
+            header?: {
+                authorization?: string | null;
+                "X-Vestry-Auth-Mode"?: string | null;
+            };
+            path: {
+                goal_id: string;
+            };
+            cookie?: {
+                vestry_session?: string | null;
+            };
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["GoalUpdateRequest"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["GoalMutationResponse"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    evaluate_goals_goals_evaluate_post: {
+        parameters: {
+            query?: never;
+            header?: {
+                authorization?: string | null;
+                "X-Vestry-Auth-Mode"?: string | null;
+            };
+            path?: never;
+            cookie?: {
+                vestry_session?: string | null;
+            };
+        };
+        requestBody?: {
+            content: {
+                "application/json": components["schemas"]["QuantDeepScanRequest"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["GoalEvaluationResponse"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
     list_subscriptions_subscriptions_get: {
         parameters: {
             query?: {
                 active_only?: boolean;
             };
-            header?: never;
+            header?: {
+                authorization?: string | null;
+                "X-Vestry-Auth-Mode"?: string | null;
+            };
             path?: never;
             cookie?: {
                 vestry_session?: string | null;
@@ -10775,7 +12431,10 @@ export interface operations {
     create_subscription_subscriptions_post: {
         parameters: {
             query?: never;
-            header?: never;
+            header?: {
+                authorization?: string | null;
+                "X-Vestry-Auth-Mode"?: string | null;
+            };
             path?: never;
             cookie?: {
                 vestry_session?: string | null;
@@ -10807,10 +12466,86 @@ export interface operations {
             };
         };
     };
+    read_subscriptions_summary_subscriptions_read_summary_get: {
+        parameters: {
+            query?: {
+                active_only?: boolean;
+            };
+            header?: {
+                authorization?: string | null;
+                "X-Vestry-Auth-Mode"?: string | null;
+            };
+            path?: never;
+            cookie?: {
+                vestry_session?: string | null;
+            };
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["LedgerSubscriptionsReadResponse"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    lookup_subscription_app_store_url_subscriptions_app_store_lookup_get: {
+        parameters: {
+            query: {
+                url: string;
+                country?: string;
+            };
+            header?: {
+                authorization?: string | null;
+                "X-Vestry-Auth-Mode"?: string | null;
+            };
+            path?: never;
+            cookie?: {
+                vestry_session?: string | null;
+            };
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["SubscriptionAppStoreLookupResponse"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
     delete_subscription_subscriptions__subscription_id__delete: {
         parameters: {
             query?: never;
-            header?: never;
+            header?: {
+                authorization?: string | null;
+                "X-Vestry-Auth-Mode"?: string | null;
+            };
             path: {
                 /** @description Subscription ID */
                 subscription_id: string;
@@ -10844,7 +12579,10 @@ export interface operations {
     update_subscription_subscriptions__subscription_id__patch: {
         parameters: {
             query?: never;
-            header?: never;
+            header?: {
+                authorization?: string | null;
+                "X-Vestry-Auth-Mode"?: string | null;
+            };
             path: {
                 /** @description Subscription ID */
                 subscription_id: string;
@@ -10882,7 +12620,10 @@ export interface operations {
     run_subscription_auto_post_subscriptions_auto_post_run_post: {
         parameters: {
             query?: never;
-            header?: never;
+            header?: {
+                authorization?: string | null;
+                "X-Vestry-Auth-Mode"?: string | null;
+            };
             path?: never;
             cookie?: {
                 vestry_session?: string | null;
@@ -10920,7 +12661,10 @@ export interface operations {
                 /** @description Only return active plans */
                 active_only?: boolean;
             };
-            header?: never;
+            header?: {
+                authorization?: string | null;
+                "X-Vestry-Auth-Mode"?: string | null;
+            };
             path?: never;
             cookie?: {
                 vestry_session?: string | null;
@@ -10951,7 +12695,10 @@ export interface operations {
     create_installment_installments_post: {
         parameters: {
             query?: never;
-            header?: never;
+            header?: {
+                authorization?: string | null;
+                "X-Vestry-Auth-Mode"?: string | null;
+            };
             path?: never;
             cookie?: {
                 vestry_session?: string | null;
@@ -10986,7 +12733,10 @@ export interface operations {
     preview_installment_settle_installments_settle_preview_post: {
         parameters: {
             query?: never;
-            header?: never;
+            header?: {
+                authorization?: string | null;
+                "X-Vestry-Auth-Mode"?: string | null;
+            };
             path?: never;
             cookie?: {
                 vestry_session?: string | null;
@@ -11021,7 +12771,10 @@ export interface operations {
     settle_installment_installments_settle_post: {
         parameters: {
             query?: never;
-            header?: never;
+            header?: {
+                authorization?: string | null;
+                "X-Vestry-Auth-Mode"?: string | null;
+            };
             path?: never;
             cookie?: {
                 vestry_session?: string | null;
@@ -11056,7 +12809,10 @@ export interface operations {
     delete_installment_installments__installment_id__delete: {
         parameters: {
             query?: never;
-            header?: never;
+            header?: {
+                authorization?: string | null;
+                "X-Vestry-Auth-Mode"?: string | null;
+            };
             path: {
                 /** @description Installment ID */
                 installment_id: string;
@@ -11090,7 +12846,10 @@ export interface operations {
     update_installment_installments__installment_id__patch: {
         parameters: {
             query?: never;
-            header?: never;
+            header?: {
+                authorization?: string | null;
+                "X-Vestry-Auth-Mode"?: string | null;
+            };
             path: {
                 /** @description Installment ID */
                 installment_id: string;
@@ -11128,7 +12887,10 @@ export interface operations {
     pay_installment_installments__installment_id__pay_post: {
         parameters: {
             query?: never;
-            header?: never;
+            header?: {
+                authorization?: string | null;
+                "X-Vestry-Auth-Mode"?: string | null;
+            };
             path: {
                 /** @description Installment ID */
                 installment_id: string;
@@ -11166,7 +12928,10 @@ export interface operations {
     run_installment_auto_post_installments_auto_post_post: {
         parameters: {
             query?: never;
-            header?: never;
+            header?: {
+                authorization?: string | null;
+                "X-Vestry-Auth-Mode"?: string | null;
+            };
             path?: never;
             cookie?: {
                 vestry_session?: string | null;
@@ -11197,7 +12962,10 @@ export interface operations {
     quant_deepscan_quant_deepscan_post: {
         parameters: {
             query?: never;
-            header?: never;
+            header?: {
+                authorization?: string | null;
+                "X-Vestry-Auth-Mode"?: string | null;
+            };
             path?: never;
             cookie?: {
                 vestry_session?: string | null;
@@ -11229,127 +12997,24 @@ export interface operations {
             };
         };
     };
-    analyze_sse_agents_analyze_sse_post: {
+    quant_category_matrix_quant_category_matrix_get: {
         parameters: {
-            query?: never;
-            header?: never;
+            query?: {
+                /** @description Number of months to include */
+                months?: number;
+                /** @description Optional business tag filter */
+                tag?: string | null;
+            };
+            header?: {
+                authorization?: string | null;
+                "X-Vestry-Auth-Mode"?: string | null;
+            };
             path?: never;
             cookie?: {
                 vestry_session?: string | null;
             };
         };
-        requestBody: {
-            content: {
-                "application/json": components["schemas"]["ChatStreamRequest"];
-            };
-        };
-        responses: {
-            /** @description Server-sent stream of LangGraph runtime events. */
-            200: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "text/event-stream": components["schemas"]["RuntimeStreamEvent"];
-                };
-            };
-            /** @description Validation Error */
-            422: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["HTTPValidationError"];
-                };
-            };
-        };
-    };
-    edit_interaction_sse_agents_sessions__session_id__interactions__interaction_id__edit_sse_post: {
-        parameters: {
-            query?: never;
-            header?: never;
-            path: {
-                session_id: string;
-                interaction_id: string;
-            };
-            cookie?: {
-                vestry_session?: string | null;
-            };
-        };
-        requestBody: {
-            content: {
-                "application/json": components["schemas"]["ChatBranchEditRequest"];
-            };
-        };
-        responses: {
-            /** @description Successful Response */
-            200: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content?: never;
-            };
-            /** @description Validation Error */
-            422: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["HTTPValidationError"];
-                };
-            };
-        };
-    };
-    regenerate_interaction_sse_agents_sessions__session_id__interactions__interaction_id__regenerate_sse_post: {
-        parameters: {
-            query?: never;
-            header?: never;
-            path: {
-                session_id: string;
-                interaction_id: string;
-            };
-            cookie?: {
-                vestry_session?: string | null;
-            };
-        };
-        requestBody: {
-            content: {
-                "application/json": components["schemas"]["ChatBranchRegenerateRequest"];
-            };
-        };
-        responses: {
-            /** @description Successful Response */
-            200: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content?: never;
-            };
-            /** @description Validation Error */
-            422: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["HTTPValidationError"];
-                };
-            };
-        };
-    };
-    resolve_tool_permission_agents_tool_permissions_resolve_post: {
-        parameters: {
-            query?: never;
-            header?: never;
-            path?: never;
-            cookie?: {
-                vestry_session?: string | null;
-            };
-        };
-        requestBody: {
-            content: {
-                "application/json": components["schemas"]["ToolPermissionDecisionRequest"];
-            };
-        };
+        requestBody?: never;
         responses: {
             /** @description Successful Response */
             200: {
@@ -11357,77 +13022,7 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": components["schemas"]["ToolPermissionDecisionResponse"];
-                };
-            };
-            /** @description Validation Error */
-            422: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["HTTPValidationError"];
-                };
-            };
-        };
-    };
-    resolve_tool_permission_sse_agents_tool_permissions_resolve_sse_post: {
-        parameters: {
-            query?: never;
-            header?: never;
-            path?: never;
-            cookie?: {
-                vestry_session?: string | null;
-            };
-        };
-        requestBody: {
-            content: {
-                "application/json": components["schemas"]["ToolPermissionDecisionRequest"];
-            };
-        };
-        responses: {
-            /** @description Server-sent stream for tool permission continuations. */
-            200: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "text/event-stream": components["schemas"]["RuntimeStreamEvent"];
-                };
-            };
-            /** @description Validation Error */
-            422: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["HTTPValidationError"];
-                };
-            };
-        };
-    };
-    approve_proposal_agents_approve_post: {
-        parameters: {
-            query?: never;
-            header?: never;
-            path?: never;
-            cookie?: {
-                vestry_session?: string | null;
-            };
-        };
-        requestBody: {
-            content: {
-                "application/json": components["schemas"]["ProposalDecisionRequest"];
-            };
-        };
-        responses: {
-            /** @description Successful Response */
-            200: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["ProposalDecisionResponse"];
+                    "application/json": components["schemas"]["CategoryMatrixResponse"];
                 };
             };
             /** @description Validation Error */
@@ -11444,7 +13039,10 @@ export interface operations {
     get_proposal_group_agents_proposal_groups__group_id__get: {
         parameters: {
             query?: never;
-            header?: never;
+            header?: {
+                authorization?: string | null;
+                "X-Vestry-Auth-Mode"?: string | null;
+            };
             path: {
                 group_id: string;
             };
@@ -11477,7 +13075,10 @@ export interface operations {
     approve_all_proposal_group_agents_proposal_groups__group_id__approve_all_post: {
         parameters: {
             query?: never;
-            header?: never;
+            header?: {
+                authorization?: string | null;
+                "X-Vestry-Auth-Mode"?: string | null;
+            };
             path: {
                 group_id: string;
             };
@@ -11514,7 +13115,10 @@ export interface operations {
     reject_all_proposal_group_agents_proposal_groups__group_id__reject_all_post: {
         parameters: {
             query?: never;
-            header?: never;
+            header?: {
+                authorization?: string | null;
+                "X-Vestry-Auth-Mode"?: string | null;
+            };
             path: {
                 group_id: string;
             };
@@ -11551,7 +13155,10 @@ export interface operations {
     approve_proposal_group_item_agents_proposal_groups__group_id__items__item_id__approve_post: {
         parameters: {
             query?: never;
-            header?: never;
+            header?: {
+                authorization?: string | null;
+                "X-Vestry-Auth-Mode"?: string | null;
+            };
             path: {
                 group_id: string;
                 item_id: string;
@@ -11586,10 +13193,54 @@ export interface operations {
             };
         };
     };
+    reject_proposal_group_item_agents_proposal_groups__group_id__items__item_id__reject_post: {
+        parameters: {
+            query?: never;
+            header?: {
+                authorization?: string | null;
+                "X-Vestry-Auth-Mode"?: string | null;
+            };
+            path: {
+                group_id: string;
+                item_id: string;
+            };
+            cookie?: {
+                vestry_session?: string | null;
+            };
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["ProposalRejectItemRequest"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ProposalGroupResponse"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
     edit_proposal_group_item_agents_proposal_groups__group_id__items__item_id__patch: {
         parameters: {
             query?: never;
-            header?: never;
+            header?: {
+                authorization?: string | null;
+                "X-Vestry-Auth-Mode"?: string | null;
+            };
             path: {
                 group_id: string;
                 item_id: string;
@@ -11627,7 +13278,10 @@ export interface operations {
     switch_provider_agents_provider_post: {
         parameters: {
             query?: never;
-            header?: never;
+            header?: {
+                authorization?: string | null;
+                "X-Vestry-Auth-Mode"?: string | null;
+            };
             path?: never;
             cookie?: {
                 vestry_session?: string | null;
@@ -11662,7 +13316,10 @@ export interface operations {
     get_tools_catalog_agents_tools_catalog_get: {
         parameters: {
             query?: never;
-            header?: never;
+            header?: {
+                authorization?: string | null;
+                "X-Vestry-Auth-Mode"?: string | null;
+            };
             path?: never;
             cookie?: {
                 vestry_session?: string | null;
@@ -11693,7 +13350,10 @@ export interface operations {
     execute_tool_playground_agents_tools_execute_post: {
         parameters: {
             query?: never;
-            header?: never;
+            header?: {
+                authorization?: string | null;
+                "X-Vestry-Auth-Mode"?: string | null;
+            };
             path?: never;
             cookie?: {
                 vestry_session?: string | null;
@@ -11730,7 +13390,10 @@ export interface operations {
             query?: {
                 limit?: number;
             };
-            header?: never;
+            header?: {
+                authorization?: string | null;
+                "X-Vestry-Auth-Mode"?: string | null;
+            };
             path?: never;
             cookie?: {
                 vestry_session?: string | null;
@@ -11744,7 +13407,7 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": string[];
+                    "application/json": components["schemas"]["SessionSummary"][];
                 };
             };
             /** @description Validation Error */
@@ -11761,7 +13424,10 @@ export interface operations {
     lookup_session_titles_agents_session_titles_post: {
         parameters: {
             query?: never;
-            header?: never;
+            header?: {
+                authorization?: string | null;
+                "X-Vestry-Auth-Mode"?: string | null;
+            };
             path?: never;
             cookie?: {
                 vestry_session?: string | null;
@@ -11796,7 +13462,10 @@ export interface operations {
     delete_session_agents_sessions__session_id__delete: {
         parameters: {
             query?: never;
-            header?: never;
+            header?: {
+                authorization?: string | null;
+                "X-Vestry-Auth-Mode"?: string | null;
+            };
             path: {
                 session_id: string;
             };
@@ -11829,7 +13498,10 @@ export interface operations {
     patch_session_agents_sessions__session_id__patch: {
         parameters: {
             query?: never;
-            header?: never;
+            header?: {
+                authorization?: string | null;
+                "X-Vestry-Auth-Mode"?: string | null;
+            };
             path: {
                 session_id: string;
             };
@@ -11870,7 +13542,10 @@ export interface operations {
             query?: {
                 limit?: number;
             };
-            header?: never;
+            header?: {
+                authorization?: string | null;
+                "X-Vestry-Auth-Mode"?: string | null;
+            };
             path: {
                 session_id: string;
             };
@@ -11905,7 +13580,10 @@ export interface operations {
     set_interaction_feedback_agents_sessions__session_id__interactions__interaction_id__feedback_put: {
         parameters: {
             query?: never;
-            header?: never;
+            header?: {
+                authorization?: string | null;
+                "X-Vestry-Auth-Mode"?: string | null;
+            };
             path: {
                 session_id: string;
                 interaction_id: string;
@@ -11943,7 +13621,10 @@ export interface operations {
     get_skills_catalog_agents_skills_catalog_get: {
         parameters: {
             query?: never;
-            header?: never;
+            header?: {
+                authorization?: string | null;
+                "X-Vestry-Auth-Mode"?: string | null;
+            };
             path?: never;
             cookie?: {
                 vestry_session?: string | null;
@@ -11974,7 +13655,10 @@ export interface operations {
     get_skills_preferences_agents_skills_preferences_get: {
         parameters: {
             query?: never;
-            header?: never;
+            header?: {
+                authorization?: string | null;
+                "X-Vestry-Auth-Mode"?: string | null;
+            };
             path?: never;
             cookie?: {
                 vestry_session?: string | null;
@@ -12005,7 +13689,10 @@ export interface operations {
     put_skills_preferences_agents_skills_preferences_put: {
         parameters: {
             query?: never;
-            header?: never;
+            header?: {
+                authorization?: string | null;
+                "X-Vestry-Auth-Mode"?: string | null;
+            };
             path?: never;
             cookie?: {
                 vestry_session?: string | null;
@@ -12040,9 +13727,14 @@ export interface operations {
     get_dashboard_market_data_market_dashboard_get: {
         parameters: {
             query?: never;
-            header?: never;
+            header?: {
+                authorization?: string | null;
+                "X-Vestry-Auth-Mode"?: string | null;
+            };
             path?: never;
-            cookie?: never;
+            cookie?: {
+                vestry_session?: string | null;
+            };
         };
         requestBody?: never;
         responses: {
@@ -12055,16 +13747,30 @@ export interface operations {
                     "application/json": components["schemas"]["MarketDataResponse"];
                 };
             };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
         };
     };
     get_single_quote_market_quote__symbol__get: {
         parameters: {
             query?: never;
-            header?: never;
+            header?: {
+                authorization?: string | null;
+                "X-Vestry-Auth-Mode"?: string | null;
+            };
             path: {
                 symbol: string;
             };
-            cookie?: never;
+            cookie?: {
+                vestry_session?: string | null;
+            };
         };
         requestBody?: never;
         responses: {
@@ -12091,9 +13797,14 @@ export interface operations {
     get_multiple_quotes_market_quotes_post: {
         parameters: {
             query?: never;
-            header?: never;
+            header?: {
+                authorization?: string | null;
+                "X-Vestry-Auth-Mode"?: string | null;
+            };
             path?: never;
-            cookie?: never;
+            cookie?: {
+                vestry_session?: string | null;
+            };
         };
         requestBody: {
             content: {
@@ -12126,7 +13837,10 @@ export interface operations {
     get_environment_context_environment_get: {
         parameters: {
             query?: never;
-            header?: never;
+            header?: {
+                authorization?: string | null;
+                "X-Vestry-Auth-Mode"?: string | null;
+            };
             path?: never;
             cookie?: {
                 vestry_session?: string | null;
@@ -12143,6 +13857,75 @@ export interface operations {
                     "application/json": {
                         [key: string]: unknown;
                     };
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    create_access_request_landing_access_requests_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["AccessRequestCreate"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["AccessRequestResponse"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    list_access_requests_admin_landing_access_requests_get: {
+        parameters: {
+            query?: {
+                limit?: number;
+                offset?: number;
+            };
+            header?: {
+                authorization?: string | null;
+            };
+            path?: never;
+            cookie?: {
+                vestry_admin_session?: string | null;
+            };
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["AccessRequestListResponse"];
                 };
             };
             /** @description Validation Error */

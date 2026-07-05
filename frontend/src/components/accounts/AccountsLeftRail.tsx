@@ -1,21 +1,24 @@
-import { Card, CardContent } from '@/components/ui/Card'
+import { MetricCard } from '@/components/ui/MetricCard'
 import { cn, formatCurrency } from '@/lib/utils'
 import type { AccountResponse } from '@/shared/api'
 import { useId, useMemo } from 'react'
 
 /* ────────────────────────── ring chart primitive ────────────────────────── */
 
-function Ring({ pct, tone = 'neutral' }: { pct: number; tone?: 'neutral' | 'asset' | 'liability' }) {
+function Ring({
+  pct,
+  tone = 'neutral',
+}: { pct: number; tone?: 'neutral' | 'asset' | 'liability' }) {
   const safePct = Math.min(100, Math.max(0, pct))
   const radius = 22
   const circumference = 2 * Math.PI * radius
   const dashOffset = circumference * (1 - safePct / 100)
-  const stroke =
-    tone === 'asset' ? '#10b981' : tone === 'liability' ? '#f43f5e' : '#27272a'
+  const stroke = tone === 'asset' ? '#10b981' : tone === 'liability' ? '#f43f5e' : '#27272a'
 
   return (
     <div className="relative inline-flex shrink-0 items-center justify-center">
       <svg width={56} height={56} viewBox="0 0 56 56" aria-hidden>
+        <title>Account mix share</title>
         <circle cx={28} cy={28} r={radius} fill="none" stroke="#e4e4e7" strokeWidth={4} />
         <circle
           cx={28}
@@ -49,21 +52,14 @@ function StatTileShell({
   children: React.ReactNode
 }) {
   return (
-    <Card className="h-full border-zinc-200/50 bg-[#F7F7F7] px-1.5 pb-1.5 pt-0 text-left shadow-none">
-      <div className="flex h-full flex-col">
-        <div className="flex h-[29px] w-full items-center justify-between px-1">
-          <span className="text-xs font-normal text-muted-foreground">{label}</span>
-          {meta ? (
-            <span className="text-[11px] tabular-nums text-muted-foreground/70">{meta}</span>
-          ) : null}
-        </div>
-        <Card className="h-full border-zinc-200/80 bg-white shadow-sm">
-          <CardContent className="flex h-[112px] flex-col justify-between p-4 sm:h-[116px]">
-            {children}
-          </CardContent>
-        </Card>
-      </div>
-    </Card>
+    <MetricCard
+      label={label}
+      meta={meta}
+      className="h-full"
+      contentClassName="flex h-[112px] flex-col justify-between p-4 sm:h-[116px]"
+    >
+      {children}
+    </MetricCard>
   )
 }
 
@@ -79,9 +75,7 @@ function CurrencyMixBars({
   const max = Math.max(0, ...buckets.map((b) => b.weight))
   const titleId = useId()
   if (buckets.length === 0 || max <= 0) {
-    return (
-      <p className="text-xs text-zinc-400">No money accounts to mix.</p>
-    )
+    return <p className="text-xs text-zinc-400">No money accounts to mix.</p>
   }
   return (
     <div className="flex h-full items-end justify-between gap-2" aria-labelledby={titleId}>
@@ -146,10 +140,7 @@ export function AccountsLeftRail({
   )
 
   const assetCount = useMemo(() => accounts.filter((a) => a.type === 'asset').length, [accounts])
-  const liabCount = useMemo(
-    () => accounts.filter((a) => a.type === 'liability').length,
-    [accounts]
-  )
+  const liabCount = useMemo(() => accounts.filter((a) => a.type === 'liability').length, [accounts])
   const moneyAccountTotal = moneyAccounts.length || 1
 
   /** Currency-weighted mix: gross balance per currency across asset+liability accounts. */
@@ -168,12 +159,9 @@ export function AccountsLeftRail({
     formatCurrency(value, reportingCurrency, { minimumFractionDigits: 0, maximumFractionDigits: 0 })
 
   const grossBase = (assetsTotal ?? 0) + Math.abs(liabilitiesTotal ?? 0)
-  const assetSharePct =
-    assetsTotal != null && grossBase > 0 ? (assetsTotal / grossBase) * 100 : 0
+  const assetSharePct = assetsTotal != null && grossBase > 0 ? (assetsTotal / grossBase) * 100 : 0
   const liabilitySharePct =
-    liabilitiesTotal != null && grossBase > 0
-      ? (Math.abs(liabilitiesTotal) / grossBase) * 100
-      : 0
+    liabilitiesTotal != null && grossBase > 0 ? (Math.abs(liabilitiesTotal) / grossBase) * 100 : 0
 
   return (
     <div className="flex h-full flex-col gap-4">

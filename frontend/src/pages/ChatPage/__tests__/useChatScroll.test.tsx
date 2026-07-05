@@ -1,7 +1,7 @@
 import { act, renderHook } from '@testing-library/react'
 import type { RefObject } from 'react'
 import { describe, expect, it, vi } from 'vitest'
-import { useChatScroll } from '../useChatScroll'
+import { syncAnchorTailSpacerDom, useChatScroll } from '../useChatScroll'
 
 const assignRef = <T,>(ref: RefObject<T | null>, value: T) => {
   ;(ref as { current: T | null }).current = value
@@ -170,7 +170,7 @@ describe('useChatScroll (ChatGPT-style active turn lock)', () => {
     expect(tailSpacer.style.height).toBe('300px')
   })
 
-  it('clears the active-turn tail spacer when user scroll intent reaches the bottom', () => {
+  it('keeps the tail spacer when user scroll intent reaches the bottom (anchor stays the scroll bound)', () => {
     const scrollTo = vi.fn((options: ScrollToOptions) => {
       if (typeof options.top === 'number') {
         ;(container as { scrollTop: number }).scrollTop = options.top
@@ -207,9 +207,162 @@ describe('useChatScroll (ChatGPT-style active turn lock)', () => {
     })
 
     expect(scrollTo).toHaveBeenCalledWith({ top: 700, behavior: 'auto' })
-    expect(tailSpacer.style.height).toBe('0px')
+    expect(tailSpacer.style.height).toBe('300px')
 
     nowSpy.mockRestore()
+  })
+
+  it('does not collapse the anchored layout when the user scrolls at the pinned max-scroll position', () => {
+    const scrollTo = vi.fn((options: ScrollToOptions) => {
+      if (typeof options.top === 'number') {
+        ;(container as { scrollTop: number }).scrollTop = options.top
+      }
+    })
+    const container = document.createElement('div')
+    ;(container as HTMLDivElement & { scrollTo: typeof scrollTo }).scrollTo = scrollTo
+    setScrollMetrics(container, {
+      scrollHeight: 600,
+      scrollTop: 0,
+      clientHeight: 600,
+    })
+    const activeMessage = document.createElement('div')
+    const tailSpacer = document.createElement('div')
+    mockAnchorContentGeometry(container, activeMessage, 348, 0)
+    const nowSpy = vi.spyOn(Date, 'now').mockReturnValue(1_000)
+
+    const { result, rerender } = renderHook(
+      ({ chatHistory, isProcessing }) => useChatScroll({ chatHistory, isProcessing }),
+      {
+        initialProps: {
+          chatHistory: [] as { id: number }[],
+          isProcessing: false,
+        },
+      }
+    )
+
+    assignRef(result.current.scrollContainerRef, container)
+    assignRef(result.current.activeMessageRef, activeMessage)
+    assignRef(result.current.tailSpacerRef, tailSpacer)
+    result.current.requestScrollToActiveMessage()
+
+    rerender({
+      chatHistory: [{ id: 1 }],
+      isProcessing: true,
+    })
+    expect(container.scrollTop).toBe(300)
+    expect(tailSpacer.style.height).toBe('300px')
+
+    // A wheel tick at the pin position used to hit the isAtBottom branch, clear
+    // the spacer and collapse the anchored layout. It must now be a no-op.
+    nowSpy.mockReturnValue(1_300)
+    act(() => {
+      result.current.handleUserScrollIntent()
+      result.current.handleScroll()
+    })
+
+    expect(scrollTo).toHaveBeenCalledTimes(1)
+    expect(container.scrollTop).toBe(300)
+    expect(tailSpacer.style.height).toBe('300px')
+
+    nowSpy.mockRestore()
+  })
+
+  it('keeps the anchor spacer in sync while paused so content growth shrinks it without scrolling', () => {
+    let resizeCallback: ResizeObserverCallback | null = null
+    const observe = vi.fn()
+    const disconnect = vi.fn()
+    vi.stubGlobal(
+      'ResizeObserver',
+      class {
+        constructor(callback: ResizeObserverCallback) {
+          resizeCallback = callback
+        }
+        observe = observe
+        disconnect = disconnect
+        unobserve = vi.fn()
+      }
+    )
+
+    const scrollTo = vi.fn((options: ScrollToOptions) => {
+      if (typeof options.top === 'number') {
+        ;(container as { scrollTop: number }).scrollTop = options.top
+      }
+    })
+    const container = document.createElement('div')
+    ;(container as HTMLDivElement & { scrollTo: typeof scrollTo }).scrollTo = scrollTo
+    setScrollMetrics(container, {
+      scrollHeight: 600,
+      scrollTop: 0,
+      clientHeight: 600,
+    })
+    const activeMessage = document.createElement('div')
+    const tailSpacer = document.createElement('div')
+    mockAnchorContentGeometry(container, activeMessage, 348, 0)
+    const nowSpy = vi.spyOn(Date, 'now').mockReturnValue(1_000)
+
+    const { result, rerender } = renderHook(
+      ({ chatHistory, isProcessing }) => useChatScroll({ chatHistory, isProcessing }),
+      {
+        initialProps: {
+          chatHistory: [] as { id: number }[],
+          isProcessing: false,
+        },
+      }
+    )
+
+    assignRef(result.current.scrollContainerRef, container)
+    assignRef(result.current.activeMessageRef, activeMessage)
+    assignRef(result.current.tailSpacerRef, tailSpacer)
+
+    const content = document.createElement('div')
+    vi.spyOn(content, 'getBoundingClientRect').mockReturnValue({ height: 600 } as DOMRect)
+    act(() => {
+      result.current.scrollContentRef(content)
+    })
+
+    result.current.requestScrollToActiveMessage()
+    rerender({
+      chatHistory: [{ id: 1 }],
+      isProcessing: true,
+    })
+    expect(container.scrollTop).toBe(300)
+    expect(tailSpacer.style.height).toBe('300px')
+
+    // User scrolls up well past the pin tolerance -> paused. (scrollHeight now
+    // reflects the 300px spacer that the pin applied: 600 base + 300 spacer.)
+    setScrollMetrics(container, {
+      scrollHeight: 900,
+      scrollTop: 100,
+      clientHeight: 600,
+    })
+    nowSpy.mockReturnValue(1_300)
+    act(() => {
+      result.current.handleUserScrollIntent()
+      result.current.handleScroll()
+    })
+
+    // Streamed content grows by 200px: scrollHeight 1100 = 800px content + the
+    // 300px spacer still applied.
+    setScrollMetrics(container, {
+      scrollHeight: 1100,
+      scrollTop: 100,
+      clientHeight: 600,
+    })
+    act(() => {
+      resizeCallback?.(
+        [{ contentRect: { height: 800 } } as ResizeObserverEntry],
+        {} as ResizeObserver
+      )
+    })
+
+    // Spacer shrinks so the anchor position stays the exact max scroll bound,
+    // and the paused viewport is left untouched.
+    expect(tailSpacer.style.height).toBe('100px')
+    expect(container.scrollTop).toBe(100)
+    expect(scrollTo).toHaveBeenCalledTimes(1)
+
+    nowSpy.mockRestore()
+    vi.unstubAllGlobals()
   })
 
   it('retries the active-turn scroll when the anchor ref attaches on the next frame', () => {
@@ -514,8 +667,13 @@ describe('useChatScroll (ChatGPT-style active turn lock)', () => {
       result.current.handleScroll()
     })
 
-    expect(scrollTo).toHaveBeenLastCalledWith({ top: 11455.5, behavior: 'auto' })
+    // Small jitter near the pin no longer triggers an immediate counter-scroll
+    // (that fought the user's wheel); the pin itself must survive.
+    expect(scrollTo).not.toHaveBeenCalled()
+    expect(container.scrollTop).toBe(11455.5)
 
+    // The next transcript update realigns to the pin once actually drifted.
+    container.scrollTop = 11400
     setScrollMetrics(container, {
       scrollHeight: 12720,
       scrollTop: container.scrollTop,
@@ -936,6 +1094,136 @@ describe('useChatScroll (ChatGPT-style active turn lock)', () => {
     expect(scrollTo).toHaveBeenCalledWith({ top: 0, behavior: 'auto' })
 
     vi.useRealTimers()
+  })
+
+  it('re-establishes the anchor bound for a restored transcript without an isProcessing edge', () => {
+    const scrollTo = vi.fn()
+    const container = document.createElement('div')
+    ;(container as HTMLDivElement & { scrollTo: typeof scrollTo }).scrollTo = scrollTo
+    setScrollMetrics(container, {
+      scrollHeight: 600,
+      scrollTop: 0,
+      clientHeight: 600,
+    })
+    const activeMessage = document.createElement('div')
+    const tailSpacer = document.createElement('div')
+    mockAnchorContentGeometry(container, activeMessage, 348, 0)
+
+    const { result, rerender } = renderHook(
+      ({ chatHistory, isProcessing }) => useChatScroll({ chatHistory, isProcessing }),
+      {
+        initialProps: {
+          chatHistory: [] as { id: number; role?: string }[],
+          isProcessing: false,
+        },
+      }
+    )
+
+    assignRef(result.current.scrollContainerRef, container)
+    assignRef(result.current.activeMessageRef, activeMessage)
+    assignRef(result.current.tailSpacerRef, tailSpacer)
+
+    // Page refresh: the transcript hydrates with a settled turn. No send, no
+    // isProcessing transition, no requestScrollToActiveMessage call.
+    rerender({
+      chatHistory: [
+        { id: 1, role: 'user' },
+        { id: 2, role: 'strategist' },
+      ],
+      isProcessing: false,
+    })
+
+    // The anchor bound is restored: container flagged active, spacer sized so
+    // the last turn can still be scrolled up to the anchor position.
+    expect(container.getAttribute('data-chat-anchor-active')).toBe('true')
+    expect(tailSpacer.style.height).toBe('300px')
+  })
+
+  it('pins a newly appended user turn without an explicit pin request', () => {
+    const scrollTo = vi.fn((options: ScrollToOptions) => {
+      if (typeof options.top === 'number') {
+        ;(container as { scrollTop: number }).scrollTop = options.top
+      }
+    })
+    const container = document.createElement('div')
+    ;(container as HTMLDivElement & { scrollTo: typeof scrollTo }).scrollTo = scrollTo
+    setScrollMetrics(container, {
+      scrollHeight: 1600,
+      scrollTop: 0,
+      clientHeight: 600,
+    })
+    const activeMessage = document.createElement('div')
+    const tailSpacer = document.createElement('div')
+    mockAnchorContentGeometry(container, activeMessage, 420, 0)
+
+    const { result, rerender } = renderHook(
+      ({ chatHistory, isProcessing }) => useChatScroll({ chatHistory, isProcessing }),
+      {
+        initialProps: {
+          chatHistory: [] as { id: number; role?: string }[],
+          isProcessing: false,
+        },
+      }
+    )
+
+    assignRef(result.current.scrollContainerRef, container)
+    assignRef(result.current.activeMessageRef, activeMessage)
+    assignRef(result.current.tailSpacerRef, tailSpacer)
+
+    // A user turn appears at the tail (in flight) — the declarative anchor must
+    // pin it near the top even though requestScrollToActiveMessage never ran
+    // (e.g. the isProcessing edge was swallowed by a refresh-replayed run).
+    rerender({
+      chatHistory: [{ id: 1, role: 'user' }],
+      isProcessing: true,
+    })
+
+    expect(scrollTo).toHaveBeenCalledWith({ top: 372, behavior: 'auto' })
+  })
+
+  it('syncAnchorTailSpacerDom restores the anchor spacer with the absolute formula', () => {
+    const container = document.createElement('div')
+    container.setAttribute('data-chat-anchor-active', 'true')
+    const anchor = document.createElement('div')
+    anchor.setAttribute('data-chat-active-turn-anchor', 'true')
+    const tailSpacer = document.createElement('div')
+    // A previous incremental writer left the spacer clamped too small.
+    tailSpacer.style.height = '50px'
+    tailSpacer.setAttribute('data-chat-tail-spacer', 'true')
+    container.appendChild(anchor)
+    container.appendChild(tailSpacer)
+    setScrollMetrics(container, {
+      scrollHeight: 650,
+      scrollTop: 100,
+      clientHeight: 600,
+    })
+    mockAnchorContentGeometry(container, anchor, 348, 0)
+
+    syncAnchorTailSpacerDom(container)
+
+    // base content = 650 - 50 = 600; target = 348 - 48 = 300; required = 300.
+    expect(tailSpacer.style.height).toBe('300px')
+  })
+
+  it('syncAnchorTailSpacerDom is a no-op when the container is not anchor-active', () => {
+    const container = document.createElement('div')
+    const anchor = document.createElement('div')
+    anchor.setAttribute('data-chat-active-turn-anchor', 'true')
+    const tailSpacer = document.createElement('div')
+    tailSpacer.style.height = '50px'
+    tailSpacer.setAttribute('data-chat-tail-spacer', 'true')
+    container.appendChild(anchor)
+    container.appendChild(tailSpacer)
+    setScrollMetrics(container, {
+      scrollHeight: 650,
+      scrollTop: 100,
+      clientHeight: 600,
+    })
+    mockAnchorContentGeometry(container, anchor, 348, 0)
+
+    syncAnchorTailSpacerDom(container)
+
+    expect(tailSpacer.style.height).toBe('50px')
   })
 
   it('does not re-pin the active turn for feedback-only message updates', () => {

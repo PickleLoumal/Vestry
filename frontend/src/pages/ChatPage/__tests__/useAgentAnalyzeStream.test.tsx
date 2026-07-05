@@ -72,6 +72,7 @@ const SESSION_ID = 'session-1'
 interface HarnessOptions {
   input?: string
   chatHistory?: ChatMessage[]
+  currentRoute?: string | null
   modelPreference?: string
 }
 
@@ -86,6 +87,7 @@ function useHarness(options: HarnessOptions = {}) {
     mentions: [],
     setMentions,
     sessionId: SESSION_ID,
+    currentRoute: options.currentRoute,
     modelPreference: options.modelPreference ?? 'reasoning',
     webSearchEnabled: false,
     chatHistory: options.chatHistory ?? [],
@@ -146,6 +148,23 @@ describe('useAgentAnalyzeStream — send', () => {
       enable_web_search: false,
     })
     expect(setInput).toHaveBeenCalledWith('')
+  })
+
+  it('passes the current route through the user_turn op for path-filtered skills', async () => {
+    const { result } = renderHook(
+      () => useHarness({ input: 'what should I do here?', currentRoute: '/transactions' }),
+      { wrapper }
+    )
+
+    await act(async () => {
+      await result.current.analyze.handleSend()
+    })
+
+    expect(lastOp()).toMatchObject({
+      op: 'user_turn',
+      query: 'what should I do here?',
+      current_route: '/transactions',
+    })
   })
 
   it('sends GLM fast mode with thinking disabled', async () => {

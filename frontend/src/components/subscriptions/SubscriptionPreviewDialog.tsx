@@ -15,7 +15,7 @@ interface SubscriptionPreviewDialogProps {
   isLoadingCharges: boolean
   accountName?: string | null
   onOpenChange: (open: boolean) => void
-  onOpenDetail: () => void
+  onOpenDetail?: () => void
 }
 
 function formatPreviewDate(iso: string): string {
@@ -38,7 +38,114 @@ function formatDateChip(iso: string): { month: string; day: string; weekday: str
 function formatDrift(charge: LinkedCharge): string | null {
   if (Math.abs(charge.driftPct) < 0.005) return null
   const sign = charge.drift > 0 ? '+' : ''
-  return `${sign}${formatMoney(charge.drift, charge.transaction.currency)}`
+  return `${sign}${formatMoney(charge.drift, charge.currency)}`
+}
+
+function SubscriptionDetailButton({
+  subscriptionName,
+  onOpenDetail,
+}: {
+  subscriptionName: string
+  onOpenDetail?: () => void
+}) {
+  if (!onOpenDetail) return null
+
+  return (
+    <Button
+      type="button"
+      variant="ghost"
+      size="icon-sm"
+      aria-label={`Open ${subscriptionName} details`}
+      className="mt-4 text-zinc-400 hover:bg-zinc-100 hover:text-zinc-900"
+      onClick={onOpenDetail}
+    >
+      <HugeiconsIcon icon={ArrowRight01Icon} size={14} strokeWidth={1.8} />
+    </Button>
+  )
+}
+
+function RecentSubscriptionCharges({
+  subscription,
+  stats,
+  isLoadingCharges,
+}: {
+  subscription: SubscriptionResponse
+  stats: SubscriptionChargeStats | null
+  isLoadingCharges: boolean
+}) {
+  const recentCharges = stats?.charges.slice(0, 5) ?? []
+
+  return (
+    <div className="flex min-h-0 flex-col px-6 py-6">
+      <div className="mb-3 flex items-center justify-between gap-3">
+        <h4 className="text-[13px] font-medium text-zinc-700">Recent transactions</h4>
+        {stats ? (
+          <span className="text-[11px] tabular-nums text-zinc-400">
+            {stats.charges.length} matched
+          </span>
+        ) : null}
+      </div>
+
+      {isLoadingCharges ? (
+        <div className="rounded-xl border border-dashed border-zinc-200 bg-zinc-50 px-4 py-6 text-center text-[12px] text-zinc-500">
+          Loading ledger matches...
+        </div>
+      ) : recentCharges.length === 0 ? (
+        <div className="rounded-xl border border-dashed border-zinc-200 bg-zinc-50 px-4 py-6 text-center">
+          <HugeiconsIcon
+            icon={Calendar02Icon}
+            size={16}
+            strokeWidth={1.8}
+            className="mx-auto text-zinc-400"
+            aria-hidden
+          />
+          <p className="mt-2 text-[13px] font-medium text-zinc-700">No recent charges</p>
+          <p className="mt-1 text-[12px] text-zinc-400">
+            Auto-posted ledger entries will appear here after they match this subscription.
+          </p>
+        </div>
+      ) : (
+        <ul className="min-h-0 flex-1 divide-y divide-zinc-100 overflow-y-auto">
+          {recentCharges.map((charge) => {
+            const drift = formatDrift(charge)
+            return (
+              <li
+                key={charge.transaction.id}
+                className="grid grid-cols-[minmax(0,1fr)_auto] gap-3 py-2.5"
+              >
+                <div className="min-w-0">
+                  <p className="truncate text-[13px] font-medium text-zinc-800">
+                    {charge.transaction.description || subscription.name}
+                  </p>
+                  <p className="mt-0.5 truncate text-[11px] text-zinc-400">
+                    {formatPreviewDate(charge.date)}
+                    {charge.transaction.source_account
+                      ? ` · ${charge.transaction.source_account}`
+                      : ''}
+                  </p>
+                </div>
+                <div className="text-right">
+                  <p className="whitespace-nowrap text-[13px] font-medium tabular-nums text-zinc-900">
+                    {formatMoney(charge.amount, charge.currency)}
+                  </p>
+                  {drift ? (
+                    <p
+                      className={cn(
+                        'mt-0.5 text-[10px] tabular-nums',
+                        charge.drift > 0 ? 'text-rose-500' : 'text-emerald-600'
+                      )}
+                    >
+                      {drift} drift
+                    </p>
+                  ) : null}
+                </div>
+              </li>
+            )
+          })}
+        </ul>
+      )}
+    </div>
+  )
 }
 
 export function SubscriptionPreviewDialog({
@@ -56,7 +163,6 @@ export function SubscriptionPreviewDialog({
 
   const dueChip = formatDateChip(subscription.next_due_date)
   const cadence = FREQUENCY_LABEL[subscription.frequency] ?? subscription.frequency
-  const recentCharges = stats?.charges.slice(0, 5) ?? []
   const metaRows = [
     { label: 'Next charge', value: formatPreviewDate(subscription.next_due_date) },
     { label: 'Account', value: accountName || 'Unassigned' },
@@ -78,6 +184,7 @@ export function SubscriptionPreviewDialog({
     <Dialog open={open} onOpenChange={onOpenChange}>
       <DialogContent
         className="max-h-[min(760px,calc(100vh-48px))] max-w-[min(880px,calc(100vw-48px))] overflow-hidden rounded-[18px] border-0 bg-white p-0 shadow-[0_24px_80px_rgba(15,23,42,0.2)] sm:rounded-[18px]"
+        motion="none"
         showClose={false}
       >
         <div className="flex max-h-[inherit] flex-col overflow-hidden">
@@ -140,16 +247,10 @@ export function SubscriptionPreviewDialog({
                           </div>
                         </div>
                       </div>
-                      <Button
-                        type="button"
-                        variant="ghost"
-                        size="icon-sm"
-                        aria-label={`Open ${subscription.name} details`}
-                        className="mt-4 text-zinc-400 hover:bg-zinc-100 hover:text-zinc-900"
-                        onClick={onOpenDetail}
-                      >
-                        <HugeiconsIcon icon={ArrowRight01Icon} size={14} strokeWidth={1.8} />
-                      </Button>
+                      <SubscriptionDetailButton
+                        subscriptionName={subscription.name}
+                        onOpenDetail={onOpenDetail}
+                      />
                     </div>
 
                     <div className="flex flex-wrap items-center gap-1.5">
@@ -200,75 +301,11 @@ export function SubscriptionPreviewDialog({
               </div>
             </div>
 
-            <div className="flex min-h-0 flex-col px-6 py-6">
-              <div className="mb-3 flex items-center justify-between gap-3">
-                <h4 className="text-[13px] font-medium text-zinc-700">Recent transactions</h4>
-                {stats ? (
-                  <span className="text-[11px] tabular-nums text-zinc-400">
-                    {stats.charges.length} matched
-                  </span>
-                ) : null}
-              </div>
-
-              {isLoadingCharges ? (
-                <div className="rounded-xl border border-dashed border-zinc-200 bg-zinc-50 px-4 py-6 text-center text-[12px] text-zinc-500">
-                  Loading ledger matches...
-                </div>
-              ) : recentCharges.length === 0 ? (
-                <div className="rounded-xl border border-dashed border-zinc-200 bg-zinc-50 px-4 py-6 text-center">
-                  <HugeiconsIcon
-                    icon={Calendar02Icon}
-                    size={16}
-                    strokeWidth={1.8}
-                    className="mx-auto text-zinc-400"
-                    aria-hidden
-                  />
-                  <p className="mt-2 text-[13px] font-medium text-zinc-700">No recent charges</p>
-                  <p className="mt-1 text-[12px] text-zinc-400">
-                    Auto-posted ledger entries will appear here after they match this subscription.
-                  </p>
-                </div>
-              ) : (
-                <ul className="min-h-0 flex-1 divide-y divide-zinc-100 overflow-y-auto">
-                  {recentCharges.map((charge) => {
-                    const drift = formatDrift(charge)
-                    return (
-                      <li
-                        key={charge.transaction.id}
-                        className="grid grid-cols-[minmax(0,1fr)_auto] gap-3 py-2.5"
-                      >
-                        <div className="min-w-0">
-                          <p className="truncate text-[13px] font-medium text-zinc-800">
-                            {charge.transaction.description || subscription.name}
-                          </p>
-                          <p className="mt-0.5 truncate text-[11px] text-zinc-400">
-                            {formatPreviewDate(charge.date)}
-                            {charge.transaction.source_account
-                              ? ` · ${charge.transaction.source_account}`
-                              : ''}
-                          </p>
-                        </div>
-                        <div className="text-right">
-                          <p className="whitespace-nowrap text-[13px] font-medium tabular-nums text-zinc-900">
-                            {formatMoney(charge.amount, charge.transaction.currency)}
-                          </p>
-                          {drift ? (
-                            <p
-                              className={cn(
-                                'mt-0.5 text-[10px] tabular-nums',
-                                charge.drift > 0 ? 'text-rose-500' : 'text-emerald-600'
-                              )}
-                            >
-                              {drift} drift
-                            </p>
-                          ) : null}
-                        </div>
-                      </li>
-                    )
-                  })}
-                </ul>
-              )}
-            </div>
+            <RecentSubscriptionCharges
+              subscription={subscription}
+              stats={stats}
+              isLoadingCharges={isLoadingCharges}
+            />
           </div>
         </div>
       </DialogContent>

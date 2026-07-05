@@ -84,8 +84,10 @@ export type BudgetPlanSaveRequest = {
   }>
 }
 
-export function getBudgetPlanQueryKey(month: string) {
-  return ['/budgets/plan', month] as const
+export function getBudgetPlanQueryKey(month: string, asOfDate?: string | null) {
+  return asOfDate
+    ? (['/budgets/plan', month, asOfDate] as const)
+    : (['/budgets/plan', month] as const)
 }
 
 export function getBudgetPlan(month: string, options?: RequestInit) {
@@ -104,9 +106,9 @@ export function saveBudgetPlan(payload: BudgetPlanSaveRequest, options?: Request
   })
 }
 
-export function useBudgetPlan(month: string) {
+export function useBudgetPlan(month: string, options?: { asOfDate?: string | null }) {
   return useQuery({
-    queryKey: getBudgetPlanQueryKey(month),
+    queryKey: getBudgetPlanQueryKey(month, options?.asOfDate),
     queryFn: ({ signal }) => getBudgetPlan(month, { signal }),
   })
 }

@@ -51,6 +51,7 @@ describe('ApiClient', () => {
   afterEach(() => {
     globalThis.fetch = ORIGINAL_FETCH
     vi.unstubAllGlobals()
+    vi.unstubAllEnvs()
     getSupabaseAccessTokenMock.mockReset()
   })
 
@@ -64,6 +65,21 @@ describe('ApiClient', () => {
     const headers = new Headers(calls[0]?.init.headers)
     expect(headers.get('Authorization')).toBe('Bearer supabase-access-token')
     expect(calls[0]?.init.credentials).toBe('omit')
+  })
+
+  it('uses cookie auth and local origin in local-app mode', async () => {
+    vi.stubEnv('VITE_VESTRY_RUNTIME_MODE', 'local_app')
+    const { calls } = captureFetch(async () => makeJsonResponse(200, { status: 'ok' }))
+    const client = new ApiClient()
+
+    await client.health()
+
+    expect(calls[0]?.url).toBe('/health')
+    const headers = new Headers(calls[0]?.init.headers)
+    expect(headers.get('Authorization')).toBeNull()
+    expect(calls[0]?.init.credentials).toBe('include')
+    expect(localStorage.removeItem).toHaveBeenCalledWith('vestry_api_url')
+    expect(getSupabaseAccessTokenMock).not.toHaveBeenCalled()
   })
 
   it('ignores legacy static product tokens', async () => {

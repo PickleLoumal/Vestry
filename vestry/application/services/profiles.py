@@ -9,6 +9,7 @@ from uuid import UUID
 from sqlalchemy import text
 from sqlalchemy.exc import IntegrityError
 
+from vestry.config import get_settings
 from vestry.ledger.db import session_scope
 
 
@@ -24,6 +25,18 @@ class UserProfile:
     legacy_app_user_id: UUID | None
     created_at: datetime
     updated_at: datetime
+
+
+class LocalWorkspaceUserConflictError(RuntimeError):
+    """Raised when a local workspace already belongs to another Supabase user."""
+
+    def __init__(self, existing_auth_user_id: str | UUID) -> None:
+        self.existing_auth_user_id = str(existing_auth_user_id)
+        super().__init__(
+            "Local workspace already belongs to another Supabase user. "
+            "Reset or switch the local workspace before signing in as a "
+            "different account."
+        )
 
 
 class ProfileService:
@@ -53,6 +66,134 @@ class ProfileService:
             )
             record = row.mappings().first()
         return self._from_mapping(record) if record is not None else None
+
+    async def get_or_create_from_supabase_claims(
+        self,
+        *,
+        auth_user_id: str | UUID,
+        email: str | None,
+    ) -> UserProfile:
+        normalized_auth_user_id = UUID(str(auth_user_id))
+        existing = await self.get_by_auth_user_id(normalized_auth_user_id)
+        if existing is not None:
+            return existing
+
+        if get_settings().is_local_app_runtime:
+            await self._claim_local_workspace_owner(normalized_auth_user_id)
+
+        username = _username_from_email_or_id(email, normalized_auth_user_id)
+        try:
+            async with session_scope() as session:
+                result = await session.execute(
+                    text(
+                        """
+                        INSERT INTO user_profiles (
+                            auth_user_id,
+                            username,
+                            display_name,
+                            avatar_url
+                        )
+                        VALUES (
+                            :auth_user_id,
+                            :username,
+                            :display_name,
+                            NULL
+                        )
+                        RETURNING
+                            id,
+                            auth_user_id,
+                            username,
+                            display_name,
+                            avatar_url,
+                            is_admin,
+                            is_active,
+                            legacy_app_user_id,
+                            created_at,
+                            updated_at
+                        """
+                    ),
+                    {
+                        "auth_user_id": normalized_auth_user_id,
+                        "username": username,
+                        "display_name": email,
+                    },
+                )
+                record = result.mappings().one()
+        except IntegrityError:
+            async with session_scope() as session:
+                result = await session.execute(
+                    text(
+                        """
+                        INSERT INTO user_profiles (
+                            auth_user_id,
+                            username,
+                            display_name,
+                            avatar_url
+                        )
+                        VALUES (
+                            :auth_user_id,
+                            :username,
+                            :display_name,
+                            NULL
+                        )
+                        ON CONFLICT (auth_user_id) DO UPDATE
+                        SET updated_at = user_profiles.updated_at
+                        RETURNING
+                            id,
+                            auth_user_id,
+                            username,
+                            display_name,
+                            avatar_url,
+                            is_admin,
+                            is_active,
+                            legacy_app_user_id,
+                            created_at,
+                            updated_at
+                        """
+                    ),
+                    {
+                        "auth_user_id": normalized_auth_user_id,
+                        "username": f"{username}-{str(normalized_auth_user_id)[:8]}",
+                        "display_name": email,
+                    },
+                )
+                record = result.mappings().one()
+        return self._from_mapping(record)
+
+    async def _claim_local_workspace_owner(
+        self,
+        auth_user_id: UUID,
+    ) -> None:
+        async with session_scope() as session:
+            result = await session.execute(
+                text(
+                    """
+                    INSERT INTO local_workspace_owner (id, auth_user_id)
+                    VALUES (1, :auth_user_id)
+                    ON CONFLICT (id) DO NOTHING
+                    RETURNING auth_user_id
+                    """
+                ),
+                {"auth_user_id": auth_user_id},
+            )
+            claimed_auth_user_id = result.scalar_one_or_none()
+            if claimed_auth_user_id is not None:
+                return
+            result = await session.execute(
+                text(
+                    """
+                    SELECT auth_user_id
+                    FROM local_workspace_owner
+                    WHERE id = 1
+                    """
+                )
+            )
+            existing_auth_user_id = result.scalar_one_or_none()
+            if (
+                existing_auth_user_id is not None
+                and existing_auth_user_id != auth_user_id
+            ):
+                raise LocalWorkspaceUserConflictError(existing_auth_user_id)
 
     async def update_avatar_only(
         self,
@@ -164,6 +305,18 @@ def _normalize_username(username: str) -> str:
     if len(normalized) > 80:
         raise ValueError("username is too long")
     return normalized
+
+
+def _username_from_email_or_id(email: str | None, auth_user_id: UUID) -> str:
+    candidate = email.split("@", 1)[0] if email else f"user-{str(auth_user_id)[:8]}"
+    normalized = "".join(
+        char.lower() if char.isalnum() else "-" for char in candidate.strip()
+    ).strip("-")
+    while "--" in normalized:
+        normalized = normalized.replace("--", "-")
+    if not normalized:
+        normalized = f"user-{str(auth_user_id)[:8]}"
+    return _normalize_username(normalized[:80])
 
 
 def _normalize_display_name(display_name: str | None) -> str | None:

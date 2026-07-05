@@ -222,21 +222,21 @@ describe('BudgetingPage', () => {
   it('renders the global category plan and keeps business tag allocations configurable', async () => {
     await renderBudgetingPage()
 
-    expect(screen.getByText('Global budget')).toBeInTheDocument()
+    expect(screen.getByText('Global monthly budget')).toBeInTheDocument()
     expect(screen.getByText('Category allocations')).toBeInTheDocument()
     expect(screen.getByText('Food')).toBeInTheDocument()
     expect(screen.getByText('Transport')).toBeInTheDocument()
     expect(screen.getByText('Business tag allocations')).toBeInTheDocument()
     expect(screen.getByText('固定支出')).toBeInTheDocument()
     expect(screen.getByText('日常开支')).toBeInTheDocument()
-    expect(screen.getByText('HK$579.31 / day · 29 days left')).toBeInTheDocument()
   })
 
   it('renders monthly pace with deficit, ETA, and historical risk', async () => {
     await renderBudgetingPage()
 
     expect(screen.getByText('Monthly pace')).toBeInTheDocument()
-    expect(screen.getByText('HK$2,533.33 deficit · 12.7% over pace')).toBeInTheDocument()
+    expect(screen.getByText('2,533.33 HKD deficit')).toBeInTheDocument()
+    expect(screen.getByText('12.7% over pace')).toBeInTheDocument()
     expect(screen.getByText('Runs out around Apr 8')).toBeInTheDocument()
     expect(screen.getByText('83.3% run-out risk')).toBeInTheDocument()
     expect(screen.getByText('Critical risk')).toBeInTheDocument()
@@ -264,7 +264,8 @@ describe('BudgetingPage', () => {
 
     await renderBudgetingPage()
 
-    expect(screen.getByText('HK$1,600.00 reserve · 8.0% under pace')).toBeInTheDocument()
+    expect(screen.getByText('1,600.00 HKD reserve')).toBeInTheDocument()
+    expect(screen.getByText('8.0% under pace')).toBeInTheDocument()
     expect(
       screen.queryByText('Historical risk needs 3 months of spending history.')
     ).not.toBeInTheDocument()

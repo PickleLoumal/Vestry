@@ -85,7 +85,7 @@ export const getGetEnvironmentContextEnvironmentGetQueryOptions = <
 
   const queryFn: QueryFunction<Awaited<ReturnType<typeof getEnvironmentContextEnvironmentGet>>> = ({
     signal,
-  }) => getEnvironmentContextEnvironmentGet({ signal })
+  }) => getEnvironmentContextEnvironmentGet(signal)
 
   return { queryKey, queryFn, ...queryOptions } as UseQueryOptions<
     Awaited<ReturnType<typeof getEnvironmentContextEnvironmentGet>>,

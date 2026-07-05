@@ -8,6 +8,7 @@ Create Date: 2026-05-27
 from __future__ import annotations
 
 import sqlalchemy as sa
+
 from alembic import op
 
 revision = "20260527_0032"
@@ -25,7 +26,21 @@ def upgrade() -> None:
     inspector = sa.inspect(bind)
     tables = _table_names(inspector)
 
-    op.execute("CREATE EXTENSION IF NOT EXISTS pgcrypto")
+    # gen_random_uuid() is core since PG13; pgcrypto is only installed when
+    # the server ships it (embedded pgembed PostgreSQL 17 does not).
+    op.execute(
+        """
+        DO $$
+        BEGIN
+            IF EXISTS (
+                SELECT 1 FROM pg_available_extensions WHERE name = 'pgcrypto'
+            ) THEN
+                CREATE EXTENSION IF NOT EXISTS pgcrypto;
+            END IF;
+        END
+        $$;
+        """
+    )
 
     if "user_profiles" not in tables:
         op.create_table("user_profiles",
