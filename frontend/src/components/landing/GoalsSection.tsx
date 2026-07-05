@@ -1,9 +1,7 @@
-import { ToolPermissionCard } from '@/pages/ChatPage/ToolPermissionCard'
+import { LandingProposalCard } from './LandingProposalCard'
 import { DEMO_GOAL_CREATE_GROUP } from './mockData'
 import { ScrollReveal } from './motion'
 import { FeatureBlock, SectionTitle } from './primitives'
-
-const noop = () => undefined
 
 /**
  * Goals as a product capability — not a workflow walkthrough. The point is
@@ -41,15 +39,7 @@ export function GoalsSection() {
             title="A goal Vestry can measure."
             body="A primary metric to reach, a guardrail to hold, and a date to reach it by — scored from the ledger the moment it’s set, and every night after."
           >
-            <ToolPermissionCard
-              proposalGroup={DEMO_GOAL_CREATE_GROUP}
-              messageId={5}
-              canAct
-              hideActions
-              onApproveProposalGroup={noop}
-              onRejectProposalGroup={noop}
-              onEditProposalGroupItem={noop}
-            />
+            <LandingProposalCard proposalGroup={DEMO_GOAL_CREATE_GROUP} />
           </FeatureBlock>
         </div>
 

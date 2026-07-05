@@ -1,5 +1,5 @@
 import { MonthlyPaceCard } from '@/components/budgeting/MonthlyPaceCard'
-import { ToolPermissionCard } from '@/pages/ChatPage/ToolPermissionCard'
+import { LandingProposalCard } from '@/components/landing/LandingProposalCard'
 
 import { ScrollReveal } from '../../motion'
 import { AppWindow, FeatureBlock, SectionTitle, SmallTile } from '../../primitives'
@@ -14,12 +14,8 @@ import {
   BUDGET_STATS_FOOTER,
   BUDGET_STAT_ROWS,
   DEMO_APPROVAL_PACE_PLAN,
-  DEMO_BUDGET_FACTS,
   DEMO_BUDGET_GROUP,
-  DEMO_BUDGET_VERIFICATIONS,
 } from '../demo-data/budget'
-
-const noop = () => undefined
 
 function BudgetApprovalPaceCard() {
   return (
@@ -204,19 +200,7 @@ export function BudgetSection() {
             title="Budgets built with professional statistics."
             body="Vestry builds budget options from your own spending statistics — more than a simple average."
           >
-            <ToolPermissionCard
-              proposalGroup={DEMO_BUDGET_GROUP}
-              messageId={4}
-              canAct
-              hideActions
-              facts={DEMO_BUDGET_FACTS}
-              verifiedClaims={DEMO_BUDGET_VERIFICATIONS}
-              onApproveProposalGroup={noop}
-              onApproveProposalGroupItem={noop}
-              onRejectProposalGroup={noop}
-              onRejectProposalGroupItem={noop}
-              onEditProposalGroupItem={noop}
-            />
+            <LandingProposalCard proposalGroup={DEMO_BUDGET_GROUP} />
           </FeatureBlock>
 
           <BudgetApprovalPaceCard />
