@@ -1,21 +1,29 @@
+import { ToolPermissionCard } from '@/pages/ChatPage/ToolPermissionCard'
 import { motion } from 'framer-motion'
 import { ArrowUp } from 'lucide-react'
 import { useEffect, useState } from 'react'
-import { LandingProposalCard } from './LandingProposalCard'
 import { DEMO_BOOKING_GROUP, DEMO_INSTALLMENT_GROUP, DEMO_SUBSCRIPTION_GROUP } from './mockData'
+
+const noop = () => undefined
 
 const SOLUTION_PROPOSAL_DEMOS = [
   {
     query: 'Book ramen 128, Uber 86, izakaya 264, convenience store 58, and coffee 36.',
     proposalGroup: DEMO_BOOKING_GROUP,
+    messageId: 1,
+    compactTransactionTable: true,
   },
   {
     query: 'Set up my iPhone 17 Pro as a 12-month instalment on my usual card.',
     proposalGroup: DEMO_INSTALLMENT_GROUP,
+    messageId: 2,
+    compactTransactionTable: false,
   },
   {
     query: 'Add Netflix at HK$78 monthly on HSBC Premier Mastercard.',
     proposalGroup: DEMO_SUBSCRIPTION_GROUP,
+    messageId: 3,
+    compactTransactionTable: false,
   },
 ] as const
 
@@ -109,7 +117,16 @@ export function SolutionProposalDemo() {
           transition={{ duration: 0.28, ease: 'easeOut' }}
           className="mx-auto w-full max-w-[760px]"
         >
-          <LandingProposalCard proposalGroup={completedDemo.proposalGroup} />
+          <ToolPermissionCard
+            proposalGroup={completedDemo.proposalGroup}
+            messageId={completedDemo.messageId}
+            canAct
+            hideActions
+            compactTransactionTable={completedDemo.compactTransactionTable}
+            onApproveProposalGroup={noop}
+            onRejectProposalGroup={noop}
+            onEditProposalGroupItem={noop}
+          />
         </motion.div>
       ) : null}
     </div>

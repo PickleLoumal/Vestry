@@ -4,6 +4,8 @@ import { CardNetworkLogo } from '@/components/accounts/CardNetworkLogo'
 import type { CardNetwork } from '@/components/accounts/cardNetwork'
 import { ConfidenceMeter, type MatchConfidence } from '@/components/common'
 import { cn } from '@/lib/utils'
+import { AskQuestionCard } from '@/pages/ChatPage/AskQuestionCard'
+import type { ToolPermissionState } from '@/pages/ChatPage/types'
 import { Tick02Icon } from '@hugeicons/core-free-icons'
 import { HugeiconsIcon } from '@hugeicons/react'
 import { type PanInfo, animate, motion, useMotionValue } from 'framer-motion'
@@ -12,6 +14,8 @@ import { SolutionProposalDemo } from './SolutionProposalDemo'
 import { DEMO_ASK_QUESTION } from './mockData'
 import { ScrollReveal } from './motion'
 import { AppWindow } from './primitives'
+
+const noop = () => undefined
 
 const ASK_CARD_SPACING = 16
 const ASK_MAX_VISIBLE_BEHIND = 2
@@ -199,55 +203,19 @@ const MeasuredAskQuestionCard = ({
   return <div ref={ref}>{standaloneAskQuestionCard(children)}</div>
 }
 
-type LandingAskQuestionItem = (typeof DEMO_ASK_QUESTION.arguments.questions)[number]
-
-const askQuestionItems = (): LandingAskQuestionItem[] => DEMO_ASK_QUESTION.arguments.questions
-
-function StaticAskQuestionCard({
-  question,
-  className,
-}: {
-  question: LandingAskQuestionItem
-  className?: string
-}) {
-  return (
-    <div className={cn('rounded-none border-0 bg-white', className)}>
-      <div className="flex items-start justify-between gap-4">
-        <div className="min-w-0">
-          <p className="text-[12px] font-medium leading-none tracking-normal text-zinc-500">
-            {question.header}
-          </p>
-          <h3 className="mt-2 text-[17px] font-medium leading-tight tracking-tight text-zinc-950">
-            {question.question}
-          </h3>
-        </div>
-        <span className="shrink-0 rounded-full bg-zinc-100 px-2 py-1 text-[10px] font-medium leading-none tracking-normal text-zinc-500">
-          Clarify
-        </span>
-      </div>
-      <ol className="mt-4 space-y-2">
-        {question.options.map((option, index) => (
-          <li
-            key={option.label}
-            className="flex gap-3 rounded-lg border border-zinc-200 bg-zinc-50 px-3 py-3"
-          >
-            <span className="flex size-5 shrink-0 items-center justify-center rounded-full bg-white text-[10px] font-medium text-zinc-500 ring-1 ring-zinc-200">
-              {String.fromCharCode(65 + index)}
-            </span>
-            <span className="min-w-0">
-              <span className="block text-[13px] font-medium leading-snug tracking-tight text-zinc-900">
-                {option.label}
-              </span>
-              <span className="mt-1 block text-[12px] leading-snug tracking-tight text-zinc-500">
-                {option.description}
-              </span>
-            </span>
-          </li>
-        ))}
-      </ol>
-    </div>
-  )
+const askQuestionItems = (): unknown[] => {
+  const raw = DEMO_ASK_QUESTION.arguments.questions
+  return Array.isArray(raw) ? raw : []
 }
+
+const askQuestionPermission = (question: unknown, index: number): ToolPermissionState => ({
+  ...DEMO_ASK_QUESTION,
+  callId: `${DEMO_ASK_QUESTION.callId}-${index + 1}`,
+  arguments: {
+    ...DEMO_ASK_QUESTION.arguments,
+    questions: [question],
+  },
+})
 
 function AskQuestionStack() {
   const questions = askQuestionItems()
@@ -326,7 +294,12 @@ function AskQuestionStack() {
 
   if (total <= 1) {
     return standaloneAskQuestionCard(
-      <StaticAskQuestionCard question={questions[0]} className="rounded-none border-0" />
+      <AskQuestionCard
+        permission={askQuestionPermission(questions[0], 0)}
+        onSubmit={noop}
+        onCancel={noop}
+        className="rounded-none border-0"
+      />
     )
   }
 
@@ -378,7 +351,12 @@ function AskQuestionStack() {
               aria-hidden={!isActive}
             >
               <MeasuredAskQuestionCard onHeight={(height) => reportHeight(itemId, height)}>
-                <StaticAskQuestionCard question={question} className="rounded-none border-0" />
+                <AskQuestionCard
+                  permission={askQuestionPermission(question, index)}
+                  onSubmit={noop}
+                  onCancel={noop}
+                  className="rounded-none border-0"
+                />
               </MeasuredAskQuestionCard>
             </motion.div>
           )

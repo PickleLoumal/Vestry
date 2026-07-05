@@ -1,14 +1,17 @@
 /**
  * Landing-page vignette data. Shapes mirror the real API types so the
- * vignettes can reuse production-shaped data (proposal groups, FactSpan)
+ * vignettes can reuse production components (ToolPermissionCard, FactSpan)
  * without a parallel mock UI kit.
  * Figures are illustrative, clearly plausible, and never presented as a claim.
  *
  * NOTE: the legacy `PermissionRequestCard` ("Authorization request") is a
- * deprecated surface and must never appear on the landing page.
+ * deprecated surface and must never appear on the landing page — every
+ * vignette here renders the proposal-group form of ToolPermissionCard.
  */
 
+import type { ToolPermissionCardLookupData } from '@/pages/ChatPage/ToolPermissionCard'
 import type { ProposalGroupView } from '@/pages/ChatPage/proposals/types'
+import type { ToolPermissionState } from '@/pages/ChatPage/types'
 import type { FactRow, VerifiedClaim } from '@/shared/api/streaming'
 
 export {
@@ -677,13 +680,14 @@ Every month {{FACT:cx_deployable}} remains in a current account costs an estimat
 3. **Build Tranche B in three equal monthly instalments.** Divide {{FACT:cx_tranche_b}} into three tranches purchased one month apart to reduce entry-point concentration risk. A low-cost globally diversified ETF — MSCI World or equivalent — captures broad market beta without single-country exposure.
 4. **Review at deposit maturity.** At the 12-month mark, reassess cash-flow trajectory and reserve adequacy before rolling Tranche A or reallocating proceeds toward Tranche B.`
 
-// --- Clarification vignette ---------------------------------------------------
+// --- Clarification vignette (the real ask_user_question card) -----------------
 
 /**
- * Feeds the public clarification card: header and lettered options with
- * descriptions, without importing chat runtime surfaces into the public bundle.
+ * Feeds the production `AskQuestionCard` (pending state) so the landing shows
+ * the exact clarification surface from chat: header, lettered options with
+ * descriptions, the "Other…" free-text row, Skip/Continue.
  */
-export const DEMO_ASK_QUESTION = {
+export const DEMO_ASK_QUESTION: ToolPermissionState = {
   callId: 'demo-ask-question',
   toolName: 'ask_user_question',
   decision: 'ask',
@@ -763,7 +767,7 @@ export const DEMO_ASK_QUESTION = {
   },
 }
 
-// --- Action vignettes (public proposal card, proposal-group form) -------------
+// --- Action vignettes (real ToolPermissionCard, proposal-group form) ----------
 
 /** One sentence becomes ledger-mapped entries. */
 export const DEMO_BOOKING_GROUP: ProposalGroupView = {
@@ -1645,4 +1649,82 @@ export const DEMO_GOAL_UPDATE_GROUP: ProposalGroupView = {
       },
     },
   ],
+}
+
+/** Offline lookup data so the proposal cards never query the API on the landing page. */
+export const DEMO_LOOKUP_DATA: ToolPermissionCardLookupData = {
+  accountsData: {
+    source_accounts: [
+      {
+        id: 'demo-acct-red',
+        name: '•••• 1638',
+        type: 'liability',
+        currency_code: 'HKD',
+        current_balance: -12_450.32,
+        card_network: 'mastercard',
+        card_last4: '1638',
+      },
+      {
+        id: 'demo-acct-one',
+        name: 'HSBC Premier Mastercard',
+        type: 'asset',
+        currency_code: 'HKD',
+        current_balance: 214_580,
+        card_network: 'mastercard',
+        card_last4: '4821',
+      },
+      {
+        id: 'demo-acct-savings',
+        name: 'Standard Chartered · Savings',
+        type: 'asset',
+        currency_code: 'HKD',
+        current_balance: 96_000,
+      },
+    ],
+    destination_accounts: [
+      {
+        id: 'demo-acct-savings',
+        name: 'Standard Chartered · Savings',
+        type: 'asset',
+        currency_code: 'HKD',
+        current_balance: 96_000,
+      },
+    ],
+  },
+  categories: [
+    {
+      id: 'demo-cat-dining',
+      name: 'Restaurants',
+      type: 'expense',
+      full_path: 'Food & Dining / Restaurants',
+    },
+    { id: 'demo-cat-salary', name: 'Salary', type: 'income', full_path: 'Income / Salary' },
+    {
+      id: 'demo-cat-electronics',
+      name: 'Electronics',
+      type: 'expense',
+      full_path: 'Shopping / Electronics',
+    },
+    {
+      id: 'demo-cat-streaming',
+      name: 'Streaming',
+      type: 'expense',
+      full_path: 'Entertainment / Streaming',
+    },
+    { id: 'demo-cat-rent', name: 'Rent', type: 'expense', full_path: 'Rent' },
+    { id: 'demo-cat-food', name: 'Food & Dining', type: 'expense', full_path: 'Food & Dining' },
+    { id: 'demo-cat-transport', name: 'Transport', type: 'expense', full_path: 'Transport' },
+    { id: 'demo-cat-shopping', name: 'Shopping', type: 'expense', full_path: 'Shopping' },
+    { id: 'demo-cat-subs', name: 'Subscriptions', type: 'expense', full_path: 'Subscriptions' },
+    { id: 'demo-cat-social', name: 'Social', type: 'expense', full_path: 'Social' },
+    { id: 'demo-cat-travel', name: 'Travel', type: 'expense', full_path: 'Travel' },
+  ],
+  businessTagsData: {
+    tags: [
+      { tag: 'Fixed', count: 12 },
+      { tag: 'Everyday', count: 31 },
+      { tag: 'Unexpected', count: 4 },
+    ],
+    total_transactions_with_business_tag: 47,
+  },
 }
