@@ -13,6 +13,7 @@
     "storybook": "storybook dev -p 6006",
     "build-storybook": "storybook build",
     "build": "tsc -b && vite build",
+    "build:public": "VITE_VESTRY_DEPLOY_TARGET=public_site vite build",
     "build:desktop": "VITE_VESTRY_RUNTIME_MODE=local_app vite build",
     "test": "vitest run",
     "test:watch": "vitest",

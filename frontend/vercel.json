@@ -1,11 +1,23 @@
 {
   "framework": "vite",
   "installCommand": "npm ci --legacy-peer-deps",
-  "buildCommand": "npm run build",
+  "buildCommand": "npm run build:public",
   "outputDirectory": "dist",
   "rewrites": [
     {
-      "source": "/(.*)",
+      "source": "/",
+      "destination": "/index.html"
+    },
+    {
+      "source": "/articles",
+      "destination": "/index.html"
+    },
+    {
+      "source": "/research",
+      "destination": "/index.html"
+    },
+    {
+      "source": "/budget",
       "destination": "/index.html"
     }
   ]
