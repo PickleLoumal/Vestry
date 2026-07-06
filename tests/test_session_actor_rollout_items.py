@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+import asyncio
 from datetime import UTC, datetime
 from typing import Any
 
@@ -12,7 +13,7 @@ from vestry.runtime.contracts import (
     RunOutput,
     RunStartedEvent,
 )
-from vestry.runtime.session_actor import SessionActor, UserTurnOp
+from vestry.runtime.session_actor import SessionActor, ToolPermissionOp, UserTurnOp
 
 
 class _FakeStore:
@@ -89,6 +90,38 @@ class _FakeChatService:
     async def stream_regenerate(self, **kwargs: Any):
         async for event in self.stream(query="/regenerate", **kwargs):
             yield event
+
+
+class _FakeContinuationChatService:
+    def __init__(self) -> None:
+        self.resolve_calls: list[dict[str, Any]] = []
+        self.continuation_calls: list[dict[str, Any]] = []
+
+    async def resolve_tool_permission(self, **kwargs: Any) -> dict[str, str]:
+        self.resolve_calls.append(kwargs)
+        return {
+            "status": "continuation_required",
+            "session_id": str(kwargs["session_id"]),
+            "call_id": str(kwargs["call_id"]),
+        }
+
+    async def stream_tool_permission_continuation(self, **kwargs: Any):
+        self.continuation_calls.append(kwargs)
+        run_id = "run-permission-1"
+        yield RunStartedEvent(
+            run_id=run_id,
+            sequence=0,
+            input="Approved tool permission for remember.",
+            thread_id=str(kwargs["session_id"]),
+        )
+        yield RunCompletedEvent(
+            run_id=run_id,
+            sequence=1,
+            output=RunOutput(
+                answer=AnswerPayload(format="markdown", text="已保存记忆。"),
+                duration_ms=10,
+            ),
+        )
 
 
 @pytest.mark.asyncio
@@ -188,3 +221,48 @@ async def test_session_actor_forwards_glm_provider_options_to_chat_service() -> 
     assert chat_service.calls[0]["provider"] == "glm"
     assert chat_service.calls[0]["provider_model"] == "glm-5.2"
     assert chat_service.calls[0]["provider_options"] == {"thinking": True}
+
+
+@pytest.mark.asyncio
+async def test_session_actor_runs_detached_tool_permission_continuation() -> None:
+    store = _FakeStore()
+    chat_service = _FakeContinuationChatService()
+    actor = SessionActor(
+        "session-1",
+        owner_user_id="dev-token",
+        chat_service=chat_service,  # type: ignore[arg-type]
+        event_store=store,  # type: ignore[arg-type]
+    )
+
+    await actor._resolve_tool_permission(
+        ToolPermissionOp(
+            kind="tool_permission",
+            call_id="call_remember_1",
+            approved=True,
+            actor="dev-token",
+            user_id="dev-token",
+        )
+    )
+    if actor._active_turn is not None:
+        await asyncio.wait_for(actor._active_turn, timeout=1)
+
+    assert chat_service.resolve_calls[0]["call_id"] == "call_remember_1"
+    assert chat_service.continuation_calls == [
+        {
+            "session_id": "session-1",
+            "call_id": "call_remember_1",
+            "approved": True,
+            "actor": "dev-token",
+            "user_id": "dev-token",
+            "answers": None,
+        }
+    ]
+    persisted_events = [
+        event
+        for _run_id, _session_id, batch in store.batches
+        for event in batch
+    ]
+    assert [event.event for event in persisted_events] == [
+        "run_started",
+        "run_completed",
+    ]

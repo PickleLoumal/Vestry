@@ -495,11 +495,13 @@ class SessionActor:
             await turn
 
     async def _resolve_tool_permission(self, op: ToolPermissionOp) -> None:
-        # B4: the run is long-lived, so the in-process ``wait_for_resolution``
-        # future ("live waiter") is always present. Notify it directly and let
-        # the suspended turn stream resume emitting events — no graph re-run.
+        # Fast path: when the original turn is still alive, notify the
+        # in-process waiter and let that stream continue. If the user
+        # interrupted/refreshed after the permission request, the waiter is
+        # gone; fall back to a detached continuation built from the persisted
+        # pending permission snapshot.
         try:
-            await self._chat_service.resolve_tool_permission(
+            result = await self._chat_service.resolve_tool_permission(
                 session_id=self.session_id,
                 call_id=op.call_id,
                 approved=op.approved,
@@ -507,6 +509,8 @@ class SessionActor:
                 user_id=op.user_id,
                 answers=op.answers,
             )
+            if result.get("status") == "continuation_required":
+                self._start_tool_permission_continuation(op)
         except KeyError:
             logger.info(
                 "session_actor_permission_missing",
@@ -520,6 +524,67 @@ class SessionActor:
                 call_id=op.call_id,
                 error=str(exc),
             )
+
+    def _start_tool_permission_continuation(self, op: ToolPermissionOp) -> None:
+        if self.has_active_turn:
+            logger.info(
+                "session_actor_permission_continuation_rejected_active",
+                session_id=self.session_id,
+                call_id=op.call_id,
+            )
+            return
+        self._active_turn = asyncio.create_task(
+            self._run_tool_permission_continuation(op),
+            name=f"session-permission-continuation-{self.session_id}",
+        )
+
+    async def _run_tool_permission_continuation(self, op: ToolPermissionOp) -> None:
+        run_id: str | None = None
+        self._next_abort_seq = 0
+        turn_seq = 0
+        from vestry.agents.ledger import proposal_runtime_context
+
+        try:
+            with proposal_runtime_context(
+                session_id=self.session_id,
+                actor=op.actor,
+            ):
+                stream = self._chat_service.stream_tool_permission_continuation(
+                    session_id=self.session_id,
+                    call_id=op.call_id,
+                    approved=op.approved,
+                    actor=op.actor,
+                    user_id=op.user_id,
+                    answers=op.answers,
+                )
+                async for event in stream:
+                    run_id = event.run_id
+                    self._active_run_id = run_id
+                    if int(event.sequence) != turn_seq:
+                        event = event.model_copy(update={"sequence": turn_seq})
+                    turn_seq += 1
+                    self._next_abort_seq = turn_seq
+                    await self._enqueue_event(event)
+                await self._flush(run_id)
+        except asyncio.CancelledError:
+            if run_id is not None:
+                await self._flush(run_id)
+                await self._emit_aborted(run_id, reason="interrupted")
+            raise
+        except Exception as exc:
+            logger.warning(
+                "session_actor_permission_continuation_failed",
+                session_id=self.session_id,
+                call_id=op.call_id,
+                error=str(exc),
+            )
+            if run_id is not None:
+                await self._flush(run_id)
+                await self._emit_failed(run_id, message=str(exc))
+        finally:
+            self._active_turn = None
+            self._active_run_id = None
+            self.last_active_at = time.monotonic()
 
     async def _decide_proposal(self, op: ProposalDecisionOp) -> None:
         service = self._proposal_service
