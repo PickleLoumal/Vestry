@@ -415,6 +415,34 @@ async def test_payment_occurrences_uses_explicit_as_of_for_open_status() -> None
 
 
 @pytest.mark.asyncio
+async def test_payment_occurrences_includes_recent_backdated_anchor() -> None:
+    out = await _service(
+        subscriptions=[
+            {
+                "id": "sub-1",
+                "name": "New Service",
+                "amount": 28,
+                "currency": "HKD",
+                "frequency": "monthly",
+                "billing_anchor_date": "2026-07-03",
+                "created_at": "2026-07-06T00:00:00+00:00",
+                "paid_occurrence_dates": [],
+                "account_id": "card-1",
+                "active": True,
+            }
+        ],
+    ).payment_occurrences(
+        start_date=date(2026, 7, 1),
+        end_date=date(2026, 7, 31),
+        as_of=date(2026, 7, 6),
+    )
+
+    assert [(item["occurrence_date"], item["status"]) for item in out["items"]] == [
+        ("2026-07-03", "overdue")
+    ]
+
+
+@pytest.mark.asyncio
 async def test_payment_occurrences_maps_paid_date_to_subscription_slot() -> None:
     out = await _service(
         subscriptions=[

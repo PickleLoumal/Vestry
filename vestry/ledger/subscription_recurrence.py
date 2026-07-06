@@ -70,7 +70,11 @@ def occurrences_through(
     created_at: datetime | date,
     as_of: date,
 ) -> list[date]:
-    start = _created_date(created_at)
+    start = effective_schedule_start_date(
+        billing_anchor_date=billing_anchor_date,
+        frequency=frequency,
+        created_at=created_at,
+    )
     first = next_occurrence_on_or_after(
         billing_anchor_date=billing_anchor_date,
         frequency=frequency,
@@ -82,6 +86,29 @@ def occurrences_through(
         occurrences.append(current)
         current = _advance(current, billing_anchor_date, frequency)
     return occurrences
+
+
+def effective_schedule_start_date(
+    *,
+    billing_anchor_date: date,
+    frequency: str,
+    created_at: datetime | date,
+) -> date:
+    """Return the first date that can generate subscription occurrences."""
+    created_date = _created_date(created_at)
+    if billing_anchor_date >= created_date:
+        return created_date
+
+    # A freshly recorded subscription may use the most recent billing date as
+    # its anchor. Older anchors remain phase markers and must not backfill.
+    previous_occurrence = previous_occurrence_on_or_before(
+        billing_anchor_date=billing_anchor_date,
+        frequency=frequency,
+        end=created_date,
+    )
+    if previous_occurrence == billing_anchor_date:
+        return billing_anchor_date
+    return created_date
 
 
 def next_occurrence_on_or_after(
@@ -123,6 +150,27 @@ def next_occurrence_on_or_after(
     raise RuntimeError("Unable to compute next subscription occurrence")
 
 
+def previous_occurrence_on_or_before(
+    *,
+    billing_anchor_date: date,
+    frequency: str,
+    end: date,
+) -> date:
+    normalized = _normalize_frequency(frequency)
+    if normalized == "weekly":
+        days_since_anchor = (end.weekday() - billing_anchor_date.weekday()) % 7
+        return end - timedelta(days=days_since_anchor)
+
+    candidate = next_occurrence_on_or_after(
+        billing_anchor_date=billing_anchor_date,
+        frequency=frequency,
+        start=end,
+    )
+    if candidate == end:
+        return candidate
+    return _retreat(candidate, billing_anchor_date, frequency)
+
+
 def _advance(current: date, billing_anchor_date: date, frequency: str) -> date:
     normalized = _normalize_frequency(frequency)
     if normalized == "weekly":
@@ -132,6 +180,17 @@ def _advance(current: date, billing_anchor_date: date, frequency: str) -> date:
     if normalized == "yearly":
         return _add_months(current, 12, billing_anchor_date.day)
     return _add_months(current, 1, billing_anchor_date.day)
+
+
+def _retreat(current: date, billing_anchor_date: date, frequency: str) -> date:
+    normalized = _normalize_frequency(frequency)
+    if normalized == "weekly":
+        return current - timedelta(days=7)
+    if normalized == "quarterly":
+        return _add_months(current, -3, billing_anchor_date.day)
+    if normalized == "yearly":
+        return _add_months(current, -12, billing_anchor_date.day)
+    return _add_months(current, -1, billing_anchor_date.day)
 
 
 def _add_months(current: date, months: int, anchor_day: int) -> date:

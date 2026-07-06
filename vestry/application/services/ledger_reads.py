@@ -23,6 +23,7 @@ from vestry.ledger.repositories.installment import LedgerInstallmentRepository
 from vestry.ledger.repositories.subscription import LedgerSubscriptionRepository
 from vestry.ledger.repositories.transaction import LedgerTransactionRepository
 from vestry.ledger.services.credit_card_statements import compute_due_date
+from vestry.ledger.subscription_recurrence import effective_schedule_start_date
 from vestry.ledger.tag_query import normalize_tags_for_api
 
 SpendingPeriod = Literal["this_week", "recent"]
@@ -490,18 +491,23 @@ class LedgerReadService:
             for value in row.get("paid_occurrence_dates") or []
             if (parsed := self._parse_date(value)) is not None
         }
+        schedule_floor = effective_schedule_start_date(
+            billing_anchor_date=billing_anchor_date,
+            frequency=frequency,
+            created_at=created_date or billing_anchor_date,
+        )
         paid_slots = self._subscription_paid_occurrence_slots(
             paid_dates=paid_dates,
             billing_anchor_date=billing_anchor_date,
             frequency=frequency,
-            created_date=created_date or billing_anchor_date,
+            created_date=schedule_floor,
             end_date=end_date,
         )
         occurrences: list[dict[str, Any]] = []
 
         schedule_start = max(
             start_date,
-            created_date or billing_anchor_date,
+            schedule_floor,
         )
         current = self._first_occurrence_on_or_after(
             anchor_date=billing_anchor_date,

@@ -83,6 +83,13 @@ function addFrequency(date: Date, frequency: string): Date {
   return addMonthsClamped(date, 1)
 }
 
+function addMonthsClampedToAnchor(date: Date, months: number, anchorDay: number): Date {
+  const monthIndex = date.getMonth() + months
+  const year = date.getFullYear() + Math.floor(monthIndex / 12)
+  const month = ((monthIndex % 12) + 12) % 12
+  return clampedDate(year, month, anchorDay)
+}
+
 function clampedDate(year: number, monthIndex: number, day: number): Date {
   const lastDay = new Date(year, monthIndex + 1, 0).getDate()
   return new Date(year, monthIndex, Math.min(day, lastDay))
@@ -119,6 +126,33 @@ function nextOccurrenceOnOrAfter(anchor: Date, frequency: string, start: Date): 
   return clampedDate(start.getFullYear(), start.getMonth(), anchor.getDate())
 }
 
+function previousOccurrenceOnOrBefore(anchor: Date, frequency: string, end: Date): Date {
+  const normalized = frequency.toLowerCase().trim()
+
+  if (normalized === 'weekly') {
+    const daysSinceAnchor = (end.getDay() - anchor.getDay() + 7) % 7
+    const previous = new Date(end)
+    previous.setDate(end.getDate() - daysSinceAnchor)
+    return previous
+  }
+
+  const candidate = nextOccurrenceOnOrAfter(anchor, frequency, end)
+  if (toISODate(candidate) === toISODate(end)) return candidate
+
+  if (normalized === 'quarterly') return addMonthsClampedToAnchor(candidate, -3, anchor.getDate())
+  if (normalized === 'yearly') return addMonthsClampedToAnchor(candidate, -12, anchor.getDate())
+  return addMonthsClampedToAnchor(candidate, -1, anchor.getDate())
+}
+
+function effectiveScheduleStart(anchor: Date, frequency: string, createdAt: Date): Date {
+  const createdDay = startOfLocalDay(createdAt)
+  const anchorDay = startOfLocalDay(anchor)
+  if (anchorDay.getTime() >= createdDay.getTime()) return createdDay
+
+  const previous = previousOccurrenceOnOrBefore(anchorDay, frequency, createdDay)
+  return toISODate(previous) === toISODate(anchorDay) ? anchorDay : createdDay
+}
+
 function daysBetween(from: Date, to: Date): number {
   return Math.round((startOfLocalDay(to).getTime() - startOfLocalDay(from).getTime()) / 86_400_000)
 }
@@ -151,7 +185,8 @@ function collectBillsForRange(
     if (!subscription.active) continue
     const anchor = parseISODate(subscription.billing_anchor_date)
     const createdAt = parseISODatePrefix(subscription.created_at)
-    const lowerBoundMs = Math.max(startMs, startOfLocalDay(createdAt).getTime())
+    const scheduleStart = effectiveScheduleStart(anchor, subscription.frequency, createdAt)
+    const lowerBoundMs = Math.max(startMs, startOfLocalDay(scheduleStart).getTime())
     let cursor = nextOccurrenceOnOrAfter(anchor, subscription.frequency, new Date(lowerBoundMs))
 
     for (let guard = 0; guard < 160 && cursor.getTime() < lowerBoundMs; guard += 1) {

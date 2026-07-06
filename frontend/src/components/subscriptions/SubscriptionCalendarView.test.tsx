@@ -200,4 +200,27 @@ describe('SubscriptionCalendarView', () => {
 
     expect(screen.queryByRole('button', { name: /3 Jun, 1 charge/ })).not.toBeInTheDocument()
   })
+
+  it('renders a recently backdated anchor as due even when the plan was created later', () => {
+    render(
+      <SubscriptionCalendarView
+        today={new Date('2026-07-06T00:00:00')}
+        baseCurrency="HKD"
+        onEdit={vi.fn()}
+        subscriptions={[
+          buildSubscription({
+            id: 'sub_backdated',
+            name: 'Backdated Service',
+            billing_anchor_date: '2026-07-03',
+            next_due_date: '2026-07-03',
+            created_at: '2026-07-06T00:00:00Z',
+          }),
+        ]}
+      />
+    )
+
+    fireEvent.click(screen.getByRole('button', { name: /3 Jul, 1 charge/ }))
+    expect(screen.getByText('Backdated Service')).toBeInTheDocument()
+    expect(screen.getByText('Overdue')).toBeInTheDocument()
+  })
 })
