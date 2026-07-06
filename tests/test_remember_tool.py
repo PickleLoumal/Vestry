@@ -112,6 +112,10 @@ def test_tool_name_and_schema_shape() -> None:
         "confidence",
     }
     assert REMEMBER_TOOL_SCHEMA["required"] == ["memory_type", "title", "body"]
+    body_description = props["body"]["description"]
+    assert "Markdown body" in body_description
+    assert "'**Why:** ...'" in body_description
+    assert "'**How to apply:** ...'" in body_description
     # user_id / session_id / source MUST NOT be model-supplied — they are
     # resolved server-side via ContextVars.
     assert "user_id" not in props

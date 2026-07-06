@@ -88,9 +88,10 @@ REMEMBER_TOOL_SCHEMA: dict[str, Any] = {
             "type": "string",
             "maxLength": _BODY_MAX,
             "description": (
-                "Short paragraph(s) capturing the fact + a brief 'Why:' "
-                "and 'How to apply:'. ≤2000 chars. Do NOT paste live "
-                "numbers, [ref:...] tokens, or transient state."
+                "Markdown body with separate paragraphs: durable fact, "
+                "'**Why:** ...', then '**How to apply:** ...'. ≤2000 "
+                "chars. Do NOT paste live numbers, [ref:...] tokens, "
+                "or transient state."
             ),
         },
         "supersedes_id": {

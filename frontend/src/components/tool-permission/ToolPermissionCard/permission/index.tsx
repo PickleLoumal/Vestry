@@ -4,20 +4,18 @@ import { Button } from '@/components/ui/Button'
 import { Card, CardContent, CardFooter, CardHeader, CardTitle } from '@/components/ui/Card'
 import { Badge } from '@/components/ui/badge'
 import { Separator } from '@/components/ui/separator'
-import {
-  Table,
-  TableBody,
-  TableCell,
-  TableHead,
-  TableHeader,
-  TableRow,
-} from '@/components/ui/table'
 import { cn } from '@/lib/utils'
+import { Cancel01Icon, Tick02Icon } from '@hugeicons/core-free-icons'
+import { HugeiconsIcon } from '@hugeicons/react'
+import ReactMarkdown from 'react-markdown'
+import remarkGfm from 'remark-gfm'
 import type { ToolPermissionState } from '../../types'
 import { MoneyParts } from '../shared/MoneyParts'
 import { formatCellValue, humanizeKey } from '../shared/formatters'
 import { permissionStatusBadgeClass, permissionStatusLabel } from '../shared/statusLabels'
 import type { PermissionCardProps } from '../types'
+
+type PendingAction = 'approve' | 'reject' | null
 
 const PERMISSION_FIELD_ORDER = [
   'type',
@@ -55,12 +53,198 @@ const displayArgumentEntries = (permission: ToolPermissionState): [string, unkno
   return sortArgumentEntries(Object.entries(merged))
 }
 
+const textValue = (value: unknown): string | null => {
+  if (typeof value !== 'string') {
+    return null
+  }
+  const trimmed = value.trim()
+  return trimmed.length > 0 ? trimmed : null
+}
+
+const hasMemoryUpdateArguments = (args: Record<string, unknown>): boolean =>
+  typeof args.memory_type === 'string' &&
+  typeof args.title === 'string' &&
+  typeof args.body === 'string'
+
+const normalizeMemoryMarkdown = (body: string): string =>
+  body
+    .replace(/[ \t]+Why:/g, '\n\n**Why:**')
+    .replace(/([^\n])Why:/g, '$1\n\n**Why:**')
+    .replace(/[ \t]+How to apply:/g, '\n\n**How to apply:**')
+    .replace(/([^\n])How to apply:/g, '$1\n\n**How to apply:**')
+
+const isRememberPermission = (permission: ToolPermissionState): boolean => {
+  const normalizedToolName = permission.toolName.toLowerCase()
+  return (
+    normalizedToolName === 'remember' ||
+    normalizedToolName.includes('remember') ||
+    normalizedToolName.includes('memory') ||
+    hasMemoryUpdateArguments(permission.arguments ?? {})
+  )
+}
+
+const RememberPermissionPreview = ({ permission }: { permission: ToolPermissionState }) => {
+  const args = permission.arguments ?? {}
+  const body = textValue(args.body)
+
+  if (!body) return null
+
+  return (
+    <div className="px-6 pb-6 pt-0">
+      <div className="prose prose-sm prose-zinc max-w-none text-[13px] leading-6 text-zinc-700 prose-p:my-0 prose-p:leading-6 prose-strong:font-semibold prose-strong:text-zinc-900 prose-ul:my-2 prose-ol:my-2 prose-li:my-0">
+        <ReactMarkdown remarkPlugins={[remarkGfm]}>{normalizeMemoryMarkdown(body)}</ReactMarkdown>
+      </div>
+    </div>
+  )
+}
+
+const GenericPermissionPreview = ({
+  argumentEntries,
+  hasTotal,
+  amountRaw,
+  currencyRaw,
+}: {
+  argumentEntries: [string, unknown][]
+  hasTotal: boolean
+  amountRaw: unknown
+  currencyRaw: unknown
+}) => (
+  <div className="flex flex-col gap-0 px-5 py-4">
+    {argumentEntries.length === 0 ? (
+      <div className="rounded-xl border border-zinc-100 bg-zinc-50 px-4 py-6 text-center text-sm text-zinc-500">
+        No parameters on this request.
+      </div>
+    ) : (
+      <dl className="divide-y divide-zinc-100 rounded-xl border border-zinc-100 bg-white">
+        {argumentEntries.map(([key, value]) => (
+          <div
+            key={key}
+            className="grid gap-1 px-4 py-3 sm:grid-cols-[10rem_minmax(0,1fr)] sm:gap-4"
+          >
+            <dt className="text-[12px] font-medium text-zinc-500">{humanizeKey(key)}</dt>
+            <dd
+              className={cn(
+                'min-w-0 whitespace-pre-wrap break-words text-[13px] leading-5 text-zinc-900',
+                (key === 'amount' || key.endsWith('_amount')) && 'tabular-nums'
+              )}
+            >
+              {formatCellValue(key, value)}
+            </dd>
+          </div>
+        ))}
+        {hasTotal ? (
+          <div className="grid gap-1 border-t border-zinc-200 bg-zinc-50/70 px-4 py-3 sm:grid-cols-[10rem_minmax(0,1fr)] sm:gap-4">
+            <dt className="text-[12px] font-semibold text-zinc-700">Total</dt>
+            <dd className="text-[13px] font-semibold tabular-nums text-zinc-900">
+              <MoneyParts
+                amount={amountRaw as number}
+                currency={String(currencyRaw).trim()}
+                className="inline-block text-right"
+              />
+            </dd>
+          </div>
+        ) : null}
+      </dl>
+    )}
+  </div>
+)
+
+const PermissionHeader = ({
+  isRemember,
+  title,
+  status,
+}: {
+  isRemember: boolean
+  title: string
+  status: ToolPermissionState['status']
+}) => (
+  <CardHeader
+    className={cn(
+      'flex flex-col gap-3 space-y-0 bg-white sm:flex-row sm:items-start sm:justify-between',
+      isRemember ? 'px-6 pb-4 pt-6' : 'border-b border-zinc-100 px-5 py-4'
+    )}
+  >
+    <div className="flex min-w-0 flex-col gap-1">
+      {!isRemember ? (
+        <p className="text-[10px] font-medium uppercase tracking-[0.12em] text-zinc-400">
+          Tool permission
+        </p>
+      ) : null}
+      <CardTitle className="text-base font-semibold leading-snug tracking-tight text-zinc-950">
+        {title}
+      </CardTitle>
+    </div>
+    <Badge
+      variant="outline"
+      className={cn('shrink-0 text-[11px] font-medium', permissionStatusBadgeClass(status))}
+    >
+      {permissionStatusLabel(status)}
+    </Badge>
+  </CardHeader>
+)
+
+const PermissionFooter = ({
+  isRemember,
+  pendingAction,
+  onDecision,
+}: {
+  isRemember: boolean
+  pendingAction: PendingAction
+  onDecision: (approved: boolean) => void
+}) => (
+  <CardFooter
+    className={cn(
+      'flex flex-col gap-3 bg-white px-5 py-4 sm:flex-row sm:items-center sm:justify-end',
+      !isRemember && 'border-t border-zinc-100'
+    )}
+  >
+    <div className="flex w-full flex-col gap-2 sm:w-auto sm:flex-row sm:items-center sm:justify-end">
+      <Button
+        type="button"
+        variant="ghost"
+        size="sm"
+        className="h-8 w-full gap-1.5 px-2 text-[12px] font-normal text-zinc-500 hover:text-zinc-800 sm:w-auto"
+        disabled={pendingAction !== null}
+        aria-busy={pendingAction === 'reject'}
+        onClick={() => {
+          onDecision(false)
+        }}
+      >
+        <HugeiconsIcon icon={Cancel01Icon} size={14} strokeWidth={1.8} aria-hidden />
+        {pendingAction === 'reject' ? 'Declining…' : 'Decline'}
+      </Button>
+      <Button
+        type="button"
+        variant="default"
+        size="sm"
+        className="h-8 w-full gap-1.5 rounded-md px-3 text-[12px] font-medium sm:w-auto"
+        disabled={pendingAction !== null}
+        aria-busy={pendingAction === 'approve'}
+        onClick={() => {
+          onDecision(true)
+        }}
+      >
+        <HugeiconsIcon icon={Tick02Icon} size={14} strokeWidth={1.8} aria-hidden />
+        {pendingAction === 'approve' ? 'Authorizing…' : 'Authorize'}
+      </Button>
+    </div>
+  </CardFooter>
+)
+
 export const PermissionRequestCard = ({ permission, onDecision }: PermissionCardProps) => {
   const argumentEntries = displayArgumentEntries(permission)
-  const [pendingAction, setPendingAction] = useState<'approve' | 'reject' | null>(null)
+  const [pendingAction, setPendingAction] = useState<PendingAction>(null)
   const isPending = permission.status === 'pending'
-
+  const isRemember = isRememberPermission(permission)
   const args = permission.arguments ?? {}
+  const headerTitle = isRemember
+    ? (textValue(args.title) ?? 'Memory update')
+    : 'Authorization request'
+  const shouldShowReason = Boolean(
+    permission.reason && permission.status !== 'allowed' && !isRemember
+  )
+  const shouldShowMatchedRule = Boolean(permission.matchedRule && !isRemember)
+
   const amountRaw = args.amount
   const currencyRaw = args.currency
   const hasTotal =
@@ -81,96 +265,32 @@ export const PermissionRequestCard = ({ permission, onDecision }: PermissionCard
   }
 
   return (
-    <Card className="overflow-hidden rounded-xl border-border shadow-sm">
-      <CardHeader className="flex flex-col gap-3 space-y-0 border-b border-border bg-muted/25 p-5 sm:flex-row sm:items-start sm:justify-between">
-        <div className="flex min-w-0 flex-col gap-1">
-          <CardTitle className="text-base font-semibold leading-snug tracking-tight text-foreground">
-            Authorization request
-          </CardTitle>
-        </div>
-        <Badge
-          variant="outline"
-          className={cn(
-            'shrink-0 text-[11px] font-medium',
-            permissionStatusBadgeClass(permission.status)
-          )}
-        >
-          {permissionStatusLabel(permission.status)}
-        </Badge>
-      </CardHeader>
+    <Card className="w-full overflow-hidden rounded-[18px] border-transparent bg-card shadow-[0_0_0_1px_rgba(0,0,0,0.025),0_10px_24px_rgba(0,0,0,0.04)]">
+      <PermissionHeader isRemember={isRemember} title={headerTitle} status={permission.status} />
 
       <CardContent className="p-0">
-        {permission.reason ? (
-          <div className="border-b border-border px-5 py-4">
-            <p className="text-[11px] font-medium text-muted-foreground">Notes</p>
-            <p className="mt-1 text-sm leading-relaxed text-foreground">{permission.reason}</p>
+        {shouldShowReason ? (
+          <div className="border-b border-zinc-100 px-5 py-3">
+            <p className="text-[11px] font-medium text-zinc-500">Review note</p>
+            <p className="mt-1 text-[13px] leading-relaxed text-zinc-800">{permission.reason}</p>
           </div>
         ) : null}
 
-        <Table>
-          <TableHeader>
-            <TableRow className="border-border hover:bg-transparent">
-              <TableHead className="h-9 w-[38%] px-5 py-2 text-xs font-medium text-muted-foreground">
-                Field
-              </TableHead>
-              <TableHead className="h-9 px-5 py-2 text-xs font-medium text-muted-foreground">
-                Value
-              </TableHead>
-            </TableRow>
-          </TableHeader>
-          <TableBody>
-            {argumentEntries.length === 0 ? (
-              <TableRow className="border-border hover:bg-transparent">
-                <TableCell
-                  colSpan={2}
-                  className="px-5 py-6 text-center text-sm text-muted-foreground"
-                >
-                  No parameters on this request.
-                </TableCell>
-              </TableRow>
-            ) : (
-              argumentEntries.map(([key, value]) => (
-                <TableRow key={key} className="border-border">
-                  <TableCell className="px-5 py-2.5 align-top text-xs font-medium text-muted-foreground">
-                    {humanizeKey(key)}
-                  </TableCell>
-                  <TableCell
-                    className={cn(
-                      'max-w-[min(28rem,55vw)] px-5 py-2.5 text-sm break-words text-foreground',
-                      (key === 'amount' || key.endsWith('_amount')) && 'tabular-nums'
-                    )}
-                  >
-                    {formatCellValue(key, value)}
-                  </TableCell>
-                </TableRow>
-              ))
-            )}
-          </TableBody>
-          {hasTotal ? (
-            <tfoot>
-              <TableRow className="border-t-2 border-border bg-muted/20 hover:bg-muted/20">
-                <TableHead
-                  scope="row"
-                  className="h-11 px-5 py-3 text-left text-xs font-semibold text-foreground"
-                >
-                  Total
-                </TableHead>
-                <TableCell className="px-5 py-3 text-sm font-semibold tabular-nums text-foreground">
-                  <MoneyParts
-                    amount={amountRaw}
-                    currency={String(currencyRaw).trim()}
-                    className="inline-block text-right"
-                  />
-                </TableCell>
-              </TableRow>
-            </tfoot>
-          ) : null}
-        </Table>
+        {isRemember ? (
+          <RememberPermissionPreview permission={permission} />
+        ) : (
+          <GenericPermissionPreview
+            argumentEntries={argumentEntries}
+            hasTotal={hasTotal}
+            amountRaw={amountRaw}
+            currencyRaw={currencyRaw}
+          />
+        )}
 
-        {permission.matchedRule ? (
+        {shouldShowMatchedRule ? (
           <>
-            <Separator />
-            <p className="px-5 py-3 text-[11px] leading-relaxed text-muted-foreground">
+            <Separator className="bg-zinc-100" />
+            <p className="px-5 py-3 text-[11px] leading-relaxed text-zinc-500">
               Policy match · {permission.matchedRule}
             </p>
           </>
@@ -178,36 +298,13 @@ export const PermissionRequestCard = ({ permission, onDecision }: PermissionCard
       </CardContent>
 
       {isPending && onDecision ? (
-        <CardFooter className="flex flex-col gap-3 border-t border-border bg-muted/10 p-5 sm:flex-row sm:items-center sm:justify-end">
-          <div className="flex w-full flex-col gap-2 sm:w-auto sm:flex-row sm:justify-end">
-            <Button
-              type="button"
-              variant="outline"
-              size="sm"
-              className="w-full sm:w-auto"
-              disabled={pendingAction !== null}
-              aria-busy={pendingAction === 'reject'}
-              onClick={() => {
-                void handleDecision(false)
-              }}
-            >
-              {pendingAction === 'reject' ? 'Declining…' : 'Decline'}
-            </Button>
-            <Button
-              type="button"
-              variant="default"
-              size="sm"
-              className="w-full sm:w-auto"
-              disabled={pendingAction !== null}
-              aria-busy={pendingAction === 'approve'}
-              onClick={() => {
-                void handleDecision(true)
-              }}
-            >
-              {pendingAction === 'approve' ? 'Authorizing…' : 'Authorize'}
-            </Button>
-          </div>
-        </CardFooter>
+        <PermissionFooter
+          isRemember={isRemember}
+          pendingAction={pendingAction}
+          onDecision={(approved) => {
+            void handleDecision(approved)
+          }}
+        />
       ) : null}
     </Card>
   )
