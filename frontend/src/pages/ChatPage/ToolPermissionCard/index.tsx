@@ -1,16 +1,8 @@
-import { ProposalGroupCard } from './controller'
-import { PermissionRequestCard } from './permission'
-import type { ToolPermissionCardProps } from './types'
-
 export {
+  ToolPermissionCard,
   ToolPermissionCardLookupDataProvider,
-  type ToolPermissionCardLookupData,
-} from './controller'
-export type { ToolPermissionCardProps } from './types'
-
-export const ToolPermissionCard = (props: ToolPermissionCardProps) => {
-  if (props.proposalGroup !== undefined) {
-    return <ProposalGroupCard {...props} />
-  }
-  return <PermissionRequestCard {...props} />
-}
+} from '@/components/tool-permission/ToolPermissionCard'
+export type {
+  ToolPermissionCardLookupData,
+  ToolPermissionCardProps,
+} from '@/components/tool-permission/ToolPermissionCard'

@@ -1,4 +1,4 @@
-import { ToolPermissionCard } from '@/pages/ChatPage/ToolPermissionCard'
+import { ToolPermissionCard } from '@/components/tool-permission/ToolPermissionCard'
 import { motion } from 'framer-motion'
 import { ArrowUp } from 'lucide-react'
 import { useEffect, useState } from 'react'
