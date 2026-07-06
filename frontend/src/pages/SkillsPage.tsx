@@ -6,7 +6,7 @@ import { Skeleton } from '@/components/ui/skeleton'
 import { Switch } from '@/components/ui/switch'
 import { cn } from '@/lib/utils'
 import { ApiError, customFetch } from '@/shared/api'
-import { ArrowReloadHorizontalIcon, Search01Icon } from '@hugeicons/core-free-icons'
+import { Search01Icon } from '@hugeicons/core-free-icons'
 import { HugeiconsIcon } from '@hugeicons/react'
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import { useCallback, useMemo, useState } from 'react'
@@ -374,19 +374,12 @@ export function SkillsPage() {
           <header className="border-b border-zinc-200 pb-8">
             <div className="flex flex-col gap-6 lg:flex-row lg:items-end lg:justify-between">
               <div className="min-w-0">
-                <p className="text-xs font-semibold uppercase tracking-[0.16em] text-zinc-500">
-                  Agent runtime
-                </p>
-                <h1 className="mt-2 text-[28px] font-semibold leading-tight tracking-[-0.02em] text-zinc-950">
+                <h1 className="text-[28px] font-semibold leading-tight tracking-[-0.02em] text-zinc-950">
                   Skills
                 </h1>
-                <p className="mt-2 max-w-3xl text-[15px] leading-6 text-zinc-600">
-                  Manage the runtime skills Vestry can invoke during chat, analysis, and guided
-                  workflows.
-                </p>
               </div>
 
-              <div className="flex w-full flex-col gap-3 lg:w-[440px]">
+              <div className="w-full lg:w-[440px]">
                 <div className="relative">
                   <HugeiconsIcon
                     icon={Search01Icon}
@@ -403,23 +396,6 @@ export function SkillsPage() {
                     className="h-10 rounded-[10px] border-zinc-200 bg-white pl-9 text-[14px] shadow-none focus-visible:ring-0 focus-visible:ring-offset-0 [&::-webkit-search-cancel-button]:appearance-none [&::-webkit-search-decoration]:appearance-none"
                     aria-label="Search skills"
                   />
-                </div>
-                <div className="flex justify-end">
-                  <Button
-                    type="button"
-                    variant="outline"
-                    size="sm"
-                    disabled={savePrefs.isPending}
-                    onClick={() => savePrefs.mutate({ disabledIds: [] })}
-                  >
-                    <HugeiconsIcon
-                      icon={ArrowReloadHorizontalIcon}
-                      size={14}
-                      strokeWidth={1.7}
-                      aria-hidden
-                    />
-                    Reset defaults
-                  </Button>
                 </div>
               </div>
             </div>
