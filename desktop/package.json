@@ -7,7 +7,7 @@
   "license": "AGPL-3.0-only",
   "main": "dist/main.js",
   "scripts": {
-    "dev": "tsup --watch --onSuccess \"electron .\"",
+    "dev": "bash scripts/dev.sh",
     "build": "tsup",
     "typecheck": "tsc --noEmit",
     "start": "electron .",

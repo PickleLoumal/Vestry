@@ -49,12 +49,12 @@ export function LoginPage() {
       <img
         src="/login-background.png"
         alt=""
-        className="absolute inset-0 h-full w-full object-cover opacity-90"
+        className="pointer-events-none absolute inset-0 h-full w-full object-cover opacity-90"
       />
-      <div className="absolute inset-0 bg-gradient-to-r from-zinc-950/10 via-zinc-950/45 to-zinc-950/90" />
-      <div className="absolute inset-y-0 right-0 w-full bg-gradient-to-r from-transparent via-zinc-950/20 to-zinc-950/72 lg:w-[58%]" />
-      <div className="absolute inset-y-0 right-0 hidden w-[70%] bg-gradient-to-r from-transparent via-zinc-950/18 to-zinc-950/54 backdrop-blur-xl [mask-image:linear-gradient(to_right,transparent,black_34%,black_100%)] lg:block" />
-      <div className="absolute inset-y-0 right-0 hidden w-[54%] bg-gradient-to-r from-transparent via-white/[0.025] to-white/[0.045] backdrop-blur-2xl [mask-image:linear-gradient(to_right,transparent,black_40%,black_100%)] lg:block" />
+      <div className="pointer-events-none absolute inset-0 bg-gradient-to-r from-zinc-950/10 via-zinc-950/45 to-zinc-950/90" />
+      <div className="pointer-events-none absolute inset-y-0 right-0 w-full bg-gradient-to-r from-transparent via-zinc-950/20 to-zinc-950/72 lg:w-[58%]" />
+      <div className="pointer-events-none absolute inset-y-0 right-0 hidden w-[70%] bg-gradient-to-r from-transparent via-zinc-950/18 to-zinc-950/54 backdrop-blur-xl [mask-image:linear-gradient(to_right,transparent,black_34%,black_100%)] lg:block" />
+      <div className="pointer-events-none absolute inset-y-0 right-0 hidden w-[54%] bg-gradient-to-r from-transparent via-white/[0.025] to-white/[0.045] backdrop-blur-2xl [mask-image:linear-gradient(to_right,transparent,black_40%,black_100%)] lg:block" />
 
       <aside className="relative z-10 hidden overflow-hidden lg:block">
         <div className="relative z-10 flex h-full flex-col justify-end px-10 pb-28 pt-10 xl:px-14 xl:pb-36 xl:pt-14">
@@ -69,7 +69,7 @@ export function LoginPage() {
         </div>
       </aside>
 
-      <section className="relative z-10 flex min-h-screen items-center justify-center px-6 py-12 sm:px-10 lg:px-14 xl:px-20">
+      <section className="electron-no-drag pointer-events-auto relative z-10 flex min-h-screen items-center justify-center px-6 py-12 sm:px-10 lg:px-14 xl:px-20">
         <div className="w-full max-w-md">
           <div className="mb-10 flex items-center justify-between lg:hidden">
             <div className="flex items-center gap-2.5 text-[16px] font-medium tracking-tight text-white">
