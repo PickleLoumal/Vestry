@@ -74,6 +74,28 @@ def _money(value: float) -> float:
     return round(float(value), 2)
 
 
+def _coerce_finite_number(field_name: str, value: float) -> float:
+    try:
+        numeric = float(value)
+    except (TypeError, ValueError) as exc:
+        raise ValueError(f"{field_name} must be numeric") from exc
+    if not math.isfinite(numeric):
+        raise ValueError(f"{field_name} must be finite")
+    return numeric
+
+
+def _validate_finite_non_negative(field_name: str, value: float) -> None:
+    numeric = _coerce_finite_number(field_name, value)
+    if numeric < 0:
+        raise ValueError(f"{field_name} must be non-negative")
+
+
+def _validate_finite_positive(field_name: str, value: float) -> None:
+    numeric = _coerce_finite_number(field_name, value)
+    if numeric <= 0:
+        raise ValueError(f"{field_name} must be positive")
+
+
 def _validate_budget_input(params: TravelBudgetInput) -> None:
     non_negative_fields = (
         "fixed_transport",
@@ -91,13 +113,11 @@ def _validate_budget_input(params: TravelBudgetInput) -> None:
         "prepaid_amount",
     )
     for field_name in non_negative_fields:
-        if getattr(params, field_name) < 0:
-            raise ValueError(f"{field_name} must be non-negative")
-    if params.rooms <= 0:
-        raise ValueError("rooms must be positive")
-    if params.party_size <= 0:
-        raise ValueError("party_size must be positive")
-    if not 0 <= params.payer_share <= 1:
+        _validate_finite_non_negative(field_name, getattr(params, field_name))
+    _validate_finite_positive("rooms", params.rooms)
+    _validate_finite_positive("party_size", params.party_size)
+    payer_share = _coerce_finite_number("payer_share", params.payer_share)
+    if not 0 <= payer_share <= 1:
         raise ValueError("payer_share must be between 0 and 1")
 
 
@@ -144,9 +164,28 @@ def compare_travel_scenarios(
     max_spend_to_liquid_assets_ratio: float | None,
     liquid_assets: float | None,
 ) -> TravelScenarioComparison:
+    if max_recovery_months is not None:
+        _validate_finite_non_negative("max_recovery_months", max_recovery_months)
+    if max_spend_to_liquid_assets_ratio is not None:
+        _validate_finite_non_negative(
+            "max_spend_to_liquid_assets_ratio",
+            max_spend_to_liquid_assets_ratio,
+        )
+    if liquid_assets is not None:
+        _validate_finite_non_negative("liquid_assets", liquid_assets)
+
     assessments: list[TravelScenarioAssessment] = []
 
-    for scenario in scenarios:
+    for idx, scenario in enumerate(scenarios):
+        _validate_finite_non_negative(
+            f"scenarios.{idx}.trip_total",
+            scenario.trip_total,
+        )
+        if scenario.recovery_months is not None:
+            _validate_finite_non_negative(
+                f"scenarios.{idx}.recovery_months",
+                scenario.recovery_months,
+            )
         ratio = (
             scenario.trip_total / liquid_assets
             if liquid_assets and liquid_assets > 0
@@ -239,8 +278,7 @@ def compute_recovery_plan(
     if extra_debt_payment_capacity is not None:
         non_negative_values["extra_debt_payment_capacity"] = extra_debt_payment_capacity
     for field_name, value in non_negative_values.items():
-        if value < 0:
-            raise ValueError(f"{field_name} must be non-negative")
+        _validate_finite_non_negative(field_name, value)
 
     del trip_spend  # The spend is represented through post-trip assets and debt.
     warnings: list[str] = []

@@ -98,12 +98,12 @@ def _coerce_float(value: Any) -> float | None:
         return None
     if isinstance(value, (int, float)):
         numeric = float(value)
-        return numeric if numeric >= 0 else None
+        return numeric if math.isfinite(numeric) and numeric >= 0 else None
     try:
         numeric = float(str(value).replace(",", ""))
     except (TypeError, ValueError):
         return None
-    return numeric if numeric >= 0 else None
+    return numeric if math.isfinite(numeric) and numeric >= 0 else None
 
 
 def _money(value: float) -> float:
