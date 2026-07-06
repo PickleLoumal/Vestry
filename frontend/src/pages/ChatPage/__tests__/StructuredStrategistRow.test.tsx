@@ -319,8 +319,9 @@ describe('StructuredStrategistRow', () => {
     )
   })
 
-  it('keeps evidence hidden until the SSE stream completes', async () => {
+  it('keeps evidence hidden but exposes pending tool permissions during an active stream', async () => {
     const { StructuredStrategistRow } = await import('../StructuredStrategistRow')
+    const onToolPermissionDecision = vi.fn()
 
     render(
       <StructuredStrategistRow
@@ -329,7 +330,7 @@ describe('StructuredStrategistRow', () => {
           sseComplete: false,
         })}
         onFactSelect={vi.fn()}
-        onToolPermissionDecision={vi.fn()}
+        onToolPermissionDecision={onToolPermissionDecision}
       />
     )
 
@@ -339,6 +340,17 @@ describe('StructuredStrategistRow', () => {
     expect(screen.getByTestId('structured-document-renderer')).toBeInTheDocument()
     expect(screen.queryByTestId('reference-list')).not.toBeInTheDocument()
     expect(screen.queryByTestId('formula-accordion')).not.toBeInTheDocument()
+    expect(screen.getByTestId('tool-permission-call-1')).toHaveTextContent(
+      'delete_transaction:pending'
+    )
+    expect(screen.queryByTestId('proposal-group-group-1')).not.toBeInTheDocument()
+
+    fireEvent.click(screen.getByRole('button', { name: 'allow call-1' }))
+    expect(onToolPermissionDecision).toHaveBeenCalledWith(
+      42,
+      expect.objectContaining({ callId: 'call-1' }),
+      true
+    )
   })
 
   it('renders feedback controls for persisted assistant turns', async () => {
