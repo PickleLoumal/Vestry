@@ -44,15 +44,14 @@ class SkillManifest:
 
 @dataclass(slots=True)
 class UserSkillPreferences:
-    """Stored per actor; overrides defaults from manifest."""
+    """Stored per actor for compatibility; skills are no longer user-disabled."""
 
     disabled_ids: frozenset[str] = field(default_factory=frozenset)
     version: int = 1
 
     def is_enabled(self, skill_id: str, manifest: SkillManifest) -> bool:
-        if skill_id in self.disabled_ids:
-            return False
-        return manifest.enabled_by_default
+        _ = (skill_id, manifest)
+        return True
 
     @classmethod
     def from_payload(cls, payload: dict[str, Any] | None) -> UserSkillPreferences:

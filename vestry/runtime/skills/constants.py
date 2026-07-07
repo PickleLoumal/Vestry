@@ -13,3 +13,7 @@ MAX_SKILL_BODY_BYTES = 96_000
 MAX_SKILL_BODY_CHARS = 48_000
 
 SKILL_TOOL_NAME = "Skill"
+
+# Internal scaffolding skills remain available to the model, but should not
+# surface in user-facing management or thinking timeline UI.
+USER_HIDDEN_SKILL_IDS = frozenset({"fact-citation"})

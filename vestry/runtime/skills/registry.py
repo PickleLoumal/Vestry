@@ -8,6 +8,8 @@ from vestry.runtime.skills.loader import (
     library_root,
     load_all_manifests,
     load_skill_body,
+    load_skill_preview_markdown,
+    load_skill_source_file_markdown,
 )
 from vestry.runtime.skills.models import SkillManifest
 
@@ -98,6 +100,43 @@ class SkillRegistry:
         if path is None:
             return None
         return load_skill_body(path)
+
+    def load_preview_markdown(self, skill_id: str) -> str | None:
+        manifest = self.get(skill_id)
+        if manifest is None:
+            return None
+        path = self.skill_dir(manifest.id)
+        if path is None:
+            return None
+        return load_skill_preview_markdown(path)
+
+    def list_source_files(self, skill_id: str) -> tuple[str, ...]:
+        manifest = self.get(skill_id)
+        if manifest is None:
+            return ()
+        path = self.skill_dir(manifest.id)
+        if path is None:
+            return ()
+        try:
+            files = [
+                child.name
+                for child in path.iterdir()
+                if child.is_file() and child.suffix.lower() == ".md"
+            ]
+        except OSError:
+            return ()
+        return tuple(sorted(files, key=lambda name: (name != "SKILL.md", name.lower())))
+
+    def load_source_file_markdown(self, skill_id: str, file_name: str) -> str | None:
+        manifest = self.get(skill_id)
+        if manifest is None:
+            return None
+        if file_name not in self.list_source_files(manifest.id):
+            return None
+        path = self.skill_dir(manifest.id)
+        if path is None:
+            return None
+        return load_skill_source_file_markdown(path, file_name)
 
 
 def get_skill_registry() -> SkillRegistry:
