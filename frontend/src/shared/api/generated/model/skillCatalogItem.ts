@@ -12,6 +12,8 @@ export interface SkillCatalogItem {
   display_name: string
   description?: string
   when_to_use?: string
+  body_markdown?: string
+  source_files?: string[]
   allowed_tools?: string[]
   enabled_by_default?: boolean
   user_enabled?: boolean

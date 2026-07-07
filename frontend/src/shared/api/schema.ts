@@ -6678,6 +6678,13 @@ export interface components {
              * @default
              */
             when_to_use: string;
+            /**
+             * Body Markdown
+             * @default
+             */
+            body_markdown: string;
+            /** Source Files */
+            source_files?: string[];
             /** Allowed Tools */
             allowed_tools?: string[];
             /**
@@ -6695,6 +6702,24 @@ export interface components {
         SkillCatalogResponse: {
             /** Items */
             items: components["schemas"]["SkillCatalogItem"][];
+        };
+        /** SkillSourceFileResponse */
+        SkillSourceFileResponse: {
+            /**
+             * Skill Id
+             * @minLength 1
+             */
+            skill_id: string;
+            /**
+             * File Name
+             * @minLength 1
+             */
+            file_name: string;
+            /**
+             * Markdown
+             * @default
+             */
+            markdown: string;
         };
         /**
          * SubscriptionAppStoreLookupResponse
@@ -8392,6 +8417,11 @@ export interface components {
              * @default false
              */
             render_grouped: boolean;
+            /**
+             * Hidden
+             * @default false
+             */
+            hidden: boolean;
             /**
              * State
              * @enum {string}
