@@ -775,7 +775,7 @@ export const DEMO_BOOKING_GROUP: ProposalGroupView = {
   kind: 'transaction_batch',
   status: 'pending',
   title: '5 transactions',
-  summary: 'Ramen and Uber.',
+  summary: 'Ramen, Uber, izakaya drinks, convenience store, and coffee.',
   version: 1,
   created_at: '2026-06-09T13:41:00Z',
   approved_at: null,

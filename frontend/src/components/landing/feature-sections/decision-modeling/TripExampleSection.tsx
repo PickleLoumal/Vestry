@@ -9,7 +9,6 @@ import { AffordabilityFactSpan } from './AffordabilityFactSpan'
 import { AppleVisionProVignette } from './AppleVisionProVignette'
 import { DecisionModelingChecklist } from './DecisionModelingChecklist'
 import { EducationGoalVignette } from './EducationGoalVignette'
-import { HomeMoveVignette } from './HomeMoveVignette'
 import { ScenarioVignette } from './ScenarioVignette'
 
 function compactHkdM(value: number) {
@@ -49,8 +48,8 @@ export function TripExampleSection() {
           body="A long-term plan is not a single savings number. Vestry turns multi-decade goals—from education ladders to retirement and family trusts—into dated cash flow schedules, checks what is funded today, prices the required annual top-up, and shows how much confidence each contribution level buys across the entire horizon."
           afterTitle={
             <Link
-              to="/research#education-funding-methodology"
-              className="group inline-flex w-fit items-center gap-2 rounded-md text-[13px] font-medium tracking-tight text-vestry-accent underline decoration-vestry-accent/40 underline-offset-4 transition-colors hover:decoration-vestry-accent focus:outline-none focus-visible:ring-2 focus-visible:ring-vestry-accent/40"
+              to="/research"
+              className="group inline-flex w-fit items-center gap-2 rounded-md border-b border-zinc-950/35 pb-0.5 text-[13px] font-medium tracking-tight text-zinc-950 transition-colors hover:border-zinc-950 focus:outline-none focus-visible:ring-2 focus-visible:ring-zinc-950/20"
             >
               See how we came up with this result
               <span aria-hidden className="transition-transform group-hover:translate-x-0.5">
@@ -68,7 +67,6 @@ export function TripExampleSection() {
               That is why φ ≈ 1.30 means roughly 30% room above the line.
             </AffordabilityAnswerCard>
           }
-          reverse
           delay={0.03}
         >
           <EducationGoalVignette />
@@ -92,24 +90,6 @@ export function TripExampleSection() {
           delay={0.04}
         >
           <AppleVisionProVignette />
-        </FeatureBlock>
-
-        <FeatureBlock
-          title="Moving home gets the balance-sheet version."
-          body="A home move includes the down payment, closing costs, mortgage payment, fixed-cost share, debt-service load, net cash flow, and reserve coverage. The judgment is about monthly drag, not just cash on hand."
-          textFooter={
-            <AffordabilityAnswerCard>
-              Not yet. The move still leaves monthly surplus, but the quality of that surplus gets
-              weaker: savings rate falls to <AffordabilityFactSpan name="homeSavingsRateAfter" />,
-              fixed costs take <AffordabilityFactSpan name="homeFixedCostDrag" /> of income, and
-              emergency runway compresses to <AffordabilityFactSpan name="homeEmergencyRunway" />.
-              The decision is not blocked forever; it needs either a lower mortgage payment, a
-              larger cash reserve, or a higher income floor before the move is comfortable.
-            </AffordabilityAnswerCard>
-          }
-          delay={0.08}
-        >
-          <HomeMoveVignette />
         </FeatureBlock>
       </DecisionModelingCarousel>
     </section>

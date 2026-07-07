@@ -116,6 +116,120 @@
   will-change: transform;
 }
 
+.landing-proposal-glass {
+  color: rgba(244, 244, 245, 0.92);
+}
+
+.landing-proposal-glass > * {
+  border-color: rgba(255, 255, 255, 0.1) !important;
+  background: rgba(9, 9, 11, 0.48) !important;
+  color: rgba(244, 244, 245, 0.92) !important;
+  box-shadow: 0 18px 54px -18px rgba(0, 0, 0, 0.75), inset 0 1px 0 rgba(255, 255, 255, 0.12) !important;
+  backdrop-filter: blur(40px) saturate(1.5);
+}
+
+.landing-proposal-glass [class*="bg-card"],
+.landing-proposal-glass [class*="bg-white"] {
+  background-color: rgba(9, 9, 11, 0.42) !important;
+}
+
+.landing-proposal-glass [class*="bg-background"] {
+  background-color: transparent !important;
+}
+
+.landing-proposal-glass [class*="bg-zinc-50"],
+.landing-proposal-glass [class*="bg-zinc-100"],
+.landing-proposal-glass [class*="bg-muted"],
+.landing-proposal-glass [class*="bg-secondary"],
+.landing-proposal-glass [class*="bg-emerald-50"],
+.landing-proposal-glass [class*="bg-amber-50"] {
+  background-color: rgba(255, 255, 255, 0.08) !important;
+}
+
+.landing-proposal-glass [class*="text-card-foreground"],
+.landing-proposal-glass [class*="text-foreground"],
+.landing-proposal-glass [class*="text-zinc-950"],
+.landing-proposal-glass [class*="text-zinc-900"],
+.landing-proposal-glass [class*="text-zinc-800"],
+.landing-proposal-glass [class*="text-zinc-700"] {
+  color: rgba(244, 244, 245, 0.92) !important;
+}
+
+.landing-proposal-glass [class*="text-muted-foreground"],
+.landing-proposal-glass [class*="text-zinc-600"],
+.landing-proposal-glass [class*="text-zinc-500"],
+.landing-proposal-glass [class*="text-zinc-400"] {
+  color: rgba(212, 212, 216, 0.68) !important;
+}
+
+.landing-proposal-glass [class*="text-emerald-"],
+.landing-proposal-glass [class*="text-amber-"] {
+  color: rgba(244, 244, 245, 0.82) !important;
+}
+
+.landing-proposal-glass [class*="border-zinc"],
+.landing-proposal-glass [class*="border-border"],
+.landing-proposal-glass [class*="divide-zinc"] > :not([hidden]) ~ :not([hidden]) {
+  border-color: rgba(113, 113, 122, 0.34) !important;
+}
+
+.landing-proposal-glass [class*="bg-border"],
+.landing-proposal-glass [class*="bg-zinc-300"] {
+  background-color: rgba(113, 113, 122, 0.3) !important;
+}
+
+.landing-proposal-glass [class*="flex-[4]"][class*="bg-zinc-900"] {
+  background-color: rgba(212, 212, 216, 0.42) !important;
+}
+
+.landing-proposal-glass [class*="size-[10px]"][class*="rounded-full"] {
+  width: 6px !important;
+  height: 6px !important;
+  --tw-ring-shadow: 0 0 #0000 !important;
+  border-color: transparent !important;
+  background-color: rgba(212, 212, 216, 0.76) !important;
+}
+
+.landing-proposal-glass [class*="size-[10px]"][class*="rounded-full"][class*="border-dashed"] {
+  border-color: transparent !important;
+  background-color: rgba(212, 212, 216, 0.56) !important;
+}
+
+.landing-proposal-glass
+  [data-landing-divider-group="installment-meta"]
+  > :first-child
+  + :not([hidden]),
+.landing-proposal-glass
+  [data-landing-divider-group="subscription-meta"]
+  > :first-child
+  + :not([hidden]) {
+  border-top-color: rgba(63, 63, 70, 0.78) !important;
+}
+
+.landing-proposal-glass [data-landing-before-first-divider="true"] {
+  border-bottom: 1px solid rgba(63, 63, 70, 0.78) !important;
+}
+
+.landing-proposal-glass [data-landing-first-divider-row="true"] {
+  border-top-color: transparent !important;
+  border-top-width: 0 !important;
+}
+
+.landing-proposal-glass button[aria-label="Edit line item"],
+.landing-proposal-glass button[aria-label="Edit installment"],
+.landing-proposal-glass button[aria-label="Edit subscription"],
+.landing-proposal-glass button[aria-label="Edit goal"] {
+  display: none !important;
+}
+
+.landing-proposal-glass input,
+.landing-proposal-glass button[role="combobox"],
+.landing-proposal-glass textarea {
+  border-color: rgba(255, 255, 255, 0.12) !important;
+  background-color: rgba(255, 255, 255, 0.08) !important;
+  color: rgba(244, 244, 245, 0.92) !important;
+}
+
 @media (max-width: 768px) {
   .hero-statement-section {
     padding: clamp(150px, 36vw, 220px) 0;

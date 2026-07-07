@@ -655,7 +655,10 @@ export const renderSubscriptionCard = (
 
         {/* Bottom meta — set 1.5cm below the middle; no divider of its own */}
         {showBottom ? (
-          <div className="mt-[1.5cm] flex flex-col divide-y divide-zinc-100">
+          <div
+            className="mt-[1.5cm] flex flex-col divide-y divide-zinc-100"
+            data-landing-divider-group="subscription-meta"
+          >
             {bottomRows.map((row) => {
               const account =
                 row.key === 'account_id' ? subscriptionAccount(item, ledger.accountsData) : null
@@ -679,7 +682,14 @@ export const renderSubscriptionCard = (
                   row.after
                 )
               return (
-                <div key={row.key} className="flex flex-row items-baseline gap-4 py-3">
+                <div
+                  key={row.key}
+                  className="flex flex-row items-baseline gap-4 py-3"
+                  data-landing-before-first-divider={
+                    row.key === 'next_due_date' ? 'true' : undefined
+                  }
+                  data-landing-first-divider-row={row.key === 'account_id' ? 'true' : undefined}
+                >
                   <span className="w-40 shrink-0 text-[13px] font-normal text-zinc-500 sm:w-44">
                     {row.label}
                   </span>

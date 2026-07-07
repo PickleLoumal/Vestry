@@ -2,7 +2,8 @@ import educationReadingImageUrl from '@/assets/research/education-reading.png'
 import { EducationMethodology } from '@/components/landing/EducationMethodology'
 import { LandingNav } from '@/components/landing/LandingNav'
 import { cn } from '@/lib/utils'
-import { useState } from 'react'
+import { useLayoutEffect, useState } from 'react'
+import { useLocation } from 'react-router-dom'
 
 type ResearchLanguage = 'en' | 'cn'
 
@@ -88,8 +89,17 @@ function LanguageSelector({
 }
 
 export function ResearchPage() {
+  const location = useLocation()
   const [language, setLanguage] = useState<ResearchLanguage>('en')
   const meta = ARTICLE_META[language]
+
+  useLayoutEffect(() => {
+    if (location.hash) {
+      return
+    }
+
+    window.scrollTo({ top: 0, left: 0, behavior: 'auto' })
+  }, [location.hash])
 
   return (
     <main className="min-h-screen bg-white font-sans text-[16px] font-normal text-zinc-950">

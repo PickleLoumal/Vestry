@@ -5,7 +5,7 @@ import { Link } from 'react-router-dom'
 
 const ARTICLES = [
   {
-    href: '/research#education-funding-methodology',
+    href: '/research',
     title: 'Education funding methodology',
     date: 'June 2026',
     imageUrl: educationReadingImageUrl,

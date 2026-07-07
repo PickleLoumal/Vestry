@@ -295,7 +295,10 @@ export const renderInstallmentCard = (
 
       {/* Detail fields — read mode, directly under title (label left, value right) */}
       {!isEditing && (
-        <div className="flex flex-col divide-y divide-zinc-100">
+        <div
+          className="flex flex-col divide-y divide-zinc-100"
+          data-landing-divider-group="installment-meta"
+        >
           {readRows
             .filter(
               (r) =>
@@ -314,7 +317,14 @@ export const renderInstallmentCard = (
               const displayNode = renderInstallmentMetaValue({ row, item, payload, currency })
 
               return (
-                <div key={row.key} className="flex flex-row items-baseline gap-4 py-3">
+                <div
+                  key={row.key}
+                  className="flex flex-row items-baseline gap-4 py-3"
+                  data-landing-before-first-divider={row.key === 'frequency' ? 'true' : undefined}
+                  data-landing-first-divider-row={
+                    row.key === 'installments_total' ? 'true' : undefined
+                  }
+                >
                   <span className="w-40 shrink-0 text-[13px] font-normal text-zinc-500 sm:w-44">
                     {row.label}
                   </span>

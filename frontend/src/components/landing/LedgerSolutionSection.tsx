@@ -1,4 +1,6 @@
+import solutionAskBackgroundUrl from '@/assets/landing/solution-ask-background.png'
 import solutionCardBackgroundUrl from '@/assets/landing/solution-card-background.png'
+import solutionMentionBackgroundUrl from '@/assets/landing/solution-mention-background.png'
 import { AccountCardPill } from '@/components/accounts/AccountCardPill'
 import { CardNetworkLogo } from '@/components/accounts/CardNetworkLogo'
 import type { CardNetwork } from '@/components/accounts/cardNetwork'
@@ -453,16 +455,18 @@ function MentionShowcase() {
 
 function SolutionItem({
   title,
+  backgroundImageUrl = solutionCardBackgroundUrl,
   children,
 }: {
   title: string
+  backgroundImageUrl?: string
   children: ReactNode
 }) {
   return (
     <div className="flex flex-col">
       <div
         className="flex h-[580px] items-center justify-center overflow-hidden rounded-[24px] bg-zinc-100 bg-cover bg-center p-5 shadow-[0_20px_60px_rgba(24,24,27,0.06)] md:p-6"
-        style={{ backgroundImage: `url(${solutionCardBackgroundUrl})` }}
+        style={{ backgroundImage: `url(${backgroundImageUrl})` }}
       >
         <div className="w-full min-w-0">{children}</div>
       </div>
@@ -477,29 +481,40 @@ function SolutionItem({
 
 export function LedgerSolutionSection() {
   return (
-    <section id="vestry-solution" className="bg-white px-6 py-24 md:px-10 md:py-32">
-      <ScrollReveal>
-        <h2 className="max-w-[18ch] text-[38px] font-semibold leading-[0.98] tracking-[-0.02em] text-zinc-950 text-balance md:text-[52px] lg:text-[clamp(52px,3.8vw,68px)]">
-          <span className="block">The Vestry</span>
-          <span className="block">solution</span>
-        </h2>
+    <>
+      <section
+        id="vestry-solution"
+        className="landing-icomat-cover-section bg-white px-6 pb-20 pt-24 md:px-10 md:pb-28 md:pt-32"
+      >
+        <ScrollReveal>
+          <h2 className="max-w-[18ch] text-[38px] font-semibold leading-[0.98] tracking-[-0.02em] text-zinc-950 text-balance md:text-[52px] lg:text-[clamp(52px,3.8vw,68px)]">
+            <span className="block">The Vestry</span>
+            <span className="block">solution</span>
+          </h2>
 
-        <div className="mt-14 grid gap-6 md:grid-cols-2 xl:grid-cols-3">
-          <SolutionItem title="Learn and match from your history.">
-            <MatchContainerShowcase />
-          </SolutionItem>
+          <div className="mt-14 grid gap-6 md:grid-cols-2 xl:grid-cols-3">
+            <SolutionItem title="Learn and match from your history.">
+              <MatchContainerShowcase />
+            </SolutionItem>
 
-          <SolutionItem title="Ask to clarify vague commands.">
-            <AskQuestionToolShowcase />
-          </SolutionItem>
+            <SolutionItem
+              title="Ask to clarify vague commands."
+              backgroundImageUrl={solutionAskBackgroundUrl}
+            >
+              <AskQuestionToolShowcase />
+            </SolutionItem>
 
-          <SolutionItem title="Mention any account inline.">
-            <MentionShowcase />
-          </SolutionItem>
-        </div>
+            <SolutionItem
+              title="Mention any account inline."
+              backgroundImageUrl={solutionMentionBackgroundUrl}
+            >
+              <MentionShowcase />
+            </SolutionItem>
+          </div>
+        </ScrollReveal>
+      </section>
 
-        <SolutionProposalDemo />
-      </ScrollReveal>
-    </section>
+      <SolutionProposalDemo />
+    </>
   )
 }
