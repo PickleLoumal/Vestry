@@ -3,6 +3,12 @@ export { SubscriptionForm } from './SubscriptionForm'
 export { SubscriptionBrandMark } from './SubscriptionBrandMark'
 export { SubscriptionStatRail } from './SubscriptionStatRail'
 export { SubscriptionCalendarView } from './SubscriptionCalendarView'
+export {
+  CompactSubscriptionCalendar,
+  buildSubscriptionDueDateMap,
+  toCalendarDateKey,
+  type CompactCalendarItem,
+} from './CompactSubscriptionCalendar'
 export { SubscriptionPreviewDialog } from './SubscriptionPreviewDialog'
 export { UpcomingBillsTimeline } from './UpcomingBillsTimeline'
 export {
