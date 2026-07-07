@@ -119,13 +119,18 @@ class SkillRegistry:
             return ()
         try:
             files = [
-                child.name
-                for child in path.iterdir()
-                if child.is_file() and child.suffix.lower() == ".md"
+                child.relative_to(path).as_posix()
+                for child in path.rglob("*.md")
+                if child.is_file()
             ]
         except OSError:
             return ()
-        return tuple(sorted(files, key=lambda name: (name != "SKILL.md", name.lower())))
+        return tuple(
+            sorted(
+                files,
+                key=lambda name: (name != "SKILL.md", name.count("/"), name.lower()),
+            )
+        )
 
     def load_source_file_markdown(self, skill_id: str, file_name: str) -> str | None:
         manifest = self.get(skill_id)

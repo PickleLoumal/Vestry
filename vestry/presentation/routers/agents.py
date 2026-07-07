@@ -1065,7 +1065,7 @@ async def get_skills_catalog(
 
 
 @router.get(
-    "/skills/{skill_id}/source-files/{file_name}",
+    "/skills/{skill_id}/source-files/{file_name:path}",
     response_model=SkillSourceFileResponse,
 )
 async def get_skill_source_file(

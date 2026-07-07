@@ -136,22 +136,34 @@ def test_skill_preview_markdown_does_not_use_runtime_body_fallback(
 def test_skill_registry_lists_real_source_files() -> None:
     registry = SkillRegistry.default()
     files = registry.list_source_files("inv-fundamental-analysis")
+    nested_files = registry.list_source_files("mkt-etf-premium")
 
     assert files
     assert files[0] == "SKILL.md"
     assert all(file.endswith(".md") for file in files)
+    assert "references/etf_premium_reference.md" in nested_files
+    assert "references/gamma_squeeze_reference.md" in nested_files
 
 
 def test_skill_registry_loads_real_source_file_content() -> None:
     registry = SkillRegistry.default()
 
     workflow = registry.load_source_file_markdown("budget-reallocation", "workflow.md")
+    nested = registry.load_source_file_markdown(
+        "mkt-etf-premium", "references/etf_premium_reference.md"
+    )
     traversal = registry.load_source_file_markdown("budget-reallocation", "../SKILL.md")
+    nested_traversal = registry.load_source_file_markdown(
+        "mkt-etf-premium", "references/../SKILL.md"
+    )
     missing = registry.load_source_file_markdown("budget-reallocation", "missing.md")
 
     assert workflow is not None
     assert workflow.startswith("# Workflow")
+    assert nested is not None
+    assert "ETF Premium/Discount Reference" in nested
     assert traversal is None
+    assert nested_traversal is None
     assert missing is None
 
 
