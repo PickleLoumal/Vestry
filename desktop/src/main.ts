@@ -115,12 +115,34 @@ function isAllowedOrigin(url: string): boolean {
   }
 }
 
+function getDevRendererUrl(): string | null {
+  if (app.isPackaged) return null
+  const raw = process.env.VESTRY_DESKTOP_RENDERER_URL?.trim()
+  if (!raw) return null
+
+  try {
+    const url = new URL(raw)
+    if (!isAllowedOrigin(url.href)) return null
+    return url.href
+  } catch {
+    return null
+  }
+}
+
+function getAppUrl(apiPort: number | null): string | null {
+  const devRendererUrl = getDevRendererUrl()
+  if (devRendererUrl) return devRendererUrl
+  return apiPort ? `http://127.0.0.1:${apiPort}/quant` : null
+}
+
 // ---------------------------------------------------------------------------
 // CSP for responses served by the local backend
 // ---------------------------------------------------------------------------
 
 function installCsp(): void {
-  const csp = buildDesktopCsp(appConfig)
+  const csp = buildDesktopCsp(appConfig, {
+    allowViteDev: getDevRendererUrl() !== null,
+  })
 
   session.defaultSession.webRequest.onHeadersReceived((details, callback) => {
     const isLocalDoc =
@@ -223,9 +245,14 @@ async function boot(): Promise<void> {
 
   try {
     const status = await sidecar.waitUntilReady()
-    const url = `http://127.0.0.1:${status.apiPort}/`
-    await waitForHealth(`${url}health`)
-    await mainWindow?.loadURL(url)
+    if (!status.apiPort) throw new Error('Backend reported ready without an API port')
+    const backendUrl = `http://127.0.0.1:${status.apiPort}/`
+    await waitForHealth(`${backendUrl}health`)
+
+    const appUrl = getAppUrl(status.apiPort)
+    if (!appUrl) throw new Error('No renderer URL is available')
+    if (appUrl !== backendUrl) await waitForHealth(appUrl)
+    await mainWindow?.loadURL(appUrl)
   } catch (error) {
     const message = error instanceof Error ? error.message : String(error)
     dialog.showErrorBox(
@@ -257,7 +284,7 @@ app.on('activate', () => {
     mainWindow = createWindow()
     const status = sidecar.getStatus()
     if (status.state === 'ready' && status.apiPort) {
-      void mainWindow.loadURL(`http://127.0.0.1:${status.apiPort}/`)
+      void mainWindow.loadURL(getAppUrl(status.apiPort) ?? SPLASH_HTML)
     } else {
       void mainWindow.loadURL(SPLASH_HTML)
     }

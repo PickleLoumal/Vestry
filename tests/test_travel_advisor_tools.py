@@ -299,6 +299,25 @@ async def test_travel_budget_affordability_table_surfaces_missing_inputs() -> No
     assert "scenario:comfortable" in result["missing_inputs"]
 
 
+@pytest.mark.asyncio
+async def test_travel_budget_affordability_table_rejects_non_finite_totals() -> None:
+    from vestry.agents.travel.tools import travel_budget_affordability_table_impl
+
+    result = await travel_budget_affordability_table_impl(
+        currency="HKD",
+        liquid_assets=100_000,
+        scenarios=[
+            {"scenario_id": "user_budget", "trip_total": "Infinity"},
+            {"scenario_id": "minimum", "trip_total": 15_000},
+            {"scenario_id": "economy", "trip_total": 22_000},
+            {"scenario_id": "comfortable", "trip_total": 34_000},
+        ],
+    )
+
+    assert result["artifact"] is None
+    assert "trip_total:user_budget" in result["missing_inputs"]
+
+
 def test_travel_fact_extractor_prefers_scenario_currency() -> None:
     from vestry.agents.travel.facts import extract_travel_facts
 

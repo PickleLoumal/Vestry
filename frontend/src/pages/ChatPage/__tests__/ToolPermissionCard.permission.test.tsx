@@ -27,4 +27,47 @@ describe('ToolPermissionCard.permission', () => {
     fireEvent.click(screen.getByRole('button', { name: 'Authorize' }))
     expect(onDecision).toHaveBeenCalledWith('call_1', true)
   })
+
+  it('renders memory update permissions by payload shape instead of a field table', () => {
+    const memoryArguments = Object.fromEntries([
+      ['memory_type', 'financial_state'],
+      ['title', '花呗逾期状态与用户态度'],
+      [
+        'body',
+        '花呗账单自 2026-04-08 起逾期，应还约 CNY 3,075.66。用户明确表示对此逾期"无所谓"，不视为需要优先处理的风险。Why: 用户认为花呗逾期对其整体财务无实质影响。How to apply: 在财务分析中不再将花呗逾期列为 P0 风险或征信红线，除非用户主动询问。',
+      ],
+      ['confidence', 0.95],
+    ])
+    const permission: ToolPermissionState = {
+      callId: 'call_memory',
+      toolName: 'Skill',
+      arguments: memoryArguments,
+      decision: 'allow',
+      status: 'allowed',
+      reason: 'User approved the action.',
+      matchedRule: 'user-decision',
+    }
+
+    render(<ToolPermissionCard permission={permission} onDecision={vi.fn()} />)
+
+    expect(screen.queryByText('Authorized')).not.toBeInTheDocument()
+    expect(screen.getByText('Memorised').parentElement).toHaveClass('inline-flex')
+    expect(screen.getAllByText('花呗逾期状态与用户态度')).toHaveLength(1)
+    expect(screen.getByText(/花呗账单自 2026-04-08 起逾期/)).toBeInTheDocument()
+    expect(screen.getByText('Why:')).toBeInTheDocument()
+    expect(screen.getByText('How to apply:')).toBeInTheDocument()
+    expect(screen.queryByText('Memory update')).not.toBeInTheDocument()
+    expect(screen.queryByText('Tool permission')).not.toBeInTheDocument()
+    expect(screen.queryByText('95% confidence')).not.toBeInTheDocument()
+    expect(screen.queryByText('User approved the action.')).not.toBeInTheDocument()
+    expect(screen.queryByText('Notes')).not.toBeInTheDocument()
+    expect(screen.queryByText('Field')).not.toBeInTheDocument()
+    expect(screen.queryByText('Value')).not.toBeInTheDocument()
+    expect(screen.queryByText('Body')).not.toBeInTheDocument()
+    expect(screen.queryByText('Title')).not.toBeInTheDocument()
+    expect(screen.queryByText('Memory Type')).not.toBeInTheDocument()
+    expect(screen.queryByText('Financial state')).not.toBeInTheDocument()
+    expect(screen.queryByText('financial_state')).not.toBeInTheDocument()
+    expect(screen.queryByText('Policy match · user-decision')).not.toBeInTheDocument()
+  })
 })

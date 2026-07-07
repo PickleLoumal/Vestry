@@ -242,39 +242,31 @@ const ProposalGroupSection = ({
 }
 
 const ToolPermissionSection = ({
-  isLoading,
   visibleToolPermissions,
   toolPermissions,
   messageId,
-  canResolveToolPermissions,
   onToolPermissionDecision,
 }: {
-  isLoading?: boolean
   visibleToolPermissions: ToolPermissionState[]
   toolPermissions: ToolPermissionState[]
   messageId: number
-  canResolveToolPermissions: boolean
   onToolPermissionDecision: StructuredStrategistRowProps['onToolPermissionDecision']
 }) => {
-  if (isLoading || visibleToolPermissions.length === 0) {
+  if (visibleToolPermissions.length === 0) {
     return null
   }
 
   return (
-    <div className="mt-4 max-w-xl space-y-3">
+    <div className="mt-4 max-w-3xl space-y-3">
       {visibleToolPermissions.map((permission) => (
         <ToolPermissionCard
           key={permission.callId}
           permission={permission}
-          onDecision={
-            canResolveToolPermissions
-              ? (callId, approved) => {
-                  const nextPermission =
-                    toolPermissions.find((candidate) => candidate.callId === callId) ?? permission
-                  return onToolPermissionDecision(messageId, nextPermission, approved)
-                }
-              : undefined
-          }
+          onDecision={(callId, approved) => {
+            const nextPermission =
+              toolPermissions.find((candidate) => candidate.callId === callId) ?? permission
+            return onToolPermissionDecision(messageId, nextPermission, approved)
+          }}
         />
       ))}
     </div>
@@ -696,8 +688,7 @@ export const StructuredStrategistRow = ({
   const messageScopeId = `message-${msg.id}`
   const sourceUrls = deriveSourceUrlsFromFacts(facts, msg.sourceUrls, msg.sources)
   const hasFormulas = !!msg.formulas && Object.keys(msg.formulas).length > 0
-  /** History rows omit `sseComplete`; only an active stream uses `false` until the HTTP chunk completes. */
-  const canResolveToolPermissions = msg.sseComplete !== false
+  const canActOnProposalGroups = msg.sseComplete !== false
 
   return (
     <div className="relative py-1">
@@ -717,7 +708,7 @@ export const StructuredStrategistRow = ({
         isLoading={msg.isLoading}
         proposalGroups={proposalGroups}
         messageId={msg.id}
-        canAct={canResolveToolPermissions}
+        canAct={canActOnProposalGroups}
         facts={facts}
         verifiedClaims={msg.verifiedClaims}
         selectedFactId={msg.selectedFactId ?? null}
@@ -730,11 +721,9 @@ export const StructuredStrategistRow = ({
       />
 
       <ToolPermissionSection
-        isLoading={msg.isLoading}
         visibleToolPermissions={visibleToolPermissions}
         toolPermissions={toolPermissions}
         messageId={msg.id}
-        canResolveToolPermissions={canResolveToolPermissions}
         onToolPermissionDecision={onToolPermissionDecision}
       />
 

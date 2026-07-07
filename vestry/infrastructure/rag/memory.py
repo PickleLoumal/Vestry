@@ -3314,18 +3314,18 @@ class MemoryService:
                 ),
                 proposal_kinds AS (
                     SELECT
-                        s.session_id,
+                        c.session_id,
                         ARRAY_AGG(DISTINCT proposal_group->>'kind') AS kinds
-                    FROM rag_memory_short s
-                    JOIN activity a ON a.session_id = s.session_id
+                    FROM rag_conversations c
+                    JOIN activity a ON a.session_id = c.session_id
                     CROSS JOIN LATERAL jsonb_array_elements(
-                        COALESCE(s.interaction_metadata->'proposal_groups', '[]'::jsonb)
+                        COALESCE(c.interaction_metadata->'proposal_groups', '[]'::jsonb)
                     ) AS proposal_group
-                    WHERE s.expires_at > NOW()
-                      AND COALESCE(s.interaction_kind, 'chat_turn') = 'chat_turn'
+                    WHERE c.user_id = $2
+                      AND COALESCE(c.interaction_kind, 'chat_turn') = 'chat_turn'
                       AND NULLIF(proposal_group->>'group_id', '') IS NOT NULL
                       AND NULLIF(proposal_group->>'kind', '') IS NOT NULL
-                    GROUP BY s.session_id
+                    GROUP BY c.session_id
                 )
                 SELECT
                     a.session_id,

@@ -1,5 +1,9 @@
 from __future__ import annotations
 
+import math
+
+import pytest
+
 from vestry.agents.travel.calcs import (
     TravelBudgetInput,
     TravelScenarioInput,
@@ -41,8 +45,6 @@ def test_build_travel_budget_includes_core_categories_and_contingency() -> None:
 
 
 def test_build_travel_budget_rejects_invalid_inputs() -> None:
-    import pytest
-
     with pytest.raises(ValueError, match="party_size"):
         build_travel_budget(
             TravelBudgetInput(
@@ -70,6 +72,26 @@ def test_build_travel_budget_rejects_invalid_inputs() -> None:
                 currency="HKD",
                 party_size=1,
                 rooms=0,
+            )
+        )
+
+
+def test_build_travel_budget_rejects_non_finite_inputs() -> None:
+    with pytest.raises(ValueError, match="fixed_transport"):
+        build_travel_budget(
+            TravelBudgetInput(
+                scenario_name="bad",
+                currency="HKD",
+                fixed_transport=math.inf,
+            )
+        )
+
+    with pytest.raises(ValueError, match="nightly_lodging"):
+        build_travel_budget(
+            TravelBudgetInput(
+                scenario_name="bad",
+                currency="HKD",
+                nightly_lodging=math.nan,
             )
         )
 
@@ -112,6 +134,24 @@ def test_compare_travel_scenarios_recommendation_is_not_input_order_dependent() 
     assert comparison.recommended_scenario == "base"
 
 
+def test_compare_travel_scenarios_rejects_non_finite_inputs() -> None:
+    with pytest.raises(ValueError, match=r"scenarios\.0\.trip_total"):
+        compare_travel_scenarios(
+            [TravelScenarioInput(name="bad", trip_total=math.inf)],
+            max_recovery_months=None,
+            max_spend_to_liquid_assets_ratio=None,
+            liquid_assets=80_000,
+        )
+
+    with pytest.raises(ValueError, match="liquid_assets"):
+        compare_travel_scenarios(
+            [TravelScenarioInput(name="base", trip_total=14_000)],
+            max_recovery_months=None,
+            max_spend_to_liquid_assets_ratio=None,
+            liquid_assets=math.nan,
+        )
+
+
 def test_recovery_plan_calculates_cash_and_debt_recovery_months() -> None:
     plan = compute_recovery_plan(
         trip_spend=12_000,
@@ -134,14 +174,23 @@ def test_recovery_plan_calculates_cash_and_debt_recovery_months() -> None:
 
 
 def test_recovery_plan_rejects_negative_inputs() -> None:
-    import pytest
-
     with pytest.raises(ValueError, match="monthly_income"):
         compute_recovery_plan(
             trip_spend=12_000,
             post_trip_liquid_assets=38_000,
             target_cash_buffer=50_000,
             monthly_income=-1,
+            monthly_expense=34_000,
+        )
+
+
+def test_recovery_plan_rejects_non_finite_inputs() -> None:
+    with pytest.raises(ValueError, match="post_trip_liquid_assets"):
+        compute_recovery_plan(
+            trip_spend=12_000,
+            post_trip_liquid_assets=math.inf,
+            target_cash_buffer=50_000,
+            monthly_income=40_000,
             monthly_expense=34_000,
         )
 

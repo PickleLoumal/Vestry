@@ -299,6 +299,56 @@ def load_skill_body(skill_dir: Path) -> str | None:
     return body
 
 
+def load_skill_preview_markdown(skill_dir: Path) -> str | None:
+    """Return the markdown document portion used by the catalog preview UI.
+
+    This deliberately stays separate from :func:`load_skill_body`, whose
+    output is the runtime protocol payload consumed by the Skill tool. The
+    catalog endpoint exposes frontmatter fields separately, so preview markdown
+    should not inherit runtime-only fallbacks or additions.
+    """
+    md = skill_dir / "SKILL.md"
+    if not md.is_file():
+        return None
+    try:
+        raw = md.read_bytes()
+    except OSError as exc:
+        logger.warning("skill_preview_read_failed", path=str(md), error=str(exc))
+        return None
+    if len(raw) > MAX_SKILL_BODY_BYTES:
+        logger.warning("skill_preview_too_large", path=str(md), bytes=len(raw))
+        return None
+    text = raw.decode("utf-8", errors="replace")
+    frontmatter, body = _split_frontmatter(text)
+    preview = body.lstrip("\r\n") if frontmatter is not None else text
+    if len(preview) > MAX_SKILL_BODY_CHARS:
+        preview = preview[:MAX_SKILL_BODY_CHARS]
+    return preview
+
+
+def load_skill_source_file_markdown(skill_dir: Path, file_name: str) -> str | None:
+    """Return markdown for a same-directory source file shown in the preview UI."""
+    if not file_name or "/" in file_name or "\\" in file_name:
+        return None
+    md = skill_dir / file_name
+    if not md.is_file() or md.suffix.lower() != ".md":
+        return None
+    if md.name == "SKILL.md":
+        return load_skill_preview_markdown(skill_dir)
+    try:
+        raw = md.read_bytes()
+    except OSError as exc:
+        logger.warning("skill_source_file_read_failed", path=str(md), error=str(exc))
+        return None
+    if len(raw) > MAX_SKILL_BODY_BYTES:
+        logger.warning("skill_source_file_too_large", path=str(md), bytes=len(raw))
+        return None
+    text = raw.decode("utf-8", errors="replace")
+    if len(text) > MAX_SKILL_BODY_CHARS:
+        text = text[:MAX_SKILL_BODY_CHARS]
+    return text
+
+
 def load_all_manifests() -> dict[str, SkillManifest]:
     out: dict[str, SkillManifest] = {}
     if not _LIBRARY_ROOT.is_dir():

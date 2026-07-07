@@ -1,4 +1,4 @@
-import { ToolPermissionCard } from '@/pages/ChatPage/ToolPermissionCard'
+import { ToolPermissionCard } from '@/components/tool-permission/ToolPermissionCard'
 import { DEMO_GOAL_CREATE_GROUP } from './mockData'
 import { ScrollReveal } from './motion'
 import { FeatureBlock, SectionTitle } from './primitives'

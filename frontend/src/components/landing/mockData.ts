@@ -9,9 +9,9 @@
  * vignette here renders the proposal-group form of ToolPermissionCard.
  */
 
-import type { ToolPermissionCardLookupData } from '@/pages/ChatPage/ToolPermissionCard'
-import type { ProposalGroupView } from '@/pages/ChatPage/proposals/types'
-import type { ToolPermissionState } from '@/pages/ChatPage/types'
+import type { ToolPermissionCardLookupData } from '@/components/tool-permission/ToolPermissionCard'
+import type { ProposalGroupView } from '@/components/tool-permission/proposals/types'
+import type { ToolPermissionState } from '@/components/tool-permission/types'
 import type { FactRow, VerifiedClaim } from '@/shared/api/streaming'
 
 export {
@@ -775,7 +775,7 @@ export const DEMO_BOOKING_GROUP: ProposalGroupView = {
   kind: 'transaction_batch',
   status: 'pending',
   title: '5 transactions',
-  summary: 'Ramen and Uber.',
+  summary: 'Ramen, Uber, izakaya drinks, convenience store, and coffee.',
   version: 1,
   created_at: '2026-06-09T13:41:00Z',
   approved_at: null,

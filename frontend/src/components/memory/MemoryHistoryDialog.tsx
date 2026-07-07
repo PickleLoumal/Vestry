@@ -27,6 +27,7 @@ import type { CuratedMemoryItem } from '@/shared/api/generated/model'
 import { formatDistanceToNow, parseISO } from 'date-fns'
 import ReactMarkdown from 'react-markdown'
 import remarkGfm from 'remark-gfm'
+import { normalizeMemoryMarkdown } from './memoryMarkdown'
 
 export interface MemoryHistoryDialogProps {
   open: boolean
@@ -71,7 +72,9 @@ function HistoryEntry({ entry, isTip }: { entry: CuratedMemoryItem; isTip: boole
         </span>
       </div>
       <div className="prose prose-sm max-w-none text-zinc-800">
-        <ReactMarkdown remarkPlugins={[remarkGfm]}>{entry.body}</ReactMarkdown>
+        <ReactMarkdown remarkPlugins={[remarkGfm]}>
+          {normalizeMemoryMarkdown(entry.body)}
+        </ReactMarkdown>
       </div>
       <div className="mt-2 flex flex-wrap gap-3 text-[11px] text-zinc-500">
         <span>id: {entry.id.slice(0, 8)}</span>

@@ -1,31 +1,42 @@
 import { Button } from '@/components/ui/Button'
-import { Card, CardContent } from '@/components/ui/Card'
+import { Card } from '@/components/ui/Card'
 import { Input } from '@/components/ui/Input'
-import { Badge } from '@/components/ui/badge'
+import { SOFT_CARD_SURFACE_CLASS } from '@/components/ui/cardSurface'
+import {
+  Dialog,
+  DialogClose,
+  DialogContent,
+  DialogDescription,
+  DialogTitle,
+} from '@/components/ui/dialog'
 import { Skeleton } from '@/components/ui/skeleton'
-import { Switch } from '@/components/ui/switch'
 import { cn } from '@/lib/utils'
-import { ApiError, customFetch } from '@/shared/api'
-import { ArrowReloadHorizontalIcon, Search01Icon } from '@hugeicons/core-free-icons'
+import { customFetch } from '@/shared/api'
+import { Search01Icon } from '@hugeicons/core-free-icons'
 import { HugeiconsIcon } from '@hugeicons/react'
-import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
-import { useCallback, useMemo, useState } from 'react'
+import { useQuery } from '@tanstack/react-query'
+import { FileText, X } from 'lucide-react'
+import { useEffect, useMemo, useState } from 'react'
+import ReactMarkdown from 'react-markdown'
+import remarkGfm from 'remark-gfm'
 
 type SkillCatalogItem = {
   id: string
   displayName: string
   description: string
   whenToUse: string
+  bodyMarkdown: string
+  sourceFiles: string[]
   allowedTools: string[]
-  enabledByDefault: boolean
-  userEnabled: boolean
 }
 
 type SkillCatalogResponse = { items: SkillCatalogItem[] }
 
-type UserSkillPreferences = { disabledIds: string[]; version: number }
-
-type SkillStatusFilter = 'all' | 'enabled' | 'default' | 'optional'
+type SkillSourceFileResponse = {
+  skillId: string
+  fileName: string
+  markdown: string
+}
 
 type SkillDomainId =
   | 'all'
@@ -50,13 +61,6 @@ type SkillWithDomain = {
   domain: SkillDomain
 }
 
-const STATUS_FILTERS: { id: SkillStatusFilter; label: string }[] = [
-  { id: 'all', label: 'All' },
-  { id: 'enabled', label: 'Enabled' },
-  { id: 'default', label: 'Default-on' },
-  { id: 'optional', label: 'Optional' },
-]
-
 const SKILL_SKELETON_KEYS = [
   'skill-skeleton-a',
   'skill-skeleton-b',
@@ -65,6 +69,8 @@ const SKILL_SKELETON_KEYS = [
   'skill-skeleton-e',
   'skill-skeleton-f',
 ]
+
+const EMPTY_SOURCE_FILES: string[] = []
 
 const GENERAL_DOMAIN: SkillDomain = {
   id: 'general',
@@ -176,14 +182,15 @@ function includesAny(text: string, terms: string[]): boolean {
 
 function mapCatalogItem(raw: Record<string, unknown>): SkillCatalogItem {
   const tools = raw.allowed_tools
+  const sourceFiles = raw.source_files
   return {
     id: String(raw.id ?? ''),
     displayName: String(raw.display_name ?? ''),
     description: String(raw.description ?? ''),
     whenToUse: String(raw.when_to_use ?? ''),
+    bodyMarkdown: String(raw.body_markdown ?? ''),
+    sourceFiles: Array.isArray(sourceFiles) ? sourceFiles.map((file) => String(file)) : [],
     allowedTools: Array.isArray(tools) ? tools.map((t) => String(t)) : [],
-    enabledByDefault: Boolean(raw.enabled_by_default),
-    userEnabled: Boolean(raw.user_enabled),
   }
 }
 
@@ -194,29 +201,18 @@ async function fetchCatalog(): Promise<SkillCatalogResponse> {
   return { items: raw.items.map(mapCatalogItem) }
 }
 
-async function fetchPreferences(): Promise<UserSkillPreferences> {
-  const raw = await customFetch<Record<string, unknown>>('/agents/skills/preferences', {
-    method: 'GET',
-  })
-  const disabled = raw.disabled_ids
+async function fetchSkillSourceFile(
+  skillId: string,
+  fileName: string
+): Promise<SkillSourceFileResponse> {
+  const raw = await customFetch<Record<string, unknown>>(
+    `/agents/skills/${encodeURIComponent(skillId)}/source-files/${encodeURIComponent(fileName)}`,
+    { method: 'GET' }
+  )
   return {
-    disabledIds: Array.isArray(disabled) ? disabled.map((x) => String(x)) : [],
-    version: typeof raw.version === 'number' ? raw.version : 1,
-  }
-}
-
-async function putPreferences(body: { disabledIds: string[] }): Promise<UserSkillPreferences> {
-  // biome-ignore lint/style/useNamingConvention: OpenAPI request body uses snake_case keys
-  const wireBody = { disabled_ids: body.disabledIds }
-  const raw = await customFetch<Record<string, unknown>>('/agents/skills/preferences', {
-    method: 'PUT',
-    headers: { 'Content-Type': 'application/json' },
-    body: wireBody,
-  })
-  const disabled = raw.disabled_ids
-  return {
-    disabledIds: Array.isArray(disabled) ? disabled.map((x) => String(x)) : [],
-    version: typeof raw.version === 'number' ? raw.version : 1,
+    skillId: String(raw.skill_id ?? skillId),
+    fileName: String(raw.file_name ?? fileName),
+    markdown: String(raw.markdown ?? ''),
   }
 }
 
@@ -231,13 +227,6 @@ function getSearchText(item: SkillCatalogItem): string {
 function getSkillDomain(item: SkillCatalogItem): SkillDomain {
   const text = getSearchText(item)
   return DOMAIN_DEFINITIONS.find((domain) => domain.matches(item, text)) ?? GENERAL_DOMAIN
-}
-
-function matchesStatusFilter(item: SkillCatalogItem, filter: SkillStatusFilter): boolean {
-  if (filter === 'enabled') return item.userEnabled
-  if (filter === 'default') return item.enabledByDefault
-  if (filter === 'optional') return !item.enabledByDefault
-  return true
 }
 
 function getToolSummary(item: SkillCatalogItem): string {
@@ -264,55 +253,370 @@ function groupByDomain(
   return [...groups.values()]
 }
 
+interface SkillCardProps {
+  entry: SkillWithDomain
+  onPreview: (entry: SkillWithDomain) => void
+}
+
+function SkillCard({ entry, onPreview }: SkillCardProps) {
+  const { item } = entry
+  const title = item.displayName || item.id
+
+  return (
+    <Card
+      className={cn(
+        SOFT_CARD_SURFACE_CLASS,
+        'flex flex-col transition-colors hover:bg-zinc-50/60 md:flex-row md:items-start md:justify-between'
+      )}
+    >
+      <button
+        type="button"
+        className="min-w-0 flex-1 px-4 py-4 text-left focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring/40"
+        onClick={() => onPreview(entry)}
+        aria-label={`Preview ${title}`}
+      >
+        <div className="flex min-w-0 flex-wrap items-center gap-2">
+          <h3 className="truncate text-[15px] font-semibold text-zinc-950">{title}</h3>
+        </div>
+        <p className="mt-2 line-clamp-2 max-w-[84ch] text-sm leading-6 text-zinc-600">
+          {getSkillSummary(item)}
+        </p>
+        <dl className="mt-3 grid gap-x-4 gap-y-1 text-[12px] leading-5 text-zinc-500 sm:grid-cols-[88px_minmax(0,1fr)]">
+          <dt className="font-medium text-zinc-400">Trigger</dt>
+          <dd className="min-w-0 text-zinc-600">
+            {item.whenToUse || 'No trigger guidance provided.'}
+          </dd>
+          <dt className="font-medium text-zinc-400">Tools</dt>
+          <dd className="min-w-0 truncate text-zinc-600">{getToolSummary(item)}</dd>
+        </dl>
+      </button>
+    </Card>
+  )
+}
+
+function SkillPreviewMarkdown({ content }: { content: string }) {
+  return (
+    <div className="max-w-none text-sm leading-6 text-zinc-700">
+      <ReactMarkdown
+        remarkPlugins={[remarkGfm]}
+        components={{
+          h1: ({ children }) => (
+            <h1 className="mb-4 border-b border-zinc-100 pb-3 text-[18px] font-semibold leading-7 tracking-[-0.01em] text-zinc-950 first:mt-0">
+              {children}
+            </h1>
+          ),
+          h2: ({ children }) => (
+            <h2 className="mb-3 mt-6 text-[15px] font-semibold leading-6 text-zinc-950 first:mt-0">
+              {children}
+            </h2>
+          ),
+          h3: ({ children }) => (
+            <h3 className="mb-2 mt-5 text-sm font-semibold leading-6 text-zinc-900 first:mt-0">
+              {children}
+            </h3>
+          ),
+          h4: ({ children }) => (
+            <h4 className="mb-2 mt-4 text-[13px] font-semibold leading-5 text-zinc-900 first:mt-0">
+              {children}
+            </h4>
+          ),
+          p: ({ children }) => <p className="mb-3 leading-6 last:mb-0">{children}</p>,
+          strong: ({ children }) => (
+            <strong className="font-semibold text-zinc-900">{children}</strong>
+          ),
+          em: ({ children }) => <em className="text-zinc-700">{children}</em>,
+          ul: ({ children }) => (
+            <ul className="my-3 list-outside list-disc space-y-1.5 pl-5 marker:text-zinc-400">
+              {children}
+            </ul>
+          ),
+          ol: ({ children }) => (
+            <ol className="my-3 list-outside list-decimal space-y-2 pl-5 marker:text-zinc-500">
+              {children}
+            </ol>
+          ),
+          li: ({ children }) => (
+            <li className="pl-1 leading-6 text-zinc-700 [&>ol]:mb-1 [&>ol]:mt-1.5 [&>p]:mb-1 [&>p:last-child]:mb-0 [&>ul]:mb-1 [&>ul]:mt-1.5">
+              {children}
+            </li>
+          ),
+          a: ({ href, children }) => (
+            <a
+              href={href}
+              target="_blank"
+              rel="noopener noreferrer"
+              className="font-medium text-blue-600 underline decoration-blue-600/25 underline-offset-2 hover:decoration-blue-600/60"
+            >
+              {children}
+            </a>
+          ),
+          code: ({ className, children }) => {
+            const codeText = Array.isArray(children) ? children.join('') : String(children ?? '')
+            const isBlock = Boolean(className) || codeText.includes('\n')
+            return (
+              <code
+                className={cn(
+                  isBlock
+                    ? 'block whitespace-pre font-mono text-[12px] leading-5 text-zinc-800'
+                    : 'rounded-md bg-zinc-100 px-1.5 py-0.5 font-mono text-[12px] text-zinc-800'
+                )}
+              >
+                {children}
+              </code>
+            )
+          },
+          pre: ({ children }) => (
+            <pre className="my-4 overflow-x-auto rounded-xl border border-zinc-200 bg-zinc-50 p-3">
+              {children}
+            </pre>
+          ),
+          blockquote: ({ children }) => (
+            <blockquote className="my-4 border-l border-zinc-200 pl-4 text-zinc-600">
+              {children}
+            </blockquote>
+          ),
+          hr: () => <div className="my-6 border-t border-zinc-100" />,
+          table: ({ children }) => (
+            <div className="my-4 overflow-x-auto rounded-xl border border-zinc-200">
+              <table className="w-full min-w-[36rem] table-fixed text-left">{children}</table>
+            </div>
+          ),
+          thead: ({ children }) => <thead className="bg-zinc-50 text-zinc-500">{children}</thead>,
+          tr: ({ children }) => (
+            <tr className="border-b border-zinc-100 last:border-b-0">{children}</tr>
+          ),
+          th: ({ children }) => (
+            <th className="px-3 py-2 text-[12px] font-semibold leading-5 text-zinc-600">
+              {children}
+            </th>
+          ),
+          td: ({ children }) => (
+            <td className="px-3 py-2 align-top text-[12px] leading-5 text-zinc-700">{children}</td>
+          ),
+        }}
+      >
+        {content}
+      </ReactMarkdown>
+    </div>
+  )
+}
+
+function getDefaultSourceFile(sourceFiles: string[]): string {
+  if (sourceFiles.includes('SKILL.md')) return 'SKILL.md'
+  return sourceFiles[0] || 'SKILL.md'
+}
+
+function SkillSourceFileTree({
+  selectedFile,
+  sourceFiles,
+  onSelect,
+}: {
+  selectedFile: string
+  sourceFiles: string[]
+  onSelect: (file: string) => void
+}) {
+  if (sourceFiles.length === 0) return null
+
+  return (
+    <div className="mt-3 space-y-1.5">
+      {sourceFiles.map((file) => (
+        <button
+          type="button"
+          key={file}
+          className={cn(
+            'flex h-9 w-full items-center gap-2 rounded-lg px-3 text-left text-[13px] font-semibold text-zinc-700 transition-colors hover:bg-zinc-100 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-zinc-300',
+            selectedFile === file ? 'bg-zinc-100' : 'bg-transparent'
+          )}
+          onClick={() => onSelect(file)}
+          aria-current={selectedFile === file ? 'page' : undefined}
+        >
+          <FileText className="size-4 text-zinc-600" strokeWidth={1.7} />
+          <span className="truncate">{file}</span>
+        </button>
+      ))}
+    </div>
+  )
+}
+
+function SkillPreviewBody({
+  body,
+  fileLoadError,
+  isLoading,
+  item,
+}: {
+  body: string
+  fileLoadError: string | null
+  isLoading: boolean
+  item: SkillCatalogItem
+}) {
+  if (isLoading) {
+    return (
+      <div className="space-y-3">
+        <Skeleton className="h-5 w-48" />
+        <Skeleton className="h-4 w-full" />
+        <Skeleton className="h-4 w-5/6" />
+      </div>
+    )
+  }
+
+  if (fileLoadError) {
+    return <p className="text-sm text-red-600">{fileLoadError}</p>
+  }
+
+  if (body) {
+    return <SkillPreviewMarkdown content={body} />
+  }
+
+  return (
+    <div className="grid gap-5">
+      <section>
+        <h3 className="text-[12px] font-semibold uppercase tracking-[0.08em] text-zinc-400">
+          When to use
+        </h3>
+        <p className="mt-2 text-sm leading-6 text-zinc-700">
+          {item.whenToUse || 'No trigger guidance provided.'}
+        </p>
+      </section>
+
+      <section>
+        <h3 className="text-[12px] font-semibold uppercase tracking-[0.08em] text-zinc-400">
+          Tools
+        </h3>
+        {item.allowedTools.length > 0 ? (
+          <div className="mt-2 flex flex-wrap gap-2">
+            {item.allowedTools.map((tool) => (
+              <span
+                key={tool}
+                className="rounded-full border border-zinc-200 bg-white px-2.5 py-1 text-[12px] text-zinc-700"
+              >
+                {tool}
+              </span>
+            ))}
+          </div>
+        ) : (
+          <p className="mt-2 text-sm leading-6 text-zinc-700">No dedicated tools</p>
+        )}
+      </section>
+    </div>
+  )
+}
+
+interface SkillPreviewDialogProps {
+  entry: SkillWithDomain | null
+  open: boolean
+  onOpenChange: (open: boolean) => void
+}
+
+function SkillPreviewDialog({ entry, open, onOpenChange }: SkillPreviewDialogProps) {
+  const item = entry?.item ?? null
+  const sourceFiles = item?.sourceFiles ?? EMPTY_SOURCE_FILES
+  const [selectedFile, setSelectedFile] = useState('SKILL.md')
+
+  useEffect(() => {
+    if (!item) return
+    setSelectedFile(getDefaultSourceFile(sourceFiles))
+  }, [item, sourceFiles])
+
+  const sourceFileQuery = useQuery({
+    queryKey: ['skills', item?.id, 'source-file', selectedFile],
+    queryFn: () => fetchSkillSourceFile(item?.id ?? '', selectedFile),
+    enabled: Boolean(item && selectedFile && selectedFile !== 'SKILL.md'),
+  })
+
+  if (!entry) {
+    return <Dialog open={open} onOpenChange={onOpenChange} />
+  }
+
+  const currentItem = entry.item
+  const title = currentItem.displayName || currentItem.id
+  const about = currentItem.description || 'No description provided.'
+  const body =
+    selectedFile === 'SKILL.md'
+      ? currentItem.bodyMarkdown.trim()
+      : (sourceFileQuery.data?.markdown.trim() ?? '')
+  const fileLoadError =
+    selectedFile !== 'SKILL.md' && sourceFileQuery.isError
+      ? sourceFileQuery.error instanceof Error
+        ? sourceFileQuery.error.message
+        : 'Failed to load source file.'
+      : null
+
+  return (
+    <Dialog open={open} onOpenChange={onOpenChange}>
+      <DialogContent className="top-5 bottom-5 h-auto max-h-none w-[calc(100vw-48px)] max-w-[min(1920px,calc(100vw-48px))] translate-y-0 gap-0 overflow-hidden rounded-[10px] border-0 bg-white p-0 shadow-[0_24px_80px_rgba(15,23,42,0.22)]">
+        <DialogTitle className="sr-only">{title} preview</DialogTitle>
+        <DialogDescription className="sr-only">Skill details and configuration.</DialogDescription>
+
+        <div className="flex h-full min-h-0 flex-col overflow-hidden bg-[#fbfaf8]">
+          <header className="flex min-h-14 shrink-0 items-center justify-between border-b border-zinc-200/80 bg-[#fbfaf8] px-5 py-3">
+            <h2 className="truncate text-[15px] font-semibold leading-6 text-zinc-800">
+              {currentItem.id}
+            </h2>
+            <DialogClose className="flex size-8 items-center justify-center rounded-full text-zinc-500 transition-colors hover:bg-zinc-100 hover:text-zinc-900 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-zinc-300">
+              <X className="size-4" strokeWidth={1.7} />
+              <span className="sr-only">Close</span>
+            </DialogClose>
+          </header>
+
+          <div className="grid min-h-0 flex-1 grid-cols-[250px_minmax(0,1fr)]">
+            <aside className="min-h-0 overflow-y-auto border-r border-zinc-200/80 bg-[#fbfaf8] px-4 py-4">
+              <section className="border-b border-zinc-200/80 pb-4">
+                <div className="flex w-full items-center text-left text-[12px] font-semibold text-zinc-500">
+                  About
+                </div>
+                <p className="mt-3 text-[13px] font-medium leading-5 text-zinc-700">{about}</p>
+              </section>
+
+              <section className="mt-4">
+                <div className="flex w-full items-center text-left text-[12px] font-semibold text-zinc-500">
+                  Files
+                </div>
+                <SkillSourceFileTree
+                  selectedFile={selectedFile}
+                  sourceFiles={sourceFiles}
+                  onSelect={setSelectedFile}
+                />
+              </section>
+            </aside>
+
+            <main className="min-h-0 overflow-y-auto bg-[#fbfaf8]">
+              <div className="mx-auto w-full max-w-[1480px] px-10 py-5 lg:px-14">
+                <section className="border-b border-t border-zinc-200/70 py-6 text-[14px] leading-7 text-zinc-800">
+                  <p>
+                    <span className="font-semibold text-zinc-950">name:</span> {currentItem.id}
+                  </p>
+                  <p>
+                    <span className="font-semibold text-zinc-950">description:</span> {about}
+                  </p>
+                </section>
+
+                <div className="py-6">
+                  <SkillPreviewBody
+                    body={body}
+                    fileLoadError={fileLoadError}
+                    isLoading={sourceFileQuery.isLoading}
+                    item={currentItem}
+                  />
+                </div>
+              </div>
+            </main>
+          </div>
+        </div>
+      </DialogContent>
+    </Dialog>
+  )
+}
+
 export function SkillsPage() {
-  const qc = useQueryClient()
-  const [error, setError] = useState<string | null>(null)
   const [searchQuery, setSearchQuery] = useState('')
-  const [activeStatus, setActiveStatus] = useState<SkillStatusFilter>('all')
   const [activeDomain, setActiveDomain] = useState<SkillDomainId>('all')
+  const [previewingSkillId, setPreviewingSkillId] = useState<string | null>(null)
 
   const catalogQuery = useQuery({
     queryKey: ['skills', 'catalog'],
     queryFn: fetchCatalog,
   })
-
-  const prefsQuery = useQuery({
-    queryKey: ['skills', 'preferences'],
-    queryFn: fetchPreferences,
-  })
-
-  const savePrefs = useMutation({
-    mutationFn: putPreferences,
-    onSuccess: () => {
-      setError(null)
-      void qc.invalidateQueries({ queryKey: ['skills'] })
-    },
-    onError: (e: unknown) => {
-      if (e instanceof ApiError && e.status === 503) {
-        setError('Preferences storage is unavailable. Try again later.')
-        return
-      }
-      setError(e instanceof Error ? e.message : 'Failed to save preferences')
-    },
-  })
-
-  const disabledSet = useMemo(
-    () => new Set(prefsQuery.data?.disabledIds ?? []),
-    [prefsQuery.data?.disabledIds]
-  )
-
-  const toggleSkill = useCallback(
-    (skillId: string, nextOn: boolean) => {
-      const next = new Set(disabledSet)
-      if (nextOn) {
-        next.delete(skillId)
-      } else {
-        next.add(skillId)
-      }
-      savePrefs.mutate({ disabledIds: [...next] })
-    },
-    [disabledSet, savePrefs]
-  )
+  const error = catalogQuery.error instanceof Error ? catalogQuery.error.message : null
 
   const skillsWithDomains = useMemo(
     () =>
@@ -353,19 +657,18 @@ export function SkillsPage() {
     const q = searchQuery.trim().toLowerCase()
     return skillsWithDomains.filter(({ item, domain }) => {
       if (activeDomain !== 'all' && domain.id !== activeDomain) return false
-      if (!matchesStatusFilter(item, activeStatus)) return false
       if (!q) return true
       return [getSearchText(item), domain.label.toLowerCase()].join(' ').includes(q)
     })
-  }, [activeDomain, activeStatus, searchQuery, skillsWithDomains])
+  }, [activeDomain, searchQuery, skillsWithDomains])
 
   const groupedItems = useMemo(() => groupByDomain(filteredItems), [filteredItems])
+  const previewingSkill = useMemo(
+    () => skillsWithDomains.find(({ item }) => item.id === previewingSkillId) ?? null,
+    [previewingSkillId, skillsWithDomains]
+  )
 
-  const totalSkills = skillsWithDomains.length
-  const enabledSkills = skillsWithDomains.filter(({ item }) => item.userEnabled).length
-  const disabledSkills = totalSkills - enabledSkills
-  const activeDomainCount = domainOptions.filter((domain) => domain.id !== 'all').length
-  const loading = catalogQuery.isLoading || prefsQuery.isLoading
+  const loading = catalogQuery.isLoading
 
   return (
     <div className="flex min-h-0 flex-1 flex-col overflow-hidden bg-white text-zinc-950 antialiased">
@@ -374,19 +677,12 @@ export function SkillsPage() {
           <header className="border-b border-zinc-200 pb-8">
             <div className="flex flex-col gap-6 lg:flex-row lg:items-end lg:justify-between">
               <div className="min-w-0">
-                <p className="text-xs font-semibold uppercase tracking-[0.16em] text-zinc-500">
-                  Agent runtime
-                </p>
-                <h1 className="mt-2 text-[28px] font-semibold leading-tight tracking-[-0.02em] text-zinc-950">
+                <h1 className="text-[28px] font-semibold leading-tight tracking-[-0.02em] text-zinc-950">
                   Skills
                 </h1>
-                <p className="mt-2 max-w-3xl text-[15px] leading-6 text-zinc-600">
-                  Manage the runtime skills Vestry can invoke during chat, analysis, and guided
-                  workflows.
-                </p>
               </div>
 
-              <div className="flex w-full flex-col gap-3 lg:w-[440px]">
+              <div className="w-full lg:w-[440px]">
                 <div className="relative">
                   <HugeiconsIcon
                     icon={Search01Icon}
@@ -404,23 +700,6 @@ export function SkillsPage() {
                     aria-label="Search skills"
                   />
                 </div>
-                <div className="flex justify-end">
-                  <Button
-                    type="button"
-                    variant="outline"
-                    size="sm"
-                    disabled={savePrefs.isPending}
-                    onClick={() => savePrefs.mutate({ disabledIds: [] })}
-                  >
-                    <HugeiconsIcon
-                      icon={ArrowReloadHorizontalIcon}
-                      size={14}
-                      strokeWidth={1.7}
-                      aria-hidden
-                    />
-                    Reset defaults
-                  </Button>
-                </div>
               </div>
             </div>
           </header>
@@ -434,37 +713,7 @@ export function SkillsPage() {
             </div>
           ) : null}
 
-          <section className="mt-6 grid grid-cols-1 gap-3 sm:grid-cols-2 xl:grid-cols-4">
-            {[
-              { label: 'Total skills', value: totalSkills },
-              { label: 'Enabled', value: enabledSkills },
-              { label: 'Disabled', value: disabledSkills },
-              { label: 'Domains', value: activeDomainCount },
-            ].map((stat) => (
-              <Card key={stat.label} className="rounded-lg border-zinc-200 bg-white shadow-none">
-                <CardContent className="p-4">
-                  <div className="text-[12px] font-medium text-zinc-500">{stat.label}</div>
-                  <div className="mt-1 text-2xl font-semibold tracking-[-0.02em] text-zinc-950">
-                    {loading ? <Skeleton className="h-7 w-16" /> : stat.value}
-                  </div>
-                </CardContent>
-              </Card>
-            ))}
-          </section>
-
-          <section className="mt-8 space-y-4" aria-label="Skill filters">
-            <div className="flex flex-col gap-2 sm:flex-row sm:items-end sm:justify-between">
-              <div>
-                <h2 className="text-[15px] font-semibold text-zinc-950">Domains</h2>
-                <p className="mt-1 text-sm text-zinc-500">
-                  Browse skills by the work domain they support.
-                </p>
-              </div>
-              <p className="text-sm text-zinc-500">
-                {loading ? 'Loading skills' : `${filteredItems.length} shown`}
-              </p>
-            </div>
-
+          <section className="mt-6" aria-label="Skill filters">
             <div className="flex flex-wrap gap-2">
               {domainOptions.map((domain) => {
                 const selected = activeDomain === domain.id
@@ -477,31 +726,12 @@ export function SkillsPage() {
                     aria-pressed={selected}
                     onClick={() => setActiveDomain(domain.id)}
                     className={cn(
-                      'gap-2 rounded-lg',
+                      'gap-2 rounded-full px-3',
                       selected ? 'border-zinc-300 bg-zinc-100 text-zinc-950' : 'bg-white'
                     )}
                   >
                     <span>{domain.label}</span>
                     <span className="text-xs text-zinc-500">{domain.count}</span>
-                  </Button>
-                )
-              })}
-            </div>
-
-            <div className="flex flex-wrap gap-2 border-t border-zinc-200 pt-4">
-              {STATUS_FILTERS.map((filter) => {
-                const selected = activeStatus === filter.id
-                return (
-                  <Button
-                    key={filter.id}
-                    type="button"
-                    variant={selected ? 'secondary' : 'ghost'}
-                    size="sm"
-                    aria-pressed={selected}
-                    onClick={() => setActiveStatus(filter.id)}
-                    className={cn(selected && 'bg-zinc-100 text-zinc-950')}
-                  >
-                    {filter.label}
                   </Button>
                 )
               })}
@@ -515,89 +745,44 @@ export function SkillsPage() {
                 ))
               : groupedItems.map(({ domain, items }) => (
                   <section key={domain.id} aria-labelledby={`skill-domain-${domain.id}`}>
-                    <div className="mb-3 flex flex-col gap-2 sm:flex-row sm:items-end sm:justify-between">
-                      <div>
-                        <h2
-                          id={`skill-domain-${domain.id}`}
-                          className="text-[17px] font-semibold text-zinc-950"
-                        >
-                          {domain.label}
-                        </h2>
-                        <p className="mt-1 text-sm text-zinc-500">{domain.description}</p>
-                      </div>
-                      <Badge variant="outline" size="sm" className="w-fit border-zinc-200">
-                        {items.length} skills
-                      </Badge>
+                    <div className="mb-3">
+                      <h2
+                        id={`skill-domain-${domain.id}`}
+                        className="text-[17px] font-semibold text-zinc-950"
+                      >
+                        {domain.label}
+                      </h2>
+                      <p className="mt-1 text-sm text-zinc-500">{domain.description}</p>
                     </div>
 
-                    <div className="divide-y divide-zinc-200 rounded-lg border border-zinc-200 bg-white">
-                      {items.map(({ item }) => {
-                        const checked = item.userEnabled
-                        return (
-                          <article
-                            key={item.id}
-                            className="flex flex-col gap-4 px-4 py-4 md:flex-row md:items-start md:justify-between"
-                          >
-                            <div className="min-w-0 flex-1">
-                              <div className="flex min-w-0 flex-wrap items-center gap-2">
-                                <h3 className="truncate text-[15px] font-semibold text-zinc-950">
-                                  {item.displayName || item.id}
-                                </h3>
-                                {!checked ? (
-                                  <Badge variant="muted" size="sm">
-                                    Off
-                                  </Badge>
-                                ) : null}
-                                {!item.enabledByDefault ? (
-                                  <Badge variant="outline" size="sm" className="border-zinc-200">
-                                    Optional
-                                  </Badge>
-                                ) : null}
-                              </div>
-                              <p className="mt-2 line-clamp-2 max-w-[84ch] text-sm leading-6 text-zinc-600">
-                                {getSkillSummary(item)}
-                              </p>
-                              <dl className="mt-3 grid gap-x-4 gap-y-1 text-[12px] leading-5 text-zinc-500 sm:grid-cols-[88px_minmax(0,1fr)]">
-                                <dt className="font-medium text-zinc-400">Trigger</dt>
-                                <dd className="min-w-0 text-zinc-600">
-                                  {item.whenToUse || 'No trigger guidance provided.'}
-                                </dd>
-                                <dt className="font-medium text-zinc-400">Tools</dt>
-                                <dd className="min-w-0 truncate text-zinc-600">
-                                  {getToolSummary(item)}
-                                </dd>
-                              </dl>
-                            </div>
-
-                            <div className="flex shrink-0 items-center justify-between gap-3 md:justify-end">
-                              <span className="text-sm text-zinc-500">
-                                {checked ? 'Enabled' : 'Disabled'}
-                              </span>
-                              <Switch
-                                checked={checked}
-                                disabled={savePrefs.isPending || !item.enabledByDefault}
-                                onCheckedChange={(on) => toggleSkill(item.id, on)}
-                                aria-label={`Toggle ${item.id}`}
-                              />
-                            </div>
-                          </article>
-                        )
-                      })}
+                    <div className="grid gap-3">
+                      {items.map((entry) => (
+                        <SkillCard
+                          key={entry.item.id}
+                          entry={entry}
+                          onPreview={(nextEntry) => setPreviewingSkillId(nextEntry.item.id)}
+                        />
+                      ))}
                     </div>
                   </section>
                 ))}
           </section>
 
           {!loading && filteredItems.length === 0 ? (
-            <div className="mt-10 rounded-lg border border-zinc-200 bg-white p-8 text-center">
+            <Card className={cn(SOFT_CARD_SURFACE_CLASS, 'mt-10 p-8 text-center')}>
               <p className="text-sm font-medium text-zinc-900">No skills found</p>
-              <p className="mt-1 text-sm text-zinc-500">
-                Try a different domain, status, or search term.
-              </p>
-            </div>
+              <p className="mt-1 text-sm text-zinc-500">Try a different domain or search term.</p>
+            </Card>
           ) : null}
         </div>
       </div>
+      <SkillPreviewDialog
+        entry={previewingSkill}
+        open={previewingSkill !== null}
+        onOpenChange={(open) => {
+          if (!open) setPreviewingSkillId(null)
+        }}
+      />
     </div>
   )
 }

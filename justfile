@@ -261,12 +261,12 @@ vestry-setup:
     cd desktop && npm install
     @echo "✅ Desktop deps installed. Run 'just vestry' to launch."
 
-# Build the renderer bundle in local_app mode (rerun after frontend changes)
+# Build the renderer bundle in local_app mode for packaged/static desktop runs
 vestry-build-ui:
     cd frontend && npm run build:desktop
 
-# One-click launch the desktop app in dev mode (rebuilds UI, then Electron)
-vestry: vestry-build-ui
+# One-click launch the desktop app in dev mode (Vite HMR + Electron shell)
+vestry:
     cd desktop && npm run dev
 
 # Package a distributable .dmg (assembles resources, then electron-builder)

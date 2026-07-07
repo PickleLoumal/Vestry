@@ -2,29 +2,27 @@
  * MemoryManagerPage (PR D)
  *
  * Current-user surface for the agent's curated long-term memory. Composes:
- *   - Tabs              → filter by memory_type (one tab per MEMORY_TYPES)
+ *   - Filter chips      → filter by memory_type
  *   - MemoryCard list   → render rows for the active filter
- *   - Create / Edit / Delete dialogs → mutate via the admin endpoints
+ *   - Create dialog     → mutate via the admin endpoints
+ *   - Detail dialog     → inspect the full memory body
  *   - DreamRunButton    → trigger consolidation
- *   - MemoryHistoryDialog → inspect supersede chain
  *
  * Auth gating happens upstream in `RequireUser`.
  */
 
 import { AccountsWorkspaceHeader } from '@/components/accounts/AccountsWorkspaceHeader'
-import { MemoryCard } from '@/components/memory/MemoryCard'
+import { MEMORY_CARD_SURFACE_CLASS, MemoryCard } from '@/components/memory/MemoryCard'
 import { MemoryCreateDialog } from '@/components/memory/MemoryCreateDialog'
-import { MemoryDeleteDialog } from '@/components/memory/MemoryDeleteDialog'
-import { MemoryEditDialog } from '@/components/memory/MemoryEditDialog'
-import { MemoryHistoryDialog } from '@/components/memory/MemoryHistoryDialog'
+import { MemoryDetailDialog } from '@/components/memory/MemoryDetailDialog'
 import { MEMORY_TYPES } from '@/components/memory/memoryTypes'
 import { Button } from '@/components/ui/Button'
 import { Card, CardContent } from '@/components/ui/Card'
 import { Skeleton } from '@/components/ui/skeleton'
-import { Tabs, TabsContent, TabsList, TabsTrigger } from '@/components/ui/tabs'
 import { useUserAuth } from '@/contexts/UserAuthContext'
 import { useCuratedList } from '@/hooks/useCuratedMemory'
 import { UserApiError } from '@/lib/userClient'
+import { cn } from '@/lib/utils'
 import type { CuratedMemoryItem } from '@/shared/api/generated/model'
 import { Plus, RefreshCw, Sparkles } from 'lucide-react'
 import { useMemo, useState } from 'react'
@@ -37,9 +35,7 @@ interface MemoryListBodyProps {
   error: unknown
   memories: CuratedMemoryItem[]
   memoryTypeFilter?: string
-  onEdit: (memory: CuratedMemoryItem) => void
-  onDelete: (memory: CuratedMemoryItem) => void
-  onShowHistory: (id: string) => void
+  onOpen: (memory: CuratedMemoryItem) => void
 }
 
 function MemoryListBody({
@@ -47,9 +43,7 @@ function MemoryListBody({
   error,
   memories,
   memoryTypeFilter,
-  onEdit,
-  onDelete,
-  onShowHistory,
+  onOpen,
 }: MemoryListBodyProps) {
   if (isLoading) {
     return (
@@ -64,7 +58,7 @@ function MemoryListBody({
     const message =
       error instanceof UserApiError ? error.message : 'Failed to load curated memories.'
     return (
-      <Card className="border-red-200 bg-red-50">
+      <Card className={MEMORY_CARD_SURFACE_CLASS}>
         <CardContent className="py-6 text-sm text-red-900">{message}</CardContent>
       </Card>
     )
@@ -72,7 +66,7 @@ function MemoryListBody({
   if (memories.length === 0) {
     const suffix = memoryTypeFilter ? ` of type "${memoryTypeFilter}"` : ''
     return (
-      <Card>
+      <Card className={MEMORY_CARD_SURFACE_CLASS}>
         <CardContent className="py-10 text-center text-sm text-zinc-500">
           No curated memories{suffix} for your account.
         </CardContent>
@@ -82,13 +76,7 @@ function MemoryListBody({
   return (
     <div className="grid grid-cols-1 gap-3 lg:grid-cols-2" data-testid="memory-list">
       {memories.map((memory) => (
-        <MemoryCard
-          key={memory.id}
-          memory={memory}
-          onEdit={() => onEdit(memory)}
-          onDelete={() => onDelete(memory)}
-          onShowHistory={() => onShowHistory(memory.id)}
-        />
+        <MemoryCard key={memory.id} memory={memory} onOpen={onOpen} />
       ))}
     </div>
   )
@@ -99,31 +87,42 @@ export function MemoryManagerPage() {
   const userId = me?.id ?? null
   const [activeType, setActiveType] = useState<string>(ALL_TYPES_KEY)
   const [createOpen, setCreateOpen] = useState(false)
-  const [editing, setEditing] = useState<CuratedMemoryItem | null>(null)
-  const [deleting, setDeleting] = useState<CuratedMemoryItem | null>(null)
-  const [historyId, setHistoryId] = useState<string | null>(null)
+  const [selectedMemory, setSelectedMemory] = useState<CuratedMemoryItem | null>(null)
 
-  const memoryTypeFilter = activeType === ALL_TYPES_KEY ? undefined : activeType
-  const list = useCuratedList(
-    {
-      memory_type: memoryTypeFilter,
-    },
-    { enabled: Boolean(userId) }
-  )
+  const list = useCuratedList({}, { enabled: Boolean(userId) })
+  const allMemories = useMemo(() => list.data?.memories ?? [], [list.data?.memories])
 
-  // Group memories by type for the per-tab counts. We always fetch with the
-  // filter applied (server-side), but for the count badges in the tab list
-  // we need the un-filtered counts. Keeping it simple: derive a per-type
-  // count from the current page's payload only.
   const groupedCounts = useMemo(() => {
     const counts: Record<string, number> = {}
-    for (const item of list.data?.memories ?? []) {
+    for (const item of allMemories) {
       counts[item.memory_type] = (counts[item.memory_type] ?? 0) + 1
     }
     return counts
-  }, [list.data?.memories])
+  }, [allMemories])
 
-  const displayedMemories = list.data?.memories ?? []
+  const filterOptions = useMemo(
+    () => [
+      {
+        value: ALL_TYPES_KEY,
+        label: 'All',
+        count: allMemories.length,
+        testId: 'memory-filter-all',
+      },
+      ...MEMORY_TYPES.map((meta) => ({
+        value: meta.value,
+        label: meta.label,
+        count: groupedCounts[meta.value] ?? 0,
+        testId: `memory-filter-${meta.value}`,
+      })),
+    ],
+    [allMemories.length, groupedCounts]
+  )
+
+  const memoryTypeFilter = activeType === ALL_TYPES_KEY ? undefined : activeType
+  const displayedMemories = useMemo(() => {
+    if (!memoryTypeFilter) return allMemories
+    return allMemories.filter((memory) => memory.memory_type === memoryTypeFilter)
+  }, [allMemories, memoryTypeFilter])
 
   return (
     <div className="flex h-full w-full flex-col bg-white">
@@ -153,80 +152,70 @@ export function MemoryManagerPage() {
           </>
         }
       />
-      <div className="min-h-0 flex-1 overflow-y-auto p-6">
-        <div className="mb-4">
-          <p className="text-sm text-zinc-500">
-            Curate the long-term memory Vestry keeps for your own account. Edits create new
-            versions; deletes are permanent.
-          </p>
-        </div>
+      <div className="min-h-0 flex-1 overflow-y-auto">
+        <main
+          className="mx-auto flex min-h-full w-full max-w-[82rem] flex-col gap-4 p-3 select-none [&_input]:select-text [&_textarea]:select-text"
+          aria-label="Memory workspace"
+        >
+          <div className="flex flex-wrap items-center justify-between gap-3">
+            <div className="flex flex-wrap gap-2">
+              {userId
+                ? filterOptions.map((filter) => {
+                    const selected = activeType === filter.value
+                    return (
+                      <Button
+                        key={filter.value}
+                        type="button"
+                        variant={selected ? 'secondary' : 'outline'}
+                        size="sm"
+                        aria-pressed={selected}
+                        onClick={() => setActiveType(filter.value)}
+                        data-testid={filter.testId}
+                        className={cn(
+                          'gap-2 rounded-full px-3',
+                          selected ? 'border-zinc-300 bg-zinc-100 text-zinc-950' : 'bg-white'
+                        )}
+                      >
+                        <span>{filter.label}</span>
+                        <span className="text-xs text-zinc-500">{filter.count}</span>
+                      </Button>
+                    )
+                  })
+                : null}
+            </div>
+            <Button
+              type="button"
+              size="sm"
+              onClick={() => setCreateOpen(true)}
+              disabled={!userId}
+              data-testid="memory-create-open"
+              className="gap-2 rounded-full px-3"
+            >
+              <Plus className="size-3.5" />
+              New memory
+            </Button>
+          </div>
 
-        <div className="mb-4 flex justify-end">
-          <Button
-            type="button"
-            size="sm"
-            onClick={() => setCreateOpen(true)}
-            disabled={!userId}
-            data-testid="memory-create-open"
-          >
-            <Plus className="mr-1.5 h-3.5 w-3.5" />
-            New memory
-          </Button>
-        </div>
-
-        {/* ── Body ──────────────────────────────────────────────────────── */}
-        <div>
           <div className="min-w-0">
             {!userId ? (
-              <Card>
+              <Card className={MEMORY_CARD_SURFACE_CLASS}>
                 <CardContent className="py-10 text-center text-sm text-zinc-500">
                   Sign in to view your curated memories.
                 </CardContent>
               </Card>
             ) : (
-              <Tabs
-                value={activeType}
-                onValueChange={setActiveType}
-                className="flex flex-1 flex-col"
-              >
-                <TabsList className="flex w-fit flex-wrap">
-                  <TabsTrigger value={ALL_TYPES_KEY} data-testid="memory-tab-all">
-                    All
-                    {list.data?.count ? (
-                      <span className="ml-1.5 text-[10px] text-zinc-500">({list.data.count})</span>
-                    ) : null}
-                  </TabsTrigger>
-                  {MEMORY_TYPES.map((meta) => (
-                    <TabsTrigger
-                      key={meta.value}
-                      value={meta.value}
-                      data-testid={`memory-tab-${meta.value}`}
-                    >
-                      {meta.label}
-                      {groupedCounts[meta.value] ? (
-                        <span className="ml-1.5 text-[10px] text-zinc-500">
-                          ({groupedCounts[meta.value]})
-                        </span>
-                      ) : null}
-                    </TabsTrigger>
-                  ))}
-                </TabsList>
-
-                <TabsContent value={activeType} className="flex-1">
-                  <MemoryListBody
-                    isLoading={list.isLoading}
-                    error={list.error}
-                    memories={displayedMemories}
-                    memoryTypeFilter={memoryTypeFilter}
-                    onEdit={setEditing}
-                    onDelete={setDeleting}
-                    onShowHistory={setHistoryId}
-                  />
-                </TabsContent>
-              </Tabs>
+              <div className="flex flex-col gap-4">
+                <MemoryListBody
+                  isLoading={list.isLoading}
+                  error={list.error}
+                  memories={displayedMemories}
+                  memoryTypeFilter={memoryTypeFilter}
+                  onOpen={setSelectedMemory}
+                />
+              </div>
             )}
           </div>
-        </div>
+        </main>
 
         {/* ── Dialogs ───────────────────────────────────────────────────── */}
         <MemoryCreateDialog
@@ -235,26 +224,12 @@ export function MemoryManagerPage() {
           userId={userId}
           initialType={memoryTypeFilter}
         />
-        <MemoryEditDialog
-          open={editing !== null}
+        <MemoryDetailDialog
+          open={selectedMemory !== null}
           onOpenChange={(open) => {
-            if (!open) setEditing(null)
+            if (!open) setSelectedMemory(null)
           }}
-          memory={editing}
-        />
-        <MemoryDeleteDialog
-          open={deleting !== null}
-          onOpenChange={(open) => {
-            if (!open) setDeleting(null)
-          }}
-          memory={deleting}
-        />
-        <MemoryHistoryDialog
-          open={historyId !== null}
-          onOpenChange={(open) => {
-            if (!open) setHistoryId(null)
-          }}
-          memoryId={historyId}
+          memory={selectedMemory}
         />
       </div>
     </div>

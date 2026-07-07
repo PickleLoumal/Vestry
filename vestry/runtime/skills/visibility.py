@@ -5,6 +5,7 @@ from __future__ import annotations
 from collections.abc import Mapping
 from typing import Any
 
+from vestry.runtime.skills.constants import USER_HIDDEN_SKILL_IDS
 from vestry.runtime.skills.models import SkillManifest, UserSkillPreferences
 from vestry.runtime.skills.path_matcher import match_skill_paths
 from vestry.runtime.skills.registry import SkillRegistry
@@ -50,4 +51,23 @@ def visible_skill_manifests(
     )
 
 
-__all__ = ["skill_is_visible", "visible_skill_manifests"]
+def skill_is_user_visible(manifest: SkillManifest) -> bool:
+    """Return whether a skill belongs in user-facing management UI."""
+    return manifest.id not in USER_HIDDEN_SKILL_IDS
+
+
+def user_visible_skill_manifests(registry: SkillRegistry) -> tuple[SkillManifest, ...]:
+    """Return registry manifests suitable for the public skill catalog API."""
+    return tuple(
+        manifest
+        for manifest in registry.manifests_in_listing_order()
+        if skill_is_user_visible(manifest)
+    )
+
+
+__all__ = [
+    "skill_is_user_visible",
+    "skill_is_visible",
+    "user_visible_skill_manifests",
+    "visible_skill_manifests",
+]

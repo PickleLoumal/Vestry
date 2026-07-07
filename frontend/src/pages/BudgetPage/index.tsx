@@ -1,6 +1,6 @@
 import { BudgetSection, LandingNav } from '@/components/landing'
 import { DEMO_LOOKUP_DATA } from '@/components/landing/mockData'
-import { ToolPermissionCardLookupDataProvider } from '@/pages/ChatPage/ToolPermissionCard'
+import { ToolPermissionCardLookupDataProvider } from '@/components/tool-permission/ToolPermissionCard'
 
 export function BudgetPage() {
   return (

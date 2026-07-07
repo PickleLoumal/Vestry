@@ -65,6 +65,7 @@ from vestry.presentation.schemas.agents import (
 from vestry.presentation.schemas.skills import (
     SkillCatalogItem,
     SkillCatalogResponse,
+    SkillSourceFileResponse,
     UserSkillPreferencesResponse,
     UserSkillPreferencesUpdate,
 )
@@ -82,6 +83,7 @@ from vestry.runtime.skills.preferences import (
     save_user_skill_preferences,
 )
 from vestry.runtime.skills.registry import get_skill_registry
+from vestry.runtime.skills.visibility import user_visible_skill_manifests
 
 logger = get_logger(__name__)
 router = APIRouter()
@@ -1040,25 +1042,48 @@ async def set_interaction_feedback(
 )
 async def get_skills_catalog(
     current_user: Annotated[CurrentUser, Depends(get_current_user)],
-    memory_service: Annotated[MemoryService | None, Depends(get_memory_service)],
 ) -> SkillCatalogResponse:
     """List built-in skills with effective enablement for this actor."""
+    _ = current_user
     registry = get_skill_registry()
-    prefs = await load_user_skill_preferences(memory_service, actor=current_user.actor)
     items: list[SkillCatalogItem] = []
-    for manifest in registry.manifests_in_listing_order():
+    for manifest in user_visible_skill_manifests(registry):
         items.append(
             SkillCatalogItem(
                 id=manifest.id,
                 display_name=manifest.display_name,
                 description=manifest.description,
                 when_to_use=manifest.when_to_use,
+                body_markdown=registry.load_preview_markdown(manifest.id) or "",
+                source_files=list(registry.list_source_files(manifest.id)),
                 allowed_tools=list(manifest.allowed_tools),
-                enabled_by_default=manifest.enabled_by_default,
-                user_enabled=prefs.is_enabled(manifest.id, manifest),
+                enabled_by_default=True,
+                user_enabled=True,
             )
         )
     return SkillCatalogResponse(items=items)
+
+
+@router.get(
+    "/skills/{skill_id}/source-files/{file_name}",
+    response_model=SkillSourceFileResponse,
+)
+async def get_skill_source_file(
+    skill_id: str,
+    file_name: str,
+    current_user: Annotated[CurrentUser, Depends(get_current_user)],
+) -> SkillSourceFileResponse:
+    """Return a real same-directory markdown source file for a built-in skill."""
+    _ = current_user
+    registry = get_skill_registry()
+    markdown = registry.load_source_file_markdown(skill_id, file_name)
+    if markdown is None:
+        raise HTTPException(status_code=404, detail="Skill source file not found.")
+    return SkillSourceFileResponse(
+        skill_id=skill_id,
+        file_name=file_name,
+        markdown=markdown,
+    )
 
 
 @router.get(

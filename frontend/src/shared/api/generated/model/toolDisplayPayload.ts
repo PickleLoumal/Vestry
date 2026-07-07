@@ -24,6 +24,7 @@ export interface ToolDisplayPayload {
   result_kind?: ToolDisplayPayloadResultKind
   transparent_wrapper?: boolean
   render_grouped?: boolean
+  hidden?: boolean
   state: ToolDisplayPayloadState
   label?: ToolDisplayPayloadLabel
   tag?: ToolDisplayPayloadTag

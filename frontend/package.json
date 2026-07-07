@@ -10,6 +10,7 @@
   },
   "scripts": {
     "dev": "vite",
+    "dev:public": "VITE_VESTRY_DEPLOY_TARGET=public_site vite",
     "storybook": "storybook dev -p 6006",
     "build-storybook": "storybook build",
     "build": "tsc -b && vite build",

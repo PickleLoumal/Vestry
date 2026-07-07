@@ -482,6 +482,7 @@ class ToolDisplayPayload(RuntimeModel):
     result_kind: ToolDisplayResultKind = Field(default="text")
     transparent_wrapper: bool = Field(default=False)
     render_grouped: bool = Field(default=False)
+    hidden: bool = Field(default=False)
     state: ToolDisplayState
     label: str | None = Field(default=None)
     tag: str | None = Field(default=None)

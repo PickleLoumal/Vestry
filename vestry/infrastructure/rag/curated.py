@@ -589,6 +589,8 @@ class CuratedMemoryService:
         Called by the retrieval layer after a memory has been surfaced into
         a ``MemoryContext``. Used by PR4's dream-consolidation to identify
         memories that are *retrieved but never used* vs. *fully forgotten*.
+        This intentionally leaves ``updated_at`` untouched; ``updated_at`` is
+        a content/version timestamp, not a read-receipt timestamp.
         Silent no-op for empty input.
         """
         id_list = [i for i in ids]
@@ -599,7 +601,7 @@ class CuratedMemoryService:
             await conn.execute(
                 """
                 UPDATE rag_memory_curated
-                SET last_referenced_at = NOW(), updated_at = NOW()
+                SET last_referenced_at = NOW()
                 WHERE id = ANY($1::uuid[])
                 """,
                 id_list,

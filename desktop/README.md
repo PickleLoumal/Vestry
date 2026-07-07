@@ -5,7 +5,8 @@ sidecar process hosts embedded PostgreSQL (pgvector), applies Alembic
 migrations, serves the FastAPI API, and statically hosts the built React
 frontend — all bound to `127.0.0.1`. The renderer loads
 `http://127.0.0.1:8642/`, so cookies/SSE/WebSockets behave exactly like
-the web app behind the Vite proxy.
+the web app behind the Vite proxy. In dev, Electron loads the Vite renderer
+server instead and proxies API/WebSocket traffic to the same sidecar port.
 
 ```
 Electron main ──spawn──▶ python -m vestry.desktop.serve
@@ -45,20 +46,24 @@ source ../venv/bin/activate && pip install pgembed
 # 2. Desktop shell deps
 npm install
 
-# 3. A frontend build for the renderer (rebuild when frontend changes)
+# 3. Optional static renderer build for packaged/static checks
 cd ../frontend && npm run build:desktop
 ```
 
 Run:
 
 ```bash
-npm run dev        # tsup --watch + electron
+npm run dev        # Vite renderer HMR + tsup --watch + Electron
 ```
 
 Useful env overrides (dev):
 
 - `VESTRY_PYTHON` — python interpreter (default `<repo>/venv/bin/python`)
 - `VESTRY_PG_BIN` — PostgreSQL bin dir (default: resolved from the `pgembed` wheel)
+- `VESTRY_DESKTOP_RENDERER_PORT` — Vite renderer port (default `5173`)
+- `VESTRY_DESKTOP_RENDERER_HOST` — Vite renderer host (default `localhost`)
+- `VESTRY_DESKTOP_RENDERER_PATH` — initial desktop route (default `/quant`)
+- `VESTRY_DESKTOP_API_PORT` — local sidecar API port and Vite proxy target (default `8642`)
 
 `pgserver` does not ship wheels for Python 3.13+. Use `pip install pgembed`
 instead; the base wheel bundles PostgreSQL 17 and pgvector.

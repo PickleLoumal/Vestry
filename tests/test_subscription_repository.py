@@ -165,7 +165,7 @@ async def test_auto_post_backfills_unposted_anchor_occurrences_and_skips_existin
         active=True,
         created_at=datetime(2026, 2, 20, tzinfo=timezone.utc),
     )
-    account = SimpleNamespace(id=account_id, currency="HKD")
+    account = SimpleNamespace(id=account_id, ledger_id=ledger_id, currency="HKD")
     session = _AutoPostSession(
         subscription=subscription,
         account=account,
@@ -204,6 +204,59 @@ async def test_auto_post_backfills_unposted_anchor_occurrences_and_skips_existin
 
 
 @pytest.mark.asyncio
+async def test_auto_post_posts_recently_backdated_anchor_after_subscription_create(
+    monkeypatch,
+) -> None:
+    ledger_id = uuid4()
+    subscription_id = uuid4()
+    account_id = uuid4()
+    subscription = SimpleNamespace(
+        id=subscription_id,
+        ledger_id=ledger_id,
+        name="New Service",
+        amount=Decimal("28.00"),
+        currency="HKD",
+        frequency="monthly",
+        billing_anchor_date=date(2026, 7, 3),
+        category_id=None,
+        account_id=account_id,
+        tags=[],
+        auto_post=True,
+        active=True,
+        created_at=datetime(2026, 7, 6, tzinfo=timezone.utc),
+    )
+    account = SimpleNamespace(id=account_id, ledger_id=ledger_id, currency="HKD")
+    session = _AutoPostSession(
+        subscription=subscription,
+        account=account,
+        existing_external_refs=[],
+    )
+    write_service = _CapturingWriteService()
+
+    @asynccontextmanager
+    async def _fake_session_scope():
+        yield session
+
+    repo = LedgerSubscriptionRepository()
+    monkeypatch.setattr(
+        "vestry.ledger.repositories.subscription.session_scope",
+        _fake_session_scope,
+    )
+    monkeypatch.setattr(repo, "_resolve_ledger_id", AsyncMock(return_value=ledger_id))
+    monkeypatch.setattr(repo, "_get_write_service", lambda: write_service)
+
+    result = await repo.run_auto_post(as_of=date(2026, 7, 6))
+
+    assert [payload["date"] for payload in write_service.payloads] == ["2026-07-03"]
+    assert [payload["external_ref"] for payload in write_service.payloads] == [
+        f"subscription:{subscription_id}:2026-07-03"
+    ]
+    assert result["posted_count"] == 1
+    assert result["posted"][0]["posted_date"] == "2026-07-03"
+    assert result["posted"][0]["next_due_date"] == "2026-08-03"
+
+
+@pytest.mark.asyncio
 async def test_paid_occurrence_dates_match_historical_transactions() -> None:
     subscription_id = uuid4()
     account_id = uuid4()
@@ -212,6 +265,8 @@ async def test_paid_occurrence_dates_match_historical_transactions() -> None:
         name="Readwise",
         amount=Decimal("6.50"),
         currency="USD",
+        frequency="monthly",
+        billing_anchor_date=date(2026, 4, 8),
         account_id=account_id,
         created_at=datetime(2026, 3, 20, tzinfo=timezone.utc),
     )
@@ -243,6 +298,37 @@ async def test_paid_occurrence_dates_match_historical_transactions() -> None:
         date(2026, 5, 8),
         date(2026, 5, 11),
     }
+
+
+@pytest.mark.asyncio
+async def test_paid_occurrence_dates_include_recent_backdated_anchor_tx() -> None:
+    subscription_id = uuid4()
+    account_id = uuid4()
+    row = SimpleNamespace(
+        id=subscription_id,
+        name="Readwise",
+        amount=Decimal("6.50"),
+        currency="USD",
+        frequency="monthly",
+        billing_anchor_date=date(2026, 7, 3),
+        account_id=account_id,
+        created_at=datetime(2026, 7, 6, tzinfo=timezone.utc),
+    )
+    session = _PaidHistorySession(
+        external_refs=[],
+        transactions=[
+            (date(2026, 7, 3), "Readwise", Decimal("-6.50"), None, None),
+        ],
+    )
+
+    repo = LedgerSubscriptionRepository()
+    paid_dates = await repo._load_subscription_paid_occurrence_dates(
+        session=session,
+        ledger_id=uuid4(),
+        row=row,
+    )
+
+    assert paid_dates == {date(2026, 7, 3)}
 
 
 def test_subscription_dict_exposes_paid_occurrence_dates_from_matched_tx() -> None:

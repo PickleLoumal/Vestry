@@ -16,6 +16,7 @@ from vestry.runtime.skills.catalog_formatter import (
     skill_runtime_section,
 )
 from vestry.runtime.skills.context import skill_invocation_scope
+from vestry.runtime.skills.loader import load_skill_body, load_skill_preview_markdown
 from vestry.runtime.skills.models import SkillManifest, UserSkillPreferences
 from vestry.runtime.skills.preferences import (
     load_user_skill_preferences,
@@ -23,6 +24,7 @@ from vestry.runtime.skills.preferences import (
 )
 from vestry.runtime.skills.registry import SkillRegistry
 from vestry.runtime.skills.skill_tool import skill_tool_handler
+from vestry.runtime.skills.visibility import user_visible_skill_manifests
 
 
 def test_format_skill_catalog_respects_budget() -> None:
@@ -107,6 +109,59 @@ def test_skill_runtime_section_ignores_empty_recommendations() -> None:
         recommended_ids=[],
     )
     assert "Recommended for this turn" not in section
+
+
+def test_skill_preview_markdown_does_not_use_runtime_body_fallback(
+    tmp_path: Path,
+) -> None:
+    skill_dir = tmp_path / "frontmatter-only"
+    skill_dir.mkdir()
+    (skill_dir / "SKILL.md").write_text(
+        "---\n"
+        "name: frontmatter-only\n"
+        "description: Frontmatter only.\n"
+        "when_to_use: Preview fallback coverage.\n"
+        "---\n",
+        encoding="utf-8",
+    )
+
+    runtime_body = load_skill_body(skill_dir)
+    preview_markdown = load_skill_preview_markdown(skill_dir)
+
+    assert runtime_body is not None
+    assert runtime_body.startswith("---")
+    assert preview_markdown == ""
+
+
+def test_skill_registry_lists_real_source_files() -> None:
+    registry = SkillRegistry.default()
+    files = registry.list_source_files("inv-fundamental-analysis")
+
+    assert files
+    assert files[0] == "SKILL.md"
+    assert all(file.endswith(".md") for file in files)
+
+
+def test_skill_registry_loads_real_source_file_content() -> None:
+    registry = SkillRegistry.default()
+
+    workflow = registry.load_source_file_markdown("budget-reallocation", "workflow.md")
+    traversal = registry.load_source_file_markdown("budget-reallocation", "../SKILL.md")
+    missing = registry.load_source_file_markdown("budget-reallocation", "missing.md")
+
+    assert workflow is not None
+    assert workflow.startswith("# Workflow")
+    assert traversal is None
+    assert missing is None
+
+
+def test_user_visible_skill_catalog_excludes_internal_fact_citation() -> None:
+    registry = SkillRegistry.default()
+    public_ids = {manifest.id for manifest in user_visible_skill_manifests(registry)}
+
+    assert registry.get("fact-citation") is not None
+    assert "fact-citation" not in public_ids
+    assert "budget-reallocation" in public_ids
 
 
 @pytest.mark.asyncio
@@ -202,7 +257,7 @@ async def test_skill_tool_loads_budget_reallocation() -> None:
 
 
 @pytest.mark.asyncio
-async def test_skill_tool_disabled_by_preference() -> None:
+async def test_skill_tool_ignores_disabled_preferences() -> None:
     class _Mem:
         async def get_user_skill_preferences(self, actor: str) -> dict:
             _ = actor
@@ -215,8 +270,9 @@ async def test_skill_tool_disabled_by_preference() -> None:
             result = await skill_tool_handler({"skill": "travel-budget"})
     finally:
         reset_active_tool_runtime_state(token)
-    assert result.get("error") is True
-    assert len(state.invoked_skills) == 0
+    assert result.get("error") is not True
+    assert result.get("summary") == "Learning travel budget skill"
+    assert len(state.invoked_skills) == 1
 
 
 @pytest.mark.asyncio

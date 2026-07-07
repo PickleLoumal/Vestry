@@ -66,13 +66,15 @@ async def create_ledger(
     dependencies=[Depends(get_current_user)],
 )
 async def read_upcoming_payments(
+    current_user: CurrentUser = Depends(get_current_user),
     horizon_days: int = Query(7, ge=0, le=365),
     include_overdue: bool = Query(True),
 ) -> LedgerUpcomingPaymentsReadResponse:
-    payload = await LedgerReadService().upcoming_payments(
-        horizon_days=horizon_days,
-        include_overdue=include_overdue,
-    )
+    with ledger_owner_scope(current_user.actor):
+        payload = await LedgerReadService().upcoming_payments(
+            horizon_days=horizon_days,
+            include_overdue=include_overdue,
+        )
     return LedgerUpcomingPaymentsReadResponse.model_validate(payload)
 
 

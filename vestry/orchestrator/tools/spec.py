@@ -1669,16 +1669,19 @@ def _remember_tool_def(
     description = render_remember_tool_description()
 
     def _activity_description(_context: dict[str, Any]) -> str:
-        return "Saving a long-term memory"
+        return "Updating Memory"
 
     def _result_summary(context: dict[str, Any]) -> str:
         output = context.get("output")
         if isinstance(output, dict):
+            title = output.get("title")
+            if output.get("ok") and isinstance(title, str) and title.strip():
+                return f"Saved {title.strip()}"
             if output.get("ok") and isinstance(output.get("message"), str):
                 return output["message"]
             if not output.get("ok") and isinstance(output.get("message"), str):
                 return f"Memory not saved — {output['message']}"
-        return "Saved a long-term memory"
+        return "Updating Memory"
 
     return ToolDef(
         name=REMEMBER_TOOL_NAME,

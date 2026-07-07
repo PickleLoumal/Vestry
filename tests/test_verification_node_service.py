@@ -124,6 +124,7 @@ async def test_verification_node_service_runs_guardian_fact_verification() -> No
     assert [claim.fact_id for claim in result.verified_claims] == ["q_001"]
     assert result.verification is not None
     assert result.verification.status == "passed"
+    assert result.verification.summary == "Running deterministic verification"
     assert [claim.fact_id for claim in result.verification.claims] == ["q_001"]
 
 
@@ -171,6 +172,7 @@ async def test_uncited_fact_backed_number_flags_without_blocking() -> None:
     assert result.verification is not None
     # warning -> flagged, NOT failed (so finalize is never blocked).
     assert result.verification.status == "flagged"
+    assert result.verification.summary == "Running deterministic verification"
     # The matched claim is still recorded; the number is attributable.
     assert [claim.fact_id for claim in result.verified_claims] == ["q_001"]
     assert any(

@@ -6,12 +6,18 @@ import re
 import uuid
 from collections.abc import AsyncGenerator, Callable, Iterable, Mapping
 from contextlib import suppress
+from dataclasses import replace
 from datetime import datetime, timezone
 from typing import TYPE_CHECKING, Any
 
 from vestry.application.services.session_titles import SessionTitleService
 from vestry.infrastructure.rag import Interaction, MemoryService
 from vestry.logging import get_logger
+from vestry.orchestrator.ask_user_question import (
+    ASK_USER_QUESTION_TOOL_NAME,
+    merge_user_answers_into_arguments,
+)
+from vestry.orchestrator.langgraph.nodes import _request_scoped_tool_registry
 from vestry.orchestrator.langgraph.types import (
     GraphRunRequest,
     GraphRunResult,
@@ -21,8 +27,15 @@ from vestry.orchestrator.langgraph.types import (
     thaw_json_object,
     thaw_json_value,
 )
+from vestry.orchestrator.tool_display import (
+    build_tool_call_display,
+    build_tool_permission_resolved_display,
+    build_tool_result_display,
+)
+from vestry.orchestrator.tool_outcome import ToolOutcomeAdapter
 from vestry.orchestrator.tool_policy import (
     InMemoryToolPermissionStore,
+    PermissionDecision,
 )
 from vestry.orchestrator.tool_pool import ToolPoolRequest
 from vestry.orchestrator.tool_result_store import (
@@ -31,6 +44,12 @@ from vestry.orchestrator.tool_result_store import (
 from vestry.orchestrator.tool_runtime_state import (
     ToolRuntimeState,
     merge_tool_runtime_state_payloads,
+)
+from vestry.orchestrator.tool_scheduler import (
+    BufferedToolCall,
+    SchedulerToolResult,
+    SchedulerToolStart,
+    ToolSchedulerV2,
 )
 from vestry.orchestrator.tools import ResponseToolRegistry
 from vestry.runtime import (
@@ -956,6 +975,15 @@ def _tool_permission_history_query(tool_name: str, *, approved: bool) -> str:
     return f"{action} tool permission for {tool_name}."
 
 
+def _tool_result_status(output: Any) -> str:
+    if isinstance(output, Mapping):
+        if output.get("error") is True:
+            return "error"
+        if output.get("kind") in {"tool_error", "tool_cancelled", "tool_timeout"}:
+            return "error"
+    return "success"
+
+
 def _tool_permission_interaction_metadata(
     *,
     call_id: str,
@@ -1269,6 +1297,243 @@ class LangGraphChatService:
         ):
             yield event
 
+    async def stream_tool_permission_continuation(
+        self,
+        *,
+        session_id: str,
+        call_id: str,
+        approved: bool,
+        actor: str,
+        user_id: str | None = None,
+        answers: dict[str, str] | None = None,
+    ) -> AsyncGenerator[RuntimeStreamEvent, None]:
+        if self._tool_permission_store is None:
+            raise RuntimeError("Tool permission resolution is not configured")
+
+        data_user_id = user_id or actor
+        pending = await self._permission_session.get_or_restore_pending(
+            session_id=session_id,
+            call_id=call_id,
+            actor=actor,
+            user_id=data_user_id,
+        )
+        query = pending.original_query or _tool_permission_history_query(
+            pending.tool_name,
+            approved=approved,
+        )
+        run_id = str(uuid.uuid4())
+        emitted_events: list[RuntimeStreamEvent] = []
+        final_result: GraphRunResult | None = None
+        prepared_outputs = [dict(output) for output in pending.prepared_outputs]
+
+        restored_tool_runtime_state = await self._restore_tool_runtime_state(
+            session_id,
+            user_id=data_user_id,
+        )
+        tool_runtime_state = ToolRuntimeState.from_dict(restored_tool_runtime_state)
+        _merge_discovered_tool_names_from_prepared_outputs(
+            tool_runtime_state,
+            prepared_outputs,
+        )
+        turn_context = RuntimeTurnContext.from_tool_permission_resume(
+            run_id=run_id,
+            query=query,
+            session_id=session_id,
+            provider=pending.provider,
+            provider_model=pending.provider_model,
+            actor=actor,
+            user_id=data_user_id,
+            tool_runtime_state=tool_runtime_state.to_dict(),
+        )
+
+        request_metadata = turn_context.to_graph_metadata()
+        tool_registry = self._tool_registry_for_turn(turn_context, request_metadata)
+        tool_def = tool_registry.get_tool_def(pending.tool_name)
+        sequence = 0
+        decision = "allow" if approved else "deny"
+        resolved_reason = (
+            "User approved the action." if approved else "User denied the action."
+        )
+        resolved_event = ToolPermissionResolvedEvent(
+            run_id=run_id,
+            sequence=sequence,
+            node="tool_permission",
+            call_id=pending.call_id,
+            tool_name=pending.tool_name,
+            decision=decision,
+            reason=resolved_reason,
+            matched_rule="user-decision",
+            display=build_tool_permission_resolved_display(
+                tool_def,
+                tool_name=pending.tool_name,
+                decision=decision,
+                reason=resolved_reason,
+            ),
+        )
+        emitted_events.append(resolved_event)
+        yield resolved_event
+        sequence += 1
+
+        try:
+            if approved:
+                if not _has_call_output(prepared_outputs, call_id=pending.call_id):
+                    tool_events, tool_outputs = await self._execute_resumed_tool_call(
+                        pending=pending,
+                        tool_registry=tool_registry,
+                        tool_runtime_state=tool_runtime_state,
+                        session_id=session_id,
+                        answers=answers,
+                        run_id=run_id,
+                        sequence=sequence,
+                    )
+                    prepared_outputs.extend(tool_outputs)
+                    for event in tool_events:
+                        emitted_events.append(event)
+                        yield event
+                        sequence = max(sequence, event.sequence + 1)
+                else:
+                    _merge_discovered_tool_names_from_prepared_outputs(
+                        tool_runtime_state,
+                        prepared_outputs,
+                    )
+            else:
+                denial = PermissionDecision.deny(
+                    reason=resolved_reason,
+                    rule_id="user-decision",
+                )
+                if not _has_call_output(prepared_outputs, call_id=pending.call_id):
+                    prepared_outputs.append(
+                        ToolOutcomeAdapter.function_call_output(
+                            call_id=pending.call_id,
+                            output=ToolOutcomeAdapter.permission_payload(
+                                tool_name=pending.tool_name,
+                                decision=denial,
+                            ),
+                        )
+                    )
+
+            resume_payload = {
+                "call_id": pending.call_id,
+                "tool_name": pending.tool_name,
+                "approved": approved,
+                "previous_response_id": pending.previous_response_id,
+                "prepared_outputs": prepared_outputs,
+                "collected_facts_before_permission": [
+                    dict(fact) for fact in pending.collected_facts
+                ],
+            }
+            resumed_context = turn_context.with_tool_permission_resume(
+                resume_payload,
+                tool_runtime_state=tool_runtime_state.to_dict(),
+            )
+            request = resumed_context.to_graph_request()
+
+            with resumed_context.install_runtime_scopes(
+                memory_service=self._memory_service
+            ):
+                try:
+                    async for update in self._runtime_service.stream(request):
+                        for event in update.events:
+                            if _is_reasoning_runtime_event(event):
+                                continue
+                            if int(event.sequence) != sequence:
+                                event = event.model_copy(update={"sequence": sequence})
+                            emitted_events.append(event)
+                            yield event
+                            sequence += 1
+                        if update.result is not None:
+                            final_result = update.result
+                except Exception as exc:
+                    logger.exception(
+                        "langgraph_tool_permission_continuation_failed",
+                        error=str(exc),
+                        session_id=session_id,
+                        call_id=call_id,
+                    )
+                    failure_event = RunFailedEvent(
+                        run_id=run_id,
+                        sequence=sequence,
+                        error=RunError(
+                            code="TOOL_PERMISSION_CONTINUATION_FAILED",
+                            message=str(exc).strip()
+                            or "Tool permission continuation failed",
+                            retryable=False,
+                        ),
+                    )
+                    emitted_events.append(failure_event)
+                    yield failure_event
+                    final_result = GraphRunResult(
+                        request=request,
+                        provider=None,
+                        status=GraphRunStatus.FAILED,
+                        phase_history=(),
+                        events=tuple(emitted_events),
+                        context={"tool_runtime_state": tool_runtime_state.to_dict()},
+                        output=None,
+                        error=failure_event.error,
+                    )
+
+            if final_result is None:
+                failure_event = RunFailedEvent(
+                    run_id=run_id,
+                    sequence=sequence,
+                    error=RunError(
+                        code="TOOL_PERMISSION_CONTINUATION_INCOMPLETE",
+                        message=(
+                            "Tool permission continuation ended without a "
+                            "terminal result"
+                        ),
+                        retryable=False,
+                    ),
+                )
+                emitted_events.append(failure_event)
+                yield failure_event
+                final_result = GraphRunResult(
+                    request=request,
+                    provider=None,
+                    status=GraphRunStatus.FAILED,
+                    phase_history=(),
+                    events=tuple(emitted_events),
+                    context={"tool_runtime_state": tool_runtime_state.to_dict()},
+                    output=None,
+                    error=failure_event.error,
+                )
+
+            stream_events = _public_runtime_events(emitted_events)
+            if final_result.status is GraphRunStatus.COMPLETED:
+                with suppress(KeyError):
+                    self._permission_session.pop_pending(
+                        session_id=session_id,
+                        call_id=pending.call_id,
+                        actor=actor,
+                    )
+            else:
+                self._permission_session.put_pending(
+                    replace(
+                        pending,
+                        prepared_outputs=tuple(prepared_outputs),
+                    )
+                )
+            await self._persist_interaction(
+                request,
+                final_result,
+                events=stream_events,
+            )
+            self._maybe_schedule_memory_extraction(
+                user_id=actor,
+                session_id=session_id,
+                query=query,
+                events=stream_events,
+            )
+        except Exception:
+            self._permission_session.put_pending(
+                replace(
+                    pending,
+                    prepared_outputs=tuple(prepared_outputs),
+                )
+            )
+            raise
+
     async def _get_branch_target(
         self,
         *,
@@ -1309,6 +1574,103 @@ class LangGraphChatService:
         active_tip = await get_active_tip(session_id, user_id=user_id)
         if active_tip and active_tip != expected_active_tip_interaction_id:
             raise ValueError("Session changed before the branch could start")
+
+    def _tool_registry_for_turn(
+        self,
+        turn_context: RuntimeTurnContext,
+        request_metadata: Mapping[str, Any],
+    ) -> ResponseToolRegistry:
+        request_ctx = turn_context.tool_pool_request()
+        if self._tool_registry_factory is None:
+            return ResponseToolRegistry(
+                tools=[],
+                custom_tool_handlers={},
+                request_ctx=request_ctx,
+            )
+        return _request_scoped_tool_registry(
+            self._tool_registry_factory(request_ctx),
+            request_metadata=request_metadata,
+        )
+
+    async def _execute_resumed_tool_call(
+        self,
+        *,
+        pending,
+        tool_registry: ResponseToolRegistry,
+        tool_runtime_state: ToolRuntimeState,
+        session_id: str,
+        answers: dict[str, str] | None,
+        run_id: str,
+        sequence: int,
+    ) -> tuple[list[RuntimeStreamEvent], list[dict[str, Any]]]:
+        handler = tool_registry.custom_tool_handlers.get(pending.tool_name)
+        if handler is None:
+            raise KeyError(f"No handler registered for tool {pending.tool_name!r}")
+        arguments = dict(pending.arguments)
+        if pending.tool_name == ASK_USER_QUESTION_TOOL_NAME:
+            arguments = merge_user_answers_into_arguments(arguments, answers or {})
+        elif answers:
+            raise ValueError("answers may only be set when resolving ask_user_question")
+        tool_def = tool_registry.get_tool_def(pending.tool_name)
+        scheduler = ToolSchedulerV2(
+            tool_runtime_state=tool_runtime_state,
+            tool_result_store=self._tool_result_store,
+        )
+        call = BufferedToolCall(
+            index=0,
+            call_id=pending.call_id,
+            tool_name=pending.tool_name,
+            arguments=arguments,
+            tool_def=tool_def,
+            handler=handler,
+            permission=None,
+        )
+        turn_result = await scheduler.execute_turn((call,), session_id=session_id)
+        events: list[RuntimeStreamEvent] = []
+        for scheduler_event in turn_result.events:
+            if isinstance(scheduler_event, SchedulerToolStart):
+                events.append(
+                    ToolCallEvent(
+                        run_id=run_id,
+                        sequence=sequence,
+                        node="tool_permission",
+                        call_id=scheduler_event.call_id,
+                        tool_name=scheduler_event.tool_name,
+                        arguments=dict(scheduler_event.arguments),
+                        display=build_tool_call_display(
+                            tool_def,
+                            tool_name=scheduler_event.tool_name,
+                            arguments=dict(scheduler_event.arguments),
+                        ),
+                    )
+                )
+                sequence += 1
+                continue
+            if isinstance(scheduler_event, SchedulerToolResult):
+                status = _tool_result_status(scheduler_event.output)
+                events.append(
+                    ToolResultEvent(
+                        run_id=run_id,
+                        sequence=sequence,
+                        node="tool_permission",
+                        call_id=scheduler_event.call_id,
+                        tool_name=scheduler_event.tool_name,
+                        status=status,
+                        summary=scheduler_event.summary,
+                        output=scheduler_event.output,
+                        duration_ms=scheduler_event.duration_ms,
+                        display=build_tool_result_display(
+                            tool_def,
+                            tool_name=scheduler_event.tool_name,
+                            summary=scheduler_event.summary,
+                            output=scheduler_event.output,
+                            status=status,
+                        ),
+                    )
+                )
+                sequence += 1
+                continue
+        return events, [dict(output) for output in turn_result.pending_tool_outputs]
 
     # ------------------------------------------------------------------
     # Post-stream memory extraction (PR3)

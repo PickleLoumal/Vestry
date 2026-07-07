@@ -15,7 +15,7 @@
 export interface MemoryTypeMeta {
   /** Slug; matches MEMORY_TYPES on the backend. */
   value: string
-  /** Human-friendly tab label. */
+  /** Human-friendly filter label. */
   label: string
   /** Two-line description for the create dialog. */
   description: string

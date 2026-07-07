@@ -71,13 +71,17 @@ export class SidecarManager {
     if (this.child) return
     this.transition({ state: 'starting', lastError: null })
 
+    const preferredApiPort = parsePreferredPort(
+      process.env.VESTRY_DESKTOP_API_PORT,
+      DEFAULT_API_PORT
+    )
     const args = [
       '-m',
       'vestry.desktop.serve',
       '--home',
       this.dataHome,
       '--port',
-      String(DEFAULT_API_PORT),
+      String(preferredApiPort),
       '--static',
       this.paths.staticDir,
     ]
@@ -191,4 +195,10 @@ export class SidecarManager {
 function parseField(line: string, field: string): number | null {
   const match = line.match(new RegExp(`${field}=(\\d+)`))
   return match ? Number(match[1]) : null
+}
+
+function parsePreferredPort(value: string | undefined, fallback: number): number {
+  if (!value) return fallback
+  const parsed = Number(value)
+  return Number.isInteger(parsed) && parsed > 0 && parsed < 65536 ? parsed : fallback
 }

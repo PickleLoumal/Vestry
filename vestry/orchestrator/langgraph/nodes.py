@@ -1735,17 +1735,7 @@ class VerificationNodeService:
         else:
             status = "passed"
 
-        if issues:
-            summary = (
-                f"Verified {len(claims)} fact-backed claim(s) with "
-                f"{len(issues)} issue(s) "
-                f"across {len(context.collected_facts)} collected fact row(s)."
-            )
-        else:
-            summary = (
-                f"Verified {len(claims)} fact-backed claim(s) against "
-                f"{len(context.collected_facts)} collected fact row(s)."
-            )
+        summary = "Running deterministic verification"
 
         return GraphNodeResult(
             verified_claims=claims,

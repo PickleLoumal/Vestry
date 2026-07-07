@@ -463,12 +463,14 @@ async def test_touch_referenced_updates_last_referenced_at(curated_pair) -> None
         source="agent_inline",
     )
     assert written.last_referenced_at is None
+    assert written.updated_at is not None
 
     await curated.touch_referenced([written.id])
 
     rows = await curated.fetch_by_ids(user_id=user_id, ids=[written.id])
     assert len(rows) == 1
     assert rows[0].last_referenced_at is not None
+    assert rows[0].updated_at == written.updated_at
 
 
 @pytest.mark.asyncio

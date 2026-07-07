@@ -3,6 +3,10 @@ import { cn } from '@/lib/utils'
 import type { MarketQuote, SubscriptionResponse } from '@/shared/api/generated/model'
 import { ChevronLeft, ChevronRight } from 'lucide-react'
 import { useMemo, useState } from 'react'
+import {
+  type CompactCalendarItem,
+  CompactSubscriptionCalendar,
+} from './CompactSubscriptionCalendar'
 import { SubscriptionBrandMark } from './SubscriptionBrandMark'
 import {
   type ConvertedMoneySummary,
@@ -27,17 +31,6 @@ interface CalendarBill {
   daysFromToday: number
   status: 'overdue' | 'paid' | 'pending'
 }
-
-interface CalendarCell {
-  date: Date
-  iso: string
-  inMonth: boolean
-  isToday: boolean
-  isSelected: boolean
-  bills: CalendarBill[]
-}
-
-const WEEKDAY_LABELS = ['Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat', 'Sun']
 
 function startOfLocalDay(date: Date): Date {
   return new Date(date.getFullYear(), date.getMonth(), date.getDate())
@@ -83,6 +76,13 @@ function addFrequency(date: Date, frequency: string): Date {
   return addMonthsClamped(date, 1)
 }
 
+function addMonthsClampedToAnchor(date: Date, months: number, anchorDay: number): Date {
+  const monthIndex = date.getMonth() + months
+  const year = date.getFullYear() + Math.floor(monthIndex / 12)
+  const month = ((monthIndex % 12) + 12) % 12
+  return clampedDate(year, month, anchorDay)
+}
+
 function clampedDate(year: number, monthIndex: number, day: number): Date {
   const lastDay = new Date(year, monthIndex + 1, 0).getDate()
   return new Date(year, monthIndex, Math.min(day, lastDay))
@@ -119,6 +119,33 @@ function nextOccurrenceOnOrAfter(anchor: Date, frequency: string, start: Date): 
   return clampedDate(start.getFullYear(), start.getMonth(), anchor.getDate())
 }
 
+function previousOccurrenceOnOrBefore(anchor: Date, frequency: string, end: Date): Date {
+  const normalized = frequency.toLowerCase().trim()
+
+  if (normalized === 'weekly') {
+    const daysSinceAnchor = (end.getDay() - anchor.getDay() + 7) % 7
+    const previous = new Date(end)
+    previous.setDate(end.getDate() - daysSinceAnchor)
+    return previous
+  }
+
+  const candidate = nextOccurrenceOnOrAfter(anchor, frequency, end)
+  if (toISODate(candidate) === toISODate(end)) return candidate
+
+  if (normalized === 'quarterly') return addMonthsClampedToAnchor(candidate, -3, anchor.getDate())
+  if (normalized === 'yearly') return addMonthsClampedToAnchor(candidate, -12, anchor.getDate())
+  return addMonthsClampedToAnchor(candidate, -1, anchor.getDate())
+}
+
+function effectiveScheduleStart(anchor: Date, frequency: string, createdAt: Date): Date {
+  const createdDay = startOfLocalDay(createdAt)
+  const anchorDay = startOfLocalDay(anchor)
+  if (anchorDay.getTime() >= createdDay.getTime()) return createdDay
+
+  const previous = previousOccurrenceOnOrBefore(anchorDay, frequency, createdDay)
+  return toISODate(previous) === toISODate(anchorDay) ? anchorDay : createdDay
+}
+
 function daysBetween(from: Date, to: Date): number {
   return Math.round((startOfLocalDay(to).getTime() - startOfLocalDay(from).getTime()) / 86_400_000)
 }
@@ -151,7 +178,8 @@ function collectBillsForRange(
     if (!subscription.active) continue
     const anchor = parseISODate(subscription.billing_anchor_date)
     const createdAt = parseISODatePrefix(subscription.created_at)
-    const lowerBoundMs = Math.max(startMs, startOfLocalDay(createdAt).getTime())
+    const scheduleStart = effectiveScheduleStart(anchor, subscription.frequency, createdAt)
+    const lowerBoundMs = Math.max(startMs, startOfLocalDay(scheduleStart).getTime())
     let cursor = nextOccurrenceOnOrAfter(anchor, subscription.frequency, new Date(lowerBoundMs))
 
     for (let guard = 0; guard < 160 && cursor.getTime() < lowerBoundMs; guard += 1) {
@@ -181,36 +209,6 @@ function collectBillsForRange(
     if (a.dueDateISO !== b.dueDateISO) return a.dueDateISO.localeCompare(b.dueDateISO)
     return b.subscription.amount - a.subscription.amount
   })
-}
-
-function buildCalendarCells(
-  monthDate: Date,
-  selectedISO: string,
-  today: Date,
-  bills: CalendarBill[]
-): CalendarCell[] {
-  const { start, end } = getCalendarRange(monthDate)
-  const byDate = new Map<string, CalendarBill[]>()
-  for (const bill of bills) {
-    byDate.set(bill.dueDateISO, [...(byDate.get(bill.dueDateISO) ?? []), bill])
-  }
-
-  const cells: CalendarCell[] = []
-  const cursor = new Date(start)
-  while (cursor.getTime() <= end.getTime()) {
-    const iso = toISODate(cursor)
-    cells.push({
-      date: new Date(cursor),
-      iso,
-      inMonth: cursor.getMonth() === monthDate.getMonth(),
-      isToday: iso === toISODate(today),
-      isSelected: iso === selectedISO,
-      bills: byDate.get(iso) ?? [],
-    })
-    cursor.setDate(cursor.getDate() + 1)
-  }
-
-  return cells
 }
 
 function formatMonthTitle(date: Date): string {
@@ -258,55 +256,22 @@ function summarizeBills(
   )
 }
 
-function CalendarBillIconStack({
-  bills,
-  selected,
-}: {
-  bills: CalendarBill[]
-  selected: boolean
-}) {
-  const visibleBills = bills.slice(0, 4)
-  const hiddenCount = bills.length - visibleBills.length
-  const stackWidth = visibleBills.length > 0 ? 24 + (visibleBills.length - 1) * 15 : 0
-  const totalWidth = hiddenCount > 0 ? stackWidth + 22 : stackWidth
+function buildCalendarItemsByDate(bills: CalendarBill[]): Map<string, CompactCalendarItem[]> {
+  const byDate = new Map<string, CompactCalendarItem[]>()
 
-  if (bills.length === 0) return <span className="h-6" aria-hidden="true" />
+  for (const bill of bills) {
+    const sub = bill.subscription
+    const items = byDate.get(bill.dueDateISO) ?? []
+    items.push({
+      id: `${sub.id}-${bill.dueDateISO}`,
+      name: sub.name,
+      amount: sub.amount,
+      currency: sub.currency,
+    })
+    byDate.set(bill.dueDateISO, items)
+  }
 
-  return (
-    <span
-      className="relative block h-6 leading-none"
-      style={{ width: totalWidth }}
-      aria-hidden="true"
-    >
-      {visibleBills.map((bill, index) => (
-        <span
-          key={`${bill.subscription.id}-${bill.dueDateISO}`}
-          className="absolute top-0 block h-6 w-6"
-          style={{ left: index * 15, zIndex: 10 - index }}
-        >
-          <SubscriptionBrandMark
-            name={bill.subscription.name}
-            sourceUrl={bill.subscription.source_url}
-            iconKey={bill.subscription.icon_key}
-            iconUrl={bill.subscription.icon_url}
-            size="sm"
-            dimmed={!bill.subscription.active}
-          />
-        </span>
-      ))}
-      {hiddenCount > 0 && (
-        <span
-          className={cn(
-            'absolute top-0 flex h-6 min-w-6 items-center justify-center rounded-md bg-zinc-100 px-1 text-[9px] font-medium tabular-nums text-zinc-600',
-            selected && 'bg-white/15 text-white'
-          )}
-          style={{ left: stackWidth - 1 }}
-        >
-          +{hiddenCount}
-        </span>
-      )}
-    </span>
-  )
+  return byDate
 }
 
 export function SubscriptionCalendarView({
@@ -327,15 +292,18 @@ export function SubscriptionCalendarView({
     () => collectBillsForRange(subscriptions, range.start, range.end, today),
     [subscriptions, range.start, range.end, today]
   )
-  const cells = useMemo(
-    () => buildCalendarCells(visibleMonth, selectedISO, today, bills),
-    [visibleMonth, selectedISO, today, bills]
-  )
 
   const selectedDate = parseISODate(selectedISO)
-  const selectedBills = bills.filter((bill) => bill.dueDateISO === selectedISO)
+  const selectedBills = useMemo(
+    () => bills.filter((bill) => bill.dueDateISO === selectedISO),
+    [bills, selectedISO]
+  )
   const selectedDaySummary = summarizeBills(selectedBills, baseCurrency, fxRates)
-  const monthBills = bills.filter((bill) => bill.dueDate.getMonth() === visibleMonth.getMonth())
+  const monthBills = useMemo(
+    () => bills.filter((bill) => bill.dueDate.getMonth() === visibleMonth.getMonth()),
+    [bills, visibleMonth]
+  )
+  const calendarItemsByDate = useMemo(() => buildCalendarItemsByDate(monthBills), [monthBills])
   const monthSummary = summarizeBills(monthBills, baseCurrency, fxRates)
 
   const moveMonth = (delta: number) => {
@@ -355,8 +323,8 @@ export function SubscriptionCalendarView({
         </span>
       </header>
 
-      <div className="grid gap-x-10 gap-y-8 pt-6 lg:grid-cols-[minmax(0,1fr)_320px]">
-        <div className="flex min-h-[520px] min-w-0 flex-col gap-4">
+      <div className="grid gap-x-10 gap-y-8 pt-6 lg:grid-cols-[minmax(240px,360px)_minmax(0,1fr)]">
+        <div className="flex min-w-0 flex-col gap-4">
           <div className="flex flex-wrap items-center justify-between gap-3">
             <div className="flex items-center gap-2">
               <Button
@@ -396,87 +364,22 @@ export function SubscriptionCalendarView({
             </Button>
           </div>
 
-          <div className="flex flex-col gap-1.5">
-            <div className="grid grid-cols-7 gap-px overflow-hidden rounded-lg bg-zinc-100">
-              {WEEKDAY_LABELS.map((weekday) => (
-                <div
-                  key={weekday}
-                  className="bg-zinc-50 px-2 py-2 text-[10px] font-medium text-muted-foreground/70"
-                >
-                  {weekday}
-                </div>
-              ))}
-            </div>
-
-            <div className="grid grid-cols-7 gap-px overflow-hidden rounded-lg bg-zinc-100">
-              {cells.map((cell) => {
-                const total = summarizeBills(cell.bills, baseCurrency, fxRates)
-                const hasBills = cell.bills.length > 0
-
-                return (
-                  <button
-                    key={cell.iso}
-                    type="button"
-                    aria-pressed={cell.isSelected}
-                    aria-label={`${formatSelectedDate(cell.date)}${
-                      hasBills
-                        ? `, ${cell.bills.length} ${cell.bills.length === 1 ? 'charge' : 'charges'}`
-                        : ', no charges'
-                    }`}
-                    onClick={() => setSelectedISO(cell.iso)}
-                    className={cn(
-                      'group flex min-h-[86px] flex-col items-start gap-2 bg-white p-2 text-left transition-colors',
-                      'focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-ring',
-                      !cell.inMonth && 'bg-zinc-50/80 text-muted-foreground/50',
-                      cell.isSelected && 'bg-zinc-900 text-white',
-                      !cell.isSelected && hasBills && 'hover:bg-zinc-50',
-                      !cell.isSelected && !hasBills && 'hover:bg-zinc-50/60'
-                    )}
-                  >
-                    <span className="flex w-full items-center justify-between gap-2">
-                      <span
-                        className={cn(
-                          'flex size-6 items-center justify-center rounded-md text-xs tabular-nums',
-                          cell.isToday && !cell.isSelected && 'bg-zinc-100 text-foreground',
-                          cell.isToday && cell.isSelected && 'bg-white/15 text-white'
-                        )}
-                      >
-                        {cell.date.getDate()}
-                      </span>
-                      {hasBills && (
-                        <span
-                          className={cn(
-                            'text-[10px] tabular-nums text-muted-foreground',
-                            cell.isSelected && 'text-white/70'
-                          )}
-                        >
-                          {cell.bills.length}
-                        </span>
-                      )}
-                    </span>
-
-                    <span className="flex min-h-6 w-full items-center overflow-hidden">
-                      <CalendarBillIconStack bills={cell.bills} selected={cell.isSelected} />
-                    </span>
-
-                    {hasBills && (
-                      <span
-                        className={cn(
-                          'mt-auto text-[11px] tabular-nums text-muted-foreground',
-                          cell.isSelected && 'text-white/70'
-                        )}
-                      >
-                        {formatConvertedTotal(total, baseCurrency)}
-                      </span>
-                    )}
-                  </button>
-                )
-              })}
-            </div>
-          </div>
+          <CompactSubscriptionCalendar
+            monthDate={visibleMonth}
+            itemsByDate={calendarItemsByDate}
+            selectedDateKey={selectedISO}
+            onSelectDate={setSelectedISO}
+            today={today}
+            showHeader={false}
+            allowEmptySelection
+            itemLabelSingular="charge"
+            itemLabelPlural="charges"
+            ariaSeparator=", "
+            formatDateAriaLabel={(date) => formatSelectedDate(date)}
+          />
         </div>
 
-        <div className="flex min-h-[520px] flex-col gap-5 lg:border-l lg:border-zinc-100 lg:pl-8">
+        <div className="flex min-h-[360px] flex-col gap-5 lg:border-l lg:border-zinc-100 lg:pl-8">
           <div className="grid grid-cols-2 gap-3">
             <div>
               <p className="text-[11px] text-muted-foreground">Selected total</p>

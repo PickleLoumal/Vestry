@@ -2,6 +2,7 @@ from __future__ import annotations
 
 import asyncio
 from contextlib import asynccontextmanager
+from datetime import datetime, timezone
 from typing import Any
 
 import pytest
@@ -442,6 +443,47 @@ async def test_memory_session_access_predicates_require_exact_owner() -> None:
     assert "c.user_id = $3" in sql
     assert "WHERE user_id = $2" in sql
     assert "m.user_id = $2" in sql
+
+
+@pytest.mark.asyncio
+async def test_session_summary_proposal_kinds_use_persistent_history() -> None:
+    fetch_calls: list[tuple[str, tuple[Any, ...]]] = []
+
+    class Connection:
+        async def fetch(self, query: str, *args: Any) -> list[dict[str, Any]]:
+            fetch_calls.append((query, args))
+            return [
+                {
+                    "session_id": "old-proposal-session",
+                    "last_activity_at": datetime(2026, 5, 1, tzinfo=timezone.utc),
+                    "title": "Old proposal",
+                    "title_status": "ready",
+                    "title_source": "auto",
+                    "title_error": None,
+                    "title_updated_at": None,
+                    "proposal_kinds": ["transaction_batch", "goal"],
+                }
+            ]
+
+    memory = MemoryService(use_voyage_embeddings=False)
+
+    @asynccontextmanager
+    async def connection() -> Any:
+        yield Connection()
+
+    memory._connection = connection  # type: ignore[method-assign]
+
+    summaries = await memory.get_session_summaries(user_id="user-1")
+
+    assert summaries[0]["proposal_kinds"] == ["goal", "transaction_batch"]
+    sql = fetch_calls[0][0]
+    proposal_sql = sql.split("proposal_kinds AS (", 1)[1].split(
+        ")\n                SELECT",
+        1,
+    )[0]
+    assert "FROM rag_conversations c" in proposal_sql
+    assert "expires_at" not in proposal_sql
+    assert "COALESCE(c.interaction_metadata->'proposal_groups'" in proposal_sql
 
 
 @pytest.mark.asyncio

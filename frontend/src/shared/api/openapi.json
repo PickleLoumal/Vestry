@@ -28450,6 +28450,11 @@
             "title": "Render Grouped",
             "type": "boolean"
           },
+          "hidden": {
+            "default": false,
+            "title": "Hidden",
+            "type": "boolean"
+          },
           "state": {
             "enum": [
               "running",

@@ -4,7 +4,7 @@ Subscription repository for recurring app subscriptions.
 
 from __future__ import annotations
 
-from datetime import date, datetime
+from datetime import date
 from decimal import Decimal
 from typing import Any
 
@@ -26,6 +26,7 @@ from vestry.ledger.repositories.fx import LedgerFxService
 from vestry.ledger.subscription_recurrence import (
     compute_next_due_date,
     due_unposted_occurrences,
+    effective_schedule_start_date,
 )
 from vestry.ledger.tag_query import (
     normalize_tags_for_api,
@@ -434,10 +435,10 @@ class LedgerSubscriptionRepository(LedgerRepositoryBase):
             subscription_id=subscription_id,
         )
         paid_dates = self._paid_dates_from_external_refs(subscription_id, refs)
-        created_date = (
-            row.created_at.date()
-            if isinstance(row.created_at, datetime)
-            else row.created_at
+        history_start_date = effective_schedule_start_date(
+            billing_anchor_date=row.billing_anchor_date,
+            frequency=row.frequency,
+            created_at=row.created_at,
         )
 
         result = await session.execute(
@@ -456,7 +457,7 @@ class LedgerSubscriptionRepository(LedgerRepositoryBase):
                 TransactionModel.ledger_id == ledger_id,
                 TransactionModel.account_id == row.account_id,
                 TransactionModel.currency == row.currency,
-                TransactionModel.date >= created_date,
+                TransactionModel.date >= history_start_date,
             )
         )
         for tx_date, description, amount, external_ref, entry_kind in result.all():

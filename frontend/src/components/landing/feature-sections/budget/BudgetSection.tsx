@@ -1,5 +1,5 @@
 import { MonthlyPaceCard } from '@/components/budgeting/MonthlyPaceCard'
-import { ToolPermissionCard } from '@/pages/ChatPage/ToolPermissionCard'
+import { ToolPermissionCard } from '@/components/tool-permission/ToolPermissionCard'
 
 import { ScrollReveal } from '../../motion'
 import { AppWindow, FeatureBlock, SectionTitle, SmallTile } from '../../primitives'

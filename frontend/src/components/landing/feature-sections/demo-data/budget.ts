@@ -1,4 +1,4 @@
-import type { ProposalGroupView } from '@/pages/ChatPage/proposals/types'
+import type { ProposalGroupView } from '@/components/tool-permission/proposals/types'
 import type { BudgetPlanResponse } from '@/shared/api/budgetPlan'
 import type { FactRow, VerifiedClaim } from '@/shared/api/streaming'
 

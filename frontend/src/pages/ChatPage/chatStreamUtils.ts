@@ -110,9 +110,7 @@ const FACT_SCOPE_VALUES = new Set<FactRow['fact_scope']>([
   'derived',
 ])
 
-export function indicatorValuesFromToolEvidence(
-  evidence: unknown
-): Array<{
+export function indicatorValuesFromToolEvidence(evidence: unknown): Array<{
   indicator: string
   value: string
   currency?: string
@@ -207,6 +205,7 @@ type ToolDisplayMetadata = {
   result_kind: 'text' | 'metric' | 'table' | 'document' | 'artifact_ref' | 'approval'
   transparent_wrapper: boolean
   render_grouped: boolean
+  hidden: boolean
   state: 'running' | 'success' | 'error' | 'pending' | 'ask' | 'allow' | 'deny' | 'passthrough'
   label?: string | null
   tag?: string | null
@@ -245,6 +244,7 @@ const toolDisplayFromUnknown = (value: unknown): ToolDisplayMetadata | null => {
     result_kind: resultKind as ToolDisplayMetadata['result_kind'],
     transparent_wrapper: value.transparent_wrapper === true,
     render_grouped: value.render_grouped === true,
+    hidden: value.hidden === true,
     state: state as ToolDisplayMetadata['state'],
     label: stringFromUnknownRecord(value, 'label'),
     tag: stringFromUnknownRecord(value, 'tag'),
@@ -262,6 +262,21 @@ const stringFromUnknownRecord = (
   const value = record?.[key]
   return isNonEmptyString(value) ? value.trim() : null
 }
+
+const rememberToolSavedSummary = (
+  toolName: string,
+  output: Record<string, unknown> | null
+): string | null => {
+  if (toolName !== 'remember' || output?.ok !== true) {
+    return null
+  }
+  const title = stringFromUnknownRecord(output, 'title')
+  return title ? `Saved ${title}` : null
+}
+
+const USER_HIDDEN_SKILL_IDS = new Set(['fact-citation'])
+
+const isUserHiddenSkillId = (skillId: string): boolean => USER_HIDDEN_SKILL_IDS.has(skillId.trim())
 
 const numberFromUnknownRecord = (
   record: Record<string, unknown> | null | undefined,
@@ -764,6 +779,8 @@ export const metadataForRuntimeToolResult = (event: ToolResultEvent): Record<str
   const evidence = Array.isArray(event.evidence) ? event.evidence : []
   const provenance = Array.isArray(event.provenance) ? event.provenance : []
   const display = toolDisplayFromUnknown(event.display)
+  const output = isPlainRecord(event.output) ? event.output : null
+  const rememberSummary = rememberToolSavedSummary(event.tool_name, output)
   const meta: Record<string, unknown> = {
     tool: event.tool_name,
     call_id: event.call_id,
@@ -774,6 +791,9 @@ export const metadataForRuntimeToolResult = (event: ToolResultEvent): Record<str
 
   if (isNonEmptyString(event.summary)) {
     meta.summary = event.summary.trim()
+  }
+  if (rememberSummary) {
+    meta.summary = rememberSummary
   }
 
   const indicators = indicatorValuesFromFactRows(
@@ -786,10 +806,9 @@ export const metadataForRuntimeToolResult = (event: ToolResultEvent): Record<str
     meta.indicator_values = indicators
   }
   if (display) {
-    meta.display = display
+    meta.display = rememberSummary ? { ...display, label: rememberSummary } : display
   }
 
-  const output = isPlainRecord(event.output) ? event.output : null
   if (event.tool_name === 'bookkeeping_suggest_defaults' && output) {
     if (typeof output.confidence === 'string' && output.confidence.trim()) {
       meta.bookkeeping_confidence = output.confidence.trim()
@@ -1025,13 +1044,14 @@ export const runtimeEventToThinkingTimeline = (
       // separate `Skill` tool rows ("Learned ..."). RAG prefetch stays
       // suppressed (noisy; context is still injected silently).
       if (event.source === 'skill') {
-        const count = Array.isArray(event.items) ? event.items.length : 0
-        if (count <= 0) {
-          return []
-        }
         const skillIds = (Array.isArray(event.items) ? event.items : [])
           .map((item) => item.provenance?.title)
           .filter((title): title is string => typeof title === 'string')
+          .filter((skillId) => !isUserHiddenSkillId(skillId))
+        const count = skillIds.length
+        if (count <= 0) {
+          return []
+        }
         return [
           buildRuntimeLog(
             `Matched ${count} ${count === 1 ? 'skill' : 'skills'}`,

@@ -9075,6 +9075,8 @@ export const getSkillsCatalogAgentsSkillsCatalogGetResponse = zod.object({
       display_name: zod.string(),
       description: zod.string().optional(),
       when_to_use: zod.string().optional(),
+      body_markdown: zod.string().optional(),
+      source_files: zod.array(zod.string()).optional(),
       allowed_tools: zod.array(zod.string()).optional(),
       enabled_by_default: zod
         .boolean()
@@ -9084,6 +9086,12 @@ export const getSkillsCatalogAgentsSkillsCatalogGetResponse = zod.object({
         .default(getSkillsCatalogAgentsSkillsCatalogGetResponseItemsItemUserEnabledDefault),
     })
   ),
+})
+
+export const getSkillSourceFileAgentsSkillsSkillIdSourceFilesFileNameGetResponse = zod.object({
+  skill_id: zod.string().min(1),
+  file_name: zod.string().min(1),
+  markdown: zod.string().optional(),
 })
 
 /**

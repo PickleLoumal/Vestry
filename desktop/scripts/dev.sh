@@ -1,0 +1,81 @@
+#!/usr/bin/env bash
+set -euo pipefail
+
+SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
+DESKTOP_DIR="$(cd "$SCRIPT_DIR/.." && pwd)"
+REPO_ROOT="$(cd "$DESKTOP_DIR/.." && pwd)"
+
+API_PORT="${VESTRY_DESKTOP_API_PORT:-8642}"
+RENDERER_HOST="${VESTRY_DESKTOP_RENDERER_HOST:-localhost}"
+REQUESTED_RENDERER_PORT="${VESTRY_DESKTOP_RENDERER_PORT:-5173}"
+RENDERER_PATH="${VESTRY_DESKTOP_RENDERER_PATH:-/quant}"
+if [[ "$RENDERER_PATH" != /* ]]; then
+  RENDERER_PATH="/${RENDERER_PATH}"
+fi
+
+vite_pid=""
+
+cleanup() {
+  if [[ -n "$vite_pid" ]] && kill -0 "$vite_pid" 2>/dev/null; then
+    kill "$vite_pid" 2>/dev/null || true
+    wait "$vite_pid" 2>/dev/null || true
+  fi
+}
+
+trap cleanup EXIT INT TERM
+
+renderer_ready() {
+  curl -fsS --max-time 2 "${RENDERER_ORIGIN}/" >/dev/null 2>&1
+}
+
+pick_renderer_port() {
+  local candidate
+  for candidate in $(seq "$REQUESTED_RENDERER_PORT" $((REQUESTED_RENDERER_PORT + 20))); do
+    local origin="http://${RENDERER_HOST}:${candidate}"
+    if ! curl -fsS --max-time 1 "${origin}/" >/dev/null 2>&1; then
+      echo "$candidate"
+      return 0
+    fi
+  done
+  return 1
+}
+
+RENDERER_PORT="$(pick_renderer_port)"
+RENDERER_ORIGIN="http://${RENDERER_HOST}:${RENDERER_PORT}"
+RENDERER_URL="${RENDERER_ORIGIN}${RENDERER_PATH}"
+
+if [[ "$RENDERER_PORT" != "$REQUESTED_RENDERER_PORT" ]]; then
+  echo "Renderer port ${REQUESTED_RENDERER_PORT} is already in use; using ${RENDERER_PORT}"
+fi
+
+echo "Starting Vite renderer at ${RENDERER_ORIGIN}"
+(
+  cd "$REPO_ROOT/frontend"
+  VITE_VESTRY_RUNTIME_MODE=local_app \
+    VITE_LOCAL_API_URL="http://127.0.0.1:${API_PORT}" \
+    VESTRY_ADMIN_PROXY_TARGET="http://127.0.0.1:${API_PORT}" \
+    npm run dev -- --host "$RENDERER_HOST" --port "$RENDERER_PORT" --strictPort
+) &
+vite_pid="$!"
+
+for _ in {1..150}; do
+  if renderer_ready; then
+    break
+  fi
+  if ! kill -0 "$vite_pid" 2>/dev/null; then
+    wait "$vite_pid"
+    exit 1
+  fi
+  sleep 0.2
+done
+
+if ! renderer_ready; then
+  echo "Vite renderer did not become ready at ${RENDERER_ORIGIN}" >&2
+  exit 1
+fi
+
+echo "Starting Electron shell; API proxy target is http://127.0.0.1:${API_PORT}"
+cd "$DESKTOP_DIR"
+VESTRY_DESKTOP_API_PORT="$API_PORT" \
+  VESTRY_DESKTOP_RENDERER_URL="$RENDERER_URL" \
+  npx tsup --watch --onSuccess "electron ."

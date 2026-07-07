@@ -1,3 +1,4 @@
+import educationLadderThumbnailUrl from '@/assets/landing/education-ladder-thumbnail.png'
 import { cn } from '@/lib/utils'
 
 import {
@@ -25,14 +26,12 @@ function EducationExpenseDetailCard() {
   return (
     <div className="rounded-2xl bg-white p-3.5 shadow-[0_1px_2px_rgba(0,0,0,0.04),0_8px_28px_rgba(0,0,0,0.06)] ring-1 ring-zinc-900/5">
       <div className="flex items-center gap-4">
-        <div className="flex size-[92px] shrink-0 items-center justify-center rounded-xl bg-zinc-50">
-          <div className="flex h-[58px] w-[64px] items-end gap-1.5" aria-hidden>
-            <span className="h-[18px] flex-1 rounded-sm bg-zinc-300" />
-            <span className="h-[28px] flex-1 rounded-sm bg-zinc-300" />
-            <span className="h-[38px] flex-1 rounded-sm bg-zinc-500" />
-            <span className="h-[54px] flex-1 rounded-sm bg-zinc-900" />
-          </div>
-        </div>
+        <img
+          src={educationLadderThumbnailUrl}
+          alt=""
+          aria-hidden
+          className="size-[92px] shrink-0 rounded-xl object-cover"
+        />
         <div className="min-w-0 flex-1">
           <div className="text-[15px] font-semibold leading-tight tracking-tight text-zinc-900">
             Education ladder
@@ -234,10 +233,7 @@ function EducationFundingTable() {
 export function EducationGoalVignette() {
   return (
     <div className="flex flex-col gap-5">
-      <UserBubble>
-        I have 9.6M set aside today. If I need to cover HKIS K-12 and US university, how should I
-        plan it?
-      </UserBubble>
+      <UserBubble>我想给我两个孩子的教育作长期计划</UserBubble>
 
       <EducationExpenseDetailCard />
 
