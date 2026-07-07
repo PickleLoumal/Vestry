@@ -50,7 +50,8 @@ describe('ToolPermissionCard.permission', () => {
 
     render(<ToolPermissionCard permission={permission} onDecision={vi.fn()} />)
 
-    expect(screen.getByText('Authorized')).toBeInTheDocument()
+    expect(screen.queryByText('Authorized')).not.toBeInTheDocument()
+    expect(screen.getByText('Memorised').parentElement).toHaveClass('inline-flex')
     expect(screen.getAllByText('花呗逾期状态与用户态度')).toHaveLength(1)
     expect(screen.getByText(/花呗账单自 2026-04-08 起逾期/)).toBeInTheDocument()
     expect(screen.getByText('Why:')).toBeInTheDocument()

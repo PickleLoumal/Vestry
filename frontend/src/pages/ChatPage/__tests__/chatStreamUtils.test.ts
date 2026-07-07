@@ -424,6 +424,47 @@ describe('metadataForToolEnd', () => {
 })
 
 describe('metadataForRuntimeToolResult', () => {
+  it('summarizes remember results with the saved memory title', () => {
+    const meta = metadataForRuntimeToolResult({
+      event: 'tool_result',
+      run_id: 'run-remember',
+      sequence: 1,
+      node: 'tool_permission',
+      call_id: 'call-memory',
+      tool_name: 'remember',
+      status: 'success',
+      summary: 'Completed remember',
+      output: {
+        ok: true,
+        op: 'create',
+        memory_id: '46ef1177-2685-41dc-affc-152206c88799',
+        memory_type: 'feedback',
+        title: '影音订阅无需去重',
+        message: 'Updating Memory',
+      },
+      provenance: [],
+      evidence: [],
+      artifacts: [],
+      duration_ms: 15,
+      display: {
+        user_facing_name: 'Remember',
+        group: 'memory',
+        collapse_kind: 'default',
+        result_kind: 'text',
+        transparent_wrapper: false,
+        render_grouped: false,
+        state: 'success',
+        label: 'Updating Memory',
+      },
+    })
+
+    expect(meta.summary).toBe('Saved 影音订阅无需去重')
+    expect(meta.display).toMatchObject({
+      user_facing_name: 'Remember',
+      label: 'Saved 影音订阅无需去重',
+    })
+  })
+
   it('projects runtime evidence through canonical fact rows', () => {
     const meta = metadataForRuntimeToolResult({
       event: 'tool_result',

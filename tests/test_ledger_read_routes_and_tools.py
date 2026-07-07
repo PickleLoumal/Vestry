@@ -7,6 +7,7 @@ from fastapi import FastAPI
 from fastapi.testclient import TestClient
 
 from vestry.application.services.facts import FactCollector
+from vestry.ledger.tenancy import get_ledger_owner_user_id
 from vestry.orchestrator.tool_runtime_handlers import build_runtime_tool_handlers
 from vestry.orchestrator.tools.handlers import ledger_reads as ledger_read_handlers
 from vestry.presentation.dependencies import CurrentUser, get_current_user
@@ -163,6 +164,24 @@ def test_ledger_read_endpoints_return_response_models(monkeypatch) -> None:
     assert (
         client.get("/ledgers/payment-occurrences", headers=headers).status_code == 200
     )
+
+
+def test_upcoming_payments_route_scopes_ledger_owner(monkeypatch) -> None:
+    captured_owner_user_ids: list[str | None] = []
+
+    class _CapturingReadService(_FakeReadService):
+        async def upcoming_payments(self, **kwargs):
+            captured_owner_user_ids.append(get_ledger_owner_user_id())
+            return await super().upcoming_payments(**kwargs)
+
+    monkeypatch.setattr(ledgers, "LedgerReadService", _CapturingReadService)
+    client = TestClient(_app())
+    headers = {"Authorization": "Bearer dev-token"}
+
+    response = client.get("/ledgers/upcoming-payments", headers=headers)
+
+    assert response.status_code == 200
+    assert captured_owner_user_ids == ["test-user"]
 
 
 def test_payment_occurrences_route_passes_date_window_and_as_of(monkeypatch) -> None:

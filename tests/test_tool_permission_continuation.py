@@ -111,7 +111,7 @@ async def test_detached_permission_resume_executes_remember_tool() -> None:
             "memory_id": "mem-1",
             "memory_type": "financial_state",
             "title": arguments["title"],
-            "message": "Saved curated financial_state memory (mem-1).",
+            "message": "Updating Memory",
         }
 
     registry = ResponseToolRegistry(

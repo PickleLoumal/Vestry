@@ -293,7 +293,7 @@ async def test_create_path_returns_op_create_and_calls_write() -> None:
         "memory_id": str(written.id),
         "memory_type": "financial_state",
         "title": "Saved",
-        "message": f"Saved curated financial_state memory ({written.id}).",
+        "message": "Updating Memory",
     }
     curated.supersede.assert_not_awaited()
     curated.write.assert_awaited_once()

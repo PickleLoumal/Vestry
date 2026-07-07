@@ -254,6 +254,7 @@ export const ToolDisplayPayloadSchema = z.object({
     .default('text'),
   transparent_wrapper: z.boolean().default(false),
   render_grouped: z.boolean().default(false),
+  hidden: z.boolean().default(false),
   state: z.enum(['running', 'success', 'error', 'pending', 'ask', 'allow', 'deny', 'passthrough']),
   label: z.string().nullable().optional().default(null),
   tag: z.string().nullable().optional().default(null),

@@ -4,6 +4,7 @@ import { Button } from '@/components/ui/Button'
 import { Card, CardContent, CardFooter, CardHeader, CardTitle } from '@/components/ui/Card'
 import { Badge } from '@/components/ui/badge'
 import { Separator } from '@/components/ui/separator'
+import { normalizeMemoryMarkdown } from '@/components/memory/memoryMarkdown'
 import { cn } from '@/lib/utils'
 import { Cancel01Icon, Tick02Icon } from '@hugeicons/core-free-icons'
 import { HugeiconsIcon } from '@hugeicons/react'
@@ -65,13 +66,6 @@ const hasMemoryUpdateArguments = (args: Record<string, unknown>): boolean =>
   typeof args.memory_type === 'string' &&
   typeof args.title === 'string' &&
   typeof args.body === 'string'
-
-const normalizeMemoryMarkdown = (body: string): string =>
-  body
-    .replace(/[ \t]+Why:/g, '\n\n**Why:**')
-    .replace(/([^\n])Why:/g, '$1\n\n**Why:**')
-    .replace(/[ \t]+How to apply:/g, '\n\n**How to apply:**')
-    .replace(/([^\n])How to apply:/g, '$1\n\n**How to apply:**')
 
 const isRememberPermission = (permission: ToolPermissionState): boolean => {
   const normalizedToolName = permission.toolName.toLowerCase()
@@ -174,12 +168,21 @@ const PermissionHeader = ({
         {title}
       </CardTitle>
     </div>
-    <Badge
-      variant="outline"
-      className={cn('shrink-0 text-[11px] font-medium', permissionStatusBadgeClass(status))}
-    >
-      {permissionStatusLabel(status)}
-    </Badge>
+    {isRemember && status === 'allowed' ? (
+      <div className="inline-flex shrink-0 items-center gap-1.5 text-[12px] font-medium leading-none text-emerald-700">
+        <span className="inline-flex size-3.5 items-center justify-center rounded-full bg-emerald-600 text-white">
+          <HugeiconsIcon icon={Tick02Icon} size={10} strokeWidth={3} aria-hidden />
+        </span>
+        <span>Memorised</span>
+      </div>
+    ) : (
+      <Badge
+        variant="outline"
+        className={cn('shrink-0 text-[11px] font-medium', permissionStatusBadgeClass(status))}
+      >
+        {permissionStatusLabel(status)}
+      </Badge>
+    )}
   </CardHeader>
 )
 

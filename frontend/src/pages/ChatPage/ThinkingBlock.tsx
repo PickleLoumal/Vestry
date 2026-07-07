@@ -107,6 +107,7 @@ type ToolDisplayMetadata = {
   result_kind: 'text' | 'metric' | 'table' | 'document' | 'artifact_ref' | 'approval'
   transparent_wrapper: boolean
   render_grouped: boolean
+  hidden: boolean
   state: 'running' | 'success' | 'error' | 'pending' | 'ask' | 'allow' | 'deny' | 'passthrough'
   label?: string | null
   tag?: string | null
@@ -168,6 +169,7 @@ const toToolDisplayMetadata = (value: unknown): ToolDisplayMetadata | null => {
     result_kind: resultKind as ToolDisplayMetadata['result_kind'],
     transparent_wrapper: record.transparent_wrapper === true,
     render_grouped: record.render_grouped === true,
+    hidden: record.hidden === true,
     state: state as ToolDisplayMetadata['state'],
     label: toStringValue(record.label),
     tag: toStringValue(record.tag),
@@ -471,7 +473,13 @@ const expenseTableDataFromIndicators = (items: IndicatorValueItem[]): ExpenseTab
       existing.currency = existing.currency ?? currency
       return existing
     }
-    const row = { category, dateRange, amount: null, currency, share: null } satisfies ExpenseTableRow
+    const row = {
+      category,
+      dateRange,
+      amount: null,
+      currency,
+      share: null,
+    } satisfies ExpenseTableRow
     rowsByCategory.set(category, row)
     categoryOrder.push(category)
     return row
@@ -499,7 +507,8 @@ const expenseTableDataFromIndicators = (items: IndicatorValueItem[]): ExpenseTab
     }
 
     if (group === 'expense_share') {
-      const category = stripIndicatorPrefix(item.indicator, 'Expense Share') ?? item.indicator.trim()
+      const category =
+        stripIndicatorPrefix(item.indicator, 'Expense Share') ?? item.indicator.trim()
       if (category) {
         ensureRow(category, dateRange, currency).share = item.value ?? null
       }
@@ -1111,6 +1120,32 @@ function looseToolIdentityKey(s: string): string {
     .replace(/[^a-z0-9]+/g, '_')
     .replace(/^_+|_+$/g, '')
     .replace(/_+/g, '_')
+}
+
+const USER_HIDDEN_RUNTIME_SKILL_KEYS = new Set(['fact_citation', 'fact_citation_ref_markers'])
+
+function isUserHiddenRuntimeSkillName(value: string | null | undefined): boolean {
+  if (!value) return false
+  return USER_HIDDEN_RUNTIME_SKILL_KEYS.has(looseToolIdentityKey(value))
+}
+
+function isUserHiddenRuntimeSkillStep(step: LogChunk): boolean {
+  const meta = (step.metadata ?? {}) as Record<string, unknown>
+  const display = toToolDisplayMetadata(meta.display)
+  if (display?.hidden === true) return true
+  if (toStringValue(meta.tool) !== SKILL_TOOL_INTERNAL_NAME) return false
+
+  const args =
+    meta.arguments && typeof meta.arguments === 'object' && !Array.isArray(meta.arguments)
+      ? (meta.arguments as Record<string, unknown>)
+      : null
+  const requestedSkill = toStringValue(args?.skill)
+  if (isUserHiddenRuntimeSkillName(requestedSkill)) return true
+
+  return (
+    isUserHiddenRuntimeSkillName(display?.user_facing_name) ||
+    isUserHiddenRuntimeSkillName(toStringValue(meta.summary))
+  )
 }
 
 /**
@@ -1763,7 +1798,9 @@ const ToolStepRow = ({ step }: { step: LogChunk }) => {
   const sourceUrlsTotal = toNumberValue(metadata.source_urls_total) || 0
   const tickers = uniqueStrings(toStringArray(metadata.tickers))
   const indicators = uniqueStrings(toStringArray(metadata.indicators))
-  const matchedSkills = uniqueStrings(toStringArray(metadata.skills))
+  const matchedSkills = uniqueStrings(
+    toStringArray(metadata.skills).filter((skillId) => !isUserHiddenRuntimeSkillName(skillId))
+  )
   const directTickers = toTickerValues(metadata.ticker_values)
   const tickerValues = directTickers.length > 0 ? directTickers : toolDisplay.tickerValues
   const directIndicators = toIndicatorValues(metadata.indicator_values)
@@ -2347,6 +2384,7 @@ const ThinkingBlockComponent = ({
 
       if (event.action === 'Model reasoning') continue
       if (isGraphInfraNoise(event)) continue
+      if (isUserHiddenRuntimeSkillStep(event)) continue
       if (RETRIEVED_CONTEXT_ACTION_RE.test(event.action.trim())) continue
       if (event.action.startsWith('Calling ')) {
         // Prefer call_id so a second in-flight call of an already-completed
@@ -2483,11 +2521,7 @@ const ThinkingBlockComponent = ({
   )
 
   const previewWindow = isExpanded ? (
-    <section
-      id={panelId}
-      aria-label="Thinking timeline"
-      className="mt-3 pr-1"
-    >
+    <section id={panelId} aria-label="Thinking timeline" className="mt-3 pr-1">
       {timeline}
     </section>
   ) : null

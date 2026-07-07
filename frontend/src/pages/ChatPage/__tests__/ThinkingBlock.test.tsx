@@ -128,7 +128,7 @@ describe('ThinkingBlock', () => {
               tool: 'Skill',
               call_id: 'skill_1',
               display: {
-                user_facing_name: 'fact citation & ref markers',
+                user_facing_name: 'pf finance manager',
                 group: 'runtime',
                 collapse_kind: 'default',
                 result_kind: 'text',
@@ -149,7 +149,7 @@ describe('ThinkingBlock', () => {
     const timeline = within(screen.getByRole('region', { name: 'Thinking timeline' }))
     expect(screen.queryByText(/first chunk middle chunk last chunk/)).not.toBeInTheDocument()
     expect(screen.queryByText(/^last chunk$/)).not.toBeInTheDocument()
-    expect(timeline.getByText('fact citation & ref markers')).toBeInTheDocument()
+    expect(timeline.getByText('pf finance manager')).toBeInTheDocument()
   })
 
   it('prefers structured display labels for the live stage header', () => {
@@ -320,7 +320,7 @@ describe('ThinkingBlock', () => {
             elapsed_ms: 40,
             metadata: {
               source: 'skill',
-              skills: ['inv-stock-eval', 'fs-dcf-model'],
+              skills: ['inv-stock-eval', 'fact-citation', 'fs-dcf-model'],
             },
           },
         ]}
@@ -335,6 +335,7 @@ describe('ThinkingBlock', () => {
     expect(screen.getByText('Skills')).toBeInTheDocument()
     expect(screen.getByText('inv-stock-eval')).toBeInTheDocument()
     expect(screen.getByText('fs-dcf-model')).toBeInTheDocument()
+    expect(screen.queryByText('fact-citation')).not.toBeInTheDocument()
   })
 
   it('renders quant expense data as a lightweight table', async () => {
@@ -440,7 +441,7 @@ describe('ThinkingBlock', () => {
     expect(timeline.queryByText(/Expense Share: 住房/)).not.toBeInTheDocument()
   })
 
-  it('renders every Skill load as its own Learned row (distinct call_ids)', () => {
+  it('renders visible Skill loads as their own Learned rows and hides fact-citation', () => {
     const skillResultStep = (callId: string, friendlyName: string, timestamp: number) => ({
       type: 'log' as const,
       agent: 'orchestrator',
@@ -457,6 +458,7 @@ describe('ThinkingBlock', () => {
           result_kind: 'text',
           transparent_wrapper: false,
           render_grouped: false,
+          hidden: friendlyName === 'hidden internal skill',
           state: 'success',
           label: null,
         },
@@ -468,6 +470,7 @@ describe('ThinkingBlock', () => {
         steps={[
           skillResultStep('call_1', 'fact citation & ref markers', 1),
           skillResultStep('call_2', 'pf finance manager', 2),
+          skillResultStep('call_3', 'hidden internal skill', 3),
         ]}
         startTime={0}
         isComplete={false}
@@ -475,7 +478,8 @@ describe('ThinkingBlock', () => {
     )
 
     const timeline = within(screen.getByRole('region', { name: 'Thinking timeline' }))
-    expect(timeline.getAllByText('fact citation & ref markers').length).toBeGreaterThan(0)
+    expect(timeline.queryByText('fact citation & ref markers')).not.toBeInTheDocument()
+    expect(timeline.queryByText('hidden internal skill')).not.toBeInTheDocument()
     expect(timeline.getAllByText('pf finance manager').length).toBeGreaterThan(0)
   })
 
@@ -517,7 +521,7 @@ describe('ThinkingBlock', () => {
         tool: 'Skill',
         call_id: 'call_1',
         display: {
-          user_facing_name: 'fact citation & ref markers',
+          user_facing_name: 'pf finance manager',
           group: 'runtime',
           collapse_kind: 'default',
           result_kind: 'text',
@@ -532,6 +536,6 @@ describe('ThinkingBlock', () => {
     render(<ThinkingBlock steps={[step(1), step(2)]} startTime={0} isComplete={false} />)
 
     const timeline = within(screen.getByRole('region', { name: 'Thinking timeline' }))
-    expect(timeline.getAllByText('fact citation & ref markers')).toHaveLength(1)
+    expect(timeline.getAllByText('pf finance manager')).toHaveLength(1)
   })
 })

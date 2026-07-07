@@ -253,14 +253,13 @@ def make_remember_handler(
             except Exception as exc:  # noqa: BLE001 - callback isolation
                 logger.warning("remember_tool_on_write_callback_failed", error=str(exc))
 
-        message = _format_dispatch_message(op=op, memory_id=memory.id, memory_type=memory.memory_type)
         return {
             "ok": True,
             "op": op,
             "memory_id": str(memory.id),
             "memory_type": memory.memory_type,
             "title": memory.title,
-            "message": message,
+            "message": "Updating Memory",
         }
 
     return _handler
@@ -308,12 +307,6 @@ def _validate_args(
 
 def _err(code: str, message: str) -> dict[str, Any]:
     return {"ok": False, "error": code, "message": message}
-
-
-def _format_dispatch_message(*, op: str, memory_id: UUID, memory_type: str) -> str:
-    if op == "create":
-        return f"Saved curated {memory_type} memory ({memory_id})."
-    return f"Superseded curated {memory_type} memory; new id {memory_id}."
 
 
 __all__ = [
