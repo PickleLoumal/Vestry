@@ -1,11 +1,11 @@
-import type { LogChunk, UsageSummary } from '@/shared/api/streaming'
-import { ChevronRightIcon } from '@/components/ui/Icons'
 import { Shimmer } from '@/components/ai-elements/shimmer'
+import { ChevronRightIcon } from '@/components/ui/Icons'
+import type { LogChunk, UsageSummary } from '@/shared/api/streaming'
 import { AnimatePresence, motion, useReducedMotion } from 'framer-motion'
 import { memo, useEffect, useId, useLayoutEffect, useMemo, useRef, useState } from 'react'
 import type { ReactNode } from 'react'
-import type { ReasoningDeltaEvent, ThinkingTimelineEvent } from './types'
 import { formatRunCostSummary, resolveLlmPricingTier } from './chatStreamUtils'
+import type { ReasoningDeltaEvent, ThinkingTimelineEvent } from './types'
 import { syncAnchorTailSpacerDom } from './useChatScroll'
 
 type MetadataValue = Record<string, unknown>

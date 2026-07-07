@@ -4,8 +4,8 @@ import type { MarketQuote, SubscriptionResponse } from '@/shared/api/generated/m
 import { ChevronLeft, ChevronRight } from 'lucide-react'
 import { useMemo, useState } from 'react'
 import {
-  CompactSubscriptionCalendar,
   type CompactCalendarItem,
+  CompactSubscriptionCalendar,
 } from './CompactSubscriptionCalendar'
 import { SubscriptionBrandMark } from './SubscriptionBrandMark'
 import {

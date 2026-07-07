@@ -1,10 +1,10 @@
 import { useState } from 'react'
 
+import { normalizeMemoryMarkdown } from '@/components/memory/memoryMarkdown'
 import { Button } from '@/components/ui/Button'
 import { Card, CardContent, CardFooter, CardHeader, CardTitle } from '@/components/ui/Card'
 import { Badge } from '@/components/ui/badge'
 import { Separator } from '@/components/ui/separator'
-import { normalizeMemoryMarkdown } from '@/components/memory/memoryMarkdown'
 import { cn } from '@/lib/utils'
 import { Cancel01Icon, Tick02Icon } from '@hugeicons/core-free-icons'
 import { HugeiconsIcon } from '@hugeicons/react'
