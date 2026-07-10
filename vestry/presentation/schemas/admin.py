@@ -87,7 +87,11 @@ class LoginRequest(BaseModel):
 
     model_config = ConfigDict(strict=False)
 
-    token: str = Field(min_length=1, description="The admin bearer token.")
+    token: str = Field(
+        min_length=1,
+        max_length=4096,
+        description="The admin bearer token.",
+    )
 
 
 class AuthMeResponse(BaseModel):

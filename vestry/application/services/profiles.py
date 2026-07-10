@@ -354,6 +354,6 @@ def _normalize_avatar_url(avatar_url: str | None) -> str | None:
         if ext.lower() not in ("jpg", "jpeg", "png", "webp"):
             raise ValueError("invalid avatar path")
         return normalized
-    if not (normalized.startswith("https://") or normalized.startswith("http://")):
-        raise ValueError("avatar URL must start with http:// or https://")
+    if not normalized.startswith("https://"):
+        raise ValueError("external avatar URL must start with https://")
     return normalized

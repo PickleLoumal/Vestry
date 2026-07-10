@@ -11,6 +11,8 @@ from typing import Any
 import httpx
 import jwt
 
+MAX_SUPABASE_JWT_LENGTH = 8192
+
 
 class SupabaseJwtError(ValueError):
     """Raised when a Supabase access token cannot be trusted."""
@@ -49,6 +51,9 @@ class SupabaseJwtVerifier:
         self._cached_at = 0.0
 
     async def verify(self, token: str) -> SupabaseJwtClaims:
+        if len(token) > MAX_SUPABASE_JWT_LENGTH:
+            raise SupabaseJwtError("Supabase JWT is too large")
+
         header = self._unverified_header(token)
         kid = header.get("kid")
         alg = header.get("alg")

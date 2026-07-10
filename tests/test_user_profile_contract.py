@@ -88,6 +88,16 @@ def test_normalize_avatar_rejects_path_traversal_upload_path() -> None:
         UserService._normalize_avatar_url(f"/uploads/avatars/../{uid}.jpg")
 
 
+def test_normalize_avatar_rejects_insecure_external_url() -> None:
+    with pytest.raises(ValueError, match="https://"):
+        UserService._normalize_avatar_url("http://example.test/avatar.png")
+
+
+def test_supabase_profile_avatar_rejects_insecure_external_url() -> None:
+    with pytest.raises(ValueError, match="https://"):
+        profile_service_module._normalize_avatar_url("http://example.test/avatar.png")
+
+
 @pytest.mark.asyncio
 async def test_avatar_persist_uses_supabase_storage(monkeypatch) -> None:
     uid = uuid4()
