@@ -101,6 +101,9 @@ export async function customFetch<TResponse>(
 
   // Build headers
   const headers = new Headers(customHeaders)
+  if (!headers.has('Accept')) {
+    headers.set('Accept', 'application/json')
+  }
   const hasBody = body !== undefined
   const isFormBody = typeof FormData !== 'undefined' && body instanceof FormData
   const isUrlSearchParamsBody =
@@ -140,6 +143,9 @@ export async function customFetch<TResponse>(
   const requestInit: RequestInit = {
     ...restOptions,
     headers,
+    ...(restOptions.cache === undefined && (method === 'GET' || method === 'HEAD')
+      ? { cache: 'no-store' as RequestCache }
+      : {}),
     credentials: restOptions.credentials ?? (isLocalAppMode() ? 'include' : 'omit'),
     signal,
     ...(requestBody !== undefined && { body: requestBody }),
@@ -171,7 +177,21 @@ export async function customFetch<TResponse>(
     return undefined as TResponse
   }
 
-  const data = await response.json()
+  const responseText = await response.text()
+  let data: unknown
+  try {
+    data = responseText ? JSON.parse(responseText) : null
+  } catch {
+    const contentType = response.headers.get('content-type')
+    throw new ApiError(
+      response.status,
+      `Expected a JSON API response from ${url} but received ${contentType || 'invalid JSON'}`,
+      {
+        contentType,
+        responseExcerpt: responseText.slice(0, 200),
+      }
+    )
+  }
 
   // =========================================================================
   // Zod Runtime Validation (Phase 3)
