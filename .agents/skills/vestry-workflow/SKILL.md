@@ -25,6 +25,44 @@ Classify existing dirty files as:
 
 Do not mix unrelated dirty files into the current task. If the task maps to Linear, name the issue in the working summary.
 
+## Preserve Existing Work — Hard Rule
+
+Treat every pre-existing or unclassified dirty hunk as user-owned work. During
+implementation, **never roll it back, restore it to `HEAD`, delete it, or rewrite
+it merely because it appears unrelated, surprising, visually inconsistent, or
+outside the current task**.
+
+This prohibition applies to every mechanism with rollback-equivalent effects,
+including:
+
+- `git restore`, `git checkout`, `git reset`, or destructive clean commands.
+- Reverse patches, applying the inverse of `git diff`, or replacing a file with
+  its `HEAD` contents.
+- Reformatting, regeneration, codemods, or whole-file rewrites that erase dirty
+  hunks outside the current task.
+- “Cleanup” edits that remove another person's CSS, layout, copy, tests, debug
+  work, or partially completed implementation.
+
+Do not infer ownership from visual style, task relevance, timestamps, which
+agent last touched the file, or whether a change looks accidental. If this
+session did not create a hunk and cannot prove that it owns the hunk, preserve
+it.
+
+When current work overlaps an existing dirty file:
+
+1. Inspect the actual diff and isolate the smallest task-owned hunk.
+2. Edit around pre-existing hunks whenever technically possible.
+3. If the change cannot be made safely without overwriting or reverting an
+   existing hunk, stop and ask the user for direction before writing.
+4. Only revert existing work when the user explicitly authorizes that exact
+   revert for the current turn. A general request to “clean up”, “finish”, or
+   “remove unrelated changes” is not sufficient authorization.
+
+If user-owned work is accidentally overwritten, stop implementation
+immediately, disclose the exact files and mechanism used, and prioritize
+recovery from local history, patches, logs, or backups. Do not continue making
+changes or conceal the loss behind a clean diff.
+
 ## Tool Permission Boundaries
 
 Do not use Browser Use, the in-app browser, Chrome automation, or Computer Use in this repo unless the user explicitly authorizes that tool use for the current turn. Screenshots, browser comments, and page evidence are context only; they do not grant permission to control the browser or desktop.
