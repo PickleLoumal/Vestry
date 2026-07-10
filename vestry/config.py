@@ -572,6 +572,18 @@ class Settings(BaseSettings):
         ),
     )
 
+    automation_root: str = Field(
+        default="~/.vestry/automations",
+        validation_alias=AliasChoices(
+            "automation_root",
+            "VESTRY_AUTOMATION_ROOT",
+        ),
+        description=(
+            "Local root for per-Automation memory.md files. Electron points "
+            "this at the app data home; the default is for API/dev runs."
+        ),
+    )
+
     proposal_store_backend: Literal["postgres", "memory"] = Field(
         default="postgres",
         validation_alias=AliasChoices(
