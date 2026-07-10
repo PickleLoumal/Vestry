@@ -147,9 +147,16 @@ interface SessionInfo {
   createdAt?: string
   displayAt?: string
   proposalKinds?: string[]
+  automationId?: string
+  automationName?: string
+  automationDeleted?: boolean
 }
 
 function normalizeSessionSummary(session: SessionSummary): SessionInfo {
+  const source = session as SessionSummary & {
+    automation_id?: string | null
+    automation_name?: string | null
+  }
   const title = session.title?.trim() || undefined
   const titleStatus: SessionTitleStatus = {
     title_status: session.title_status ?? 'ready',
@@ -165,6 +172,9 @@ function normalizeSessionSummary(session: SessionSummary): SessionInfo {
     titleStatus,
     displayAt: session.last_activity_at ?? session.title_updated_at ?? undefined,
     proposalKinds: session.proposal_kinds ?? [],
+    automationId: source.automation_id ?? undefined,
+    automationName: source.automation_name ?? undefined,
+    automationDeleted: source.automation_deleted ?? false,
   }
 }
 
@@ -173,6 +183,7 @@ interface ChatSessionSidebarProps {
   onSessionSelect: (sessionId: string) => void | Promise<void>
   onNewSession: () => void
   onSessionDeleted?: (sessionId: string) => void
+  onAutomationSelect?: (automationId: string) => void
   refreshTrigger?: number // Increment to force refresh
   searchQuery?: string
   dateFilter?: ChatSessionDateFilter
@@ -186,6 +197,7 @@ export function ChatSessionSidebar({
   onSessionSelect,
   onNewSession,
   onSessionDeleted,
+  onAutomationSelect,
   refreshTrigger = 0,
   searchQuery = '',
   dateFilter = 'all',
@@ -446,6 +458,39 @@ export function ChatSessionSidebar({
                   </span>
                 ))}
 
+                {session.automationId ? (
+                  <span
+                    className="shrink-0 rounded-[5px] bg-stone-100 px-1.5 py-0.5 text-[9px] font-medium leading-none text-stone-600"
+                    title={
+                      session.automationDeleted
+                        ? `Source deleted: ${session.automationName ?? 'Automation'}`
+                        : `From Automation: ${session.automationName ?? 'Automation'}`
+                    }
+                    onMouseDown={(event) => event.preventDefault()}
+                    onClick={(event) => {
+                      if (session.automationDeleted) return
+                      event.preventDefault()
+                      event.stopPropagation()
+                      onAutomationSelect?.(session.automationId as string)
+                    }}
+                    onKeyDown={(event) => {
+                      if (
+                        session.automationDeleted ||
+                        (event.key !== 'Enter' && event.key !== ' ')
+                      ) {
+                        return
+                      }
+                      event.preventDefault()
+                      event.stopPropagation()
+                      onAutomationSelect?.(session.automationId as string)
+                    }}
+                    role={session.automationDeleted ? undefined : 'link'}
+                    tabIndex={session.automationDeleted ? undefined : 0}
+                  >
+                    {session.automationDeleted ? 'Source deleted' : 'Automation'}
+                  </span>
+                ) : null}
+
                 <span
                   className={cn(
                     'shrink-0 text-[10px] tracking-tight transition-colors',
@@ -465,7 +510,7 @@ export function ChatSessionSidebar({
               'opacity-0 transition-opacity duration-150 group-hover:opacity-100 focus-within:opacity-100',
               isActive
                 ? 'bg-gradient-to-l from-[#ebebeb] via-[#ebebeb]/95 via-60% to-transparent'
-                : 'bg-gradient-to-l from-[#F7F7F7] via-[#F7F7F7]/95 via-60% to-transparent group-hover:from-[#eeeeee] group-hover:via-[#eeeeee]/95'
+                : 'bg-gradient-to-l from-[#F3F3F4] via-[#F3F3F4]/95 via-60% to-transparent group-hover:from-[#eeeeee] group-hover:via-[#eeeeee]/95'
             )}
           >
             <Button

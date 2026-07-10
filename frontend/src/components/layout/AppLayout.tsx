@@ -2,6 +2,7 @@ import { Button } from '@/components/ui/Button'
 import { Popover, PopoverContent, PopoverTrigger } from '@/components/ui/popover'
 import { useAdminAuth } from '@/contexts/AdminAuthContext'
 import { useUserAuth } from '@/contexts/UserAuthContext'
+import { useUnreadAutomationRuns } from '@/features/automations/hooks'
 import { formatLongLocalDateKey, useLocalDateKey } from '@/hooks/useLocalDateKey'
 import { cn } from '@/lib/utils'
 import {
@@ -35,6 +36,7 @@ import {
   TransactionHistoryIcon,
   WalletCardsIcon,
   WalletDone02Icon,
+  WorkflowCircle06Icon,
 } from '@hugeicons/core-free-icons'
 import { HugeiconsIcon } from '@hugeicons/react'
 import NumberFlow from '@number-flow/react'
@@ -69,6 +71,7 @@ type MenuItem = {
   /** Active only for exact `/chat` (not `/chat/reports`, etc.) */
   activeChatRoot?: boolean
   iconBadge?: boolean
+  badgeCount?: number
   /** Semantic pick for finance / quant workflows (Hugeicons icon object). */
   icon: SidebarIcon
 }
@@ -250,9 +253,11 @@ interface AppLayoutProps {
 function buildSidebarSections({
   showMemory,
   showTools,
+  unreadAutomationRuns,
 }: {
   showMemory: boolean
   showTools: boolean
+  unreadAutomationRuns: number
 }): SidebarSection[] {
   const configurationItems: MenuItem[] = [
     { text: 'Categories', href: '/categories', icon: Layers02Icon },
@@ -278,6 +283,12 @@ function buildSidebarSections({
           activeChatRoot: true,
         },
         { text: 'Chat History', href: '/chat/history', icon: TransactionHistoryIcon },
+        {
+          text: 'Automations',
+          href: '/automations',
+          icon: WorkflowCircle06Icon,
+          badgeCount: unreadAutomationRuns,
+        },
         { text: 'Agent Reports', href: '/chat/reports', comingSoon: true, icon: Task01Icon },
       ],
     },
@@ -639,6 +650,11 @@ function SidebarNavSections({
                     >
                       {item.text}
                     </span>
+                    {!collapsed && item.badgeCount ? (
+                      <span className="min-w-5 rounded-full bg-zinc-200 px-1.5 text-center text-[10px] font-medium tabular-nums text-zinc-700">
+                        {item.badgeCount > 99 ? '99+' : item.badgeCount}
+                      </span>
+                    ) : null}
                   </Link>
                 </li>
               )
@@ -732,6 +748,9 @@ function ChatHistorySecondaryPanel({
             onNewSession={handleNewSession}
             onSessionDeleted={handleSessionDeleted}
             onSessionSelect={handleSessionSelect}
+            onAutomationSelect={(automationId) =>
+              onFallbackNavigate(`/automations/${automationId}`)
+            }
             headerClassName="hidden"
             header={<div />}
           />
@@ -784,6 +803,9 @@ function ChatHistorySecondaryPanel({
                   onNewSession={handleNewSession}
                   onSessionDeleted={handleSessionDeleted}
                   onSessionSelect={handleSessionSelect}
+                  onAutomationSelect={(automationId) =>
+                    onFallbackNavigate(`/automations/${automationId}`)
+                  }
                   headerClassName="hidden"
                   header={<div />}
                 />
@@ -1122,9 +1144,16 @@ export function AppLayout({ marketData, marketLoading = false }: AppLayoutProps)
   // - authed -> respect the `curated_enabled` feature flag from /admin/auth/me.
   const showMemoryEntry = adminStatus === 'authed' ? Boolean(adminMe?.curated_enabled) : true
   const showToolsEntry = Boolean(me?.isAdmin)
+  const unreadAutomationRuns = useUnreadAutomationRuns()
+  const unreadAutomationRunCount = unreadAutomationRuns.data?.length ?? 0
   const sidebarSections = useMemo(
-    () => buildSidebarSections({ showMemory: showMemoryEntry, showTools: showToolsEntry }),
-    [showMemoryEntry, showToolsEntry]
+    () =>
+      buildSidebarSections({
+        showMemory: showMemoryEntry,
+        showTools: showToolsEntry,
+        unreadAutomationRuns: unreadAutomationRunCount,
+      }),
+    [showMemoryEntry, showToolsEntry, unreadAutomationRunCount]
   )
 
   const toggleMobileMenu = useCallback(() => {

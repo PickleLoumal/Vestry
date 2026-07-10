@@ -1,4 +1,4 @@
-import { render, screen, waitFor } from '@testing-library/react'
+import { fireEvent, render, screen, waitFor } from '@testing-library/react'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 
 import type { SessionSummary, SessionTitleStatus } from '@/shared/api/generated/model'
@@ -12,6 +12,9 @@ function sessionSummary({
   titleUpdatedAt = null,
   lastActivityAt = null,
   proposalKinds = [],
+  automationId = null,
+  automationName = null,
+  automationDeleted = false,
 }: {
   id: string
   title?: string | null
@@ -20,6 +23,9 @@ function sessionSummary({
   titleUpdatedAt?: string | null
   lastActivityAt?: string | null
   proposalKinds?: string[]
+  automationId?: string | null
+  automationName?: string | null
+  automationDeleted?: boolean
 }): SessionSummary {
   return Object.fromEntries([
     ['session_id', id],
@@ -30,6 +36,10 @@ function sessionSummary({
     ['title_updated_at', titleUpdatedAt],
     ['last_activity_at', lastActivityAt],
     ['proposal_kinds', proposalKinds],
+    ['source_kind', automationId ? 'automation' : null],
+    ['automation_id', automationId],
+    ['automation_name', automationName],
+    ['automation_deleted', automationDeleted],
   ]) as SessionSummary
 }
 
@@ -169,6 +179,39 @@ describe('ChatSessionSidebar', () => {
     })
 
     expect(screen.queryByText('Lunch log')).not.toBeInTheDocument()
+  })
+
+  it('links live Automation sources and labels deleted definitions', async () => {
+    const onAutomationSelect = vi.fn()
+    apiMocks.customFetch.mockResolvedValue([
+      sessionSummary({
+        id: 'automation-chat',
+        title: 'Morning brief · Attempt 1',
+        automationId: 'automation-1',
+        automationName: 'Morning brief',
+      }),
+      sessionSummary({
+        id: 'deleted-automation-chat',
+        title: 'Archived brief · Attempt 1',
+        automationId: 'automation-2',
+        automationName: 'Archived brief',
+        automationDeleted: true,
+      }),
+    ])
+
+    render(
+      <ChatSessionSidebar
+        currentSessionId=""
+        onSessionSelect={vi.fn()}
+        onNewSession={vi.fn()}
+        onAutomationSelect={onAutomationSelect}
+      />
+    )
+
+    await waitFor(() => expect(screen.getByText('Source deleted')).toBeInTheDocument())
+    fireEvent.click(screen.getByText('Automation'))
+
+    expect(onAutomationSelect).toHaveBeenCalledWith('automation-1')
   })
 
   it('shows a shimmer block while title generation is pending', async () => {

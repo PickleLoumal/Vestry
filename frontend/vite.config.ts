@@ -1,7 +1,7 @@
+import type { IncomingMessage } from 'node:http'
 import path from 'node:path'
 import react from '@vitejs/plugin-react'
 import { defineConfig } from 'vite'
-import type { IncomingMessage } from 'node:http'
 
 const apiProxyTarget = process.env.VESTRY_ADMIN_PROXY_TARGET || 'http://127.0.0.1:8000'
 const apiProxy = {
@@ -56,6 +56,8 @@ export default defineConfig({
       '/memory/dream': apiProxy,
       '/accounts/': apiProxy,
       '/agents': apiProxy,
+      '/automations': apiProxy,
+      '/automation-runs': apiProxy,
       '/budgets': apiProxy,
       '/categories': apiProxy,
       '/context': apiProxy,

@@ -77,6 +77,95 @@ const isRememberPermission = (permission: ToolPermissionState): boolean => {
   )
 }
 
+const isAutomationPermission = (permission: ToolPermissionState): boolean =>
+  permission.toolName === 'automation_manage'
+
+const automationActionTitle = (action: unknown) => {
+  const value = textValue(action) ?? 'change'
+  const labels: Record<string, string> = {
+    create: 'Create Automation',
+    update: 'Update Automation',
+    pause: 'Pause Automation',
+    resume: 'Resume Automation',
+    run_now: 'Run Automation now',
+    delete: 'Delete Automation',
+    mark_reviewed: 'Mark run reviewed',
+    reset_memory: 'Reset Automation memory',
+  }
+  return labels[value] ?? 'Change Automation'
+}
+
+const formatAutomationTime = (value: unknown) => {
+  const raw = textValue(value)
+  if (!raw) return null
+  const date = new Date(raw)
+  return Number.isNaN(date.getTime())
+    ? raw
+    : `${date.toLocaleString('en-HK', { timeZone: 'Asia/Hong_Kong' })} · ${raw}`
+}
+
+const AutomationPermissionPreview = ({ permission }: { permission: ToolPermissionState }) => {
+  const args = permission.arguments ?? {}
+  const capabilities = Array.isArray(args.enabled_tool_names)
+    ? args.enabled_tool_names.filter((value): value is string => typeof value === 'string')
+    : []
+  const skills = Array.isArray(args.skill_ids)
+    ? args.skill_ids.filter((value): value is string => typeof value === 'string')
+    : []
+  const schedule =
+    args.schedule_kind === 'cron'
+      ? `${String(args.cron_expression || '—')} · ${String(args.timezone || 'Asia/Hong_Kong')}`
+      : args.schedule_kind === 'once'
+        ? `${String(args.run_at || '—')} · ${String(args.timezone || 'Asia/Hong_Kong')}`
+        : null
+  const rows = [
+    ['Name', args.name],
+    ['Automation ID', args.automation_id],
+    ['Instruction', args.instruction],
+    ['Schedule', schedule],
+    ['First run', formatAutomationTime(args.first_run_at)],
+    ['Model', [args.provider, args.model].filter(Boolean).join(' · ') || null],
+    ['Skills', skills.length ? skills.join(', ') : null],
+    ['Capabilities', capabilities.length ? capabilities.join(', ') : null],
+    [
+      'Web search',
+      typeof args.web_search === 'boolean' ? (args.web_search ? 'Enabled' : 'Disabled') : null,
+    ],
+    ['Authorization', args.authorization_scope],
+  ].filter(
+    (row): row is [string, unknown] => row[1] !== null && row[1] !== undefined && row[1] !== ''
+  )
+
+  return (
+    <div className="px-5 py-4">
+      <dl className="divide-y divide-zinc-100 rounded-xl border border-zinc-100 bg-white">
+        {rows.map(([label, value]) => (
+          <div
+            key={label}
+            className="grid gap-1 px-4 py-3 sm:grid-cols-[9rem_minmax(0,1fr)] sm:gap-4"
+          >
+            <dt className="text-[12px] font-medium text-zinc-500">{label}</dt>
+            <dd className="min-w-0 whitespace-pre-wrap break-words text-[13px] leading-5 text-zinc-900">
+              {String(value)}
+            </dd>
+          </div>
+        ))}
+      </dl>
+      {args.action === 'delete' ? (
+        <p className="mt-3 rounded-lg bg-red-50 px-3 py-2 text-[11px] leading-4 text-red-700">
+          The definition will be deleted. Its memory.md will be archived locally and existing Chats
+          will remain.
+        </p>
+      ) : capabilities.length > 0 ? (
+        <p className="mt-3 rounded-lg bg-amber-50 px-3 py-2 text-[11px] leading-4 text-amber-800">
+          Capabilities that require interaction may pause an attempt until you authorize them in
+          Chat.
+        </p>
+      ) : null}
+    </div>
+  )
+}
+
 const RememberPermissionPreview = ({ permission }: { permission: ToolPermissionState }) => {
   const args = permission.arguments ?? {}
   const body = textValue(args.body)
@@ -239,10 +328,13 @@ export const PermissionRequestCard = ({ permission, onDecision }: PermissionCard
   const [pendingAction, setPendingAction] = useState<PendingAction>(null)
   const isPending = permission.status === 'pending'
   const isRemember = isRememberPermission(permission)
+  const isAutomation = isAutomationPermission(permission)
   const args = permission.arguments ?? {}
   const headerTitle = isRemember
     ? (textValue(args.title) ?? 'Memory update')
-    : 'Authorization request'
+    : isAutomation
+      ? automationActionTitle(args.action)
+      : 'Authorization request'
   const shouldShowReason = Boolean(
     permission.reason && permission.status !== 'allowed' && !isRemember
   )
@@ -281,6 +373,8 @@ export const PermissionRequestCard = ({ permission, onDecision }: PermissionCard
 
         {isRemember ? (
           <RememberPermissionPreview permission={permission} />
+        ) : isAutomation ? (
+          <AutomationPermissionPreview permission={permission} />
         ) : (
           <GenericPermissionPreview
             argumentEntries={argumentEntries}

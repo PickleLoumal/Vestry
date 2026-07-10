@@ -70,4 +70,38 @@ describe('ToolPermissionCard.permission', () => {
     expect(screen.queryByText('financial_state')).not.toBeInTheDocument()
     expect(screen.queryByText('Policy match · user-decision')).not.toBeInTheDocument()
   })
+
+  it('renders trusted Automation confirmation context before creation', () => {
+    const permission: ToolPermissionState = {
+      callId: 'call_automation',
+      toolName: 'automation_manage',
+      arguments: {
+        action: 'create',
+        name: 'Morning brief',
+        instruction: 'Review upcoming obligations.',
+        schedule_kind: 'cron',
+        cron_expression: '0 9 * * 1-5',
+        timezone: 'Asia/Hong_Kong',
+        first_run_at: '2026-07-13T01:00:00+00:00',
+        provider: 'xai',
+        model: 'grok-4.3-latest',
+        authorization_scope: 'Current user only (user-1)',
+        enabled_tool_names: ['ledger_read'],
+      },
+      decision: 'ask',
+      status: 'pending',
+      reason: 'Review this Automation change before it is applied.',
+      matchedRule: 'automation-mutation-confirmation',
+    }
+
+    render(<ToolPermissionCard permission={permission} onDecision={vi.fn()} />)
+
+    expect(screen.getByText('Create Automation')).toBeInTheDocument()
+    expect(screen.getByText('0 9 * * 1-5 · Asia/Hong_Kong')).toBeInTheDocument()
+    expect(screen.getByText(/2026-07-13T01:00:00\+00:00/)).toBeInTheDocument()
+    expect(screen.getByText('xai · grok-4.3-latest')).toBeInTheDocument()
+    expect(screen.getByText('Current user only (user-1)')).toBeInTheDocument()
+    expect(screen.getByText('ledger_read')).toBeInTheDocument()
+    expect(screen.queryByRole('textbox')).not.toBeInTheDocument()
+  })
 })

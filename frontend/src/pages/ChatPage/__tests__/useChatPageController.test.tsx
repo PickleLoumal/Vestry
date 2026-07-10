@@ -292,6 +292,59 @@ describe('useChatPageController (event-sourced subscriber)', () => {
     expect(newBoundId).toMatch(/^[0-9a-f]{8}-[0-9a-f]{4}-/)
   })
 
+  it('binds the requested standard Chat session from an automation deep-link', async () => {
+    storage[scopedChatStorageKey(SESSION_STORAGE_KEY, 'user-1')] = 'old-session'
+
+    const deepLinkWrapper = ({ children }: { children: ReactNode }) => (
+      <QueryClientProvider client={queryClient}>
+        <MemoryRouter initialEntries={['/chat?session=automation-session']}>
+          <ChatStreamProvider>{children}</ChatStreamProvider>
+        </MemoryRouter>
+      </QueryClientProvider>
+    )
+
+    const { useChatPageController } = await import('../useChatPageController')
+    const { result } = renderHook(() => useChatPageController(), { wrapper: deepLinkWrapper })
+
+    await waitFor(() => {
+      expect(client()?.connect).toHaveBeenCalledWith('automation-session', expect.anything())
+    })
+    expect(result.current.sessionId).toBe('automation-session')
+    expect(storage[scopedChatStorageKey(SESSION_STORAGE_KEY, 'user-1')]).toBe('automation-session')
+    expect(client()?.connect).not.toHaveBeenCalledWith('old-session', expect.anything())
+  })
+
+  it('switches to a session deep-link while Chat is already mounted', async () => {
+    storage[scopedChatStorageKey(SESSION_STORAGE_KEY, 'user-1')] = 'old-session'
+    let navigateTo: ((to: string) => void) | null = null
+    const NavGrabber = () => {
+      navigateTo = useNavigate()
+      return null
+    }
+    const mountedWrapper = ({ children }: { children: ReactNode }) => (
+      <QueryClientProvider client={queryClient}>
+        <MemoryRouter initialEntries={['/chat']}>
+          <NavGrabber />
+          <ChatStreamProvider>{children}</ChatStreamProvider>
+        </MemoryRouter>
+      </QueryClientProvider>
+    )
+
+    const { useChatPageController } = await import('../useChatPageController')
+    const { result } = renderHook(() => useChatPageController(), { wrapper: mountedWrapper })
+
+    await waitFor(() => {
+      expect(client()?.connect).toHaveBeenCalledWith('old-session', expect.anything())
+    })
+    act(() => {
+      navigateTo?.('/chat?session=automation-session')
+    })
+    await waitFor(() => {
+      expect(result.current.sessionId).toBe('automation-session')
+    })
+    expect(client()?.connect).toHaveBeenLastCalledWith('automation-session', expect.anything())
+  })
+
   it('rebuilds a stored session from replayed events (no REST history call)', async () => {
     storage[scopedChatStorageKey(SESSION_STORAGE_KEY, 'user-1')] = 'ev-session'
     mocks.customFetch.mockResolvedValue([])

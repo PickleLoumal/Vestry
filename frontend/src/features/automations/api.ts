@@ -1,0 +1,319 @@
+import { customFetch } from '@/shared/api'
+import type {
+  Automation,
+  AutomationAttempt,
+  AutomationExecutionConfig,
+  AutomationGrant,
+  AutomationGrantInference,
+  AutomationGrantInferenceInput,
+  AutomationMemory,
+  AutomationRun,
+  AutomationRunStatus,
+  AutomationSchedule,
+  AutomationSkill,
+  AutomationStatus,
+  AutomationToolCapability,
+  AutomationUpsertInput,
+} from './types'
+
+const AUTOMATIONS_BASE = '/automations'
+
+function isRecord(value: unknown): value is Record<string, unknown> {
+  return Boolean(value) && typeof value === 'object' && !Array.isArray(value)
+}
+
+function asRecord(value: unknown): Record<string, unknown> {
+  return isRecord(value) ? value : {}
+}
+
+function asString(value: unknown, fallback = ''): string {
+  return typeof value === 'string' ? value : fallback
+}
+
+function asNullableString(value: unknown): string | null {
+  return typeof value === 'string' && value ? value : null
+}
+
+function asStringArray(value: unknown): string[] {
+  return Array.isArray(value)
+    ? value.filter((item): item is string => typeof item === 'string')
+    : []
+}
+
+function normalizeSchedule(value: unknown): AutomationSchedule {
+  const raw = asRecord(value)
+  const kind = asString(raw.kind || raw.type || raw.schedule_type)
+  const timezone = asString(raw.timezone, 'UTC')
+  if (kind === 'once') {
+    return { kind: 'once', run_at: asString(raw.run_at), timezone }
+  }
+  return {
+    kind: 'cron',
+    expression: asString(raw.expression || raw.cron, '0 9 * * *'),
+    timezone,
+  }
+}
+
+function normalizeExecutionConfig(value: unknown): AutomationExecutionConfig {
+  const raw = asRecord(value)
+  return {
+    provider: asNullableString(raw.provider),
+    model: asNullableString(raw.model),
+    template_id: asNullableString(raw.template_id),
+    options: asRecord(raw.options),
+    web_search: Boolean(raw.web_search ?? raw.web_search_enabled),
+    skill_ids: asStringArray(raw.skill_ids || raw.skills),
+    enabled_tool_names: asStringArray(raw.enabled_tool_names || raw.enabled_tools || raw.tools),
+  }
+}
+
+function normalizeGrant(value: unknown): AutomationGrant | null {
+  const raw = asRecord(value)
+  const toolName = asString(raw.tool_name || raw.tool)
+  if (!toolName) return null
+  return {
+    tool_name: toolName,
+    actions: ['invoke'],
+    scope: asRecord(raw.scope || raw.resource_scope || raw.constraints),
+  }
+}
+
+function normalizeGrants(value: unknown): AutomationGrant[] {
+  if (!Array.isArray(value)) return []
+  return value.map(normalizeGrant).filter((grant): grant is AutomationGrant => grant !== null)
+}
+
+function normalizeAutomation(value: unknown): Automation {
+  const raw = asRecord(value)
+  const config = raw.execution_config ?? raw.config
+  const statusRaw = asString(raw.status)
+  const status: AutomationStatus =
+    statusRaw === 'paused' || statusRaw === 'completed' ? statusRaw : 'active'
+  return {
+    id: asString(raw.id),
+    user_id: asString(raw.user_id),
+    name: asString(raw.name, 'Untitled automation'),
+    instruction: asString(raw.instruction),
+    status,
+    schedule: normalizeSchedule(raw.schedule),
+    execution_config: normalizeExecutionConfig(config),
+    grants: normalizeGrants(raw.grants),
+    version: typeof raw.version === 'number' ? raw.version : 0,
+    next_run_at: asNullableString(raw.next_run_at),
+    consecutive_failures:
+      typeof raw.consecutive_failures === 'number' ? raw.consecutive_failures : 0,
+    pause_reason: asNullableString(raw.pause_reason),
+    created_at: asString(raw.created_at),
+    updated_at: asString(raw.updated_at),
+  }
+}
+
+function normalizeAutomationAttempt(value: unknown): AutomationAttempt {
+  const raw = asRecord(value)
+  const status = asString(raw.status) as AutomationAttempt['status']
+  const memoryStatus = asString(raw.memory_status, 'pending') as AutomationAttempt['memory_status']
+  return {
+    id: asString(raw.id),
+    run_id: asString(raw.run_id),
+    attempt_no: typeof raw.attempt_no === 'number' ? raw.attempt_no : 0,
+    chat_run_id: asString(raw.chat_run_id),
+    session_id: asString(raw.session_id),
+    status,
+    error: asNullableString(raw.error),
+    memory_status: memoryStatus,
+    memory_error: asNullableString(raw.memory_error),
+    memory_entry_at: asNullableString(raw.memory_entry_at),
+    started_at: asNullableString(raw.started_at),
+    completed_at: asNullableString(raw.completed_at),
+    created_at: asString(raw.created_at),
+    updated_at: asString(raw.updated_at),
+  }
+}
+
+function normalizeAutomationRun(value: unknown): AutomationRun {
+  const raw = asRecord(value)
+  const statusRaw = asString(raw.status)
+  const allowedStatuses: AutomationRunStatus[] = [
+    'queued',
+    'running',
+    'needs_approval',
+    'succeeded',
+    'failed',
+    'cancelled',
+  ]
+  const status = allowedStatuses.includes(statusRaw as AutomationRunStatus)
+    ? (statusRaw as AutomationRunStatus)
+    : 'failed'
+  const triggerRaw = asString(raw.trigger)
+  return {
+    id: asString(raw.id),
+    automation_id: asString(raw.automation_id),
+    automation_name: asNullableString(raw.automation_name || raw.name),
+    user_id: asString(raw.user_id),
+    trigger: triggerRaw === 'manual' ? 'manual' : 'scheduled',
+    status,
+    scheduled_for: asNullableString(raw.scheduled_for || raw.scheduled_at),
+    reviewed_at: asNullableString(raw.reviewed_at),
+    error: asNullableString(raw.error),
+    attempts: Array.isArray(raw.attempts) ? raw.attempts.map(normalizeAutomationAttempt) : [],
+    attempt_count: typeof raw.attempt_count === 'number' ? raw.attempt_count : 0,
+    coalesced_count: typeof raw.coalesced_count === 'number' ? raw.coalesced_count : 0,
+    created_at: asString(raw.created_at),
+    updated_at: asString(raw.updated_at),
+  }
+}
+
+function listPayload(value: unknown, keys: string[]): unknown[] {
+  if (Array.isArray(value)) return value
+  const raw = asRecord(value)
+  for (const key of keys) {
+    if (Array.isArray(raw[key])) return raw[key]
+  }
+  return []
+}
+
+export async function listAutomations(): Promise<Automation[]> {
+  const raw = await customFetch<unknown>(AUTOMATIONS_BASE, { method: 'GET' })
+  return listPayload(raw, ['items', 'automations']).map(normalizeAutomation)
+}
+
+export async function getAutomation(automationId: string): Promise<Automation> {
+  const raw = await customFetch<unknown>(
+    `${AUTOMATIONS_BASE}/${encodeURIComponent(automationId)}`,
+    { method: 'GET' }
+  )
+  return normalizeAutomation(raw)
+}
+
+export async function listAutomationRuns(automationId: string): Promise<AutomationRun[]> {
+  const raw = await customFetch<unknown>(
+    `${AUTOMATIONS_BASE}/${encodeURIComponent(automationId)}/runs`,
+    { method: 'GET' }
+  )
+  return listPayload(raw, ['items', 'runs']).map(normalizeAutomationRun)
+}
+
+export async function getAutomationMemory(automationId: string): Promise<AutomationMemory> {
+  const raw = asRecord(
+    await customFetch<unknown>(`${AUTOMATIONS_BASE}/${encodeURIComponent(automationId)}/memory`, {
+      method: 'GET',
+    })
+  )
+  return {
+    automation_id: asString(raw.automation_id, automationId),
+    content: asString(raw.content),
+  }
+}
+
+export async function resetAutomationMemory(automationId: string): Promise<AutomationMemory> {
+  const raw = asRecord(
+    await customFetch<unknown>(
+      `${AUTOMATIONS_BASE}/${encodeURIComponent(automationId)}/memory/reset`,
+      { method: 'POST' }
+    )
+  )
+  return {
+    automation_id: asString(raw.automation_id, automationId),
+    content: asString(raw.content),
+  }
+}
+
+export async function createAutomation(input: AutomationUpsertInput): Promise<Automation> {
+  const raw = await customFetch<unknown>(AUTOMATIONS_BASE, { method: 'POST', body: input })
+  return normalizeAutomation(raw)
+}
+
+export async function updateAutomation(
+  automationId: string,
+  input: AutomationUpsertInput
+): Promise<Automation> {
+  const raw = await customFetch<unknown>(
+    `${AUTOMATIONS_BASE}/${encodeURIComponent(automationId)}`,
+    {
+      method: 'PATCH',
+      body: input,
+    }
+  )
+  return normalizeAutomation(raw)
+}
+
+export async function deleteAutomation(automationId: string): Promise<void> {
+  await customFetch<void>(`${AUTOMATIONS_BASE}/${encodeURIComponent(automationId)}`, {
+    method: 'DELETE',
+  })
+}
+
+export async function runAutomationNow(automationId: string): Promise<void> {
+  await customFetch<unknown>(`${AUTOMATIONS_BASE}/${encodeURIComponent(automationId)}/run-now`, {
+    method: 'POST',
+  })
+}
+
+export async function pauseAutomation(automationId: string): Promise<void> {
+  await customFetch<unknown>(`${AUTOMATIONS_BASE}/${encodeURIComponent(automationId)}/pause`, {
+    method: 'POST',
+  })
+}
+
+export async function resumeAutomation(automationId: string): Promise<void> {
+  await customFetch<unknown>(`${AUTOMATIONS_BASE}/${encodeURIComponent(automationId)}/resume`, {
+    method: 'POST',
+  })
+}
+
+export async function inferAutomationGrants(
+  input: AutomationGrantInferenceInput
+): Promise<AutomationGrantInference> {
+  const raw = asRecord(
+    await customFetch<unknown>(`${AUTOMATIONS_BASE}/grants/infer`, {
+      method: 'POST',
+      body: input,
+    })
+  )
+  return {
+    grants: normalizeGrants(raw.grants || raw.items),
+    requires_confirmation: raw.requires_confirmation !== false,
+  }
+}
+
+export async function listUnreadAutomationRuns(): Promise<AutomationRun[]> {
+  const raw = await customFetch<unknown>('/automation-runs?review=unread', { method: 'GET' })
+  return listPayload(raw, ['items', 'runs']).map(normalizeAutomationRun)
+}
+
+export async function markAutomationRunReviewed(runId: string): Promise<void> {
+  await customFetch<unknown>(`/automation-runs/${encodeURIComponent(runId)}/mark-reviewed`, {
+    method: 'POST',
+  })
+}
+
+export async function listAutomationSkills(): Promise<AutomationSkill[]> {
+  const raw = await customFetch<unknown>('/agents/skills/catalog', { method: 'GET' })
+  return listPayload(raw, ['items'])
+    .map(asRecord)
+    .map((item) => ({
+      id: asString(item.id),
+      display_name: asString(item.display_name || item.name || item.id),
+      description: asString(item.description || item.when_to_use),
+      allowed_tools: asStringArray(item.allowed_tools),
+    }))
+    .filter((item) => Boolean(item.id))
+}
+
+export async function listAutomationToolCapabilities(): Promise<AutomationToolCapability[]> {
+  const raw = await customFetch<unknown>(`${AUTOMATIONS_BASE}/tools/catalog`, { method: 'GET' })
+  return listPayload(raw, ['items'])
+    .map(asRecord)
+    .map((item) => ({
+      name: asString(item.name),
+      display_name: asString(item.display_name || item.name),
+      description: asString(item.description),
+      group: asString(item.group, 'Other'),
+      is_read_only: Boolean(item.is_read_only),
+      requires_user_interaction: Boolean(item.requires_user_interaction),
+      is_executable: Boolean(item.is_executable),
+    }))
+    .filter((item) => Boolean(item.name))
+}
+
+export { normalizeAutomation, normalizeAutomationAttempt, normalizeAutomationRun }

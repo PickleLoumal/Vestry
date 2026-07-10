@@ -58,6 +58,16 @@ function chatLocationWantsFreshSession(search: string) {
   return q.get('new') === '1' || q.get('new') === 'true'
 }
 
+function chatLocationPrefill(search: string) {
+  const value = new URLSearchParams(search).get('prefill')?.trim()
+  return value ? value.slice(0, 50_000) : ''
+}
+
+export function chatLocationSessionId(search: string) {
+  const value = new URLSearchParams(search).get('session')?.trim()
+  return value ? value.slice(0, 256) : null
+}
+
 function draftStorageKey(sessionId: string, userId: string | null | undefined) {
   return scopedChatStorageKey(`${CHAT_DRAFT_PREFIX}${sessionId}`, userId)
 }
@@ -93,14 +103,14 @@ export function useChatPageController() {
   })
   const [webSearchEnabled, setWebSearchEnabled] = useState(false)
 
-  const initialSessionId = useMemo(
-    () => getStorageItem(activeSessionStorageKey),
-    [activeSessionStorageKey]
-  )
+  const initialSessionId = useMemo(() => {
+    return chatLocationSessionId(location.search) ?? getStorageItem(activeSessionStorageKey)
+  }, [activeSessionStorageKey, location.search])
   const [sessionId, setSessionId] = useState<string>(() => initialSessionId ?? crypto.randomUUID())
   const activeSessionIdRef = useRef(sessionId)
   const historyLoadVersionRef = useRef(0)
   const didBindInitialRef = useRef(false)
+  const handledSessionLinkRef = useRef<string | null>(null)
   const userIdRef = useRef(userId)
 
   // ── Resident transcript store subscription (single source of truth) ──────
@@ -230,11 +240,44 @@ export function useChatPageController() {
     didBindInitialRef.current = true
     // A ?new=1 deep-link is owned by the dedicated effect below (it also fires
     // when the query changes while the page stays mounted), so skip it here.
-    if (chatLocationWantsFreshSession(location.search)) {
+    if (chatLocationWantsFreshSession(location.search) || chatLocationSessionId(location.search)) {
       return
     }
     bindSession(sessionId, { fresh: !initialSessionId })
   }, [location.search, initialSessionId, sessionId, bindSession])
+
+  // Automation results and other product surfaces deep-link into the standard
+  // Chat runtime with `?session=<id>`. This works both on a cold mount and when
+  // Chat is already mounted, then strips the query so refreshes remain clean.
+  useEffect(() => {
+    const requestedSessionId = chatLocationSessionId(location.search)
+    if (!requestedSessionId) {
+      handledSessionLinkRef.current = null
+      return
+    }
+    if (
+      chatLocationWantsFreshSession(location.search) ||
+      handledSessionLinkRef.current === requestedSessionId
+    ) {
+      return
+    }
+    didBindInitialRef.current = true
+    handledSessionLinkRef.current = requestedSessionId
+    invalidateHistoryLoads()
+    setInput('')
+    setComposerMentions([])
+    setEditingMessageDraft(null)
+    setActiveSession(requestedSessionId)
+    bindSession(requestedSessionId)
+    navigate('/chat', { replace: true })
+  }, [
+    location.search,
+    bindSession,
+    invalidateHistoryLoads,
+    navigate,
+    setActiveSession,
+    setComposerMentions,
+  ])
 
   // "New session" deep-link (?new=1). The sidebar button navigates here while
   // ChatPage is ALREADY mounted, so this must react to live `location.search`
@@ -245,14 +288,16 @@ export function useChatPageController() {
     if (!chatLocationWantsFreshSession(location.search)) {
       return
     }
+    const prefill = chatLocationPrefill(location.search)
     didBindInitialRef.current = true
     const newId = crypto.randomUUID()
     invalidateHistoryLoads()
     setActiveSession(newId)
     bindSession(newId, { fresh: true })
-    setInput('')
+    setInput(prefill)
     setComposerMentions([])
     setEditingMessageDraft(null)
+    if (prefill) setComposerFocusKey((previous) => previous + 1)
     navigate('/chat', { replace: true })
   }, [
     location.search,

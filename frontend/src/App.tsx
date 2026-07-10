@@ -15,6 +15,8 @@ import {
   AccountDetailPage,
   AccountsPage,
   ArticlesPage,
+  AutomationsPage,
+  AutomationDetailPage,
   BloombergQuantPage,
   BudgetPage,
   BudgetingPage,
@@ -23,7 +25,6 @@ import {
   ChatPage,
   ChatSessionHistoryPage,
   DreamMemoryPage,
-  DreamRunDetailPage,
   GoalsPage,
   InstallmentsPage,
   LandingPage,
@@ -76,6 +77,8 @@ function AppContent() {
           <Route path="/goals" element={<GoalsPage />} />
           <Route path="/chat" element={<ChatPage />} />
           <Route path="/chat/history" element={<ChatSessionHistoryPage />} />
+          <Route path="/automations" element={<AutomationsPage />} />
+          <Route path="/automations/:id" element={<AutomationDetailPage />} />
           <Route path="/changelog" element={<ChangelogPage />} />
           <Route path="/accounts" element={<AccountsPage />} />
           <Route path="/accounts/:id" element={<AccountDetailPage />} />
@@ -89,7 +92,6 @@ function AppContent() {
           <Route path="/subscriptions/:id" element={<SubscriptionDetailPage />} />
           <Route path="/memory" element={<MemoryManagerPage />} />
           <Route path="/memory/dream" element={<DreamMemoryPage />} />
-          <Route path="/memory/dream/runs/:runId" element={<DreamRunDetailPage />} />
         </Route>
       </Route>
     </Routes>
