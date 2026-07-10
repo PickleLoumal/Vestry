@@ -39,7 +39,13 @@ import {
 import { HugeiconsIcon } from '@hugeicons/react'
 import NumberFlow from '@number-flow/react'
 import { AnimatePresence, motion } from 'framer-motion'
-import type { CSSProperties, KeyboardEvent, MouseEvent, PointerEvent } from 'react'
+import type {
+  CSSProperties,
+  KeyboardEvent,
+  MouseEvent,
+  MutableRefObject,
+  PointerEvent,
+} from 'react'
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { Link, Outlet, useLocation, useNavigate } from 'react-router-dom'
 import '@/components/ui/GlobalNav.css'
@@ -48,6 +54,11 @@ import type {
   AppLayoutChatOutletContext,
   ChatSessionPanelApi,
 } from '@/components/layout/appLayoutChatOutletContext'
+import {
+  type ElectronTitlebarGeometry,
+  type ElectronTitlebarRect,
+  resolveElectronTitlebarGeometry,
+} from '@/components/layout/electronTitlebarGeometry'
 
 type SidebarIcon = any
 
@@ -79,9 +90,62 @@ const SIDEBAR_WIDTH_STORAGE_KEY = 'vestry:app-sidebar-width'
 const SIDEBAR_DEFAULT_WIDTH = 248
 const SIDEBAR_MIN_WIDTH = 220
 const SIDEBAR_MAX_WIDTH = 360
+const SIDEBAR_TOGGLE_MS = 300
+/** Delay before dismissing the collapsed-desktop peek so the cursor can reach the panel. */
+const SIDEBAR_PEEK_CLOSE_MS = 160
+/** Left-edge hit target width while the desktop sidebar is collapsed. */
+const SIDEBAR_PEEK_EDGE_PX = 12
+/** Matches Tailwind `pl-2` — desktop shell gutter when the sidebar is fully hidden. */
+const DESKTOP_SHELL_GUTTER_PX = 8
+type WindowControlsOverlayLike = {
+  readonly visible?: boolean
+  getTitlebarAreaRect: () => ElectronTitlebarRect
+  addEventListener: (type: 'geometrychange', listener: () => void) => void
+  removeEventListener: (type: 'geometrychange', listener: () => void) => void
+}
+
+function getWindowControlsOverlay(): WindowControlsOverlayLike | null {
+  if (typeof window === 'undefined') return null
+  const overlay = (
+    window.navigator as Navigator & {
+      windowControlsOverlay?: WindowControlsOverlayLike
+    }
+  ).windowControlsOverlay
+  return overlay && typeof overlay.getTitlebarAreaRect === 'function' ? overlay : null
+}
 
 function clampSidebarWidth(width: number) {
   return Math.min(SIDEBAR_MAX_WIDTH, Math.max(SIDEBAR_MIN_WIDTH, Math.round(width)))
+}
+
+function readElectronTitlebarGeometry(): ElectronTitlebarGeometry {
+  if (typeof window === 'undefined') {
+    return resolveElectronTitlebarGeometry({ rect: null })
+  }
+  const overlay = getWindowControlsOverlay()
+  return resolveElectronTitlebarGeometry({
+    rect: overlay?.getTitlebarAreaRect() ?? null,
+    overlayVisible: overlay?.visible,
+  })
+}
+
+function useElectronTitlebarGeometry(enabled: boolean): ElectronTitlebarGeometry {
+  const [geometry, setGeometry] = useState(() => readElectronTitlebarGeometry())
+
+  useEffect(() => {
+    if (!enabled) return
+    const update = () => setGeometry(readElectronTitlebarGeometry())
+    update()
+    const overlay = getWindowControlsOverlay()
+    overlay?.addEventListener('geometrychange', update)
+    window.addEventListener('resize', update)
+    return () => {
+      overlay?.removeEventListener('geometrychange', update)
+      window.removeEventListener('resize', update)
+    }
+  }, [enabled])
+
+  return geometry
 }
 
 function readStoredSidebarWidth() {
@@ -372,18 +436,18 @@ function SidebarProfileFooter({
         aria-label={`Profile (${primary})`}
         className={cn(
           avatarFrameClass,
-          'outline-none ring-offset-[#F7F7F7] focus-visible:ring-2 focus-visible:ring-zinc-400'
+          'outline-none ring-offset-[#F3F3F4] focus-visible:ring-2 focus-visible:ring-zinc-400'
         )}
         onClick={onNavigate}
       >
         {avatarBody}
       </Link>
       <div className="min-w-0 flex-1">
-        <p className="truncate text-[13px] font-semibold tracking-[-0.02em] text-zinc-900">
+        <p className="truncate text-[13px] font-bold tracking-[-0.02em] text-zinc-900">
           {primary}
         </p>
         {subtitle ? (
-          <p className="truncate text-xs tracking-[-0.01em] text-zinc-500">{subtitle}</p>
+          <p className="truncate text-xs font-medium tracking-[-0.01em] text-zinc-500">{subtitle}</p>
         ) : null}
       </div>
       <Popover open={accountMenuOpen} onOpenChange={setAccountMenuOpen}>
@@ -505,7 +569,7 @@ function SidebarNavSections({
   collapsed?: boolean
 }) {
   return (
-    <div className="flex min-h-0 flex-1 flex-col gap-4 overflow-y-auto px-4 pb-3 pt-1">
+    <div className="flex min-h-0 flex-1 flex-col gap-4 overflow-y-auto px-4 pb-3 pt-3">
       {sections.map((section, sectionIndex) => (
         <div
           key={section.title ?? `sidebar-block-${sectionIndex}-${section.items[0]?.href}`}
@@ -537,7 +601,7 @@ function SidebarNavSections({
                     title={collapsed ? item.text : undefined}
                     aria-label={collapsed ? item.text : undefined}
                     className={cn(
-                      'flex min-h-8 select-none items-center gap-2.5 rounded-[10px] py-1 text-[13px] font-normal transition-colors duration-150',
+                      'flex min-h-8 select-none items-center gap-2 rounded-[10px] py-1 text-[13px] font-medium transition-colors duration-150',
                       !collapsed && '-ml-0.5 pr-2 pl-2.5',
                       collapsed && 'absolute -left-0.5 size-8 justify-center gap-0 px-0 py-0',
                       isActive
@@ -804,11 +868,7 @@ function AppLayoutTopBar({
   const row = allTickerItems[safeIndex]
 
   return (
-    <header
-      className={cn(
-        'relative flex h-10 w-full min-w-0 select-none items-center justify-between rounded-[10px] border border-zinc-200/50 bg-white/80 pl-4 pr-4 backdrop-blur-md'
-      )}
-    >
+    <header className="relative flex h-10 w-full min-w-0 select-none items-center justify-between rounded-[10px] border border-zinc-200/50 bg-white/80 pl-4 pr-4 backdrop-blur-md">
       <div className="relative z-10 flex min-w-0 flex-1 items-center gap-4">
         {/* Mobile toggle */}
         <button
@@ -881,6 +941,153 @@ function AppLayoutTopBar({
   )
 }
 
+type DesktopSidebarPeekApi = {
+  open: () => void
+  scheduleClose: () => void
+  close: () => void
+}
+
+/**
+ * Isolated peek layer: open/close state lives here so hover does not re-render
+ * AppLayout + Outlet (the main source of previous jank).
+ */
+function DesktopSidebarPeek({
+  apiRef,
+  sidebarWidth,
+  pathname,
+  sections,
+  chatHistoryOpen,
+  onNavigate,
+  onOpenChatHistory,
+}: {
+  apiRef: MutableRefObject<DesktopSidebarPeekApi | null>
+  sidebarWidth: number
+  pathname: string
+  sections: SidebarSection[]
+  chatHistoryOpen: boolean
+  onNavigate: () => void
+  onOpenChatHistory: () => void
+}) {
+  const [open, setOpen] = useState(false)
+  const [mounted, setMounted] = useState(false)
+  const closeTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null)
+
+  const clearCloseTimer = useCallback(() => {
+    if (closeTimerRef.current == null) return
+    clearTimeout(closeTimerRef.current)
+    closeTimerRef.current = null
+  }, [])
+
+  const openPeek = useCallback(() => {
+    clearCloseTimer()
+    setMounted(true)
+    setOpen(true)
+  }, [clearCloseTimer])
+
+  const closePeek = useCallback(() => {
+    clearCloseTimer()
+    setOpen(false)
+  }, [clearCloseTimer])
+
+  const scheduleClosePeek = useCallback(() => {
+    clearCloseTimer()
+    closeTimerRef.current = setTimeout(() => {
+      setOpen(false)
+      closeTimerRef.current = null
+    }, SIDEBAR_PEEK_CLOSE_MS)
+  }, [clearCloseTimer])
+
+  useEffect(() => {
+    apiRef.current = {
+      open: openPeek,
+      scheduleClose: scheduleClosePeek,
+      close: closePeek,
+    }
+    return () => {
+      apiRef.current = null
+    }
+  }, [apiRef, openPeek, scheduleClosePeek, closePeek])
+
+  useEffect(() => {
+    if (!open) return
+    const onKeyDown = (event: globalThis.KeyboardEvent) => {
+      if (event.key === 'Escape') closePeek()
+    }
+    window.addEventListener('keydown', onKeyDown)
+    return () => window.removeEventListener('keydown', onKeyDown)
+  }, [open, closePeek])
+
+  useEffect(() => () => clearCloseTimer(), [clearCloseTimer])
+
+  return (
+    <>
+      <div
+        aria-hidden
+        className="electron-no-drag pointer-events-auto fixed bottom-0 left-0 z-[240] hidden md:block"
+        style={{
+          top: 'max(env(titlebar-area-height, 40px), 40px)',
+          width: SIDEBAR_PEEK_EDGE_PX,
+        }}
+        onPointerEnter={openPeek}
+        onPointerLeave={scheduleClosePeek}
+      />
+      <button
+        type="button"
+        tabIndex={-1}
+        aria-label="Dismiss navigation"
+        aria-hidden={!open}
+        className={cn(
+          'electron-no-drag fixed inset-0 z-[245] hidden bg-black/20 md:block',
+          'transition-opacity duration-150 ease-out',
+          open ? 'pointer-events-auto opacity-100' : 'pointer-events-none opacity-0'
+        )}
+        onClick={closePeek}
+        onPointerEnter={scheduleClosePeek}
+      />
+      <aside
+        data-app-sidebar-peek
+        aria-label="Navigation"
+        aria-hidden={!open}
+        style={{
+          ['--app-sidebar-width' as string]: `${sidebarWidth}px`,
+          top: 'calc(max(env(titlebar-area-height, 40px), 40px) + 6px)',
+          width: 'min(var(--app-sidebar-width), calc(100vw - 28px))',
+          contain: 'layout paint style',
+          willChange: open ? 'transform' : 'auto',
+        }}
+        className={cn(
+          'electron-no-drag fixed bottom-2 left-2 z-[250] hidden flex-col overflow-hidden rounded-[12px] border border-zinc-200/80 bg-white md:flex',
+          'shadow-[0_8px_28px_rgba(0,0,0,0.12)]',
+          'transition-transform duration-150 ease-out',
+          open
+            ? 'pointer-events-auto translate-x-0'
+            : 'pointer-events-none -translate-x-[calc(100%+0.75rem)]'
+        )}
+        onPointerEnter={openPeek}
+        onPointerLeave={scheduleClosePeek}
+      >
+        {mounted ? (
+          <div className="flex h-full min-h-0 w-full min-w-0 flex-col pb-2">
+            <SidebarNavSections
+              pathname={pathname}
+              onNavigate={onNavigate}
+              onOpenChatHistory={onOpenChatHistory}
+              chatHistoryOpen={chatHistoryOpen}
+              sections={sections}
+              collapsed={false}
+            />
+            <SidebarProfileFooter
+              collapsed={false}
+              onNavigate={onNavigate}
+              onOpenChatHistory={onOpenChatHistory}
+            />
+          </div>
+        ) : null}
+      </aside>
+    </>
+  )
+}
+
 export function AppLayout({ marketData, marketLoading = false }: AppLayoutProps) {
   const [mobileMenuOpen, setMobileMenuOpen] = useState(false)
   const [sidebarCollapsed, setSidebarCollapsed] = useState(false)
@@ -889,6 +1096,7 @@ export function AppLayout({ marketData, marketLoading = false }: AppLayoutProps)
   const [chatSessionApi, setChatSessionApi] = useState<ChatSessionPanelApi | null>(null)
   const [chatHistoryPanelOpen, setChatHistoryPanelOpen] = useState(false)
   const sidebarResizeStartRef = useRef<{ startX: number; startWidth: number } | null>(null)
+  const sidebarPeekApiRef = useRef<DesktopSidebarPeekApi | null>(null)
   const [fallbackChatSessionId] = useState(() => {
     try {
       return localStorage.getItem(SESSION_STORAGE_KEY) ?? ''
@@ -906,6 +1114,7 @@ export function AppLayout({ marketData, marketLoading = false }: AppLayoutProps)
   const { status: adminStatus, me: adminMe } = useAdminAuth()
   const isDesktopShell =
     isLocalAppMode() || (typeof window !== 'undefined' && Boolean(window.vestryDesktop))
+  const titlebarGeometry = useElectronTitlebarGeometry(isDesktopShell)
   // Show the Memory entry whenever curated memory isn't *known* to be off.
   // - loading / unauthed / expired -> show it; clicking lands on /memory and
   //   RequireAdmin renders the inline login card. Without this, there is no
@@ -933,6 +1142,7 @@ export function AppLayout({ marketData, marketLoading = false }: AppLayoutProps)
   const handlePrimaryNavigate = useCallback(() => {
     setMobileMenuOpen(false)
     setChatHistoryPanelOpen(false)
+    sidebarPeekApiRef.current?.close()
   }, [])
 
   const handleFallbackChatNavigate = useCallback(
@@ -944,6 +1154,7 @@ export function AppLayout({ marketData, marketLoading = false }: AppLayoutProps)
 
   const toggleChatHistoryPanel = useCallback(() => {
     setMobileMenuOpen(false)
+    sidebarPeekApiRef.current?.close()
     const isChatRoute = location.pathname.startsWith('/chat')
     setChatHistoryPanelOpen((prev) => (isChatRoute ? !prev : true))
     if (!isChatRoute) {
@@ -975,6 +1186,7 @@ export function AppLayout({ marketData, marketLoading = false }: AppLayoutProps)
   )
 
   const toggleSidebarCollapsed = useCallback(() => {
+    sidebarPeekApiRef.current?.close()
     setSidebarCollapsed((prev) => !prev)
   }, [])
 
@@ -1064,8 +1276,25 @@ export function AppLayout({ marketData, marketLoading = false }: AppLayoutProps)
     '--app-sidebar-width': `${sidebarWidth}px`,
   } as CSSProperties
 
+  const mainColumnStyle: CSSProperties | undefined = isDesktopShell
+    ? {
+        paddingLeft: sidebarCollapsed ? DESKTOP_SHELL_GUTTER_PX : 0,
+        transition: sidebarResizing
+          ? undefined
+          : `padding-left ${SIDEBAR_TOGGLE_MS}ms ease-in-out`,
+      }
+    : undefined
+  const toolbarRowStyle: CSSProperties | undefined = isDesktopShell
+    ? {
+        paddingLeft: sidebarCollapsed ? titlebarGeometry.toolbarClearPx : 0,
+        transition: sidebarResizing
+          ? undefined
+          : `padding-left ${SIDEBAR_TOGGLE_MS}ms ease-in-out`,
+      }
+    : undefined
+
   return (
-    <div className="relative flex h-screen w-full overflow-hidden bg-[#F7F7F7] text-zinc-900 font-sans">
+    <div className="relative flex h-screen w-full overflow-hidden bg-[#F3F3F4] text-zinc-900 font-sans">
       {isDesktopShell ? (
         /* Titlebar shell: drag layer behind, toggle on top. Parent is
            pointer-events-none so only the drag strip + button receive hits —
@@ -1079,7 +1308,14 @@ export function AppLayout({ marketData, marketLoading = false }: AppLayoutProps)
             size="icon"
             aria-label={sidebarCollapsed ? 'Expand sidebar' : 'Collapse sidebar'}
             aria-expanded={!sidebarCollapsed}
+            style={{ left: titlebarGeometry.toggleLeftPx }}
             onClick={toggleSidebarCollapsed}
+            onPointerEnter={() => {
+              if (sidebarCollapsed) sidebarPeekApiRef.current?.open()
+            }}
+            onPointerLeave={() => {
+              if (sidebarCollapsed) sidebarPeekApiRef.current?.scheduleClose()
+            }}
             className="electron-no-drag electron-titlebar-toggle-pos pointer-events-auto absolute z-[1] size-8 rounded-[9px] bg-transparent text-zinc-500 hover:bg-zinc-200/50 hover:text-zinc-900 aria-expanded:bg-transparent aria-expanded:text-zinc-500"
           >
             <HugeiconsIcon
@@ -1089,6 +1325,17 @@ export function AppLayout({ marketData, marketLoading = false }: AppLayoutProps)
             />
           </Button>
         </div>
+      ) : null}
+      {isDesktopShell && sidebarCollapsed ? (
+        <DesktopSidebarPeek
+          apiRef={sidebarPeekApiRef}
+          sidebarWidth={sidebarWidth}
+          pathname={location.pathname}
+          sections={sidebarSections}
+          chatHistoryOpen={chatHistoryPanelOpen}
+          onNavigate={handlePrimaryNavigate}
+          onOpenChatHistory={toggleChatHistoryPanel}
+        />
       ) : null}
       {/* ==========================================
           SIDEBAR (Persistent on Desktop, Drawer on Mobile)
@@ -1111,7 +1358,7 @@ export function AppLayout({ marketData, marketLoading = false }: AppLayoutProps)
           style={sidebarStyle}
           className={cn(
             // z-50: mobile drawer above scrim; md:z-0: flex sibling must not stack above main (static flex items still use z-index)
-            'fixed inset-y-0 left-0 z-50 flex w-[min(var(--app-sidebar-width),calc(100vw-28px))] flex-col overflow-hidden bg-[#F7F7F7] transition-[width,transform] duration-300 ease-in-out md:static md:z-0 md:translate-x-0 md:relative',
+            'fixed inset-y-0 left-0 z-50 flex w-[min(var(--app-sidebar-width),calc(100vw-28px))] flex-col overflow-hidden bg-[#F3F3F4] transition-[width,transform] ease-in-out md:static md:z-0 md:translate-x-0 md:relative',
             isDesktopShell ? 'pt-14 md:pt-0' : 'pt-14',
             // Desktop shell: collapse means fully hidden (Linear-style); web keeps the icon rail.
             sidebarCollapsed
@@ -1119,7 +1366,7 @@ export function AppLayout({ marketData, marketLoading = false }: AppLayoutProps)
                 ? 'md:w-0'
                 : 'md:w-[65px]'
               : 'md:w-[var(--app-sidebar-width)]',
-            sidebarResizing && 'transition-transform md:transition-none',
+            sidebarResizing ? 'transition-transform md:transition-none' : 'duration-300',
             mobileMenuOpen ? 'translate-x-0' : '-translate-x-full md:translate-x-0'
           )}
         >
@@ -1156,7 +1403,7 @@ export function AppLayout({ marketData, marketLoading = false }: AppLayoutProps)
             onKeyDown={handleSidebarResizeKeyDown}
             className={cn(
               'electron-no-drag group absolute right-0 top-0 z-[120] hidden h-full w-2 cursor-col-resize touch-none items-stretch justify-center outline-none md:flex',
-              'focus-visible:ring-2 focus-visible:ring-zinc-400 focus-visible:ring-offset-2 focus-visible:ring-offset-[#F7F7F7]',
+              'focus-visible:ring-2 focus-visible:ring-zinc-400 focus-visible:ring-offset-2 focus-visible:ring-offset-[#F3F3F4]',
               sidebarCollapsed && 'pointer-events-none opacity-0',
               sidebarResizing && 'cursor-col-resize'
             )}
@@ -1179,19 +1426,24 @@ export function AppLayout({ marketData, marketLoading = false }: AppLayoutProps)
                 'md:w-[var(--app-sidebar-width)] md:min-w-[var(--app-sidebar-width)]'
             )}
           >
-            <SidebarNavSections
-              pathname={location.pathname}
-              onNavigate={handlePrimaryNavigate}
-              onOpenChatHistory={toggleChatHistoryPanel}
-              chatHistoryOpen={chatHistoryPanelOpen}
-              sections={sidebarSections}
-              collapsed={sidebarCollapsed && !isDesktopShell}
-            />
-            <SidebarProfileFooter
-              collapsed={sidebarCollapsed && !isDesktopShell}
-              onNavigate={handlePrimaryNavigate}
-              onOpenChatHistory={toggleChatHistoryPanel}
-            />
+            {/* Collapsed desktop: nav lives in DesktopSidebarPeek only. */}
+            {!(isDesktopShell && sidebarCollapsed) ? (
+              <>
+                <SidebarNavSections
+                  pathname={location.pathname}
+                  onNavigate={handlePrimaryNavigate}
+                  onOpenChatHistory={toggleChatHistoryPanel}
+                  chatHistoryOpen={chatHistoryPanelOpen}
+                  sections={sidebarSections}
+                  collapsed={sidebarCollapsed && !isDesktopShell}
+                />
+                <SidebarProfileFooter
+                  collapsed={sidebarCollapsed && !isDesktopShell}
+                  onNavigate={handlePrimaryNavigate}
+                  onOpenChatHistory={toggleChatHistoryPanel}
+                />
+              </>
+            ) : null}
           </div>
         </aside>
 
@@ -1199,32 +1451,28 @@ export function AppLayout({ marketData, marketLoading = false }: AppLayoutProps)
           MAIN CONTENT AREA (Outlet)
           ========================================== */}
         <div
-          className={cn(
-            'relative z-0 flex min-h-0 min-w-0 flex-1 flex-col bg-[#F7F7F7] pr-2 pb-2 md:z-10',
-            // Collapsed desktop shell: sidebar gutter is gone, mirror the right padding.
-            isDesktopShell && sidebarCollapsed && 'md:pl-2'
-          )}
+          style={mainColumnStyle}
+          className="relative z-0 flex min-h-0 min-w-0 flex-1 flex-col bg-[#F3F3F4] pr-2 pb-2 md:z-10"
         >
           {/* TopBar: high z on desktop so flex sidebar never paints over the date strip; mobile stays below drawer (z-50) */}
-          <div className="relative z-40 shrink-0 overflow-visible pt-2.5 pb-0 md:z-[100]">
+          <div
+            className={cn(
+              'relative z-40 shrink-0 overflow-visible pb-0 md:z-[100]',
+              // Desktop: small inset so h-10 chips clear the window edge while
+              // still sitting in the titlebar band with traffic lights / toggle.
+              isDesktopShell ? 'pt-[3px]' : 'pt-2.5'
+            )}
+          >
             <div
+              style={toolbarRowStyle}
               className={cn(
-                'mb-3.5 flex w-full min-w-0 flex-row items-center',
-                // Animate the clearance padding with the SAME duration/easing as
-                // the sidebar width so the two stay in sync on toggle. Without
-                // this the padding drops to 0 instantly while the sidebar is
-                // still animating, so the toolbar snaps to the far-left (under
-                // the traffic lights) and only slides back as the sidebar grows.
-                isDesktopShell &&
-                  !sidebarResizing &&
-                  'transition-[padding] duration-300 ease-in-out',
-                // Clear the native traffic lights + persistent toggle via
-                // OS-reported geometry when the sidebar is fully collapsed.
-                // (No md: variant needed — the Electron window is always >= md.)
-                isDesktopShell && sidebarCollapsed && 'electron-titlebar-clear'
+                'flex w-full min-w-0 flex-row items-center',
+                isDesktopShell ? 'mb-1' : 'mb-3.5'
               )}
             >
-              <div className="electron-no-drag flex min-w-0 w-full max-w-[479px] shrink-0 items-center">
+              {/* z above the absolute titlebar drag strip (z-300) so chips stay
+                  hoverable/clickable; the strip remains for empty-area dragging. */}
+              <div className="electron-no-drag relative z-[310] flex min-w-0 w-full max-w-[479px] shrink-0 items-center">
                 <AppLayoutTopBar
                   currentDate={currentDate}
                   env={env}
@@ -1240,7 +1488,7 @@ export function AppLayout({ marketData, marketLoading = false }: AppLayoutProps)
                   isDesktopShell && 'electron-drag-region'
                 )}
               />
-              <AppLayoutSpendToolbar className="electron-no-drag hidden w-auto min-w-0 shrink-0 md:flex" />
+              <AppLayoutSpendToolbar className="electron-no-drag relative z-[310] hidden h-10 w-auto min-w-0 shrink-0 md:flex" />
             </div>
           </div>
 

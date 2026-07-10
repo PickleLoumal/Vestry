@@ -26,6 +26,11 @@ let mainWindow: BrowserWindow | null = null
 let sidecar: SidecarManager | null = null
 let shuttingDown = false
 
+// Matches the native inset used by Linear/Codex-style macOS window chrome.
+// Keep traffic-light geometry in the main process; renderer layout consumes
+// Electron's reported titlebar safe area instead of duplicating coordinates.
+const MACOS_TRAFFIC_LIGHT_POSITION = { x: 18, y: 13 }
+
 // ---------------------------------------------------------------------------
 // Single instance
 // ---------------------------------------------------------------------------
@@ -47,7 +52,7 @@ if (!app.requestSingleInstanceLock()) {
 
 const SPLASH_HTML = `data:text/html;charset=utf-8,${encodeURIComponent(`<!doctype html>
 <html><head><meta charset="utf-8"><style>
-  html,body{height:100%;margin:0;background:#F7F7F7;color:#18181b;
+  html,body{height:100%;margin:0;background:#F3F3F4;color:#18181b;
     font:15px/1.5 -apple-system,BlinkMacSystemFont,"Segoe UI",sans-serif;
     display:flex;align-items:center;justify-content:center;
     -webkit-app-region:drag;-webkit-user-select:none;user-select:none}
@@ -71,13 +76,19 @@ function createWindow(): BrowserWindow {
     minWidth: 1024,
     minHeight: 640,
     show: false,
-    titleBarStyle: 'hidden',
-    // Window Controls Overlay: macOS centers the traffic lights vertically in
-    // this 60px titlebar and exposes env(titlebar-area-*) CSS variables, which
-    // the renderer uses to align its header — no hardcoded coordinates there.
-    // 60px matches the renderer toolbar centerline (10px pad + 40px bar).
-    titleBarOverlay: { height: 60 },
-    backgroundColor: '#F7F7F7',
+    // Use macOS' inset titlebar geometry instead of manually positioning the
+    // traffic lights. This is the native layout used by desktop apps with a
+    // compact, content-backed toolbar (for example Linear-style shells).
+    titleBarStyle: 'hiddenInset',
+    // Window Controls Overlay exposes env(titlebar-area-*) to the renderer so
+    // the sidebar toggle and toolbar clear the native controls responsively.
+    // hiddenInset keeps the native controls on the macOS system titlebar
+    // centerline, so the desktop renderer uses the same compact 40px row.
+    titleBarOverlay: { height: 40 },
+    ...(process.platform === 'darwin'
+      ? { trafficLightPosition: MACOS_TRAFFIC_LIGHT_POSITION }
+      : {}),
+    backgroundColor: '#F3F3F4',
     webPreferences: {
       preload: path.join(__dirname, 'preload.js'),
       contextIsolation: true,
