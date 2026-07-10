@@ -3187,6 +3187,8 @@ export interface components {
              * @enum {string}
              */
             status: "on_pace" | "reserve" | "deficit" | "past" | "future" | "no_budget";
+            /** Expected Amount */
+            expected_amount: number;
             /** Expected Pct */
             expected_pct: number;
             /** Actual Pct */
@@ -3197,20 +3199,57 @@ export interface components {
             reserve_amount: number;
             /** Deficit Amount */
             deficit_amount: number;
+            /**
+             * Expected Basis
+             * @enum {string}
+             */
+            expected_basis: "planned" | "historical_blend";
+            /** Historical Blend Weight */
+            historical_blend_weight: number;
+            /** Projected Month End Amount */
+            projected_month_end_amount?: number | null;
+            /** Projected Remaining Spend */
+            projected_remaining_spend: number;
+            /** Headroom Ratio */
+            headroom_ratio?: number | null;
             /** Eta Date */
             eta_date?: string | null;
             /** Eta Status */
             eta_status: string;
+            /**
+             * Eta Basis
+             * @enum {string}
+             */
+            eta_basis: "actual" | "historical" | "current_rate" | "none";
+            /**
+             * Projection Method
+             * @enum {string}
+             */
+            projection_method: "historical" | "current_rate";
             /** Historical Risk Pct */
             historical_risk_pct?: number | null;
             /** Historical Risk Band */
             historical_risk_band?: ("low" | "watch" | "high" | "critical") | null;
             /** Historical Sample Count */
             historical_sample_count: number;
+            /** Historical Expected Sample Count */
+            historical_expected_sample_count: number;
+            /** Historical Expected Required Sample Count */
+            historical_expected_required_sample_count: number;
             /** Historical Required Sample Count */
             historical_required_sample_count: number;
+            /** Historical Effective Sample Count */
+            historical_effective_sample_count: number;
             /** Historical Window Months */
             historical_window_months: number;
+            /** Historical Projected P25 Amount */
+            historical_projected_p25_amount?: number | null;
+            /** Historical Projected P50 Amount */
+            historical_projected_p50_amount?: number | null;
+            /** Historical Projected P75 Amount */
+            historical_projected_p75_amount?: number | null;
+            /** Historical Eta Date */
+            historical_eta_date?: string | null;
             /** Historical Unavailable Reason */
             historical_unavailable_reason?: string | null;
         };

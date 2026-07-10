@@ -15841,6 +15841,10 @@
             ],
             "title": "Status"
           },
+          "expected_amount": {
+            "type": "number",
+            "title": "Expected Amount"
+          },
           "expected_pct": {
             "type": "number",
             "title": "Expected Pct"
@@ -15861,6 +15865,44 @@
             "type": "number",
             "title": "Deficit Amount"
           },
+          "expected_basis": {
+            "type": "string",
+            "enum": [
+              "planned",
+              "historical_blend"
+            ],
+            "title": "Expected Basis"
+          },
+          "historical_blend_weight": {
+            "type": "number",
+            "title": "Historical Blend Weight"
+          },
+          "projected_month_end_amount": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Projected Month End Amount"
+          },
+          "projected_remaining_spend": {
+            "type": "number",
+            "title": "Projected Remaining Spend"
+          },
+          "headroom_ratio": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Headroom Ratio"
+          },
           "eta_date": {
             "anyOf": [
               {
@@ -15875,6 +15917,24 @@
           "eta_status": {
             "type": "string",
             "title": "Eta Status"
+          },
+          "eta_basis": {
+            "type": "string",
+            "enum": [
+              "actual",
+              "historical",
+              "current_rate",
+              "none"
+            ],
+            "title": "Eta Basis"
+          },
+          "projection_method": {
+            "type": "string",
+            "enum": [
+              "historical",
+              "current_rate"
+            ],
+            "title": "Projection Method"
           },
           "historical_risk_pct": {
             "anyOf": [
@@ -15908,13 +15968,69 @@
             "type": "integer",
             "title": "Historical Sample Count"
           },
+          "historical_expected_sample_count": {
+            "type": "integer",
+            "title": "Historical Expected Sample Count"
+          },
+          "historical_expected_required_sample_count": {
+            "type": "integer",
+            "title": "Historical Expected Required Sample Count"
+          },
           "historical_required_sample_count": {
             "type": "integer",
             "title": "Historical Required Sample Count"
           },
+          "historical_effective_sample_count": {
+            "type": "number",
+            "title": "Historical Effective Sample Count"
+          },
           "historical_window_months": {
             "type": "integer",
             "title": "Historical Window Months"
+          },
+          "historical_projected_p25_amount": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Historical Projected P25 Amount"
+          },
+          "historical_projected_p50_amount": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Historical Projected P50 Amount"
+          },
+          "historical_projected_p75_amount": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Historical Projected P75 Amount"
+          },
+          "historical_eta_date": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Historical Eta Date"
           },
           "historical_unavailable_reason": {
             "anyOf": [
@@ -15931,14 +16047,23 @@
         "type": "object",
         "required": [
           "status",
+          "expected_amount",
           "expected_pct",
           "actual_pct",
           "delta_pct",
           "reserve_amount",
           "deficit_amount",
+          "expected_basis",
+          "historical_blend_weight",
+          "projected_remaining_spend",
           "eta_status",
+          "eta_basis",
+          "projection_method",
           "historical_sample_count",
+          "historical_expected_sample_count",
+          "historical_expected_required_sample_count",
           "historical_required_sample_count",
+          "historical_effective_sample_count",
           "historical_window_months"
         ],
         "title": "BudgetPlanPace",
