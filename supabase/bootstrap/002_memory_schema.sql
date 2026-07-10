@@ -93,10 +93,79 @@ create table if not exists rag_user_skill_preferences (
     updated_at timestamptz default now()
 );
 
-create table if not exists rag_user_dream_preferences (
-    actor text primary key,
-    payload jsonb not null default '{}'::jsonb,
-    updated_at timestamptz default now()
+create table if not exists automations (
+    id uuid primary key default gen_random_uuid(),
+    user_id text not null,
+    name text not null,
+    instruction text not null,
+    status text not null default 'active'
+        check (status in ('active', 'paused', 'completed')),
+    schedule jsonb not null,
+    execution_config jsonb not null default '{}'::jsonb,
+    grants jsonb not null default '[]'::jsonb,
+    version integer not null default 1 check (version > 0),
+    next_run_at timestamptz,
+    consecutive_failures integer not null default 0
+        check (consecutive_failures >= 0),
+    pause_reason text,
+    created_at timestamptz not null default now(),
+    updated_at timestamptz not null default now(),
+    check (jsonb_typeof(schedule) = 'object'),
+    check (jsonb_typeof(execution_config) = 'object'),
+    check (jsonb_typeof(grants) = 'array')
+);
+
+create table if not exists automation_runs (
+    id uuid primary key default gen_random_uuid(),
+    automation_id uuid not null references automations(id) on delete cascade,
+    user_id text not null,
+    trigger text not null check (trigger in ('scheduled', 'manual')),
+    status text not null default 'queued'
+        check (status in (
+            'queued', 'running', 'needs_approval',
+            'succeeded', 'failed', 'cancelled'
+        )),
+    occurrence_key text not null,
+    scheduled_for timestamptz,
+    available_at timestamptz not null default now(),
+    instruction_snapshot text not null,
+    config_snapshot jsonb not null default '{}'::jsonb,
+    grants_snapshot jsonb not null default '[]'::jsonb,
+    definition_version integer not null default 1 check (definition_version > 0),
+    attempt_count integer not null default 0 check (attempt_count >= 0),
+    coalesced_count integer not null default 0 check (coalesced_count >= 0),
+    reviewed_at timestamptz,
+    error text,
+    lease_owner text,
+    lease_expires_at timestamptz,
+    started_at timestamptz,
+    completed_at timestamptz,
+    created_at timestamptz not null default now(),
+    updated_at timestamptz not null default now(),
+    unique (automation_id, occurrence_key),
+    check (jsonb_typeof(config_snapshot) = 'object'),
+    check (jsonb_typeof(grants_snapshot) = 'array')
+);
+
+create table if not exists automation_run_attempts (
+    id uuid primary key default gen_random_uuid(),
+    run_id uuid not null references automation_runs(id) on delete cascade,
+    user_id text not null,
+    attempt_no integer not null check (attempt_no > 0),
+    chat_run_id text not null unique,
+    status text not null default 'running'
+        check (status in (
+            'running', 'needs_approval', 'succeeded', 'failed', 'cancelled'
+        )),
+    lease_owner text not null,
+    lease_expires_at timestamptz not null,
+    heartbeat_at timestamptz not null,
+    error text,
+    started_at timestamptz not null default now(),
+    completed_at timestamptz,
+    created_at timestamptz not null default now(),
+    updated_at timestamptz not null default now(),
+    unique (run_id, attempt_no)
 );
 
 create table if not exists rag_dream_profile_blocks (
@@ -244,47 +313,6 @@ create table if not exists rag_memory_consolidation_log (
     updated_at timestamptz not null default now()
 );
 
-create table if not exists rag_memory_dream_runs (
-    id uuid primary key default gen_random_uuid(),
-    user_id text not null,
-    trigger text not null,
-    force boolean not null default false,
-    retry_of_run_id uuid references rag_memory_dream_runs(id),
-    status text not null,
-    current_phase text,
-    gate_status text,
-    gate_detail text,
-    sessions_since_last integer not null default 0,
-    inventory_size integer not null default 0,
-    profile_candidate_count integer not null default 0,
-    ops_proposed integer not null default 0,
-    ops_applied integer not null default 0,
-    deleted_ids uuid[] not null default '{}',
-    superseded_ids uuid[] not null default '{}',
-    rewritten_ids uuid[] not null default '{}',
-    validated_ops jsonb not null default '[]'::jsonb,
-    usage jsonb not null default '{}'::jsonb,
-    error text,
-    cancel_requested_at timestamptz,
-    cancel_reason text,
-    started_at timestamptz,
-    completed_at timestamptz,
-    created_at timestamptz not null default now(),
-    updated_at timestamptz not null default now()
-);
-
-create table if not exists rag_memory_dream_run_events (
-    id bigserial primary key,
-    run_id uuid not null references rag_memory_dream_runs(id) on delete cascade,
-    seq integer not null,
-    event text not null,
-    phase text,
-    message text not null,
-    payload jsonb not null default '{}'::jsonb,
-    created_at timestamptz not null default now(),
-    unique (run_id, seq)
-);
-
 create table if not exists rag_profile_signals (
     id uuid primary key default gen_random_uuid(),
     user_id text not null,
@@ -318,6 +346,13 @@ create index if not exists idx_chat_run_events_session_seq on chat_run_events (s
 create index if not exists idx_chat_run_events_user_session_seq on chat_run_events (user_id, session_id, global_seq);
 create index if not exists idx_chat_run_events_session_created on chat_run_events (session_id, created_at);
 create index if not exists idx_chat_run_events_run on chat_run_events (run_id, seq);
+create index if not exists idx_automations_owner_status_next on automations (user_id, status, next_run_at);
+create index if not exists idx_automation_runs_owner_created on automation_runs (user_id, created_at desc);
+create index if not exists idx_automation_runs_due on automation_runs (available_at, created_at) where status = 'queued';
+create unique index if not exists idx_automation_runs_one_queued on automation_runs (automation_id) where status = 'queued';
+create unique index if not exists idx_automation_runs_one_active on automation_runs (automation_id) where status in ('running', 'needs_approval');
+create index if not exists idx_automation_attempts_run on automation_run_attempts (run_id, attempt_no desc);
+create index if not exists idx_automation_attempts_expired_lease on automation_run_attempts (lease_expires_at) where status = 'running';
 create index if not exists idx_short_session on rag_memory_short (session_id);
 create index if not exists idx_short_session_created on rag_memory_short (session_id, created_at desc);
 create index if not exists idx_short_created on rag_memory_short (created_at desc);
@@ -334,10 +369,6 @@ create index if not exists idx_entity_name_type on rag_memory_entity (entity_nam
 create index if not exists idx_entity_tags on rag_memory_entity using gin (tags);
 create index if not exists idx_curated_user_type on rag_memory_curated (user_id, memory_type);
 create index if not exists idx_curated_user_active on rag_memory_curated (user_id) where superseded_by is null;
-create index if not exists idx_dream_runs_user_created on rag_memory_dream_runs (user_id, created_at desc);
-create index if not exists idx_dream_runs_active on rag_memory_dream_runs (user_id, status) where status in ('queued', 'running');
-create index if not exists idx_dream_run_events_run_seq on rag_memory_dream_run_events (run_id, seq);
-create unique index if not exists idx_dream_runs_one_legacy_per_user on rag_memory_dream_runs (user_id) where trigger = 'legacy';
 create unique index if not exists idx_profile_signals_unique_evidence on rag_profile_signals (user_id, signal_key, source_kind, source_id);
 create index if not exists idx_profile_signals_pending on rag_profile_signals (user_id, consolidated_at, observed_at desc) where consolidated_at is null;
 
@@ -382,19 +413,6 @@ as $$
     )
 $$;
 
-create or replace function current_user_owns_dream_run(target_run_id uuid)
-returns boolean
-language sql
-stable
-as $$
-    select exists (
-        select 1
-        from rag_memory_dream_runs
-        where id = target_run_id
-          and user_id = current_memory_user_id()
-    )
-$$;
-
 do $$
 declare
     table_name text;
@@ -404,13 +422,15 @@ begin
         'rag_knowledge',
         'rag_conversations',
         'rag_session_meta',
+        'automations',
+        'automation_runs',
+        'automation_run_attempts',
         'rag_dream_profile_blocks',
         'rag_dream_profile_revisions',
         'rag_interaction_feedback',
         'chat_run_events',
         'rag_memory_curated',
         'rag_memory_consolidation_log',
-        'rag_memory_dream_runs',
         'rag_profile_signals'
     ] loop
         execute format('alter table %I enable row level security', table_name);
@@ -434,6 +454,64 @@ with check (user_id = current_memory_user_id());
 create policy rag_session_meta_owner_all on rag_session_meta
 for all using (user_id = current_memory_user_id())
 with check (user_id = current_memory_user_id());
+
+create policy automations_owner_all on automations
+for all using (user_id = current_memory_user_id())
+with check (user_id = current_memory_user_id());
+
+create policy automation_runs_owner_all on automation_runs
+for all using (user_id = current_memory_user_id())
+with check (user_id = current_memory_user_id());
+
+create policy automation_run_attempts_owner_all on automation_run_attempts
+for all using (user_id = current_memory_user_id())
+with check (user_id = current_memory_user_id());
+
+create or replace function list_runnable_automation_user_ids(
+    at_time timestamptz,
+    max_users integer default 100
+)
+returns table(user_id text)
+language sql
+security definer
+set search_path = memory, pg_temp
+as $$
+    select candidate.user_id
+    from (
+        select definition.user_id
+        from automations as definition
+        where definition.status = 'active'
+          and definition.next_run_at is not null
+          and definition.next_run_at <= at_time
+        union
+        select run.user_id
+        from automation_runs as run
+        where run.status = 'queued'
+          and run.available_at <= at_time
+        union
+        select attempt.user_id
+        from automation_run_attempts as attempt
+        where attempt.status = 'running'
+          and attempt.lease_expires_at <= at_time
+    ) as candidate
+    where candidate.user_id is not null
+    order by candidate.user_id
+    limit least(greatest(max_users, 1), 1000)
+$$;
+
+revoke all on function list_runnable_automation_user_ids(
+    timestamptz, integer
+) from public;
+
+do $$
+begin
+    if exists (select 1 from pg_roles where rolname = 'vestry_memory') then
+        grant execute on function list_runnable_automation_user_ids(
+            timestamptz, integer
+        ) to vestry_memory;
+    end if;
+end
+$$;
 
 create policy rag_dream_profile_blocks_owner_all on rag_dream_profile_blocks
 for all using (user_id = current_memory_user_id())
@@ -459,10 +537,6 @@ create policy rag_memory_consolidation_log_owner_all on rag_memory_consolidation
 for all using (user_id = current_memory_user_id())
 with check (user_id = current_memory_user_id());
 
-create policy rag_memory_dream_runs_owner_all on rag_memory_dream_runs
-for all using (user_id = current_memory_user_id())
-with check (user_id = current_memory_user_id());
-
 create policy rag_profile_signals_owner_all on rag_profile_signals
 for all using (user_id = current_memory_user_id())
 with check (user_id = current_memory_user_id());
@@ -470,12 +544,6 @@ with check (user_id = current_memory_user_id());
 alter table rag_user_skill_preferences enable row level security;
 drop policy if exists rag_user_skill_preferences_owner_all on rag_user_skill_preferences;
 create policy rag_user_skill_preferences_owner_all on rag_user_skill_preferences
-for all using (actor = current_memory_user_id())
-with check (actor = current_memory_user_id());
-
-alter table rag_user_dream_preferences enable row level security;
-drop policy if exists rag_user_dream_preferences_owner_all on rag_user_dream_preferences;
-create policy rag_user_dream_preferences_owner_all on rag_user_dream_preferences
 for all using (actor = current_memory_user_id())
 with check (actor = current_memory_user_id());
 
@@ -496,9 +564,3 @@ drop policy if exists rag_memory_entity_owner_all on rag_memory_entity;
 create policy rag_memory_entity_owner_all on rag_memory_entity
 for all using (current_user_owns_memory_session(source_session_id))
 with check (current_user_owns_memory_session(source_session_id));
-
-alter table rag_memory_dream_run_events enable row level security;
-drop policy if exists rag_memory_dream_run_events_owner_all on rag_memory_dream_run_events;
-create policy rag_memory_dream_run_events_owner_all on rag_memory_dream_run_events
-for all using (current_user_owns_dream_run(run_id))
-with check (current_user_owns_dream_run(run_id));

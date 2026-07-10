@@ -560,6 +560,7 @@ class DreamRunner:
                 user_id=user_id,
                 candidates=profile_candidates,
                 input_evidence=input_evidence,
+                progress=progress,
             )
             profile_pending_failed = bool(profile_candidates) and profile_plan is None
             await emit(
@@ -1030,6 +1031,7 @@ class DreamRunner:
         user_id: str,
         candidates: list[ProfileClaimCandidate] | None = None,
         input_evidence: _DreamInputEvidence | None = None,
+        progress: Callable[[dict[str, Any]], Awaitable[None]] | None = None,
     ) -> _ProfileApplyPlan | None:
         if self._profile_signals is None:
             return None
@@ -1064,6 +1066,7 @@ class DreamRunner:
                 existing_profile_body=existing_profile.rendered_markdown,
                 recent_transaction_evidence=recent_transaction_evidence,
                 conversation_style_evidence=conversation_style_evidence,
+                progress=progress,
             )
         except Exception as exc:
             logger.warning(
@@ -1115,6 +1118,7 @@ class DreamRunner:
         existing_profile_body: str | None,
         recent_transaction_evidence: str | None = None,
         conversation_style_evidence: str | None = None,
+        progress: Callable[[dict[str, Any]], Awaitable[None]] | None = None,
     ) -> dict[str, Any] | None:
         resolved = self._provider_registry.resolve(
             provider=self._provider,
@@ -1131,6 +1135,7 @@ class DreamRunner:
                 f"{provider_name} provider is disabled; dream profile cannot run"
             )
 
+        started_at = time.monotonic()
         response = await client.create(
             model=self._resolved_model_name(resolved),
             input=[
@@ -1151,6 +1156,35 @@ class DreamRunner:
             max_output_tokens=_DEFAULT_DREAM_MAX_OUTPUT_TOKENS,
             text={"format": {"type": "json_schema", **PROFILE_DREAM_SCHEMA}},
         )
+        latency_ms = round((time.monotonic() - started_at) * 1000.0, 3)
+        if progress is not None:
+            provider_name = getattr(
+                getattr(resolved, "name", None),
+                "value",
+                self._provider,
+            )
+            try:
+                await progress(
+                    {
+                        "event": "profile_llm_completed",
+                        "phase": "profile",
+                        "message": "Dream profile model call completed",
+                        "payload": {
+                            "provider": str(provider_name),
+                            "model": self._resolved_model_name(resolved),
+                            "usage": self._extract_usage_payload(response),
+                            "latency_ms": latency_ms,
+                        },
+                    }
+                )
+            except Exception as exc:
+                logger.warning(
+                    "dream_progress_callback_failed",
+                    user_id=user_id,
+                    progress_event="profile_llm_completed",
+                    phase="profile",
+                    error=str(exc),
+                )
         text = self._extract_response_text(response)
         if not text:
             return None

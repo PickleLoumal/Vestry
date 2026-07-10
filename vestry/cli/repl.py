@@ -24,8 +24,7 @@ from prompt_toolkit.key_binding import KeyBindings
 from prompt_toolkit.layout import Layout
 from prompt_toolkit.layout.containers import ConditionalContainer, HSplit, VSplit, Window
 from prompt_toolkit.layout.controls import BufferControl, FormattedTextControl
-from prompt_toolkit.layout.dimension import Dimension
-from prompt_toolkit.layout.processors import BeforeInput, Processor, Transformation
+from prompt_toolkit.layout.processors import Processor, Transformation
 from prompt_toolkit.styles import Style
 from prompt_toolkit.auto_suggest import AutoSuggest, Suggestion
 from prompt_toolkit.widgets import Frame
@@ -107,7 +106,6 @@ _COMMANDS: list[tuple[str, str, str]] = [
     ("/query",  "/query [today|week|month]", "Query transactions"),
     ("/memory", "/memory [type]",            "List curated memories"),
     ("/forget", "/forget <id> [--force]",    "Delete a curated memory"),
-    ("/dream",  "/dream [--force]",          "Run memory consolidation"),
     ("/help",   "/help",                     "Show help"),
     ("/exit",   "/exit",                     "Quit"),
 ]
@@ -520,7 +518,7 @@ async def _dispatch(line: str, ledger_id: str | None, history: FileHistory) -> s
         if not rest:
             return "\n  [yellow]Usage: /book lunch 50[/]\n"
         return await _cmd_book(rest, ledger_id, history)
-    if cmd in ("/memory", "/forget", "/dream"):
+    if cmd in ("/memory", "/forget"):
         return await _cmd_memory_dispatch(cmd, rest)
     if not raw.startswith("/"):
         return await _cmd_book(raw, ledger_id, history)
@@ -528,21 +526,19 @@ async def _dispatch(line: str, ledger_id: str | None, history: FileHistory) -> s
 
 
 async def _cmd_memory_dispatch(cmd: str, args: str) -> str:
-    """Dispatch ``/memory`` / ``/forget`` / ``/dream`` from the REPL.
+    """Dispatch ``/memory`` / ``/forget`` from the REPL.
 
     Lazy-imports the curated-memory wiring so single-tenant operators
     who never enable the feature don't pay the extra cold-start cost.
     Returns a Rich-formatted line ready for ``console.print``.
     """
     from vestry.cli.slash_memory import (
-        cmd_dream,
         cmd_forget,
         cmd_memory,
     )
     from vestry.config import settings as _settings
     from vestry.presentation.dependencies.providers import (
         get_curated_memory_service,
-        get_langgraph_provider_registry,
         get_memory_service,
     )
 
@@ -565,16 +561,7 @@ async def _cmd_memory_dispatch(cmd: str, args: str) -> str:
             user_id=user_id, curated=curated, args=args
         )
     else:
-        if not _settings.dream_enabled:
-            return "\n  [red]/dream is disabled (dream_enabled=False)[/]\n"
-        result = await cmd_dream(
-            user_id=user_id,
-            curated=curated,
-            memory_service=memory_service,
-            provider_registry=get_langgraph_provider_registry(),
-            settings=_settings,
-            args=args,
-        )
+        raise AssertionError(f"unsupported memory command: {cmd}")
 
     colour = {
         "ok": "green",

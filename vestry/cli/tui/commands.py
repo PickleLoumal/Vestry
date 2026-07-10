@@ -57,7 +57,6 @@ def build_palette_commands() -> list[PaletteCommand]:
         PaletteCommand("/query", "Query transactions", "/query week"),
         PaletteCommand("/memory", "List curated memories", "/memory"),
         PaletteCommand("/forget", "Delete a curated memory", "/forget "),
-        PaletteCommand("/dream", "Run memory consolidation", "/dream"),
         PaletteCommand("/help", "Show available slash commands", "/help"),
         PaletteCommand("/exit", "Quit interactive TUI", "/exit"),
     ]

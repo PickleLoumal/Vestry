@@ -2,10 +2,9 @@
 
 from __future__ import annotations
 
-import asyncio
 from typing import Any
 
-from fastapi import HTTPException, Request
+from fastapi import HTTPException
 
 from vestry.application.services.memory_dream import MemoryDreamFacade
 from vestry.config import settings
@@ -21,15 +20,6 @@ def require_curated_enabled() -> None:
         raise HTTPException(
             status_code=409,
             detail="curated memory is disabled (use_curated_memory=False)",
-        )
-
-
-def require_dream_enabled() -> None:
-    require_curated_enabled()
-    if not settings.dream_enabled:
-        raise HTTPException(
-            status_code=409,
-            detail="dream is disabled (dream_enabled=False)",
         )
 
 
@@ -49,31 +39,11 @@ def require_memory_services() -> tuple[Any, Any]:
     return curated, memory
 
 
-def require_dream_job_service() -> Any:
-    from vestry.presentation.dependencies.providers import get_dream_job_service
-
-    service = get_dream_job_service()
-    if service is None:
-        raise HTTPException(
-            status_code=503,
-            detail="dream job service unavailable",
-        )
-    return service
-
-
-def get_memory_dream_facade(*, require_dream: bool = False) -> MemoryDreamFacade:
+def get_memory_dream_facade() -> MemoryDreamFacade:
     curated, memory = require_memory_services()
-    dream_jobs = require_dream_job_service() if require_dream else None
-    if dream_jobs is None and not require_dream:
-        try:
-            dream_jobs = require_dream_job_service()
-        except HTTPException:
-            dream_jobs = None
     return MemoryDreamFacade(
         curated=curated,
         memory=memory,
-        dream_jobs=dream_jobs,
-        settings=settings,
     )
 
 
@@ -123,12 +93,3 @@ def profile_candidate_to_item(candidate) -> ProfileClaimCandidateItem:
         confidence=candidate.confidence,
         metadata=candidate.metadata,
     )
-
-
-def track_background_task(request: Request, task: asyncio.Task[Any]) -> None:
-    tasks = getattr(request.app.state, "admin_background_tasks", None)
-    if tasks is None:
-        tasks = set()
-        request.app.state.admin_background_tasks = tasks
-    tasks.add(task)
-    task.add_done_callback(tasks.discard)

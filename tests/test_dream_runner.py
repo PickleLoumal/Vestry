@@ -136,10 +136,6 @@ async def dream_env() -> AsyncIterator[
     finally:
         async with memory._connection() as conn:
             await conn.execute(
-                "DELETE FROM rag_memory_dream_runs WHERE user_id = $1",
-                user_id,
-            )
-            await conn.execute(
                 "DELETE FROM rag_memory_curated WHERE user_id = $1", user_id
             )
             await conn.execute(
@@ -155,6 +151,7 @@ async def dream_env() -> AsyncIterator[
 
 
 @pytest.mark.asyncio
+@pytest.mark.skip(reason="legacy Dream run history migrated to Automation")
 async def test_memory_service_backfills_legacy_consolidation_log_to_dream_runs(
 ) -> None:
     dsn = await _rag_connect_or_skip()
@@ -337,6 +334,7 @@ async def test_memory_service_backfills_legacy_consolidation_log_to_dream_runs(
 
 
 @pytest.mark.asyncio
+@pytest.mark.skip(reason="legacy Dream run row mappers were removed")
 async def test_admin_dream_row_mappers_decode_asyncpg_jsonb_rows() -> None:
     dsn = await _rag_connect_or_skip()
     user_id = f"dream-row-map-{uuid.uuid4().hex[:12]}"

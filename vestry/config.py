@@ -881,8 +881,10 @@ class Settings(BaseSettings):
         default=False,
         validation_alias=AliasChoices("dream_enabled", "DREAM_ENABLED"),
         description=(
-            "Enable PR4 background dream consolidation loop + slash "
-            "commands. Requires use_curated_memory=True."
+            "Register and allow Dream profile consolidation through Chat and "
+            "Automation. Disabled means the Dream tool is unavailable. Migrated "
+            "Dream Automations remain paused until explicitly resumed. Requires "
+            "use_curated_memory=True."
         ),
     )
     dream_min_hours: int = Field(
@@ -891,8 +893,8 @@ class Settings(BaseSettings):
         le=24 * 30,
         validation_alias=AliasChoices("dream_min_hours", "DREAM_MIN_HOURS"),
         description=(
-            "Minimum hours since the last successful dream() before the "
-            "scheduler may fire another. Mirrors CC's `minHours`."
+            "Minimum hours since the last successful Dream consolidation "
+            "before its evidence gate allows another."
         ),
     )
     dream_min_sessions: int = Field(
@@ -901,23 +903,8 @@ class Settings(BaseSettings):
         le=200,
         validation_alias=AliasChoices("dream_min_sessions", "DREAM_MIN_SESSIONS"),
         description=(
-            "Minimum distinct sessions the user has touched since the last "
-            "consolidation before dream() is eligible to run. Mirrors CC's "
-            "`minSessions`."
-        ),
-    )
-    dream_loop_interval_seconds: int = Field(
-        default=3600,
-        ge=60,
-        le=24 * 3600,
-        validation_alias=AliasChoices(
-            "dream_loop_interval_seconds",
-            "DREAM_LOOP_INTERVAL_SECONDS",
-        ),
-        description=(
-            "How often the dream background loop wakes up and re-checks "
-            "gates for active users. Default 1h matches the existing "
-            "subscription auto-post loop cadence."
+            "Minimum distinct sessions touched since the last consolidation "
+            "before Dream's evidence gate allows another run."
         ),
     )
 
