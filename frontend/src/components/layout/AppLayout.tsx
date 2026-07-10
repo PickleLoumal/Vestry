@@ -289,7 +289,6 @@ function buildSidebarSections({
           icon: WorkflowCircle06Icon,
           badgeCount: unreadAutomationRuns,
         },
-        { text: 'Agent Reports', href: '/chat/reports', comingSoon: true, icon: Task01Icon },
       ],
     },
     {
