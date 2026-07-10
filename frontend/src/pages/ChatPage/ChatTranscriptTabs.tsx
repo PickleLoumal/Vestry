@@ -17,12 +17,16 @@ interface ChatTranscriptTabsProps {
 
 /**
  * Flat full-width transcript switcher (reference: minimal icon + label tabs, no pill chrome).
+ * Column width matches the answer transcript (`max-w-3xl` + shared page gutters).
  */
 export function ChatTranscriptTabs({ value, onChange }: ChatTranscriptTabsProps) {
   return (
     <nav className="w-full border-b border-zinc-200/80 bg-white" aria-label="Transcript view">
-      <div className="mx-auto flex max-w-6xl items-center px-8 md:px-16">
-        <div className="flex min-w-0 items-center gap-8 md:gap-10" role="tablist">
+      <div className="px-8 md:px-16">
+        <div
+          className="mx-auto flex w-full max-w-3xl min-w-0 items-center gap-8 md:gap-10"
+          role="tablist"
+        >
           {TABS.map(({ id, label, icon }) => {
             const selected = value === id
             const LucideTabIcon = typeof icon !== 'string' ? icon : null

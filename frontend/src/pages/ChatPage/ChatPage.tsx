@@ -549,8 +549,8 @@ export default function ChatPage() {
                       transcriptView === 'facts' ? 'z-[1]' : 'pointer-events-none invisible z-0'
                     )}
                   >
-                    <div className="mx-auto max-w-6xl px-8 pt-12 pb-12 md:px-16">
-                      <div className="max-w-5xl">
+                    <div className="px-8 pt-12 pb-12 md:px-16">
+                      <div className="mx-auto w-full max-w-3xl">
                         {latestStrategistMessage ? (
                           latestStrategistMessage.facts?.length ||
                           latestStrategistMessage.references?.length ? (
@@ -586,11 +586,13 @@ export default function ChatPage() {
                       transcriptView === 'sources' ? 'z-[1]' : 'pointer-events-none invisible z-0'
                     )}
                   >
-                    <div className="mx-auto max-w-6xl px-8 pt-12 pb-12 md:px-16">
-                      <ChatSourcesBrowsePanel
-                        entries={latestStrategistSourceEntries}
-                        turnUserPrompt={promptBeforeLatestStrategist}
-                      />
+                    <div className="px-8 pt-12 pb-12 md:px-16">
+                      <div className="mx-auto w-full max-w-3xl">
+                        <ChatSourcesBrowsePanel
+                          entries={latestStrategistSourceEntries}
+                          turnUserPrompt={promptBeforeLatestStrategist}
+                        />
+                      </div>
                     </div>
                   </div>
                 </div>
