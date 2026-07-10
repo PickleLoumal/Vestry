@@ -61,35 +61,6 @@ const DREAM_PROFILE = {
   updated_at: '2026-05-05T09:00:00Z',
 }
 
-const RUN = {
-  id: '33333333-3333-3333-3333-333333333333',
-  user_id: USER.id,
-  trigger: 'loop',
-  force: false,
-  retry_of_run_id: null,
-  status: 'applied',
-  current_phase: 'complete',
-  gate_status: 'ok',
-  gate_detail: null,
-  sessions_since_last: 5,
-  inventory_size: 1,
-  profile_candidate_count: 2,
-  ops_proposed: 1,
-  ops_applied: 1,
-  deleted_ids: [],
-  superseded_ids: [],
-  rewritten_ids: [],
-  validated_ops: [],
-  usage: {},
-  error: null,
-  cancel_requested_at: null,
-  cancel_reason: null,
-  started_at: '2026-05-05T09:00:00Z',
-  completed_at: '2026-05-05T09:01:00Z',
-  created_at: '2026-05-05T09:00:00Z',
-  updated_at: '2026-05-05T09:01:00Z',
-}
-
 function renderPage() {
   return renderWithClient(
     <MemoryRouter>
@@ -106,40 +77,6 @@ function baseRoutes(extra: Parameters<typeof makeFetchRouter>[0] = []) {
       match: (url: string) => url.endsWith('/auth/me'),
       handler: () => jsonResponse(200, USER),
     },
-    {
-      match: (url: string, init?: RequestInit) =>
-        url.includes('/memory/dream/status') && (init?.method ?? 'GET') === 'GET',
-      handler: () =>
-        jsonResponse(200, {
-          user_id: USER.id,
-          enabled: true,
-          mode: 'reasoning',
-          mode_options: ['fast', 'reasoning', 'gemini', 'gemini-thinking'],
-          provider: 'xai',
-          provider_model: 'grok-4.3-latest',
-          model: 'dream-model',
-          min_hours: 24,
-          min_sessions: 5,
-          loop_interval_seconds: 3600,
-          last_consolidated_at: '2026-05-05T09:00:00Z',
-          next_eligible_at: '2026-05-06T09:00:00Z',
-          gate_status: 'too_soon',
-          gate_detail: 'elapsed_hours=1.0 min=24.0',
-          sessions_since_last: 3,
-          inventory_size: 1,
-          profile_candidate_count: 2,
-          pending_signal_count: 7,
-          pending_candidate_count: 2,
-        }),
-    },
-    {
-      match: (url: string) => url.includes('/memory/dream/runs') && url.includes('status=active'),
-      handler: () => jsonResponse(200, { user_id: USER.id, count: 0, runs: [] }),
-    },
-    {
-      match: (url: string) => url.includes('/memory/dream/runs') && url.includes('limit=12'),
-      handler: () => jsonResponse(200, { user_id: USER.id, count: 1, runs: [RUN] }),
-    },
     ...extra,
   ]
 }
@@ -149,7 +86,7 @@ describe('DreamMemoryPage', () => {
     globalThis.fetch = ORIGINAL_FETCH
   })
 
-  it('renders the independent Dream profile and right-side Dream status', async () => {
+  it('keeps Dream profile editing and points runtime controls to Automations', async () => {
     const requestedUrls: string[] = []
     globalThis.fetch = makeFetchRouter([
       ...baseRoutes(),
@@ -170,15 +107,14 @@ describe('DreamMemoryPage', () => {
         'Prefers conservative cash buffers.'
       )
     )
-    expect(await screen.findByTestId('dream-status-panel')).toHaveTextContent('New evidence')
-    expect(screen.getByTestId('dream-run-history')).toHaveTextContent('Dream')
+    expect(await screen.findByText('Dream now runs through Automations')).toBeInTheDocument()
+    expect(screen.getByTestId('dream-automation-link')).toHaveAttribute('href', '/automations')
     expect(screen.queryByText('Memory manager')).not.toBeInTheDocument()
     expect(screen.queryByTestId('dream-profile-save')).not.toBeInTheDocument()
-    expect(screen.getByTestId(`dream-history-row-${RUN.id}`)).toHaveAttribute(
-      'href',
-      `/memory/dream/runs/${RUN.id}`
-    )
+    expect(screen.queryByTestId('dream-run-now')).not.toBeInTheDocument()
+    expect(screen.queryByTestId('dream-run-history')).not.toBeInTheDocument()
     expect(requestedUrls.some((url) => url.includes('/memory/curated'))).toBe(false)
+    expect(requestedUrls.some((url) => url.includes('/memory/dream/runs'))).toBe(false)
   })
 
   it('does not autosave an unchanged Dream profile after initial load', async () => {
@@ -225,8 +161,7 @@ describe('DreamMemoryPage', () => {
         handler: () => jsonResponse(200, DREAM_PROFILE),
       },
       {
-        match: (url, init) =>
-          url.includes('/memory/dream/profile') && init?.method === 'PATCH',
+        match: (url, init) => url.includes('/memory/dream/profile') && init?.method === 'PATCH',
         handler: async (_url, init) => {
           patchBody = JSON.parse(String(init?.body))
           return jsonResponse(200, {
@@ -295,14 +230,15 @@ describe('DreamMemoryPage', () => {
         expect(postBody).toMatchObject({
           base_revision_id: null,
         })
-        expect((postBody as { patches?: Array<{ key: string; content: string }> } | null)?.patches)
-          .toContainEqual(
-            expect.objectContaining({
-              key: 'cashflow_profile',
-              action: 'replace',
-              content: 'Initial profile.',
-            })
-          )
+        expect(
+          (postBody as { patches?: Array<{ key: string; content: string }> } | null)?.patches
+        ).toContainEqual(
+          expect.objectContaining({
+            key: 'cashflow_profile',
+            action: 'replace',
+            content: 'Initial profile.',
+          })
+        )
       },
       { timeout: 3500 }
     )
@@ -339,65 +275,5 @@ describe('DreamMemoryPage', () => {
       { timeout: 3500 }
     )
     expect(patchCalled).toBe(false)
-  })
-
-  it('starts a forced Dream run from Run now', async () => {
-    let runUrl = ''
-    globalThis.fetch = makeFetchRouter([
-      ...baseRoutes([
-        {
-          match: (url, init) => url.includes('/memory/dream/runs') && init?.method === 'POST',
-          handler: (url) => {
-            runUrl = url
-            return jsonResponse(200, {
-              run: { ...RUN, id: '55555555-5555-5555-5555-555555555555' },
-            })
-          },
-        },
-      ]),
-      {
-        match: (url) => url.includes('/memory/dream/profile'),
-        handler: () => jsonResponse(200, DREAM_PROFILE),
-      },
-    ])
-
-    renderPage()
-
-    fireEvent.click(await screen.findByTestId('dream-run-now'))
-
-    await waitFor(() => expect(runUrl).toContain('force=true'))
-  })
-
-  it('updates Dream model preference with chat model mode ids', async () => {
-    let patchBody: unknown = null
-    globalThis.fetch = makeFetchRouter([
-      ...baseRoutes([
-        {
-          match: (url, init) => url.includes('/memory/dream/status') && init?.method === 'PATCH',
-          handler: async (_url, init) => {
-            patchBody = JSON.parse(String(init?.body))
-            return jsonResponse(200, {
-              user_id: USER.id,
-              mode: 'gemini',
-              mode_options: ['fast', 'reasoning', 'gemini', 'gemini-thinking'],
-              provider: 'gemini',
-              provider_model: 'gemini-3-flash-preview',
-              model: 'gemini-3-flash-preview',
-            })
-          },
-        },
-      ]),
-      {
-        match: (url) => url.includes('/memory/dream/profile'),
-        handler: () => jsonResponse(200, DREAM_PROFILE),
-      },
-    ])
-
-    renderPage()
-
-    fireEvent.click(await screen.findByLabelText('Dream model'))
-    fireEvent.click(await screen.findByText('Gemini 3 Flash'))
-
-    await waitFor(() => expect(patchBody).toMatchObject({ mode: 'gemini' }))
   })
 })

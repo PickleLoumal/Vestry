@@ -6,7 +6,7 @@
  *   - MemoryCard list   → render rows for the active filter
  *   - Create dialog     → mutate via the admin endpoints
  *   - Detail dialog     → inspect the full memory body
- *   - DreamRunButton    → trigger consolidation
+ *   - Dream profile link → edit the profile maintained by the Dream automation
  *
  * Auth gating happens upstream in `RequireUser`.
  */

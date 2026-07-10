@@ -5,9 +5,8 @@ import { AppWindow, BigTile, SectionTitle, SmallTile } from './primitives'
  * The memory + Dream subsystem, given its own section. Two ideas, made
  * concrete: (1) a curated memory of who you are, editable and sourced; and
  * (2) "Dream" — an overnight maintenance pass that keeps a living financial
- * profile sharp. Section titles and run fields mirror the real product
- * (`dream_profile.py` DREAM_PROFILE_SECTION_DEFS, `dream_models.py`
- * DreamRunSummary): five profile sections and evidence-backed updates.
+ * profile sharp. Section titles mirror `dream_profile.py`
+ * `DREAM_PROFILE_SECTION_DEFS`; activity is now owned by Automation history.
  */
 
 /** The five real Dream-profile sections, with short illustrative content. */
