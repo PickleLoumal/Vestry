@@ -44,7 +44,6 @@ if TYPE_CHECKING:
     from vestry.orchestrator.langgraph.retrieval import LangGraphRetrievalService
     from vestry.orchestrator.tools import ResponseToolRegistry
     from vestry.runtime.chat_service import LangGraphChatService
-    from vestry.runtime.dream_jobs import DreamJobService
     from vestry.runtime.graph_service import GraphRuntimeService
 
 logger = get_logger(__name__)
@@ -210,22 +209,43 @@ def get_curated_memory_service() -> CuratedMemoryService | None:
 
 
 @lru_cache(maxsize=1)
-def get_dream_job_service() -> DreamJobService | None:
-    """Provider for persistent Dream run history/event orchestration."""
+def get_dream_runner_factory():
+    """Build provider/model-specific Dream runners for the unified Chat tool."""
     from vestry.config import get_settings
-    from vestry.runtime.dream_jobs import DreamJobService
+    from vestry.infrastructure.rag.dream import DreamRunner
+
+    settings = get_settings()
+    if not settings.dream_enabled:
+        return None
 
     memory = get_memory_service()
     curated = get_curated_memory_service()
     if memory is None or curated is None:
         return None
 
-    return DreamJobService(
-        memory=memory,
-        curated=curated,
-        provider_registry=get_langgraph_provider_registry(),
-        settings=get_settings(),
-    )
+    provider_registry = get_langgraph_provider_registry()
+    runners: dict[tuple[str | None, str | None], DreamRunner] = {}
+
+    def factory(
+        *,
+        provider: str | None,
+        provider_model: str | None,
+    ) -> DreamRunner:
+        key = (provider, provider_model)
+        runner = runners.get(key)
+        if runner is None:
+            runner = DreamRunner(
+                memory=memory,
+                curated=curated,
+                provider_registry=provider_registry,
+                settings=settings,
+                provider=provider,
+                provider_model=provider_model,
+            )
+            runners[key] = runner
+        return runner
+
+    return factory
 
 
 @lru_cache(maxsize=1)
@@ -391,11 +411,15 @@ def _get_tool_definition_registry():
     scout = get_scout_agent()
     proposal = get_proposal_service()
     curated = get_curated_memory_service()
+    dream_runner_factory = get_dream_runner_factory()
+    automation_service = get_automation_service()
     return create_tool_registry(
         quant_agent=quant,
         scout_agent=scout,
         proposal_service=proposal,
         curated=curated,
+        dream_runner_factory=dream_runner_factory,
+        automation_service=automation_service,
     )
 
 
@@ -580,6 +604,23 @@ def get_chat_run_event_store():
         logger.warning("chat_run_event_store_unavailable", reason="memory_service_none")
         return None
     return ChatRunEventStore(memory=memory)
+
+
+@lru_cache(maxsize=1)
+def get_automation_service():
+    """Return the durable Automation service backed by the memory database."""
+    from vestry.automation.memory_store import AutomationMemoryStore
+    from vestry.automation.postgres import PostgresAutomationStore
+    from vestry.automation.service import AutomationService
+    from vestry.config import get_settings
+
+    memory = get_memory_service()
+    if memory is None:
+        return None
+    return AutomationService(
+        store=PostgresAutomationStore(memory=memory),
+        memory_store=AutomationMemoryStore(root=get_settings().automation_root),
+    )
 
 
 @lru_cache(maxsize=1)

@@ -1,0 +1,228 @@
+"""HTTP contracts for durable, chat-backed Automations."""
+
+from __future__ import annotations
+
+from datetime import datetime
+from typing import Annotated, Any, Literal
+from uuid import UUID
+from zoneinfo import ZoneInfo, ZoneInfoNotFoundError
+
+from pydantic import (
+    BaseModel,
+    ConfigDict,
+    Field,
+    field_validator,
+)
+
+from vestry.automation.models import (
+    AutomationAttemptStatus,
+    AutomationMemoryStatus,
+    AutomationRunStatus,
+    AutomationRunTrigger,
+    AutomationStatus,
+)
+from vestry.automation.schedules import InvalidScheduleError, compute_next_run_at
+
+
+class OnceAutomationSchedule(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+    kind: Literal["once"] = "once"
+    run_at: datetime
+    timezone: str
+
+    @field_validator("timezone")
+    @classmethod
+    def _validate_timezone(cls, value: str) -> str:
+        return _validated_timezone(value)
+
+
+class CronAutomationSchedule(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+    kind: Literal["cron"] = "cron"
+    expression: str = Field(min_length=1, max_length=128)
+    timezone: str
+
+    @field_validator("timezone")
+    @classmethod
+    def _validate_timezone(cls, value: str) -> str:
+        return _validated_timezone(value)
+
+    @field_validator("expression")
+    @classmethod
+    def _validate_expression(cls, value: str) -> str:
+        normalized = " ".join(value.split())
+        try:
+            compute_next_run_at(
+                {
+                    "kind": "cron",
+                    "expression": normalized,
+                    "timezone": "UTC",
+                },
+                after=datetime.now().astimezone(),
+            )
+        except InvalidScheduleError as exc:
+            raise ValueError(str(exc)) from exc
+        return normalized
+
+
+AutomationSchedule = Annotated[
+    OnceAutomationSchedule | CronAutomationSchedule,
+    Field(discriminator="kind"),
+]
+
+
+class AutomationExecutionConfig(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+    provider: str | None = Field(default=None, max_length=64)
+    model: str | None = Field(default=None, max_length=255)
+    template_id: str | None = Field(default=None, max_length=128)
+    options: dict[str, Any] = Field(default_factory=dict)
+    web_search: bool = False
+    skill_ids: list[str] = Field(default_factory=list)
+    enabled_tool_names: list[str] = Field(default_factory=list)
+
+
+class AutomationGrant(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+    tool_name: str = Field(min_length=1, max_length=255)
+    actions: list[Literal["invoke"]] = Field(
+        default_factory=lambda: ["invoke"],
+        min_length=1,
+        max_length=1,
+    )
+    scope: dict[str, Any] = Field(default_factory=dict)
+
+
+class AutomationCreateRequest(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+    name: str = Field(min_length=1, max_length=255)
+    instruction: str = Field(min_length=1, max_length=50_000)
+    schedule: AutomationSchedule
+    execution_config: AutomationExecutionConfig = Field(
+        default_factory=AutomationExecutionConfig
+    )
+    grants: list[AutomationGrant] = Field(default_factory=list)
+
+
+class AutomationUpdateRequest(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+    name: str | None = Field(default=None, min_length=1, max_length=255)
+    instruction: str | None = Field(default=None, min_length=1, max_length=50_000)
+    schedule: AutomationSchedule | None = None
+    execution_config: AutomationExecutionConfig | None = None
+    grants: list[AutomationGrant] | None = None
+
+
+class AutomationResponse(BaseModel):
+    model_config = ConfigDict(from_attributes=True)
+
+    id: UUID
+    user_id: str
+    name: str
+    instruction: str
+    status: AutomationStatus
+    schedule: AutomationSchedule
+    execution_config: AutomationExecutionConfig
+    grants: list[AutomationGrant]
+    version: int
+    next_run_at: datetime | None
+    consecutive_failures: int
+    pause_reason: str | None
+    created_at: datetime
+    updated_at: datetime
+
+
+class AutomationListResponse(BaseModel):
+    automations: list[AutomationResponse]
+    total: int
+
+
+class AutomationAttemptResponse(BaseModel):
+    model_config = ConfigDict(from_attributes=True)
+
+    id: UUID
+    run_id: UUID
+    attempt_no: int
+    chat_run_id: str
+    session_id: str
+    status: AutomationAttemptStatus
+    error: str | None
+    memory_status: AutomationMemoryStatus
+    memory_error: str | None
+    memory_entry_at: datetime | None
+    started_at: datetime | None
+    completed_at: datetime | None
+    created_at: datetime
+    updated_at: datetime
+
+
+class AutomationRunResponse(BaseModel):
+    model_config = ConfigDict(from_attributes=True)
+
+    id: UUID
+    automation_id: UUID
+    user_id: str
+    trigger: AutomationRunTrigger
+    status: AutomationRunStatus
+    scheduled_for: datetime | None
+    attempt_count: int
+    coalesced_count: int
+    reviewed_at: datetime | None
+    error: str | None
+    attempts: list[AutomationAttemptResponse] = Field(default_factory=list)
+    created_at: datetime
+    updated_at: datetime
+
+
+class AutomationRunListResponse(BaseModel):
+    runs: list[AutomationRunResponse]
+    total: int
+
+
+class AutomationMemoryResponse(BaseModel):
+    automation_id: UUID
+    content: str
+
+
+class GrantInferenceRequest(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+    instruction: str = Field(min_length=1, max_length=50_000)
+    enabled_tool_names: list[str] = Field(default_factory=list)
+
+
+class GrantInferenceResponse(BaseModel):
+    grants: list[AutomationGrant]
+    requires_confirmation: Literal[True] = True
+
+
+class AutomationToolCatalogItem(BaseModel):
+    name: str
+    display_name: str
+    description: str
+    group: str
+    is_read_only: bool
+    requires_user_interaction: bool
+    is_executable: bool
+
+
+class AutomationToolCatalogResponse(BaseModel):
+    items: list[AutomationToolCatalogItem]
+    total: int
+
+
+def _validated_timezone(value: str) -> str:
+    normalized = value.strip()
+    if not normalized:
+        raise ValueError("timezone is required")
+    try:
+        ZoneInfo(normalized)
+    except ZoneInfoNotFoundError as exc:
+        raise ValueError(f"unknown IANA timezone: {normalized}") from exc
+    return normalized
