@@ -167,117 +167,6 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
-    "/memory/dream/status": {
-        parameters: {
-            query?: never;
-            header?: never;
-            path?: never;
-            cookie?: never;
-        };
-        /**
-         * Get Dream Status
-         * @description Return current-user Dream scheduler and gate state.
-         *
-         *     This endpoint is intentionally read-only and does not require Dream to
-         *     be enabled. The UI can render a disabled state without treating disabled
-         *     Dream as an exceptional condition.
-         */
-        get: operations["get_dream_status_memory_dream_status_get"];
-        put?: never;
-        post?: never;
-        delete?: never;
-        options?: never;
-        head?: never;
-        /** Update Dream Preferences */
-        patch: operations["update_dream_preferences_memory_dream_status_patch"];
-        trace?: never;
-    };
-    "/memory/dream/runs": {
-        parameters: {
-            query?: never;
-            header?: never;
-            path?: never;
-            cookie?: never;
-        };
-        /** List Dream Runs */
-        get: operations["list_dream_runs_memory_dream_runs_get"];
-        put?: never;
-        /** Create Dream Run */
-        post: operations["create_dream_run_memory_dream_runs_post"];
-        delete?: never;
-        options?: never;
-        head?: never;
-        patch?: never;
-        trace?: never;
-    };
-    "/memory/dream/runs/{run_id}": {
-        parameters: {
-            query?: never;
-            header?: never;
-            path?: never;
-            cookie?: never;
-        };
-        /** Get Dream Run */
-        get: operations["get_dream_run_memory_dream_runs__run_id__get"];
-        put?: never;
-        post?: never;
-        delete?: never;
-        options?: never;
-        head?: never;
-        patch?: never;
-        trace?: never;
-    };
-    "/memory/dream/runs/{run_id}/evidence": {
-        parameters: {
-            query?: never;
-            header?: never;
-            path?: never;
-            cookie?: never;
-        };
-        /** Get Dream Run Evidence */
-        get: operations["get_dream_run_evidence_memory_dream_runs__run_id__evidence_get"];
-        put?: never;
-        post?: never;
-        delete?: never;
-        options?: never;
-        head?: never;
-        patch?: never;
-        trace?: never;
-    };
-    "/memory/dream/runs/{run_id}/cancel": {
-        parameters: {
-            query?: never;
-            header?: never;
-            path?: never;
-            cookie?: never;
-        };
-        get?: never;
-        put?: never;
-        /** Cancel Dream Run */
-        post: operations["cancel_dream_run_memory_dream_runs__run_id__cancel_post"];
-        delete?: never;
-        options?: never;
-        head?: never;
-        patch?: never;
-        trace?: never;
-    };
-    "/memory/dream/runs/{run_id}/events": {
-        parameters: {
-            query?: never;
-            header?: never;
-            path?: never;
-            cookie?: never;
-        };
-        /** Stream Dream Run Events */
-        get: operations["stream_dream_run_events_memory_dream_runs__run_id__events_get"];
-        put?: never;
-        post?: never;
-        delete?: never;
-        options?: never;
-        head?: never;
-        patch?: never;
-        trace?: never;
-    };
     "/admin/auth/login": {
         parameters: {
             query?: never;
@@ -531,90 +420,6 @@ export interface paths {
          *     order (oldest first).
          */
         get: operations["admin_curated_memory_history_admin_memory_curated__memory_id__history_get"];
-        put?: never;
-        post?: never;
-        delete?: never;
-        options?: never;
-        head?: never;
-        patch?: never;
-        trace?: never;
-    };
-    "/admin/memory/dream/runs": {
-        parameters: {
-            query?: never;
-            header?: never;
-            path?: never;
-            cookie?: never;
-        };
-        /**
-         * Admin List Dream Runs
-         * @description List persistent Dream runs for the selected user.
-         */
-        get: operations["admin_list_dream_runs_admin_memory_dream_runs_get"];
-        put?: never;
-        /**
-         * Admin Create Dream Run
-         * @description Create or attach to a persistent Dream run.
-         */
-        post: operations["admin_create_dream_run_admin_memory_dream_runs_post"];
-        delete?: never;
-        options?: never;
-        head?: never;
-        patch?: never;
-        trace?: never;
-    };
-    "/admin/memory/dream/runs/{run_id}": {
-        parameters: {
-            query?: never;
-            header?: never;
-            path?: never;
-            cookie?: never;
-        };
-        /**
-         * Admin Get Dream Run
-         * @description Return one persistent Dream run by id.
-         */
-        get: operations["admin_get_dream_run_admin_memory_dream_runs__run_id__get"];
-        put?: never;
-        post?: never;
-        delete?: never;
-        options?: never;
-        head?: never;
-        patch?: never;
-        trace?: never;
-    };
-    "/admin/memory/dream/runs/{run_id}/cancel": {
-        parameters: {
-            query?: never;
-            header?: never;
-            path?: never;
-            cookie?: never;
-        };
-        get?: never;
-        put?: never;
-        /**
-         * Admin Cancel Dream Run
-         * @description Request cancellation for a queued or running Dream run.
-         */
-        post: operations["admin_cancel_dream_run_admin_memory_dream_runs__run_id__cancel_post"];
-        delete?: never;
-        options?: never;
-        head?: never;
-        patch?: never;
-        trace?: never;
-    };
-    "/admin/memory/dream/runs/{run_id}/events": {
-        parameters: {
-            query?: never;
-            header?: never;
-            path?: never;
-            cookie?: never;
-        };
-        /**
-         * Admin Stream Dream Run Events
-         * @description Stream replayable Dream run events as SSE frames.
-         */
-        get: operations["admin_stream_dream_run_events_admin_memory_dream_runs__run_id__events_get"];
         put?: never;
         post?: never;
         delete?: never;
@@ -2123,6 +1928,26 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/agents/skills/{skill_id}/source-files/{file_name}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Get Skill Source File
+         * @description Return a real same-directory markdown source file for a built-in skill.
+         */
+        get: operations["get_skill_source_file_agents_skills__skill_id__source_files__file_name__get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/agents/skills/preferences": {
         parameters: {
             query?: never;
@@ -2135,6 +1960,216 @@ export interface paths {
         /** Put Skills Preferences */
         put: operations["put_skills_preferences_agents_skills_preferences_put"];
         post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/automations": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** List Automations */
+        get: operations["list_automations_automations_get"];
+        put?: never;
+        /** Create Automation */
+        post: operations["create_automation_automations_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/automations/grants/infer": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Infer Automation Grants */
+        post: operations["infer_automation_grants_automations_grants_infer_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/automations/tools/catalog": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Get Automation Tools Catalog
+         * @description Return a safe, non-executing projection of Automation domain tools.
+         */
+        get: operations["get_automation_tools_catalog_automations_tools_catalog_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/automations/{automation_id}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Get Automation */
+        get: operations["get_automation_automations__automation_id__get"];
+        put?: never;
+        post?: never;
+        /** Delete Automation */
+        delete: operations["delete_automation_automations__automation_id__delete"];
+        options?: never;
+        head?: never;
+        /** Update Automation */
+        patch: operations["update_automation_automations__automation_id__patch"];
+        trace?: never;
+    };
+    "/automations/{automation_id}/memory": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Get Automation Memory */
+        get: operations["get_automation_memory_automations__automation_id__memory_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/automations/{automation_id}/memory/reset": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Reset Automation Memory */
+        post: operations["reset_automation_memory_automations__automation_id__memory_reset_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/automations/{automation_id}/run-now": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Run Automation Now */
+        post: operations["run_automation_now_automations__automation_id__run_now_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/automations/{automation_id}/pause": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Pause Automation */
+        post: operations["pause_automation_automations__automation_id__pause_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/automations/{automation_id}/resume": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Resume Automation */
+        post: operations["resume_automation_automations__automation_id__resume_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/automations/{automation_id}/runs": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** List Automation Runs */
+        get: operations["list_automation_runs_automations__automation_id__runs_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/automation-runs": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** List Automation Review Runs */
+        get: operations["list_automation_review_runs_automation_runs_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/automation-runs/{run_id}/mark-reviewed": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Mark Automation Run Reviewed */
+        post: operations["mark_automation_run_reviewed_automation_runs__run_id__mark_reviewed_post"];
         delete?: never;
         options?: never;
         head?: never;
@@ -2722,33 +2757,6 @@ export interface components {
             /** Duplicate Transactions */
             duplicate_transactions: components["schemas"]["Anomaly"][];
         };
-        /**
-         * ResilienceFloor
-         * @description Liquidity stress floor derived from necessary expenses and known near-term obligations.
-         */
-        ResilienceFloor: {
-            /** Value */
-            value: number;
-            /** Currency */
-            currency: string;
-            /** Necessary Monthly Expense */
-            necessary_monthly_expense: number;
-            /** Target Months */
-            target_months: number;
-            /** Upcoming Deterministic Payments 30D */
-            upcoming_deterministic_payments_30d: number;
-            /** Minimum Debt Service 30D */
-            minimum_debt_service_30d: number;
-            /**
-             * Horizon Days
-             * @default 30
-             */
-            horizon_days: number;
-            /** As Of */
-            as_of: string;
-            /** Method */
-            method: string;
-        };
         /** AssetBreakdownItem */
         AssetBreakdownItem: {
             /** Name */
@@ -2782,6 +2790,254 @@ export interface components {
              * @default default
              */
             default_user_id: string;
+        };
+        /** AutomationAttemptResponse */
+        AutomationAttemptResponse: {
+            /**
+             * Id
+             * Format: uuid
+             */
+            id: string;
+            /**
+             * Run Id
+             * Format: uuid
+             */
+            run_id: string;
+            /** Attempt No */
+            attempt_no: number;
+            /** Chat Run Id */
+            chat_run_id: string;
+            /** Session Id */
+            session_id: string;
+            status: components["schemas"]["AutomationAttemptStatus"];
+            /** Error */
+            error: string | null;
+            memory_status: components["schemas"]["AutomationMemoryStatus"];
+            /** Memory Error */
+            memory_error: string | null;
+            /** Memory Entry At */
+            memory_entry_at: string | null;
+            /** Started At */
+            started_at: string | null;
+            /** Completed At */
+            completed_at: string | null;
+            /**
+             * Created At
+             * Format: date-time
+             */
+            created_at: string;
+            /**
+             * Updated At
+             * Format: date-time
+             */
+            updated_at: string;
+        };
+        /**
+         * AutomationAttemptStatus
+         * @enum {string}
+         */
+        AutomationAttemptStatus: "running" | "needs_approval" | "succeeded" | "failed" | "cancelled";
+        /** AutomationCreateRequest */
+        AutomationCreateRequest: {
+            /** Name */
+            name: string;
+            /** Instruction */
+            instruction: string;
+            /** Schedule */
+            schedule: components["schemas"]["OnceAutomationSchedule"] | components["schemas"]["CronAutomationSchedule"];
+            execution_config?: components["schemas"]["AutomationExecutionConfig"];
+            /** Grants */
+            grants?: components["schemas"]["AutomationGrant"][];
+        };
+        /** AutomationExecutionConfig */
+        AutomationExecutionConfig: {
+            /** Provider */
+            provider?: string | null;
+            /** Model */
+            model?: string | null;
+            /** Template Id */
+            template_id?: string | null;
+            /** Options */
+            options?: {
+                [key: string]: unknown;
+            };
+            /**
+             * Web Search
+             * @default false
+             */
+            web_search: boolean;
+            /** Skill Ids */
+            skill_ids?: string[];
+            /** Enabled Tool Names */
+            enabled_tool_names?: string[];
+        };
+        /** AutomationGrant */
+        AutomationGrant: {
+            /** Tool Name */
+            tool_name: string;
+            /** Actions */
+            actions?: "invoke"[];
+            /** Scope */
+            scope?: {
+                [key: string]: unknown;
+            };
+        };
+        /** AutomationListResponse */
+        AutomationListResponse: {
+            /** Automations */
+            automations: components["schemas"]["AutomationResponse"][];
+            /** Total */
+            total: number;
+        };
+        /** AutomationMemoryResponse */
+        AutomationMemoryResponse: {
+            /**
+             * Automation Id
+             * Format: uuid
+             */
+            automation_id: string;
+            /** Content */
+            content: string;
+        };
+        /**
+         * AutomationMemoryStatus
+         * @enum {string}
+         */
+        AutomationMemoryStatus: "pending" | "staged" | "appended" | "failed";
+        /** AutomationResponse */
+        AutomationResponse: {
+            /**
+             * Id
+             * Format: uuid
+             */
+            id: string;
+            /** User Id */
+            user_id: string;
+            /** Name */
+            name: string;
+            /** Instruction */
+            instruction: string;
+            status: components["schemas"]["AutomationStatus"];
+            /** Schedule */
+            schedule: components["schemas"]["OnceAutomationSchedule"] | components["schemas"]["CronAutomationSchedule"];
+            execution_config: components["schemas"]["AutomationExecutionConfig"];
+            /** Grants */
+            grants: components["schemas"]["AutomationGrant"][];
+            /** Version */
+            version: number;
+            /** Next Run At */
+            next_run_at: string | null;
+            /** Consecutive Failures */
+            consecutive_failures: number;
+            /** Pause Reason */
+            pause_reason: string | null;
+            /**
+             * Created At
+             * Format: date-time
+             */
+            created_at: string;
+            /**
+             * Updated At
+             * Format: date-time
+             */
+            updated_at: string;
+        };
+        /** AutomationRunListResponse */
+        AutomationRunListResponse: {
+            /** Runs */
+            runs: components["schemas"]["AutomationRunResponse"][];
+            /** Total */
+            total: number;
+        };
+        /** AutomationRunResponse */
+        AutomationRunResponse: {
+            /**
+             * Id
+             * Format: uuid
+             */
+            id: string;
+            /**
+             * Automation Id
+             * Format: uuid
+             */
+            automation_id: string;
+            /** User Id */
+            user_id: string;
+            trigger: components["schemas"]["AutomationRunTrigger"];
+            status: components["schemas"]["AutomationRunStatus"];
+            /** Scheduled For */
+            scheduled_for: string | null;
+            /** Attempt Count */
+            attempt_count: number;
+            /** Coalesced Count */
+            coalesced_count: number;
+            /** Reviewed At */
+            reviewed_at: string | null;
+            /** Error */
+            error: string | null;
+            /** Attempts */
+            attempts?: components["schemas"]["AutomationAttemptResponse"][];
+            /**
+             * Created At
+             * Format: date-time
+             */
+            created_at: string;
+            /**
+             * Updated At
+             * Format: date-time
+             */
+            updated_at: string;
+        };
+        /**
+         * AutomationRunStatus
+         * @enum {string}
+         */
+        AutomationRunStatus: "queued" | "running" | "needs_approval" | "succeeded" | "failed" | "cancelled";
+        /**
+         * AutomationRunTrigger
+         * @enum {string}
+         */
+        AutomationRunTrigger: "scheduled" | "manual";
+        /**
+         * AutomationStatus
+         * @enum {string}
+         */
+        AutomationStatus: "active" | "paused" | "completed";
+        /** AutomationToolCatalogItem */
+        AutomationToolCatalogItem: {
+            /** Name */
+            name: string;
+            /** Display Name */
+            display_name: string;
+            /** Description */
+            description: string;
+            /** Group */
+            group: string;
+            /** Is Read Only */
+            is_read_only: boolean;
+            /** Requires User Interaction */
+            requires_user_interaction: boolean;
+            /** Is Executable */
+            is_executable: boolean;
+        };
+        /** AutomationToolCatalogResponse */
+        AutomationToolCatalogResponse: {
+            /** Items */
+            items: components["schemas"]["AutomationToolCatalogItem"][];
+            /** Total */
+            total: number;
+        };
+        /** AutomationUpdateRequest */
+        AutomationUpdateRequest: {
+            /** Name */
+            name?: string | null;
+            /** Instruction */
+            instruction?: string | null;
+            /** Schedule */
+            schedule?: (components["schemas"]["OnceAutomationSchedule"] | components["schemas"]["CronAutomationSchedule"]) | null;
+            execution_config?: components["schemas"]["AutomationExecutionConfig"] | null;
+            /** Grants */
+            grants?: components["schemas"]["AutomationGrant"][] | null;
         };
         /** Body_admin_import_cookie_admin_import_cookie_post */
         Body_admin_import_cookie_admin_import_cookie_post: {
@@ -3712,6 +3968,18 @@ export interface components {
             /** Notes */
             notes?: string | null;
         };
+        /** CronAutomationSchedule */
+        CronAutomationSchedule: {
+            /**
+             * @description discriminator enum property added by openapi-typescript
+             * @enum {string}
+             */
+            kind: "cron";
+            /** Expression */
+            expression: string;
+            /** Timezone */
+            timezone: string;
+        };
         /**
          * CuratedMemoryItem
          * @description A single curated-memory row exposed via the admin API.
@@ -3822,34 +4090,6 @@ export interface components {
             };
         };
         /**
-         * DreamPreferencesUpdateRequest
-         * @description Current-user Dream preference update.
-         */
-        DreamPreferencesUpdateRequest: {
-            /** Mode */
-            mode?: string | null;
-            /** Model */
-            model?: string | null;
-        };
-        /**
-         * DreamPreferencesUpdateResponse
-         * @description Current-user Dream preference update response.
-         */
-        DreamPreferencesUpdateResponse: {
-            /** User Id */
-            user_id: string;
-            /** Mode */
-            mode: string;
-            /** Mode Options */
-            mode_options?: string[];
-            /** Provider */
-            provider: string;
-            /** Provider Model */
-            provider_model: string;
-            /** Model */
-            model: string;
-        };
-        /**
          * DreamProfilePatchItem
          * @description Section-level patch for a Dream financial profile block.
          */
@@ -3926,276 +4166,6 @@ export interface components {
              * @default 0
              */
             order: number;
-        };
-        /**
-         * DreamRunCancelResponse
-         * @description Response envelope after requesting Dream run cancellation.
-         */
-        DreamRunCancelResponse: {
-            run: components["schemas"]["DreamRunSummary"];
-        };
-        /**
-         * DreamRunCreateResponse
-         * @description Response for creating or attaching to a Dream run.
-         */
-        DreamRunCreateResponse: {
-            run: components["schemas"]["DreamRunSummary"];
-        };
-        /**
-         * DreamRunEventItem
-         * @description Replayable event emitted during a persistent Dream run.
-         */
-        DreamRunEventItem: {
-            /**
-             * Run Id
-             * Format: uuid
-             */
-            run_id: string;
-            /** Seq */
-            seq: number;
-            /** Event */
-            event: string;
-            /** Phase */
-            phase?: string | null;
-            /** Message */
-            message: string;
-            /** Payload */
-            payload?: {
-                [key: string]: unknown;
-            };
-            /**
-             * Created At
-             * Format: date-time
-             */
-            created_at: string;
-        };
-        /**
-         * DreamRunEvidenceResponse
-         * @description Run detail with replay events and evidence rows.
-         */
-        DreamRunEvidenceResponse: {
-            run: components["schemas"]["DreamRunSummary"];
-            /** Events */
-            events?: components["schemas"]["DreamRunEventItem"][];
-            /** Signals */
-            signals?: components["schemas"]["ProfileSignalAuditItem"][];
-            /** Transactions */
-            transactions?: components["schemas"]["DreamRunEvidenceTransactionItem"][];
-            /** Sessions */
-            sessions?: components["schemas"]["DreamRunEvidenceSessionItem"][];
-        };
-        /**
-         * DreamRunEvidenceSessionItem
-         * @description Session evidence used by one Dream run.
-         */
-        DreamRunEvidenceSessionItem: {
-            /** Session Id */
-            session_id: string;
-            /** Interaction Id */
-            interaction_id?: string | null;
-            /** Title */
-            title?: string | null;
-            /** Query */
-            query?: string | null;
-            /** Response Summary */
-            response_summary?: string | null;
-            /** Created At */
-            created_at?: string | null;
-            /** Source Signal Ids */
-            source_signal_ids?: string[];
-        };
-        /**
-         * DreamRunEvidenceTransactionItem
-         * @description Transaction evidence used by one Dream run.
-         */
-        DreamRunEvidenceTransactionItem: {
-            /** Id */
-            id: string;
-            /** Description */
-            description: string;
-            /** Amount */
-            amount?: string | null;
-            /** Currency */
-            currency?: string | null;
-            /** Type */
-            type?: string | null;
-            /** Date */
-            date?: string | null;
-            /** Account */
-            account?: string | null;
-            /** Category */
-            category?: string | null;
-            /** Tags */
-            tags?: string[];
-            /** Source Signal Ids */
-            source_signal_ids?: string[];
-        };
-        /**
-         * DreamRunListResponse
-         * @description Response envelope for listing Dream runs.
-         */
-        DreamRunListResponse: {
-            /** User Id */
-            user_id: string;
-            /** Count */
-            count: number;
-            /** Runs */
-            runs: components["schemas"]["DreamRunSummary"][];
-        };
-        /**
-         * DreamRunStatusResponse
-         * @description Response envelope for a single Dream run status.
-         */
-        DreamRunStatusResponse: {
-            run: components["schemas"]["DreamRunSummary"];
-        };
-        /**
-         * DreamRunSummary
-         * @description Summary row for Dream run history and status use cases.
-         */
-        DreamRunSummary: {
-            /**
-             * Id
-             * Format: uuid
-             */
-            id: string;
-            /** User Id */
-            user_id: string;
-            /** Trigger */
-            trigger: string;
-            /**
-             * Force
-             * @default false
-             */
-            force: boolean;
-            /** Retry Of Run Id */
-            retry_of_run_id?: string | null;
-            /** Status */
-            status: string;
-            /** Current Phase */
-            current_phase?: string | null;
-            /** Gate Status */
-            gate_status?: string | null;
-            /** Gate Detail */
-            gate_detail?: string | null;
-            /**
-             * Sessions Since Last
-             * @default 0
-             */
-            sessions_since_last: number;
-            /**
-             * Inventory Size
-             * @default 0
-             */
-            inventory_size: number;
-            /**
-             * Profile Candidate Count
-             * @default 0
-             */
-            profile_candidate_count: number;
-            /**
-             * Ops Proposed
-             * @default 0
-             */
-            ops_proposed: number;
-            /**
-             * Ops Applied
-             * @default 0
-             */
-            ops_applied: number;
-            /** Deleted Ids */
-            deleted_ids?: string[];
-            /** Superseded Ids */
-            superseded_ids?: string[];
-            /** Rewritten Ids */
-            rewritten_ids?: string[];
-            /** Validated Ops */
-            validated_ops?: {
-                [key: string]: unknown;
-            }[];
-            /** Usage */
-            usage?: {
-                [key: string]: unknown;
-            };
-            /** Error */
-            error?: string | null;
-            /** Cancel Requested At */
-            cancel_requested_at?: string | null;
-            /** Cancel Reason */
-            cancel_reason?: string | null;
-            /** Started At */
-            started_at?: string | null;
-            /** Completed At */
-            completed_at?: string | null;
-            /**
-             * Created At
-             * Format: date-time
-             */
-            created_at: string;
-            /**
-             * Updated At
-             * Format: date-time
-             */
-            updated_at: string;
-        };
-        /**
-         * DreamStatusResponse
-         * @description Current-user Dream scheduler and gate status.
-         */
-        DreamStatusResponse: {
-            /** User Id */
-            user_id: string;
-            /** Enabled */
-            enabled: boolean;
-            /** Mode */
-            mode: string;
-            /** Mode Options */
-            mode_options?: string[];
-            /** Provider */
-            provider: string;
-            /** Provider Model */
-            provider_model: string;
-            /** Model */
-            model?: string | null;
-            /** Min Hours */
-            min_hours: number;
-            /** Min Sessions */
-            min_sessions: number;
-            /** Loop Interval Seconds */
-            loop_interval_seconds: number;
-            /** Last Consolidated At */
-            last_consolidated_at?: string | null;
-            /** Next Eligible At */
-            next_eligible_at?: string | null;
-            /** Gate Status */
-            gate_status: string;
-            /** Gate Detail */
-            gate_detail?: string | null;
-            /**
-             * Sessions Since Last
-             * @default 0
-             */
-            sessions_since_last: number;
-            /**
-             * Inventory Size
-             * @default 0
-             */
-            inventory_size: number;
-            /**
-             * Profile Candidate Count
-             * @default 0
-             */
-            profile_candidate_count: number;
-            /**
-             * Pending Signal Count
-             * @default 0
-             */
-            pending_signal_count: number;
-            /**
-             * Pending Candidate Count
-             * @default 0
-             */
-            pending_candidate_count: number;
         };
         /**
          * EditCuratedRequest
@@ -4598,6 +4568,24 @@ export interface components {
             metadata?: {
                 [key: string]: unknown;
             } | null;
+        };
+        /** GrantInferenceRequest */
+        GrantInferenceRequest: {
+            /** Instruction */
+            instruction: string;
+            /** Enabled Tool Names */
+            enabled_tool_names?: string[];
+        };
+        /** GrantInferenceResponse */
+        GrantInferenceResponse: {
+            /** Grants */
+            grants: components["schemas"]["AutomationGrant"][];
+            /**
+             * Requires Confirmation
+             * @default true
+             * @constant
+             */
+            requires_confirmation: true;
         };
         /** HTTPValidationError */
         HTTPValidationError: {
@@ -5875,6 +5863,21 @@ export interface components {
             assets_breakdown: components["schemas"]["AssetBreakdownItem"][];
             financial_structure?: components["schemas"]["FinancialStructure"] | null;
         };
+        /** OnceAutomationSchedule */
+        OnceAutomationSchedule: {
+            /**
+             * @description discriminator enum property added by openapi-typescript
+             * @enum {string}
+             */
+            kind: "once";
+            /**
+             * Run At
+             * Format: date-time
+             */
+            run_at: string;
+            /** Timezone */
+            timezone: string;
+        };
         /**
          * PiggyBankCreateRequest
          * @description Request schema for creating a piggy bank.
@@ -6543,6 +6546,58 @@ export interface components {
             transactions_skipped?: number | null;
         };
         /**
+         * ResilienceFloor
+         * @description Liquidity stress floor derived from necessary expenses and known near-term obligations.
+         */
+        ResilienceFloor: {
+            /**
+             * Value
+             * @description Safety floor value in reporting currency
+             */
+            value: number;
+            /**
+             * Currency
+             * @description Ledger reporting currency
+             */
+            currency: string;
+            /**
+             * Necessary Monthly Expense
+             * @description Average monthly necessary expense in reporting currency
+             */
+            necessary_monthly_expense: number;
+            /**
+             * Target Months
+             * @description Target number of months to keep covered
+             */
+            target_months: number;
+            /**
+             * Upcoming Deterministic Payments 30D
+             * @description Known subscription payments due in the next 30 days
+             */
+            upcoming_deterministic_payments_30d: number;
+            /**
+             * Minimum Debt Service 30D
+             * @description Minimum credit-card and installment service due in the next 30 days
+             */
+            minimum_debt_service_30d: number;
+            /**
+             * Horizon Days
+             * @description Forward-looking obligation window
+             * @default 30
+             */
+            horizon_days: number;
+            /**
+             * As Of
+             * @description ISO date used as the floor calculation anchor
+             */
+            as_of: string;
+            /**
+             * Method
+             * @description Human-readable calculation method
+             */
+            method: string;
+        };
+        /**
          * SessionDeleteResponse
          * @description Response for DELETE /agents/sessions/{session_id}.
          */
@@ -6582,6 +6637,21 @@ export interface components {
             last_activity_at?: string | null;
             /** Proposal Kinds */
             proposal_kinds?: string[];
+            /** Source Kind */
+            source_kind?: "automation" | null;
+            /** Automation Id */
+            automation_id?: string | null;
+            /** Automation Name */
+            automation_name?: string | null;
+            /** Automation Run Id */
+            automation_run_id?: string | null;
+            /** Automation Attempt Id */
+            automation_attempt_id?: string | null;
+            /**
+             * Automation Deleted
+             * @default false
+             */
+            automation_deleted: boolean;
         };
         /**
          * SessionTitleLookupRequest
@@ -6705,15 +6775,9 @@ export interface components {
         };
         /** SkillSourceFileResponse */
         SkillSourceFileResponse: {
-            /**
-             * Skill Id
-             * @minLength 1
-             */
+            /** Skill Id */
             skill_id: string;
-            /**
-             * File Name
-             * @minLength 1
-             */
+            /** File Name */
             file_name: string;
             /**
              * Markdown
@@ -9130,301 +9194,6 @@ export interface operations {
             };
         };
     };
-    get_dream_status_memory_dream_status_get: {
-        parameters: {
-            query?: never;
-            header?: {
-                authorization?: string | null;
-                "X-Vestry-Auth-Mode"?: string | null;
-            };
-            path?: never;
-            cookie?: {
-                vestry_session?: string | null;
-            };
-        };
-        requestBody?: never;
-        responses: {
-            /** @description Successful Response */
-            200: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["DreamStatusResponse"];
-                };
-            };
-            /** @description Validation Error */
-            422: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["HTTPValidationError"];
-                };
-            };
-        };
-    };
-    update_dream_preferences_memory_dream_status_patch: {
-        parameters: {
-            query?: never;
-            header?: {
-                "X-Vestry-User"?: string | null;
-                authorization?: string | null;
-                "X-Vestry-Auth-Mode"?: string | null;
-            };
-            path?: never;
-            cookie?: {
-                vestry_session?: string | null;
-            };
-        };
-        requestBody: {
-            content: {
-                "application/json": components["schemas"]["DreamPreferencesUpdateRequest"];
-            };
-        };
-        responses: {
-            /** @description Successful Response */
-            200: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["DreamPreferencesUpdateResponse"];
-                };
-            };
-            /** @description Validation Error */
-            422: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["HTTPValidationError"];
-                };
-            };
-        };
-    };
-    list_dream_runs_memory_dream_runs_get: {
-        parameters: {
-            query?: {
-                limit?: number;
-                status?: string | null;
-            };
-            header?: {
-                authorization?: string | null;
-                "X-Vestry-Auth-Mode"?: string | null;
-            };
-            path?: never;
-            cookie?: {
-                vestry_session?: string | null;
-            };
-        };
-        requestBody?: never;
-        responses: {
-            /** @description Successful Response */
-            200: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["DreamRunListResponse"];
-                };
-            };
-            /** @description Validation Error */
-            422: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["HTTPValidationError"];
-                };
-            };
-        };
-    };
-    create_dream_run_memory_dream_runs_post: {
-        parameters: {
-            query?: {
-                force?: boolean;
-                retry_of_run_id?: string | null;
-            };
-            header?: {
-                "X-Vestry-User"?: string | null;
-                authorization?: string | null;
-                "X-Vestry-Auth-Mode"?: string | null;
-            };
-            path?: never;
-            cookie?: {
-                vestry_session?: string | null;
-            };
-        };
-        requestBody?: never;
-        responses: {
-            /** @description Successful Response */
-            200: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["DreamRunCreateResponse"];
-                };
-            };
-            /** @description Validation Error */
-            422: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["HTTPValidationError"];
-                };
-            };
-        };
-    };
-    get_dream_run_memory_dream_runs__run_id__get: {
-        parameters: {
-            query?: never;
-            header?: {
-                authorization?: string | null;
-                "X-Vestry-Auth-Mode"?: string | null;
-            };
-            path: {
-                run_id: string;
-            };
-            cookie?: {
-                vestry_session?: string | null;
-            };
-        };
-        requestBody?: never;
-        responses: {
-            /** @description Successful Response */
-            200: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["DreamRunStatusResponse"];
-                };
-            };
-            /** @description Validation Error */
-            422: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["HTTPValidationError"];
-                };
-            };
-        };
-    };
-    get_dream_run_evidence_memory_dream_runs__run_id__evidence_get: {
-        parameters: {
-            query?: never;
-            header?: {
-                authorization?: string | null;
-                "X-Vestry-Auth-Mode"?: string | null;
-            };
-            path: {
-                run_id: string;
-            };
-            cookie?: {
-                vestry_session?: string | null;
-            };
-        };
-        requestBody?: never;
-        responses: {
-            /** @description Successful Response */
-            200: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["DreamRunEvidenceResponse"];
-                };
-            };
-            /** @description Validation Error */
-            422: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["HTTPValidationError"];
-                };
-            };
-        };
-    };
-    cancel_dream_run_memory_dream_runs__run_id__cancel_post: {
-        parameters: {
-            query?: {
-                reason?: string | null;
-            };
-            header?: {
-                "X-Vestry-User"?: string | null;
-                authorization?: string | null;
-                "X-Vestry-Auth-Mode"?: string | null;
-            };
-            path: {
-                run_id: string;
-            };
-            cookie?: {
-                vestry_session?: string | null;
-            };
-        };
-        requestBody?: never;
-        responses: {
-            /** @description Successful Response */
-            200: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["DreamRunCancelResponse"];
-                };
-            };
-            /** @description Validation Error */
-            422: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["HTTPValidationError"];
-                };
-            };
-        };
-    };
-    stream_dream_run_events_memory_dream_runs__run_id__events_get: {
-        parameters: {
-            query?: {
-                after_seq?: number;
-            };
-            header?: {
-                authorization?: string | null;
-                "X-Vestry-Auth-Mode"?: string | null;
-            };
-            path: {
-                run_id: string;
-            };
-            cookie?: {
-                vestry_session?: string | null;
-            };
-        };
-        requestBody?: never;
-        responses: {
-            /** @description Successful Response */
-            200: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content?: never;
-            };
-            /** @description Validation Error */
-            422: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["HTTPValidationError"];
-                };
-            };
-        };
-    };
     admin_login_admin_auth_login_post: {
         parameters: {
             query?: never;
@@ -9910,191 +9679,6 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["SupersedeChainResponse"];
-                };
-            };
-            /** @description Validation Error */
-            422: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["HTTPValidationError"];
-                };
-            };
-        };
-    };
-    admin_list_dream_runs_admin_memory_dream_runs_get: {
-        parameters: {
-            query?: {
-                user_id?: string | null;
-                limit?: number;
-                status?: string | null;
-            };
-            header?: {
-                authorization?: string | null;
-            };
-            path?: never;
-            cookie?: {
-                vestry_admin_session?: string | null;
-            };
-        };
-        requestBody?: never;
-        responses: {
-            /** @description Successful Response */
-            200: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["DreamRunListResponse"];
-                };
-            };
-            /** @description Validation Error */
-            422: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["HTTPValidationError"];
-                };
-            };
-        };
-    };
-    admin_create_dream_run_admin_memory_dream_runs_post: {
-        parameters: {
-            query?: {
-                user_id?: string | null;
-                force?: boolean;
-                retry_of_run_id?: string | null;
-            };
-            header?: {
-                authorization?: string | null;
-                "X-Vestry-Admin"?: string | null;
-            };
-            path?: never;
-            cookie?: {
-                vestry_admin_session?: string | null;
-            };
-        };
-        requestBody?: never;
-        responses: {
-            /** @description Successful Response */
-            200: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["DreamRunCreateResponse"];
-                };
-            };
-            /** @description Validation Error */
-            422: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["HTTPValidationError"];
-                };
-            };
-        };
-    };
-    admin_get_dream_run_admin_memory_dream_runs__run_id__get: {
-        parameters: {
-            query?: never;
-            header?: {
-                authorization?: string | null;
-            };
-            path: {
-                run_id: string;
-            };
-            cookie?: {
-                vestry_admin_session?: string | null;
-            };
-        };
-        requestBody?: never;
-        responses: {
-            /** @description Successful Response */
-            200: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["DreamRunStatusResponse"];
-                };
-            };
-            /** @description Validation Error */
-            422: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["HTTPValidationError"];
-                };
-            };
-        };
-    };
-    admin_cancel_dream_run_admin_memory_dream_runs__run_id__cancel_post: {
-        parameters: {
-            query?: {
-                reason?: string | null;
-            };
-            header?: {
-                authorization?: string | null;
-                "X-Vestry-Admin"?: string | null;
-            };
-            path: {
-                run_id: string;
-            };
-            cookie?: {
-                vestry_admin_session?: string | null;
-            };
-        };
-        requestBody?: never;
-        responses: {
-            /** @description Successful Response */
-            200: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["DreamRunCancelResponse"];
-                };
-            };
-            /** @description Validation Error */
-            422: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["HTTPValidationError"];
-                };
-            };
-        };
-    };
-    admin_stream_dream_run_events_admin_memory_dream_runs__run_id__events_get: {
-        parameters: {
-            query?: {
-                after_seq?: number;
-            };
-            header?: {
-                authorization?: string | null;
-            };
-            path: {
-                run_id: string;
-            };
-            cookie?: {
-                vestry_admin_session?: string | null;
-            };
-        };
-        requestBody?: never;
-        responses: {
-            /** @description SSE stream of DreamRunEventItem payloads. */
-            200: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "text/event-stream": string;
                 };
             };
             /** @description Validation Error */
@@ -13710,6 +13294,43 @@ export interface operations {
             };
         };
     };
+    get_skill_source_file_agents_skills__skill_id__source_files__file_name__get: {
+        parameters: {
+            query?: never;
+            header?: {
+                authorization?: string | null;
+                "X-Vestry-Auth-Mode"?: string | null;
+            };
+            path: {
+                skill_id: string;
+                file_name: string;
+            };
+            cookie?: {
+                vestry_session?: string | null;
+            };
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["SkillSourceFileResponse"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
     get_skills_preferences_agents_skills_preferences_get: {
         parameters: {
             query?: never;
@@ -13769,6 +13390,548 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["UserSkillPreferencesResponse"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    list_automations_automations_get: {
+        parameters: {
+            query?: never;
+            header?: {
+                authorization?: string | null;
+                "X-Vestry-Auth-Mode"?: string | null;
+            };
+            path?: never;
+            cookie?: {
+                vestry_session?: string | null;
+            };
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["AutomationListResponse"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    create_automation_automations_post: {
+        parameters: {
+            query?: never;
+            header?: {
+                authorization?: string | null;
+                "X-Vestry-Auth-Mode"?: string | null;
+            };
+            path?: never;
+            cookie?: {
+                vestry_session?: string | null;
+            };
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["AutomationCreateRequest"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            201: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["AutomationResponse"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    infer_automation_grants_automations_grants_infer_post: {
+        parameters: {
+            query?: never;
+            header?: {
+                authorization?: string | null;
+                "X-Vestry-Auth-Mode"?: string | null;
+            };
+            path?: never;
+            cookie?: {
+                vestry_session?: string | null;
+            };
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["GrantInferenceRequest"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["GrantInferenceResponse"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    get_automation_tools_catalog_automations_tools_catalog_get: {
+        parameters: {
+            query?: never;
+            header?: {
+                authorization?: string | null;
+                "X-Vestry-Auth-Mode"?: string | null;
+            };
+            path?: never;
+            cookie?: {
+                vestry_session?: string | null;
+            };
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["AutomationToolCatalogResponse"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    get_automation_automations__automation_id__get: {
+        parameters: {
+            query?: never;
+            header?: {
+                authorization?: string | null;
+                "X-Vestry-Auth-Mode"?: string | null;
+            };
+            path: {
+                automation_id: string;
+            };
+            cookie?: {
+                vestry_session?: string | null;
+            };
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["AutomationResponse"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    delete_automation_automations__automation_id__delete: {
+        parameters: {
+            query?: never;
+            header?: {
+                authorization?: string | null;
+                "X-Vestry-Auth-Mode"?: string | null;
+            };
+            path: {
+                automation_id: string;
+            };
+            cookie?: {
+                vestry_session?: string | null;
+            };
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            204: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    update_automation_automations__automation_id__patch: {
+        parameters: {
+            query?: never;
+            header?: {
+                authorization?: string | null;
+                "X-Vestry-Auth-Mode"?: string | null;
+            };
+            path: {
+                automation_id: string;
+            };
+            cookie?: {
+                vestry_session?: string | null;
+            };
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["AutomationUpdateRequest"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["AutomationResponse"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    get_automation_memory_automations__automation_id__memory_get: {
+        parameters: {
+            query?: never;
+            header?: {
+                authorization?: string | null;
+                "X-Vestry-Auth-Mode"?: string | null;
+            };
+            path: {
+                automation_id: string;
+            };
+            cookie?: {
+                vestry_session?: string | null;
+            };
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["AutomationMemoryResponse"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    reset_automation_memory_automations__automation_id__memory_reset_post: {
+        parameters: {
+            query?: never;
+            header?: {
+                authorization?: string | null;
+                "X-Vestry-Auth-Mode"?: string | null;
+            };
+            path: {
+                automation_id: string;
+            };
+            cookie?: {
+                vestry_session?: string | null;
+            };
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["AutomationMemoryResponse"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    run_automation_now_automations__automation_id__run_now_post: {
+        parameters: {
+            query?: never;
+            header?: {
+                authorization?: string | null;
+                "X-Vestry-Auth-Mode"?: string | null;
+            };
+            path: {
+                automation_id: string;
+            };
+            cookie?: {
+                vestry_session?: string | null;
+            };
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            202: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["AutomationRunResponse"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    pause_automation_automations__automation_id__pause_post: {
+        parameters: {
+            query?: never;
+            header?: {
+                authorization?: string | null;
+                "X-Vestry-Auth-Mode"?: string | null;
+            };
+            path: {
+                automation_id: string;
+            };
+            cookie?: {
+                vestry_session?: string | null;
+            };
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["AutomationResponse"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    resume_automation_automations__automation_id__resume_post: {
+        parameters: {
+            query?: never;
+            header?: {
+                authorization?: string | null;
+                "X-Vestry-Auth-Mode"?: string | null;
+            };
+            path: {
+                automation_id: string;
+            };
+            cookie?: {
+                vestry_session?: string | null;
+            };
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["AutomationResponse"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    list_automation_runs_automations__automation_id__runs_get: {
+        parameters: {
+            query?: never;
+            header?: {
+                authorization?: string | null;
+                "X-Vestry-Auth-Mode"?: string | null;
+            };
+            path: {
+                automation_id: string;
+            };
+            cookie?: {
+                vestry_session?: string | null;
+            };
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["AutomationRunListResponse"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    list_automation_review_runs_automation_runs_get: {
+        parameters: {
+            query?: {
+                review?: "unread" | "all";
+            };
+            header?: {
+                authorization?: string | null;
+                "X-Vestry-Auth-Mode"?: string | null;
+            };
+            path?: never;
+            cookie?: {
+                vestry_session?: string | null;
+            };
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["AutomationRunListResponse"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    mark_automation_run_reviewed_automation_runs__run_id__mark_reviewed_post: {
+        parameters: {
+            query?: never;
+            header?: {
+                authorization?: string | null;
+                "X-Vestry-Auth-Mode"?: string | null;
+            };
+            path: {
+                run_id: string;
+            };
+            cookie?: {
+                vestry_session?: string | null;
+            };
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["AutomationRunResponse"];
                 };
             };
             /** @description Validation Error */

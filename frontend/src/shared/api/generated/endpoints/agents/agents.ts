@@ -42,6 +42,7 @@ import type {
   SessionTitleLookupResponse,
   SessionTitleUpdate,
   SkillCatalogResponse,
+  SkillSourceFileResponse,
   ToolCatalogResponse,
   ToolExecuteRequest,
   ToolExecuteResponse,
@@ -2297,6 +2298,209 @@ export function useGetSkillsCatalogAgentsSkillsCatalogGet<
   queryClient?: QueryClient
 ): UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData> } {
   const queryOptions = getGetSkillsCatalogAgentsSkillsCatalogGetQueryOptions(options)
+
+  const query = useQuery(queryOptions, queryClient) as UseQueryResult<TData, TError> & {
+    queryKey: DataTag<QueryKey, TData>
+  }
+
+  query.queryKey = queryOptions.queryKey
+
+  return query
+}
+
+/**
+ * Return a real same-directory markdown source file for a built-in skill.
+ * @summary Get Skill Source File
+ */
+export type getSkillSourceFileAgentsSkillsSkillIdSourceFilesFileNameGetResponse200 = {
+  data: SkillSourceFileResponse
+  status: 200
+}
+
+export type getSkillSourceFileAgentsSkillsSkillIdSourceFilesFileNameGetResponse422 = {
+  data: HTTPValidationError
+  status: 422
+}
+
+export type getSkillSourceFileAgentsSkillsSkillIdSourceFilesFileNameGetResponseSuccess =
+  getSkillSourceFileAgentsSkillsSkillIdSourceFilesFileNameGetResponse200 & {
+    headers: Headers
+  }
+export type getSkillSourceFileAgentsSkillsSkillIdSourceFilesFileNameGetResponseError =
+  getSkillSourceFileAgentsSkillsSkillIdSourceFilesFileNameGetResponse422 & {
+    headers: Headers
+  }
+
+export type getSkillSourceFileAgentsSkillsSkillIdSourceFilesFileNameGetResponse =
+  | getSkillSourceFileAgentsSkillsSkillIdSourceFilesFileNameGetResponseSuccess
+  | getSkillSourceFileAgentsSkillsSkillIdSourceFilesFileNameGetResponseError
+
+export const getGetSkillSourceFileAgentsSkillsSkillIdSourceFilesFileNameGetUrl = (
+  skillId: string,
+  fileName: string
+) => {
+  return `/agents/skills/${skillId}/source-files/${fileName}`
+}
+
+export const getSkillSourceFileAgentsSkillsSkillIdSourceFilesFileNameGet = async (
+  skillId: string,
+  fileName: string,
+  options?: RequestInit
+): Promise<getSkillSourceFileAgentsSkillsSkillIdSourceFilesFileNameGetResponse> => {
+  return customFetch<getSkillSourceFileAgentsSkillsSkillIdSourceFilesFileNameGetResponse>(
+    getGetSkillSourceFileAgentsSkillsSkillIdSourceFilesFileNameGetUrl(skillId, fileName),
+    {
+      ...options,
+      method: 'GET',
+    }
+  )
+}
+
+export const getGetSkillSourceFileAgentsSkillsSkillIdSourceFilesFileNameGetQueryKey = (
+  skillId?: string,
+  fileName?: string
+) => {
+  return [`/agents/skills/${skillId}/source-files/${fileName}`] as const
+}
+
+export const getGetSkillSourceFileAgentsSkillsSkillIdSourceFilesFileNameGetQueryOptions = <
+  TData = Awaited<ReturnType<typeof getSkillSourceFileAgentsSkillsSkillIdSourceFilesFileNameGet>>,
+  TError = HTTPValidationError,
+>(
+  skillId: string,
+  fileName: string,
+  options?: {
+    query?: Partial<
+      UseQueryOptions<
+        Awaited<ReturnType<typeof getSkillSourceFileAgentsSkillsSkillIdSourceFilesFileNameGet>>,
+        TError,
+        TData
+      >
+    >
+  }
+) => {
+  const { query: queryOptions } = options ?? {}
+
+  const queryKey =
+    queryOptions?.queryKey ??
+    getGetSkillSourceFileAgentsSkillsSkillIdSourceFilesFileNameGetQueryKey(skillId, fileName)
+
+  const queryFn: QueryFunction<
+    Awaited<ReturnType<typeof getSkillSourceFileAgentsSkillsSkillIdSourceFilesFileNameGet>>
+  > = ({ signal }) =>
+    getSkillSourceFileAgentsSkillsSkillIdSourceFilesFileNameGet(skillId, fileName, signal)
+
+  return {
+    queryKey,
+    queryFn,
+    enabled: !!(skillId && fileName),
+    ...queryOptions,
+  } as UseQueryOptions<
+    Awaited<ReturnType<typeof getSkillSourceFileAgentsSkillsSkillIdSourceFilesFileNameGet>>,
+    TError,
+    TData
+  > & { queryKey: DataTag<QueryKey, TData> }
+}
+
+export type GetSkillSourceFileAgentsSkillsSkillIdSourceFilesFileNameGetQueryResult = NonNullable<
+  Awaited<ReturnType<typeof getSkillSourceFileAgentsSkillsSkillIdSourceFilesFileNameGet>>
+>
+export type GetSkillSourceFileAgentsSkillsSkillIdSourceFilesFileNameGetQueryError =
+  HTTPValidationError
+
+export function useGetSkillSourceFileAgentsSkillsSkillIdSourceFilesFileNameGet<
+  TData = Awaited<ReturnType<typeof getSkillSourceFileAgentsSkillsSkillIdSourceFilesFileNameGet>>,
+  TError = HTTPValidationError,
+>(
+  skillId: string,
+  fileName: string,
+  options: {
+    query: Partial<
+      UseQueryOptions<
+        Awaited<ReturnType<typeof getSkillSourceFileAgentsSkillsSkillIdSourceFilesFileNameGet>>,
+        TError,
+        TData
+      >
+    > &
+      Pick<
+        DefinedInitialDataOptions<
+          Awaited<ReturnType<typeof getSkillSourceFileAgentsSkillsSkillIdSourceFilesFileNameGet>>,
+          TError,
+          Awaited<ReturnType<typeof getSkillSourceFileAgentsSkillsSkillIdSourceFilesFileNameGet>>
+        >,
+        'initialData'
+      >
+  },
+  queryClient?: QueryClient
+): DefinedUseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData> }
+export function useGetSkillSourceFileAgentsSkillsSkillIdSourceFilesFileNameGet<
+  TData = Awaited<ReturnType<typeof getSkillSourceFileAgentsSkillsSkillIdSourceFilesFileNameGet>>,
+  TError = HTTPValidationError,
+>(
+  skillId: string,
+  fileName: string,
+  options?: {
+    query?: Partial<
+      UseQueryOptions<
+        Awaited<ReturnType<typeof getSkillSourceFileAgentsSkillsSkillIdSourceFilesFileNameGet>>,
+        TError,
+        TData
+      >
+    > &
+      Pick<
+        UndefinedInitialDataOptions<
+          Awaited<ReturnType<typeof getSkillSourceFileAgentsSkillsSkillIdSourceFilesFileNameGet>>,
+          TError,
+          Awaited<ReturnType<typeof getSkillSourceFileAgentsSkillsSkillIdSourceFilesFileNameGet>>
+        >,
+        'initialData'
+      >
+  },
+  queryClient?: QueryClient
+): UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData> }
+export function useGetSkillSourceFileAgentsSkillsSkillIdSourceFilesFileNameGet<
+  TData = Awaited<ReturnType<typeof getSkillSourceFileAgentsSkillsSkillIdSourceFilesFileNameGet>>,
+  TError = HTTPValidationError,
+>(
+  skillId: string,
+  fileName: string,
+  options?: {
+    query?: Partial<
+      UseQueryOptions<
+        Awaited<ReturnType<typeof getSkillSourceFileAgentsSkillsSkillIdSourceFilesFileNameGet>>,
+        TError,
+        TData
+      >
+    >
+  },
+  queryClient?: QueryClient
+): UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData> }
+/**
+ * @summary Get Skill Source File
+ */
+
+export function useGetSkillSourceFileAgentsSkillsSkillIdSourceFilesFileNameGet<
+  TData = Awaited<ReturnType<typeof getSkillSourceFileAgentsSkillsSkillIdSourceFilesFileNameGet>>,
+  TError = HTTPValidationError,
+>(
+  skillId: string,
+  fileName: string,
+  options?: {
+    query?: Partial<
+      UseQueryOptions<
+        Awaited<ReturnType<typeof getSkillSourceFileAgentsSkillsSkillIdSourceFilesFileNameGet>>,
+        TError,
+        TData
+      >
+    >
+  },
+  queryClient?: QueryClient
+): UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData> } {
+  const queryOptions = getGetSkillSourceFileAgentsSkillsSkillIdSourceFilesFileNameGetQueryOptions(
+    skillId,
+    fileName,
+    options
+  )
 
   const query = useQuery(queryOptions, queryClient) as UseQueryResult<TData, TError> & {
     queryKey: DataTag<QueryKey, TData>
