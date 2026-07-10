@@ -9,11 +9,9 @@ rollout (see :data:`CODEX_ROLLOUT_ITEM_KINDS`):
 * ``emitted_event``     → Codex ``EventMsg``    — already-emitted UI runtime
   events (the only kind this module *writes* today).
 * ``response_item``     → Codex ``ResponseItem`` — model-visible transcript
-  items. **Reserved** for VES-160 Phase 1.5/③; never written yet, but the
-  rollout read interface already includes it so the seam is ready.
-* ``context_checkpoint`` → Codex ``Compacted``  — compaction checkpoint
-  markers. **Reserved** for VES-160 ③ (token-budget compaction); never
-  written yet. Rollout reconstruction reverse-scans for the newest one.
+  items written after completed SessionActor turns.
+* ``context_checkpoint`` → Codex ``Compacted``  — token-budget compaction
+  markers written by synthesis before a provider call crosses its threshold.
 
 Persist-before-deliver: the session actor calls :meth:`append_batch` before
 fanning an event out to subscribers, mirroring Codex ``send_event_raw`` so a
@@ -51,8 +49,7 @@ logger = get_logger(__name__)
 
 # Codex RolloutItem superset discriminators (``chat_run_events.item_kind``).
 ITEM_KIND_EMITTED_EVENT = "emitted_event"
-# Reserved for VES-160 Phase 1.5 / ③ — never written by this module yet, but
-# included in the rollout read interface so the transcript seam is ready.
+# Model-visible response items and compaction checkpoints share this rollout.
 ITEM_KIND_RESPONSE_ITEM = "response_item"
 ITEM_KIND_CONTEXT_CHECKPOINT = "context_checkpoint"
 
@@ -100,9 +97,9 @@ class ChatRunEventRecord:
 class ChatRunEventStore:
     """Append/replay store for chat-run runtime events.
 
-    Mirrors the shape of :class:`vestry.runtime.dream_jobs.DreamJobService`'s
-    event log, but keyed on text ``run_id``/``session_id`` to match the chat
-    runtime's identifiers and to expose a session-level replay cursor.
+    Keyed on text ``run_id``/``session_id`` to match the Chat runtime's
+    identifiers and expose a session-level replay cursor shared by interactive
+    and Automation-originated turns.
     """
 
     def __init__(self, *, memory: MemoryService) -> None:

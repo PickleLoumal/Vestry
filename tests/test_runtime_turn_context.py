@@ -242,6 +242,93 @@ def test_turn_context_helpers_build_tool_pool_and_skill_activation_scope() -> No
     }
 
 
+def test_automation_context_scopes_tools_skills_and_grants() -> None:
+    grants = [
+        {
+            "tool_name": "memory_dream_consolidate",
+            "resource_scope": {},
+        }
+    ]
+    context = RuntimeTurnContext.from_chat_stream(
+        run_id="automation-attempt-1",
+        query="Run the Dream consolidation.",
+        session_id="automation-session-1",
+        provider="gemini",
+        provider_model="gemini-test",
+        actor="tenant-1",
+        extra_metadata={
+            "automation_id": "automation-1",
+            "automation_run_id": "occurrence-1",
+            "automation_skill_ids": ["dream"],
+            "automation_enabled_tool_names": [
+                "memory_dream_consolidate",
+            ],
+            "automation_grants": grants,
+        },
+    )
+
+    restored = RuntimeTurnContext.from_graph_request(context.to_graph_request())
+
+    assert restored.automation_skill_ids() == ("dream",)
+    assert restored.tool_pool_request() == ToolPoolRequest(
+        provider="gemini",
+        model="gemini-test",
+        route="langgraph",
+        mode="automation",
+        enabled_tool_names=frozenset(
+            {"Skill", "automation_memory_append", "memory_dream_consolidate"}
+        ),
+        automation_id="automation-1",
+        automation_user_id="tenant-1",
+        automation_grants=tuple(grants),
+    )
+
+
+def test_automation_web_search_adds_only_the_native_search_tools() -> None:
+    context = RuntimeTurnContext.from_chat_stream(
+        run_id="automation-attempt-2",
+        query="Research today's market changes.",
+        session_id="automation-session-2",
+        provider="xai",
+        provider_model="grok-test",
+        actor="tenant-1",
+        enable_web_search=True,
+        extra_metadata={
+            "automation_id": "automation-2",
+            "automation_enabled_tool_names": [],
+        },
+    )
+
+    restored = RuntimeTurnContext.from_graph_request(context.to_graph_request())
+
+    assert restored.tool_pool_request().enabled_tool_names == frozenset(
+        {"automation_memory_append", "web_search", "x_search"}
+    )
+
+
+def test_runtime_scope_exposes_provider_model_for_domain_tools() -> None:
+    from vestry.orchestrator.runtime_context import (
+        get_runtime_provider,
+        get_runtime_provider_model,
+    )
+
+    context = RuntimeTurnContext.from_chat_stream(
+        run_id="run-provider-scope",
+        query="Run a provider-aware tool",
+        session_id="session-provider-scope",
+        provider="glm",
+        provider_model="glm-5.2",
+        actor="tenant-1",
+    )
+
+    with context.install_runtime_scopes(memory_service=None):
+        assert get_runtime_provider() == "glm"
+        assert get_runtime_provider_model() == "glm-5.2"
+
+    assert get_runtime_provider() is None
+    assert get_runtime_provider_model() is None
+
+
 def test_runtime_scope_resets_ledger_owner_after_exception() -> None:
     set_ledger_owner_user_id("outer-user")
     context = RuntimeTurnContext.from_chat_stream(

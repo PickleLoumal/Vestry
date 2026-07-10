@@ -5,7 +5,11 @@ import json
 
 import pytest
 
-from vestry.orchestrator.tool_contract import ToolDef, ToolSemanticsSpec
+from vestry.orchestrator.tool_contract import (
+    ToolDef,
+    ToolPermissionSpec,
+    ToolSemanticsSpec,
+)
 from vestry.orchestrator.tool_policy import PermissionDecision
 from vestry.orchestrator.tool_runtime_state import ToolRuntimeState
 
@@ -21,6 +25,7 @@ def _buffered_call(
     is_concurrent_safe: bool = True,
     interrupt_behavior: str = "block",
     deadline_seconds: float | None = None,
+    prepare_permission_matcher=None,
 ):
     from vestry.orchestrator.tool_scheduler import BufferedToolCall
 
@@ -42,6 +47,9 @@ def _buffered_call(
                 is_concurrent_safe=(lambda _request: is_concurrent_safe),
                 interrupt_behavior=interrupt_behavior,  # type: ignore[arg-type]
                 deadline_seconds=deadline_seconds,
+            ),
+            permissions=ToolPermissionSpec(
+                prepare_permission_matcher=prepare_permission_matcher
             ),
         ),
         handler=handler,
@@ -213,6 +221,38 @@ async def test_scheduler_cancels_cancelable_tools_before_permission_pause() -> N
             "matched_rule": None,
         },
     )
+
+
+@pytest.mark.asyncio
+async def test_permission_request_can_add_trusted_confirmation_fields() -> None:
+    from vestry.orchestrator.tool_scheduler import ToolSchedulerV2
+
+    async def _handler(arguments: dict[str, object]) -> dict[str, object]:
+        return arguments
+
+    scheduler = ToolSchedulerV2(tool_runtime_state=ToolRuntimeState())
+    result = await scheduler.execute_turn(
+        (
+            _buffered_call(
+                index=0,
+                call_id="call_ask_1",
+                tool_name="approval_tool",
+                handler=_handler,
+                arguments={"action": "create"},
+                permission=PermissionDecision.ask(reason="Approval required."),
+                prepare_permission_matcher=lambda arguments: {
+                    **arguments,
+                    "trusted_scope": "current user",
+                },
+            ),
+        ),
+        session_id=None,
+    )
+
+    assert result.pending_permission_requests[0]["arguments"] == {
+        "action": "create",
+        "trusted_scope": "current user",
+    }
 
 
 @pytest.mark.asyncio

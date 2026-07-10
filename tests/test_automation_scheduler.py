@@ -1,0 +1,785 @@
+from __future__ import annotations
+
+import asyncio
+from dataclasses import replace
+from datetime import datetime, timezone
+from uuid import uuid4
+
+import pytest
+
+from vestry.automation.models import AutomationRunStatus, AutomationRunTrigger
+from vestry.automation.scheduler import AutomationDispatchRequest, AutomationScheduler
+from vestry.automation.service import AutomationService
+from vestry.ledger.tenancy import get_ledger_owner_user_id, ledger_owner_scope
+
+
+@pytest.mark.asyncio
+async def test_scheduler_loop_survives_a_transient_tick_failure() -> None:
+    stop = asyncio.Event()
+
+    class FlakyService:
+        def __init__(self) -> None:
+            self.calls = 0
+
+        async def materialize_due_runs(self, **_kwargs):
+            self.calls += 1
+            if self.calls == 1:
+                raise RuntimeError("database temporarily unavailable")
+            stop.set()
+            return []
+
+        async def recover_expired_leases(self, **_kwargs):
+            return []
+
+        async def claim_next_run(self, **_kwargs):
+            return None
+
+    service = FlakyService()
+
+    async def dispatch(_request: AutomationDispatchRequest) -> bool:
+        return True
+
+    scheduler = AutomationScheduler(
+        service=service,  # type: ignore[arg-type]
+        dispatcher=dispatch,
+        worker_id="worker-1",
+        user_id="user-1",
+        poll_interval_seconds=0.001,
+    )
+
+    await asyncio.wait_for(scheduler.run_forever(stop=stop), timeout=1)
+
+    assert service.calls == 2
+
+
+@pytest.mark.asyncio
+async def test_global_scheduler_discovers_owner_before_scoped_claims() -> None:
+    calls: list[tuple[str, str | None]] = []
+
+    class OwnerAwareService:
+        async def list_runnable_user_ids(self, **_kwargs):
+            calls.append(("discover", get_ledger_owner_user_id()))
+            return ["owner-1"]
+
+        async def recover_expired_leases(self, **_kwargs):
+            calls.append(("recover", get_ledger_owner_user_id()))
+            return []
+
+        async def materialize_due_runs(self, **_kwargs):
+            calls.append(("materialize", get_ledger_owner_user_id()))
+            return []
+
+        async def claim_next_run(self, **_kwargs):
+            calls.append(("claim", get_ledger_owner_user_id()))
+            return None
+
+    async def dispatch(_request: AutomationDispatchRequest) -> bool:
+        raise AssertionError("no run should be dispatched")
+
+    scheduler = AutomationScheduler(
+        service=OwnerAwareService(),  # type: ignore[arg-type]
+        dispatcher=dispatch,
+        worker_id="worker-1",
+        user_id=None,
+    )
+
+    assert await scheduler.run_once() is None
+    assert calls == [
+        ("discover", None),
+        ("recover", "owner-1"),
+        ("materialize", "owner-1"),
+        ("claim", "owner-1"),
+    ]
+
+
+@pytest.mark.asyncio
+async def test_scheduler_claims_a_run_and_dispatches_its_frozen_chat_request(
+    automation_db,
+) -> None:
+    _memory, store, user_id = automation_db
+    now = datetime(2026, 7, 10, 0, 0, tzinfo=timezone.utc)
+    service = AutomationService(store=store, clock=lambda: now)
+    with ledger_owner_scope(user_id):
+        automation = await service.create_automation(
+            user_id=user_id,
+            name="Daily review",
+            instruction="Review my finances.",
+            schedule={
+                "kind": "cron",
+                "expression": "0 9 * * *",
+                "timezone": "Asia/Hong_Kong",
+            },
+            execution_config={
+                "provider": "google",
+                "model": "gemini-3.5-flash",
+                "options": {"temperature": 0.2},
+                "web_search": True,
+                "skill_ids": ["financial-review"],
+                "enabled_tool_names": ["get_net_worth"],
+            },
+            grants=[{"tool_name": "get_net_worth", "actions": ["invoke"]}],
+        )
+        queued = await service.run_now(
+            user_id=user_id,
+            automation_id=automation.id,
+        )
+
+    dispatched: list[AutomationDispatchRequest] = []
+
+    async def dispatch(request: AutomationDispatchRequest) -> bool:
+        dispatched.append(request)
+        return True
+
+    scheduler = AutomationScheduler(
+        service=service,
+        dispatcher=dispatch,
+        worker_id="worker-1",
+        user_id=user_id,
+        clock=lambda: now,
+    )
+
+    request = await scheduler.run_once()
+
+    assert request is dispatched[0]
+    assert request.automation_id == automation.id
+    assert request.automation_run_id == queued.id
+    assert request.chat_run_id == f"automation-attempt:{request.attempt_id}"
+    assert request.session_id.startswith(f"automation:{automation.id}:attempt:")
+    assert not hasattr(automation, "session_id")
+    assert request.instruction == "Review my finances."
+    assert request.provider == "google"
+    assert request.model == "gemini-3.5-flash"
+    assert request.options == {"temperature": 0.2}
+    assert request.web_search is True
+    assert request.skill_ids == ("financial-review",)
+    assert request.enabled_tool_names == ("get_net_worth",)
+    assert request.grant_snapshot[0]["tool_name"] == "get_net_worth"
+    assert request.trigger == "manual"
+
+
+@pytest.mark.asyncio
+async def test_chat_run_completed_marks_attempt_and_run_succeeded(
+    automation_db,
+) -> None:
+    _memory, store, user_id = automation_db
+    now = datetime(2026, 7, 10, 0, 0, tzinfo=timezone.utc)
+    service = AutomationService(store=store, clock=lambda: now)
+    with ledger_owner_scope(user_id):
+        automation = await service.create_automation(
+            user_id=user_id,
+            name="Daily review",
+            instruction="Review my finances.",
+            schedule={
+                "kind": "cron",
+                "expression": "0 9 * * *",
+                "timezone": "Asia/Hong_Kong",
+            },
+        )
+        await service.run_now(user_id=user_id, automation_id=automation.id)
+
+    async def dispatch(_request: AutomationDispatchRequest) -> bool:
+        return True
+
+    scheduler = AutomationScheduler(
+        service=service,
+        dispatcher=dispatch,
+        worker_id="worker-1",
+        user_id=user_id,
+        clock=lambda: now,
+    )
+    request = await scheduler.run_once()
+    assert request is not None
+
+    with ledger_owner_scope(user_id):
+        await service.handle_chat_runtime_event(
+            chat_run_id=request.chat_run_id,
+            event_type="run_completed",
+            now=now,
+        )
+        runs = await service.list_runs(
+            user_id=user_id,
+            automation_id=automation.id,
+        )
+
+    assert len(runs) == 1
+    assert runs[0].status == "succeeded"
+    assert runs[0].completed_at == now
+    assert runs[0].lease_owner is None
+
+
+@pytest.mark.asyncio
+async def test_dispatch_rejection_requeues_first_retry_after_one_minute(
+    automation_db,
+) -> None:
+    _memory, store, user_id = automation_db
+    now = datetime(2026, 7, 10, 0, 0, tzinfo=timezone.utc)
+    service = AutomationService(store=store, clock=lambda: now)
+    with ledger_owner_scope(user_id):
+        automation = await service.create_automation(
+            user_id=user_id,
+            name="Daily review",
+            instruction="Review my finances.",
+            schedule={
+                "kind": "cron",
+                "expression": "0 9 * * *",
+                "timezone": "Asia/Hong_Kong",
+            },
+        )
+        await service.run_now(user_id=user_id, automation_id=automation.id)
+
+    async def reject(_request: AutomationDispatchRequest) -> bool:
+        return False
+
+    scheduler = AutomationScheduler(
+        service=service,
+        dispatcher=reject,
+        worker_id="worker-1",
+        user_id=user_id,
+        clock=lambda: now,
+    )
+    await scheduler.run_once()
+
+    with ledger_owner_scope(user_id):
+        runs = await service.list_runs(
+            user_id=user_id,
+            automation_id=automation.id,
+        )
+
+    assert runs[0].status == "queued"
+    assert runs[0].attempt_count == 1
+    assert runs[0].available_at == datetime(
+        2026, 7, 10, 0, 1, tzinfo=timezone.utc
+    )
+    assert runs[0].error == "dispatcher rejected Automation run"
+
+
+@pytest.mark.asyncio
+async def test_run_fails_after_three_backoff_retries(automation_db) -> None:
+    _memory, store, user_id = automation_db
+    current = {"value": datetime(2026, 7, 10, 0, 0, tzinfo=timezone.utc)}
+    service = AutomationService(store=store, clock=lambda: current["value"])
+    with ledger_owner_scope(user_id):
+        automation = await service.create_automation(
+            user_id=user_id,
+            name="Daily review",
+            instruction="Review my finances.",
+            schedule={
+                "kind": "cron",
+                "expression": "0 9 * * *",
+                "timezone": "Asia/Hong_Kong",
+            },
+        )
+        await service.run_now(user_id=user_id, automation_id=automation.id)
+
+    async def reject(_request: AutomationDispatchRequest) -> bool:
+        return False
+
+    scheduler = AutomationScheduler(
+        service=service,
+        dispatcher=reject,
+        worker_id="worker-1",
+        user_id=user_id,
+        clock=lambda: current["value"],
+    )
+    for minute in (0, 1, 6, 21):
+        current["value"] = datetime(
+            2026, 7, 10, 0, minute, tzinfo=timezone.utc
+        )
+        await scheduler.run_once()
+
+    with ledger_owner_scope(user_id):
+        runs = await service.list_runs(
+            user_id=user_id,
+            automation_id=automation.id,
+        )
+
+    assert runs[0].status == "failed"
+    assert runs[0].attempt_count == 4
+    assert runs[0].completed_at == current["value"]
+
+
+@pytest.mark.asyncio
+async def test_tool_permission_request_pauses_the_automation_for_review(
+    automation_db,
+) -> None:
+    _memory, store, user_id = automation_db
+    now = datetime(2026, 7, 10, 0, 0, tzinfo=timezone.utc)
+    service = AutomationService(store=store, clock=lambda: now)
+    with ledger_owner_scope(user_id):
+        automation = await service.create_automation(
+            user_id=user_id,
+            name="Daily review",
+            instruction="Review my finances.",
+            schedule={
+                "kind": "cron",
+                "expression": "0 9 * * *",
+                "timezone": "Asia/Hong_Kong",
+            },
+        )
+        await service.run_now(user_id=user_id, automation_id=automation.id)
+
+    async def dispatch(_request: AutomationDispatchRequest) -> bool:
+        return True
+
+    request = await AutomationScheduler(
+        service=service,
+        dispatcher=dispatch,
+        worker_id="worker-1",
+        user_id=user_id,
+        clock=lambda: now,
+    ).run_once()
+    assert request is not None
+
+    with ledger_owner_scope(user_id):
+        await service.handle_chat_runtime_event(
+            chat_run_id=request.chat_run_id,
+            event_type="tool_permission_request",
+            error="ledger write requires approval",
+            now=now,
+        )
+        runs = await service.list_runs(
+            user_id=user_id,
+            automation_id=automation.id,
+        )
+        paused = await service.get_automation(
+            user_id=user_id,
+            automation_id=automation.id,
+        )
+
+    assert runs[0].status == "needs_approval"
+    assert runs[0].error == "ledger write requires approval"
+    assert paused.status == "paused"
+    assert paused.pause_reason == "needs_approval"
+    assert paused.next_run_at is None
+
+
+@pytest.mark.asyncio
+async def test_expired_worker_lease_is_recovered_into_retry_queue(
+    automation_db,
+) -> None:
+    _memory, store, user_id = automation_db
+    current = {"value": datetime(2026, 7, 10, 0, 0, tzinfo=timezone.utc)}
+    service = AutomationService(store=store, clock=lambda: current["value"])
+    with ledger_owner_scope(user_id):
+        automation = await service.create_automation(
+            user_id=user_id,
+            name="Daily review",
+            instruction="Review my finances.",
+            schedule={
+                "kind": "cron",
+                "expression": "0 9 * * *",
+                "timezone": "Asia/Hong_Kong",
+            },
+        )
+        await service.run_now(user_id=user_id, automation_id=automation.id)
+
+    async def dispatch(_request: AutomationDispatchRequest) -> bool:
+        return True
+
+    scheduler = AutomationScheduler(
+        service=service,
+        dispatcher=dispatch,
+        worker_id="worker-1",
+        user_id=user_id,
+        clock=lambda: current["value"],
+    )
+    assert await scheduler.run_once() is not None
+    current["value"] = datetime(2026, 7, 10, 0, 6, tzinfo=timezone.utc)
+
+    assert await scheduler.run_once() is None
+
+    with ledger_owner_scope(user_id):
+        runs = await service.list_runs(
+            user_id=user_id,
+            automation_id=automation.id,
+        )
+    assert runs[0].status == "queued"
+    assert runs[0].available_at == datetime(
+        2026, 7, 10, 0, 7, tzinfo=timezone.utc
+    )
+    assert runs[0].error == "Automation lease expired"
+
+
+@pytest.mark.asyncio
+async def test_completed_run_moves_through_unread_review_queue(automation_db) -> None:
+    _memory, store, user_id = automation_db
+    now = datetime(2026, 7, 10, 0, 0, tzinfo=timezone.utc)
+    service = AutomationService(store=store, clock=lambda: now)
+    with ledger_owner_scope(user_id):
+        automation = await service.create_automation(
+            user_id=user_id,
+            name="Daily review",
+            instruction="Review my finances.",
+            schedule={
+                "kind": "cron",
+                "expression": "0 9 * * *",
+                "timezone": "Asia/Hong_Kong",
+            },
+        )
+        await service.run_now(user_id=user_id, automation_id=automation.id)
+
+    async def dispatch(_request: AutomationDispatchRequest) -> bool:
+        return True
+
+    request = await AutomationScheduler(
+        service=service,
+        dispatcher=dispatch,
+        worker_id="worker-1",
+        user_id=user_id,
+        clock=lambda: now,
+    ).run_once()
+    assert request is not None
+    with ledger_owner_scope(user_id):
+        completed = await service.complete_attempt(
+            chat_run_id=request.chat_run_id,
+            now=now,
+        )
+        unread = await service.list_review_runs(user_id=user_id)
+        reviewed = await service.mark_run_reviewed(
+            user_id=user_id,
+            run_id=completed.id,
+            now=now,
+        )
+        unread_after = await service.list_review_runs(user_id=user_id)
+        all_runs = await service.list_review_runs(
+            user_id=user_id,
+            unread_only=False,
+        )
+
+    assert [run.id for run in unread] == [completed.id]
+    assert reviewed.reviewed_at == now
+    assert unread_after == []
+    assert [run.id for run in all_runs] == [completed.id]
+
+
+@pytest.mark.asyncio
+async def test_persisted_activity_extends_attempt_lease_before_recovery(
+    automation_db,
+) -> None:
+    _memory, store, user_id = automation_db
+    current = {"value": datetime(2026, 7, 10, 0, 0, tzinfo=timezone.utc)}
+    service = AutomationService(store=store, clock=lambda: current["value"])
+    with ledger_owner_scope(user_id):
+        automation = await service.create_automation(
+            user_id=user_id,
+            name="Daily review",
+            instruction="Review my finances.",
+            schedule={
+                "kind": "cron",
+                "expression": "0 9 * * *",
+                "timezone": "Asia/Hong_Kong",
+            },
+        )
+        await service.run_now(user_id=user_id, automation_id=automation.id)
+
+    async def dispatch(_request: AutomationDispatchRequest) -> bool:
+        return True
+
+    scheduler = AutomationScheduler(
+        service=service,
+        dispatcher=dispatch,
+        worker_id="worker-1",
+        user_id=user_id,
+        clock=lambda: current["value"],
+    )
+    request = await scheduler.run_once()
+    assert request is not None
+    current["value"] = datetime(2026, 7, 10, 0, 4, tzinfo=timezone.utc)
+    with ledger_owner_scope(user_id):
+        renewed = await service.touch_attempt(
+            chat_run_id=request.chat_run_id,
+            now=current["value"],
+            lease_expires_at=datetime(
+                2026, 7, 10, 0, 10, tzinfo=timezone.utc
+            ),
+        )
+    current["value"] = datetime(2026, 7, 10, 0, 6, tzinfo=timezone.utc)
+
+    assert renewed is True
+    assert await scheduler.run_once() is None
+    with ledger_owner_scope(user_id):
+        runs = await service.list_runs(
+            user_id=user_id,
+            automation_id=automation.id,
+        )
+    assert runs[0].status == "running"
+
+
+@pytest.mark.asyncio
+async def test_terminal_result_becomes_unread_again_after_approval_was_reviewed(
+    automation_db,
+) -> None:
+    _memory, store, user_id = automation_db
+    now = datetime(2026, 7, 10, 0, 0, tzinfo=timezone.utc)
+    service = AutomationService(store=store, clock=lambda: now)
+    with ledger_owner_scope(user_id):
+        automation = await service.create_automation(
+            user_id=user_id,
+            name="Daily review",
+            instruction="Review my finances.",
+            schedule={
+                "kind": "cron",
+                "expression": "0 9 * * *",
+                "timezone": "Asia/Hong_Kong",
+            },
+        )
+        await service.run_now(user_id=user_id, automation_id=automation.id)
+
+    async def dispatch(_request: AutomationDispatchRequest) -> bool:
+        return True
+
+    request = await AutomationScheduler(
+        service=service,
+        dispatcher=dispatch,
+        worker_id="worker-1",
+        user_id=user_id,
+        clock=lambda: now,
+    ).run_once()
+    assert request is not None
+    with ledger_owner_scope(user_id):
+        needs_approval = await service.mark_needs_approval(
+            chat_run_id=request.chat_run_id,
+            reason="permission needed",
+            now=now,
+        )
+        await service.mark_run_reviewed(
+            user_id=user_id,
+            run_id=needs_approval.id,
+            now=now,
+        )
+        assert await service.list_review_runs(user_id=user_id) == []
+
+        completed = await service.complete_attempt(
+            chat_run_id=request.chat_run_id,
+            now=now,
+        )
+        unread = await service.list_review_runs(user_id=user_id)
+
+    assert completed.status == "succeeded"
+    assert completed.reviewed_at is None
+    assert [run.id for run in unread] == [completed.id]
+
+
+@pytest.mark.asyncio
+async def test_claim_cancels_a_racing_stale_definition_snapshot(
+    automation_db,
+) -> None:
+    _memory, store, user_id = automation_db
+    now = datetime(2026, 7, 10, 0, 0, tzinfo=timezone.utc)
+    service = AutomationService(store=store, clock=lambda: now)
+    with ledger_owner_scope(user_id):
+        automation = await service.create_automation(
+            user_id=user_id,
+            name="Daily review",
+            instruction="Review my finances.",
+            schedule={
+                "kind": "cron",
+                "expression": "0 9 * * *",
+                "timezone": "Asia/Hong_Kong",
+            },
+            grants=[{"tool_name": "get_net_worth", "actions": ["invoke"]}],
+        )
+        old_snapshot = await service.run_now(
+            user_id=user_id,
+            automation_id=automation.id,
+        )
+        await service.update_automation(
+            user_id=user_id,
+            automation_id=automation.id,
+            changes={"grants": []},
+        )
+        stale_id = uuid4()
+        await store.enqueue_run(
+            replace(
+                old_snapshot,
+                id=stale_id,
+                occurrence_key=f"manual:{stale_id}",
+                status=AutomationRunStatus.QUEUED,
+                completed_at=None,
+                error=None,
+            )
+        )
+
+    dispatched: list[AutomationDispatchRequest] = []
+
+    async def dispatch(request: AutomationDispatchRequest) -> bool:
+        dispatched.append(request)
+        return True
+
+    scheduler = AutomationScheduler(
+        service=service,
+        dispatcher=dispatch,
+        worker_id="worker-1",
+        user_id=user_id,
+        clock=lambda: now,
+    )
+    assert await scheduler.run_once() is None
+    with ledger_owner_scope(user_id):
+        runs = await service.list_runs(
+            user_id=user_id,
+            automation_id=automation.id,
+        )
+
+    stale = next(run for run in runs if run.id == stale_id)
+    assert dispatched == []
+    assert stale.status == "cancelled"
+    assert stale.error == "definition changed before dispatch"
+
+
+@pytest.mark.asyncio
+async def test_scheduler_does_not_claim_scheduled_work_while_paused(
+    automation_db,
+) -> None:
+    _memory, store, user_id = automation_db
+    now = datetime(2026, 7, 10, 0, 0, tzinfo=timezone.utc)
+    service = AutomationService(store=store, clock=lambda: now)
+    with ledger_owner_scope(user_id):
+        automation = await service.create_automation(
+            user_id=user_id,
+            name="Daily review",
+            instruction="Review my finances.",
+            schedule={
+                "kind": "cron",
+                "expression": "0 9 * * *",
+                "timezone": "Asia/Hong_Kong",
+            },
+        )
+        manual = await service.run_now(
+            user_id=user_id,
+            automation_id=automation.id,
+        )
+        paused = await service.pause_automation(
+            user_id=user_id,
+            automation_id=automation.id,
+        )
+        scheduled_id = uuid4()
+        await store.enqueue_run(
+            replace(
+                manual,
+                id=scheduled_id,
+                trigger=AutomationRunTrigger.SCHEDULED,
+                occurrence_key=f"scheduled:{scheduled_id}",
+                scheduled_for=now,
+                definition_version=paused.version,
+                status=AutomationRunStatus.QUEUED,
+                completed_at=None,
+                error=None,
+            )
+        )
+
+    dispatched: list[AutomationDispatchRequest] = []
+
+    async def dispatch(request: AutomationDispatchRequest) -> bool:
+        dispatched.append(request)
+        return True
+
+    scheduler = AutomationScheduler(
+        service=service,
+        dispatcher=dispatch,
+        worker_id="worker-1",
+        user_id=user_id,
+        clock=lambda: now,
+    )
+    assert await scheduler.run_once() is None
+    with ledger_owner_scope(user_id):
+        runs = await service.list_runs(
+            user_id=user_id,
+            automation_id=automation.id,
+        )
+
+    scheduled = next(run for run in runs if run.id == scheduled_id)
+    assert dispatched == []
+    assert scheduled.status == "queued"
+
+
+@pytest.mark.asyncio
+async def test_scheduler_allows_manual_run_while_automation_is_paused(
+    automation_db,
+) -> None:
+    _memory, store, user_id = automation_db
+    now = datetime(2026, 7, 10, 0, 0, tzinfo=timezone.utc)
+    service = AutomationService(store=store, clock=lambda: now)
+    with ledger_owner_scope(user_id):
+        automation = await service.create_automation(
+            user_id=user_id,
+            name="Daily review",
+            instruction="Review my finances.",
+            schedule={
+                "kind": "cron",
+                "expression": "0 9 * * *",
+                "timezone": "Asia/Hong_Kong",
+            },
+        )
+        await service.pause_automation(
+            user_id=user_id,
+            automation_id=automation.id,
+        )
+        manual = await service.run_now(
+            user_id=user_id,
+            automation_id=automation.id,
+        )
+
+    dispatched: list[AutomationDispatchRequest] = []
+
+    async def dispatch(request: AutomationDispatchRequest) -> bool:
+        dispatched.append(request)
+        return True
+
+    scheduler = AutomationScheduler(
+        service=service,
+        dispatcher=dispatch,
+        worker_id="worker-1",
+        user_id=user_id,
+        clock=lambda: now,
+    )
+    request = await scheduler.run_once()
+
+    assert request is not None
+    assert request.automation_run_id == manual.id
+    assert dispatched == [request]
+
+
+@pytest.mark.asyncio
+async def test_failed_one_time_occurrence_pauses_instead_of_staying_inert_active(
+    automation_db,
+) -> None:
+    _memory, store, user_id = automation_db
+    current = {"value": datetime(2026, 7, 10, 0, 0, tzinfo=timezone.utc)}
+    service = AutomationService(store=store, clock=lambda: current["value"])
+    with ledger_owner_scope(user_id):
+        automation = await service.create_automation(
+            user_id=user_id,
+            name="One-time review",
+            instruction="Review my finances once.",
+            schedule={
+                "kind": "once",
+                "run_at": "2026-07-10T00:01:00+00:00",
+                "timezone": "UTC",
+            },
+        )
+
+    async def reject(_request: AutomationDispatchRequest) -> bool:
+        return False
+
+    scheduler = AutomationScheduler(
+        service=service,
+        dispatcher=reject,
+        worker_id="worker-1",
+        user_id=user_id,
+        clock=lambda: current["value"],
+    )
+    for minute in (1, 2, 7, 22):
+        current["value"] = datetime(
+            2026, 7, 10, 0, minute, tzinfo=timezone.utc
+        )
+        await scheduler.run_once()
+
+    with ledger_owner_scope(user_id):
+        failed = await service.get_automation(
+            user_id=user_id,
+            automation_id=automation.id,
+        )
+
+    assert failed.status == "paused"
+    assert failed.pause_reason == "one_time_failed"
+    assert failed.next_run_at is None

@@ -19,13 +19,14 @@ from __future__ import annotations
 import asyncio
 import contextlib
 import time
-from collections.abc import AsyncGenerator
+from collections import deque
+from collections.abc import AsyncGenerator, Awaitable, Callable
 from dataclasses import dataclass, field
 from typing import TYPE_CHECKING, Any, Literal
 
 from vestry.ledger.tenancy import ledger_owner_scope
 from vestry.logging import get_logger
-from vestry.runtime.chat_run_events import ChatRunEventStore
+from vestry.runtime.chat_run_events import ChatRunEventRecord, ChatRunEventStore
 from vestry.runtime.contracts import (
     RunCompletedEvent,
     RunError,
@@ -36,6 +37,7 @@ from vestry.runtime.contracts import (
 from vestry.runtime.transcript_items import response_item_from_message
 
 if TYPE_CHECKING:
+    from vestry.automation.scheduler import AutomationDispatchRequest
     from vestry.runtime.chat_service import LangGraphChatService
 
 logger = get_logger(__name__)
@@ -46,6 +48,20 @@ logger = get_logger(__name__)
 _DELTA_BATCH_SIZE = 8
 _DELTA_EVENT_NAMES = frozenset({"answer_delta", "reasoning_delta"})
 _DEFAULT_GRACE_SECONDS = 30 * 60
+ChatRunEventListener = Callable[[ChatRunEventRecord], Awaitable[None]]
+AutomationHeartbeat = Callable[..., Awaitable[bool]]
+
+
+def _is_automation_lifecycle_record(record: ChatRunEventRecord) -> bool:
+    event = record.event
+    event_type = event.get("event")
+    if event_type in {"run_completed", "run_failed", "tool_permission_request"}:
+        return True
+    return (
+        event_type == "tool_result"
+        and event.get("tool_name") == "memory_dream_consolidate"
+        and event.get("status") == "error"
+    )
 
 
 # ---------------------------------------------------------------------------
@@ -70,6 +86,12 @@ class UserTurnOp:
     # Branch variants reuse the same op with a mode + target interaction.
     mode: Literal["new", "edit", "regenerate"] = "new"
     interaction_id: str | None = None
+    # Server-originated turns may provide a stable run id + metadata. These
+    # fields are not exposed by the public WS op schema.
+    run_id: str | None = None
+    surface: str = "agents.ws.user_turn"
+    runtime_metadata: dict[str, Any] | None = None
+    queue_if_busy: bool = False
 
 
 @dataclass(frozen=True, slots=True)
@@ -131,6 +153,7 @@ class SessionActor:
         chat_service: LangGraphChatService,
         event_store: ChatRunEventStore,
         proposal_service: Any | None = None,
+        event_listener: ChatRunEventListener | None = None,
         grace_seconds: float = _DEFAULT_GRACE_SECONDS,
     ) -> None:
         self.session_id = session_id
@@ -138,6 +161,7 @@ class SessionActor:
         self._chat_service = chat_service
         self._store = event_store
         self._proposal_service = proposal_service
+        self._event_listener = event_listener
         self.grace_seconds = grace_seconds
 
         self._op_queue: asyncio.Queue[SessionOp] = asyncio.Queue()
@@ -145,6 +169,7 @@ class SessionActor:
         self._loop_task: asyncio.Task[None] | None = None
         self._active_turn: asyncio.Task[None] | None = None
         self._active_run_id: str | None = None
+        self._deferred_turns: deque[UserTurnOp] = deque()
         self._pending: list[RuntimeStreamEvent] = []
         self._flush_lock = asyncio.Lock()
         self._last_seq = 0
@@ -321,6 +346,16 @@ class SessionActor:
 
     def _start_turn(self, op: UserTurnOp) -> None:
         if self.has_active_turn:
+            if op.queue_if_busy and not any(
+                pending.run_id == op.run_id for pending in self._deferred_turns
+            ):
+                self._deferred_turns.append(op)
+                logger.info(
+                    "session_actor_turn_deferred",
+                    session_id=self.session_id,
+                    run_id=op.run_id,
+                )
+                return
             logger.info(
                 "session_actor_turn_rejected_active",
                 session_id=self.session_id,
@@ -374,7 +409,21 @@ class SessionActor:
         except asyncio.CancelledError:
             if run_id is not None:
                 await self._flush(run_id)
-                await self._emit_aborted(run_id, reason="interrupted")
+                preserve_pending = False
+                if self._closed:
+                    try:
+                        preserve_pending = await self._has_unresolved_tool_permission(
+                            run_id
+                        )
+                    except Exception as exc:
+                        logger.warning(
+                            "session_actor_shutdown_permission_check_failed",
+                            session_id=self.session_id,
+                            run_id=run_id,
+                            error=str(exc),
+                        )
+                if not preserve_pending:
+                    await self._emit_aborted(run_id, reason="interrupted")
             raise
         except Exception as exc:
             logger.warning(
@@ -389,6 +438,8 @@ class SessionActor:
             self._active_turn = None
             self._active_run_id = None
             self.last_active_at = time.monotonic()
+            if self._deferred_turns and not self._closed:
+                self._start_turn(self._deferred_turns.popleft())
 
     def _open_turn_stream(
         self, op: UserTurnOp
@@ -425,6 +476,9 @@ class SessionActor:
             session_id=self.session_id,
             mentions=[dict(m) for m in op.mentions],
             expected_active_tip_interaction_id=op.expected_active_tip_interaction_id,
+            _run_id=op.run_id,
+            _surface=op.surface,
+            _runtime_metadata=op.runtime_metadata,
             **common,
         )
 
@@ -542,6 +596,8 @@ class SessionActor:
         run_id: str | None = None
         self._next_abort_seq = 0
         turn_seq = 0
+        sequence_initialized = False
+        turn_events: list[RuntimeStreamEvent] = []
         from vestry.agents.ledger import proposal_runtime_context
 
         try:
@@ -560,12 +616,25 @@ class SessionActor:
                 async for event in stream:
                     run_id = event.run_id
                     self._active_run_id = run_id
+                    if not sequence_initialized:
+                        turn_seq = await self._next_seq_for_run(run_id)
+                        sequence_initialized = True
                     if int(event.sequence) != turn_seq:
                         event = event.model_copy(update={"sequence": turn_seq})
                     turn_seq += 1
                     self._next_abort_seq = turn_seq
+                    turn_events.append(event)
                     await self._enqueue_event(event)
                 await self._flush(run_id)
+                if run_id is not None:
+                    await self._append_completed_response_items(
+                        run_id=run_id,
+                        # A continuation emits RunStartedEvent.input with the
+                        # provider-visible history entry; this fallback is only
+                        # used by malformed/custom streams without one.
+                        query="Tool permission resolved.",
+                        events=turn_events,
+                    )
         except asyncio.CancelledError:
             if run_id is not None:
                 await self._flush(run_id)
@@ -670,6 +739,16 @@ class SessionActor:
             )
             for record in records:
                 self._last_seq = max(self._last_seq, record.global_seq)
+                if self._event_listener is not None:
+                    try:
+                        await self._event_listener(record)
+                    except Exception as exc:
+                        logger.warning(
+                            "session_actor_event_listener_failed",
+                            session_id=self.session_id,
+                            run_id=record.run_id,
+                            error=str(exc),
+                        )
                 self._broadcast(
                     {"type": "event", "seq": record.global_seq, "data": record.event}
                 )
@@ -728,8 +807,33 @@ class SessionActor:
             )
             return
         for run_id in run_ids:
+            if await self._has_unresolved_tool_permission(run_id):
+                logger.info(
+                    "session_actor_reconcile_pending_permission_preserved",
+                    session_id=self.session_id,
+                    run_id=run_id,
+                )
+                continue
             self._next_abort_seq = await self._next_seq_for_run(run_id)
             await self._emit_aborted(run_id, reason="server_restart")
+
+    async def _has_unresolved_tool_permission(self, run_id: str) -> bool:
+        records = await self._store.list_events(
+            run_id=run_id,
+            user_id=self.owner_user_id,
+        )
+        requested: set[str] = set()
+        resolved: set[str] = set()
+        for record in records:
+            event_type = record.event.get("event")
+            call_id = record.event.get("call_id")
+            if not isinstance(call_id, str) or not call_id:
+                continue
+            if event_type == "tool_permission_request":
+                requested.add(call_id)
+            elif event_type == "tool_permission_resolved":
+                resolved.add(call_id)
+        return bool(requested - resolved)
 
     async def _next_seq_for_run(self, run_id: str) -> int:
         records = await self._store.list_events(
@@ -759,17 +863,26 @@ class SessionManager:
         chat_service: LangGraphChatService,
         event_store: ChatRunEventStore,
         proposal_service: Any | None = None,
+        event_listener: ChatRunEventListener | None = None,
+        automation_heartbeat: AutomationHeartbeat | None = None,
+        automation_heartbeat_interval_seconds: float = 60.0,
         grace_seconds: float = _DEFAULT_GRACE_SECONDS,
         eviction_interval_seconds: float = 60.0,
     ) -> None:
         self._chat_service = chat_service
         self._event_store = event_store
         self._proposal_service = proposal_service
+        self._event_listener = event_listener
+        self._automation_heartbeat = automation_heartbeat
+        self._automation_heartbeat_interval = max(
+            0.001, automation_heartbeat_interval_seconds
+        )
         self._grace_seconds = grace_seconds
         self._eviction_interval = eviction_interval_seconds
         self._actors: dict[tuple[str, str], SessionActor] = {}
         self._lock = asyncio.Lock()
         self._eviction_task: asyncio.Task[None] | None = None
+        self._automation_heartbeat_tasks: dict[str, asyncio.Task[None]] = {}
 
     async def get_or_create(
         self,
@@ -787,11 +900,225 @@ class SessionManager:
                     chat_service=self._chat_service,
                     event_store=self._event_store,
                     proposal_service=self._proposal_service,
+                    event_listener=self._event_listener,
                     grace_seconds=self._grace_seconds,
                 )
                 self._actors[key] = actor
         await actor.ensure_started()
         return actor
+
+    def set_event_listener(self, listener: ChatRunEventListener | None) -> None:
+        """Install a sink that observes only events persisted by the actor."""
+        self._event_listener = listener
+        for actor in self._actors.values():
+            actor._event_listener = listener
+
+    def set_automation_heartbeat(
+        self,
+        heartbeat: AutomationHeartbeat | None,
+        *,
+        interval_seconds: float = 60.0,
+    ) -> None:
+        """Keep claimed Automation attempts alive while queued/running in Chat."""
+        self._automation_heartbeat = heartbeat
+        self._automation_heartbeat_interval = max(0.001, interval_seconds)
+
+    async def dispatch_automation_turn(
+        self,
+        request: AutomationDispatchRequest,
+    ) -> bool:
+        """Submit a durable Automation occurrence through the normal chat path."""
+        actor = await self.get_or_create(
+            request.session_id,
+            owner_user_id=request.user_id,
+        )
+        actor.submit(
+            UserTurnOp(
+                kind="user_turn",
+                query=request.instruction,
+                actor=request.user_id,
+                user_id=request.user_id,
+                provider=request.provider,
+                provider_model=request.model,
+                provider_options=dict(request.options),
+                current_route="/automations",
+                enable_web_search=request.web_search,
+                run_id=request.chat_run_id,
+                surface=f"automation.{request.trigger}",
+                runtime_metadata={
+                    "automation_id": str(request.automation_id),
+                    "automation_name": request.automation_name,
+                    "automation_run_id": str(request.automation_run_id),
+                    "automation_attempt_id": str(request.attempt_id),
+                    "automation_attempt_no": request.attempt_no,
+                    "automation_started_at": (
+                        request.started_at.isoformat()
+                        if request.started_at is not None
+                        else None
+                    ),
+                    "automation_skill_ids": list(request.skill_ids),
+                    "automation_enabled_tool_names": list(
+                        request.enabled_tool_names
+                    ),
+                    "automation_grants": [
+                        dict(grant) for grant in request.grant_snapshot
+                    ],
+                    "automation_scheduled_for": (
+                        request.scheduled_for.isoformat()
+                        if request.scheduled_for is not None
+                        else None
+                    ),
+                },
+                queue_if_busy=True,
+            )
+        )
+        self._start_automation_heartbeat(
+            chat_run_id=request.chat_run_id,
+            user_id=request.user_id,
+        )
+        return True
+
+    def _start_automation_heartbeat(
+        self,
+        *,
+        chat_run_id: str,
+        user_id: str,
+    ) -> None:
+        if self._automation_heartbeat is None:
+            return
+        existing = self._automation_heartbeat_tasks.get(chat_run_id)
+        if existing is not None and not existing.done():
+            return
+        task = asyncio.create_task(
+            self._automation_heartbeat_loop(
+                chat_run_id=chat_run_id,
+                user_id=user_id,
+            ),
+            name=f"automation-heartbeat-{chat_run_id}",
+        )
+        self._automation_heartbeat_tasks[chat_run_id] = task
+
+    async def _automation_heartbeat_loop(
+        self,
+        *,
+        chat_run_id: str,
+        user_id: str,
+    ) -> None:
+        current = asyncio.current_task()
+        lifecycle_reconcile_failures = 0
+        try:
+            while True:
+                heartbeat = self._automation_heartbeat
+                if heartbeat is None:
+                    return
+                lifecycle_records = await self._persisted_lifecycle_records(
+                    chat_run_id=chat_run_id,
+                    user_id=user_id,
+                )
+                has_terminal = any(
+                    record.event.get("event") in {"run_completed", "run_failed"}
+                    for record in lifecycle_records
+                )
+                heartbeat_checked = False
+                if lifecycle_records and not has_terminal:
+                    alive = await self._touch_automation_attempt(
+                        heartbeat=heartbeat,
+                        chat_run_id=chat_run_id,
+                        user_id=user_id,
+                    )
+                    heartbeat_checked = True
+                    # A successfully projected Dream error or permission pause
+                    # makes touch return false. Avoid replaying it twice.
+                    if not alive:
+                        return
+                if lifecycle_records:
+                    listener = self._event_listener
+                    if listener is None:
+                        return
+                    try:
+                        for record in lifecycle_records:
+                            await listener(record)
+                        return
+                    except asyncio.CancelledError:
+                        raise
+                    except Exception as exc:
+                        lifecycle_reconcile_failures += 1
+                        logger.warning(
+                            "automation_lifecycle_reconcile_failed",
+                            chat_run_id=chat_run_id,
+                            attempt=lifecycle_reconcile_failures,
+                            error=str(exc),
+                        )
+                        # Retry persisted lifecycle projection finitely, then
+                        # stop renewing so lease recovery can make progress.
+                        if lifecycle_reconcile_failures >= 3:
+                            return
+                if not heartbeat_checked:
+                    alive = await self._touch_automation_attempt(
+                        heartbeat=heartbeat,
+                        chat_run_id=chat_run_id,
+                        user_id=user_id,
+                    )
+                    if not alive:
+                        return
+                await asyncio.sleep(self._automation_heartbeat_interval)
+        finally:
+            if self._automation_heartbeat_tasks.get(chat_run_id) is current:
+                self._automation_heartbeat_tasks.pop(chat_run_id, None)
+
+    @staticmethod
+    async def _touch_automation_attempt(
+        *,
+        heartbeat: AutomationHeartbeat,
+        chat_run_id: str,
+        user_id: str,
+    ) -> bool:
+        try:
+            return bool(
+                await heartbeat(
+                    chat_run_id=chat_run_id,
+                    user_id=user_id,
+                )
+            )
+        except asyncio.CancelledError:
+            raise
+        except Exception as exc:
+            logger.warning(
+                "automation_heartbeat_failed",
+                chat_run_id=chat_run_id,
+                error=str(exc),
+            )
+            return True
+
+    async def _persisted_lifecycle_records(
+        self,
+        *,
+        chat_run_id: str,
+        user_id: str,
+    ) -> list[ChatRunEventRecord]:
+        list_events = getattr(self._event_store, "list_events", None)
+        if not callable(list_events):
+            return []
+        try:
+            records = await list_events(
+                run_id=chat_run_id,
+                user_id=user_id,
+            )
+        except Exception as exc:
+            logger.warning(
+                "automation_lifecycle_lookup_failed",
+                chat_run_id=chat_run_id,
+                error=str(exc),
+            )
+            return []
+        return sorted(
+            (
+                record
+                for record in records
+                if _is_automation_lifecycle_record(record)
+            ),
+            key=lambda record: record.global_seq,
+        )
 
     def start_eviction_loop(self) -> asyncio.Task[None]:
         if self._eviction_task is None or self._eviction_task.done():
@@ -832,6 +1159,12 @@ class SessionManager:
         async with self._lock:
             actors = list(self._actors.values())
             self._actors.clear()
+        heartbeat_tasks = list(self._automation_heartbeat_tasks.values())
+        self._automation_heartbeat_tasks.clear()
+        for task in heartbeat_tasks:
+            task.cancel()
+        if heartbeat_tasks:
+            await asyncio.gather(*heartbeat_tasks, return_exceptions=True)
         for actor in actors:
             await actor.close()
 

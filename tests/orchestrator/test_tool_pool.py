@@ -70,6 +70,49 @@ def test_assemble_tool_pool_filters_by_enabled_names_and_keeps_handlers() -> Non
     assert pool.custom_tool_handlers == {"quant_get_balance": _balance_handler}
 
 
+def test_automation_empty_enabled_tool_set_exposes_no_tools() -> None:
+    registry = ToolRegistry(
+        tool_defs=(
+            ToolDef(
+                name="quant_get_balance",
+                input_schema={"type": "object", "properties": {}},
+                handler=_balance_handler,
+                description_builder="Get balance.",
+            ),
+        )
+    )
+
+    pool = assemble_tool_pool(
+        registry,
+        ToolPoolRequest(mode="automation", enabled_tool_names=frozenset()),
+    )
+
+    assert pool.rendered_tools == ()
+    assert pool.custom_tool_handlers == {}
+
+
+def test_automation_explicit_tool_bypasses_deferred_catalog_hiding() -> None:
+    deferred_tool = ToolDef(
+        name="risk_optimize_allocation",
+        input_schema={"type": "object", "properties": {}},
+        handler=_expenses_handler,
+        description_builder="Optimize a portfolio.",
+        semantics=ToolSemanticsSpec(should_defer=True),
+    )
+
+    pool = assemble_tool_pool(
+        ToolRegistry(tool_defs=(deferred_tool,)),
+        ToolPoolRequest(
+            mode="automation",
+            enabled_tool_names=frozenset({"risk_optimize_allocation"}),
+        ),
+    )
+
+    assert [tool["name"] for tool in pool.rendered_tools] == [
+        "risk_optimize_allocation"
+    ]
+
+
 def test_assemble_tool_pool_skips_deferred_tools_until_discovered() -> None:
     deferred_tool = ToolDef(
         name="tool_search",
@@ -278,6 +321,42 @@ def test_request_scoped_tool_registry_keeps_deferred_tool_handlers() -> None:
     # ...but their handlers must remain registered so they execute once discovered.
     assert "quant_get_accounts" in scoped.custom_tool_handlers
     assert "quant_get_balance" in scoped.custom_tool_handlers
+
+
+def test_automation_resume_keeps_explicit_native_web_tool_enabled() -> None:
+    from vestry.orchestrator.langgraph.nodes import _request_scoped_tool_registry
+    from vestry.orchestrator.tools import ResponseToolRegistry
+
+    registry = ResponseToolRegistry(
+        tools=[],
+        custom_tool_handlers={},
+        tool_defs=(
+            ToolDef(
+                name="web_search",
+                input_schema={},
+                handler=NativeToolAdapter(name="web_search"),
+                description_builder="Search the web.",
+            ),
+        ),
+        request_ctx=ToolPoolRequest(
+            provider="xai",
+            model="grok-test",
+            route="langgraph",
+            mode="automation",
+            enabled_tool_names=frozenset({"web_search"}),
+            automation_id="automation-1",
+            automation_user_id="tenant-1",
+        ),
+    )
+
+    # Detached permission continuations do not rebuild the original boolean
+    # web-search flag, but they do restore the frozen enabled-tool snapshot.
+    scoped = _request_scoped_tool_registry(
+        registry,
+        request_metadata={},
+    )
+
+    assert scoped.tools == [{"type": "web_search"}]
 
 
 def test_create_all_tools_includes_tool_search_and_hides_deferred_tool_candidates() -> None:

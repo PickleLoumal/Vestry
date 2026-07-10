@@ -83,6 +83,31 @@ def test_permission_session_preserves_pending_snapshot_wire_shape() -> None:
     )
 
 
+def test_permission_session_preserves_automation_resume_boundary() -> None:
+    pending = _pending(
+        run_id="automation-attempt:attempt-1",
+        runtime_metadata={
+            "automation_id": "automation-1",
+            "automation_enabled_tool_names": ["memory_dream_consolidate"],
+            "automation_grants": [
+                {"tool_name": "memory_dream_consolidate", "resource_scope": {}}
+            ],
+        },
+    )
+
+    snapshot = PermissionSession.serialize_pending(pending)
+    restored = PermissionSession.pending_from_payload(
+        snapshot,
+        session_id=pending.session_id,
+        call_id=pending.call_id,
+        actor=pending.actor,
+    )
+
+    assert restored == pending
+    assert snapshot["run_id"] == "automation-attempt:attempt-1"
+    assert snapshot["runtime_metadata"] == pending.runtime_metadata
+
+
 def test_permission_session_snapshots_and_clears_resolved_pending() -> None:
     store = InMemoryToolPermissionStore()
     store.put(_pending())
@@ -154,6 +179,33 @@ async def test_permission_session_resolve_reports_live_waiter_status() -> None:
     resolution = await waiter
     assert resolution.approved is False
     assert resolution.answers == {"Proceed?": "No"}
+
+
+@pytest.mark.asyncio
+async def test_permission_resolution_is_latched_before_waiter_starts() -> None:
+    store = InMemoryToolPermissionStore()
+    store.put(_pending())
+    session = PermissionSession(store=store, memory_service=None)
+
+    result = await session.resolve(
+        session_id="sess-perm-1",
+        call_id="call-perm-1",
+        actor="dev-token",
+        approved=True,
+        answers={"Proceed?": "Yes"},
+    )
+    resolution = await asyncio.wait_for(
+        store.wait_for_resolution(
+            session_id="sess-perm-1",
+            call_id="call-perm-1",
+            actor="dev-token",
+        ),
+        timeout=0.1,
+    )
+
+    assert result.to_response_payload()["status"] == "continuation_required"
+    assert resolution.approved is True
+    assert resolution.answers == {"Proceed?": "Yes"}
 
 
 @pytest.mark.asyncio

@@ -59,6 +59,7 @@ from vestry.orchestrator.tools.spec import (
     _ask_user_question_tool_def,
     _bookkeeping_suggest_tool_def,
     _custom_tool_def,
+    _dream_consolidate_tool_def,
     _ledger_read_tool_def,
     _native_tool_defs,
     _proposal_tool_def,
@@ -66,6 +67,12 @@ from vestry.orchestrator.tools.spec import (
     _tool_result_fetch_def,
     _tool_result_fetch_unavailable,
     _tool_search_def,
+)
+from vestry.orchestrator.tools_automation import make_automation_tool_defs
+from vestry.orchestrator.tools_dream import (
+    DREAM_CONSOLIDATE_TOOL_NAME,
+    DreamRunnerFactory,
+    make_dream_consolidate_handler,
 )
 from vestry.orchestrator.tools_remember import (
     REMEMBER_TOOL_NAME,
@@ -76,6 +83,7 @@ from vestry.runtime.skills.constants import SKILL_TOOL_NAME
 if TYPE_CHECKING:
     from vestry.agents.quant import QuantAgent
     from vestry.agents.scout import ScoutAgent
+    from vestry.automation.service import AutomationService
     from vestry.infrastructure.rag.curated import CuratedMemoryService
 
 ToolHandler = Callable[..., Awaitable[dict[str, Any]]]
@@ -118,6 +126,8 @@ def create_tool_registry(
     *,
     include_runtime_skill_tool: bool = True,
     curated: CuratedMemoryService | None = None,
+    dream_runner_factory: DreamRunnerFactory | None = None,
+    automation_service: AutomationService | None = None,
 ) -> ToolRegistry:
     resolved_proposal_service = proposal_service or create_default_proposal_service()
 
@@ -229,6 +239,17 @@ def create_tool_registry(
             remember_handler = make_remember_handler(curated)
             custom_tool_handlers[REMEMBER_TOOL_NAME] = remember_handler
             tool_defs.append(_remember_tool_def(handler=remember_handler))
+    if dream_runner_factory is not None:
+        dream_handler = make_dream_consolidate_handler(dream_runner_factory)
+        custom_tool_handlers[DREAM_CONSOLIDATE_TOOL_NAME] = dream_handler
+        tool_defs.append(_dream_consolidate_tool_def(handler=dream_handler))
+    if automation_service is not None:
+        tool_defs.extend(
+            make_automation_tool_defs(
+                service=automation_service,
+                catalog_provider=lambda: tuple(tool_defs),
+            )
+        )
     tool_defs = list(apply_deferred_tool_semantics(tool_defs))
     base_registry = ToolRegistry(tool_defs=tuple(tool_defs))
     tool_search_handler = build_tool_search_handler(base_registry)
@@ -244,12 +265,16 @@ def create_request_tool_pool(
     request_ctx: ToolPoolRequest | None = None,
     *,
     include_runtime_skill_tool: bool = True,
+    dream_runner_factory: DreamRunnerFactory | None = None,
+    automation_service: AutomationService | None = None,
 ) -> RequestScopedToolPool:
     registry = create_tool_registry(
         quant_agent=quant_agent,
         scout_agent=scout_agent,
         proposal_service=proposal_service,
         include_runtime_skill_tool=include_runtime_skill_tool,
+        dream_runner_factory=dream_runner_factory,
+        automation_service=automation_service,
     )
     return assemble_tool_pool(registry, request_ctx)
 
@@ -261,12 +286,16 @@ def create_all_tools(
     request_ctx: ToolPoolRequest | None = None,
     *,
     include_runtime_skill_tool: bool = True,
+    dream_runner_factory: DreamRunnerFactory | None = None,
+    automation_service: AutomationService | None = None,
 ) -> ResponseToolRegistry:
     registry = create_tool_registry(
         quant_agent=quant_agent,
         scout_agent=scout_agent,
         proposal_service=proposal_service,
         include_runtime_skill_tool=include_runtime_skill_tool,
+        dream_runner_factory=dream_runner_factory,
+        automation_service=automation_service,
     )
     tool_pool = assemble_tool_pool(registry, request_ctx)
     return ResponseToolRegistry(

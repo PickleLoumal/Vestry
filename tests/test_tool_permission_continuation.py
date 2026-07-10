@@ -99,6 +99,7 @@ async def test_detached_permission_resume_executes_remember_tool() -> None:
             prepared_outputs=(),
             collected_facts=(),
             original_query="记住我的花呗仍逾期",
+            run_id="run-original-memory-1",
         )
     )
     remember_calls: list[dict[str, object]] = []
@@ -157,6 +158,8 @@ async def test_detached_permission_resume_executes_remember_tool() -> None:
         "tool_result",
         "run_completed",
     ]
+    assert {event.run_id for event in events} == {"run-original-memory-1"}
+    assert runtime.requests[0].run_id == "run-original-memory-1"
     assert remember_calls == [
         {
             "memory_type": "financial_state",

@@ -6,13 +6,14 @@ with only the LLM-supplied ``arguments`` dict — there is no slot for
 request-scoped identity (``user_id``, ``session_id``).
 
 For PR3's ``remember`` tool the identity matters: a write must be scoped
-to the right user. Rather than rebuild every existing tool signature, we
-park identity on two ``ContextVar``s set by the chat service for the
-duration of a graph run, and read by handlers that need it.
+to the right user. Provider-aware domain tools (including Dream running as
+an Automation) also need the model selected for the turn. Rather than rebuild
+every existing tool signature, we park those values on request-scoped
+``ContextVar``s and read them only from handlers that need them.
 
 Design constraints (intentional):
 
-- Two separate ``ContextVar``s, not a single dict, so ``copy_context``
+- Separate ``ContextVar``s, not a single dict, so ``copy_context``
   semantics are obvious and a missing/None value can't shadow the other.
 - ``set_runtime_identity`` is a context manager that uses the
   ``ContextVar.reset(token)`` pattern so a graph-node exception still
@@ -25,15 +26,28 @@ Design constraints (intentional):
 
 from __future__ import annotations
 
+from collections.abc import Iterator
 from contextlib import contextmanager
 from contextvars import ContextVar, Token
-from typing import Iterator
 
 _USER_ID_CV: ContextVar[str | None] = ContextVar(
     "vestry_runtime_user_id", default=None
 )
 _SESSION_ID_CV: ContextVar[str | None] = ContextVar(
     "vestry_runtime_session_id", default=None
+)
+_RUN_ID_CV: ContextVar[str | None] = ContextVar("vestry_runtime_run_id", default=None)
+_AUTOMATION_ID_CV: ContextVar[str | None] = ContextVar(
+    "vestry_runtime_automation_id", default=None
+)
+_AUTOMATION_ATTEMPT_ID_CV: ContextVar[str | None] = ContextVar(
+    "vestry_runtime_automation_attempt_id", default=None
+)
+_PROVIDER_CV: ContextVar[str | None] = ContextVar(
+    "vestry_runtime_provider", default=None
+)
+_PROVIDER_MODEL_CV: ContextVar[str | None] = ContextVar(
+    "vestry_runtime_provider_model", default=None
 )
 
 
@@ -47,11 +61,38 @@ def get_runtime_session_id() -> str | None:
     return _SESSION_ID_CV.get()
 
 
+def get_runtime_run_id() -> str | None:
+    return _RUN_ID_CV.get()
+
+
+def get_runtime_automation_id() -> str | None:
+    return _AUTOMATION_ID_CV.get()
+
+
+def get_runtime_automation_attempt_id() -> str | None:
+    return _AUTOMATION_ATTEMPT_ID_CV.get()
+
+
+def get_runtime_provider() -> str | None:
+    """Return the active runtime provider for provider-aware domain tools."""
+    return _PROVIDER_CV.get()
+
+
+def get_runtime_provider_model() -> str | None:
+    """Return the active runtime model override, if one was selected."""
+    return _PROVIDER_MODEL_CV.get()
+
+
 @contextmanager
 def set_runtime_identity(
     *,
     user_id: str | None,
     session_id: str | None,
+    run_id: str | None = None,
+    automation_id: str | None = None,
+    automation_attempt_id: str | None = None,
+    provider: str | None = None,
+    provider_model: str | None = None,
 ) -> Iterator[None]:
     """Install identity for the duration of the ``with`` block.
 
@@ -62,15 +103,32 @@ def set_runtime_identity(
     """
     user_token: Token[str | None] = _USER_ID_CV.set(user_id)
     session_token: Token[str | None] = _SESSION_ID_CV.set(session_id)
+    run_token: Token[str | None] = _RUN_ID_CV.set(run_id)
+    automation_token: Token[str | None] = _AUTOMATION_ID_CV.set(automation_id)
+    attempt_token: Token[str | None] = _AUTOMATION_ATTEMPT_ID_CV.set(
+        automation_attempt_id
+    )
+    provider_token: Token[str | None] = _PROVIDER_CV.set(provider)
+    provider_model_token: Token[str | None] = _PROVIDER_MODEL_CV.set(provider_model)
     try:
         yield
     finally:
+        _PROVIDER_MODEL_CV.reset(provider_model_token)
+        _PROVIDER_CV.reset(provider_token)
         _SESSION_ID_CV.reset(session_token)
+        _RUN_ID_CV.reset(run_token)
+        _AUTOMATION_ID_CV.reset(automation_token)
+        _AUTOMATION_ATTEMPT_ID_CV.reset(attempt_token)
         _USER_ID_CV.reset(user_token)
 
 
 __all__ = [
-    "get_runtime_user_id",
+    "get_runtime_automation_attempt_id",
+    "get_runtime_automation_id",
+    "get_runtime_provider",
+    "get_runtime_provider_model",
+    "get_runtime_run_id",
     "get_runtime_session_id",
+    "get_runtime_user_id",
     "set_runtime_identity",
 ]

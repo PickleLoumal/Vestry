@@ -16,6 +16,9 @@ class ToolPoolRequest:
     disabled_tool_names: frozenset[str] = field(default_factory=frozenset)
     discovered_tool_names: frozenset[str] = field(default_factory=frozenset)
     allow_native_tools: bool = True
+    automation_id: str | None = None
+    automation_user_id: str | None = None
+    automation_grants: tuple[dict[str, Any], ...] = ()
 
 
 @dataclass(frozen=True, slots=True)
@@ -98,9 +101,17 @@ def _is_tool_enabled(tool_def: ToolDef, request: ToolPoolRequest) -> bool:
     if tool_def.is_native and not request.allow_native_tools:
         return False
 
-    if request.enabled_tool_names and not _matches_requested_name(
+    explicitly_enabled = _matches_requested_name(
         tool_def, request.enabled_tool_names
-    ):
+    )
+    is_automation = request.mode == "automation" or request.automation_id is not None
+    # Chat preserves the historical "empty means the default catalog" behavior.
+    # An unattended Automation is the opposite: its frozen enabled-tool set is a
+    # capability allowlist, so an empty set must expose nothing.
+    if is_automation and not explicitly_enabled:
+        return False
+
+    if request.enabled_tool_names and not explicitly_enabled:
         return False
 
     if request.disabled_tool_names and _matches_requested_name(
@@ -111,15 +122,13 @@ def _is_tool_enabled(tool_def: ToolDef, request: ToolPoolRequest) -> bool:
     if (
         tool_def.semantics.should_defer
         and not tool_def.semantics.always_load
+        and not (is_automation and explicitly_enabled)
         and not _matches_requested_name(tool_def, request.discovered_tool_names)
     ):
         return False
 
     predicate = tool_def.semantics.is_enabled
-    if predicate is not None and not predicate(request):
-        return False
-
-    return True
+    return predicate is None or predicate(request)
 
 
 def assemble_tool_pool(

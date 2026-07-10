@@ -311,6 +311,12 @@ def test_sessions_route_serializes_session_summaries() -> None:
             "title_updated_at": "2026-05-26T10:00:00Z",
             "last_activity_at": "2026-06-06T13:19:56.268272+00:00",
             "proposal_kinds": ["budget_plan"],
+            "source_kind": None,
+            "automation_id": None,
+            "automation_name": None,
+            "automation_run_id": None,
+            "automation_attempt_id": None,
+            "automation_deleted": False,
         }
     ]
     assert SessionSummary.model_validate(response.json()[0]).session_id == "session-1"
@@ -322,6 +328,9 @@ async def test_memory_service_creates_and_reads_title_metadata_columns() -> None
     fetch_calls: list[tuple[str, tuple[Any, ...]]] = []
 
     class Connection:
+        async def fetchval(self, _query: str, *_args: Any) -> bool:
+            return False
+
         async def execute(self, query: str, *_args: Any) -> str:
             executed.append(query)
             return "OK"

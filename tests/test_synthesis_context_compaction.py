@@ -33,6 +33,15 @@ class _FakeProviderClient:
         raise AssertionError("streaming create is handled by the fake loop")
 
 
+class _FakeMemory:
+    async def get_user_skill_preferences(self, _actor):
+        return None
+
+    async def fetch_user_instructions(self, *, user_id):
+        del user_id
+        return []
+
+
 def _context() -> GraphNodeContext:
     request = GraphRunRequest(
         run_id="run-compact",
@@ -158,7 +167,7 @@ async def test_synthesis_compacts_rollout_history_before_provider_input(
     service = nodes.SynthesisNodeService(
         tool_registry=ResponseToolRegistry(tools=[], custom_tool_handlers={}),
         system_prompt_builder=lambda **_: "System prompt.",
-        memory_service=object(),  # type: ignore[arg-type]
+        memory_service=_FakeMemory(),  # type: ignore[arg-type]
     )
 
     await service(_context())

@@ -2,7 +2,7 @@ from __future__ import annotations
 
 import asyncio
 import time
-from collections.abc import Callable
+from collections.abc import Callable, Mapping
 from dataclasses import dataclass
 from typing import Any, Literal
 
@@ -562,6 +562,13 @@ def _skill_block_output(*, tool_name: str, reason: str | None) -> dict[str, Any]
 def _normalize_permission_request_arguments(call: BufferedToolCall) -> dict[str, Any]:
     if call.tool_name == ASK_USER_QUESTION_TOOL_NAME:
         return normalize_ask_user_question_arguments(call.arguments)
+    if call.tool_def is not None:
+        prepare = call.tool_def.permissions.prepare_permission_matcher
+        if prepare is not None:
+            prepared = prepare(dict(call.arguments))
+            if not isinstance(prepared, Mapping):
+                raise TypeError("prepared permission arguments must be a mapping")
+            return dict(prepared)
     return dict(call.arguments)
 
 

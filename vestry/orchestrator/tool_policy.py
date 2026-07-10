@@ -23,6 +23,8 @@ class PendingToolPermission:
     prepared_outputs: tuple[dict[str, Any], ...] = ()
     collected_facts: tuple[dict[str, Any], ...] = ()
     original_query: str | None = None
+    run_id: str | None = None
+    runtime_metadata: dict[str, Any] | None = None
 
     def __post_init__(self) -> None:
         object.__setattr__(self, "arguments", dict(self.arguments))
@@ -41,6 +43,14 @@ class PendingToolPermission:
                 self,
                 "original_query",
                 self.original_query.strip() or None,
+            )
+        if isinstance(self.run_id, str):
+            object.__setattr__(self, "run_id", self.run_id.strip() or None)
+        if self.runtime_metadata is not None:
+            object.__setattr__(
+                self,
+                "runtime_metadata",
+                dict(self.runtime_metadata),
             )
 
 
@@ -64,6 +74,12 @@ class InMemoryToolPermissionStore:
         self._items: dict[tuple[str, str, str], PendingToolPermission] = {}
         self._waiters: dict[
             tuple[str, str, str], asyncio.Future[ToolPermissionResolution]
+        ] = {}
+        # A UI can resolve immediately after the permission event is persisted,
+        # before the Responses loop reaches ``wait_for_resolution``. Latch that
+        # decision so scheduling cannot lose an approval in this narrow window.
+        self._resolutions: dict[
+            tuple[str, str, str], ToolPermissionResolution
         ] = {}
 
     @staticmethod
@@ -106,6 +122,7 @@ class InMemoryToolPermissionStore:
         pending = self.get(session_id=session_id, call_id=call_id, actor=actor)
         key = self._key(session_id=session_id, call_id=call_id, actor=actor)
         self._items.pop(key, None)
+        self._resolutions.pop(key, None)
         waiter = self._waiters.pop(key, None)
         if waiter is not None and not waiter.done():
             waiter.cancel()
@@ -120,6 +137,9 @@ class InMemoryToolPermissionStore:
     ) -> ToolPermissionResolution:
         self.get(session_id=session_id, call_id=call_id, actor=actor)
         key = self._key(session_id=session_id, call_id=call_id, actor=actor)
+        latched = self._resolutions.pop(key, None)
+        if latched is not None:
+            return latched
         waiter = self._waiters.get(key)
         if waiter is None or waiter.done():
             waiter = asyncio.get_running_loop().create_future()
@@ -141,14 +161,16 @@ class InMemoryToolPermissionStore:
         answers: dict[str, str] | None = None,
     ) -> bool:
         self.get(session_id=session_id, call_id=call_id, actor=actor)
-        waiter = self._waiters.get(
-            self._key(session_id=session_id, call_id=call_id, actor=actor)
-        )
+        key = self._key(session_id=session_id, call_id=call_id, actor=actor)
+        waiter = self._waiters.get(key)
+        resolution = ToolPermissionResolution(approved=approved, answers=answers)
         if waiter is None or waiter.done():
+            self._resolutions.setdefault(key, resolution)
+            # The caller should attempt detached continuation. If the original
+            # turn is still in the tiny yield-before-wait window, SessionActor
+            # rejects that duplicate while the original consumes this latch.
             return False
-        waiter.set_result(
-            ToolPermissionResolution(approved=approved, answers=answers)
-        )
+        waiter.set_result(resolution)
         return True
 
 
@@ -274,6 +296,97 @@ class ToolPolicyEngine:
                 return rule.to_decision()
 
         return PermissionDecision.allow()
+
+
+class AutomationToolPolicyEngine:
+    """Evaluate one unattended turn against its confirmed grant snapshot."""
+
+    def evaluate(self, context: ToolPermissionContext) -> PermissionDecision:
+        checker = context.tool_def.permissions.check_permissions
+        if checker is not None:
+            checked = _normalize_permission_decision(checker(context))
+            # ``passthrough`` means the tool-specific checker made no decision;
+            # it must continue through Automation's allowlist/grant policy.
+            # Only an explicit global ask/deny may short-circuit fail-closed
+            # Automation evaluation.
+            if checked is not None and checked.decision in {"ask", "deny"}:
+                return checked
+            if (
+                checked is not None
+                and checked.decision == "allow"
+                and context.tool_name == "automation_memory_append"
+            ):
+                return checked
+
+        if context.tool_def.semantics.requires_user_interaction:
+            return PermissionDecision.ask(
+                reason=(
+                    "This tool requires explicit user interaction before it can run."
+                ),
+                rule_id="requires-user-interaction",
+            )
+
+        enabled = context.request_ctx.enabled_tool_names
+        explicitly_enabled = any(
+            context.tool_def.matches_name(name) for name in enabled
+        )
+        is_automation = (
+            context.request_ctx.mode == "automation"
+            or context.request_ctx.automation_id is not None
+        )
+        if (is_automation and not explicitly_enabled) or (
+            enabled and not explicitly_enabled
+        ):
+            return PermissionDecision.deny(
+                reason="This tool is outside the Automation's enabled tool set.",
+                rule_id="automation-tool-not-enabled",
+            )
+
+        if bool(context.tool_def.semantics.is_read_only(context.request_ctx)):
+            return PermissionDecision.allow()
+
+        for raw_grant in context.request_ctx.automation_grants:
+            if self._grant_matches(raw_grant, context):
+                return PermissionDecision(
+                    decision="allow",
+                    reason="Allowed by the confirmed Automation grant snapshot.",
+                    rule_id="automation-grant",
+                )
+
+        return PermissionDecision.ask(
+            reason="This mutating action is outside the confirmed Automation grants.",
+            rule_id="automation-grant-required",
+        )
+
+    @staticmethod
+    def _grant_matches(
+        raw_grant: object,
+        context: ToolPermissionContext,
+    ) -> bool:
+        if not isinstance(raw_grant, dict):
+            return False
+        if raw_grant.get("tool_name") != context.tool_name:
+            return False
+        actions = raw_grant.get("actions")
+        if not isinstance(actions, (list, tuple, set)) or "invoke" not in actions:
+            return False
+        raw_scope = raw_grant.get("resource_scope", raw_grant.get("scope", {}))
+        if not isinstance(raw_scope, dict):
+            return False
+        for key, expected in raw_scope.items():
+            actual = (
+                context.request_ctx.automation_user_id
+                if key == "user_id"
+                else context.arguments.get(key)
+            )
+            if actual is None:
+                return False
+            if isinstance(expected, (list, tuple, set)):
+                if actual not in expected:
+                    return False
+            elif actual != expected:
+                return False
+        return True
 
 
 def _normalize_permission_decision(value: object) -> PermissionDecision | None:

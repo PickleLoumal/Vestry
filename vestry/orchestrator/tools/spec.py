@@ -20,6 +20,11 @@ from vestry.orchestrator.tool_contract import (
 )
 from vestry.orchestrator.tool_policy import PermissionDecision
 from vestry.orchestrator.tools.facts import _fact_spec_for_tool, _tool_display_name
+from vestry.orchestrator.tools_dream import (
+    DREAM_CONSOLIDATE_TOOL_NAME,
+    DREAM_CONSOLIDATE_TOOL_SCHEMA,
+    normalize_dream_consolidate_arguments,
+)
 from vestry.orchestrator.tools_remember import (
     REMEMBER_TOOL_NAME,
     REMEMBER_TOOL_SCHEMA,
@@ -1711,6 +1716,60 @@ def _remember_tool_def(
             result_summary=_result_summary,
         ),
         facts=_fact_spec_for_tool(REMEMBER_TOOL_NAME),
+    )
+
+
+def _dream_consolidate_tool_def(
+    *,
+    handler: ToolHandler,
+) -> ToolDef:
+    """Build the approval-gated Dream profile consolidation tool."""
+    description = (
+        "Consolidate the current user's latest ledger, profile-signal, and Chat "
+        "evidence into their Dream financial profile. The user identity, provider, "
+        "and model are taken from the active runtime; never ask for or invent them."
+    )
+
+    def _activity_description(_context: dict[str, Any]) -> str:
+        return "Consolidating Dream profile"
+
+    def _result_summary(context: dict[str, Any]) -> str:
+        output = context.get("output")
+        if isinstance(output, dict):
+            summary = output.get("summary")
+            if isinstance(summary, str) and summary.strip():
+                return summary.strip()
+        return "Dream consolidation finished"
+
+    return ToolDef(
+        name=DREAM_CONSOLIDATE_TOOL_NAME,
+        input_schema=dict(DREAM_CONSOLIDATE_TOOL_SCHEMA),
+        handler=handler,
+        description_builder=description,
+        semantics=ToolSemanticsSpec(
+            is_read_only=lambda _request: False,
+            is_concurrent_safe=lambda _context: False,
+            interrupt_behavior="block",
+            always_load=True,
+        ),
+        permissions=ToolPermissionSpec(
+            validate_input=normalize_dream_consolidate_arguments,
+        ),
+        results=ToolResultSpec(
+            max_result_chars=12_000,
+            persist_above_chars=None,
+            never_persist=False,
+        ),
+        display=ToolDisplaySpec(
+            user_facing_name="Dream consolidation",
+            group="memory",
+            search_hint=description,
+            result_kind="artifact_ref",
+            activity_description=_activity_description,
+            tool_use_summary=_activity_description,
+            result_summary=_result_summary,
+        ),
+        facts=_fact_spec_for_tool(DREAM_CONSOLIDATE_TOOL_NAME),
     )
 
 
