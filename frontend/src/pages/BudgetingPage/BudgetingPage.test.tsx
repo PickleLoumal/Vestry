@@ -78,18 +78,33 @@ const PLAN_PAYLOAD = {
   daily_budget_amount: 579.31,
   pace: {
     status: 'deficit',
+    expected_amount: 666.67,
     expected_pct: 3.33,
     actual_pct: 16,
     delta_pct: 12.67,
     reserve_amount: 0,
     deficit_amount: 2533.33,
+    expected_basis: 'historical_blend',
+    historical_blend_weight: 0.35,
+    projected_month_end_amount: 22000,
+    projected_remaining_spend: 18800,
+    headroom_ratio: 0.89,
     eta_date: '2026-04-08',
     eta_status: 'runs_out_before_month_end',
+    eta_basis: 'historical',
+    projection_method: 'historical',
     historical_risk_pct: 83.33,
     historical_risk_band: 'critical',
-    historical_sample_count: 3,
-    historical_required_sample_count: 3,
+    historical_sample_count: 5,
+    historical_expected_sample_count: 5,
+    historical_expected_required_sample_count: 3,
+    historical_required_sample_count: 5,
+    historical_effective_sample_count: 4.13,
     historical_window_months: 6,
+    historical_projected_p25_amount: 20500,
+    historical_projected_p50_amount: 22000,
+    historical_projected_p75_amount: 24000,
+    historical_eta_date: '2026-04-08',
     historical_unavailable_reason: null,
   },
   categories: [
@@ -237,7 +252,13 @@ describe('BudgetingPage', () => {
     expect(screen.getByText('Monthly pace')).toBeInTheDocument()
     expect(screen.getByText('2,533.33 HKD deficit')).toBeInTheDocument()
     expect(screen.getByText('12.7% over pace')).toBeInTheDocument()
+    expect(screen.getByRole('img', { name: /pace marker at 3 percent/i })).toBeInTheDocument()
     expect(screen.getByText('Runs out around Apr 8')).toBeInTheDocument()
+    expect(
+      screen.getByText('Projected 22,000.00 HKD by month end · historical median')
+    ).toBeInTheDocument()
+    expect(screen.getByText('Likely range 20,500.00 HKD–24,000.00 HKD')).toBeInTheDocument()
+    expect(screen.getByText('579.31 HKD/day available · 0.89× coverage')).toBeInTheDocument()
     expect(screen.getByText('83.3% run-out risk')).toBeInTheDocument()
     expect(screen.getByText('Critical risk')).toBeInTheDocument()
   })

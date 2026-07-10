@@ -69,7 +69,7 @@ function getPaceOutcomeLabel(pace: BudgetPlanPace): string | null {
   if (pace.eta_status === 'available_after_first_elapsed_day') {
     return 'ETA pending'
   }
-  return 'Lasts until reset'
+  return 'Lasts through month end'
 }
 
 function getPaceRunOutRiskPct(pace: BudgetPlanPace): number {
@@ -80,11 +80,51 @@ function getPaceRiskBandLabel(pace: BudgetPlanPace): string | null {
   if (!pace.historical_risk_band || pace.historical_risk_pct == null) return null
   const labels: Record<string, string> = {
     low: 'Low risk',
-    moderate: 'Moderate risk',
+    watch: 'Watch risk',
     high: 'High risk',
     critical: 'Critical risk',
   }
   return labels[pace.historical_risk_band] ?? null
+}
+
+function getPaceProjectionLabel(pace: BudgetPlanPace, currency: string): string | null {
+  if (pace.projected_month_end_amount == null) return null
+  if (pace.status === 'past' || pace.status === 'future' || pace.status === 'no_budget') return null
+  const amount = moneyDisplayString(pace.projected_month_end_amount, currency, {
+    minimumFractionDigits: 2,
+  })
+  const basis = pace.projection_method === 'historical' ? 'historical median' : 'current rate'
+  return `Projected ${amount} by month end · ${basis}`
+}
+
+function getPaceProjectionRangeLabel(pace: BudgetPlanPace, currency: string): string | null {
+  if (
+    pace.historical_projected_p25_amount == null ||
+    pace.historical_projected_p75_amount == null
+  ) {
+    return null
+  }
+  const lower = moneyDisplayString(pace.historical_projected_p25_amount, currency, {
+    minimumFractionDigits: 2,
+  })
+  const upper = moneyDisplayString(pace.historical_projected_p75_amount, currency, {
+    minimumFractionDigits: 2,
+  })
+  return `Likely range ${lower}–${upper}`
+}
+
+function getPaceHeadroomLabel(
+  pace: BudgetPlanPace,
+  currency: string,
+  dailyBudgetAmount: number
+): string | null {
+  if (pace.status === 'past' || pace.status === 'future' || pace.status === 'no_budget') return null
+  const daily = `${moneyDisplayString(dailyBudgetAmount, currency, {
+    minimumFractionDigits: 2,
+  })}/day available`
+  if (pace.headroom_ratio == null) return daily
+  const ratio = `${pace.headroom_ratio.toFixed(2)}×`
+  return `${daily} · ${ratio} ${pace.headroom_ratio >= 1 ? 'headroom' : 'coverage'}`
 }
 
 function paceTickFillColor(filledIndex: number, filledCount: number): string {
@@ -207,6 +247,9 @@ export function MonthlyPaceCard({
       ? null
       : `${formatOneDecimalPercent(runOutRiskPct)} run-out risk`
   const riskBandLabel = getPaceRiskBandLabel(pace)
+  const projectionLabel = getPaceProjectionLabel(pace, plan.currency)
+  const projectionRangeLabel = getPaceProjectionRangeLabel(pace, plan.currency)
+  const headroomLabel = getPaceHeadroomLabel(pace, plan.currency, plan.daily_budget_amount)
   return (
     <MetricCard
       label="Monthly pace"
@@ -262,6 +305,9 @@ export function MonthlyPaceCard({
               {statusLabel}
             </p>
             {outcomeLabel ? <p className="text-zinc-500">{outcomeLabel}</p> : null}
+            {projectionLabel ? <p className="text-zinc-500">{projectionLabel}</p> : null}
+            {projectionRangeLabel ? <p className="text-zinc-500">{projectionRangeLabel}</p> : null}
+            {headroomLabel ? <p className="text-zinc-500">{headroomLabel}</p> : null}
             {riskLabel ? <p className="text-zinc-500">{riskLabel}</p> : null}
             {riskBandLabel ? <p className="text-zinc-500">{riskBandLabel}</p> : null}
           </div>
@@ -327,13 +373,15 @@ function MonthlyPaceCompactBottomMeta({
   pace,
   statusLabel,
   outcomeLabel,
+  projectionLabel,
 }: {
   pace: BudgetPlanPace
   statusLabel: string
   outcomeLabel: string | null
+  projectionLabel: string | null
 }) {
   const inlinePosition = isInlinePositionStatus(pace.status)
-  const showBottomMeta = !inlinePosition || Boolean(outcomeLabel)
+  const showBottomMeta = !inlinePosition || Boolean(outcomeLabel) || Boolean(projectionLabel)
 
   if (!showBottomMeta) return null
 
@@ -350,6 +398,7 @@ function MonthlyPaceCompactBottomMeta({
         </span>
       ) : null}
       {outcomeLabel ? <span className="text-zinc-500">{outcomeLabel}</span> : null}
+      {projectionLabel ? <span className="text-zinc-500">{projectionLabel}</span> : null}
     </div>
   )
 }
@@ -368,6 +417,7 @@ export function MonthlyPaceCompactCard({
   const statusLabel = getPaceStatusLabel(pace, plan.currency)
   const positionLabel = getPacePositionAmountLabel(pace, plan.currency)
   const outcomeLabel = getPaceOutcomeLabel(pace)
+  const projectionLabel = getPaceProjectionLabel(pace, plan.currency)
   const criticalRisk = pace.historical_risk_band === 'critical'
 
   return (
@@ -408,6 +458,7 @@ export function MonthlyPaceCompactCard({
             pace={pace}
             statusLabel={statusLabel}
             outcomeLabel={outcomeLabel}
+            projectionLabel={projectionLabel}
           />
         </div>
       </div>
