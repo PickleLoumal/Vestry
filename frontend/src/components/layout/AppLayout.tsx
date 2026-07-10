@@ -1117,6 +1117,10 @@ export function AppLayout({ marketData, marketLoading = false }: AppLayoutProps)
   const [chatSessionApi, setChatSessionApi] = useState<ChatSessionPanelApi | null>(null)
   const [chatHistoryPanelOpen, setChatHistoryPanelOpen] = useState(false)
   const sidebarResizeStartRef = useRef<{ startX: number; startWidth: number } | null>(null)
+  /** Live width during drag — updated without React so Outlet does not re-render. */
+  const liveSidebarWidthRef = useRef(sidebarWidth)
+  const sidebarElRef = useRef<HTMLElement | null>(null)
+  const sidebarResizeRafRef = useRef(0)
   const sidebarPeekApiRef = useRef<DesktopSidebarPeekApi | null>(null)
   const [fallbackChatSessionId] = useState(() => {
     try {
@@ -1219,12 +1223,19 @@ export function AppLayout({ marketData, marketLoading = false }: AppLayoutProps)
   }, [])
 
   useEffect(() => {
+    if (sidebarResizing) return
+    liveSidebarWidthRef.current = sidebarWidth
     try {
       window.localStorage.setItem(SIDEBAR_WIDTH_STORAGE_KEY, String(sidebarWidth))
     } catch {
       /* ignore unavailable storage */
     }
-  }, [sidebarWidth])
+  }, [sidebarWidth, sidebarResizing])
+
+  const applyLiveSidebarWidth = useCallback((width: number) => {
+    liveSidebarWidthRef.current = width
+    sidebarElRef.current?.style.setProperty('--app-sidebar-width', `${width}px`)
+  }, [])
 
   useEffect(() => {
     if (!sidebarResizing) return
@@ -1233,35 +1244,54 @@ export function AppLayout({ marketData, marketLoading = false }: AppLayoutProps)
     const previousUserSelect = document.body.style.userSelect
     document.body.style.cursor = 'col-resize'
     document.body.style.userSelect = 'none'
+    applyLiveSidebarWidth(liveSidebarWidthRef.current)
 
     const handlePointerMove = (event: globalThis.PointerEvent) => {
       const start = sidebarResizeStartRef.current
       if (!start) return
-      setSidebarWidth(clampSidebarWidth(start.startWidth + event.clientX - start.startX))
+      const next = clampSidebarWidth(start.startWidth + event.clientX - start.startX)
+      liveSidebarWidthRef.current = next
+      if (sidebarResizeRafRef.current !== 0) return
+      sidebarResizeRafRef.current = window.requestAnimationFrame(() => {
+        sidebarResizeRafRef.current = 0
+        applyLiveSidebarWidth(liveSidebarWidthRef.current)
+      })
     }
 
     const stopResize = () => {
+      if (sidebarResizeRafRef.current !== 0) {
+        window.cancelAnimationFrame(sidebarResizeRafRef.current)
+        sidebarResizeRafRef.current = 0
+      }
+      const committed = liveSidebarWidthRef.current
+      applyLiveSidebarWidth(committed)
       sidebarResizeStartRef.current = null
+      setSidebarWidth(committed)
       setSidebarResizing(false)
     }
 
-    window.addEventListener('pointermove', handlePointerMove)
+    window.addEventListener('pointermove', handlePointerMove, { passive: true })
     window.addEventListener('pointerup', stopResize)
     window.addEventListener('pointercancel', stopResize)
 
     return () => {
+      if (sidebarResizeRafRef.current !== 0) {
+        window.cancelAnimationFrame(sidebarResizeRafRef.current)
+        sidebarResizeRafRef.current = 0
+      }
       document.body.style.cursor = previousCursor
       document.body.style.userSelect = previousUserSelect
       window.removeEventListener('pointermove', handlePointerMove)
       window.removeEventListener('pointerup', stopResize)
       window.removeEventListener('pointercancel', stopResize)
     }
-  }, [sidebarResizing])
+  }, [applyLiveSidebarWidth, sidebarResizing])
 
   const beginSidebarResize = useCallback(
     (event: PointerEvent<HTMLButtonElement>) => {
       if (sidebarCollapsed) return
       event.preventDefault()
+      liveSidebarWidthRef.current = sidebarWidth
       sidebarResizeStartRef.current = {
         startX: event.clientX,
         startWidth: sidebarWidth,
@@ -1300,8 +1330,11 @@ export function AppLayout({ marketData, marketLoading = false }: AppLayoutProps)
     [sidebarCollapsed]
   )
 
+  // Prefer live ref while dragging so incidental AppLayout re-renders (ticker,
+  // auth) do not snap width back to the pre-drag React state.
   const sidebarStyle = {
-    '--app-sidebar-width': `${sidebarWidth}px`,
+    '--app-sidebar-width': `${sidebarResizing ? liveSidebarWidthRef.current : sidebarWidth}px`,
+    ...(sidebarResizing ? { contain: 'layout style', willChange: 'width' } : {}),
   } as CSSProperties
 
   const mainColumnStyle: CSSProperties | undefined = isDesktopShell
@@ -1324,12 +1357,15 @@ export function AppLayout({ marketData, marketLoading = false }: AppLayoutProps)
   return (
     <div className="relative flex h-screen w-full overflow-hidden bg-[#F3F3F4] text-zinc-900 font-sans">
       {isDesktopShell ? (
-        /* Titlebar shell: drag layer behind, toggle on top. Parent is
-           pointer-events-none so only the drag strip + button receive hits —
-           avoids Electron app-region stealing clicks from the toggle when a
-           sibling drag region sits underneath at the same coordinates. */
-        <div className="electron-titlebar-h pointer-events-none absolute inset-x-0 top-0 z-[300] hidden md:block">
-          <div className="electron-drag-region pointer-events-auto absolute inset-0" />
+        /* Titlebar chrome above the main TopBar (z-310). Drag only the
+           traffic-light gutter — never the toggle box, and never the spend
+           toolbar. Toggle left position stays titlebarGeometry.toggleLeftPx. */
+        <div className="electron-titlebar-h pointer-events-none absolute inset-x-0 top-0 z-[400] hidden md:block">
+          <div
+            aria-hidden
+            className="electron-drag-region pointer-events-auto absolute inset-y-0 left-0"
+            style={{ width: Math.max(0, titlebarGeometry.toggleLeftPx) }}
+          />
           <Button
             type="button"
             variant="ghost"
@@ -1382,6 +1418,7 @@ export function AppLayout({ marketData, marketLoading = false }: AppLayoutProps)
 
       <div className="flex min-h-0 min-w-0 flex-1">
         <aside
+          ref={sidebarElRef}
           data-app-sidebar
           style={sidebarStyle}
           className={cn(
@@ -1399,8 +1436,8 @@ export function AppLayout({ marketData, marketLoading = false }: AppLayoutProps)
           )}
         >
           {isDesktopShell ? (
-            /* Height spacer only — window drag lives in the root titlebar shell
-               so it cannot block the collapse toggle via app-region hit test. */
+            /* Height spacer only — do not mark as drag; a sidebar drag strip
+               overlaps the absolute toggle and steals Electron clicks. */
             <div className="electron-titlebar-h relative hidden w-full shrink-0 md:block" />
           ) : null}
           <Button
@@ -1482,13 +1519,12 @@ export function AppLayout({ marketData, marketLoading = false }: AppLayoutProps)
           style={mainColumnStyle}
           className="relative z-0 flex min-h-0 min-w-0 flex-1 flex-col bg-[#F3F3F4] pr-2 pb-2 md:z-10"
         >
-          {/* TopBar: high z on desktop so flex sidebar never paints over the date strip; mobile stays below drawer (z-50) */}
+          {/* TopBar below titlebar chrome (z-400). Shell is pointer-events-none
+              so it never covers the toggle; chips/drag-gap re-enable hits. */}
           <div
             className={cn(
-              'relative z-40 shrink-0 overflow-visible pb-0 md:z-[100]',
-              // Desktop: small inset so h-10 chips clear the window edge while
-              // still sitting in the titlebar band with traffic lights / toggle.
-              isDesktopShell ? 'pt-[3px]' : 'pt-2.5'
+              'relative z-40 shrink-0 overflow-visible pb-0',
+              isDesktopShell ? 'pointer-events-none pt-[3px] md:z-[310]' : 'pt-2.5 md:z-[100]'
             )}
           >
             <div
@@ -1498,9 +1534,7 @@ export function AppLayout({ marketData, marketLoading = false }: AppLayoutProps)
                 isDesktopShell ? 'mb-1' : 'mb-3.5'
               )}
             >
-              {/* z above the absolute titlebar drag strip (z-300) so chips stay
-                  hoverable/clickable; the strip remains for empty-area dragging. */}
-              <div className="electron-no-drag relative z-[310] flex min-w-0 w-full max-w-[479px] shrink-0 items-center">
+              <div className="electron-no-drag pointer-events-auto flex min-w-0 w-full max-w-[479px] shrink-0 items-center">
                 <AppLayoutTopBar
                   currentDate={currentDate}
                   env={env}
@@ -1513,14 +1547,19 @@ export function AppLayout({ marketData, marketLoading = false }: AppLayoutProps)
               <div
                 className={cn(
                   'hidden h-10 min-w-3 flex-1 md:block',
-                  isDesktopShell && 'electron-drag-region'
+                  isDesktopShell && 'pointer-events-auto electron-drag-region'
                 )}
               />
-              <AppLayoutSpendToolbar className="electron-no-drag relative z-[310] hidden h-10 w-auto min-w-0 shrink-0 md:flex" />
+              <AppLayoutSpendToolbar className="electron-no-drag pointer-events-auto relative hidden h-10 w-auto min-w-0 shrink-0 md:flex" />
             </div>
           </div>
 
-          <div className="flex min-h-0 min-w-0 flex-1 flex-col overflow-hidden">
+          <div
+            className={cn(
+              'flex min-h-0 min-w-0 flex-1 flex-col overflow-hidden',
+              sidebarResizing && 'pointer-events-none'
+            )}
+          >
             <main className="relative flex min-h-0 flex-1 overflow-hidden rounded-[10px] bg-white shadow-[0_1px_2px_rgba(0,0,0,0.03),0_8px_24px_rgba(0,0,0,0.04)]">
               <ChatHistorySecondaryPanel
                 open={chatHistoryPanelOpen}

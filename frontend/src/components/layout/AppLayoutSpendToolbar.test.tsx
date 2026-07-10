@@ -1,4 +1,4 @@
-import { act, render } from '@testing-library/react'
+import { act, render, screen } from '@testing-library/react'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { AppLayoutSpendToolbar } from './AppLayoutSpendToolbar'
 
@@ -100,5 +100,13 @@ describe('AppLayoutSpendToolbar', () => {
     expect(mocks.useBudgetPlan).toHaveBeenLastCalledWith('2026-08', {
       asOfDate: '2026-08-01',
     })
+  })
+
+  it('keeps the spend toolbar outside the Electron drag region', () => {
+    render(<AppLayoutSpendToolbar />)
+
+    const toolbar = screen.getByTestId('expense-kpi-toolbar-panel').parentElement
+    expect(toolbar).toHaveAttribute('data-electron-no-drag')
+    expect(toolbar).toHaveClass('electron-no-drag')
   })
 })

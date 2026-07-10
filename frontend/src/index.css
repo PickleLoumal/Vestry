@@ -107,6 +107,7 @@
   }
 
   .electron-no-drag,
+  .electron-no-drag *,
   .electron-drag-region
     :is(
       a,
@@ -122,7 +123,7 @@
       [contenteditable="true"],
       [data-electron-no-drag]
     ) {
-    -webkit-app-region: no-drag;
+    -webkit-app-region: no-drag !important;
   }
 }
 
