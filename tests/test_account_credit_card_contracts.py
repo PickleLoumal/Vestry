@@ -227,6 +227,75 @@ def test_account_repo_serializes_credit_card_metrics() -> None:
 
 
 @pytest.mark.asyncio
+async def test_account_create_loads_credit_card_relation_before_serializing(
+    monkeypatch,
+) -> None:
+    account_id = uuid.uuid4()
+    ledger_id = uuid.uuid4()
+    refresh_calls: list[tuple[AccountModel, list[str]]] = []
+
+    class _Session:
+        def add(self, account):
+            account.id = account_id
+
+        async def flush(self):
+            return None
+
+        async def refresh(self, account, *, attribute_names):
+            account.credit_card_profile = None
+            refresh_calls.append((account, attribute_names))
+
+    @asynccontextmanager
+    async def _fake_session_scope():
+        yield _Session()
+
+    async def _resolve_ledger_id(_self, _session):
+        return ledger_id
+
+    async def _name_available(_self, _session, **_kwargs):
+        return None
+
+    async def _balances(_self, _session, accounts):
+        return {accounts[0].id: Decimal("100.00")}
+
+    async def _statement_summaries(_self, _session, accounts):
+        return {accounts[0].id: None}
+
+    monkeypatch.setattr(
+        "vestry.ledger.repositories.account.session_scope",
+        _fake_session_scope,
+    )
+    monkeypatch.setattr(LedgerAccountRepository, "_resolve_ledger_id", _resolve_ledger_id)
+    monkeypatch.setattr(
+        LedgerAccountRepository,
+        "_ensure_account_name_available",
+        _name_available,
+    )
+    monkeypatch.setattr(
+        LedgerAccountRepository,
+        "_balance_for_accounts_batch",
+        _balances,
+    )
+    monkeypatch.setattr(
+        LedgerAccountRepository,
+        "_statement_summary_for_accounts_batch",
+        _statement_summaries,
+    )
+
+    result = await LedgerAccountRepository().create_account(
+        name="Daily account",
+        subtype="checking",
+        opening_balance=100,
+    )
+
+    assert result["id"] == str(account_id)
+    assert result["credit_card"] is None
+    assert len(refresh_calls) == 1
+    assert refresh_calls[0][0].id == account_id
+    assert refresh_calls[0][1] == ["credit_card_profile"]
+
+
+@pytest.mark.asyncio
 async def test_account_repo_accepts_null_credit_card_for_standard_update(
     monkeypatch,
 ) -> None:
