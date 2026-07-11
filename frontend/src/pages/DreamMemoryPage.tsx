@@ -2,10 +2,9 @@ import { AccountsWorkspaceHeader } from '@/components/accounts/AccountsWorkspace
 import { Button } from '@/components/ui/Button'
 import { useUserAuth } from '@/contexts/UserAuthContext'
 import {
-  type DreamProfilePatchItem,
   type DreamProfileResponse,
   useDreamProfile,
-  useDreamProfilePatch,
+  useDreamProfileWrite,
 } from '@/hooks/useCuratedMemory'
 import { UserApiError } from '@/lib/userClient'
 import { ArrowRight01Icon, WorkflowCircle06Icon } from '@hugeicons/core-free-icons'
@@ -16,25 +15,6 @@ import { Link } from 'react-router-dom'
 import { toast } from 'sonner'
 
 const DEFAULT_PROFILE_TITLE = 'Dream financial profile'
-const DEFAULT_DREAM_SECTIONS = [
-  { key: 'cashflow_profile', title: 'Cashflow Profile', content: '', order: 0 },
-  { key: 'spending_pattern', title: 'Spending Pattern', content: '', order: 1 },
-  {
-    key: 'risk_constraint_profile',
-    title: 'Risk/Constraint Profile',
-    content: '',
-    order: 2,
-  },
-  {
-    key: 'goals_upcoming_events',
-    title: 'Goals & Upcoming Events',
-    content: '',
-    order: 3,
-  },
-  { key: 'evidence_boundary', title: 'Evidence Boundary', content: '', order: 4 },
-] as const
-type DreamProfileSection = NonNullable<DreamProfileResponse['sections']>[number]
-
 function parseDate(value?: string | null): Date | null {
   if (!value) return null
   const parsed = parseISO(value)
@@ -92,77 +72,18 @@ interface ProfileBaseline {
   revisionId: string | null
   title: string
   body: string
-  sections: DreamProfileSection[]
-}
-
-function renderSections(sections: DreamProfileSection[]): string {
-  return [...sections]
-    .sort((a, b) => (a.order ?? 0) - (b.order ?? 0))
-    .map((section) => `## ${section.title}\n${section.content ?? ''}`.trimEnd())
-    .join('\n\n')
 }
 
 function normalizeDreamProfileText(text: string): string {
   return text.replace(/\r\n/g, '\n').trim()
 }
 
-function sectionsFromProfile(profile: DreamProfileResponse | null): DreamProfileSection[] {
-  return profile?.sections?.length
-    ? profile.sections
-    : DEFAULT_DREAM_SECTIONS.map((section) => ({ ...section }))
-}
-
 function profileBaselineFromDream(profile: DreamProfileResponse | null): ProfileBaseline {
-  const sections = sectionsFromProfile(profile)
   return {
     revisionId: profile?.current_revision_id ?? null,
     title: profile?.title || DEFAULT_PROFILE_TITLE,
-    body: profile?.rendered_markdown || renderSections(sections),
-    sections,
+    body: profile?.content_markdown || '',
   }
-}
-
-function parseEditedDreamDocument(
-  text: string,
-  baselineSections: DreamProfileSection[]
-): DreamProfilePatchItem[] {
-  const normalized = normalizeDreamProfileText(text)
-  if (!normalized) return []
-  const sections = [...baselineSections].sort((a, b) => (a.order ?? 0) - (b.order ?? 0))
-  const headingPattern = /^##\s+(.+?)\s*$/gm
-  const matches = [...normalized.matchAll(headingPattern)]
-  if (matches.length === 0) {
-    throw new Error('Dream profile must use the five stable section headings.')
-  }
-  if (normalized.slice(0, matches[0]?.index ?? 0).trim()) {
-    throw new Error('Dream profile content must sit under a known section heading.')
-  }
-  const patches: DreamProfilePatchItem[] = []
-  const seenKeys = new Set<string>()
-  for (let index = 0; index < matches.length; index += 1) {
-    const match = matches[index]
-    const title = match[1]?.trim()
-    const section = sections.find((item) => item.title === title)
-    if (!section) {
-      throw new Error(`Unknown Dream section heading: ${title}`)
-    }
-    if (seenKeys.has(section.key)) {
-      throw new Error(`Duplicate Dream section heading: ${title}`)
-    }
-    seenKeys.add(section.key)
-    const contentStart = (match.index ?? 0) + match[0].length
-    const contentEnd = matches[index + 1]?.index ?? normalized.length
-    const content = normalized.slice(contentStart, contentEnd).trim()
-    if (content !== (section.content ?? '').trim()) {
-      patches.push({
-        key: section.key,
-        action: content ? 'replace' : 'clear',
-        content,
-        reason: content ? null : 'User cleared this section.',
-      })
-    }
-  }
-  return patches
 }
 
 function ProfileEditor({
@@ -174,7 +95,7 @@ function ProfileEditor({
   isLoading: boolean
   error: unknown
 }) {
-  const patchProfile = useDreamProfilePatch()
+  const writeProfile = useDreamProfileWrite()
   const [title, setTitle] = useState(DEFAULT_PROFILE_TITLE)
   const [body, setBody] = useState('')
   const [saveState, setSaveState] = useState<'idle' | 'saving' | 'saved' | 'error'>('idle')
@@ -201,7 +122,7 @@ function ProfileEditor({
     setSaveState('idle')
     lastAutosavedDraftRef.current = null
     lastSavedProfileRef.current = incoming
-  }, [profile?.current_revision_id, profile?.rendered_markdown, profile?.title])
+  }, [profile?.content_markdown, profile?.current_revision_id, profile?.title])
 
   const cleanTitle = title.trim()
   const cleanBody = normalizeDreamProfileText(body)
@@ -209,7 +130,7 @@ function ProfileEditor({
   const savedBody = normalizeDreamProfileText(savedProfile.body)
   const dirty = cleanTitle !== savedTitle || cleanBody !== savedBody
   const canSave = cleanTitle.length > 0 && dirty
-  const saving = patchProfile.isPending
+  const saving = writeProfile.isPending
 
   const save = useCallback(async () => {
     if (!canSave || saving) return
@@ -217,11 +138,10 @@ function ProfileEditor({
     if (lastAutosavedDraftRef.current === draftKey) return
     try {
       setSaveState('saving')
-      const patches = parseEditedDreamDocument(cleanBody, savedProfile.sections)
-      const response = await patchProfile.mutateAsync({
+      const response = await writeProfile.mutateAsync({
         base_revision_id: savedProfile.revisionId,
         title: cleanTitle,
-        patches,
+        content_markdown: cleanBody,
       })
       const nextSaved = profileBaselineFromDream(response)
       setSavedProfile(nextSaved)
@@ -233,15 +153,7 @@ function ProfileEditor({
       setSaveState('error')
       toast.error('Profile save failed', { description: message })
     }
-  }, [
-    canSave,
-    cleanBody,
-    cleanTitle,
-    patchProfile,
-    savedProfile.revisionId,
-    savedProfile.sections,
-    saving,
-  ])
+  }, [canSave, cleanBody, cleanTitle, savedProfile.revisionId, saving, writeProfile])
 
   useEffect(() => {
     if (!dirty) {
@@ -359,8 +271,8 @@ export function DreamMemoryPage() {
               Dream now runs through Automations
             </h2>
             <p className="mt-2 text-[11px] leading-5 text-zinc-500">
-              Its schedule, model, skills, and run history now use the same persisted session and
-              review queue as Chat. This page only edits the profile Dream maintains.
+              This page contains the current profile document. Its structure and template come only
+              from the Instruction on the Automation page.
             </p>
             <Link
               to="/automations"

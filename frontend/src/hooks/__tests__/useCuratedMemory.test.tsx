@@ -56,8 +56,7 @@ describe('useCuratedMemory', () => {
         title: 'Dream profile',
         current_revision_id: null,
         exists: false,
-        sections: [],
-        rendered_markdown: '',
+        content_markdown: '',
       })
     }) as typeof globalThis.fetch
 

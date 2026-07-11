@@ -22,39 +22,7 @@ const DREAM_PROFILE = {
   title: 'Alice financial profile',
   current_revision_id: 'aaaaaaaa-aaaa-aaaa-aaaa-aaaaaaaaaaaa',
   exists: true,
-  sections: [
-    {
-      key: 'cashflow_profile',
-      title: 'Cashflow Profile',
-      content: 'Prefers conservative cash buffers.',
-      order: 0,
-    },
-    {
-      key: 'spending_pattern',
-      title: 'Spending Pattern',
-      content: '',
-      order: 1,
-    },
-    {
-      key: 'risk_constraint_profile',
-      title: 'Risk/Constraint Profile',
-      content: '',
-      order: 2,
-    },
-    {
-      key: 'goals_upcoming_events',
-      title: 'Goals & Upcoming Events',
-      content: '',
-      order: 3,
-    },
-    {
-      key: 'evidence_boundary',
-      title: 'Evidence Boundary',
-      content: '',
-      order: 4,
-    },
-  ],
-  rendered_markdown:
+  content_markdown:
     '## Cashflow Profile\nPrefers conservative cash buffers.\n\n## Spending Pattern\n\n## Risk/Constraint Profile\n\n## Goals & Upcoming Events\n\n## Evidence Boundary\n',
   source: 'dream_run',
   created_at: '2026-05-01T09:00:00Z',
@@ -151,7 +119,7 @@ describe('DreamMemoryPage', () => {
     expect(screen.queryByText('Saved')).not.toBeInTheDocument()
   })
 
-  it('saves inline edits through Dream profile section patches', async () => {
+  it('saves the complete Markdown document without a fixed section schema', async () => {
     let patchBody: unknown = null
     globalThis.fetch = makeFetchRouter([
       ...baseRoutes(),
@@ -177,14 +145,17 @@ describe('DreamMemoryPage', () => {
 
     const title = await screen.findByTestId('dream-profile-title')
     fireEvent.change(title, { target: { value: 'Alice Dream profile' } })
+    const body = screen.getByTestId('dream-profile-body')
+    body.textContent = '# My own template\nA flexible profile.'
+    fireEvent.input(body)
 
     await waitFor(
       () => {
         expect(patchBody).toMatchObject({
           base_revision_id: DREAM_PROFILE.current_revision_id,
           title: 'Alice Dream profile',
+          content_markdown: '# My own template\nA flexible profile.',
         })
-        expect((patchBody as { patches?: Array<{ key: string }> } | null)?.patches).toEqual([])
       },
       { timeout: 3500 }
     )
@@ -198,9 +169,7 @@ describe('DreamMemoryPage', () => {
       exists: false,
       current_revision_id: null,
       title: 'Dream financial profile',
-      sections: DREAM_PROFILE.sections.map((section) => ({ ...section, content: '' })),
-      rendered_markdown:
-        '## Cashflow Profile\n\n## Spending Pattern\n\n## Risk/Constraint Profile\n\n## Goals & Upcoming Events\n\n## Evidence Boundary\n',
+      content_markdown: '',
     }
     globalThis.fetch = makeFetchRouter([
       ...baseRoutes(),
@@ -221,30 +190,22 @@ describe('DreamMemoryPage', () => {
     renderPage()
 
     const body = await screen.findByTestId('dream-profile-body')
-    body.textContent =
-      '## Cashflow Profile\nInitial profile.\n\n## Spending Pattern\n\n## Risk/Constraint Profile\n\n## Goals & Upcoming Events\n\n## Evidence Boundary\n'
+    body.textContent = 'Birthday: June 1\n\n## Whatever the Instruction defines\nInitial profile.'
     fireEvent.input(body)
 
     await waitFor(
       () => {
         expect(postBody).toMatchObject({
           base_revision_id: null,
+          content_markdown:
+            'Birthday: June 1\n\n## Whatever the Instruction defines\nInitial profile.',
         })
-        expect(
-          (postBody as { patches?: Array<{ key: string; content: string }> } | null)?.patches
-        ).toContainEqual(
-          expect.objectContaining({
-            key: 'cashflow_profile',
-            action: 'replace',
-            content: 'Initial profile.',
-          })
-        )
       },
       { timeout: 3500 }
     )
   })
 
-  it('blocks autosave when the edited document cannot be parsed into Dream sections', async () => {
+  it('accepts a document without any predefined headings', async () => {
     let patchCalled = false
     globalThis.fetch = makeFetchRouter([
       ...baseRoutes(),
@@ -268,12 +229,6 @@ describe('DreamMemoryPage', () => {
     body.textContent = 'Birthday: June 1'
     fireEvent.input(body)
 
-    await waitFor(
-      () => {
-        expect(screen.getByText('Not saved')).toBeInTheDocument()
-      },
-      { timeout: 3500 }
-    )
-    expect(patchCalled).toBe(false)
+    await waitFor(() => expect(patchCalled).toBe(true), { timeout: 3500 })
   })
 })

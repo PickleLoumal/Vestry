@@ -11,9 +11,8 @@ import type {
   CreateCuratedResponse,
   CuratedMemoryListResponse,
   CuratedMemoryUsersResponse,
-  DreamProfilePatchItem,
-  DreamProfilePatchRequest,
   DreamProfileResponse,
+  DreamProfileWriteRequest,
   EditCuratedRequest,
   EditCuratedResponse,
   SupersedeChainResponse,
@@ -25,11 +24,9 @@ const MEMORY_BASE = '/memory'
 
 type ProfileSignalsAuditResponse = components['schemas']['ProfileSignalsAuditResponse']
 
-export type { DreamProfilePatchItem, DreamProfileResponse }
+export type { DreamProfileResponse }
 
-export type DreamProfilePatchArgs = DreamProfilePatchRequest & {
-  patches: DreamProfilePatchItem[]
-}
+export type DreamProfileWriteArgs = DreamProfileWriteRequest
 
 export const curatedKeys = {
   all: ['memory'] as const,
@@ -98,10 +95,10 @@ export function useDreamProfile(userId: string | null, options?: { enabled?: boo
   })
 }
 
-export function useDreamProfilePatch() {
+export function useDreamProfileWrite() {
   const qc = useQueryClient()
   return useMutation({
-    mutationFn: (payload: DreamProfilePatchArgs) =>
+    mutationFn: (payload: DreamProfileWriteArgs) =>
       userFetch<DreamProfileResponse>(`${MEMORY_BASE}/dream/profile`, {
         method: 'PATCH',
         body: payload,
