@@ -22,10 +22,30 @@ export type CronAutomationSchedule = {
 
 export type AutomationSchedule = OnceAutomationSchedule | CronAutomationSchedule
 
+export type AutomationEventCondition = Record<string, unknown>
+
+export type AutomationTriggerNode =
+  | { kind: 'schedule'; schedule: AutomationSchedule }
+  | {
+      kind: 'event'
+      event_type: string
+      condition: AutomationEventCondition
+      coalesce_seconds: number
+    }
+  | {
+      op: 'and' | 'or'
+      children: AutomationTriggerNode[]
+      window_seconds?: number
+    }
+
+export type AutomationTriggers = {
+  version: 1
+  root: AutomationTriggerNode
+}
+
 export type AutomationExecutionConfig = {
   provider: string | null
   model: string | null
-  template_id?: string | null
   options: Record<string, unknown>
   web_search: boolean
   skill_ids: string[]
@@ -44,7 +64,7 @@ export type Automation = {
   name: string
   instruction: string
   status: AutomationStatus
-  schedule: AutomationSchedule
+  triggers: AutomationTriggers
   execution_config: AutomationExecutionConfig
   grants: AutomationGrant[]
   version: number
@@ -77,7 +97,7 @@ export type AutomationRun = {
   automation_id: string
   automation_name: string | null
   user_id: string
-  trigger: 'scheduled' | 'manual'
+  trigger: 'scheduled' | 'event' | 'manual'
   status: AutomationRunStatus
   scheduled_for: string | null
   reviewed_at: string | null
@@ -85,6 +105,8 @@ export type AutomationRun = {
   attempts: AutomationAttempt[]
   attempt_count: number
   coalesced_count: number
+  trigger_facts_snapshot: Record<string, unknown>[]
+  contributing_event_ids: string[]
   created_at: string
   updated_at: string
 }
@@ -97,9 +119,20 @@ export type AutomationMemory = {
 export type AutomationUpsertInput = {
   name: string
   instruction: string
-  schedule: AutomationSchedule
+  triggers: AutomationTriggers
   execution_config: AutomationExecutionConfig
   grants: AutomationGrant[]
+}
+
+export type AutomationTriggerCompileInput = {
+  description?: string
+  triggers?: AutomationTriggers
+  timezone?: string
+}
+
+export type AutomationTriggerCompileResult = {
+  triggers: AutomationTriggers
+  preview: string
 }
 
 export type AutomationGrantInferenceInput = {

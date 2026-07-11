@@ -30,7 +30,6 @@ import { useMemo, useState } from 'react'
 interface UserOption {
   user_id: string
   count: number
-  last_consolidated_at?: string | null
 }
 
 export interface UserComboboxProps {
@@ -44,7 +43,6 @@ export interface UserComboboxProps {
 
 function summarizeOption(option: UserOption): string {
   const parts: string[] = [`${option.count} entr${option.count === 1 ? 'y' : 'ies'}`]
-  if (option.last_consolidated_at) parts.push('dreamt')
   return parts.join(' · ')
 }
 

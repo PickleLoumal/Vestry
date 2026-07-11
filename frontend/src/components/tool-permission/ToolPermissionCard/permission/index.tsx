@@ -104,6 +104,35 @@ const formatAutomationTime = (value: unknown) => {
     : `${date.toLocaleString('en-HK', { timeZone: 'Asia/Hong_Kong' })} · ${raw}`
 }
 
+const formatAutomationTrigger = (value: unknown): string | null => {
+  if (!value || typeof value !== 'object' || Array.isArray(value)) return null
+  const expression = value as Record<string, unknown>
+  const describe = (raw: unknown): string => {
+    if (!raw || typeof raw !== 'object' || Array.isArray(raw)) return 'Invalid trigger'
+    const node = raw as Record<string, unknown>
+    if (node.kind === 'schedule') {
+      const schedule = node.schedule as Record<string, unknown> | undefined
+      if (schedule?.kind === 'once') {
+        return `Once at ${String(schedule.run_at || '—')} · ${String(schedule.timezone || 'UTC')}`
+      }
+      return `Cron ${String(schedule?.expression || '—')} · ${String(schedule?.timezone || 'UTC')}`
+    }
+    if (node.kind === 'event') {
+      const condition = node.condition as Record<string, unknown> | undefined
+      const conditionText =
+        condition?.op === 'compare'
+          ? `${String(condition.field)} ${String(condition.operator)} ${String(condition.value)}`
+          : 'matching event conditions'
+      return `${String(node.event_type)} · ${conditionText}`
+    }
+    const children = Array.isArray(node.children) ? node.children : []
+    const joiner = node.op === 'and' ? ' AND ' : ' OR '
+    const body = children.map(describe).join(joiner)
+    return node.window_seconds ? `(${body}) within ${String(node.window_seconds)}s` : `(${body})`
+  }
+  return describe(expression.root)
+}
+
 const AutomationPermissionPreview = ({ permission }: { permission: ToolPermissionState }) => {
   const args = permission.arguments ?? {}
   const capabilities = Array.isArray(args.enabled_tool_names)
@@ -112,21 +141,18 @@ const AutomationPermissionPreview = ({ permission }: { permission: ToolPermissio
   const skills = Array.isArray(args.skill_ids)
     ? args.skill_ids.filter((value): value is string => typeof value === 'string')
     : []
-  const schedule =
-    args.schedule_kind === 'cron'
-      ? `${String(args.cron_expression || '—')} · ${String(args.timezone || 'Asia/Hong_Kong')}`
-      : args.schedule_kind === 'once'
-        ? `${String(args.run_at || '—')} · ${String(args.timezone || 'Asia/Hong_Kong')}`
-        : null
+  const trigger = formatAutomationTrigger(args.triggers)
+  const grants = capabilities.map((capability) => `${capability} · invoke · current user`)
   const rows = [
     ['Name', args.name],
     ['Automation ID', args.automation_id],
     ['Instruction', args.instruction],
-    ['Schedule', schedule],
+    ['Trigger', trigger],
     ['First run', formatAutomationTime(args.first_run_at)],
     ['Model', [args.provider, args.model].filter(Boolean).join(' · ') || null],
     ['Skills', skills.length ? skills.join(', ') : null],
     ['Capabilities', capabilities.length ? capabilities.join(', ') : null],
+    ['Grants', grants.length ? grants.join('\n') : null],
     [
       'Web search',
       typeof args.web_search === 'boolean' ? (args.web_search ? 'Enabled' : 'Disabled') : null,

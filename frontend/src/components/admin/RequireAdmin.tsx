@@ -18,7 +18,7 @@ import { AdminLoginCard } from './AdminLoginCard'
 export interface RequireAdminProps {
   children: ReactNode
   /** Optional gate on a feature flag from /admin/auth/me, e.g. `'curated_enabled'`. */
-  requireFlag?: 'curated_enabled' | 'dream_enabled'
+  requireFlag?: 'curated_enabled'
   /** Custom title forwarded to the inline login card. */
   loginTitle?: string
   /** Custom description forwarded to the inline login card. */

@@ -9,10 +9,12 @@ import type {
   AutomationMemory,
   AutomationRun,
   AutomationRunStatus,
-  AutomationSchedule,
   AutomationSkill,
   AutomationStatus,
   AutomationToolCapability,
+  AutomationTriggerCompileInput,
+  AutomationTriggerCompileResult,
+  AutomationTriggers,
   AutomationUpsertInput,
 } from './types'
 
@@ -40,18 +42,13 @@ function asStringArray(value: unknown): string[] {
     : []
 }
 
-function normalizeSchedule(value: unknown): AutomationSchedule {
+function normalizeTriggers(value: unknown): AutomationTriggers {
   const raw = asRecord(value)
-  const kind = asString(raw.kind || raw.type || raw.schedule_type)
-  const timezone = asString(raw.timezone, 'UTC')
-  if (kind === 'once') {
-    return { kind: 'once', run_at: asString(raw.run_at), timezone }
+  const root = asRecord(raw.root)
+  if (raw.version === 1 && Object.keys(root).length > 0) {
+    return { version: 1, root: root as AutomationTriggers['root'] }
   }
-  return {
-    kind: 'cron',
-    expression: asString(raw.expression || raw.cron, '0 9 * * *'),
-    timezone,
-  }
+  throw new Error('Automation response is missing a valid trigger expression')
 }
 
 function normalizeExecutionConfig(value: unknown): AutomationExecutionConfig {
@@ -59,7 +56,6 @@ function normalizeExecutionConfig(value: unknown): AutomationExecutionConfig {
   return {
     provider: asNullableString(raw.provider),
     model: asNullableString(raw.model),
-    template_id: asNullableString(raw.template_id),
     options: asRecord(raw.options),
     web_search: Boolean(raw.web_search ?? raw.web_search_enabled),
     skill_ids: asStringArray(raw.skill_ids || raw.skills),
@@ -95,7 +91,7 @@ function normalizeAutomation(value: unknown): Automation {
     name: asString(raw.name, 'Untitled automation'),
     instruction: asString(raw.instruction),
     status,
-    schedule: normalizeSchedule(raw.schedule),
+    triggers: normalizeTriggers(raw.triggers),
     execution_config: normalizeExecutionConfig(config),
     grants: normalizeGrants(raw.grants),
     version: typeof raw.version === 'number' ? raw.version : 0,
@@ -150,7 +146,7 @@ function normalizeAutomationRun(value: unknown): AutomationRun {
     automation_id: asString(raw.automation_id),
     automation_name: asNullableString(raw.automation_name || raw.name),
     user_id: asString(raw.user_id),
-    trigger: triggerRaw === 'manual' ? 'manual' : 'scheduled',
+    trigger: triggerRaw === 'manual' || triggerRaw === 'event' ? triggerRaw : 'scheduled',
     status,
     scheduled_for: asNullableString(raw.scheduled_for || raw.scheduled_at),
     reviewed_at: asNullableString(raw.reviewed_at),
@@ -158,6 +154,8 @@ function normalizeAutomationRun(value: unknown): AutomationRun {
     attempts: Array.isArray(raw.attempts) ? raw.attempts.map(normalizeAutomationAttempt) : [],
     attempt_count: typeof raw.attempt_count === 'number' ? raw.attempt_count : 0,
     coalesced_count: typeof raw.coalesced_count === 'number' ? raw.coalesced_count : 0,
+    trigger_facts_snapshot: listPayload(raw.trigger_facts_snapshot, []),
+    contributing_event_ids: asStringArray(raw.contributing_event_ids),
     created_at: asString(raw.created_at),
     updated_at: asString(raw.updated_at),
   }
@@ -183,6 +181,21 @@ export async function getAutomation(automationId: string): Promise<Automation> {
     { method: 'GET' }
   )
   return normalizeAutomation(raw)
+}
+
+export async function compileAutomationTrigger(
+  input: AutomationTriggerCompileInput
+): Promise<AutomationTriggerCompileResult> {
+  const raw = asRecord(
+    await customFetch<unknown>(`${AUTOMATIONS_BASE}/triggers/compile`, {
+      method: 'POST',
+      body: input,
+    })
+  )
+  return {
+    triggers: normalizeTriggers(raw.triggers),
+    preview: asString(raw.preview),
+  }
 }
 
 export async function listAutomationRuns(automationId: string): Promise<AutomationRun[]> {

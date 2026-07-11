@@ -79,9 +79,17 @@ describe('ToolPermissionCard.permission', () => {
         action: 'create',
         name: 'Morning brief',
         instruction: 'Review upcoming obligations.',
-        schedule_kind: 'cron',
-        cron_expression: '0 9 * * 1-5',
-        timezone: 'Asia/Hong_Kong',
+        triggers: {
+          version: 1,
+          root: {
+            kind: 'schedule',
+            schedule: {
+              kind: 'cron',
+              expression: '0 9 * * 1-5',
+              timezone: 'Asia/Hong_Kong',
+            },
+          },
+        },
         first_run_at: '2026-07-13T01:00:00+00:00',
         provider: 'xai',
         model: 'grok-4.3-latest',
@@ -97,11 +105,12 @@ describe('ToolPermissionCard.permission', () => {
     render(<ToolPermissionCard permission={permission} onDecision={vi.fn()} />)
 
     expect(screen.getByText('Create Automation')).toBeInTheDocument()
-    expect(screen.getByText('0 9 * * 1-5 · Asia/Hong_Kong')).toBeInTheDocument()
+    expect(screen.getByText('Cron 0 9 * * 1-5 · Asia/Hong_Kong')).toBeInTheDocument()
     expect(screen.getByText(/2026-07-13T01:00:00\+00:00/)).toBeInTheDocument()
     expect(screen.getByText('xai · grok-4.3-latest')).toBeInTheDocument()
     expect(screen.getByText('Current user only (user-1)')).toBeInTheDocument()
     expect(screen.getByText('ledger_read')).toBeInTheDocument()
+    expect(screen.getByText('ledger_read · invoke · current user')).toBeInTheDocument()
     expect(screen.queryByRole('textbox')).not.toBeInTheDocument()
   })
 })

@@ -37,6 +37,16 @@ async function invalidateAutomationData(queryClient: ReturnType<typeof useQueryC
   ])
 }
 
+async function invalidateAutomationDetail(
+  queryClient: ReturnType<typeof useQueryClient>,
+  automationId: string
+) {
+  await Promise.all([
+    invalidateAutomationData(queryClient),
+    queryClient.invalidateQueries({ queryKey: automationKeys.detail(automationId) }),
+  ])
+}
+
 export function useAutomations() {
   return useQuery({
     queryKey: automationKeys.list(),
@@ -120,7 +130,12 @@ export function useUpdateAutomation() {
   return useMutation({
     mutationFn: ({ id, input }: { id: string; input: AutomationUpsertInput }) =>
       updateAutomation(id, input),
-    onSuccess: () => invalidateAutomationData(queryClient),
+    onSuccess: async (_result, variables) => {
+      await Promise.all([
+        invalidateAutomationData(queryClient),
+        queryClient.invalidateQueries({ queryKey: automationKeys.detail(variables.id) }),
+      ])
+    },
   })
 }
 
@@ -144,7 +159,7 @@ export function usePauseAutomation() {
   const queryClient = useQueryClient()
   return useMutation({
     mutationFn: pauseAutomation,
-    onSuccess: () => invalidateAutomationData(queryClient),
+    onSuccess: (_result, automationId) => invalidateAutomationDetail(queryClient, automationId),
   })
 }
 
@@ -152,7 +167,7 @@ export function useResumeAutomation() {
   const queryClient = useQueryClient()
   return useMutation({
     mutationFn: resumeAutomation,
-    onSuccess: () => invalidateAutomationData(queryClient),
+    onSuccess: (_result, automationId) => invalidateAutomationDetail(queryClient, automationId),
   })
 }
 
@@ -166,6 +181,6 @@ export function useMarkAutomationRunReviewed() {
   const queryClient = useQueryClient()
   return useMutation({
     mutationFn: markAutomationRunReviewed,
-    onSuccess: () => queryClient.invalidateQueries({ queryKey: automationKeys.unreadRuns() }),
+    onSuccess: () => queryClient.invalidateQueries({ queryKey: [...automationKeys.all, 'runs'] }),
   })
 }
