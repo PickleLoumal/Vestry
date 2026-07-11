@@ -551,7 +551,7 @@ class ResponsesAgentLoop:
                         runtime_metadata: dict[str, Any] = {
                             key: value
                             for key, value in (metadata or {}).items()
-                            if key.startswith("automation_")
+                            if key.startswith("automation_") or key == "current_route"
                         }
                         if self._request_ctx.automation_id is not None:
                             runtime_metadata["automation_id"] = (

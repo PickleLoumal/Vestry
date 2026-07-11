@@ -155,6 +155,7 @@ def test_get_langgraph_chat_service_wires_runtime_and_memory_services():
             tool_registry_factory=ANY,
             provider_resolver=ANY,
             memory_extractor=ANY,
+            onboarding_facade_factory=ANY,
             session_title_service=ANY,
         )
     finally:

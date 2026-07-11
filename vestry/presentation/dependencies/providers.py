@@ -560,6 +560,9 @@ def get_langgraph_chat_service() -> LangGraphChatService:
         SessionTitleService,
     )
     from vestry.orchestrator.chat_model_modes import resolve_chat_model_mode
+    from vestry.orchestrator.onboarding_runtime import (
+        build_onboarding_runtime_facade,
+    )
     from vestry.runtime.chat_service import LangGraphChatService
 
     title_mode = resolve_chat_model_mode("fast")
@@ -580,6 +583,7 @@ def get_langgraph_chat_service() -> LangGraphChatService:
         ),
         provider_resolver=provider_resolver,
         memory_extractor=get_memory_extractor(),
+        onboarding_facade_factory=build_onboarding_runtime_facade,
         session_title_service=SessionTitleService(
             generator=ProviderSessionTitleGenerator(
                 provider_resolver=provider_resolver,

@@ -27,6 +27,10 @@ from vestry.orchestrator.context_manager import (
     RagRetrievalTranscriptStore,
     TranscriptStore,
 )
+from vestry.orchestrator.onboarding_runtime import (
+    render_onboarding_profile_preferences_prompt,
+    render_onboarding_system_prompt,
+)
 from vestry.orchestrator.prompts.fragments import (
     PermissionSummary,
     SessionEnvironment,
@@ -1677,6 +1681,14 @@ class SynthesisNodeService:
             user_instructions=user_instructions,
             active_goals=active_goals,
         )
+        onboarding_prompt = render_onboarding_system_prompt(turn_context)
+        if onboarding_prompt:
+            base_prompt += f"\n\n{onboarding_prompt}"
+        profile_preferences_prompt = render_onboarding_profile_preferences_prompt(
+            turn_context
+        )
+        if profile_preferences_prompt:
+            base_prompt += f"\n\n{profile_preferences_prompt}"
 
         automation_id = turn_context.extra_metadata.get("automation_id")
         if isinstance(automation_id, str) and automation_id.strip():

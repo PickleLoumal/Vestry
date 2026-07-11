@@ -49,6 +49,9 @@ _PROVIDER_CV: ContextVar[str | None] = ContextVar(
 _PROVIDER_MODEL_CV: ContextVar[str | None] = ContextVar(
     "vestry_runtime_provider_model", default=None
 )
+_CURRENT_ROUTE_CV: ContextVar[str | None] = ContextVar(
+    "vestry_runtime_current_route", default=None
+)
 
 
 def get_runtime_user_id() -> str | None:
@@ -83,6 +86,12 @@ def get_runtime_provider_model() -> str | None:
     return _PROVIDER_MODEL_CV.get()
 
 
+def get_runtime_current_route() -> str | None:
+    """Return the authenticated turn's current app route, if one was installed."""
+
+    return _CURRENT_ROUTE_CV.get()
+
+
 @contextmanager
 def set_runtime_identity(
     *,
@@ -93,6 +102,7 @@ def set_runtime_identity(
     automation_attempt_id: str | None = None,
     provider: str | None = None,
     provider_model: str | None = None,
+    current_route: str | None = None,
 ) -> Iterator[None]:
     """Install identity for the duration of the ``with`` block.
 
@@ -110,9 +120,11 @@ def set_runtime_identity(
     )
     provider_token: Token[str | None] = _PROVIDER_CV.set(provider)
     provider_model_token: Token[str | None] = _PROVIDER_MODEL_CV.set(provider_model)
+    current_route_token: Token[str | None] = _CURRENT_ROUTE_CV.set(current_route)
     try:
         yield
     finally:
+        _CURRENT_ROUTE_CV.reset(current_route_token)
         _PROVIDER_MODEL_CV.reset(provider_model_token)
         _PROVIDER_CV.reset(provider_token)
         _SESSION_ID_CV.reset(session_token)
@@ -125,6 +137,7 @@ def set_runtime_identity(
 __all__ = [
     "get_runtime_automation_attempt_id",
     "get_runtime_automation_id",
+    "get_runtime_current_route",
     "get_runtime_provider",
     "get_runtime_provider_model",
     "get_runtime_run_id",

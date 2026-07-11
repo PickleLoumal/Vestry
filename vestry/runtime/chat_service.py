@@ -28,6 +28,11 @@ from vestry.orchestrator.langgraph.types import (
     thaw_json_object,
     thaw_json_value,
 )
+from vestry.orchestrator.onboarding_runtime import (
+    fail_closed_onboarding_turn_context,
+    is_onboarding_route,
+    prepare_onboarding_turn_context,
+)
 from vestry.orchestrator.tool_display import (
     build_tool_call_display,
     build_tool_permission_resolved_display,
@@ -79,6 +84,7 @@ if TYPE_CHECKING:
     from vestry.orchestrator.langgraph.memory_extractor import (
         MemoryExtractorNodeService,
     )
+    from vestry.orchestrator.onboarding_runtime import OnboardingFacadeFactory
 
 logger = get_logger(__name__)
 # Tool name the agent calls to curate a memory inline (PR3). Kept as a
@@ -1055,6 +1061,7 @@ class LangGraphChatService:
         memory_extractor: MemoryExtractorNodeService | None = None,
         session_title_service: SessionTitleService | None = None,
         background_tasks: set[asyncio.Task[Any]] | None = None,
+        onboarding_facade_factory: OnboardingFacadeFactory | None = None,
     ) -> None:
         self._runtime_service = runtime_service
         self._memory_service = memory_service
@@ -1068,6 +1075,7 @@ class LangGraphChatService:
         self._provider_resolver = provider_resolver
         self._memory_extractor = memory_extractor
         self._session_title_service = session_title_service
+        self._onboarding_facade_factory = onboarding_facade_factory
         # Caller-provided set so app shutdown can drain in-flight tasks
         # before exiting. ``None`` means "we'll keep our own private set"
         # which keeps unit tests + scripts working without extra wiring.
@@ -1142,6 +1150,28 @@ class LangGraphChatService:
             tool_runtime_state=restored_tool_runtime_state,
             extra_metadata=_runtime_metadata,
         )
+        if self._onboarding_facade_factory is not None:
+            try:
+                turn_context = await prepare_onboarding_turn_context(
+                    turn_context,
+                    facade_factory=self._onboarding_facade_factory,
+                )
+            except Exception as exc:
+                logger.exception(
+                    "onboarding_runtime_context_load_failed",
+                    user_id=data_user_id,
+                    session_id=session_id,
+                    error=str(exc),
+                )
+                turn_context = fail_closed_onboarding_turn_context(
+                    turn_context,
+                    reason="state_unavailable",
+                )
+        elif is_onboarding_route(turn_context.current_route):
+            turn_context = fail_closed_onboarding_turn_context(
+                turn_context,
+                reason="service_unavailable",
+            )
         request = turn_context.to_graph_request()
 
         emitted_events: list[RuntimeStreamEvent] = []
@@ -1242,12 +1272,13 @@ class LangGraphChatService:
                 branch_origin_id=_branch_origin_id,
             )
 
-            self._maybe_schedule_memory_extraction(
-                user_id=actor,
-                session_id=session_id,
-                query=query,
-                events=stream_events,
-            )
+            if not is_onboarding_route(turn_context.current_route):
+                self._maybe_schedule_memory_extraction(
+                    user_id=actor,
+                    session_id=session_id,
+                    query=query,
+                    events=stream_events,
+                )
 
     async def stream_edit(
         self,
@@ -1391,6 +1422,28 @@ class LangGraphChatService:
             tool_runtime_state=tool_runtime_state.to_dict(),
             extra_metadata=pending.runtime_metadata,
         )
+        if self._onboarding_facade_factory is not None:
+            try:
+                turn_context = await prepare_onboarding_turn_context(
+                    turn_context,
+                    facade_factory=self._onboarding_facade_factory,
+                )
+            except Exception as exc:
+                logger.exception(
+                    "onboarding_runtime_resume_context_load_failed",
+                    user_id=data_user_id,
+                    session_id=session_id,
+                    error=str(exc),
+                )
+                turn_context = fail_closed_onboarding_turn_context(
+                    turn_context,
+                    reason="state_unavailable",
+                )
+        elif is_onboarding_route(turn_context.current_route):
+            turn_context = fail_closed_onboarding_turn_context(
+                turn_context,
+                reason="service_unavailable",
+            )
 
         request_metadata = turn_context.to_graph_metadata()
         tool_registry = self._tool_registry_for_turn(turn_context, request_metadata)
@@ -1565,12 +1618,13 @@ class LangGraphChatService:
                 final_result,
                 events=stream_events,
             )
-            self._maybe_schedule_memory_extraction(
-                user_id=actor,
-                session_id=session_id,
-                query=query,
-                events=stream_events,
-            )
+            if not is_onboarding_route(resumed_context.current_route):
+                self._maybe_schedule_memory_extraction(
+                    user_id=actor,
+                    session_id=session_id,
+                    query=query,
+                    events=stream_events,
+                )
         except Exception:
             self._permission_session.put_pending(
                 replace(

@@ -33,6 +33,7 @@ _GRAPH_PROVIDER_METADATA_KEYS = frozenset(
     }
 )
 _AUTOMATION_NATIVE_WEB_TOOL_NAMES = ("web_search", "x_search")
+_ONBOARDING_INACTIVE_TOOL_SENTINEL = "__onboarding_inactive__"
 
 
 def _normalize_optional_str(value: object) -> str | None:
@@ -212,6 +213,10 @@ class RuntimeTurnContext:
         tool_permission_resume: Mapping[str, Any] | None = None,
         extra_metadata: Mapping[str, Any] | None = None,
     ) -> RuntimeTurnContext:
+        normalized_extra = _coerce_json_object(extra_metadata) or {}
+        current_route = _normalize_optional_str(
+            normalized_extra.pop("current_route", None)
+        )
         return cls(
             run_id=run_id,
             query=query,
@@ -221,9 +226,10 @@ class RuntimeTurnContext:
             actor=actor,
             user_id=user_id or actor,
             surface=surface,
+            current_route=current_route,
             tool_runtime_state=_coerce_json_object(tool_runtime_state),
             tool_permission_resume=_coerce_json_object(tool_permission_resume),
-            extra_metadata=_coerce_json_object(extra_metadata) or {},
+            extra_metadata=normalized_extra,
             include_provider_in_graph_metadata=True,
             graph_metadata_provider=_provider_to_str(provider)
             or ProviderName.XAI.value,
@@ -417,6 +423,20 @@ class RuntimeTurnContext:
             if isinstance(raw_grants, (list, tuple))
             else ()
         )
+        onboarding_active = self.extra_metadata.get("onboarding_active") is True
+        onboarding_enabled_tool_names = _coerce_string_tuple(
+            self.extra_metadata.get("onboarding_enabled_tool_names")
+        )
+        is_onboarding_route = (
+            isinstance(self.current_route, str)
+            and self.current_route.strip().rstrip("/") == "/onboarding"
+        )
+        if is_onboarding_route:
+            enabled_tool_names = (
+                onboarding_enabled_tool_names
+                if onboarding_active and onboarding_enabled_tool_names
+                else (_ONBOARDING_INACTIVE_TOOL_SENTINEL,)
+            )
         return ToolPoolRequest(
             provider=self.provider,
             model=self.provider_model,
@@ -455,6 +475,7 @@ class RuntimeTurnContext:
                 ),
                 provider=self.provider,
                 provider_model=self.provider_model,
+                current_route=self.current_route,
             ),
             skill_invocation_scope(
                 actor=self.actor or "anonymous",
