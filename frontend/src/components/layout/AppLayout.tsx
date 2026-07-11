@@ -92,6 +92,11 @@ const SIDEBAR_DEFAULT_WIDTH = 248
 const SIDEBAR_MIN_WIDTH = 220
 const SIDEBAR_MAX_WIDTH = 360
 const SIDEBAR_TOGGLE_MS = 300
+const CHAT_HISTORY_WIDTH_STORAGE_KEY = 'vestry:chat-history-width'
+const CHAT_HISTORY_DEFAULT_WIDTH = 304
+const CHAT_HISTORY_MIN_WIDTH = 240
+const CHAT_HISTORY_MAX_WIDTH = 480
+const CHAT_HISTORY_TOGGLE_MS = 220
 /** Delay before dismissing the collapsed-desktop peek so the cursor can reach the panel. */
 const SIDEBAR_PEEK_CLOSE_MS = 160
 /** Left-edge hit target width while the desktop sidebar is collapsed. */
@@ -117,6 +122,21 @@ function getWindowControlsOverlay(): WindowControlsOverlayLike | null {
 
 function clampSidebarWidth(width: number) {
   return Math.min(SIDEBAR_MAX_WIDTH, Math.max(SIDEBAR_MIN_WIDTH, Math.round(width)))
+}
+
+function clampChatHistoryWidth(width: number) {
+  return Math.min(CHAT_HISTORY_MAX_WIDTH, Math.max(CHAT_HISTORY_MIN_WIDTH, Math.round(width)))
+}
+
+function readStoredChatHistoryWidth() {
+  try {
+    if (typeof window === 'undefined') return CHAT_HISTORY_DEFAULT_WIDTH
+    const raw = window.localStorage.getItem(CHAT_HISTORY_WIDTH_STORAGE_KEY)
+    const parsed = raw ? Number.parseFloat(raw) : Number.NaN
+    return Number.isFinite(parsed) ? clampChatHistoryWidth(parsed) : CHAT_HISTORY_DEFAULT_WIDTH
+  } catch {
+    return CHAT_HISTORY_DEFAULT_WIDTH
+  }
 }
 
 function readElectronTitlebarGeometry(): ElectronTitlebarGeometry {
@@ -668,6 +688,12 @@ function ChatHistorySecondaryPanel({
 }) {
   const [dateFilter, setDateFilter] = useState<ChatSessionDateFilter>('all')
   const [tagFilter, setTagFilter] = useState('all')
+  const [panelWidth, setPanelWidth] = useState(readStoredChatHistoryWidth)
+  const [resizing, setResizing] = useState(false)
+  const panelElRef = useRef<HTMLElement | null>(null)
+  const liveWidthRef = useRef(panelWidth)
+  const resizeStartRef = useRef<{ startX: number; startWidth: number } | null>(null)
+  const resizeRafRef = useRef(0)
 
   const handleSessionSelect = useCallback(
     async (sessionId: string) => {
@@ -697,20 +723,139 @@ function ChatHistorySecondaryPanel({
     [chatSessionApi]
   )
 
+  useEffect(() => {
+    if (resizing) return
+    liveWidthRef.current = panelWidth
+    try {
+      window.localStorage.setItem(CHAT_HISTORY_WIDTH_STORAGE_KEY, String(panelWidth))
+    } catch {
+      /* ignore unavailable storage */
+    }
+  }, [panelWidth, resizing])
+
+  const applyLiveWidth = useCallback((width: number) => {
+    liveWidthRef.current = width
+    panelElRef.current?.style.setProperty('--chat-history-width', `${width}px`)
+  }, [])
+
+  useEffect(() => {
+    if (!resizing) return
+
+    const previousCursor = document.body.style.cursor
+    const previousUserSelect = document.body.style.userSelect
+    document.body.style.cursor = 'col-resize'
+    document.body.style.userSelect = 'none'
+    applyLiveWidth(liveWidthRef.current)
+
+    const handlePointerMove = (event: globalThis.PointerEvent) => {
+      const start = resizeStartRef.current
+      if (!start) return
+      const next = clampChatHistoryWidth(start.startWidth + event.clientX - start.startX)
+      liveWidthRef.current = next
+      if (resizeRafRef.current !== 0) return
+      resizeRafRef.current = window.requestAnimationFrame(() => {
+        resizeRafRef.current = 0
+        applyLiveWidth(liveWidthRef.current)
+      })
+    }
+
+    const stopResize = () => {
+      if (resizeRafRef.current !== 0) {
+        window.cancelAnimationFrame(resizeRafRef.current)
+        resizeRafRef.current = 0
+      }
+      const committed = liveWidthRef.current
+      applyLiveWidth(committed)
+      resizeStartRef.current = null
+      setPanelWidth(committed)
+      setResizing(false)
+    }
+
+    window.addEventListener('pointermove', handlePointerMove, { passive: true })
+    window.addEventListener('pointerup', stopResize)
+    window.addEventListener('pointercancel', stopResize)
+
+    return () => {
+      if (resizeRafRef.current !== 0) {
+        window.cancelAnimationFrame(resizeRafRef.current)
+        resizeRafRef.current = 0
+      }
+      document.body.style.cursor = previousCursor
+      document.body.style.userSelect = previousUserSelect
+      window.removeEventListener('pointermove', handlePointerMove)
+      window.removeEventListener('pointerup', stopResize)
+      window.removeEventListener('pointercancel', stopResize)
+    }
+  }, [applyLiveWidth, resizing])
+
+  const beginResize = useCallback(
+    (event: PointerEvent<HTMLButtonElement>) => {
+      if (!open) return
+      event.preventDefault()
+      liveWidthRef.current = panelWidth
+      resizeStartRef.current = {
+        startX: event.clientX,
+        startWidth: panelWidth,
+      }
+      setResizing(true)
+    },
+    [open, panelWidth]
+  )
+
+  const handleResizeKeyDown = useCallback(
+    (event: KeyboardEvent<HTMLButtonElement>) => {
+      if (!open) return
+
+      if (event.key === 'Home') {
+        event.preventDefault()
+        setPanelWidth(CHAT_HISTORY_MIN_WIDTH)
+        return
+      }
+
+      if (event.key === 'End') {
+        event.preventDefault()
+        setPanelWidth(CHAT_HISTORY_MAX_WIDTH)
+        return
+      }
+
+      const delta = event.shiftKey ? 24 : 12
+      if (event.key === 'ArrowLeft') {
+        event.preventDefault()
+        setPanelWidth((width) => clampChatHistoryWidth(width - delta))
+      }
+      if (event.key === 'ArrowRight') {
+        event.preventDefault()
+        setPanelWidth((width) => clampChatHistoryWidth(width + delta))
+      }
+    },
+    [open]
+  )
+
+  const desktopPanelStyle = {
+    '--chat-history-width': `${resizing ? liveWidthRef.current : panelWidth}px`,
+    width: open ? 'var(--chat-history-width)' : 0,
+    opacity: open ? 1 : 0,
+    transform: open ? 'translateX(0)' : 'translateX(-12px)',
+    transition: resizing
+      ? 'none'
+      : `width ${CHAT_HISTORY_TOGGLE_MS}ms cubic-bezier(0.23, 1, 0.32, 1), opacity ${CHAT_HISTORY_TOGGLE_MS}ms cubic-bezier(0.23, 1, 0.32, 1), transform ${CHAT_HISTORY_TOGGLE_MS}ms cubic-bezier(0.23, 1, 0.32, 1)`,
+    ...(resizing ? { contain: 'layout style', willChange: 'width' } : {}),
+  } as CSSProperties
+
   return (
     <>
-      <motion.aside
-        initial={false}
-        animate={{ width: open ? 304 : 0, opacity: open ? 1 : 0, x: open ? 0 : -12 }}
-        transition={{ duration: 0.22, ease: [0.23, 1, 0.32, 1] }}
+      <aside
+        ref={panelElRef}
+        style={desktopPanelStyle}
         className={cn(
           'relative hidden h-full min-h-0 shrink-0 flex-col overflow-hidden border-l border-r border-zinc-200/70 bg-white md:flex',
-          !open && 'pointer-events-none border-l-0'
+          !open && 'pointer-events-none border-l-0 border-r-0',
+          resizing && 'pointer-events-auto'
         )}
         aria-label="Chat history"
         aria-hidden={!open}
       >
-        <div className="flex h-[47px] w-[304px] shrink-0 items-center justify-between gap-3 border-b border-zinc-200/70 px-5">
+        <div className="flex h-[47px] w-[var(--chat-history-width)] min-w-[var(--chat-history-width)] shrink-0 items-center justify-between gap-3 border-b border-zinc-200/70 px-5">
           <div className="min-w-0 flex-1">
             <p className="truncate text-[13px] font-semibold tracking-[-0.02em] text-zinc-900">
               Chat history
@@ -723,7 +868,7 @@ function ChatHistorySecondaryPanel({
             onTagFilterChange={setTagFilter}
           />
         </div>
-        <div className="min-h-0 w-[304px] flex-1 shrink-0 overflow-hidden">
+        <div className="min-h-0 w-[var(--chat-history-width)] min-w-[var(--chat-history-width)] flex-1 shrink-0 overflow-hidden">
           <ChatSessionSidebar
             currentSessionId={currentSessionId}
             refreshTrigger={refreshTrigger}
@@ -740,7 +885,30 @@ function ChatHistorySecondaryPanel({
             header={<div />}
           />
         </div>
-      </motion.aside>
+        <button
+          type="button"
+          disabled={!open}
+          aria-label="Resize chat history"
+          title="Resize chat history"
+          onPointerDown={beginResize}
+          onKeyDown={handleResizeKeyDown}
+          className={cn(
+            'electron-no-drag group absolute inset-y-0 right-0 z-[120] hidden w-2.5 cursor-col-resize touch-none outline-none md:block',
+            'focus-visible:ring-2 focus-visible:ring-zinc-400 focus-visible:ring-offset-2 focus-visible:ring-offset-white',
+            !open && 'pointer-events-none opacity-0',
+            resizing && 'cursor-col-resize'
+          )}
+        >
+          <span
+            className={cn(
+              'pointer-events-none absolute inset-y-14 right-0 w-px rounded-full bg-transparent transition-colors duration-150',
+              'group-hover:bg-zinc-300 group-focus-visible:bg-zinc-400',
+              resizing && 'bg-zinc-400'
+            )}
+            aria-hidden
+          />
+        </button>
+      </aside>
       <AnimatePresence initial={false}>
         {open ? (
           <motion.div
@@ -1453,7 +1621,7 @@ export function AppLayout({ marketData, marketLoading = false }: AppLayoutProps)
             onPointerDown={beginSidebarResize}
             onKeyDown={handleSidebarResizeKeyDown}
             className={cn(
-              'electron-no-drag group absolute right-0 top-0 z-[120] hidden h-full w-2 cursor-col-resize touch-none items-stretch justify-center outline-none md:flex',
+              'electron-no-drag group absolute inset-y-0 right-0 z-[120] hidden w-2.5 cursor-col-resize touch-none outline-none md:block',
               'focus-visible:ring-2 focus-visible:ring-zinc-400 focus-visible:ring-offset-2 focus-visible:ring-offset-[#F3F3F4]',
               sidebarCollapsed && 'pointer-events-none opacity-0',
               sidebarResizing && 'cursor-col-resize'
@@ -1461,7 +1629,7 @@ export function AppLayout({ marketData, marketLoading = false }: AppLayoutProps)
           >
             <span
               className={cn(
-                'my-14 block w-px rounded-full bg-transparent transition-colors duration-150',
+                'pointer-events-none absolute inset-y-14 right-0 w-px rounded-full bg-transparent transition-colors duration-150',
                 'group-hover:bg-zinc-300 group-focus-visible:bg-zinc-400',
                 sidebarResizing && 'bg-zinc-400'
               )}
