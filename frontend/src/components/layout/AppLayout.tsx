@@ -16,7 +16,6 @@ import { useEnvironmentContext } from '@/pages/ChatPage/useEnvironmentContext'
 import type { MarketDataResponse } from '@/shared/api/generated/model'
 import { isLocalAppMode } from '@/shared/api/runtime'
 import {
-  Activity03Icon,
   Bookmark02Icon,
   Calendar03Icon,
   ChartHistogramIcon,
@@ -30,7 +29,6 @@ import {
   LeftToRightListBulletIcon,
   Menu01Icon,
   MoreHorizontalIcon,
-  PieChart03Icon,
   PlusSignIcon,
   Task01Icon,
   TransactionHistoryIcon,
@@ -249,7 +247,7 @@ interface AppLayoutProps {
   marketLoading?: boolean
 }
 
-/** Ask Vestry (no section label); Core Ledger (Overview + ledger surfaces); config; quant */
+/** Ask Vestry (no section label); Core Ledger (Overview + ledger surfaces); config */
 function buildSidebarSections({
   showMemory,
   showTools,
@@ -305,18 +303,6 @@ function buildSidebarSections({
     {
       title: 'Configuration',
       items: configurationItems,
-    },
-    {
-      title: 'Quant & Research',
-      items: [
-        {
-          text: 'Portfolio Analysis',
-          href: '/quant/portfolio',
-          comingSoon: true,
-          icon: PieChart03Icon,
-        },
-        { text: 'Risk Metrics', href: '/quant/risk', comingSoon: true, icon: Activity03Icon },
-      ],
     },
   ]
 }
