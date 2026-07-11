@@ -1,0 +1,217 @@
+"""SQLAlchemy persistence models for CSV import sessions."""
+
+from __future__ import annotations
+
+import uuid
+from datetime import datetime
+from decimal import Decimal
+
+from sqlalchemy import (
+    BigInteger,
+    DateTime,
+    ForeignKey,
+    Index,
+    Integer,
+    LargeBinary,
+    Numeric,
+    String,
+    Text,
+    UniqueConstraint,
+    func,
+)
+from sqlalchemy.dialects.postgresql import JSONB, UUID
+from sqlalchemy.orm import Mapped, mapped_column
+
+from vestry.ledger.models import Base
+
+
+class CsvImportSessionModel(Base):
+    __tablename__ = "csv_import_sessions"
+    __table_args__ = (
+        Index("ix_csv_import_sessions_owner_status", "owner_user_id", "status"),
+        Index("ix_csv_import_sessions_file_sha256", "file_sha256"),
+    )
+
+    id: Mapped[uuid.UUID] = mapped_column(
+        UUID(as_uuid=True), primary_key=True, default=uuid.uuid4
+    )
+    owner_user_id: Mapped[str] = mapped_column(String(64), nullable=False, index=True)
+    ledger_id: Mapped[uuid.UUID] = mapped_column(
+        UUID(as_uuid=True),
+        ForeignKey("ledgers.id", ondelete="CASCADE"),
+        nullable=False,
+        index=True,
+    )
+    status: Mapped[str] = mapped_column(String(32), nullable=False, index=True)
+    filename: Mapped[str] = mapped_column(String(512), nullable=False)
+    content_type: Mapped[str | None] = mapped_column(String(255), nullable=True)
+    file_size_bytes: Mapped[int] = mapped_column(BigInteger, nullable=False)
+    file_sha256: Mapped[str] = mapped_column(String(64), nullable=False)
+    schema_fingerprint: Mapped[str | None] = mapped_column(String(64), nullable=True)
+    encoding: Mapped[str | None] = mapped_column(String(32), nullable=True)
+    delimiter: Mapped[str | None] = mapped_column(String(8), nullable=True)
+    header_row: Mapped[int | None] = mapped_column(Integer, nullable=True)
+    mapping: Mapped[dict] = mapped_column(JSONB, nullable=False, default=dict)
+    source_profile: Mapped[dict] = mapped_column(JSONB, nullable=False, default=dict)
+    counts: Mapped[dict] = mapped_column(JSONB, nullable=False, default=dict)
+    account_matches: Mapped[list] = mapped_column(JSONB, nullable=False, default=list)
+    category_matches: Mapped[list] = mapped_column(JSONB, nullable=False, default=list)
+    allowed_actions: Mapped[list] = mapped_column(JSONB, nullable=False, default=list)
+    progress_stage: Mapped[str] = mapped_column(
+        String(64), nullable=False, default="queued"
+    )
+    progress_completed: Mapped[int] = mapped_column(Integer, nullable=False, default=0)
+    progress_total: Mapped[int] = mapped_column(Integer, nullable=False, default=1)
+    task_id: Mapped[str | None] = mapped_column(String(255), nullable=True)
+    commit_idempotency_key: Mapped[str | None] = mapped_column(
+        String(255), nullable=True
+    )
+    version: Mapped[int] = mapped_column(Integer, nullable=False, default=1)
+    last_error: Mapped[str | None] = mapped_column(Text, nullable=True)
+    raw_expires_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True), nullable=False, index=True
+    )
+    committed_at: Mapped[datetime | None] = mapped_column(
+        DateTime(timezone=True), nullable=True
+    )
+    created_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True), nullable=False, server_default=func.now()
+    )
+    updated_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True),
+        nullable=False,
+        server_default=func.now(),
+        onupdate=func.now(),
+    )
+
+
+class CsvImportBlobModel(Base):
+    __tablename__ = "csv_import_blobs"
+
+    session_id: Mapped[uuid.UUID] = mapped_column(
+        UUID(as_uuid=True),
+        ForeignKey("csv_import_sessions.id", ondelete="CASCADE"),
+        primary_key=True,
+    )
+    payload: Mapped[bytes] = mapped_column(LargeBinary, nullable=False)
+    created_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True), nullable=False, server_default=func.now()
+    )
+
+
+class CsvImportRowModel(Base):
+    __tablename__ = "csv_import_rows"
+    __table_args__ = (
+        UniqueConstraint("session_id", "row_number", name="uq_csv_import_row_number"),
+        Index("ix_csv_import_rows_session_decision", "session_id", "decision"),
+        Index("ix_csv_import_rows_session_confidence", "session_id", "confidence"),
+    )
+
+    id: Mapped[uuid.UUID] = mapped_column(
+        UUID(as_uuid=True), primary_key=True, default=uuid.uuid4
+    )
+    session_id: Mapped[uuid.UUID] = mapped_column(
+        UUID(as_uuid=True),
+        ForeignKey("csv_import_sessions.id", ondelete="CASCADE"),
+        nullable=False,
+        index=True,
+    )
+    row_number: Mapped[int] = mapped_column(Integer, nullable=False)
+    raw_data: Mapped[dict | None] = mapped_column(JSONB, nullable=True)
+    normalized_data: Mapped[dict] = mapped_column(JSONB, nullable=False, default=dict)
+    confidence: Mapped[Decimal | None] = mapped_column(Numeric(5, 4), nullable=True)
+    decision: Mapped[str] = mapped_column(
+        String(32), nullable=False, default="pending", index=True
+    )
+    issues: Mapped[list] = mapped_column(JSONB, nullable=False, default=list)
+    duplicate: Mapped[dict | None] = mapped_column(JSONB, nullable=True)
+    relationship: Mapped[dict | None] = mapped_column(JSONB, nullable=True)
+    fingerprint: Mapped[str | None] = mapped_column(
+        String(64), nullable=True, index=True
+    )
+    transaction_id: Mapped[uuid.UUID | None] = mapped_column(
+        UUID(as_uuid=True),
+        ForeignKey("transactions.id", ondelete="SET NULL"),
+        nullable=True,
+        index=True,
+    )
+    created_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True), nullable=False, server_default=func.now()
+    )
+    updated_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True),
+        nullable=False,
+        server_default=func.now(),
+        onupdate=func.now(),
+    )
+
+
+class CsvImportProfileModel(Base):
+    __tablename__ = "csv_import_profiles"
+    __table_args__ = (
+        UniqueConstraint(
+            "owner_user_id",
+            "ledger_id",
+            "schema_fingerprint",
+            name="uq_csv_import_profile_owner_schema",
+        ),
+    )
+
+    id: Mapped[uuid.UUID] = mapped_column(
+        UUID(as_uuid=True), primary_key=True, default=uuid.uuid4
+    )
+    owner_user_id: Mapped[str] = mapped_column(String(64), nullable=False, index=True)
+    ledger_id: Mapped[uuid.UUID] = mapped_column(
+        UUID(as_uuid=True),
+        ForeignKey("ledgers.id", ondelete="CASCADE"),
+        nullable=False,
+        index=True,
+    )
+    schema_fingerprint: Mapped[str] = mapped_column(String(64), nullable=False)
+    mapping: Mapped[dict] = mapped_column(JSONB, nullable=False, default=dict)
+    account_aliases: Mapped[dict] = mapped_column(JSONB, nullable=False, default=dict)
+    category_aliases: Mapped[dict] = mapped_column(JSONB, nullable=False, default=dict)
+    merchant_aliases: Mapped[dict] = mapped_column(JSONB, nullable=False, default=dict)
+    source_metadata: Mapped[dict] = mapped_column(JSONB, nullable=False, default=dict)
+    created_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True), nullable=False, server_default=func.now()
+    )
+    updated_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True),
+        nullable=False,
+        server_default=func.now(),
+        onupdate=func.now(),
+    )
+
+
+class CsvImportAuditModel(Base):
+    __tablename__ = "csv_import_audit"
+    __table_args__ = (
+        UniqueConstraint(
+            "session_id", "row_number", name="uq_csv_import_audit_row_number"
+        ),
+    )
+
+    id: Mapped[uuid.UUID] = mapped_column(
+        UUID(as_uuid=True), primary_key=True, default=uuid.uuid4
+    )
+    session_id: Mapped[uuid.UUID] = mapped_column(
+        UUID(as_uuid=True),
+        ForeignKey("csv_import_sessions.id", ondelete="CASCADE"),
+        nullable=False,
+        index=True,
+    )
+    row_number: Mapped[int] = mapped_column(Integer, nullable=False)
+    fingerprint: Mapped[str] = mapped_column(String(64), nullable=False, index=True)
+    outcome: Mapped[str] = mapped_column(String(32), nullable=False, index=True)
+    mapping_version: Mapped[int] = mapped_column(Integer, nullable=False)
+    target_refs: Mapped[dict] = mapped_column(JSONB, nullable=False, default=dict)
+    transaction_id: Mapped[uuid.UUID | None] = mapped_column(
+        UUID(as_uuid=True),
+        ForeignKey("transactions.id", ondelete="SET NULL"),
+        nullable=True,
+        index=True,
+    )
+    created_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True), nullable=False, server_default=func.now()
+    )
