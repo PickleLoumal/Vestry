@@ -9672,6 +9672,152 @@ export const getEnvironmentContextEnvironmentGetHeader = zod.object({
 export const getEnvironmentContextEnvironmentGetResponse = zod.record(zod.string(), zod.unknown())
 
 /**
+ * @summary Get Onboarding State
+ */
+export const getOnboardingStateOnboardingStateGetHeader = zod.object({
+  authorization: zod.union([zod.string(), zod.null()]).optional(),
+  'X-Vestry-Auth-Mode': zod.union([zod.string(), zod.null()]).optional(),
+})
+
+export const getOnboardingStateOnboardingStateGetResponse = zod.object({
+  status: zod.enum(['not_started', 'in_progress', 'completed']),
+  current_step: zod.union([
+    zod.enum(['profile_goals', 'accounts', 'categories', 'budget']),
+    zod.null(),
+  ]),
+  session_id: zod.union([zod.string(), zod.null()]),
+  steps: zod.array(
+    zod.object({
+      step: zod.enum(['profile_goals', 'accounts', 'categories', 'budget']),
+      status: zod.enum(['pending', 'draft', 'confirmed']),
+      draft: zod.record(zod.string(), zod.unknown()),
+      version: zod.number(),
+      confirmed_entity_ids: zod.array(zod.string()),
+    })
+  ),
+  created_at: zod.union([zod.string().datetime({}), zod.null()]).optional(),
+  updated_at: zod.union([zod.string().datetime({}), zod.null()]).optional(),
+  completed_at: zod.union([zod.string().datetime({}), zod.null()]).optional(),
+})
+
+/**
+ * @summary Start Onboarding
+ */
+export const startOnboardingOnboardingStartPostHeader = zod.object({
+  authorization: zod.union([zod.string(), zod.null()]).optional(),
+  'X-Vestry-Auth-Mode': zod.union([zod.string(), zod.null()]).optional(),
+})
+
+export const startOnboardingOnboardingStartPostResponse = zod.object({
+  status: zod.enum(['not_started', 'in_progress', 'completed']),
+  current_step: zod.union([
+    zod.enum(['profile_goals', 'accounts', 'categories', 'budget']),
+    zod.null(),
+  ]),
+  session_id: zod.union([zod.string(), zod.null()]),
+  steps: zod.array(
+    zod.object({
+      step: zod.enum(['profile_goals', 'accounts', 'categories', 'budget']),
+      status: zod.enum(['pending', 'draft', 'confirmed']),
+      draft: zod.record(zod.string(), zod.unknown()),
+      version: zod.number(),
+      confirmed_entity_ids: zod.array(zod.string()),
+    })
+  ),
+  created_at: zod.union([zod.string().datetime({}), zod.null()]).optional(),
+  updated_at: zod.union([zod.string().datetime({}), zod.null()]).optional(),
+  completed_at: zod.union([zod.string().datetime({}), zod.null()]).optional(),
+})
+
+/**
+ * @summary Replace Onboarding Stage Draft
+ */
+export const replaceOnboardingStageDraftOnboardingStagesStepDraftPutParams = zod.object({
+  step: zod.enum(['profile_goals', 'accounts', 'categories', 'budget']),
+})
+
+export const replaceOnboardingStageDraftOnboardingStagesStepDraftPutHeader = zod.object({
+  authorization: zod.union([zod.string(), zod.null()]).optional(),
+  'X-Vestry-Auth-Mode': zod.union([zod.string(), zod.null()]).optional(),
+})
+
+export const replaceOnboardingStageDraftOnboardingStagesStepDraftPutBodyExpectedVersionMin = 0
+
+export const replaceOnboardingStageDraftOnboardingStagesStepDraftPutBody = zod.object({
+  draft: zod.record(zod.string(), zod.unknown()),
+  expected_version: zod
+    .number()
+    .min(replaceOnboardingStageDraftOnboardingStagesStepDraftPutBodyExpectedVersionMin),
+})
+
+export const replaceOnboardingStageDraftOnboardingStagesStepDraftPutResponse = zod.object({
+  status: zod.enum(['not_started', 'in_progress', 'completed']),
+  current_step: zod.union([
+    zod.enum(['profile_goals', 'accounts', 'categories', 'budget']),
+    zod.null(),
+  ]),
+  session_id: zod.union([zod.string(), zod.null()]),
+  steps: zod.array(
+    zod.object({
+      step: zod.enum(['profile_goals', 'accounts', 'categories', 'budget']),
+      status: zod.enum(['pending', 'draft', 'confirmed']),
+      draft: zod.record(zod.string(), zod.unknown()),
+      version: zod.number(),
+      confirmed_entity_ids: zod.array(zod.string()),
+    })
+  ),
+  created_at: zod.union([zod.string().datetime({}), zod.null()]).optional(),
+  updated_at: zod.union([zod.string().datetime({}), zod.null()]).optional(),
+  completed_at: zod.union([zod.string().datetime({}), zod.null()]).optional(),
+})
+
+/**
+ * @summary Confirm Onboarding Stage
+ */
+export const confirmOnboardingStageOnboardingStagesStepConfirmPostParams = zod.object({
+  step: zod.enum(['profile_goals', 'accounts', 'categories', 'budget']),
+})
+
+export const confirmOnboardingStageOnboardingStagesStepConfirmPostHeader = zod.object({
+  authorization: zod.union([zod.string(), zod.null()]).optional(),
+  'X-Vestry-Auth-Mode': zod.union([zod.string(), zod.null()]).optional(),
+})
+
+export const confirmOnboardingStageOnboardingStagesStepConfirmPostBodyExpectedVersionMin = 0
+
+export const confirmOnboardingStageOnboardingStagesStepConfirmPostBody = zod.object({
+  expected_version: zod
+    .number()
+    .min(confirmOnboardingStageOnboardingStagesStepConfirmPostBodyExpectedVersionMin),
+})
+
+export const confirmOnboardingStageOnboardingStagesStepConfirmPostResponse = zod.object({
+  state: zod.object({
+    status: zod.enum(['not_started', 'in_progress', 'completed']),
+    current_step: zod.union([
+      zod.enum(['profile_goals', 'accounts', 'categories', 'budget']),
+      zod.null(),
+    ]),
+    session_id: zod.union([zod.string(), zod.null()]),
+    steps: zod.array(
+      zod.object({
+        step: zod.enum(['profile_goals', 'accounts', 'categories', 'budget']),
+        status: zod.enum(['pending', 'draft', 'confirmed']),
+        draft: zod.record(zod.string(), zod.unknown()),
+        version: zod.number(),
+        confirmed_entity_ids: zod.array(zod.string()),
+      })
+    ),
+    created_at: zod.union([zod.string().datetime({}), zod.null()]).optional(),
+    updated_at: zod.union([zod.string().datetime({}), zod.null()]).optional(),
+    completed_at: zod.union([zod.string().datetime({}), zod.null()]).optional(),
+  }),
+  confirmed_step: zod.enum(['profile_goals', 'accounts', 'categories', 'budget']),
+  created_entity_ids: zod.array(zod.string()),
+  idempotent_retry: zod.boolean(),
+})
+
+/**
  * Capture a waitlist email. Idempotent on the normalized address.
  * @summary Create Access Request
  */
